@@ -340,3 +340,63 @@ describe('[#35924] what the publish still promotes', () => {
         expect(rowsFor(rows, name)).toEqual([{ state: 'active', package_id: PKG }]);
     });
 });
+
+/**
+ * [#39173] A number field declaring `precision: 0` — a TOTAL digit count of
+ * 0, which admits only the value 0 — is refused at the save door and at the
+ * publish, with the spec's sentence that sends decimal places to `scale`.
+ *
+ * Measured once before the fix (an acceptance run of the in-app build agent):
+ * the draft save of `{ type: 'number', min: 0, precision: 0 }` answered
+ * publishable with no refusal, the publish answered published, and the seed
+ * load then refused 7 of 8 rows ("at most 0 digits in total"). These pins run
+ * the real save and publish paths over this file's stub engine; the refusal is
+ * `FieldSchema`'s, reached through the save door's parse and the #35924
+ * re-parse of a stored draft.
+ */
+describe('[#39173] an object whose number field declares `precision: 0` is refused at save and at publish, naming `scale`', () => {
+    const withPrecision = (name: string, precision: number) => {
+        const body = sealedLedger(name);
+        return { ...body, fields: { ...body.fields, headcount: { type: 'number', label: 'Headcount', min: 0, precision } } };
+    };
+    const precisionIssues = (outcome: unknown) =>
+        ((outcome as { issues?: Array<{ path: string; message: string }> }).issues ?? []).filter((i) => i.path === 'fields.headcount.precision');
+
+    it('the draft save refuses it: INVALID_METADATA / 422 at fields.headcount.precision, the sentence naming `scale: 0`; nothing stored', async () => {
+        const { engine, rows } = makeStubEngine();
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        const name = 'crm_ledger';
+        const outcome = await protocol.saveMetaItem({ type: 'object', name, item: withPrecision(name, 0), packageId: PKG, mode: 'draft' })
+            .then(() => 'saved', (e: unknown) => e);
+
+        expect(outcome).toMatchObject({ code: 'INVALID_METADATA', status: 422 });
+        const [issue] = precisionIssues(outcome);
+        expect(issue?.message).toContain('`scale: 0`');
+        expect(rowsFor(rows, name)).toEqual([]);
+    });
+
+    it('a draft stored before the refusal landed is refused at the per-item publish; the draft stays a draft', async () => {
+        const { engine, rows } = makeStubEngine();
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        const name = 'crm_ledger';
+        await stagePreRefinementDraft(protocol, rows, name, withPrecision(name, 0));
+
+        const outcome = await protocol.publishMetaItem({ type: 'object', name, packageId: PKG })
+            .then(() => 'published', (e: unknown) => e);
+
+        expect(outcome).toMatchObject({ code: 'INVALID_METADATA', status: 422 });
+        const [issue] = precisionIssues(outcome);
+        expect(issue?.message).toContain('`scale: 0`');
+        expect(rowsFor(rows, name)).toEqual([{ state: 'draft', package_id: PKG }]);
+    });
+
+    it('CONTROL — `precision: 1` saves and publishes as before', async () => {
+        const { engine, rows } = makeStubEngine();
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        const name = 'crm_ledger';
+        await protocol.saveMetaItem({ type: 'object', name, item: withPrecision(name, 1), packageId: PKG, mode: 'draft' });
+
+        expect(await protocol.publishMetaItem({ type: 'object', name, packageId: PKG })).toMatchObject({ success: true });
+        expect(rowsFor(rows, name)).toEqual([{ state: 'active', package_id: PKG }]);
+    });
+});

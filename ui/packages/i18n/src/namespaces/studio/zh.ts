@@ -2562,6 +2562,8 @@ const STUDIO_ZH: Record<string, string> = {
     '该流程中的保存提示位于一个可能暂停的子流程之后，所以该流程不会启动。把保存提示移到那一步之前，或改用通知步骤。',
   'engine.studio.auto.unboundCause.suspending_subflow_in_region':
     '循环、并行分支或异常处理里的子流程调用了一个可能暂停的流程，所以该流程不会启动。把这个调用移到流程的主路径上。',
+  'engine.studio.auto.unboundCause.suspending_subflow_on_branch':
+    '一个调用了可能暂停的流程的子流程，位于与另一个暂停步骤并行的分支上，或位于同一步骤其他分支之前，暂停时会丢失后面的工作，所以该流程不会启动。把这些步骤串到同一条分支上，或让这条分支最后执行。',
   'engine.studio.auto.unboundCause.retried_callout_in_subflow':
     '该流程在记录保存后运行，而它调用的子流程会重试对外部服务的调用，保存可能要等完所有重试，所以该流程不会启动。在那个子流程里改为后台发送请求，或去掉重试。',
   'engine.studio.auto.unboundCause.missing_trigger':

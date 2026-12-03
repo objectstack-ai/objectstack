@@ -358,20 +358,13 @@ describe('#4475 — the invitations tab gates copy-link and cancel', () => {
   const cancelBtn = () => screen.queryByLabelText('Cancel invitation');
 
   it('member: neither affordance is present', async () => {
+    // The ledger itself is now refused to a member (the not-allowed block
+    // below owns that); the write affordances go with it.
     auth.role = 'member';
-    await mountInvitations();
+    render(<InvitationsPage />);
+    await waitFor(() => expect(screen.getByTestId('invitations-not-allowed')).toBeInTheDocument());
     expect(copyBtn()).toBeNull();
     expect(cancelBtn()).toBeNull();
-  });
-
-  it('member: the ledger itself still renders (objectstack#8095 owns that question)', async () => {
-    // Scope guard, pinned: whether `org_member` should READ the invitation
-    // ledger at all is escalated server-side and deliberately NOT decided here.
-    // This card only removes the WRITE affordances.
-    auth.role = 'member';
-    await mountInvitations();
-    expect(screen.getByTestId('invitation-row-inv-1')).toBeInTheDocument();
-    expect(screen.getByText('cy@x.test')).toBeInTheDocument();
   });
 
   for (const role of ['owner', 'admin'] as const) {
@@ -392,6 +385,77 @@ describe('#4475 — the invitations tab gates copy-link and cancel', () => {
     expect(copyBtn()).toBeInTheDocument();
     expect(cancelBtn()).toBeNull();
   });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// objectstack#39165 — the ledger is refused to a role that may not invite
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('#39165 — a role that may not list invitations gets a plain not-allowed state', () => {
+  /** better-auth's answer to a role without `invitation:["create"]`, as the auth client throws it. */
+  const listRefusal = () =>
+    Object.assign(new Error('You are not allowed to list invitations for this organization'), {
+      code: 'YOU_ARE_NOT_ALLOWED_TO_LIST_INVITATIONS',
+      status: 403,
+    });
+
+  const notAllowed = () => screen.queryByTestId('invitations-not-allowed');
+  const retry = () => screen.queryByText('Retry');
+
+  const expectNotAllowedState = async () => {
+    await waitFor(() => expect(notAllowed()).toBeInTheDocument());
+    expect(notAllowed()).toHaveTextContent('Only organization admins can invite members.');
+    expect(retry()).toBeNull();
+    expect(screen.queryByText('You are not allowed to list invitations for this organization')).toBeNull();
+    expect(screen.queryByTestId('invitations-page')).toBeNull();
+    expect(screen.queryByTestId('invitation-row-inv-1')).toBeNull();
+  };
+
+  for (const role of ['member', 'external'] as const) {
+    it(`${role}: the list is not asked for, and the page says why instead of erroring`, async () => {
+      auth.role = role;
+      listInvitations.mockRejectedValue(listRefusal());
+      render(<InvitationsPage />);
+      await expectNotAllowedState();
+      expect(listInvitations).not.toHaveBeenCalled();
+    });
+  }
+
+  it('an unresolved member row asks the server, and its refusal draws the same state', async () => {
+    auth.role = null;
+    listInvitations.mockRejectedValue(listRefusal());
+    render(<InvitationsPage />);
+    await expectNotAllowedState();
+    expect(listInvitations).toHaveBeenCalledWith('org-42');
+  });
+
+  it('a refusal the role table did not predict is still the not-allowed state, not an error', async () => {
+    // The server is the authority: whatever the console believed about the
+    // role, its refusal is a statement about this caller, never a fault.
+    auth.role = 'owner';
+    listInvitations.mockRejectedValue(listRefusal());
+    render(<InvitationsPage />);
+    await expectNotAllowedState();
+  });
+
+  it('MUST NOT CHANGE — any other failure is still an error with a retry', async () => {
+    auth.role = 'owner';
+    listInvitations.mockRejectedValue(Object.assign(new Error('upstream down'), { status: 503 }));
+    render(<InvitationsPage />);
+    await waitFor(() => expect(screen.getByText('upstream down')).toBeInTheDocument());
+    expect(retry()).toBeInTheDocument();
+    expect(notAllowed()).toBeNull();
+  });
+
+  for (const role of ['owner', 'admin', 'delegated_admin'] as const) {
+    it(`MUST NOT CHANGE — ${role}: the ledger is listed`, async () => {
+      auth.role = role;
+      await mountInvitations();
+      expect(listInvitations).toHaveBeenCalledWith('org-42');
+      expect(screen.getByTestId('invitation-row-inv-1')).toBeInTheDocument();
+      expect(notAllowed()).toBeNull();
+    });
+  }
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

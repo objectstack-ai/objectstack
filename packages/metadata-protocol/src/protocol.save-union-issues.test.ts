@@ -567,6 +567,30 @@ describe('#35400 an explained union head is dropped only when it says nothing of
         expect(err.issues.some((i: any) => i.path === 'confirmText.dialect')).toBe(true);
     });
 
+    it('a list view `columns` mixing names and objects keeps its head: the mix sentence leads, ahead of the branch entries', async () => {
+        // The spec's `columns` union carries its own `error` for a mix
+        // (`list-columns-mix.ts`); this walker keeps such a head by the same
+        // rule `zodIssuesToFields` follows, so the save door's 422 opens on the
+        // sentence and not on `columns.0: expected string, received object`.
+        const { protocol, rows } = makeProtocol();
+        const body = { name: 'task_list', object: 'task', viewKind: 'list', type: 'grid', columns: ['title', { field: 'status' }] };
+
+        const err = await rejection(save(protocol, body));
+
+        expect(err.code).toBe('INVALID_METADATA');
+        expect(err.status).toBe(422);
+        expect(rows.size).toBe(0);
+        const head = err.issues.findIndex(isHeadAt('columns'));
+        expect(head, JSON.stringify(err.issues)).toBeGreaterThanOrEqual(0);
+        expect(err.issues[head].message).not.toBe(ZOD_UNION_DEFAULT_MESSAGE);
+        expect(err.issues[head].message).toContain('`columns` mixes field-name strings and column objects');
+        // …first among the `columns` entries: nothing located below it precedes it.
+        expect(head).toBe(err.issues.findIndex((i: any) => i.path === 'columns' || i.path.startsWith('columns.')));
+        // CONTROL — the same view in one spelling saves.
+        await save(protocol, { ...body, columns: ['title', 'status'] });
+        expect(rows.size).toBe(1);
+    });
+
     it('CONTROL — a bare head nothing below explains stays: `label: 42` on a view', async () => {
         const { protocol } = makeProtocol();
         const body = { name: 'task_list', object: 'task', viewKind: 'list', type: 'grid', columns: [{ field: 'title' }], label: 42 };

@@ -24,11 +24,16 @@
  * 3. The stored-view write door (`ViewMetadataSchema`, path `config.columns`)
  *    and the wire mapper both carry that sentence first.
  * 4. Cost direction: a failure that is NOT a mix keeps zod's default message.
+ * 5. The two sibling declarations of the same union — a list page's own
+ *    `interfaceConfig.columns` and the `record:related_list` `columns` prop —
+ *    answer a mix with the same sentence, each pinned on its own union.
  */
 
 import { describe, expect, it } from 'vitest';
 import { zodIssuesToFields } from '../api/zod-issues-to-fields';
 import { ListViewSchema, ViewMetadataSchema } from './view.zod';
+import { InterfacePageConfigSchema, PageSchema } from './page.zod';
+import { ComponentPropsMap, RecordRelatedListProps } from './component.zod';
 
 const ZOD_BARE = 'Invalid input';
 
@@ -127,5 +132,80 @@ describe('list view `columns`: a failure that is not a mix keeps zod\'s message'
     expect(r.success).toBe(false);
     if (r.success) return;
     expect(JSON.stringify(r.error.issues)).toMatch(NAMES_THE_MIX);
+  });
+});
+
+/**
+ * The two sibling declarations of the same key carry the same exclusive union
+ * and share the same refusal (`list-columns-mix.ts`): a list page's own
+ * `interfaceConfig.columns` (handed to the same grid, which reads the whole
+ * array in the spelling of its first entry) and the `record:related_list`
+ * `columns` prop (the union `listViews[].columns` declares). Each union is
+ * pinned on its own, so dropping the `error` option from one of them reds
+ * that union's pins and leaves the others green.
+ */
+const SIBLINGS: ReadonlyArray<{
+  readonly name: string;
+  readonly parse: (columns: unknown) => { success: boolean; error?: { issues: ReadonlyArray<{ code: string; path: PropertyKey[]; message: string }> } };
+}> = [
+  {
+    name: 'list page `interfaceConfig.columns`',
+    parse: (columns) => InterfacePageConfigSchema.safeParse({ source: 'crm_lead', columns }),
+  },
+  {
+    name: '`record:related_list` `columns`',
+    parse: (columns) => RecordRelatedListProps.safeParse({ objectName: 'task', relationshipField: 'account_id', columns }),
+  },
+];
+
+describe.each(SIBLINGS)('$name: the accept set is unchanged and a mix names itself', ({ parse }) => {
+  it('all field names parse; all column objects parse', () => {
+    expect(parse(['name', 'amount']).success).toBe(true);
+    expect(parse([{ field: 'name' }, { field: 'amount', width: 120 }]).success).toBe(true);
+  });
+
+  it.each(MIXES)('a mix with %s is still refused, with the sentence on the union head at `columns`', (_label, columns) => {
+    const r = parse(columns);
+    expect(r.success).toBe(false);
+    if (r.success) return;
+    const head = r.error!.issues.find((issue) => issue.path.join('.') === 'columns');
+    expect(head, JSON.stringify(r.error!.issues)).toBeDefined();
+    expect(head!.code).toBe('invalid_union');
+    expect(head!.message).toMatch(NAMES_THE_MIX);
+    expect(head!.message).toMatch(NAMES_THE_REPAIR);
+  });
+
+  it('a failure that is not a mix keeps zod\'s message', () => {
+    const r = parse(['name', 3]);
+    expect(r.success).toBe(false);
+    if (r.success) return;
+    const head = r.error!.issues.find((issue) => issue.path.join('.') === 'columns');
+    expect(head, JSON.stringify(r.error!.issues)).toBeDefined();
+    expect(head!.message).toBe(ZOD_BARE);
+  });
+});
+
+describe('the doors in front of the two siblings carry the sentence', () => {
+  const listPage = (columns: unknown) => ({
+    name: 'lead_list',
+    label: 'Leads',
+    type: 'list',
+    interfaceConfig: { source: 'crm_lead', columns },
+  });
+
+  it('`PageSchema` (the door `os validate` and the page save parse) refuses a mix at `interfaceConfig.columns`', () => {
+    const r = PageSchema.safeParse(listPage(['name', { field: 'amount' }]));
+    expect(r.success).toBe(false);
+    if (r.success) return;
+    const head = r.error.issues.find((issue) => issue.path.join('.') === 'interfaceConfig.columns');
+    expect(head, JSON.stringify(r.error.issues)).toBeDefined();
+    expect(head!.message).toMatch(NAMES_THE_MIX);
+    // CONTROL: the same page with one spelling is accepted by the same door.
+    expect(PageSchema.safeParse(listPage(['name', 'amount'])).success).toBe(true);
+    expect(PageSchema.safeParse(listPage([{ field: 'name' }, { field: 'amount' }])).success).toBe(true);
+  });
+
+  it('`ComponentPropsMap[\'record:related_list\']` (the schema the component-props lint judges a page element by) is the pinned union', () => {
+    expect(ComponentPropsMap['record:related_list']).toBe(RecordRelatedListProps);
   });
 });

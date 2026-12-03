@@ -80,8 +80,9 @@ describe('a module bundle may translate only the navigation ids it contributes (
     expect(parseIssues(moduleStack([MODULE_BUNDLE]))).toEqual([]);
   });
 
-  it('CONTROL: a navigation entry still owes its label, at the schema and at the type', () => {
-    // @ts-expect-error — `navigation.<id>.label` is the leaf being translated; it stays required.
+  it('CONTROL: a navigation entry with neither label nor keywords is refused at the schema', () => {
+    // The type no longer holds this half: `label` is optional so a node may
+    // carry only `keywords` (#39146); the schema's refine refuses the empty node.
     const missing: TranslationData = { apps: { crm_enterprise: { navigation: { nav_case: {} } } } };
     expect(parseIssues(moduleStack([{ 'zh-CN': missing }]))).toEqual([
       'translations.0.zh-CN.apps.crm_enterprise.navigation.nav_case.label',

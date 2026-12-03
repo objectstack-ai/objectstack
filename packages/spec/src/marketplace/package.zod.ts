@@ -210,7 +210,7 @@ export const PackageSchema = lazySchema(() => z.object({
   ownerOrgId: z.string().describe('Organization ID of the package owner/publisher'),
 
   /** Human-readable name shown in Studio and Marketplace. */
-  displayName: z.string().min(1).max(128).describe('Display name shown in Studio and Marketplace'),
+  displayName: z.string().min(1).max(128).describe('Display name shown in App Studio and Marketplace'),
 
   /** Short description shown in search results and install dialogs. */
   description: z.string().max(512).optional().describe('Short package description'),

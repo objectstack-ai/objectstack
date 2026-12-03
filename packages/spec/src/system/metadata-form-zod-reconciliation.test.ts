@@ -486,6 +486,18 @@ const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
     key: 'pressed',
     why: "planned, not yet rendered — the reader's pressed-state predicate is validated at parse (CEL only, no boolean literal) and judged at the authoring doors in the `record` scope, but no action surface draws the pressed face until the console's header buttons read it. A form control offered today would let an author write a predicate nothing shows",
   },
+  // #39182 — the notices an action's confirm and param dialogs draw land
+  // spec-first the same way: `planned` in the liveness ledger, drawn by
+  // neither dialog until the console half of #39045 reads the key. The
+  // console change that flips the ledger row deletes this row and offers the
+  // key in `action.metadata-form.ts`.
+  {
+    kind: 'omit',
+    type: 'action',
+    path: ROOT_PATH,
+    key: 'notices',
+    why: "planned, not yet rendered — each notice's `record:alert` vocabulary is validated at parse (a closed severity, a plain title or body, a condition in the action's own shape, only on an action that opens a confirm or param dialog), translated by `translateAction` and its condition checked at the authoring doors, but neither dialog draws a notice until the console reads it. A form control offered today would let an author write a notice nothing shows",
+  },
   // #31840 — an action's preflight read lands spec-first the same way:
   // `planned` in the liveness ledger, sent by no param dialog until the console
   // card (#31808) draws the panel and applies the seeds.

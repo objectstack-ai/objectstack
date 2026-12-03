@@ -460,6 +460,16 @@ export const EXPRESSION_SURFACE: ExprSurface[] = [
     note: 'Display only by contract — it never gates, greys or routes the action — so a fault refuses nothing: the predicate\'s effect (the pressed face) is dropped and the fault is logged, which is `fail-soft-log`, not `fail-closed`. The unpressed face is also the one that never claims the reader acted. Split from `cel-action-visible` / `cel-action-disabled` for the collision rule those two were split on: one row cannot state three fault faces. A menu item (the header overflow, the bar\'s override menu) draws no pressed state at all. Measured here: the ui half is in this checkout and its suites pin the TRUE / FALSE / fault faces on both surfaces.',
   },
   {
+    // The key arrived spec-first (card 39182); the console dialogs that draw it are the console half of card 39045.
+    id: 'cel-action-notice-visible',
+    summary: "registered action notice condition (Action.notices[name].visible) — whether the confirm or param dialog the action opens draws that notice",
+    dialect: 'cel', mode: 'interpret', state: 'experimental', failPolicy: 'unevaluated',
+    enforcement:
+      'PARSE, measured here: `notices` mounts the file-local `ActionConditionInputSchema` (the alias `visible` and `disabled` mount) through `actionNoticesSchema` (ui/action-notices.ts), so a bare string normalizes to `{dialect:"cel",source}` and an `ast`-only envelope or a blank source is refused; the key itself is refused on an action that opens no confirm or param dialog. BUILD-TIME GATE, measured here: lint/validate-expressions.ts `checkAction` checks each notice\'s non-boolean `visible` against the `record` scope the action\'s own `visible` is checked in, as a served-row site (`action notice visible`). NO EVALUATOR FOUND: no console dialog reads the key yet',
+    covers: ['ui/action.zod.ts:actionObject.notices'],
+    note: 'Display only by contract: a notice gates, greys and routes nothing, and the action runs and answers the same with or without it. `experimental` / `unevaluated` until the console half of card 39045 draws the notices in the param and confirm dialogs, which re-classifies this row with its evaluator and its fault face; the liveness row `action.notices` flips to `live` with it. The ratchet key names the `notices` map, not its `visible` leaf, because the condition schema is handed into the notice factory as an argument and the scan attributes the hit to the `field:` it is written under.',
+  },
+  {
     // The key arrived spec-first (card 28022); the console landing redirect reads it (card 28450).
     id: 'cel-app-landing',
     summary: "app per-audience landing predicate (AppLandingEntry.visible) — the first entry whose predicate holds names the navigation entry the app opens on",

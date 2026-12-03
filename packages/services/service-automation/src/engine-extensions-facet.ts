@@ -75,6 +75,7 @@ export interface ExtensionsHost {
     readonly connectorProviders: AutomationEngine['connectorProviders'];
     readonly connectors: AutomationEngine['connectors'];
     readonly credentialHandleProviders: AutomationEngine['credentialHandleProviders'];
+    readonly declineOntoBranchSuspendingCall: AutomationEngine['declineOntoBranchSuspendingCall'];
     readonly declineOntoDisabledSubflows: AutomationEngine['declineOntoDisabledSubflows'];
     readonly declineOntoRegionSuspendingCall: AutomationEngine['declineOntoRegionSuspendingCall'];
     readonly declineOntoSubflowRetriedCallout: AutomationEngine['declineOntoSubflowRetriedCallout'];
@@ -143,7 +144,7 @@ export class ExtensionsFacet {
      * binding, or when no trigger is registered for its type yet —
      * {@link registerTrigger} re-attempts activation when one arrives.
      */
-    static activateFlowTrigger(this: Pick<ExtensionsHost, 'boundFlowTriggers' | 'declineOntoDisabledSubflows' | 'declineOntoRegionSuspendingCall' | 'declineOntoSubflowRetriedCallout' | 'declineOntoSuspendingSubflowNotice' | 'flowRefusals' | 'flowSlotName' | 'isFlowEnabled' | 'logger' | 'loneSharedFlowKey' | 'policyDisabledFlows' | 'readScheduledWorkPolicy' | 'resolveTriggerBinding' | 'sharedSlotTriggerWarned' | 'triggerRun' | 'triggers'>, flowName: string): void {
+    static activateFlowTrigger(this: Pick<ExtensionsHost, 'boundFlowTriggers' | 'declineOntoBranchSuspendingCall' | 'declineOntoDisabledSubflows' | 'declineOntoRegionSuspendingCall' | 'declineOntoSubflowRetriedCallout' | 'declineOntoSuspendingSubflowNotice' | 'flowRefusals' | 'flowSlotName' | 'isFlowEnabled' | 'logger' | 'loneSharedFlowKey' | 'policyDisabledFlows' | 'readScheduledWorkPolicy' | 'resolveTriggerBinding' | 'sharedSlotTriggerWarned' | 'triggerRun' | 'triggers'>, flowName: string): void {
         if (this.boundFlowTriggers.has(flowName)) return;
         // [ADR-0126 §7.2] THE enablement gate for arming — here, at the one
         // point every arming path crosses, and not in its callers. A flow
@@ -301,6 +302,14 @@ export class ExtensionsFacet {
         // records in the same order, so a record an earlier half's decline
         // left unasked is never the one reported.
         if (this.declineOntoRegionSuspendingCall(flowName, resolved.triggerType)) return;
+        // [#38876] The branch half, a decline for the same reasons: a
+        // top-level `subflow` / `map` whose child suspends, on a fan-out beside
+        // another pausing branch or on a branch taken before later edges, loses
+        // work when it parks; the run-time door (`branch-suspension-refusal.ts`)
+        // fails such a run after its requests opened. The spec's pause readings,
+        // asked with the child in hand. After the region half, and
+        // {@link describeUnboundReason} reads its record after the region's.
+        if (this.declineOntoBranchSuspendingCall(flowName, resolved.triggerType)) return;
         // The subflow-retry half, a decline for the same reasons: an
         // after-record-change run waits for its `subflow` / `map` children, so
         // an inline outbound call a child retries holds the save through the

@@ -5,6 +5,7 @@
  * `isFlowEnabled`, `describeDisabledFlow`, `subflowTargets`,
  * `resolvedFlowCallKey`, `declineOntoDisabledSubflows`,
  * `declineOntoSuspendingSubflowNotice`, `declineOntoRegionSuspendingCall`,
+ * `declineOntoBranchSuspendingCall` (#38876, added here),
  * `declineOntoSubflowRetriedCallout`, `toggleFlow`, `toggleFlowSlot`,
  * `getFlowVersionHistory`, `rollbackFlow`
  * moved out of `engine.ts` whole.
@@ -39,6 +40,7 @@ import { describeDisabledFlow, subflowTargets } from './subflow-guards.js';
 import { describeSubflowNoticeTrap, subflowNoticeTrap } from './subflow-notice-guard.js';
 import { isSlotKeySpelling, unfiledFlowKey } from './flow-slots.js';
 import { describeRegionSuspendingCall, regionSuspendingCall } from './subflow-region-guard.js';
+import { branchSuspendingCall, describeBranchSuspendingCall } from './subflow-branch-guard.js';
 import { describeSubflowRetriedCallout, subflowRetriedCallout } from './subflow-retry-guard.js';
 import type { AutomationEngine } from './engine.js';
 
@@ -65,6 +67,7 @@ export interface EnablementHost {
     readonly resolveFlowKey: AutomationEngine['resolveFlowKey'];
     readonly resolvedFlowCallKey: AutomationEngine['resolvedFlowCallKey'];
     readonly servedBareFlowKey: AutomationEngine['servedBareFlowKey'];
+    readonly subflowBranchDeclinedFlows: AutomationEngine['subflowBranchDeclinedFlows'];
     readonly subflowDeclinedFlows: AutomationEngine['subflowDeclinedFlows'];
     readonly subflowNoticeDeclinedFlows: AutomationEngine['subflowNoticeDeclinedFlows'];
     readonly subflowRegionDeclinedFlows: AutomationEngine['subflowRegionDeclinedFlows'];
@@ -318,6 +321,48 @@ export class EnablementFacet {
         this.logger.warn(
             `Flow '${flowName}' is registered but NOT armed on trigger '${triggerType}' — ${why}. It is armed the ` +
                 `moment '${trap.callNode.id}' moves, or '${trap.child}' is republished without a node that suspends.`,
+        );
+        return true;
+    }
+
+    /**
+     * [#38876] The arming gate's branch half, asked by
+     * {@link activateFlowTrigger} of an enabled flow it is about to arm: does a
+     * top-level `subflow` / `map` node whose child flow can suspend sit on a
+     * branch that loses work when it parks ({@link branchSuspendingCall}: the
+     * spec's fan-out and sequential pause readings, `flow-concurrent-pause.ts`,
+     * asked with that call counted as a pausing node)? A run parks at one place
+     * and resumes from it, so such a run would be failed by the branch refusal
+     * (`branch-suspension-refusal.ts`) the first time the child suspends, after
+     * its requests opened. Then it is declined: recorded on
+     * {@link subflowBranchDeclinedFlows} for `/_status` and the binding audit,
+     * and said once as a `warn` naming the branching node, the call node and
+     * where the child suspends.
+     *
+     * Any flow, packaged or authored here, as the region half; ⛔ a decline,
+     * never a refusal, for that half's reasons (the child may register after
+     * this flow). #4632 verdict: FUNCTIONAL, `warn`. Said once per decline
+     * reason.
+     *
+     * @returns `true` when the flow is declined and must not be armed.
+     */
+    static declineOntoBranchSuspendingCall(this: Pick<EnablementHost, 'flowCallKey' | 'flows' | 'logger' | 'subflowBranchDeclinedFlows'>, flowName: string, triggerType: string): boolean {
+        const trap = branchSuspendingCall(this.flows, flowName, this.flowCallKey);
+        if (!trap) {
+            this.subflowBranchDeclinedFlows.delete(flowName);
+            return false;
+        }
+        const why = describeBranchSuspendingCall(trap);
+        const reason =
+            `not armed — ${why}, and it is armed; it is also armed once '${trap.child}' is republished without a ` +
+            `node that suspends`;
+        const previous = this.subflowBranchDeclinedFlows.get(flowName);
+        this.subflowBranchDeclinedFlows.set(flowName, reason);
+        if (previous === reason) return true;
+        this.logger.warn(
+            `Flow '${flowName}' is registered but NOT armed on trigger '${triggerType}' — ${why}. It is armed the ` +
+                `moment the branches of '${trap.holder}' change, or '${trap.child}' is republished without a node ` +
+                `that suspends.`,
         );
         return true;
     }

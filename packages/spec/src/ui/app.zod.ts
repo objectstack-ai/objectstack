@@ -1578,7 +1578,7 @@ const CONTEXT_SELECTOR_RETIRED_KEY_GUIDANCE: Readonly<Record<string, string>> = 
     '`contextSelectors[].includeAll` was removed in @objectstack/spec 17.0.0 ('
     + 'ADR-0049) — the shell deliberately ignored it. A context selector is a MANDATORY '
     + 'scope: an "All" row would clear the scope on a surface that exists to be scoped, and '
-    + "on Studio's package selector that means listing the platform's own system/cloud "
+    + "on App Studio's package selector that means listing the platform's own system/cloud "
     + 'kernel metadata to a developer who scoped to their own package. The renderer never '
     + 'offered an All row regardless of this flag, so `includeAll: false` hardened nothing '
     + 'and `includeAll: true` unlocked nothing. Delete the key. To widen what a selector '

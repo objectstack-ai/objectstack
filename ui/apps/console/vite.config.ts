@@ -603,6 +603,7 @@ const workspaceAliases: Record<string, string> = {
   '@object-ui/plugin-report': path.resolve(import.meta.dirname, '../../packages/plugin-report/src'),
   '@object-ui/plugin-form/core': path.resolve(import.meta.dirname, '../../packages/plugin-form/src/core.ts'),
   '@object-ui/plugin-form': path.resolve(import.meta.dirname, '../../packages/plugin-form/src'),
+  '@object-ui/plugin-grid/core': path.resolve(import.meta.dirname, '../../packages/plugin-grid/src/core.ts'),
   '@object-ui/plugin-grid': path.resolve(import.meta.dirname, '../../packages/plugin-grid/src'),
   '@object-ui/react': path.resolve(import.meta.dirname, '../../packages/react/src'),
   // The `/zod` subpath must be aliased BEFORE the bare package: a vite string
@@ -1578,6 +1579,17 @@ export default defineConfig({
             {
               name: 'plugin-detail-core',
               test: /[\\/]packages[\\/]plugin-detail[\\/]src[\\/](core|autoLayout|relatedListCompact|relatedListSort|relatedParentScope|queueClaim|ConcurrentUpdateDialog|useDetailTranslation|recordFieldAccess|useRecordEditable|useRelatedCounts|renderers[\\/]recordActivityFeed|synth[\\/](relatedListEntry|relatedArrangement|buildDefaultPageSchema))\.tsx?$/,
+              priority: 71,
+              includeDependenciesRecursively: false,
+            },
+            // The grid's `/core` (objectstack#36820): the design mode's
+            // staged-arrangement provider, which `ConsoleLayout` mounts around
+            // every page. Same reason as the three above; without this group
+            // the two modules ride in `plugin-grid` and pull the whole grid
+            // into every first load.
+            {
+              name: 'plugin-grid-core',
+              test: /[\\/]packages[\\/]plugin-grid[\\/]src[\\/](core|stagedActionLayout)\.tsx?$/,
               priority: 71,
               includeDependenciesRecursively: false,
             },

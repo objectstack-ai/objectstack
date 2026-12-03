@@ -107,6 +107,8 @@ import { AUDIENCE_REQUIRED_PERMISSIONS_DESCRIPTION } from './audience-required-p
 // and reached by relative import only: an empty state's `link.url` is judged by
 // it, never by a second predicate.
 import { navigationTargetRefusal } from './navigation-target';
+// The `columns` mix refusal, shared with the page and related-list declarations of the same key.
+import { listViewColumnsUnionError } from './list-columns-mix';
 
 export { HttpMethodSubsetSchema, HttpRequestSchema };
 
@@ -3556,43 +3558,6 @@ const VIEW_LIST_COLUMN_STATE_RETIRED =
   + 'row, and that layout is no longer applied. Delete the key. To ship a column order, list `columns` in that '
   + 'order (or set `fieldOrder`); to ship a width, set `width` on the column.';
 
-// The refusal for a list view `columns` array that mixes the two spellings.
-// Declared with `//` on purpose — the `LIST_VIEW_EXPORT_PDF_RETIRED` placement
-// note applies: build-docs takes a file's first JSDoc per exported symbol, and
-// this module-local constant needs no doc page.
-//
-// The two arms of `columns` are EXCLUSIVE and stay so: objectui's grid, its
-// column spelling diagnostics and the Studio column inspectors all read the
-// whole array in the spelling of its FIRST entry, so a mixed array accepted
-// here would have its other-spelling entries dropped or misread downstream.
-// What was wrong was the refusal: zod folds a failed union into a bare
-// `Invalid input`, and the wire mapper then surfaced one branch's
-// `columns.0: expected string, received object` — a sentence that reads as if
-// column objects were illegal, which costs an AI author a wasted round. With
-// this message the union's own head says what is wrong and how to repair it,
-// and the wire mapper keeps a head that carries the schema's own sentence.
-const LIST_VIEW_COLUMNS_MIXED =
-  '`columns` mixes field-name strings and column objects, and one list takes one spelling: '
-  + "either every entry is a field name (`['name', 'amount']`) or every entry is a column object "
-  + "(`[{ field: 'name' }, { field: 'amount', width: 120 }]`). To configure some columns, write "
-  + "the plain ones as objects too: `'name'` becomes `{ field: 'name' }`.";
-
-/**
- * The `columns` union's own error: {@link LIST_VIEW_COLUMNS_MIXED} when the
- * authored array holds at least one string AND at least one object entry,
- * otherwise `undefined`, so every other failure keeps zod's default message
- * with the branch detail nested beneath it (the same contract as
- * `exportOptionsPdfUnionError`). It names a mix only; it never changes which
- * arrays parse.
- */
-const listViewColumnsUnionError = (issue: { input?: unknown }): string | undefined => {
-  const input = issue.input;
-  if (!Array.isArray(input)) return undefined;
-  const hasName = input.some((entry) => typeof entry === 'string');
-  const hasObject = input.some((entry) => typeof entry === 'object' && entry !== null && !Array.isArray(entry));
-  return hasName && hasObject ? LIST_VIEW_COLUMNS_MIXED : undefined;
-};
-
 /**
  * List View Schema (Expanded)
  * Defines how a collection of records is displayed to the user.
@@ -6893,7 +6858,7 @@ export function defineViewItem(config: z.input<typeof ViewItemSchema>): ViewItem
 const FORM_ITEM_DATA_REFUSED =
   'A form item is bound with `object`, never with `data` (ADR-0159 D2): remove `data` and set `object` to the '
   + 'object the form submits into; the name\'s prefix is that object (`OBJECT.KEY`). A form bound to a JSON '
-  + 'Schema is a Studio metadata form (`defineMetadataForm`), not a `form` item.';
+  + 'Schema is an App Studio metadata form (`defineMetadataForm`), not a `form` item.';
 
 /** [ADR-0159 D2] The view-item keys a `form` item does not carry, each with what to do instead. */
 const FORM_ITEM_GUIDANCE = {
@@ -6972,7 +6937,7 @@ export const FormSchema = lazySchema(() => strictObject({
 }, {
   name: ViewItemNameSchema.describe('The form\'s name, `OBJECT.KEY` (ADR-0159 D3): the name it is served under, the target of an action of `type: \'form\'`, and the key a declared override names. The part before the last segment is the form\'s `object`.'),
   object: SnakeCaseIdentifierSchema.describe('The object the form submits into — its one binding (ADR-0159 D2). It must name an object the package can reference.'),
-  label: I18nLabelSchema.optional().describe('The form\'s name in lists (Setup, Studio). When absent a surface shows `title`, then the name.'),
+  label: I18nLabelSchema.optional().describe('The form\'s name in lists (Setup, App Studio). When absent a surface shows `title`, then the name.'),
   ...formItemBodyShape(),
   protection: ProtectionSchema.optional().describe('Package author protection block — lock policy for this form.'),
   // ADR-0010 — runtime protection envelope (internal — set by the loader).

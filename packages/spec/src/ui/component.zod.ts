@@ -69,12 +69,14 @@ import { AggregationFunction } from '../data/query.zod';
 // outside the `ui` barrel so the two carriers share it without publishing it.
 import { ListViewExportOptionsSchema } from './list-view-export-options';
 import { ActionSchema, ActionType, InlineActionSchema, PageComponentActionLocationSchema, RecordQuickActionsLocationSchema } from './action.zod';
+import { AlertSeveritySchema } from './alert-severity';
 import { ASK_AI_RETIRED } from './action-ask-ai-retired';
 import { CONFIRM_BESIDE_PARAMS_REFUSAL, declaresConfirmBesideParams } from './action-confirm-beside-params';
 import { ACTION_TARGET_ALIASES } from './action-target-aliases';
 import { ON_SUCCESS_EXECUTORS, onSuccessBesideExecutorRefusal } from './action-on-success-executor';
 import { refuseDeclarativeUpdateContradictions } from './action-declarative-update';
 import { navigationTargetRefusal } from './navigation-target';
+import { listViewColumnsUnionError } from './list-columns-mix';
 import {
   ACTION_CONFIRM_TEXT_TEMPLATE_DESCRIBE,
   ACTION_ERROR_MESSAGE_TEMPLATE_DESCRIBE,
@@ -1759,7 +1761,9 @@ export const RecordRelatedListProps = strictObject({
    *
    * ⛔ The two arms are EXCLUSIVE, and the `describe()` below says so because
    * the schema enforces it: `['name', { field: 'amount' }]` matches neither
-   * `z.array(z.string())` nor `z.array(ListColumnSchema)` and is refused.
+   * `z.array(z.string())` nor `z.array(ListColumnSchema)` and is refused, with
+   * the list view's own sentence naming the mix and the repair
+   * (`list-columns-mix.ts`).
    *
    * ⛔ The sibling `field.relatedListColumns` (`field.zod.ts`) is NOT widened
    * with it — that key is child field-name STRINGS only (#9227), and the
@@ -1769,7 +1773,7 @@ export const RecordRelatedListProps = strictObject({
   columns: z.union([
     z.array(z.string()),       // field names
     z.array(ListColumnSchema), // the saved view's own per-column decoration
-  ]).optional().describe('Fields to display in the related list — either plain field-name strings, or the same per-column entries a saved list view declares (`ListColumn`: `field`, plus `label`, `width`, `align`, `hidden`, `sortable`, `summary`, …). A view-supplied list may arrive in the `ListColumn` spelling: objectui composes a saved view\'s `columns` onto this block verbatim, and this key declares the SAME union as `listViews[].columns`. One spelling per list — the two arms are exclusive, so an array mixing strings and column objects is refused. Optional: when omitted, columns derive from the related object\'s highlightFields / default list columns (a related list is just another surface that lists that object). Override chain: child highlightFields → field-level relatedListColumns (field-name strings only) → this inline list.'),
+  ], { error: listViewColumnsUnionError }).optional().describe('Fields to display in the related list — either plain field-name strings, or the same per-column entries a saved list view declares (`ListColumn`: `field`, plus `label`, `width`, `align`, `hidden`, `sortable`, `summary`, …). A view-supplied list may arrive in the `ListColumn` spelling: objectui composes a saved view\'s `columns` onto this block verbatim, and this key declares the SAME union as `listViews[].columns`. One spelling per list — the two arms are exclusive, so an array mixing strings and column objects is refused. Optional: when omitted, columns derive from the related object\'s highlightFields / default list columns (a related list is just another surface that lists that object). Override chain: child highlightFields → field-level relatedListColumns (field-name strings only) → this inline list.'),
   sort: z.union([
     z.string(),
     z.array(strictObject({
@@ -2432,7 +2436,7 @@ export const RecordAlertProps = strictObject({
     visibility: 'visible',
   },
 }, {
-  severity: z.enum(['info', 'warning', 'error', 'success']).optional().describe('Banner severity — styling, default icon, and the a11y role (`error` renders `role="alert"`/assertive; the rest `role="status"`/polite). Renderer default: `info`.'),
+  severity: AlertSeveritySchema.optional().describe('Banner severity — styling, default icon, and the a11y role (`error` renders `role="alert"`/assertive; the rest `role="status"`/polite). Renderer default: `info`.'),
   title: I18nLabelSchema.optional().describe('Banner title — a string or an inline locale map ({ en, "zh-CN", … }), resolved to the current language at render (pickLocalized).'),
   body: I18nLabelSchema.optional().describe('Banner body — a string or an inline locale map, resolved like `title`.'),
   visible: z.union([z.boolean(), EvaluatedExpressionInputSchema], {

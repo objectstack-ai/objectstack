@@ -20,10 +20,10 @@
  *       - managed: no `cloud_connection_settings` page and no
  *         `nav_cloud_connection` entry anywhere in Setup's tree;
  *       - not managed: the page is served and the entry sits in
- *         `group_integrations`, not `group_apps`, declaring
+ *         `group_integrations_dev`, not `group_apps_ai`, declaring
  *         `manage_platform_settings` on itself (ruling 乙, #25119).
  *     Both readings carry a lit control in the same composition: a page and a
- *     contributed `group_apps` entry that ARE served, so "absent" is read off a
+ *     contributed `group_apps_ai` entry that ARE served, so "absent" is read off a
  *     listing that carries plugin metadata, not off an empty one.
  *   - The three connection-changing doors — `POST /bind/start`,
  *     `POST /bind/poll` and `POST /unbind` — driven through the routes the
@@ -91,8 +91,8 @@ const SETUP_SHELL = {
         name: 'setup',
         label: 'Setup',
         navigation: [
-            { id: 'group_apps', type: 'group', label: 'Apps', children: [] },
-            { id: 'group_integrations', type: 'group', label: 'Integrations', children: [] },
+            { id: 'group_apps_ai', type: 'group', label: 'Apps & AI', children: [] },
+            { id: 'group_integrations_dev', type: 'group', label: 'Integrations & Developer', children: [] },
         ],
     }],
     pages: [CONTROL_PAGE],
@@ -144,7 +144,7 @@ function makeRawApp() {
 
 /**
  * A real kernel carrying the Setup shell and the marketplace browse bundle (the
- * contributed `group_apps` control), with the plugin booted to `kernel:ready`
+ * contributed `group_apps_ai` control), with the plugin booted to `kernel:ready`
  * against that kernel's own `manifest` service. `serviceKey` is the plugin's
  * `controlPlaneApiKey`; left `undefined`, the plugin reads `OS_CLOUD_API_KEY`.
  */
@@ -215,7 +215,7 @@ describe('platform-managed runtime — no Setup page, no nav entry (ruling 甲)'
 
         const navigation = await setupNavigation(protocol);
         // Control: the read reaches contributed entries.
-        expect(groupIds(navigation, 'group_apps')).toContain('nav_marketplace_browse');
+        expect(groupIds(navigation, 'group_apps_ai')).toContain('nav_marketplace_browse');
         expect(allNavIds(navigation)).not.toContain('nav_cloud_connection');
     });
 
@@ -226,7 +226,7 @@ describe('platform-managed runtime — no Setup page, no nav entry (ruling 甲)'
         expect(pages).toContain('control_settings');
         expect(pages).not.toContain('cloud_connection_settings');
         const navigation = await setupNavigation(protocol);
-        expect(groupIds(navigation, 'group_apps')).toContain('nav_marketplace_browse');
+        expect(groupIds(navigation, 'group_apps_ai')).toContain('nav_marketplace_browse');
         expect(allNavIds(navigation)).not.toContain('nav_cloud_connection');
     });
 
@@ -236,18 +236,18 @@ describe('platform-managed runtime — no Setup page, no nav entry (ruling 甲)'
         expect(lines.filter((l) => l.includes('platform-managed'))).toHaveLength(1);
     });
 
-    it('not managed: the page is served and the entry sits in group_integrations, not group_apps', async () => {
+    it('not managed: the page is served and the entry sits in group_integrations_dev, not group_apps_ai', async () => {
         const { protocol } = await composeRegistration(undefined);
         const pages = await servedPageNames(protocol);
         expect(pages).toContain('cloud_connection_settings');
 
         const navigation = await setupNavigation(protocol);
-        expect(groupIds(navigation, 'group_integrations')).toEqual(['nav_cloud_connection']);
+        expect(groupIds(navigation, 'group_integrations_dev')).toEqual(['nav_cloud_connection']);
         // Ruling 乙 (#25119): the entry carries the doors' rule on itself, as served.
-        const entry = (navigation.find((g) => g?.id === 'group_integrations')?.children as Bag[])
+        const entry = (navigation.find((g) => g?.id === 'group_integrations_dev')?.children as Bag[])
             .find((i) => i?.id === 'nav_cloud_connection');
         expect(entry?.requiredPermissions).toEqual(['manage_platform_settings']);
-        const apps = groupIds(navigation, 'group_apps');
+        const apps = groupIds(navigation, 'group_apps_ai');
         expect(apps).toContain('nav_marketplace_browse');
         expect(apps).not.toContain('nav_cloud_connection');
         // Exactly one entry by that id in the whole tree: moved, not copied.

@@ -123,8 +123,8 @@ export const DraftReviewLinksSchema = lazySchema(() => strictObject(
     history: 'Declared closed from its first day: an unrecognized key is refused, never dropped.',
   },
   {
-    changes: consolePath('The package\'s Changes drawer in Studio, where its drafts are reviewed and published (`studioChangesReviewLink`)'),
-    item: consolePath('The draft\'s own review in Studio (`studioItemReviewLink`)'),
+    changes: consolePath('The package\'s Changes drawer in App Studio, where its drafts are reviewed and published (`studioChangesReviewLink`)'),
+    item: consolePath('The draft\'s own review in App Studio (`studioItemReviewLink`)'),
   },
 ));
 

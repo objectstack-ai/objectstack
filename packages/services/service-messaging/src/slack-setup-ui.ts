@@ -29,13 +29,16 @@ import { SLACK_ADMIN_CAPABILITY } from './slack-link-routes.js';
 export const SLACK_SETUP_COMPONENT_REF = 'messaging:slack';
 
 /**
- * `priority` orders contributions within a group, lowest first. The group's
- * other contributors, read where they are declared: Webhooks / HTTP Deliveries
- * (`@objectstack/plugin-webhooks`) and Datasources
- * (`@objectstack/service-datasource`) at 100, Connector Credentials and
- * Connector Connections (`@objectstack/service-automation`) at 120, Cloud
- * Connection (`@objectstack/cloud-connection`) at 200 — so 140 sorts this
- * entry after the connector pages and before the cloud connection.
+ * `priority` orders contributions within a group, lowest first. The group is
+ * Integrations & Developer (`group_integrations_dev`), named directly (#39058,
+ * epic #39050 ruling D1). Its other contributors, read where they are
+ * declared: API Keys and OAuth Applications (`@objectstack/platform-objects`)
+ * at 100, Datasources (`@objectstack/service-datasource`) at 105, Cloud
+ * Connection (`@objectstack/cloud-connection`) at 110, Webhooks / HTTP
+ * Deliveries (`@objectstack/plugin-webhooks`) at 115, Connector Credentials
+ * and Connector Connections (`@objectstack/service-automation`) at 120, Public
+ * Forms (`@objectstack/platform-objects`) at 500 — so 140 sorts this entry
+ * after the connector pages and before Public Forms.
  */
 export const SLACK_SETUP_UI_BUNDLE = {
     id: 'com.objectstack.service-messaging.slack-ui',
@@ -48,7 +51,7 @@ export const SLACK_SETUP_UI_BUNDLE = {
     navigationContributions: [
         {
             app: 'setup',
-            group: 'group_integrations',
+            group: 'group_integrations_dev',
             priority: 140,
             items: [
                 {

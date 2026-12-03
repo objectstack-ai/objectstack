@@ -326,18 +326,24 @@ describe('FieldSchema', () => {
             const issue = result.error.issues.find((i) => i.path[0] === key);
             expect(issue?.code).toBe(code);
             // Message substance, not just a throw: the refusal names what a
-            // legal value looks like (int / >=0), so an AI author can fix it.
-            expect(issue?.message).toMatch(code === 'invalid_type' ? /expected int/ : />=0/);
+            // legal value looks like (int / >=0 for `scale`; a positive
+            // integer for `precision`, whose lower bound is 1 since #39173),
+            // so an AI author can fix it.
+            const legalShape = code === 'invalid_type' ? /expected int/ : key === 'precision' ? /positive integer/ : />=0/;
+            expect(issue?.message).toMatch(legalShape);
           }
         });
       }
 
-      it('every legal declaration still parses byte-identically (0, positive integers, absent)', () => {
+      it('every legal declaration still parses byte-identically (`scale: 0`, positive integers, absent)', () => {
+        // `precision: 0` left this list with #39173: a total digit count of 0
+        // admits only the value 0, so it is refused (pinned in the #39173
+        // describe at the end of this file).
         for (const legal of [
           { scale: 0 },
           { scale: 2 },
           { precision: 18, scale: 2 },
-          { precision: 0 },
+          { precision: 1 },
           {}, // neither declared — no new default appears
         ]) {
           const input = { name: 'amount', label: 'Amount', type: 'number' as const, ...legal };
@@ -3138,5 +3144,79 @@ describe('select option value: one character is enough', () => {
   it('no other identifier floor moved: the machine-name schemas still need two characters', () => {
     expect(issueAt(SystemIdentifierSchema.safeParse('a'), '')).toBe('too_small');
     expect(issueAt(SnakeCaseIdentifierSchema.safeParse('a'), '')).toBe('too_small');
+  });
+});
+
+/**
+ * #39173 — `precision` is the TOTAL digit count (the `p` of a DECIMAL(p, s)),
+ * enforced on writes as `max_precision`. `precision: 0` therefore admits only
+ * the value 0: measured once in an acceptance run, an in-app build agent saved
+ * `{ type: 'number', min: 0, precision: 0 }`, the draft save and the publish
+ * both answered clean, and 7 of 8 seed rows were then refused ("at most 0
+ * digits in total"). The author meant zero DECIMAL places, which is `scale`.
+ * The producer now refuses the one value that is never usable, with a sentence
+ * that names `scale`, so the save door and the publish (which both run this
+ * parse) refuse it loudly instead of every later write.
+ */
+describe('FieldSchema — `precision: 0` is refused at authoring, naming `scale` (#39173)', () => {
+  const PRECISION_TYPES = ['number', 'currency', 'percent', 'rating', 'slider'] as const;
+
+  const precisionIssue = (result: ReturnType<typeof FieldSchema.safeParse>) =>
+    result.success ? undefined : result.error.issues.find((i) => i.path.join('.') === 'precision');
+
+  it('refuses the measured body `{ type: number, min: 0, precision: 0 }` with a too_small issue at [precision] whose message names `scale`', () => {
+    const issue = precisionIssue(FieldSchema.safeParse({ name: 'employees', label: 'Employees', type: 'number', min: 0, precision: 0 }));
+    expect(issue?.code).toBe('too_small');
+    // The sentence is the author's prescription: it says what `precision`
+    // counts and sends decimal places to `scale`.
+    expect(issue?.message).toMatch(/total digit count/);
+    expect(issue?.message).toContain('`scale: 0`');
+  });
+
+  for (const type of PRECISION_TYPES) {
+    it(`refuses \`precision: 0\` on a \`${type}\` field`, () => {
+      expect(precisionIssue(FieldSchema.safeParse({ name: 'amount', label: 'Amount', type, precision: 0 }))?.code).toBe('too_small');
+    });
+  }
+
+  it('on a `currency` field the sentence sends the author to delete `precision`, since `scale` is refused there too', () => {
+    const issue = precisionIssue(FieldSchema.safeParse({ name: 'amount', label: 'Amount', type: 'currency', precision: 0 }));
+    expect(issue?.code).toBe('too_small');
+    expect(issue?.message).toContain('on a `currency` field they are the currency\'s own and `scale` is refused there, so delete `precision`');
+    // The prescription holds on that type: without `precision` the field parses.
+    expect(FieldSchema.safeParse({ name: 'amount', label: 'Amount', type: 'currency' }).success).toBe(true);
+    expect(FieldSchema.safeParse({ name: 'amount', label: 'Amount', type: 'currency', precision: 12 }).success).toBe(true);
+  });
+
+  it('the object parse (what the save door and the publish run) refuses it at fields.FIELD.precision', () => {
+    const result = ObjectSchema.safeParse({
+      name: 'hr_department',
+      label: 'Department',
+      fields: { employees: { type: 'number', label: 'Employees', min: 0, precision: 0 } },
+    });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      const issue = result.error.issues.find((i) => i.path.join('.') === 'fields.employees.precision');
+      expect(issue?.code).toBe('too_small');
+      expect(issue?.message).toContain('`scale: 0`');
+    }
+  });
+
+  it('an authored `precision >= 1` parses byte-identically to before; `scale: 0` alone stays the whole-number spelling', () => {
+    for (const legal of [
+      { precision: 1 },
+      { precision: 1, scale: 2 },
+      { precision: 18, scale: 2 },
+      { precision: 10, scale: 0 },
+      { scale: 0 },
+    ]) {
+      const input = { name: 'amount', label: 'Amount', type: 'number' as const, min: 0, ...legal };
+      const result = FieldSchema.safeParse(input);
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.precision).toBe((legal as { precision?: number }).precision);
+        expect(result.data.scale).toBe((legal as { scale?: number }).scale);
+      }
+    }
   });
 });

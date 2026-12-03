@@ -45,7 +45,7 @@ const result = FlowBuilderConfigSchema.parse(data);
 
 ## FlowBuilderConfig
 
-Studio Flow Builder configuration
+App Studio Flow Builder configuration
 
 ### Properties
 

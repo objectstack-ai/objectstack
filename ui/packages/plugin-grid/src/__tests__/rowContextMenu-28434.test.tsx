@@ -40,6 +40,7 @@ vi.mock('@object-ui/permissions', async (importOriginal) => {
 });
 
 import { ObjectGrid } from '../ObjectGrid';
+import { StagedActionLayoutProvider, type StagedActionLayouts } from '../stagedActionLayout';
 import { registerAllFields } from '@object-ui/fields';
 import { ActionProvider, RelatedRecordActionsProvider, SchemaRendererProvider } from '@object-ui/react';
 
@@ -75,6 +76,8 @@ function renderGrid(opts: {
   host?: boolean;
   /** The object's served `actionLayout` (objectstack#36494). */
   actionLayout?: unknown;
+  /** The host's staged arrangements, by object name (objectstack#36820); no provider when unset. */
+  staged?: StagedActionLayouts;
 } = {}) {
   const dataSource: any = {
     getObjectSchema: async (name: string) => ({
@@ -102,13 +105,14 @@ function renderGrid(opts: {
       onRowClick={opts.onRowClick}
     />
   );
-  return render(
+  const tree = (
     <ActionProvider>
       <SchemaRendererProvider dataSource={dataSource}>
         {opts.host === false ? grid : <RelatedRecordActionsProvider value={makeHost()}>{grid}</RelatedRecordActionsProvider>}
       </SchemaRendererProvider>
-    </ActionProvider>,
+    </ActionProvider>
   );
+  return render(opts.staged ? <StagedActionLayoutProvider value={opts.staged}>{tree}</StagedActionLayoutProvider> : tree);
 }
 
 /** The `<tr>` of the row showing `name`. */
@@ -447,6 +451,53 @@ describe('objectstack#36494 · both row menus follow the object\'s `actionLayout
       await settle();
       expect(customOf(await kebabItemIds('Acme'))).toEqual(today);
       expect(customOf(await contextItemIds('Acme'))).toEqual(['row-action-promote', ...today]);
+      cleanup();
+    }
+  });
+});
+
+describe('objectstack#36820 · both row menus preview an arrangement the host has staged', () => {
+  const ACTIONS = [
+    { name: 'promote', label: 'Promote', type: 'api', target: '/api/promote', locations: ['record_row'], variant: 'primary' },
+    { name: 'submit_review', label: 'Submit', type: 'api', target: '/api/submit', locations: ['record_row'] },
+    { name: 'archive', label: 'Archive', type: 'api', target: '/api/archive', locations: ['record_row'] },
+    { name: 'escalate', label: 'Escalate', type: 'api', target: '/api/escalate', locations: ['record_row'], variant: 'primary' },
+    { name: 'clone_row', label: 'Clone', type: 'api', target: '/api/clone', locations: ['record_row'] },
+  ];
+  const customOf = (ids: (string | null)[]) => ids.filter((id) => id?.startsWith('row-action-') && !id.startsWith('row-action-builtin-'));
+  /** The order the served arm (`clone_row` pinned) gives both menus. */
+  const SERVED = { record: { pinned: ['clone_row'] } };
+  const SERVED_KEBAB = ['row-action-clone_row', 'row-action-escalate', 'row-action-submit_review', 'row-action-archive'];
+  const TODAY_KEBAB = ['row-action-escalate', 'row-action-submit_review', 'row-action-archive', 'row-action-clone_row'];
+
+  it("a staged `record` arm leads both menus ahead of the served one, in the staged order", async () => {
+    renderGrid({
+      rowActionDefs: ACTIONS,
+      actionLayout: SERVED,
+      staged: new Map([[OBJECT, { record: { pinned: ['archive'], more: ['submit_review'] } }]]),
+    });
+    await settle();
+    expect(customOf(await kebabItemIds('Acme'))).toEqual([
+      'row-action-archive', 'row-action-submit_review', 'row-action-escalate', 'row-action-clone_row',
+    ]);
+    expect(customOf(await contextItemIds('Acme'))).toEqual([
+      'row-action-archive', 'row-action-submit_review', 'row-action-promote', 'row-action-escalate', 'row-action-clone_row',
+    ]);
+  });
+
+  it('a staged value with no `record` arm replaces the served arm whole: the menus list in their own order', async () => {
+    renderGrid({ rowActionDefs: ACTIONS, actionLayout: SERVED, staged: new Map([[OBJECT, {}]]) });
+    await settle();
+    expect(customOf(await kebabItemIds('Acme'))).toEqual(TODAY_KEBAB);
+    expect(customOf(await contextItemIds('Acme'))).toEqual(['row-action-promote', ...TODAY_KEBAB]);
+  });
+
+  it('control: no provider, an empty map (nothing staged, or the change dropped) or another object staged lists by the served arm', async () => {
+    for (const staged of [undefined, new Map(), new Map([['contact', { record: { pinned: ['archive'] } }]])]) {
+      renderGrid({ rowActionDefs: ACTIONS, actionLayout: SERVED, staged });
+      await settle();
+      expect(customOf(await kebabItemIds('Acme'))).toEqual(SERVED_KEBAB);
+      expect(customOf(await contextItemIds('Acme'))).toEqual(['row-action-clone_row', 'row-action-promote', ...SERVED_KEBAB.slice(1)]);
       cleanup();
     }
   });

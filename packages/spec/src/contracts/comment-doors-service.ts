@@ -16,6 +16,11 @@
  *    can read;
  *  - `DELETE /api/v1/comments/:id` — remove a comment you wrote.
  *
+ * The same slot also serves the comment threads read,
+ * `POST /api/v1/comments/threads/query` (the threads on the records a list
+ * filter selects, read as the caller), which the plugin mounts beside the
+ * doors.
+ *
  * A self-hosted kernel serves them from the plugin's own mount on the
  * kernel's `http.server`. A hosted tenant kernel owns no socket and so has no
  * `http.server`, and the runtime dispatcher reaches it instead (#36469; the
@@ -34,10 +39,10 @@
  */
 export interface ICommentDoorsService {
   /**
-   * **The three comment doors, served transport-neutrally.** One member for
-   * the three routes, because they are one family with one caller rule: the
-   * member matches the request's method and path against the three routes
-   * and runs the door that owns it.
+   * **The three comment doors and the comment threads read, served
+   * transport-neutrally.** One member for the four routes, because they are
+   * one family with one caller rule: the member matches the request's method
+   * and path against the four routes and runs the one that owns it.
    *
    * What it serves, exactly as the plugin's self-hosted mount serves it (one
    * body, two faces):
@@ -48,8 +53,11 @@ export interface ICommentDoorsService {
    *  - Every refusal and answer is the door's own, in the
    *    `{ success, data | error: { code, message } }` envelope: the unreact
    *    door and the own-comment delete door answer `{ id, deleted: true }`,
-   *    the resolution door `{ id, is_resolved, resolved_by, resolved_at }`.
-   *  - A request whose method and path match none of the three routes answers
+   *    the resolution door `{ id, is_resolved, resolved_by, resolved_at }`,
+   *    the threads read `CommentThreadsQueryResponse`
+   *    (`@objectstack/spec/api`), its body refused as strictly as the mount
+   *    refuses it.
+   *  - A request whose method and path match none of the four routes answers
    *    `404 ENDPOINT_NOT_FOUND`; the dispatcher never forwards one.
    *
    * **Transport-neutral, deliberately.** A web-standard `Request` goes in and
@@ -62,7 +70,7 @@ export interface ICommentDoorsService {
    * place.
    *
    * **Its one caller** is the runtime `HttpDispatcher`'s `/comments` domain,
-   * which claims exactly the three method and path shapes and forwards the
+   * which claims exactly the four method and path shapes and forwards the
    * request with its body unread. The paths are not on the ADR-0069
    * auth-gate allow-list and the project-membership gate does not skip them,
    * so on that shape the dispatcher door is stricter than the self-hosted
@@ -77,7 +85,8 @@ export interface ICommentDoorsService {
    *
    * @param request - The forwarded request: the caller's credentials are in
    *   its headers, the comment or reaction id in its path, and the
-   *   resolution door's `{ "resolved": boolean }` in its JSON body
+   *   resolution door's `{ "resolved": boolean }` or the threads read's query
+   *   in its JSON body
    * @returns The door's JSON answer
    */
   handleCommentDoor?(request: Request): Promise<Response>;

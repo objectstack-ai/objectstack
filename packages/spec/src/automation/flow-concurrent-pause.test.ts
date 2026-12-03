@@ -590,3 +590,111 @@ describe('controls: the branch that parks is the last one taken, or the only one
     ).map((r) => r.path)).toEqual([['edges', 1]]);
   });
 });
+
+/**
+ * [#38876] The predicate-parameterised form, one traversal model for two
+ * callers: the flow parse hands the always-pausing types, and the engine's
+ * arming gate a predicate that also counts a `subflow` / `map` whose child it
+ * holds can suspend (maintainer ruling 「38876 选 A」, record 7336647907). The
+ * parse's verdicts do not move: every case above still runs through
+ * `FlowSchema`, and the list form equals the predicate that reads the same
+ * types over every shape here.
+ */
+describe('the pause readings judge a type list or a node predicate over one traversal (#38876)', () => {
+  const X1: FlowNode = step('x1');
+  const sub = (id: string, flowName = 'child'): FlowNode => ({ id, type: 'subflow', label: id, config: { flowName } });
+  const suspendingChild = new Set(['child']);
+  /** The engine's population: an always-pausing type, or a `subflow` whose child (by name here) can suspend. */
+  const withCalls = (node: { type: string; config?: unknown }): boolean =>
+    FLOW_PAUSE_CAPABLE_NODE_TYPES.includes(node.type)
+    || (node.type === 'subflow' && suspendingChild.has(String((node.config as { flowName?: unknown } | undefined)?.flowName)));
+  const sameTypes = (node: { type: string }): boolean => FLOW_PAUSE_CAPABLE_NODE_TYPES.includes(node.type);
+
+  const SHAPES: Flow[] = [
+    flowOf([approval('a_review'), approval('b_review')], [['start', 'a_review'], ['start', 'b_review']]),
+    flowOf([approval('a_review'), wait('hold'), step('s1')], [['start', 's1'], ['s1', 'a_review'], ['start', 'hold']]),
+    flowOf([{ id: 'route', type: 'decision', label: 'Route', config: { conditions: [{ label: 'a', expression: 'x == 1' }] } }, approval('a_review'), screen('ask')], [
+      ['start', 'route'], ['route', 'a_review', { label: 'a' }], ['route', 'ask', { label: 'b' }],
+    ]),
+    flowOf([X1, approval('a_review'), step('s1')], [['start', 'x1'], ['x1', 'a_review', { condition: 'true' }], ['x1', 's1', { condition: 'true' }]]),
+    flowOf([X1, approval('a_review'), step('s1')], [['start', 'x1'], ['x1', 'a_review', { isDefault: true }], ['x1', 's1']]),
+    flowOf([X1, approval('a_review'), step('s1')], [['start', 'x1'], ['x1', 's1', { condition: 'true' }], ['x1', 'a_review', { condition: 'true' }]]),
+    flowOf([approval('a_review'), sub('sub'), end('ok')], [['start', 'a_review'], ['start', 'sub'], ['a_review', 'ok', { label: 'approve' }]]),
+  ];
+
+  it('a type list and the predicate reading the same types give the same refusals, shape by shape', () => {
+    for (const flow of SHAPES) {
+      expect(concurrentPauseRefusals(flow, sameTypes)).toEqual(concurrentPauseRefusals(flow, FLOW_PAUSE_CAPABLE_NODE_TYPES));
+      expect(sequentialPauseRefusals(flow, sameTypes)).toEqual(sequentialPauseRefusals(flow, FLOW_PAUSE_CAPABLE_NODE_TYPES));
+    }
+    // Not vacuous: the shapes hold refusals of both readings under the list.
+    expect(SHAPES.flatMap((f) => concurrentPauseRefusals(f, FLOW_PAUSE_CAPABLE_NODE_TYPES)).length).toBeGreaterThan(0);
+    expect(SHAPES.flatMap((f) => sequentialPauseRefusals(f, FLOW_PAUSE_CAPABLE_NODE_TYPES)).length).toBeGreaterThan(0);
+  });
+
+  it('a refusal says structurally what its message says: the node, each pausing branch and what it reaches', () => {
+    const [refusal] = concurrentPauseRefusals(SHAPES[0], FLOW_PAUSE_CAPABLE_NODE_TYPES);
+    expect(refusal).toMatchObject({
+      shape: 'concurrent',
+      nodeId: 'start',
+      path: ['edges', 1],
+      branches: [
+        { edge: { id: 'e0', source: 'start', target: 'a_review' }, pauses: [{ id: 'a_review', type: 'approval' }] },
+        { edge: { id: 'e1', source: 'start', target: 'b_review' }, pauses: [{ id: 'b_review', type: 'approval' }] },
+      ],
+    });
+    // A `decision` with conditions and no fallback edge is its own group: its fix keeps the routing.
+    const [unclaimed] = concurrentPauseRefusals(SHAPES[2], FLOW_PAUSE_CAPABLE_NODE_TYPES);
+    expect(unclaimed).toMatchObject({ shape: 'decision_without_fallback', nodeId: 'route' });
+    expect(unclaimed.message).toContain('declares `config.conditions` but no fallback edge');
+    const withFallback = flowOf([{ id: 'route', type: 'decision', label: 'Route', config: { conditions: [{ label: 'a', expression: 'x == 1' }] } }, approval('a_review'), screen('ask')], [
+      ['start', 'route'], ['route', 'a_review', { label: 'a' }], ['route', 'ask', { label: 'b', isDefault: true }],
+    ]);
+    expect(concurrentPauseRefusals(withFallback, FLOW_PAUSE_CAPABLE_NODE_TYPES)).toEqual([]);
+    const [dropped] = sequentialPauseRefusals(SHAPES[3], FLOW_PAUSE_CAPABLE_NODE_TYPES);
+    expect(dropped).toMatchObject({
+      shape: 'sequential',
+      nodeId: 'x1',
+      branches: [{ edge: { id: 'e1', source: 'x1', target: 'a_review' }, pauses: [{ id: 'a_review' }] }],
+      untaken: [{ id: 'e2', source: 'x1', target: 's1' }],
+    });
+  });
+
+  it('a predicate that counts a `subflow` whose child suspends refuses the fan-out the parse accepts', () => {
+    const flow = flowOf([approval('a_review'), sub('sub'), end('ok'), end('ok2')], [
+      ['start', 'a_review'], ['start', 'sub'], ['a_review', 'ok', { label: 'approve' }], ['sub', 'ok2'],
+    ]);
+    expect(parses(flow)).toBe(true);
+    expect(concurrentPauseRefusals(flow, FLOW_PAUSE_CAPABLE_NODE_TYPES)).toEqual([]);
+    const refusals = concurrentPauseRefusals(flow, withCalls);
+    expect(refusals).toHaveLength(1);
+    expect(refusals[0]).toMatchObject({ shape: 'concurrent', nodeId: 'start', path: ['edges', 1] });
+    expect(refusals[0].branches.map((b) => b.pauses.map((p) => p.id))).toEqual([['a_review'], ['sub']]);
+    // The predicate is handed the node with its `config`, so it can read the child it names.
+    expect(concurrentPauseRefusals(
+      flowOf([approval('a_review'), sub('sub', 'plain'), end('ok')], [['start', 'a_review'], ['start', 'sub'], ['a_review', 'ok', { label: 'approve' }]]),
+      withCalls,
+    )).toEqual([]);
+  });
+
+  it('and the sequential twin: an earlier conditioned or `isDefault` branch into such a call, naming the edges it leaves', () => {
+    const conditioned = flowOf([X1, sub('sub'), step('s1'), end('ok')], [
+      ['start', 'x1'], ['x1', 'sub', { condition: 'true' }], ['x1', 's1', { condition: 'true' }], ['sub', 'ok'],
+    ]);
+    const byDefault = flowOf([X1, sub('sub'), step('s1')], [['start', 'x1'], ['x1', 'sub', { isDefault: true }], ['x1', 's1']]);
+    for (const flow of [conditioned, byDefault]) {
+      expect(parses(flow)).toBe(true);
+      expect(sequentialPauseRefusals(flow, FLOW_PAUSE_CAPABLE_NODE_TYPES)).toEqual([]);
+      const [refusal, ...rest] = sequentialPauseRefusals(flow, withCalls);
+      expect(rest).toEqual([]);
+      expect(refusal).toMatchObject({
+        shape: 'sequential', nodeId: 'x1', branches: [{ pauses: [{ id: 'sub', type: 'subflow' }] }], untaken: [{ target: 's1' }],
+      });
+    }
+    // CONTROL: the call's branch is the last one taken.
+    expect(sequentialPauseRefusals(
+      flowOf([X1, sub('sub'), step('s1')], [['start', 'x1'], ['x1', 's1', { condition: 'true' }], ['x1', 'sub', { condition: 'true' }]]),
+      withCalls,
+    )).toEqual([]);
+  });
+});
