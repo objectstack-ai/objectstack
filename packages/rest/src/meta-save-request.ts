@@ -148,7 +148,7 @@ export function metaSaveRequestOptions(http: MetaSaveRequestHttp): MetaSaveReque
                 ok: false,
                 message: '?surface=copilot is not accepted over HTTP: it marks a write as the AI copilot\'s, '
                     + 'which only an AI tool calling the save in-process may state. Send ?surface=studio for a '
-                    + 'person editing in Studio, ?surface=api for any other caller, or omit it (recorded as api).',
+                    + 'person editing in App Studio, ?surface=api for any other caller, or omit it (recorded as api).',
             };
         }
         // [#27176] `mcp` is the MCP build door's, stated in-process once it
@@ -158,7 +158,7 @@ export function metaSaveRequestOptions(http: MetaSaveRequestHttp): MetaSaveReque
                 ok: false,
                 message: '?surface=mcp is not accepted over HTTP: it marks a write as an MCP agent\'s, which only '
                     + 'the MCP build door states in-process, after verifying the client\'s token. Send '
-                    + '?surface=studio for a person editing in Studio, ?surface=api for any other caller, or omit '
+                    + '?surface=studio for a person editing in App Studio, ?surface=api for any other caller, or omit '
                     + 'it (recorded as api).',
             };
         }
@@ -166,7 +166,7 @@ export function metaSaveRequestOptions(http: MetaSaveRequestHttp): MetaSaveReque
             return {
                 ok: false,
                 message: `?surface= takes studio or api, exactly; got ${JSON.stringify(surface)}. `
-                    + 'Omit it for a save that is not made in Studio (recorded as api).',
+                    + 'Omit it for a save that is not made in App Studio (recorded as api).',
             };
         }
     }
