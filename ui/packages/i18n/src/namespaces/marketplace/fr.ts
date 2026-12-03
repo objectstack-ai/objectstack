@@ -184,6 +184,8 @@ const fr = {
         refusedListed: "Le plan de contrôle demande de confirmer les modifications listées ci-dessous avant cette mise à jour. Examinez-les, puis confirmez à nouveau.",
         refusedReading: "Le plan de contrôle demande de confirmer des modifications de champs qui contiennent déjà des données. Lecture de ces modifications…",
         refusedUnreadable: "Le plan de contrôle demande de confirmer des modifications de champs qui contiennent déjà des données, mais ces modifications n'ont pas pu être lues ici : cette mise à jour ne peut donc pas être confirmée depuis cette boîte de dialogue.",
+        refusedListedLocal: "Ce runtime demande de confirmer les modifications listées ci-dessous avant cette installation. Vérifiez-les, puis confirmez à nouveau.",
+        refusedUnreadableLocal: "Ce runtime demande de confirmer des modifications de champs qui contiennent déjà des données, mais sa réponse ne les énumère pas : cette installation ne peut donc pas être confirmée depuis la console.",
         undescribed: "Une modification que le plan de contrôle n'a pas décrite.",
       },
       targetNamespace: {

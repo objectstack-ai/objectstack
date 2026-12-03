@@ -179,6 +179,8 @@ const de = {
         refusedListed: "Die Control Plane verlangt, die unten aufgeführten Änderungen vor diesem Update zu bestätigen. Prüfen Sie sie und bestätigen Sie erneut.",
         refusedReading: "Die Control Plane verlangt eine Bestätigung von Änderungen an Feldern, die bereits Daten enthalten. Die Änderungen werden gelesen…",
         refusedUnreadable: "Die Control Plane verlangt eine Bestätigung von Änderungen an Feldern, die bereits Daten enthalten, aber diese Änderungen konnten hier nicht gelesen werden. Das Update kann daher in diesem Dialog nicht bestätigt werden.",
+        refusedListedLocal: "Diese Laufzeit verlangt, die unten aufgeführten Änderungen vor dieser Installation zu bestätigen. Prüfen Sie sie und bestätigen Sie erneut.",
+        refusedUnreadableLocal: "Diese Laufzeit verlangt eine Bestätigung von Änderungen an Feldern, die bereits Daten enthalten, aber ihre Antwort listet diese Änderungen nicht auf. Die Installation kann daher nicht in der Konsole bestätigt werden.",
         undescribed: "Eine Änderung, die die Control Plane nicht beschrieben hat.",
       },
       targetNamespace: {

@@ -31,6 +31,7 @@ import {
   type ConversionNotice,
 } from '@objectstack/spec';
 import { applyArtifactForwardConversions } from './artifact-forward-conversion.js';
+import { SUPERSEDED_AT_THIS_DOOR, afterRetiringEntries, derivedRetiringIds } from './artifact-forward-conversion.test-support.js';
 
 const SUBJECT = 'dashboard-refresh-interval-to-refresh-interval-seconds';
 
@@ -40,60 +41,6 @@ const DOOR_DEFAULT_FLIPS: readonly string[] = [
   'flow-decision-mode-inclusive-explicit',
   'permission-view-all-fields-beside-record-bypass',
 ];
-
-/**
- * [ADR-0159 D7, ADR-0049] Released step-18 fixtures whose surface a LATER
- * major's retired entry rewrites or deletes, where this door replays that entry in the same window: its
- * `retiredAfter` is at or above the artifact's floor, so the per-entry half
- * opens it beside the step. The fixture is a released major's and is never
- * edited. The rule is the one `packages/spec`'s `conversions.test.ts` states
- * for the whole table (`SUPERSEDED_FIXTURES`): the expected result is the
- * retiring entries applied, in the order listed, to the fixture's `after`,
- * and every notice beyond the fixture's own is one of theirs, at the site
- * they report. Each of these authors its form in `views[]`, which the
- * major-19 form move, replayed at this door, moves to `forms[]`; one also
- * carries the form's `subforms` list, which `form-view-subforms-removed`
- * (protocol 19) deletes from the moved form. The order is the registry's.
- */
-const SUPERSEDED_AT_THIS_DOOR: Readonly<Record<string, readonly string[]>> = {
-  'form-view-option-default-removed': ['view-forms-to-form-items'],
-  'view-item-owner-hidden-removed': ['view-forms-to-form-items'],
-  'view-overlay-owner-hidden-removed': ['view-forms-to-form-items'],
-  'form-layout-inline-grid-to-vertical': ['view-forms-to-form-items'],
-  'view-list-tabs-removed': ['view-forms-to-form-items'],
-  'form-view-subform-columns-canonicalized': ['view-forms-to-form-items', 'form-view-subforms-removed'],
-  'form-field-public-picker-removed': ['view-forms-to-form-items'],
-  'view-list-filterable-fields-removed': ['view-forms-to-form-items'],
-  'form-view-presentation-types-removed': ['view-forms-to-form-items'],
-  'form-view-buttons-reset-removed': ['view-forms-to-form-items'],
-  'form-view-drawer-keys-removed': ['view-forms-to-form-items'],
-};
-
-/**
- * A fixture's `after` as this door leaves it: its retiring entries applied in
- * the order listed, and the site each one reports (`ID at PATH`, the path
- * relative to the fixture). Every listed entry must be a registered,
- * load-retired entry of a later major that changes what it is handed; one that
- * stopped firing means its row above is stale and must go. An entry with no
- * row comes back as given, with no site.
- */
-function afterRetiringEntries(
-  entry: { id: string; toMajor: number },
-  after: Record<string, unknown>,
-): { stack: Record<string, unknown>; sites: string[] } {
-  const sites: string[] = [];
-  let stack = after;
-  for (const id of SUPERSEDED_AT_THIS_DOOR[entry.id] ?? []) {
-    const retiring = ALL_CONVERSIONS.find((c) => c.id === id);
-    expect(retiring, `${id} must be registered`).toBeDefined();
-    expect(retiring!.retiredFromLoadPath, `${id} must be retired from the load path, or this door never opens it`).toBe(true);
-    expect(retiring!.toMajor, `${id}: a superseding entry comes from a LATER major`).toBeGreaterThan(entry.toMajor);
-    const reported = sites.length;
-    stack = retiring!.apply(stack, (detail) => { sites.push(`${id} at ${detail.path}`); });
-    expect(sites.length, `${id} must change what it is handed of this fixture's \`after\``).toBeGreaterThan(reported);
-  }
-  return { stack, sites };
-}
 
 const versionTriple = (v: string): [number, number, number] =>
   v.split(/[.-]/).slice(0, 3).map((n) => Number.parseInt(n, 10)) as [number, number, number];
@@ -409,6 +356,12 @@ describe('[#23027] the conversion reaches every package body — ADR-0130 D4 opt
 
     it('every superseded fixture names a retired step-18 entry, so no row outlives its fixture', () => {
       for (const id of Object.keys(SUPERSEDED_AT_THIS_DOOR)) expect(STEP_18.map((c) => c.id), id).toContain(id);
+    });
+
+    // The row agrees with the registry, and so with `packages/spec`'s
+    // `SUPERSEDED_FIXTURES`, which is held to the same derivation.
+    it('every step-18 fixture\'s row lists exactly the later entries that change its `after`', () => {
+      for (const entry of STEP_18) expect(SUPERSEDED_AT_THIS_DOOR[entry.id] ?? [], entry.id).toEqual(derivedRetiringIds(entry));
     });
   });
 });

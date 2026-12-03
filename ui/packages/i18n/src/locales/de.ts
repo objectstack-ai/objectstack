@@ -4058,6 +4058,7 @@ const de = {
     accountMenu: 'Kontomenü',
     profile: "Profil",
     connectAiAssistant: "KI-Assistenten verbinden",
+    setup: "Systemeinstellungen",
     logout: "Abmelden",
     preferences: "Einstellungen",
     theme: "Design",

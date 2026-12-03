@@ -31,7 +31,13 @@
 //   - a `controlled_by_parent` detail is not floored on its own: an external
 //     reads the lines of a master shared to it, and no other master's lines;
 //   - list-teams and get-full-organization's teams answer an external the
-//     teams it sits on; list-invitations answers it its own invitations.
+//     teams it sits on;
+//   - list-invitations refuses an external (better-auth 1.7.29: only a role
+//     holding `invitation:create` may list an organization's invitations,
+//     because a pending invitation id is a join link), and
+//     get-full-organization answers it no invitations. An external never sees
+//     another person's invitation. Its own received invitations stay on
+//     list-user-invitations, which is pinned below.
 //
 // [#25549] A share to an external on a `public_read_write` object:
 //
@@ -266,11 +272,14 @@ describe('[#25233] an external organization member reads its own identity rows a
         describe: (o) => `invoices ${o.invoices.status}/${o.invoices.ids.length}; lines ${o.lines.status}/${o.lines.ids.length}`,
       }),
       armedWhen({
-        control: 'the ordinary member is answered both teams and both invitations',
+        // Since better-auth 1.7.29 only a role holding `invitation:create`
+        // may list invitations, so the invitation half is measured as the
+        // owner: the door answers a caller who may read it every invitation.
+        control: 'the ordinary member is answered both teams, and the owner both invitations',
         disarmedBy: 'a door that answered nobody would let the external narrowing below pass for free',
         observe: async () => ({
           teams: (await auth('member', `list-teams?organizationId=${orgId}`)).body,
-          invitations: (await auth('member', `list-invitations?organizationId=${orgId}`)).body,
+          invitations: (await auth('owner', `list-invitations?organizationId=${orgId}`)).body,
         }),
         armed: (o) =>
           Array.isArray(o.teams) && [team.onA, team.other].every((id) => o.teams.some((t: any) => t.id === id)) &&
@@ -363,11 +372,26 @@ describe('[#25233] an external organization member reads its own identity rows a
     expect((await auth('supplierB', `list-teams?organizationId=${orgId}`)).body).toEqual([]);
   });
 
-  it('stage 2: list-invitations answers an external its own invitations only', async () => {
-    const mine = await auth('supplierA', `list-invitations?organizationId=${orgId}`);
-    expect(mine.status).toBe(200);
-    expect(mine.body.map((i: any) => i.email)).toEqual([`suppliera@${DOMAIN}`]);
-    expect((await auth('supplierB', `list-invitations?organizationId=${orgId}`)).body).toEqual([]);
+  it('stage 2: list-invitations refuses an external 403 YOU_ARE_NOT_ALLOWED_TO_LIST_INVITATIONS, and get-full-organization answers it no invitations', async () => {
+    for (const who of ['supplierA', 'supplierB']) {
+      const res = await auth(who, `list-invitations?organizationId=${orgId}`);
+      expect(res.status, `${who}: ${JSON.stringify(res.body)}`).toBe(403);
+      expect(res.body.code ?? res.body.error?.code, who).toBe('YOU_ARE_NOT_ALLOWED_TO_LIST_INVITATIONS');
+    }
+    // supplierA holds an invitation addressed to it, and still reads none here.
+    const full = await auth('supplierA', `get-full-organization?organizationId=${orgId}`);
+    expect(full.status).toBe(200);
+    expect(full.body.invitations ?? []).toEqual([]);
+  });
+
+  it('stage 2: list-user-invitations answers an external its own received invitations, and no one else\'s', async () => {
+    // The vendor answers this door only for a verified address.
+    await ql.update('sys_user', { id: uid.supplierA, email_verified: true }, { context: SYS });
+    const res = await stack.apiAs(token.supplierA, 'GET', '/auth/organization/list-user-invitations');
+    const body = await res.json();
+    expect(res.status, JSON.stringify(body)).toBe(200);
+    const inOrg = (body as any[]).filter((i) => String(i.organizationId) === orgId);
+    expect(inOrg.map((i) => i.email)).toEqual([`suppliera@${DOMAIN}`]);
   });
 
   it('[#25549] the owner shares one public_read_write invoice with an external, who then reads it and no other', async () => {

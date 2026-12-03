@@ -4,7 +4,7 @@
  * [objectstack-ai/cloud#3606, ruling A] An MCP access token is revoked through
  * the OAuth consent it was minted under (`mcp-token-revocation.ts`).
  *
- * Every reading is taken off a REAL `AuthManager` — the installed
+ * Every reading is taken off a REAL `AuthManager` — the then-installed
  * `@better-auth/oauth-provider` 1.7.12 with this package's own options — on a
  * real `ObjectQL` over `@objectstack/driver-sql` + better-sqlite3, driven
  * through `handleRequest`, the seam the revoke answer lives on: DCR → sign-up

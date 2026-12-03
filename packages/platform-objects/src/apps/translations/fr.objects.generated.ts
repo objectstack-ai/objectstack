@@ -3368,7 +3368,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       label: {
         label: "Libellé",
-        help: "Nom lisible affiché dans Studio"
+        help: "Nom lisible affiché dans App Studio"
       },
       category: {
         label: "Catégorie",
@@ -3421,7 +3421,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       managed_by: {
         label: "Géré par",
-        help: "Provenance de l’enregistrement : platform = intégré au framework / package = déclaré par une application ou un package (amorcé au démarrage à partir des métadonnées email_template déclarées) / admin = créé dans Studio.",
+        help: "Provenance de l’enregistrement : platform = intégré au framework / package = déclaré par une application ou un package (amorcé au démarrage à partir des métadonnées email_template déclarées) / admin = créé dans App Studio.",
         options: {
           platform: "plateforme",
           package: "package",

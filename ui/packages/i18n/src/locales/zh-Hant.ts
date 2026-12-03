@@ -4401,6 +4401,7 @@ const zhHant = {
     accountMenu: '賬戶選單',
     profile: '個人資料',
     connectAiAssistant: '連線 AI 助手',
+    setup: '系統設定',
     logout: '退出登入',
     preferences: '偏好設定',
     theme: '主題',

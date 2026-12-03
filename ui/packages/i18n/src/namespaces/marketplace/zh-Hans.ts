@@ -146,6 +146,8 @@ const zh = {
           refusedListed: '控制面要求先确认下方列出的变更才能更新。请查看后再次确认。',
           refusedReading: '控制面要求确认对已有数据字段的变更，正在读取这些变更…',
           refusedUnreadable: '控制面要求确认对已有数据字段的变更，但此处无法读取这些变更，因此无法在本对话框中确认此更新。',
+          refusedListedLocal: '本运行时要求在安装前确认下列变更。请逐项查看后再次确认。',
+          refusedUnreadableLocal: '本运行时要求确认对已有数据字段的变更，但其答复未列出这些变更，因此无法在控制台中确认此次安装。',
           undescribed: '控制面未描述的一项变更。',
         },
         targetNamespace: {

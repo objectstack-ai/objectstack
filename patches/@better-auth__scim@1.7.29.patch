@@ -16,10 +16,10 @@ The regression pin packages/plugins/plugin-auth/src/scim-name-recompose.test.ts
 stays.
 
 diff --git a/dist/index.mjs b/dist/index.mjs
-index 725b7ad56a19d2b4b9a3a5e9a79b9f665972a22e..f74ef80f51d8a7945872e6ebd151fa0da5de0c3c 100644
+index b7d3531180ff4d45fe5f6e66e584ed6b36a8cfe3..cd12b5bb9168c5d3491d23553e14d3cace84c56d 100644
 --- a/dist/index.mjs
 +++ b/dist/index.mjs
-@@ -6001,7 +6001,10 @@ function composeName(state) {
+@@ -6024,7 +6024,10 @@ function composeName(state) {
  	return [state.givenName, state.familyName].filter(Boolean).join(" ");
  }
  function setNamePart(state, attribute, value) {

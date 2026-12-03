@@ -17,6 +17,10 @@
  * only gives it a place, so the shell names no product feature here
  * (ADR-0060).
  *
+ * The one platform door the menu draws itself is 「Setup」 (objectstack#39062):
+ * a member who holds `setup.access` reaches the Setup app from here as well as
+ * from the app switcher. Who lands where at sign-in is not this menu's rule.
+ *
  * @module
  */
 
@@ -39,9 +43,10 @@ import {
   SidebarMenuButton,
   cn,
 } from '@object-ui/components';
-import { LogOut, Plus, Bot, User, Building2, ChevronsUpDown } from 'lucide-react';
+import { LogOut, Plus, Bot, User, Building2, ChevronsUpDown, Settings } from 'lucide-react';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useAuth, getUserInitials } from '@object-ui/auth';
+import { usePermissions } from '@object-ui/permissions';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import { useServedAppLabel } from '../hooks/useServedAppLabel.js';
 import { appAddressSegment } from '../utils/appRoute.js';
@@ -51,6 +56,7 @@ import { orgMenuEntries, useOrgMenuPosture } from '../hooks/useOrgMenuPosture.js
 import { postureHasOrgWall } from '../hooks/useTenancyPosture.js';
 import { getPlatformStage, getProductName } from '../runtime-config.js';
 import { confirmUnsavedLeave } from '../chrome/unsavedEdits.js';
+import { holdsSetupAccess } from '../views/setup/accessDirectoryRef.js';
 import { ModeToggle } from './ModeToggle.js';
 import { WorkspaceSwitcherMenu } from './WorkspaceSwitcher.js';
 import { LocaleSwitcher } from './LocaleSwitcher.js';
@@ -109,6 +115,10 @@ export function AccountMenu({ trigger }: AccountMenuProps) {
   // the page (`@objectstack/mcp` contributes the entry exactly when it
   // registers the page), so a deployment with MCP off shows no dead item.
   const connectAssistantHref = connectAssistantPath(metadataApps);
+  // Setup (objectstack#39062): drawn for a member whose capability set holds
+  // `setup.access`, the Setup app's entry capability, read from the same
+  // source as every other Setup gate in the shell. No answer holds nothing.
+  const setupAccess = holdsSetupAccess(usePermissions().systemPermissions);
   // The platform stage rides here once the desktop has no top bar to carry it.
   const stage = getPlatformStage();
   const showsStage = trigger === 'sidebar' && (stage === 'preview' || stage === 'beta');
@@ -218,6 +228,16 @@ export function AccountMenu({ trigger }: AccountMenuProps) {
             </DropdownMenuItem>
           )}
           {hostEntries?.()}
+          {setupAccess && (
+            <DropdownMenuItem
+              onClick={() => leaveTo('/apps/setup')}
+              className="cursor-pointer"
+              data-testid="account-menu-setup"
+            >
+              <Settings className="mr-2 h-4 w-4" />
+              {t('user.setup', { defaultValue: 'Setup' })}
+            </DropdownMenuItem>
+          )}
           {/*
            * Organization entries, by deployment posture (`orgMenuEntries`,
            * objectstack-ai/objectstack#34591, ruling 6937513776).

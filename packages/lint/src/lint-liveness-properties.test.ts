@@ -344,10 +344,10 @@ describe('lintLivenessProperties', () => {
   // form's own child tables: a record's New and Edit forms take them from the
   // object's field groups, so the strict parse takes the key over at the
   // `forms:` door, with a prescription naming `relatedList`. The tombstone's
-  // ledger row stays `dead`, and it is in the set this rule warns from. The
-  // stack walk registers no `forms` collection (`TYPE_COLLECTIONS`), so the
-  // verdict is read off that set, and a form without the key lints clean.
-  it('a form authoring `subforms` is refused at parse, the prescription naming `relatedList`; its ledger row is in the warned set', () => {
+  // ledger row stays `dead`, and it is in the set this rule warns from. Since
+  // `form` joined `TYPE_COLLECTIONS`, handed an unparsed stack the rule grades
+  // the key dead on the form itself, and a form without the key lints clean.
+  it('a form authoring `subforms` is refused at parse, the prescription naming `relatedList`; handed unparsed, the rule grades it dead', () => {
     const form = {
       name: 'task.intake',
       object: 'task',
@@ -361,9 +361,63 @@ describe('lintLivenessProperties', () => {
     expect(authorWarnedProperties('form').has('subforms')).toBe(true);
     // Control on the same ledger: a live sibling key is not in the set.
     expect(authorWarnedProperties('form').has('sections')).toBe(false);
+    const unparsed = lintLivenessProperties({ forms: [form] });
+    expect(ruleOf(unparsed, 'subforms')).toBe(LIVENESS_DEAD_PROPERTY);
+    expect(unparsed.find((f) => f.message.includes('`subforms`'))?.where).toBe("form 'task.intake'");
     const { subforms: _retired, ...withoutTheKey } = form;
     expect(FormSchema.safeParse(withoutTheKey).success).toBe(true);
     expect(lintLivenessProperties({ forms: [withoutTheKey] })).toEqual([]);
+  });
+
+  // The `form` ledger was governed and walked by nobody: `forms` was missing
+  // from `TYPE_COLLECTIONS`, so every warned row in `form.json` warned no
+  // author. A form item's ledger props are its TOP-LEVEL keys (a form view's
+  // body is spread at the item's top level, no `config` wrapper), so the flat
+  // walk is the shape. Both halves are pinned against the shipped ledger: every
+  // warned row draws its finding on an unparsed form, and a parsed form draws
+  // none — the resolved state a listed type with only tombstoned rows sits in.
+  describe('stack `forms` is walked against the form ledger', () => {
+    const formItem = (extra: Record<string, unknown> = {}) => ({
+      name: 'task.intake',
+      object: 'task',
+      label: 'Task intake',
+      type: 'simple',
+      sections: [{ fields: ['title'] }],
+      ...extra,
+    });
+    const warned = [...authorWarnedProperties('form')];
+    // A value the walk counts as authored for any row shape (booleans only when true).
+    const authoredValue = (path: string) => (path === 'splitResizable' ? true : path === 'subforms' ? [{ childObject: 'task_line' }] : 'x');
+
+    it('the form ledger warns on top-level keys only — the flat walk reads them where they live', () => {
+      // Anti-vacuity: the walk has warned rows to read today.
+      expect(warned.length).toBeGreaterThan(0);
+      expect(warned.filter((path) => path.includes('.'))).toEqual([]);
+    });
+
+    it.each(warned)('grades `%s` on an unparsed form, the finding naming the form', (path) => {
+      const row = JSON.parse(readFileSync(join(shippedLedgerDir(), 'form.json'), 'utf8')).props[path];
+      const findings = lintLivenessProperties({ forms: [formItem({ [path]: authoredValue(path) })] });
+      const finding = findings.find((f) => f.message.includes(`sets \`${path}\``));
+      // Every warned form row is a `dead` tombstone today; a row that moves to
+      // another warning verdict re-subjects this case rather than passing it.
+      expect(row.status).toBe('dead');
+      expect(finding?.rule).toBe(LIVENESS_DEAD_PROPERTY);
+      expect(finding?.where).toBe("form 'task.intake'");
+      expect(finding?.message).toContain('this form property');
+    });
+
+    // Silence pin, with its witness in the SAME call: a dead form key on a
+    // second form proves the form walk ran on this ledger load, so the parsed
+    // form's silence is a reading and not a walk that never started.
+    it('a parsed form draws no finding — in a call whose form walk demonstrably runs', () => {
+      const parsed = FormSchema.parse(formItem()) as Record<string, unknown>;
+      const findings = lintLivenessProperties({
+        forms: [parsed, formItem({ name: 'task.witness', modalSize: 'lg' })],
+      });
+      expect(findings.map((f) => f.where)).toEqual(["form 'task.witness'"]);
+      expect(ruleOf(findings, 'modalSize')).toBe(LIVENESS_DEAD_PROPERTY);
+    });
   });
 
   // list.striped / list.bordered / list.virtualScroll left the surface with

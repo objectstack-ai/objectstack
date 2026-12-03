@@ -25,7 +25,7 @@
  * writes the compliance ledger row and a field-level activity line like any
  * other tracked write.
  *
- * ## How each option reaches the vendor (measured on `@better-auth/sso` 1.7.12)
+ * ## How each option reaches the vendor (measured on the then-installed `@better-auth/sso` 1.7.12)
  *
  * - **OIDC.** The vendor reads `provider.oidcConfig.allowIdpInitiated` off the
  *   provider row (`bounceIfIdpInitiated`): a callback with a `code` and no

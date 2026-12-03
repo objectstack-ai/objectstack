@@ -124,6 +124,8 @@
  * reset records (`session-tombstone.ts`).
  */
 
+import { phoneSignInCodeIdentifier } from './vendor-phone-code-identifiers.js';
+
 /** The path of better-auth's email verification door. */
 export const VERIFY_EMAIL_PATH = '/verify-email';
 
@@ -434,7 +436,8 @@ export async function endPhoneCodeIssuedBeforeCredentialChange(ctx: any): Promis
   const userId = holder?.id;
   if (typeof userId !== 'string' || userId.length === 0) return;
   const internal = ctx.context.internalAdapter;
-  const code = (await internal.findVerificationValue(phoneNumber)) as { createdAt?: unknown; expiresAt?: unknown } | null | undefined;
+  const codeIdentifier = phoneSignInCodeIdentifier(phoneNumber);
+  const code = (await internal.findVerificationValue(codeIdentifier)) as { createdAt?: unknown; expiresAt?: unknown } | null | undefined;
   if (!code) return;
   const configured: unknown = ctx.context.getPlugin?.('phone-number')?.options?.expiresIn;
   const lifeMs = (typeof configured === 'number' && configured > 0 ? configured : PHONE_CODE_DEFAULT_LIFE_S) * 1000;
@@ -444,7 +447,7 @@ export async function endPhoneCodeIssuedBeforeCredentialChange(ctx: any): Promis
   );
   const issuedAtMs = readable.length > 0 ? Math.min(...readable) : Number.NaN;
   if (!(await issuedBeforeChangeOf(ctx, userId, issuedAtMs))) return;
-  await internal.deleteVerificationByIdentifier(phoneNumber);
+  await internal.deleteVerificationByIdentifier(codeIdentifier);
 }
 
 /** The local credential an account holds now, as better-auth reads it to check a password. */

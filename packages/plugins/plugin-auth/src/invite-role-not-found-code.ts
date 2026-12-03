@@ -40,6 +40,8 @@
  * The vendored library is not patched.
  */
 
+import { resolveActor } from './auth-manager-actor-guards.js';
+
 /** The published endpoint whose refusal this codes. */
 export const INVITE_MEMBER_PATH = '/organization/invite-member';
 
@@ -106,4 +108,38 @@ export function blankInvitationRoleRefusal(requestedRole: unknown): InviteRoleRe
       `${VENDOR_MESSAGE_PREFIX}the invitation role is empty — name the organization role ` +
       `the invitee joins with; a blank role, or an empty entry in a role list, names no role.`,
   };
+}
+
+/**
+ * The blank-role refusal, asked at the door: `POST /organization/invite-member`
+ * in the global `before` hook, on the RAW requested role.
+ *
+ * Since better-auth 1.7.29 the invite route normalizes the role list before
+ * anything else reads it (`parseRoleList` / `parseRoles`,
+ * `plugins/organization/roles.mjs`): an empty entry is dropped, so `"member,"`
+ * reaches `beforeCreateInvitation` as `"member"` and the whole-value blanks
+ * (`""`, `"  "`, `[]`) are refused by the vendor itself with its bare
+ * `Role not found`. The `beforeCreateInvitation` arm therefore no longer sees
+ * a blank entry at all. This keeps the published answer of this door
+ * unchanged — every blank entry refused `400 ROLE_NOT_FOUND` with the
+ * sentence that says the role is empty, before any row exists — by reading
+ * the body the vendor has not yet normalized.
+ *
+ * Only a signed-in caller is answered here: without a session the request
+ * falls through, and the vendor answers it the way it answers any
+ * unauthenticated invite. A session read that fails falls through as well.
+ * The caller is read through the hook-order-independent `resolveActor`, never
+ * a bare `getSessionFromCtx`: this global `before` hook runs ahead of
+ * `bearer()`'s conversion, so a bare read misses every bearer caller (#8049).
+ */
+export async function refuseBlankInvitationRoleAtTheDoor(ctx: any): Promise<void> {
+  if (ctx?.path !== INVITE_MEMBER_PATH) return;
+  const body = ctx?.body;
+  if (!body || typeof body !== 'object' || !('role' in body)) return;
+  const refusal = blankInvitationRoleRefusal((body as { role?: unknown }).role);
+  if (!refusal) return;
+  const actor = await resolveActor(ctx).catch(() => null);
+  if (!actor) return;
+  const { APIError } = await import('better-auth/api');
+  throw new APIError('BAD_REQUEST', { message: refusal.message, code: refusal.code });
 }

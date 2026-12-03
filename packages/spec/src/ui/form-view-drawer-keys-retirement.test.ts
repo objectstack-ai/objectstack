@@ -78,6 +78,7 @@ import { collectConversionNotices } from '../conversions/apply';
 import { ALL_CONVERSIONS } from '../conversions/registry';
 import { applyConversionsToStoredItem } from '../conversions/stored';
 import type { ConversionNotice } from '../conversions/types';
+import { fieldGroupBodyTableRefusal } from '../data/related-list-body-table';
 import { MIGRATIONS_BY_MAJOR, RETIRED_KEYS_BY_MAJOR } from '../migrations/registry';
 import { defineStack } from '../stack.zod';
 import { ComponentPropsMap, ObjectFormPropsSchema } from './component.zod';
@@ -755,6 +756,22 @@ describe(`the D2 conversion ${SUBFORMS_CONVERSION_ID}`, () => {
     expect(entries[0]!.replacement).toContain('`relatedList`');
     expect(entries[0]!.conversionIds).toEqual([SUBFORMS_CONVERSION_ID]);
     expect(entries[0]!.acceptanceCriteria.length).toBeGreaterThan(0);
+  });
+
+  // The upgrade text and the stack's own refusal must name one remedy for a
+  // lookup child: a field group places only a body table, and the refusal of a
+  // group naming a lookup side card tells the author to mark that FK
+  // `relatedList: 'primary'`. The prescription and the D3 entry say so too.
+  it("names the lookup child's `relatedList: 'primary'`, the remedy the stack's field-group refusal names", () => {
+    const refusal = fieldGroupBodyTableRefusal('crm_lead', 1, 'crm_lead_line', [
+      { child: 'crm_lead_line', field: 'lead', def: { type: 'lookup' } },
+    ]);
+    expect(refusal).toContain("Set relatedList: 'primary' on that FK");
+    const r = FormViewSchema.safeParse({ type: 'simple', sections: SECTIONS, subforms: [{ childObject: 'crm_lead_line' }] });
+    expect(r.success).toBe(false);
+    expect(r.error!.issues[0]!.message).toContain("`relatedList: 'primary'`");
+    const d3 = MIGRATIONS_BY_MAJOR[19]!.semantic.find((s) => s.id === SUBFORMS_D3_ID)!;
+    expect(d3.replacement).toContain("`relatedList: 'primary'`");
   });
 });
 

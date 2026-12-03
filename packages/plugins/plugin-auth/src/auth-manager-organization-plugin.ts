@@ -361,7 +361,10 @@ export async function buildOrganizationPlugin(this: OrganizationPluginHost) {
         // written. better-auth's own check drops empty entries, so without
         // this the invitation is stored with `role: ''` and, under a wall, its
         // acceptance writes a membership with no organization role. Refused,
-        // never defaulted to `member`.
+        // never defaulted to `member`. Since better-auth 1.7.29 the route
+        // normalizes the role list before this hook runs, so the door-level
+        // refusal in the `before` hook (`refuseBlankInvitationRoleAtTheDoor`)
+        // answers first; this arm stays as the second line.
         const blankRole = blankInvitationRoleRefusal(invitation?.role);
         if (blankRole) {
           const { APIError } = await import('better-auth/api');

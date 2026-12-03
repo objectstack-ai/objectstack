@@ -27,8 +27,15 @@
  * time: a token for another finding set is refused there, and the dialog then
  * takes the refusal's findings, or reads the plan again.
  *
- * Only the control-plane door reads it: the route is the control plane's own,
- * same-origin only when this runtime IS the control plane.
+ * Only the control-plane door reads the plan: the route is the control plane's
+ * own, same-origin only when this runtime IS the control plane. The other two
+ * doors serve no plan route, and refuse with the findings and the token in
+ * `error.details`: the install-local door (`confirmSchemaUpgrade`) and the
+ * tenant-runtime door (`POST /api/v1/cloud-connection/install`, which relays
+ * the control plane's refusal and forwards `confirm_schema_upgrade`). There
+ * the findings are the refusal's own (`useSchemaUpgradePlan` with
+ * `readable: false`), and a refusal that carries none says the changes could
+ * not be read.
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -166,7 +173,11 @@ export async function readSchemaUpgradePlan(packageId: string, environmentId: st
  * `refuse(reading)` records that the install was refused for want of a
  * confirmation, so whatever the dialog knew is stale: the refusal's own
  * findings are shown when it carried them (`reading`), otherwise the plan is
- * read again for the same pair, `installed` or not. `refused` stays set until
+ * read again for the same pair, `installed` or not.
+ *
+ * `readable: false` is a door with no plan route (the tenant-runtime door):
+ * nothing is ever read, `installed` asks for nothing, and only a refusal makes
+ * a view: its own findings, or `unreadable` when it carried none. `refused` stays set until
  * `clearRefusal()` or until the dialog stops being able to install. A view
  * never shows an answer read for another pair or before the last refusal.
  */
@@ -175,13 +186,15 @@ export function useSchemaUpgradePlan(input: {
   environmentId: string;
   active: boolean;
   installed: boolean;
+  /** The door serves the plan route; `false` reads nothing and shows only a refusal's findings. Default `true`. */
+  readable?: boolean;
 }): {
   plan: SchemaUpgradePlanView;
   refused: boolean;
   refuse: (reading: SchemaUpgradeReading | null) => void;
   clearRefusal: () => void;
 } {
-  const { packageId, environmentId, active, installed } = input;
+  const { packageId, environmentId, active, installed, readable = true } = input;
   const pair = packageId && environmentId ? `${packageId}|${environmentId}` : '';
   const [forced, setForced] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
@@ -190,7 +203,7 @@ export function useSchemaUpgradePlan(input: {
   // The key whose answer a refusal supplied: no read is sent for it.
   const adoptedKey = useRef<string | null>(null);
 
-  const reads = active && pair !== '' && (installed || forced === pair);
+  const reads = active && pair !== '' && ((readable && installed) || forced === pair);
   const key = `${pair}|${nonce}`;
 
   // A forced read lasts while the dialog stays able to install: once it is
@@ -205,17 +218,18 @@ export function useSchemaUpgradePlan(input: {
   }
 
   useEffect(() => {
-    if (!reads || !packageId || adoptedKey.current === key) return;
+    if (!reads || !readable || !packageId || adoptedKey.current === key) return;
     let cancelled = false;
     void readSchemaUpgradePlan(packageId, environmentId).then((reading) => {
       if (!cancelled) setAnswer({ key, reading });
     });
     return () => { cancelled = true; };
-  }, [reads, packageId, environmentId, key]);
+  }, [reads, readable, packageId, environmentId, key]);
 
+  // A door with no plan route has only what a refusal carried: nothing else is coming.
   const plan: SchemaUpgradePlanView = !reads
     ? { status: 'idle' }
-    : answer?.key === key ? answer.reading : { status: 'loading' };
+    : answer?.key === key ? answer.reading : readable ? { status: 'loading' } : { status: 'unreadable' };
   const refuse = (reading: SchemaUpgradeReading | null) => {
     if (!pair) return;
     const next = `${pair}|${nonce + 1}`;

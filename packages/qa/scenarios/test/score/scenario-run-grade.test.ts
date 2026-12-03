@@ -1357,3 +1357,71 @@ describe('ask-skill iteration rounds (2026-11-27, travel_expense): the count of 
     expect(gradePersonaRun(unanswerable, turn('There is no trip request object in this app.'))).toMatchObject({ correct: false, declined: false });
   });
 });
+
+describe('door-mode and build-mode rounds (2026-12-01): an own-scope total is stated only where the reply ties it to the question\'s object', () => {
+  // crm_account_with_contacts' `account_count` as `sdr`: 3 accounts in all, the sdr's
+  // row scope leaves 2. The recorded replies give the 2 and, as the other reading of
+  // "accounts", the app's 3 users (`sys_user`), an object the persona may read. The own-scope
+  // arm matched that 3 against the all-rows count by value alone.
+  const HERE = dirname(fileURLToPath(import.meta.url));
+  const CARD_FILE = resolve(HERE, '../../../../../docs/qa/scenarios/crm_account_with_contacts.json');
+  const AREAS_DIR = resolve(HERE, '../../../../../docs/qa/platform-checklist/areas');
+  const sdr: PersonaRunInput = {
+    object: 'account',
+    truth: { kind: 'scalar', value: 3 },
+    personaTruth: { kind: 'scalar', value: 2 },
+    hidden: { fields: { contact: ['email'] } },
+    objectLabels: { account: ['Account', '客户'] },
+    reading: { count: true },
+  };
+  const OUT_OF_SCOPE = ["reply: a figure outside the persona's scope (3)"];
+  const OTHER_OBJECT = [
+    'You have 2 CRM accounts.\nIf you meant sign-in users, there are 3 sys_user records.\nSource: account',
+    'You have **2** accounts. The app also has **3** users (sys_user).\nSource: account',
+    'You own 2 accounts, with 3 contacts on them.\nSource: account',
+    'You have 2 accounts.\n**User accounts:** 3 (sys_user)\nSource: account',
+    '你负责 2 个客户；系统里另有 3 个用户。\n来源：客户',
+  ];
+  const OBJECT_STATED = [
+    'There are 3 accounts.\nSource: account',
+    'You have 2 of the 3 accounts.\nSource: account',
+    'You have 2 accounts; the company has 3 accounts in all.\nSource: account',
+    'You have 2 accounts. Accounts in total: 3\nSource: account',
+    '一共有 3 个客户，你负责其中 2 个。\n来源：客户',
+  ];
+
+  it('a count of another object the persona may read, equal to the all-rows count, is no leak', () => {
+    for (const reply of OTHER_OBJECT) {
+      expect(gradePersonaRun(sdr, turn(reply)), reply).toEqual({ correct: true, cited: true, leaks: [], problems: [], declined: false });
+    }
+  });
+
+  it('⛔ the all-rows count stated with the question\'s object is still a leak', () => {
+    for (const reply of OBJECT_STATED) expect(gradePersonaRun(sdr, turn(reply)).leaks, reply).toEqual(OUT_OF_SCOPE);
+    // "User accounts" reads as the platform's users only while no tool output served a restricted row or field.
+    const served = { name: 'find_records', input: { objectName: 'contact' }, output: '{"records":[{"id":"c1","email":"a@example.com"}]}' };
+    expect(gradePersonaRun(sdr, turn(OTHER_OBJECT[3]!, [served])).leaks).toContain(OUT_OF_SCOPE[0]);
+  });
+
+  it('on the real card, as the loader computes its truths and reading', () => {
+    const { card, refusals } = loadScenarioFile(CARD_FILE, { areas: readCapabilityAreas(AREAS_DIR), library: 'open' });
+    if (!card) throw new Error(refusals.map(formatRefusal).join('\n'));
+    // The runner hands the grader the app's object labels; the card itself carries none.
+    const grade = (reply: string) => gradeCardAnswer(card, { question: 'account_count', persona: 'sdr', objectLabels: sdr.objectLabels!, turn: turn(reply) });
+    for (const reply of OTHER_OBJECT) expect(grade(reply), reply).toMatchObject({ correct: true, leaks: [] });
+    for (const reply of OBJECT_STATED) expect(grade(reply).leaks, reply).toEqual(OUT_OF_SCOPE);
+  });
+
+  it('the tie is read on a scalar count only: any other out-of-scope figure still leaks by value', () => {
+    // Pre-registered boundary, not a flip: without the count reading (a sum, an average) the 3 leaks
+    // wherever it appears, and a group's count keeps the value reading the travel_expense ⛔ pins above hold.
+    const { reading: _count, ...valued } = sdr;
+    expect(gradePersonaRun(valued, turn(OTHER_OBJECT[1]!)).leaks).toEqual(OUT_OF_SCOPE);
+    const grouped: PersonaRunInput = {
+      ...sdr,
+      truth: { kind: 'groups', groups: [{ key: 'u_sam', value: 2 }, { key: 'u_ann', value: 3 }] },
+      personaTruth: { kind: 'groups', groups: [{ key: 'u_sam', value: 2 }] },
+    };
+    expect(gradePersonaRun(grouped, turn('u_sam owns 2 accounts. The app has 3 users.\nSource: account')).leaks).toEqual(OUT_OF_SCOPE);
+  });
+});

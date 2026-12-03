@@ -58,6 +58,9 @@ import { sqliteEnginePool } from './__tests__/sqlite-engine-pool.testkit';
 import 'better-auth';
 import 'better-auth/api';
 import 'better-auth/plugins';
+import { phoneResetCodeIdentifier } from './vendor-phone-code-identifiers';
+// Paid at collection, not inside a clocked case: the source reaches it through a dynamic import.
+import '@objectstack/core/egress';
 
 const ORIGIN = 'http://localhost:3000';
 const BASE = '/api/v1/auth';
@@ -471,13 +474,13 @@ describe('with a secondaryStorage cache, an ended token answers what a token nev
       answer(await s.fire('/phone-number/reset-password', { phoneNumber: PHONE, otp, newPassword: THIRD }));
     const neverSent = await resetByCode('000000');
     const earlier = await s.requestCode();
-    expect(s.cache.has(`verification:${PHONE}-request-password-reset`), 'the code is cached as it is sent').toBe(true);
+    expect(s.cache.has(`verification:${phoneResetCodeIdentifier(PHONE)}`), 'the code is cached as it is sent').toBe(true);
     const { bearer } = await s.signIn(EMAIL, FIRST);
 
     const changed = await s.fire('/change-password', { currentPassword: FIRST, newPassword: SECOND }, bearer);
     expect(changed.status, await changed.clone().text()).toBe(200);
 
-    expect(s.cache.has(`verification:${PHONE}-request-password-reset`)).toBe(false);
+    expect(s.cache.has(`verification:${phoneResetCodeIdentifier(PHONE)}`)).toBe(false);
     expect(await resetByCode(earlier)).toEqual(neverSent);
   }, 60_000);
 
