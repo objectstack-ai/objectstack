@@ -332,7 +332,9 @@ deployment with no knowledge service: the copy carries the source, and nothing
 loads, builds, embeds or searches it, as nothing does for the source it was
 copied from. The caller needs `manage_knowledge_sources` beside
 `manage_metadata` as on any deployment. Guard two is not asked there, because
-the knowledge service is what judges it: the copy lists the fields the
+the knowledge service is what judges it, and with it goes the rest of that
+verdict: whether the source's `adapter` names a mounted store and its
+`source.retrieval.mode` is one the store runs. The copy lists the fields the
 package's source lists, nothing is built or embedded until the service is
 mounted and enabled, and every search asks the searcher's own gates. The
 duplicate's answer says nothing about it; the boot's log names the sources

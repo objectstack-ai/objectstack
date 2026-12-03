@@ -24,7 +24,14 @@
  * A registered service that cannot be resolved rejects, and the predicate
  * answers that `503`. A deps with no `classifyServiceOrLoud` (a host's own,
  * a test double) is read through `resolveServiceOrLoud` as before: both misses
- * are then the no-service answer.
+ * are then the no-service answer. So on such a deps a scoped registration
+ * that serves no instance for the request's environment is answered as "no
+ * knowledge service": an author's save is refused with the no-service
+ * sentence, and a package duplicate copies its sources unserved. The
+ * platform's dispatcher supplies the classified lookup (`HttpDispatcher`'s
+ * `classifyServiceOrLoud`), so every door it serves tells the two misses
+ * apart and refuses the duplicate on a scope miss
+ * (`domains/packages-knowledge-source-gate.test.ts` pins both).
  */
 
 import { KNOWLEDGE_SOURCE_ADMISSION_SERVICE, knowledgeServiceNotInScope } from '@objectstack/metadata-core';

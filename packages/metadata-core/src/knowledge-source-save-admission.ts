@@ -55,9 +55,12 @@
  * The package duplicate is not refused for it (ADR-0161 K8, the dated note
  * of 2026-12-03): asked with `door: 'duplicate'` where no knowledge service
  * is registered, the predicate answers `undefined`, and the door copies each
- * source unserved, as the source it copies is on that deployment. Nothing
- * there can judge whether the caller may search what the source indexes, so
- * that is not asked; the door's capability gate still is, the copy lists the
+ * source unserved, as the source it copies is on that deployment. The whole
+ * verdict of {@link KnowledgeSourceSaveAdmitter.admitAuthoredSource} goes
+ * unasked there, since the knowledge service is what answers it: whether the
+ * caller may search what the source indexes, and also whether its `adapter`
+ * names a mounted store and its `retrieval.mode` is one that store runs. The
+ * door's capability gate is still asked, the copy lists the
  * fields the package's source lists, nothing is built or embedded until an
  * operator mounts the service and it is enabled, and every search asks the
  * searcher's own gates. The boot names the copy with its remedy
