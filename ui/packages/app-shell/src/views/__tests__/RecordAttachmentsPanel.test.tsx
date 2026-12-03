@@ -1,9 +1,58 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { toast } from 'sonner';
+import { I18nProvider } from '@object-ui/i18n';
 import { RecordAttachmentsPanel } from '../RecordAttachmentsPanel';
+
+/**
+ * A stand-in `XMLHttpRequest` for the ObjectStack upload adapter's byte PUT:
+ * the panel asks for progress (objectstack#39274), so the adapter sends the
+ * bytes through XHR, which jsdom would otherwise put on the network. `auto`
+ * answers 200 as soon as the bytes are sent; otherwise a test drives each
+ * request with `progress` and `respond`. Every request is kept in `sent`.
+ */
+function fakeXhr({ auto }: { auto: boolean }) {
+  const sent: FakeXhr[] = [];
+  class FakeXhr {
+    method = '';
+    url = '';
+    status = 0;
+    responseText = '';
+    aborted = false;
+    upload: { onprogress: ((e: { lengthComputable: boolean; loaded: number; total: number }) => void) | null } = {
+      onprogress: null,
+    };
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    onabort: (() => void) | null = null;
+    open(method: string, url: string) {
+      this.method = method;
+      this.url = url;
+    }
+    setRequestHeader() {}
+    send() {
+      sent.push(this);
+      if (auto) queueMicrotask(() => this.respond(200));
+    }
+    abort() {
+      this.aborted = true;
+      this.onabort?.();
+    }
+    progress(loaded: number, total: number) {
+      this.upload.onprogress?.({ lengthComputable: true, loaded, total });
+    }
+    respond(status: number, text = '') {
+      this.status = status;
+      this.responseText = text;
+      this.onload?.();
+    }
+  }
+  vi.stubGlobal('XMLHttpRequest', FakeXhr);
+  return sent;
+}
 
 const ROW = {
   id: 'a1',
@@ -897,7 +946,13 @@ describe('RecordAttachmentsPanel — upload attaches through the upload’s own 
     return dataSource;
   }
 
-  afterEach(() => vi.restoreAllMocks());
+  beforeEach(() => {
+    fakeXhr({ auto: true });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
 
   it('completes the upload with attachTo naming this record, and creates no sys_attachment through the data door', async () => {
     const { calls } = stubStorage(() => ok({ fileId: 'f-new', name: 'quote.pdf', attachmentId: 'a-new' }));
@@ -1127,5 +1182,324 @@ describe('RecordAttachmentsPanel — the name opens the in-page preview (objects
     await screen.findByRole('button', { name: 'report.pdf' });
     await user.click(screen.getByRole('button', { name: /^More for / }));
     expect(await screen.findByRole('menuitem', { name: 'Download' })).toBeInTheDocument();
+  });
+});
+
+/**
+ * objectstack#39274 — a drop or an Upload shows what is happening, through the
+ * REAL ObjectStack upload adapter: a stubbed `fetch` answers the presigned
+ * request and the completion, and a stand-in XHR carries the bytes so each
+ * test drives a file's progress and its answer. The four states the card
+ * describes, plus the cancel:
+ *
+ *   - while dragging files over the panel, a 「Drop to upload」 hint;
+ *   - while a file uploads, its own row at the top of the list with its
+ *     uploaded / total size, a progress bar, the percentage and a cancel, and
+ *     the Upload button saying how many files upload, disabled;
+ *   - when done, the list's row marked Uploaded and one toast for the batch;
+ *   - on a failure, that file's row says why and offers Retry and Remove,
+ *     while the other files carry on.
+ */
+describe('RecordAttachmentsPanel — the upload states (objectstack#39274)', () => {
+  const ok = (data: unknown) =>
+    new Response(JSON.stringify({ success: true, data }), { status: 200, headers: { 'content-type': 'application/json' } });
+  const refused = (status: number, code: string, message: string) =>
+    new Response(JSON.stringify({ success: false, error: { code, message } }), {
+      status,
+      headers: { 'content-type': 'application/json' },
+    });
+
+  let listed: Array<Record<string, unknown>>;
+  let xhrs: ReturnType<typeof fakeXhr>;
+  let presignAnswers: Record<string, Array<() => Response>>;
+  let completed: string[];
+  let completeBodies: Array<Record<string, unknown>>;
+  let toastSuccess: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    listed = [ROW];
+    completed = [];
+    completeBodies = [];
+    presignAnswers = {};
+    xhrs = fakeXhr({ auto: false });
+    toastSuccess = vi.spyOn(toast, 'success').mockImplementation(() => 'toast-id');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {};
+      if (url.endsWith('/upload/presigned')) {
+        const name = body.filename as string;
+        const scripted = presignAnswers[name]?.shift();
+        if (scripted) return scripted();
+        return ok({ uploadUrl: `/api/v1/storage/_local/raw/tok-${name}`, method: 'PUT', fileId: `f-${name}`, headers: {} });
+      }
+      if (url.endsWith('/upload/complete')) {
+        const fileId = body.fileId as string;
+        const name = fileId.slice(2);
+        completed.push(name);
+        completeBodies.push(body);
+        listed = [
+          { id: `a-${name}`, file_id: fileId, file_name: name, mime_type: 'application/pdf', size: 2048, uploaded_by: 'me' },
+          ...listed,
+        ];
+        return ok({ fileId, name, attachmentId: `a-${name}` });
+      }
+      throw new Error(`unexpected fetch ${url}`);
+    });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  /**
+   * Rendered under the console's own i18n, so the copy below is read from the
+   * shipped packs, plural forms included, not from the inline defaults.
+   */
+  function renderPanel(language = 'en') {
+    const dataSource = makeDataSource({ find: vi.fn(async () => [...listed]) });
+    const result = render(
+      <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }} persistLanguage={false}>
+        <RecordAttachmentsPanel objectName="att_case" recordId="r1" dataSource={dataSource} currentUserId="me" />
+      </I18nProvider>,
+    );
+    return { ...result, dataSource };
+  }
+
+  const fileOf = (name: string, size = 2048) => new File(['x'.repeat(size)], name, { type: 'application/pdf' });
+
+  async function pick(container: HTMLElement, ...files: File[]) {
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    await userEvent.setup().upload(input, files);
+  }
+
+  /** The byte PUT of `name`, once the adapter has sent it. */
+  async function xhrFor(name: string) {
+    let found: (typeof xhrs)[number] | undefined;
+    await waitFor(() => {
+      found = xhrs.find((x) => x.url.endsWith(`tok-${name}`));
+      expect(found).toBeTruthy();
+    });
+    return found!;
+  }
+
+  const uploadRow = (name: string) =>
+    screen.getByText(name, { selector: '[data-attachment-upload] span' }).closest('[data-attachment-upload]') as HTMLElement;
+
+  it('dragging files over the panel shows the drop hint, and leaving takes it away', async () => {
+    renderPanel();
+    await screen.findByText('report.pdf');
+    const panel = screen.getByTestId('record-attachments-panel');
+
+    // A dragged text selection is not a file: no hint.
+    fireEvent.dragOver(panel, { dataTransfer: { types: ['text/plain'] } });
+    expect(screen.queryByTestId('attachments-drop-hint')).not.toBeInTheDocument();
+
+    fireEvent.dragOver(panel, { dataTransfer: { types: ['Files'] } });
+    const hint = screen.getByTestId('attachments-drop-hint');
+    expect(hint).toHaveTextContent('Drop to upload');
+    expect(hint).toHaveTextContent('You can drop several files');
+
+    fireEvent.dragLeave(panel, { relatedTarget: null });
+    expect(screen.queryByTestId('attachments-drop-hint')).not.toBeInTheDocument();
+  });
+
+  it('a dropped file gets its own row at the top with size, bar and percentage, and the Upload button says so and is disabled', async () => {
+    const { container } = renderPanel();
+    await screen.findByText('report.pdf');
+    const panel = screen.getByTestId('record-attachments-panel');
+    fireEvent.drop(panel, { dataTransfer: { types: ['Files'], files: [fileOf('quote.pdf')] } });
+
+    const row = await waitFor(() => uploadRow('quote.pdf'));
+    // Before the adapter reports anything the bar is indeterminate: no made-up percentage.
+    expect(row.querySelector('[data-upload-percent]')).toBeNull();
+    const button = screen.getByRole('button', { name: 'Uploading 1 file' });
+    expect(button).toBeDisabled();
+
+    (await xhrFor('quote.pdf')).progress(1024, 2048);
+    await waitFor(() => expect(within(row).getByText('50%')).toBeInTheDocument());
+    expect(within(row).getByText('1.0 KB / 2.0 KB')).toBeInTheDocument();
+    expect(within(row).getByRole('progressbar', { name: 'Upload progress of quote.pdf' })).toHaveAttribute('aria-valuenow', '50');
+    expect(within(row).getByRole('button', { name: 'Cancel uploading quote.pdf' })).toBeInTheDocument();
+    // The row sits above the list's own rows.
+    const items: Element[] = Array.from(container.querySelectorAll('li'));
+    expect(items.indexOf(row)).toBeLessThan(items.findIndex((li) => li.textContent?.includes('report.pdf')));
+  });
+
+  it('when the files are attached, their list rows are marked Uploaded and one toast counts the batch', async () => {
+    const { container } = renderPanel();
+    await screen.findByText('report.pdf');
+    await pick(container, fileOf('quote.pdf'), fileOf('scan.pdf'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Uploading 2 files' })).toBeDisabled());
+
+    (await xhrFor('quote.pdf')).respond(200);
+    await waitFor(() => expect(completed).toEqual(['quote.pdf']));
+    // One file still uploads: no toast yet, and the button counts what is left.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Uploading 1 file' })).toBeDisabled());
+    expect(toastSuccess).not.toHaveBeenCalled();
+
+    (await xhrFor('scan.pdf')).respond(200);
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('2 attachments uploaded'));
+    expect(toastSuccess).toHaveBeenCalledTimes(1);
+
+    await waitFor(() => expect(container.querySelector('[data-attachment-upload]')).toBeNull());
+    for (const name of ['quote.pdf', 'scan.pdf']) {
+      const listRow = screen.getByRole('button', { name }).closest('[data-attachment-row]') as HTMLElement;
+      expect(within(listRow).getByText('Uploaded')).toBeInTheDocument();
+    }
+    const oldRow = screen.getByRole('button', { name: 'report.pdf' }).closest('[data-attachment-row]') as HTMLElement;
+    expect(within(oldRow).queryByText('Uploaded')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled();
+  });
+
+  it('a single file reads "1 attachment uploaded"', async () => {
+    const { container } = renderPanel();
+    await screen.findByText('report.pdf');
+    await pick(container, fileOf('quote.pdf'));
+    (await xhrFor('quote.pdf')).respond(200);
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('1 attachment uploaded'));
+  });
+
+  it('the zh-CN pack names the uploading count and the batch', async () => {
+    const { container } = renderPanel('zh-CN');
+    await screen.findByText('report.pdf');
+    await pick(container, fileOf('quote.pdf'));
+    await waitFor(() => expect(screen.getByRole('button', { name: '正在上传 1 个文件' })).toBeDisabled());
+    (await xhrFor('quote.pdf')).respond(200);
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('已上传 1 个附件'));
+  });
+
+  it('a file over the size limit fails in its own red row with Retry and Remove, while the other file completes', async () => {
+    presignAnswers['huge.zip'] = [() => refused(413, 'PAYLOAD_TOO_LARGE', 'The declared file size is 999999999 bytes')];
+    const { container } = renderPanel();
+    await screen.findByText('report.pdf');
+    await pick(container, fileOf('huge.zip'), fileOf('quote.pdf'));
+
+    const failed = await waitFor(() => {
+      const row = uploadRow('huge.zip');
+      expect(row).toHaveAttribute('data-attachment-upload', 'failed');
+      return row;
+    });
+    expect(within(failed).getByRole('alert')).toHaveTextContent('This file is over the size limit.');
+    expect(within(failed).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(within(failed).getByRole('button', { name: 'Remove' })).toBeInTheDocument();
+    // The failed file does not count as uploading; the other one carries on.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Uploading 1 file' })).toBeDisabled());
+
+    (await xhrFor('quote.pdf')).respond(200);
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('1 attachment uploaded'));
+    expect(completed).toEqual(['quote.pdf']);
+    expect(uploadRow('huge.zip')).toHaveAttribute('data-attachment-upload', 'failed');
+
+    await userEvent.setup().click(within(failed).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(screen.queryByText('huge.zip')).not.toBeInTheDocument());
+  });
+
+  it('Retry sends the failed file again, and it completes', async () => {
+    presignAnswers['flaky.pdf'] = [() => refused(503, 'UNAVAILABLE', 'try later')];
+    const { container } = renderPanel();
+    await screen.findByText('report.pdf');
+    await pick(container, fileOf('flaky.pdf'));
+
+    const failed = await waitFor(() => {
+      const row = uploadRow('flaky.pdf');
+      expect(row).toHaveAttribute('data-attachment-upload', 'failed');
+      return row;
+    });
+    await userEvent.setup().click(within(failed).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(uploadRow('flaky.pdf')).toHaveAttribute('data-attachment-upload', 'uploading'));
+    (await xhrFor('flaky.pdf')).respond(200);
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('1 attachment uploaded'));
+    expect(completed).toEqual(['flaky.pdf']);
+    // One file, one row: the failed row became the list's row, not a second one.
+    await waitFor(() => expect(container.querySelector('[data-attachment-upload]')).toBeNull());
+    expect(screen.getAllByText('flaky.pdf')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'flaky.pdf' }).closest('[data-attachment-row]')).not.toBeNull();
+  });
+
+  it('once every byte is sent the cancel goes away, and the completing upload lands', async () => {
+    const { container } = renderPanel();
+    await screen.findByText('report.pdf');
+    await pick(container, fileOf('quote.pdf'));
+    const xhr = await xhrFor('quote.pdf');
+    xhr.progress(1024, 2048);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel uploading quote.pdf' })).toBeInTheDocument());
+
+    // The bytes are all sent; the completion may already be attaching the file.
+    xhr.progress(2048, 2048);
+    await waitFor(() => expect(within(uploadRow('quote.pdf')).getByText('100%')).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: 'Cancel uploading quote.pdf' })).not.toBeInTheDocument();
+
+    xhr.respond(200);
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('1 attachment uploaded'));
+    expect(xhr.aborted).toBe(false);
+    expect(completed).toEqual(['quote.pdf']);
+  });
+
+  it('moving to another record does not abort: the file attaches to the record it was dropped on, and the new record shows no row and is not re-read', async () => {
+    const dataSource = makeDataSource({ find: vi.fn(async () => [...listed]) });
+    const panelFor = (recordId: string) => (
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+        <RecordAttachmentsPanel objectName="att_case" recordId={recordId} dataSource={dataSource} currentUserId="me" />
+      </I18nProvider>
+    );
+    const { container, rerender } = render(panelFor('r1'));
+    await screen.findByText('report.pdf');
+    await pick(container, fileOf('quote.pdf'));
+    const xhr = await xhrFor('quote.pdf');
+    xhr.progress(512, 2048);
+
+    rerender(panelFor('r2'));
+    expect(xhr.aborted).toBe(false);
+    await waitFor(() => expect(container.querySelector('[data-attachment-upload]')).toBeNull());
+    await waitFor(() =>
+      expect(dataSource.find).toHaveBeenLastCalledWith(
+        'sys_attachment',
+        expect.objectContaining({ $filter: { parent_object: 'att_case', parent_id: 'r2' } }),
+      ),
+    );
+    const readsOnR2 = dataSource.find.mock.calls.length;
+    expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled();
+
+    // The late answer attaches the file to r1, the record it was dropped on.
+    xhr.respond(200);
+    await waitFor(() => expect(completed).toEqual(['quote.pdf']));
+    expect(completeBodies[0]).toMatchObject({ attachTo: { parentObject: 'att_case', parentId: 'r1' } });
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('1 attachment uploaded'));
+    // r2 shows no row for it and is not re-read.
+    expect(container.querySelector('[data-attachment-upload]')).toBeNull();
+    expect(dataSource.find).toHaveBeenCalledTimes(readsOnR2);
+    expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled();
+  });
+
+  it('closing the panel does not abort: a late answer still attaches the file to its record', async () => {
+    const { container, unmount, dataSource } = renderPanel();
+    await screen.findByText('report.pdf');
+    await pick(container, fileOf('quote.pdf'));
+    const xhr = await xhrFor('quote.pdf');
+    const reads = dataSource.find.mock.calls.length;
+    unmount();
+    expect(xhr.aborted).toBe(false);
+
+    xhr.respond(200);
+    await waitFor(() => expect(completed).toEqual(['quote.pdf']));
+    expect(completeBodies[0]).toMatchObject({ attachTo: { parentObject: 'att_case', parentId: 'r1' } });
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('1 attachment uploaded'));
+    expect(dataSource.find).toHaveBeenCalledTimes(reads);
+  });
+
+  it('cancel stops the bytes, takes the row away and completes nothing', async () => {
+    const { container } = renderPanel();
+    await screen.findByText('report.pdf');
+    await pick(container, fileOf('quote.pdf'));
+    const xhr = await xhrFor('quote.pdf');
+    xhr.progress(512, 2048);
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Cancel uploading quote.pdf' }));
+    expect(xhr.aborted).toBe(true);
+    await waitFor(() => expect(container.querySelector('[data-attachment-upload]')).toBeNull());
+    expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled();
+    expect(completed).toEqual([]);
+    expect(toastSuccess).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
