@@ -99,10 +99,29 @@
  * ⛔ No `--rename` flag (epic ruling D3): a rename is declared in the package,
  * on the new field's `renamedFrom`, and the refusal says so.
  *
- * The ObjectOS Cloud target does not read a plan yet: `--dry-run` and
- * `--json` are refused there by name before anything is sent, as the
- * self-hosted confirmations are, because a flag that previews nothing must
- * never let a deploy through.
+ * ## The ObjectOS Cloud target and the same stop (#30887)
+ *
+ * The control plane judges the install inside the version POST, with the
+ * platform's own verdict, before any write (`utils/publish-confirm-upgrade.ts`
+ * says what its door serves). So on this target:
+ *
+ *   - a plan with no finding installs with no question, as above;
+ *   - the Q3 refusal stops the deploy with its findings and both ways forward
+ *     (`renamedFrom` on the new field, or `os deploy --env <refused env>
+ *     --confirm-upgrade <token>`: the environment pinned, the token never
+ *     printed — `CLOUD_RETRY_FLAGS`), exit 1; the control plane stored no version, so nothing was published;
+ *   - on a terminal the refusal is followed by the same question as on a
+ *     self-hosted runtime: yes sends the same version again with the token;
+ *   - `--confirm-upgrade` sends the token on the first POST;
+ *   - `--json` prints the one document: `plan` and `environment` stay `null`,
+ *     because the refusal carries the verdict's findings and not the plan.
+ *
+ * `--dry-run` stays refused by name on this target, before anything is built
+ * or sent: the control plane previews only a version it already stores, and
+ * every deploy publishes a new one, so there is no plan to read without a
+ * write — and a flag that previews nothing must never let a deploy through.
+ * The self-hosted confirmations `--confirm-global-uniques` and
+ * `--confirm-access-upgrade` are refused there too.
  */
 
 import { readFile } from 'node:fs/promises';
@@ -119,7 +138,8 @@ import { devVersion } from '../utils/dev-version.js';
 import { fetchEnvironmentOrigin, waitUntilServed, wakeEnvironment, type ServedVersionVerdict } from '../utils/served-version.js';
 import { activeRuntimeTarget } from '../utils/runtime-target.js';
 import type { RuntimeTarget } from '../utils/cloud-config.js';
-import PackagePublish from './package/publish.js';
+import PackagePublish, { type PublishOutcome } from './package/publish.js';
+import { retryCommandOf, type PublishRefusal, type RetryFlagSpec } from '../utils/publish-confirm-upgrade.js';
 import PackageInstall, { type PackageInstallOutcome } from './package/install.js';
 
 /** The artifact the build writes and the publish reads — `os build`'s default output. */
@@ -131,17 +151,32 @@ export const DEPLOY_POLL_INTERVAL_MS = 3_000;
 /** The install confirmations this command passes through to a self-hosted runtime's install. */
 const CONFIRMATION_FLAGS = ['confirm-global-uniques', 'confirm-access-upgrade', 'confirm-upgrade'] as const;
 
-/** The flags only a self-hosted runtime target reads; the ObjectOS Cloud target refuses each by name. */
-const RUNTIME_ONLY_FLAGS = [...CONFIRMATION_FLAGS, 'dry-run', 'json'] as const;
+/**
+ * The flags only a self-hosted runtime target reads; the ObjectOS Cloud target
+ * refuses each by name. `--confirm-upgrade` and `--json` serve both targets.
+ */
+const RUNTIME_ONLY_FLAGS = ['confirm-global-uniques', 'confirm-access-upgrade', 'dry-run'] as const;
 
 /**
- * `os deploy --json`'s one document (a self-hosted runtime target).
+ * The typed flags the ObjectOS Cloud stop's retry line keeps (an allowlist:
+ * `--token` is never printed). `--env` is not kept as typed: the retry
+ * always names the environment the refusal came from, because the confirming
+ * token is the findings' digest and names no environment, so a retry that
+ * fell back to the active environment could confirm the same findings into
+ * one whose refusal was never shown.
+ */
+const CLOUD_RETRY_FLAGS: ReadonlySet<string> = new Set(['server', 'wait', 'wait-timeout', 'json']);
+
+/**
+ * `os deploy --json`'s one document, on either target.
  *
- * `plan` and `environment` are the runtime's dry-run reading, verbatim;
- * `refusal` is the runtime's error envelope, verbatim, when it refused;
- * `wouldStop` is the dry run's preview of the Q3 findings the install would
- * ask to confirm (`null`: the plan could not be read for it); `confirm` is
- * the command that confirms exactly the refused Q3 findings.
+ * `plan` and `environment` are the self-hosted runtime's dry-run reading,
+ * verbatim (`null` on ObjectOS Cloud, whose refusal carries the verdict's
+ * findings and not the plan); `refusal` is the door's error envelope,
+ * verbatim, when it refused; `wouldStop` is the Q3 findings the install asks
+ * to confirm — on a runtime the dry run's preview of them, on ObjectOS Cloud
+ * the ones its refusal listed (`null`: none read); `confirm` is the command
+ * that confirms exactly the refused Q3 findings.
  */
 export interface DeployDocument {
   target: 'runtime' | 'cloud';
@@ -176,9 +211,9 @@ export default class Deploy extends Command {
     '$ os deploy --no-wait           # return once the install is recorded',
     '$ os deploy --confirm-global-uniques                 # self-hosted: confirm installation-wide uniques',
     '$ os deploy --confirm-access-upgrade <finding-set>   # self-hosted: confirm the findings the runtime printed',
-    '$ os deploy --confirm-upgrade <finding-set>          # self-hosted: confirm the schema findings the runtime printed',
+    '$ os deploy --confirm-upgrade <finding-set>          # confirm the schema findings the refusal printed',
     '$ os deploy --dry-run                                # self-hosted: print the upgrade plan, install nothing',
-    '$ os deploy --json                                   # self-hosted: the plan and the result as one JSON document',
+    '$ os deploy --json                                   # the plan (self-hosted), the result and any refusal as one JSON document',
   ];
 
   static override flags = {
@@ -232,9 +267,9 @@ export default class Deploy extends Command {
     // retry, so this command must take it.
     'confirm-upgrade': Flags.string({
       description:
-        'Self-hosted runtime target: confirm the schema findings of this upgrade (a suspected rename, a type change '
-        + "that is not safe) with the finding-set token the runtime's refusal printed (as `os package install "
-        + '--confirm-upgrade`)',
+        'Confirm the schema findings of this upgrade (a suspected rename, a type change that is not safe) with the '
+        + "finding-set token the refusal printed: the self-hosted runtime's (as `os package install --confirm-upgrade`) "
+        + "or the ObjectOS Cloud control plane's (as `os package publish --install --confirm-upgrade`)",
     }),
     // [epic cloud#3652 Q3, #30887] The plan without the install.
     'dry-run': Flags.boolean({
@@ -245,7 +280,7 @@ export default class Deploy extends Command {
     }),
     json: Flags.boolean({
       description:
-        'Self-hosted runtime target: print one JSON document on stdout (the plan, the result and any refusal); '
+        'Print one JSON document on stdout (the result, any refusal and, on a self-hosted runtime, the plan); '
         + 'progress goes to stderr, and a refusal or a failure exits non-zero',
       default: false,
     }),
@@ -258,6 +293,9 @@ export default class Deploy extends Command {
     // test) gets its stdout back.
     const releaseStdout = flags.json ? reserveStdoutForJson() : undefined;
     printHeader('Deploy');
+    // `runtime` until the target is known, as before the cloud target took
+    // `--json`: a failure reading the runtime target is a runtime failure.
+    let targetKind: DeployDocument['target'] = 'runtime';
 
     try {
       // 0. Target: the self-hosted runtime when it is the active one and no
@@ -267,14 +305,16 @@ export default class Deploy extends Command {
         await this.deployToRuntime(runtime, confirmationArgv(flags), { dryRun: flags['dry-run'], json: flags.json });
         return;
       }
+      targetKind = 'cloud';
       for (const flag of RUNTIME_ONLY_FLAGS) {
         if (flags[flag] === undefined || flags[flag] === false) continue;
-        const message = (CONFIRMATION_FLAGS as readonly string[]).includes(flag)
+        const message = flag !== 'dry-run'
           ? `\`--${flag}\` confirms a self-hosted runtime's refusal; the deploy target is ObjectOS Cloud. `
             + 'Drop the flag, or record the runtime with `os environments use-runtime <url> --token <key>`.'
           : `\`--${flag}\` reads a self-hosted runtime's upgrade plan; the deploy target is ObjectOS Cloud, `
-            + 'whose plan this command does not read yet, so nothing was built or sent. Drop the flag, or record the '
-            + 'runtime with `os environments use-runtime <url> --token <key>`.';
+            + 'which previews only a version it already stores, and a deploy publishes a new one, so there is no plan '
+            + 'to read without publishing. Nothing was built or sent. Run `os deploy` without it: an upgrade that '
+            + 'renames or retypes a stored field stops before anything is published, listing its findings.';
         printError(message);
         if (flags.json) {
           await emitJson(deployDocument({ target: 'cloud', result: 'failed', error: message }));
@@ -283,62 +323,107 @@ export default class Deploy extends Command {
         return;
       }
 
-      // 1. Credential.
-      const { token, baseUrl } = await resolveCloudCredential({ token: flags.token, server: flags.server });
-      if (!token) {
-        printError('Not logged in to ObjectOS Cloud. Run `os cloud login` first, then `os deploy` again.');
-        this.exit(1);
-        return;
-      }
+      await this.deployToCloud(flags);
+    } catch (error) {
+      if (isExitSignal(error)) throw error;
+      printError((error as Error).message);
+      if (flags.json) await emitJson(deployDocument({ target: targetKind, result: 'failed', error: (error as Error).message }));
+      this.exit(1);
+    } finally {
+      releaseStdout?.();
+    }
+  }
 
-      // 2. Environment — before the build, so a deploy that has nowhere to go
-      // says so in a second rather than after a compile.
-      const target = await resolveInstallTarget({
-        subject: '`os deploy`',
-        explicit: flags.env,
-        baseUrl,
-        token,
-        timeoutMs: 30_000,
-      });
-      if (target.kind === 'refused') {
-        printError(target.message);
-        this.exit(1);
-        return;
-      }
-      const where = describeEnvironment({ id: target.environmentId, displayName: target.displayName });
-      printStep(
-        target.source === 'only'
-          ? `Deploying to ${where}, your organization's only environment`
-          : `Deploying to ${where}`,
-      );
+  /**
+   * The ObjectOS Cloud half: credential → environment → build → version →
+   * publish + install (the hosted Q3 stop, the header's "The ObjectOS Cloud
+   * target and the same stop") → wait.
+   */
+  private async deployToCloud(flags: {
+    env?: string; wait: boolean; 'wait-timeout': number; server: string; token?: string;
+    'confirm-upgrade'?: string; json: boolean;
+  }): Promise<void> {
+    const doc: DeployDocument = deployDocument({ target: 'cloud' });
+    const finish = async (code: number, update: Partial<DeployDocument>): Promise<void> => {
+      Object.assign(doc, update);
+      if (flags.json) await emitJson(doc);
+      if (code !== 0) this.exit(code);
+    };
 
-      // 3. Build.
-      const artifactPath = resolvePath(process.cwd(), DEPLOY_ARTIFACT);
-      printStep('Building...');
-      if (compileForDeploy(artifactPath) !== 0) {
-        printError('The build failed — fix the errors above, then run `os deploy` again. Nothing was published.');
-        this.exit(1);
-        return;
-      }
+    // 1. Credential.
+    const { token, baseUrl } = await resolveCloudCredential({ token: flags.token, server: flags.server });
+    doc.url = baseUrl;
+    if (!token) {
+      const message = 'Not logged in to ObjectOS Cloud. Run `os cloud login` first, then `os deploy` again.';
+      printError(message);
+      await finish(1, { error: message });
+      return;
+    }
 
-      // 4. Version.
-      let artifact: any;
-      try {
-        artifact = JSON.parse(await readFile(artifactPath, 'utf-8'));
-      } catch (err: any) {
-        printError(`The build reported success but ${DEPLOY_ARTIFACT} cannot be read: ${err.message}`);
-        this.exit(1);
-        return;
-      }
-      const versioned = devVersion(artifact?.manifest?.version, new Date());
-      if (!versioned.ok) {
-        printError(`${versioned.reason}. Fix \`manifest.version\` in objectstack.config.ts, then run \`os deploy\` again.`);
-        this.exit(1);
-        return;
-      }
+    // 2. Environment — before the build, so a deploy that has nowhere to go
+    // says so in a second rather than after a compile.
+    const target = await resolveInstallTarget({
+      subject: '`os deploy`',
+      explicit: flags.env,
+      baseUrl,
+      token,
+      timeoutMs: 30_000,
+    });
+    if (target.kind === 'refused') {
+      printError(target.message);
+      await finish(1, { error: target.message });
+      return;
+    }
+    const where = describeEnvironment({ id: target.environmentId, displayName: target.displayName });
+    printStep(
+      target.source === 'only'
+        ? `Deploying to ${where}, your organization's only environment`
+        : `Deploying to ${where}`,
+    );
 
-      // 5. Publish + install, through `os package publish` itself.
-      const publish = new PackagePublish(
+    // 3. Build.
+    const artifactPath = resolvePath(process.cwd(), DEPLOY_ARTIFACT);
+    printStep('Building...');
+    if (compileForDeploy(artifactPath, ...(flags.json ? [{ stdoutToStderr: true }] : [])) !== 0) {
+      const message = 'The build failed — fix the errors above, then run `os deploy` again. Nothing was published.';
+      printError(message);
+      await finish(1, { error: message });
+      return;
+    }
+
+    // 4. Version.
+    let artifact: any;
+    try {
+      artifact = JSON.parse(await readFile(artifactPath, 'utf-8'));
+    } catch (err: any) {
+      const message = `The build reported success but ${DEPLOY_ARTIFACT} cannot be read: ${err.message}`;
+      printError(message);
+      await finish(1, { error: message });
+      return;
+    }
+    const versioned = devVersion(artifact?.manifest?.version, new Date());
+    if (!versioned.ok) {
+      const message = `${versioned.reason}. Fix \`manifest.version\` in objectstack.config.ts, then run \`os deploy\` again.`;
+      printError(message);
+      await finish(1, { error: message });
+      return;
+    }
+
+    // The retry a refusal prints and `--json` reports as `confirm`: this run's
+    // own target, pinned to the environment the refusal came from.
+    const retry = retryCommandOf(
+      'os deploy',
+      this.argv,
+      Deploy.flags as Record<string, RetryFlagSpec>,
+      CLOUD_RETRY_FLAGS,
+      ['--env', target.environmentId],
+    );
+
+    // 5. Publish + install, through `os package publish` itself. Its refusal
+    // ends with its own exit; that exit is caught here so this command
+    // decides what follows (the question, the document) and exits once.
+    const publish = async (confirmUpgrade: string | undefined): Promise<{ outcome?: PublishOutcome; refusal?: PublishRefusal; stopped: boolean }> => {
+      const command = new PackagePublish(
         [
           artifactPath,
           '--version', versioned.version,
@@ -346,63 +431,103 @@ export default class Deploy extends Command {
           '--env', target.environmentId,
           '--server', baseUrl,
           ...(flags.token ? ['--token', flags.token] : []),
+          ...(confirmUpgrade !== undefined ? ['--confirm-upgrade', confirmUpgrade] : []),
         ],
         this.config,
       );
-      await publish.run();
-      const outcome = publish.outcome;
-      if (!outcome?.installedInto) {
-        printError(
-          `${baseUrl} published ${versioned.version} but did not report installing it into ${where}. `
-          + 'Check the environment in the ObjectOS Cloud console.',
-        );
+      command.retryCommand = retry;
+      try {
+        await command.run();
+        return { outcome: command.outcome, refusal: command.refusal, stopped: false };
+      } catch (error) {
+        if (!isExitSignal(error)) throw error;
+        return { outcome: command.outcome, refusal: command.refusal, stopped: true };
+      }
+    };
+    const refusalOf = (refusal: PublishRefusal | undefined): Partial<DeployDocument> => {
+      if (!refusal) return { result: 'failed' };
+      const details = (refusal.details ?? {}) as { manifest_id?: unknown; version?: unknown; previous_version?: unknown };
+      return {
+        result: 'refused',
+        refusal: { status: refusal.status, code: refusal.code, message: refusal.message, details: refusal.details },
+        confirm: refusal.schemaUpgrade ? `${retry} --confirm-upgrade ${refusal.schemaUpgrade.findingSet}` : null,
+        wouldStop: refusal.schemaUpgrade ? refusal.schemaUpgrade.findings : null,
+        package: typeof details.manifest_id === 'string'
+          ? {
+            manifestId: details.manifest_id,
+            version: typeof details.version === 'string' ? details.version : versioned.version,
+            installedVersion: typeof details.previous_version === 'string' ? details.previous_version : null,
+          }
+          : null,
+      };
+    };
+
+    let run = await publish(flags['confirm-upgrade']);
+    // The Q3 stop, on a terminal: ask, and on yes send the same version again
+    // with the refusal's own token. The refused POST stored no version, so the
+    // same version string publishes.
+    if (run.stopped && run.refusal?.schemaUpgrade && !flags.json && canAskOnTerminal()) {
+      const confirmToken = run.refusal.schemaUpgrade.findingSet;
+      console.log('');
+      if (!(await askYesNo('  Deploy anyway, accepting each finding as listed? [y/N] '))) {
+        printError(`Nothing was deployed to ${where}.`);
         this.exit(1);
         return;
       }
-
-      // 6. Wait.
-      if (!flags.wait) {
-        console.log('');
-        printSuccess(`Installed ${outcome.manifestId} ${outcome.version} into ${where} (not waiting).`);
-        console.log('  The environment rebuilds in the background and serves the previous build until then.');
-        return;
-      }
-      console.log('');
-      printStep(`Waiting until ${where} serves ${outcome.manifestId} ${outcome.version}...`);
-      const served = {
-        baseUrl: outcome.baseUrl,
-        token: outcome.token,
-        environmentId: target.environmentId,
-        manifestId: outcome.manifestId,
-        version: outcome.version,
-        versionId: outcome.versionId,
-      };
-      // The environment rebuilds only when it gets a request, so the wait sends
-      // it one per poll. Without its URL the rebuild waits for real traffic.
-      const origin = await fetchEnvironmentOrigin(served);
-      if (!origin) {
-        printWarning(
-          `${baseUrl} did not report ${where}'s URL, so this cannot nudge its rebuild: `
-          + 'it starts when the environment next gets a request (open the app).',
-        );
-      }
-      const verdict = await waitUntilServed(served, {
-        timeoutMs: flags['wait-timeout'] * 1000,
-        intervalMs: DEPLOY_POLL_INTERVAL_MS,
-        wake: origin ? () => wakeEnvironment(origin) : undefined,
-        onPending: (observed) => printStep(`  still waiting — ${observed}`),
-      });
-      const code = reportVerdict(verdict, { where, manifestId: outcome.manifestId, version: outcome.version, baseUrl });
-      if (code !== 0) this.exit(code);
-    } catch (error) {
-      if (isExitSignal(error)) throw error;
-      printError((error as Error).message);
-      // Only a self-hosted target reaches here under `--json` (the cloud one refuses the flag first).
-      if (flags.json) await emitJson(deployDocument({ target: 'runtime', result: 'failed', error: (error as Error).message }));
-      this.exit(1);
-    } finally {
-      releaseStdout?.();
+      printStep(`Publishing ${versioned.version} into ${where} again, confirming those findings...`);
+      run = await publish(confirmToken);
     }
+    if (run.stopped) {
+      await finish(1, { ...refusalOf(run.refusal), error: `${baseUrl} did not publish and install ${versioned.version} (see above).` });
+      return;
+    }
+    const outcome = run.outcome;
+    if (!outcome?.installedInto) {
+      const message = `${baseUrl} published ${versioned.version} but did not report installing it into ${where}. `
+        + 'Check the environment in the ObjectOS Cloud console.';
+      printError(message);
+      await finish(1, { result: 'failed', error: message });
+      return;
+    }
+    doc.package = { manifestId: outcome.manifestId, version: outcome.version, installedVersion: null };
+
+    // 6. Wait.
+    if (!flags.wait) {
+      console.log('');
+      printSuccess(`Installed ${outcome.manifestId} ${outcome.version} into ${where} (not waiting).`);
+      console.log('  The environment rebuilds in the background and serves the previous build until then.');
+      await finish(0, { result: 'installed' });
+      return;
+    }
+    console.log('');
+    printStep(`Waiting until ${where} serves ${outcome.manifestId} ${outcome.version}...`);
+    const served = {
+      baseUrl: outcome.baseUrl,
+      token: outcome.token,
+      environmentId: target.environmentId,
+      manifestId: outcome.manifestId,
+      version: outcome.version,
+      versionId: outcome.versionId,
+    };
+    // The environment rebuilds only when it gets a request, so the wait sends
+    // it one per poll. Without its URL the rebuild waits for real traffic.
+    const origin = await fetchEnvironmentOrigin(served);
+    if (!origin) {
+      printWarning(
+        `${baseUrl} did not report ${where}'s URL, so this cannot nudge its rebuild: `
+        + 'it starts when the environment next gets a request (open the app).',
+      );
+    }
+    const verdict = await waitUntilServed(served, {
+      timeoutMs: flags['wait-timeout'] * 1000,
+      intervalMs: DEPLOY_POLL_INTERVAL_MS,
+      wake: origin ? () => wakeEnvironment(origin) : undefined,
+      onPending: (observed) => printStep(`  still waiting — ${observed}`),
+    });
+    const code = reportVerdict(verdict, { where, manifestId: outcome.manifestId, version: outcome.version, baseUrl });
+    await finish(code, code === 0
+      ? { result: 'installed' }
+      : { result: 'failed', error: `Installed into ${where}, but not live: ${verdict.kind} (see above).` });
   }
 
   /**
