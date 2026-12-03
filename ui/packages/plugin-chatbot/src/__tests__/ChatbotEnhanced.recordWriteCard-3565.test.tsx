@@ -632,3 +632,90 @@ describe('ChatbotEnhanced — a file or image field on the record-write card rea
     expect(phone.querySelector('.line-through')).toHaveTextContent('13812345678');
   });
 });
+
+/*
+ * The card header's status badge says what the card body says about the
+ * decision: the host's decision for the tool call is the one source both
+ * read, so after a Confirm the header never still reads "Awaiting approval".
+ * Driven by re-rendering one card through the decision states, no reload.
+ */
+describe('ChatbotEnhanced — the record-write card header badge follows the decision', () => {
+  const BADGE_LABELS = { ...LABELS, recordWriteSubmittingLabel: '正在写入…' };
+  // The card's header: the collapsible trigger, which holds the title and the badge.
+  const header = () => {
+    const trigger = document.querySelector('button[aria-expanded]');
+    if (!trigger) throw new Error('no tool card header');
+    return trigger as HTMLElement;
+  };
+  const card = (messages: ReturnType<typeof transcript>, toolDecisions?: Record<string, ToolDecisionState>) => (
+    <ChatbotEnhanced
+      messages={messages}
+      onSendMessage={vi.fn()}
+      onToolApprove={vi.fn()}
+      onOpenRecord={vi.fn()}
+      toolDecisions={toolDecisions}
+      {...BADGE_LABELS}
+    />
+  );
+
+  it.each([
+    ['create', CREATE, 'create_record'],
+    ['update', UPDATE, 'update_record'],
+  ] as const)('%s: awaiting, then in flight, then written after 确认', (_op, result, toolName) => {
+    const messages = transcript(result, toolName);
+    const { rerender } = render(card(messages));
+    // CONTROL: no decision yet, the badge follows the pending tool part.
+    expect(header()).toHaveTextContent('Awaiting approval');
+
+    rerender(card(messages, { c1: { state: 'pending', decision: 'approved' } }));
+    expect(screen.getByTestId('record-write-decision')).toHaveTextContent('正在写入…');
+    expect(header()).toHaveTextContent('正在写入…');
+    expect(header()).not.toHaveTextContent('Awaiting approval');
+
+    rerender(
+      card(messages, {
+        c1: {
+          state: 'success',
+          decision: 'approved',
+          message: 'Approved — action executed.',
+          result: { status: 'written', objectName: 'crm_lead', recordId: 'new_1', label: '张伟' },
+        },
+      }),
+    );
+    expect(screen.getByTestId('record-write-decision')).toHaveTextContent('已写入');
+    expect(header()).toHaveTextContent('已写入');
+    expect(header()).not.toHaveTextContent('Awaiting approval');
+  });
+
+  it('after 取消 the badge reads cancelled, as the body does', () => {
+    const messages = transcript(CREATE);
+    const { rerender } = render(card(messages));
+    expect(header()).toHaveTextContent('Awaiting approval');
+
+    rerender(card(messages, { c1: { state: 'pending', decision: 'rejected' } }));
+    expect(header()).toHaveTextContent('正在写入…');
+
+    rerender(card(messages, { c1: { state: 'success', decision: 'rejected', message: 'Rejected.' } }));
+    expect(screen.getByTestId('record-write-decision')).toHaveTextContent('已取消');
+    expect(header()).toHaveTextContent('已取消');
+    expect(header()).not.toHaveTextContent('Awaiting approval');
+    expect(header()).not.toHaveTextContent('已写入');
+  });
+
+  it('a held, lapsed or refused decision reads on the badge as it does in the body, never as written', () => {
+    const messages = transcript(CREATE);
+    const { rerender } = render(
+      card(messages, { c1: { state: 'held', decision: 'approved', result: { code: 'AI_WRITE_HELD' } } }),
+    );
+    expect(header()).toHaveTextContent('Waiting for approval');
+
+    rerender(card(messages, { c1: { state: 'expired', decision: 'approved' } }));
+    expect(header()).toHaveTextContent('Expired');
+
+    rerender(card(messages, { c1: { state: 'error', decision: 'approved', message: 'Not written.' } }));
+    expect(screen.getByTestId('record-write-decision')).toHaveTextContent('Not written.');
+    expect(header()).toHaveTextContent('Error');
+    expect(header()).not.toHaveTextContent('已写入');
+    expect(header()).not.toHaveTextContent('Awaiting approval');
+  });
+});

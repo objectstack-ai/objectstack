@@ -276,6 +276,17 @@ function OrganizationBasicsEditor({
     label: t('console.firstRunChecklist.organizationBasics.name'),
     maxLength: 120,
   };
+  // While the organization still carries the name the platform created it
+  // with, the field starts empty and one line under it names that name and
+  // asks for the organization's own (ruling on objectstack#39043, B): a line
+  // under the field, never a placeholder inside it, so the platform's name
+  // never reads as a value already there. A name of its own prefills the field
+  // and draws no line. The Save rule below (`onSave`) is unchanged.
+  const currentName = data.organizationName.trim();
+  const defaultNameNote =
+    !basics.named && currentName !== ''
+      ? t('console.firstRunChecklist.organizationBasics.defaultNameNote', { name: currentName })
+      : undefined;
 
   const onSave = async () => {
     if (saving) return;
@@ -368,6 +379,7 @@ function OrganizationBasicsEditor({
         }}
         saving={saving}
         error={fieldErrors[NAME_FIELD]}
+        note={defaultNameNote}
       />
       {basics.fields.map((field) => (
         <SettingsField

@@ -2652,6 +2652,8 @@ const es = {
         todo: "Nombre, idioma y país predeterminados, zona horaria y moneda, guardados de una vez.",
         name: "Nombre de la organización",
         nameRequired: "Introduzca un nombre para su organización.",
+        // objectstack#39043: the line under the name while the organization carries the platform's name.
+        defaultNameNote: "La organización aún tiene el nombre predeterminado de la plataforma «{{name}}». Introduzca el nombre de su organización.",
         prefilled: "Los valores aún sin configurar se sugieren a partir de su navegador. No se guarda nada hasta que pulse Guardar.",
         save: "Guardar",
         saved: "Datos básicos de la organización guardados",

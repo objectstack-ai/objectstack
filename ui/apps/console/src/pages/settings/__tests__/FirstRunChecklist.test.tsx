@@ -681,6 +681,53 @@ describe('the basics: one form, pre-filled from the browser, written by one Save
   });
 });
 
+describe('the name field while the organization carries the platform name: empty, with one line under it (objectstack#39043 B)', () => {
+  /** The basics form's name input, and the line the form draws under it (or null). */
+  async function openNameField(language?: 'en' | 'zh') {
+    renderChecklist(ADMIN, language);
+    fireEvent.click(await screen.findByTestId('first-run-checklist-set-organization_basics'));
+    const editor = screen.getByTestId('first-run-checklist-editor-organization_basics');
+    const input = within(editor).getAllByRole('textbox')[0] as HTMLInputElement;
+    return { editor, input, note: () => within(editor).queryByTestId('settings-field-note') };
+  }
+
+  it('the platform name: the field starts empty and one line under it names the current name', async () => {
+    const { input, note } = await openNameField();
+    expect(input.value).toBe('');
+    // A line under the field, not a placeholder inside it.
+    expect(input.getAttribute('placeholder') ?? '').not.toContain('Default Organization');
+    expect(note()?.textContent).toContain('Default Organization');
+    // The line describes the input for a screen reader too.
+    expect(input.getAttribute('aria-describedby')).toContain(note()?.id);
+  });
+
+  it('a name of its own: the field is prefilled and no line is drawn', async () => {
+    AUTH.activeOrganization = { id: 'org_1', name: 'Acme' };
+    const { input, note } = await openNameField();
+    expect(input.value).toBe('Acme');
+    expect(note()).toBeNull();
+  });
+
+  it('the Save rule is unchanged: the platform name is still refused, with the same sentence, and nothing is written', async () => {
+    const { input, note } = await openNameField();
+    fireEvent.change(input, { target: { value: 'Default Organization' } });
+    fireEvent.click(screen.getByTestId('first-run-checklist-save-organization_basics'));
+    expect(await screen.findByText('Enter a name for your organization.')).toBeTruthy();
+    // The refusal does not take the line's place.
+    expect(note()?.textContent).toContain('Default Organization');
+    await settle();
+    expect(puts()).toHaveLength(0);
+    expect(AUTH.updateOrganization).not.toHaveBeenCalled();
+  });
+
+  it('zh: the line reads in the reader language and still names the current name', async () => {
+    const { note } = await openNameField('zh');
+    const text = note()?.textContent ?? '';
+    expect(text).toContain('Default Organization');
+    expect(text).toMatch(/[一-鿿]/);
+  });
+});
+
 describe('the sidebar pill: 「Get started n/m」 for an administrator, in every app (objectstack#36739)', () => {
   it('an administrator sees it with the rows done of the rows drawn, and a press opens the list in place', async () => {
     renderPill(ADMIN);

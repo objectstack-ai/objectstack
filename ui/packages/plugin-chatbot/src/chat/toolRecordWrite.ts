@@ -11,6 +11,39 @@
  */
 import { FILE_REFERENCE_TYPES, isFileIdToken } from '@objectstack/spec/data';
 import type { RecordWriteField } from '../mapMessages';
+import type { ToolDecisionState } from './types';
+
+/**
+ * What a record-write card says about the person's decision, read from the
+ * host's decision for the tool call and nothing else. The card body and its
+ * header badge both read this one answer, so the badge can never still say
+ * "Awaiting approval" while the body says the record was written. Absent
+ * while no decision is made: the badge then follows the tool part's state.
+ *
+ * - `submitting`: the approve or reject is in flight.
+ * - `written`: the write was confirmed and done.
+ * - `cancelled`: the person rejected it (Cancel, or Open the full form).
+ * - `held`: a policy holds the confirmed write for another approver.
+ * - `expired`: the pending action lapsed before the decision reached it.
+ * - `error`: the decision failed; the body shows the server's reason.
+ */
+export type RecordWriteOutcome = 'submitting' | 'written' | 'cancelled' | 'held' | 'expired' | 'error';
+
+export function recordWriteOutcomeOf(decision: ToolDecisionState | undefined): RecordWriteOutcome | undefined {
+  if (!decision) return undefined;
+  switch (decision.state) {
+    case 'error':
+      return 'error';
+    case 'held':
+      return 'held';
+    case 'expired':
+      return 'expired';
+    case 'pending':
+      return 'submitting';
+    case 'success':
+      return decision.decision === 'rejected' ? 'cancelled' : 'written';
+  }
+}
 
 /** A record-write card value as a person reads it: nothing, a list, or the value itself. */
 export function formatRecordWriteValue(value: unknown): string {
