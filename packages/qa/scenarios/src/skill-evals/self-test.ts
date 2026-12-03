@@ -13,7 +13,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -62,6 +62,7 @@ export const SELF_TEST_BATTERIES = Object.freeze({
   'judge: a should-not-trigger case the turn loaded → FAIL; left alone → PASS': 1,
   'round: a trigger case runs on the with-skill arm only': 1,
   'arms: a case\'s files land in the turn\'s project on both arms': 1,
+  'reader: a published tree that carries no evals/ takes its cases and their files from the checkout\'s tree': 1,
   'summary: trigger cases are tallied apart from the behaviour pass rates': 1,
   'select: --triggers-only keeps the trigger cases on the with-skill arm and drops the behaviour cases': 1,
   'flags: --triggers-only beside --regrade or --self-test, or on a bundle with no trigger case → REFUSED': 1,
@@ -74,7 +75,7 @@ export const SELF_TEST_BATTERIES = Object.freeze({
 });
 
 /** The roster's own size, pinned: a deleted row takes its floor with it otherwise. */
-export const SELF_TEST_BATTERY_FLOOR = 44;
+export const SELF_TEST_BATTERY_FLOOR = 45;
 
 let selfTestReachedVerdict = false;
 /** Whether the last {@link runSelfTest} reached its verdict line. */
@@ -469,6 +470,34 @@ export function runSelfTest(deps: SelfTestDeps): SelfTestResult {
         });
         rmSync(join(fixtureRoot, 'demo-skill', 'evals', 'files'), { recursive: true, force: true });
         return ok ? true : 'a case file did not land at its path below evals/files/ on both arms';
+      },
+    },
+    {
+      label: 'reader: a published tree that carries no evals/ takes its cases and their files from the checkout\'s tree',
+      run: () => {
+        // The published tree: two bundles, no evals/. The checkout: cases for one of them, and for a bundle the version does not hold.
+        const published = join(scratch, 'published');
+        const checkout = join(scratch, 'checkout');
+        for (const b of ['demo-skill', 'published-only']) {
+          mkdirSync(join(published, b), { recursive: true });
+          writeFileSync(join(published, b, 'SKILL.md'), `---\nname: ${b}\n---\nthe published text\n`);
+        }
+        for (const b of ['demo-skill', 'checkout-only']) {
+          mkdirSync(join(checkout, b, 'evals', 'files', 'src'), { recursive: true });
+          writeFileSync(join(checkout, b, 'SKILL.md'), `---\nname: ${b}\n---\nthe checkout text\n`);
+          writeFileSync(join(checkout, b, 'evals', 'files', 'src', 'task.object.ts'), 'export {};\n');
+          writeFileSync(join(checkout, b, 'evals', 'cases.json'), JSON.stringify({ evals: [{ id: 1, prompt: 'p', files: ['evals/files/src'], assertions: { must_contain: ['x'] } }] }));
+        }
+        const alone = loadSkillEvalCatalog(published);
+        const split = loadSkillEvalCatalog(published, checkout);
+        const missing = loadSkillEvalCatalog(published, join(scratch, 'no-such-checkout'));
+        const d = prepareArmWorkdir('with-skill', 'demo-skill', published);
+        placeCaseFiles(split.cases[0]?.files, 'demo-skill', split.casesRoot, d.cwd);
+        const bundleText = readFileSync(join(d.cwd, '.claude', 'skills', 'demo-skill', 'SKILL.md'), 'utf8');
+        const placed = existsSync(join(d.cwd, 'src', 'task.object.ts'));
+        rmSync(d.root, { recursive: true, force: true });
+        const got = `alone ${alone.cases.length} case(s); split ${split.cases.map((c) => c.key).join() || 'none'} of bundles ${split.bundles.join()}, ${split.refusals.length} refusal(s); missing cases root ${missing.refusals.length} refusal(s), ${missing.cases.length} case(s); bundle ${bundleText.includes('published') ? 'published' : 'checkout'}; file ${placed ? 'placed' : 'absent'}`;
+        return got === 'alone 0 case(s); split demo-skill/cases#1 of bundles demo-skill,published-only, 0 refusal(s); missing cases root 1 refusal(s), 0 case(s); bundle published; file placed' ? true : got;
       },
     },
     {
