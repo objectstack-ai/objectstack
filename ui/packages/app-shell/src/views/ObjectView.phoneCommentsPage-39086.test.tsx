@@ -167,6 +167,10 @@ afterEach(() => {
   try { window.localStorage.removeItem(VIEW_COMMENTS_OPEN_KEY); } catch { /* none */ }
 });
 
+/** The client's rejection of a read past the deployment's row budget: the server's code and status. */
+const rowBudgetRefusal = () =>
+  Object.assign(new Error('HTTP 400 QUERY_ROW_BUDGET_EXCEEDED'), { status: 400, code: 'QUERY_ROW_BUDGET_EXCEEDED' });
+
 function mount(opts: {
   enable?: Record<string, unknown>;
   door?: boolean;
@@ -175,7 +179,10 @@ function mount(opts: {
   threads?: unknown;
   /** The deployment's data page size: a read naming no `$top` gets this many rows and `hasMore`. */
   pageCap?: number;
-  /** The deployment's row budget: a read whose `$skip` plus `$top` walks past it is refused with a 400. */
+  /**
+   * The deployment's row budget: a read whose `$skip` plus `$top` walks past it is refused with a 400;
+   * with no page size, a read naming no page is the whole set, refused whole when it is longer.
+   */
   rowBudget?: number;
 } = {}) {
   const object = taskObject(opts.enable);
@@ -185,13 +192,14 @@ function mount(opts: {
   const find = vi.fn(async (resource: string, params?: { $top?: number; $skip?: number }) => {
     if (resource === 'tracker_task') return { data: ROWS, total: ROWS.length };
     if (resource === 'sys_comment') {
-      if (opts.pageCap === undefined) return { data: discussion };
+      if (opts.pageCap === undefined) {
+        if (opts.rowBudget !== undefined && discussion.length > opts.rowBudget) throw rowBudgetRefusal();
+        return { data: discussion };
+      }
       const skip = params?.$skip ?? 0;
       const top = params?.$top ?? opts.pageCap;
       if (top > opts.pageCap) throw Object.assign(new Error('HTTP 400 MAX_RECORDS_EXCEEDED'), { status: 400 });
-      if (opts.rowBudget !== undefined && skip + top > opts.rowBudget) {
-        throw Object.assign(new Error('HTTP 400 QUERY_ROW_BUDGET_EXCEEDED'), { status: 400 });
-      }
+      if (opts.rowBudget !== undefined && skip + top > opts.rowBudget) throw rowBudgetRefusal();
       const data = discussion.slice(skip, skip + top);
       return { data, total: discussion.length, hasMore: skip + data.length < discussion.length };
     }
@@ -486,5 +494,24 @@ describe('objectstack#39195 — a thread past the first page of its record discu
     await waitFor(() => expect(document.querySelector('[data-view-comment-card="c1"]')).not.toBeNull(), { timeout: 5000 });
     await waitFor(() => expect(threadPage()).toBeNull(), { timeout: 5000 });
     expect(new URLSearchParams(href().split('?')[1]).get('comments')).toBe('');
+  });
+});
+
+/**
+ * objectstack#39272 — on a deployment with a row budget and no page size, a
+ * record's discussion longer than the budget is refused whole. The page says
+ * the comments could not be loaded, never that there are none.
+ */
+describe('objectstack#39272 — a discussion longer than the row budget, with no page size', () => {
+  it('says the comments could not be loaded, with no Retry, and stays on the thread', async () => {
+    const { findOne } = mount({ search: '?comments=c1&commentsRecord=t1', rowBudget: 1 });
+    await waitFor(() => expect(threadPage()?.textContent).toContain("We couldn't load the comments for this record."), { timeout: 5000 });
+    await settle();
+    expect(threadPage()!.querySelector('[data-comments-empty]')).toBeNull();
+    expect(threadPage()!.textContent).not.toContain('No comments yet');
+    expect(within(threadPage()!).queryByRole('button', { name: 'Retry' })).toBeNull();
+    // A declined read says nothing about the thread: it is not judged gone.
+    expect(findOne).not.toHaveBeenCalledWith('sys_comment', 'c1');
+    expect(new URLSearchParams(href().split('?')[1]).get('comments')).toBe('c1');
   });
 });

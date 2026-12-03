@@ -162,7 +162,9 @@ export function ViewRecordDiscussion({
       items={discussion.items as DiscussionContextValue['items']}
       loading={reading}
       commentsDenied={verdict === 'refused'}
-      commentsFailed={verdict === 'failed'}
+      // A read the row budget declined could not be loaded either; no Retry,
+      // which would send the same read.
+      commentsFailed={verdict === 'failed' || verdict === 'declined'}
       onRetryFeed={verdict === 'failed' ? () => setReads((n) => n + 1) : undefined}
       onAddReply={discussion.onAddReply as DiscussionContextValue['onAddReply']}
       onEditComment={discussion.onEditComment}

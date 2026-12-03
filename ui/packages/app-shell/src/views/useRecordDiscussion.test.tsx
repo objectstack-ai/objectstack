@@ -285,3 +285,77 @@ describe('useRecordDiscussion — reactions past the deployment page cap', () =>
     expect(reactionsOf(result.current.items, 'c-2')).toBeUndefined();
   });
 });
+
+/**
+ * objectstack#39272 — a deployment with a row budget and no page size answers
+ * a read that names no page with the whole set, and refuses a set longer than
+ * the budget whole (`400 QUERY_ROW_BUDGET_EXCEEDED`). The comment read records
+ * that as `declined`, never as an answered read with no rows.
+ */
+describe('useRecordDiscussion — a discussion longer than the row budget, with no page size', () => {
+  const ROW_BUDGET = 2;
+  const COMMENTS = [
+    { id: 'c-1', thread_id: `${OBJECT_NAME}:a`, author_id: 'u2', author_name: 'Grace', body: 'First', created_at: '2026-01-01T10:00:00Z' },
+    { id: 'c-2', thread_id: `${OBJECT_NAME}:a`, author_id: 'u2', author_name: 'Grace', body: 'Second', created_at: '2026-01-01T10:01:00Z' },
+  ];
+  const REACTIONS = [
+    { id: 'r-1', comment_id: 'c-1', user_id: 'u2', emoji: '👍', created_at: '2026-01-01T10:02:00Z' },
+    { id: 'r-2', comment_id: 'c-1', user_id: 'u3', emoji: '👍', created_at: '2026-01-01T10:02:00Z' },
+    { id: 'r-3', comment_id: 'c-2', user_id: 'u2', emoji: '🎉', created_at: '2026-01-01T10:03:00Z' },
+  ];
+
+  /** The client's rejection of a `400` the server named by `code`, as the ObjectStack client throws it. */
+  const answered400 = (code: string) =>
+    Object.assign(new Error(`${code}: the read was declined`), { code, httpStatus: 400 });
+
+  /** No page size: each read is the whole set, declined whole past the row budget, or with `code` when named. */
+  function makeBudgetedDataSource(comments: Array<Record<string, unknown>>, code = 'QUERY_ROW_BUDGET_EXCEEDED') {
+    const whole = (rows: Array<Record<string, unknown>>) => {
+      if (rows.length > ROW_BUDGET) throw answered400(code);
+      return { data: rows, total: rows.length, hasMore: false };
+    };
+    return {
+      find: vi.fn(async (object: string) => {
+        if (object === 'sys_comment') return whole(comments);
+        if (object === 'sys_comment_reaction') return whole(REACTIONS);
+        return { data: [] };
+      }),
+      create: vi.fn(async (_object: string, data: Record<string, unknown>) => data),
+      update: vi.fn(async () => ({})),
+      delete: vi.fn(async () => true),
+    };
+  }
+
+  it('records a comment read the row budget declines as declined, not as answered with no rows', async () => {
+    const ds = makeBudgetedDataSource([...COMMENTS, { ...COMMENTS[1], id: 'c-3', body: 'Third' }]);
+    const { result } = renderHook(() => useRecordDiscussion(inputFor(ds, 'a')), { wrapper });
+    await act(async () => {
+      await result.current.readComments(null);
+    });
+    expect(result.current.commentsVerdict).toBe('declined');
+    expect(result.current.items).toEqual([]);
+    // Read once: no page to walk, and nothing retried.
+    expect(ds.find.mock.calls.filter(([object]) => object === 'sys_comment')).toHaveLength(1);
+  });
+
+  it('CONTROL: any other 400 on the comment read stays an answered read', async () => {
+    const ds = makeBudgetedDataSource([...COMMENTS, { ...COMMENTS[1], id: 'c-3', body: 'Third' }], 'INVALID_QUERY');
+    const { result } = renderHook(() => useRecordDiscussion(inputFor(ds, 'a')), { wrapper });
+    await act(async () => {
+      await result.current.readComments(null);
+    });
+    expect(result.current.commentsVerdict).toBeUndefined();
+  });
+
+  it('shows the comments without reactions when the row budget declines the reaction read', async () => {
+    const ds = makeBudgetedDataSource(COMMENTS);
+    const { result } = renderHook(() => useRecordDiscussion(inputFor(ds, 'a')), { wrapper });
+    await act(async () => {
+      await result.current.readComments(null);
+    });
+    await waitFor(() => expect(bodies(result.current.items)).toEqual(['First', 'Second']));
+    expect(ds.find.mock.calls.some(([object]) => object === 'sys_comment_reaction')).toBe(true);
+    expect(result.current.items.every((item) => item.reactions === undefined)).toBe(true);
+    expect(result.current.commentsVerdict).toBeUndefined();
+  });
+});

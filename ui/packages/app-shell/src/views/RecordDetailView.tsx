@@ -3471,10 +3471,12 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     : null;
   // The comments icon's number: the record's unresolved threads (#36075 item
   // 8; every thread where the deployment stores no resolution), unknown while
-  // the read was refused or failed.
+  // the read was refused, failed or declined (the row budget).
   const commentThreadCount = useMemo(() => unresolvedThreadCount(buildCommentThreads(feedItems)), [feedItems]);
   const commentsCount =
-    commentsVerdict === 'refused' || commentsVerdict === 'failed' ? null : commentThreadCount;
+    commentsVerdict === 'refused' || commentsVerdict === 'failed' || commentsVerdict === 'declined'
+      ? null
+      : commentThreadCount;
   const commentsButton = commentsPanelOffered ? (
     <CommentsButton count={commentsCount} pressed={commentsOpen} onPressedChange={setCommentsOpen} />
   ) : null;
@@ -5176,7 +5178,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           activityDenied={activityVerdict === 'refused'}
           commentsDenied={commentsVerdict === 'refused'}
           activityFailed={activityVerdict === 'failed'}
-          commentsFailed={commentsVerdict === 'failed'}
+          // A read the row budget declined could not be loaded either; it
+          // offers no Retry, which would send the same read.
+          commentsFailed={commentsVerdict === 'failed' || commentsVerdict === 'declined'}
           onRetryFeed={activityVerdict === 'failed' || commentsVerdict === 'failed' ? handleRetryFeed : undefined}
           // The comment writes and the two record verdicts, each handed out by
           // the discussion unit only where its grant allows it (objectui#12082).
