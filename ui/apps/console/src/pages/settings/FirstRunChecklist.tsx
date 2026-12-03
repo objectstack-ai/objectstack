@@ -281,7 +281,7 @@ function OrganizationBasicsEditor({
   // asks for the organization's own (ruling on objectstack#39043, B): a line
   // under the field, never a placeholder inside it, so the platform's name
   // never reads as a value already there. A name of its own prefills the field
-  // and draws no line. The Save rule above is unchanged.
+  // and draws no line. The Save rule below (`onSave`) is unchanged.
   const currentName = data.organizationName.trim();
   const defaultNameNote =
     !basics.named && currentName !== ''
