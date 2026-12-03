@@ -1,5 +1,197 @@
 # @objectstack/rest
 
+## 19.0.0-next.4
+
+### Minor Changes
+
+- f42afe7: feat!: protocol 19 — a `view` holds lists only, and a form is its own `form` item (ADR-0159 D7)
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: `skills/objectstack-i18n/SKILL.md` sends a form's heading and thank-you panel to the `forms` group and drops `title` / `submitBehavior` from the `_views` row; `skills/objectstack-ui/rules/list-views.md` already teaches `forms:` and refuses a form inside a view
+  
+  **BREAKING — read this first: record New and Edit dialogs no longer read a form.** On protocol 19 a record's New and Edit dialogs lay out by the object's `fieldGroups` (and each field's `showOnCreate`), never by a form. A create or edit form that a view declared (the container's default `form`, `formViews.default`, `formViews.create`, an item marked `isDefault` or named `OBJECT.create`) stops applying: its sections, tabs, wizard steps, create defaults and form-level required rules no longer shape those dialogs, and nothing converts them into field groups. If your app relied on one, declare the object's `fieldGroups` (and `showOnCreate: false` on the fields a create should not ask for) before you upgrade. `os migrate meta --from 18` deletes such a form from your sources, and the upgrade command removes stored ones of that kind; its report carries each removed form's body and says, per object, whether the object declares field groups. A form that declares a public link (`sharing.publicLink`, switched on or off), one a `type: 'form'` action opens, and one that declares `overrides` is never deleted: it moves.
+  
+  **BREAKING — the three old form shapes are refused.** FROM a form authored inside a view TO a `form` item in the stack's `forms:`:
+  
+  | Old shape (protocol 18) | Protocol 19 |
+  |---|---|
+  | `defineView({ object, form: { … } })` | `defineForm({ name: 'OBJECT.form', object, … })` in `forms:` |
+  | `defineView({ object, formViews: { KEY: { … } } })` | `defineForm({ name: 'OBJECT.KEY', object, … })` in `forms:` |
+  | `defineViewItem({ name: 'OBJECT.KEY', viewKind: 'form', config: { … } })` | `defineForm({ name: 'OBJECT.KEY', object, … })`, the `config` body at the top level |
+  | `translation.objects.OBJECT._views.KEY.title` / `.submitBehavior` | `translation.forms['OBJECT.KEY'].title` / `.submitBehavior` |
+  
+  The one-line fix: run `os migrate meta --from 18 --write` and apply by hand the edits it lists but cannot prove. The form keeps the name it is served under, so a `type: 'form'` action and a public link keep reaching it. Each old shape is refused with that prescription at `os validate`, at `defineStack` and at the metadata save door: a `view` save that carries `form`, `formViews` or `viewKind: 'form'` answers `422 INVALID_METADATA`, located at that key, and writes nothing. For API callers this changes one error code: a `view` save that carried a form at a public link another form already holds used to answer `FORM_ADDRESS_TAKEN`; it now answers `422 INVALID_METADATA` for the shape, and `FORM_ADDRESS_TAKEN` is answered by `form` saves. `GetUiViewResponse` loses its `form` and `formViews` members the same way; `getUiView` for `type: 'form'` answers the form scaffold `{ object, form }`, typed `GetUiViewFormScaffold`.
+  
+  **What a `view` read serves.** A `view` list serves lists only: it drops the form members of a stored old-shape container, a stored `viewKind: 'form'` row answers no item by name, and a `form` read serves no form out of a stored old-shape row. The stored rows are neither refused nor rewritten by a read: a stored old-shape container is served by name as stored, and saving that body back through the `view` door is refused (`422`), so no stored state is lost. The Console follows: the list switcher, the Studio view editor and the view preview handle lists only (a view created in Studio is a list), and a form is edited as a `form` item.
+  
+  **Stored forms: convert, then switch.** A deployment's stored forms in an old shape move only through `os migrate protocol --to 19 --apply --yes`, all or nothing, after `os migrate protocol --to 19` (and `os migrate stored-forms`) previewed what moves and whether the deployment can switch (see *Check stored forms before the next major* in the deployment docs). On protocol 19, `os serve` (and so `os dev` and `os start`) refuses to start, with `FORM_TYPE_SWITCH_REQUIRED`, on a database an earlier release created until that command has recorded the switch; its refusal names the command. A database with no stored form runs it once too and finds nothing to move. A database the server creates from empty is recorded as switched at its first start. No variable or flag skips the refusal. A row that holds the switch is listed with the action for its cause, taken on the release you are running.
+  
+  **Withdrawn public forms stay closed.** A public form an administrator switched off before the upgrade stays switched off after it, and so does a form that one package ships over another package's object when its withdrawal is stored for that package. `os migrate organization-ownership --apply` carries an organization's public-form withdrawal onto the `form` item a package ships at protocol 19, saved into that package's writable pair when the package itself is not writable; a withdrawal it cannot carry blocks the step and nothing is opened.
+  
+  **Until the switch, a stored old-shape form is not served.** On protocol 19 a form held only in a stored old-shape row (a container's `form` / `formViews` member, or a `viewKind: 'form'` row) answers `404` on the `form` and `view` doors, whoever asks, until `os migrate protocol --to 19 --apply --yes` has moved it; once moved, it is served as a `form` item under the same name and link. This includes a pre-19 stored copy of a package's form saved open, which protocol 18 served at its link: on protocol 19 it opens nothing until the ceremony moves it, including on a host that assembles its own kernel without the boot guard. A withdrawal stored in such a row keeps its form closed before and after the move.
+  
+  **Fixes.** A form save into a package's writable pair no longer hangs on SQLite when legacy organization rows exist: the read of those rows joins the save's own transaction instead of waiting for a second connection. `os migrate packageless-overlays` now says that a view container it cannot move is deleted only after `os migrate protocol --to 19 --apply` has moved its form members.
+  
+  **Validators follow the `form` type.** The form rules now judge `form` saves and `forms:` items, not `view`: `validateFormLayout`, `validatePublicFormFileFields`, `validateThankYouRecordFields`, `validateVisibilityPredicates` and `validatePredicatePathRefs` list `form` where they listed `view`. A `form` save is now refused for a public form's file field (`public-form-file-field`), a thank-you panel's record field (`thank-you-record-field`) and the visibility-predicate family, and a `form` save and read carry the advisories `form-field-unknown` and `form-section-group-unknown`. A `view` save keeps `validateStackExpressions`, `validatePresetComparands` and `validateReferenceIntegrity`; `view-key-collision` judges list views only. `GET /api/v1/meta/form/NAME` serves a package's declared `.custom` override of a form, as the `form` list does.
+  
+  **Removed exports** (FROM → TO):
+  
+  - `@objectstack/spec` (`@objectstack/spec/ui`): the `formOverlay` member of `VIEW_METADATA_MEMBERS`, the `'formOverlay'` entry of `VIEW_METADATA_BRANCHES` and that value of the type `ViewMetadataBranch` → none; a flat `viewKind: 'form'` body is read by `VIEW_METADATA_MEMBERS.listOverlay`, whose `viewKind` answers the prescription above, and `selectViewMetadataBranch` names `'listOverlay'` for it.
+  - `@objectstack/lint`: `validateInternalFormViews`, `FORM_VIEW_INTERNAL_NOT_LOADED` and `InternalFormViewFinding` → none; the rule `form-view-internal-not-loaded` is retired, so the author-time rule count `os validate` prints drops by one. Its successor, the advisory `form-consumer-less`, reports a `form` item with no public link that no `type: 'form'` action opens.
+  
+  **New exports:** `@objectstack/spec` `ServedViewItem`, `expandServedViewContainer` and `isServedViewItem` (a container expanded to the list items a `view` read serves), `GetUiViewFormScaffold`, and the error code `FORM_TYPE_SWITCH_REQUIRED`; `@objectstack/runtime` `FormTypeSwitchBootGuardPlugin`, `FormTypeSwitchBirthMarkerPlugin`, `FORM_TYPE_SWITCH_BOOT_REFUSAL_CODE`, `isFormTypeSwitchBootRefusal` and their companions.
+  
+  <!-- adr-0087: not-required (already-registered view-forms-move-to-form-type, translation-form-tails-move-to-forms) the source conversions and their semantic entries shipped with the move; this change tombstones the shapes they convert, and the four tombstones are filed as 19.* retired-key entries -->
+- 77d1564: feat(spec,rest): the record page payload answers the data lock read, so a record page learns a closed record in its one request
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  Widened: `RecordPageRequestSchema` gains an optional `dataLock: boolean`, and `RecordPageResponseSchema` an optional `dataLock` part: the record's lock exactly as `GET /api/v1/data/{object}/{id}/lock` answers the caller (`RecordLockSchema`: `locked`, and on a locked record `lockSource` and `lockReason`, ADR-0162 D9), or that read's refusal as a part error. `POST /api/v1/data/{object}/{id}/page` (`@objectstack/rest`) answers it from the data protocol's `getRecordLock`, served through the lock door's own projection, so nothing about the state field or value rides along; a deployment whose data engine has no lock read answers the part `501 NOT_IMPLEMENTED`, never "unlocked". A body that does not ask gets no part and the read is not asked. The approval part's own `lock` is the approvals-family read and is unchanged. `client.data.recordPage` takes and returns the new part through the spec types. Nothing an author writes in metadata changes.
+
+### Patch Changes
+
+- 1de73c0: feat(rest): the record page composite's approval lock says which approval holds the record (`lockSource`), as the lock doors do
+  
+  Clause-②: yes (widening: the record page composite's published `lock` gains `lockSource`)
+  Metadata-protocol: none
+  
+  Widened: `RecordPageApprovalsSchema`'s `lock` (the `approvals` part of `POST /data/:object/:id/page`) gains the optional member `lockSource: 'record' | 'master'`, present on a locked record only; `@object-ui/types`'s `RecordPagePayload.approvals.lock` gains the same optional `lockSource`.
+  
+  The record page's one read now answers its approval lock through the same projection as `GET /approvals/records/:object/:recordId/lock` and `POST /approvals/records/:object/locks`: `locked`, and on a locked record which approval holds it, `record` (its own) or `master` (the master of a master-detail line; it wins when both hold). A locked answer from a service that names no kind is still served `{ locked: true }` alone, and `null` still means the deployment answers no lock or the record is unreadable or missing. Before this, the composite served `{ locked }` only, so a record page could not tell a line held by its own approval, which may be deleted, from a line of a held master, whose delete the server refuses with `RECORD_LOCKED`. The Console's record page now hides Delete on `lockSource: 'master'`, as the grid's row menu does.
+- 7b68db9: feat(data): one record lock read, for closed states and approvals
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  An app can now ask whether a record is locked, and by which lock, in one read that covers both locks a record can be under: a declared closed state (an object's `closedStates`, or a `master_detail` line of a closed record) and an approval. Before this, a client could only ask the approvals read, which knows nothing of closed states, so a closed invoice looked editable until the save was refused.
+  
+  - `GET /api/v1/data/{object}/{id}/lock` answers one record: `{ locked, lockSource?, lockReason? }`. `lockReason` is `closed_state` or `approval`, `lockSource` is `record` or `master`, and both are present exactly when `locked` is true. A record the caller cannot read, or that does not exist, answers 404.
+  - `POST /api/v1/data/{object}/locks` answers a page of up to 200 records, body `{ "recordIds": [...] }`; a record the caller cannot read answers `locked: null`. A longer list is refused whole with 400.
+  - `client.data.getRecordLock(object, id)` and `client.data.getRecordLocks(object, recordIds)` call them. The shapes are `RecordLockSchema`, `GetRecordLocksRequestSchema` and `GetRecordLocksResponseSchema` in `@objectstack/spec/api`.
+  
+  Every user who can read the record is told, even when field permissions hide the state field. The answer never names the field, the value, the approval request or its participants. The read works without the approvals plugin; then only closed states lock.
+  
+  The upload-link door now asks this read before it issues a file-field link: a closed record is refused with "the record is closed, so no file can be added to it", a record an approval holds with the existing approval sentence.
+  
+  Nothing existing changes: the approvals read (`/api/v1/approvals/records/...`), its SDK methods and service members answer exactly as before.
+- 670bc89: fix(metadata-protocol): a disabled package counts for nothing at the environment address, the delete naming no package and the read beside a package-less row
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A disabled package holds no name and is never named (ADR-0150 D3). Three doors still counted one.
+  
+  - **`GET /api/v1/meta/TYPE/_env/NAME`** (the plain read, `?layers=true`, `?state=draft`, `?preview=draft`, and the `_env/NAME` spelling of an import's `mappingName`), for a name the registry knows only through a disabled package while an enabled package holds it through a stored row or draft the registry has not loaded: the answer was `409 RESOURCE_CONFLICT` naming the disabled package. It is now `409 RESOURCE_CONFLICT` naming the enabled package whose row or draft the read that names no package serves (`details.candidates`), and never that row. Where that read answers 404, `_env` still answers 404.
+  - **`DELETE` naming no package, and the draft discard naming no package**, of an item whose stored rows are bound to a disabled package and to the one enabled package that ships the name: the answer was `409 RESOURCE_CONFLICT` naming both. Each now removes the enabled package's row or draft, as the same request with `?package=` naming it does, and leaves the disabled package's rows as they are. With two or more enabled holders the refusal still names exactly them.
+  - **The receipt of `DELETE` and of the draft discard**, bare or naming the enabled package, beside a disabled package's rows: it said the item "still carries another overlay: its row bound to package 'D' remains", naming the disabled package, and for a name only a disabled package ships in code it said "reset to artifact default". A disabled package's row is no remaining overlay and its code is no artifact default: the receipt now reads as it does without the disabled package ("reset to artifact default" where the enabled package ships the name, "it no longer exists" where no enabled package does). Repeating the bare delete or discard once the enabled package's row or draft is gone answered by removing the DISABLED package's row or draft (a customization hidden with it); it now answers the no-op receipt at the enabled package's address and leaves the disabled package's rows stored. A `dropStorage` delete still counts every stored row.
+  - **The read that names no package** (`GET /api/v1/meta/TYPE/NAME`, `/layers`, `/published`), of a name a disabled package ships in code only, beside one enabled package's stored row and a package-less row: the answer was 404. It now serves the enabled package's row, as it does when the disabled package does not ship the name.
+  
+  Not changed here: the draft save naming no package of the second case still answers `409` naming both packages. To write the enabled package's draft now, name it: `?package=PACKAGE`.
+- d38006b: fix(discovery): `routes.approvals` is advertised exactly when the approvals doors serve
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The discovery document now fills the declared `routes.approvals` key when the request's kernel has an `approvals` service, and leaves it out when it has none. That is the same check the approvals doors make: each one answers `501 NOT_IMPLEMENTED` when no approvals service is present. The REST discovery endpoint reports the base it mounted the doors on, so a deployment with a moved `apiPath` or an environment-scoped request reads its own base back, not the `/api/v1` default. Before this change no producer ever filled the key, so a client could not learn from discovery that a deployment runs no approvals service. The SDK still falls back to `/api/v1/approvals` when the key is absent, as before.
+- 6810b2c: Three more author-facing sentences name the authoring surface App Studio, as their `@objectstack/spec` twins already do
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The `view-container-shape` finding's hint and its `os explain` text now say the metadata door is "App Studio / `PUT /api/v1/meta/view`", matching the `viewItems` refusal in `@objectstack/spec`. The `/api/v1/meta` save refusals for `?surface=` now say "a person editing in App Studio" and "a save that is not made in App Studio". The notify node's Template help now says email templates can be "authored in App Studio". Only display text changes: the `?surface=studio` value, the `/studio` address and every identifier stay as they were.
+- 2417d66: fix(rest): the record page reads a thread's reactions in comment-id chunks, so a long thread keeps its reactions on Oracle and SQL Server
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `POST /data/:object/:id/page` with `discussion: true` read the reactions of a thread with one `comment_id $in` naming every comment of the thread. Oracle refuses an IN list of more than 1,000 items and SQL Server a statement of more than 2,100 parameters, so on those databases a record with a long thread answered its comments with the `reactions` part refused.
+  
+  The reactions are now read in chunks of at most 500 comment ids, one chunk after another, each paged whole as before, and merged into the one oldest-first order (`created_at`, then `id`). The deployment's row budget (`OS_DATA_QUERY_ROW_BUDGET`) counts the reaction rows of every chunk together: reactions past it are still the `QUERY_ROW_BUDGET_EXCEEDED` refusal of the `reactions` part, and the comments are still answered. A thread of up to 500 comments is read exactly as before.
+- 777da7f: fix(rest): the record page payload serves the whole discussion past the data page size
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `POST /data/{object}/{id}/page` with `discussion: true` now returns every comment of the record's thread and every reaction of those comments on a deployment that sets a data page size (`OS_DATA_DEFAULT_PAGE_SIZE` or `OS_DATA_MAX_PAGE_SIZE`), as the record page contract declares ("the whole thread"). Before, it returned only the deployment's first page of each, with nothing in the answer to say rows were missing. The server now reads the next page while the data door answers `hasMore`, ordered by `created_at` and then `id` so rows that share a timestamp are neither repeated nor skipped across pages.
+  
+  On a deployment that also sets a query row budget (`OS_DATA_QUERY_ROW_BUDGET`), the last page is cut to end at the budget. A thread with more rows than the budget is answered with the data door's own refusal (`QUERY_ROW_BUDGET_EXCEEDED`, status 400), in the discussion part for the comments or in its `reactions` for the reactions. It is never answered with the rows read so far. A deployment that sets only a row budget already answered this way. Deployments that set none of these limits see no change.
+- Updated dependencies [c7478b3]
+- Updated dependencies [be2df75]
+- Updated dependencies [3c617a2]
+- Updated dependencies [f42afe7]
+- Updated dependencies [1de73c0]
+- Updated dependencies [6f82fd0]
+- Updated dependencies [7d6742a]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [7b68db9]
+- Updated dependencies [9da8804]
+- Updated dependencies [babd67f]
+- Updated dependencies [e542b7b]
+- Updated dependencies [f13adae]
+- Updated dependencies [8338d07]
+- Updated dependencies [58695bb]
+- Updated dependencies [5704d13]
+- Updated dependencies [3872243]
+- Updated dependencies [d7d4605]
+- Updated dependencies [44d0f88]
+- Updated dependencies [1095535]
+- Updated dependencies [dbf6d27]
+- Updated dependencies [7f72b49]
+- Updated dependencies [a294369]
+- Updated dependencies [355e8e3]
+- Updated dependencies [4374517]
+- Updated dependencies [fb32a1c]
+- Updated dependencies [84d209d]
+- Updated dependencies [fc7534a]
+- Updated dependencies [77d1564]
+- Updated dependencies [f28c39f]
+- Updated dependencies [7341b89]
+- Updated dependencies [1fe9c62]
+- Updated dependencies [93e0354]
+- Updated dependencies [3dfffef]
+- Updated dependencies [cef9a80]
+- Updated dependencies [f7c791f]
+- Updated dependencies [afc64fc]
+- Updated dependencies [3497d8e]
+- Updated dependencies [9a13387]
+- Updated dependencies [0c45d66]
+- Updated dependencies [b706ec6]
+- Updated dependencies [b706ec6]
+- Updated dependencies [1f95c61]
+- Updated dependencies [1536c07]
+- Updated dependencies [08255e0]
+- Updated dependencies [93a189f]
+- Updated dependencies [69061e8]
+- Updated dependencies [1a66d75]
+- Updated dependencies [2b06762]
+- Updated dependencies [724b369]
+- Updated dependencies [8c023b2]
+- Updated dependencies [c99c8a5]
+- Updated dependencies [ad4984f]
+- Updated dependencies [a5e49ac]
+- Updated dependencies [398a798]
+- Updated dependencies [2ef8735]
+- Updated dependencies [dabe860]
+- Updated dependencies [5a0bb8d]
+- Updated dependencies [05e645b]
+  - @objectstack/spec@19.0.0-next.4
+  - @objectstack/metadata-core@19.0.0-next.4
+  - @objectstack/core@19.0.0-next.4
+  - @objectstack/platform-objects@19.0.0-next.4
+  - @objectstack/service-package@19.0.0-next.4
+  - @objectstack/metadata@19.0.0-next.4
+  - @objectstack/observability@19.0.0-next.4
+  - @objectstack/types@19.0.0-next.4
+
 ## 19.0.0-next.3
 
 ### Patch Changes

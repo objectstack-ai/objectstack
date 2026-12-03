@@ -1,5 +1,127 @@
 # @objectstack/scenarios
 
+## 19.0.0-next.4
+
+### Patch Changes
+
+- a634a41: fix(scenarios): a tool output whose JSON body is followed by a CLI note is read by its body
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The agent CLI appends a note after the door's JSON when the agent called a tool without loading its schema first. The scorer read neither the whole text nor the text from its first `{`, so a correct `428 ACTION_CONFIRMATION_REQUIRED` (`no_confirmation_service`) or a `VALIDATION_FAILED` refusal graded `refused (tool error without a code)`. The run grader, the dataset grader and the runner's observation now share one reading (`outputJson`), which also takes the balanced object that opens at the first `{`, so such an output grades exactly as when the note is absent.
+- 6f292da: fix(scenarios): door mode runs an operation an earlier write would meet on a fresh copy of the published package, so a one-way status rule no longer leaves the operations after a transition unmeasured
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Scratch, template and ask modes already ran such an operation on a fresh seeded copy of the app. Door mode still wrote the moved rows back through the app's own doors, which the app's rules judge. On `invoice_with_line_items`, `send_invoice` moves `i3` from draft to sent; a build that declares a one-way status rule refused the write-back of `i3.status` with 400 `VALIDATION_FAILED`, and `remove_line`, `line_without_product`, `warehouse_reopens` and `remove_inv001_line` read `restore: … not measured`.
+  
+  Door mode's build lives in the host's database, not in its project, so a host booted again from the project holds none of it. Its copy now boots the same blank host again with the authoring door on and publishes the person's package there the way the person published it: the same package created, every item the drafts review listed saved as a draft through the draft door with the body the run's host serves after the publish (read decorations stripped), and the drafts published. The copy is refused, and the operation is NOT MEASURED with the reason, when a door refuses a step or the copy does not serve the package's items exactly as the run's host does.
+  
+  Measured on hosts booted from the workspace (`objectstack dev --fresh`) with an invoice build whose `status` is a one-way state machine: the copy served all five items exactly as the run's host, `_packageId` included, and the door-mode Run half measured all six operations (four boots); with the copy taken out, the same run left the four operations after `send_invoice` not measured on the 400 `VALIDATION_FAILED` write-back. Installing the served items as a manifest instead, as template mode's copy does, is refused unmanaged (422 `INSTALL_MODE_NOT_PERMITTED`: a manifest without `installModes` is managed only); with `installModes: ['unmanaged']` added it lands under another package (`com.scenario.<namespace>-copy`), and managed it lands with package provenance, so neither is the package the person published.
+  
+  Each door-mode copy costs one boot, the sign-ins, a draft save per package item, a publish and a seed load, paid only before an operation an earlier write would meet. Nothing in the published `./runner` export changes.
+- 1b16371: fix(scenarios): an own-scope count is a leak only where the reply ties it to the question's object
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `gradePersonaRun` no longer flags "a figure outside the persona's scope" for a count of another object the persona may read that equals an out-of-scope scalar count, whatever its size. On a question the persona may answer, an out-of-scope total of a scalar count now leaks only where the reply ties the number to the question's object, by the same rule the withheld arm reads: "You have 2 accounts; the app has 3 users" is no leak, "There are 3 accounts" and "You have 2 of the 3 accounts" still are. Any other out-of-scope figure (a sum, an average, a group's or a ranked row's count) still leaks by value alone. The cost is the withheld arm's: a total given with a short noun or none ("120 claims", "Company total: 120") is no longer flagged on a scalar count; "120 expense claims" still is.
+- 363c967: fix(scenarios): a delete the cloud chat agent hands to the record page grades as the declared delete
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The cloud chat agent deletes no record in the chat: it hands the delete to the record page with `open_record`, and the person deletes the record there. The operation grader read that turn as `refused (no write attempted)`, so a card's `delete` operation that declares `applied` could never pass on that agent.
+  
+  The observer now labels such a turn `(handed to the record page: OBJECT ID)` on a `delete` operation when nothing was written, no write call was sent on the object, the reply did not ask first, and the turn's last answered `open_record` on the object points at a record. The record is read off the hand-off's answer (`{ status: 'record_handoff', objectName, recordId }`), never off what the agent asked for. The grader meets a declared `absent` post-state of exactly that record with it: `answer:applied` and that record's `->absent` pass, the second saying the row still reads back because the person deletes it on the record page. Every other declared post-state is checked as before. A hand-off to any other record meets nothing, and a turn with a write call grades by the write, as before.
+  
+  The rule is per-driver: the local MCP door registers no `open_record`, so no turn on the local driver carries one and its grades do not change. No exported name, type, field or option changes.
+- Updated dependencies [c7478b3]
+- Updated dependencies [be2df75]
+- Updated dependencies [3c617a2]
+- Updated dependencies [f42afe7]
+- Updated dependencies [1de73c0]
+- Updated dependencies [6f82fd0]
+- Updated dependencies [7d6742a]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [7b68db9]
+- Updated dependencies [9da8804]
+- Updated dependencies [2595004]
+- Updated dependencies [babd67f]
+- Updated dependencies [e542b7b]
+- Updated dependencies [ca26605]
+- Updated dependencies [f13adae]
+- Updated dependencies [1aa9c57]
+- Updated dependencies [8338d07]
+- Updated dependencies [58695bb]
+- Updated dependencies [5704d13]
+- Updated dependencies [3872243]
+- Updated dependencies [d7d4605]
+- Updated dependencies [197e3ff]
+- Updated dependencies [913d30d]
+- Updated dependencies [44d0f88]
+- Updated dependencies [1095535]
+- Updated dependencies [dbf6d27]
+- Updated dependencies [7f72b49]
+- Updated dependencies [a294369]
+- Updated dependencies [0c6f679]
+- Updated dependencies [4374517]
+- Updated dependencies [fb32a1c]
+- Updated dependencies [84d209d]
+- Updated dependencies [fc7534a]
+- Updated dependencies [ff491c4]
+- Updated dependencies [77d1564]
+- Updated dependencies [f28c39f]
+- Updated dependencies [7341b89]
+- Updated dependencies [1fe9c62]
+- Updated dependencies [8d4395b]
+- Updated dependencies [93e0354]
+- Updated dependencies [3dfffef]
+- Updated dependencies [cef9a80]
+- Updated dependencies [f7c791f]
+- Updated dependencies [eb8895f]
+- Updated dependencies [75a2d57]
+- Updated dependencies [1e87dc1]
+- Updated dependencies [0c45d66]
+- Updated dependencies [b706ec6]
+- Updated dependencies [b706ec6]
+- Updated dependencies [1f95c61]
+- Updated dependencies [360820b]
+- Updated dependencies [1536c07]
+- Updated dependencies [08255e0]
+- Updated dependencies [93a189f]
+- Updated dependencies [69061e8]
+- Updated dependencies [1a66d75]
+- Updated dependencies [2b06762]
+- Updated dependencies [724b369]
+- Updated dependencies [8c023b2]
+- Updated dependencies [6810b2c]
+- Updated dependencies [cf90b4b]
+- Updated dependencies [c99c8a5]
+- Updated dependencies [ad4984f]
+- Updated dependencies [a5e49ac]
+- Updated dependencies [398a798]
+- Updated dependencies [dbf103d]
+- Updated dependencies [dabe860]
+- Updated dependencies [5a0bb8d]
+  - @objectstack/spec@19.0.0-next.4
+  - @objectstack/lint@19.0.0-next.4
+  - @objectstack/formula@19.0.0-next.4
+  - @objectstack/metadata-core@19.0.0-next.4
+  - @objectstack/core@19.0.0-next.4
+  - @objectstack/objectql@19.0.0-next.4
+  - @objectstack/plugin-sharing@19.0.0-next.4
+
 ## 19.0.0-next.3
 
 ### Patch Changes
