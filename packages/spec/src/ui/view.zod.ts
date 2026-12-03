@@ -6601,8 +6601,8 @@ const VIEW_ITEM_SURFACE = {
     confg: 'Did you mean `config`? A ViewItem carries its whole view definition under `config`.',
     // Wire keys, named so the rejection tells an author where they belong
     // instead of leaving them to guess.
-    isPinned: 'Pinning is per-user App Studio state, not authored metadata — the console writes it through the `view` metadata API. Remove it from authored metadata.',
-    sortOrder: 'Switcher position is per-user App Studio state, not authored metadata — use `order` for the authored default. Remove it from authored metadata.',
+    isPinned: 'Pinning is per-user Studio state, not authored metadata — the console writes it through the `view` metadata API. Remove it from authored metadata.',
+    sortOrder: 'Switcher position is per-user Studio state, not authored metadata — use `order` for the authored default. Remove it from authored metadata.',
     // [#36403] Retired — tombstoned on the wire members; an author gets the
     // same prescription here ({@link VIEW_COLUMN_STATE_RETIRED}).
     columnState: VIEW_COLUMN_STATE_RETIRED,
