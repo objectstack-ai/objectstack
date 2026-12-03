@@ -1,0 +1,39 @@
+{
+  "number": 39262,
+  "kind": "pull_request",
+  "title": "fix(spec): the last eight describe and refusal lines name App Studio",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:data",
+    "protocol:system",
+    "protocol:ui",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-03T04:54:13Z",
+  "updated_at": "2026-12-03T06:44:39Z",
+  "closed_at": "2026-12-03T06:44:37Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-03T06:44:37Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39262",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgBBMgYg16HLoPdHue8UgKd8)_\n\nFixes #39220\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：spec 包里最后 7 行仍写旧名「Studio」的拒收提示改为 App Studio，参考文档随之重生成。\n- 为什么做：#39200 改名时这几行所在文件被别的卡占着，留到本卡；那些卡现已全部合并。\n- 出错会怎样：只改文字，不动任何键、标识符或 `/studio` 地址，拒收照旧触发；有误直接撤回本 PR。\n- 要你做什么：无，区审核后落地。\n\n## What changes\n\nSeven lines in four `packages/spec/src/**/*.zod.ts` files, at origin/main a8fddcab: \"Studio\" becomes \"App Studio\" where it names the authoring surface (ADR-0084, 2026-11-26 amendment, decision 2). They are the lines #39200 left for this card (PR #39218), less `data/field.zod.ts:1825` (see Left as is).\n\n- `system/translation.zod.ts:3047`: the `metadataForms` guidance entry of the closed `ServedTranslationDataSchema` (\"App Studio's authoring forms\").\n- `ui/action.zod.ts:767`: the `global_nav` retired-value prescription (\"the App Studio designer\").\n- `ui/component.zod.ts:1937`: the `record:highlights` field `icon` guidance (\"the App Studio designer publishes\").\n- `ui/component.zod.ts:3222`, `:3271` and `ui/page.zod.ts:126`, `:200`: the `element:filter` / `element:form` tombstone tails and the node prescriptions that repeat them. `src/ui/component.test.ts` (\"the node prescription is the tombstones' own tail, byte for byte\") holds each pair equal, so all four change together and the pin stays green with no edit.\n\nAll seven are sentences a parse refusal prints: a reader matching refusal text sees new wording, while every refusal fires on the same input, at the same path, with the same code.\n\n`gen:schema` and `gen:docs` regenerated one page, `content/docs/references/ui/component.mdx` (the two key tombstones, six keys each); every generated changed line differs from its old line only by the rename. The other five sentences are in no generated page.\n\n## Left as is\n\n- `packages/spec/src/data/field.zod.ts:1825` (`format` describe, \"The Studio UI reads it as a display hint\"): here \"Studio UI\" is the old loose name for the running app's UI. The readers the sentence names are the `date` / `datetime` cell renderers and the shared cell-renderer resolver in `@object-ui/fields`, mounted by the record grid and record page. Renamed in 619c53b6, restored to the `main` text after contract review S1 (comment 7368875023), with its five generated lines.\n- `packages/spec/src/ui/view.zod.ts:6571`, `:6572` (\"per-user Studio state\"): the pin and the reorder are written by the app's object-list view switcher, not App Studio; kept on PR #39218 after contract review S1 (comment 7363806679).\n- `packages/spec/src/kernel/plugin.zod.ts:91`: a trailing `//` code comment, not schema text.\n\nAfter this PR the card's re-check grep returns only those four lines.\n\n## Tests\n\n- No pin needed a change: no test holds these sentences except the byte-equality pin above, which compares the two sources with each other.\n- `pnpm --filter @objectstack/spec test` at 619c53b6: 927 files passed, 1 skipped; 29279 tests passed, 1 skipped, 3 todo.\n- No ablation: prose only.\n\n## Gates\n\nSecond commit (S1 + N1: `data/field.zod.ts:1825` back to main, changeset and body text): `gen:schema` and `gen:docs` re-run, which put the five `format` lines back to their merge-base text; after a fresh spec build, the field, translation, component and page tests, `check:generated`, `check:docs`, `check:api-surface`, `check:authorable-surface`, `check:liveness`, `check-changeset-no-major` and `check-empty-changeset` exit 0. The full record below is from 619c53b6.\n\nAt head 619c53b6, merge base a8fddcab, after `pnpm turbo run build --filter='!@objectstack/docs'`: `dispatch-gates.mjs --commands` derives 113 commands; all 113 ran, exit 0 each, codes captured before any pipe. `dispatch-gates.mjs --ran`: \"113 derived famil(ies) accounted for — 113 run, 0 NOT-MEASURED\". Record: project file `card-39220/gates-ran-619c53b6.txt`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CZjAtnW41W1KVydE8C\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CZjAtnW41W1KVydE8C -->"
+}

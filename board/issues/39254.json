@@ -1,0 +1,32 @@
+{
+  "number": 39254,
+  "kind": "issue",
+  "title": "skills: objectstack-ai teaches the 8,000-character cap on an app's ask skill text, which #39102 adds",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "documentation",
+    "pm:queue",
+    "priority:p3",
+    "size/s"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-03T04:07:17Z",
+  "updated_at": "2026-12-03T08:16:23Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39254",
+  "body": "repo:objectstack@os-bob · os-bob · session_012dn2AcfwnfHMghyeNLFvob\n\nFiling gate: ③ follow-up of a delivery in review. Source: fleet. PR #39246 (card #39102) declares `PACKAGE_SKILL_TEXT_CAP` in `@objectstack/spec/ai` and refuses an app over it at `os validate`, `os build` and the metadata save door. Its body says \"Skills-docs: follow-up owed — skills/objectstack-ai/SKILL.md … and skills/objectstack-ai/evals/skills-tools-knowledge.json\". The seat files that follow-up here, as the claim's `Skills-docs:` line requires before ACCEPT.\nGrading: area:ai · Task · documentation · p3 · size/s · reach: every author who has the `objectstack-ai` skill write `defineSkill` text for an app that ships to the hosted ask agent · evidence (read): on `main` the skill's \"Skills are the one extension\" paragraph teaches `surface` and names the ask agent, and says nothing of a length cap; no case in `skills/objectstack-ai/evals/skills-tools-knowledge.json` writes skill text near or over the cap.\nRelated: #39102 (PR #39246), objectstack-ai/cloud#5361 (the cap's source card).\n\n## 维护者速读\n\n- 出了什么事：应用问数技能的合计字数上限（8,000 字）在 #39102 里成了构建、保存都会拒绝的硬规则，但 AI 技能文档没写，照技能写技能的作者会在构建时才撞上。\n- 要做什么：在 objectstack-ai 技能里加一两句讲清上限和怎么数，再加一条评测用例。\n- 要你做的：无。\n\n## Ask\n\n1. In `skills/objectstack-ai/SKILL.md` (or the reference file it routes skills to), state the cap as it lands in PR #39246: the skills of one app on the `ask` surface (`surface` `'ask'`, `'both'` or unset) share 8,000 characters; a `build` skill does not count. What counts is the section the ask agent composes per skill (heading with label and name, `description`, `instructions`, the declared `tools` line). Say where an app over it is refused (`os validate`, `os build`, the metadata save) and that trimming always saves. Name the export (`PACKAGE_SKILL_TEXT_CAP`, `@objectstack/spec/ai`); do not restate the measure's code.\n2. Add one eval case to `skills/objectstack-ai/evals/skills-tools-knowledge.json`: an app whose ask skills would pass the cap, where the expected output keeps the text within it (or moves the long part to a knowledge source) rather than writing it over.\n3. Keep the skill's token ratchet rows within their ceilings, re-pinned if they move.\n\nAcceptance: the skill states the cap and what counts, matching `packages/spec/src/ai/package-skill-text.ts` as merged. `check-skills-token-ratchet`, `check:skill-links` and `check:doc-anchors` exit 0.\n\nNot in scope: the cloud runtime reading the spec export (filed in objectstack-ai/cloud); the save paths PR #39246 names as not judged (draft promotion, rollback, package install).\n\nDedupe: searched `\"8,000\" skill cap`, `\"objectstack-ai\" skill text cap` (open) and `PACKAGE_SKILL_TEXT_CAP` in this repo. Only #39102 matched; it does not cover the skill text.\n\nBlocked-by: #39102"
+}

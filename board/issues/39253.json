@@ -1,0 +1,36 @@
+{
+  "number": 39253,
+  "kind": "issue",
+  "title": "Record discussion: comment reactions past the deployment's first page are not shown (the reaction read ignores hasMore)",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:server",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-03T03:47:37Z",
+  "updated_at": "2026-12-03T07:38:09Z",
+  "closed_at": "2026-12-03T07:15:20Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39253",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6Ca2yTZZiHWkyVgD2oK\n\n立卡门类别：① 审核/开发发现的同族缺陷（#39195 的 os-dev 报告 7366912054 范围外第 1 条，class a；同族第二处，按收口卡开）。Source: #39195\nPart of #39077 · family of #39195 (an unpaged read cut by the deployment's data page cap)\n定级：area:ux · Bug · priority:p3 · reach: a record discussion (record page, list-page comments column and phone page) on a deployment whose data page size is smaller than the reaction rows of the comments read in one batch · evidence: read (code), not reproduced at a public door\n\n## 维护者速读\n\n- 评论区里，如果一批评论的表情回应很多、超过了部署设定的单页条数，超出那一页的回应不会显示。\n- 只在设置了较小分页上限的部署上出现；修好后所有回应都会显示。\n\n## Scope and acceptance\n\n- Today (read on `main`; the builder re-reads): `readCommentReactionRows` in `ui/packages/app-shell/src/views/useRecordDiscussion.ts` reads `sys_comment_reaction` in batches of 100 comment ids with no `$top` and ignores `hasMore`. A list read that names no limit gets the deployment's default page plus `hasMore` (`packages/types` query-read-limits), so rows past that page are dropped silently.\n- Family enumeration (every place in the record-discussion reads that names no limit and ignores `hasMore`): the comment read was fixed by #39195 (`readRecordComments`, pages on `hasMore`); `readCommentReactionRows` is the open one. The builder greps the same file and its siblings for further `find` calls on `sys_comment*` without paging and lists them in the PR body.\n- Fix direction: page the reaction read the way `readRecordComments` does (follow `hasMore`, `$top` = first page length, `$skip` = rows so far; a later row-budget `400` keeps what was read, other failures fail the read), or reuse that helper.\n- Acceptance: with a page cap smaller than the reaction rows, every reaction shows; a test pins it and goes red without the fix.\n- Clause-②: no · Metadata-protocol: none (expected).\n- Blocked on nothing; it touches the file #39195's PR #39252 changes, so it starts after that PR merges.\n\nDedupe: `readCommentReactionRows`, `hasMore page cap`, `sys_comment_reaction page` (open issues) → only #39195 and #39077."
+}

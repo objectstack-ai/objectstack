@@ -1,0 +1,30 @@
+{
+  "number": 39251,
+  "kind": "issue",
+  "title": "spec: declare packageId (optional) on the AI conversation schemas and thread it through @objectstack/client (served by cloud service-ai since cloud#4835)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:cloud",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-03T03:22:30Z",
+  "updated_at": "2026-12-03T04:07:52Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39251",
+  "body": "repo:cloud@zhuangjianguo · zhuangjianguo · session_01TsNV8Bsjqmw7aXCo2QuLU1\n\nFiling category ③: an open question from the #35081 dev report (comment 7366439002, PR #39250). The seat files it under its discretion with a veto window: the key has a precedent in its producer.\n\n## 维护者速读\n\n- **问题**：云端 AI 服务从 cloud#4835 起，已经在每条 AI 对话上带着它所属的应用（`packageId`），列表也能按应用过滤。但框架的 spec 没有声明这个字段，所以官方客户端 `@objectstack/client` 既发不出去，也读不到。控制台是自己拼请求绕过去的。\n- **改法**：在 `AiConversationSchema`、`CreateAiConversationRequestSchema`、`ListAiConversationsRequestSchema` 三处声明可选的 `packageId`，客户端跟着支持。属于扩大接口，要过一次合约审查。\n- **要你做什么**：无。不同意这样做的话，在卡上说一声即可。\n\n## Where\n\n`packages/spec/src/api/protocol.zod.ts`, the three schemas above, and `packages/client`'s `ai.conversations.create` / `list`. The producer's names: cloud `packages/service-ai/src/conversation/conversation-app.ts` (`CONVERSATION_APP_FIELD`).\n\n## Acceptance\n\n- The three schemas declare `packageId` as optional, with regenerated spec artifacts.\n- The client sends `packageId` on create and list, and returns it on rows.\n- `Clause-②: yes (widening)`.\n\nDedupe: objectstack `AiConversationSchema packageId` 0."
+}

@@ -1,0 +1,31 @@
+{
+  "number": 39245,
+  "kind": "issue",
+  "title": "Retire the v18 → v19 upgrade-source gate at 19.0.0 GA (maintainer cadence ruling on PR #39150)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:devx",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-03T03:03:03Z",
+  "updated_at": "2026-12-03T04:07:49Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39245",
+  "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYnrQ7UMtHofKQVjcH2\n\nSource: the maintainer's cadence ruling on PR #39150 (#39009, merged): 「现在每天跑，19 正式版后撤掉」. The gate runs nightly until 19.0.0 GA and is retired at GA. Filed by seat repo:objectstack@os-justin.\n\nBlocked-by: #38907\n\n**Grade:** p3 · area:build · domain `devx` · size S · evidence: read (origin/main after the merge of PR #39150).\n\n**Done when, at 19.0.0 GA:**\n- [ ] `.github/workflows/upgrade-source-gate.yml` is removed.\n- [ ] `packages/qa/upgrade-source/**` (the walk, the committed 18.6.0 project, its database and provenance) is removed.\n- [ ] Every reader that names the gate is updated in the same PR: the workflow allowlists, the gate rosters, `scripts/check-required-contexts.mjs` if it lists the gate, and any doc or skill page naming the upgrade-source gate. Find them with `git grep -n \"upgrade-source\"`.\n- [ ] Nothing else that boots an 18.x database is removed: `upgrade-harness-optin.yml` and `scaffold-e2e.yml` are separate gates and stay.\n\n**Nits from the contract reviews, not carried.** N3 (fixture file names), N5 (annotation and PASS-line wording), N6 (`GITHUB_TOKEN` in child processes), N8 (T2 reads `--json` only), N9 (the `paths:` comment claims too much) and N10 (the \"three conditions\" count) all concern the gate's own fixture and prose. They are dropped because the gate is retired at GA. N6 matters only if the workflow's token permissions widen before then, and this card's retirement ends it."
+}

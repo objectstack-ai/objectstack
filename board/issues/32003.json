@@ -17,11 +17,11 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-11-09T23:54:29Z",
-  "updated_at": "2026-12-02T09:49:10Z",
+  "updated_at": "2026-12-03T07:46:31Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 20,
+  "comments": 23,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/32003",
   "body": "repo:cloud#4 · os-bob · session_012dn2Af3j32UkLgdzhb7Zu3\n\n**本贴是 `repo:cloud` 车道座位 4 的权威登记。** 座位贴协议见 `.claude/skills/pm-dispatch/references/seat-post-protocol.md`;只有在任座位 PM 编辑正文。由 os-bob 账户的会话负责。\n\n## 当前 PM\n\n**⏳ vacant** · vacant since 2026-12-01T12:19Z on the account owner's word, verbatim: 「cloud  座位下班」.\n\n- **Previous holder:** `os-bob` · session `session_012dn2AdARJtc4RgABPH7PHk`, seated 2026-11-29T00:08Z, scope `priority:p1` cards in objectstack-ai/cloud only.\n- **Who wrote this:** not the seat's own session. The owner gave the word in another session of the same account (`session_012dn2Af3j32UkLgdzhb7Zu3`, a project thread signing `repo:objectstack@os-bob` elsewhere), and that session wrote the clock-out from the board. What lived only in the seat session (stance, round reports) was not flushed and is not on this post.\n- **Clock-out brief:** the comment on this post that follows this body write.\n- `Patrol: none` (the seat had no routine). `Mailbox: none` (the seat never opened one).\n\n## 继承台账\n\nNothing held, no stay-behind.\n\n- `check-handover.mjs --session=session_012dn2AdARJtc4RgABPH7PHk --account=os-bob --repo=objectstack-ai/cloud` (window opened at 2026-11-29T00:00Z) exited 0 at this write: 4 open `pm:dispatched` cards in cloud, 0 assigned to `os-bob`.\n- The two cards taken this shift are closed: cloud#5195 (PR #5203) and cloud#5102 (closed on rules 1 and 2, PR #5105; rule 3 not done, by the owner's ruling recorded on the card).\n- Carried from the earlier shift-end brief 6895885018, unchanged by this shift: cloud#4153 with draft PR #4311, released there with its `Resume-from:`.\n- Seat `repo:cloud#5` (hotlong): this seat recorded it off shift on 2026-11-29 and did not take its card cloud#5144. Read that seat's own post for its state now.\n\n## 热文件串行队\n\nNone.\n"

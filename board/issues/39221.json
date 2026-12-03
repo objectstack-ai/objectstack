@@ -2,8 +2,8 @@
   "number": 39221,
   "kind": "issue",
   "title": "MCP 问数: a measure candidate whose dataset cannot give the asked grouping is not asked about — the labelled fallback answers and mentions the measure (booked_by_category, top_claimants)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,19 +13,24 @@
   "labels": [
     "area:ai",
     "domain:server",
-    "pm:blocked",
     "priority:p1"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-03T00:57:53Z",
-  "updated_at": "2026-12-03T00:59:36Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-03T08:28:08Z",
+  "closed_at": "2026-12-03T08:27:01Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 0,
+  "comments": 9,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39221",
-  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CaQsbKBMQtm6Tpsamd\n\nPart of #39152 · step 2 of ruling P. Source: #39152.\nRuling-ref: 7363768737 (option P, both steps; the maintainer's tap 「P 两步都做」 on the decision card, 2026-12-03T00:54Z). Analysis of record: 7361140919.\nGoverning text: ADR-0149 D3 rule 1 and its notes of 2026-11-17, 2026-11-24 and 2026-12-01 (ruling 7301332152); `one_measure` in `packages/spec/src/ai/dataset-tools.zod.ts`.\nFiling gate: ③ a ruled step the ruling orders the seat to file. Grading: area:ai · domain:server · Bug · p1 (this card inherits #39152's grade, as the ruling orders).\nBlocked-by: #39152\n\n## 维护者速读\n\n- 问「按产品类别的成交额」这类题时，候选指标所在的数据集给不出题目要的分组，智能体却还去反问用户要哪个指标。本卡改成：这种情况下不反问，直接按明细回答（标「非指标口径」），并提一句有这个指标。\n- 只改接口回给智能体的那句话，不选指标。先写 ADR 说明（要审批），再改执行器和工具说明，最后改技能里那一行。\n\n## Ruled terms (verbatim scope from 7363768737, step 2)\n\n1. **Grouping only:** the condition is that no dimension of any offered reading's dataset carries what the question groups by.\n2. **Nothing is selected:** `decision`, `candidates` and `matches` do not change, only the sentence the door writes.\n3. **The answer** is the labelled fallback with the reading mentioned, in the wording of the ADR-0149 note of 2026-12-01.\n4. **Order:** the ADR note first, through the approvers; then the executor and the tool description; then the skill row.\n5. **Covers** `booked_by_category` and its family (`top_claimants`).\n\n## Premise and ban\n\n- Named, falsifiable premise: at 5 reps on both arms `booked_by_category` reaches 4/5 or better and `dq_booking_total` and `dq_claimed_so_far` do not fall.\n- Ban: if not, the dev reports a fork; no selection, no fallback to route A (skill/tool text alone).\n\n## Acceptance\n\n- `booked_by_category` (and `top_claimants`) pass on both arms at 5 reps (4/5 or better), or on two consecutive daily rounds, with `dq_booking_total` and `dq_claimed_so_far` holding in the same rounds.\n- The ADR-0149 note lands before the executor change.\n\nDedupe: `grouping candidate`, `candidates_only grouping`, `booked_by_category` (open issues) → only #39152 and eval records."
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CaQsbKBMQtm6Tpsamd\n\nPart of #39152 · step 2 of ruling P. Source: #39152.\nRuling-ref: 7363768737 (option P, both steps; the maintainer's tap 「P 两步都做」 on the decision card, 2026-12-03T00:54Z). Analysis of record: 7361140919.\nGoverning text: ADR-0149 D3 rule 1 and its notes of 2026-11-17, 2026-11-24 and 2026-12-01 (ruling 7301332152); `one_measure` in `packages/spec/src/ai/dataset-tools.zod.ts`.\nFiling gate: ③ a ruled step the ruling orders the seat to file. Grading: area:ai · domain:server · Bug · p1 (this card inherits #39152's grade, as the ruling orders).\nBlocked-by: #39235 (step 1 of #39152, merged as `8d1a829c`)\n\n## 维护者速读\n\n- 问「按产品类别的成交额」这类题时，候选指标所在的数据集给不出题目要的分组，智能体却还去反问用户要哪个指标。本卡改成：这种情况下不反问，直接按明细回答（标「非指标口径」），并提一句有这个指标。\n- 只改接口回给智能体的那句话，不选指标。先写 ADR 说明（要审批），再改执行器和工具说明，最后改技能里那一行。\n\n## Ruled terms (verbatim scope from 7363768737, step 2)\n\n1. **Grouping only:** the condition is that no dimension of any offered reading's dataset carries what the question groups by.\n2. **Nothing is selected:** `decision`, `candidates` and `matches` do not change, only the sentence the door writes.\n3. **The answer** is the labelled fallback with the reading mentioned, in the wording of the ADR-0149 note of 2026-12-01.\n4. **Order:** the ADR note first, through the approvers; then the executor and the tool description; then the skill row.\n5. **Covers** `booked_by_category` and its family (`top_claimants`).\n\n## Premise and ban\n\n- Named, falsifiable premise: at 5 reps on both arms `booked_by_category` reaches 4/5 or better and `dq_booking_total` and `dq_claimed_so_far` do not fall.\n- Ban: if not, the dev reports a fork; no selection, no fallback to route A (skill/tool text alone).\n\n## Acceptance\n\n- `booked_by_category` (and `top_claimants`) pass on both arms at 5 reps (4/5 or better), or on two consecutive daily rounds, with `dq_booking_total` and `dq_claimed_so_far` holding in the same rounds.\n- The ADR-0149 note lands before the executor change.\n\nDedupe: `grouping candidate`, `candidates_only grouping`, `booked_by_category` (open issues) → only #39152 and eval records.\n"
 }

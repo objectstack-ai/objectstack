@@ -1,0 +1,37 @@
+{
+  "number": 39261,
+  "kind": "pull_request",
+  "title": "fix(cli): serve does not report a cloud capability the host mounted itself as unmounted",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-03T04:48:21Z",
+  "updated_at": "2026-12-03T05:43:29Z",
+  "closed_at": "2026-12-03T05:43:26Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-03T05:43:26Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39261",
+  "body": "Fixes #38972\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：企业版主机用 objectstack serve 启动、并且自己挂上了 AI 席位和 AI 治理插件时，启动日志不再提示运维把这两项能力从 requires 里删掉；真正没人提供的能力照旧提示。\n- 为什么做：企业版组合部署的启动日志在误导运维删掉一个其实正常工作的能力，这是云端测量发现的问题。\n- 出错会怎样：只影响启动时的一行提示，启动本身不变；若判断有误，最坏是少一行或多一行提示，可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n- `packages/cli/src/utils/capability-preflight.ts`: new `CLOUD_TIER_PROVIDER_IDENTITIES` (token to the provider plugin's registered `name` and class name, for the four packageless `cloud` registry rows: `ai-seat`, `governance`, `audit-compliance`, `access-policy-console`) and `hostMountsCloudTierProvider(token, plugins)`, an exact-identity match through `providesCapability` (`@objectstack/core`). A token with no row is never matched, so every other token is judged as before.\n- `packages/cli/src/commands/serve.ts`: the start-up filter `unmountedKnownTokens` drops a token whose provider the host's own `plugins[]` already holds, before the judgement runs. One conjunct inside the existing function, plus the import.\n- Why the filter and not the judgement: a `cloud` row with `package: null` has no package to resolve and no exports to match, so `judgeDeclaredCapabilities` cannot see a host-mounted provider at all. `os verify` and `os validate` are left as they are (see Acceptance notes).\n- The identities were read from the providers' source in `@objectstack/security-enterprise` (objectstack-ai/cloud at `072e0d10a`): `AiSeatPlugin` is `com.objectstack.security.ai-seat`, `AiGovernancePlugin` is `com.objectstack.security.ai-governance`, `AuditCompliancePlugin` is `com.objectstack.security.audit-compliance`, `AccessPolicyConsolePlugin` is `com.objectstack.security.access-policy-console`. These are the same exports each cloud loader row names. The pattern follows serve's existing check for the closed `AIStudioPlugin` by name and class.\n- Changeset: `@objectstack/cli` patch.\n\n**Read first (by risk):**\n1. `packages/cli/src/commands/serve.ts`, the `unmountedKnownTokens` filter. This is the one behaviour change in the boot path.\n2. `packages/cli/src/utils/capability-preflight.ts`, the identity table: exact names, no substring match.\n3. `packages/cli/test/serve-host-mounted-cloud-capabilities.integration.test.ts`, the real-boot pin and its in-boot control.\n\n## Tests\n\n- `test/serve-host-mounted-cloud-capabilities.integration.test.ts` (new, integration tier, one real `os serve` boot): the config mounts fixtures that carry the providers' names and class names, and declares `requires: ['governance', 'ai-seat', 'audit-compliance']`. Expected: no start-up line for `governance` or `ai-seat`. CONTROL in the same boot: `audit-compliance`, which nothing mounts, still gets the \"provided only by a cloud runtime … Remove it from `requires`\" line.\n- `test/capability-preflight.test.ts`, new `describe` in the existing harness file: every table key is a packageless `cloud` registry row; both measured tokens are matched when mounted, by name alone and by class name alone. Controls: an unmounted token, an empty or absent list, a consumer whose name contains the token, and tokens with no row are never matched.\n\nAblation was done once at `2b22eeaa6` with `scripts/ablation-replace.mjs` (the anchor hit, the restore matched the HEAD blob, and `git diff HEAD` was empty afterwards). Both suites run from `src/` (`bin/run-dev.js` / direct `../src` import), so no dist leg is involved.\n\n- Serve conjunct replaced by `true`: the boot pin went red, `× governance and ai-seat, both mounted by the config: no start-up line`, `Tests 1 failed | 2 passed (3)`, `VERDICT command-exit 1`. The control and the ready-banner cases stayed green.\n- Predicate body replaced by `return false;`: `Tests 2 failed | 54 passed (56)`. The two failures were the mounted cases. All controls stayed green.\n\n<details><summary>Local runs (at 46229786b unless noted)</summary>\n\n- Build of `@objectstack/cli^...`: `os-verify-lock: VERDICT command-exit 0`.\n- `pnpm --filter @objectstack/cli typecheck` (tsc plus `check:test-typecheck`): `VERDICT command-exit 0`, `check:test-typecheck: OK`.\n- The targeted set: every cli test file that names the changed modules, plus the vocabulary pin. That is `capability-preflight`, `normalized-call-sites`, `package-union-readers`, `serve-capability-vocabulary`, `capability-edition-advisory` and the new boot pin: `Test Files 6 passed (6)`, `Tests 97 passed (97)`, `VERDICT command-exit 0`.\n- Full cli `unit` project: NOT MEASURED. The run exceeded the 10-minute foreground cap on a shared container and was stopped after 43 files passed and 0 failed. The full suite is left to CI.\n\n</details>\n\n<details><summary>Derived gates (`dispatch-gates.mjs --commands`, 76 families, at 46229786b)</summary>\n\n- 72 exited 0.\n- 4 refused with their own `PREREQUISITE NOT MET` (exit 3), because this worktree built only the cli dependency closure: `check:dual-build-cjs-loads`, `check:i18n`, `check:i18n-coverage` and `check:i18n-walk-parity`. These are NOT MEASURED locally and left to CI.\n- `dispatch-gates.mjs --ran`: `76 derived famil(ies) accounted for — 72 run, 4 NOT-MEASURED`.\n\n</details>\n\n## Acceptance notes\n\n- `os verify` prints the same \"no open-edition provider … Remove it from `requires`\" advisory for a stack whose `plugins[]` carries one of these providers. It is left unchanged on purpose: its advisory records `os validate`'s verdict (`validate: 'error'`), and `os validate` reads no `plugins[]` and still refuses such a stack. Making those two doors agree with a host-mounted provider is a separate question that this card does not ask.\n- Alternative not taken: lift the identities into the spec registry row (`PlatformCapabilityProvider`). That would change the shape of a published export, so the table stays CLI-local and is pinned to the registry rows instead.\n- The branch is 12 commits behind `origin/main`. None of them touch the changed files or the capability judgement (incoming cli paths: `serve-host-config-metadata-door.pin.test.ts` and `metadata-file-name.ts`), so no merge was taken before opening.\n\n## Verification\n\n`pnpm --filter @objectstack/cli exec vitest run test/serve-host-mounted-cloud-capabilities.integration.test.ts`. Expect 3 passed: no start-up line for `governance` or `ai-seat`, and the line for `audit-compliance`.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01TsNV8Bsjqmw7aXCo2QuLU1)_\n"
+}

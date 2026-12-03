@@ -2,8 +2,8 @@
   "number": 39173,
   "kind": "issue",
   "title": "39173 数字字段 precision: 0 能发布，之后每条非零数据都被拒：发布判定应先拦下",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:data",
     "bug",
     "domain:spec",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-02T20:41:05Z",
-  "updated_at": "2026-12-03T01:43:30Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-03T02:37:03Z",
+  "closed_at": "2026-12-03T02:35:44Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 7,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39173",
   "body": "repo:cloud@os-warren · os-warren · session_01JQwxbaECoSjckwkB1YXMTu\n\n① product defect (class c) · Source: cloud#5306 acceptance run 2 (epic cloud#5304) · Grading: area:data (spec/field) · Bug · p2 (one build in nine hit it; data silently refused after a clean publish). Dedupe: searched objectstack open issues for `precision \"digits in total\"`, `precision 0 number field`, `max_precision`: 0 hits.\n\n## 维护者速读\n- **是什么**：应用内助手建了一个数字字段，写了 `precision: 0`。发布判定说「可发布」，但发布后这个字段除了 0 之外什么值都存不进，演示数据 8 条丢了 7 条。\n- **为什么要紧**：管理员看到「发布成功」，之后录数据才报「最多 0 位数字」，难以理解。\n- **怎么修（建议）**：要么 spec 把 number 的 `precision` 最小值定为 1，要么发布判定把 `precision: 0` 当作拒绝并说明「precision 是总位数，小数位用 scale」。\n\n## Reach (measured once)\ncloud#5306 run 2, door rep2 crm (cloud `9f608e7`, pin `b706ec6e`): the in-app admin build agent saved a number field `{ type: 'number', min: 0, precision: 0 }`; `save_metadata_draft` answered publishable, refusals `[]`; publish answered published; the install door's seed load then refused records #0..#2 with `ValidationError 'Employees must have at most 0 digits in total (got 3)'`; seed 1/8.\n\nEvidence: `packages/spec/src/data/field.zod.ts` (~1964) `precision: z.number().int().min(0)`, and its describe defines precision as total digits (decimal places are `scale`), so `precision: 0` can only hold 0. Run record `/mnt/project-files/cloud-5304/acceptance/run-2/RUN-2-RECORD.md` (N1).\n\n## Acceptance\n- A number field with `precision: 0` is refused at save/publish with a sentence naming `scale`, or the spec forbids it; an authored `precision ≥ 1` behaves as today.\n\nClause-②: no\nSuggested-grade: p2"

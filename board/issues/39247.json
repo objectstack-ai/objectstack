@@ -1,0 +1,37 @@
+{
+  "number": 39247,
+  "kind": "pull_request",
+  "title": "docs(skills): the data skill says `precision` is total digits and decimal places are `scale`",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-03T03:05:23Z",
+  "updated_at": "2026-12-03T03:51:18Z",
+  "closed_at": "2026-12-03T03:51:16Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-03T03:51:16Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39247",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgDkLTiiAuYunwfgz2irgbkz)_\n\nFixes #39213\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：数据技能的字段类型表里，数字和百分比两行现在写明「precision 是总位数、至少 1，小数位用 scale」。\n- 为什么做：应用内助手照旧表把「不要小数」写成总位数为 0，发布后除 0 以外的值全被拒；平台已经拒收这种写法，技能要教对的写法。\n- 出错会怎样：只是技能文字，没有运行时行为变化；写错了撤回这一个改动即可。\n- 要你做什么：这是对外发布的技能，需要你批准；同时技能 token 上限按实测抬了 10 个。\n\n## What changes\n\n- `skills/objectstack-data/rules/field-types.md`: the `number` row and the `percent` row (the only two lines under `skills/**` that name `precision`) now say `precision` is the total digit count, at least 1, and that decimal places are `scale`. This follows `PRECISION_LOWER_BOUND_MESSAGE` in `packages/spec/src/data/field.zod.ts` on `main`.\n- The `currency` row is unchanged. It names neither `precision` nor `scale`, so the skill still does not teach `scale` on a currency field, where the spec refuses it.\n- Same file, two restatements cut to pay for the text: the word \"equivalent\" before the `Field.*` factory (the same sentence says \"same schema\"), and \"and it implies nothing about the column\" (the paragraph's bold opening already says `required` is not the `NOT NULL` dial).\n- `scripts/check-skills-token-ratchet.mjs`: the file's row moves 4566 to 4576, pinned at the measurement.\n- One `patch` changeset for `@objectstack/skills`.\n\n### Size readings\n\n| | before (`main` 57d7b96f) | after |\n|:--|:--|:--|\n| `rules/field-types.md` | 346 lines, 18262 bytes, 4566 tokens | 346 lines, 18304 bytes, 4576 tokens |\n| all `skills/*/SKILL.md` together | 2146 lines, 121252 bytes | unchanged |\n\nThe gloss adds 100 bytes (50 a row). The two cuts remove 58 (11 and 47). Net +42 bytes, which is +10 tokens.\n\n### Token ratchet raise\n\nThe remainder after the cuts is 10 tokens. The row is raised by that measured remainder under the standing ruling of 2026-10-27, verbatim: 「A:先削重复,余额按实测提高」 (ruling record 6513306068), and under the standing note 7216253348 on the ratchet card for a remainder of at most 10 tokens, the maintainer's words of 2026-11-27 05:20Z, verbatim: 「后续遇到这种问题，能适当放宽token 的限制」.\n\n## Tests\n\nNo test changes: the diff is skill text, a ratchet row and a changeset. The skill's eval files were searched for a `precision` or `scale` expectation and none exists, so no eval contradicts the spec and none was edited.\n\nLocal run at head `5339e262`, the 67 families `node scripts/pm/dispatch-gates.mjs --commands` derives from this diff; `--ran` reconciliation: `67 derived famil(ies) accounted for`.\n\n- 61 exited 0, among them `node scripts/check-skills-token-ratchet.mjs` (`61 authored bundle file(s) within their ceilings`) and its `--self-test`, `pnpm check:role-word`, `pnpm check:skill-links`, `pnpm check:skill-identifier-liveness`, `pnpm check:skill-compatibility`, `pnpm check:doc-authoring`, `pnpm check:published-files`, `pnpm check:nul-bytes`, `node scripts/check-empty-changeset.mjs --base origin/main`.\n- NOT MEASURED, 5 families, exit 3 `PREREQUISITE NOT MET` (they read built `dist/` and this diff builds no package): `check:doc-formula-expressions`, `check:dts-closure`, `check:dual-build-cjs-loads`, `check:lean-entry-closure`, `check:sourcemap-no-sources-content`. CI owns them.\n- NOT MEASURED, 1 family: `pnpm check:pm-dispatch-gates` did not finish inside a 240 s local limit (exit 124). CI owns it.\n\nAll six are derived only because the diff touches a file under `scripts/` (the ratchet row).\n\n## Live check\n\nOne paired probe, one repetition per arm, `claude -p` on the container's subscription login (`oauth_token`, no API key set), `--model haiku --effort medium`, tools limited to reading files. Each arm is a scratch directory holding the `objectstack-data` bundle under `.claude/skills/`: the base arm with `rules/field-types.md` from `main` 57d7b96f, the head arm with this branch's.\n\nQuestion asked: write the field definitions for `quantity`, a number holding whole units with no decimal places, and `discount`, a percent shown with no decimal places.\n\n| arm | answer | notional cost |\n|:--|:--|:--|\n| base | `scale: 0` on both, with a comment that the percent row does not list `scale` and should be confirmed against the installed spec | $0.010 |\n| head | `scale: 0` on both, no hedge | $0.006 |\n\nNeither arm wrote `precision: 0` in this one repetition, so the probe does not reproduce the card's failure on the base text. It shows the head text gives the right spelling and removes the doubt on `percent`. `skill-evals` was not run: no eval case of the bundle asks about digit counts or decimal places, so there is no touched case to select.\n\n## Acceptance notes\n\n- The card's acceptance reads \"The number row (and any other row naming `precision`) says total digits, at least 1, decimal places are `scale`.\" Both rows naming it now say so in the same words.\n- The refusal sentence also covers `rating` and `slider`. Their rows list neither key and are left as they are.\n- The `currency` row does not say that `precision` is accepted there or that `scale` is refused. Adding that is new teaching outside this card's acceptance; noted, not filed.\n\n## Verification\n\nRead first: `skills/objectstack-data/rules/field-types.md` lines 51 and 53 (the gloss), then lines 11 and 334 (the two cuts), then the row comment in `scripts/check-skills-token-ratchet.mjs`.\n\nTwo-minute check: `node scripts/check-skills-token-ratchet.mjs` prints `61 authored bundle file(s) within their ceilings`, and `wc -c skills/objectstack-data/rules/field-types.md` prints 18304.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Utp6CbSkUoxdjW4XWwxBn4)_\n"
+}

@@ -1,0 +1,31 @@
+{
+  "number": 39242,
+  "kind": "issue",
+  "title": "skills: the data skill says a losing queue claim always gets 409; under ruling B a late loser gets 404 or 403",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:skills",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-03T02:47:30Z",
+  "updated_at": "2026-12-03T04:05:21Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39242",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYUove7YBXgHy4iEsr\n\nFiling gate: ② seat-filed, the `Skills-docs: follow-up owed` line of PR #39238 (card #39065). Source: fleet.\n\n## 维护者速读\n\n- 问题：数据技能讲「两人同时认领，一个赢，另一个收到 409」。按 #39065 的裁决 B，晚到的输家拿到的是任何请求此时都会拿到的回答：私有对象 404、公开只读 403。\n- 修法：技能里那一句改准，评测的期望输出同步；持有转移权限的人另说（后写者赢）。\n- 要你做的：无。\n\n## What\n\n`skills/objectstack-data/rules/security.md` (the Claim paragraph: \"one writer wins, the other gets 409 CONCURRENT_UPDATE\") and `skills/objectstack-data/evals/hooks-security-seeds-datasources.json` (expected_output \"the loser gets 409 CONCURRENT_UPDATE\") teach 409 only. Ruling B (7363773549 on #39065): exactly one owner is the promise; a loser whose gate read the record unowned answers 409, one whose gate runs after the winner's commit gets 404 (`private`) or 403 (`public_read`). A transfer-grant holder (`allowTransfer` with row access, or Modify All) skips the conditional write: last writer wins (measured on #39238).\n\n## Acceptance\n\n- The Claim paragraph and the eval's expected output state the invariant and the {409, 404, 403} answer set, matching ADR-0142's note once #39223 lands.\n- Net token growth within the skills token ratchet; no new rule file.\n\nBlocked-by: #39238\nBlocked-by: #39223"
+}

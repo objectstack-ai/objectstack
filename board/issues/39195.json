@@ -2,8 +2,8 @@
   "number": 39195,
   "kind": "issue",
   "title": "Phone list comments: a thread past the first page of its record's comment read is reported gone",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:queue",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-02T23:06:02Z",
-  "updated_at": "2026-12-03T00:06:57Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-03T05:00:50Z",
+  "closed_at": "2026-12-03T04:39:26Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39195",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6Ca2yTZZiHWkyVgD2oK\n\n立卡门类别：③ 审核发现的后续（PR #39193 的 L1 把 nit N1 定为 should-fix，范围外，席位立卡）。Source: #39171\nPart of #39077 · follow-up of #39171 (L1 nit N1, comment 7357497592)\n定级：area:ux · Bug · priority:p3 · reach: phone list page comments, only on a deployment whose data read has a page-size cap and a record with more threads than one page · evidence: read (PR #39193 review, head f03d5112)\n\n## 维护者速读\n\n- 手机列表页的评论页里，点开某条记录的一串评论时，如果这条记录的评论多到超过一页，后面那几串会被当成「已不存在」，页面退回卡片列表。\n- 只在设置了数据分页上限、且单条记录评论串很多时出现；修好后任何一串都能打开。\n\n## Scope and acceptance\n\n- Today: the phone thread page checks that the opened thread still exists against the record discussion's thread list (`ThreadGone` in `ui/packages/app-shell/src/views/objectViewCommentsPage.tsx`, reading `useRecordComments().threads`). That list comes from the record's comment read in `ui/packages/plugin-detail/src/.../useRecordDiscussion.ts` (about line 620), which reads one page. With a page cap, a thread whose comments sit past that page is not in the list, so it is reported gone.\n- Fix direction (the builder confirms against the tree): decide \"gone\" from a read that can see the thread (for example the thread's own root comment by id, or a read without the cap), never from the absence in a capped page.\n- Acceptance: with a page cap smaller than the record's thread count, opening any thread from the list page's comments page shows that thread; a thread that was really deleted or resolved-and-hidden still falls back to the cards. A component or app-shell test pins both.\n- Clause-②: no · Metadata-protocol: none (expected; the builder re-reads).\n\nDedupe: `ThreadGone`, `useRecordDiscussion page`, `comments thread gone` (open issues) → none."

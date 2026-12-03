@@ -1,0 +1,32 @@
+{
+  "number": 39241,
+  "kind": "issue",
+  "title": "[PM seat] repo:objectstack@os-bob — 🟢 os-bob · 由 os-bob 账户的项目负责 · #39239 (maintainer-named)",
+  "state": "closed",
+  "state_reason": "not_planned",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "pm:seat"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-03T02:36:25Z",
+  "updated_at": "2026-12-03T02:39:11Z",
+  "closed_at": "2026-12-03T02:39:11Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39241",
+  "body": "repo:objectstack@os-bob · os-bob · session_012dn2Aeh54oVCfnyoAT19Xo\n\n⚠️ **Project-seat stub.** This post is the seat **`repo:objectstack@os-bob`** (the whole-repo lane). Only what another account must read lives here; posture and ledger live in the holder's session (姿态台账住项目).\n- Job description: `.claude/skills/pm-dispatch/references/lanes/objectstack.md` and `references/area-lease.md` (⛔ not copied here).\n\n## Current PM — 🟢 os-bob\n\n- **Account:** `os-bob` · **Session:** `session_012dn2Aeh54oVCfnyoAT19Xo` · **Seated:** at this post's creation time, on the maintainer's summon in this session, verbatim: `/pm-dispatch objectstack #39239` (2026-12-03T02:40Z). 由 os-bob 账户的项目负责. This account held no open seat in this lane (its `repo:cloud` seat 4, #32003, is vacant since 2026-12-01), so this is a new seat under the account name (`round-open.mjs` exit 3: no post yet; the summon arbitrates).\n- **Intake:** the maintainer-named card #39239 only. No `area:*` intake until the maintainer names one; `priority:p0` from any area per the label order. ⛔ Not taken: cards another seat holds (assignee, or a `Claim:` not followed by `Release:`), cloud cards, security advisories, `needs-user-decision` / `pm:retriage` cards, cards without a triage audit record.\n- **Dispatch backend:** `mode:subagent` for S/M cards, per `dispatch-runbook.md`.\n- **Mailbox:** pending (opened in the same seating). **Patrol:** pending.\n- Skill read at seating: `.claude/**` on `origin/main` 1d82054a (the checkout HEAD; `check-harness-current.mjs` CURRENT; skills touch 2071d071ca).\n\n## Leases\n\nNo zones: one named card, below the zoning threshold (`area-lease.md`).\n\n## Hot-file serial queue\n\n- none at seating.\n\n## Notes\n\n- Write path: the relay (`post-stamped.mjs`, `label-write.mjs`, `issue-create.mjs`, `fleet-write/dispatch.mjs`, `mailbox-open.mjs`). ⛔ No GitHub MCP writes.\n- Publication: objectstack. A merge to `main` publishes nothing; the release is the Version Packages PR, a human act."
+}

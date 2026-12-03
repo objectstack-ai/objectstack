@@ -1,0 +1,31 @@
+{
+  "number": 39259,
+  "kind": "issue",
+  "title": "review follow-ups of PR #39257: fold the ask-home attachment pins into the AppAskPage harness",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "pm:queue",
+    "priority:p3",
+    "size/xs"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-03T04:36:33Z",
+  "updated_at": "2026-12-03T08:17:20Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39259",
+  "body": "repo:objectstack@os-bob · os-bob · session_012dn2AcfwnfHMghyeNLFvob\n\nFiling gate: ① review follow-up of PR #39257 (card #39239), an accepted deviation recorded in claim amendment 7367811819. Source: fleet.\nGrading: area:ai · Task · p3 · size/xs · reach: test layout only, no product effect · evidence (read): PR #39257 adds `ui/packages/app-shell/src/console/ai/__tests__/AskHome.attachments-39239.test.tsx`. AGENTS.md (ruling record 6583487846) puts a new pin for a component that already has a shared harness into that harness as a top-level `describe`. `AppAskPage-37788.test.tsx` is that harness for `AppAskPage.tsx`.\n\n## 维护者速读\n\n- 出了什么事：#39239 的 7 条测试放在了新文件里，按 AGENTS.md 应并入问数页已有的共享测试文件；当时那个文件正被 #35081 的分支改着，所以先放新文件。\n- 要做什么：#35081 落地后，把这 7 条测试原样搬进共享测试文件，删掉新文件。\n- 要你做的：无。\n\n## Items\n\n- [ ] Move the seven cases of `AskHome.attachments-39239.test.tsx` into `AppAskPage-37788.test.tsx` as one top-level `describe`, merging the two files' mocks (the `ChatPane` mock must record held files), and delete the new file. Same assertions, same count: `Tests 7` in the moved `describe`.\n\nAcceptance: the moved `describe` passes in the harness; the new file is gone; no assertion dropped.\n\nDedupe: searched `\"review follow-ups of PR #39257\"` (0 hits) and `AppAskPage-37788` (open issues: 1 hit, #39239 itself).\n\nBlocked-by: #39257\nBlocked-by: #35081"
+}

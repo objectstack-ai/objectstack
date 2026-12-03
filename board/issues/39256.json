@@ -1,0 +1,31 @@
+{
+  "number": 39256,
+  "kind": "issue",
+  "title": "App skill text cap: draft promotion, rollback/revert and package install store an app over 8,000 characters without the save door's judgement (after #39102)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "pm:queue",
+    "priority:p3",
+    "size/m"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-03T04:21:27Z",
+  "updated_at": "2026-12-03T08:15:51Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39256",
+  "body": "repo:objectstack@os-bob · os-bob · session_012dn2AcfwnfHMghyeNLFvob\n\nFiling gate: ① product defect with named landing points, found in review. Source: fleet. PR #39246 (card #39102) refuses a `skill` save that puts its app over `PACKAGE_SKILL_TEXT_CAP` at the metadata save door (`saveMetaItem`). Three other ways to store a skill body do not pass that door. Its Acceptance notes name them, and the contract review on head `0943af86` (PR #39246 comment 7367519543, ③) asks for this card. One card for the family: the cap is judged at save time only.\nGrading: area:ai · Bug · p3 · size/m · reach: read, not measured. Two drafts can publish an app over the cap: active A 5,000 + B 3,000; draft B at 1,000 is judged at 6,000; draft C at 2,000 is judged at 8,000 and accepted; publishing C alone leaves the active set at 10,000 with no refusal. Severity: low. The hosted runtime loads every skill of an app over the cap and raises one `over-text-cap` diagnostic (objectstack-ai/cloud#5361), so nothing is dropped; the author is not told at the door.\nRelated: #39102 (PR #39246), objectstack-ai/cloud#5361, #39254.\n\n## 维护者速读\n\n- 出了什么事：#39102 让保存技能时超 8,000 字被拒，但「发布草稿」「回滚/撤销提交」「安装应用包」三条路不经过这道检查，应用仍可能超上限上线。运行时照样全部加载，只多一条诊断，不会丢技能。\n- 要做什么：三条路各自在落库前用同一个计数再判一次，超了就拒，并写明合计和上限。\n- 要你做的：无。\n\n## Landing points (each re-judges the app the write lands in, with the spec measure)\n\n- [ ] Draft promotion: `publishMetaItem` / `publishPackageDrafts` (`packages/metadata-protocol`) — judge the set the promotion produces, not the set at the draft's save.\n- [ ] Rollback and revert: `rollbackMetaItem` / `revertCommit` — a restored older body counts like a save; the PR's \"higher than before\" reading applies, so a rollback that lowers the total passes.\n- [ ] Package install: `installPackage` — an artifact over the cap (built before #39102, or built by another tool) is refused at install with the same sentence, or the decision not to judge install is recorded with its reason.\n\nAcceptance: each landing point has a refusal pin (`422 INVALID_METADATA`, `code` and `status` asserted) and a CONTROL at exactly the cap; the draft-pair scenario above is refused at promotion.\n\nNot in scope: the measure itself and the three doors PR #39246 lands.\n\nDedupe: searched `\"PR #39246\"` (open issues): 4 hits — #39102 (the card), #39254 and this card (filed by this seat for PR #39246), #31531 (lint tool names, unrelated). Searched `publishPackageDrafts skill cap` (all issues): 15 hits; none covers the skill text cap at promotion, rollback or install.\n\nBlocked-by: #39102\n"
+}

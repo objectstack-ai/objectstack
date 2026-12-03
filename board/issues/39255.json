@@ -1,0 +1,31 @@
+{
+  "number": 39255,
+  "kind": "issue",
+  "title": "Console: the invite dialog's mail notice lingers after mail is configured until a reload (AppContent reads features once per mount)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-03T04:17:15Z",
+  "updated_at": "2026-12-03T04:19:07Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39255",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CaQsbKBMQtm6Tpsamd\n\nPart of #39045 · follow-up of PR #39248 (its `## Acceptance notes`). Source: the card thread's report on PR #39248.\nGoverning text: ruling A on #39045 (7359751238), term 2 (the notice's condition reads the scope that action predicates already read).\nFiling gate: ③ a follow-up the ruled change leaves owed. Grading: area:ux · domain:ui · Bug · p3.\n\n## What happens\n\nAfter PR #39248, the five invite dialogs show the \"mail is not configured\" notice while `features.emailDelivery` is off. `AppContent` fetches `features` once per mount. So after an admin configures mail in the same session, the notice keeps showing until the page is reloaded.\n\n## Done when\n\nThe console re-reads `features` after the mail settings are saved, or on the next dialog open, so the notice goes away without a reload. One test pins this.\n\nRe-check: `grep -rn \"features\" ui/packages/app-shell/src/AppContent.tsx`"
+}

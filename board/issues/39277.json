@@ -1,0 +1,34 @@
+{
+  "number": 39277,
+  "kind": "pull_request",
+  "title": "feat(app-shell): the command palette offers doc and action navigation entries, with Enter guards (#39168)",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:ui",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-justin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-03T07:01:09Z",
+  "updated_at": "2026-12-03T07:40:23Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39277",
+  "body": "Fixes #39168\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化:在应用里按 ⌘K 搜索时,菜单里的「文档」项和「动作」项也能搜到了;文档项打开和点侧栏一样的页面,动作项单独排在页面结果之后、每行标着「执行」,回车执行前会先弹出确认框(焦点默认在「取消」上)。\n- 为什么做:属于「Setup 改名专题」,替写了搜索别名的应用作者解决「动作项、文档项的别名写了没人读」的问题,维护者已裁定补上读取并批准四条回车防护。\n- 出错会怎样:最坏是某个动作项搜不到或多问一次确认;执行仍走侧栏同一套确认、参数和服务端权限检查,不会多给任何权限,撤回本改动即可复原。\n- 要你做什么:无。\n\n## What changes\n\n- `ui/packages/app-shell/src/chrome/CommandPalette.tsx`: the palette offers `doc` entries in the Pages group, matched on label, `doc`/`book` name, `keywords` and group; only when the sidebar's `useNavDocTargetCheck` would draw them (asked only while the palette is open), opening `resolveHref`'s address, as the sidebar row does. It collects `action` entries matched on label, `actionDef.actionName`, `keywords` and group, and hands them to the new module below.\n- `ui/packages/app-shell/src/chrome/PaletteNavActions.tsx` (new; `CommandPalette.tsx` is over 1,000 lines, so the new sub-flow lives in a sibling module): the \"Run an action\" group, drawn after every navigation result; each row carries a \"Runs\" marker; picking a row closes the palette and calls the sidebar's own `useNavActionDispatch` for the app's package.\n- `ui/packages/app-shell/src/hooks/useNavActionDispatch.ts`: an optional second argument, `confirmUndeclared`. When given and the resolved action has no `confirmText` (absent or empty, the runner's own reading), the dispatch carries the palette's question as `confirmText`, so the runner asks it in its own confirm dialog (Radix AlertDialog, initial focus on Cancel). A declared `confirmText` is kept unchanged. The sidebar passes no options; its path is unchanged.\n- `ui/packages/app-shell/src/chrome/PaletteEnterHint.tsx`: the footer reads \"Run\" on an action row instead of \"Open\".\n- `ui/packages/i18n/src/locales/*.ts`: four `console.commandPalette.*` keys (`navActions`, `runsMarker`, `runActionConfirm`, `enterRun`) in all eleven packs (`all-locales-key-parity.test.ts` requires every pack).\n- `packages/spec/src/ui/app.zod.ts`: only the `keywords` describe and its TSDoc on `BaseNavItemSchema`. They now name all eight kinds as read. `packages/spec/liveness/app.json` `navigation.children.keywords` says the same. `content/docs/references/ui/app.mdx` is regenerated (`gen:docs`).\n- The four Enter guards: 1. palette-added confirm with Cancel focused, a declared confirm unchanged; 2. own group after the navigation hits; 3. \"Runs\" marker; 4. page before action. No `>` prefix mode.\n\nCarried nits:\n- N1 (served list of up to 40 words): dropped. The 40 is the spec's 20 source words plus 20 locale words; a cap or lint note changes the contract shape, which this card may not touch, and a linear match over 40 short words per entry costs nothing at palette scale.\n- N3 (whose former name the hint shows): dropped. It needs `paletteNavEntryHit` to report which group matched and `PaletteNavEntryText` to say so. Both files are outside this card's surface.\n- N4 (direct hits before group-only hits): dropped. Kind groups already rank page before action (guard 4). Reordering inside a kind group would rewrite #39055's group-path pins, and it is a ranking change of its own.\n\n## Tests\n\nThe command lines and their readings are in the folded blocks below.\n\n## Acceptance notes\n\n- Claim surface: this diff goes beyond the claim's surface in four places, each a consequence of the claimed work:\n  - the ledger row lives in `liveness/app.json`, not `translation.json`, which has no such row;\n  - eight more locale packs, required by the parity test;\n  - a new sibling module, because `CommandPalette.tsx` is over 1,000 lines;\n  - `PaletteEnterHint.tsx`, because the footer would otherwise read \"Open\" on a row that runs something.\n\n## Verification\n\n- Read first: `PaletteNavActions.tsx`, the `confirmUndeclared` hunk in `useNavActionDispatch.ts`, and the `addressItems` and `navActionItems` hunk in `CommandPalette.tsx`.\n- Two-minute check: in an app whose menu has an action entry, press ⌘K and type the entry's label. Expect a \"Run an action\" group below any page hits, with a \"Runs\" tag on the row and \"Run ↵\" in the footer. Enter closes the palette and opens a confirm dialog with Cancel focused.\n- Browser check: NOT MEASURED (jsdom end-to-end only, through the real `ActionProvider`/`ActionRunner` and `ActionConfirmDialog`).\n\nFile surface: the four files outside the original claim (`packages/spec/liveness/app.json`, the eight other locale packs, `PaletteNavActions.tsx`, `PaletteEnterHint.tsx`) are granted by the claim amendment on #39168. The push was made by the seat after the maintainer's approval in the seat session, because the dev's chained push command was refused by the auto-mode classifier.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\n<!-- signed: repo:objectstack@os-justin · os-justin · session_01QSeKYnrQ7UMtHofKQVjcH2 -->\n"
+}

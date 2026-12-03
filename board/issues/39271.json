@@ -1,0 +1,33 @@
+{
+  "number": 39271,
+  "kind": "issue",
+  "title": "Record page payload: the served discussion is cut at the deployment's default page with no hasMore, though the spec says the whole thread",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-03T06:15:21Z",
+  "updated_at": "2026-12-03T07:39:32Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39271",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6Ca2yTZZiHWkyVgD2oK\n\n立卡门类别：① 开发发现的同族缺陷（#39253 的 os-dev 报告 7369590224 范围外第 1 条，class b；#39195 / #39253 家族的服务端一半）。Source: #39253\nPart of #39077 · family of #39195 and #39253 (a read cut by the deployment's data page cap)\n定级：area:ux · Bug · priority:p3 · reach: the record page with its served payload, on a deployment that sets a maximum data page size, for a record whose discussion (comments, or their reactions) is longer than one page · evidence: read (code), not measured at a public door\n\n## 维护者速读\n\n- 记录页一打开就带回的评论区，在设了分页上限的部署上只带回第一页的评论和表情回应，后面的不显示，页面也不知道被截断了。\n- 协议写的是「整串讨论都带回」，服务端实际没做到；修在服务端，让它真的带全（或明确告诉页面还有更多）。\n\n## Scope and acceptance\n\n- Spec (Governing text): `packages/spec/src/api/record-page.zod.ts`, the stream table row `discussion`: \"no page size (the whole thread, as the record feed reads it)\" and `sys_comment` where `thread_id` = `{object}:{id}`: \"every comment and reply of the thread\".\n- Today (read on the #39253 branch; the builder re-reads on `main`): `answerDiscussion` in `packages/rest/src/record-page-routes.ts` reads `sys_comment` and then `sys_comment_reaction` through `p.findData` with no limit. `ProtocolDataCrud.findData` (`packages/metadata-protocol/src/protocol-data-crud.ts`, `planQueryReadWindow`) gives a limit-less read the deployment's `OS_DATA_DEFAULT_PAGE_SIZE` (`packages/types/src/query-read-limits.ts`: the maximum page size when one is set). The part returns `comments.records` and `reactions.records` with no `hasMore` or total.\n- Direction: declared ≠ enforced; the spec wins (contract-first). Make the producer serve the whole thread (page the reads server-side, within the row budget), or, if the whole thread cannot be bounded, change the contract on its own card. Never a client fallback (`ui/packages/app-shell/src/views/recordPagePayload.ts` `recordPageComments` keeps trusting the payload).\n- Acceptance: with a page cap smaller than a record's comments and reactions, the record page payload carries every comment and reaction; a REST or dogfood test pins it and goes red without the fix.\n- Seam: spec `record-page.zod.ts` row `discussion` → runtime `record-page-routes.ts` `answerDiscussion` → renderer `recordPagePayload.ts` `recordPageComments`.\n- Clause-②: no (expected: the producer starts honouring the declared shape) · Metadata-protocol: none.\n\nDedupe: `answerDiscussion`, `record-page discussion hasMore`, `sys_comment record page payload cap` (open issues) → only #39253."
+}

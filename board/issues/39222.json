@@ -2,8 +2,8 @@
   "number": 39222,
   "kind": "issue",
   "title": "server, lint and rest copies of the renamed spec sentences still say \"Studio\" instead of App Studio (follow-up of #39200)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:ux",
     "bug",
     "domain:server",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-03T00:59:20Z",
-  "updated_at": "2026-12-03T02:07:20Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-03T04:08:14Z",
+  "closed_at": "2026-12-03T04:07:21Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39222",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZQVVFKDKH894psuGy\n\nFiling gate: ① product defect with named locations. Source: fleet (out-of-scope finding of the L2 record 7363806679 on PR #39218 for #39200).\nGrading: area:ux · Bug · p2 (same rule as #39200 / #38494: user-visible text naming the retired \"Studio\") · reach: the notify node's Template help, the lint explanation and the `/api/v1/meta` save refusal an author reads · evidence: read at PR #39218 head 848562e3 by the L2 reviewer.\nDedupe: \"Studio describe spec\" → 1016 hits (21 open); #39200 and #39220 cover `packages/spec/src` only; none covers these packages.\nWho acts: seat repo:objectstack@os-bill, zone ux-1202.\n\n## 维护者速读\n\n- 问题：#39200 把 spec 里的说明和报错句改成 App Studio 后，服务端、lint 和 REST 里抄写同一句话的几处还写旧名 Studio，两边说法不一致。\n- 本卡：把这几处同步改成 App Studio。\n- 要你做的：无。\n\n## Locations (PR #39218 head 848562e3)\n\n- `packages/services/service-automation/src/builtin/notify-node.ts:958`: the notify node's Template help, twin of `io-node-config.zod.ts:726` (\"authored in Studio\").\n- `packages/lint/src/validate-view-containers.ts:115`, `:142` and `packages/lint/src/rule-explanations/view-containers.ts:27`: the lint twin of the `viewItems` refusal at `stack.zod.ts:906`.\n- `packages/rest/src/meta-save-request.ts:151`, `:161`, `:169`: the `surface` refusal text.\n- Re-check: `git grep -nP '(?<!App )\\bStudio\\b' -- packages/services/service-automation/src/builtin/notify-node.ts packages/lint/src packages/rest/src/meta-save-request.ts`\n\nGoverning text: ADR-0084's 2026-11-26 amendment, decision 2 (\"Its name is App Studio\"; only display text changes, identifiers and `/studio` addresses stay).\n\n## Ask\n\nRename where \"Studio\" names the authoring surface, matching the spec wording PR #39218 lands; keep identifiers, codes and addresses; update any test that pins the old sentence; patch changesets for the touched packages. Start after PR #39218 merges (its wording is the source).\n\nSize: S\n\nBlocked-by: PR #39218"

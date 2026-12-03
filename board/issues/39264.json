@@ -1,0 +1,37 @@
+{
+  "number": 39264,
+  "kind": "issue",
+  "title": "AI record-write card: a file or image field shows bare sys_file ids, and kept files render as struck-through raw JSON",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:cloud",
+    "bug",
+    "domain:ui",
+    "priority:p2"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-03T05:09:45Z",
+  "updated_at": "2026-12-03T08:19:43Z",
+  "closed_at": "2026-12-03T08:18:09Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39264",
+  "body": "repo:cloud@zhuangjianguo · zhuangjianguo · session_01TsNV8Bsjqmw7aXCo2QuLU1\n\nThis card is filed under category ① (class a): a measured defect, filed under cross-repo rule 1. Source: objectstack-ai/objectstack#32749, re-verify dev report 7368410671.\n\n## 维护者速读\n\n- **问题**：AI 助手替人写记录时会弹出一张确认卡，卡上的文件或图片字段只显示一串文件编号，看不出附的是哪个文件。修改记录时，原有的文件显示成被划掉的原始 JSON，后面跟着「→ 编号, 编号, 编号」，保留下来的文件看着像被删了。点确认的人没法判断自己同意的是什么。\n- **改法**：确认卡对文件和图片字段显示文件名（可以的话加缩略图），原有值和新值用同一种显示方式，保留的文件不能画成删除。\n- **要你做什么**：无。\n\n## Measured\n\nThe rig is cloud `19dbb4249` with pin `b706ec6e`, the console in headless Chromium and a deterministic model. The test object `qa_claim` has an image field `receipt` and a multi-file field `docs`.\n- Create card: the new value reads `Receipt 23d31698-5165-41c2-b9e0-d94daa7ac9fe`, a bare `sys_file` id.\n- Update card on `docs`: the current value is struck-through raw JSON (`{\"id\":…,\"name\":\"taxi-receipt.png\",…}`), followed by `→ id, id, id`. The write itself kept all three files: the DB read shows all three ids still referenced.\n\nThe data is correct; only the card's rendering is wrong.\n\n## Seam\n\n- `runtime`: cloud's `recordWrite.fields[].value` carries bare ids, and `.current` carries read-form file objects.\n- `renderer`: `ui/packages/plugin-chatbot/src/chat/toolRecordWrite.ts` `formatRecordWriteValue` applies `JSON.stringify` to objects and `String` to ids. It is unchanged on origin/main `93e035410`.\n\n## Acceptance\n\n- A file or image field on the record-write card shows each file by name, for both the current value and the new value.\n- On an update, a file present in both the current and the new value does not render as removed.\n- A test pins both cases.\n\nDedupe: objectstack `formatRecordWriteValue` 0 open; `write card file id` 0 relevant."
+}

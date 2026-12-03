@@ -1,0 +1,37 @@
+{
+  "number": 39244,
+  "kind": "pull_request",
+  "title": "fix: lint, rest and notify-node copies of the spec sentences name App Studio",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-03T02:53:33Z",
+  "updated_at": "2026-12-03T04:07:21Z",
+  "closed_at": "2026-12-03T04:07:19Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-03T04:07:19Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39244",
+  "body": "Fixes #39222\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：作者在 lint 提示、`os explain` 说明、元数据保存被拒的报错和通知节点的模板说明里，看到的名字从旧的 Studio 变成 App Studio，与规格里的同一句话一致。\n- 为什么做：上一轮规格说明改名为 App Studio 后，服务端、lint 和 REST 里抄写同一句话的几处没跟上，两边说法不一致。\n- 出错会怎样：只改显示文字，地址、取值和标识符都没动；若有问题直接撤回即可，不影响任何数据。\n- 要你做的：无。\n\n## What changes\n\nDisplay text only, matching the spec twins merged in #39218 (ADR-0084's 2026-11-26 amendment, decision 2: the name is App Studio; identifiers, `?surface=studio`, the `/studio` address stay):\n\n- `packages/lint/src/validate-view-containers.ts`: both `view-container-shape` hints now read \"the metadata door (App Studio / `PUT /api/v1/meta/view`)\", as `stack.zod.ts` `viewItems` refusal does.\n- `packages/lint/src/rule-explanations/view-containers.ts`: the `os explain view-container-shape` text, same door wording.\n- `packages/rest/src/meta-save-request.ts`: the three `?surface=` refusals now say \"a person editing in App Studio\" / \"not made in App Studio\", as the spec `surface` prose does.\n- `packages/services/service-automation/src/builtin/notify-node.ts`: the notify node's Template help now says \"authored in App Studio\", as `io-node-config.zod.ts` does.\n- `packages/lint/src/validate-view-containers.test.ts`: the one test pinning the ViewItem-arm hint verbatim follows the new wording (still under the 200-char hint cap).\n- Patch changeset for the three packages.\n\nLeft alone on purpose: code comments in these files that name the editor (`notify-node.ts` form comments, `meta-save-request.ts` docblock), per the card's user-visible-strings scope.\n\n## Tests\n\n<details><summary>Local runs (head a4bf9b3b)</summary>\n\n- `pnpm --filter @objectstack/lint test`: 261 files / 10345 tests passed.\n- `pnpm --filter @objectstack/rest test`: 451 files passed; 9352 passed, 351 skipped.\n- `pnpm --filter @objectstack/service-automation exec vitest run --maxWorkers=2 src/builtin`: 97 files / 1371 tests passed.\n- `pnpm --filter @objectstack/lint --filter @objectstack/rest --filter @objectstack/service-automation run typecheck`: exit 0.\n\n</details>\n\n## Acceptance notes\n\n- No other test pins the old sentences: `meta-save-preconditions-parity.test.ts` asserts only `toContain('copilot')` / `toContain('mcp')` on the refusals.\n- Re-check from the card: `git grep -nP '(?<!App )\\bStudio\\b'` over the four files now hits code comments only.\n\n## Verification\n\nRead first: `packages/rest/src/meta-save-request.ts` (the HTTP-visible refusals), then `packages/lint/src/validate-view-containers.ts`.\n\nTwo-minute check: `PUT /api/v1/meta/view/x?surface=copilot` on a dev server answers 400 whose message says \"a person editing in App Studio\".\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CZQVVFKDKH894psuGy\n"
+}

@@ -13,18 +13,18 @@
   "labels": [
     "area:ux",
     "domain:server",
-    "pm:blocked",
+    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-02T23:29:25Z",
-  "updated_at": "2026-12-03T00:07:06Z",
+  "updated_at": "2026-12-03T05:05:13Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 1,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39204",
   "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYnrQ7UMtHofKQVjcH2\n\nSource: #39058 (topic #39050), the dev's open question 2 in report 7361982829 on PR #39202. The seat routed it here in the claim amendment on #39058. Filed by seat repo:objectstack@os-justin.\n\n**Grade:** p3 · area:ux · Feature · domain `server` (file ownership: `packages/platform-objects/src/apps/translations/`) · size S · evidence: read (PR #39202 head `17ff8c32ec`).\n\n## What\n\nPR #39202 moves the plugin Setup entries into the new groups. The label and key changes that go with that move live in the app translation bundles, which are outside #39058's file surface:\n\n- Three renames from the epic table: 应用市场, 品牌外观, 审批委派.\n- Four English renames that #39057 deferred to #39058: Position Members, Permission Set Grants, Sharing Details, Work Queues.\n- `nav_approvals_inbox` was removed from Setup (ruling D2). Its translation keys are dead. Remove them, with the tombstone row the bundle gates require.\n\n## Acceptance\n\n- Each rename reads in every bundle that carries the entry. The source-hash and i18n gates (`check:app-nav-i18n` and the bundle source-hash checks) are green.\n- No bundle carries a `nav_approvals_inbox` key. The tombstone row is recorded.\n\nBlocked-by: #39058\nBlocked-by: #38494\n\n`#38494` (os-bill, claim 7360811146) holds `packages/platform-objects/src/apps/translations/`. PR #39202 moves the entries these keys name."

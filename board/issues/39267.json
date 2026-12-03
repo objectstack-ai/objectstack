@@ -1,0 +1,33 @@
+{
+  "number": 39267,
+  "kind": "issue",
+  "title": "sys_audit_log 缺 (created_at, action/user_id) 复合索引：系统概览的审计统计在 SQLite 上冷缓存每条 4 秒，期间整个服务卡住",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "os-bob",
+    "id": 353326562,
+    "type": "User"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-bob"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-03T05:50:36Z",
+  "updated_at": "2026-12-03T08:07:46Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39267",
+  "body": "\n### 现象\n本地 `objectstack serve --dev`（SQLite，审计日志在自动建的遥测库里）跑了几天后，管理员进入「系统设置」，再点「用户」，16 条用户的列表要等 10 秒左右才出来。用户列表接口本身只要十几毫秒。\n\n### 原因\n1. 「系统设置」默认打开「系统概览」仪表盘，它通过 `POST /api/v1/analytics/dataset/query/batch` 查 `sys_audit_log_metrics`，其中 3 条是近 7 天按 `action` / `user_id` 分组的统计。\n2. 生成的 SQL：`SELECT action, COUNT(*) FROM sys_audit_log WHERE created_at >= ? AND created_at < ? GROUP BY action`。表上只有单列索引，查询走 `created_at` 索引找到行之后，还要回表取 `action` / `user_id`。\n3. 查询不读 `old_value` / `new_value` 的溢出页，但这些大字段把行撑得很宽：一个 4 KB 叶子页平均只放 2.1 行。我们的库里 `sys_audit_log` 有 20.2 万行，占 9.66 万个叶子页；近 7 天 17.6 万行，一条统计就要读 8 万多页、约 340 MB。\n4. 这些页不在内存里时（冷缓存），单条统计 4.2 秒，稳定复现；在内存里时 0.1–0.6 秒。所以现象是时快时慢。\n5. SQLite 驱动是同步执行的，查询期间 Node 进程整个被卡住。浏览器里实测这个批量请求用了 27 秒，同时发出的 `/api/settings`、`/api/v1/data/sys_user/<id>` 等小请求也都等了 27 秒。用户这时点「用户」，列表请求也一起排队。\n6. 另外两点让表涨得很快：\n   - `ai_messages`、`ai_conversations`、`sys_ai_audit_log` 不在审计跳过名单（`SKIP_OBJECTS`）里，每次 AI 问答都写多条审计，我们的环境里合计约 8 万行。\n   - 没配 `OS_AUDIT_ARCHIVE_URL` 时，启动日志写着 sys_audit_log is kept hot forever (… deletes nothing)，也就是审计日志永不清理。\n\n### 已在本地验证的修法\n在 `packages/plugins/plugin-audit/src/objects/sys-audit-log.object.ts` 的 `indexes` 里加两条：\n```ts\n{ fields: ['created_at', 'action'] },\n{ fields: ['created_at', 'user_id'] },\n```\n重新构建后重启，启动时会自动在已有表上建好这两个索引（各约 8–10 MB）。改动前后对比：\n\n| | 改之前 | 改之后 |\n|---|---|---|\n| 查询计划 | 走 `created_at` 索引后回表 | 走覆盖索引，不回表 |\n| 冷缓存，单条分组统计 | 4.2 秒 | 0.02 秒 |\n| 接口，单条分组统计 | 0.1–4.1 秒 | 26–31 毫秒 |\n| 仪表盘批量请求 | 浏览器里最长 27 秒 | 122–162 毫秒 |\n| 打开仪表盘后马上进用户列表 | 网页本身等 6.1 秒 | 网页 26 毫秒，列表接口 28 毫秒 |\n\n冷缓存的复现方法：用 APFS 克隆（`cp -c`）复制一份遥测库，新克隆的页不在内存里，用 sqlite3 在克隆上跑上面的 SQL，每次都是 4 秒左右。\n\n### 其他建议\n1. 仪表盘统计别卡住整个服务：比如给结果加短时缓存、改成预聚合，或者把 SQLite 的重查询放到工作线程里跑。\n2. 评估 `ai_messages`、`ai_conversations`、`sys_ai_audit_log` 这类高频系统写入是否需要记审计。\n3. 没配归档时审计日志永不清理，至少在文档或启动提示里说清楚表会一直涨。\n\n### 代码位置\n- `packages/platform-objects/src/apps/dashboards/system_overview.dashboard.ts`\n- `packages/platform-objects/src/apps/dashboards/system.datasets.ts`（`sys_audit_log_metrics`）\n- `packages/plugins/plugin-audit/src/objects/sys-audit-log.object.ts`（`indexes`）\n- `packages/plugins/plugin-audit/src/audit-writers.ts`（`SKIP_OBJECTS`）\n\n### 补充：审计日志列表页也一样（加了上面的索引也不行）\n系统设置 → 审计日志的默认视图请求：\n`GET /api/v1/data/sys_audit_log?top=50&sort=-created_at&filter=[[\"object_name\",\"not_in\",[...]],[\"or\",[\"object_name\",\"not_in\",[...]],[\"action\",\"equals\",\"config_change\"]],[\"or\",[\"metadata\",\"is_null\"],[\"metadata\",\"not_contains\",\"auth.last_login_stamp\"]]]`\n- 接口 3.5 秒。取前 50 行只要 0.002 秒，慢在返回的 `total`：要对 20 万行逐行读 `metadata` 判断 not_contains，索引用不上，sqlite3 里单跑这个 count 3.4 秒。不带筛选时 43 毫秒。\n- 会随表线性变慢；SQLite 下同样卡住整个服务。\n- 建议：审计这类只增不减的大表，列表别算精确总数（只用 hasMore，或者给个上限）；登录戳这个标记别放在 metadata 文本里用 not_contains 过滤，改成单独的可索引列。\n"
+}
