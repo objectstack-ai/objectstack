@@ -250,6 +250,15 @@ const SHARED_NON_REGISTRY_GATES: readonly string[] = [
   // registry rule gets cannot see. Both doors make the call, right after the
   // parse.
   'findNamespaceNameRefusals',
+  // [cloud ADR-0118 D5] An app (package) whose skills on the `ask` surface add
+  // up to more than `PACKAGE_SKILL_TEXT_CAP` — the spec's cap, measure and
+  // sentence, the ones the metadata save door refuses with. Not a registry
+  // rule: the total is per APP, and the walk decides which skills make one app
+  // (each `packages[]` body, and the stack's own top-level skills under its
+  // `manifest.id`); the union run a registry rule is handed flattens every
+  // package's skills into one stack and would sum different apps together.
+  // Both doors make the call, right after the namespace name refusal.
+  'findAppSkillTextCapRefusals',
   // [ADR-0150 D6, child K] A namespace of the artifact equal to one of its
   // object names, or an object short-named `custom` — the spec's predicate
   // (`findNamespaceObjectNameClashes`), which the install, publish and save
