@@ -209,8 +209,13 @@ async function boot(posture: TenancyPosture) {
     row('held_1', 'held', BOUNDED, OTHER),
     row('held_2', 'held', OTHER, OTHER),
     row('free_1', 'free', BOUNDED, BOUNDED),
-    row('held_del_direct', 'held', BOUNDED, OTHER),
-    row('held_del_agent', 'held', BOUNDED, OTHER),
+    row('held_del_direct', 'held', OTHER, OTHER),
+    row('held_del_agent', 'held', OTHER, OTHER),
+    // [ruling of record 7288570890 (C)] A held row the delegator OWNS and did
+    // not create: ownership admits the delegator's own delete beside the
+    // authored policy; the delegated delete keeps both floors and is refused.
+    row('held_owned_del_direct', 'held', BOUNDED, OTHER),
+    row('held_owned_del_agent', 'held', BOUNDED, OTHER),
     row('free_del_direct', 'free', BOUNDED, BOUNDED),
     row('free_del_agent', 'free', BOUNDED, BOUNDED),
     row('store_direct', 'free', BOUNDED, OTHER),
@@ -429,6 +434,10 @@ const CELLS: Cell[] = [
   },
   // The bound only narrows: rows the delegator's own write admits and the
   // delegated write has always refused stay refused.
+  {
+    delegator: BOUNDED, verb: 'delete', object: 'OBJ', rows: { direct: 'held_owned_del_direct', agent: 'held_owned_del_agent' },
+    shape: 'unchanged on its behalf: a held row the delegator owns and did not create (ownership admits its own delete)', direct: ADMITTED, agent: DENIED,
+  },
   {
     delegator: PLAIN, verb: 'update', object: 'OBJ', rows: { direct: 'plain_1', agent: 'plain_1' },
     shape: 'unchanged: a row the delegator\'s own update admits and the delegated update refuses', direct: ADMITTED, agent: DENIED,
