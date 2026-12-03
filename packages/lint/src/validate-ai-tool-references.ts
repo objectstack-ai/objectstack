@@ -463,6 +463,20 @@ export function validateAiSkillContext(stack: AnyRec): AiToolRefFinding[] {
 }
 
 /**
+ * [#31531] The verdict for a name that resolves nowhere. With a near-miss
+ * suggestion it carries two names, each up to 64 characters under the
+ * qualified action spelling (`AI_TOOL_NAME_MAX_LENGTH`), so its fixed wording
+ * shrinks to keep the line within the 200 characters every verdict of this
+ * rule is held to; both names stay whole, since the author acts on both. The
+ * ladder the long form names is `os explain ai-skill-tool-unresolved`.
+ */
+function unresolvedVerdict(ref: string, suggestion: string): string {
+  if (suggestion) return `Tool "${ref}" resolves to no tool, so the runtime drops it.${suggestion}`;
+  return `Tool "${ref}" resolves to no stack, platform or materialised action tool, so the ` +
+    'runtime drops it and the agent cannot call it.';
+}
+
+/**
  * Validate every `skill.tools[]` reference in a stack, and each skill's
  * context-pack reference ({@link validateAiSkillContext}). Returns findings
  * (empty = clean).
@@ -545,9 +559,7 @@ export function validateAiToolReferences(stack: AnyRec): AiToolRefFinding[] {
             : unexposed
               ? `Tool "${ref}" names action "${unexposed}", which does not become an AI tool (it needs ` +
                 `\`ai.exposed\` and a headless path), so the runtime drops the reference`
-              : `Tool "${ref}" resolves to no stack, platform or materialised action tool, so the ` +
-                `runtime drops it and the agent cannot call it.` +
-                suggest(ref, universe),
+              : unresolvedVerdict(ref, suggest(ref, universe)),
         // [#22161] One remedy line per arm. That a UI-only action stays
         // human-driven by design, the ADR-0109 default path, the family
         // prefixes the runtime materialises (written out there and held to

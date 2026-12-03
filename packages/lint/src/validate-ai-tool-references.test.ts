@@ -601,6 +601,28 @@ describe('[#31531] the qualified action tool name — ai-skill-tool-unresolved',
     expect(findings[0].hint.length, findings[0].hint).toBeLessThanOrEqual(200);
   });
 
+  it('keeps a 64-character claim\'s verdict with a 64-character suggestion within 200 characters, naming both', () => {
+    // The measured pair: one hex digit from the real shortened tool name.
+    const real = 'action_crm_knowledge_article_publish_timestamps__recomp_d455a5f0';
+    const claim = 'action_crm_knowledge_article_publish_timestamps__recomp_d455a5f1';
+    expect(claim).toHaveLength(AI_TOOL_NAME_MAX_LENGTH);
+    expect(real).toHaveLength(AI_TOOL_NAME_MAX_LENGTH);
+    const findings = validateAiToolReferences({
+      objects: [
+        {
+          name: 'crm_knowledge_article_publish_timestamps',
+          actions: [exposedOn('recompute_publication_window_for_region')],
+        },
+      ],
+      skills: [{ name: 's', tools: [claim] }],
+    });
+    expect(findings).toHaveLength(1);
+    expect(findings[0].rule).toBe(AI_SKILL_TOOL_UNRESOLVED);
+    expect(findings[0].message).toContain(`"${claim}"`);
+    expect(findings[0].message).toContain(`"${real}"`);
+    expect(findings[0].message.length, findings[0].message).toBeLessThanOrEqual(200);
+  });
+
   it('names the unexposed action for a claim in either spelling', () => {
     const unexposed = { name: 'convert_lead', label: 'Convert', type: 'script', target: 'convert_lead' };
     for (const claim of ['action_crm_lead__convert_lead', 'action_convert_lead']) {
