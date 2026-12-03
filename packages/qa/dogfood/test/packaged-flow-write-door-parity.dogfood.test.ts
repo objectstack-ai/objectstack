@@ -25,8 +25,9 @@
 //     serves is byte-identical to the capture taken before any probe.
 //   3 `DELETE /automation/:name` is refused; the flow still serves.
 //   4 no residue: the engine's enabled/bound row for the flow is unchanged.
-//   A flow the customer authored through the same door is created, updated and
-//   removed as before — the lock is not a closed door.
+//   A flow the customer authored (created through `/meta` into a writable
+//   package, #38174) is updated and removed through the same door as before —
+//   the lock is not a closed door.
 //
 // Nothing is restored afterwards because nothing is mutated: a refused probe is
 // the whole assertion, and the byte-identical read-backs prove it.
@@ -34,6 +35,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
+import { ensurePair } from './customization-pair.js';
 // The showcase declares `connectors:` bound to these providers, and the
 // automation service refuses to start without their factories (ADR-0097) —
 // the same composition `packaged-activation-ledger-reach.dogfood.test.ts` boots.
@@ -53,6 +55,8 @@ const SHOWCASE_DIR = fileURLToPath(new URL('../../../../examples/app-showcase/',
 const FLOW = 'showcase_urgent_task_alert';
 /** A flow no package ships — created through the door under test, and removed by it. */
 const CUSTOMER_FLOW = 'dogfood_customer_flow_20679';
+/** [#38174] The writable package it is created in: the showcase's paired customization package. */
+const CUSTOMER_PACKAGE = 'com.example.showcase.custom';
 
 /** The ledgered locked-base family the metadata door answers with (ADR-0112). */
 const LOCKED_BASE_CODES = ['NOT_OVERRIDABLE', 'ITEM_LOCKED'];
@@ -157,7 +161,7 @@ describe('a packaged flow keeps its locked base at every write door (showcase)',
         expect(await statusRow()).toEqual(statusBefore);
     });
 
-    it('a flow no package ships is still created, updated and removed through the same door', async () => {
+    it('a flow no package ships, created through /meta into a writable package, is still updated and removed through the same door', async () => {
         const definition = {
             name: CUSTOMER_FLOW,
             label: 'Customer Flow',
@@ -169,7 +173,12 @@ describe('a packaged flow keeps its locked base at every write door (showcase)',
             edges: [{ id: 'e1', source: 'start', target: 'end' }],
         };
 
-        const created = await call('POST', '/automation', definition);
+        // [#38174] The create door (`POST /automation`) is retired: a new flow is
+        // created through the metadata door, into a writable package (the
+        // showcase's paired customization package); the update and removal
+        // doors under test are unchanged.
+        expect(await ensurePair(stack, token, 'com.example.showcase')).toBe(CUSTOMER_PACKAGE);
+        const created = await call('PUT', `/meta/flow/${CUSTOMER_FLOW}?package=${CUSTOMER_PACKAGE}`, definition);
         expect(created.status, JSON.stringify(created.json)).toBe(200);
 
         const updated = await call('PUT', `/automation/${CUSTOMER_FLOW}`, { ...definition, label: 'Customer Flow (edited)' });

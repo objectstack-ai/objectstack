@@ -45,6 +45,10 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
+import { ensurePair } from './customization-pair.js';
+
+/** [#38174] The writable package this file's new items are created in. */
+const PAIR_PKG = 'com.example.showcase.custom';
 
 const SYSTEM = { isSystem: true, positions: [], permissions: [] };
 
@@ -144,7 +148,7 @@ describe('connector metadata doors: an authored connector keeps no credential in
 
   /** One refused save: the 422 envelope, located at `at`, echoing no credential. */
   const expectRefused = async (name: string, body: Record<string, unknown>, at: string) => {
-    const res = await stack.apiAs(admin, 'PUT', `/meta/connector/${name}`, body);
+    const res = await stack.apiAs(admin, 'PUT', `/meta/connector/${name}?package=${PAIR_PKG}`, body);
     const text = await res.text();
     expect(res.status, text.slice(0, 300)).toBe(422);
     const json = JSON.parse(text);
@@ -183,15 +187,17 @@ describe('connector metadata doors: an authored connector keeps no credential in
     ql = await stack.kernel.getServiceAsync<any>('objectql');
     automation = await stack.kernel.getServiceAsync<any>('automation');
     admin = await stack.signIn();
+    // [#38174] New items are created into a writable package (ADR-0070 D1): the showcase's `.custom` pair.
+    await ensurePair(stack, admin, 'com.example.showcase');
     member = await stack.signUp('cun-member@connector-url-nested.test');
 
-    const existing = await stack.apiAs(admin, 'PUT', `/meta/connector/${EXISTING}`, instance(EXISTING));
+    const existing = await stack.apiAs(admin, 'PUT', `/meta/connector/${EXISTING}?package=${PAIR_PKG}`, instance(EXISTING));
     expect(existing.status, await existing.clone().text()).toBe(200);
 
     // Rows stored before the save door refused them: a clean save, then the
     // system context writes the credential parts / undeclared key over it.
     const seedOver = async (name: string, clean: Record<string, unknown>, seeded: Record<string, unknown>) => {
-      const res = await stack.apiAs(admin, 'PUT', `/meta/connector/${name}`, clean);
+      const res = await stack.apiAs(admin, 'PUT', `/meta/connector/${name}?package=${PAIR_PKG}`, clean);
       expect(res.status, await res.clone().text()).toBe(200);
       const [row] = await stored(name);
       await ql.update('sys_metadata', { id: row.id, metadata: JSON.stringify(seeded) }, { context: SYSTEM });
@@ -278,7 +284,7 @@ describe('connector metadata doors: an authored connector keeps no credential in
 
   describe('CONTROL: credential-free URLs and declared nested keys save and work', () => {
     it('an instance naming its secret with `credentialRef` saves, materializes ready, and dispatches with the reference resolved', async () => {
-      const put = await stack.apiAs(admin, 'PUT', `/meta/connector/${CONTROL}`, instance(CONTROL, {
+      const put = await stack.apiAs(admin, 'PUT', `/meta/connector/${CONTROL}?package=${PAIR_PKG}`, instance(CONTROL, {
         providerConfig: { baseUrl: `${upstreamUrl}/v1?region=eu&token=` },
         retryConfig: { strategy: 'exponential_backoff', maxAttempts: 2 },
       }));
@@ -300,15 +306,15 @@ describe('connector metadata doors: an authored connector keeps no credential in
         providerConfig: { spec: inlineSpec('https://api.vendor.example.com/v1?region=eu') },
         auth: { type: 'bearer', credentialRef: REF },
       };
-      const res = await stack.apiAs(admin, 'PUT', '/meta/connector/cun_inline_spec_clean', body);
+      const res = await stack.apiAs(admin, 'PUT', `/meta/connector/cun_inline_spec_clean?package=${PAIR_PKG}`, body);
       expect(res.status, await res.clone().text()).toBe(200);
       expect(bodyOf((await stored('cun_inline_spec_clean'))[0]).providerConfig).toEqual(body.providerConfig);
     });
 
     it('a descriptor with declared action keys, and an oauth2 instance with credential-free endpoints, save', async () => {
-      const desc = await stack.apiAs(admin, 'PUT', `/meta/connector/${DESCRIPTOR}`, descriptor);
+      const desc = await stack.apiAs(admin, 'PUT', `/meta/connector/${DESCRIPTOR}?package=${PAIR_PKG}`, descriptor);
       expect(desc.status, await desc.clone().text()).toBe(200);
-      const oauth = await stack.apiAs(admin, 'PUT', '/meta/connector/cun_oauth_clean', oauth2('cun_oauth_clean'));
+      const oauth = await stack.apiAs(admin, 'PUT', `/meta/connector/cun_oauth_clean?package=${PAIR_PKG}`, oauth2('cun_oauth_clean'));
       expect(oauth.status, await oauth.clone().text()).toBe(200);
       expect(bodyOf((await stored(DESCRIPTOR))[0]).actions).toEqual(descriptor.actions);
     });
@@ -351,7 +357,7 @@ describe('connector metadata doors: an authored connector keeps no credential in
   describe('CARRY-FORWARD: the served form saves and keeps the stored values; an explicit edit is the author\'s word', () => {
     it('a save of the served oauth2 row succeeds and keeps each stored endpoint', async () => {
       const served = authorable((await read(admin, OAUTH_ROW)).item);
-      const res = await stack.apiAs(admin, 'PUT', `/meta/connector/${OAUTH_ROW}`, { ...served, label: 'CUN oauth (edited)' });
+      const res = await stack.apiAs(admin, 'PUT', `/meta/connector/${OAUTH_ROW}?package=${PAIR_PKG}`, { ...served, label: 'CUN oauth (edited)' });
       expect(res.status, await res.clone().text()).toBe(200);
       const atRest = bodyOf((await stored(OAUTH_ROW))[0]);
       expect(atRest.label).toBe('CUN oauth (edited)');
@@ -362,7 +368,7 @@ describe('connector metadata doors: an authored connector keeps no credential in
     it('an author\'s edit of a served URL is stored exactly as written', async () => {
       const served = authorable((await read(admin, OAUTH_ROW)).item);
       const edited = { ...served, auth: { ...served.auth, tokenUrl: 'https://auth.vendor.example.com/oauth2/token' } };
-      const res = await stack.apiAs(admin, 'PUT', `/meta/connector/${OAUTH_ROW}`, edited);
+      const res = await stack.apiAs(admin, 'PUT', `/meta/connector/${OAUTH_ROW}?package=${PAIR_PKG}`, edited);
       expect(res.status, await res.clone().text()).toBe(200);
       const atRest = bodyOf((await stored(OAUTH_ROW))[0]);
       expect(atRest.auth.tokenUrl).toBe('https://auth.vendor.example.com/oauth2/token');
@@ -376,7 +382,7 @@ describe('connector metadata doors: an authored connector keeps no credential in
         .toEqual({ maxAttempts: 2, secret: PLACEHOLDERS.nested });
       const served = authorable((await read(admin, RETRY_EMPTY)).item);
       expect(served.retryConfig).toEqual({ maxAttempts: 2 });
-      const res = await stack.apiAs(admin, 'PUT', `/meta/connector/${RETRY_EMPTY}`, { ...served, retryConfig: {} });
+      const res = await stack.apiAs(admin, 'PUT', `/meta/connector/${RETRY_EMPTY}?package=${PAIR_PKG}`, { ...served, retryConfig: {} });
       const text = await res.text();
       expect(res.status, text.slice(0, 300)).toBe(200);
       // The save names the key it did not carry forward.
@@ -392,7 +398,7 @@ describe('connector metadata doors: an authored connector keeps no credential in
 
     it('a save of the served form replaces the stored `retryConfig` whole too', async () => {
       const served = authorable((await read(admin, RETRY_ROW)).item);
-      const res = await stack.apiAs(admin, 'PUT', `/meta/connector/${RETRY_ROW}`, { ...served, label: 'CUN retry (edited)' });
+      const res = await stack.apiAs(admin, 'PUT', `/meta/connector/${RETRY_ROW}?package=${PAIR_PKG}`, { ...served, label: 'CUN retry (edited)' });
       expect(res.status, await res.clone().text()).toBe(200);
       const atRest = bodyOf((await stored(RETRY_ROW))[0]);
       expect(atRest.label).toBe('CUN retry (edited)');
@@ -402,7 +408,7 @@ describe('connector metadata doors: an authored connector keeps no credential in
 
     it('CONTROL: a save that leaves `retryConfig` out removes it with its stored keys, as before', async () => {
       const { retryConfig: _removed, ...withoutRetry } = authorable((await read(admin, RETRY_OMIT)).item);
-      const res = await stack.apiAs(admin, 'PUT', `/meta/connector/${RETRY_OMIT}`, withoutRetry);
+      const res = await stack.apiAs(admin, 'PUT', `/meta/connector/${RETRY_OMIT}?package=${PAIR_PKG}`, withoutRetry);
       expect(res.status, await res.clone().text()).toBe(200);
       const atRest = bodyOf((await stored(RETRY_OMIT))[0]);
       expect(atRest).not.toHaveProperty('retryConfig');
@@ -412,7 +418,7 @@ describe('connector metadata doors: an authored connector keeps no credential in
     it('CONTROL: a `retryConfig` stored as a non-object is withheld whole and still carried forward by a save that leaves it out', async () => {
       const served = authorable((await read(admin, RETRY_MALFORMED)).item);
       expect(served).not.toHaveProperty('retryConfig');
-      const res = await stack.apiAs(admin, 'PUT', `/meta/connector/${RETRY_MALFORMED}`, { ...served, label: 'CUN retry malformed (edited)' });
+      const res = await stack.apiAs(admin, 'PUT', `/meta/connector/${RETRY_MALFORMED}?package=${PAIR_PKG}`, { ...served, label: 'CUN retry malformed (edited)' });
       expect(res.status, await res.clone().text()).toBe(200);
       const atRest = bodyOf((await stored(RETRY_MALFORMED))[0]);
       expect(atRest.label).toBe('CUN retry malformed (edited)');
@@ -431,7 +437,7 @@ describe('connector metadata doors: an authored connector keeps no credential in
     beforeAll(async () => {
       // A row stored before the refusal: a clean save, then the system context
       // writes the credential parts over it.
-      const res = await stack.apiAs(admin, 'PUT', `/meta/connector/${TRIM_ROW}`, oauth2(TRIM_ROW));
+      const res = await stack.apiAs(admin, 'PUT', `/meta/connector/${TRIM_ROW}?package=${PAIR_PKG}`, oauth2(TRIM_ROW));
       expect(res.status, await res.clone().text()).toBe(200);
       const [row] = await stored(TRIM_ROW);
       const seeded = {
@@ -468,7 +474,7 @@ describe('connector metadata doors: an authored connector keeps no credential in
     });
 
     it('CONTROL: a credential-free URL behind a leading space, and a string that is not a URL holding none, save; the instance materializes ready and dispatches', async () => {
-      const put = await stack.apiAs(admin, 'PUT', `/meta/connector/${TRIM_CONTROL}`, instance(TRIM_CONTROL, {
+      const put = await stack.apiAs(admin, 'PUT', `/meta/connector/${TRIM_CONTROL}?package=${PAIR_PKG}`, instance(TRIM_CONTROL, {
         providerConfig: { baseUrl: ` ${upstreamUrl}/v1?region=eu`, note: 'sandbox ?region=eu&token=' },
       }));
       expect(put.status, await put.clone().text()).toBe(200);
@@ -484,7 +490,7 @@ describe('connector metadata doors: an authored connector keeps no credential in
 
     it('CONTROL: an ordinary query parameter with a tab inside its name saves and dispatches as a URL parser reads it; a scheme-relative URL with no userinfo saves', async () => {
       const name = 'cun_trim_tab_control';
-      const put = await stack.apiAs(admin, 'PUT', `/meta/connector/${name}`, instance(name, {
+      const put = await stack.apiAs(admin, 'PUT', `/meta/connector/${name}?package=${PAIR_PKG}`, instance(name, {
         providerConfig: { baseUrl: `${upstreamUrl}/v1?reg${TAB}ion=eu` },
       }));
       expect(put.status, await put.clone().text()).toBe(200);
@@ -497,7 +503,7 @@ describe('connector metadata doors: an authored connector keeps no credential in
       expect(received.length).toBe(before + 1);
       expect(received[received.length - 1]).toBe('/v1/probe?region=eu');
       // Saved disabled: the pin is the door's answer, not a materialization.
-      const relative = await stack.apiAs(admin, 'PUT', '/meta/connector/cun_trim_relative_control', instance('cun_trim_relative_control', {
+      const relative = await stack.apiAs(admin, 'PUT', `/meta/connector/cun_trim_relative_control?package=${PAIR_PKG}`, instance('cun_trim_relative_control', {
         enabled: false,
         providerConfig: { baseUrl: '//api.vendor.example.com/v1' },
       }));
@@ -518,7 +524,7 @@ describe('connector metadata doors: an authored connector keeps no credential in
 
     it('CARRY-FORWARD: a save of the served form keeps each stored value', async () => {
       const served = authorable((await read(admin, TRIM_ROW)).item);
-      const res = await stack.apiAs(admin, 'PUT', `/meta/connector/${TRIM_ROW}`, { ...served, label: 'CUN trim (edited)' });
+      const res = await stack.apiAs(admin, 'PUT', `/meta/connector/${TRIM_ROW}?package=${PAIR_PKG}`, { ...served, label: 'CUN trim (edited)' });
       expect(res.status, await res.clone().text()).toBe(200);
       const atRest = bodyOf((await stored(TRIM_ROW))[0]);
       expect(atRest.label).toBe('CUN trim (edited)');

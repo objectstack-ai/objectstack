@@ -79,8 +79,23 @@ describe('[#33904] the action list agrees with the by-name read beside a package
       const name = order === 'the package\'s save first' ? 'qa_list_agree_pf' : 'qa_list_agree_ef';
       const savePackage = () => put(`/meta/action/${name}?package=${PKG}`, action(name, 'package on task', 'showcase_task'));
       const saveEnvironment = () => put(`/meta/action/${name}`, action(name, 'environment on product', 'showcase_product'));
+      // [#38174] Saved first, the environment's item is a package-less CREATE,
+      // which no door makes any more (ADR-0070 D1): that order seeds the
+      // environment's row directly, as a legacy row, with the system context.
+      // Saved second, it is a package-less save of a name P holds, still open.
+      const seedEnvironment = async () => {
+        const ql = (await stack.kernel.getServiceAsync('objectql')) as unknown as {
+          insert(object: string, data: Record<string, unknown>, options?: unknown): Promise<unknown>;
+        };
+        const now = new Date().toISOString();
+        await ql.insert('sys_metadata', {
+          type: 'action', name, package_id: null, scope: 'platform',
+          state: 'active', version: 1, checksum: null, created_at: now, updated_at: now,
+          metadata: JSON.stringify(action(name, 'environment on product', 'showcase_product')),
+        }, { context: { isSystem: true, positions: [], permissions: [] } });
+      };
       if (order === 'the package\'s save first') { await savePackage(); await saveEnvironment(); }
-      else { await saveEnvironment(); await savePackage(); }
+      else { await seedEnvironment(); await savePackage(); }
 
       // [#33904, ADR-0150 D4] Two items, keyed by object: the bare read
       // serves the environment's own item (ruling 6942962369), the list names

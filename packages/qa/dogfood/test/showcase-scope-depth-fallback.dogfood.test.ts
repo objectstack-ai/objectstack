@@ -21,6 +21,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
+import { ensurePair } from './customization-pair.js';
 import { SecurityPlugin, appDefaultPermissionSetName } from '@objectstack/plugin-security';
 
 const OBJ = '/data/showcase_private_note';
@@ -60,6 +61,8 @@ async function bootFallbackWorld(withResolver = true): Promise<World> {
     }),
   });
   const adminToken = await stack.signIn();
+  // [#38174] A new item is created into a writable package (ADR-0070 D1): the showcase's `.custom` pair.
+  const pair = await ensurePair(stack, adminToken, 'com.example.showcase');
   const tokens = {} as Record<Who, string>;
   for (const who of WHO) tokens[who] = await stack.signUp(`fb-${who}@verify.test`);
 
@@ -93,7 +96,7 @@ async function bootFallbackWorld(withResolver = true): Promise<World> {
   // catalog the named fallback resolves through (the SecurityPlugin's catalog
   // loader, ADR-0131 D3/D4; a `sys_permission_set` row is not read).
   // `readScope` rides inside `objects`.
-  const saveProfile = () => stack.apiAs(adminToken, 'PUT', `/meta/permission/${PROFILE_NAME}`, {
+  const saveProfile = () => stack.apiAs(adminToken, 'PUT', `/meta/permission/${PROFILE_NAME}?package=${pair}`, {
     name: PROFILE_NAME,
     label: DEFAULT_PROFILE_METADATA.label,
     objects: DEFAULT_PROFILE_METADATA.objects,
