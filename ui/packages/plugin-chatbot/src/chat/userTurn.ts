@@ -148,14 +148,38 @@ export function isModelNotePart(part: AnyPart): boolean {
   return meta?.modelNote === true;
 }
 
-/** The stored files a message carries as `file` parts, in order; a part with no address is skipped. */
+/**
+ * Is `url` an address the bubble may put in a link and an image: a path on
+ * this origin (`/…`, never the protocol-relative `//…`) or an `http:` /
+ * `https:` URL? Every other scheme (`data:`, `blob:`, `javascript:`, …) and
+ * any other relative form is not.
+ */
+function isDrawableUrl(url: string): boolean {
+  if (url.startsWith('/')) return !url.startsWith('//') && !url.startsWith('/\\');
+  try {
+    const { protocol } = new URL(url);
+    return protocol === 'http:' || protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The stored chat attachments a message carries as `file` parts, in order.
+ * A part counts only as the chat route itself counts one (cloud
+ * `chatFileRefsOf`): it names its stored file under
+ * `providerMetadata.objectstack.fileId`. Its `url` must also be one the
+ * bubble may draw ({@link isDrawableUrl}); any other file part is skipped.
+ */
 export function extractFileAttachments(parts: readonly AnyPart[]): ChatMessageAttachment[] {
   const files: ChatMessageAttachment[] = [];
   for (const part of parts) {
     if (part.type !== 'file') continue;
     const raw = part as Record<string, unknown>;
-    const url = typeof raw.url === 'string' ? raw.url : '';
-    if (!url) continue;
+    const fileId = asRecord(asRecord(raw.providerMetadata)?.objectstack)?.fileId;
+    if (typeof fileId !== 'string' || !fileId.trim()) continue;
+    const url = typeof raw.url === 'string' ? raw.url.trim() : '';
+    if (!url || !isDrawableUrl(url)) continue;
     files.push({
       url,
       mediaType: typeof raw.mediaType === 'string' ? raw.mediaType : '',

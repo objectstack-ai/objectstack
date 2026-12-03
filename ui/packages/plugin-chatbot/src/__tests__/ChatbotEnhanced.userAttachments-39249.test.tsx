@@ -21,7 +21,11 @@
  *  - files not sent: a chip per file and one readable sentence per reason,
  *    never the model's wording; a spreadsheet read in the page is a chip
  *    with no link;
- *  - CONTROL: a turn with words only draws the words and no attachment row.
+ *  - CONTROL: a turn with words only draws the words and no attachment row;
+ *  - only a stored chat attachment is drawn: a file part without
+ *    `providerMetadata.objectstack.fileId`, or whose url is `data:`, `blob:`,
+ *    `javascript:`, protocol-relative or another scheme, draws nothing; a
+ *    same-origin path and an `https:` url do (control).
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -159,5 +163,44 @@ describe("the user's bubble draws the words and the files, never the model note 
     expect(bubble).toHaveTextContent('Hello there');
     expect(within(bubble).queryByTestId('user-attachments')).toBeNull();
     expect(screen.queryAllByTestId('user-attachment-refused')).toHaveLength(0);
+  });
+});
+
+describe('only a stored chat attachment with a drawable address is drawn (objectstack#39249)', () => {
+  const withUrl = (url: string): ChatFilePart => ({ ...image, url });
+  const attachmentsOf = (files: ChatFilePart[]) => userTurn('Look', files).attachments;
+
+  it('a file part without a stored file id draws nothing', () => {
+    const { providerMetadata: _dropped, ...bare } = image;
+    expect(attachmentsOf([bare])).toBeUndefined();
+    expect(attachmentsOf([{ ...image, providerMetadata: { objectstack: { fileId: ' ' } } }])).toBeUndefined();
+    const bubble = drawBubble('Look', [bare]);
+    expect(within(bubble).queryByTestId('user-attachments')).toBeNull();
+  });
+
+  it.each([
+    ['data:', 'data:image/png;base64,iVBORw0KGgo='],
+    ['blob:', 'blob:https://console.example.test/0b6c1d4e'],
+    ['javascript:', 'javascript:alert(1)'],
+    ['protocol-relative', '//evil.example.test/file.png'],
+    ['backslash protocol-relative', '/\\evil.example.test/file.png'],
+    ['another scheme', 'ftp://files.example.test/file.png'],
+    ['a bare relative path', 'api/v1/storage/files/file-receipt'],
+  ])('a %s url draws nothing', (_label, url) => {
+    expect(attachmentsOf([withUrl(url)])).toBeUndefined();
+    const bubble = drawBubble('Look', [withUrl(url)]);
+    expect(within(bubble).queryByTestId('user-attachments')).toBeNull();
+    expect(bubble.querySelector('img')).toBeNull();
+    expect(bubble.querySelector('a')).toBeNull();
+  });
+
+  it('CONTROL: a same-origin path and an https url, each with its file id, are drawn', () => {
+    const path = '/api/v1/storage/files/file-receipt';
+    expect(attachmentsOf([withUrl(path), withUrl(IMAGE_URL)])).toEqual([
+      { url: path, mediaType: 'image/png', filename: 'receipt.png' },
+      { url: IMAGE_URL, mediaType: 'image/png', filename: 'receipt.png' },
+    ]);
+    const bubble = drawBubble('Look', [withUrl(path)]);
+    expect(within(bubble).getByTestId('user-attachment-image')).toHaveAttribute('href', path);
   });
 });

@@ -328,8 +328,6 @@ export function storedAnswerData(parts: readonly AnyPart[]): {
   const charts = chartsFromParts(parts);
   const recordCitations = extractRecordCitations(parts);
   const turnEnd = extractTurnEnd(parts);
-  const attachments = extractFileAttachments(parts);
-  const localAttachments = extractLocalAttachments(parts);
   return {
     ...(charts ? { charts } : {}),
     ...(recordCitations ? { recordCitations } : {}),
