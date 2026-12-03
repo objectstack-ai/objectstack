@@ -339,7 +339,7 @@ describe('[#38953] a phrase near nothing by itself is read again without its tot
     ]);
   });
 
-  it('total and joining words alone offer nothing, and a head that names nothing still falls back', async () => {
+  it('total and joining words alone offer nothing, and a phrase that names nothing without them still falls back', async () => {
     expect(offered(['number of payments', 'the total of all', 'total 合计', 'sum by status'])).toEqual([]);
     const out = await ask(['number of payments']);
     expect(out.nextStep!.decision).toBe('no_measure');
@@ -389,7 +389,7 @@ describe('[#38953] a phrase near nothing by itself is read again without its tot
     expect(offered(['past due'])).toEqual(['past due → receivables_aging.dimensions.aging_bucket']);
   });
 
-  it('a phrase whose head names the field a filtered measure aggregates is asked about, the bare word answered from the field', async () => {
+  it('a phrase that names the field a filtered measure aggregates only without its total word is asked about, the bare word answered from the field', async () => {
     // [ADR-0149 D3, note of 2026-12-01] "Named by the term" tests the WHOLE term:
     // "hours" is inside the field's label, "hours total" is not. So the phrase
     // keeps the measure the second reading found and asks about it (before the second
