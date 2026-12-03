@@ -159,9 +159,9 @@ describe('#15292 — DevPlugin tolerates a malformed stack and reports it', () =
     // Branch 2 — the package-list parse. On a real boot it is reached from
     // `AppPlugin.init()`'s manifest registration (pinned below) and therefore
     // caught by DevPlugin's child-`init()` loop, not by §3.
-    const parseMissingId = raised(() => resolveArtifactPackageOrder(MISSING_IDENTITY as never));
-    const parseMalformedPkgs = raised(() => resolveArtifactPackageOrder(MALFORMED_PACKAGES as never));
-    const parseHealthy = raised(() => resolveArtifactPackageOrder(HEALTHY as never));
+    const parseMissingId = raised(() => resolveArtifactPackageOrder(MISSING_IDENTITY as never, { posture: 'strict' }));
+    const parseMalformedPkgs = raised(() => resolveArtifactPackageOrder(MALFORMED_PACKAGES as never, { posture: 'strict' }));
+    const parseHealthy = raised(() => resolveArtifactPackageOrder(HEALTHY as never, { posture: 'strict' }));
 
     // The control: a stack with neither malformation is silent on BOTH
     // instruments. Without this row a pair of always-throwing instruments
@@ -189,7 +189,7 @@ describe('#15292 — DevPlugin tolerates a malformed stack and reports it', () =
   it('the `packages[]` refusal surfaces from `AppPlugin.init()`\'s manifest registration, not from `collections`', async () => {
     // What the real `manifest` service's `register()` does first, and
     // unguarded: `ObjectQLPlugin.init` registers exactly this parse.
-    const realRegister = (artifact: unknown) => { resolveArtifactPackageOrder(artifact); };
+    const realRegister = (artifact: unknown) => { resolveArtifactPackageOrder(artifact, { posture: 'strict' }); };
 
     // The measured path. `AppPlugin.init()`'s LAST statement is
     // `getService('manifest').register(payload)`, so the ADR-0112 refusal

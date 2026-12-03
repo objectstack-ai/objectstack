@@ -70,7 +70,9 @@ export function declaredCollection(config: any, key: string): any[] {
   // a single-package artifact and hands it straight back, so this branch on
   // today's single-package apps re-reads the same absent key and answers `[]` —
   // the same empty array the `?? []` it replaced produced.
-  const bodies = resolveArtifactPackageOrder(config) as Array<Record<string, unknown>> | undefined;
+  // [#39282] `bootStack` boots the app as a host loads it: at rest
+  // (`ArtifactPackageReadOptions`), so a test boots what production boots.
+  const bodies = resolveArtifactPackageOrder(config, { posture: 'at-rest' }) as Array<Record<string, unknown>> | undefined;
   const merged: any[] = [];
   for (const body of bodies ?? []) {
     const items = body?.[key];

@@ -480,7 +480,8 @@ export interface UnclaimedTopLevel {
  */
 export function unclaimedTopLevel(stack: unknown): UnclaimedTopLevel | undefined {
     if (!Array.isArray((stack as any)?.packages)) return undefined;
-    const bodies = resolveArtifactPackageOrder(stack);
+    // [#39282] A loaded artifact: read at rest (`ArtifactPackageReadOptions`).
+    const bodies = resolveArtifactPackageOrder(stack, { posture: 'at-rest' });
     const claimed = claimedArtifactSlots(bodies);
     const claimedExtension = claimedArtifactExtensions(bodies);
     const items: UnclaimedTopLevelItem[] = [];
@@ -1579,7 +1580,10 @@ export class MetadataPlugin implements Plugin {
         // `[artifact]` for the absent branch, which is what lets both branches
         // share the one loop.
         const carriesPackages = Array.isArray((metadata as any)?.packages);
-        const bodies = resolveArtifactPackageOrder(metadata) as Record<string, unknown>[];
+        // [#39282] The artifact door LOADS an artifact already published: at
+        // rest, so an at-rest-tolerated rule never drops the package here
+        // (`ArtifactPackageReadOptions`); `ObjectQLPlugin` reports the findings.
+        const bodies = resolveArtifactPackageOrder(metadata, { posture: 'at-rest' }) as Record<string, unknown>[];
 
         // What the door stores into: the in-memory loader first, then the
         // manager, for every item either pass below registers.

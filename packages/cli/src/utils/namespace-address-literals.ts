@@ -60,7 +60,8 @@ export function findNamespaceAddressLiteralRefusals(parsed: Record<string, unkno
   };
 
   if (parsed.packages !== undefined) {
-    for (const body of resolveArtifactPackageOrder(parsed)) judge(asRecord(body));
+    // [#39282] `os validate` / `os build` judge what is being authored: strict.
+    for (const body of resolveArtifactPackageOrder(parsed, { posture: 'strict' })) judge(asRecord(body));
   }
   judge(asRecord(parsed.manifest));
   return rows;
