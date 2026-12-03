@@ -328,7 +328,9 @@ export function AppNavInspector({ selection, draft, name, onPatch, onClearSelect
    * The Keywords field's edit (objectstack#39147). An empty list removes the
    * key, never writes `[]`; a list the spec refuses is not written, and its
    * message stays beside the field until an edit the spec takes. A list equal
-   * to the stored one writes nothing.
+   * to the stored one writes nothing. The list field trims each row and drops
+   * blank ones before this runs, so the spec's untrimmed-word refusal never
+   * shows in this editor.
    */
   const commitKeywords = (list: string[] | undefined) => {
     const refusal = list ? navKeywordsRefusal(list) : null;
@@ -424,6 +426,9 @@ export function AppNavInspector({ selection, draft, name, onPatch, onClearSelect
       {navEntryOffersField(entryType, 'keywords') && (
         <div className="space-y-1" data-testid="nav-keywords">
           <FlowStringListField
+            // A fresh field per entry: its rows are that entry's, so a refused
+            // draft never carries over to the next entry selected.
+            key={selection.id}
             label={t('engine.inspector.appNav.keywords', locale)}
             value={node.keywords}
             onCommit={commitKeywords}

@@ -202,3 +202,45 @@ describe('objectstack#39147 — the nav editor edits an entry\'s search keywords
     expect(retypedNavEntry(entry, 'dashboard').keywords).toEqual(['deals']);
   });
 });
+
+describe('objectstack#39147 — a refused keywords draft stays with its own entry', () => {
+  it('switching from an entry with a refused draft to another keyword-less entry shows an empty field and writes nothing to it', () => {
+    // Both entries declare no `keywords`, so the field's `value` is
+    // `undefined` for each: only a fresh field per entry resets its rows.
+    const second: Entry = { id: 'nav_leads', type: 'page', pageName: 'leads', label: 'Leads' };
+    const navigation = [PAGE_ENTRY, second];
+    const onPatch = vi.fn<(patch: NavPatch) => void>();
+    const view = (index: number) => (
+      <MetadataCtx.Provider value={METADATA as never}>
+        <AppNavInspector
+          type="app"
+          name="crm"
+          selection={{ kind: 'nav', id: `navigation[${index}]` }}
+          draft={{ name: 'crm', navigation }}
+          onPatch={onPatch as never}
+          onClearSelection={() => {}}
+          locale={L}
+          readOnly={false}
+        />
+      </MetadataCtx.Provider>
+    );
+    const { rerender } = render(view(0));
+    addKeyword('pipeline');
+    addKeyword('k'.repeat(61));
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    const writesOnA = onPatch.mock.calls.length;
+
+    rerender(view(1));
+    expect(rows()).toEqual([]);
+    expect(screen.getByText(t('engine.inspector.appNav.keywordsEmpty', L))).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(onPatch).toHaveBeenCalledTimes(writesOnA);
+
+    // The next edit on B writes B's own word, and nothing carried from A.
+    addKeyword('leads');
+    expect(onPatch).toHaveBeenCalledTimes(writesOnA + 1);
+    const saved = onPatch.mock.calls[writesOnA][0].navigation[1];
+    expect(saved).toEqual({ ...second, keywords: ['leads'] });
+    expect(issuesOf(saved)).toEqual([]);
+  });
+});
