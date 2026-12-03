@@ -183,6 +183,21 @@ const de = {
         refusedUnreadableLocal: "Diese Laufzeit verlangt eine Bestätigung von Änderungen an Feldern, die bereits Daten enthalten, aber ihre Antwort listet diese Änderungen nicht auf. Die Installation kann daher nicht in der Konsole bestätigt werden.",
         undescribed: "Eine Änderung, die die Control Plane nicht beschrieben hat.",
       },
+      // objectstack#39183 — the install-local door's two other confirmations (InstallConfirmFindings).
+      uniqueScope: {
+        heading: "Einige Werte müssen in der gesamten Installation eindeutig sein",
+        intro: "Diese Eindeutigkeitsregeln gelten über alle Organisationen dieser Installation hinweg, nicht innerhalb jeder einzelnen. Bestätigen Sie sie nur, wenn sie plattformweit gelten sollen; andernfalls ändern Sie das Paket, sodass jede Regel pro Organisation eindeutig ist.",
+        refused: "Diese Laufzeit verlangt vor dieser Installation eine Bestätigung der unten aufgeführten Eindeutigkeitsregeln. Prüfen Sie sie und bestätigen Sie erneut.",
+        refusedUnreadable: "Diese Laufzeit verlangt eine Bestätigung installationsweiter Eindeutigkeitsregeln, ihre Antwort führt sie aber nicht auf, daher kann diese Installation nicht in der Konsole bestätigt werden.",
+        confirm: "Regeln bestätigen und installieren",
+      },
+      accessUpgrade: {
+        heading: "Dieses Update ändert, was hier getroffene Zugriffsentscheidungen abdecken",
+        intro: "Prüfen Sie jeden Befund unten. Mit der Bestätigung wird das Update mit diesen Änderungen wie aufgeführt installiert.",
+        refused: "Diese Laufzeit verlangt vor diesem Update eine Bestätigung der unten aufgeführten Zugriffsbefunde. Prüfen Sie sie und bestätigen Sie erneut.",
+        refusedUnreadable: "Diese Laufzeit verlangt eine Bestätigung von Änderungen an dem, was hier getroffene Zugriffsentscheidungen abdecken, ihre Antwort führt sie aber nicht auf, daher kann dieses Update nicht in der Konsole bestätigt werden.",
+        confirm: "Befunde bestätigen und aktualisieren",
+      },
       targetNamespace: {
         label: "Ziel-Namespace",
         placeholder: "z. B. crm_copy",
@@ -227,6 +242,7 @@ const de = {
       installed: "{{name}} installiert",
       installedBadge: "Installiert",
       installing: "Installiere…",
+      confirmTitle: "Installation von {{name}} bestätigen",
     },
     // ADR-0025 PD4 §3.5/§3.11 — the pre-install consent panel
     // (PluginDisclosure.tsx). `runtime` is a CLOSED enum: spec
