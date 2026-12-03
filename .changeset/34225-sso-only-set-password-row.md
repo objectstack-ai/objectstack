@@ -5,7 +5,7 @@
 
 fix(platform-objects): with SSO-only mode on, Setup → Users no longer offers Set Password on a user the identity provider provisioned
 
-Clause-②: no (narrowing: hides an action on rows its door already refuses)
+Clause-②: no
 Metadata-protocol: none
 
 Who sees it: a platform administrator on Setup → Users of an environment in SSO-only mode (`ssoOnlyMode` / `OS_AUTH_SSO_ONLY`).
