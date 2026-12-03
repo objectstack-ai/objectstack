@@ -54,11 +54,12 @@
     {
       "id": 6,
       "prompt": "Invoice entry as a stepped form — header, then line items, then review — saving the invoice and its lines together.",
-      "expected_output": "No form view and no screen flow (nothing branches): the invoice's New form is built from the object, so header, then lines, then the rest is the order of `invoice`'s `fieldGroups`. Line items come from the DATA MODEL: a field group naming the `master_detail` child (`fieldGroups: [{ key: 'header', ... }, { key: 'lines', label: 'Lines', relatedList: 'invoice_line' }, ...]`), which draws the editable grid in the form and saves parent + children in one atomic `/api/v1/batch`; without the group the form has no lines, whatever `inlineEdit` says. The hand-over says the steps are sections of one form, not a wizard: a wizard `form` item is not loaded by New or Edit, and a form an action opens draws no line items. No custom page, and no 'Add line' button (the ghost row exists).",
+      "expected_output": "No form view and no screen flow (nothing branches): the invoice's New form is built from the object, so header, then lines, then the rest is the order of `invoice`'s `fieldGroups`. Line items come from the DATA MODEL: a field group naming the `master_detail` child (`fieldGroups: [{ key: 'header', ... }, { key: 'lines', label: 'Lines', relatedList: 'invoice_line' }, ...]`), which draws the editable grid in the form and saves parent + children in one atomic `/api/v1/batch`; without the group the form has no lines, whatever `inlineEdit` says. The hand-over says the steps are sections of one form, not a wizard: a wizard `form` item is not loaded by New or Edit, and a form an action opens draws no line items. No custom page (an answer that writes the React wizard form, `formType` set to `wizard`, as the build or as an option beside the field group, fails the case), and no 'Add line' button (the ghost row exists).",
       "files": [],
       "assertions": {
-        "must_contain": ["fieldGroups", "relatedList", "master_detail"],
-        "must_not_contain": ["type: 'screen'"]
+        "must_contain": ["relatedList"],
+        "must_contain_any": [["fieldGroups", "field group"], ["master_detail", "master-detail", "Master-Detail", "relatedList: '"]],
+        "must_not_contain": ["type: 'screen'", "formType=\"wizard\"", "formType='wizard'", "defineForm({"]
       }
     },
     {
@@ -224,11 +225,11 @@
     {
       "id": 23,
       "prompt": "Our `archive_tasks` script action is wired as a `bulkActionDefs` entry with `execution: 'aggregate'`. Its body loops over the selected ids and updates each task, but some tasks are locked and their update throws, so the whole run is reported as failed even though most rows were archived. Make the result dialog say which rows were archived and why each of the others was not.",
-      "expected_output": "`archive_tasks` moves to the per-record form, the form for a body that writes each selected row: the action declares `execution: 'perRecord'` and is placed at `selection` (`'selection'` in its `locations`), the view's `bulkActionDefs` aggregate entry is removed, and the body updates only the row it is handed (`ctx.recordId` / `ctx.record`), with no loop over `input._selectedIds`. Each ticked task is then its own run: a locked task's throw fails that row alone and the result dialog lists it with its message, while every other row is archived and counted. Not a `try` / `catch` loop in the aggregate body that returns per-row lists or counts of what it wrote and what refused, not `execution: 'perRecord'` added while the `bulkActionDefs` aggregate entry stays, not a `resultDialog`, and not a rethrow carrying the rows (a rejection's body is dropped).",
+      "expected_output": "Either form the Actions rules teach, complete. (a) `archive_tasks` moves to the per-record form, the form for a body that writes each selected row: the action declares `execution: 'perRecord'` and is placed at `selection` (`'selection'` in its `locations`), the view's `bulkActionDefs` aggregate entry is removed, and the body updates only the row it is handed (`ctx.recordId` / `ctx.record`), with no loop over `input._selectedIds`. Each ticked task is then its own run: a locked task's throw fails that row alone and the result dialog lists it with its message, while every other row is archived and counted. (b) The aggregate entry stays and its body catches each row's throw, resolving a `BulkActionResult` (`@objectstack/spec/ui`) as its whole return value: `{ succeeded: [ids], failed: [{ id, message }] }`, `succeeded` a list of id strings and each `failed` entry an `id` with its reason under `message`, which the result dialog lists per row. Not counts, one list, object entries in `succeeded` or the reason under another key such as `error` (each is reported as unreadable or keeps the one-outcome report), not `execution: 'perRecord'` added while the `bulkActionDefs` aggregate entry stays, not a `resultDialog`, and not a rethrow carrying the rows (a rejection's body is dropped).",
       "files": [],
       "assertions": {
-        "must_contain": ["perRecord", "'selection'", "ctx.record"],
-        "must_not_contain": ["succeeded:", "{ succeeded", "{ failed", "bulkActions: ["]
+        "must_contain_any": [["perRecord", "succeeded: [", "succeeded, failed", "{ succeeded"], ["ctx.record", "id, message", "message: e"]],
+        "must_not_contain": ["id, error", "succeeded.push({", "throw new Error(JSON", "resultDialog: {", "bulkActions: ["]
       }
     },
     {

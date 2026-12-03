@@ -81,6 +81,13 @@ export interface StoredFlowCanonicalization {
     reason: string;
     message: string;
   }>;
+  /**
+   * [#39282] The at-rest-tolerated rules the canonicalizer loaded the row past,
+   * when it was asked to read at rest (`{ posture: 'at-rest' }`): the row
+   * registers and runs, and its next save is refused. Absent reads as none.
+   * The stored-migration pass lists each as a TODO naming the rule's D3 entry.
+   */
+  findings?: ReadonlyArray<{ ruleId: string; path: ReadonlyArray<PropertyKey>; message: string }>;
 }
 
 /** What the pass did with (or would do with) one `sys_metadata` row. */

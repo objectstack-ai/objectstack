@@ -126,7 +126,7 @@ export const SysApiKey = ObjectSchema.create({
         { field: 'name', required: true },
         {
           field: 'expires_at',
-          helpText: 'Leave empty for the default lifetime set under Setup → Authentication → API keys (Default key lifetime, 90 days unless changed). A date later than the Maximum key lifetime there is refused.',
+          helpText: 'Leave empty for the default lifetime set under Setup → Login & Security → Sign-in Methods → API keys (Default key lifetime, 90 days unless changed). A date later than the Maximum key lifetime there is refused.',
         },
       ],
       resultDialog: {

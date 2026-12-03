@@ -1,9 +1,10 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * What Setup → Authentication's switches read while nothing is stored: the
- * value the running config takes for the key, not the manifest's console
- * default.
+ * What the switches of the auth settings page
+ * (Setup → Login & Security → Sign-in Methods) read while nothing is
+ * stored: the value the running config takes for the key, not the manifest's
+ * console default.
  *
  * The settings pass applies only stored or `OS_*` values, and with nothing
  * stored the running config keeps the deployment's own declaration (plugin
@@ -59,7 +60,10 @@
  *    sign-in, sign-up and password-reset endpoints run on the auth library's
  *    own per-path rules (and its production-only switch), or a declared
  *    `rateLimit` that is not the per-endpoint cap the setting writes, so no
- *    one number states what runs.
+ *    one number states what runs. The fields keep the manifest default, and
+ *    the page's live-status banner says in words which of the two runs until
+ *    a value is saved (`describeRateLimitLiveStatus`,
+ *    `auth-settings-live-status.ts`).
  *  - `api_key_policy_started_at`: recorded into the store by the first boot
  *    that runs the policy, so it is not left unstored.
  *  - `google_enabled`: an intent toggle whose runtime default is the manifest
@@ -179,8 +183,10 @@ export const AUTH_DECLARED_DEFAULTS: Readonly<Record<string, (facts: AuthDeclare
  * setting is either stated or named here, never left out in silence.
  */
 export const AUTH_KEYS_NOT_DECLARED: Readonly<Record<string, string>> = {
-  rate_limit_max: 'the auth library\'s per-path rules run, not one number',
-  rate_limit_window_seconds: 'the auth library\'s per-path rules run, not one number',
+  rate_limit_max: 'the auth library\'s per-path rules or a declared global pair run, not one number: '
+    + 'the live-status banner states which until a value is saved',
+  rate_limit_window_seconds: 'the auth library\'s per-path rules or a declared global pair run, not one number: '
+    + 'the live-status banner states which until a value is saved',
   api_key_policy_started_at: 'recorded into the store by the first boot',
   google_enabled: 'an intent toggle whose runtime default is the manifest default',
   google_client_id: 'a declared credential outranks a saved one',
@@ -215,7 +221,7 @@ export function registerAuthDeclaredDefaults(
       host.registerDeclaredDefault('auth', key, () => compute(facts));
     } catch (err: any) {
       logger.warn(
-        `[auth] Setup → Authentication: the declared default of auth.${key} was NOT registered `
+        `[auth] Setup → Login & Security → Sign-in Methods: the declared default of auth.${key} was NOT registered `
           + `(${String(err?.message ?? err)}), so with nothing saved that setting shows the console default rather `
           + 'than what this deployment runs.',
       );

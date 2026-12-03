@@ -95,6 +95,8 @@ export interface ChatMessageAttachment {
   url: string;
   mediaType: string;
   filename?: string;
+  /** The stored file's id (`providerMetadata.objectstack.fileId`), so the turn can be cached and rebuilt. */
+  fileId?: string;
 }
 
 /** What a host adds to a user turn besides its words and its file parts. */
@@ -184,9 +186,91 @@ export function extractFileAttachments(parts: readonly AnyPart[]): ChatMessageAt
       url,
       mediaType: typeof raw.mediaType === 'string' ? raw.mediaType : '',
       ...(typeof raw.filename === 'string' && raw.filename ? { filename: raw.filename } : {}),
+      fileId: fileId.trim(),
     });
   }
   return files;
+}
+
+/** The `file` part a stored attachment goes back into the chat store as. */
+function attachmentFilePart(file: ChatMessageAttachment & { fileId: string }): ChatFilePart {
+  return {
+    type: 'file',
+    mediaType: file.mediaType,
+    ...(file.filename ? { filename: file.filename } : {}),
+    url: file.url,
+    providerMetadata: { objectstack: { fileId: file.fileId } },
+  };
+}
+
+/**
+ * objectstack#39249 — a user turn as the conversation store kept it
+ * (`AiMessageSchema.parts`, written by cloud#5401: the person's words, the
+ * model note still marked, one `file` part per stored attachment), as the parts
+ * the chat store is seeded with, in the order {@link userTurnParts} gives
+ * them. Each entry is rebuilt from the fields read, never copied: a text part
+ * keeps only the note mark, and a file part counts only as
+ * {@link extractFileAttachments} counts one. `undefined` when nothing is left,
+ * so the caller falls back to the row's `content`.
+ */
+export function storedUserTurnParts(raw: unknown): UserTurnPart[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const entries = raw.map(asRecord).filter((p): p is Record<string, unknown> => Boolean(p)) as AnyPart[];
+  const files = extractFileAttachments(entries)
+    .filter((f): f is ChatMessageAttachment & { fileId: string } => Boolean(f.fileId))
+    .map(attachmentFilePart);
+  const texts: UserTurnPart[] = entries
+    .filter((p) => p.type === 'text' && typeof (p as { text?: unknown }).text === 'string')
+    .map((p) => {
+      const text = (p as { text: string }).text;
+      return isModelNotePart(p) ? { type: 'text', text, providerMetadata: MODEL_NOTE_PROVIDER_METADATA } : { type: 'text', text };
+    });
+  const parts: UserTurnPart[] = [...files, ...texts];
+  return parts.length > 0 ? parts : undefined;
+}
+
+/**
+ * objectstack#39249 — the parts of a drawn user turn (a `ChatbotEnhancedMessage`
+ * a host restores or caches): its words, its stored files, its model note and
+ * its local attachments, through {@link userTurnParts}, so the restored turn
+ * draws the bubble it drew live and is sent to the agent again as it was
+ * first sent. A file with no `fileId` is not a stored chat attachment and is
+ * left out.
+ */
+export function userTurnPartsOf(message: {
+  content?: string;
+  attachments?: readonly ChatMessageAttachment[];
+  localAttachments?: readonly ChatLocalAttachment[];
+  modelNote?: string;
+}): UserTurnPart[] {
+  const files = (message.attachments ?? [])
+    .filter((f): f is ChatMessageAttachment & { fileId: string } => Boolean(f.fileId))
+    .map(attachmentFilePart);
+  return userTurnParts(message.content ?? '', files, {
+    modelNote: message.modelNote,
+    localAttachments: message.localAttachments,
+  });
+}
+
+/** Does a drawn user turn carry anything besides its words ({@link userTurnPartsOf})? */
+export function userTurnHasExtras(message: {
+  attachments?: readonly ChatMessageAttachment[];
+  localAttachments?: readonly ChatLocalAttachment[];
+  modelNote?: string;
+}): boolean {
+  return Boolean(
+    message.attachments?.some((f) => f.fileId) || message.localAttachments?.length || message.modelNote?.trim(),
+  );
+}
+
+/** The model note a message's parts carry ({@link isModelNotePart}), trimmed; `undefined` when none. */
+export function extractModelNote(parts: readonly AnyPart[]): string | undefined {
+  const note = parts
+    .filter((p) => p.type === 'text' && isModelNotePart(p))
+    .map((p) => (typeof p.text === 'string' ? p.text : ''))
+    .join('')
+    .trim();
+  return note || undefined;
 }
 
 /** The attachments a message names in its {@link LOCAL_ATTACHMENTS_PART_TYPE} part; entries of another shape are skipped. */

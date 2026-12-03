@@ -374,7 +374,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           },
           expires_at: {
             label: "Expire le",
-            helpText: "Laissez vide pour la durée de vie par défaut définie dans Configuration → Authentification → Clés API (Durée de vie par défaut des clés, 90 jours sauf modification). Une date postérieure à la Durée de vie maximale des clés qui y est définie est refusée."
+            helpText: "Laissez vide pour la durée de vie par défaut définie dans Configuration → Connexion et sécurité → Méthodes de connexion → Clés API (Durée de vie par défaut des clés, 90 jours sauf modification). Une date postérieure à la Durée de vie maximale des clés qui y est définie est refusée."
           }
         },
         resultDialog: {
@@ -678,7 +678,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       name: {
         label: "Nom",
-        help: "Le nom propre de l’organisation. Modifiez-le avec Renommer l’organisation en haut de cet enregistrement. Le nom de produit affiché par la console est un autre paramètre, défini dans Paramètres → Image de marque."
+        help: "Le nom propre de l’organisation. Modifiez-le avec Renommer l’organisation en haut de cet enregistrement. Le nom de produit affiché par la console est un autre paramètre, défini dans Configuration → Paramètres de l’entreprise → Image de marque."
       },
       slug: {
         label: "Slug",
@@ -693,11 +693,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       require_mfa: {
         label: "Exiger l’authentification multifacteur (retiré)",
-        help: "Retiré. Définissez l’exigence d’authentification multifacteur de cette organisation dans Paramètres → Politique d’accès. Une valeur activée ici y a été déplacée en tant que « tout le monde » puis effacée."
+        help: "Retiré. Définissez l’exigence d’authentification multifacteur de cette organisation dans Configuration → Connexion et sécurité → Politique d’accès. Une valeur activée ici y a été déplacée en tant que « tout le monde » puis effacée."
       },
       timezone: {
         label: "Fuseau horaire",
-        help: "Fuseau horaire IANA (par ex. UTC, Asia/Shanghai), conservé comme valeur par défaut racine pour les unités commerciales sans fuseau propre. Il ne modifie aujourd’hui aucun calcul de date : les formules, les rapports et les dates affichées utilisent Paramètres → Localisation → Fuseau horaire par défaut."
+        help: "Fuseau horaire IANA (par ex. UTC, Asia/Shanghai), conservé comme valeur par défaut racine pour les unités commerciales sans fuseau propre. Il ne modifie aujourd’hui aucun calcul de date : les formules, les rapports et les dates affichées utilisent Configuration → Paramètres de l’entreprise → Langue et région → Fuseau horaire par défaut."
       },
       parent_organization_id: {
         label: "Organisation parente",
@@ -1184,7 +1184,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       timezone: {
         label: "Fuseau horaire",
-        help: "Fuseau horaire IANA (par ex. Asia/Shanghai) conservé pour cette unité ; laissez vide pour reprendre celui de l’unité parente, puis celui de l’organisation. Il ne modifie aujourd’hui aucun calcul de date : les formules, les rapports et les dates affichées utilisent Paramètres → Localisation → Fuseau horaire par défaut."
+        help: "Fuseau horaire IANA (par ex. Asia/Shanghai) conservé pour cette unité ; laissez vide pour reprendre celui de l’unité parente, puis celui de l’organisation. Il ne modifie aujourd’hui aucun calcul de date : les formules, les rapports et les dates affichées utilisent Configuration → Paramètres de l’entreprise → Langue et région → Fuseau horaire par défaut."
       },
       organization_id: {
         label: "Organisation",
@@ -1378,7 +1378,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         description: "Créez une clé pour un script ou une intégration. La clé agit en votre nom, avec vos accès, dans l’organisation où vous travaillez actuellement.",
         params: {
           expires_at: {
-            helpText: "Laissez vide pour la durée de vie par défaut définie dans Configuration → Authentification → Clés API (Durée de vie par défaut des clés, 90 jours sauf modification). Une date postérieure à la Durée de vie maximale des clés qui y est définie est refusée."
+            helpText: "Laissez vide pour la durée de vie par défaut définie dans Configuration → Connexion et sécurité → Méthodes de connexion → Clés API (Durée de vie par défaut des clés, 90 jours sauf modification). Une date postérieure à la Durée de vie maximale des clés qui y est définie est refusée."
           }
         },
         resultDialog: {
@@ -4589,7 +4589,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       timezone: {
         label: "Fuseau horaire",
-        help: "Fuseau horaire IANA dans lequel s’appliquent les plages de travail, par ex. Asia/Shanghai. Le formulaire de création s’ouvre sur le fuseau horaire de l’organisation (Paramètres → Localisation), et une création qui l’omet reçoit le même fuseau."
+        help: "Fuseau horaire IANA dans lequel s’appliquent les plages de travail, par ex. Asia/Shanghai. Le formulaire de création s’ouvre sur le fuseau horaire de l’organisation (Configuration → Paramètres de l’entreprise → Langue et région), et une création qui l’omet reçoit le même fuseau."
       },
       is_default: {
         label: "Par défaut",

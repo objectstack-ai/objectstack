@@ -290,7 +290,7 @@ describe('[ADR-0159 D7] a pre-19 artifact replayed at the artifact door, under a
   it('premise: without the door, the strict parse refuses the artifact at the view\'s form members, 422 INVALID_ARTIFACT_PACKAGE_ENTRY', () => {
     let thrown: any;
     try {
-      resolveArtifactPackageEntries(pre19Artifact());
+      resolveArtifactPackageEntries(pre19Artifact(), { posture: 'strict' });
     } catch (e) {
       thrown = e;
     }

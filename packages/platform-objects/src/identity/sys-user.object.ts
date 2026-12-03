@@ -83,6 +83,21 @@ const MANAGED_ADD_PERSON_VISIBLE =
 const MANAGED_REMOVE_PENDING_PERSON_VISIBLE =
   `${MANAGED_ADD_PERSON_VISIBLE} && has(record.source) && record.source == 'idp_pending'`;
 
+/**
+ * [#34225] Not on a row SSO-only mode keeps off local passwords: with SSO-only
+ * mode on, `admin/set-user-password` refuses an IdP-provisioned user
+ * (`sys_user.source = 'idp_provisioned'`) unless the platform administrator
+ * is setting their own break-glass password (plugin-auth
+ * `sso-only-local-password.ts`, `judgeSsoOnlyLocalPassword`). The predicate
+ * reads the same two facts the door reads: `features.ssoEnforced`, served from
+ * the one SSO-only accessor the door asks, and the row's stored `source`. A
+ * console holding neither (no served flag, an unprojected `source`) keeps
+ * today's offer, and the door still judges.
+ */
+const SSO_ONLY_REFUSED_ROW =
+  "has(features.ssoEnforced) && features.ssoEnforced == true && has(record.source) && record.source == 'idp_provisioned'"
+  + ' && !(has(record.id) && record.id == current_user.id)';
+
 const TEMPORARY_PASSWORD_LABEL = 'Temporary password: copy it now, it is shown only once and never stored';
 
 /**
@@ -638,8 +653,9 @@ export const SysUser = ObjectSchema.create({
       requiredPermissions: [...PLATFORM_ADMIN_USERS_GATE],
       // Platform-admin standing (ADR-0068 D4) — see the block header above —
       // and hidden while cloud-managed (`features.cloudManaged`, hide-when-on):
-      // the door refuses every target there (plugin-auth `cloud-managed.ts`).
-      visible: 'current_user.isPlatformAdmin == true && features.cloudManaged != true',
+      // the door refuses every target there (plugin-auth `cloud-managed.ts`);
+      // and not on a row SSO-only mode refuses (`SSO_ONLY_REFUSED_ROW`, #34225).
+      visible: `current_user.isPlatformAdmin == true && features.cloudManaged != true && !(${SSO_ONLY_REFUSED_ROW})`,
       recordIdParam: 'userId',
       successMessage: 'Password updated',
       refreshAfter: false,
@@ -953,7 +969,7 @@ export const SysUser = ObjectSchema.create({
           label: 'Expires At',
           type: 'datetime',
           required: false,
-          helpText: 'Leave empty for the default lifetime set under Setup → Authentication → API keys (Default key lifetime, 90 days unless changed). A date later than the Maximum key lifetime there is refused.',
+          helpText: 'Leave empty for the default lifetime set under Setup → Login & Security → Sign-in Methods → API keys (Default key lifetime, 90 days unless changed). A date later than the Maximum key lifetime there is refused.',
         },
       ],
       resultDialog: {
@@ -1095,7 +1111,7 @@ export const SysUser = ObjectSchema.create({
     // These three are the ONLY 2FA surface a user can actually reach: the
     // `sys_two_factor` variants that carry the same declarations are mounted
     // in no app (`setup-nav.contributions.ts` has no `sys_two_factor` entry),
-    // so this record page — Setup → People & Organization → Users, Security
+    // so this record page — Setup → Users & Organization → Users, Security
     // tab, via `record:quick_actions { location: 'record_section' }` in
     // `pages/sys-user.page.ts` — is where these run in production.
     //

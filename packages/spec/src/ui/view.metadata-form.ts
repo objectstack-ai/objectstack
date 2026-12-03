@@ -273,7 +273,14 @@ export const viewForm = defineMetadataForm({
             { field: 'position', helpText: 'Position of the add record button: `top` (the toolbar, the default), `bottom` (under the list) or `both`' },
           ],
         },
-        { field: 'showRecordCount', helpText: 'Show record count at the bottom of the list' },
+        {
+          field: 'showRecordCount',
+          helpText: 'Show the record count (default true). `false` hides it. On an ungrouped grid view that declares no '
+            + '`pagination` (it loads as it scrolls), `false` also stops the list asking for the total: no count query '
+            + 'runs, so a large table opens at the speed of one window of rows. Everywhere else the list still asks for '
+            + 'the total: a view that keeps a numbered pager (the pager needs it), a grouped grid, and a list shown in '
+            + "a page region's compact or capped form.",
+        },
       ],
     },
     {

@@ -390,8 +390,8 @@ export async function deliverPhoneOtp(this: Pick<EmailSmsDeliveryHost, 'config' 
     throw new APIError('BAD_REQUEST', {
       message:
         'Phone verification codes are unavailable: this deployment has no configured SMS ' +
-        'delivery service. An administrator can configure one under Setup → Settings → SMS ' +
-        'Delivery; until then, sign in with your phone number and password.',
+        'delivery service. An administrator can configure one under ' +
+        'Setup → Notifications → SMS Channel; until then, sign in with your phone number and password.',
       code: 'SMS_SERVICE_REQUIRED',
     });
   }

@@ -4,6 +4,8 @@
 '@objectstack/service-storage': patch
 ---
 
+**Shipped in 19.0.0-next.3**, whose CHANGELOG missed this entry; listed here one prerelease late.
+
 feat(spec,objectql): the closed-state refusal's own sentences, in every locale (ADR-0162 D8)
 
 Clause-②: yes (widening: new keys in the published Operation Message Catalog and the upload-link copy; contract-review-tier review owed)
