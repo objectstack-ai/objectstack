@@ -57,6 +57,7 @@ import {
   MousePointerClick,
   Puzzle,
 } from 'lucide-react';
+import { Link, useInRouterContext } from 'react-router-dom';
 import { resolveHref, type NavTargetLabelResolver } from '@object-ui/layout';
 import type { NavigationItemType } from '@object-ui/types';
 import { resolveI18nLabel } from '@objectstack/spec/ui';
@@ -288,6 +289,49 @@ function findFirstLandingAcross(trees: NavItem[][], docs = false): NavItem | und
   return undefined;
 }
 
+/**
+ * A link that opens a ROUTER path (`/apps/<app>/…`) of the running app in a new
+ * tab (objectstack#39348).
+ *
+ * Rendered through `Link`, so the router's basename is applied: the console
+ * ships under a mount path (`/_console`), and a bare rooted `href` steps
+ * outside of it onto the server's 404. `Link` leaves a `target="_blank"` click
+ * to the browser, so the new tab opens the address the anchor names, as the
+ * agent and tool previews' links do.
+ *
+ * With no router above the preview (the designer gallery harness) there is no
+ * basename to apply, and the path is the address.
+ */
+const NAV_LINK_CLASS =
+  'ml-auto font-mono text-[10px] text-muted-foreground hover:text-foreground inline-flex items-center gap-1';
+
+function RuntimeLink({
+  path,
+  className,
+  title,
+  stopPropagation,
+  children,
+}: {
+  path: string;
+  className?: string;
+  title?: string;
+  stopPropagation?: boolean;
+  children: React.ReactNode;
+}) {
+  const onClick = stopPropagation ? (e: React.MouseEvent) => e.stopPropagation() : undefined;
+  // Rules-of-hooks safe: whether a router sits above is a fact about the
+  // mount, and cannot change under it.
+  return useInRouterContext() ? (
+    <Link to={path} target="_blank" rel="noreferrer" onClick={onClick} className={className} title={title}>
+      {children}
+    </Link>
+  ) : (
+    <a href={path} target="_blank" rel="noreferrer" onClick={onClick} className={className} title={title}>
+      {children}
+    </a>
+  );
+}
+
 export function AppPreview({ name, draft, editing, selection, onSelectionChange, onPatch, locale }: MetadataPreviewProps) {
   const appName = String((draft as any).name ?? name ?? '');
   // `label` is `I18nLabel` too: resolved in the designer locale, the app's own
@@ -364,15 +408,13 @@ export function AppPreview({ name, draft, editing, selection, onSelectionChange,
       hint="app"
       toolbar={
         baseRuntimeUrl && (
-          <a
-            href={baseRuntimeUrl}
-            target="_blank"
-            rel="noreferrer"
+          <RuntimeLink
+            path={baseRuntimeUrl}
             className="text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1"
             title={tr('engine.appPreview.openTitle', locale)}
           >
             {tr('engine.appPreview.open', locale)} <ExternalLink className="h-3 w-3" />
-          </a>
+          </RuntimeLink>
         )
       }
     >
@@ -488,17 +530,24 @@ function NavRow({
         {item.target && (
           <span className="font-mono text-[10px] text-muted-foreground truncate">{item.target}</span>
         )}
-        {url && (
-          <a
-            href={url}
-            target="_blank"
-            rel="noreferrer"
-            onClick={(e) => e.stopPropagation()}
-            className="ml-auto font-mono text-[10px] text-muted-foreground hover:text-foreground inline-flex items-center gap-1"
-          >
-            {url} <ExternalLink className="h-3 w-3" />
-          </a>
-        )}
+        {url &&
+          (item.external ? (
+            <a
+              href={url}
+              target="_blank"
+              rel="noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className={NAV_LINK_CLASS}
+            >
+              {url} <ExternalLink className="h-3 w-3" />
+            </a>
+          ) : (
+            // A router path the shell resolved (`/apps/<app>/…`): it opens
+            // under the console's basename, as the toolbar's Open link does.
+            <RuntimeLink path={url} stopPropagation className={NAV_LINK_CLASS}>
+              {url} <ExternalLink className="h-3 w-3" />
+            </RuntimeLink>
+          ))}
       </div>
       {item.children?.map((c, i) => (
         <NavRow
