@@ -198,8 +198,8 @@ reaches an agent only when their surfaces match
 
 Per [ADR-0109](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0109-ai-tool-authoring-model.md)
 the default path declares **zero** `defineTool` records. The runtime already
-materialises one `action_<name>` tool per AI-exposed Action, so a skill names
-that tool directly. The Action is the same one your UI button runs, so
+materialises one tool per AI-exposed Action, so a skill names that tool
+directly. The Action is the same one your UI button runs, so
 permissions, validation and audit are identical whether a human clicks or the
 assistant calls:
 
@@ -227,11 +227,20 @@ export const LeadQualificationSkill = defineSkill({
   surface: 'ask',
   instructions: `Score the lead with BANT from what you read, then convert it
 when the user agrees. Scoring is your judgement — there is no scoring tool.`,
-  tools: ['get_record', 'query_records', 'action_convert_lead'],
+  tools: ['get_record', 'query_records', 'action_crm_lead__convert_lead'],
 });
 ```
 
-Three things decide whether `action_<name>` exists, and `os validate` checks
+An object-bound Action's tool is `action_<object>__<action>` (the object
+name, two underscores, the action name), and a top-level Action's, bound to no
+object, is `action_<action>`. A qualified name longer than 64 characters is
+shortened to its head plus a hash, so take the exact spelling from
+`actionToolName` in `@objectstack/spec/ai` rather than writing a long one by
+hand. The older `action_<action>` spelling of an object-bound Action still
+resolves, but to every exposed Action of that name, whatever its object.
+`action_*` keeps its meaning: every exposed Action.
+
+Three things decide whether an Action's tool exists, and `os validate` checks
 all three (`ai-skill-tool-unresolved`):
 
 | Requirement | Why |
@@ -268,9 +277,10 @@ itself (a different LLM-facing description, fewer exposed parameters).
 when the server it is installed on lists every tool the skill binds, read from
 that server's own tool list when the prompt request is answered. A plain name is
 served by a tool of that name, a trailing wildcard (`describe_*`) by any listed
-tool it matches, and an `action_<name>` entry (or `action_*`) also by
-`run_action`. A skill that binds no tool is offered as before, and `prompts/get`
-answers a withheld skill as it answers an unknown prompt name. This holds on the
+tool it matches, and any entry that starts with `action_` (`action_*`
+included) also by `run_action`. A skill that binds no tool is offered as
+before, and `prompts/get` answers a withheld skill as it answers an unknown
+prompt name. This holds on the
 HTTP endpoint and on any host that drives its own MCP server and calls
 `registerSkillPrompts`, stdio included; the plugin's own long-lived stdio
 server, which projects skills through `MCPServerRuntime.bridgePrompts` instead,
@@ -335,7 +345,7 @@ own `ask` / `build` records use exactly these fields):
 | `instructions` | System prompt / prime directives |
 | `model` | Model config: `model` (the model name, optional — absent means the deployment's default model), `temperature`, `maxTokens`, `topP`. There is no `provider`: it was **removed in protocol 19 (#37712)** because no runtime read it — the deployment's AI settings choose the provider, and resolve the model name among the providers they turn on |
 | `skills` | Skill names to attach (the primary Agent → Skill → Tool capability model) |
-| `tools` | **Removed in protocol 17 (#3894)** — the key is not on the type, so a `defineAgent({ … })` literal that sets it fails `tsc` as an excess property, and the strict schema refuses it at parse as an unknown key, naming the [upgrade guide](https://objectstack.ai/docs/protocol-upgrade). This is **not** a rename: there is no key the value moves to. Declare each tool on a **skill** instead — a platform tool by its registered name, or `action_<name>` for one of your own AI-exposed Actions — and attach that skill through `skills` (ADR-0064) |
+| `tools` | **Removed in protocol 17 (#3894)** — the key is not on the type, so a `defineAgent({ … })` literal that sets it fails `tsc` as an excess property, and the strict schema refuses it at parse as an unknown key, naming the [upgrade guide](https://objectstack.ai/docs/protocol-upgrade). This is **not** a rename: there is no key the value moves to. Declare each tool on a **skill** instead — a platform tool by its registered name, or `action_<object>__<action>` (`action_<action>` when top-level) for one of your own AI-exposed Actions — and attach that skill through `skills` (ADR-0064) |
 | `knowledge` | **Removed in protocol 17 (#3896)** — the key is not on the type, so a `defineAgent({ … })` literal that sets it fails `tsc` as an excess property, and the strict schema refuses it at parse as an unknown key, naming the [upgrade guide](https://objectstack.ai/docs/protocol-upgrade). Declaring `sources` / `indexes` here never scoped retrieval: `search_knowledge` takes `sourceIds` from the LLM's own tool-call arguments, not from the agent record, so an author who “scoped” access here scoped nothing. This is **not** a rename: there is no key the value moves to — delete the block. Restrict retrieval at the knowledge-service / source level (per-source permissions), and describe intended grounding in `instructions` so the model asks for the right sources |
 
 There is no `type` field and no fixed agent "type" taxonomy — behaviour comes from
@@ -398,7 +408,7 @@ Always be professional and data-driven.`,
   },
 
   // Capability comes from skills — the only tool-bearing slot (ADR-0064).
-  // Each skill names the platform tools and `action_<name>` tools it needs.
+  // Each skill names the platform tools and `action_<object>__<action>` tools it needs.
   // (There is no agent-level `knowledge` block — it was removed in protocol
   // 17 (#3896 close-out): declaring sources never scoped retrieval. Restrict
   // access at the knowledge-service/source level; describe intended
@@ -464,9 +474,9 @@ Use reputable data sources.`,
     maxTokens: 1000,
   },
 
-  // The enrichment Flows are exposed with `ai.exposed`, so the runtime
-  // materialises `action_lookup_company` / `action_enrich_contact` for the
-  // skill to name.
+  // The enrichment Flow actions on `crm_lead` are exposed with `ai.exposed`,
+  // so the runtime materialises `action_crm_lead__lookup_company` /
+  // `action_crm_lead__enrich_contact` for the skill to name.
   skills: ['contact_enrichment'],
 });
 ```

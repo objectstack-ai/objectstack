@@ -35,11 +35,20 @@ the caller's identity forwarded.
 
 <Callout type="info">
 **ObjectOS** layers an in-product chat *runtime*
-on top of these same actions: it generates one `action_<name>` tool per action
+on top of these same actions: it generates one tool per exposed action
 and adds a server-side approval queue. Both the open MCP path and the ObjectOS
 runtime gate on the same `ai.exposed` opt-in. Those pieces are called out below.
 The open path — the same Action reachable as an MCP tool by your own AI — is the
 default.
+
+An object-bound Action's tool is `action_<object>__<action>` (the object
+name, two underscores, the action name), and a top-level Action's, bound to no
+object, is `action_<action>`. A qualified name longer than 64 characters is
+shortened to its head plus a hash, so take the exact spelling from
+`actionToolName` in `@objectstack/spec/ai` rather than writing a long one by
+hand. The older `action_<action>` spelling of an object-bound Action still
+resolves, but to every exposed Action of that name, whatever its object.
+`action_*` keeps its meaning: every exposed Action.
 </Callout>
 
 ## The open path: Actions over MCP
@@ -247,7 +256,7 @@ with the app's own authority.
 
 <Callout type="info">
 **ObjectOS** — the in-product chat runtime adds a *server-side*
-approval queue for its own `action_<name>` tools: a gated tool call is
+approval queue for its own action tools: a gated tool call is
 persisted as pending and returned to the model as
 `{ status: 'pending_approval', … }` instead of executing, and only the person
 the call ran as decides it in the **AI Pending Actions** inbox, on their own
@@ -303,7 +312,7 @@ resolves the authenticated principal from `req.user` — both cookie session
 `aiService.chatWithTools(...)` as
 `toolExecutionContext: { actor, conversationId, environmentId }`. That threads the
 same RLS context through the runtime's built-in data tools and its
-`action_<name>` tools. From a custom server route you pass the actor explicitly.
+action tools. From a custom server route you pass the actor explicitly.
 Omitting `toolExecutionContext` (or its `actor`) is **not** a system fallback:
 the contract fails closed and data tools run as an unauthenticated, RLS-on
 principal that sees nothing (#2991). Trusted internal callers (cron jobs,
