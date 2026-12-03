@@ -117,6 +117,19 @@ const DATASET_FIELD_TERM_SENTENCE =
   + 'label or name) is not asked about for that measure: the field answers it through the object query tools, '
   + 'labelled as not from a governed metric, and the measure is mentioned as a narrower declared metric.';
 
+/**
+ * [ADR-0149 D3, the grouping note of 2026-12-03] The rule for a word with a
+ * measure among its candidates when no dimension of those candidates' datasets
+ * carries the grouping the question asks for, in the words both doors carry:
+ * `list_datasets`' description and the MCP `initialize` rule
+ * (`DATASET_SELECTION_RULE`, `@objectstack/mcp`), pinned equal there.
+ */
+const DATASET_GROUPING_TERM_SENTENCE =
+  'A word with a measure among its candidates is not asked about when the question breaks the number down or '
+  + 'ranks it by something no dimension of those candidates\' datasets carries: the object query tools answer it, '
+  + 'labelled as not from a governed metric, and the candidate is mentioned as a declared metric that cannot be '
+  + 'split that way.';
+
 const LIST_DATASETS_DESCRIPTION =
   'List the governed business datasets this caller may query: each dataset\'s dimensions (what an answer can be '
   + 'grouped by) and measures (the numbers it can answer), with their business definitions and synonyms. Pass '
@@ -130,7 +143,8 @@ const LIST_DATASETS_DESCRIPTION =
   + 'possible readings. A word with a measure among its candidates: ask the same way, listing each one\'s label, '
   + 'dataset label and description; never pick one, and never treat a candidate as a match. Only the user\'s own '
   + 'word is asked about: one you cut out of a longer phrase of the question, or reworded, is sent to '
-  + '`list_datasets` once more as the user wrote it instead, never the whole question. A word whose candidates '
+  + '`list_datasets` once more as the user wrote it instead, never the whole question. '
+  + DATASET_GROUPING_TERM_SENTENCE + ' A word whose candidates '
   + 'are all dimensions is at most a possible grouping: never ask about it, and it never stops a matched measure. '
   + DATASET_FIELD_TERM_SENTENCE + ' A host that reads no field labels tests the field name only. '
   + 'No match and no candidates: fall back to the object query tools and '

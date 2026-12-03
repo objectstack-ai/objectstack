@@ -171,6 +171,33 @@ import type { DatasetTermNamedField } from './dataset-term-matcher.js';
  * The field is one the caller may read: only a listed measure is tested, and
  * a measure is listed only to a caller who may read the fields it reads (D2).
  *
+ * ## A measure candidate whose dataset cannot give the grouping the question asks for
+ *
+ * [ADR-0149 D3, the grouping note of 2026-12-03] A question about a measure
+ * candidate is worth asking only when its answer can lead to the governed
+ * figure for what was asked. "Booked per product category" beside a `Booked
+ * amount` measure whose dataset groups by order status only cannot: whichever
+ * reading the user confirms, `query_dataset` has no such grouping to give. So
+ * before either question about a word with a measure among its candidates
+ * (`candidateTail`, `leftCandidateTail`), and after the re-send sentence, the
+ * note carries ONE sentence (`groupingCheck`): what the datasets of the
+ * measures offered can be grouped by, each dimension by its label as the
+ * answer lists it, and that a question which breaks the number down or ranks
+ * it by something none of them carries is not asked about; the object query
+ * tools answer it, labelled, and the reading is mentioned as a declared
+ * metric that cannot be split that way. The sentence ends by handing over to
+ * the question ("Otherwise:"), for the reason the sections above give: a
+ * reader told to answer and to ask in one breath asks.
+ *
+ * What the question groups by is not among the words this file is sent, or
+ * not marked as such, so the condition is the client's to judge, as the
+ * closing condition of the note of 2026-11-24 is. This file states the one
+ * half it can read off the answer: the dimensions. Nothing about the answer
+ * changes: `matches`, `candidates`, `decision` and `terms` are what they were,
+ * and no measure is selected (D3). The datasets read are those of the MEASURE
+ * candidates of the words asked about; a dimension candidate is a possible
+ * grouping, not a reading of the number.
+ *
  * ## An incomplete catalogue
  *
  * A `partial: true` answer still carries `nextStep`, computed from what it
@@ -205,6 +232,17 @@ interface NamedMember {
   readonly name: string;
 }
 
+/**
+ * [the grouping note of 2026-12-03] What one dataset of the measures offered
+ * to the words asked about can be grouped by: its label and the labels of the
+ * dimensions it lists, both as the answer lists them. No dimension: it cannot
+ * be grouped at all.
+ */
+interface ReadingGrouping {
+  readonly datasetLabel: string;
+  readonly dimensions: readonly string[];
+}
+
 /** The field a word names, as a sentence names it. */
 interface NamedField {
   readonly label: string;
@@ -233,6 +271,16 @@ interface DatasetToolCopy {
    * to judge; this file cannot.
    */
   readonly ownPhraseFirst: string;
+  /**
+   * [the grouping note of 2026-12-03] After the re-send sentence and before
+   * either question about a word with a measure among its candidates: what the
+   * datasets of the measures offered can be grouped by, and that a question
+   * asking for a breakdown or ranking none of those dimensions carries is
+   * answered from the records, labelled, the reading mentioned, and not asked
+   * about. Whether the question asks for one is the client's to judge. Ends by
+   * handing over to the question that follows it.
+   */
+  readonly groupingCheck: (groupings: readonly ReadingGrouping[]) => string;
   /** A word with no match whose candidates are all dimensions: offered as a possible grouping. */
   readonly groupingCandidateHit: (term: string, members: string) => string;
   /** After the possible groupings: not a question, and no stop for a matched measure. */
@@ -273,6 +321,7 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     candidateHit: (t, ms) => `"${t}" matches no member exactly; possible readings: ${ms}.`,
     candidateTail: 'For a word that is the user\'s own, ask the user which one they mean, listing each one\'s label, dataset label and description (with a single reading, ask whether it is the one meant); do not pick one, never treat a reading as a match, and compute nothing until they answer.',
     ownPhraseFirst: 'First check each such word against the question: a word you cut out of a longer phrase the user wrote, or reworded, is not asked about; call list_datasets once more with that phrase exactly as written, never the whole question.',
+    groupingCheck: (gs) => `Then check how the question wants the number broken down or ranked: these readings can be grouped only by ${gs.map((g) => `${g.dimensions.length > 0 ? g.dimensions.join(', ') : 'nothing'} (dataset: ${g.datasetLabel})`).join('; ')}. If it asks for a breakdown or a ranking by something none of those carries, no reading can give it, so do not ask about the word: answer with the object query tools (query_records, aggregate_records), say in the answer that no governed metric was used, and mention the reading as a declared metric that cannot be split that way; do not compute it. Otherwise:`,
     groupingCandidateHit: (t, ms) => `"${t}" matches no member exactly; it may name a grouping: ${ms}.`,
     groupingCandidateTail: 'A possible grouping is not a question: do not ask the user about it, and it does not stop a matched measure; group the answer only as the question asks.',
     groupingHit: (t, ms) => `"${t}" equals a grouping, not a number: ${ms}.`,
@@ -300,6 +349,7 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     candidateHit: (t, ms) => `「${t}」没有精确匹配任何成员，可能指的是：${ms}。`,
     candidateTail: '如果这个词就是用户的原话，先问用户指的是哪一个，列出每一个的名称、所属数据集名称和说明（只有一个时，问是不是它）；不要替用户选，也不要把它当作匹配，用户回答前不要计算。',
     ownPhraseFirst: '先逐个对照用户的问题：如果某个词是你从用户写的更长词组里截出来的，或是你改写过的，就不要就它提问，改用用户原话里的完整词组（不是整句问题）再调用一次 list_datasets。',
+    groupingCheck: (gs) => `再核对问题要按什么拆分或排名这个数字：这些候选指标只能按以下维度分组：${gs.map((g) => `${g.dimensions.length > 0 ? g.dimensions.join('、') : '无'}（数据集：${g.datasetLabel}）`).join('；')}。如果问题要按这些维度都不包含的口径拆分或排名，候选指标给不出这个数，就不要就这个词反问：改用对象查询工具（query_records、aggregate_records）回答，在回答中注明未使用治理指标（非指标口径），并提一句有这个已声明指标、但它不能按该口径拆分；不要计算它。否则：`,
     groupingCandidateHit: (t, ms) => `「${t}」没有精确匹配任何成员，可能指分组维度：${ms}。`,
     groupingCandidateTail: '可能的分组维度不需要追问：不要就它问用户，它也不妨碍计算已匹配的指标；只按问题本身的要求分组。',
     groupingHit: (t, ms) => `「${t}」是分组维度，不是数字：${ms}。`,
@@ -327,6 +377,7 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     candidateHit: (t, ms) => `「${t}」沒有精確符合任何成員，可能指的是：${ms}。`,
     candidateTail: '如果這個詞就是使用者的原話，先問使用者指的是哪一個，列出每一個的名稱、所屬資料集名稱和說明（只有一個時，問是不是它）；不要替使用者選，也不要把它當作符合，使用者回答前不要計算。',
     ownPhraseFirst: '先逐一對照使用者的問題：如果某個詞是你從使用者寫的更長詞組裡截出來的，或是你改寫過的，就不要就它提問，改用使用者原話裡的完整詞組（不是整句問題）再呼叫一次 list_datasets。',
+    groupingCheck: (gs) => `再核對問題要按什麼拆分或排名這個數字：這些候選指標只能按以下維度分組：${gs.map((g) => `${g.dimensions.length > 0 ? g.dimensions.join('、') : '無'}（資料集：${g.datasetLabel}）`).join('；')}。如果問題要按這些維度都不包含的口徑拆分或排名，候選指標給不出這個數，就不要就這個詞反問：改用物件查詢工具（query_records、aggregate_records）回答，在回答中註明未使用治理指標（非指標口徑），並提一句有這個已宣告指標、但它不能按該口徑拆分；不要計算它。否則：`,
     groupingCandidateHit: (t, ms) => `「${t}」沒有精確符合任何成員，可能指分組維度：${ms}。`,
     groupingCandidateTail: '可能的分組維度不需要追問：不要就它問使用者，它也不妨礙計算已符合的指標；只按問題本身的要求分組。',
     groupingHit: (t, ms) => `「${t}」是分組維度，不是數字：${ms}。`,
@@ -354,6 +405,7 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     candidateHit: (t, ms) => `「${t}」はどのメンバーにも完全には一致しません。候補：${ms}。`,
     candidateTail: 'ユーザー自身が書いた語については、どれを指しているかユーザーに確認し、それぞれの名前、データセット名、説明を示してください（候補が一つなら、それで合っているか確認してください）。代わりに選ばず、候補を一致として扱わず、回答があるまで計算しないでください。',
     ownPhraseFirst: 'まず各語を質問と照らし合わせてください。ユーザーが書いたより長い語句から切り出した語や、言い換えた語については確認せず、ユーザーが書いたとおりの語句（質問文全体ではなく）でもう一度だけ list_datasets を呼び出してください。',
+    groupingCheck: (gs) => `次に、質問がその数値をどう分けるか、どう順位付けするかを確認してください。これらの候補は次のディメンションでしかグループ分けできません：${gs.map((g) => `${g.dimensions.length > 0 ? g.dimensions.join('、') : 'なし'}（データセット：${g.datasetLabel}）`).join('；')}。質問がこれらのどれにも含まれない切り口での内訳や順位を求めている場合、候補では答えられないので、その語については確認しないでください。オブジェクトのクエリツール（query_records、aggregate_records）で回答し、管理された指標を使っていないことを回答に明記し、その候補はその切り口では分けられない定義済みの指標として触れ、計算はしないでください。それ以外の場合：`,
     groupingCandidateHit: (t, ms) => `「${t}」はどのメンバーにも完全には一致しません。グループ分けの候補：${ms}。`,
     groupingCandidateTail: 'グループ分けの候補は確認の対象ではありません。ユーザーに確認せず、一致した指標の計算も止めないでください。グループ分けは質問が求めるとおりにしてください。',
     groupingHit: (t, ms) => `「${t}」は数値ではなくグループ分けです：${ms}。`,
@@ -403,6 +455,8 @@ interface TermReading {
   readonly measures: readonly NamedMember[];
   readonly dimensions: readonly NamedMember[];
   readonly candidates: readonly NamedMember[];
+  /** [the grouping note of 2026-12-03] The measures among `candidates`: the readings of the number. */
+  readonly measureCandidates: readonly NamedMember[];
   /**
    * A `candidates_only` reading whose candidates are all dimensions: a
    * possible grouping, offered and never asked about. `false` for any other
@@ -490,7 +544,8 @@ function readTerm(
   const allDimensions = offered.every((m) => m.kind === 'dimensions');
   const groupingOnly = decision === 'candidates_only' && allDimensions && field === undefined;
   const asks = decision === 'candidates_only' && !allDimensions;
-  return { term, decision, measures, dimensions, candidates: offered, groupingOnly, asks, ...(field ? { field } : {}) };
+  const measureCandidates = offered.filter((m) => m.kind === 'measures');
+  return { term, decision, measures, dimensions, candidates: offered, measureCandidates, groupingOnly, asks, ...(field ? { field } : {}) };
 }
 
 /**
@@ -507,6 +562,20 @@ function namedFieldOf(named: DatasetTermNamedField, datasets: readonly DatasetTo
   }
   if (measures.length === 0) return undefined;
   return { label: named.label ?? named.field, object: named.object, name: named.field, measures };
+}
+
+/**
+ * [ADR-0149 D3, the grouping note of 2026-12-03] What the measures offered to
+ * the words asked about can be grouped by: one entry per dataset of a measure
+ * candidate of `asked`, datasets in listing order, each with the labels of
+ * the dimensions its entry lists. Read off the served answer alone, so a
+ * dimension the caller was not admitted to is never named.
+ */
+function readingGroupings(asked: readonly TermReading[], datasets: readonly DatasetToolCatalogEntry[]): ReadingGrouping[] {
+  const offeredIn = new Set(asked.flatMap((r) => r.measureCandidates.map((m) => m.datasetName)));
+  return datasets
+    .filter((entry) => offeredIn.has(entry.name))
+    .map((entry) => ({ datasetLabel: entry.label, dimensions: entry.dimensions.map((d) => d.label) }));
 }
 
 /**
@@ -538,6 +607,7 @@ function groupingCandidateSentences(
 function leftOutSentences(
   decision: DatasetNextStepDecision,
   readings: readonly TermReading[],
+  datasets: readonly DatasetToolCatalogEntry[],
   copy: DatasetToolCopy,
   members: (ms: readonly NamedMember[]) => string,
 ): string[] {
@@ -545,7 +615,7 @@ function leftOutSentences(
   const leftOut = readings.filter((r) => r.decision === 'candidates_only' && r.decision !== decision);
   const asked = leftOut.filter((r) => r.asks);
   for (const r of asked) sentences.push(copy.candidateHit(r.term, members(r.candidates)));
-  if (asked.length > 0) sentences.push(copy.ownPhraseFirst, copy.leftCandidateTail);
+  if (asked.length > 0) sentences.push(copy.ownPhraseFirst, copy.groupingCheck(readingGroupings(asked, datasets)), copy.leftCandidateTail);
   for (const r of asked) if (r.field) sentences.push(copy.fieldAfterQuestion(r.term, r.field, members(r.field.measures)));
   sentences.push(...groupingCandidateSentences(leftOut, copy, members));
   // An unknown word, and [note of 2026-12-01] a word its field answers: the labelled fallback.
@@ -608,7 +678,7 @@ export function composeDatasetNextStep(source: DatasetNextStepSource): DatasetNe
       // Two words that equal the same measure are one metric, not two.
       const metrics = new Set(reported.map((r) => `${r.measures[0].datasetName}.${r.measures[0].name}`));
       sentences.push(copy.oneTail(metrics.size));
-      sentences.push(...leftOutSentences(decision, readings, copy, members));
+      sentences.push(...leftOutSentences(decision, readings, source.datasets, copy, members));
       break;
     }
     case 'several_measures':
@@ -625,7 +695,8 @@ export function composeDatasetNextStep(source: DatasetNextStepSource): DatasetNe
       const asked = reported.filter((r) => r.asks);
       const beside = readings.some(fallsBack);
       for (const r of asked) sentences.push(copy.candidateHit(r.term, members(r.candidates)));
-      if (asked.length > 0) sentences.push(copy.ownPhraseFirst, copy.candidateTail);
+      // [the grouping note of 2026-12-03] Before the question: what the readings can be grouped by.
+      if (asked.length > 0) sentences.push(copy.ownPhraseFirst, copy.groupingCheck(readingGroupings(asked, source.datasets)), copy.candidateTail);
       for (const r of asked) if (r.field) sentences.push(copy.fieldAfterQuestion(r.term, r.field, members(r.field.measures)));
       // [note of 2026-12-01] A word its field answers, its dimensions left: the field, labelled, then the groupings.
       const fielded = reported.filter(fieldWithGroupings);
@@ -633,7 +704,7 @@ export function composeDatasetNextStep(source: DatasetNextStepSource): DatasetNe
       if (fielded.length > 0) sentences.push(copy.fallbackTail);
       sentences.push(...groupingCandidateSentences(reported, copy, members));
       if (asked.length === 0 && !beside && !numberNamed) sentences.push(copy.groupingTail);
-      sentences.push(...leftOutSentences(decision, readings, copy, members));
+      sentences.push(...leftOutSentences(decision, readings, source.datasets, copy, members));
       if (asked.length === 0 && beside) sentences.push(copy.noNumberTail);
       break;
     }

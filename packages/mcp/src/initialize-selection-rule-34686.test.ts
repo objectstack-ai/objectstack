@@ -369,3 +369,28 @@ describe('[#35778] initialize instructions — the default text points at the se
     }
   });
 });
+
+/**
+ * [ADR-0149 D3, the grouping note of 2026-12-03] A word with a measure among
+ * its candidates is not asked about when no dimension of those candidates'
+ * datasets carries the grouping the question asks for: both doors say it in
+ * the same words, after the question it conditions.
+ */
+describe('[ADR-0149 D3 grouping note] initialize instructions — a grouping no candidate\'s dataset carries, in the same words as list_datasets', () => {
+  const GROUPING_TERM =
+    'A word with a measure among its candidates is not asked about when the question breaks the number down or '
+    + 'ranks it by something no dimension of those candidates\' datasets carries: the object query tools answer it, '
+    + 'labelled as not from a governed metric, and the candidate is mentioned as a declared metric that cannot be '
+    + 'split that way.';
+
+  it('both doors carry the sentence, after the question and the own-word sentence', async () => {
+    const runtime = new MCPServerRuntime({ name: 't', version: '1.0.0' });
+    const text = await instructionsOf(runtime, makeBridge());
+    const list = getDatasetToolDefinitions().find((d) => d.name === LIST_DATASETS_TOOL_NAME)!;
+    for (const door of [text, list.description]) {
+      const at = door.indexOf(GROUPING_TERM);
+      expect(at).toBeGreaterThan(door.indexOf('Only the user\'s own word is asked about'));
+      expect(door.indexOf('A word whose candidates are all dimensions is at most a possible grouping')).toBeGreaterThan(at);
+    }
+  });
+});

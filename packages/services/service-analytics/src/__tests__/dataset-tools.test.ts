@@ -1874,3 +1874,168 @@ describe('[#34919] query_dataset sourceLine — the provenance as one finished l
       .rejects.toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
   });
 });
+
+/**
+ * [ADR-0149 D3, the grouping note of 2026-12-03] A question about a measure
+ * candidate is owed only when the candidate's dataset can give the grouping
+ * the question asks for. The executor sees words, not which of them is the
+ * grouping, so the note states the half it can read off the answer (what the
+ * datasets of the measures offered can be grouped by) and leaves the
+ * condition to the client. Nothing else about the answer moves.
+ */
+describe('[ADR-0149 D3 grouping note] list_datasets nextStep — a measure candidate whose dataset cannot give the asked grouping', () => {
+  const ORDER_BOOK = {
+    name: 'order_book',
+    label: { en: 'Order book', 'zh-CN': '订单簿' },
+    object: 'sales_order',
+    dimensions: [{ name: 'industry', label: { en: 'Industry', 'zh-CN': '行业' }, field: 'industry', type: 'string' }],
+    measures: [
+      { name: 'booked_amount', label: 'Booked amount', aggregate: 'sum', field: 'amount', synonyms: ['bookings'] },
+      { name: 'order_count', label: 'Order count', aggregate: 'count', synonyms: ['number of orders'] },
+    ],
+  };
+  /** No dimension at all, over an object u_me may not read. */
+  const TOTALS = {
+    name: 'totals',
+    label: 'Totals',
+    object: 'crm_locked',
+    dimensions: [],
+    measures: [{ name: 'booked_total', label: 'Booked total', aggregate: 'sum', field: 'amount' }],
+  };
+  /** One dimension over `margin`, which u_me may not read, beside one u_me reads. */
+  const MARGINS = {
+    name: 'margins',
+    label: 'Margins',
+    object: 'crm_opp',
+    dimensions: [
+      { name: 'stage', label: 'Stage', field: 'stage', type: 'string' },
+      { name: 'margin_band', label: 'Margin band', field: 'margin', type: 'string' },
+    ],
+    measures: [{ name: 'booked_revenue', label: 'Booked revenue', aggregate: 'sum', field: 'amount' }],
+  };
+  /** The sentence's opening up to the dimensions it lists, by the locale the context names. */
+  const GROUPED_ONLY_BY: Record<string, string> = {
+    en: 'these readings can be grouped only by ',
+    'zh-CN': '这些候选指标只能按以下维度分组：',
+    'zh-TW': '這些候選指標只能按以下維度分組：',
+    'ja-JP': 'これらの候補は次のディメンションでしかグループ分けできません：',
+  };
+  /** What it orders when the question's grouping is not among them: no question, the labelled fallback, the reading mentioned. */
+  const NOT_ASKED: Record<string, readonly string[]> = {
+    en: ['do not ask about the word', 'query_records', 'no governed metric was used', 'a declared metric that cannot be split that way; do not compute it'],
+    'zh-CN': ['不要就这个词反问', 'query_records', '非指标口径', '不能按该口径拆分；不要计算它'],
+    'zh-TW': ['不要就這個詞反問', 'query_records', '非指標口徑', '不能按該口徑拆分；不要計算它'],
+    'ja-JP': ['その語については確認しないでください', 'query_records', '管理された指標を使っていないこと', '計算はしないでください'],
+  };
+  /** The re-send sentence before it and the question after it, by a fragment of each. */
+  const RESEND: Record<string, string> = { en: 'call list_datasets once more', 'zh-CN': '再调用一次 list_datasets', 'zh-TW': '再呼叫一次 list_datasets', 'ja-JP': 'もう一度だけ list_datasets を呼び出してください' };
+  const QUESTION: Record<string, string> = { en: 'ask the user which one they mean', 'zh-CN': '先问用户指的是哪一个', 'zh-TW': '先問使用者指的是哪一個', 'ja-JP': 'どれを指しているかユーザーに確認し' };
+  const loc = (ctx: ExecutionContext) => String(ctx.locale ?? 'en');
+
+  async function ask(terms: string[], ctx: ExecutionContext = ADMIN, datasets: unknown[] = [ORDER_BOOK]) {
+    const { service } = await bootWired();
+    const out = await service.datasetTools({ loadDatasets: async () => datasets as never }).listDatasets({ terms }, ctx);
+    expectNextStepInvariants(out, terms);
+    return out;
+  }
+  /** The grouping sentence of a note: from its opening to the hand-over that ends it. */
+  const sentenceOf = (note: string, locale: string): string => {
+    const from = note.indexOf(GROUPED_ONLY_BY[locale]);
+    expect(from, `${locale} ⇒ the grouping sentence`).toBeGreaterThan(-1);
+    return note.slice(from, note.indexOf(QUESTION[locale], from));
+  };
+
+  it('names what the reading\'s dataset can be grouped by, between the re-send sentence and the question, in four languages', async () => {
+    for (const ctx of FOUR_LOCALES) {
+      const out = await ask(['booked', 'product category'], ctx);
+      const note = out.nextStep!.note;
+      const sentence = sentenceOf(note, loc(ctx));
+      // The dimension by its label as the answer lists it, and its dataset's label.
+      const listed = out.datasets[0];
+      expect(sentence, loc(ctx)).toContain(listed.dimensions[0].label);
+      expect(sentence, loc(ctx)).toContain(listed.label);
+      for (const part of NOT_ASKED[loc(ctx)]) expect(sentence, `${loc(ctx)} ⇒ ${part}`).toContain(part);
+      // Order: re-send, grouping, question. The question is still written: the condition is the client's.
+      const at = note.indexOf(GROUPED_ONLY_BY[loc(ctx)]);
+      expect(note.indexOf(RESEND[loc(ctx)]), loc(ctx)).toBeGreaterThan(-1);
+      expect(note.indexOf(RESEND[loc(ctx)]), loc(ctx)).toBeLessThan(at);
+      expect(note.indexOf(QUESTION[loc(ctx)]), loc(ctx)).toBeGreaterThan(at);
+    }
+    const en = (await ask(['booked', 'product category'])).nextStep!.note;
+    expect(en).toContain('these readings can be grouped only by Industry (dataset: Order book). If it asks for a breakdown or a ranking by something none of those carries');
+    expect(en).toContain('Otherwise: For a word that is the user\'s own, ask the user which one they mean');
+  });
+
+  it('selects nothing: decision, terms, matches and candidates are what they were', async () => {
+    const out = await ask(['booked', 'product category']);
+    expect(out.nextStep).toMatchObject({ decision: 'candidates_only', terms: ['booked'] });
+    expect(out.candidates).toEqual([{ term: 'booked', dataset: 'order_book', member: 'measures.booked_amount' }]);
+    expect(out.datasets.flatMap((d) => d.matches ?? [])).toEqual([]);
+    // The unknown word beside it keeps its own labelled fallback sentence.
+    expect(out.nextStep!.note).toContain('"product category" equals no measure and has no possible reading.');
+    // A lone measure word gets the same sentence: whether the question groups by anything is the client's to judge.
+    const alone = await ask(['booking total']);
+    expect(alone.nextStep).toMatchObject({ decision: 'candidates_only', terms: ['booking total'] });
+    expect(alone.candidates).toEqual([{ term: 'booking total', dataset: 'order_book', member: 'measures.booked_amount' }]);
+    expect(sentenceOf(alone.nextStep!.note, 'en')).toContain('Industry (dataset: Order book)');
+  });
+
+  it('a word left out beside a matched measure gets the sentence before its ask-first question', async () => {
+    for (const ctx of FOUR_LOCALES) {
+      const out = await ask(['number of orders', 'booked'], ctx);
+      expect(out.nextStep, loc(ctx)).toMatchObject({ decision: 'one_measure', terms: ['number of orders'] });
+      const note = out.nextStep!.note;
+      const at = note.indexOf(GROUPED_ONLY_BY[loc(ctx)]);
+      expect(at, loc(ctx)).toBeGreaterThan(note.indexOf(RESEND[loc(ctx)]));
+      expect(note.indexOf(ASK_FIRST[loc(ctx)]), loc(ctx)).toBeGreaterThan(at);
+    }
+  });
+
+  it('reads the datasets of the measures offered, in listing order, and says when one has no dimension', async () => {
+    const out = await ask(['booked'], ADMIN, [ORDER_BOOK, TOTALS, MARGINS]);
+    expect(out.candidates!.map((c) => `${c.dataset}.${c.member}`)).toEqual([
+      'order_book.measures.booked_amount', 'totals.measures.booked_total', 'margins.measures.booked_revenue',
+    ]);
+    expect(sentenceOf(out.nextStep!.note, 'en')).toContain(
+      'grouped only by Industry (dataset: Order book); nothing (dataset: Totals); Stage, Margin band (dataset: Margins).',
+    );
+    // A dataset that offers the word only a dimension is a possible grouping, not a reading of the number.
+    const mixed = await ask(['industry booked'], ADMIN, [ORDER_BOOK]);
+    expect(mixed.candidates!.map((c) => c.member)).toEqual(['measures.booked_amount', 'dimensions.industry']);
+    const stageOnly = { ...MARGINS, measures: [{ name: 'won', label: 'Won', aggregate: 'count' }], dimensions: [{ name: 'booked_stage', label: 'Booked stage', field: 'stage', type: 'string' }] };
+    const two = await ask(['booked'], ADMIN, [ORDER_BOOK, stageOnly]);
+    expect(two.candidates!.map((c) => `${c.dataset}.${c.member}`)).toEqual(['order_book.measures.booked_amount', 'margins.dimensions.booked_stage']);
+    const sentence = sentenceOf(two.nextStep!.note, 'en');
+    expect(sentence).toContain('Industry (dataset: Order book)');
+    expect(sentence).not.toContain('Margins');
+  });
+
+  it('names no dataset and no dimension the caller was not admitted to (N5)', async () => {
+    // u_me may not read `crm_locked` (Totals is not listed) nor `margin` (Margin band is withheld).
+    const out = await ask(['booked'], { ...ME, locale: 'en' } as ExecutionContext, [ORDER_BOOK, TOTALS, MARGINS]);
+    expect(out.datasets.map((d) => d.name)).toEqual(['order_book', 'margins']);
+    const note = out.nextStep!.note;
+    expect(sentenceOf(note, 'en')).toContain('grouped only by Industry (dataset: Order book); Stage (dataset: Margins).');
+    for (const word of ['Totals', 'Booked total', 'Margin band', 'margin_band']) expect(note).not.toContain(word);
+  });
+
+  it('no question owed, no sentence: a match, several matches, a grouping candidate, an unknown word', async () => {
+    for (const ctx of FOUR_LOCALES) {
+      for (const terms of [['bookings'], ['number of orders', 'industry'], ['by industry'], ['product category'], ['bookings', 'product category']]) {
+        const out = await ask(terms, ctx);
+        expect(out.nextStep!.note, `${loc(ctx)} ${terms.join('+')}`).not.toContain(GROUPED_ONLY_BY[loc(ctx)]);
+      }
+    }
+    const twoBooked = { ...ORDER_BOOK, name: 'order_book_2', measures: [{ name: 'booked', label: 'Booked', aggregate: 'sum', field: 'amount', synonyms: ['bookings'] }] };
+    const several = await ask(['bookings'], ADMIN, [ORDER_BOOK, twoBooked]);
+    expect(several.nextStep).toMatchObject({ decision: 'several_measures' });
+    expect(several.nextStep!.note).not.toContain(GROUPED_ONLY_BY.en);
+  });
+
+  it('both doors\' texts carry the rule: list_datasets\' description states it before the grouping-candidate sentence', () => {
+    const list = getDatasetToolDefinitions().find((d) => d.name === 'list_datasets')!;
+    const at = list.description.indexOf('A word with a measure among its candidates is not asked about when the question breaks the number down or ranks it by something no dimension of those candidates\' datasets carries');
+    expect(at).toBeGreaterThan(list.description.indexOf('Only the user\'s own word is asked about'));
+    expect(list.description.indexOf('A word whose candidates are all dimensions is at most a possible grouping')).toBeGreaterThan(at);
+  });
+});
