@@ -142,9 +142,11 @@ There is no claim endpoint and no claim hook. The ownership gate admits this one
 
 Which of the three arrives is a matter of timing you do not control, so treat all three, straight after a claim, as one answer and not as an error: the record is no longer there to claim, so reload and move on. Do not write code or a test that expects `409` in particular. And neither `404` nor `403` says a colleague took the record: a deleted record, or one you were never admitted to, answers the same way.
 
+The line between `404` and `403` is not sharp either. The server checks a claim in several steps, and if the owner is set while those steps are running, you can get `403` for a record you can no longer read, and that `403` may carry the code `FORBIDDEN` in place of `PERMISSION_DENIED`. Read the status, not the code.
+
 One caller is outside this: someone who can edit the record and holds the transfer grant (`allowTransfer` or `modifyAllRecords`) is not claiming once the record has an owner. For them the same update is a transfer, and it succeeds.
 
-A claim refused while the record is still unowned — the sharing model does not admit you to it, or the update is not a single-record claim of your own — is `403 PERMISSION_DENIED`, and its message names the condition that failed.
+A claim of a record that is still unowned can be refused as well. If you cannot read the record, the answer is `404`, as for any record you cannot read. If you can read it and the sharing model gives you no edit on it, or the update is not a single-record claim of your own, the answer is `403 PERMISSION_DENIED`; a refusal from the ownership gate names the condition that failed in its message.
 
 The Console's **Claim** button on a record sends exactly this update. It appears only on a record that sits in a queue, and only after the server's explain answer says your claim would be admitted; when someone beats you to it, it says so.
 
@@ -173,7 +175,7 @@ A queue routes **records** to people. It is not an address for **messages**: a f
 - A declared queue's members are positions; organizations add users, teams and units through `sys_queue_member`.
 - An organization's own `sys_assignment_rule` records are tried before the stack's rules, lowest `sort_order` first; a `user` target is an active member of the organization.
 - Every `least_loaded` entry has a `load` your filter compiler can lower; no other entry has one.
-- Code that claims a record sends `{ owner_id: <self> }` by id and treats `409`, `404` or `403` straight after the claim as "no longer available": it reloads. A test of two claims at once asserts exactly one owner and a refusal from that set, never `409` alone.
+- Code that claims a record sends `{ owner_id: <self> }` by id and treats `409`, `404` or `403` straight after the claim as "no longer available": it reloads. A test of two claims at once, by users without the transfer grant, asserts exactly one owner and a refusal from that set, never `409` alone.
 - Alerts about new work address a team or a position, not the queue.
 
 ## See also

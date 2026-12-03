@@ -449,7 +449,8 @@ logged once per process at `warn`; every shipped driver has it (Context §1).
 
 **Amended** (2026-12-03, ruling record [`7363773549`](https://github.com/objectstack-ai/objectstack/issues/39065#issuecomment-7363773549)
 on #39065, letter B) — **which claimant hears which answer.** "Exactly one owner" is the invariant: however many callers
-claim one sitting record at once, and in whatever order their requests are served, one claim lands. What a claimant
+without the transfer grant claim one sitting record at once, and in whatever order their requests are served, one claim
+lands. What a claimant
 whose claim did not land is told follows from what the record looked like to that caller when its request was judged,
 and there are three answers:
 
@@ -467,13 +468,22 @@ and there are three answers:
   without the grant, or, where the caller may read the row and not edit it, the record-level refusal ahead of this
   step.
 
+The bullets sort a claim by one moment, and a request has several: it reads the record at the row check, again in the
+ownership step and again in the sharing gate, and only then writes. A claim that passes an earlier check while the
+record is unowned can be overtaken before a later one, and a later check that then refuses it answers **403** — the
+ownership step with `PERMISSION_DENIED`, the sharing gate with `FORBIDDEN`, the wire synonym the ledger keeps for it —
+also where the caller can by then no longer read the record. The write does not run, so no 409 follows. The split of 404
+from 403 above is therefore exact for a claim whose every check runs after the owner is set; in every other order the
+answer is still one of the three statuses, and a client and a test read the status, not the code.
+
 A claim judged after the owner is set is not a lost race the platform reports as one: that caller is answered as any
 request for the record is answered at that moment — which, for a caller who can edit the record and holds the transfer
 grant, is the transfer this section already admits, not a refusal. Which of the three answers a claimant receives is a
 matter of timing it does not control, so a client reads all three, straight after a claim, as "this record is no longer
-there to claim" and reloads, and a test asserts one owner and an answer from this set, never 409 alone. Neither 404 nor
-403 says that someone claimed the record: 404 is also what a deleted record answers, and 403 what a record the caller
-was never admitted to claim answers. This narrows the reading the section was given before, that every loser hears 409,
+there to claim" and reloads, and a test of claimants without that grant asserts one owner and an answer from this set,
+never 409 alone. Neither 404 nor 403 says that someone claimed the record: 404 is also what a deleted record answers,
+and one the caller could never read; 403 is also what a record the caller can read and was never admitted to claim
+answers. This narrows the reading the section was given before, that every loser hears 409,
 which cannot hold beside the rule above: to a claimant who can no longer read the record, "taken" would confirm a row
 that does not exist for them. ⛔ The gate does not admit a claim by its arrival time, and it does not look again at who owns the record
 after refusing one (options A and C of the ruling, not taken). Status codes, messages and the gate are unchanged by this
@@ -726,8 +736,10 @@ at merge (the card's own words; HotCRM `AGENTS.md` rule 2: *merged is not availa
   on #39065, letter B) — "a lost claim race" is the case D4's note defines: a claim the gate admitted on an unowned
   record, whose write then found an owner set. A claim judged after the owner is set carries neither that code nor a
   code of its own: it answers what any request for the record answers at that moment, the existing `RECORD_NOT_FOUND`
-  404 where the caller cannot read the record and `PERMISSION_DENIED` 403 where it can. No code is added, renamed or
-  re-registered, and no message changes.
+  404 where the caller cannot read the record and `PERMISSION_DENIED` 403 where it can. A claim overtaken between two
+  of its own checks (D4's note) is refused 403 by the check that finds the owner set: `PERMISSION_DENIED` from the
+  ownership step, `FORBIDDEN` — the ledger's wire synonym for it — from the sharing gate, so a reader of the answer
+  keys on the status. No code is added, renamed or re-registered, and no message changes.
 - **Unchanged.** The owner anchor's type and every reader of it; the gate's existing arms; the insert pipeline's order
   (one step is added, none moved); `ownership` tiers; teams never carry capability (ADR-0090 D8 — a queue is a sharing
   and distribution set, bindable to no permission set); the approval node's other types; the `field` recipient; the
