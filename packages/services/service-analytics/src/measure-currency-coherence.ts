@@ -66,10 +66,10 @@
  * A `summary` that declares its currency is money too ({@link amountCurrencyOf}):
  * `dynamic` in the tenant's, `fixed` in its code. Its column is priced, and an
  * amount aggregate over a `dynamic` one is a tenant operand for
- * `inTenantCurrency`. The resolved reading above, and so both guards, read
- * only `currency` fields, so a declared summary moves no accept set (zone
- * answer record 7361029898, option B; a record-mode summary already resolves
- * through its `currencyField`).
+ * `inTenantCurrency`. The resolved reading above, and so both guards, read a
+ * summary only through a record-mode `currencyField`, as they read any field
+ * that has one, so a summary's `dynamic` or `fixed` declaration moves no
+ * accept set (ruling record 7361078803: the result column only).
  *
  * ## Not judged
  *

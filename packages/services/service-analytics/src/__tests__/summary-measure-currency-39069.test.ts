@@ -13,9 +13,9 @@
  * currency on a summary"), so it stays a number, whatever it rolls up. A
  * summary declaring `fixed` carries its code, as a `fixed` currency field does.
  *
- * Result column only: the compile-time guards keep reading `currency` fields
- * alone (zone answer record 7361029898, option B), so a derived measure over
- * a `fixed` summary and another `fixed` code still compiles. Both strategies,
+ * Result column only (ruling record 7361078803): the compile-time guards
+ * read no summary's `dynamic` or `fixed` declaration, so a derived measure
+ * over a `fixed` summary and another `fixed` code still compiles. Both strategies,
  * since the column is described at the one seam both pass through.
  */
 
@@ -170,22 +170,28 @@ describe('a measure over a summary that declares its currency', () => {
         expect(column(result, 'margin')?.currency).toBe('CNY');
         expect(column(result, 'cost_twice')?.currency).toBe('CNY');
         // Controls: a plain-number operand, an undeclared summary operand and a ratio stay bare.
+        expect(column(result, 'cost_and_hours')).toBeDefined();
         expect(column(result, 'cost_and_hours')?.currency).toBeUndefined();
+        expect(column(result, 'cost_and_undeclared')).toBeDefined();
         expect(column(result, 'cost_and_undeclared')?.currency).toBeUndefined();
+        expect(column(result, 'cost_per_hour')).toBeDefined();
         expect(column(result, 'cost_per_hour')?.currency).toBeUndefined();
       });
 
       it('leaves a summary that declares no currency, a number summary and a count unpriced', async () => {
         const result = await services[face]!.queryDataset(DATASET, { measures: ALL }, CTX);
+        expect(column(result, 'undeclared_sum')).toBeDefined();
         expect(column(result, 'undeclared_sum')?.currency).toBeUndefined();
+        expect(column(result, 'hours_sum')).toBeDefined();
         expect(column(result, 'hours_sum')?.currency).toBeUndefined();
+        expect(column(result, 'projects')).toBeDefined();
         expect(column(result, 'projects')?.currency).toBeUndefined();
       });
 
       it('gives a fixed-currency summary its code on the column, and still compiles a derived measure over it and another code', async () => {
         const result = await services[face]!.queryDataset(DATASET, { measures: ALL }, CTX);
         expect(column(result, 'eur_sum')?.currency).toBe('EUR');
-        // Result column only: the guards read currency fields alone, so this
+        // Result column only: the guards read no summary's `fixed` code, so this
         // EUR + USD sum is served, not refused at compile. Its label is not
         // pinned: the resolver ignores the summary operand, as it ignores a
         // count, and names the other operand's code.
