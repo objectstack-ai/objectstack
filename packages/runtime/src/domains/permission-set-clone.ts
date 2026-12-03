@@ -369,6 +369,32 @@ export async function resolveDefaultCloneLanding(
     return { packageId: pair.packageId, created: pair.created };
 }
 
+/** [#38174] The kernel's package-less create refusal (ADR-0070 D1's code, with no named package). */
+function isPackagelessCreateRefusal(err: unknown): err is { writablePackages?: readonly string[] } {
+    const e = err as { code?: unknown; status?: unknown; packageId?: unknown } | null | undefined;
+    return e?.code === 'WRITABLE_PACKAGE_REQUIRED' && e.status === 422 && e.packageId === undefined;
+}
+
+/** How many writable packages the clone refusal names before it counts the rest. */
+const CLONE_PACKAGES_SHOWN = 5;
+
+/**
+ * [#38174] The clone door's sentence for a copy the kernel refused to create
+ * package-less: the prescription in this door's input (`package` in the
+ * body), then the writable packages the kernel listed.
+ */
+function packagelessCloneMessage(sourceName: string, targetName: string, writable: readonly string[] | undefined): string {
+    const listed = writable === undefined
+        ? ''
+        : writable.length === 0
+            ? ' No package in this environment is writable: create one first.'
+            : ` Writable packages here: ${writable.slice(0, CLONE_PACKAGES_SHOWN).join(', ')}`
+                + `${writable.length > CLONE_PACKAGES_SHOWN ? `, and ${writable.length - CLONE_PACKAGES_SHOWN} more` : ''}.`;
+    return `Cannot clone permission set '${sourceName}' as '${targetName}' with no package: the copy is a new item, `
+        + `and a new item is saved into a writable package (ADR-0070), but '${sourceName}' has no package the copy `
+        + `could land in. Name one with \`package\` in the request body. Nothing was saved.${listed}`;
+}
+
 function nameTakenMessage(name: string): string {
     return (
         `Permission set '${name}' already exists — a clone must take a NEW machine name. `
@@ -652,6 +678,17 @@ export async function handlePermissionSetCloneWrite(
             if ((err as { code?: unknown } | null)?.code === 'METADATA_CONFLICT') {
                 throw Object.assign(new Error(nameTakenMessage(target.name)), {
                     status: PERMISSION_SET_CLONE_NAME_TAKEN_STATUS,
+                });
+            }
+            // [#38174, ADR-0070 D1] The kernel refused a package-less create:
+            // the landing found no package (a loose source, or a kernel source
+            // with no paired customization package). The copy is a new item,
+            // so the refusal stands; its sentence names the metadata door's
+            // `?package=`, which this door does not read, so it is answered in
+            // this door's own words: its body's `package`.
+            if (isPackagelessCreateRefusal(err)) {
+                throw Object.assign(new Error(packagelessCloneMessage(source.name, target.name, err.writablePackages)), {
+                    code: 'WRITABLE_PACKAGE_REQUIRED', status: 422, docs: 'docs/adr/0070-package-first-authoring.md',
                 });
             }
             throw err;

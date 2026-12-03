@@ -278,22 +278,6 @@
         "question.source.filter.lazy"
       ]
     },
-    "api/CreateFlowRequest": {
-      "sites": [
-        "",
-        "errorHandling",
-        "nodes.element.in.waitEventConfig",
-        "variables.element"
-      ]
-    },
-    "api/CreateFlowResponse": {
-      "sites": [
-        "data",
-        "data.errorHandling",
-        "data.nodes.element.in.waitEventConfig",
-        "data.variables.element"
-      ]
-    },
     "api/CreateImportJobRequest": {
       "sites": [
         ""

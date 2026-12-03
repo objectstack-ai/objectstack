@@ -796,3 +796,44 @@ describe('[#37811] the clone door\'s 501s follow the request\'s language', () =>
         }
     });
 });
+
+describe('[#38174] a copy with no package to land in is refused by the kernel, in this door\'s words', () => {
+    // The kernel's package-less create refusal (ADR-0070 D1), as
+    // `packagelessCreateError` in `@objectstack/metadata-protocol` throws it:
+    // its sentence prescribes the metadata door's `?package=`, which this door
+    // does not read.
+    const kernelRefusal = (writablePackages?: string[]) => Object.assign(
+        new Error('Cannot create permission/env_reader_copy with no package: … (on the REST door add ?package=PKG …)'),
+        { code: 'WRITABLE_PACKAGE_REQUIRED', status: 422, docs: 'docs/adr/0070-package-first-authoring.md', ...(writablePackages ? { writablePackages } : {}) },
+    );
+
+    it('a loose source with no target: 422 WRITABLE_PACKAGE_REQUIRED naming the body\'s `package` and the writable packages', async () => {
+        const h = boot({ saveError: kernelRefusal(['crm.custom', 'sales']) });
+        const res = await clone(h, HOLDER(), ENV_SET.name, { name: 'env_reader_copy', label: 'Env Reader Copy' });
+        expect(statusOf(res)).toBe(422);
+        expect(codeOf(res)).toBe('WRITABLE_PACKAGE_REQUIRED');
+        const message = String((res as any).response.body.error.message);
+        expect(message).toContain(`Cannot clone permission set '${ENV_SET.name}' as 'env_reader_copy' with no package`);
+        expect(message).toContain('Name one with `package` in the request body');
+        expect(message).toContain('Writable packages here: crm.custom, sales.');
+        expect(message).not.toContain('?package=');
+    });
+
+    it('a kernel source with no pair answers the same', async () => {
+        const h = boot({ saveError: kernelRefusal([]) });
+        const res = await clone(h, HOLDER(), KERNEL_SET.name, { name: 'my_member', label: 'My Member' });
+        expect(statusOf(res)).toBe(422);
+        expect(codeOf(res)).toBe('WRITABLE_PACKAGE_REQUIRED');
+        expect(String((res as any).response.body.error.message)).toContain('No package in this environment is writable');
+    });
+
+    it('CONTROL — a D1 read-only-base refusal (it names a package) keeps the kernel\'s own sentence', async () => {
+        const named = Object.assign(new Error('Cannot save permission into read-only package \'crm\'.'), {
+            code: 'WRITABLE_PACKAGE_REQUIRED', status: 422, packageId: 'crm',
+        });
+        const h = boot({ saveError: named });
+        const res = await clone(h, HOLDER(), ENV_SET.name, { name: 'env_reader_copy', label: 'Env Reader Copy' });
+        expect(statusOf(res)).toBe(422);
+        expect(String((res as any).response.body.error.message)).toContain('read-only package');
+    });
+});
