@@ -187,6 +187,13 @@ function materialisesAsTool(action: AnyRec): boolean {
  * own `objectName` (absent for a global one), and for an action written on an
  * object its own `objectName`, else that object's name — the registration key
  * the runtime binds it under (`collectBundleActions`, `@objectstack/runtime`).
+ *
+ * The sibling reader `actionObjectBinding` (`validate-action-body-writes.ts`)
+ * also reads the legacy `object` alias first, as `collectBundleActions` does.
+ * It is not reused here: it is module-private to that rule, and `ActionSchema`
+ * renames `object` to `objectName` at parse, so the two readers differ only on
+ * an unparsed stack carrying the alias, where naming a tool from an alias would
+ * be the consumer-side tolerance Contract-first refuses.
  */
 function eachDeclaredAction(stack: AnyRec, visit: (action: AnyRec, name: string, objectName?: string) => void): void {
   const walk = (actions: unknown, holder?: string) => {
@@ -482,6 +489,21 @@ function unresolvedVerdict(ref: string, suggestion: string): string {
 }
 
 /**
+ * [#31531] The verdict for a claim naming an action that exists but never
+ * materialises. Under the qualified spelling the claim already carries the
+ * action name, so a 64-character claim and its action name push the full
+ * sentence past {@link VERDICT_LINE_BUDGET}; only then does the fixed wording
+ * shrink, and both names stay whole.
+ */
+function unexposedVerdict(ref: string, action: string): string {
+  const full =
+    `Tool "${ref}" names action "${action}", which does not become an AI tool (it needs ` +
+    `\`ai.exposed\` and a headless path), so the runtime drops the reference`;
+  if (full.length <= VERDICT_LINE_BUDGET) return full;
+  return `Tool "${ref}" names action "${action}", which is not an AI tool, so the runtime drops it`;
+}
+
+/**
  * Validate every `skill.tools[]` reference in a stack, and each skill's
  * context-pack reference ({@link validateAiSkillContext}). Returns findings
  * (empty = clean).
@@ -562,8 +584,7 @@ export function validateAiToolReferences(stack: AnyRec): AiToolRefFinding[] {
             ? `Tool family "${ref}" matches no tool this stack can resolve, so the subscription ` +
               `contributes zero tools at runtime`
             : unexposed
-              ? `Tool "${ref}" names action "${unexposed}", which does not become an AI tool (it needs ` +
-                `\`ai.exposed\` and a headless path), so the runtime drops the reference`
+              ? unexposedVerdict(ref, unexposed)
               : unresolvedVerdict(ref, suggest(ref, universe)),
         // [#22161] One remedy line per arm. That a UI-only action stays
         // human-driven by design, the ADR-0109 default path, the family

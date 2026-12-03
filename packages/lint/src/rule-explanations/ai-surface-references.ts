@@ -52,8 +52,8 @@ export const AI_SKILL_TOOL_UNRESOLVED_EXPLANATION: RuleExplanation = {
       'path: a declarative `operation: \'update\'`, a `script` action with a target or a body, or an ' +
       '`api` or `flow` action with a target. A `url`, `modal` or `form` action is UI-only and stays ' +
       'human-driven by design: that is a legitimate answer, not a gap, and the skill\'s instructions can ' +
-      'recommend the UI action instead. Naming ' +
-      '`action_<name>` for an action that exists but never materialises is its own verdict with its ' +
+      'recommend the UI action instead. Naming an action\'s tool, `action_<object>__<action>` or ' +
+      '`action_<name>`, for an action that exists but never materialises is its own verdict with its ' +
       'own fix (opt it in, or drop the reference), because it is a different mistake from naming a ' +
       'tool that exists nowhere.',
     // Held equal to `PLATFORM_TOOL_FAMILY_PREFIXES` by the rule's test.

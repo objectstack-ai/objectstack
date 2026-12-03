@@ -14,9 +14,10 @@
  *
  * {@link actionToolName} is byte-for-byte the cloud AI runtime's
  * `packages/service-ai/src/tools/action-tool-name.ts` (cloud `caa857a`), and
- * its test vectors are the cloud test's; authoring-time checks (the
- * `ai-skill-tool-unresolved` lint) and the runtime read the one spelling from
- * here. Names are taken as already snake_case (object and action names are):
+ * its test vectors are the cloud test's. The authoring-time
+ * `ai-skill-tool-unresolved` lint reads the spelling from here; the cloud
+ * runtime keeps its own copy until its follow-up imports this one, and the
+ * shared vectors hold the two equal meanwhile. Names are taken as already snake_case (object and action names are):
  * no character is mapped and nothing is lower-cased. The hash reads UTF-16
  * code units, identical to UTF-8 bytes for ASCII names.
  *

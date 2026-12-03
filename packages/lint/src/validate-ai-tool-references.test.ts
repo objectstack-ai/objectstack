@@ -623,6 +623,37 @@ describe('[#31531] the qualified action tool name — ai-skill-tool-unresolved',
     expect(findings[0].message.length, findings[0].message).toBeLessThanOrEqual(200);
   });
 
+  it('keeps the unexposed-action verdict within 200 characters for a 64-character qualified claim, naming both', () => {
+    const unexposedOn = (name: string) => ({ name, label: name, type: 'script', target: name });
+    const cases: Array<[object: string, action: string, claim: string]> = [
+      // 64 characters, unshortened.
+      [
+        'crm_knowledge_article',
+        'publish_to_portal_and_notify_owner',
+        'action_crm_knowledge_article__publish_to_portal_and_notify_owner',
+      ],
+      // An ordinary qualified name whose full sentence is 201 characters.
+      ['crm_knowledge_article', 'publish_to_portal', 'action_crm_knowledge_article__publish_to_portal'],
+      // The card's shortened 64-character vector.
+      [
+        'crm_knowledge_article_publish_timestamps',
+        'recompute_publication_window_for_region',
+        'action_crm_knowledge_article_publish_timestamps__recomp_d455a5f0',
+      ],
+    ];
+    expect(cases[0][2]).toHaveLength(AI_TOOL_NAME_MAX_LENGTH);
+    for (const [object, action, claim] of cases) {
+      const findings = validateAiToolReferences({
+        objects: [{ name: object, actions: [unexposedOn(action)] }],
+        skills: [{ name: 's', tools: [claim] }],
+      });
+      expect(findings, claim).toHaveLength(1);
+      expect(findings[0].message, claim).toContain(`"${claim}"`);
+      expect(findings[0].message, claim).toContain(`names action "${action}"`);
+      expect(findings[0].message.length, findings[0].message).toBeLessThanOrEqual(200);
+    }
+  });
+
   it('names the unexposed action for a claim in either spelling', () => {
     const unexposed = { name: 'convert_lead', label: 'Convert', type: 'script', target: 'convert_lead' };
     for (const claim of ['action_crm_lead__convert_lead', 'action_convert_lead']) {
