@@ -27,6 +27,7 @@ import {
 } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useActionDialogReturnFocus } from './actionDialogReturnFocus.js';
+import { ActionDialogNoticeList } from './ActionDialogNotices.js';
 
 export interface ConfirmDialogState {
   open: boolean;
@@ -62,6 +63,8 @@ export function ActionConfirmDialog({ state, onOpenChange }: ActionConfirmDialog
       <AlertDialogContent ref={returnFocus.contentRef} onCloseAutoFocus={returnFocus.onCloseAutoFocus}>
         <AlertDialogHeader>
           <AlertDialogTitle>{state.options?.title || t('actionConfirm.title')}</AlertDialogTitle>
+          {/* The action's declared notices, above the question (`ActionSchema.notices`). */}
+          <ActionDialogNoticeList notices={state.options?.notices} actionLabel={state.options?.title} />
           <AlertDialogDescription>{state.message}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

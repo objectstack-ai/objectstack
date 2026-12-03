@@ -5,7 +5,7 @@ import { PLATFORM_ADMIN_USERS_GATE } from './platform-admin-action-gate.js';
 import {
   INVITATION_ROLE_OPTIONS, MEMBERSHIP_ROLE_ADMIN, MEMBERSHIP_ROLE_OWNER, mapMembershipRole,
 } from '@objectstack/spec/identity';
-import { INVITE_USER_OUTCOME_MESSAGES } from './invite-outcome-messages.js';
+import { INVITE_USER_OUTCOME_MESSAGES, MAIL_NOT_DELIVERED_NOTICES } from './invite-outcome-messages.js';
 import { MEMBERSHIP_ROLE_PARAM_HELP } from './membership-role-help.js';
 
 /**
@@ -166,6 +166,9 @@ export const SysUser = ObjectSchema.create({
       // or `link_only` when this deployment does not deliver mail. The
       // `successMessage` above stays the fallback for an answer without one.
       outcomeMessages: { ...INVITE_USER_OUTCOME_MESSAGES },
+      // [#39045] Warns before submit on a deployment that delivers no mail; the
+      // copy and its rules sit beside the outcome copy above.
+      notices: { ...MAIL_NOT_DELIVERED_NOTICES },
       refreshAfter: true,
       params: [
         { field: 'email', required: true },

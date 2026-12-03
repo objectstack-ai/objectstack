@@ -161,6 +161,12 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           sent: "Invitación enviada a {{ result.email }}",
           link_only: "Invitación creada para {{ result.email }}. El correo no está configurado en este servidor, así que no ha salido ningún mensaje. Para aceptar hace falta una dirección de correo verificada: sin correo, solo puede aceptar un invitado cuyo inicio de sesión social o SSO verifique la dirección. Para cualquier otra persona, un administrador de la plataforma crea la cuenta."
         },
+        notices: {
+          mail_not_delivered: {
+            title: "El correo no está configurado en este servidor",
+            body: "No saldrá ningún mensaje, así que el invitado no sabrá de esta invitación. Para aceptar hace falta una dirección de correo verificada: sin correo, solo puede aceptar un invitado cuyo inicio de sesión social o SSO verifique la dirección. Para cualquier otra persona, un administrador de la plataforma crea la cuenta."
+          }
+        },
         params: {
           role: {
             helpText: "Propietario: control total de la organización, incluida su eliminación.\nAdministrador: gestiona los miembros, las invitaciones, los equipos y la configuración de la organización.\nAdministrador delegado: invita a personas y solo las ubica donde un administrador se lo ha delegado.\nMiembro: trabaja en las aplicaciones de la organización con el acceso que le dan sus conjuntos de permisos.\nExterno: alguien ajeno a la organización, como un proveedor o un cliente, que solo ve lo que se comparte con él.",
@@ -725,6 +731,12 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           sent: "Invitación enviada a {{ result.email }}",
           link_only: "Invitación creada para {{ result.email }}. El correo no está configurado en este servidor, así que no ha salido ningún mensaje. Para aceptar hace falta una dirección de correo verificada: sin correo, solo puede aceptar un invitado cuyo inicio de sesión social o SSO verifique la dirección. Para cualquier otra persona, un administrador de la plataforma crea la cuenta."
         },
+        notices: {
+          mail_not_delivered: {
+            title: "El correo no está configurado en este servidor",
+            body: "No saldrá ningún mensaje, así que el invitado no sabrá de esta invitación. Para aceptar hace falta una dirección de correo verificada: sin correo, solo puede aceptar un invitado cuyo inicio de sesión social o SSO verifique la dirección. Para cualquier otra persona, un administrador de la plataforma crea la cuenta."
+          }
+        },
         params: {
           role: {
             helpText: "Propietario: control total de la organización, incluida su eliminación.\nAdministrador: gestiona los miembros, las invitaciones, los equipos y la configuración de la organización.\nAdministrador delegado: invita a personas y solo las ubica donde un administrador se lo ha delegado.\nMiembro: trabaja en las aplicaciones de la organización con el acceso que le dan sus conjuntos de permisos.\nExterno: alguien ajeno a la organización, como un proveedor o un cliente, que solo ve lo que se comparte con él.",
@@ -830,6 +842,12 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         outcomeMessages: {
           sent: "Invitación enviada a {{ result.email }}",
           link_only: "Invitación creada para {{ result.email }}. El correo no está configurado en este servidor, así que no ha salido ningún mensaje. Para aceptar hace falta una dirección de correo verificada: sin correo, solo puede aceptar un invitado cuyo inicio de sesión social o SSO verifique la dirección. Para cualquier otra persona, un administrador de la plataforma crea la cuenta."
+        },
+        notices: {
+          mail_not_delivered: {
+            title: "El correo no está configurado en este servidor",
+            body: "No saldrá ningún mensaje, así que el invitado no sabrá de esta invitación. Para aceptar hace falta una dirección de correo verificada: sin correo, solo puede aceptar un invitado cuyo inicio de sesión social o SSO verifique la dirección. Para cualquier otra persona, un administrador de la plataforma crea la cuenta."
+          }
         },
         params: {
           role: {
@@ -983,6 +1001,12 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           sent: "Invitación enviada a {{ result.email }}",
           link_only: "Invitación creada para {{ result.email }}. El correo no está configurado en este servidor, así que no ha salido ningún mensaje. Para aceptar hace falta una dirección de correo verificada: sin correo, solo puede aceptar un invitado cuyo inicio de sesión social o SSO verifique la dirección. Para cualquier otra persona, un administrador de la plataforma crea la cuenta."
         },
+        notices: {
+          mail_not_delivered: {
+            title: "El correo no está configurado en este servidor",
+            body: "No saldrá ningún mensaje, así que el invitado no sabrá de esta invitación. Para aceptar hace falta una dirección de correo verificada: sin correo, solo puede aceptar un invitado cuyo inicio de sesión social o SSO verifique la dirección. Para cualquier otra persona, un administrador de la plataforma crea la cuenta."
+          }
+        },
         params: {
           role: {
             helpText: "Propietario: control total de la organización, incluida su eliminación.\nAdministrador: gestiona los miembros, las invitaciones, los equipos y la configuración de la organización.\nAdministrador delegado: invita a personas y solo las ubica donde un administrador se lo ha delegado.\nMiembro: trabaja en las aplicaciones de la organización con el acceso que le dan sus conjuntos de permisos.\nExterno: alguien ajeno a la organización, como un proveedor o un cliente, que solo ve lo que se comparte con él.",
@@ -1009,6 +1033,12 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         outcomeMessages: {
           sent: "Invitación reenviada a {{ result.email }}",
           link_only: "Invitación renovada para {{ result.email }}. El correo no está configurado en este servidor, así que no ha salido ningún mensaje. Para aceptar hace falta una dirección de correo verificada: sin correo, solo puede aceptar un invitado cuyo inicio de sesión social o SSO verifique la dirección. Para cualquier otra persona, un administrador de la plataforma crea la cuenta."
+        },
+        notices: {
+          mail_not_delivered: {
+            title: "El correo no está configurado en este servidor",
+            body: "No saldrá ningún mensaje, así que el invitado no sabrá de esta invitación. Para aceptar hace falta una dirección de correo verificada: sin correo, solo puede aceptar un invitado cuyo inicio de sesión social o SSO verifique la dirección. Para cualquier otra persona, un administrador de la plataforma crea la cuenta."
+          }
         }
       },
       copy_invitation_link: {

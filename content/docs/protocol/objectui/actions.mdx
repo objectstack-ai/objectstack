@@ -568,8 +568,6 @@ cancelText: Keep invitation
 
 ### Warning before submit: `notices`
 
-> **Planned.** The key parses, translates and is checked at build time, but the console's dialogs do not draw it yet. An author who writes it today sees no notice in the dialog.
-
 Some actions need to tell the user something before they click, and only when a condition holds: no mail is delivered on this deployment, so the invitation will not reach anyone by email; this quote is past its expiry. `description` says the same thing every time. `notices` says it when it applies.
 
 ```yaml
@@ -585,15 +583,17 @@ notices:
     severity: warning
     title: No email will be sent
     body: This deployment does not deliver mail. Only an invitee who signs in with a social or SSO account that verifies the address can accept.
-    visible: features.emailDelivery != true
+    visible: has(features.emailDelivery) && features.emailDelivery != true
 ```
 
 - **`record:alert`'s vocabulary.** Each notice takes the record page banner's field names: `severity` (`info`, `warning`, `error` or `success`, the same closed set; omitted, the console draws `info`), `title`, `body`, and `visible` for its condition. The banner's `icon`, `action`, `dismissible` and `dismissKey` are not declared here, and each is refused with a sentence that says why.
 - **Plain text.** `title` and `body` are `I18nLabel`s: a plain string or an inline locale map, never blank, with no markup, link, button or `${…}` template. A notice declares at least one of the two.
 - **Named, so each has a stable translation key.** The map key is a snake_case notice name, and the text is translated at `objects.<object>._actions.<action>.notices.<notice>.title` and `.body` (`globalActions.<action>.notices.<notice>.*` for an action with no `objectName`). A translation keyed to a notice the action does not declare is reported by `os validate` (`translation-target-unknown`). Several notices are drawn in the order they are declared.
 - **The condition is the action's own.** `visible` takes the shape of the action's `visible` (a boolean, a CEL string or a `{ dialect, source }` envelope) and reads the same scope: the record the surface holds, the signed-in user and `features`. It does not see the values typed into the dialog. Omit it to draw the notice whenever the dialog opens. `os validate` checks it as it checks the action's `visible`.
-- **Either pre-run dialog.** The confirm dialog of a param-less action with `confirmText` and the param dialog of an action with a non-empty `params` draw the notices above the description. An action that declares neither opens no dialog, so `notices` there is refused at parse.
+- **Either pre-run dialog.** The confirm dialog of a param-less action with `confirmText` and the param dialog of an action with a non-empty `params` draw the notices between the title and the description. An action with both draws them in the param dialog only. An action that declares neither opens no dialog, so `notices` there is refused at parse.
+- **A condition that cannot be evaluated draws nothing.** The console reports it once in the browser console, naming the action and the notice. Reading a `features` flag the host has not received is such a fault, so guard it with `has()` as above when the notice should stay out of the dialog until the flag is known.
 - **Display only.** The action's endpoint, its `outcome` answer and its outcome copy are the same with or without a notice. A notice that is wrong or not drawn misleads the reader and gates nothing.
+- The platform's four **Invite User** actions and **Resend Invitation** declare `mail_not_delivered`, drawn while the deployment delivers no mail (`features.emailDelivery`).
 - `alerts` and `warnings` are refused with a rename to `notices`.
 
 ### Showing a server read before submit: `preflight`

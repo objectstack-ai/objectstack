@@ -25,3 +25,6 @@ export { NotificationBanners, type NotificationBannersProps } from './Notificati
 export { NotificationSnackbar, type NotificationSnackbarProps } from './NotificationSnackbar';
 export { NotificationAlerts, type NotificationAlertsProps } from './NotificationAlerts';
 export { NotificationInline, type NotificationInlineProps } from './NotificationInline';
+// The one severity tone table, for a surface that draws a severity without
+// being a notification (an action's dialog notices, `ActionSchema.notices`).
+export { notificationSeverityStyle, type NotificationSeverityStyle } from './severity';

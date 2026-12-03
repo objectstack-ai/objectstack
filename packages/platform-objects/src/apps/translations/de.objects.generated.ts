@@ -161,6 +161,12 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           sent: "Einladung an {{ result.email }} gesendet",
           link_only: "Einladung für {{ result.email }} erstellt. Auf diesem Server ist kein E-Mail-Versand konfiguriert, daher wurde keine E-Mail gesendet. Zum Annehmen ist eine bestätigte E-Mail-Adresse nötig: Ohne E-Mail-Versand kann nur eine eingeladene Person annehmen, deren Social- oder SSO-Anmeldung die Adresse bestätigt. Für alle anderen legt ein Plattformadministrator das Konto an."
         },
+        notices: {
+          mail_not_delivered: {
+            title: "Auf diesem Server ist kein E-Mail-Versand konfiguriert",
+            body: "Es wird keine E-Mail gesendet, die eingeladene Person erfährt also nichts von dieser Einladung. Zum Annehmen ist eine bestätigte E-Mail-Adresse nötig: Ohne E-Mail-Versand kann nur eine eingeladene Person annehmen, deren Social- oder SSO-Anmeldung die Adresse bestätigt. Für alle anderen legt ein Plattformadministrator das Konto an."
+          }
+        },
         params: {
           role: {
             helpText: "Eigentümer: volle Kontrolle über die Organisation, einschließlich ihres Löschens.\nAdministrator: verwaltet Mitglieder, Einladungen, Teams und Organisationseinstellungen.\nDelegierter Administrator: lädt Personen ein und ordnet sie nur dort zu, wo ein Administrator dies delegiert hat.\nMitglied: arbeitet in den Apps der Organisation mit dem Zugriff, den seine Berechtigungssätze gewähren.\nExtern: jemand außerhalb der Organisation, etwa ein Lieferant oder Kunde, der nur sieht, was mit ihm geteilt wird.",
@@ -725,6 +731,12 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           sent: "Einladung an {{ result.email }} gesendet",
           link_only: "Einladung für {{ result.email }} erstellt. Auf diesem Server ist kein E-Mail-Versand konfiguriert, daher wurde keine E-Mail gesendet. Zum Annehmen ist eine bestätigte E-Mail-Adresse nötig: Ohne E-Mail-Versand kann nur eine eingeladene Person annehmen, deren Social- oder SSO-Anmeldung die Adresse bestätigt. Für alle anderen legt ein Plattformadministrator das Konto an."
         },
+        notices: {
+          mail_not_delivered: {
+            title: "Auf diesem Server ist kein E-Mail-Versand konfiguriert",
+            body: "Es wird keine E-Mail gesendet, die eingeladene Person erfährt also nichts von dieser Einladung. Zum Annehmen ist eine bestätigte E-Mail-Adresse nötig: Ohne E-Mail-Versand kann nur eine eingeladene Person annehmen, deren Social- oder SSO-Anmeldung die Adresse bestätigt. Für alle anderen legt ein Plattformadministrator das Konto an."
+          }
+        },
         params: {
           role: {
             helpText: "Eigentümer: volle Kontrolle über die Organisation, einschließlich ihres Löschens.\nAdministrator: verwaltet Mitglieder, Einladungen, Teams und Organisationseinstellungen.\nDelegierter Administrator: lädt Personen ein und ordnet sie nur dort zu, wo ein Administrator dies delegiert hat.\nMitglied: arbeitet in den Apps der Organisation mit dem Zugriff, den seine Berechtigungssätze gewähren.\nExtern: jemand außerhalb der Organisation, etwa ein Lieferant oder Kunde, der nur sieht, was mit ihm geteilt wird.",
@@ -830,6 +842,12 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         outcomeMessages: {
           sent: "Einladung an {{ result.email }} gesendet",
           link_only: "Einladung für {{ result.email }} erstellt. Auf diesem Server ist kein E-Mail-Versand konfiguriert, daher wurde keine E-Mail gesendet. Zum Annehmen ist eine bestätigte E-Mail-Adresse nötig: Ohne E-Mail-Versand kann nur eine eingeladene Person annehmen, deren Social- oder SSO-Anmeldung die Adresse bestätigt. Für alle anderen legt ein Plattformadministrator das Konto an."
+        },
+        notices: {
+          mail_not_delivered: {
+            title: "Auf diesem Server ist kein E-Mail-Versand konfiguriert",
+            body: "Es wird keine E-Mail gesendet, die eingeladene Person erfährt also nichts von dieser Einladung. Zum Annehmen ist eine bestätigte E-Mail-Adresse nötig: Ohne E-Mail-Versand kann nur eine eingeladene Person annehmen, deren Social- oder SSO-Anmeldung die Adresse bestätigt. Für alle anderen legt ein Plattformadministrator das Konto an."
+          }
         },
         params: {
           role: {
@@ -983,6 +1001,12 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           sent: "Einladung an {{ result.email }} gesendet",
           link_only: "Einladung für {{ result.email }} erstellt. Auf diesem Server ist kein E-Mail-Versand konfiguriert, daher wurde keine E-Mail gesendet. Zum Annehmen ist eine bestätigte E-Mail-Adresse nötig: Ohne E-Mail-Versand kann nur eine eingeladene Person annehmen, deren Social- oder SSO-Anmeldung die Adresse bestätigt. Für alle anderen legt ein Plattformadministrator das Konto an."
         },
+        notices: {
+          mail_not_delivered: {
+            title: "Auf diesem Server ist kein E-Mail-Versand konfiguriert",
+            body: "Es wird keine E-Mail gesendet, die eingeladene Person erfährt also nichts von dieser Einladung. Zum Annehmen ist eine bestätigte E-Mail-Adresse nötig: Ohne E-Mail-Versand kann nur eine eingeladene Person annehmen, deren Social- oder SSO-Anmeldung die Adresse bestätigt. Für alle anderen legt ein Plattformadministrator das Konto an."
+          }
+        },
         params: {
           role: {
             helpText: "Eigentümer: volle Kontrolle über die Organisation, einschließlich ihres Löschens.\nAdministrator: verwaltet Mitglieder, Einladungen, Teams und Organisationseinstellungen.\nDelegierter Administrator: lädt Personen ein und ordnet sie nur dort zu, wo ein Administrator dies delegiert hat.\nMitglied: arbeitet in den Apps der Organisation mit dem Zugriff, den seine Berechtigungssätze gewähren.\nExtern: jemand außerhalb der Organisation, etwa ein Lieferant oder Kunde, der nur sieht, was mit ihm geteilt wird.",
@@ -1009,6 +1033,12 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         outcomeMessages: {
           sent: "Einladung erneut an {{ result.email }} gesendet",
           link_only: "Einladung für {{ result.email }} verlängert. Auf diesem Server ist kein E-Mail-Versand konfiguriert, daher wurde keine E-Mail gesendet. Zum Annehmen ist eine bestätigte E-Mail-Adresse nötig: Ohne E-Mail-Versand kann nur eine eingeladene Person annehmen, deren Social- oder SSO-Anmeldung die Adresse bestätigt. Für alle anderen legt ein Plattformadministrator das Konto an."
+        },
+        notices: {
+          mail_not_delivered: {
+            title: "Auf diesem Server ist kein E-Mail-Versand konfiguriert",
+            body: "Es wird keine E-Mail gesendet, die eingeladene Person erfährt also nichts von dieser Einladung. Zum Annehmen ist eine bestätigte E-Mail-Adresse nötig: Ohne E-Mail-Versand kann nur eine eingeladene Person annehmen, deren Social- oder SSO-Anmeldung die Adresse bestätigt. Für alle anderen legt ein Plattformadministrator das Konto an."
+          }
         }
       },
       copy_invitation_link: {

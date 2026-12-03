@@ -161,6 +161,12 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           sent: "已向 {{ result.email }} 发送邀请",
           link_only: "已为 {{ result.email }} 创建邀请。此服务器未配置邮件，因此没有发出任何邮件。接受邀请需要已验证的邮箱地址：没有邮件时，只有通过社交或 SSO 登录且地址已被验证的受邀人才能接受。其他人请由平台管理员为其创建账号。"
         },
+        notices: {
+          mail_not_delivered: {
+            title: "此服务器未配置邮件",
+            body: "不会发出任何邮件，因此受邀人不会收到这份邀请的通知。接受邀请需要已验证的邮箱地址：没有邮件时，只有通过社交或 SSO 登录且地址已被验证的受邀人才能接受。其他人请由平台管理员为其创建账号。"
+          }
+        },
         params: {
           role: {
             helpText: "所有者：完全控制组织，包括删除组织。\n管理员：管理成员、邀请、团队和组织设置。\n受托管理员：可以邀请人员，并且只能将其安排到管理员已委托的范围内。\n成员：使用组织的应用，访问权限由其权限集决定。\n外部成员：来自组织外部的人员（如供应商或客户），只能看到与其共享的内容。",
@@ -725,6 +731,12 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           sent: "已向 {{ result.email }} 发送邀请",
           link_only: "已为 {{ result.email }} 创建邀请。此服务器未配置邮件，因此没有发出任何邮件。接受邀请需要已验证的邮箱地址：没有邮件时，只有通过社交或 SSO 登录且地址已被验证的受邀人才能接受。其他人请由平台管理员为其创建账号。"
         },
+        notices: {
+          mail_not_delivered: {
+            title: "此服务器未配置邮件",
+            body: "不会发出任何邮件，因此受邀人不会收到这份邀请的通知。接受邀请需要已验证的邮箱地址：没有邮件时，只有通过社交或 SSO 登录且地址已被验证的受邀人才能接受。其他人请由平台管理员为其创建账号。"
+          }
+        },
         params: {
           role: {
             helpText: "所有者：完全控制组织，包括删除组织。\n管理员：管理成员、邀请、团队和组织设置。\n受托管理员：可以邀请人员，并且只能将其安排到管理员已委托的范围内。\n成员：使用组织的应用，访问权限由其权限集决定。\n外部成员：来自组织外部的人员（如供应商或客户），只能看到与其共享的内容。",
@@ -830,6 +842,12 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         outcomeMessages: {
           sent: "已向 {{ result.email }} 发送邀请",
           link_only: "已为 {{ result.email }} 创建邀请。此服务器未配置邮件，因此没有发出任何邮件。接受邀请需要已验证的邮箱地址：没有邮件时，只有通过社交或 SSO 登录且地址已被验证的受邀人才能接受。其他人请由平台管理员为其创建账号。"
+        },
+        notices: {
+          mail_not_delivered: {
+            title: "此服务器未配置邮件",
+            body: "不会发出任何邮件，因此受邀人不会收到这份邀请的通知。接受邀请需要已验证的邮箱地址：没有邮件时，只有通过社交或 SSO 登录且地址已被验证的受邀人才能接受。其他人请由平台管理员为其创建账号。"
+          }
         },
         params: {
           role: {
@@ -983,6 +1001,12 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           sent: "已向 {{ result.email }} 发送邀请",
           link_only: "已为 {{ result.email }} 创建邀请。此服务器未配置邮件，因此没有发出任何邮件。接受邀请需要已验证的邮箱地址：没有邮件时，只有通过社交或 SSO 登录且地址已被验证的受邀人才能接受。其他人请由平台管理员为其创建账号。"
         },
+        notices: {
+          mail_not_delivered: {
+            title: "此服务器未配置邮件",
+            body: "不会发出任何邮件，因此受邀人不会收到这份邀请的通知。接受邀请需要已验证的邮箱地址：没有邮件时，只有通过社交或 SSO 登录且地址已被验证的受邀人才能接受。其他人请由平台管理员为其创建账号。"
+          }
+        },
         params: {
           role: {
             helpText: "所有者：完全控制组织，包括删除组织。\n管理员：管理成员、邀请、团队和组织设置。\n受托管理员：可以邀请人员，并且只能将其安排到管理员已委托的范围内。\n成员：使用组织的应用，访问权限由其权限集决定。\n外部成员：来自组织外部的人员（如供应商或客户），只能看到与其共享的内容。",
@@ -1009,6 +1033,12 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         outcomeMessages: {
           sent: "已向 {{ result.email }} 重新发送邀请",
           link_only: "已为 {{ result.email }} 续期邀请。此服务器未配置邮件，因此没有发出任何邮件。接受邀请需要已验证的邮箱地址：没有邮件时，只有通过社交或 SSO 登录且地址已被验证的受邀人才能接受。其他人请由平台管理员为其创建账号。"
+        },
+        notices: {
+          mail_not_delivered: {
+            title: "此服务器未配置邮件",
+            body: "不会发出任何邮件，因此受邀人不会收到这份邀请的通知。接受邀请需要已验证的邮箱地址：没有邮件时，只有通过社交或 SSO 登录且地址已被验证的受邀人才能接受。其他人请由平台管理员为其创建账号。"
+          }
         }
       },
       copy_invitation_link: {

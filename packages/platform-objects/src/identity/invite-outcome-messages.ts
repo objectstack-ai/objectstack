@@ -41,3 +41,30 @@ export const RESEND_INVITATION_OUTCOME_MESSAGES = {
     + 'Accepting needs a verified email address: without mail, only an invitee whose social or SSO sign-in '
     + 'verifies the address can accept. For anyone else, a platform administrator creates the account.',
 } as const;
+
+/**
+ * [#39045, ruling A] The notice the invite dialogs draw BEFORE submit
+ * (`ActionSchema.notices`), on a deployment that delivers no mail: the four
+ * `invite_user` mirrors and `sys_invitation.resend_invitation`, one spelling
+ * so one translation serves each. The `link_only` copy above says what
+ * happened after the fact; this says it before the click, under the same
+ * rules: it never says an email will be sent, and it never hands the admin
+ * Copy Invite Link as the way in.
+ *
+ * `features.emailDelivery` is the flag the auth config serves, true only when
+ * the wired email service reports itself configured (`isEmailDeliveryLive`).
+ * The `has()` conjunct keeps the notice out of a dialog whose host has not
+ * received the flag: the notice is drawn only on a deployment that said it
+ * delivers no mail.
+ */
+export const MAIL_NOT_DELIVERED_NOTICES = {
+  mail_not_delivered: {
+    severity: 'warning',
+    title: 'Mail is not configured on this server',
+    body:
+      'No email will go out, so the invitee will not be told about this invitation. '
+      + 'Accepting needs a verified email address: without mail, only an invitee whose social or SSO sign-in '
+      + 'verifies the address can accept. For anyone else, a platform administrator creates the account.',
+    visible: 'has(features.emailDelivery) && features.emailDelivery != true',
+  },
+} as const;
