@@ -28,7 +28,9 @@
  *    (a package-less save of a name a package holds customizes that holder,
  *    ADR-0150 D4, and keeps its answer);
  *  - no package-less row of it is stored, active or draft (saving a loose row
- *    that already exists, in place, stays open: the ruling's sibling clause).
+ *    that already exists, in place, stays open: the ruling's sibling clause);
+ *  - no draft row of it is bound to a package (the draft address binds the
+ *    save into that package, #23657, or refuses it 409 when two hold one).
  *
  * ## The named exemptions, and no other
  *
@@ -37,6 +39,11 @@
  *  - W12, binding-preserving migrations: `source` set (`migrate-stored`, the
  *    stored flow-credential move), server-stated, never on the wire;
  *  - W3, the kernel-item overlay: intent `override-artifact`, above.
+ *
+ * W5 (ruling 7380917604, A), the organization-ownership ceremony's
+ * conversions of rows stored before the upgrade: `packagelessCreateProvenance:
+ * 'organization-ownership-ceremony'`, server-stated, read here and nowhere
+ * else (`source` stays unset, so every other gate still judges the save).
  *
  * W13, platform registration (`MetadataManager.register(…, { origin:
  * 'platform' })`), writes the metadata service's own store and never reaches
@@ -60,6 +67,7 @@ export interface PackagelessCreateRequest {
     readonly packageId?: string | null;
     readonly source?: unknown;
     readonly writeFace?: string;
+    readonly packagelessCreateProvenance?: 'organization-ownership-ceremony';
 }
 
 /**
@@ -78,11 +86,16 @@ export async function packagelessCreateRefusal(
     if (request.packageId != null && request.packageId !== '') return undefined;
     if (request.source !== undefined) return undefined;
     if (request.writeFace === 'external-import' || request.writeFace === 'package-duplicate') return undefined;
+    if (request.packagelessCreateProvenance === 'organization-ownership-ceremony') return undefined;
 
     const active = await host.packagelessAddress(singularType, request.name, member, 'active');
     if (active.candidates.length > 0 || active.unbound) return undefined;
+    // A draft row of the name, bound or loose, holds it as well: the draft
+    // address rules bind the save into the one package a draft names (#23657),
+    // refuse it 409 when two do, or save the loose draft in place. None of
+    // those is a create, and each keeps its own answer.
     const drafts = await host.packagelessAddress(singularType, request.name, member, 'draft');
-    if (drafts.unbound) return undefined;
+    if (drafts.unbound || drafts.candidates.length > 0) return undefined;
 
     return packagelessCreateError(singularType, request.name, writablePackageIds(host));
 }

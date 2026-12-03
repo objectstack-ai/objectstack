@@ -187,9 +187,62 @@ describe('[#38174] controls — what the close does not reach', () => {
         expect(answer.status, JSON.stringify(answer)).toBe(200);
     });
 
+    it('a package-less draft save of a name whose only draft a package holds saves into that package (#23657), not a create', async () => {
+        const { put, rows } = await boot();
+        expect((await put('view', 'drafted_grid', viewBody('drafted_grid', 'A'), { package: PKG, mode: 'draft' })).status).toBe(200);
+        const answer = await put('view', 'drafted_grid', viewBody('drafted_grid', 'B'), { mode: 'draft' });
+        expect(answer.code).not.toBe('WRITABLE_PACKAGE_REQUIRED');
+        expect(answer.status, JSON.stringify(answer)).toBe(200);
+        expect((await rows('view', 'drafted_grid')).map((r) => r.package_id)).toEqual([PKG]);
+    });
+
     it('a binding-preserving migration (server-stated `source`) is exempt', async () => {
         const { protocol, rows } = await boot();
         await protocol.saveMetaItem({ type: 'view', name: 'migrated_grid', item: viewBody('migrated_grid', 'A'), source: 'migrate-stored' });
         expect((await rows('view', 'migrated_grid')).map((r) => r.package_id)).toEqual([null]);
+    });
+});
+
+describe('[#38174, ruling 7380917604 (A)] the fifth exemption: the organization-ownership ceremony\'s conversions land loose', () => {
+    const CEREMONY = { packagelessCreateProvenance: 'organization-ownership-ceremony' } as const;
+    const set = (name: string, object: string) => ({ name, label: 'Legacy set', objects: { [object]: { allowRead: true } } });
+    const position = (name: string) => ({ name, label: 'Legacy position' });
+    const template = (name: string) => ({ name, label: 'Welcome', subject: 'Welcome', bodyHtml: '<p>Hi</p>' });
+
+    it.each([
+        ['permission', 'legacy_reader', set('legacy_reader', 'task')],
+        ['position', 'legacy_clerk', position('legacy_clerk')],
+        ['email_template', 'legacy_welcome', template('legacy_welcome')],
+    ] as const)('%s: refused without the provenance, saved loose with it', async (type, name, body) => {
+        const { protocol, rows } = await boot();
+        await expect(protocol.saveMetaItem({ type, name, item: body }))
+            .rejects.toMatchObject({ code: 'WRITABLE_PACKAGE_REQUIRED' });
+        await protocol.saveMetaItem({ type, name, item: body, ...CEREMONY });
+        expect((await rows(type, name)).map((r) => r.package_id)).toEqual([null]);
+    });
+
+    it('every other gate still judges the save: a set granting on an object that does not exist is still refused', async () => {
+        const { protocol, rows } = await boot();
+        const refused = await protocol.saveMetaItem({ type: 'permission', name: 'legacy_ghost', item: set('legacy_ghost', 'no_such_object'), ...CEREMONY })
+            .then(() => null, (error: unknown) => error as { code?: string; message?: string });
+        expect(refused, 'the unknown-grant refusal must still fire').not.toBeNull();
+        expect(refused?.code).not.toBe('WRITABLE_PACKAGE_REQUIRED');
+        expect(String(refused?.message)).toContain('no_such_object');
+        expect(await rows('permission', 'legacy_ghost')).toEqual([]);
+    });
+
+    it('a wire save cannot state the provenance: the REST door builds its request field by field', async () => {
+        const { put, rows } = await boot();
+        const answer = await put('position', 'legacy_clerk', { ...position('legacy_clerk'), packagelessCreateProvenance: 'organization-ownership-ceremony' });
+        const query = await put('position', 'legacy_clerk2', position('legacy_clerk2'), { packagelessCreateProvenance: 'organization-ownership-ceremony' });
+        // In the body it is an unknown key of the item (refused by the spec's
+        // own parse, never read as a request field); in the query it is a
+        // parameter the door does not take (400). Neither reaches the save.
+        expect(answer.status, JSON.stringify(answer)).toBe(422);
+        expect(answer.code).toBe('INVALID_METADATA');
+        expect(query.status, JSON.stringify(query)).toBe(400);
+        expect(query.code).toBe('VALIDATION_ERROR');
+        expect(await rows('position', 'legacy_clerk')).toEqual([]);
+        expect(await rows('position', 'legacy_clerk2')).toEqual([]);
     });
 });
