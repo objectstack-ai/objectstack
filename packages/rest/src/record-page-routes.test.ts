@@ -48,7 +48,7 @@ import { RestServer } from './rest-server.js';
 // handler; paid here at module scope so the first load lands during collection,
 // not inside a clocked window (`pnpm check:test-source-alias`).
 import '@objectstack/objectql';
-import { RECORD_PAGE_PARAMS } from './record-page-routes.js';
+import { REACTION_READ_CHUNK_SIZE, RECORD_PAGE_PARAMS, setReactionReadChunkSizeForTests } from './record-page-routes.js';
 import { unknownQueryParamMessage } from './query-allowlist.js';
 
 const ACCOUNT = {
@@ -747,6 +747,83 @@ describe('[#39271] the discussion is the whole thread on a deployment with a dat
         expect((data.discussion as any).comments.map((row: any) => row.id)).toEqual(threadIds);
         expect((data.discussion as any).reactions).toEqual({
             error: { code: 'QUERY_ROW_BUDGET_EXCEEDED', status: 400, message: expect.any(String) },
+        });
+    });
+
+    describe('[#39297] the reactions are read in id chunks, merged into the one oldest-first order', () => {
+        let restoreChunk: (() => void) | undefined;
+        afterEach(() => { restoreChunk?.(); restoreChunk = undefined; });
+
+        // Eight reactions on the thread plus one on another thread's comment.
+        // With chunks of 3 ids ([c1 c2 c3], [c4 c5 c6], [c7]) x8 rides in the
+        // first chunk but sorts after x4 of the second: the same instant, and
+        // `x4` before `x8` by id. Chunk by chunk the rows would read x1 x2 x3
+        // x8 x4 x5 x6 x7.
+        const CHUNKED_REACTIONS = [
+            ...Array.from({ length: 7 }, (_, i) => ({
+                id: `x${i + 1}`,
+                comment_id: `c${i + 1}`,
+                emoji: '👍',
+                user_id: 'u1',
+                created_at: `2026-01-01T00:01:0${i}Z`,
+            })),
+            { id: 'x8', comment_id: 'c1', emoji: '🎉', user_id: 'u2', created_at: '2026-01-01T00:01:03Z' },
+            { id: 'x9', comment_id: 'other', emoji: '👍', user_id: 'u1', created_at: '2026-01-01T00:00:00Z' },
+        ];
+        const ORDERED = ['x1', 'x2', 'x3', 'x4', 'x8', 'x5', 'x6', 'x7'];
+        const chunkedTables = { sys_comment: COMMENTS, sys_comment_reaction: CHUNKED_REACTIONS };
+        const reactionReads = (findData: any) => findData.mock.calls
+            .filter(([req]: any) => req.object === 'sys_comment_reaction')
+            .map(([req]: any) => req.query);
+
+        it.each([
+            ['no page size', undefined],
+            ['a page of 2, smaller than a chunk\'s rows', '2'],
+        ])('with %s, every reaction is answered once, in order, across chunk boundaries', async (_label, page) => {
+            restoreChunk = setReactionReadChunkSizeForTests(3);
+            if (page) vi.stubEnv(DATA_DEFAULT_PAGE_SIZE_ENV, page);
+            const { call, findData } = boot({ findData: pagingDoor(chunkedTables) });
+            const data = RecordPageResponseSchema.parse((await call({ discussion: true })).body.data);
+            expect((data.discussion as any).comments.map((row: any) => row.id)).toEqual(threadIds);
+            expect((data.discussion as any).reactions.records.map((row: any) => row.id)).toEqual(ORDERED);
+            // No read binds more ids than a chunk, and the chunks are the
+            // thread's ids, each in exactly one chunk.
+            const lists = reactionReads(findData).map((query: any) => query.where.comment_id.$in);
+            for (const list of lists) expect(list.length).toBeLessThanOrEqual(3);
+            expect([...new Set(lists.map((list: string[]) => list.join(',')))]).toEqual(['c1,c2,c3', 'c4,c5,c6', 'c7']);
+        });
+
+        it.each([
+            // chunk, page size: the budget of 7 (the thread's own length) is
+            // past no single chunk's rows, only past all eight together.
+            [3, undefined],
+            [3, '2'],
+            // the second chunk's paging reaches the budget with rows left.
+            [4, '2'],
+        ])('chunks of %s ids (page %s): reactions past the row budget across chunks are the door\'s refusal', async (chunk, page) => {
+            restoreChunk = setReactionReadChunkSizeForTests(chunk);
+            if (page) vi.stubEnv(DATA_DEFAULT_PAGE_SIZE_ENV, page);
+            vi.stubEnv(DATA_QUERY_ROW_BUDGET_ENV, '7');
+            const { call } = boot({ findData: pagingDoor(chunkedTables) });
+            const data = RecordPageResponseSchema.parse((await call({ discussion: true })).body.data);
+            expect((data.discussion as any).comments.map((row: any) => row.id)).toEqual(threadIds);
+            expect((data.discussion as any).reactions).toEqual({
+                error: { code: 'QUERY_ROW_BUDGET_EXCEEDED', status: 400, message: expect.any(String) },
+            });
+        });
+
+        it('reactions that fit the row budget exactly across chunks are answered whole', async () => {
+            restoreChunk = setReactionReadChunkSizeForTests(3);
+            vi.stubEnv(DATA_DEFAULT_PAGE_SIZE_ENV, '2');
+            vi.stubEnv(DATA_QUERY_ROW_BUDGET_ENV, '8');
+            const { call } = boot({ findData: pagingDoor(chunkedTables) });
+            const data = RecordPageResponseSchema.parse((await call({ discussion: true })).body.data);
+            expect((data.discussion as any).reactions.records.map((row: any) => row.id)).toEqual(ORDERED);
+        });
+
+        it('the chunk bound is below Oracle\'s 1,000-item IN list and SQL Server\'s 2,100 parameters', () => {
+            expect(REACTION_READ_CHUNK_SIZE).toBeGreaterThan(0);
+            expect(REACTION_READ_CHUNK_SIZE).toBeLessThan(1000);
         });
     });
 });

@@ -49,7 +49,14 @@ import {
 } from '@objectstack/spec/api';
 import { isMultiValueField, parseFilterAST, referenceTargetOf } from '@objectstack/spec/data';
 import { measureServerTiming } from '@objectstack/observability';
-import { answerVariesByLanguage, LOCALIZED_ANSWER_VARY, resolveQueryReadLimits, sendError, sendOk } from '@objectstack/types';
+import {
+    answerVariesByLanguage,
+    LOCALIZED_ANSWER_VARY,
+    planQueryReadWindow,
+    resolveQueryReadLimits,
+    sendError,
+    sendOk,
+} from '@objectstack/types';
 import { recordNotFoundError } from '@objectstack/core';
 import { refuseUnknownQueryParams } from './query-allowlist.js';
 import { recordLockPayload } from './approvals-routes.js';
@@ -79,6 +86,62 @@ const ATTACHMENT_OBJECT = 'sys_attachment';
  * boundary between them neither repeats nor skips a row.
  */
 const DISCUSSION_ORDER = [{ field: 'created_at', order: 'asc' }, { field: 'id', order: 'asc' }] as const;
+/**
+ * [#39297] The most comment ids one reaction read binds in its
+ * `comment_id $in`. A thread is read whole, so its id list is as long as the
+ * thread, and SQL databases cap what one statement may carry: Oracle refuses
+ * an IN list of more than 1,000 expressions (ORA-01795) and SQL Server a
+ * request of more than 2,100 parameters. The read's statement binds more than
+ * the list (the tenant scope, row-level security and sharing predicates, the
+ * page window), so the chunk is half of Oracle's cap: well inside it, and
+ * leaving SQL Server over 1,500 parameters for the rest of the statement.
+ */
+export const REACTION_READ_CHUNK_SIZE = 500;
+let reactionReadChunkSize = REACTION_READ_CHUNK_SIZE;
+
+/**
+ * [#39297] Shrink the reaction read's id chunk so a test can put a thread's
+ * comments across chunk boundaries. ⛔ Test seam only: production code never
+ * calls it, and it is deliberately NOT re-exported from the package entry.
+ * Returns a restore function for `afterEach`.
+ */
+export function setReactionReadChunkSizeForTests(size: number): () => void {
+    if (!Number.isInteger(size) || size <= 0) throw new Error(`reaction read chunk size must be a positive integer; got ${size}`);
+    const previous = reactionReadChunkSize;
+    reactionReadChunkSize = size;
+    return () => {
+        reactionReadChunkSize = previous;
+    };
+}
+
+/** [#39297] A `created_at` as an instant, when it reads as one. */
+function instantOf(value: unknown): number | undefined {
+    const time = value instanceof Date ? value.getTime()
+        : typeof value === 'number' ? value
+            : typeof value === 'string' ? Date.parse(value)
+                : Number.NaN;
+    return Number.isFinite(time) ? time : undefined;
+}
+
+/** [#39297] Ascending order of two plain column values: numbers by value, anything else by its text. */
+function compareValues(a: unknown, b: unknown): number {
+    if (typeof a === 'number' && typeof b === 'number') return a - b;
+    const left = String(a ?? '');
+    const right = String(b ?? '');
+    return left < right ? -1 : left > right ? 1 : 0;
+}
+
+/**
+ * [#39297] {@link DISCUSSION_ORDER} in memory: `created_at` as an instant,
+ * then `id`. It merges the reaction chunks, each already in that order as the
+ * database answered it, into the one oldest-first order of the spec.
+ */
+function compareDiscussionOrder(a: any, b: any): number {
+    const left = instantOf(a?.created_at);
+    const right = instantOf(b?.created_at);
+    const byTime = left !== undefined && right !== undefined ? left - right : compareValues(a?.created_at, b?.created_at);
+    return byTime !== 0 ? byTime : compareValues(a?.id, b?.id);
+}
 /** [#28737] The record's field changes the timeline counts: the ledger's own object. */
 const AUDIT_LOG_OBJECT = 'sys_audit_log';
 /** [#28737] The ledger's write actions — the entries the 动态 stream draws as field changes. */
@@ -344,18 +407,34 @@ export function registerRecordPageEndpoints(this: RecordPageRouteHost, basePath:
                 // own refusal of the read that would walk there
                 // (`QUERY_ROW_BUDGET_EXCEEDED`), carried as the part's answer,
                 // never the rows read so far passed off as the thread.
+                // [#39297] `walked` is the rows earlier chunks of the same
+                // logical read already walked (the reactions, read in id
+                // chunks): the budget counts them too. Each chunk is its own
+                // query to the door, which counts from its own offset 0, so a
+                // walk past the budget across chunks is refused here, by the
+                // door's own rule (`planQueryReadWindow`) asked of the whole
+                // walk — the same refusal, never the rows read so far.
                 const readWholeStream = async (
                     name: string,
                     where: Record<string, unknown>,
+                    walked = 0,
                 ): Promise<{ records: any[] } | { error: PartRefusal }> => {
                     const first = await readStream(name, { where, orderBy: DISCUSSION_ORDER });
                     if ('error' in first) return first;
                     const records = [...first.records];
+                    if (walked > 0) {
+                        const refusal = budgetRefusalOfWalk(name, walked, records.length);
+                        if (refusal) return refusal;
+                    }
                     if (!first.hasMore || records.length === 0) return { records };
                     const pageSize = records.length;
                     const { rowBudget } = resolveQueryReadLimits();
                     for (;;) {
-                        const room = rowBudget === undefined ? pageSize : Math.min(pageSize, rowBudget - records.length);
+                        const room = rowBudget === undefined ? pageSize : Math.min(pageSize, rowBudget - walked - records.length);
+                        if (room <= 0 && walked > 0) {
+                            const refusal = budgetRefusalOfWalk(name, walked + records.length, pageSize);
+                            if (refusal) return refusal;
+                        }
                         const page = await readStream(name, {
                             where,
                             orderBy: DISCUSSION_ORDER,
@@ -368,9 +447,45 @@ export function registerRecordPageEndpoints(this: RecordPageRouteHost, basePath:
                     }
                 };
 
+                // [#39297] The data door's row-budget rule asked of a walk
+                // `offset` rows deep that reads `limit` more: its refusal as
+                // the part's answer, or `null` when the walk fits the budget
+                // (or the deployment sets none).
+                const budgetRefusalOfWalk = (name: string, offset: number, limit: number): { error: PartRefusal } | null => {
+                    try {
+                        const { rowBudget } = resolveQueryReadLimits();
+                        planQueryReadWindow({ surface: 'list', object: name, offset, limit }, rowBudget === undefined ? {} : { rowBudget });
+                        return null;
+                    } catch (error) {
+                        return { error: refusalOf(error, name) };
+                    }
+                };
+
+                // [#39297] The reactions of `ids`, read in chunks of at most
+                // `reactionReadChunkSize` ids (`REACTION_READ_CHUNK_SIZE`
+                // says why), one chunk after another so the row budget counts
+                // every chunk's rows, then merged into the discussion's one
+                // order. One chunk is the database's own order, untouched.
+                const readReactions = async (ids: string[]): Promise<{ records: any[] } | { error: PartRefusal }> => {
+                    const records: any[] = [];
+                    let chunks = 0;
+                    for (let start = 0; start < ids.length; start += reactionReadChunkSize) {
+                        const chunk = await readWholeStream(
+                            COMMENT_REACTION_OBJECT,
+                            { comment_id: { $in: ids.slice(start, start + reactionReadChunkSize) } },
+                            records.length,
+                        );
+                        if ('error' in chunk) return chunk;
+                        records.push(...chunk.records);
+                        chunks += 1;
+                    }
+                    return { records: chunks > 1 ? records.sort(compareDiscussionOrder) : records };
+                };
+
                 // The whole thread, as the record feed reads it (no page size),
                 // then its comments' reactions, each read whole
-                // (`readWholeStream`); the reactions' refusal leaves the
+                // (`readWholeStream`; the reactions in id chunks,
+                // `readReactions`); the reactions' refusal leaves the
                 // comments answered.
                 const answerDiscussion = async () => {
                     const comments = await readWholeStream(COMMENT_OBJECT, { thread_id: `${object}:${id}` });
@@ -380,7 +495,7 @@ export function registerRecordPageEndpoints(this: RecordPageRouteHost, basePath:
                         .filter((value: unknown) => typeof value === 'string' || typeof value === 'number')
                         .map(String);
                     if (ids.length === 0) return { comments: comments.records, reactions: { records: [] } };
-                    const reactions = await readWholeStream(COMMENT_REACTION_OBJECT, { comment_id: { $in: ids } });
+                    const reactions = await readReactions(ids);
                     return {
                         comments: comments.records,
                         reactions: 'error' in reactions ? { error: reactions.error } : { records: reactions.records },
