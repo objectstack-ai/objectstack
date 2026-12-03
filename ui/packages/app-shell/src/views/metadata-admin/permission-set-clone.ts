@@ -14,10 +14,10 @@
  * `protection`, `adminScope`, `isDefault`), and saves the copy in the package
  * it decides (ADR-0146 D6, "new similar"): a set a read-only package X ships
  * lands in X's paired `<X>.custom`, a set in a writable package in that
- * package, an environment-authored set in no package. It answers
+ * package; an environment-authored set or a set a kernel package ships has no
+ * package to land in and is refused (below). It answers
  * `{ permissionSet, package, notice }`: the saved copy, the package it landed
- * in (`null` for environment-wide), and a sentence saying where it went and
- * what was not copied.
+ * in, and a sentence saying where it went and what was not copied.
  *
  * Where the copy LANDS is the server's to default: the body's optional
  * `package` key is sent only when the administrator chose one (below), and

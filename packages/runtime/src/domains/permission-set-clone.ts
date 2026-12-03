@@ -73,14 +73,17 @@
  *    dependency closure reaches the source's package and every object the set
  *    grants on; the one check both "new similar" doors ask
  *    (`newSimilarTargetRefusal`, `./new-similar-target.ts`), else refused with
- *    nothing written;
+ *    nothing written. [#38174] A source a kernel package ships asks no
+ *    source-package question: a kernel package is in every package's
+ *    resolution closure (ADR-0150 D3), and the copy is a new set, not a
+ *    change to the kernel's. The objects the set grants on are still asked;
  *  - **omitted, the source shipped by a kernel package** (scope `system` /
- *    `cloud`: the platform's own sets, `member_default` among them) — the
- *    save is environment-wide, as for a source authored in the environment:
- *    a kernel package has no paired customization package in this version
- *    (ruling record 6691217245), and the copy is a new set, not a change to
- *    the kernel's. The notice says why, and that `package` keeps the copy in
- *    a package the caller names;
+ *    `cloud`: the platform's own sets, `member_default` among them) — a kernel
+ *    package has no paired customization package in this version (ruling
+ *    record 6691217245), so the copy has no package to land in, and a new
+ *    item with no package is refused `422 WRITABLE_PACKAGE_REQUIRED`
+ *    (ADR-0070 D1, #38174), nothing saved: the caller names one with
+ *    `package`;
  *  - **omitted, the source shipped by a read-only package X** — X's paired
  *    customization package `<X>.custom`, answered by N-13's ensure door
  *    (`ensureCustomizationPackage`, `@objectstack/metadata-protocol`), the
@@ -88,11 +91,10 @@
  *  - **omitted, the source in a writable package** (a base the customer owns,
  *    or already `<X>.custom`) — that package: the ensure door refuses a
  *    writable base, whose changes go into it directly;
- *  - **omitted, the source authored in the environment** (no package) — the
- *    save stays environment-wide, as before: D6 charters new sets for a base,
- *    not a package for every set.
+ *  - **omitted, the source authored in the environment** (no package) — no
+ *    package to land in either, so refused the same `422` (#38174).
  *
- * The response names the package (`package`, `null` for environment-wide) and
+ * The response names the package (`package`) and
  * the notice says where the copy went ({@link permissionSetCloneNotice}), named
  * by a stable code beside it ({@link permissionSetCloneNoticeCode}).
  *
@@ -207,6 +209,14 @@ export interface PermissionSetCloneLanding {
  * fallback. Keyed by {@link PermissionSetCloneLandingKind}, the same key
  * {@link permissionSetCloneNotice} composes its sentence from, so code and
  * sentence cannot drift.
+ *
+ * [#38174] The two `environmentWide*` codes name a `null` landing, which the
+ * save now refuses (ADR-0070 D1: a new item with no package), so the door
+ * answers neither for a new copy: that request is answered `422
+ * WRITABLE_PACKAGE_REQUIRED` instead. They stay in this map (and in a
+ * console's table) only because the landing kind still names the `null`
+ * landing the door asks the save for; retiring the kind is a follow-up, not a
+ * contract change, as this map is runtime-internal.
  */
 export const PERMISSION_SET_CLONE_NOTICE_CODES = Object.freeze({
     environmentWide: 'PERMISSION_SET_CLONE_ENVIRONMENT_WIDE',
@@ -614,7 +624,12 @@ export async function handlePermissionSetCloneWrite(
             const refused = newSimilarTargetRefusal(ql, {
                 target: target.package,
                 subject: `permission set '${source.name}'`,
-                sourcePackageId: source.packageId,
+                // [#38174] A kernel source asks no source-package question
+                // (a kernel package is in every resolution closure, ADR-0150
+                // D3); its objects are still asked below.
+                sourcePackageId: source.packageId !== undefined && kernelPackageScope(ql, source.packageId) !== undefined
+                    ? undefined
+                    : source.packageId,
                 objects: permissionSetObjectNames(source.definition),
             });
             if (refused) return newSimilarTargetRefusalAnswer(deps, refused);

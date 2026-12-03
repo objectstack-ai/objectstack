@@ -250,6 +250,22 @@ describe('the permission-set clone door, on a booted showcase', () => {
         expect((await stack.apiAs(token, 'GET', `/packages/${source!.packageId}.custom`)).status).toBe(404);
     });
 
+    // [#38174, ruling A] The Console's landing pick re-sends a platform set's
+    // clone with a writable package. That package declares no dependency on
+    // the kernel package (no Studio package does), and a kernel package is in
+    // every resolution closure (ADR-0150 D3), so the door asks no
+    // source-package question of it: the copy lands.
+    it('a platform set copies into a named writable package that declares no dependency on the kernel', async () => {
+        const reader = securityCatalogReaderOf(ql)!;
+        const source = await reader.resolve('permission', 'member_default');
+        expect(source?.packageId, 'member_default is not packaged on this boot').toBeTruthy();
+
+        const res = await clone(token, 'member_default', { name: 'my_member_landed', label: 'My Member Landed', package: OUT_OF_CLOSURE });
+        expect(res.status, await res.clone().text()).toBe(200);
+        expect(((await res.json()) as any).data.package).toBe(OUT_OF_CLOSURE);
+        expect((await reader.resolve('permission', 'my_member_landed'))?.packageId).toBe(OUT_OF_CLOSURE);
+    });
+
     // [#38174] a package-less create is refused (ADR-0070 D1)
     it('CONTROL — an environment-authored source with no `package` is refused alike, and copies into a named package', async () => {
         // [#38174] The environment-authored (loose) source is seeded as the
