@@ -5562,6 +5562,11 @@ const en = {
       fileTooLarge: 'Too large to attach (limit {{limit}}): {{files}}',
       addAttachment: 'Add attachment',
     },
+    // objectstack#39249 — under the user's own bubble: a file the turn did not send or read.
+    attachment: {
+      uploadFailed: 'Not sent, the upload failed: {{files}}',
+      notRead: 'Not read: {{files}}',
+    },
     answer: {
       showFull: 'Show full answer',
       collapse: 'Collapse',

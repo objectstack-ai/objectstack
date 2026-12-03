@@ -246,6 +246,17 @@ export { Chatbot, TypingIndicator }
 export { useObjectChat } from './useObjectChat';
 export type { UseObjectChatOptions, UseObjectChatReturn } from './useObjectChat';
 export type { ChatFilePart, ChatFileJsonValue } from './useObjectChat';
+// objectstack#39249 — what a user turn carries besides the person's words.
+export {
+  MODEL_NOTE_PROVIDER_METADATA,
+  LOCAL_ATTACHMENTS_PART_TYPE,
+} from './chat/userTurn';
+export type {
+  ChatTurnExtras,
+  ChatLocalAttachment,
+  ChatLocalAttachmentState,
+  ChatMessageAttachment,
+} from './chat/userTurn';
 /**
  * What `useObjectChat` emits from `messages` and `onSend` — neither the
  * `@object-ui/types` AUTHORING contract (which the hook used to declare while

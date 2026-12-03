@@ -4712,6 +4712,11 @@ const fr = {
       fileTooLarge: "Trop volumineux pour être joint (limite {{limit}}) : {{files}}",
       addAttachment: "Ajouter une pièce jointe",
     },
+    // objectstack#39249 — under the user's own bubble: a file the turn did not send or read.
+    attachment: {
+      uploadFailed: "Non envoyé, le téléversement a échoué : {{files}}",
+      notRead: "Non lu : {{files}}",
+    },
     answer: {
       showFull: 'Afficher toute la réponse',
       collapse: 'Réduire',

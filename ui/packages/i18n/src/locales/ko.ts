@@ -4621,6 +4621,11 @@ const ko = {
       fileTooLarge: "파일이 너무 커서 첨부할 수 없습니다(최대 {{limit}}): {{files}}",
       addAttachment: "첨부 파일 추가",
     },
+    // objectstack#39249 — under the user's own bubble: a file the turn did not send or read.
+    attachment: {
+      uploadFailed: "업로드에 실패하여 보내지 않았습니다: {{files}}",
+      notRead: "읽지 못했습니다: {{files}}",
+    },
     answer: {
       showFull: '전체 답변 보기',
       collapse: '접기',

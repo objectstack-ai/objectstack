@@ -4876,6 +4876,11 @@ const zhHant = {
       fileTooLarge: '檔案過大，無法新增（上限 {{limit}}）：{{files}}',
       addAttachment: '新增附件',
     },
+    // objectstack#39249 — under the user's own bubble: a file the turn did not send or read.
+    attachment: {
+      uploadFailed: '上傳失敗，未傳送：{{files}}',
+      notRead: '未讀取：{{files}}',
+    },
     answer: {
       showFull: '展開全文',
       collapse: '收起',
