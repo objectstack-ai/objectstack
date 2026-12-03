@@ -43,6 +43,16 @@
  * is precisely the bug being fixed: a nav item that names an action nobody
  * defined should say so, not reproduce the dead click through a different
  * route.
+ *
+ * ## A second door: the command palette (objectstack#39168)
+ *
+ * The ⌘K palette runs an `action` entry through this same dispatcher, so the
+ * package-scoped lookup, the runner's confirm and param dialogs and the
+ * server's permission check are the sidebar's. Its one addition is
+ * {@link NavActionDispatchOptions.confirmUndeclared}: an action whose author
+ * declared no `confirmText` is asked first when it is run from search, because
+ * Enter on a typed query is easier to press by mistake than a click on a
+ * menu row. The sidebar passes no options, so its path is unchanged.
  */
 
 import { useCallback } from 'react';
@@ -53,14 +63,30 @@ import { useMetadata } from '../providers/MetadataProvider.js';
 
 type ActionDefLike = Record<string, unknown> & { name?: string; params?: unknown };
 
+/** What a door other than the sidebar adds to a dispatch (objectstack#39168). */
+export interface NavActionDispatchOptions {
+  /**
+   * The confirm question for an action that declares no `confirmText`. It is
+   * dispatched as that action's `confirmText`, so the runner asks it in its
+   * own confirm dialog; an action that declares one keeps it, unchanged.
+   * Omitted (the sidebar), such an action runs at once.
+   */
+  confirmUndeclared?: (item: NavigationItem) => string;
+}
+
 /**
  * @param packageId The id of the package whose app's navigation the
  *   dispatched items belong to (`app._packageId`); omit it for an app with no
  *   package.
+ * @param options What a door other than the sidebar adds; the sidebar passes none.
  */
-export function useNavActionDispatch(packageId?: string): (item: NavigationItem) => void {
+export function useNavActionDispatch(
+  packageId?: string,
+  options?: NavActionDispatchOptions,
+): (item: NavigationItem) => void {
   const { execute } = useAction();
   const { getItem } = useMetadata();
+  const confirmUndeclared = options?.confirmUndeclared;
 
   return useCallback((item: NavigationItem) => {
     void (async () => {
@@ -108,6 +134,9 @@ export function useNavActionDispatch(packageId?: string): (item: NavigationItem)
         if (actionDef?.params && typeof actionDef.params === 'object') {
           dispatch.params = { ...(actionDef.params as Record<string, unknown>) };
         }
+        // objectstack#39168 — the runner asks a `confirmText` that is present
+        // and truthy, so an absent or empty one is "declared none" here too.
+        if (confirmUndeclared && !dispatch.confirmText) dispatch.confirmText = confirmUndeclared(item);
         // No `_rowRecord`: a sidebar click carries no record context. An action
         // that interpolates `{id}` is object-scoped and was never addressable
         // from a nav item anyway.
@@ -117,5 +146,5 @@ export function useNavActionDispatch(packageId?: string): (item: NavigationItem)
         toast.error(`Action "${actionName}" failed to run.`);
       }
     })();
-  }, [execute, getItem, packageId]);
+  }, [execute, getItem, packageId, confirmUndeclared]);
 }

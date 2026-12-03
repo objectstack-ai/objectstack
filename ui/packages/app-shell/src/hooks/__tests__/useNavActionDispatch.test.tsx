@@ -187,3 +187,49 @@ describe('useNavActionDispatch — an action name two packages hold', () => {
     expect(getItem.mock.calls).toEqual([['action', 'export_data']]);
   });
 });
+
+describe('objectstack#39168 — a second door adds a confirm for an action that declares none', () => {
+  const ask = (item: { label?: string }) => `Run "${item.label}" now?`;
+
+  async function dispatchWith(options: Parameters<typeof useNavActionDispatch>[1], item: unknown) {
+    const { result } = renderHook(() => useNavActionDispatch(undefined, options));
+    await act(async () => {
+      result.current(item as never);
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+  }
+
+  it('an action with no `confirmText` is dispatched with the door\'s question', async () => {
+    getItem.mockResolvedValue({ name: 'export_data', type: 'api', target: '/exports' });
+
+    await dispatchWith({ confirmUndeclared: ask as never }, navItem());
+
+    expect(execute.mock.calls[0][0]).toMatchObject({ name: 'export_data', confirmText: 'Run "Export Data" now?' });
+  });
+
+  it('an empty `confirmText` counts as none, as the runner reads it', async () => {
+    getItem.mockResolvedValue({ name: 'export_data', type: 'api', confirmText: '' });
+
+    await dispatchWith({ confirmUndeclared: ask as never }, navItem());
+
+    expect(execute.mock.calls[0][0].confirmText).toBe('Run "Export Data" now?');
+  });
+
+  it('a declared `confirmText` is kept, unchanged', async () => {
+    getItem.mockResolvedValue({ name: 'export_data', type: 'api', confirmText: 'Export every record?' });
+
+    await dispatchWith({ confirmUndeclared: ask as never }, navItem());
+
+    expect(execute.mock.calls[0][0].confirmText).toBe('Export every record?');
+  });
+
+  it('CONTROL: the sidebar passes no options, and an undeclared confirm stays absent', async () => {
+    getItem.mockResolvedValue({ name: 'export_data', type: 'api', target: '/exports' });
+
+    await dispatch(navItem());
+
+    expect(execute.mock.calls[0][0]).not.toHaveProperty('confirmText');
+  });
+});

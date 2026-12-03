@@ -2597,6 +2597,10 @@ const zhHant = {
       enterOpen: '開啟',
       currentPage: '當前頁面',
       formerName: '原名 {{keyword}}',
+      navActions: '執行操作',
+      runsMarker: '執行',
+      runActionConfirm: '現在執行「{{action}}」？',
+      enterRun: '執行',
     },
     ai: {
       pendingDrafts: {

@@ -2597,6 +2597,10 @@ const zh = {
       enterOpen: '打开',
       currentPage: '当前页面',
       formerName: '原名 {{keyword}}',
+      navActions: '执行操作',
+      runsMarker: '执行',
+      runActionConfirm: '现在执行「{{action}}」？',
+      enterRun: '执行',
     },
     ai: {
       pendingDrafts: {

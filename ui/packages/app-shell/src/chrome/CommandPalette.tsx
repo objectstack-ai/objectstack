@@ -3,7 +3,8 @@
  *
  * A ⌘+K (Ctrl+K) command palette for quick navigation across apps, objects,
  * dashboards, pages, reports, the app's component and url entries (Setup's
- * pages, objectstack#39038), and global actions.
+ * pages, objectstack#39038), its doc and action entries (objectstack#39168),
+ * and global actions.
  *
  * Uses Shadcn's Command (cmdk) component — keyboard-accessible. The palette
  * matches its navigation entries and built-in commands itself, on word
@@ -55,6 +56,7 @@ import {
   Database,
   Workflow,
   Plus,
+  BookOpen,
   type LucideIcon,
 } from 'lucide-react';
 import { useObjectLabel, usePredicateScope, useRecordSearch, type RecordSearchHit } from '@object-ui/react';
@@ -103,6 +105,8 @@ import {
 import { PalettePreviewPane, type PalettePreviewTarget } from './PalettePreviewPane.js';
 import { PaletteEnterHint } from './PaletteEnterHint.js';
 import { PaletteCurrentPageGroup, paletteCurrentPage } from './PaletteCurrentPage.js';
+import { useNavDocTargetCheck } from '../hooks/useNavDocTargetCheck.js';
+import { PaletteNavActionGroup, navActionName, usePaletteNavActionRunner } from './PaletteNavActions.js';
 
 /** A recent row names its object by name (objectstack#29121). */
 const RECENT_ROW_LABELS: NavTargetLabelOptions = { byName: true };
@@ -420,11 +424,30 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
   // `componentRef`, the name an unlabelled one is shown by. A `url` entry is
   // not matched by its address: every Setup address holds `apps` and `setup`.
   // An entry that resolves to no address (`#`) opens nothing and is skipped.
+  //
+  // objectstack#39168 — a `doc` entry too, by its label and the doc and book
+  // it names, opening the address its sidebar row opens; only one the sidebar
+  // draws, by the sidebar's own readability answer (`useNavDocTargetCheck`,
+  // which passes every entry until it knows). Asked only while open: a closed
+  // palette reads nothing (objectui#11863).
+  const checkDocTarget = useNavDocTargetCheck(open && gates ? [activeApp?.navigation] : []);
   const addressItems = navItems.filter(
     (item) =>
       ((item.type === 'component' && matchesNav(item, navLabel(item), item.componentRef)) ||
-        (item.type === 'url' && matchesNav(item, navLabel(item)))) &&
+        (item.type === 'url' && matchesNav(item, navLabel(item))) ||
+        (item.type === 'doc' &&
+          (!checkDocTarget || checkDocTarget({ book: item.book, doc: item.doc })) &&
+          matchesNav(item, navLabel(item), item.doc, item.book))) &&
       resolveHref(item, baseUrl, templateContext).href !== '#',
+  );
+  // objectstack#39168 — the `action` entries, matched like the rest by their
+  // label and their action's name; run through the sidebar's dispatcher for
+  // the package the app's entries are read from, and drawn after every place
+  // to go, the apps to switch to included (`PaletteNavActions`).
+  const navActionItems = navItems.filter((item) => item.type === 'action' && matchesNav(item, navLabel(item), navActionName(item)));
+  const runNavAction = usePaletteNavActionRunner(
+    typeof activeApp?._packageId === 'string' && activeApp._packageId !== '' ? activeApp._packageId : undefined,
+    navLabel,
   );
   // objectui#13020 — the app's reports beyond its navigation: the ones it
   // ships that this member may open, the list the app's report index shows.
@@ -665,6 +688,7 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
     pageItems.length > 0 ||
     reportItems.length > 0 ||
     addressItems.length > 0 ||
+    navActionItems.length > 0 ||
     appReports.length > 0 ||
     appItems.length > 0 ||
     themeCommands.length > 0 ||
@@ -849,9 +873,14 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
                   {navEntryText(item)}
                 </CommandItem>
               ))}
-            {/* objectstack#39038 — component and url entries, drawn with their own icon as the sidebar draws them. */}
+            {/* objectstack#39038 — component and url entries, drawn with their own icon as the sidebar draws them; a doc entry's default is the sidebar's book (objectstack#39168). */}
             {addressItems.map((item) => {
-              const Icon = typeof item.icon === 'string' && item.icon !== '' ? getIcon(item.icon) : FileText;
+              const Icon =
+                typeof item.icon === 'string' && item.icon !== ''
+                  ? getIcon(item.icon)
+                  : item.type === 'doc'
+                    ? BookOpen
+                    : FileText;
               return (
                 <CommandItem
                   key={item.id}
@@ -962,6 +991,18 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
             </CommandGroup>
           </>
         )}
+
+        {/* objectstack#39168 — menu actions, after every place to go: the app's
+            entries and reports, a Studio page's groups, the Studio's lists and
+            the apps to switch to. Only commands follow (theme, create, full
+            search), so a query that finds a place and an action ranks the place
+            first. */}
+        <PaletteNavActionGroup
+          items={navActionItems}
+          label={navLabel}
+          entryText={navEntryText}
+          onRun={(item) => runCommand(() => runNavAction(item))}
+        />
 
         {/* Theme */}
         {themeCommands.length > 0 && (

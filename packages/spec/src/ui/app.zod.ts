@@ -422,20 +422,21 @@ const BaseNavItemSchema = z.object({
    * 「原名 X」 when the match came only through one. The liveness row is
    * `liveness/app.json` → `navigation.children.keywords` (`live`).
    *
-   * Read on the six kinds the palette offers: `object`, `dashboard`, `page`,
-   * `report`, `component` and `url`; and on a `group`, whose keywords (a
-   * renamed group's old name) find the visible entries under it. An `action`
-   * or `doc` entry accepts the key (it sits on the shared base) but nothing
-   * reads it there yet (#39168).
+   * Read on the eight leaf kinds, each offered by the palette: `object`,
+   * `dashboard`, `page`, `report`, `component`, `url`, `doc` and `action`
+   * (#39168: an `action` hit is drawn in its own group, after every place to
+   * go, and runs through the sidebar's own dispatcher); and on a `group`,
+   * the ninth kind that carries it, whose keywords (a renamed group's old
+   * name) find the visible entries under it.
    */
   keywords: navKeywordsSchema().optional().describe(
     'Search aliases: other words a person may type to find this entry, such as its old '
     + 'name after a rename. Source-language strings as authored; another locale\'s aliases come from the '
     + "translation bundle entry `apps.<app>.navigation.<id>.keywords`, keyed by this entry's `id`. Search only: "
     + 'never shown as the entry\'s text, never a route, never a gate. Each trimmed, non-empty, at most 60 '
-    + 'characters; at most 20. The command palette reads it on object, dashboard, page, report, component and '
-    + 'url entries, and on a group, whose keywords find the entries under it; an action or doc entry accepts it, '
-    + 'but nothing reads it there yet.',
+    + 'characters; at most 20. The command palette reads it on the eight leaf kinds, object, dashboard, '
+    + 'page, report, component, url, doc and action entries (an action hit is drawn apart and runs the action), '
+    + 'and on a group, whose keywords find the entries under it.',
   ),
 
   /** Icon name (Lucide) */
