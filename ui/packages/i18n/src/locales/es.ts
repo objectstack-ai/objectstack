@@ -2414,6 +2414,7 @@ const es = {
       recordWriteCancelReason: "Cancelado desde la tarjeta",
       recordWriteOpenFormReason: "Se abrió el formulario completo en su lugar",
       recordWriteDropped: "No incluido",
+      recordWriteUnnamedFileLabel: "Archivo adjunto",
       recordWriteSubmitting: "Escribiendo…",
       recordWriteWritten: "Guardado",
       recordWriteCancelled: "Cancelado",

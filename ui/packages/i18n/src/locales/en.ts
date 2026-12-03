@@ -3178,6 +3178,7 @@ const en = {
       recordWriteCancelReason: 'Cancelled from the card',
       recordWriteOpenFormReason: 'Opened the full form instead',
       recordWriteDropped: 'Not included',
+      recordWriteUnnamedFileLabel: 'Attached file',
       recordWriteSubmitting: 'Writing…',
       recordWriteWritten: 'Written',
       recordWriteCancelled: 'Cancelled',

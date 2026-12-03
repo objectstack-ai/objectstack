@@ -592,6 +592,12 @@ export interface ChatbotEnhancedProps extends React.HTMLAttributes<HTMLDivElemen
   recordWriteOpenFormReason?: string;
   /** cloud#3565 — the label before the fields the server did not include (default "Not included"). */
   recordWriteDroppedLabel?: string;
+  /**
+   * What a file or image field on the record-write card reads for a file
+   * nothing on the card names (default "Attached file") — a fresh attachment
+   * the proposal holds only as an id. The raw id is never shown instead.
+   */
+  recordWriteUnnamedFileLabel?: string;
   /** cloud#3565 — the card's state while the decision is in flight (default "Writing…"). */
   recordWriteSubmittingLabel?: string;
   /** cloud#3565 — the card's state once the record was written (default "Written"). */

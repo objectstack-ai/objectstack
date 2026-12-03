@@ -512,3 +512,123 @@ describe('ChatbotEnhanced — the package-removal card (objectstack#31025)', () 
     expect(screen.queryByTestId('package-removal-outcome')).not.toBeInTheDocument();
   });
 });
+
+describe('ChatbotEnhanced — a file or image field on the record-write card reads by file name', () => {
+  // The measured shapes: the proposal carries bare sys_file ids, the stored
+  // value of an update carries read-form file objects.
+  const RECEIPT = '23d31698-5165-41c2-b9e0-d94daa7ac9fe';
+  const TAXI = 'da3fd068-0b1e-4c1a-9a51-1f2e3d4c5b6a';
+  const INVOICE = '9a03003c-7d6e-4f5a-8b9c-0a1b2c3d4e5f';
+  const HOTEL = '55baa0fd-1a2b-4c3d-8e9f-a0b1c2d3e4f5';
+  const readForm = (id: string, name: string) => ({ id, name, size: 4975, mimeType: 'image/png' });
+  const filesOf = (field: string) =>
+    Array.from(screen.getByTestId(`record-write-field-${field}`).querySelectorAll('[data-testid="record-write-file"]'));
+
+  it('a create draws a fresh attachment by the neutral label, never the raw id', () => {
+    render(
+      <ChatbotEnhanced
+        messages={transcript({
+          ...CREATE,
+          recordWrite: {
+            ...CREATE.recordWrite,
+            objectName: 'qa_claim',
+            fields: [{ name: 'receipt', label: 'Receipt', type: 'image', value: RECEIPT }],
+            dropped: [],
+          },
+        })}
+        onSendMessage={vi.fn()}
+        {...LABELS}
+        recordWriteUnnamedFileLabel="已附文件"
+      />,
+    );
+    const field = screen.getByTestId('record-write-field-receipt');
+    expect(field).not.toHaveTextContent(RECEIPT);
+    expect(filesOf('receipt').map((el) => [el.textContent, el.getAttribute('data-state')])).toEqual([
+      ['+已附文件', 'added'],
+    ]);
+  });
+
+  it('a create names a file the proposal already carries in read form', () => {
+    render(
+      <ChatbotEnhanced
+        messages={transcript({
+          ...CREATE,
+          recordWrite: {
+            ...CREATE.recordWrite,
+            objectName: 'qa_claim',
+            fields: [
+              { name: 'receipt', label: 'Receipt', type: 'image', value: { id: RECEIPT, name: 'hotel-invoice.jpg' } },
+            ],
+            dropped: [],
+          },
+        })}
+        onSendMessage={vi.fn()}
+        {...LABELS}
+      />,
+    );
+    expect(filesOf('receipt').map((el) => el.textContent)).toEqual(['+hotel-invoice.jpg']);
+  });
+
+  it('an update draws kept files by name on both sides, unstruck, and strikes through only a removed one', () => {
+    render(
+      <ChatbotEnhanced
+        messages={transcript(
+          {
+            ...UPDATE,
+            recordWrite: {
+              ...UPDATE.recordWrite,
+              objectName: 'qa_claim',
+              fields: [
+                {
+                  name: 'docs',
+                  label: 'Docs',
+                  type: 'file',
+                  value: [TAXI, INVOICE, HOTEL],
+                  current: [readForm(TAXI, 'taxi-receipt.png'), readForm(INVOICE, 'invoice.pdf')],
+                },
+                {
+                  name: 'receipt',
+                  label: 'Receipt',
+                  type: 'image',
+                  value: HOTEL,
+                  current: readForm(RECEIPT, 'hotel-invoice.jpg'),
+                },
+              ],
+            },
+          },
+          'update_record',
+        )}
+        onSendMessage={vi.fn()}
+        {...LABELS}
+        recordWriteUnnamedFileLabel="已附文件"
+      />,
+    );
+    const docs = screen.getByTestId('record-write-field-docs');
+    // Never the read-form JSON, never a raw id.
+    expect(docs).not.toHaveTextContent('{');
+    expect(docs).not.toHaveTextContent(TAXI);
+    expect(
+      filesOf('docs').map((el) => [el.textContent, el.getAttribute('data-state'), el.classList.contains('line-through')]),
+    ).toEqual([
+      ['taxi-receipt.png', 'kept', false],
+      ['invoice.pdf', 'kept', false],
+      ['taxi-receipt.png', 'kept', false],
+      ['invoice.pdf', 'kept', false],
+      ['+已附文件', 'added', false],
+    ]);
+    // A replaced single file: the old one is the only struck-through entry.
+    expect(
+      filesOf('receipt').map((el) => [el.textContent, el.getAttribute('data-state'), el.classList.contains('line-through')]),
+    ).toEqual([
+      ['hotel-invoice.jpg', 'removed', true],
+      ['+已附文件', 'added', false],
+    ]);
+  });
+
+  it('a non-file field keeps old → new, struck through on the old side', () => {
+    render(<ChatbotEnhanced messages={transcript(UPDATE, 'update_record')} onSendMessage={vi.fn()} {...LABELS} />);
+    const phone = screen.getByTestId('record-write-field-phone');
+    expect(phone.querySelector('[data-testid="record-write-file"]')).toBeNull();
+    expect(phone.querySelector('.line-through')).toHaveTextContent('13812345678');
+  });
+});

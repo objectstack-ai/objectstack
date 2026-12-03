@@ -2350,6 +2350,7 @@ const de = {
       recordWriteCancelReason: "Über die Karte abgebrochen",
       recordWriteOpenFormReason: "Stattdessen das vollständige Formular geöffnet",
       recordWriteDropped: "Nicht enthalten",
+      recordWriteUnnamedFileLabel: "Angehängte Datei",
       recordWriteSubmitting: "Wird geschrieben…",
       recordWriteWritten: "Geschrieben",
       recordWriteCancelled: "Abgebrochen",

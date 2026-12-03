@@ -27,7 +27,41 @@ import {
 import type { detectPackageRemovedResult } from '../mapMessages';
 import type { ChatbotEnhancedProps, ChatbotEnhancedToolInvocation } from './types';
 import { SmartToolOutput, ToolRunningTimer } from './toolSummary';
-import { formatRecordWriteValue, writtenRecordOf } from './toolRecordWrite';
+import {
+  formatRecordWriteFile,
+  formatRecordWriteValue,
+  recordWriteFileChange,
+  writtenRecordOf,
+  type RecordWriteFile,
+} from './toolRecordWrite';
+
+/**
+ * One side of a file field on the record-write card: each file by name (or
+ * the neutral label), comma-separated, its `data-state` saying what the write
+ * does to it. Only a `removed` file is struck through.
+ */
+function renderRecordWriteFiles(files: RecordWriteFile[], unnamedLabel: string): React.ReactNode {
+  if (files.length === 0) return <span className="text-muted-foreground">—</span>;
+  return files.map((file, i) => (
+    <React.Fragment key={`${file.id ?? file.name ?? ''}:${i}`}>
+      {i > 0 ? ', ' : null}
+      <span
+        data-testid="record-write-file"
+        data-state={file.state}
+        className={
+          file.state === 'removed'
+            ? 'text-muted-foreground line-through'
+            : file.state === 'added'
+              ? 'font-medium text-emerald-700 dark:text-emerald-400'
+              : 'font-medium'
+        }
+      >
+        {file.state === 'added' ? <span aria-hidden="true">+</span> : null}
+        {formatRecordWriteFile(file, unnamedLabel)}
+      </span>
+    </React.Fragment>
+  ));
+}
 
 /**
  * What a tool card reads from the `<ChatbotEnhanced>` that renders it: the
@@ -59,6 +93,7 @@ export type ToolDetailContext = Required<
     | 'recordWriteCreateTitle'
     | 'recordWriteUpdateTitle'
     | 'recordWriteDroppedLabel'
+    | 'recordWriteUnnamedFileLabel'
     | 'recordWriteSubmittingLabel'
     | 'recordWriteWrittenLabel'
     | 'recordWriteCancelledLabel'
@@ -125,6 +160,7 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
     recordWriteCreateTitle,
     recordWriteUpdateTitle,
     recordWriteDroppedLabel,
+    recordWriteUnnamedFileLabel,
     recordWriteSubmittingLabel,
     recordWriteWrittenLabel,
     recordWriteCancelledLabel,
@@ -444,22 +480,43 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
               className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs"
               data-testid="record-write-fields"
             >
-              {tool.recordWrite.fields.map((f) => (
-                <React.Fragment key={f.name}>
-                  <dt className="text-muted-foreground">{f.label}</dt>
-                  <dd className="min-w-0 break-words" data-testid={`record-write-field-${f.name}`}>
-                    {'current' in f ? (
-                      <>
-                        <span className="text-muted-foreground line-through">
-                          {formatRecordWriteValue(f.current)}
-                        </span>
-                        <span aria-hidden="true"> → </span>
-                      </>
-                    ) : null}
-                    <span className="font-medium">{formatRecordWriteValue(f.value)}</span>
-                  </dd>
-                </React.Fragment>
-              ))}
+              {tool.recordWrite.fields.map((f) => {
+                // A file or image field (read from the field type) draws each
+                // file by name on both sides, in one form: only a file the
+                // write removes is struck through, a kept one reads plainly,
+                // an added one is marked. Every other field keeps old → new.
+                const files = recordWriteFileChange(f);
+                return (
+                  <React.Fragment key={f.name}>
+                    <dt className="text-muted-foreground">{f.label}</dt>
+                    <dd className="min-w-0 break-words" data-testid={`record-write-field-${f.name}`}>
+                      {files ? (
+                        <>
+                          {files.current ? (
+                            <>
+                              {renderRecordWriteFiles(files.current, recordWriteUnnamedFileLabel)}
+                              <span aria-hidden="true"> → </span>
+                            </>
+                          ) : null}
+                          {renderRecordWriteFiles(files.value, recordWriteUnnamedFileLabel)}
+                        </>
+                      ) : (
+                        <>
+                          {'current' in f ? (
+                            <>
+                              <span className="text-muted-foreground line-through">
+                                {formatRecordWriteValue(f.current)}
+                              </span>
+                              <span aria-hidden="true"> → </span>
+                            </>
+                          ) : null}
+                          <span className="font-medium">{formatRecordWriteValue(f.value)}</span>
+                        </>
+                      )}
+                    </dd>
+                  </React.Fragment>
+                );
+              })}
             </dl>
             {tool.recordWrite.dropped.length > 0 ? (
               <p className="text-xs text-muted-foreground" data-testid="record-write-dropped">

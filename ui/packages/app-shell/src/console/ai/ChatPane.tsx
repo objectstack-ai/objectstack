@@ -879,6 +879,7 @@ export function ChatPane({
         recordWriteCancelReason={t('console.ai.recordWriteCancelReason')}
         recordWriteOpenFormReason={t('console.ai.recordWriteOpenFormReason')}
         recordWriteDroppedLabel={t('console.ai.recordWriteDropped')}
+        recordWriteUnnamedFileLabel={t('console.ai.recordWriteUnnamedFileLabel')}
         recordWriteSubmittingLabel={t('console.ai.recordWriteSubmitting')}
         recordWriteWrittenLabel={t('console.ai.recordWriteWritten')}
         recordWriteCancelledLabel={t('console.ai.recordWriteCancelled')}
