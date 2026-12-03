@@ -306,12 +306,12 @@ for it — its heading `### {label} ({name})`, its `description`, its
 whose `surface` is `'ask'` or `'both'`, or unset (the default is `'ask'`).
 A `'build'` skill counts nothing.
 
-The cap is held at every door, with one measure (`packageSkillTextTotal`):
+Three doors hold the cap, with one measure (`packageSkillTextTotal`):
 
 - `os validate` and `os build` fail an app over it, naming the app, its total
   and the cap (`8,520 / 8,000`).
 - Saving a skill — in Studio, through the REST metadata API or as an MCP
-  draft — that would put its app over the cap is refused `422
+  draft — that would put its app over the cap, or raise the total of an app already over it, is refused `422
   INVALID_METADATA` with the same numbers. A save that brings an over-cap app
   down is accepted, so an app can be trimmed one skill at a time.
 - Studio → AI → Skills shows each app's total against the cap, in red when
