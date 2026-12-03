@@ -287,8 +287,9 @@ const CALLERS: Record<string, Classification> = {
       "`sys_business_unit` row up their chain, by id, as the caller through `engine.find` with the search's " +
       'ExecutionContext, only when an entry reads `business_unit`. Those targets are FIXED platform objects, never the ' +
       'authored target this pin holds (its header names fixed-object reads as outside it); the reads serve nothing to ' +
-      'the caller but an order among hits that each passed their own re-check, and the target refusal keeps an entry ' +
-      'from naming any other object. Pinned by ' +
+      'the caller but an order among hits that each passed their own re-check. What keeps the reads to those two ' +
+      "objects for every source, saved through the door or not, is the reader itself: it never follows an entry's " +
+      "field; the target refusal only keeps a source saved through this door from naming another object. Pinned by " +
       '`packages/services/service-knowledge/src/__tests__/affinity-38503.test.ts` (a refused save makes no engine call; ' +
       'a `user`-only source reads no row; a `business_unit` source reads its user row and units alone, as the caller)',
   },
