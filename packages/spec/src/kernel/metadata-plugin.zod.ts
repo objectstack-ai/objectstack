@@ -253,7 +253,10 @@ const MetadataTypeRegistryEntryBaseSchema = z.object({
    * beside the declaration by commit b307bfd2a). The only reader that actually globs
    * these patterns is `MetadataPlugin._loadFromFileSystem`
    * (`packages/metadata/src/plugin.ts`), reached on exactly ONE branch:
-   * `eager` bootstrap (the default) AND no `options.artifactSource`.
+   * `eager` bootstrap (the default) AND no `options.artifactSource` AND the
+   * plugin built with `filesystemLoader: true`. An app's metadata comes from
+   * its compiled artifact and stored metadata; files under `rootDir` are read
+   * only on that opt-in, and `artifact-only` never reads them.
    * Re-measured on `origin/main`: both non-test `new MetadataPlugin(...)`
    * sites — `runtime/src/standalone-stack.ts` and `cli/src/commands/serve.ts`
    * — set an `artifactSource` unconditionally, and all nine tracked
@@ -320,7 +323,7 @@ const MetadataTypeRegistryEntryBaseSchema = z.object({
   allowEnvironmentOverlay: z.boolean().default(false).describe(
     'Whether an environment may overlay an item of this type that a managed package ships '
     + '(ADR-0131 D6 regime O). Decides the save door, the managed-content seal on write and on '
-    + 'read, and Studio\'s write gate; the OS_METADATA_WRITABLE hatch does not reach a managed '
+    + 'read, and App Studio\'s write gate; the OS_METADATA_WRITABLE hatch does not reach a managed '
     + 'item. Default false.'
   ),
 
@@ -687,13 +690,17 @@ export const MetadataPluginConfigSchema = lazySchema(() => z.object({
    * `start()` time. Tuning this is the single most effective lever for
    * cold-start latency in production.
    *
-   * - `eager` (default) — Scan filesystem and prime every type listed in
-   *   `DEFAULT_METADATA_TYPE_REGISTRY` via `loadMany()` for each type.
-   *   Best DX (everything is queryable immediately) at the cost of cold-start
-   *   I/O proportional to the number of metadata files. Recommended for dev,
-   *   Studio sessions, and small/medium production deployments.
+   * Metadata comes from the plugin's artifact source and stored metadata.
+   * Metadata files under `rootDir` are read only when the plugin is built
+   * with `filesystemLoader: true`.
    *
-   * - `lazy` — Skip the filesystem priming pass entirely. Metadata is loaded
+   * - `eager` (default) — Load the artifact source when one is set. Without
+   *   one, and only with `filesystemLoader: true`, prime every type listed in
+   *   `DEFAULT_METADATA_TYPE_REGISTRY` from the metadata files under
+   *   `rootDir` via `loadMany()` for each type, at a cold-start cost
+   *   proportional to the number of those files.
+   *
+   * - `lazy` — Prime nothing at boot beyond an artifact source. Metadata is loaded
    *   on first access through `MetadataManager.load()` / `loadMany()` and
    *   cached thereafter via the loader read-through cache. Best for
    *   long-running servers with thousands of items where only a hot subset
@@ -702,7 +709,8 @@ export const MetadataPluginConfigSchema = lazySchema(() => z.object({
    * - `artifact-only` — Load exclusively from the artifact source configured
    *   on the plugin (`artifactSource: { mode: 'local-file' }`; the `path` may
    *   be a filesystem path or an `http(s)` artifact URL).
-   *   The filesystem is not scanned, and the database loader is not consulted
+   *   Metadata files are never read, even with `filesystemLoader: true`, and
+   *   the database loader is not consulted
    *   during bootstrap. Required for Edge / serverless / immutable-image
    *   deployments where the running process must not perform write-back or
    *   open watch handles.
@@ -1288,7 +1296,7 @@ export const DEFAULT_METADATA_TYPE_REGISTRY: MetadataTypeRegistryEntryParsed[] =
   //
   // The package-declaration channel is untouched: `AppPlugin` registers stack
   // `capabilities[]` through `registerInMemory`, and the filesystem loader
-  // globs `filePatterns` — neither goes through `saveMetaItem`, so a package's
+  // (only on a `filesystemLoader: true` plugin) globs `filePatterns` — neither goes through `saveMetaItem`, so a package's
   // declarations still reach the registry, their one home (ADR-0131 D3).
   //
   // `supportsOverlay: false` — a capability is a name, label and scope; there

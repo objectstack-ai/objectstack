@@ -259,12 +259,12 @@ describe('#17647 — Connect-an-Agent visibility: BOTH halves, over the wire', (
         const allowedIds = navIds(setupAllowed.body?.item);
         expect(allowedIds).toContain('nav_connect_agent');
         // [#39053] System Overview is Setup's pinned first entry, outside every
-        // group. `group_overview` retired with no successor group, so the MCP
-        // entry its bundle still aims there is relocated to the top level (with
-        // the missing-group diagnostic) until the bundle names its new group.
+        // group. [#39058] `group_overview` retired with no successor group; the
+        // MCP bundle now names `group_apps_ai`, so its entry is no longer
+        // relocated to the top level (read in the group below).
         const topIds = ((setupAllowed.body?.item?.navigation ?? []) as AnyRec[]).map((n) => String(n?.id));
         expect(topIds[0]).toBe('nav_system_overview');
-        expect(topIds).toContain('nav_connect_agent');
+        expect(topIds).not.toContain('nav_connect_agent');
         // The Setup tree the platform admin is served BY THIS COMPOSITION:
         // platform-objects' own contributions plus the MCP one. No total is
         // pinned here: the entry count moves with ordinary development
@@ -276,8 +276,10 @@ describe('#17647 — Connect-an-Agent visibility: BOTH halves, over the wire', (
         // and this harness composes platform-objects and the MCP bundle alone.
         expect(allowedIds).toContain('nav_packages');
         // Apps & AI as this composition serves it: Installed Apps, then AI
-        // Model Service (#39057).
-        expect(groupChildren(setupAllowed.body?.item, 'group_apps_ai')).toEqual(['nav_packages', 'nav_settings_ai']);
+        // Model Service (#39057), then Connect an AI Assistant, the MCP
+        // bundle's Setup half (#39058, priority 400 after the platform's 300).
+        expect(groupChildren(setupAllowed.body?.item, 'group_apps_ai'))
+            .toEqual(['nav_packages', 'nav_settings_ai', 'nav_connect_agent']);
         expect(allowedIds).toContain('nav_public_forms');
         // #37087 — the id is Setup's alone now: Studio's entry of the same id
         // is retired with the console page it opened (`developer:public-forms`).

@@ -7473,8 +7473,12 @@ export class ObjectStackClient {
    * [NOT_IMPLEMENTED] on deployments without the sharing service.
    */
   /**
-   * Comment threads across records. Served by plugin-audit's comment
-   * registrar on a kernel with an HTTP server.
+   * Comment threads across records. Served by `@objectstack/plugin-audit`
+   * on both server shapes: on a self-hosted kernel from its own HTTP mount,
+   * and on a hosted tenant kernel (no HTTP server of its own) through the
+   * runtime dispatcher's `/comments` domain, which forwards the request to
+   * the same registration. A hosted kernel composed without plugin-audit
+   * answers `501 NOT_IMPLEMENTED`.
    */
   comments = {
     /**

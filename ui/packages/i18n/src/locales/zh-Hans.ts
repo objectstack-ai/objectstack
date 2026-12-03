@@ -1502,6 +1502,7 @@ const zh = {
     claimed: '这条记录现在归你了。',
     claimTaken: '已有其他人先认领了这条记录。',
     claimFailed: '认领未被接受。',
+    claimUnavailable: '这条记录已不在待认领状态。',
     cancel: '取消',
     cancelEdit: '放弃更改',
     sectionMoreDetails: '更多详情',
@@ -2636,6 +2637,14 @@ const zh = {
       noChatsYet: '暂无对话',
       noChatsDescription: '开始新的对话后会显示在这里。',
       noMatchingChats: '没有匹配的对话。',
+      // objectstack#35081 — the drawer history: this app's chats by default, or all of them.
+      historyScope: {
+        label: '显示哪些对话',
+        app: '当前应用',
+        all: '全部',
+      },
+      noChatsInApp: '当前应用还没有对话',
+      noChatsInAppDescription: '切换到「全部」可查看其他应用的对话。',
       newConversation: '新对话',
       // ui ADR-0057 Amendment A4 — the app's AI inquiry page: its static scope badge.
       askPage: {
@@ -4870,6 +4879,11 @@ const zh = {
       queuedCancel: '取消',
       fileTooLarge: '文件过大，无法添加（上限 {{limit}}）：{{files}}',
       addAttachment: '添加附件',
+    },
+    // objectstack#39249 — under the user's own bubble: a file the turn did not send or read.
+    attachment: {
+      uploadFailed: '上传失败，未发送：{{files}}',
+      notRead: '未读取：{{files}}',
     },
     answer: {
       showFull: '展开全文',

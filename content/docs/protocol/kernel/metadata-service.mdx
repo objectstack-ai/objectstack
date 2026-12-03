@@ -44,9 +44,12 @@ The `MetadataManager` is the single entry point for all metadata operations. It 
 ```typescript
 import { NodeMetadataManager } from '@objectstack/metadata/node';
 
-// NodeMetadataManager wires up the FilesystemLoader and file watcher.
-// The browser-safe base `MetadataManager` (from '@objectstack/metadata')
-// registers no loaders on its own — callers must provide them.
+// An app's metadata comes from its compiled artifact and from stored
+// metadata. A NodeMetadataManager you construct yourself reads metadata
+// files under `rootDir`, and only inside it; `MetadataPlugin` reads them
+// only with `filesystemLoader: true`. The browser-safe base
+// `MetadataManager` (from '@objectstack/metadata') registers no loaders on
+// its own — callers must provide them.
 const manager = new NodeMetadataManager({
   rootDir: './src',
   watch: true // Enable hot reload
@@ -62,7 +65,7 @@ Loaders adapt different storage backends to a common interface.
 
 | Loader | Type | Description |
 | :--- | :--- | :--- |
-| **FilesystemLoader** | `filesystem` | Reads/Writes `.json`, `.yaml`, `.ts` files from disk. Primary for development. |
+| **FilesystemLoader** | `filesystem` | Reads/Writes `.json`, `.yaml`, `.ts` files under its root, only inside it. `MetadataPlugin` registers it only with `filesystemLoader: true`; metadata normally comes from the compiled artifact and stored metadata. |
 | **MemoryLoader** | `memory` | Hydrates compiled artifact items into the runtime metadata registry. |
 | **DatabaseLoader** | `database` | Stores metadata revisions in control-plane services that explicitly configure it. Not auto-enabled by ObjectStack. |
 | **RemoteLoader** | `http` | Fetches metadata from a remote HTTP API. |
@@ -111,13 +114,13 @@ await manager.save('object', 'workflow_config', data, {
 
 ### Loading Strategy
 
-When `load()` is called, the Manager iterates through registered loaders. In ObjectStack runtime boot this means "artifact/file first"; database-backed metadata is reserved for explicitly configured control-plane services.
+When `load()` is called, the Manager iterates through registered loaders. In ObjectStack runtime boot metadata comes from the compiled artifact and stored metadata; the filesystem loader is consulted only when `MetadataPlugin` is built with `filesystemLoader: true`, and database-backed metadata is reserved for explicitly configured control-plane services.
 
 ```mermaid
 graph LR
     A[Request: load('object', 'user')] --> B{Metadata Manager}
     B --> C[Check Artifact / Memory Loader]
-    C -- Not Found --> D[Check Filesystem Loader]
+    C -- Not Found --> D[Check Filesystem Loader, when opted in]
     D -- Found --> E[Return & Cache]
     C -- Found --> E
 ```

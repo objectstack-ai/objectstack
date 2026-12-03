@@ -729,9 +729,21 @@ export class SharingServicePlugin implements Plugin {
       // The queue's record page: its fields, and its members listed by the
       // queue's name with "New" pre-filled (`sys-queue.page.ts`).
       pages: [SysQueueDetailPage],
-      // ADR-0029 D7 — contribute the sharing entries into the Setup app's
-      // `group_access_control` slot (priority 200). This plugin owns these
-      // objects (K2).
+      // ADR-0029 D7 — contribute the sharing and routing entries into the
+      // Setup app. This plugin owns these objects (K2).
+      //
+      // [#39058, epic #39050 rows 2 and 4] Two slots, each named directly: the
+      // retired `group_access_control` id would put all five entries in Access
+      // & Sharing through `renamedFrom`, with a warning, and the epic's table
+      // splits them.
+      //   - Access & Sharing (`group_access_sharing`, 200): Sharing Rules and
+      //     Record Shares, after plugin-security's Position Members and
+      //     Permission Set Grants (150).
+      //   - Routing & Approvals (`group_routing_approvals`, 200): Assignment
+      //     Rules, then the work queues, after plugin-approvals' entries
+      //     (100). That group carries `manage_platform_settings`, which each
+      //     of these entries already declares, so who sees them does not
+      //     change.
       //
       // [ADR-0131 D6, regime C] A sharing rule has two sources: `nav_sharing_rules`
       // opens the organization's own rules (`sys_sharing_rule` rows). The rules
@@ -742,14 +754,21 @@ export class SharingServicePlugin implements Plugin {
       navigationContributions: [
         {
           app: 'setup',
-          group: 'group_access_control',
+          group: 'group_access_sharing',
           priority: 200,
           items: [
             { id: 'nav_sharing_rules', type: 'object', label: 'Sharing Rules', objectName: 'sys_sharing_rule', icon: 'share-2', requiresObject: 'sys_sharing_rule', requiredPermissions: ['manage_platform_settings'] },
             { id: 'nav_record_shares', type: 'object', label: 'Record Shares', objectName: 'sys_record_share', viewName: 'all_shares', icon: 'link', requiresObject: 'sys_record_share', requiredPermissions: ['manage_platform_settings'] },
+          ],
+        },
+        {
+          app: 'setup',
+          group: 'group_routing_approvals',
+          priority: 200,
+          items: [
+            { id: 'nav_assignment_rules', type: 'object', label: 'Assignment Rules', objectName: 'sys_assignment_rule', icon: 'route', requiresObject: 'sys_assignment_rule', requiredPermissions: ['manage_platform_settings'] },
             { id: 'nav_queues', type: 'object', label: 'Queues', objectName: 'sys_queue', icon: 'inbox', requiresObject: 'sys_queue', requiredPermissions: ['manage_platform_settings'] },
             { id: 'nav_queue_members', type: 'object', label: 'Queue Members', objectName: 'sys_queue_member', icon: 'users', requiresObject: 'sys_queue_member', requiredPermissions: ['manage_platform_settings'] },
-            { id: 'nav_assignment_rules', type: 'object', label: 'Assignment Rules', objectName: 'sys_assignment_rule', icon: 'route', requiresObject: 'sys_assignment_rule', requiredPermissions: ['manage_platform_settings'] },
           ],
         },
       ],

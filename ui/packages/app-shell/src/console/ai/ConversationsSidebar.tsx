@@ -11,6 +11,10 @@
  * objectstack#38454 — a host may also narrow the list to the rows it owns
  * ({@link ConversationsSidebarProps.rowFilter}): the app's `ai:chat` page lists
  * only the conversations it started for its app.
+ *
+ * objectstack#35081 — the drawer lists the conversations started in the app in
+ * view by default ({@link ConversationsSidebarProps.appPackageId}), with an
+ * 「All」 switch beside it; with no app in view the list holds them all.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -48,7 +52,7 @@ export interface ConversationsSidebarProps {
    * navigating, the active row is {@link activeConversationId}, and "New chat"
    * and deleting the open conversation call {@link onNewConversation}.
    */
-  onSelectConversation?: (conversation: { id: string; agentId?: string }) => void;
+  onSelectConversation?: (conversation: { id: string; agentId?: string; packageId?: string }) => void;
   /** The drawer host's "New chat" (also after deleting the open conversation). */
   onNewConversation?: () => void;
   /** The drawer host's open conversation; read only with {@link onSelectConversation}. */
@@ -64,6 +68,14 @@ export interface ConversationsSidebarProps {
    * row, scoped by agent alone.
    */
   rowFilter?: (conversation: ConversationListItem) => boolean;
+  /**
+   * objectstack#35081 — the package of the app in view. Set, the list shows the
+   * conversations started in that app (the list route's `packageId` filter) and
+   * offers an 「All」 switch to every conversation; it returns to the app's own
+   * list whenever the app changes. Absent (no app in view), the list shows
+   * every conversation and draws no switch.
+   */
+  appPackageId?: string;
 }
 
 function formatTimestamp(
@@ -168,16 +180,24 @@ export function ConversationsSidebar({
   onNewConversation,
   activeConversationId,
   rowFilter,
+  appPackageId,
 }: ConversationsSidebarProps) {
   const { t } = useObjectTranslation();
   const navigate = useNavigate();
   const { conversationId: routeActiveId } = useParams<{ conversationId?: string }>();
   const hosted = onSelectConversation !== undefined;
   const activeId = hosted ? activeConversationId : routeActiveId;
+  // objectstack#35081 — 「All」 is chosen per app: another app starts on its
+  // own list. Derived state set during render, keyed by the app.
+  const [allFor, setAllFor] = useState<string | undefined>(undefined);
+  if (allFor !== undefined && allFor !== appPackageId) setAllFor(undefined);
+  const showAll = appPackageId === undefined || allFor === appPackageId;
+  const listApp = showAll ? undefined : appPackageId;
   const { conversations, isLoading, error, remove, rename } = useConversationList({
     userId,
     apiBase,
     refreshKey,
+    packageId: listApp,
     // Only the rows this host lists read their missing previews.
     selectBackfillRows: rowFilter ? (rows) => rows.filter(rowFilter) : undefined,
   });
@@ -291,6 +311,35 @@ export function ConversationsSidebar({
             {t('console.ai.newChat')}
           </Button>
         </div>
+        {appPackageId !== undefined ? (
+          <div
+            role="group"
+            aria-label={t('console.ai.historyScope.label')}
+            className="grid grid-cols-2 gap-0.5 rounded-md bg-muted p-0.5"
+            data-testid="ai-conversations-scope"
+          >
+            {([
+              { all: false, label: t('console.ai.historyScope.app') },
+              { all: true, label: t('console.ai.historyScope.all') },
+            ] as const).map((option) => (
+              <button
+                key={option.all ? 'all' : 'app'}
+                type="button"
+                aria-pressed={showAll === option.all}
+                onClick={() => setAllFor(option.all ? appPackageId : undefined)}
+                className={cn(
+                  'rounded px-2 py-0.5 text-xs transition-colors',
+                  showAll === option.all
+                    ? 'bg-background font-medium text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
+                data-testid={option.all ? 'ai-conversations-scope-all' : 'ai-conversations-scope-app'}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
         <div className="relative">
           <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -312,8 +361,10 @@ export function ConversationsSidebar({
         ) : scoped.length === 0 ? (
           <Empty className="px-3 py-8">
             <MessageSquare className="h-8 w-8 text-muted-foreground" />
-            <EmptyTitle>{t('console.ai.noChatsYet')}</EmptyTitle>
-            <EmptyDescription>{t('console.ai.noChatsDescription')}</EmptyDescription>
+            <EmptyTitle>{t(listApp ? 'console.ai.noChatsInApp' : 'console.ai.noChatsYet')}</EmptyTitle>
+            <EmptyDescription>
+              {t(listApp ? 'console.ai.noChatsInAppDescription' : 'console.ai.noChatsDescription')}
+            </EmptyDescription>
           </Empty>
         ) : visible.length === 0 ? (
           <div className="px-3 py-4 text-xs text-muted-foreground">{t('console.ai.noMatchingChats')}</div>
@@ -333,7 +384,13 @@ export function ConversationsSidebar({
                       active={c.id === activeId}
                       renaming={c.id === renamingId}
                       onSelect={() => {
-                        if (onSelectConversation) onSelectConversation({ id: c.id, agentId: c.agentId });
+                        if (onSelectConversation) {
+                          onSelectConversation({
+                            id: c.id,
+                            agentId: c.agentId,
+                            ...(c.packageId ? { packageId: c.packageId } : {}),
+                          });
+                        }
                         else navigate(conversationHref(c));
                         onNavigate?.();
                       }}

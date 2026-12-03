@@ -25,6 +25,10 @@ export default defineConfig({
     // builds). 60s reuses #4856's value rather than inventing a new number,
     // set at the config layer so future cases are covered on arrival.
     testTimeout: 60_000,
+    // #13517: quiet the registry's per-item registration chatter — the
+    // engine's own `OS_REGISTRY_LOG` seam, not a change to its shipped
+    // default. Enforced by scripts/check-registry-log-declared.mjs.
+    env: { OS_REGISTRY_LOG: 'warn' },
   },
   resolve: {
     // `@objectstack/core` became a VALUE import of this package's source when
@@ -64,6 +68,11 @@ export default defineConfig({
     // pin (`external-object-draft-odata-metadata.test.ts`, objectstack#27745),
     // which drives the real driver's introspection; aliased so the draft is
     // judged against the introspection in the driver's source.
+    // `@objectstack/platform-objects/apps` is a TEST-layer import of the
+    // #39058 Setup-group pin (`setup-nav-groups-39058.test.ts`), which folds the
+    // real `SETUP_APP` and `SETUP_NAV_CONTRIBUTIONS`: aliased so the placement is
+    // judged against the Setup shell in the checkout, with the same explicit
+    // subpath entry as `/system` above.
     alias: [
       // The memory driver the default driver factory loads lazily: from source,
       // so a test's verdict is about the checkout, and so a test that reaches
@@ -75,6 +84,7 @@ export default defineConfig({
       { find: /^@objectstack\/metadata-core$/, replacement: path.resolve(__dirname, '../../metadata-core/src/index.ts') },
       { find: /^@objectstack\/objectql$/, replacement: path.resolve(__dirname, '../../objectql/src/index.ts') },
       { find: /^@objectstack\/platform-objects\/system$/, replacement: path.resolve(__dirname, '../../platform-objects/src/system/index.ts') },
+      { find: /^@objectstack\/platform-objects\/apps$/, replacement: path.resolve(__dirname, '../../platform-objects/src/apps/index.ts') },
     ],
   },
 });

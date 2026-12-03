@@ -75,6 +75,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:action-body-regexp-literal-token-refused': ['actions', 'objects'],
   '19:action-locations-page-parts-retired': ['actions', 'objects', 'pages'],
   '19:agent-model-provider-retired': ['agents'],
+  '19:app-skill-text-over-cap-refused': ['skills'],
   '19:body-regexp-pattern-refused': ['actions', 'objects', 'hooks', 'jobs'],
   '19:book-audience-two-gates-and-catch-all-claim-refused': ['books'],
   '19:cel-list-equality-refused':
@@ -82,6 +83,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:compose-stacks-job-name-across-packages-refused': ['jobs'],
   '19:field-group-shadowed-six-highlights': ['objects', 'objectExtensions'],
   '19:field-inline-edit-boolean-retired': ['objects', 'objectExtensions'],
+  '19:field-precision-zero-refused': ['objects', 'objectExtensions'],
   '19:flow-concurrent-branch-durable-pause-refused': ['flows'],
   '19:flow-condition-bare-ordering-before-record-date-arithmetic-refused': ['flows'],
   '19:flow-condition-mixed-or-index-spelling-date-text-refused': ['flows'],

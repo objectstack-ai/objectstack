@@ -1534,4 +1534,68 @@ describe('[#38876] a branch whose subflow child parks, where the run cannot park
     expect((await automation.getRun(parentRunId))?.status).toBe('completed');
     expect(await ranNodes(automation, parentRunId)).not.toContain('s_sync');
   });
+  /**
+   * The ARMING door (maintainer ruling 「38876 选 A」, record 7336647907): the
+   * same shapes, record-triggered, are declined when the trigger activates
+   * them and the child they call is already registered and can park, so no
+   * run opens a request the refusal above would strand. The engine asks the
+   * spec's fan-out / sequential readings (`flow-concurrent-pause.ts`) with a
+   * call whose child can park counted as a pausing node. Each flow here still
+   * registers; it is left unarmed with `unboundCause`
+   * `suspending_subflow_on_branch`. The run-time refusal above stays the door
+   * for a child that registers, or starts to park, after the caller armed.
+   */
+  describe('[#38876] the arming door: the same shapes are declined at trigger activation when the child in hand parks', () => {
+    const triggered = <F extends { nodes: Array<Record<string, unknown>> }>(flow: F): F => ({
+      ...flow,
+      nodes: flow.nodes.map((n) => (n.id === 'start'
+        ? { ...n, config: { objectName: 'crm_contract', triggerType: 'record-after-create' } }
+        : n)),
+    });
+    const arming = (...flows: any[]) => {
+      const { automation } = bootEngine();
+      const bound = new Set<string>();
+      automation.registerTrigger({
+        type: 'record_change',
+        start(binding: { flowName: string }) { bound.add(binding.flowName); },
+        stop(flowName: string) { bound.delete(flowName); },
+      } as any);
+      for (const flow of flows) automation.registerFlow(flow.name, flow);
+      const row = (name: string) => automation.getFlowRuntimeStates().find((s) => s.name === name);
+      return { bound, row };
+    };
+    const SHAPES: Array<[string, () => any]> = [
+      ['CONCURRENT, an approval beside a subflow', () => fanOutToApprovalAndCall('arm_fan_out_subflow')],
+      ['CONCURRENT, an approval beside a map', () => fanOutToApprovalAndCall('arm_fan_out_map', 'map')],
+      ['CONCURRENT, two subflows', () => fanOutToTwoCalls('arm_fan_out_two_calls')],
+      ['SEQUENTIAL, a conditioned edge into the subflow before a conditioned sibling', () => callBeforeConditionedSibling('arm_sequential_conditioned')],
+      ['SEQUENTIAL, an isDefault edge into the subflow beside an unconditional sibling', () => defaultCallBesideUnconditional('arm_sequential_default')],
+    ];
+
+    it.each(SHAPES)('%s: registered, not armed, `suspending_subflow_on_branch`', (_shape, make) => {
+      const flow = triggered(make());
+      const { bound, row } = arming(PARKING_CHILD, WAITING_CHILD, flow);
+      expect(bound.has(flow.name)).toBe(false);
+      expect(row(flow.name)).toMatchObject({ enabled: true, bound: false, unboundCause: 'suspending_subflow_on_branch' });
+      expect(row(flow.name)?.reason).toContain("calls child flow 'branch_");
+    });
+
+    it.each(SHAPES)('CONTROL, %s, with no child registered: armed (the run-time door stays)', (_shape, make) => {
+      const flow = triggered(make());
+      const { bound, row } = arming(flow);
+      expect(bound.has(flow.name)).toBe(true);
+      expect(row(flow.name)?.unboundCause).toBeUndefined();
+    });
+
+    it.each(SHAPES)('CONTROL, %s, whose children run straight through: armed', (_shape, make) => {
+      const flow = triggered(make());
+      const through = (name: string) => ({
+        name, label: name, type: 'autolaunched',
+        nodes: [{ id: 'start', type: 'start', label: 'Start' }, { id: 'ok', type: 'end', label: 'Ok' }],
+        edges: [{ id: 't1', source: 'start', target: 'ok' }],
+      });
+      const { bound } = arming(through(PARKING_CHILD.name), through(WAITING_CHILD.name), flow);
+      expect(bound.has(flow.name)).toBe(true);
+    });
+  });
 });

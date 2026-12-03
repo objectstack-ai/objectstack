@@ -1672,6 +1672,7 @@ const de = {
     claimed: "Dieser Datensatz gehört jetzt Ihnen.",
     claimTaken: "Jemand anderes hat diesen Datensatz zuerst übernommen.",
     claimFailed: "Die Übernahme wurde nicht angenommen.",
+    claimUnavailable: "Dieser Datensatz wartet nicht mehr auf eine Übernahme.",
     cancel: "Abbrechen",
     cancelEdit: "Änderungen verwerfen",
     sectionMoreDetails: "Weitere Details",
@@ -2286,6 +2287,14 @@ const de = {
       noChatsYet: "Noch keine Chats",
       noChatsDescription: "Starten Sie eine neue Unterhaltung, um sie hier zu sehen.",
       noMatchingChats: "Keine passenden Chats.",
+      // objectstack#35081 — the drawer history: this app's chats by default, or all of them.
+      historyScope: {
+        label: "Chats anzeigen aus",
+        app: "Diese App",
+        all: "Alle",
+      },
+      noChatsInApp: "Noch keine Chats in dieser App",
+      noChatsInAppDescription: "Wechseln Sie zu „Alle“, um Chats aus anderen Apps zu sehen.",
       newConversation: "Neue Unterhaltung",
       // ui ADR-0057 Amendment A4 — the app's AI inquiry page: its static scope badge.
       askPage: {
@@ -4616,6 +4625,11 @@ const de = {
       queuedCancel: "Abbrechen",
       fileTooLarge: "Zu groß zum Anhängen (Limit {{limit}}): {{files}}",
       addAttachment: "Anhang hinzufügen",
+    },
+    // objectstack#39249 — under the user's own bubble: a file the turn did not send or read.
+    attachment: {
+      uploadFailed: "Nicht gesendet, der Upload ist fehlgeschlagen: {{files}}",
+      notRead: "Nicht gelesen: {{files}}",
     },
     answer: {
       showFull: 'Ganze Antwort anzeigen',

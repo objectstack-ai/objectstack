@@ -183,6 +183,21 @@ const ja = {
         refusedUnreadableLocal: "このランタイムは、すでにデータを持つフィールドへの変更の確認を求めていますが、応答に変更の一覧がないため、コンソールからこのインストールを確定できません。",
         undescribed: "コントロールプレーンが説明していない変更です。",
       },
+      // objectstack#39183 — the install-local door's two other confirmations (InstallConfirmFindings).
+      uniqueScope: {
+        heading: "一部の値はインストール全体で一意である必要があります",
+        intro: "これらの一意性ルールは、組織ごとではなく、このインストールのすべての組織にまたがって適用されます。プラットフォーム全体で一意であるべき場合にのみ確認してください。そうでない場合は、組織ごとに一意になるようパッケージを変更してください。",
+        refused: "このランタイムは、インストールの前に以下の一意性ルールの確認を求めています。内容を確認してから、もう一度確認してください。",
+        refusedUnreadable: "このランタイムはインストール全体に適用される一意性ルールの確認を求めていますが、応答にその一覧がないため、コンソールからこのインストールを確認できません。",
+        confirm: "ルールを確認してインストール",
+      },
+      accessUpgrade: {
+        heading: "この更新により、ここで行ったアクセス設定の対象範囲が変わります",
+        intro: "以下の各指摘を確認してください。確認すると、記載どおりの変更で更新がインストールされます。",
+        refused: "このランタイムは、更新の前に以下のアクセスに関する指摘の確認を求めています。内容を確認してから、もう一度確認してください。",
+        refusedUnreadable: "このランタイムはアクセス設定の対象範囲の変更の確認を求めていますが、応答にその一覧がないため、コンソールからこの更新を確認できません。",
+        confirm: "指摘を確認して更新",
+      },
       targetNamespace: {
         label: "ターゲット名前空間",
         placeholder: "例: crm_copy",
@@ -227,6 +242,7 @@ const ja = {
       installed: "{{name}} をインストールしました",
       installedBadge: "インストール済み",
       installing: "インストール中…",
+      confirmTitle: "{{name}} のインストールを確認",
     },
     // ADR-0025 PD4 §3.5/§3.11 — the pre-install consent panel
     // (PluginDisclosure.tsx). `runtime` is a CLOSED enum: spec

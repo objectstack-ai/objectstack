@@ -172,6 +172,17 @@ export interface ActionDef {
    */
   cancelText?: SpecActionInput['cancelText'];
   /**
+   * Notices the dialog the action opens before it runs draws above its
+   * description, each while its `visible` condition holds — a map from a
+   * snake_case notice name to `{ severity, title, body, visible }`, the spec
+   * field (`record:alert`'s vocabulary). Display copy only: the runner hands
+   * the notices, in declared order, with the record the dispatch runs against
+   * to the confirm dialog (`ConfirmationHandler` options) and the param dialog
+   * (`ParamCollectionHandler`'s `notices`); the dialog judges each condition
+   * and draws the ones that hold. See {@link ActionDialogNotices}.
+   */
+  notices?: SpecActionInput['notices'];
+  /**
    * Confirmation text — shows a confirm dialog before executing. The ONE
    * confirm spelling: `@objectstack/spec`'s action surface and the
    * TranslationBundle key (`{ns}.objects.{obj}._actions.{name}.confirmText`)
@@ -630,7 +641,32 @@ export type ConfirmationHandler = (message: string, options?: {
   cancelText?: string;
   /** The confirmed action destroys data: paint the confirm button destructive. */
   destructive?: boolean;
+  /** The action's declared `notices`, drawn above the message while each holds. */
+  notices?: ActionDialogNotices;
 }) => Promise<boolean>;
+
+/** One declared notice of an action (`ActionSchema.notices`), as authored. */
+export type ActionNoticeDef = NonNullable<SpecActionInput['notices']>[string];
+
+/** One notice, named, in the order the action declares it. */
+export type ActionDialogNotice = ActionNoticeDef & {
+  /** The snake_case notice name: its translation address and its key. */
+  name: string;
+};
+
+/**
+ * What the dialog an action opens before it runs needs to draw the action's
+ * `notices`: the notices in declared order, and the record the dispatch runs
+ * against (the row a row dispatch carries, else the runner context's record),
+ * which each notice's `visible` reads as `record`. The dialog judges the
+ * conditions against that record and its host predicate scope (`features`,
+ * the signed-in user), the scope the action's own `visible` reads, and draws
+ * the notices that hold. `record` is absent when the dispatch has none.
+ */
+export interface ActionDialogNotices {
+  notices: ActionDialogNotice[];
+  record?: Record<string, unknown>;
+}
 
 /**
  * Toast handler — consumers can wire to Sonner or any toast library.
@@ -773,6 +809,9 @@ export type NavigationHandler = (url: string, options?: {
  * (or names a scope the grammar does not know): the dialog then sends nothing,
  * because a read with a blank segment asks a different question than the one
  * declared.
+ *
+ * `notices` carries the action's declared `notices` and the dispatch's record
+ * (see {@link ActionDialogNotices}); absent when the action declares none.
  */
 export type ParamCollectionHandler = (
   params: ActionParamDef[],
@@ -780,6 +819,7 @@ export type ParamCollectionHandler = (
   interpolate?: (text: string) => string,
   run?: (values: Record<string, any>) => Promise<ActionResult>,
   interpolateRead?: PreflightReadFiller,
+  notices?: ActionDialogNotices,
 ) => Promise<Record<string, any> | null>;
 
 /**
@@ -1269,6 +1309,16 @@ function isUpdateOperationAction(action: ActionDef): boolean {
  * `params._rowRecord` — or `undefined` when it carries none. The record its
  * copy templates bind as `record` (see `ActionRunner.templateEvaluatorFor`).
  */
+/**
+ * Whether the action opens the param dialog before it runs: it declares a
+ * non-empty param list (`actionParams`, or `params` as an array), the test
+ * `execute` applies before it calls the `ParamCollectionHandler`.
+ */
+function opensParamDialog(action: ActionDef): boolean {
+  const defs: unknown = Array.isArray(action.actionParams) ? action.actionParams : action.params;
+  return Array.isArray(defs) && defs.length > 0;
+}
+
 function dispatchRow(action: ActionDef): Record<string, unknown> | undefined {
   const params = action.params;
   const row = params && typeof params === 'object' && !Array.isArray(params)
@@ -1852,6 +1902,7 @@ export class ActionRunner {
             this.dialogCopyFiller(action),
             run,
             this.preflightReadFiller(action),
+            this.dialogNotices(action),
           );
           if (lastRun) {
             const last = await lastRun;
@@ -2243,12 +2294,37 @@ export class ActionRunner {
     const label = action.label || undefined;
     const destructive = action.variant === 'danger';
     const cancelText = typeof action.cancelText === 'string' && action.cancelText ? action.cancelText : undefined;
-    if (label === undefined && !destructive && cancelText === undefined) return undefined;
+    // An action that also collects params draws its notices in the param
+    // dialog, its one notice host (spec `ActionSchema.notices`), not twice.
+    const notices = opensParamDialog(action) ? undefined : this.dialogNotices(action);
+    if (label === undefined && !destructive && cancelText === undefined && notices === undefined) return undefined;
     return {
       ...(label !== undefined ? { title: label, confirmText: label } : {}),
       ...(cancelText !== undefined ? { cancelText } : {}),
       ...(destructive ? { destructive } : {}),
+      ...(notices !== undefined ? { notices } : {}),
     };
+  }
+
+  /**
+   * The action's declared `notices` for the dialog it opens before it runs,
+   * or `undefined` when it declares none: each entry named, in declared order,
+   * beside the record the dispatch runs against (`dispatchRecord`), which a
+   * notice's `visible` reads as `record`. The runner judges no condition
+   * itself: `features` and the signed-in user live in the host's predicate
+   * scope, which only the dialog holds.
+   */
+  private dialogNotices(action: ActionDef): ActionDialogNotices | undefined {
+    const declared: unknown = action.notices;
+    if (!declared || typeof declared !== 'object' || Array.isArray(declared)) return undefined;
+    const notices: ActionDialogNotice[] = Object.entries(declared as Record<string, ActionNoticeDef>)
+      .filter(([, notice]) => notice != null && typeof notice === 'object')
+      .map(([name, notice]) => ({ ...notice, name }));
+    if (notices.length === 0) return undefined;
+    const record = this.dispatchRecord(action);
+    return record && typeof record === 'object' && !Array.isArray(record)
+      ? { notices, record: record as Record<string, unknown> }
+      : { notices };
   }
 
   /**

@@ -174,9 +174,12 @@ describe('findDatasetTermCandidates', () => {
 /**
  * [ADR-0149 D3, the amendment note of 2026-11-17: which members are near
  * enough to offer is the executor's rule] A phrase near no member by itself is
- * read a second time, by its head word: the last word before "by", "per"…
- * that is not a total word ("total", "sum", 合计…). A member near the head is
- * offered as a CANDIDATE for the phrase, never a hit.
+ * read a second time, without its total words ("total", "sum", 合计…), its
+ * joining words and what follows "by", "per"…. A measure near what remains is
+ * offered as a CANDIDATE for the phrase, never a hit. The rule's first form
+ * read the phrase by its last such word; the note of 2026-12-03, pinned in the
+ * suite nested at the end of this one, takes off those words only and tests
+ * what remains whole.
  *
  * The case is the order-to-cash scenario build
  * (`docs/qa/scenarios/builds/order_to_cash.json`, its three datasets copied
@@ -191,21 +194,22 @@ describe('findDatasetTermCandidates', () => {
  * - rule 1 unchanged: the phrase still matches nothing;
  * - the second reading never adds to the first: a phrase near a member by
  *   itself keeps exactly those members;
- * - total and joining words alone offer nothing, and a phrase whose head
- *   names nothing ("number of payments") still falls back;
- * - the head, not any word: a modifier ("billing orders") offers nothing of
- *   its own, a kind word ("booking count") stays the head, and what follows
- *   "by" is not the head;
+ * - total and joining words alone offer nothing, and a phrase that names
+ *   nothing without them ("number of payments") still falls back;
+ * - only those words are taken off: a phrase with a modifier ("billing
+ *   orders") or a kind word ("booking count") beside its noun is not read by
+ *   either word, and what follows "by" is not read;
  * - a phrase written without spaces (成交合计) loses its generic end word, and
  *   金额 / 合同金额 keep the first reading's answer;
  * - the per-term cap holds for the second reading;
- * - the second reading offers measures only: "balance due", whose head is
- *   near a dimension alone, has no candidate and falls back (rule 4);
+ * - the second reading offers measures only: "past due total", near a
+ *   dimension alone without its total word, has no candidate and falls back
+ *   (rule 4);
  * - the 2026-12-01 field take-out still tests the whole term: "hours total"
- *   is asked about a filtered measure its head found, "hours" is answered
- *   from the field.
+ *   is asked about a filtered measure the second reading found, "hours" is
+ *   answered from the field.
  */
-describe('[#38953] a phrase near nothing by itself is read by its head word', () => {
+describe('[#38953] a phrase near nothing by itself is read again without its total words', () => {
   const ADMIN = { userId: 'u_admin', tenantId: 'org_a' } as ExecutionContext;
 
   /** The scenario build's datasets, member by member (names, labels, synonyms, fields). */
@@ -314,18 +318,16 @@ describe('[#38953] a phrase near nothing by itself is read by its head word', ()
     expect(offered(['booking'])).toEqual(['booking → order_book.measures.booked_amount']);
   });
 
-  it('the head word, not any word: the last that is not a total word, before "by"', () => {
+  it('only total words, joining words and what follows "by" are taken off; any other word stays and is tested', () => {
     expect(offered(['total booking'])).toEqual(['total booking → order_book.measures.booked_amount']);
     expect(offered(['booking total by status'])).toEqual(['booking total by status → order_book.measures.booked_amount']);
-    // A modifier offers nothing of its own: "billing orders" is read as orders.
-    expect(offered(['billing orders'])).toEqual(['billing orders → order_book.measures.order_count']);
-    // A word saying what kind of number stays the head: a count, not the booked amount.
-    // (The measures "count" is inside, as the single word "count" is offered them.)
-    expect(offered(['booking count'])).toEqual(
-      offered(['count']).filter((c) => c.includes('.measures.')).map((c) => c.replace(/^count/, 'booking count')),
-    );
-    expect(offered(['booking count'])).toContain('booking count → order_book.measures.order_count');
-    expect(offered(['booking count'])).not.toContain('booking count → order_book.measures.booked_amount');
+    // [ADR-0149 D3, note of 2026-12-03] A modifier stays: "billing orders" is not read as "orders".
+    expect(offered(['billing orders'])).toEqual([]);
+    // A word saying what kind of number stays too: "booking count" is neither "count" nor "booking".
+    expect(offered(['booking count'])).toEqual([]);
+    // The controls: each word alone is still offered what it is near.
+    expect(offered(['orders'])).toEqual(['orders → order_book.measures.order_count']);
+    expect(offered(['count'])).toContain('count → order_book.measures.order_count');
   });
 
   it('the second reading never adds to the first: a phrase near a member by itself keeps exactly those', () => {
@@ -337,7 +339,7 @@ describe('[#38953] a phrase near nothing by itself is read by its head word', ()
     ]);
   });
 
-  it('total and joining words alone offer nothing, and a head that names nothing still falls back', async () => {
+  it('total and joining words alone offer nothing, and a phrase that names nothing without them still falls back', async () => {
     expect(offered(['number of payments', 'the total of all', 'total 合计', 'sum by status'])).toEqual([]);
     const out = await ask(['number of payments']);
     expect(out.nextStep!.decision).toBe('no_measure');
@@ -371,24 +373,26 @@ describe('[#38953] a phrase near nothing by itself is read by its head word', ()
     );
   });
 
-  it('the head reading offers measures only: a head near a dimension alone leaves the phrase with no candidate (rule 4)', async () => {
-    // "balance due": its head "due" is near only the dimension labelled "Days past due".
-    const out = await ask(['balance due']);
+  it('the second reading offers measures only: a phrase near a dimension alone has no candidate (rule 4)', async () => {
+    // "past due total": without its total word, "past due" is near only the dimension labelled "Days past due".
+    const out = await ask(['past due total']);
     expect(out.nextStep!.decision).toBe('no_measure');
-    expect(out.nextStep!.terms).toEqual(['balance due']);
+    expect(out.nextStep!.terms).toEqual(['past due total']);
     expect(out.candidates).toBeUndefined();
+    expect(offered(['past due total'])).toEqual([]);
+    // "balance due" loses no word, so it is read once, and it is near nothing.
     expect(offered(['balance due'])).toEqual([]);
-    // "order total" keeps the measure its head finds and loses only the dimension; its decision stays candidates_only.
+    // "order total" keeps the measure "order" finds and loses only the dimension; its decision stays candidates_only.
     expect(offered(['order total'])).toEqual(['order total → order_book.measures.order_count']);
     expect((await ask(['order total'])).nextStep!.decision).toBe('candidates_only');
     // The first reading keeps both kinds: a term near a dimension by itself still offers it.
     expect(offered(['past due'])).toEqual(['past due → receivables_aging.dimensions.aging_bucket']);
   });
 
-  it('a phrase whose head names the field a filtered measure aggregates is asked about, the bare word answered from the field', async () => {
+  it('a phrase that names the field a filtered measure aggregates only without its total word is asked about, the bare word answered from the field', async () => {
     // [ADR-0149 D3, note of 2026-12-01] "Named by the term" tests the WHOLE term:
     // "hours" is inside the field's label, "hours total" is not. So the phrase
-    // keeps the measure its head found and asks about it (before the second
+    // keeps the measure the second reading found and asks about it (before the second
     // reading it was no_measure with no candidate), while the bare word is
     // answered from the field and asks nothing.
     const billable = {
@@ -404,5 +408,121 @@ describe('[#38953] a phrase near nothing by itself is read by its head word', ()
     expect(word.nextStep!.decision).toBe('no_measure');
     expect(word.candidates).toBeUndefined();
     expect(word.nextStep!.note).toContain('field "hours"');
+  });
+
+  /**
+   * [ADR-0149 D3, amendment note of 2026-12-03; ruling record 7363768737] The
+   * second reading takes off total words, joining words and what follows
+   * "by", "per"…, and nothing else. A phrase that keeps another word beside
+   * its noun ("overdue balance", "sales orders", "paid claims") is tested
+   * with that word, so it is never read by its noun alone: it has no
+   * candidate and takes rule 4's labelled fallback. The first form of the
+   * rule read such a phrase by its last word, and a plain figure question
+   * ("sales orders by status", "overdue balance by owner") was answered with
+   * a question about a wider measure.
+   *
+   * The phrases are the ruling's, on the two committed scenario builds
+   * (`docs/qa/scenarios/builds/order_to_cash.json` above,
+   * `travel_expense.json` copied below member by member), pinned both ways:
+   * the phrases that lose their candidate, and the ones that keep it.
+   */
+  describe('[#39152] a phrase that keeps another word beside its noun has no second reading', () => {
+    const CLAIM_LINES = {
+      name: 'claim_lines', label: 'Claim lines', object: 'demotravel_claim_line',
+      measures: [{ name: 'line_amount', label: 'Line amount', aggregate: 'sum', field: 'amount', synonyms: ['line total', '明细金额'] }],
+      dimensions: [
+        { name: 'expense_type', label: 'Expense type', field: 'expense_type', synonyms: ['费用类型'] },
+        { name: 'department', label: 'Department', field: 'department', synonyms: ['部门'] },
+      ],
+    };
+    const REIMBURSEMENT = {
+      name: 'reimbursement', label: 'Reimbursement', object: 'demotravel_expense_claim',
+      measures: [
+        { name: 'claimed_amount', label: 'Claimed amount', aggregate: 'sum', field: 'total_amount', synonyms: ['expense claims', 'travel spend', '差旅花费', '报销金额'] },
+        { name: 'claim_count', label: 'Claim count', aggregate: 'count', synonyms: ['number of claims', '报销单数'] },
+      ],
+      dimensions: [{ name: 'claim_status', label: 'Claim status', field: 'status' }],
+    };
+    const TRIP_PLAN = {
+      name: 'trip_plan', label: 'Trip plan', object: 'demotravel_trip_request',
+      measures: [
+        { name: 'estimated_spend', label: 'Estimated spend', aggregate: 'sum', field: 'estimated_cost', synonyms: ['estimated cost', 'trip cost', 'travel spend', '差旅花费', '预计费用'] },
+        { name: 'trip_days', label: 'Trip days', aggregate: 'sum', field: 'days', synonyms: ['days on the road', '出差天数'] },
+      ],
+      dimensions: [{ name: 'trip_status', label: 'Trip status', field: 'status', synonyms: ['request status'] }],
+    };
+    const TRAVEL = [CLAIM_LINES, REIMBURSEMENT, TRIP_PLAN];
+
+    it('a qualified phrase or a compound record noun is offered nothing, on both builds', () => {
+      for (const phrase of [
+        'sales orders', 'confirmed orders', 'overdue balance', 'overdue invoices', 'total booking amount',
+        // What follows "by" is taken off, the qualifier before it is not.
+        'overdue balance by owner',
+      ]) {
+        expect(offered([phrase]), phrase).toEqual([]);
+      }
+      for (const phrase of ['hotel spend', 'paid claims', 'approved claims', 'hotel spend on paid claims']) {
+        expect(offered([phrase], TRAVEL), phrase).toEqual([]);
+      }
+    });
+
+    it('the noun alone, and the noun with only total, joining or "by" words, keeps its candidates', () => {
+      // The bare nouns of the phrases above still ask.
+      expect(offered(['orders'])).toEqual(['orders → order_book.measures.order_count']);
+      const balances = ['billing.measures.open_balance', 'receivables_aging.measures.outstanding_balance'];
+      expect(offered(['balance'])).toEqual(balances.map((m) => `balance → ${m}`));
+      expect(offered(['balance by owner'])).toEqual(balances.map((m) => `balance by owner → ${m}`));
+      const claims = ['reimbursement.measures.claimed_amount', 'reimbursement.measures.claim_count'];
+      expect(offered(['claims'], TRAVEL)).toEqual(claims.map((m) => `claims → ${m}`));
+      expect(offered(['total claims'], TRAVEL)).toEqual(claims.map((m) => `total claims → ${m}`));
+      // The near-miss questions of the two builds keep the measure they ask about.
+      expect(offered(['booking total'])).toEqual(['booking total → order_book.measures.booked_amount']);
+      expect(offered(['what is our booking total'])).toEqual(['what is our booking total → order_book.measures.booked_amount']);
+      expect(offered(['成交合计'])).toEqual(['成交合计 → order_book.measures.booked_amount']);
+      expect(offered(['order total'])).toEqual(['order total → order_book.measures.order_count']);
+      expect(offered(['claimed so far'], TRAVEL)).toEqual(['claimed so far → reimbursement.measures.claimed_amount']);
+    });
+
+    it('what remains is tested whole, in a spaced script as in an unspaced one', () => {
+      // An unspaced phrase was never read by its last word: 逾期余额 is not 余额, 销售订单 is not 订单.
+      expect(offered(['逾期余额', '销售订单'])).toEqual([]);
+      expect(offered(['住宿费'], TRAVEL)).toEqual([]);
+      // Both scripts lose the total word and keep the qualifier, which the measure's own words carry.
+      expect(offered(['未结发票合计'])).toEqual(['未结发票合计 → receivables_aging.measures.open_invoice_count']);
+      expect(offered(['open invoice total'])).toEqual(['open invoice total → receivables_aging.measures.open_invoice_count']);
+      // The same qualifier on a noun whose measure does not carry it finds nothing.
+      expect(offered(['open order total'])).toEqual([]);
+    });
+
+    it('at the door: ["sales orders", "status"] beside an Order count measure falls back and asks nothing', async () => {
+      const out = await ask(['sales orders', 'status']);
+      // "status" is near a dimension only; "sales orders" has no candidate, so no measure is offered.
+      expect(out.candidates).toEqual([{ term: 'status', dataset: 'order_book', member: 'dimensions.order_status' }]);
+      expect(out.nextStep!.decision).toBe('candidates_only');
+      expect(out.nextStep!.terms).toEqual(['status']);
+      for (const entry of out.datasets) expect(entry.matches).toEqual([]);
+      // The note sends "sales orders" to the object tools and names no measure to ask about.
+      expect(out.nextStep!.note).toContain('"sales orders"');
+      expect(out.nextStep!.note).toContain('aggregate_records');
+      expect(out.nextStep!.note).not.toContain('Order count');
+      // The control: the bare noun beside the same grouping is still asked about, with the measure named.
+      const bare = await ask(['orders', 'status']);
+      expect(bare.candidates).toContainEqual({ term: 'orders', dataset: 'order_book', member: 'measures.order_count' });
+      expect(bare.nextStep!.terms).toContain('orders');
+      expect(bare.nextStep!.note).toContain('Order count (dataset: Order book)');
+    });
+
+    it('at the door: "overdue balance" is answered from the records, and "balance" still asks between the two measures', async () => {
+      const phrase = await ask(['overdue balance']);
+      expect(phrase.nextStep!.decision).toBe('no_measure');
+      expect(phrase.nextStep!.terms).toEqual(['overdue balance']);
+      expect(phrase.candidates).toBeUndefined();
+      const word = await ask(['balance']);
+      expect(word.nextStep!.decision).toBe('candidates_only');
+      expect(word.candidates).toEqual([
+        { term: 'balance', dataset: 'billing', member: 'measures.open_balance' },
+        { term: 'balance', dataset: 'receivables_aging', member: 'measures.outstanding_balance' },
+      ]);
+    });
   });
 });

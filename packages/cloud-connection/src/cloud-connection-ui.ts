@@ -20,13 +20,13 @@ import type { Page } from '@objectstack/spec/ui';
  * on — the nav entry below, the connection record `GET /status` serves, and the
  * three doors that change the connection (`CloudConnectionPlugin`).
  *
- * It is `manage_platform_settings`, the Integrations group's own gate
- * (`requiredPermissions` on `group_integrations`, `SETUP_APP` in
+ * It is `manage_platform_settings`, the Integrations & Developer group's own
+ * gate (`requiredPermissions` on `group_integrations_dev`, `SETUP_APP` in
  * `@objectstack/platform-objects`), which the platform's capability registry
  * describes as the one for "platform-only Setup pages". One constant, read by
  * the entry and by the doors, so the two cannot drift apart. ⛔ Not
  * `setup.access`: that admits the organization administrator's default set,
- * which the Integrations group does not.
+ * which the Integrations & Developer group does not.
  *
  * The page itself declares nothing: a page carries no permission key
  * (`PageSchema`), so it is held at this line where its data is served — the
@@ -76,16 +76,20 @@ export const CloudConnectionSettingsPage: Page = {
 };
 
 /**
- * Setup-nav contribution: the Integrations group, after its other entries
- * (ruling 甲, #25097 — the connection is an optional integration of a
+ * Setup-nav contribution: the Integrations & Developer group
+ * (`group_integrations_dev`, named directly — #39058, epic #39050 ruling D1;
+ * ruling 甲, #25097 — the connection is an optional integration of a
  * self-hosted or local runtime, not an app).
  *
  * `priority` orders contributions within a group, lowest first. The group's
- * other contributors, read where they are declared: Webhooks / HTTP Deliveries
- * (`@objectstack/plugin-webhooks`) and Datasources
- * (`@objectstack/service-datasource`) at 100, Connector Credentials and
- * Connector Connections (`@objectstack/service-automation`) at 120 — so 200
- * sorts this entry last.
+ * other contributors, read where they are declared: API Keys and OAuth
+ * Applications (`@objectstack/platform-objects`) at 100, Datasources
+ * (`@objectstack/service-datasource`) at 105, Webhooks / HTTP Deliveries
+ * (`@objectstack/plugin-webhooks`) at 115, Connector Credentials and Connector
+ * Connections (`@objectstack/service-automation`) at 120, Slack
+ * (`@objectstack/service-messaging`) at 140, Public Forms
+ * (`@objectstack/platform-objects`) at 500 — so 110 sorts this entry right
+ * after Datasources, the order the epic's table lists.
  *
  * The group's own `requiredPermissions` (`manage_platform_settings`, on
  * `SETUP_APP` in `@objectstack/platform-objects`) applies to the entry, and
@@ -101,8 +105,8 @@ export const CloudConnectionSettingsPage: Page = {
 export const CLOUD_CONNECTION_NAV_CONTRIBUTIONS = [
     {
         app: 'setup',
-        group: 'group_integrations',
-        priority: 200,
+        group: 'group_integrations_dev',
+        priority: 110,
         items: [
             {
                 id: 'nav_cloud_connection',

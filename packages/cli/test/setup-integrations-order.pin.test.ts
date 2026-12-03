@@ -1,22 +1,25 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
-// The MERGED-ORDER pin for Setup → Integrations.
+// The MERGED-ORDER pin for Setup → Integrations & Developer.
 //
 // ---------------------------------------------------------------------------
 // What this pins
 // ---------------------------------------------------------------------------
 // `SETUP_APP` declares `group_integrations_dev` as an empty anchor (ADR-0029 D7),
-// answering for the retired `group_integrations` through `renamedFrom` (#39053);
-// every entry in it is contributed at runtime by the package that owns the
-// capability, and `SchemaRegistry.applyNavContributions` orders the
-// contributions by their `priority`, lowest first. Today that reads:
+// answering for the retired `group_integrations` through `renamedFrom` (#39053).
+// The platform contributes its own entries at the group's edges (API Keys and
+// OAuth Applications at 100, Public Forms at 500, `setup-nav.contributions.ts`);
+// every entry between them is contributed at runtime by the package that owns
+// the capability, and `SchemaRegistry.applyNavContributions` orders the
+// contributions by their `priority`, lowest first. Since #39058 placed each
+// contributor in the regrouped Setup, the capability entries read:
 //
-//   Webhooks / HTTP Deliveries   `@objectstack/plugin-webhooks`
 //   Datasources                  `@objectstack/service-datasource`
+//   Cloud Connection             `@objectstack/cloud-connection`
+//   Webhooks / HTTP Deliveries   `@objectstack/plugin-webhooks`
 //   Connector Credentials        `@objectstack/service-automation`
 //   Connector Connections        `@objectstack/service-automation` (same contribution)
 //   Slack                        `@objectstack/service-messaging` (with connector-slack composed)
-//   Cloud Connection             `@objectstack/cloud-connection`
 //
 // Each contributor states the group's other priorities in its own header so
 // that its number sorts where it means to — and nothing held those headers to
@@ -28,10 +31,17 @@
 // had moved, as long as nobody re-ran the arithmetic. What the file does state
 // is the ORDER of the ids, which is the user-visible fact under protection.
 //
-// The first two contributors share one priority, so the fold's stable sort
-// leaves their relative order to registration order, which belongs to the
-// composition root's plugin list and not to any priority. That tier is pinned
-// as a set; every tier boundary is pinned as an order.
+// Each contributor holds a priority of its own, so every tier boundary is
+// pinned as an order. Inside a tier (one contribution's items) the ids are
+// compared as a set, as before #39058, when two contributors shared one
+// priority and the fold's stable sort left them to registration order.
+//
+// The contributions are matched by the group they NAME, read as the served
+// anchor or one of its `renamedFrom` ids off `SETUP_APP`: `service-automation`
+// still names the retired `group_integrations` until its own one-line move
+// (#39058, after PR #39144), and this pin orders its entries either way. Whether
+// an id is retired is `checkNavContributionGroupRenames`' question, not this
+// file's.
 //
 // ---------------------------------------------------------------------------
 // Why it lives in `packages/cli/test/`
@@ -62,23 +72,27 @@ import { SLACK_SETUP_UI_BUNDLE } from '@objectstack/service-messaging';
 
 type AnyRec = Record<string, any>;
 
-const GROUP = 'group_integrations';
-// [#39053] The served anchor. `group_integrations` retired into it through
-// `renamedFrom`, together with `group_advanced`, so the served group holds the
-// entries of BOTH retired ids until each contributor names the new id. This pin
-// orders the ones contributed under `GROUP`, read in the served group.
+// [#39053] The served anchor, and the ids it answers for through `renamedFrom`.
 const SERVED_GROUP = 'group_integrations_dev';
+const ANCHOR = (SETUP_APP.navigation ?? []).find((item: AnyRec) => item?.id === SERVED_GROUP) as AnyRec | undefined;
+const GROUP_IDS: ReadonlySet<string> = new Set([SERVED_GROUP, ...((ANCHOR?.renamedFrom as string[] | undefined) ?? [])]);
+const PLATFORM = '@objectstack/platform-objects';
+
+/** A capability package's contribution into the served group (the platform's own edges excluded). */
+const isCapabilityEntry = ({ packageId, contribution }: { packageId: string; contribution: AnyRec }): boolean =>
+    packageId !== PLATFORM && GROUP_IDS.has(String(contribution.group));
 
 /**
  * The group, in the order an administrator reads it. Each inner array is one
  * priority tier; ids inside a tier are compared as a set (see the header).
  */
 const EXPECTED_TIERS: readonly (readonly string[])[] = [
-    ['nav_webhooks', 'nav_http_deliveries', 'nav_datasources'],
+    ['nav_datasources'],
+    ['nav_cloud_connection'],
+    ['nav_webhooks', 'nav_http_deliveries'],
     // One contribution carries both, in this order (ADR-0143 D5 added the second).
     ['nav_connector_credentials', 'nav_connector_connections'],
     ['nav_slack'],
-    ['nav_cloud_connection'],
 ];
 
 /**
@@ -110,17 +124,17 @@ async function setupContributions(): Promise<Array<{ packageId: string; contribu
     const sources: Array<[string, AnyRec[]]> = [
         ['@objectstack/plugin-webhooks', await manifestsRegisteredBy(new WebhookOutboxPlugin({ autoEnqueue: false }))],
         ['@objectstack/service-datasource', await manifestsRegisteredBy(new DatasourceAdminServicePlugin({}) as any)],
-        // Still read although it no longer contributes here: Connect an AI
-        // Assistant sits in `group_overview` (#30895), and the "nothing
+        // Still read although it does not contribute here: Connect an AI
+        // Assistant sits in `group_apps_ai` (#39058), and the "nothing
         // contributes into the group that this pin does not order" check below
-        // reds if it moves back.
+        // reds if it moves into this one.
         ['@objectstack/mcp', [CONNECT_AGENT_UI_BUNDLE as AnyRec]],
         ['@objectstack/service-automation', [CONNECTOR_CREDENTIALS_UI_BUNDLE as AnyRec]],
         ['@objectstack/service-messaging', [SLACK_SETUP_UI_BUNDLE as AnyRec]],
         ['@objectstack/cloud-connection', [CLOUD_CONNECTION_UI_BUNDLE as AnyRec]],
     ];
     const out: Array<{ packageId: string; contribution: AnyRec }> = SETUP_NAV_CONTRIBUTIONS.map((contribution) => ({
-        packageId: '@objectstack/platform-objects',
+        packageId: PLATFORM,
         contribution: contribution as AnyRec,
     }));
     for (const [packageId, manifests] of sources) {
@@ -140,21 +154,26 @@ function groupChildren(app: AnyRec | undefined, groupId: string): string[] {
 }
 
 describe('Setup → Integrations: the merged order follows each contributor\'s priority', () => {
-    it('serves the four contributors in priority order, read from the contributions themselves', async () => {
+    it('serves the five capability contributors in priority order, read from the contributions themselves', async () => {
         const contributions = await setupContributions();
 
         // `structuredClone`: `registerApp` writes the `_lock` envelope onto
         // what it is handed (ADR-0010 §3.7); the module constant stays clean.
         const registry = new SchemaRegistry({ multiTenant: false, collisionPolicy: 'error' });
         (registry as AnyRec).logLevel = 'silent';
-        registry.registerApp(structuredClone(SETUP_APP), '@objectstack/platform-objects');
+        registry.registerApp(structuredClone(SETUP_APP), PLATFORM);
         for (const { packageId, contribution } of contributions) {
             registry.registerAppNavContribution(contribution as any, packageId);
         }
 
+        // The anchor is read, not assumed: a missing anchor would leave no alias
+        // set, and a contributor still naming a retired id would drop out of both
+        // checks below instead of being ordered by them.
+        expect(ANCHOR, `SETUP_APP declares ${SERVED_GROUP}`).toBeDefined();
+
         const underGroup = new Set(
             contributions
-                .filter(({ contribution }) => contribution.group === GROUP)
+                .filter(isCapabilityEntry)
                 .flatMap(({ contribution }) => (contribution.items ?? []).map((item: AnyRec) => String(item.id))),
         );
         const merged = groupChildren(registry.getApp('setup'), SERVED_GROUP).filter((id) => underGroup.has(id));
@@ -172,8 +191,9 @@ describe('Setup → Integrations: the merged order follows each contributor\'s p
         // that carries it — and to that contribution's package, so a red names
         // who moved.
         const declared = new Map<string, { priority: number; packageId: string }>();
-        for (const { packageId, contribution } of contributions) {
-            if (contribution.group !== GROUP) continue;
+        for (const entry of contributions) {
+            if (!isCapabilityEntry(entry)) continue;
+            const { packageId, contribution } = entry;
             for (const item of contribution.items ?? []) {
                 declared.set(String(item.id), { priority: contribution.priority, packageId });
             }

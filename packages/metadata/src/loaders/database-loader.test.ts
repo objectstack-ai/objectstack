@@ -1938,7 +1938,7 @@ describe('[#31699 R5-A] the priming pass never writes back a row it read from th
       .sort((a, b) => String(a).localeCompare(String(b)));
   /** The real pass over `loaders`; the plugin's own file-system loader is kept only with a `rootDir`. */
   const bootPass = async (loaders: DatabaseLoader[], options: { rootDir?: string; packageId?: string } = {}) => {
-    const plugin = new MetadataPlugin({ ...options, watch: false, config: { bootstrap: 'eager' } });
+    const plugin = new MetadataPlugin({ ...options, watch: false, filesystemLoader: true, config: { bootstrap: 'eager' } });
     const manager = (plugin as any).manager as MetadataManager;
     const fileSystem = options.rootDir ? [...(manager as any).loaders.values()] : [];
     (manager as any).loaders.clear();
@@ -2142,7 +2142,7 @@ describe('[#32791] a stored package-less row the boot pass files under the host\
    * dropped (`keepCache`).
    */
   const bootPass = async (hostPackage?: string, inMemory: InMemory[] = [], passes = 1, keepCache = false) => {
-    const plugin = new MetadataPlugin({ ...(hostPackage ? { packageId: hostPackage } : {}), watch: false, config: { bootstrap: 'eager' } });
+    const plugin = new MetadataPlugin({ ...(hostPackage ? { packageId: hostPackage } : {}), watch: false, filesystemLoader: true, config: { bootstrap: 'eager' } });
     const m = (plugin as any).manager as MetadataManager;
     (m as any).loaders.clear();
     const loader = new DatabaseLoader({ driver });
@@ -2641,7 +2641,7 @@ describe('[#32791] a stored package-less row the boot pass files under the host\
    */
   it('action, the card\'s composition through a stored-row loader that declares `datasource:` under another name: the pass leaves the row unstamped, and the bare read answers it, then the written body', async () => {
     await seedRows([[ALPHA], [null]]);
-    const plugin = new MetadataPlugin({ packageId: HOST, watch: false, config: { bootstrap: 'eager' } });
+    const plugin = new MetadataPlugin({ packageId: HOST, watch: false, filesystemLoader: true, config: { bootstrap: 'eager' } });
     const m = (plugin as any).manager as MetadataManager;
     (m as any).loaders.clear();
     const loader = new DatabaseLoader({ driver });
@@ -2756,7 +2756,7 @@ describe('[#32458] an unbundled slotted type\'s rows bound by the column only', 
   };
   /** The real pass (`MetadataPlugin._loadFromFileSystem`) over one database loader. */
   const bootPass = async (packageId?: string) => {
-    const plugin = new MetadataPlugin({ ...(packageId ? { packageId } : {}), watch: false, config: { bootstrap: 'eager' } });
+    const plugin = new MetadataPlugin({ ...(packageId ? { packageId } : {}), watch: false, filesystemLoader: true, config: { bootstrap: 'eager' } });
     const m = (plugin as any).manager as MetadataManager;
     (m as any).loaders.clear();
     m.registerLoader(new DatabaseLoader({ driver }));
@@ -2957,7 +2957,7 @@ describe('[#32521] the boot priming pass primes every holder of a name', () => {
   };
   /** The real pass (`MetadataPlugin._loadFromFileSystem`) over one database loader, on a host that declares `hostPackage`. */
   const bootPass = async (hostPackage?: string, loaders: MetadataLoader[] = [new DatabaseLoader({ driver })]) => {
-    const plugin = new MetadataPlugin({ ...(hostPackage ? { packageId: hostPackage } : {}), watch: false, config: { bootstrap: 'eager' } });
+    const plugin = new MetadataPlugin({ ...(hostPackage ? { packageId: hostPackage } : {}), watch: false, filesystemLoader: true, config: { bootstrap: 'eager' } });
     const m = (plugin as any).manager as MetadataManager;
     (m as any).loaders.clear();
     for (const loader of loaders) m.registerLoader(loader);
@@ -3055,7 +3055,7 @@ describe('[#32521] the boot priming pass primes every holder of a name', () => {
     return join(rootDir, type, pattern.replace('**/*', 'helper'));
   };
   const bootOverFiles = async (rootDir: string, hostPackage: string) => {
-    const plugin = new MetadataPlugin({ rootDir, packageId: hostPackage, watch: false, config: { bootstrap: 'eager' } });
+    const plugin = new MetadataPlugin({ rootDir, packageId: hostPackage, watch: false, filesystemLoader: true, config: { bootstrap: 'eager' } });
     const m = (plugin as any).manager as MetadataManager;
     const fileSystem = [...(m as any).loaders.values()];
     (m as any).loaders.clear();
@@ -3319,7 +3319,7 @@ describe('[#32681] a package-less object-bound action row is keyed per (object, 
     return m;
   };
   const bootPass = async () => {
-    const plugin = new MetadataPlugin({ watch: false, config: { bootstrap: 'eager' } });
+    const plugin = new MetadataPlugin({ watch: false, filesystemLoader: true, config: { bootstrap: 'eager' } });
     const m = (plugin as any).manager as MetadataManager;
     (m as any).loaders.clear();
     m.registerLoader(new DatabaseLoader({ driver }));
@@ -3462,7 +3462,7 @@ describe('[#32986] unregisterPackage of the host package keeps the environment\'
     });
   /** The real pass over one database loader, on a host that declares `hostPackage`. */
   const bootPass = async (hostPackage?: string) => {
-    const plugin = new MetadataPlugin({ ...(hostPackage ? { packageId: hostPackage } : {}), watch: false, config: { bootstrap: 'eager' } });
+    const plugin = new MetadataPlugin({ ...(hostPackage ? { packageId: hostPackage } : {}), watch: false, filesystemLoader: true, config: { bootstrap: 'eager' } });
     const m = (plugin as any).manager as MetadataManager;
     (m as any).loaders.clear();
     m.registerLoader(new DatabaseLoader({ driver }));
@@ -3578,7 +3578,7 @@ describe('[#32985] unregisterPackage keeps the rows that name the package by the
     });
   const stamped = { _packageId: HOST, _provenance: 'package' };
   const bootPass = async () => {
-    const plugin = new MetadataPlugin({ packageId: HOST, watch: false, config: { bootstrap: 'eager' } });
+    const plugin = new MetadataPlugin({ packageId: HOST, watch: false, filesystemLoader: true, config: { bootstrap: 'eager' } });
     const m = (plugin as any).manager as MetadataManager;
     (m as any).loaders.clear();
     m.registerLoader(new DatabaseLoader({ driver }));
@@ -3721,7 +3721,7 @@ describe('[#33003] a write that rewrites an environment row the boot pass stampe
       source: 'database', package_id: null, metadata: JSON.stringify({ name, label: 'env', ...body }),
     });
   const bootPass = async () => {
-    const plugin = new MetadataPlugin({ packageId: HOST, watch: false, config: { bootstrap: 'eager' } });
+    const plugin = new MetadataPlugin({ packageId: HOST, watch: false, filesystemLoader: true, config: { bootstrap: 'eager' } });
     const m = (plugin as any).manager as MetadataManager;
     (m as any).loaders.clear();
     m.registerLoader(new DatabaseLoader({ driver }));
@@ -3836,7 +3836,7 @@ describe('[#33003] a write that rewrites an environment row the boot pass stampe
 
   it('CONTROL a stored row that now names the host in its own body, read again by the pass over the marked entry, is the host\'s: unregisterPackage(host) with `force` removes it', async () => {
     for (const [type, name, rowState] of ITEMS) await seed(type, name, rowState, {});
-    const plugin = new MetadataPlugin({ packageId: HOST, watch: false, config: { bootstrap: 'eager' } });
+    const plugin = new MetadataPlugin({ packageId: HOST, watch: false, filesystemLoader: true, config: { bootstrap: 'eager' } });
     const m = (plugin as any).manager as MetadataManager;
     (m as any).loaders.clear();
     m.registerLoader(new DatabaseLoader({ driver }));
@@ -3964,7 +3964,7 @@ describe('[#32680] the plural read takes a by-package name\'s bodies and package
     return m;
   };
   const bootPass = async (loader: MetadataLoader = new DatabaseLoader({ driver })) => {
-    const plugin = new MetadataPlugin({ watch: false, config: { bootstrap: 'eager' } });
+    const plugin = new MetadataPlugin({ watch: false, filesystemLoader: true, config: { bootstrap: 'eager' } });
     const m = (plugin as any).manager as MetadataManager;
     (m as any).loaders.clear();
     m.registerLoader(loader);
@@ -4114,7 +4114,7 @@ describe('[#32681] the plural read counts an action name\'s holders per (object,
     return m;
   };
   const bootPass = async () => {
-    const plugin = new MetadataPlugin({ watch: false, config: { bootstrap: 'eager' } });
+    const plugin = new MetadataPlugin({ watch: false, filesystemLoader: true, config: { bootstrap: 'eager' } });
     const m = (plugin as any).manager as MetadataManager;
     (m as any).loaders.clear();
     m.registerLoader(new DatabaseLoader({ driver }));
@@ -4687,7 +4687,7 @@ describe('[#37013] the mark has one place on an item, and every write and serve 
   it('a host that declares a package id: after a restart, the platform\'s withdrawal of a view takes the registry\'s copy too (BASE: get and list kept answering it)', async () => {
     const first = managerOver();
     await first.register('view', 'probe_view', { name: 'probe_view', label: 'platform' }, { notify: false, origin: 'platform' });
-    const plugin = new MetadataPlugin({ packageId: HOST, watch: false, config: { bootstrap: 'eager' } });
+    const plugin = new MetadataPlugin({ packageId: HOST, watch: false, filesystemLoader: true, config: { bootstrap: 'eager' } });
     const manager = (plugin as any).manager as MetadataManager;
     (manager as any).loaders.clear();
     manager.registerLoader(db());

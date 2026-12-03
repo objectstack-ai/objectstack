@@ -1,7 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
-// [ADR-0146 D7] The Security plugin's two Setup → People & Organization
-// entries: "Position Holders" and "Permission Set Assignment".
+// [ADR-0146 D7] The Security plugin's two Setup assignment entries: "Position
+// Holders" and "Permission Set Assignment". They sit in Access & Sharing
+// (`group_access_sharing`) since #39058 (epic #39050 row 2), named directly;
+// they sat in People & Organization before.
 //
 // The pages are console components the app shell registers under
 // `security:position-holders` and `security:permission-set-assignment`; Setup's
@@ -18,7 +20,7 @@
 // `setup.access` and the group anchor decide who sees them.
 
 import { describe, it, expect } from 'vitest';
-import { SchemaRegistry } from '@objectstack/objectql';
+import { SchemaRegistry, checkNavContributionGroupRenames } from '@objectstack/objectql';
 import { SETUP_APP, SETUP_NAV_CONTRIBUTIONS, SetupAppTranslations } from '@objectstack/platform-objects/apps';
 import { NavigationContributionSchema } from '@objectstack/spec/ui';
 import { SecurityPlugin } from './security-plugin.js';
@@ -95,12 +97,15 @@ async function renderedSetup(withSecurity: boolean): Promise<NavItem[]> {
 const groupChildren = (nav: NavItem[], group: string): NavItem[] =>
   nav.find((n) => n.id === group)?.children ?? [];
 
-describe('SecurityPlugin — Setup People & Organization assignment entries (ADR-0146 D7)', () => {
-  it('contributes both entries into group_people_org, naming the two component refs, and it parses', async () => {
+describe('SecurityPlugin — Setup assignment entries (ADR-0146 D7)', () => {
+  it('contributes both entries into group_access_sharing, naming the two component refs, and it parses', async () => {
     const manifest = await registeredManifest();
     const contributions = manifest.navigationContributions as Contribution[];
-    const peopleOrg = contributions.filter((c) => c.app === 'setup' && c.group === 'group_people_org');
+    const peopleOrg = contributions.filter((c) => c.app === 'setup' && c.group === 'group_access_sharing');
     expect(peopleOrg).toHaveLength(1);
+    // After Positions and Permissions (platform-objects, 100), before
+    // plugin-sharing's Sharing Rules (200).
+    expect(peopleOrg[0].priority).toBe(150);
     expect(peopleOrg[0].items).toEqual([
       expect.objectContaining(POSITION_HOLDERS),
       expect.objectContaining(PERMISSION_SET_ASSIGNMENT),
@@ -133,19 +138,22 @@ describe('SecurityPlugin — Setup People & Organization assignment entries (ADR
     }
   });
 
-  it('the rendered Setup nav serves both under People & Organization, beside the base entries', async () => {
+  it('the rendered Setup nav serves both under Access & Sharing, after Positions and Permissions', async () => {
     const nav = await renderedSetup(true);
-    // Served under `group_users_org`, which took the contribution's
-    // `group_people_org` over through `renamedFrom` (#39053).
-    const children = groupChildren(nav, 'group_users_org');
-    // Control: platform-objects' base entries fold into the same group.
-    expect(children.map((i) => i.id)).toContain('nav_users');
+    // Served under `group_access_sharing`, the group the contribution names (#39058).
+    const children = groupChildren(nav, 'group_access_sharing');
+    // Control: platform-objects' base entry folds into the same group, first.
+    expect(children.map((i) => i.id)).toEqual(['nav_access_directory', POSITION_HOLDERS.id, PERMISSION_SET_ASSIGNMENT.id]);
     expect(children.find((i) => i.id === POSITION_HOLDERS.id)).toMatchObject(POSITION_HOLDERS);
     expect(children.find((i) => i.id === PERMISSION_SET_ASSIGNMENT.id)).toMatchObject(PERMISSION_SET_ASSIGNMENT);
-    // The group anchor they land in is ungated, like Access Control's.
-    const anchor = nav.find((n) => n.id === 'group_users_org');
-    const accessControl = nav.find((n) => n.id === 'group_access_sharing');
-    expect(anchor?.requiredPermissions ?? []).toEqual(accessControl?.requiredPermissions ?? []);
+    // Neither is left in Users & Organization.
+    expect(groupChildren(nav, 'group_users_org').map((i) => i.id)).not.toContain(POSITION_HOLDERS.id);
+    // The group anchor they land in is ungated, like Users & Organization,
+    // where they sat: who sees them does not change.
+    const anchor = nav.find((n) => n.id === 'group_access_sharing');
+    const usersOrg = nav.find((n) => n.id === 'group_users_org');
+    expect(anchor?.requiredPermissions ?? []).toEqual([]);
+    expect(usersOrg?.requiredPermissions ?? []).toEqual([]);
     // Both entries open in exactly one place.
     const all = nav.flatMap((n) => n.children ?? []);
     expect(all.filter((i) => i.componentRef === POSITION_HOLDERS.componentRef)).toHaveLength(1);
@@ -170,18 +178,18 @@ describe('SecurityPlugin — Setup People & Organization assignment entries (ADR
 // plugin's manifest, not retyped. Served, not raw: a translation whose recorded
 // source digest no longer matches is served as the English source
 // (`withSourceFallback`), and that is what an administrator reads.
-describe('SecurityPlugin — People & Organization assignment entries are labelled in every Setup locale', () => {
-  it('each locale carrying the People & Organization group labels both entries; translated locales do not serve the English', async () => {
+describe('SecurityPlugin — Setup assignment entries are labelled in every Setup locale', () => {
+  it('each locale carrying the Access & Sharing group labels both entries; translated locales do not serve the English', async () => {
     const manifest = await registeredManifest();
     const ids = (manifest.navigationContributions as Contribution[])
-      .filter((c) => c.app === 'setup' && c.group === 'group_people_org')
+      .filter((c) => c.app === 'setup' && c.group === 'group_access_sharing')
       .flatMap((c) => c.items.map((i) => i.id!));
     expect(ids).toEqual([POSITION_HOLDERS.id, PERMISSION_SET_ASSIGNMENT.id]);
 
     const navOf = (locale: string) =>
       ((SetupAppTranslations as any)[locale]?.apps?.setup?.navigation ?? {}) as Record<string, { label?: string }>;
-    // The served group is `group_users_org` (#39053), so that is the key a locale labels.
-    const locales = Object.keys(SetupAppTranslations).filter((l) => navOf(l).group_users_org?.label);
+    // The served group is `group_access_sharing` (#39058), so that is the key a locale labels.
+    const locales = Object.keys(SetupAppTranslations).filter((l) => navOf(l).group_access_sharing?.label);
     // Control: every Setup locale carries the group, so the loop below judges something.
     expect(locales.sort()).toEqual(['ar', 'de', 'en', 'es-ES', 'fr', 'ja-JP', 'ko', 'pt-BR', 'ru', 'zh-CN', 'zh-Hant']);
 
@@ -195,5 +203,22 @@ describe('SecurityPlugin — People & Organization assignment entries are labell
         expect(nav[id]?.label, `${locale} ${id} serves the English source`).not.toBe(en[id]?.label);
       }
     }
+  });
+});
+
+// #39058 (epic #39050 ruling D1) — the contribution names a current Setup group
+// id, so a boot carrying this plugin draws no `nav_contribution_group_renamed`
+// warning.
+describe('#39058 — the assignment entries name their new Setup group', () => {
+  it('draws no retired-group-id diagnostic against SETUP_APP', async () => {
+    const manifest = await registeredManifest();
+    const contributions = (manifest.navigationContributions as Contribution[]).map((c) => ({ ...c, packageId: manifest.id }));
+    expect(contributions.length).toBeGreaterThan(0);
+    expect(checkNavContributionGroupRenames([SETUP_APP as any], contributions as any)).toEqual([]);
+    // Non-vacuity: the retired id these entries used to spell is reported.
+    expect(
+      checkNavContributionGroupRenames([SETUP_APP as any], [{ ...contributions[0], group: 'group_people_org' }] as any)
+        .map((d) => d.renamedTo),
+    ).toEqual(['group_users_org']);
   });
 });

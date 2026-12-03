@@ -34,6 +34,7 @@ import { useRecordTabsConfig } from './RecordTabsConfig.js';
 import { pruneUnregisteredRecordPageObjects, recordPageChildObjects } from './recordPageChildObjects.js';
 import { stripDiscussionNodes, hasExplicitAttachments, hasExplicitApprovals } from '../utils/pageSchemaIntrospect.js';
 import { ActionConfirmDialog, type ConfirmDialogState } from './ActionConfirmDialog.js';
+import { localizeDialogNotices } from './ActionDialogNotices.js';
 import { ActionParamDialog, type ParamDialogState } from './ActionParamDialog.js';
 import { resolveParamDialogCompanion } from './actionDialogCompanion.js';
 import { ActionResultDialog, type ResultDialogState } from './ActionResultDialog.js';
@@ -657,7 +658,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // The tenant default currency (ADR-0053) a `dynamic` currency diff reads,
   // the same `useLocalization().currency` the record page's cells read.
   const { currency: tenantCurrency } = useLocalization();
-  const { objectLabel, objectPluralLabel, viewLabel: _vLabel, sectionLabel, actionParamText, actionParamOptionLabel, actionDescription, actionSubmitText, actionCancelText, actionResultDialog, actionPreflight, fieldLabel, fieldOptionLabel } = useObjectLabel();
+  const { objectLabel, objectPluralLabel, viewLabel: _vLabel, sectionLabel, actionParamText, actionParamOptionLabel, actionDescription, actionSubmitText, actionCancelText, actionNoticeText, actionResultDialog, actionPreflight, fieldLabel, fieldOptionLabel } = useObjectLabel();
   // label + confirmText + successMessage through ONE call (objectui#4265) —
   // the three keys of an `_actions.<name>` bundle entry can no longer be
   // localized apart from one another on this surface.
@@ -1447,7 +1448,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // not read `overrideNotice` itself — it takes the envelope so the two
   // handlers on this seam cannot drift apart from each other, and so a reader
   // added here later has the key declared rather than reaching for a cast.
-  const paramCollectionHandler = useCallback((params: ActionParamDef[], action?: ConsoleActionDispatch, interpolate?: (text: string) => string, run?: Parameters<ParamCollectionHandler>[3], interpolateRead?: Parameters<ParamCollectionHandler>[4]) => {
+  const paramCollectionHandler = useCallback((params: ActionParamDef[], action?: ConsoleActionDispatch, interpolate?: (text: string) => string, run?: Parameters<ParamCollectionHandler>[3], interpolateRead?: Parameters<ParamCollectionHandler>[4], notices?: Parameters<ParamCollectionHandler>[5]) => {
     return new Promise<Record<string, any> | null>((resolve) => {
       // Related-list row actions retarget a CHILD object (e.g. sys_member rows
       // on an org record page) and stash the clicked row under
@@ -1490,6 +1491,13 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       // The dismiss button's label (`cancelText`), resolved the same way;
       // absent, the dialog says "Cancel".
       const cancelText = actionCancelText(objForI18n, action?.name, pickLocalized(action?.cancelText, language) || undefined);
+      // The action's declared notices, resolved as `useConsoleActionRuntime`
+      // resolves them (the shared `localizeDialogNotices`).
+      const localizedNotices = localizeDialogNotices(
+        notices,
+        (notice, attr, fallback) => actionNoticeText(objForI18n, action?.name, notice, attr, fallback),
+        language,
+      );
       setParamState({
         open: true,
         params: localized,
@@ -1512,6 +1520,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         description: interpolate && declaredDescription ? interpolate(declaredDescription) : declaredDescription,
         submitText,
         cancelText,
+        ...(localizedNotices ? { notices: localizedNotices } : {}),
         interpolate,
         resolve,
         // The runner's `run`, as `useConsoleActionRuntime` forwards it: a
@@ -1533,7 +1542,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         }),
       });
     });
-  }, [objectName, objectDef, objects, fieldLabel, fieldOptionLabel, actionParamText, actionParamOptionLabel, actionSubmitText, actionCancelText, actionPreflight, language]);
+  }, [objectName, objectDef, objects, fieldLabel, fieldOptionLabel, actionParamText, actionParamOptionLabel, actionSubmitText, actionCancelText, actionNoticeText, actionPreflight, language]);
 
   // Global undo/redo (Ctrl+Z), backed by the dataSource — the success toast's
   // "Undo" button (for `undoable` actions) restores the record's prior values.
@@ -2604,6 +2613,10 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         toast.success(t('detail.claimed', { defaultValue: 'You own this record now.' }));
       } else if (result.outcome === 'taken') {
         toast.error(t('detail.claimTaken', { defaultValue: 'Someone else claimed this record first.' }));
+      } else if (result.outcome === 'unavailable') {
+        // A 404 or 403 straight after a claim: the sentence names no claimant,
+        // since a 404 is also what a deleted record answers.
+        toast.error(t('detail.claimUnavailable', { defaultValue: 'This record is no longer waiting to be claimed.' }));
       } else {
         toast.error(
           extractWriteErrorMessage(result.error)

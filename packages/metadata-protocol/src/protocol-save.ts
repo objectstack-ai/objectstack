@@ -100,6 +100,8 @@ import { packageScopedRefusalOf } from './protocol-meta-item-reads.js';
 import { pairsOf } from '@objectstack/metadata-core';
 import { BatchRowHealError, canJudgeBatchObjects, isBatchObjectType, readActiveBatchRow, settleBatchObjectRows, undoBatchRowWrite, undoOutcomeForLog, type WrittenBatchRow } from './batch-object-registration.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
+// [cloud ADR-0118 D5] The app skill text cap's save-door read; the measure is the spec's.
+import { packageSkillTextCapRefusal } from './protocol-skill-text-cap.js';
 
 export class ProtocolSaveFacet {
     /**
@@ -1504,7 +1506,12 @@ export class ProtocolSaveFacet {
             // [#35157] …and a `capability` the same way: one name, one
             // holder, and never a platform capability's name — the same
             // predicate, judged against the same landing binding.
-            if (singularType === 'permission' || singularType === 'capability') {
+            // [cloud ADR-0118 D5] …and a `skill` the same landing binding is
+            // judged against: a save that would put the app (package) it lands
+            // in over the skill text cap is refused `422 INVALID_METADATA`,
+            // naming the app's total and the cap. See
+            // {@link packageSkillTextCapRefusal}.
+            if (singularType === 'permission' || singularType === 'capability' || singularType === 'skill') {
                 let landsIn: string | null = null;
                 if (typeof request.packageId === 'string' && request.packageId !== '') {
                     landsIn = request.packageId;
@@ -1517,11 +1524,16 @@ export class ProtocolSaveFacet {
                     }
                     landsIn = address.into;
                 }
-                permissionLandsIn = landsIn;
-                const nameCollision = await host.permissionSetNameCollisionRefusal(
-                    singularType, request.name, landsIn, 'save',
-                );
-                if (nameCollision) throw nameCollision;
+                if (singularType === 'skill') {
+                    const capRefusal = await packageSkillTextCapRefusal(host, request.item, request.name, landsIn, mode);
+                    if (capRefusal) throw capRefusal;
+                } else {
+                    permissionLandsIn = landsIn;
+                    const nameCollision = await host.permissionSetNameCollisionRefusal(
+                        singularType, request.name, landsIn, 'save',
+                    );
+                    if (nameCollision) throw nameCollision;
+                }
             }
             // [#21639] …and a view container whose save name, or any name its
             // expansion produces, is a name already served from elsewhere —

@@ -93,6 +93,7 @@ import { useRecordCrudVerdicts } from './hooks/useRecordCrudVerdicts';
 import { useRowApprovalLocks } from './hooks/useRowApprovalLocks';
 import { resolveLegacyRowActions } from './resolveLegacyRowActions';
 import { rankRowActionDefs } from './rowActionArrangement';
+import { useStagedActionLayout } from './stagedActionLayout';
 import { resolveBulkActions, resolvePromotedBulkParams, selectionBarActions } from './resolveBulkActions';
 import { useUndeclaredActionNamesWarning } from './undeclaredActionNames';
 import { partitionBulkRows } from './bulkEligibility';
@@ -1419,7 +1420,12 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // scope arrangement (`actionLayout.record`, as served) names first, in its
   // order, then the rest as before (`./rowActionArrangement`). Keyed on the
   // arm's content so an unchanged arm hands the menus the same defs.
-  const recordArmKey = JSON.stringify((objectSchema as any)?.actionLayout?.record ?? null);
+  // objectstack#36820 — an arrangement the host has staged for the object (the
+  // design mode's, before it is saved) replaces the served one whole, as the
+  // page header reads it (`./stagedActionLayout`).
+  const stagedActionLayout = useStagedActionLayout(objectName);
+  const recordArm = stagedActionLayout ? stagedActionLayout.record : (objectSchema as any)?.actionLayout?.record;
+  const recordArmKey = JSON.stringify(recordArm ?? null);
   const resolvedRowActionDefs = useMemo(() => rankRowActionDefs(foldedRowActionDefs, JSON.parse(recordArmKey)), [foldedRowActionDefs, recordArmKey]);
   // Honor the object's resolved CRUD affordance: the ADR-0103 lifecycle bucket
   // (`managedBy`), the `userActions.edit`/`delete` override — explicit `false`

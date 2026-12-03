@@ -834,6 +834,14 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.appNav.orderHint': 'Entries with a lower number come first in the menu; an entry without one counts as 0.',
   'engine.inspector.appNav.visibleHint': 'Shows this entry only to people for whom the condition is true. Leave it empty to show it to everyone.',
   'engine.inspector.appNav.visibleNotSaved': 'Not saved yet: the entry keeps its previous condition until this one has no errors.',
+  // objectstack#39147 — the nav editor's search keywords field (the entry's
+  // `keywords`); the spec's own message explains a refused list.
+  'engine.inspector.appNav.keywords': 'Search keywords',
+  'engine.inspector.appNav.keywordsHint': 'Other words people may type in search to find this entry, such as its old name after a rename.',
+  'engine.inspector.appNav.keywordsAdd': 'Add keyword',
+  'engine.inspector.appNav.keywordsItem': 'Word or phrase',
+  'engine.inspector.appNav.keywordsRemove': 'Remove keyword',
+  'engine.inspector.appNav.keywordsEmpty': 'No keywords',
   // Page block inspector
   'engine.inspector.pageBlock.kind': 'Block',
   'engine.inspector.pageBlock.close': 'Close block',
@@ -2861,6 +2869,8 @@ const STUDIO_EN: Record<string, string> = {
     'A save notice in this flow comes after a subflow that can pause, so this flow does not start. Move the save notice ahead of that step, or use a notify step.',
   'engine.studio.auto.unboundCause.suspending_subflow_in_region':
     'A subflow inside a loop, parallel branch or error handler calls a flow that can pause, so this flow does not start. Move that call onto the main path of the flow.',
+  'engine.studio.auto.unboundCause.suspending_subflow_on_branch':
+    'A subflow that calls a flow that can pause sits on a branch that runs beside another pausing step, or before other branches of the same step, so work would be lost when it pauses. This flow does not start. Chain those steps onto one branch, or make that branch the last one taken.',
   'engine.studio.auto.unboundCause.retried_callout_in_subflow':
     'This flow runs after a record is saved, and a subflow it calls retries a call to an outside service, so a save could wait through every retry. This flow does not start. In that subflow, send the request in the background or remove the retry.',
   'engine.studio.auto.unboundCause.missing_trigger':
@@ -4194,6 +4204,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.looseItems.bannerHint': 'Open a type to select its loose items and move them into a package.',
   'engine.looseItems.typeCount': '{type} ({count})',
   'engine.looseItems.unread': 'These types could not be counted: {types}',
+  'engine.skillTextCap.total': '{app} — ask skill text {total} / {cap}',
+  'engine.skillTextCap.over': 'Over the cap: os validate, the build and saving a skill that adds text refuse this app until it is back within the cap.',
   'engine.list.refresh': 'Refresh',
   'engine.list.search': 'Search name, label, description…',
   'engine.list.empty': 'No items yet.',

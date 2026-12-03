@@ -124,9 +124,12 @@ const CONTEXT = { target: 'contextWins', extraFromHost: 'present' };
  * `cancelText` (objectstack#28879) is the next, beside `submitText`: the
  * dismiss button of the same param dialog, and of the confirm dialog. Same
  * reading.
+ *
+ * `notices` (objectstack#39045) is the next, beside `cancelText`: the notices
+ * the same two dialogs draw above their description. Same reading.
  */
 const BUTTON_ORDER = [
-  'type', 'name', 'label', 'description', 'submitText', 'cancelText', 'target', 'openIn', 'endpoint', 'method',
+  'type', 'name', 'label', 'description', 'submitText', 'cancelText', 'notices', 'target', 'openIn', 'endpoint', 'method',
   'params',
   'bodyExtra', 'bodyShape', 'operation', 'confirmText', 'variant', 'successMessage', 'outcomeMessages', 'errorMessage',
   'refreshAfter', 'undoable', 'recordIdField', 'locations', 'toast', 'resultDialog', 'preflight', 'onSuccess', 'objectName',
@@ -138,7 +141,7 @@ const BUTTON_ORDER = [
  * `params` key used to, so the order is unchanged.
  */
 const ICON_ORDER = [
-  'type', 'name', 'label', 'description', 'submitText', 'cancelText', 'target', 'openIn', 'endpoint', 'method',
+  'type', 'name', 'label', 'description', 'submitText', 'cancelText', 'notices', 'target', 'openIn', 'endpoint', 'method',
   'params',
   'bodyExtra', 'bodyShape', 'operation', 'confirmText', 'variant', 'successMessage', 'outcomeMessages', 'errorMessage',
   'refreshAfter', 'locations', 'toast', 'resultDialog', 'preflight', 'onSuccess', 'objectName',

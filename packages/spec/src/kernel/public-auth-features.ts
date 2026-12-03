@@ -39,7 +39,10 @@ import type { z } from 'zod';
  *   every path in `gatedInputs` must resolve to an input whose `visible`
  *   carries the matching predicate as one of its `&&` conjuncts (a param path
  *   resolves to the FIRST param on that name or field), and every
- *   `features.*` reference in a `visible` predicate must be booked here.
+ *   `features.*` reference in a `visible` predicate must be booked here; the
+ *   same two directions for action notices: every path in `noticePaths` must
+ *   resolve to a declared notice whose `visible` reads the flag, and every
+ *   `features.*` read in a notice condition must be booked there.
  *
  * This module is deliberately **import-free** (type-only zod import aside) so
  * schema modules can depend on it file-directly without cycle risk, and it
@@ -58,6 +61,11 @@ import type { z } from 'zod';
  *   shell, e.g. the create-organization form) reads the flag straight off
  *   `/auth/config` (no spec metadata in between). Not `login`, whose readers
  *   are the sign-in pages, and not `crud`, which goes through spec predicates.
+ *
+ * The surface names where the flag is consumed as a capability. A flag on any
+ * surface may ALSO be read by an authored action notice's condition, booked in
+ * `noticePaths`: a notice is display only and gates nothing, so that read does
+ * not move the flag to `crud` (see `emailDelivery`).
  */
 export type PublicAuthFeatureSurface = 'crud' | 'login' | 'status' | 'shell';
 
@@ -102,6 +110,17 @@ export type PublicAuthFeatureEntry = {
   gatedInputs?: readonly string[];
   /** Required when `gatedInputs` is absent — why no spec input needs gating. */
   exempt?: { reason: string };
+  /**
+   * Action notices (`ActionSchema.notices`) whose `visible` condition reads
+   * this flag. Path grammar: `<object>.actions.<action>.notices.<name>`.
+   * A notice gates nothing (it is drawn or not in the dialog the action opens
+   * before it runs), so it is booked here rather than in `gatedInputs`, and a
+   * flag read by notices alone keeps its `exempt` reason. The platform-objects
+   * completeness guard resolves each path to a declared notice whose
+   * condition reads the flag, and asserts every `features.*` read in a notice
+   * condition is booked here. Independent of `gatedInputs` / `exempt`.
+   */
+  noticePaths?: readonly string[];
   /** Audit notes: login-surface consumption sites, known gaps, follow-ups. */
   notes?: string;
 };
@@ -337,13 +356,28 @@ export const PUBLIC_AUTH_FEATURES = {
     semantics: 'opt-in',
     exempt: {
       reason:
-        'Login-surface only: tells the forgot-password page whether a reset ' +
+        'Gates no input. Tells the forgot-password page whether a reset ' +
         'link can be emailed on this deployment, so its success screen does ' +
-        'not say a link was sent when no mail leaves. True only when the wired ' +
-        'email service reports itself configured; no email service and the ' +
-        'stock log transport keep it off. Describes the deployment, never an ' +
-        'address: the reset request answers known and unknown addresses alike.',
+        'not say a link was sent when no mail leaves. The invite dialogs\' ' +
+        'notice that no email will go out reads it in its condition ' +
+        '(noticePaths), which is display only. True only when the wired email service reports itself ' +
+        'configured; no email service and the stock log transport keep it ' +
+        'off. Describes the deployment, never an address: the reset request ' +
+        'answers known and unknown addresses alike.',
     },
+    // [#39045, ruling A] The invite actions warn before submit when no mail
+    // is delivered; their notice reads the flag negatively, guarded by `has()`.
+    noticePaths: [
+      'sys_user.actions.invite_user.notices.mail_not_delivered',
+      'sys_member.actions.invite_user.notices.mail_not_delivered',
+      'sys_invitation.actions.invite_user.notices.mail_not_delivered',
+      'sys_invitation.actions.resend_invitation.notices.mail_not_delivered',
+      'sys_organization.actions.invite_user.notices.mail_not_delivered',
+    ],
+    notes:
+      'Read straight off /auth/config by objectui\'s forgot-password page ' +
+      '(login surface), and by the invite actions\' notices in authored ' +
+      'metadata, judged in the action dialogs\' predicate scope.',
   },
   developerEditionCreate: {
     surface: 'shell',

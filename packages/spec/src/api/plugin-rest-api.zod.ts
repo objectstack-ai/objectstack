@@ -906,7 +906,7 @@ export const DEFAULT_METADATA_ROUTES: RestApiRouteRegistration = {
       public: false,
       summary: 'Get a metadata item as its three layers (code / overlay / effective)',
       description:
-        'Diagnostic projection powering Studio\'s "code default vs override vs effective" '
+        'Diagnostic projection powering App Studio\'s "code default vs override vs effective" '
         + 'comparison: the packaged baseline, the tenant customization row, and the merged '
         + 'result side by side. A DIFFERENT representation from `GET /:type/:name`, which '
         + 'answers only the merged value under `item` — hence its own path and its own '

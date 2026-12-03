@@ -416,6 +416,22 @@ export function useConsoleChatDock({
     writeSheetShownAt(location.key);
   }, [enabled, isMobile, expanded, storedExpanded, askPageActive, location.key, navigationType, closeBy]);
 
+  // objectstack#35081 — a history row started in another app: the console
+  // moves to that app first, and the thread opens there. The target is placed
+  // in the app it moves to, so that app shows it (`dockTargetFollowsApp`). The
+  // move is the drawer's own, asked for by picking the row, so the phone sheet
+  // stays open over the new page: the entry it was shown on is forgotten
+  // rather than read as a move away (objectstack#37556).
+  const openInApp = React.useCallback(
+    (packageId: string, next: ChatDockTarget) => {
+      setTarget({ ...next, app: ambientAppPackage(packageId) ?? null });
+      movedAwayRef.current = false;
+      writeSheetShownAt(null);
+      navigate(`/apps/${encodeURIComponent(packageId)}`);
+    },
+    [setTarget, navigate],
+  );
+
   // A designer surface can ask the assistant to open through the assistant bus
   // (e.g. an "Ask AI" button).
   const { openSeq } = useAssistant();
@@ -445,7 +461,7 @@ export function useConsoleChatDock({
     [enabled, expanded, fullWindow, entryToggle, open, openEntry, askPageActive],
   );
 
-  const thread = { target: shownTarget, onTargetChange: setTarget, handoff, onShownConversationChange };
+  const thread = { target: shownTarget, onTargetChange: setTarget, onOpenInApp: openInApp, handoff, onShownConversationChange };
   const rail =
     enabled && expanded && !isMobile ? (
       <ChatDockPanel

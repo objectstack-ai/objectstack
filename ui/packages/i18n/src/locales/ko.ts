@@ -1672,6 +1672,7 @@ const ko = {
     claimed: "이제 이 레코드의 담당자입니다.",
     claimTaken: "다른 사용자가 먼저 이 레코드를 담당했습니다.",
     claimFailed: "담당 요청이 수락되지 않았습니다.",
+    claimUnavailable: "이 레코드는 더 이상 담당 대기 중이 아닙니다.",
     cancel: "취소",
     cancelEdit: "변경 사항 취소",
     sectionMoreDetails: "추가 세부 정보",
@@ -2286,6 +2287,14 @@ const ko = {
       noChatsYet: "아직 채팅이 없습니다",
       noChatsDescription: "새 대화를 시작하면 여기에 표시됩니다.",
       noMatchingChats: "일치하는 채팅이 없습니다.",
+      // objectstack#35081 — the drawer history: this app's chats by default, or all of them.
+      historyScope: {
+        label: "표시할 채팅",
+        app: "이 앱",
+        all: "전체",
+      },
+      noChatsInApp: "이 앱에는 아직 채팅이 없습니다",
+      noChatsInAppDescription: "다른 앱의 채팅을 보려면 '전체'로 전환하세요.",
       newConversation: "새 대화",
       // ui ADR-0057 Amendment A4 — the app's AI inquiry page: its static scope badge.
       askPage: {
@@ -4615,6 +4624,11 @@ const ko = {
       queuedCancel: "취소",
       fileTooLarge: "파일이 너무 커서 첨부할 수 없습니다(최대 {{limit}}): {{files}}",
       addAttachment: "첨부 파일 추가",
+    },
+    // objectstack#39249 — under the user's own bubble: a file the turn did not send or read.
+    attachment: {
+      uploadFailed: "업로드에 실패하여 보내지 않았습니다: {{files}}",
+      notRead: "읽지 못했습니다: {{files}}",
     },
     answer: {
       showFull: '전체 답변 보기',

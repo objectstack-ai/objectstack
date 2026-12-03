@@ -141,13 +141,19 @@ import { COMMENT_RESOLVED_FIELD, isReplyRow } from './comment-resolution.js';
  * of that millisecond read again ordered by `id`, so the page and the cursor
  * agree on which of them were answered, at any precision the column keeps.
  *
- * ## What is not served here
+ * ## Where it is served
  *
- * A kernel with no `http.server` (a hosted tenant kernel) reaches the other
- * comment doors through the runtime dispatcher's `/comments` domain. That
- * domain does not claim this route, so this read is served by the
- * self-hosted mount only; `AuditPlugin` says so in its boot line on a kernel
- * with no HTTP server.
+ * On a self-hosted kernel, from the kernel's `http.server`
+ * ({@link registerCommentThreadsQueryRoute}). A kernel with no `http.server`
+ * (a hosted tenant kernel) reaches it, as it reaches the other comment doors,
+ * through the runtime dispatcher's `/comments` domain, which forwards the
+ * request unread to the `comments` service. That service's member
+ * (`comment-doors-member.ts`) runs the mount's own registration, and
+ * `registerCommentDoorsRoutes` (`comment-routes.ts`) calls this one, so this
+ * handler answers on both shapes. On the hosted shape the dispatcher's two preamble gates run first:
+ * a signed-in caller who is not a member of the request's environment is
+ * refused `403 PROJECT_MEMBERSHIP_REQUIRED` there, and a held sign-in is
+ * refused by the dispatcher's gate before step 1 runs.
  */
 
 /** The read's route. */

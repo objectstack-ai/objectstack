@@ -1014,10 +1014,11 @@ export class HttpDispatcher {
         // `POST /webhooks/redeliver`, forwarded to the `webhooks` slot's
         // `handleRedeliver`, resolved per request. See `./domains/webhooks.ts`.
         this.domainRegistry.register(createWebhooksRedeliverDomain(this.domainDeps));
-        // The three comment doors for a kernel with no `http.server` (#36469;
-        // ruling A on #22438): exactly their three method and path shapes,
-        // forwarded to the `comments` slot's `handleCommentDoor`, resolved per
-        // request. See `./domains/comments.ts`.
+        // The three comment doors and the comment threads read for a kernel
+        // with no `http.server` (#36469, #39134; ruling A on #22438): exactly
+        // their four method and path shapes, forwarded to the `comments`
+        // slot's `handleCommentDoor`, resolved per request. See
+        // `./domains/comments.ts`.
         this.domainRegistry.register(createCommentsDomain(this.domainDeps));
         // The personal-view delete door and the attachment removal and rename
         // doors for a kernel with no `http.server` (#36506; ruling A on

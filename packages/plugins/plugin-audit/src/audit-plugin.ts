@@ -420,7 +420,11 @@ export class AuditPlugin implements Plugin {
       // and after itself; a secret-valued key's carries only the digest.
       pages: [SysAuditLogDetailPage],
       // ADR-0029 D7 — contribute the one Audit Log entry into the Setup app's
-      // `group_diagnostics` slot. The plugin owns sys_audit_log (K2), so the
+      // `group_audit_data` slot, first (priority 100; platform-objects' Recycle
+      // Bin, Data Retention and File Storage follow at 200). The id is named
+      // directly (epic #39050 ruling D1, #39058): the retired
+      // `group_diagnostics` reaches the slot only through the anchor's
+      // `renamedFrom`, which warns. The plugin owns sys_audit_log (K2), so the
       // entry lives and dies with this plugin.
       //
       // The entry is gated on `view_all_audit_log`, the ledger's own read
@@ -448,7 +452,7 @@ export class AuditPlugin implements Plugin {
       navigationContributions: [
         {
           app: 'setup',
-          group: 'group_diagnostics',
+          group: 'group_audit_data',
           priority: 100,
           items: [
             { id: 'nav_audit_logs', type: 'component', label: 'Audit Log', componentRef: 'audit:log', icon: 'scroll-text', requiredPermissions: [LEDGER_AUDIT_CAPABILITY] },
@@ -544,7 +548,8 @@ export class AuditPlugin implements Plugin {
     // (`ICommentDoorsService.handleCommentDoor`): the runtime dispatcher's
     // `/comments` domain forwards to it on a kernel with no `http.server` (a
     // hosted tenant kernel), where `mountCommentDoors` has nothing to mount
-    // on. Same registration as the mount; nothing is read until a request.
+    // on. Same registration as the mount, the comment threads read included
+    // (#39134); nothing is read until a request.
     const commentDoors: ICommentDoorsService = {
       handleCommentDoor: createCommentDoorMember((http) => registerCommentDoors(http, ctx)),
     };
@@ -1162,14 +1167,13 @@ export class AuditPlugin implements Plugin {
    *    7063285032 and 7069889899), past the row floor and without a `delete`
    *    grant;
    *  - the comment threads read (`comment-threads-query.ts`): the threads on
-   *    the records a list filter selects, as the caller. It is mounted here
-   *    only: the dispatcher's `/comments` domain does not claim it, so a kernel
-   *    with no HTTP server does not serve it, and the line below says so.
+   *    the records a list filter selects, as the caller.
    *
    * Every service the doors read is read per request, so a provider that
    * registers after this hook is still seen. A kernel with no HTTP server (a
    * hosted tenant kernel) mounts nothing here: the `comments` slot serves the
-   * same doors to the dispatcher (#36469), and the line says so.
+   * same doors and the same threads read to the dispatcher (#36469, #39134),
+   * and the line says so.
    */
   private mountCommentDoors(ctx: PluginContext): void {
     const optional = <T>(name: string): T | undefined => {
@@ -1183,15 +1187,13 @@ export class AuditPlugin implements Plugin {
     const http = optional<IHttpServer>('http.server') ?? optional<IHttpServer>('http-server');
     if (!http) {
       // [#36469] The hosted shape: a tenant kernel owns no socket. The doors
-      // are not lost there: the `comments` slot (registered in `init()`) serves
-      // them to the runtime dispatcher's `/comments` domain, which the host's
-      // `createHonoApp` reaches.
+      // and the threads read (#39134) are not lost there: the `comments` slot
+      // (registered in `init()`) serves them to the runtime dispatcher's
+      // `/comments` domain, which the host's `createHonoApp` reaches.
       ctx.logger.info(
         `AuditPlugin: comment doors mounted on the 'comments' service for the dispatcher's /comments domain ` +
           `(no HTTP server on this kernel): DELETE ${COMMENT_REACTION_REMOVE_ROUTE}, PUT ${COMMENT_RESOLUTION_ROUTE} ` +
-          `and DELETE ${COMMENT_REMOVE_ROUTE}; the comment threads read POST ${COMMENT_THREADS_QUERY_ROUTE} is not ` +
-          `served on this kernel (the dispatcher's /comments domain does not claim it; it is mounted only on a kernel ` +
-          `with an HTTP server)`,
+          `and DELETE ${COMMENT_REMOVE_ROUTE}, and the comment threads read at POST ${COMMENT_THREADS_QUERY_ROUTE}`,
       );
       return;
     }
@@ -1236,9 +1238,8 @@ export class AuditPlugin implements Plugin {
  * on the kernel's `http.server` (`mountCommentDoors`) and the private table
  * behind the `comments` slot's `handleCommentDoor` (`comment-doors-member.ts`),
  * so the two cannot answer a request differently. `registerCommentDoorsRoutes`
- * also mounts the comment threads read; the member's table carries it too, but
- * the member matches only the three doors, so only the self-hosted mount
- * serves it.
+ * also mounts the comment threads read, and the member serves it as well
+ * (#39134), so both faces answer it alike.
  */
 function registerCommentDoors(http: IHttpServer, ctx: PluginContext): void {
   const optional = <T>(name: string): T | undefined => {

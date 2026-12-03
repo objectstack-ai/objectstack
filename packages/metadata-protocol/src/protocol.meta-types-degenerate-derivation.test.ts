@@ -280,10 +280,13 @@ describe('#17501 — /meta/types serves a real schema for `action`, and moves no
         // [#34374, action half] 54 → 55: `texts` (the sentences the action's
         // body writes into records, in the organization's language) joined
         // the accepted set, and the sample names it.
-        expect(Object.keys(properties).length + retiredTopLevelCount('action')).toBe(55);
+        // [#39182] 55 → 56: `notices` (the notices the action's confirm or
+        // param dialog draws, each while its condition holds) joined the
+        // accepted set, and the sample names it.
+        expect(Object.keys(properties).length + retiredTopLevelCount('action')).toBe(56);
         // A sample an author would actually address, and the one #17500's
         // repeater titles need a node to sit on.
-        for (const key of ['name', 'label', 'objectName', 'type', 'params', 'locations', 'outcomeMessages', 'requiresMembershipReach', 'disabledReason', 'pressed', 'submitText', 'cancelText', 'overrides', 'preflight', 'refusals', 'texts']) {
+        for (const key of ['name', 'label', 'objectName', 'type', 'params', 'locations', 'outcomeMessages', 'requiresMembershipReach', 'disabledReason', 'pressed', 'submitText', 'cancelText', 'overrides', 'preflight', 'refusals', 'texts', 'notices']) {
             expect(Object.keys(properties)).toContain(key);
         }
     });

@@ -142,6 +142,8 @@ import { formatChangedAt, useListChangedAt } from './listChangedAt.js';
 import { useListDraftMarks } from './listDraftMarks.js';
 import { ListChangedCell } from './ListChangedCell.js';
 import { StudioListHeader } from './StudioListHeader.js';
+// [cloud ADR-0118 D5] Each app's ask skill text against the cap, on the Skills list.
+import { SkillTextCapTotals } from './SkillTextCapTotals.js';
 import { STUDIO_MENU_TYPE_ICONS } from '../studio-design/StudioMenu.js';
 import {
   STUDIO_SOURCE_KEY,
@@ -1653,6 +1655,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
           />
         )}
         {packageAskDialog}
+        {type === 'skill' && <SkillTextCapTotals items={scopedItems.map((row) => row.item)} locale={locale} />}
         {/* Filter row */}
         {!studioList && (
         <div className="flex items-center gap-3 flex-wrap">

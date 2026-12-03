@@ -92,6 +92,7 @@ import { ACTION_TARGET_ALIASES } from './action-target-aliases';
 import { ON_SUCCESS_EXECUTORS, onSuccessBesideExecutorRefusal } from './action-on-success-executor';
 import { refuseDeclarativeUpdateContradictions, type DeclarativeUpdateSurface } from './action-declarative-update';
 import { CONFIRM_BESIDE_PARAMS_REFUSAL, declaresConfirmBesideParams } from './action-confirm-beside-params';
+import { NOTICES_WITHOUT_DIALOG_REFUSAL, actionNoticesSchema, declaresNoticesWithoutDialog } from './action-notices';
 import { navigationTargetRefusal } from './navigation-target';
 // [#31840] The same-origin read rule an action's `preflight` reads under — the
 // one a page element's `api` data source reads under too (`page.zod.ts`). An
@@ -763,7 +764,7 @@ const GLOBAL_NAV_RETIRED =
   + 'enforce-or-remove) — no running-app surface ever rendered it. The console command palette '
   + '(`⌘K`) builds its groups from nav items, objects, dashboards, pages, reports, recent items '
   + 'and record search; it reads no action metadata at all, so an action declaring this location '
-  + 'never reached a user. The only thing that DID draw it was the Studio designer, which '
+  + 'never reached a user. The only thing that DID draw it was the App Studio designer, which '
   + 'previewed a command-palette frame for a surface the product does not have — an authoring '
   + 'tool teaching authors to write dead metadata (ADR-0078). Place the action on a location a '
   + 'renderer serves (`list`, `record`, `record_page`, `record_row`, `record_related`, '
@@ -1430,6 +1431,11 @@ const actionObject = () => strictObject({
     // `alert-dialog` renderers, the `*Label` twin of `submitLabel` above. Not
     // reachable by distance from `cancelText`.
     cancelLabel: 'cancelText',
+    // [#39182] The record page banner's own word for the same thing
+    // (`record:alert`), and the dialog's other word for a caution, both for
+    // the notices the action's dialog draws. Neither is reachable by distance
+    // from `notices`.
+    alerts: 'notices', warnings: 'notices',
     // [#27946] The card's own second spelling (`active`) and the `*When`
     // predicate family's spelling of the pressed-state predicate.
     active: 'pressed', activeWhen: 'pressed', pressedWhen: 'pressed',
@@ -1973,6 +1979,16 @@ const actionObject = () => strictObject({
    * the contract is on {@link actionCancelText}.
    */
   cancelText: actionCancelText().optional().describe('Label of the dismiss button on the dialog the action opens before it runs — the confirm dialog of a param-less action that declares `confirmText`, or the param dialog of an action with a non-empty `params` — in place of the default "Cancel". Name what dismissing keeps where the action\'s own verb is "Cancel …" or "Close …" (e.g. "Keep invitation" beside "Cancel Invitation"). The default-language string, or an inline locale map; translated at `objects.OBJECT._actions.ACTION.cancelText` (`globalActions.ACTION.cancelText` for an object-less action). Only on an action that opens one of those dialogs: with neither `confirmText` nor a non-empty `params` no dialog opens, so it is refused. The dismiss twin of `submitText`, as on `object-form`. A blank label is refused.'),
+
+  /**
+   * [#39182] Notices the dialog the action opens before it runs draws above
+   * its description, each while its condition holds — the contract, the
+   * `record:alert` vocabulary and the translation address are on
+   * `action-notices.ts`. The condition is this file's
+   * {@link ActionConditionInputSchema}, the shape `visible` and `disabled`
+   * take, handed in so the three stay one source.
+   */
+  notices: actionNoticesSchema(ActionConditionInputSchema).optional().describe('Notices the dialog the action opens before it runs (the confirm dialog of a param-less action that declares `confirmText`, or the param dialog of an action with a non-empty `params`) draws above its description, each while its condition holds — keyed by a snake_case notice name, drawn in declared order. Each notice takes `record:alert`\'s vocabulary: `severity` (info / warning / error / success), `title` and `body` (plain text, a string or an inline locale map, at least one of the two; translated at `objects.OBJECT._actions.ACTION.notices.NAME.title` / `.body`, `globalActions.ACTION.notices.NAME.*` for an object-less action), and `visible`, a condition in the shape and scope of the action\'s own `visible`, without the dialog\'s typed values. Display only: the action runs and answers the same with or without a notice. Only on an action that opens one of those dialogs, else refused.'),
 
   /** Visual Style */
   variant: z.enum(['primary', 'secondary', 'danger', 'ghost', 'link']).optional().describe('Button visual variant for styling (primary = highlighted, danger = destructive, ghost = transparent)'),
@@ -3299,7 +3315,13 @@ export const ActionSchema = lazySchema(() => actionObject().refine((data) => {
     + 'never show. Declare the `confirmText` question or the `params` the dialog collects, or drop '
     + '`cancelText`.',
   path: ['cancelText'],
-}).superRefine((data, ctx) => {
+}).refine((data) => {
+  // [#39182] The same rule for the notices the dialog draws, whose host is
+  // either dialog, as `cancelText`'s is. The predicate and the refusal live
+  // beside the notice schema (`action-notices.ts`). Scoped by schema
+  // boundary like the rules above: `InlineActionSchema` does not pick the key.
+  return !declaresNoticesWithoutDialog(data);
+}, NOTICES_WITHOUT_DIALOG_REFUSAL).superRefine((data, ctx) => {
   // #9566/#9474 — `onSuccess` is scoped to the action types whose success
   // carries a result for `${result.*}` to read: `api` (the `target` call's
   // response body), `script` (the handler's return value) and `flow` (the

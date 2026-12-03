@@ -30,6 +30,13 @@
  * `requiresFeature` is lowered there, booked as `<object>.fieldGroups.<key>`,
  * and walked in both directions like an action.
  *
+ * An action notice's `visible` is the fourth site (#39045): a notice gates
+ * nothing, so a flag its condition reads is booked in the flag's
+ * `noticePaths`, not `gatedInputs`, and walked in both directions (every
+ * booked path is a declared notice reading the flag; every `features.*` read
+ * in a notice condition is booked). The invite actions' mail notice also pins
+ * its exact condition, since "reads the flag" alone would pass an inverted one.
+ *
  * Scope notes: objects that moved to capability plugins per ADR-0029 K2
  * (plugin-security / plugin-sharing / plugin-audit / service-realtime /
  * plugin-webhooks) are outside this package and this guard; none of them
@@ -51,7 +58,8 @@ import * as metadata from './metadata/index.js';
 import * as system from './system/index.js';
 
 type AnyParam = { name?: string; field?: string; visible?: { source?: string } };
-type AnyAction = { name?: string; visible?: { source?: string }; params?: AnyParam[] };
+type AnyNotice = { visible?: { source?: string } | boolean };
+type AnyAction = { name?: string; visible?: { source?: string }; params?: AnyParam[]; notices?: Record<string, AnyNotice> };
 type AnyGroup = { key?: string; visibleWhen?: { source?: string } };
 type AnyObject = { name?: string; actions?: AnyAction[]; fieldGroups?: AnyGroup[] };
 
@@ -211,6 +219,67 @@ describe('feature-gate completeness guard (#2874)', () => {
         carriesGateConjunct(visibleSource!, gate),
         `${path}: "${visibleSource}" must carry "${gate}" as one of its && conjuncts`,
       ).toBe(true);
+    });
+  });
+
+  // A notice (`ActionSchema.notices`) gates nothing, so a flag its condition
+  // reads is booked in the flag's `noticePaths`, not `gatedInputs`. Both
+  // directions, as for inputs: every booked path is a declared notice whose
+  // condition reads the flag, and every `features.*` read in a notice
+  // condition is booked.
+  describe('notices: noticePaths and notice conditions agree', () => {
+    const noticeSource = (path: string): string | undefined => {
+      const match = /^([a-z0-9_]+)\.actions\.([a-z0-9_]+)\.notices\.([a-z0-9_]+)$/.exec(path);
+      expect(match, `path grammar: ${path}`).not.toBeNull();
+      const [, objectName, actionName, noticeName] = match!;
+      const action = (objectsByName.get(objectName)?.actions ?? []).find((a) => a.name === actionName);
+      expect(action, `action exists: ${path}`).toBeDefined();
+      const notice = action!.notices?.[noticeName];
+      expect(notice, `notice exists: ${path}`).toBeDefined();
+      return typeof notice!.visible === 'object' ? notice!.visible.source : undefined;
+    };
+    const booked = flagEntries.flatMap(([flag, entry]) =>
+      ((entry as { noticePaths?: readonly string[] }).noticePaths ?? []).map((path): [string, string] => [path, flag]),
+    );
+    const read: Array<[string, string]> = [];
+    for (const [objectName, object] of objectsByName) {
+      for (const action of object.actions ?? []) {
+        for (const [noticeName, notice] of Object.entries(action.notices ?? {})) {
+          const source = typeof notice.visible === 'object' ? notice.visible.source : undefined;
+          // One row per (notice, flag): `has(features.x) && features.x != true` reads x twice.
+          const flags = new Set([...(source ?? '').matchAll(/features\.([A-Za-z0-9_]+)/g)].map((m) => m[1]));
+          for (const flag of flags) {
+            read.push([`${objectName}.actions.${action.name}.notices.${noticeName}`, flag]);
+          }
+        }
+      }
+    }
+
+    it('finds the booked notices and the notice reads (guards the walker itself)', () => {
+      expect(booked.length).toBeGreaterThan(0);
+      expect(read.length).toBeGreaterThan(0);
+    });
+
+    it.each(booked)('%s reads features.%s', (path, flag) => {
+      const source = noticeSource(path);
+      expect(source, `${path} has a visible condition`).toBeDefined();
+      expect(source!, `${path}: "${source}" reads features.${flag}`).toMatch(new RegExp(`features\\.${flag}\\b`));
+    });
+
+    // "Reads the flag" would pass an inverted condition or a dropped `has()`:
+    // the mail notice is drawn only while the host HAS the flag and it is not
+    // true (absent flag: not drawn, and not a fail-closed fault either).
+    it.each((PUBLIC_AUTH_FEATURES.emailDelivery as { noticePaths?: readonly string[] }).noticePaths ?? [])(
+      '%s is drawn exactly while the received emailDelivery flag is not true',
+      (path) => {
+        expect(noticeSource(path)).toBe('has(features.emailDelivery) && features.emailDelivery != true');
+      },
+    );
+
+    it.each(read)('%s reads registered flag %s and is booked in its noticePaths', (path, flag) => {
+      const entry = (PUBLIC_AUTH_FEATURES as Record<string, { noticePaths?: readonly string[] }>)[flag];
+      expect(entry, `features.${flag} is a registry flag`).toBeDefined();
+      expect(entry.noticePaths ?? [], `${path} is booked in ${flag}.noticePaths`).toContain(path);
     });
   });
 

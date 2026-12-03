@@ -573,11 +573,19 @@ describe('[ADR-0111 D3] SharingService.canDelete — the verb boundary', () => {
     ];
   });
 
-  it('system context, public objects, and owner-less objects all allow delete (matches canEdit)', async () => {
+  it('system context and owner-less objects allow delete (matches canEdit)', async () => {
     expect(await svc.canDelete('account', 'a1', { isSystem: true })).toBe(true);
-    expect(await svc.canDelete('task', 'anything', { userId: 'carol' })).toBe(true);
     engine._tables.note = [{ id: 'n1', body: 'x' }];
     expect(await svc.canDelete('note', 'n1', { userId: 'carol' })).toBe(true);
+  });
+
+  it('[ruling of record 7288570890] an owned public_read_write object: everyone edits, the owner deletes', async () => {
+    engine._tables.task = [{ id: 't1', name: 'Board', owner_id: 'alice' }];
+    expect(await svc.canEdit('task', 't1', { userId: 'carol' }), 'the OWD opens edit').toBe(true);
+    expect(await svc.canDelete('task', 't1', { userId: 'carol' }), 'but not delete').toBe(false);
+    expect(await svc.canDelete('task', 't1', { userId: 'alice' }), 'the owner deletes').toBe(true);
+    expect(await svc.checkDelete('task', 't1', { userId: 'carol' })).toBe('deny');
+    expect(await svc.checkEdit('task', 't1', { userId: 'carol' })).toBe('abstain');
   });
 
   it('the record owner may delete', async () => {
@@ -1939,8 +1947,12 @@ describe('[#6428] SharingService.checkEdit / checkDelete — allow / abstain / d
 
   it('abstain — a public object, and an object this engine has no schema for', async () => {
     expect(await svc.checkEdit('whiteboard', 'w1', { userId: 'bob' })).toBe('abstain');
-    expect(await svc.checkDelete('whiteboard', 'w1', { userId: 'bob' })).toBe('abstain');
     expect(await svc.checkEdit('ghost', 'g1', { userId: 'bob' })).toBe('abstain');
+    expect(await svc.checkDelete('ghost', 'g1', { userId: 'bob' })).toBe('abstain');
+  });
+
+  it('[ruling of record 7288570890] DELETE on an owned public_read_write object does not abstain: ownership answers it', async () => {
+    expect(await svc.checkDelete('whiteboard', 'w1', { userId: 'bob' })).toBe('deny');
   });
 
   it('the two bypass reasons split: a system context ALLOWS, a bypass-listed object ABSTAINS', async () => {
@@ -2077,7 +2089,10 @@ describe('[#6428] the boolean projection does not drift (compatibility clause)',
     { what: 'edit-share holder', object: 'account', id: 'a1', ctx: { userId: 'carol' }, edit: true, del: false },
     { what: 'no principal', object: 'account', id: 'a1', ctx: {}, edit: false, del: false },
     { what: 'system context', object: 'account', id: 'a1', ctx: { isSystem: true }, edit: true, del: true },
-    { what: 'public object', object: 'whiteboard', id: 'w1', ctx: { userId: 'bob' }, edit: true, del: true },
+    // [Ruling of record 7288570890] An owned `public_read_write` object opens
+    // edit, and its delete follows the owner: the one cell that moved.
+    { what: 'public object, not the owner', object: 'whiteboard', id: 'w1', ctx: { userId: 'bob' }, edit: true, del: false },
+    { what: 'public object, the owner', object: 'whiteboard', id: 'w1', ctx: { userId: 'alice' }, edit: true, del: true },
     { what: 'no owner column', object: 'note', id: 'n1', ctx: { userId: 'bob' }, edit: true, del: true },
     { what: 'unknown object', object: 'ghost', id: 'g1', ctx: { userId: 'bob' }, edit: true, del: true },
     { what: 'bypass-listed object', object: 'sys_user', id: 'u1', ctx: { userId: 'bob' }, edit: true, del: true },
@@ -2687,7 +2702,8 @@ describe('[#35934] checkEditMany / checkDeleteMany answer, per id, the verdict c
     // Open OWD: abstains on every row but the one sitting in the caller's queue.
     expect(letters(await svc.checkEditMany(V_OPEN, idsOf(V_OPEN), member))).toBe('- - - - - a - - - -');
     expect(await svc.checkEditMany(V_OPEN, idsOf(V_OPEN, ['own', 'queued_mine']), member)).toEqual(['abstain', 'allow']);
-    expect(await svc.checkDeleteMany(V_OPEN, idsOf(V_OPEN, ['queued_mine']), member)).toEqual(['abstain']);
+    // [Ruling of record 7288570890] Delete on it follows the owner; the queue basis never reaches delete.
+    expect(await svc.checkDeleteMany(V_OPEN, idsOf(V_OPEN, ['own', 'queued_mine']), member)).toEqual(['allow', 'deny']);
     // No owner field, no schema, a bypass-listed table: abstain throughout.
     expect(new Set(await svc.checkEditMany(V_MEMO, idsOf(V_MEMO), member))).toEqual(new Set(['abstain']));
     expect(new Set(await svc.checkEditMany(V_UNKNOWN, idsOf(V_UNKNOWN), member))).toEqual(new Set(['abstain']));

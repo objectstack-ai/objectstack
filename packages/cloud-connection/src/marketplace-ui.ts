@@ -29,9 +29,13 @@ export const MARKETPLACE_BROWSE_UI_BUNDLE = {
     description: 'Setup navigation for the public marketplace catalog (browse).',
     navigationContributions: [
         {
+            // [#39058] Apps & AI, named directly (epic #39050 ruling D1; the
+            // retired `group_apps` reaches it only through `renamedFrom`,
+            // which warns). 150: right after platform-objects' Installed Apps
+            // (100), the order the epic's table lists.
             app: 'setup',
-            group: 'group_apps',
-            priority: 100,
+            group: 'group_apps_ai',
+            priority: 150,
             items: [
                 { id: 'nav_marketplace_browse', type: 'url', label: 'Browse Marketplace', url: '/apps/setup/system/marketplace', icon: 'store' },
             ],

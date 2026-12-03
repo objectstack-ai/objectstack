@@ -40,6 +40,7 @@ import { fileURLToPath } from 'node:url';
 import * as formCore from '@object-ui/plugin-form/core';
 import * as viewCore from '@object-ui/plugin-view/core';
 import * as detailCore from '@object-ui/plugin-detail/core';
+import * as gridCore from '@object-ui/plugin-grid/core';
 // @ts-expect-error — plain-JS shared helper, intentionally untyped (`allowJs: false`)
 import { maskComments } from '../../../../scripts/js-comment-mask.mjs';
 
@@ -53,8 +54,9 @@ const ENTRIES = {
   '@object-ui/plugin-form': new Set(Object.keys(formCore)),
   '@object-ui/plugin-view': new Set(Object.keys(viewCore)),
   '@object-ui/plugin-detail': new Set(Object.keys(detailCore)),
-  // No `/core` subpath: listed so the eager-module pin below sees its entry.
-  '@object-ui/plugin-grid': new Set<string>(),
+  // objectstack#36820 — the design mode's staged-arrangement provider, which
+  // `ConsoleLayout` mounts around every page.
+  '@object-ui/plugin-grid': new Set(Object.keys(gridCore)),
 } as const;
 type Entry = keyof typeof ENTRIES;
 
@@ -119,12 +121,17 @@ describe('the form, view and detail helpers come from the /core subpaths (object
     for (const name of ['isRefusedFeedRead', 'relatedListEntryNames', 'seedRecordVerdict', 'relatedCountTargetsIn']) {
       expect(ENTRIES['@object-ui/plugin-detail'].has(name), name).toBe(true);
     }
+    for (const name of ['StagedActionLayoutProvider', 'useStagedActionLayout']) {
+      expect(ENTRIES['@object-ui/plugin-grid'].has(name), name).toBe(true);
+    }
     expect(FILES.length).toBeGreaterThan(500);
     // The scan must see the subpath imports it protects, or it is reading nothing.
     const coreImporters = FILES.filter((f) => /from\s*['"]@object-ui\/plugin-(form|view)\/core['"]/.test(readFileSync(f, 'utf8')));
     expect(coreImporters.length).toBeGreaterThanOrEqual(10);
     const detailCoreImporters = FILES.filter((f) => /from\s*['"]@object-ui\/plugin-detail\/core['"]/.test(readFileSync(f, 'utf8')));
     expect(detailCoreImporters.length).toBeGreaterThanOrEqual(9);
+    const gridCoreImporters = FILES.filter((f) => /from\s*['"]@object-ui\/plugin-grid\/core['"]/.test(readFileSync(f, 'utf8')));
+    expect(gridCoreImporters.length).toBeGreaterThanOrEqual(1);
   });
 
   it('no shell or console source imports a /core helper from a package entry', () => {
@@ -160,6 +167,10 @@ describe('the form, view and detail helpers come from the /core subpaths (object
       'packages/app-shell/src/views/lazyDetailSurfaces.tsx',
       'packages/app-shell/src/views/record-preview/RecordPreviewCard.tsx',
       'packages/app-shell/src/views/approval-decision/SubmittedRecord.tsx',
+      // objectstack#36820 — the shell's layout mounts the staged-arrangement
+      // bridge on every first load; the grid comes in only through `/core`.
+      'packages/app-shell/src/layout/ConsoleLayout.tsx',
+      'packages/app-shell/src/layout/DesignModeHeaderPins.tsx',
     ];
     const offenders: string[] = [];
     for (const r of EAGER) {

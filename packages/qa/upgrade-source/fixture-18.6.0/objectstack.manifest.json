@@ -1,0 +1,6 @@
+{
+  "$schema": "https://schemas.objectstack.dev/template-manifest.json",
+  "namespace": "crm18",
+  "displayName": "Crm18",
+  "readmePath": "README.md"
+}

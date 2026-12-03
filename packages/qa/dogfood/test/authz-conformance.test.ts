@@ -904,6 +904,11 @@ const HIGH_RISK = [
   // through a sibling execution surface (tool dispatch); proven e2e that a
   // member's MCP tools/call is RLS-scoped and anonymous is denied.
   'mcp-http-identity',
+  // #39134 — the comment threads read answers object data (the comments on,
+  // and the ids and display names of, the records of any object a list filter
+  // selects) through a sibling entry point on both faces; proven e2e on the
+  // real SecurityPlugin at the self-hosted mount and on the hosted dispatcher.
+  'comment-threads-read-session',
   // ADR-0138 D2 — the six door classes. Each SERVES object data, or a file's
   // bytes, to a caller with no session, so each owes the end-to-end proof
   // that it admits exactly its declared subject and refuses the rest.

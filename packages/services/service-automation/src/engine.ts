@@ -809,6 +809,13 @@ export class AutomationEngine implements IAutomationService {
      */
     private readonly subflowRegionDeclinedFlows = new Map<string, string>();
     /**
+     * [#38876] Flows {@link activateFlowTrigger} declined to arm because a
+     * top-level `subflow` / `map` node whose child can suspend sits on a branch
+     * that loses work when it parks, each with the reason `/_status` and the
+     * binding audit read; kept as {@link subflowRegionDeclinedFlows} is.
+     */
+    private readonly subflowBranchDeclinedFlows = new Map<string, string>();
+    /**
      * Flows {@link activateFlowTrigger} declined to arm because they run after
      * a record change and a `subflow` / `map` node of theirs reaches an inline
      * outbound call that is retried, each with the reason `/_status` and the
@@ -2706,6 +2713,7 @@ export class AutomationEngine implements IAutomationService {
             subflowDeclinedFlows: this.subflowDeclinedFlows,
             subflowNoticeDeclinedFlows: this.subflowNoticeDeclinedFlows,
             subflowRegionDeclinedFlows: this.subflowRegionDeclinedFlows,
+            subflowBranchDeclinedFlows: this.subflowBranchDeclinedFlows,
             subflowRetryDeclinedFlows: this.subflowRetryDeclinedFlows,
             triggers: this.triggers,
         };
@@ -3969,6 +3977,17 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
+     * [#38876] The arming gate's branch half: a top-level `subflow` / `map`
+     * whose child can suspend, on a fan-out or earlier branch that loses work
+     * when it parks. The body's docblock is the contract.
+     *
+     * @returns `true` when the flow is declined and must not be armed.
+     */
+    private declineOntoBranchSuspendingCall(flowName: string, triggerType: string): boolean {
+        return EnablementFacet.declineOntoBranchSuspendingCall.call(enablementHost.of(this), flowName, triggerType);
+    }
+
+    /**
      * The arming gate's subflow-retry half, asked by
      * {@link activateFlowTrigger} of an enabled flow it is about to arm: does
      * it run after a record change and reach, through a `subflow` / `map` node
@@ -4021,7 +4040,8 @@ export class AutomationEngine implements IAutomationService {
      * offered again, both through the one gate.
      *
      * [#28897] The region half reads the same children through the same
-     * calls, so the same callers are re-asked for it, the same way.
+     * calls, so the same callers are re-asked for it, the same way; so does
+     * the branch half (#38876).
      */
     private rejudgeSubflowCallers(subflow: string): void {
         // The body lives in ./subflow-guards.ts (#25222).
@@ -4030,6 +4050,7 @@ export class AutomationEngine implements IAutomationService {
             subflowDeclinedFlows: this.subflowDeclinedFlows,
             subflowNoticeDeclinedFlows: this.subflowNoticeDeclinedFlows,
             subflowRegionDeclinedFlows: this.subflowRegionDeclinedFlows,
+            subflowBranchDeclinedFlows: this.subflowBranchDeclinedFlows,
             subflowRetryDeclinedFlows: this.subflowRetryDeclinedFlows,
             flows: this.flows,
             subflowTargets: (...a) => this.subflowTargets(...a),
@@ -7532,6 +7553,7 @@ export class AutomationEngine implements IAutomationService {
             get connectorProviders() { return engine.connectorProviders; },
             get connectors() { return engine.connectors; },
             get credentialHandleProviders() { return engine.credentialHandleProviders; },
+            declineOntoBranchSuspendingCall: (...a) => engine.declineOntoBranchSuspendingCall(...a),
             declineOntoDisabledSubflows: (...a) => engine.declineOntoDisabledSubflows(...a),
             declineOntoRegionSuspendingCall: (...a) => engine.declineOntoRegionSuspendingCall(...a),
             declineOntoSubflowRetriedCallout: (...a) => engine.declineOntoSubflowRetriedCallout(...a),
@@ -7622,6 +7644,7 @@ export class AutomationEngine implements IAutomationService {
             get subflowDeclinedFlows() { return engine.subflowDeclinedFlows; },
             get subflowNoticeDeclinedFlows() { return engine.subflowNoticeDeclinedFlows; },
             get subflowRegionDeclinedFlows() { return engine.subflowRegionDeclinedFlows; },
+            get subflowBranchDeclinedFlows() { return engine.subflowBranchDeclinedFlows; },
             get subflowRetryDeclinedFlows() { return engine.subflowRetryDeclinedFlows; },
             get suspendedRuns() { return engine.suspendedRuns; },
         }));
@@ -7673,6 +7696,7 @@ export class AutomationEngine implements IAutomationService {
             get subflowDeclinedFlows() { return engine.subflowDeclinedFlows; },
             get subflowNoticeDeclinedFlows() { return engine.subflowNoticeDeclinedFlows; },
             get subflowRegionDeclinedFlows() { return engine.subflowRegionDeclinedFlows; },
+            get subflowBranchDeclinedFlows() { return engine.subflowBranchDeclinedFlows; },
             get subflowRetryDeclinedFlows() { return engine.subflowRetryDeclinedFlows; },
             unknownNodeTypes: (...a) => engine.unknownNodeTypes(...a),
             get userGrantsResolver() { return engine.userGrantsResolver; },
@@ -7716,6 +7740,7 @@ export class AutomationEngine implements IAutomationService {
             get subflowDeclinedFlows() { return engine.subflowDeclinedFlows; },
             get subflowNoticeDeclinedFlows() { return engine.subflowNoticeDeclinedFlows; },
             get subflowRegionDeclinedFlows() { return engine.subflowRegionDeclinedFlows; },
+            get subflowBranchDeclinedFlows() { return engine.subflowBranchDeclinedFlows; },
             get subflowRetryDeclinedFlows() { return engine.subflowRetryDeclinedFlows; },
             toggleFlowKey: (...a) => engine.toggleFlowKey(...a),
         }));

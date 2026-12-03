@@ -1502,7 +1502,9 @@ export function registerAuthzMiddleware(
     //   allow   → the declared authority REPLACES the floor (it has a positive
     //             basis: ownership at DEPTH, an `edit` share, or the bypass).
     //   abstain → record sharing does not enforce on this row at all (public
-    //             object, no owner field, platform internal). The floor is the
+    //             object, no owner field, platform internal; for delete an
+    //             owned `public_read_write` object is not public, ruling of
+    //             record 7288570890). The floor is the
     //             ONLY row-level write gate such objects have, so it STAYS —
     //             #5492's E2 experiment measured what collapsing this into
     //             "permitted" costs: a member's cross-creator UPDATE on an

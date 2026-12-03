@@ -43,7 +43,7 @@ Register a new package in the Control Plane
 | **manifestId** | `string` | ✅ | Globally unique reverse-domain package identifier (e.g. com.acme.crm) |
 | **namespace** | `string` | optional | Metadata namespace claimed by the package (mirrors manifest.namespace; e.g. "crm" → object names "crm_account") |
 | **ownerOrgId** | `string` | ✅ | Owner organization ID |
-| **displayName** | `string` | ✅ | Display name shown in Studio and Marketplace |
+| **displayName** | `string` | ✅ | Display name shown in App Studio and Marketplace |
 | **description** | `string` | optional | Short package description |
 | **visibility** | `Enum<'private' \| 'org' \| 'marketplace'>` | optional | Package visibility: private = owner org only; org = all envs in owner org; marketplace = public registry |
 | **category** | `never` | optional | [REMOVED] `CreatePackageRequest.category` was removed in @objectstack/spec 18 (ADR-0087) — one category had to say both who a package is for and what it is, and the platform and the cloud catalog spelled it from lists that disagreed. Delete the key. Declare `businessFunctions` (1-3 business functions, the primary one first), optionally `industries` (up to 3; absent means cross-industry) and `solutionType` (`app`, `template` or `connector`; absent means `app`). `LEGACY_CATEGORY_MAPPING` in @objectstack/spec/marketplace gives the facets for every old category value. |
@@ -85,7 +85,7 @@ Per-locale overrides for a package listing
 | **manifestId** | `string` | ✅ | Globally unique reverse-domain package identifier (e.g. com.acme.crm) |
 | **namespace** | `string` | optional | Metadata namespace claimed by the package (mirrors manifest.namespace; e.g. "crm" → object names "crm_account") |
 | **ownerOrgId** | `string` | ✅ | Organization ID of the package owner/publisher |
-| **displayName** | `string` | ✅ | Display name shown in Studio and Marketplace |
+| **displayName** | `string` | ✅ | Display name shown in App Studio and Marketplace |
 | **description** | `string` | optional | Short package description |
 | **readme** | `string` | optional | Long-form package documentation (markdown) |
 | **visibility** | `Enum<'private' \| 'org' \| 'marketplace'>` | optional (default: `"org"`) | Package visibility: private = owner org only; org = all envs in owner org; marketplace = public registry |
@@ -190,7 +190,7 @@ Update mutable package metadata
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **displayName** | `string` | optional | Display name shown in Studio and Marketplace |
+| **displayName** | `string` | optional | Display name shown in App Studio and Marketplace |
 | **description** | `string` | optional | Short package description |
 | **readme** | `string` | optional | Long-form package documentation (markdown) |
 | **visibility** | `Enum<'private' \| 'org' \| 'marketplace'>` | optional | Package visibility: private = owner org only; org = all envs in owner org; marketplace = public registry |

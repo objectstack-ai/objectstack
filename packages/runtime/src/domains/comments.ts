@@ -1,7 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * `/comments` domain — the three comment doors, reached through the dispatcher
+ * `/comments` domain — the three comment doors and the comment threads read,
+ * reached through the dispatcher
  * (ADR-0076 D11 step ③'s shape: the dispatcher owns registration, and one
  * route bridges to one service slot; `/webhooks/redeliver` is the precedent
  * this mirrors).
@@ -28,18 +29,27 @@
  * member's `Response` as it is. The self-hosted mount is untouched and is not
  * a caller.
  *
- * ## Exactly three shapes are claimed
+ * [#39134] The comment threads read, `POST /comments/threads/query` (the
+ * threads on the records a list filter selects, read as the caller: the list
+ * page's comment panel), is the fourth shape. plugin-audit mounts it beside
+ * the doors on a self-hosted kernel, and the same member serves it here, so a
+ * hosted kernel answers it with the same caller rule, strict body and
+ * refusals. Before, this domain did not claim it and a hosted kernel answered
+ * the dispatcher's miss.
  *
- * The registry claims `/comments` and everything under it for `PUT` and
- * `DELETE`; the handler then claims only the three method and path shapes
- * ({@link matchCommentDoorPath}) and answers every other one with the
+ * ## Exactly four shapes are claimed
+ *
+ * The registry claims `/comments` and everything under it for `PUT`,
+ * `DELETE` and `POST`; the handler then claims only the four method and path
+ * shapes ({@link matchCommentDoorPath}) and answers every other one with the
  * dispatcher's ordinary miss (`404 ROUTE_NOT_FOUND`), exactly what it answered
- * before this domain existed; the member never runs for one. `GET`, `POST`
- * and `PATCH` are never claimed.
+ * before this domain existed; the member never runs for one. `GET` and
+ * `PATCH` are never claimed.
  *
  * ## The request is forwarded, never read
  *
- * The resolution door reads `{ "resolved": boolean }` from the JSON body. This
+ * The resolution door reads `{ "resolved": boolean }` from the JSON body, and
+ * the threads read its query body (and refuses any query parameter). This
  * domain reads neither the body nor the parsed `body` the transport hands
  * `dispatch()`: the member owns the read, and the request it receives is the
  * transport's own (`context.request`). A body the transport had already
@@ -82,13 +92,17 @@ import { catalogNotImplemented, readDoorSlot } from './own-door-bridge.js';
 export const COMMENTS_DOMAIN_PREFIX = '/comments';
 
 /** The methods the registry claims for the prefix; the handler narrows further. */
-export const COMMENTS_DOMAIN_METHODS = ['PUT', 'DELETE'] as const;
+export const COMMENTS_DOMAIN_METHODS = ['PUT', 'DELETE', 'POST'] as const;
 
-/** The three door shapes, as dispatcher paths (API prefix stripped), in the mount's order. */
+/**
+ * The four shapes (the three doors, then the comment threads read), as
+ * dispatcher paths (API prefix stripped), in the mount's order.
+ */
 export const COMMENT_DOOR_PATHS = [
     { method: 'DELETE', pattern: '/comments/reactions/:id' },
     { method: 'PUT', pattern: '/comments/:id/resolution' },
     { method: 'DELETE', pattern: '/comments/:id' },
+    { method: 'POST', pattern: '/comments/threads/query' },
 ] as const;
 
 /** The wire prefix the doors are mounted under by plugin-audit (its routes are fixed at `/api/v1`). */
@@ -98,7 +112,7 @@ const DOOR_WIRE_PREFIX = '/api/v1';
 const COMMENTS_SLOT = 'comments';
 
 /**
- * Is `method path` one of the three comment doors? `path` is the dispatcher's
+ * Is `method path` one of the four comment shapes? `path` is the dispatcher's
  * clean path; each `:id` matches one non-empty segment.
  */
 export function matchCommentDoorPath(method: string, path: string): boolean {
@@ -152,7 +166,7 @@ export async function handleCommentsRequest(
     req: DomainRequest,
     context: HttpProtocolContext,
 ): Promise<HttpDispatcherResult> {
-    // Not one of the three doors: the dispatcher's ordinary miss, the answer
+    // Not one of the four shapes: the dispatcher's ordinary miss, the answer
     // the path got before this domain existed.
     if (!matchCommentDoorPath(req.method, req.path)) return { handled: true, response: deps.routeNotFound(req.path) };
 

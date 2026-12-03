@@ -716,6 +716,14 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.inspector.appNav.orderHint': '数字越小，在菜单中越靠前；未填写的按 0 计。',
   'engine.inspector.appNav.visibleHint': '仅对条件为真的人显示此导航项。留空则对所有人显示。',
   'engine.inspector.appNav.visibleNotSaved': '尚未保存：在这条条件没有错误之前，导航项保留原来的条件。',
+  // objectstack#39147 — the nav editor's search keywords field (the entry's
+  // `keywords`); the spec's own message explains a refused list.
+  'engine.inspector.appNav.keywords': '搜索关键词',
+  'engine.inspector.appNav.keywordsHint': '用户在搜索中输入这些词也能找到此导航项，例如改名前的旧名称。',
+  'engine.inspector.appNav.keywordsAdd': '添加关键词',
+  'engine.inspector.appNav.keywordsItem': '词或短语',
+  'engine.inspector.appNav.keywordsRemove': '移除关键词',
+  'engine.inspector.appNav.keywordsEmpty': '暂无关键词',
   // Page block inspector
   'engine.inspector.pageBlock.kind': '区块',
   'engine.inspector.pageBlock.close': '关闭区块',
@@ -2562,6 +2570,8 @@ const STUDIO_ZH: Record<string, string> = {
     '该流程中的保存提示位于一个可能暂停的子流程之后，所以该流程不会启动。把保存提示移到那一步之前，或改用通知步骤。',
   'engine.studio.auto.unboundCause.suspending_subflow_in_region':
     '循环、并行分支或异常处理里的子流程调用了一个可能暂停的流程，所以该流程不会启动。把这个调用移到流程的主路径上。',
+  'engine.studio.auto.unboundCause.suspending_subflow_on_branch':
+    '一个调用了可能暂停的流程的子流程，位于与另一个暂停步骤并行的分支上，或位于同一步骤其他分支之前，暂停时会丢失后面的工作，所以该流程不会启动。把这些步骤串到同一条分支上，或让这条分支最后执行。',
   'engine.studio.auto.unboundCause.retried_callout_in_subflow':
     '该流程在记录保存后运行，而它调用的子流程会重试对外部服务的调用，保存可能要等完所有重试，所以该流程不会启动。在那个子流程里改为后台发送请求，或去掉重试。',
   'engine.studio.auto.unboundCause.missing_trigger':
@@ -3720,6 +3730,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.looseItems.bannerHint': '打开一种类型，勾选它的散落项，再移入软件包。',
   'engine.looseItems.typeCount': '{type}（{count}）',
   'engine.looseItems.unread': '以下类型没能计数：{types}',
+  'engine.skillTextCap.total': '{app} — 问数技能合计 {total} / {cap} 字',
+  'engine.skillTextCap.over': '超过上限：在降回上限之内前，os validate、构建和会增加文字的技能保存都会拒绝这个应用。',
   'engine.list.refresh': '刷新',
   'engine.list.search': '搜索名称、显示名或描述…',
   'engine.list.empty': '暂无数据。',

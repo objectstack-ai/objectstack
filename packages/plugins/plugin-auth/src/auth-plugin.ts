@@ -1237,9 +1237,15 @@ export class AuthPlugin implements Plugin {
             navigationContributions: [
               {
                 app: 'setup',
-                group: 'group_access_control',
-                // After Roles/Permission-Sets (100) and Sharing (200), near API Keys (300).
-                priority: 250,
+                // [#39058] Login & Security, beside Sign-in Methods, Access
+                // policy and Active Sessions (platform-objects, 100): an SSO
+                // provider is a way to sign in, and a SCIM credential is how
+                // the identity provider that signs people in provisions them.
+                // Named directly (epic #39050 ruling D1): the retired
+                // `group_access_control` id would land them in Access &
+                // Sharing through `renamedFrom`, with a warning.
+                group: 'group_login_security',
+                priority: 200,
                 items: accessControlNavItems,
               },
             ],

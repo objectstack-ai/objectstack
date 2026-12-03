@@ -730,9 +730,10 @@ export class SettingsServicePlugin implements Plugin {
       name: 'Settings Service — Setup entries',
       description: 'Setup navigation for the settings namespaces offered only where no organization wall stands.',
       navigationContributions: [
-        // After platform-objects' Configuration entries (priority 100), before
-        // later contributors' (service-messaging, 120).
-        { app: 'setup', group: 'group_configuration', priority: 110, items },
+        // [#39058] Company Settings, named directly (epic #39050 ruling D1),
+        // first: Branding is the group's first entry in the epic's table, and
+        // platform-objects' Language & Region and calendars follow at 200.
+        { app: 'setup', group: 'group_company', priority: 100, items },
       ],
     });
   }

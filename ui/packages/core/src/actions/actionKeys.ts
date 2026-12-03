@@ -132,6 +132,10 @@ export const ACTION_DEF_KEYS = [
   // (`ActionSchema.cancelText`), derived from the spec: the runner hands it to
   // the confirm dialog, and the console's param dialog draws it.
   'cancelText',
+  // The notices the confirm and param dialogs draw above their description
+  // (`ActionSchema.notices`), derived from the spec: the runner hands them,
+  // with the dispatch's record, to whichever dialog the action opens.
+  'notices',
   'confirmText',
   'confirm',
   'condition',
@@ -289,6 +293,12 @@ export const SPEC_ACTION_KEYS = [
   'mode',
   'name',
   'newTabUrl',
+  // Added to `ActionSchema` by objectstack#39182: the notices the action's
+  // confirm or param dialog draws, each while its condition holds. Listed for
+  // this array's contract alone, like `description` above: `ActionDef` does
+  // not declare it yet, and the dialogs drawing it are the console's own
+  // follow-up.
+  'notices',
   'objectName',
   // Declared by `ActionSchema` as of @objectstack/spec 17.1.0 (objectui#5328).
   // All four declared action surfaces forward it since objectui#5493/#6304, and

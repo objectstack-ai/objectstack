@@ -22,7 +22,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { ObjectKernel } from '@objectstack/core';
-import { ObjectQL } from '@objectstack/objectql';
+import { ObjectQL, checkNavContributionGroupRenames } from '@objectstack/objectql';
 import { SETUP_APP, SETUP_NAV_CONTRIBUTIONS } from '@objectstack/platform-objects';
 import type { IHttpRequest, IHttpResponse, IHttpServer, RouteHandler } from '@objectstack/spec/contracts';
 import { SettingsServicePlugin } from './settings-service-plugin.js';
@@ -115,7 +115,7 @@ async function boot(tenancy: Tenancy) {
   const getBranding = () =>
     call('GET /api/settings/:namespace', { method: 'GET', params: { namespace: 'branding' } as any });
 
-  return { service, listed, putBranding, getBranding, warnings, setupNavIds: () => mergedSetupNavIds(registered) };
+  return { service, listed, putBranding, getBranding, warnings, registered, setupNavIds: () => mergedSetupNavIds(registered) };
 }
 
 /**
@@ -142,7 +142,7 @@ function mergedSetupNavIds(registered: unknown[]): { ids: string[]; configuratio
   };
   const navigation = (engine.registry.getApp('setup') as { navigation?: any[] } | undefined)?.navigation;
   walk(navigation);
-  // `group_company` took `group_configuration` over through `renamedFrom` (#39053).
+  // Branding names `group_company` directly (#39058).
   const group = (navigation ?? []).find((item) => item?.id === 'group_company');
   return { ids, configuration: (group?.children ?? []).map((item: any) => item?.id) };
 }
@@ -201,12 +201,17 @@ describe('the Branding namespace where no wall stands (#24766)', () => {
       expect(read.body.data.values.workspace_name).toMatchObject({ value: 'Acme', source: 'tenant' });
     });
 
-    it(`${label}: Setup serves the Branding entry exactly once, in Configuration`, async () => {
+    it(`${label}: Setup serves the Branding entry exactly once, first in Company Settings`, async () => {
       const { ids, configuration } = (await boot(tenancy)).setupNavIds();
       expect(ids.filter((id) => id === 'nav_settings_branding')).toHaveLength(1);
-      // In the Configuration group, after the platform-objects entries.
-      expect(configuration).toContain('nav_settings_branding');
-      expect(configuration.indexOf('nav_settings_branding')).toBeGreaterThan(configuration.indexOf('nav_settings_lifecycle'));
+      // [#39058] First in Company Settings, ahead of platform-objects' Language
+      // & Region and the calendars (the order of the epic #39050 table).
+      expect(configuration).toEqual([
+        'nav_settings_branding',
+        'nav_settings_localization',
+        'nav_work_calendars',
+        'nav_work_calendar_exceptions',
+      ]);
     });
   }
 });
@@ -217,5 +222,24 @@ describe('a posture that cannot be read (#24766)', () => {
     expect(await b.listed()).not.toContain('branding');
     // One line names the withheld namespace.
     expect(b.warnings.filter((w) => w.includes("'branding'"))).toHaveLength(1);
+  });
+});
+
+// #39058 (epic #39050 ruling D1) — the Branding entry names a current Setup
+// group id, so the boot draws no `nav_contribution_group_renamed` warning for
+// this plugin.
+describe('#39058 — the Branding entry names its new Setup group', () => {
+  it('draws no retired-group-id diagnostic against SETUP_APP', async () => {
+    const b = await boot({ kind: 'service', posture: 'single' });
+    const contributions = b.registered
+      .flatMap((m: any) => (m?.navigationContributions ?? []).map((c: any) => ({ ...c, packageId: m.id })))
+      .filter((c: any) => c.app === 'setup');
+    expect(contributions.map((c: any) => [c.group, c.priority])).toEqual([['group_company', 100]]);
+    expect(checkNavContributionGroupRenames([SETUP_APP as any], contributions)).toEqual([]);
+    // Non-vacuity: the retired id this entry used to spell is reported.
+    expect(
+      checkNavContributionGroupRenames([SETUP_APP as any], [{ ...contributions[0], group: 'group_configuration' }])
+        .map((d) => d.renamedTo),
+    ).toEqual(['group_company']);
   });
 });
