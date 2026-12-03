@@ -644,18 +644,18 @@ export const CEILINGS = new Map([
   // Authority: the ruling of record that orders the entry file down to router size, decision
   // record #34691 S3 = A.
   //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(8968 / 4)
-  // 2242 -> 2244: the entry spells the action tool's name as the runtime does,
+  // 2242 -> 2243: the entry spells the action tool's name as the runtime does,
   // `action_<object>__<action>` (top-level: `action_<action>`), in the Skills example and under
   // `## Actions as AI Tools`; the unqualified spelling it taught names every action of that name
   // whatever its object. PAID DOWN FIRST in this file: "Name it in a skill's `tools`." (home:
   // the Skills example and its "Every `tools` name resolves" bullet), and that bullet's own
-  // `action_<name>` pattern, which the section below now carries once. 8995 -> 9003 bytes
-  // (8968 -> 8976 priced), +8, -> 2244 tokens, zero headroom, the row moves +2, pinned AT the
+  // `action_<name>` pattern, which the section below now carries once. 8995 -> 8999 bytes
+  // (8968 -> 8972 priced), +4, -> 2243 tokens, zero headroom, the row moves +1, pinned AT the
   // measurement; the entry stays inside the 9 KB budget. Raise path, for a remainder of at most 10 tokens: the standing note
   // 7216253348 on the ratchet card, the maintainer's words of 2026-11-27 05:20Z, verbatim and
   // untranslated: 「后续遇到这种问题，能适当放宽token 的限制」.
-  //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(8976 / 4)
-  ['skills/objectstack-ai/SKILL.md', 2244],
+  //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(8972 / 4)
+  ['skills/objectstack-ai/SKILL.md', 2243],
   // -12 (was 6331): the `http.server` decision-table row dropped a trailing
   // clause that taught `contributes.routes` as a key that "parses but serves
   // nothing". The key is retired — an authored entry is now REFUSED, carrying

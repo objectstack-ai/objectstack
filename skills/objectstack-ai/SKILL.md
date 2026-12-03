@@ -57,7 +57,7 @@ export default defineSkill({
   knowledge source (`aiExposed`, `source.where`).
 - **Every `tools` name resolves** to a platform tool
   (`PLATFORM_PROVIDED_TOOL_NAMES`, `@objectstack/spec/system`), this
-  stack's action tool (or `action_*`) or a `stack.tools` record,
+  stack's action tool, `action_*` or a `stack.tools` record,
   or `os validate` warns (`ai-skill-tool-unresolved`). Over MCP a skill is its
   `instructions`, as a prompt: the HTTP door offers it only when the server
   lists every tool it binds.
