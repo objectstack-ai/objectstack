@@ -216,6 +216,9 @@ describe('[#39485] one admission, answered the same way by the read door, canRea
         const crud = d.explained.layers.find((l: any) => l.layer === 'object_crud');
         expect(crud.verdict).toBe('grants');
         expect(crud.detail).toContain(`approval request ${request}`);
+        // [#39709] A granting verdict's sentence opens with what grants the read,
+        // never with the permission sets' denial.
+        expect(crud.detail.startsWith(`read on '${object}' is granted via approval request ${request}:`), crud.detail).toBe(true);
       });
 
       it('explain of one record: the vouched row is visible, another row is not', async () => {
