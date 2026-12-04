@@ -3,7 +3,7 @@
 // The collaborator surfaces `ApprovalService` is constructed with, and its
 // options bag: the storage engine, the clock, the automation surface a decision
 // resumes a run through, the messaging surface, and the late-bound sources the
-// plugin attaches. A leaf module: it imports nothing from `approval-service.ts`,
+// plugin attaches. A leaf module: it imports nothing from `../approval-service.ts`,
 // which re-exports every name here that it exported before.
 
 import type { StrandedDecisionDetails } from '@objectstack/types';
@@ -14,10 +14,10 @@ import {
   type IWorkCalendarService,
 } from '@objectstack/spec/contracts';
 import type { ValidationMessageTranslator } from '@objectstack/spec/system';
-import type { ReaderLabelI18n } from './reader-locale-labels.js';
-import type { FieldVisibilitySource } from './payload-redaction.js';
-import type { ConsolePageComposer } from './public-base-url.js';
-import type { ApprovalKeyedText } from './approval-notification-text.js';
+import type { ReaderLabelI18n } from '../reader-locale-labels.js';
+import type { FieldVisibilitySource } from '../payload-redaction.js';
+import type { ConsolePageComposer } from '../public-base-url.js';
+import type { ApprovalKeyedText } from '../approval-notification-text.js';
 
 /**
  * Node-era approval runtime (ADR-0019).

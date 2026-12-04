@@ -206,7 +206,7 @@ import type {
   ObjectReadAdmissionSource,
   ResumeRefusal,
   SubflowParentStrandReport,
-} from './approval-service-options.js';
+} from './approval-service/options.js';
 // The collaborator surfaces and the options bag live in their own leaf module;
 // every name this file exported before is still exported from here.
 export type {
@@ -219,7 +219,7 @@ export type {
   ApprovalBuiltinTemplate,
   ApprovalServiceOptions,
   ApproverQueueSource,
-} from './approval-service-options.js';
+} from './approval-service/options.js';
 
 /**
  * What an approval notification hands to the messaging service: the
