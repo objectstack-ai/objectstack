@@ -16,6 +16,12 @@
  *  - an object no form names answers an empty list, as the view list does;
  *  - controls: `?object=` on `view` is unchanged, and the form list with no
  *    filter still lists every form.
+ *
+ * [#39612] An EMPTY `?object=` and a bracketed `?object[…]=` on the form list
+ * are refused `400 VALIDATION_ERROR` the way the view list refuses them
+ * (`refuseEmptyListFilter`, `refuseBracketedListFilter`), never read as no
+ * filter: a caller that built `?object=${id}` from an unset id was answered
+ * every object's forms.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
@@ -152,5 +158,56 @@ describe('GET /meta/form?object= — the object filter on the form list', () => 
     expect(a.status).toBe(200);
     expect(a.names).toEqual([`${A}.all`]);
     expect((await list('view')).names).toEqual([`${A}.all`, `${B}.all`]);
+  });
+});
+
+describe('GET /meta/form — an empty or bracketed `object` filter is refused, as on view (#39612)', () => {
+  const savedWritable = process.env.OS_METADATA_WRITABLE;
+  let list: Awaited<ReturnType<typeof boot>>;
+  beforeAll(async () => {
+    delete process.env.OS_METADATA_WRITABLE;
+    ObjectStackProtocolImplementation.resetEnvWritableCache();
+    resetEnvWritableMetadataTypes();
+    list = await boot();
+  });
+  afterAll(async () => {
+    if (savedWritable === undefined) delete process.env.OS_METADATA_WRITABLE;
+    else process.env.OS_METADATA_WRITABLE = savedWritable;
+    ObjectStackProtocolImplementation.resetEnvWritableCache();
+    resetEnvWritableMetadataTypes();
+    for (const engine of engines) await engine.destroy().catch(() => {});
+  });
+
+  const refused = (r: { status: number; body: any }) =>
+    [r.status, r.body?.code, Array.isArray(r.body), r.body?.items];
+
+  it('an EMPTY `?object=` on form answers 400 VALIDATION_ERROR naming the parameter, as view does', async () => {
+    const form = await list('form', { object: '' });
+    const view = await list('view', { object: '' });
+    expect(refused(form)).toEqual([400, 'VALIDATION_ERROR', false, undefined]);
+    expect(refused(view)).toEqual([400, 'VALIDATION_ERROR', false, undefined]);
+    expect(String(form.body?.error)).toMatch(/^Query parameter 'object' names no object; got ""\./);
+    // The refusal names what the caller can do on THIS list: forms, not views.
+    expect(String(form.body?.error)).toMatch(/list every form you can see\.$/);
+  });
+
+  it('a bracketed `?object[…]=` on form answers 400 VALIDATION_ERROR naming the key as sent, as view does', async () => {
+    for (const key of ['object[]', 'object[0]']) {
+      const form = await list('form', { [key]: A });
+      const view = await list('view', { [key]: A });
+      expect(refused(form), key).toEqual([400, 'VALIDATION_ERROR', false, undefined]);
+      expect(refused(view), key).toEqual([400, 'VALIDATION_ERROR', false, undefined]);
+      expect(String(form.body?.error), key).toMatch(new RegExp(`^Query parameter '${key.replace(/[[\]]/g, '\\$&')}' names no object`));
+    }
+    // A bracketed key beside a plain one is two spellings of one filter.
+    const both = await list('form', { object: A, 'object[]': B });
+    expect(refused(both)).toEqual([400, 'VALIDATION_ERROR', false, undefined]);
+  });
+
+  it('control: a real object id still lists its forms, and the view list still switches', async () => {
+    const form = await list('form', { object: A });
+    expect([form.status, form.names]).toEqual([200, [`${A}.contact`, `${A}.signup`]]);
+    const view = await list('view', { object: A });
+    expect([view.status, view.names]).toEqual([200, [`${A}.all`]]);
   });
 });
