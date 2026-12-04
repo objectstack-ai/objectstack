@@ -145,7 +145,11 @@ export const SysApiKey = ObjectSchema.create({
       icon: 'shield-off',
       variant: 'danger',
       mode: 'custom',
-      locations: ['record_row'],
+      // `record`, not `record_row`: a list page draws no control on its rows,
+      // so a row-only action is reached by right-click or a one-row selection
+      // alone. `record` also puts Revoke and Restore on the record page and
+      // the side preview, as `sys_oauth_application`'s Disable / Enable are.
+      locations: ['record'],
       type: 'api',
       method: 'PATCH',
       target: '/api/v1/data/sys_api_key/{id}',
@@ -175,7 +179,7 @@ export const SysApiKey = ObjectSchema.create({
       icon: 'shield-check',
       variant: 'secondary',
       mode: 'custom',
-      locations: ['record_row'],
+      locations: ['record'],
       type: 'api',
       method: 'PATCH',
       target: '/api/v1/data/sys_api_key/{id}',
