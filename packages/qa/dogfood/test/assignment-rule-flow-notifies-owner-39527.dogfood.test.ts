@@ -201,12 +201,16 @@ beforeAll(async () => {
   writerId = String((await stack.contextFor(writerToken)).userId);
 
   // The organization's own queue, its members and its round-robin rule —
-  // authored through the data door, where the rule's save-time guard runs.
-  await authorAsAdmin('sys_queue', { name: QUEUE, label: 'Repair team' });
+  // authored through the data door, where the rule's save-time guard runs,
+  // each naming the organization the administrator is signed in to.
+  const organization_id = String((await stack.contextFor(adminToken)).tenantId ?? '');
+  expect(organization_id, 'the administrator is bound to the default organization').not.toBe('');
+  await authorAsAdmin('sys_queue', { name: QUEUE, label: 'Repair team', organization_id });
   for (const id of memberIds) {
-    await authorAsAdmin('sys_queue_member', { queue: QUEUE, recipient_type: 'user', recipient_id: id });
+    await authorAsAdmin('sys_queue_member', { queue: QUEUE, recipient_type: 'user', recipient_id: id, organization_id });
   }
   await authorAsAdmin('sys_assignment_rule', {
+    organization_id,
     name: RULE,
     label: 'Repair requests to the repair team',
     object_name: OBJECT,
