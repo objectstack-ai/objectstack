@@ -20,11 +20,18 @@
  *   item ({@link publicFormModelOf}) and written back into it
  *   ({@link publicFormItemOf}), keeping every key the designer does not edit;
  * - the address rule ({@link addressProblem}): a slug of lowercase letters,
- *   digits and hyphens that no other form of the environment uses.
+ *   digits and hyphens that no other form of the environment uses;
+ * - which fields a form's public address never serves
+ *   ({@link DesignerField.notServedPublicly}, the spec's
+ *   `isPublicFormServedField`, the rule the form route strips by): the editor
+ *   does not offer them on a public form, flags one already on it, and leaves
+ *   it out of the preview (objectstack#39422).
  */
 
+import { isPublicFormServedField } from '@objectstack/spec/security';
 import { anonymousFormIntakeSlug, publicFormSlug } from '@objectstack/spec/ui';
 import { STUDIO_SYSTEM_FIELD_NAMES } from '../DataPillarHelpers.js';
+import { romanizeHan } from '../../metadata-admin/romanizeHan.js';
 
 type FormDoc = Record<string, any>;
 
@@ -44,6 +51,11 @@ export interface DesignerField {
    * leaves it out: the form must keep it, and it is always required on the form.
    */
   objectRequired: boolean;
+  /**
+   * The form's public address never serves it (a `lookup`, `master_detail` or
+   * `user` field, or a server-managed column): a visitor never sees it.
+   */
+  notServedPublicly: boolean;
 }
 
 /**
@@ -84,6 +96,7 @@ export function fillableFields(objectDef: unknown): DesignerField[] {
       label: text(def.label) || name,
       type: text(def.type) || 'text',
       objectRequired: isRequiredWithoutDefault(def),
+      notServedPublicly: !isPublicFormServedField(name, def),
     }));
 }
 
@@ -396,9 +409,15 @@ export function takenAddresses(items: readonly unknown[]): Map<string, AddressHo
   return taken;
 }
 
-/** A slug made from a title: `Demo signup` → `demo-signup`. */
+/**
+ * A slug made from a title: `Demo signup` → `demo-signup`. A Chinese title
+ * derives through its pinyin, as every Studio create door derives a name
+ * (`维修中心` → `weixiu-zhongxin`), once the romanizer's dictionary has loaded
+ * (`useHanRomanizer`); before that, or for a script with no romanization, the
+ * slug is empty and the author types it.
+ */
 export function slugFromTitle(title: string): string {
-  return title
+  return romanizeHan(title)
     .normalize('NFKD')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
@@ -551,12 +570,40 @@ export function missingRequiredFields(model: PublicFormModel, requiredByObject: 
   return [...requiredByObject].filter((f) => !on.has(f));
 }
 
-/** What the live preview renders: the runtime form's sections, as `ObjectForm` takes them. */
-export function previewSectionsOf(model: PublicFormModel): Array<{ name?: string; label?: string; fields: Array<{ field: string; required?: boolean }> }> {
+/**
+ * The fields of `fields` a form can offer to add: those not on it yet and,
+ * on a form with a public address, only those that address serves.
+ */
+export function offerableFields(model: PublicFormModel, fields: readonly DesignerField[]): DesignerField[] {
+  const on = new Set(fieldsOnForm(model));
+  return fields.filter((f) => !on.has(f.name) && !(model.public && f.notServedPublicly));
+}
+
+/**
+ * The fields on a form with a public address that the address does not serve
+ * (`notServed`: the names of {@link DesignerField.notServedPublicly} fields),
+ * in form order. A form with no public address has none.
+ */
+export function fieldsNotServedOn(model: PublicFormModel, notServed: ReadonlySet<string>): string[] {
+  return model.public ? fieldsOnForm(model).filter((f) => notServed.has(f)) : [];
+}
+
+/**
+ * What the live preview renders: the runtime form's sections, as `ObjectForm`
+ * takes them, without the fields the form's public address does not serve
+ * (`notServed`), as a visitor gets it.
+ */
+export function previewSectionsOf(
+  model: PublicFormModel,
+  notServed: ReadonlySet<string> = new Set(),
+): Array<{ name?: string; label?: string; fields: Array<{ field: string; required?: boolean }> }> {
+  const hidden = new Set(fieldsNotServedOn(model, notServed));
   // An untitled section is drawn with no heading, as the form's own page draws
   // it: the renderer would head it with its key.
   return model.sections.map((s) => ({
     ...(s.label ? { name: s.key, label: s.label } : {}),
-    fields: s.fields.map((f) => (f.required ? { field: f.field, required: true } : { field: f.field })),
+    fields: s.fields
+      .filter((f) => !hidden.has(f.field))
+      .map((f) => (f.required ? { field: f.field, required: true } : { field: f.field })),
   }));
 }

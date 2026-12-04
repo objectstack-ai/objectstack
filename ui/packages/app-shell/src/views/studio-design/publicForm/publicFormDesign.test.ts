@@ -1,16 +1,19 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect } from 'vitest';
+import { loadHanRomanizer } from '../../metadata-admin/romanizeHan';
 import { anonymousFormIntakeSlug, FormSchema } from '@objectstack/spec/ui';
 import {
   addressHolderShownName,
   addressProblem,
+  fieldsNotServedOn,
   fieldsOnForm,
   fillableFields,
   isPublicFormItem,
   missingRequiredFields,
   newPublicFormModel,
   objectRequiredFields,
+  offerableFields,
   previewSectionsOf,
   publicFormItemOf,
   publicFormModelOf,
@@ -313,6 +316,7 @@ describe('a new public form', () => {
   it('makes an address from a title', () => {
     expect(slugFromTitle('Demo signup')).toBe('demo-signup');
     expect(slugFromTitle('  Contact Us — 2026!  ')).toBe('contact-us-2026');
+    // Before the pinyin dictionary has loaded, a Chinese title derives nothing.
     expect(slugFromTitle('线索')).toBe('');
   });
 });
@@ -403,5 +407,55 @@ describe('editing the fields', () => {
       label: 'Contact us',
       fields: [{ field: 'name', required: true }, { field: 'company' }, { field: 'email', required: true }, { field: 'phone' }, { field: 'title' }],
     });
+  });
+});
+
+/**
+ * objectstack#39422 — the editor tells the author what a visitor gets: a field
+ * the form's public address never serves (the spec's `isPublicFormServedField`,
+ * the rule `GET /forms/:slug` strips by) is not offered, is flagged when already
+ * on the form, and is left out of the preview; a Chinese title derives its
+ * address through pinyin.
+ */
+describe('what a visitor gets (objectstack#39422)', () => {
+  const repair = {
+    name: 'baoxiu_dan',
+    fields: {
+      name: { type: 'text', label: '标题', required: true },
+      guzhang_miaoshu: { type: 'textarea', label: '故障描述' },
+      chuli_ren: { type: 'user', label: '处理人' },
+      shebei: { type: 'lookup', reference: 'shebei', label: '设备' },
+      dingdan: { type: 'master_detail', reference: 'dingdan', label: '订单' },
+      queue: { type: 'text', label: '队列' },
+    },
+  };
+  const fields = fillableFields(repair);
+  const notServed = new Set(fields.filter((f) => f.notServedPublicly).map((f) => f.name));
+  const base = newPublicFormModel('baoxiu_dan', '在线报修', 'baoxiu', repair);
+
+  it('marks the lookup, master-detail, user and server-managed fields as never served publicly', () => {
+    expect([...notServed].sort()).toEqual(['chuli_ren', 'dingdan', 'queue', 'shebei']);
+  });
+
+  it('does not offer them on a public form, and offers them on a form with no public address', () => {
+    expect(offerableFields(base, fields).map((f) => f.name)).toEqual(['guzhang_miaoshu']);
+    const inApp = { ...base, public: false, slug: '' };
+    expect(offerableFields(inApp, fields).map((f) => f.name)).toEqual(['guzhang_miaoshu', 'chuli_ren', 'shebei', 'dingdan', 'queue']);
+  });
+
+  it('flags one already on a public form and leaves it out of the preview', () => {
+    const placed = withField(base, 'chuli_ren', null, new Set());
+    expect(fieldsNotServedOn(placed, notServed)).toEqual(['chuli_ren']);
+    expect(previewSectionsOf(placed, notServed)[0].fields.map((f) => f.field)).toEqual(['name']);
+    // A form with no public address is not served at an address: nothing to flag or hide.
+    const inApp = { ...placed, public: false, slug: '' };
+    expect(fieldsNotServedOn(inApp, notServed)).toEqual([]);
+    expect(previewSectionsOf(inApp, notServed)[0].fields.map((f) => f.field)).toEqual(['name', 'chuli_ren']);
+  });
+
+  it('derives the address of a Chinese title through pinyin once the dictionary has loaded', async () => {
+    await loadHanRomanizer();
+    expect(slugFromTitle('维修中心')).toBe('weixiu-zhongxin');
+    expect(slugFromTitle('Demo 客户等级')).toBe('demo-kehu-dengji');
   });
 });

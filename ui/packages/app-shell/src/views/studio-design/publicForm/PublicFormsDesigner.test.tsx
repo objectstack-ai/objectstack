@@ -21,7 +21,11 @@
  *    nothing when it cannot be read;
  *  - the server's address refusal its own check missed (`409
  *    FORM_ADDRESS_TAKEN`) is shown as the address clash, and any other `409`
- *    as a pending draft.
+ *    as a pending draft;
+ *  - (objectstack#39422) a field the public address never serves (a user
+ *    lookup) is not offered, is flagged when on the form and is left out of
+ *    the preview; the preview draws the live page's buttons (Submit, no
+ *    Cancel); a blank after-submit message shows what a visitor sees.
  *
  * The runtime form renderer is stubbed: it renders the sections it is given.
  */
@@ -34,8 +38,15 @@ import React from 'react';
 
 vi.mock('@object-ui/plugin-form', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  ObjectForm: ({ schema }: { schema: { sections: Array<{ label?: string; fields: Array<{ field: string; required?: boolean }> }> } }) => (
+  ObjectForm: ({
+    schema,
+  }: {
+    schema: { sections: Array<{ label?: string; fields: Array<{ field: string; required?: boolean }> }>; showCancel?: boolean; showSubmit?: boolean; submitText?: string };
+  }) => (
     <div data-testid="preview-form">
+      <span data-testid="preview-buttons" data-cancel={schema.showCancel === false ? 'no' : 'yes'} data-submit={schema.showSubmit === false ? 'no' : 'yes'}>
+        {schema.submitText}
+      </span>
       {schema.sections.map((s, i) => (
         <section key={i} data-testid="preview-section">
           {s.label && <h4>{s.label}</h4>}
@@ -59,6 +70,7 @@ vi.mock('../packages-io.js', async (importOriginal) => ({
 }));
 
 import { FormSchema } from '@objectstack/spec/ui';
+import { I18nProvider } from '@object-ui/i18n';
 import { FormItemEditor } from './PublicFormsDesigner';
 
 afterEach(() => {
@@ -78,6 +90,7 @@ const lead = {
     phone: { type: 'phone', label: 'Phone' },
     title: { type: 'text', label: 'Title' },
     score: { type: 'formula', label: 'Score' },
+    handler: { type: 'user', label: 'Handler' },
   },
 };
 
@@ -164,8 +177,11 @@ function renderEditor(client: ReturnType<typeof clientDouble>, extra: Partial<Re
   const onDraftSaved = vi.fn();
   const onCreated = vi.fn();
   const onDeleted = vi.fn();
+  // The console's provider is the editor's host: the preview's button and the
+  // after-submit hint read the live page's own texts from it.
   render(
-    <FormItemEditor
+    <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+      <FormItemEditor
       name="crm_lead.web_to_lead"
       client={client as never}
       packageId={BASE}
@@ -180,7 +196,8 @@ function renderEditor(client: ReturnType<typeof clientDouble>, extra: Partial<Re
       objects={[{ name: 'crm_lead', label: 'Lead' }, { name: 'crm_account', label: 'Account' }]}
       formRoute="/f"
       {...extra}
-    />,
+    />
+    </I18nProvider>,
   );
   return { onDraftSaved, onCreated, onDeleted };
 }
@@ -555,5 +572,42 @@ describe('Studio form editor (objectstack#36444, objectstack#37087)', () => {
     const notice = await screen.findByTestId('public-form-notice');
     expect(notice).toHaveTextContent('Someone else has a draft of this form pending. Reopen the form to see it.');
     expect(notice).not.toHaveTextContent('already uses this address');
+  });
+
+  it('tells the author what a visitor gets: a user field is not offered, flagged when placed, and not previewed; the preview has the live buttons (objectstack#39422)', async () => {
+    const withHandler = contactUs();
+    withHandler.sections[0].fields.push({ field: 'handler' });
+    const client = clientDouble({ appDoc: withHandler });
+    renderEditor(client, OWN);
+    // Flagged in the list (once the object is read), left out of the preview.
+    expect(await screen.findByTestId('public-form-not-served-handler')).toHaveTextContent('Not on the public form');
+    expect(screen.queryByTestId('public-form-not-served-name')).toBeNull();
+    expect(screen.getByTestId('preview-field-name')).toBeInTheDocument();
+    expect(screen.queryByTestId('preview-field-handler')).toBeNull();
+    // The live page's buttons: Submit, and no Cancel.
+    expect(screen.getByTestId('preview-buttons')).toHaveAttribute('data-cancel', 'no');
+    expect(screen.getByTestId('preview-buttons')).toHaveAttribute('data-submit', 'yes');
+    expect(screen.getByTestId('preview-buttons')).toHaveTextContent('Submit');
+    // A blank after-submit message: the editor says what the visitor sees.
+    expect(screen.getByTestId('public-form-thank-you-default')).toHaveTextContent('Thank you!');
+    expect(screen.getByTestId('public-form-thank-you-title')).toHaveAttribute('placeholder', 'Thank you!');
+  });
+
+  it('does not offer a user field in Add field on a public form (objectstack#39422)', async () => {
+    const user = userEvent.setup();
+    const client = clientDouble();
+    renderEditor(client, OWN);
+    await screen.findByTestId('public-form-field-name');
+    await user.click(screen.getByTestId('public-form-remove-title'));
+    const add = screen.getByTestId('public-form-add-field-contact_us');
+    const offered = within(add).getAllByRole('option').map((o) => (o as HTMLOptionElement).value).filter(Boolean);
+    expect(offered).toEqual(['title']);
+  });
+
+  it('derives a Chinese title\'s address through pinyin (objectstack#39422)', async () => {
+    const user = userEvent.setup();
+    renderEditor(clientDouble(), { ...OWN, name: null });
+    await startNew(user, '维修中心');
+    await waitFor(() => expect(screen.getByTestId('public-form-create-address')).toHaveValue('weixiu-zhongxin'));
   });
 });
