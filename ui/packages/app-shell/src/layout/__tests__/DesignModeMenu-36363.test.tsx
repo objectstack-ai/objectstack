@@ -94,8 +94,14 @@ const storedNav = vi.hoisted(() => ({
   gate: null as Promise<void> | null,
   overlayVersion: undefined as string | undefined,
 }));
+/** objectstack#39459 — a draft of the app pending where the menu's save writes. */
+const appDraft = vi.hoisted(() => ({ pending: false, reads: [] as unknown[][] }));
 const client = vi.hoisted(() => ({
   list: async (type: string) => listed[type] ?? [],
+  getDraft: async (...args: unknown[]) => {
+    appDraft.reads.push(args);
+    return appDraft.pending ? { type: 'app', name: 'crm', item: { name: 'crm', navigation: [] } } : null;
+  },
   layered: async (type?: string) => {
     // objectstack#36504: no menu translation item is stored yet.
     if (type === 'translation') return { code: null, overlay: null, overlayScope: null, effective: null };
@@ -253,6 +259,8 @@ beforeEach(() => {
   server.appSave = null;
   server.appPublish = null;
   servedNav.current = null;
+  appDraft.pending = false;
+  appDraft.reads.length = 0;
   __resetDefaultLocale();
   vi.stubGlobal(
     'fetch',
@@ -1603,5 +1611,37 @@ describe('the AI inquiry page entry in the picker and its 「⋮」 (objectstack
     const save = written.find(([verb, type]) => verb === 'save' && type === 'app')!;
     expect((save[3] as { navigation: Array<{ id: string }> }).navigation.map((e) => e.id)).toEqual(['ask', 'home', 'sales', 'insights']);
     expect(save[3]).not.toHaveProperty('landing');
+  });
+});
+
+describe('the menu refuses an app with a pending draft when it is selected (objectstack#39459)', () => {
+  it('draws the menu read-only with the reason: no 「Add menu item」, no 「⋮」, no drag, nothing staged', async () => {
+    appDraft.pending = true;
+    start();
+    expect(await screen.findByTestId('design-menu-refused')).toHaveTextContent(
+      'This app has unpublished changes in App Studio. Publish or discard them there to change its menu here.',
+    );
+    // Read where the save would write: the app's own writable package.
+    expect(appDraft.reads).toContainEqual(['app', 'crm', { packageId: 'com.acme.crm' }]);
+    expect(order()).toEqual(['home', ['sales', ['leads', 'accounts']], ['insights', []]]);
+    expect(screen.queryByTestId('design-menu-add-top')).toBeNull();
+    expect(screen.queryByTestId('design-menu-add-sales')).toBeNull();
+    expect(screen.queryAllByTestId('design-menu-actions')).toHaveLength(0);
+    expect(screen.queryByTestId('design-menu-keyboard-hint')).toBeNull();
+
+    // A drag played anyway moves nothing and stages nothing.
+    act(() => dragEnd.current?.({ active: { id: 'accounts' }, over: { id: 'leads' } }));
+    await flush();
+    expect(order()).toEqual(['home', ['sales', ['leads', 'accounts']], ['insights', []]]);
+    expect(screen.getByTestId('design-mode-save')).toBeDisabled();
+    expect(written).toEqual([]);
+  });
+
+  it('control: with no draft pending, the editor offers its edits once the check has answered', async () => {
+    start();
+    expect(await screen.findByTestId('design-menu-add-top')).toBeInTheDocument();
+    expect(screen.queryByTestId('design-menu-refused')).toBeNull();
+    expect(screen.getByTestId('design-menu-keyboard-hint')).toBeInTheDocument();
+    expect(within(entry('leads')).getByRole('button', { name: 'Actions for Leads' })).toBeInTheDocument();
   });
 });
