@@ -599,7 +599,7 @@ describe('「Design mode」 refuses while a dashboard or report editor is open (
     await act(async () => fireEvent.click(designLayout()!));
     expect(screen.getByTestId('mode')).toHaveTextContent('off');
     expect(toastError).toHaveBeenCalledTimes(1);
-    expect(toastError).toHaveBeenCalledWith('Save or cancel your dashboard or report changes before designing the layout.');
+    expect(toastError).toHaveBeenCalledWith('Save or cancel your dashboard or report changes before entering Design mode.');
   });
 
   it('control: the editor closed, choosing it enters the mode and says nothing', async () => {

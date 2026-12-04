@@ -391,7 +391,7 @@ describe('an editor of its own holds the mode out (objectstack#36692)', () => {
     );
   }
 
-  const PROMPT = 'Save or cancel your dashboard or report changes before designing the layout.';
+  const PROMPT = 'Save or cancel your dashboard or report changes before entering Design mode.';
 
   it('while an editor is open, entering refuses with the prompt and the mode stays off', () => {
     render(<Shell><Door /><Editor name="dashboard" /></Shell>);

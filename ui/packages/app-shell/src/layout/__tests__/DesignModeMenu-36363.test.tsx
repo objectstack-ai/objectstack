@@ -1471,7 +1471,7 @@ describe("the arrival from a Studio dashboard list's New (objectstack#36907)", (
     );
     fireEvent.click(screen.getByText('arrive again'));
     await flush();
-    expect(toastError).toHaveBeenCalledWith('Save or cancel your dashboard or report changes before designing the layout.');
+    expect(toastError).toHaveBeenCalledWith('Save or cancel your dashboard or report changes before entering Design mode.');
     expect(screen.queryByTestId('design-mode-bar')).toBeNull();
     expect(screen.queryByTestId('design-menu-picker')).toBeNull();
     expect(here()).toEqual({ at: '/apps/crm', state: null });
@@ -1481,7 +1481,7 @@ describe("the arrival from a Studio dashboard list's New (objectstack#36907)", (
   it('the same refusal when the editor opens in the very commit the arrival lands in', async () => {
     arrive({ editorOpen: true });
     await flush();
-    expect(toastError).toHaveBeenCalledWith('Save or cancel your dashboard or report changes before designing the layout.');
+    expect(toastError).toHaveBeenCalledWith('Save or cancel your dashboard or report changes before entering Design mode.');
     expect(screen.queryByTestId('design-mode-bar')).toBeNull();
     expect(here()).toEqual({ at: '/apps/crm', state: null });
   });

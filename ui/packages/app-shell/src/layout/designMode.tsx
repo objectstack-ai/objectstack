@@ -213,7 +213,7 @@ export function useDesignModeController({
       if (heldOut.current > 0) {
         toast.error(
           t('designMode.editorOpen', {
-            defaultValue: 'Save or cancel your dashboard or report changes before designing the layout.',
+            defaultValue: 'Save or cancel your dashboard or report changes before entering Design mode.',
           }),
         );
         return false;
