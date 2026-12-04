@@ -22,6 +22,10 @@ import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { ObjectSchema } from '@objectstack/spec/data';
+// The condition editor's source loads these lazily; paid here, at collection,
+// so no case's clocked window pays the first load (`check:test-source-alias`).
+import '@objectstack/lint';
+import '@object-ui/core';
 
 import { ObjectValidationsPanel } from './ObjectValidationsPanel';
 import { romanizerPending } from '../metadata-admin/romanizeHan';
