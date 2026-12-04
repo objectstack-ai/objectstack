@@ -236,3 +236,55 @@ describe('app-starter — on a host that serves knowledge with no embedder', () 
     expect(tools).toEqual([]);
   });
 });
+
+/**
+ * The same duplicate on a host that runs no knowledge service: the host asks
+ * for nothing (no `requires`), and the starter is installed into it, so no
+ * item of the host's own mounts the service. The source rides along unserved,
+ * as it does while the service is held (ruling A on #38374, 7380897321): the
+ * whole package copies, its seeds included, and the copy's source is inert
+ * like the original's.
+ */
+describe('app-starter — on a host with no knowledge service', () => {
+  let booted: VerifyStack;
+  let storageDir: string;
+  let install: Answer;
+  let duplicate: Answer;
+  let copied: Answer;
+  let knowledge: unknown;
+
+  beforeAll(async () => {
+    storageDir = mkdtempSync(join(tmpdir(), 'app-starter-no-knowledge-'));
+    booted = await bootStack(HOST, {
+      extraPlugins: [new MarketplaceInstallLocalPlugin({ controlPlaneUrl: 'off', storageDir })],
+    });
+    const token = await booted.signIn();
+    const call = async (method: string, path: string, body?: unknown) => json(await booted.apiAs(token, method, path, body));
+
+    install = await call('POST', ROUTE, installBody());
+    const base = install.body?.data?.targetPackageId;
+    duplicate = await call('POST', `/packages/${base}/duplicate`, { targetPackageId: `${PACKAGE_ID}-second` });
+    copied = await call('GET', '/meta/knowledge_source');
+    knowledge = await booted.kernel.getServiceAsync('knowledge').catch(() => undefined);
+  }, 180_000);
+
+  afterAll(async () => {
+    await booted?.stop?.();
+    if (storageDir) rmSync(storageDir, { recursive: true, force: true });
+  });
+
+  it('precondition: no knowledge service runs on this host', () => {
+    expect(install.status, JSON.stringify(install.body)).toBe(200);
+    expect(knowledge).toBeUndefined();
+  });
+
+  it('duplicating the installed starter succeeds, the source copied unserved and no seed refused', () => {
+    expect(duplicate.status, JSON.stringify(duplicate.body)).toBe(200);
+    const answer = duplicate.body?.data ?? {};
+    expect(answer.success, JSON.stringify(answer)).toBe(true);
+    expect(answer.failed ?? [], JSON.stringify(answer)).toEqual([]);
+    expect(answer.copied).toContainEqual({ type: 'knowledge_source', name: 'starter_second_articles' });
+    const packages = (copied.body?.items ?? []).map((i: { _packageId?: string }) => i._packageId);
+    expect(packages, JSON.stringify(copied.body)).toEqual(expect.arrayContaining([`${PACKAGE_ID}-copy`, `${PACKAGE_ID}-second`]));
+  });
+});
