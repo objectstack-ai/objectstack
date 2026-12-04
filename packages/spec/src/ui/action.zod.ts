@@ -1059,9 +1059,9 @@ const ACTION_HISTORY =
  * dialog-level default and a column's cell take {@link actionAnswerScalarFormat},
  * the set derived from this one with `table` excluded (#34391).
  *
- * `datetime` (#39579) draws an instant the answer carries as ISO 8601 text in
- * the workspace's time zone and the display language: a door answers the
- * instant, the console formats it (ADR-0053 Decision item 7 — `datetime`
+ * `datetime` (#39579) asks a renderer to draw an instant the answer carries as
+ * ISO 8601 text in the workspace's time zone and the display language: a door
+ * answers the instant, the renderer formats it (ADR-0053 Decision item 7 — `datetime`
  * rendering happens at the presentation boundary). The word is the one the
  * field type (`Field.datetime`), the action param type and the template
  * formatter already use for the same concept. Being a scalar member it reaches
@@ -1163,7 +1163,7 @@ function actionAnswerFieldRow(surface: string, pathDescription: string) {
   }, {
     path: z.string().describe(pathDescription),
     label: I18nLabelSchema.optional(),
-    format: ActionAnswerFieldFormatSchema.optional().describe('Per-field format override. `table` draws an array as rows and requires `columns`. `datetime` draws an ISO 8601 instant (a date and time with `Z` or a `±hh:mm` offset) in the workspace time zone and the display language; any other value draws as `json`.'),
+    format: ActionAnswerFieldFormatSchema.optional().describe('Per-field format override. `table` draws an array as rows and requires `columns`. `datetime` asks the renderer to draw an ISO 8601 instant (a date and time with `Z` or a `±hh:mm` offset) in the workspace time zone and the display language; any other value draws as `json`.'),
     columns: z.array(ActionAnswerTableColumnSchema).optional().describe("The cells of a `format: 'table'` field, in order: `[{ path, label?, format? }]`, `path` read in ONE element of the array. Required by `table` (never guessed from the element's keys) and refused beside any other format."),
   }).superRefine(refuseTableColumnContradictions);
 }
@@ -2159,7 +2159,7 @@ const actionObject = () => strictObject({
    * - `datetime` (#39579) — the value is an instant: a string in ISO 8601
    *   date-time form with a time-zone designator, `YYYY-MM-DDTHH:mm`, then
    *   optional `:ss` and fraction, then `Z` or `±hh:mm` (what
-   *   `Date.prototype.toISOString` answers). The console draws it through its
+   *   `Date.prototype.toISOString` answers). A renderer draws it through its
    *   one date/datetime display path, the one a `datetime` field cell uses, in
    *   the display zone (the workspace's time zone when one is set, else the
    *   viewer's own) and the display language, so the dialog and the list
@@ -2171,7 +2171,9 @@ const actionObject = () => strictObject({
    *   cell it draws the formatted instant alone with no copy control, and a
    *   value that does not fit draws as compact JSON text, as every cell does.
    *   It is a scalar format: a field, the dialog-level `format`, a cell and a
-   *   `preflight.fields` row all take it.
+   *   `preflight.fields` row all take it. Interim: until the console half
+   *   (#39428) lands, the console draws every `datetime` value as `json`, as
+   *   answered.
    * - `table` (#34391) — value must be an array; each element is one row and
    *   each entry of the field's `columns` one cell, in `columns` order. The
    *   header of a column is its `label`, falling back to its `path`. A cell
