@@ -18,8 +18,9 @@
  *    minted stated as `mintedCredentialsRef`;
  *  - an update is saved where its row is stored, and a refused one keeps the
  *    secret it replaces and drops the one it minted; so does a migration;
- *  - the save's projector registers the stored row and leaves the pool to the
- *    door: one connect per create;
+ *  - the save's projector registers the stored row and converges the pool on
+ *    it beside the door's own pool step: one connect per create, one rebuild
+ *    per connection change;
  *  - with no save to write through, the door refuses `503`: no direct write.
  *
  * The kernel save is `kernel-save.fixture.ts`: this package does not depend on
@@ -265,7 +266,7 @@ describe('[ADR-0070 D1] the door\'s other writes go through the same save', () =
 });
 
 describe('[ADR-0070 D1] the save\'s projector and the door\'s pool', () => {
-  it('a create connects once: the projector registers the stored row and leaves the pool to the door', async () => {
+  it('a create connects once: the projector registers the stored row, and its convergence and the door\'s pool step build one pool', async () => {
     const b = await boot({ start: true });
     expect(b.kernel.projectors.has('datasource')).toBe(true);
 
@@ -273,6 +274,16 @@ describe('[ADR-0070 D1] the save\'s projector and the door\'s pool', () => {
 
     expect(b.factory.built).toEqual(['wh']);
     expect(b.registry.get('wh')).toMatchObject({ name: 'wh', origin: 'runtime' });
+  });
+
+  it('an update that changes the connection reconnects once: the door rebuilds before it stores, the projector adds no second rebuild', async () => {
+    const b = await boot({ start: true });
+    await b.send('POST', '/datasources', { name: 'wh', ...PG, secret: 'pw', package: TEST_PACKAGE });
+
+    const res = await b.send('PATCH', '/datasources/wh', { config: { ...PG.config, host: 'db2.internal' }, secret: 'pw2' });
+
+    expect(res.status).toBe(200);
+    expect(b.factory.built).toEqual(['wh', 'wh']);
   });
 
   it('control: a /meta save of a datasource, not the door\'s, still gets its pool from the projector', async () => {
