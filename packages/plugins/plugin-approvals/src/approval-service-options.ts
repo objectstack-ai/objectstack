@@ -1,12 +1,10 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-/**
- * The collaborator surfaces `ApprovalService` is constructed with, and its
- * options bag: the storage engine, the clock, the automation surface a decision
- * resumes a run through, the messaging surface, and the late-bound sources the
- * plugin attaches. A leaf module: it imports nothing from `approval-service.ts`,
- * which re-exports every name here that it exported before.
- */
+// The collaborator surfaces `ApprovalService` is constructed with, and its
+// options bag: the storage engine, the clock, the automation surface a decision
+// resumes a run through, the messaging surface, and the late-bound sources the
+// plugin attaches. A leaf module: it imports nothing from `approval-service.ts`,
+// which re-exports every name here that it exported before.
 
 import type { StrandedDecisionDetails } from '@objectstack/types';
 import {
