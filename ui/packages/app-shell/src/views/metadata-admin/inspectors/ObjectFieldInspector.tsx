@@ -164,6 +164,7 @@ import type { FilterCondition } from './datasetFilterCondition.js';
 import { usePickerLoad, type LoadState } from '../loadState.js';
 import { fieldNameTakenRefusal } from '../../studio-design/AddFieldPopover.js';
 import { BaseFieldDisplayPatchContext } from '../../studio-design/StudioCustomizeControls.js';
+import { useRoutedFieldLabel, useRoutedOptionLabels } from './fieldDisplayTranslation.js';
 
 
 /**
@@ -1000,6 +1001,21 @@ export function ObjectFieldInspector({
     () => (displayPatchOnly && !readOnly ? { id: displayPatchReasonId, text: displayPatchReasonText } : null),
     [displayPatchOnly, readOnly, displayPatchReasonId, displayPatchReasonText],
   );
+  // objectstack#39470 — a base field's label and option labels typed outside
+  // the source language are that language's translation, in the pair.
+  const routedLabel = useRoutedFieldLabel({
+    active: displayPatchOnly && !readOnly,
+    objectName,
+    fieldName: entry?.name ?? '',
+    sourceLabel: typeof entry?.def.label === 'string' ? entry.def.label : '',
+    locale,
+  });
+  const routedOptions = useRoutedOptionLabels({
+    active: displayPatchOnly && !readOnly,
+    objectName,
+    fieldName: entry?.name ?? '',
+    rows: entry ? readOptions(entry.def) : [],
+  });
 
   /* ─── Blocking CEL verdicts → the host's Save gate (objectui#4306) ─────
    *
@@ -1613,8 +1629,9 @@ export function ObjectFieldInspector({
             collapsed Developer info section below. */}
         <InspectorTextField
           label={tr('designer.field.label')}
-          value={typeof def.label === 'string' ? (def.label as string) : ''}
+          value={routedLabel ? routedLabel.value : typeof def.label === 'string' ? (def.label as string) : ''}
           onCommit={(v) => {
+            if (routedLabel) return routedLabel.commit(v);
             const derivedName = deriveNameFor(v);
             const nextEntries = [...view.entries];
             nextEntries[idx] = {
@@ -1638,12 +1655,18 @@ export function ObjectFieldInspector({
           disabled={displayLocked('label')}
           testId="field-label-input"
         />
-        <LabelTranslationHint
-          objectName={objectName}
-          fieldName={entry.name}
-          sourceLabel={typeof def.label === 'string' ? (def.label as string) : ''}
-          locale={locale}
-        />
+        {routedLabel ? (
+          <p className="-mt-1 text-[11px] leading-4 text-muted-foreground" data-testid="field-label-translated-in">
+            {routedLabel.note}
+          </p>
+        ) : (
+          <LabelTranslationHint
+            objectName={objectName}
+            fieldName={entry.name}
+            sourceLabel={typeof def.label === 'string' ? (def.label as string) : ''}
+            locale={locale}
+          />
+        )}
         {/* objectui#11793 — searchable, grouped by category, an icon and a
             one-line description per type; a choice still goes to `changeType`. */}
         <DisplayPatchLock>
@@ -1757,8 +1780,8 @@ export function ObjectFieldInspector({
           {isPicklist(type) && def.picklist === undefined && (
             <OptionsEditor
               key={entry.name}
-              rows={optionRows}
-              onChange={patchOptions}
+              rows={routedOptions ? routedOptions.rows : optionRows}
+              onChange={routedOptions ? routedOptions.onChange : patchOptions}
               kindAllowed={kindAllowed}
               drivesPath={drivesPath}
               disabled={locked}

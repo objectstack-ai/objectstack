@@ -383,6 +383,8 @@ const STUDIO_EN: Record<string, string> = {
   'designer.field.label': 'Label',
   // objectui#11782 — under the Label input: the label a translation shows instead.
   'designer.field.labelTranslated': 'Shown as “{label}” in {language}: the app’s translation bundle overrides this label.',
+  'designer.field.translatedIn': 'Shown only in {language}. Other languages keep their own text.',
+  'designer.field.translationPendingDraft': 'A draft of this field’s translation is already pending. Publish or discard it first.',
   'designer.field.type': 'Type',
   'designer.field.required': 'Required',
   'designer.field.requiredCbpMaster':
