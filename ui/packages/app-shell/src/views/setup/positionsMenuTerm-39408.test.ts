@@ -13,7 +13,11 @@
  * one name landed on a page with another.
  *
  * The menu's label is the authority here: the page's title equals it, and no
- * string on the page uses the retired term.
+ * string on the page uses the retired term. The label is written out below
+ * rather than read from the platform pack, because a Console test that reads a
+ * file under `packages/` must also be named in the Test UI path filter, and
+ * this pin is not worth widening that filter for. A rename of the menu term
+ * therefore changes {@link MENU_TERM} in the same edit.
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -22,16 +26,8 @@ import zhHans from '@object-ui/i18n/locales/zh-Hans';
 /** The term the navigation retired for this entry; it stays a search keyword. */
 const RETIRED_TERM = '持有人';
 
-/** The navigation entry's zh-CN label, read from the platform pack's source. */
-function menuTerm(): string {
-  const pack = readFileSync(
-    new URL('../../../../../../packages/platform-objects/src/apps/translations/zh-CN.ts', import.meta.url),
-    'utf8',
-  );
-  const match = /nav_position_holders:\s*\{\s*label:\s*'([^']+)'/.exec(pack);
-  if (!match) throw new Error('nav_position_holders has no zh-CN label in the platform pack');
-  return match[1];
-}
+/** The navigation entry's zh-CN label (`nav_position_holders` in the platform's zh-CN pack). */
+const MENU_TERM = '岗位成员';
 
 /** The zh copy object of `PositionHoldersSection`'s `useCopy()`, as source text. */
 function sectionZhCopy(): string {
@@ -43,11 +39,7 @@ function sectionZhCopy(): string {
 }
 
 describe('the position people page uses the navigation term (objectstack#39408)', () => {
-  const term = menuTerm();
-
-  it('reads a navigation label that is not the retired term', () => {
-    expect(term).not.toContain(RETIRED_TERM);
-  });
+  const term = MENU_TERM;
 
   it("titles the page frame with the navigation's label", () => {
     expect(zhHans.setupAssignments.positionsTitle).toBe(term);
