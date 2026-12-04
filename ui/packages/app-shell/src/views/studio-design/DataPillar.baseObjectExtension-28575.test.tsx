@@ -165,6 +165,8 @@ import { DataPillar, type StudioBaseCustomization } from './StudioDesignSurface'
 import { ObjectExtensionSchema } from '@objectstack/spec/data';
 import { StudioSaveHarness, pressStudioCancel, pressStudioSave } from './__tests__/studioSaveHarness';
 import { I18nProvider, createI18n } from '@object-ui/i18n';
+import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
+await loadStudioCatalogue('zh');
 import { t, tFormat } from '../metadata-admin/i18n';
 import { emitMetadataRefresh } from '../../assistant/assistantBus';
 import { registerMetadataInspector } from '../metadata-admin/inspector-registry';
@@ -681,8 +683,14 @@ describe('a base field renamed in a translated console is the pair translation, 
       </I18nProvider>,
     );
     await waitFor(() => expect(screen.getByTestId('records-panel')).toBeInTheDocument(), { timeout: 8000 });
-    await openForm();
-    await userEvent.click([...cardOf('客户名称'), ...cardOf('Account Name')][0]!);
+    // A zh-CN console draws the designer in its zh table.
+    await userEvent.click(screen.getAllByRole('button', { name: t('engine.studio.data.tab.form', 'zh-CN') })[0]);
+    await screen.findByRole('button', { name: t('engine.studio.data.form.layout', 'zh-CN'), pressed: true });
+    const cards = [
+      ...screen.queryAllByLabelText(tFormat('engine.studio.designer.fieldAria', 'zh-CN', { label: '客户名称' })),
+      ...screen.queryAllByLabelText(tFormat('engine.studio.designer.fieldAria', 'zh-CN', { label: 'Account Name' })),
+    ];
+    await userEvent.click(cards[0]!);
     const inspector = await screen.findByTestId('data-field-inspector');
     const label = within(inspector).getByTestId('field-label-input');
     await waitFor(() => expect(label).toHaveValue('客户名称'), { timeout: 8000 });
