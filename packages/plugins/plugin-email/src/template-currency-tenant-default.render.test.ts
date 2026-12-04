@@ -60,7 +60,9 @@ describe('no argument: the tenant default currency the send carries', () => {
   ])('renders every face in CNY for the %s row', async (locale, amount) => {
     const { svc } = makeService([overdue('en-US'), overdue('zh-CN')]);
     const out = await svc.renderTemplate({ template: 'contract.overdue', locale, data, currency: 'CNY' });
-    expect(out).toEqual({ subject: `Due ${amount}`, html: `<p>${amount} / ${amount}</p>`, text: `Due ${amount}` });
+    expect(out).toEqual({
+      subject: `Due ${amount}`, html: `<p>${amount} / ${amount}</p>`, text: `Due ${amount}`, resolved: { version: 'published', locale },
+    });
   });
 
   it('sendTemplate delivers the amount in the tenant default', async () => {
