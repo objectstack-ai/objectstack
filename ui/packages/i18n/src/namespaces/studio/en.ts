@@ -2760,6 +2760,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.publicForms.thankYouMessage': 'Message',
   'engine.studio.publicForms.notServed': 'Not on the public form',
   'engine.studio.publicForms.notServedHint': "The form's public address never shows this field (a lookup, a user field or a field the system fills), so a visitor cannot fill it in.",
+  'engine.studio.publicForms.requiredNotServed': 'The object requires {fields}, which a public form never shows, so the form does not ask for it. A visitor cannot fill it in: unless a rule, hook or default sets it, every submission is refused.',
   'engine.studio.publicForms.thankYouDefault': 'Left blank, a visitor sees “{title}” and “{message}” after submitting.',
   'engine.studio.publicForms.deleteShipped': 'This form comes with the installed app and cannot be deleted. To stop it taking submissions, switch it off in Setup → Public forms.',
   'engine.studio.publicForms.deleteConfirm': 'Delete “{name}”? Its address will stop working. Records already submitted are kept.',

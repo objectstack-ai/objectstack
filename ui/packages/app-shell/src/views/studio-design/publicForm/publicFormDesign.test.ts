@@ -15,6 +15,7 @@ import {
   objectRequiredFields,
   offerableFields,
   previewSectionsOf,
+  requiredOnForm,
   publicFormItemOf,
   publicFormModelOf,
   slugFromTitle,
@@ -451,6 +452,18 @@ describe('what a visitor gets (objectstack#39422)', () => {
     const inApp = { ...placed, public: false, slug: '' };
     expect(fieldsNotServedOn(inApp, notServed)).toEqual([]);
     expect(previewSectionsOf(inApp, notServed)[0].fields.map((f) => f.field)).toEqual(['name', 'chuli_ren']);
+  });
+
+  it('never demands an unserved field the object requires on a public form, so the form can still be saved', () => {
+    const required = { ...repair, fields: { ...repair.fields, chuli_ren: { type: 'user', label: '处理人', required: true } } };
+    const all = fillableFields(required);
+    expect([...requiredOnForm(all, true)]).toEqual(['name']);
+    // A form an action opens is filled in inside the app, where the user field renders: it is still demanded there.
+    expect([...requiredOnForm(all, false)].sort()).toEqual(['chuli_ren', 'name']);
+    // A new (public) form does not start with it, and a public form lacking it misses nothing.
+    const fresh = newPublicFormModel('baoxiu_dan', '在线报修', 'baoxiu', required);
+    expect(fieldsOnForm(fresh)).toEqual(['name']);
+    expect(missingRequiredFields(fresh, requiredOnForm(all, true))).toEqual([]);
   });
 
   it('derives the address of a Chinese title through pinyin once the dictionary has loaded', async () => {

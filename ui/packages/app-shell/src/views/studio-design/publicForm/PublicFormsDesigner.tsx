@@ -58,6 +58,7 @@ import {
   publicFormModelOf,
   publicFormShownName,
   removeFieldRefusal,
+  requiredOnForm,
   slugFromTitle,
   takenAddresses,
   withField,
@@ -168,10 +169,11 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
   const objectName = open?.model.object ?? creating?.object ?? '';
   const fields = React.useMemo(() => fillableFields(objectDef), [objectDef]);
   const fieldLabel = React.useMemo(() => new Map(fields.map((f) => [f.name, f.label])), [fields]);
-  const requiredByObject = React.useMemo(
-    () => new Set(fields.filter((f) => f.objectRequired).map((f) => f.name)),
-    [fields],
-  );
+  // A new form is public; an open one is as its address says.
+  const formIsPublic = open ? open.model.public : true;
+  const requiredByObject = React.useMemo(() => requiredOnForm(fields, formIsPublic), [fields, formIsPublic]);
+  /** Fields the object requires that a public address never serves: the form cannot hold them, and the editor says how they are filled. */
+  const requiredUnserved = React.useMemo(() => fields.filter((f) => f.objectRequired && f.notServedPublicly), [fields]);
   /** The object's fields a public address never serves (objectstack#39422). */
   const notServed = React.useMemo(() => new Set(fields.filter((f) => f.notServedPublicly).map((f) => f.name)), [fields]);
   // The live public page's own texts (the same pack keys it reads), so the
@@ -479,7 +481,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
   React.useEffect(() => {
     setOpen((o) => {
       if (!o || o.base !== null || o.hasDraft || !objectDef) return o;
-      const required = fillableFields(objectDef).filter((f) => f.objectRequired).map((f) => f.name);
+      const required = [...requiredOnForm(fillableFields(objectDef), o.model.public)];
       let model = o.model;
       for (const field of required) model = withField(model, field, null, new Set(required));
       return model === o.model ? o : { ...o, model };
@@ -666,6 +668,13 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
                     <X className="h-3.5 w-3.5" />
                   </button>
                 </div>
+              )}
+              {open.model.public && requiredUnserved.length > 0 && (
+                <p className="rounded-md border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs" data-testid="public-form-required-not-served">
+                  {tFormat('engine.studio.publicForms.requiredNotServed', locale, {
+                    fields: requiredUnserved.map((f) => f.label).join(', '),
+                  })}
+                </p>
               )}
               {missing.length > 0 && (
                 <p className="rounded-md border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs" data-testid="public-form-missing-required">
@@ -977,9 +986,13 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
                       objectName: open.model.object,
                       mode: 'create',
                       sections: previewSectionsOf(open.model, notServed),
-                      // The live page draws no Cancel, and names its button by the
-                      // form's own label, else Submit: as a visitor reads it.
-                      showCancel: false,
+                      // The live page names its button by the form's own label,
+                      // else Submit, and draws no Cancel at a public address; a
+                      // form an action opens draws Cancel unless it hides it.
+                      showCancel: !open.model.public && !(isDoc(open.base?.buttons?.cancel) && open.base.buttons.cancel.show === false),
+                      ...(!open.model.public && isDoc(open.base?.buttons?.cancel) && pickLocalized(open.base.buttons.cancel.label, language)
+                        ? { cancelText: pickLocalized(open.base.buttons.cancel.label, language) }
+                        : {}),
                       showSubmit: !(isDoc(open.base?.buttons?.submit) && open.base.buttons.submit.show === false),
                       submitText: pickLocalized(isDoc(open.base?.buttons?.submit) ? open.base.buttons.submit.label : undefined, language) || tLive('publicForm.submit'),
                     } as never

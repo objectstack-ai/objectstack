@@ -610,4 +610,26 @@ describe('Studio form editor (objectstack#36444, objectstack#37087)', () => {
     await startNew(user, '维修中心');
     await waitFor(() => expect(screen.getByTestId('public-form-create-address')).toHaveValue('weixiu-zhongxin'));
   });
+
+  it('previews a form with no public address with the in-app buttons, Cancel included (objectstack#39422)', async () => {
+    const inApp = contactUs();
+    delete inApp.sharing;
+    renderEditor(clientDouble({ appDoc: inApp }), OWN);
+    await screen.findByTestId('public-form-field-name');
+    expect(screen.getByTestId('preview-buttons')).toHaveAttribute('data-cancel', 'yes');
+    // No after-submit hint: such a form lands on the record it made, not a thank-you panel.
+    expect(screen.queryByTestId('public-form-thank-you-default')).toBeNull();
+  });
+
+  it('opens a public form that lacks a required user field as savable, and says how that field is filled (objectstack#39422)', async () => {
+    const user = userEvent.setup();
+    const client = clientDouble();
+    const required = { ...lead, fields: { ...lead.fields, handler: { type: 'user', label: 'Handler', required: true } } };
+    client.get.mockImplementation(async (type: string, name: string) => (type === 'object' && name === 'crm_lead' ? required : null));
+    renderEditor(client, OWN);
+    expect(await screen.findByTestId('public-form-required-not-served')).toHaveTextContent('Handler');
+    expect(screen.queryByTestId('public-form-missing-required')).toBeNull();
+    await user.type(screen.getByTestId('public-form-title'), 'Contact us');
+    expect(screen.getByTestId('public-form-save')).toBeEnabled();
+  });
 });

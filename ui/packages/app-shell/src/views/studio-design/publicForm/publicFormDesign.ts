@@ -105,6 +105,17 @@ export function objectRequiredFields(objectDef: unknown): string[] {
   return fillableFields(objectDef).filter((f) => f.objectRequired).map((f) => f.name);
 }
 
+/**
+ * The fields a form must hold and keep required: those the object requires,
+ * except, on a form with a public address (`isPublic`), one the address never
+ * serves. Demanding such a field would lock a form the editor cannot save: it
+ * is not offered in Add field there, and a visitor never fills it in either
+ * way (objectstack#39422).
+ */
+export function requiredOnForm(fields: readonly DesignerField[], isPublic: boolean): Set<string> {
+  return new Set(fields.filter((f) => f.objectRequired && !(isPublic && f.notServedPublicly)).map((f) => f.name));
+}
+
 /** One field on the form. */
 export interface PublicFormFieldEntry {
   field: string;
@@ -446,7 +457,7 @@ export function newPublicFormModel(object: string, title: string, slug: string, 
       {
         key: 'main',
         label: '',
-        fields: objectRequiredFields(objectDef).map((field) => ({ field, required: true })),
+        fields: [...requiredOnForm(fillableFields(objectDef), true)].map((field) => ({ field, required: true })),
       },
     ],
     thankYouTitle: '',

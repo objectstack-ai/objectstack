@@ -62,8 +62,8 @@ export const PUBLIC_FORM_SERVER_MANAGED_FIELDS: ReadonlySet<string> = new Set([
  * Field types a public form never serves (objectstack#21180, ruling E on
  * #21079): a `lookup`, `master_detail` or `user` field would put record (or
  * user-directory) search on the internet, so the form route
- * (`GET /forms/:slug`) drops every such field from the sections it serves,
- * whatever the form declares.
+ * (`GET /forms/:slug`) drops every such field the object defines from the
+ * sections it serves, whatever the form declares.
  */
 export const PUBLIC_FORM_NEVER_SERVED_FIELD_TYPES: ReadonlySet<string> = new Set([
   'lookup',
@@ -76,7 +76,8 @@ export const PUBLIC_FORM_NEVER_SERVED_FIELD_TYPES: ReadonlySet<string> = new Set
  * column ({@link PUBLIC_FORM_SERVER_MANAGED_FIELDS}) nor a field of a type in
  * {@link PUBLIC_FORM_NEVER_SERVED_FIELD_TYPES}. The one rule the form route
  * strips by and the Studio form editor tells the author by (objectstack#39422),
- * so the two cannot drift apart.
+ * so the two cannot drift apart. A field with no definition (`def`
+ * undefined) is judged by its name alone.
  */
 export function isPublicFormServedField(name: string, def: { type?: unknown } | undefined): boolean {
   if (PUBLIC_FORM_SERVER_MANAGED_FIELDS.has(name)) return false;
