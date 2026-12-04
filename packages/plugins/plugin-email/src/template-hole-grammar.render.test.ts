@@ -114,6 +114,8 @@ describe('a currency argument that is not a literal ISO 4217 code', () => {
       body_text: 'Due {{ planned_amount | currency:EUR }}',
     })]);
     const out = await svc.renderTemplate({ template: 'contract.overdue', data, currency: 'CNY' });
-    expect(out).toEqual({ subject: 'Due €1,234.50', html: '<p>€1,234.50 / CN¥1,234.50</p>', text: 'Due €1,234.50' });
+    expect(out).toEqual({
+      subject: 'Due €1,234.50', html: '<p>€1,234.50 / CN¥1,234.50</p>', text: 'Due €1,234.50', resolved: { version: 'published', locale: 'en-US' },
+    });
   });
 });

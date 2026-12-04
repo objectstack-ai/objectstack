@@ -23,7 +23,9 @@ import '@objectstack/objectql';
 
 import { describe, it, expect, vi } from 'vitest';
 import { HonoHttpServer } from '@objectstack/plugin-hono-server';
-import type { EmailAddress, IEmailService, SendEmailInput } from '@objectstack/spec/contracts';
+import type {
+  EmailAddress, IEmailService, RenderTemplateInput, RenderTemplateResult, SendEmailInput,
+} from '@objectstack/spec/contracts';
 import { RestServer } from './rest-server';
 import { EMAIL_SEND_CAPABILITY } from './email-routes';
 
@@ -66,15 +68,18 @@ function boot({ service, ctx }: Boot) {
   (rest as any).resolveExecCtx = async () => ctx;
   rest.registerRoutes();
   server.installNotFoundSeam();
-  const post = async (body: unknown) => {
-    const res: Response = await server.getRawApp().fetch(new Request('http://local/api/v1/email/send', {
+  const postTo = async (path: string, body: unknown) => {
+    const res: Response = await server.getRawApp().fetch(new Request(`http://local/api/v1/email/${path}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
     }));
     return { status: res.status, body: (await res.json()) as any };
   };
-  return { post, provider };
+  const post = (body: unknown) => postTo('send', body);
+  /** [#39566] The render-only preview door beside the send door. */
+  const postRender = (body: unknown) => postTo('render', body);
+  return { post, postRender, provider };
 }
 
 describe('POST /api/v1/email/send — the capability', () => {
@@ -459,5 +464,122 @@ describe('POST /api/v1/email/send — a body that is not a JSON object is the ro
     expect(out.status).toBe(200);
     expect(send).toHaveBeenCalledTimes(1);
     expect(send.mock.calls[0][0]).toEqual({ sentBy: ADMIN.userId });
+  });
+});
+
+/**
+ * [#39566, ruling 7407899642] `POST /api/v1/email/render` — the render-only
+ * preview door. The renderer itself (draft read, same output as a send,
+ * escaping, the refusals) is pinned on the real read in plugin-email's
+ * `render-template.test.ts`; here, over the same wire as the send door, the
+ * door's own contract: the capability, the draft admission, the closed body,
+ * the labelled answer, the refusals' envelope, and that nothing is sent.
+ */
+describe('POST /api/v1/email/render — the preview door (#39566)', () => {
+  /** Admitted to drafts: `setup.access` is one of the draft admission's capabilities. */
+  const AUTHOR = ADMIN;
+  /** The mail capability alone: may preview, is not admitted to drafts. */
+  const MAIL_ONLY = { userId: 'usr_mail', systemPermissions: [EMAIL_SEND_CAPABILITY] };
+  const RENDERED: RenderTemplateResult = {
+    subject: 'Hi Ann', html: '<p>Hi Ann</p>', text: 'Hi Ann', resolved: { version: 'published', locale: 'en-US' },
+  };
+
+  function renderDouble(answer: RenderTemplateResult | Error = RENDERED) {
+    const renderTemplate = vi.fn(async (input: RenderTemplateInput) => {
+      if (answer instanceof Error) throw answer;
+      return input.previewDrafts
+        ? { ...answer, resolved: { version: 'draft' as const, locale: 'en-US', publishVerdict: { valid: false, errors: [{ path: 'bodyHtml', message: 'refused', code: 'rule' }] } } }
+        : answer;
+    });
+    const send = vi.fn();
+    const sendTemplate = vi.fn();
+    const service: Partial<IEmailService> = { renderTemplate, send, sendTemplate } as Partial<IEmailService>;
+    return { service, renderTemplate, send, sendTemplate };
+  }
+
+  it('a caller admitted to drafts gets the pending draft, labelled, with its publish verdict; nothing is sent', async () => {
+    const { service, renderTemplate, send, sendTemplate } = renderDouble();
+    const { postRender } = boot({ service, ctx: AUTHOR });
+    const out = await postRender({ template: 'welcome', data: { who: 'Ann' }, locale: 'en-US', previewDrafts: true });
+
+    expect(out.status).toBe(200);
+    expect(out.body.success).toBe(true);
+    expect(out.body.data).toMatchObject({ subject: 'Hi Ann', version: 'draft', locale: 'en-US' });
+    expect(out.body.data.publishVerdict).toEqual({ valid: false, errors: [{ path: 'bodyHtml', message: 'refused', code: 'rule' }] });
+    expect(renderTemplate.mock.calls[0][0]).toEqual({ template: 'welcome', data: { who: 'Ann' }, locale: 'en-US', previewDrafts: true });
+    expect(send).not.toHaveBeenCalled();
+    expect(sendTemplate).not.toHaveBeenCalled();
+  });
+
+  it('a caller the draft admission does not admit is answered the published rendering, labelled — not a refusal', async () => {
+    const { service, renderTemplate } = renderDouble();
+    const { postRender } = boot({ service, ctx: MAIL_ONLY });
+    const out = await postRender({ template: 'welcome', data: { who: 'Ann' }, previewDrafts: true });
+
+    expect(out.status).toBe(200);
+    expect(out.body.data).toEqual({ subject: 'Hi Ann', html: '<p>Hi Ann</p>', text: 'Hi Ann', version: 'published', locale: 'en-US' });
+    // The switch never reached the service.
+    expect('previewDrafts' in renderTemplate.mock.calls[0][0]).toBe(false);
+  });
+
+  it('without the switch the published rendering is answered, labelled, even for an admitted caller', async () => {
+    const { service, renderTemplate } = renderDouble();
+    const { postRender } = boot({ service, ctx: AUTHOR });
+    const out = await postRender({ template: 'welcome', package: 'com.acme.app' });
+
+    expect(out.status).toBe(200);
+    expect(out.body.data.version).toBe('published');
+    expect(renderTemplate.mock.calls[0][0]).toEqual({ template: 'welcome', callerPackageId: 'com.acme.app' });
+  });
+
+  it('a caller without the mail capability is refused 403 before the provider is asked', async () => {
+    const { service, renderTemplate } = renderDouble();
+    const { postRender, provider } = boot({ service, ctx: MEMBER });
+    const out = await postRender({ template: 'welcome', previewDrafts: true });
+
+    expect(out.status).toBe(403);
+    expect(out.body.error.code).toBe('PERMISSION_DENIED');
+    expect(out.body.error.message).toContain(EMAIL_SEND_CAPABILITY);
+    expect(provider).not.toHaveBeenCalled();
+    expect(renderTemplate).not.toHaveBeenCalled();
+  });
+
+  it('the body is a closed set: an inline subject or body, an unknown key or no template is refused 400, and nothing renders', async () => {
+    const { service, renderTemplate } = renderDouble();
+    const { postRender } = boot({ service, ctx: AUTHOR });
+    for (const body of [
+      { template: 'welcome', subject: 'Typed {{who}}', bodyHtml: '<p>{{who}}</p>' },
+      { template: 'welcome', previewDraft: true },
+      { template: 'welcome', data: 'who=Ann' },
+      { template: 'welcome', previewDrafts: 'yes' },
+      { data: { who: 'Ann' } },
+    ]) {
+      const out = await postRender(body);
+      expect(out.status, JSON.stringify(body)).toBe(400);
+      expect(out.body.error.code).toBe('VALIDATION_ERROR');
+    }
+    expect(renderTemplate).not.toHaveBeenCalled();
+  });
+
+  it('the send\'s refusals keep their own sentence in the nested envelope: MISSING_VARIABLES 400, TEMPLATE_NOT_FOUND 404', async () => {
+    const missing = boot({ service: renderDouble(new Error('MISSING_VARIABLES: deal')).service, ctx: AUTHOR });
+    const refused = await missing.postRender({ template: 'welcome' });
+    expect(refused.status).toBe(400);
+    expect(refused.body.error).toMatchObject({ code: 'VALIDATION_ERROR', message: 'MISSING_VARIABLES: deal', details: { refusal: 'MISSING_VARIABLES' } });
+
+    const absent = boot({ service: renderDouble(new Error('TEMPLATE_NOT_FOUND: welcome (locale=en-US)')).service, ctx: AUTHOR });
+    const notFound = await absent.postRender({ template: 'welcome' });
+    expect(notFound.status).toBe(404);
+    expect(notFound.body.error).toMatchObject({ code: 'RESOURCE_NOT_FOUND', details: { refusal: 'TEMPLATE_NOT_FOUND' } });
+  });
+
+  it('a mail service that cannot say which version it rendered is answered 501, never an unlabelled rendering', async () => {
+    const { subject, html, text } = RENDERED;
+    const { service } = renderDouble({ subject, html, text });
+    const { postRender } = boot({ service, ctx: MAIL_ONLY });
+    const out = await postRender({ template: 'welcome' });
+    expect(out.status).toBe(501);
+    expect(out.body.error.code).toBe('NOT_IMPLEMENTED');
+    expect(JSON.stringify(out.body)).not.toContain(html);
   });
 });

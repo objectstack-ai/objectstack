@@ -65,6 +65,7 @@ import { StudioPermissionSetPage } from './StudioPermissionSetPage.js';
 import { FormItemPage } from './publicForm/PublicFormsDesigner.js';
 import { BUNDLE_MEMBER_PARAM, getMetadataResource } from '../metadata-admin/registry.js';
 import { ITEM_TOOL_TAB_PARAM } from '../item-tools/ItemToolTabs.js';
+import { StudioDatasetAuthoringContext, type StudioDatasetAuthoring } from './datasetCreate.js';
 import type { StudioBaseCustomization } from './StudioDesignSurface.js';
 import type { StudioRefusal } from './metadataError.js';
 
@@ -450,6 +451,15 @@ export function StudioMetadataArea({
     }),
     [packageId, readOnly, basePath, pairCreate],
   );
+  // objectstack#27518 — Studio's New dataset beside a dataset picker (the
+  // dashboard widget inspector the generic item page draws): offered on a
+  // writable package, saving its draft there. A read-only package and the
+  // cross-package leg have no package to save in, so no entry; nor does Setup,
+  // which mounts the same pages with no area around them.
+  const datasetAuthoring = React.useMemo<StudioDatasetAuthoring | null>(
+    () => (packageId !== null && !readOnly ? { packageId, onDraftSaved } : null),
+    [packageId, readOnly, onDraftSaved],
+  );
   const editor: AreaEditorProps = {
     customization,
     publishNonce,
@@ -475,19 +485,21 @@ export function StudioMetadataArea({
 
   return (
     <MetadataAreaHostContext.Provider value={host}>
-      <div className="h-full overflow-hidden" data-testid="studio-metadata-area">
-        <React.Suspense fallback={<AreaLoading locale={locale} />}>
-          <Routes>
-            <Route index element={<MetadataDirectoryPage />} />
-            <Route path="_diagnostics" element={<MetadataDiagnosticsPage />} />
-            <Route path="datasource/*" element={<Navigate to={SETUP_DATASOURCES_PATH} replace />} />
-            <Route path=":type" element={<MetadataResourceListPage />} />
-            <Route path=":type/new" element={<AreaCreate customization={customization} />} />
-            <Route path=":type/:name" element={<AreaItem editor={editor} />} />
-            <Route path=":type/:name/history" element={<AreaHistoryRedirect />} />
-          </Routes>
-        </React.Suspense>
-      </div>
+      <StudioDatasetAuthoringContext.Provider value={datasetAuthoring}>
+        <div className="h-full overflow-hidden" data-testid="studio-metadata-area">
+          <React.Suspense fallback={<AreaLoading locale={locale} />}>
+            <Routes>
+              <Route index element={<MetadataDirectoryPage />} />
+              <Route path="_diagnostics" element={<MetadataDiagnosticsPage />} />
+              <Route path="datasource/*" element={<Navigate to={SETUP_DATASOURCES_PATH} replace />} />
+              <Route path=":type" element={<MetadataResourceListPage />} />
+              <Route path=":type/new" element={<AreaCreate customization={customization} />} />
+              <Route path=":type/:name" element={<AreaItem editor={editor} />} />
+              <Route path=":type/:name/history" element={<AreaHistoryRedirect />} />
+            </Routes>
+          </React.Suspense>
+        </div>
+      </StudioDatasetAuthoringContext.Provider>
     </MetadataAreaHostContext.Provider>
   );
 }

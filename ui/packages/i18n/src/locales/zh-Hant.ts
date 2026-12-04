@@ -4470,6 +4470,11 @@ const zhHant = {
     bulkDeletePartial: '成功 {{succeeded}} 條，失敗 {{failed}} 條',
     bulkDeleteRefusedNamed: '{{names}}：{{reason}}',
     bulkDeleteMoreReasons: '另有 {{more}} 個原因',
+    // ADR-0148 D4 — the one-record delete toast when the delete's answer
+    // carries a recycle-bin entry: the record was kept. No entry keeps
+    // `deletedNamed` / `deleteSuccess` above.
+    movedToRecycleBinNamed: '{{label}}“{{name}}”已移入回收站',
+    movedToRecycleBin: '{{label}} 已移入回收站',
   },
   objectViewActions: {
     renameFailed: '重新命名檢視失敗',
@@ -4814,6 +4819,12 @@ const zhHant = {
       derivedPlatformAdmin: '配置的平台管理員',
       derivedAiAccess: '已開啟 AI 訪問',
     },
+  },
+  // The mark beside a share recipient whose permission sets grant no read on the
+  // shared object (objectstack#39419). `{{object}}` is the object's label.
+  shareRecipientAccess: {
+    cannotOpen: '無法開啟{{object}}',
+    remedy: '此使用者無法開啟任何{{object}}記錄：其權限集均未授予{{object}}的檢視權限，因此共享給他的記錄不起作用。請為其分配一個授予{{object}}檢視權限的權限集。',
   },
   cloudWorkspaceTimezoneNotice: {
     seeded: '環境時區在建立時已按你的瀏覽器設為 {{zone}}，可在「設定 → 本地化」中修改。',

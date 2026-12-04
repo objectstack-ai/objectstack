@@ -3,7 +3,8 @@
 /**
  * Messaging route-ledger conformance — the package-local guard every
  * `*-route-ledger.ts` pairs with. `registerPreferenceOptionsRoutes`,
- * `registerMyPreferencesRoutes` and `registerInAppMessageRoutes` are standalone, synchronous functions that call
+ * `registerMyPreferencesRoutes`, `registerInAppMessageRoutes`, `registerSlackLinkRoutes` and
+ * `registerNotificationTemplatePreviewRoutes` are standalone, synchronous functions that call
  * `http.get` / `http.post` and touch neither argument's services before a
  * request arrives, so a capturing mock `IHttpServer`
  * enumerates its real surface (the seam the print and settings ledgers use),
@@ -16,6 +17,7 @@ import { registerPreferenceOptionsRoutes } from './preference-options-routes.js'
 import { registerInAppMessageRoutes } from './in-app-message-routes.js';
 import { registerMyPreferencesRoutes } from './my-preferences-routes.js';
 import { registerSlackLinkRoutes } from './slack-link-routes.js';
+import { registerNotificationTemplatePreviewRoutes } from './notification-template-preview-routes.js';
 import { MESSAGING_ROUTE_LEDGER } from './messaging-route-ledger.js';
 
 function createMockServer() {
@@ -37,6 +39,7 @@ function enumerateMessagingRoutes(): Set<string> {
     registerMyPreferencesRoutes(server as any, {} as any);
     registerInAppMessageRoutes(server as any, {} as any);
     registerSlackLinkRoutes(server as any, {} as any);
+    registerNotificationTemplatePreviewRoutes(server as any, {} as any);
     const keys = new Set<string>();
     for (const verb of ['get', 'post', 'put', 'patch', 'delete'] as const) {
         for (const call of server[verb].mock.calls) keys.add(`${verb.toUpperCase()} ${call[0]}`);

@@ -797,7 +797,18 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
          * query string decodes to.
          */
         packageClosures?: Map<string, Promise<RuntimePendingDeclarations | undefined>>,
-    }, opts: { face?: 'served' | 'execution'; activeRows?: PrereadActiveRows } = {}) {
+    }, opts: {
+        face?: 'served' | 'execution'; activeRows?: PrereadActiveRows;
+        /**
+         * [#34348] The item face judged the read naming no package to serve
+         * the environment's own package-unbound row beside two or more
+         * enabled shippers (`servesEnvironmentRowBesideShippers`): the
+         * package-scoped resolver's refusal of the shippers is not asked, the
+         * row is read at no package's address, and no shipper lends it an
+         * envelope.
+         */
+        environmentRow?: boolean;
+    } = {}) {
     // #4432 — CANONICAL TYPE KEY. See {@link canonicalMetaType}.
     request = canonicalizeMetaRequestType(request);
     // [#23183] ADR-0048 §3.1: the app read keyed by PACKAGE ID, resolved
@@ -878,7 +889,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
         ? refuseAmbiguousBareDocRead(host, request.name, member)
         : undefined;
     const packagelessScopedRead: { item: unknown } | undefined =
-        !request.packageId && typeof registry?.readsByPackage === 'function' && registry.readsByPackage(request.type)
+        !request.packageId && opts.environmentRow !== true && typeof registry?.readsByPackage === 'function' && registry.readsByPackage(request.type)
             ? { item: registry.resolveItem(request.type, request.name, null, member) }
             : undefined;
     // [ADR-0150 D5, epic #31527 child G1] A read that names a package
@@ -1067,7 +1078,10 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     // item of the name, never a package's customization: the read naming no
     // package serves it, and its `version`, where it served the one package
     // the rows are bound to.
-    const environmentAction = packagelessRows !== undefined && holdsEnvironmentOwnAction(request.type, activeRows ?? []);
+    // [#34348] …and so is the environment's own package-unbound row of a name
+    // two or more enabled packages ship, as the item face judged it.
+    const environmentAction = packagelessRows !== undefined
+        && (opts.environmentRow === true || holdsEnvironmentOwnAction(request.type, activeRows ?? []));
     const packagelessAddressed = environmentAction ? { ...packagelessRows, packageId: null } : packagelessRows;
     const packagelessBinding = packagelessAddressed?.packageId;
     // [#28238] The content, though, is {@link packagelessContentPackage}'s:
@@ -1352,6 +1366,17 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
         item = host.foldObjectExtendersFromRegistry(request.type, request.name, item);
     }
 
+    // [#34348 contract review S1] The item face judged this read to serve the
+    // environment's own package-unbound row, so step 1 must have served it.
+    // Where it did not (no such row read at no package's address), the read
+    // never reaches the code layers, whose answer for a name two packages
+    // ship follows registration order: it gives the resolver's refusal
+    // naming the shippers, as it did before the judgment.
+    if (opts.environmentRow === true && (item === undefined || storedItemPackageId(item) !== undefined)) {
+        registry.resolveItem(request.type, request.name, null, member);
+        throw new Error(`the environment's row of ${request.type} '${request.name}' was judged served and was not read`);
+    }
+
     // 1b. [#21442] A view name with no stored row of its own that a stored
     //     view container in this caller's scope EXPANDS — the item the
     //     object door (`GET /meta/view?object=`) lists under this name,
@@ -1606,6 +1631,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
             request.type, request.name, packageId, bundleMemberOf(request.type, item), artifactOwner,
         ))
         : servesEnvironmentOwnItem(bareDocEnvironmentEntry, item)
+            || (opts.environmentRow === true && storedRowServed && storedItemPackageId(item) === undefined)
         ? undefined
         : host.lookupArtifactItem(
             request.type, request.name, envelopePackageId(request.packageId, item), bundleMemberOf(request.type, item),

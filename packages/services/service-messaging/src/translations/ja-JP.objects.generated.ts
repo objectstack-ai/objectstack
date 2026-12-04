@@ -287,11 +287,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       subject: {
         label: "Subject / Title",
-        help: "メールの件名です。SMS は本文が空の場合にのみこれを送信します。{{ payload.x }} を使用できます。"
+        help: "メールの件名です。SMS は本文が空の場合にのみこれを送信します。変数: {{ title }} と {{ body }}（通知自体のタイトルと本文）、{{ topic }}、およびトピックが送るその他の値には {{ payload.<key> }}。"
       },
       body: {
         label: "Body",
-        help: "Template body. Supports {{ payload.x }}. Interpreted per `format`."
+        help: "テンプレート本文です。`format` に従って解釈されます。変数: {{ title }} と {{ body }}（通知自体のタイトルと本文）、{{ topic }}、およびトピックが送るその他の値には {{ payload.<key> }}。"
       },
       format: {
         label: "Body Format",

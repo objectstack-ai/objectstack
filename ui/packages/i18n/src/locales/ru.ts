@@ -4312,6 +4312,11 @@ const ru = {
     bulkDeletePartial: "{{succeeded}} удалено, {{failed}} не удалось",
     bulkDeleteRefusedNamed: "{{names}}: {{reason}}",
     bulkDeleteMoreReasons: "И ещё {{more}}",
+    // ADR-0148 D4 — the one-record delete toast when the delete's answer
+    // carries a recycle-bin entry: the record was kept. No entry keeps
+    // `deletedNamed` / `deleteSuccess` above.
+    movedToRecycleBinNamed: '{{label}} "{{name}}" перемещён в корзину',
+    movedToRecycleBin: '{{label}} перемещён в корзину',
   },
   objectViewActions: {
     renameFailed: "Не удалось переименовать представление",
@@ -4761,6 +4766,12 @@ const ru = {
       derivedPlatformAdmin: 'Настроенный администратор платформы',
       derivedAiAccess: 'Доступ к ИИ включён',
     },
+  },
+  // The mark beside a share recipient whose permission sets grant no read on the
+  // shared object (objectstack#39419). `{{object}}` is the object's label.
+  shareRecipientAccess: {
+    cannotOpen: 'Не может открыть {{object}}',
+    remedy: 'Этот пользователь не может открыть ни одной записи {{object}}: ни один из его наборов разрешений не даёт права чтения {{object}}, поэтому предоставление ему доступа к записям ничего не даёт. Назначьте ему набор разрешений с правом чтения {{object}}.',
   },
   cloudWorkspaceTimezoneNotice: {
     seeded: "Часовой пояс окружения был задан по вашему браузеру при его создании: {{zone}}. Его можно изменить в разделе «Настройки → Локализация».",

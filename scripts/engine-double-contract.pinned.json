@@ -62,6 +62,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/cloud-connection/src/marketplace-install-local-seed-files.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/cloud-connection/src/marketplace-install-local-seed-owner.test.ts",
       "verb": "update",
       "pinned": 1
@@ -4589,6 +4594,11 @@
     {
       "file": "packages/plugins/plugin-email/src/plugin-shutdown-detaches-template-bridge.test.ts",
       "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-email/src/render-template.test.ts",
+      "verb": "findOne",
       "pinned": 1
     },
     {

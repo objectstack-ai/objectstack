@@ -152,14 +152,14 @@ const CASES: readonly Case[] = [
     label: 'permission set writing the retired allowRestore default',
     rule: PERMISSION_RETIRED_LIFECYCLE_RESIDUE,
     stack: { permissions: [permissionSet('allowRestore')] },
-    params: { permissionSet: 'acme_support_agent', object: 'acme_ticket', key: 'allowRestore' },
+    params: { permissionSet: 'Support Agent', object: 'acme_ticket', key: 'allowRestore' },
     run: (s) => validateRetiredPermissionResidue(s),
   },
   {
     label: 'permission set writing the retired allowPurge default',
     rule: PERMISSION_RETIRED_LIFECYCLE_RESIDUE,
     stack: { permissions: [permissionSet('allowPurge')] },
-    params: { permissionSet: 'acme_support_agent', object: 'acme_ticket', key: 'allowPurge' },
+    params: { permissionSet: 'Support Agent', object: 'acme_ticket', key: 'allowPurge' },
     run: (s) => validateRetiredPermissionResidue(s),
   },
   {
@@ -292,7 +292,7 @@ describe('connector, permission and form advisories user text · rendered from t
       'Connector "acme_billing" has a credential written directly into its header "Authorization"',
     );
     const residue = findingOf(CASES[4]!);
-    expect(findingUserMessage(residue, ['zh-CN'])).toContain('权限集“acme_support_agent”仍为对象“acme_ticket”设置了“allowRestore: false”');
+    expect(findingUserMessage(residue, ['zh-CN'])).toContain('权限集“Support Agent”仍为对象“acme_ticket”设置了“allowRestore: false”');
   });
 
   it('gives no sentence where the finding is not advice the door returns', () => {
@@ -334,10 +334,10 @@ describe('connector, permission and form advisories user text · from the runtim
     const result = runRuntimeAuthoringRules({ type: 'permission', item: permissionSet('allowPurge'), context: { objects: [] } });
     const advisory = result.advisories.find((f) => f.rule === PERMISSION_RETIRED_LIFECYCLE_RESIDUE);
     expect(advisory, JSON.stringify(result.advisories)).toBeDefined();
-    expect(advisory!.userTextParams).toEqual({ permissionSet: 'acme_support_agent', object: 'acme_ticket', key: 'allowPurge' });
+    expect(advisory!.userTextParams).toEqual({ permissionSet: 'Support Agent', object: 'acme_ticket', key: 'allowPurge' });
 
     const issue = issueOf(advisory!, ['ja-JP']);
-    expect(issue.userMessage).toContain('権限セット「acme_support_agent」は、オブジェクト「acme_ticket」に対してまだ「allowPurge: false」');
+    expect(issue.userMessage).toContain('権限セット「Support Agent」は、オブジェクト「acme_ticket」に対してまだ「allowPurge: false」');
   });
 
   it('the unquoted-word advisory renders a valid userMessage; no write door returns it from protocol 19', () => {
@@ -366,5 +366,43 @@ describe('connector, permission and form advisories user text · from the runtim
     const issue = issueOf(advisory!, ['fr-FR']);
     expect(issue.userMessage).toContain('formulaire « acme_field_editor »');
     expect(issue.userMessage).toContain("== 'active'");
+  });
+});
+
+// The permission set and the object by their stored labels, falling back to
+// the API name where there is none, it is not a plain string, or the object is
+// not in the stack being checked; the retired key keeps its name (ruling of
+// record on analysis 7397883558, option B). `where`, `message` and `hint` keep
+// the API names.
+describe('retired permission key user text · names by stored label, falling back to the API name', () => {
+  const TICKET = { name: 'acme_ticket', label: '客服工单', fields: { subject: { type: 'text' } } };
+  const only = (stack: AnyRec) => {
+    const hits = validateRetiredPermissionResidue(stack).filter((f) => f.rule === PERMISSION_RETIRED_LIFECYCLE_RESIDUE);
+    expect(hits).toHaveLength(1);
+    return hits[0]!;
+  };
+
+  it('names the permission set and the object by their labels', () => {
+    const plain = only({ permissions: [permissionSet('allowRestore')] });
+    const finding = only({ permissions: [{ ...permissionSet('allowRestore'), label: '客服专员' }], objects: [TICKET] });
+    expect(finding.userTextParams).toEqual({ permissionSet: '客服专员', object: '客服工单', key: 'allowRestore' });
+    expect(findingUserMessage(finding, ['zh-CN'])).toContain('权限集“客服专员”仍为对象“客服工单”设置了“allowRestore: false”');
+    expect([finding.where, finding.message, finding.hint]).toEqual([plain.where, plain.message, plain.hint]);
+    expect(finding.where).toBe("permission set 'acme_support_agent' · object 'acme_ticket'");
+  });
+
+  it('a blank or locale-map label, or an object not in the stack, falls back to the API name', () => {
+    for (const label of ['  ', { 'zh-CN': '客服专员' }]) {
+      const finding = only({ permissions: [{ ...permissionSet('allowPurge'), label }], objects: [{ ...TICKET, label }] });
+      expect(finding.userTextParams, JSON.stringify(label)).toEqual({ permissionSet: 'acme_support_agent', object: 'acme_ticket', key: 'allowPurge' });
+    }
+    expect(only({ permissions: [permissionSet('allowPurge')], objects: [] }).userTextParams?.object).toBe('acme_ticket');
+  });
+
+  it('a permission save names the object by the label the snapshot carries', () => {
+    const result = runRuntimeAuthoringRules({ type: 'permission', item: permissionSet('allowPurge'), context: { objects: [TICKET] } });
+    const advisory = result.advisories.find((f) => f.rule === PERMISSION_RETIRED_LIFECYCLE_RESIDUE);
+    expect(advisory, JSON.stringify(result.advisories)).toBeDefined();
+    expect(advisory!.userTextParams).toEqual({ permissionSet: 'Support Agent', object: '客服工单', key: 'allowPurge' });
   });
 });

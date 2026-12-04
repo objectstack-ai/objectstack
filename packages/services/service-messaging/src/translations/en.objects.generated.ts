@@ -287,11 +287,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       subject: {
         label: "Subject / Title",
-        help: "The email subject; an SMS sends it only when the body is empty. Supports {{ payload.x }}."
+        help: "The email subject; an SMS sends it only when the body is empty. Variables: {{ title }} and {{ body }} (the notification's own title and text), {{ topic }}, and {{ payload.<key> }} for any other value its topic sends."
       },
       body: {
         label: "Body",
-        help: "Template body. Supports {{ payload.x }}. Interpreted per `format`."
+        help: "Template body, interpreted per `format`. Variables: {{ title }} and {{ body }} (the notification's own title and text), {{ topic }}, and {{ payload.<key> }} for any other value its topic sends."
       },
       format: {
         label: "Body Format",

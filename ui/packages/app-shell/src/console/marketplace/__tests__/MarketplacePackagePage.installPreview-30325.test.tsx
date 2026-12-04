@@ -85,7 +85,7 @@ const answer = (status: number, body: unknown) => ({
 
 let calls: string[] = [];
 
-async function boot(manifest: { status: number; body?: unknown }, catalog: unknown = CATALOG_PACKAGE) {
+async function boot(manifest: { status: number; body?: unknown }, catalog: unknown = CATALOG_PACKAGE, installed: unknown[] = []) {
   calls = [];
   resetRuntimeConfigForTesting();
   vi.stubGlobal('fetch', vi.fn(async (input: unknown, init?: { method?: string }) => {
@@ -99,7 +99,7 @@ async function boot(manifest: { status: number; body?: unknown }, catalog: unkno
         branding: { productName: 'ObjectOS', productShortName: 'ObjectOS' },
       });
     }
-    if (path === INSTALL_PATH && method === 'GET') return answer(200, { success: true, data: { items: [], total: 0 } });
+    if (path === INSTALL_PATH && method === 'GET') return answer(200, { success: true, data: { items: installed, total: installed.length } });
     if (path === INSTALL_PATH && method === 'POST') return answer(200, { success: true, data: MANAGED });
     if (path === MANIFEST_PATH) {
       // `status: 0`: the manifest read never answers, so the page stays "reading".
@@ -171,11 +171,35 @@ describe('the local Install confirms what it adds first (objectstack#30325)', ()
     expect(posts()).toHaveLength(0);
   });
 
-  it('a scoped sample dataset reads as an upper bound', async () => {
-    await boot({ status: 200, body: { ...BUNDLE, data: [{ object: 'crm_account', locale: ['zh-CN'], records: records(6) }] } });
+  it('a sample dataset scoped by environment reads as an upper bound', async () => {
+    await boot({ status: 200, body: { ...BUNDLE, data: [{ object: 'crm_account', env: ['dev'], records: records(6) }] } });
     const dialog = await openConfirm();
 
     expect(within(dialog).getByTestId('install-preview-sample-records')).toHaveTextContent('«marketplace.install.preview.atMost|count=6»');
+  });
+
+  it('sample datasets scoped by locale: the count depends on the language, and no number is drawn', async () => {
+    await boot({ status: 200, body: { ...BUNDLE, data: [
+      { object: 'crm_account', locale: ['en'], records: records(6) },
+      { object: 'crm_account', locale: ['zh-CN'], records: records(6) },
+    ] } });
+    const dialog = await openConfirm();
+
+    expect(within(dialog).getByTestId('install-preview-sample-records')).toHaveTextContent('«marketplace.install.preview.byLanguage»');
+    expect(within(dialog).getByText('«marketplace.install.preview.sampleNote»')).toBeInTheDocument();
+  });
+
+  it('a multi-package artifact: the datasets in its package bodies are counted', async () => {
+    await boot({ status: 200, body: {
+      manifest: BUNDLE.manifest,
+      packages: [
+        { manifest: { id: PKG, type: 'app', objects: BUNDLE.objects, data: [{ object: 'crm_account', records: records(4) }] } },
+        { manifest: { id: `${PKG}.extra`, type: 'module', data: [{ object: 'crm_contact', records: records(3) }] } },
+      ],
+    } });
+    const dialog = await openConfirm();
+
+    expect(within(dialog).getByTestId('install-preview-sample-records')).toHaveTextContent('7');
   });
 
   it('no sample records and no default set: no sample note and no suggestion line', async () => {
@@ -331,5 +355,98 @@ describe('the local confirm says which existing objects the install changes (obj
 
     expect(within(dialog).getByTestId('object-extensions-unknown')).toBeInTheDocument();
     expect(within(dialog).getByTestId('install-preview-confirm')).toBeEnabled();
+  });
+});
+
+/** The install-local listing's entry for this package, at `version`. */
+const installedAt = (version: string, extra: Record<string, unknown> = {}) => ({
+  packageId: PKG, versionId: `ver_${version}`, manifestId: PKG, version,
+  installedAt: '2026-11-05T00:00:00Z', withSampleData: false, ...extra,
+});
+const NOT_LOADED = { notLoaded: { code: 'OS_PROTOCOL_INCOMPATIBLE', requiredRange: '^99' } };
+
+/** Open the local menu and pick its Reinstall. */
+async function reinstallFromMenu() {
+  const trigger = await screen.findByRole('button', { name: '«marketplace.detail.moreOptions»' });
+  fireEvent.keyDown(trigger, { key: 'Enter' });
+  fireEvent.click(await screen.findByRole('menuitem', { name: '«marketplace.action.reinstall»' }));
+  return screen.findByTestId('install-preview-dialog');
+}
+
+describe('an installed, current version reads as up to date, with Reinstall in the local menu (objectstack#39472)', () => {
+  it('installed at the latest version: the status says so, no Install or Reinstall button, and the menu\'s Reinstall opens the confirm', async () => {
+    await boot({ status: 200, body: BUNDLE }, CATALOG_PACKAGE, [installedAt('6.0.0')]);
+    render(<MarketplacePackagePage />);
+
+    expect(await screen.findByTestId('marketplace-up-to-date')).toHaveTextContent('«marketplace.detail.upToDate»');
+    expect(screen.queryByRole('button', { name: '«marketplace.action.reinstall»' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '«marketplace.action.install»' })).not.toBeInTheDocument();
+
+    await waitFor(() => expect(calls).toContain(`GET ${MANIFEST_PATH}`));
+    await act(async () => {});
+    const dialog = await reinstallFromMenu();
+    expect(within(dialog).getByText('«marketplace.install.preview.reinstallTitle|name=Acme CRM»')).toBeInTheDocument();
+    expect(posts()).toHaveLength(0);
+    fireEvent.click(within(dialog).getByTestId('install-preview-confirm'));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+  });
+
+  it('CONTROL: installed at an older version, Reinstall stays the page\'s button and no up-to-date status is drawn', async () => {
+    await boot({ status: 200, body: BUNDLE }, CATALOG_PACKAGE, [installedAt('5.0.0')]);
+    render(<MarketplacePackagePage />);
+
+    expect(await screen.findByRole('button', { name: '«marketplace.action.reinstall»' })).toBeInTheDocument();
+    expect(screen.queryByTestId('marketplace-up-to-date')).not.toBeInTheDocument();
+  });
+
+  it('CONTROL: installed at the latest version but not loaded, Reinstall stays the page\'s button (it is the repair)', async () => {
+    await boot({ status: 200, body: BUNDLE }, CATALOG_PACKAGE, [installedAt('6.0.0', NOT_LOADED)]);
+    render(<MarketplacePackagePage />);
+
+    expect(await screen.findByRole('button', { name: '«marketplace.action.reinstall»' })).toBeInTheDocument();
+    expect(screen.queryByTestId('marketplace-up-to-date')).not.toBeInTheDocument();
+  });
+});
+
+describe('the reinstall confirm says this environment\'s customizations are kept (objectstack#39472)', () => {
+  const KEPT = '«marketplace.install.preview.keepsCustomizations|name=Acme CRM»';
+
+  it('a reinstall of the current version says the customizations are kept', async () => {
+    await boot({ status: 200, body: BUNDLE }, CATALOG_PACKAGE, [installedAt('6.0.0')]);
+    render(<MarketplacePackagePage />);
+    await waitFor(() => expect(calls).toContain(`GET ${MANIFEST_PATH}`));
+    await act(async () => {});
+    const dialog = await reinstallFromMenu();
+
+    expect(within(dialog).getByTestId('install-preview-keeps-customizations')).toHaveTextContent(KEPT);
+  });
+
+  it('an install over an older version says it too', async () => {
+    await boot({ status: 200, body: BUNDLE }, CATALOG_PACKAGE, [installedAt('5.0.0')]);
+    render(<MarketplacePackagePage />);
+    await waitFor(() => expect(calls).toContain(`GET ${MANIFEST_PATH}`));
+    await act(async () => {});
+    fireEvent.click(await screen.findByRole('button', { name: '«marketplace.action.reinstall»' }));
+    const dialog = await screen.findByTestId('install-preview-dialog');
+
+    expect(within(dialog).getByTestId('install-preview-keeps-customizations')).toHaveTextContent(KEPT);
+  });
+
+  it('CONTROL: a first install has no customizations to keep, and says nothing about them', async () => {
+    await boot({ status: 200, body: BUNDLE });
+    const dialog = await openConfirm();
+
+    expect(within(dialog).queryByTestId('install-preview-keeps-customizations')).not.toBeInTheDocument();
+  });
+
+  it('CONTROL: an unmanaged copy over an install is not the reinstall that was measured, and says nothing about them', async () => {
+    await boot({ status: 200, body: { ...BUNDLE, manifest: { ...BUNDLE.manifest, installModes: ['unmanaged'] } } }, CATALOG_PACKAGE, [installedAt('5.0.0')]);
+    render(<MarketplacePackagePage />);
+    await waitFor(() => expect(calls).toContain(`GET ${MANIFEST_PATH}`));
+    await act(async () => {});
+    fireEvent.click(await screen.findByRole('button', { name: '«marketplace.action.reinstall»' }));
+    const dialog = await screen.findByTestId('install-preview-dialog');
+
+    expect(within(dialog).queryByTestId('install-preview-keeps-customizations')).not.toBeInTheDocument();
   });
 });
