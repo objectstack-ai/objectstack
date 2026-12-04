@@ -1,5 +1,6 @@
 ---
 '@objectstack/formula': minor
+'@objectstack/spec': minor
 ---
 
 fix(formula)!: a flow condition that orders a `date` or `datetime` field against a number is now refused, in every spelling
