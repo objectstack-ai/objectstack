@@ -3799,6 +3799,7 @@ const zhHant = {
       dismiss: '關閉',
       pins: '頁頭按鈕：{{name}}',
       tabs: '標籤頁：{{name}}',
+      dashboard: '儀表盤：{{name}}',
       other: '其他改動',
     },
     pins: {

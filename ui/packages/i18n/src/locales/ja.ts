@@ -3669,6 +3669,7 @@ const ja = {
       dismiss: '閉じる',
       pins: 'ヘッダーボタン：{{name}}',
       tabs: 'タブ：{{name}}',
+      dashboard: 'ダッシュボード：{{name}}',
       other: 'その他の変更',
     },
     pins: {

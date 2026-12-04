@@ -3836,6 +3836,7 @@ const ru = {
       dismiss: 'Закрыть',
       pins: 'Кнопки заголовка: {{name}}',
       tabs: 'Вкладки: {{name}}',
+      dashboard: 'Дашборд: {{name}}',
       other: 'Другое изменение',
     },
     pins: {

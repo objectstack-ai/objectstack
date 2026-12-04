@@ -3,14 +3,15 @@
 /**
  * The landing of a dashboard the design mode just created (objectstack#36364):
  * the design mode navigates to the new dashboard with this in the navigation
- * state, and the dashboard's page opens its edit state on arrival
- * (objectstack#36372), as its Edit button does. A dashboard opened from a
- * Studio list lands the same way (objectstack#36906, `StudioAreaAppOpen`).
- * Below it, the arrival that enters the mode itself (objectstack#36907).
+ * state, and the dashboard's page enters the design mode on arrival with that
+ * dashboard selected, editable in place (objectstack#39371), as its Edit
+ * button does. A dashboard opened from a Studio list lands the same way
+ * (objectstack#36906, `StudioAreaAppOpen`). Below it, the arrival that enters
+ * the mode on the menu's 「Add menu item」 picker (objectstack#36907).
  *
  * Navigation state, not a URL parameter: it is a one-time instruction, not a
- * place anyone links to, so a shared or reloaded address never opens the edit
- * state by itself. The page clears it once read.
+ * place anyone links to, so a shared or reloaded address never enters the
+ * mode by itself. The page clears it once read.
  *
  * @module
  */
@@ -18,15 +19,15 @@
 /** The navigation-state key the landing rides on. */
 export const DASHBOARD_EDIT_ARRIVAL_STATE = 'designModeNewDashboard';
 
-/** The navigation state that opens the dashboard `name` for editing on arrival. */
+/** The navigation state that opens the dashboard `name` in the design mode on arrival. */
 export function dashboardEditArrival(name: string): Record<string, string> {
   return { [DASHBOARD_EDIT_ARRIVAL_STATE]: name };
 }
 
 /**
- * Whether `state` asks the page of the dashboard `name` to open its edit
- * state: only a landing that names THIS dashboard, so a history entry of
- * another dashboard opens nothing.
+ * Whether `state` asks the page of the dashboard `name` to enter the design
+ * mode with it selected: only a landing that names THIS dashboard, so a
+ * history entry of another dashboard opens nothing.
  */
 export function readDashboardEditArrival(state: unknown, name: string | null | undefined): boolean {
   if (!name || !state || typeof state !== 'object') return false;

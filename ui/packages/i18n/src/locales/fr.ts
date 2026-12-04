@@ -3745,6 +3745,7 @@ const fr = {
       dismiss: 'Fermer',
       pins: 'Boutons d’en-tête : {{name}}',
       tabs: 'Onglets : {{name}}',
+      dashboard: 'Tableau de bord : {{name}}',
       other: 'Autre modification',
     },
     pins: {

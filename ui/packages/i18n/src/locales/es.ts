@@ -3749,6 +3749,7 @@ const es = {
       dismiss: 'Cerrar',
       pins: 'Botones de encabezado: {{name}}',
       tabs: 'Pestañas: {{name}}',
+      dashboard: 'Panel de control: {{name}}',
       other: 'Otro cambio',
     },
     pins: {
