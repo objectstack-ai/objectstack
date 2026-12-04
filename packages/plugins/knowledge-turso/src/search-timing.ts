@@ -20,7 +20,8 @@
  * `AsyncLocalStorage` scope around `search` alone: a write, a build, a
  * record sync or `indexStatus` runs outside it and is never counted, even
  * when it is queued behind or between a search's entries. The queue itself
- * (`serial`) is unchanged; only the work a search hands it is wrapped.
+ * (`reader-writer-queue.ts`) knows nothing of timing; only the work a search
+ * hands it is wrapped, so the wait counts until the section is admitted.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
