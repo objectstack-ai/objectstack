@@ -393,3 +393,55 @@ describe('objectstack#39377 — the reader\'s own views behave as before, under 
     if (designMode) expect(barSave()).toBeDisabled();
   });
 });
+
+/**
+ * objectstack#39372 — two admins editing the same shared view: the commit's
+ * publish is pinned to the published row the view's selection read, kept from
+ * its first stage, so another admin's publish since refuses it. Nothing is
+ * written over theirs, the draft this save wrote is taken back, and the edit
+ * stays staged with the reason in the result list.
+ */
+describe('objectstack#39372 — a shared view published by someone else since it was staged is refused at Save, and stays staged', () => {
+  it('change the published view after staging, then save: refused, nothing overwritten, the edit still staged', async () => {
+    let live = 'live-1';
+    meta.client.layered.mockImplementation(async () => ({
+      code: null, overlay: SHARED, overlayScope: 'env', effective: SHARED, draft: null, overlayVersion: live,
+    }));
+    meta.client.save.mockResolvedValue({ version: 'draft-1' });
+    meta.client.publish.mockImplementation(async (_t: string, _n: string, options?: { ifMatch?: string }) => {
+      if (options?.ifMatch !== live) {
+        throw Object.assign(new Error('the version token sent is not the current version'), {
+          status: 409,
+          code: 'METADATA_CONFLICT',
+          body: { error: 'conflict', code: 'METADATA_CONFLICT', currentVersion: live },
+        });
+      }
+      return { version: 'live-9' };
+    });
+    mount(SHARED_NAME, { designMode: true });
+    await settle();
+    await waitFor(() => expect(screen.getByTestId('design-mode-bar')).toBeInTheDocument());
+    await openViewSettings();
+    await waitFor(() => expect(screen.queryByTestId('view-config-notice')).toBeNull());
+    fireEvent.click(screen.getByTestId('stub-inspector-columns'));
+    await waitFor(() => expect(barSave()).toBeEnabled());
+    // Another admin publishes the view after this edit was staged.
+    live = 'live-2';
+    await act(async () => {
+      fireEvent.click(barSave());
+    });
+
+    const line = await screen.findByTestId(`design-mode-result-view/${SHARED_NAME}`);
+    expect(line).toHaveAttribute('data-outcome', 'failed');
+    expect(line).toHaveTextContent('designMode.results.changedElsewhere');
+    // Pinned to the row the selection read, beside the draft it wrote.
+    expect(meta.client.publish).toHaveBeenCalledTimes(1);
+    expect(meta.client.publish).toHaveBeenCalledWith('view', SHARED_NAME, { ifMatch: 'live-1', draftVersion: 'draft-1' });
+    // Nothing went live over theirs; the draft this save wrote is taken back, pinned to itself.
+    expect(meta.client.reset).toHaveBeenCalledWith('view', SHARED_NAME, { state: 'draft', ifMatch: 'draft-1' });
+    // Still in the mode, the edit still staged and drawn.
+    expect(screen.getByTestId('design-mode-bar')).toBeInTheDocument();
+    expect(barSave()).toBeEnabled();
+    expect(listProps.current?.schema.columns).toEqual(['amount', 'name']);
+  });
+});

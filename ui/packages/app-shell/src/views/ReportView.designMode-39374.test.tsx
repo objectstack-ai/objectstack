@@ -335,3 +335,51 @@ describe('a report opened from a Studio list lands in the mode (objectstack#3937
     expect(navigate).toHaveBeenLastCalledWith(studioList);
   });
 });
+
+/**
+ * objectstack#39372 — two admins editing the same report: the commit's
+ * publish is pinned to the published row read when the report was opened for
+ * the mode, so another admin's publish since refuses it. Nothing is written
+ * over theirs, the draft this save wrote is taken back, and the edit stays
+ * staged with the reason in the result list.
+ */
+describe('a report published by someone else since it was opened is refused at Save, and stays staged (objectstack#39372)', () => {
+  it('change the published report after staging, then save: refused, nothing overwritten, the edit still staged', async () => {
+    mount({ revenue_by_month: REVENUE });
+    let live = 'live-1';
+    client.value.layered.mockImplementation(async () => ({
+      code: null, overlay: REVENUE, overlayScope: 'env', effective: REVENUE, draft: null, overlayVersion: live,
+    }));
+    client.value.save.mockResolvedValue({ version: 'draft-1' });
+    client.value.publish.mockImplementation(async (_t: string, _n: string, options: { ifMatch?: string }) => {
+      if (options?.ifMatch !== live) {
+        throw Object.assign(new Error('the version token sent is not the current version'), {
+          status: 409,
+          code: 'METADATA_CONFLICT',
+          body: { error: 'conflict', code: 'METADATA_CONFLICT', currentVersion: live },
+        });
+      }
+      return { version: 'live-9' };
+    });
+    fireEvent.click(await screen.findByTestId('report-edit-button'));
+    fireEvent.click(await screen.findByTestId('stub-builder-edit'));
+    // Another admin publishes the report after this edit was staged.
+    live = 'live-2';
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('design-mode-save'));
+    });
+
+    const line = await screen.findByTestId(`design-mode-result-${reportChangeKey('revenue_by_month')}`);
+    expect(line).toHaveAttribute('data-outcome', 'failed');
+    expect(line.textContent).toContain('Changed by someone else since you opened it');
+    // Pinned to the row read at the selection, beside the draft it wrote.
+    expect(client.value.publish).toHaveBeenCalledTimes(1);
+    expect(client.value.publish).toHaveBeenCalledWith('report', 'revenue_by_month', { ifMatch: 'live-1', draftVersion: 'draft-1' });
+    // Nothing went live over theirs; the draft this save wrote is taken back, pinned to itself.
+    expect(client.value.reset).toHaveBeenCalledWith('report', 'revenue_by_month', { state: 'draft', ifMatch: 'draft-1' });
+    // Still in the mode, the edit still staged and drawn.
+    expect(screen.getByTestId('design-mode-bar')).toBeTruthy();
+    expect(screen.getByTestId('report-builder')).toHaveAttribute('data-label', 'Revenue by Month EDITED');
+    expect(screen.getByTestId('design-mode-save')).not.toBeDisabled();
+  });
+});
