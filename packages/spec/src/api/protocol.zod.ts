@@ -4625,8 +4625,8 @@ function aiRequestOptionsSchema<T extends z.ZodRawShape>(surface: string, extra:
     {
       surface,
       history:
-        'Was an open record, and the hosted doors dropped every key outside this shape without a word. '
-        + 'An unrecognized key is now refused.',
+        'Was an open record that accepted any key, while the hosted doors were recorded as dropping every key '
+        + 'outside this shape. The schema and its request type now refuse an unrecognized key.',
     },
     {
       model: z.string().optional().describe('Model id override'),
@@ -4681,9 +4681,9 @@ export const AiChatRequestSchema = lazySchema(() => z.object({
       + 'server\'s own tool set',
     ),
   }).optional().describe(
-    'Legacy nested request options. Closed: the hosted `/chat` door honours `model`, `temperature`, `maxTokens` '
-    + 'and (build permission only) `tools` here, and an unrecognized key is refused rather than dropped. A flat '
-    + 'top-level key of the same name wins over its nested twin',
+    'Legacy nested request options. Closed to the keys the hosted `/chat` door honours: `model`, `temperature`, '
+    + '`maxTokens` and (build permission only) `tools`. This schema and the `AiChatRequest` type refuse any other '
+    + 'key; the door itself drops one. A flat top-level key of the same name wins over its nested twin',
   ),
 }));
 
@@ -4704,8 +4704,8 @@ export const AiChatResponseSchema = lazySchema(() => z.object({
 export const AiCompleteRequestSchema = lazySchema(() => z.object({
   prompt: z.string().describe('Prompt text'),
   options: aiRequestOptionsSchema('a completion request\'s `options`', {}).optional().describe(
-    'Request options. Closed: the hosted `/complete` door honours exactly `model`, `temperature` and `maxTokens`, '
-    + 'and an unrecognized key is refused rather than dropped',
+    'Request options. Closed to the keys the hosted `/complete` door honours: `model`, `temperature` and '
+    + '`maxTokens`. This schema and the `AiCompleteRequest` type refuse any other key; the door itself drops one',
   ),
 }));
 
