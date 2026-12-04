@@ -169,7 +169,7 @@ const reopenStack = (hidingRow: Record<string, unknown>, otherDeal: Record<strin
   ],
 });
 const reopenParams = () => ({
-  permissionSet: 'consultant', otherSet: 'deal_lead', field: 'deal.margin', object: 'deal',
+  permissionSet: 'consultant', otherSet: 'deal_lead', field: 'Deal.Margin', object: 'Deal',
 });
 
 const omdStack = (detail: Record<string, unknown>, using: string) => ({
@@ -209,7 +209,7 @@ const CASES: ReadonlyArray<{ label: string; rule: string; stack: Record<string, 
       ],
       permissions: [{ name: 'field_tech', objects: { work_order: { allowRead: true, readScope: 'org' } } }],
     },
-    params: { object: 'work_order_item', master: 'work_order' },
+    params: { object: 'Work Order Item', master: 'Work Order' },
   },
   {
     label: 'book gated on an undeclared set',
@@ -237,7 +237,7 @@ const CASES: ReadonlyArray<{ label: string; rule: string; stack: Record<string, 
         fields: { 'line_item.invoice': { readable: false, editable: true } },
       })],
     },
-    params: { permissionSet: 'clerk', field: 'line_item.invoice' },
+    params: { permissionSet: 'clerk', field: 'X.Invoice' },
   },
   {
     label: 'update policy with no check',
@@ -255,7 +255,7 @@ const CASES: ReadonlyArray<{ label: string; rule: string; stack: Record<string, 
     label: 'owner_id policy on a detail that has not opted in',
     rule: SECURITY_CBP_OWNER_POLICY_WITHOUT_OPT_IN,
     stack: omdStack(omdDetail(), 'owner_id == current_user.id'),
-    params: { permissionSet: 'omd_requester', policy: 'omd_obligation_updates', object: 'omd_obligation', remedy: 'allow-owner-edit' },
+    params: { permissionSet: 'Requester', policy: 'omd_obligation_updates', object: 'Obligation', remedy: 'allow-owner-edit' },
   },
   {
     label: 'policy keyed on another user field',
@@ -264,13 +264,13 @@ const CASES: ReadonlyArray<{ label: string; rule: string; stack: Record<string, 
       omdDetail({ fields: { ...OMD_DETAIL_FIELDS, owner: { name: 'owner', type: 'user', reference: 'sys_user', label: 'Owner' } } }),
       'owner == current_user.id',
     ),
-    params: { permissionSet: 'omd_requester', policy: 'omd_obligation_updates', object: 'omd_obligation', remedy: 'key-owner-id' },
+    params: { permissionSet: 'Requester', policy: 'omd_obligation_updates', object: 'Obligation', remedy: 'key-owner-id' },
   },
   {
     label: 'owner_id policy on a detail with no owner column',
     rule: SECURITY_CBP_OWNER_POLICY_WITHOUT_OPT_IN,
     stack: omdStack(omdDetail({ ownership: 'org' }), 'owner_id == current_user.id'),
-    params: { permissionSet: 'omd_requester', policy: 'omd_obligation_updates', object: 'omd_obligation', remedy: 'add-owner-id' },
+    params: { permissionSet: 'Requester', policy: 'omd_obligation_updates', object: 'Obligation', remedy: 'add-owner-id' },
   },
   {
     label: 'a hidden field another set\'s View All Fields re-opens',
@@ -367,10 +367,10 @@ describe('security-posture user text · rendered from the rule\'s real findings'
   it('the owner-policy sentence prescribes the opt-in only where it admits, as the rule\'s hint does', () => {
     const [optIn, keyOwner, addOwner] = CASES.filter((c) => c.rule === SECURITY_CBP_OWNER_POLICY_WITHOUT_OPT_IN)
       .map((c) => findingUserMessage(findingOf(c), ['en'])!);
-    expect(optIn).toContain('Allow record owners to edit "omd_obligation" in its sharing settings');
+    expect(optIn).toContain('Allow record owners to edit "Obligation" in its sharing settings');
     for (const text of [keyOwner!, addOwner!]) expect(text).not.toContain('sharing settings');
     expect(keyOwner).toContain('Key the policy on the record owner (owner_id)');
-    expect(addOwner).toContain('Give "omd_obligation" a record owner (owner_id)');
+    expect(addOwner).toContain('Give "Obligation" a record owner (owner_id)');
   });
 
   it('[v19 #36055] names only View All Fields as the re-opening bit, by its console label, in every locale', () => {
@@ -381,6 +381,70 @@ describe('security-posture user text · rendered from the rule\'s real findings'
     expect(text).not.toContain('View All Records');
     expect(text).not.toContain('Modify All Records');
     expect(text).not.toMatch(/viewAll|modifyAll/);
+  });
+});
+
+// The admin reads each thing by the label they typed in Studio; the API name
+// (generated pinyin, for a Chinese label) is the fallback, and it stays in the
+// developer channel: `where`, `message`, `hint` (ruling of record on analysis
+// 7397883558, option B).
+describe('security-posture user text · names by stored label, falling back to the API name', () => {
+  const labelled = {
+    objects: [
+      { name: 'shebei_bao_xiu_bao_xiu_dan', label: '报修单', sharingModel: 'private', fields: TEXT },
+    ],
+    permissions: [{
+      name: 'fuwu_gongcheng_shi', label: '服务工程师',
+      objects: { shebei_bao_xiu_bao_xiu_dan: { allowRead: true } },
+      rowLevelSecurity: [{
+        name: 'own_tickets', label: '自己的报修单', object: 'shebei_bao_xiu_bao_xiu_dan', operation: 'update',
+        using: 'owner_id == current_user.id',
+      }],
+    }],
+    books: [{ name: 'service_guide', label: '服务手册', audience: { permissionSet: 'fuwu_admin' }, groups: [] }],
+  };
+  const one = (stack: Record<string, unknown>, rule: string): SecurityFinding => {
+    const found = validateSecurityPosture(stack).filter((f) => f.rule === rule);
+    expect(found, rule).toHaveLength(1);
+    return found[0]!;
+  };
+
+  it('the save warning of the card names the permission set and the object by their labels; message keeps the API names', () => {
+    const finding = one(labelled, SECURITY_PRIVATE_NO_READSCOPE);
+    expect(finding.userTextParams).toEqual({ permissionSet: '服务工程师', object: '报修单' });
+    const zh = findingUserMessage(finding, ['zh-CN'])!;
+    expect(zh).toContain('权限集“服务工程师”');
+    expect(zh).toContain('“报修单”');
+    expect(zh).not.toMatch(/fuwu_gongcheng_shi|shebei_bao_xiu_bao_xiu_dan/);
+    expect(finding.where).toBe('permission set "fuwu_gongcheng_shi"');
+    expect(finding.message).toContain('"shebei_bao_xiu_bao_xiu_dan"');
+  });
+
+  it('a policy and a book are named by their labels; a set the stack does not declare keeps its API name', () => {
+    expect(one(labelled, SECURITY_UPDATE_POLICY_NO_CHECK).userTextParams).toEqual({
+      permissionSet: '服务工程师', policy: '自己的报修单',
+    });
+    expect(one(labelled, SECURITY_BOOK_AUDIENCE_UNKNOWN_SET).userTextParams).toEqual({
+      book: '服务手册', permissionSet: 'fuwu_admin',
+    });
+  });
+
+  it('no label, a blank label or a label that is not a plain string shows the API name', () => {
+    for (const label of [undefined, '', '   ', { key: 'tickets.label' }]) {
+      const stack = {
+        objects: [{ name: 'shebei_bao_xiu_bao_xiu_dan', label, sharingModel: 'private' }],
+        permissions: [{ name: 'fuwu_gongcheng_shi', label, objects: { shebei_bao_xiu_bao_xiu_dan: { allowRead: true } } }],
+      };
+      expect(one(stack, SECURITY_PRIVATE_NO_READSCOPE).userTextParams, String(label)).toEqual({
+        permissionSet: 'fuwu_gongcheng_shi', object: 'shebei_bao_xiu_bao_xiu_dan',
+      });
+    }
+  });
+
+  it('a qualified field reads OBJECT.FIELD by labels, each half falling back on its own', () => {
+    const stack = reopenStack({ readable: false }, { allowRead: true, viewAllFields: true });
+    stack.objects[0] = { ...stack.objects[0]!, fields: { margin: { type: 'number' } } };
+    expect(one(stack, SECURITY_CROSS_SET_FIELD_REOPEN).userTextParams).toMatchObject({ field: 'Deal.margin', object: 'Deal' });
   });
 });
 
