@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 20 — spawns the real producer once per single-cause fixture: one in-process bootStack boot of the served composition with no mail configuration (the log transport live), read by every case in this file, paid during collection by warmUpBoot; budget not yet read from CI, set at the sibling served-composition file's 20 s
+// test-budget: 32 — spawns the real producer once per single-cause fixture: one in-process bootStack boot of the served composition with no mail configuration (the log transport live), read by every case in this file, its first load paid during collection by warmUpBoot; local reading 25.6 s file wall on a shared box (tests 1.4 s, import 24.1 s) x 1.25, rounded up; no CI reading yet
 
 /**
  * The log-only banner on Setup → Email and the notification e-mail channel
