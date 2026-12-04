@@ -318,6 +318,7 @@ const ARRANGEMENT = [
   'object-extension-place-and-cross-package-lists',
 ];
 const VALIDATION = [
+  'validation-condition-option-label-refused',
   'validation-rule-message-template-holes',
   'cel-list-equality-refused',
   'publish-refuses-metadata-the-runtime-ignores',
