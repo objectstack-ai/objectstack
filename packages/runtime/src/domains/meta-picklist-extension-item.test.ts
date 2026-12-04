@@ -217,7 +217,7 @@ describe('[#39536] a writable pair saves and publishes an extension of the base\
         const rig = await boot();
         await rig.saveAndPublish(PAIR, tradeShow());
         // The registry forgets the contribution, as a fresh process would.
-        (rig.engine.registry as any).withdrawPicklistExtension(LIST, PAIR);
+        (rig.engine.registry as any).storedPicklistExtension({ op: 'withdraw', name: LIST, packageId: PAIR });
         expect((await rig.values()).registry).toEqual(VENDOR);
 
         const result = await rig.protocol.loadMetaFromDb();

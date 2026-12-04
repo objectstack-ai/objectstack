@@ -30,7 +30,7 @@
  *  - {@link picklistExtensionItemRefusal} — the save / publish / restore gate;
  *  - {@link registrablePicklistExtension} — the parsed body every sync
  *    registers as the package's contribution
- *    (`SchemaRegistry.replacePicklistExtension`).
+ *    (`SchemaRegistry.storedPicklistExtension`, `replace`).
  *
  * The body's SHAPE is judged by the doors' own schema gate
  * (`resolveOverlaySchema` → {@link PICKLIST_EXTENSION_ITEM_SCHEMA}). What the
@@ -67,16 +67,23 @@ export interface PicklistExtensionOption {
     [key: string]: unknown;
 }
 
+/** A stored row's request of the registry (`SchemaRegistry#storedPicklistExtension`, `@objectstack/objectql`). */
+export type StoredPicklistExtensionRequest =
+    | { op: 'replace' | 'refusal'; extension: { extend: string; options: readonly PicklistExtensionOption[] }; packageId: string }
+    | { op: 'withdraw'; name: string; packageId: string }
+    | { op: 'extenders'; name: string };
+
 /** The registry members the gate and the syncs read, reached through the engine. */
 export interface PicklistExtensionRegistry {
     /** The list's resolved options from a caller package's closure; `undefined` = no list reachable. */
     resolvePicklistOptions?(name: string, callerPackageId?: string | null): PicklistExtensionOption[] | undefined;
-    /** The refusal a {@link replacePicklistExtension} of this body would throw, without registering it. */
-    picklistExtensionReplacementRefusal?(extension: { extend: string; options: readonly PicklistExtensionOption[] }, packageId: string): Error | undefined;
-    replacePicklistExtension?(extension: { extend: string; options: readonly PicklistExtensionOption[] }, packageId: string): void;
-    withdrawPicklistExtension?(name: string, packageId: string): boolean;
-    /** The packages whose stored (`_provenance: 'org'`) extension of `name` is registered. */
-    storedPicklistExtenders?(name: string): string[];
+    /**
+     * A stored row's four requests of its package's contribution to a list:
+     * `replace` it (throws the registry's refusal), the `refusal` a replace
+     * would throw (`undefined` = admitted), `withdraw` it (`true` when there
+     * was one), and the `extenders` whose contribution is a stored row.
+     */
+    storedPicklistExtension?(request: StoredPicklistExtensionRequest): unknown;
 }
 
 type GateRefusal = Error & { code: 'VALIDATION_ERROR'; status: 400; issues?: MetadataIssueEntry[] };
@@ -117,7 +124,7 @@ export interface PicklistExtensionItemSubject {
  *     reference takes), refused naming the dependency to declare.
  *  5. Additive only: no value repeats inside the item, and none is a value the
  *     list or another package's extension already carries — the registry's own
- *     refusal (`picklistExtensionReplacementRefusal`, the sentence a sync
+ *     refusal (`storedPicklistExtension` `refusal`, the sentence a sync
  *     would otherwise throw at registration), asked before anything is stored.
  *
  * Whether the package is writable is the door's own refusal
@@ -184,9 +191,9 @@ export function picklistExtensionItemRefusal(
     }
 
     // 5.
-    if (typeof registry.picklistExtensionReplacementRefusal === 'function') {
-        const registrable = { extend: target, options: options.filter(isRecord) as PicklistExtensionOption[] };
-        const duplicate = registry.picklistExtensionReplacementRefusal(registrable, binding);
+    if (typeof registry.storedPicklistExtension === 'function') {
+        const extension = { extend: target, options: options.filter(isRecord) as PicklistExtensionOption[] };
+        const duplicate = registry.storedPicklistExtension({ op: 'refusal', extension, packageId: binding }) as Error | undefined;
         if (duplicate) return refusal(duplicate.message, [{ path: 'options', message: duplicate.message }]);
     }
     return undefined;
@@ -216,7 +223,7 @@ export function registrablePicklistExtension(body: unknown): { extend: string; o
 /**
  * Register a stored `picklist_extension` row as its package's contribution to
  * the list it names, REPLACING the package's prior one
- * (`SchemaRegistry.replacePicklistExtension`): a re-publish that drops a value
+ * (`SchemaRegistry.storedPicklistExtension`, `replace`): a re-publish that drops a value
  * drops it. The one call every sync makes — the write-through, the boot
  * hydration and the read-side hydration (`protocol-registry-hydration.ts`). A
  * row bound to no package is never registered: the doors refuse to write one.
@@ -232,8 +239,8 @@ export function registerStoredPicklistExtension(
     packageId: string | null | undefined,
 ): boolean {
     if (typeof packageId !== 'string' || packageId === '') return false;
-    if (typeof registry?.replacePicklistExtension !== 'function') return false;
-    registry.replacePicklistExtension(registrablePicklistExtension(body), packageId);
+    if (typeof registry?.storedPicklistExtension !== 'function') return false;
+    registry.storedPicklistExtension({ op: 'replace', extension: registrablePicklistExtension(body), packageId });
     return true;
 }
 
@@ -248,9 +255,9 @@ export interface StoredPicklistExtensionReads {
 /**
  * After a `picklist_extension` row of the list `name` is deleted: withdraw
  * every stored-row contribution to the list whose row is no longer stored
- * (`SchemaRegistry.withdrawPicklistExtension`), and re-register the ones that
+ * (`SchemaRegistry.storedPicklistExtension`, `withdraw`), and re-register the ones that
  * are. A code package's manifest entry for the same list is never touched
- * (`storedPicklistExtenders` names stored contributions only). A failed read
+ * (its `extenders` request names stored contributions only). A failed read
  * throws before anything is withdrawn: an outage is not an absence.
  */
 export async function resyncStoredPicklistExtensions(
@@ -258,15 +265,16 @@ export async function resyncStoredPicklistExtensions(
     name: string,
     reads: StoredPicklistExtensionReads,
 ): Promise<void> {
-    if (typeof registry?.storedPicklistExtenders !== 'function' || typeof registry.withdrawPicklistExtension !== 'function') return;
+    const ask = registry?.storedPicklistExtension;
+    if (typeof ask !== 'function') return;
     const rows = await reads.activeRows();
     const stored = new Map<string, Record<string, unknown>>();
     for (const row of rows ?? []) {
         const pkg = typeof row.package_id === 'string' && row.package_id !== '' ? row.package_id : undefined;
         if (pkg) stored.set(pkg, row);
     }
-    for (const pkg of registry.storedPicklistExtenders(name)) {
-        if (!stored.has(pkg)) registry.withdrawPicklistExtension(name, pkg);
+    for (const pkg of ask.call(registry, { op: 'extenders', name }) as string[]) {
+        if (!stored.has(pkg)) ask.call(registry, { op: 'withdraw', name, packageId: pkg });
     }
     for (const [pkg, row] of stored) {
         try {
