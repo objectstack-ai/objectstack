@@ -63,9 +63,12 @@ export const SysRecordShare = ObjectSchema.create({
 
   // A list names the shared record with the pointer's id half, `record_id`:
   // the console draws it as the target record and fetches the type half
-  // `object_name` for that cell without a column (objectui#13036). No list
-  // view shows the type half or groups on it, which would draw the stored API
-  // name as text or as a group header (`sharing-pointer-pairs.test.ts`).
+  // `object_name` for that cell without a column (objectui#13036). A view may
+  // also show the type half as its own Object column, because `object_name`
+  // declares the `object-ref` face: the cell draws the object's icon and label,
+  // never the stored API name, so a row says which object it is about in
+  // words. No view groups on the type half, since a group header draws the
+  // stored API name as text (`sharing-pointer-pairs.test.ts`).
   listViews: {
     // [#21972] Declared FIRST on purpose: a route that names no view opens the
     // first declared list view, so a caller-scoped view (`granted_to_me`,
@@ -113,8 +116,10 @@ export const SysRecordShare = ObjectSchema.create({
       columns: ['object_name', 'record_id', 'recipient_id', 'access_level', 'source', 'created_at'],
       // [#24611] Ordered by the shared record's object, not grouped on it: a
       // group header draws `object_name` as its stored API name, and no column
-      // holds the object's label. The sort keeps one object's grants together,
-      // and each Record cell draws its target with that object's icon.
+      // stores the object's label, so no grouping key could carry it. The
+      // Object column comes first and draws each object's icon and label (its
+      // `object-ref` face); the sort keeps one object's grants together, the
+      // shape `sys_sharing_rule.by_object` ships.
       sort: [{ field: 'object_name', order: 'asc' }, { field: 'created_at', order: 'desc' }],
       pagination: { pageSize: 100 },
     },
@@ -154,6 +159,12 @@ export const SysRecordShare = ObjectSchema.create({
       required: true,
       maxLength: 100,
       description: 'Short object name of the shared record',
+      // [#39439] Drawn as the object it names: the console's `object-ref`
+      // face draws the object's icon and label in a list cell, the declaration
+      // `sys_assignment_rule`, `sys_webhook` and `sys_notification` carry on
+      // their own object-name text fields. A display hint only: the column
+      // stays this text column, and no form draws the picker as an editor,
+      // since the object is engine-owned and its data API is read-only.
       widget: 'object-ref',
       group: 'Target',
     }),
