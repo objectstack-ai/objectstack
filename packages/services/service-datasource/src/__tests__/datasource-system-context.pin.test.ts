@@ -33,6 +33,9 @@ import {
 // sibling plugin suite does (`check-test-source-alias`, clocked-window rule).
 import '@objectstack/spec/kernel';
 import { kernelSaveFixture, TEST_PACKAGE } from './kernel-save.fixture.js';
+// Pay the source's dynamic `@objectstack/driver-sql` load at collection, not inside a
+// clocked case (`check-test-source-alias`).
+import '@objectstack/driver-sql';
 
 type Call = { verb: string; object: string; context: unknown };
 

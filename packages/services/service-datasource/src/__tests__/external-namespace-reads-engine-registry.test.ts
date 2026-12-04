@@ -41,6 +41,9 @@ import type { PluginContext } from '@objectstack/core';
 import type { IntrospectedSchema, IExternalDatasourceService } from '@objectstack/spec/contracts';
 import { validateObjectNamespacePrefix } from '@objectstack/spec/kernel';
 import { ExternalDatasourceServicePlugin } from '../plugin.js';
+// Pay the source's dynamic `@objectstack/driver-sql` load at collection, not inside a
+// clocked case (`check-test-source-alias`).
+import '@objectstack/driver-sql';
 
 const remoteSchema = (): IntrospectedSchema =>
   ({
@@ -472,7 +475,10 @@ describe('[ruling 6660988968 item 1, ADR-0070 D1] an import from a datasource ad
     const find = vi.fn(async (object: string, query: { where?: Record<string, unknown> }) =>
       object !== 'sys_metadata'
         ? []
-        : rows.filter((r) => Object.entries(query.where ?? {}).every(([k, v]) => r[k] === v)));
+        : rows.filter((r) => Object.entries(query.where ?? {}).every(([k, v]) => {
+          if (k.startsWith('$')) throw new Error(`storedRows double: no '${k}' combinator`);
+          return r[k] === v;
+        })));
     return { introspectDatasource: vi.fn(async () => remoteSchema()), find };
   }
   const row = (packageId: string | null, state = 'active') =>

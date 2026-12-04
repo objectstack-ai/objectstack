@@ -39,6 +39,9 @@ import { kernelSaveFixture, TEST_PACKAGE } from './kernel-save.fixture.js';
 // Pay the dist-resolved spec subpath's first transform at module load
 // (`check-test-source-alias`, clocked-window rule).
 import '@objectstack/spec/kernel';
+// Pay the source's dynamic `@objectstack/driver-sql` load at collection, not inside a
+// clocked case (`check-test-source-alias`).
+import '@objectstack/driver-sql';
 
 type Row = Record<string, unknown>;
 
@@ -46,7 +49,10 @@ type Row = Record<string, unknown>;
 function store() {
   const rows: Row[] = [];
   const drivers = new Map<string, unknown>();
-  const match = (r: Row, w: Row = {}) => Object.entries(w).every(([k, v]) => r[k] === v);
+  const match = (r: Row, w: Row = {}) => Object.entries(w).every(([k, v]) => {
+    if (k.startsWith('$')) throw new Error(`store double: no '${k}' combinator`);
+    return r[k] === v;
+  });
   return {
     rows,
     async find(_object: string, query: { where?: Row; limit?: number }) {
