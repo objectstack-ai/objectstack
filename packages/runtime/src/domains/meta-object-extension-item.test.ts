@@ -1069,3 +1069,36 @@ describe('an unchanged owner object re-saved at the public door while an extensi
         expect(await rig.stored(), 'nothing was written').toEqual(['score', 'title']);
     }, 60_000);
 });
+
+describe('[ADR-0146 D10] a validation rule in the pair\'s extension runs on record save, and outlasts a reinstall and a restart', () => {
+    // Studio's Validations tab of an installed object writes a customer's rule
+    // here (`pairValidations.ts` in app-shell): the pair's extension, never the base.
+    const RULE = { name: 'no_blocked', type: 'script', condition: "record.name == 'Blocked'", message: 'Blocked is not a name', events: ['insert', 'update'] };
+    const insert = async (engine: ObjectQL, name: string) => {
+        try {
+            await engine.insert(TARGET, { name, organization_id: 'org_1' }, { context: { isSystem: true } });
+            return { ok: true };
+        } catch (err: any) {
+            return { ok: false, code: err?.code, message: err?.message };
+        }
+    };
+    const refused = { ok: false, code: 'VALIDATION_FAILED', message: RULE.message };
+
+    it('refuses a matching insert and lets another through, then keeps refusing after the base registers again and after a reboot read', async () => {
+        const rig = await boot();
+        await rig.saveAndPublish(PAIR, { extend: TARGET, validations: [RULE] });
+        expect(await insert(rig.engine, 'Blocked')).toEqual(refused);
+        expect(await insert(rig.engine, 'Acme')).toEqual({ ok: true });
+
+        // A reinstall of the base replays its manifest; the pair's rule stays.
+        rig.engine.registerApp(baseManifest());
+        expect(await insert(rig.engine, 'Blocked')).toEqual(refused);
+
+        // A restart: the registry forgets the pair, and the boot reads the stored row back.
+        (rig.engine.registry as any).withdrawObjectExtension?.(TARGET, PAIR);
+        rig.engine.registry.unregisterObjectsByPackage(PAIR, true);
+        expect(await insert(rig.engine, 'Blocked')).toEqual({ ok: true });
+        expect((await rig.protocol.loadMetaFromDb()).errors).toBe(0);
+        expect(await insert(rig.engine, 'Blocked')).toEqual(refused);
+    }, 60_000);
+});
