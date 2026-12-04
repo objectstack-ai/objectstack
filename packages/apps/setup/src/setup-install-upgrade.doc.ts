@@ -83,7 +83,7 @@ puts an earlier version of an app back. What you can undo is your own work:
 
 - **Restore package original** on an item you customized deletes your
   customization, and the package's version is served again.
-- An item's **History** in Studio can roll that item back to an earlier
+- An item's **History** in App Studio can roll that item back to an earlier
   version of your customization.
 
 So read the confirmation list before you accept an update.

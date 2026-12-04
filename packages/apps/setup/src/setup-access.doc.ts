@@ -48,7 +48,7 @@ nothing.
 on an object come from a permission set.
 
 **2. Which records of it do they reach?** That starts from the object's
-**Who can see which records** setting in Studio: *Only the owner can see* (the
+**Who can see which records** setting in App Studio: *Only the owner can see* (the
 default), *Everyone can see*, *Everyone can see and edit*, or *Follows its
 parent record*. From there access is only widened:
 
@@ -70,7 +70,7 @@ hidden field.
 platform enforces and reports what each step contributed: which permission set
 granted, through which position, and which sharing rule widened. Give it a
 record and it says whether that record is visible and which step decided.
-It is in Studio, on a permission set's page and on a package's **Who can see
+It is in App Studio, on a permission set's page and on a package's **Who can see
 which records** page; **Setup → Access & Sharing → Positions and Permissions**
 opens permission sets there. Explaining another user needs the \`manage_users\`
 capability, or a delegated administration scope that covers that user.

@@ -26,23 +26,23 @@ import type { Doc } from '@objectstack/spec/system';
  */
 export const STUDIO_OVERVIEW_DOC: Doc = {
   name: 'studio_overview',
-  label: 'Studio overview',
+  label: 'App Studio overview',
   description:
     'Orientation for builders: you edit definitions, a Save is live for everyone at once, and changes to a shipped app are kept beside it.',
-  content: `# Studio overview
+  content: `# App Studio overview
 
 > **Editions.** The AI assistant is not part of the open edition. Where this
 > page mentions drafts written by the assistant, it applies to editions that
 > include one.
 
-Studio is the builder app: the workbench for an app's objects, fields, views,
+App Studio is the builder app: the workbench for an app's objects, fields, views,
 flows, permission sets and the rest. Its screens mostly explain themselves.
 This page covers the rules they do not show.
 
 ## You edit definitions, not a database
 
 Every object, field and view is a definition, and the running app is generated
-from those definitions. That is why one change in Studio reshapes the screens
+from those definitions. That is why one change in App Studio reshapes the screens
 and the API together.
 
 ## A Save is live for everyone at once
@@ -78,7 +78,7 @@ in place of the shipped one.
 
 Nothing you save here reaches another environment. To move it, use **Export**
 on the package's **Overview** page and import the file in the other
-environment's Studio.
+environment's App Studio.
 `,
   translations: {
     zh: {
