@@ -18,9 +18,9 @@
  *    minted stated as `mintedCredentialsRef`;
  *  - an update is saved where its row is stored, and a refused one keeps the
  *    secret it replaces and drops the one it minted; so does a migration;
- *  - the save's projector registers the stored row and converges the pool on
- *    it beside the door's own pool step: one connect per create, one rebuild
- *    per connection change;
+ *  - the save's projector registers the stored row and leaves the pool to the
+ *    door, whose own verdict is the one recorded: one connect per create,
+ *    `connected`, and one rebuild per connection change;
  *  - with no save to write through, the door refuses `503`: no direct write.
  *
  * The kernel save is `kernel-save.fixture.ts`: this package does not depend on
@@ -166,6 +166,11 @@ async function boot(opts: { protocol?: boolean; start?: boolean; refuseUpdates?:
   return { data, secrets, factory, kernel, registry, services, send };
 }
 
+/** The pool verdict the connection service records for `name`. */
+const connectionStatus = (b: { services: Record<string, unknown> }, name: string) =>
+  (b.services['datasource-connection'] as { listConnectionStates(): Array<{ name: string; status: string }> })
+    .listConnectionStates().find((s) => s.name === name)?.status;
+
 const PG = { driver: 'postgres', config: { host: 'db.internal', database: 'app', username: 'app' } };
 const storedBody = (row: Row | undefined) => (row ? JSON.parse(String(row.metadata)) : undefined);
 
@@ -276,13 +281,16 @@ describe('[ADR-0070 D1] the door\'s other writes go through the same save', () =
 });
 
 describe('[ADR-0070 D1] the save\'s projector and the door\'s pool', () => {
-  it('a create connects once: the projector registers the stored row, and its convergence and the door\'s pool step build one pool', async () => {
+  it('a create connects once and records the door\'s own verdict, `connected`: the projector registers the stored row and leaves the pool to the door', async () => {
     const b = await boot({ start: true });
     expect(b.kernel.projectors.has('datasource')).toBe(true);
 
     expect((await b.send('POST', '/datasources', { name: 'wh', ...PG, package: TEST_PACKAGE })).status).toBe(201);
 
     expect(b.factory.built).toEqual(['wh']);
+    // A convergence inside the save would open the pool first, and the door's
+    // own open would then record `already-registered` (dogfood #21923).
+    expect(connectionStatus(b, 'wh')).toBe('connected');
     expect(b.registry.get('wh')).toMatchObject({ name: 'wh', origin: 'runtime' });
   });
 

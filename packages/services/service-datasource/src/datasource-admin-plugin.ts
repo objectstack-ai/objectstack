@@ -272,6 +272,15 @@ export class DatasourceAdminServicePlugin implements Plugin {
   optionalDependencies: string[] = ['com.objectstack.engine.objectql'];
 
   private service?: DatasourceAdminService;
+  /**
+   * [ADR-0070 D1] The names this door is saving right now through the kernel
+   * save. The save's projector ({@link applyMetadataDoorWrite}) registers
+   * their metadata slot and leaves their pool to this door, which opens or
+   * rebuilds it around the save as before: a convergence inside the save would
+   * open it first, and the door's own open would then read `already-registered`
+   * for the pool its write just opened.
+   */
+  private readonly doorWritesInFlight = new Set<string>();
   private config?: DatasourceAdminServiceConfig;
   /** Shared "definition → live driver" path (ADR-0062 D1); also exposed as the `'datasource-connection'` service. */
   private connection?: DatasourceConnectionService;
@@ -451,28 +460,33 @@ export class DatasourceAdminServicePlugin implements Plugin {
       // [ADR-0070 D1, ruling record 7408558495] One write, through the kernel
       // save (`saveDatasourceRecord`): never a row written here directly. The
       // save runs the datasource mutation projector
-      // ({@link applyMetadataDoorWrite}), which registers the stored row and
-      // converges the live pool on it. This door still settles the pool
-      // around the save as before; the two land on the same row and a
-      // register over a pool already built for it connects nothing more
-      // (measured: one connect per create, one rebuild per connection change,
-      // `datasource-create-packageless-39398.test.ts`). The slot is registered
-      // here too, as before, for a save that ran no projector.
+      // ({@link applyMetadataDoorWrite}), which registers the stored row; while
+      // this write is in flight it leaves the pool to this door
+      // (`doorWritesInFlight`), which settles it around the save as before, so
+      // the door's own pool verdict is the one recorded (`connected` for a
+      // create, pinned in `datasource-create-packageless-39398.test.ts`). The
+      // slot is registered here too, as before, for a save that ran no
+      // projector.
       putDatasourceRecord: async (record, write) => {
         const metadata = metadataOf();
         if (!metadata?.register) {
           throw new Error('Metadata service is unavailable; cannot persist datasource.');
         }
-        await saveDatasourceRecord({
-          protocol: safeGetService<Partial<MetadataSaveDoorLike>>(ctx, 'protocol'),
-          storedPackageOf: async (name) => {
-            const [row] = await findEnvironmentRows(engineOf(), name);
-            const packageId = (row as { package_id?: unknown } | undefined)?.package_id;
-            return typeof packageId === 'string' && packageId !== '' ? packageId : undefined;
-          },
-          record,
-          write,
-        });
+        this.doorWritesInFlight.add(record.name);
+        try {
+          await saveDatasourceRecord({
+            protocol: safeGetService<Partial<MetadataSaveDoorLike>>(ctx, 'protocol'),
+            storedPackageOf: async (name) => {
+              const [row] = await findEnvironmentRows(engineOf(), name);
+              const packageId = (row as { package_id?: unknown } | undefined)?.package_id;
+              return typeof packageId === 'string' && packageId !== '' ? packageId : undefined;
+            },
+            record,
+            write,
+          });
+        } finally {
+          this.doorWritesInFlight.delete(record.name);
+        }
         await metadata.register('datasource', record.name, record);
       },
 
@@ -778,6 +792,9 @@ export class DatasourceAdminServicePlugin implements Plugin {
       if (row) await metadata.register(DS_META_TYPE, name, row);
       else await metadata.unregister(DS_META_TYPE, name);
     }
+    // [ADR-0070 D1] This door's own write: the door settles the pool itself,
+    // around the save (an update rebuilds BEFORE it stores, #29879).
+    if (this.doorWritesInFlight.has(name)) return;
     await this.convergePool(ctx, name, engineOf);
   }
 
