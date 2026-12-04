@@ -173,7 +173,8 @@ export const SysWebhook = ObjectSchema.create({
       label: 'Target URL',
       required: true,
       maxLength: 2048,
-      description: 'External endpoint that receives the POST',
+      // [#39423] Not "the POST": `method` below also offers PUT, PATCH and DELETE.
+      description: 'The address of the outside system that receives each delivery.',
       group: 'Definition',
     }),
 
