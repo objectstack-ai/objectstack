@@ -420,8 +420,12 @@ os build                      # 4. compile to dist/objectstack.json
                               #    (a committed access-matrix.json the edits
                               #    moved: os build --update-access-matrix,
                               #    then review and commit the matrix diff)
-                              # 5. ship the artifact; restart
-os migrate plan               # 6. reconcile the database to the new metadata
+os migrate protocol --to 19   # 5. crossing into 19 only, per database, before
+                              #    the first 19 boot: preview the switch, then
+                              #    --apply --yes to move the stored forms and
+                              #    record it (a 19 os serve refuses until then)
+                              # 6. ship the artifact; restart
+os migrate plan               # 7. reconcile the database to the new metadata
 os migrate apply --yes        #    (--yes where no terminal answers its prompt)
 ```
 
@@ -433,8 +437,18 @@ protocol-19 step adds `viewAllFields: true` beside every View All and Modify
 All entry) stops the build on "Access matrix drift" after `os validate` passed.
 Run `os build --update-access-matrix`, then review and commit the matrix diff,
 which is the review of who can do what. From the first 19 release after
-`19.0.0-next.3`, `os migrate meta` names that drift and prints this step. Full command reference in the [CLI
-documentation](/docs/deployment/cli).
+`19.0.0-next.3`, `os migrate meta` names that drift and prints this step.
+
+Step 5 is owed once per database, on the move from 18 to 19 (from
+`19.0.0-next.4`): until the switch is recorded, `os serve` (and so `os dev`
+and `os start`) refuses to start on a database an earlier release created,
+with `FORM_TYPE_SWITCH_REQUIRED`, naming the command. Run it with the 19 CLI
+and the `--preset`, `--dev` and `--database-url` the deployment boots with;
+a preview that exits `1` lists each stored row that holds the switch with
+the action for its cause, taken on the release you are running
+([above](#what-the-boot-does-when-the-database-disagrees),
+[what it writes](/docs/deployment/stored-forms-upgrade#what-the-upgrade-command-writes)).
+Full command reference in the [CLI documentation](/docs/deployment/cli).
 
 ## Upgrading to 18.0
 

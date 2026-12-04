@@ -409,8 +409,9 @@ export function menuTranslationName(appName: string, locale: string): string {
  * Write the menu labels `write` as the translation of the app `appName` in
  * `target` (objectstack#36504), and publish it: the item as stored, its other
  * keys kept, with `apps.APP.navigation.ID.label` set (or dropped, for
- * `null`) for each label. Translations of app navigation are read by entry
- * id at those keys (`translateApp`), the pair's own first on a customized
+ * `null`, keeping the node's `keywords` when it has any) for each label.
+ * Translations of app navigation are read by entry id at those keys
+ * (`translateApp`), the pair's own first on a customized
  * installed app (ADR-0146 D2), so the reader's language reads the new name
  * and every other language keeps its own.
  *
@@ -431,8 +432,16 @@ async function writeMenuTranslation(
   const app = isRecord(apps[appName]) ? apps[appName] : {};
   const navigation: Record<string, unknown> = { ...(isRecord(app.navigation) ? app.navigation : {}) };
   for (const [id, label] of Object.entries(write.labels)) {
-    if (label === null) delete navigation[id];
-    else navigation[id] = { ...(isRecord(navigation[id]) ? navigation[id] : {}), label };
+    const node = isRecord(navigation[id]) ? navigation[id] : {};
+    if (label !== null) navigation[id] = { ...node, label };
+    else {
+      // objectstack#39210 — a cleared label drops the label, not the node: a
+      // node may carry only this locale's `keywords` (#39146), and those stay.
+      // A node left with no keywords translates nothing and is deleted.
+      const { label: _cleared, ...rest } = node;
+      if (Array.isArray(rest.keywords) && rest.keywords.length > 0) navigation[id] = rest;
+      else delete navigation[id];
+    }
   }
   const body = { ...stored, name: write.name, locale: write.locale, apps: { ...apps, [appName]: { ...app, navigation } } };
   const pin = publishPinAt(layers);

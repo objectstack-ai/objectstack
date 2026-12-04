@@ -101,6 +101,7 @@ import {
 import { ConditionBuilder, RECORD_CONDITION_SUBJECTS } from '../metadata-admin/inspectors/ConditionBuilder.js';
 import { expressionSource, writeExpressionSource } from '../metadata-admin/inspectors/expression-envelope.js';
 import { readFields, toFieldNameOrEmpty } from '../metadata-admin/previews/object-fields-io.js';
+import { declaredFieldOptions } from '../metadata-admin/previews/useObjectFields.js';
 import { t, tFormat, useMetadataLocale } from '../metadata-admin/i18n.js';
 import type { ExpressionInput } from '@objectstack/spec/shared';
 import { ScriptValidationSchema, type ScriptValidationParsed } from '@objectstack/spec/data';
@@ -243,6 +244,9 @@ interface FieldOpt {
   multiple?: boolean;
   /** Read by the New menu's presets only (objectui#11861), to pick their fields. */
   system?: boolean;
+  /** The field's declared choices — the condition builder's value cell picks
+   *  from them on a choice field and stores the value (objectstack#39405). */
+  options?: Array<{ value: string; label: string }>;
 }
 
 /** Rule types, in menu order. `json_schema` matches the spec literal (not `json`). */
@@ -996,6 +1000,11 @@ export function ObjectValidationsPanel({
         // objectui#11861 — the New menu's presets pick their fields by `type`
         // and leave out `system` ones.
         system: e.def.system === true,
+        // objectstack#39405 — the options a choice field's value cell picks
+        // from. Without them the builder kept a text box, an admin typed the
+        // label they see (`紧急`), and the rule compared the stored value
+        // (`jinji`) with it, so it never fired.
+        options: declaredFieldOptions(e.def),
       })),
     [draft.fields],
   );
