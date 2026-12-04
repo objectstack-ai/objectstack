@@ -24,13 +24,21 @@
  *  - its intent is `runtime-only` (an `override-artifact` write customizes an
  *    item a package ships: W3, the kernel-item overlay, is judged by
  *    `packagelessOverlayWriteRefusal` and is not a create);
- *  - no package holds the name: no active row of it is bound to a package
- *    (a package-less save of a name a package holds customizes that holder,
- *    ADR-0150 D4, and keeps its answer);
  *  - no package-less row of it is stored, active or draft (saving a loose row
  *    that already exists, in place, stays open: the ruling's sibling clause);
- *  - no draft row of it is bound to a package (the draft address binds the
- *    save into that package, #23657, or refuses it 409 when two hold one).
+ *  - no package holds the ITEM: no active row of the name is bound to a
+ *    package (a package-less save of an item a package holds customizes that
+ *    holder, ADR-0150 D4, and keeps its answer). An `action` is keyed
+ *    `(package, objectName, name)` (ADR-0150 D4, ruling 6902014292): when
+ *    every holder binds the name to an object other than the one the body
+ *    binds ({@link actionHeldOnlyOnOtherObjects}), no package holds this item,
+ *    so the save would write the environment's own new item, and the holders
+ *    on other objects do not make it a customization;
+ *  - in DRAFT mode only, no draft row of it is bound to a package: the draft
+ *    address binds a draft-mode save into that package (#23657), or refuses
+ *    it 409 when two hold one. A publish-mode save is not bound by a draft
+ *    (the publish-mode address reads active rows only), so a package's draft
+ *    does not keep a publish-mode save of a new name from being a create.
  *
  * ## The named exemptions, and no other
  *
@@ -57,6 +65,7 @@
  */
 
 import type { ProtocolHost } from './protocol-host.js';
+import { actionHeldOnlyOnOtherObjects } from './sys-metadata-repository.js';
 
 /** How many writable packages the refusal names before it counts the rest. */
 export const PACKAGELESS_CREATE_NAMED_PACKAGES_CAP = 5;
@@ -69,6 +78,8 @@ export interface PackagelessCreateRequest {
     readonly source?: unknown;
     readonly writeFace?: string;
     readonly packagelessCreateProvenance?: 'organization-ownership-ceremony';
+    /** The body, read for an `action`'s object (ADR-0150 D4's key). */
+    readonly item?: unknown;
 }
 
 /**
@@ -77,11 +88,12 @@ export interface PackagelessCreateRequest {
  * is asked once, after the address is resolved and before anything is written.
  */
 export async function packagelessCreateRefusal(
-    host: Pick<ProtocolHost, 'engine' | 'isWritablePackage' | 'packagelessAddress'>,
+    host: Pick<ProtocolHost, 'engine' | 'isWritablePackage' | 'packagelessAddress' | 'readItemActiveRows'>,
     request: PackagelessCreateRequest,
     singularType: string,
     member: string | undefined,
     intent: 'override-artifact' | 'runtime-only',
+    mode: 'publish' | 'draft',
 ): Promise<Error | undefined> {
     if (intent !== 'runtime-only') return undefined;
     if (request.packageId != null && request.packageId !== '') return undefined;
@@ -90,13 +102,22 @@ export async function packagelessCreateRefusal(
     if (request.packagelessCreateProvenance === 'organization-ownership-ceremony') return undefined;
 
     const active = await host.packagelessAddress(singularType, request.name, member, 'active');
-    if (active.candidates.length > 0 || active.unbound) return undefined;
-    // A draft row of the name, bound or loose, holds it as well: the draft
-    // address rules bind the save into the one package a draft names (#23657),
-    // refuse it 409 when two do, or save the loose draft in place. None of
-    // those is a create, and each keeps its own answer.
     const drafts = await host.packagelessAddress(singularType, request.name, member, 'draft');
-    if (drafts.unbound || drafts.candidates.length > 0) return undefined;
+    // A loose row of the name, active or draft, is saved in place.
+    if (active.unbound || drafts.unbound) return undefined;
+    // [ADR-0150 D4, ruling 6902014292] An action every holder binds to
+    // another object: no package holds THIS item, so neither the holders'
+    // active rows nor their drafts make the save a customization.
+    if (singularType === 'action' && active.candidates.length > 0
+        && actionHeldOnlyOnOtherObjects(singularType, request.item, await host.readItemActiveRows(singularType, request.name))) {
+        return packagelessCreateError(singularType, request.name, writablePackageIds(host));
+    }
+    // A holder's active row: the save customizes that holder (ADR-0150 D4).
+    if (active.candidates.length > 0) return undefined;
+    // A package's draft binds a DRAFT-mode save into that package (#23657),
+    // or refuses it 409 when two hold one. A publish-mode save is not bound
+    // by a draft, so it stays a create.
+    if (mode === 'draft' && drafts.candidates.length > 0) return undefined;
 
     return packagelessCreateError(singularType, request.name, writablePackageIds(host));
 }

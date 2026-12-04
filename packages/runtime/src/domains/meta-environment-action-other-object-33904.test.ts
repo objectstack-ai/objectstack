@@ -90,6 +90,14 @@ async function boot(file: string) {
 const action = (label: string, objectName: string) => ({
     name: NAME, label, objectName, type: 'url', target: `https://example.invalid/${label}`, locations: ['record_page'], component: 'action:menu',
 });
+// [#38174] The environment's loose `qa_x` on `contact`, laid into the store
+// with the system context (a package-less save of it would be a create).
+async function layEnv(engine: ObjectQL) {
+    await engine.insert('sys_metadata', {
+        type: 'action', name: NAME, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge',
+        state: 'active', version: 1, metadata: JSON.stringify(action('env', 'contact')),
+    }, { context: { isSystem: true } } as any);
+}
 const faceOf = (item: any) => [item?.objectName ?? null, item?.label ?? null, item?._packageId ?? null];
 const itemOf = (body: any) => body?.data?.item ?? body?.item ?? body?.data;
 
@@ -133,15 +141,13 @@ describe('[#33904] the environment\'s own action on an object no package\'s acti
             let booted = await boot(file);
             const saveP = () => booted.call('PUT', `/meta/action/${NAME}`, action('pkg', 'account'), { package: P });
             const saveEnv = () => booted.call('PUT', `/meta/action/${NAME}`, action('env', 'contact'));
-            if (order === 'the environment\'s save first') {
-                // [#38174] A package-less CREATE is refused (ADR-0070 D1): the
-                // environment's loose row is laid straight into the store, and
-                // its package-less save below runs in place.
-                await booted.engine.insert('sys_metadata', {
-                    type: 'action', name: NAME, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge',
-                    state: 'active', version: 1, metadata: JSON.stringify(action('env', 'contact')),
-                }, { context: { isSystem: true } } as any);
-            }
+            // [#38174] A package-less CREATE is refused (ADR-0070 D1), and in
+            // either order the environment's `qa_x` on `contact` is a create:
+            // with P's save first, P's holder binds another object, so the
+            // name is the environment's new item (ADR-0150 D4; fable review
+            // 7396202327 M2). The environment's loose row is laid straight
+            // into the store, and its package-less save below runs in place.
+            await layEnv(booted.engine);
             for (const save of order === 'P\'s save first' ? [saveP, saveEnv] : [saveEnv, saveP]) {
                 expect((await save()).status).toBe(200);
             }
@@ -170,6 +176,7 @@ describe('[#33904] the environment\'s own action on an object no package\'s acti
         roots.push(root);
         const booted = await boot(join(root, 'db.sqlite'));
         expect((await booted.call('PUT', `/meta/action/${NAME}`, action('pkg', 'account'), { package: P })).status).toBe(200);
+        await layEnv(booted.engine);
         expect((await booted.call('PUT', `/meta/action/${NAME}`, action('env', 'contact'))).status).toBe(200);
 
         const deleted = await booted.restCall('DELETE', '/api/v1/meta/:type/:name', { type: 'action', name: NAME });

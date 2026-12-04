@@ -163,6 +163,19 @@ describe('[#38174] PUT /meta/:type/:name naming no package, of a new name, is re
         expect(await rows('view', 'probe_grid')).toEqual([]);
     });
 
+    it('publish: a new name whose only row is a package\'s DRAFT is refused; the draft stays and no active row is stored', async () => {
+        // [#38174, fable review M1] A package's draft binds a DRAFT-mode save
+        // into that package (#23657); the publish-mode address reads active
+        // rows only, so a publish-mode save of the name would write a new loose
+        // active row beside the draft: a create.
+        const { put, rows } = await boot();
+        expect((await put('view', 'drafted_grid', viewBody('drafted_grid', 'A'), { package: PKG, mode: 'draft' })).status).toBe(200);
+        const answer = await put('view', 'drafted_grid', viewBody('drafted_grid', 'B'));
+        expect(answer.status, JSON.stringify(answer)).toBe(422);
+        expect(answer.code).toBe('WRITABLE_PACKAGE_REQUIRED');
+        expect((await rows('view', 'drafted_grid')).map((r) => [r.package_id, r.state])).toEqual([[PKG, 'draft']]);
+    });
+
     it('the kernel answers the same to a direct saveMetaItem caller (the MCP, AI and CLI doors reach this)', async () => {
         const { protocol, rows } = await boot();
         await expect(protocol.saveMetaItem({ type: 'view', name: 'probe_grid', item: viewBody('probe_grid', 'A') }))

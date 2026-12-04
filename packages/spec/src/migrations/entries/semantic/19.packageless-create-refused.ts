@@ -10,16 +10,22 @@ export const entry: SemanticMigration = {
   id: 'packageless-create-refused',
   surface:
     'PUT /api/v1/meta/{type}/{name} (publish and ?mode=draft), `os meta register`, the MCP and AI '
-    + 'authoring doors and every other caller of the metadata save, naming no package, for a name no '
-    + 'package holds and no stored item carries; and POST /api/v1/automation (`client.automation.create`, '
+    + 'authoring doors and every other caller of the metadata save, naming no package, for an item no '
+    + 'package holds and no stored loose item carries (an action is keyed by its object, so an action '
+    + 'whose holders all bind other objects is the environment\'s new item; and in publish mode a '
+    + 'package\'s draft of the name does not hold it); and POST /api/v1/automation (`client.automation.create`, '
     + '`AutomationApiContracts.createFlow`, `CreateFlowRequestSchema`, `CreateFlowResponseSchema`). FROM '
     + '`200` storing a new package-less ("loose") row, and `POST /automation` creating a package-less '
     + 'flow, TO `422 WRITABLE_PACKAGE_REQUIRED` naming the writable packages, nothing stored; '
     + '`POST /automation` is unmounted and `PUT /api/v1/automation/{name}` of a new name answers `422 '
     + 'WRITABLE_PACKAGE_REQUIRED` naming the metadata door. The permission-set clone door '
     + '(`POST /api/v1/security/permission-sets/{name}/clone`) with no `package` in its body is a '
-    + 'package-less create too, and answers the same `422`. Separately, a flow saved through '
-    + '`PUT /api/v1/meta/flow/{name}` whose `notify` node names a channel no plugin registers: FROM stored '
+    + 'package-less create too, and answers the same `422`; with `package` naming a writable package, a '
+    + 'copy of a set a kernel package ships (`member_default`) was refused `409 RESOURCE_CONFLICT` '
+    + 'because that package declares no dependency on the kernel package, and now lands there (the '
+    + 'objects the set grants on are still judged). Separately, a flow written through the metadata save '
+    + '(`PUT /api/v1/meta/flow/{name}`, and every other caller of the runtime publish gate, a runtime '
+    + 'package install among them) whose `notify` node names a channel no plugin registers: FROM stored '
     + 'and armed, TO refused at the runtime publish gate (rule `flow-notify-channel-unregistered`) once the '
     + 'boot has settled, as the `/automation` door already refused it',
   replacement:
@@ -48,9 +54,11 @@ export const entry: SemanticMigration = {
     + 'on `/meta` publish and draft and on `os meta register` (non-zero exit, the server\'s sentence '
     + 'printed); `POST /api/v1/automation` is not served; `PUT /api/v1/automation/{new}` answers 422. '
     + 'Verify UNAFFECTED: an in-place save, draft save, delete and per-item publish of an existing '
-    + 'package-less item; a package-less save of a name a package holds; `os migrate meta --stored`; the '
+    + 'package-less item; a package-less save of an item a package holds, and a draft-mode save of a '
+    + 'name a package\'s draft holds; `os migrate meta --stored`; the '
     + 'external-datasource import; platform registration at boot; `os migrate organization-ownership '
     + '--apply` (its converted rows land loose and its report lists them); `PUT /api/v1/automation/{existing}`. '
-    + 'A permission-set clone with no `package` answers 422; with one it lands there. A flow whose `notify` '
-    + 'node names an unregistered channel is refused through `/meta` once the boot has settled.',
+    + 'A permission-set clone with no `package` answers 422; with one it lands there, a kernel source '
+    + 'included. A flow whose `notify` node names an unregistered channel is refused at the runtime '
+    + 'publish gate once the boot has settled.',
 };

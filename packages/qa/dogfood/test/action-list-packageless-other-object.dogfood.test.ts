@@ -79,10 +79,12 @@ describe('[#33904] the action list agrees with the by-name read beside a package
       const name = order === 'the package\'s save first' ? 'qa_list_agree_pf' : 'qa_list_agree_ef';
       const savePackage = () => put(`/meta/action/${name}?package=${PKG}`, action(name, 'package on task', 'showcase_task'));
       const saveEnvironment = () => put(`/meta/action/${name}`, action(name, 'environment on product', 'showcase_product'));
-      // [#38174] Saved first, the environment's item is a package-less CREATE,
-      // which no door makes any more (ADR-0070 D1): that order seeds the
-      // environment's row directly, as a legacy row, with the system context.
-      // Saved second, it is a package-less save of a name P holds, still open.
+      // [#38174] The environment's item is a package-less CREATE in either
+      // order, which no door makes any more (ADR-0070 D1): saved second, P's
+      // holder binds another object, so the name is still the environment's
+      // new item (ADR-0150 D4; fable review 7396202327 M2). Each order seeds
+      // the environment's row directly, as a legacy row, with the system
+      // context; saved second, its package-less save then runs in place.
       const seedEnvironment = async () => {
         const ql = (await stack.kernel.getServiceAsync('objectql')) as unknown as {
           insert(object: string, data: Record<string, unknown>, options?: unknown): Promise<unknown>;
@@ -94,7 +96,7 @@ describe('[#33904] the action list agrees with the by-name read beside a package
           metadata: JSON.stringify(action(name, 'environment on product', 'showcase_product')),
         }, { context: { isSystem: true, positions: [], permissions: [] } });
       };
-      if (order === 'the package\'s save first') { await savePackage(); await saveEnvironment(); }
+      if (order === 'the package\'s save first') { await savePackage(); await seedEnvironment(); await saveEnvironment(); }
       else { await seedEnvironment(); await savePackage(); }
 
       // [#33904, ADR-0150 D4] Two items, keyed by object: the bare read

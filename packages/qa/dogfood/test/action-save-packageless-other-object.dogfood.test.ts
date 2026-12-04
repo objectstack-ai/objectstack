@@ -68,6 +68,21 @@ describe('[ADR-0150 D4] a package-less action save on an object the package does
     const text = await res.text();
     return { status: res.status, message: String((JSON.parse(text) as any)?.message ?? (JSON.parse(text) as any)?.data?.message ?? ''), text };
   };
+  // [#38174] The environment's action on another object than P binds is a
+  // package-less CREATE (ADR-0070 D1; ADR-0150 D4 keys it by object, fable
+  // review 7396202327 M2), which no door makes any more: its loose row is
+  // laid into the store with the system context, and the package-less save
+  // below runs in place.
+  const layEnv = async (name: string, objectName: string, state: 'active' | 'draft') => {
+    const ql = (await stack.kernel.getServiceAsync('objectql')) as unknown as {
+      insert(object: string, data: Record<string, unknown>, options?: unknown): Promise<unknown>;
+    };
+    const now = new Date().toISOString();
+    await ql.insert('sys_metadata', {
+      type: 'action', name, package_id: null, scope: 'platform', state, version: 1, checksum: null,
+      created_at: now, updated_at: now, metadata: JSON.stringify(action(name, 'env0', objectName)),
+    }, { context: { isSystem: true, positions: [], permissions: [] } });
+  };
   /** The identity a client reads off a served action: its object, label and package. */
   const read = async (path: string) => {
     const res = await stack.apiAs(admin, 'GET', path);
@@ -87,6 +102,7 @@ describe('[ADR-0150 D4] a package-less action save on an object the package does
     const name = 'qa_save_other_p';
     const own = await put(`/meta/action/${name}?package=${PKG}`, action(name, 'pkg', 'showcase_invoice'));
     expect(own.status, own.text).toBe(200);
+    await layEnv(name, 'showcase_task', 'active');
 
     const saved = await put(`/meta/action/${name}`, action(name, 'env', 'showcase_task'));
 
@@ -121,6 +137,7 @@ describe('[ADR-0150 D4] a package-less action save on an object the package does
   it('the DRAFT save on `showcase_task` and its per-item publish write the environment\'s item; P\'s item on `showcase_invoice` is untouched', async () => {
     const name = 'qa_draft_other_p';
     expect((await put(`/meta/action/${name}?package=${PKG}`, action(name, 'pkg', 'showcase_invoice'))).status).toBe(200);
+    await layEnv(name, 'showcase_task', 'draft');
 
     const drafted = await put(`/meta/action/${name}?mode=draft`, action(name, 'env', 'showcase_task'));
     expect(drafted.status, drafted.text).toBe(200);

@@ -359,15 +359,52 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
         name, label, type: 'url', target: `https://example.invalid/${label}`, ...(objectName ? { objectName } : {}),
     });
     const NAME = 'approve_p';
+    /**
+     * [#38174, ADR-0070 D1] The environment's own action is a NEW item at its
+     * key (ADR-0150 D4), so no door creates it package-less any more: it is a
+     * legacy loose row, laid as an older build left it, and each environment
+     * save below runs in place over it.
+     */
+    const layEnv = (seed: (row: Row) => void, objectName: string | undefined, state: 'active' | 'draft') => seed({
+        type: 'action', name: NAME, package_id: null, state,
+        metadata: JSON.stringify(action(NAME, 'env0', objectName)), checksum: 'sha-env0',
+    });
     /** The stored rows of the action, by binding: `[package or null, objectName, label]`. */
     const stored = (rows: Row[]) => rows
         .map((r) => [r.package_id ?? null, JSON.parse(r.metadata).objectName ?? null, JSON.parse(r.metadata).label])
         .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
 
-    it('FROM/TO: P holds the name on `invoice`; the save on `task` writes the environment\'s row, and P\'s row is untouched', async () => {
+    it('[#38174, fable review M2] TO: with no environment row stored, the save on `task` is the environment\'s NEW item, refused 422 WRITABLE_PACKAGE_REQUIRED; nothing is written', async () => {
+        const { protocol, rows, metadataWrites } = makeProtocol();
+        await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'invoice'), packageId: WRITABLE });
+        const before = metadataWrites().length;
+
+        for (const mode of ['publish', 'draft'] as const) {
+            const err = resolveThrownHttpError(await refusalOf(() => protocol.saveMetaItem({
+                type: 'action', name: NAME, item: action(NAME, 'env', 'task'), ...(mode === 'draft' ? { mode } : {}),
+            })));
+            expect([mode, err.status, err.code]).toEqual([mode, 422, 'WRITABLE_PACKAGE_REQUIRED']);
+        }
+        // An object-less body is its own key too.
+        const objectless = resolveThrownHttpError(await refusalOf(() => protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'env') })));
+        expect([objectless.status, objectless.code]).toEqual([422, 'WRITABLE_PACKAGE_REQUIRED']);
+        expect(metadataWrites()).toHaveLength(before);
+        expect(stored(rows('action', NAME))).toEqual([[WRITABLE, 'invoice', 'p']]);
+        expect(rows('action', NAME, 'draft')).toEqual([]);
+    });
+
+    it('[#38174] CONTROL: the save on `invoice`, the object P binds, is still P\'s customization, not a create', async () => {
         const { protocol, rows } = makeProtocol();
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'invoice'), packageId: WRITABLE });
+        await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'edited', 'invoice') });
+        expect(stored(rows('action', NAME))).toEqual([[WRITABLE, 'invoice', 'edited']]);
+    });
 
+    it('FROM/TO: P holds the name on `invoice`; the save on `task` writes the environment\'s row, and P\'s row is untouched', async () => {
+        const { protocol, rows, seedRow } = makeProtocol();
+        await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'invoice'), packageId: WRITABLE });
+
+        layEnv(seedRow, 'task', 'active');
         const saved = await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'env', 'task') });
 
         // FROM: `(env-wide, package=com.qa.lanebapp, …)` and ONE row, P's, on `task`.
@@ -376,8 +413,9 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
     });
 
     it('the read after the save: `?package=P` still answers P\'s item on `invoice`', async () => {
-        const { protocol } = makeProtocol();
+        const { protocol, seedRow } = makeProtocol();
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'invoice'), packageId: WRITABLE });
+        layEnv(seedRow, 'task', 'active');
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'env', 'task') });
 
         // FROM: `['task', 'env']`, the environment's body under P. The bare
@@ -388,8 +426,9 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
     });
 
     it('a second package-less save on `task` edits the environment\'s row again; P\'s row is still untouched', async () => {
-        const { protocol, rows } = makeProtocol();
+        const { protocol, rows, seedRow } = makeProtocol();
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'invoice'), packageId: WRITABLE });
+        layEnv(seedRow, 'task', 'active');
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'env', 'task') });
 
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'env2', 'task') });
@@ -398,9 +437,10 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
     });
 
     it('an object-less body is its own key too: the environment\'s row, P\'s row untouched', async () => {
-        const { protocol, rows } = makeProtocol();
+        const { protocol, rows, seedRow } = makeProtocol();
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'invoice'), packageId: WRITABLE });
 
+        layEnv(seedRow, undefined, 'active');
         const saved = await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'env') });
 
         expect(saved.message).not.toContain('package=');
@@ -408,10 +448,11 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
     });
 
     it('two packages holding the name on two other objects: the environment\'s row (FROM: 409 naming both)', async () => {
-        const { protocol, rows } = makeProtocol();
+        const { protocol, rows, seedRow } = makeProtocol();
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'invoice'), packageId: WRITABLE });
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'q', 'product'), packageId: OTHER_WRITABLE });
 
+        layEnv(seedRow, 'task', 'active');
         const saved = await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'env', 'task') });
 
         expect(saved.success).toBe(true);
@@ -419,10 +460,11 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
     });
 
     it('a SOLE DISABLED holder on `invoice`: the save on `task` writes the environment\'s row (FROM: into the disabled package\'s row)', async () => {
-        const { protocol, rows } = makeProtocol();
+        const { protocol, rows, seedRow } = makeProtocol();
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'invoice'), packageId: WRITABLE });
         protocol.engine.registry.isPackageDisabled = (id: string) => id === WRITABLE;
 
+        layEnv(seedRow, 'task', 'active');
         const saved = await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'env', 'task') });
 
         expect(saved.message).not.toContain('package=');
@@ -434,6 +476,7 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
         const GONE = 'com.qa.uninstalled';
         seedRow({ type: 'action', name: NAME, package_id: GONE, metadata: JSON.stringify(action(NAME, 'gone', 'invoice')), checksum: 'sha-gone' });
 
+        layEnv(seedRow, 'task', 'active');
         const saved = await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'env', 'task') });
 
         expect(saved.success).toBe(true);
@@ -441,7 +484,7 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
     });
 
     it('an ENABLED holder on `invoice` beside a DISABLED holder on `task`: the save on `task` is the disabled holder\'s, never the enabled holder\'s item moved (FROM: into P, its action moved to `task`)', async () => {
-        const { protocol, rows } = makeProtocol();
+        const { protocol, rows, seedRow } = makeProtocol();
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'invoice'), packageId: WRITABLE });
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'q', 'task'), packageId: OTHER_WRITABLE });
         protocol.engine.registry.isPackageDisabled = (id: string) => id === OTHER_WRITABLE;
@@ -455,9 +498,10 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
     });
 
     it('the DRAFT save on `task` writes the environment\'s draft (FROM: P\'s draft), and P\'s rows are untouched', async () => {
-        const { protocol, rows } = makeProtocol();
+        const { protocol, rows, seedRow } = makeProtocol();
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'invoice'), packageId: WRITABLE });
 
+        layEnv(seedRow, 'task', 'draft');
         const drafted = await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'env', 'task'), mode: 'draft' });
 
         // FROM: `(env-wide, package=com.qa.lanebapp, state=draft)`.
@@ -471,6 +515,7 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
         const GONE = 'com.qa.uninstalled';
         seedRow({ type: 'action', name: NAME, package_id: GONE, metadata: JSON.stringify(action(NAME, 'gone', 'invoice')), checksum: 'sha-gone' });
 
+        layEnv(seedRow, 'task', 'draft');
         const drafted = await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'env', 'task'), mode: 'draft' });
 
         expect(drafted.success).toBe(true);
@@ -479,8 +524,9 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
     });
 
     it('the per-item publish naming no package promotes that draft into the environment\'s row (FROM: over P\'s item on `invoice`)', async () => {
-        const { protocol, rows } = makeProtocol();
+        const { protocol, rows, seedRow } = makeProtocol();
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'invoice'), packageId: WRITABLE });
+        layEnv(seedRow, 'task', 'draft');
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'env', 'task'), mode: 'draft' });
 
         const published = await protocol.publishMetaItem({ type: 'action', name: NAME });
@@ -494,6 +540,7 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
         const { protocol, rows, seedRow } = makeProtocol();
         const GONE = 'com.qa.uninstalled';
         seedRow({ type: 'action', name: NAME, package_id: GONE, metadata: JSON.stringify(action(NAME, 'gone', 'invoice')), checksum: 'sha-gone' });
+        layEnv(seedRow, 'task', 'draft');
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'env', 'task'), mode: 'draft' });
 
         await protocol.publishMetaItem({ type: 'action', name: NAME });
@@ -511,8 +558,9 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
         }
 
         it('the draft save writes the environment\'s draft', async () => {
-            const { protocol, rows } = await twoHolders();
+            const { protocol, rows, seedRow } = await twoHolders();
 
+            layEnv(seedRow, 'task', 'draft');
             const drafted = await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'env', 'task'), mode: 'draft' });
 
             expect(drafted.message).toBe(`Saved action '${NAME}' (env-wide, state=draft) [seq=${drafted.seq}]`);
@@ -521,7 +569,8 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
         });
 
         it('the per-item publish naming no package promotes it into the environment\'s row', async () => {
-            const { protocol, rows } = await twoHolders();
+            const { protocol, rows, seedRow } = await twoHolders();
+            layEnv(seedRow, 'task', 'draft');
             await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'env', 'task'), mode: 'draft' });
 
             const published = await protocol.publishMetaItem({ type: 'action', name: NAME });
@@ -532,7 +581,8 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
         });
 
         it('the draft discard naming no package removes it; both packages\' rows untouched', async () => {
-            const { protocol, rows } = await twoHolders();
+            const { protocol, rows, seedRow } = await twoHolders();
+            layEnv(seedRow, 'task', 'draft');
             await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'env', 'task'), mode: 'draft' });
 
             const receipt = await protocol.deleteMetaItem({ type: 'action', name: NAME, state: 'draft' });
@@ -544,7 +594,7 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
     });
 
     it('an ENABLED holder on `invoice`, and an ENABLED and a DISABLED holder on `task`: the save on `task` is the enabled holder\'s at `task`', async () => {
-        const { protocol, rows } = makeProtocol();
+        const { protocol, rows, seedRow } = makeProtocol();
         const THIRD = 'com.qa.thirdapp';
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'invoice'), packageId: WRITABLE });
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'q', 'task'), packageId: OTHER_WRITABLE });
@@ -610,6 +660,7 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
         it('the environment\'s draft on `task` stored beside P\'s customization row on `invoice`: the per-item publish naming no package is refused 409, and the row and the draft stay (FROM: promoted into P\'s row, moving P\'s action onto `task`; at the prior head of this change, that row rewritten onto `task`)', async () => {
             const { protocol, rows, seedRow, metadataWrites } = makeProtocol();
             await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'invoice'), packageId: WRITABLE });
+            layEnv(seedRow, 'task', 'draft');
             await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'env', 'task'), mode: 'draft' });
             seedRow({ type: 'action', name: NAME, package_id: null, metadata: JSON.stringify(action(NAME, 'custom', 'invoice')), checksum: 'sha-custom' });
             const before = metadataWrites().length;
@@ -628,6 +679,7 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
         it('the same, the per-item publish stating `packageId: null` in process: refused 409 the same way, and the row and the draft stay', async () => {
             const { protocol, rows, seedRow, metadataWrites } = makeProtocol();
             await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'invoice'), packageId: WRITABLE });
+            layEnv(seedRow, 'task', 'draft');
             await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'env', 'task'), mode: 'draft' });
             seedRow({ type: 'action', name: NAME, package_id: null, metadata: JSON.stringify(action(NAME, 'custom', 'invoice')), checksum: 'sha-custom' });
             const before = metadataWrites().length;
@@ -643,8 +695,9 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
         });
 
         it('the environment\'s own row on `task`: a package-less save on `product` rewrites it onto `product` (one row per name, as for a name no package holds); P\'s row is untouched', async () => {
-            const { protocol, rows } = makeProtocol();
+            const { protocol, rows, seedRow } = makeProtocol();
             await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'invoice'), packageId: WRITABLE });
+            layEnv(seedRow, 'task', 'active');
             await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'env', 'task') });
 
             const saved = await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'env2', 'product') });
@@ -654,8 +707,9 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
         });
 
         it('the environment\'s own draft on `task`: a package-less draft save on `product` rewrites it onto `product`; P\'s row is untouched', async () => {
-            const { protocol, rows } = makeProtocol();
+            const { protocol, rows, seedRow } = makeProtocol();
             await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'invoice'), packageId: WRITABLE });
+            layEnv(seedRow, 'task', 'draft');
             await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'env', 'task'), mode: 'draft' });
 
             const drafted = await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'env2', 'product'), mode: 'draft' });
@@ -671,6 +725,7 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
             const fixture = makeProtocol();
             await fixture.protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'invoice'), packageId: WRITABLE });
             await fixture.protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p-draft', 'invoice'), packageId: WRITABLE, mode: 'draft' });
+            layEnv(fixture.seedRow, 'task', 'draft');
             await fixture.protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'env', 'task'), mode: 'draft' });
             expect(stored(fixture.rows('action', NAME, 'draft'))).toEqual([[WRITABLE, 'invoice', 'p-draft'], [null, 'task', 'env']]);
             return fixture;
@@ -712,7 +767,7 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
     // version (FROM: P's item and P's version, so the save carrying it was
     // refused as a version conflict after the environment's row existed too).
     it('[#33904] the version the read naming no package serves is P\'s item\'s until the environment\'s row exists (a save on `task` carrying it is refused), then the environment\'s, which a save on `task` carries as its parent', async () => {
-        const { protocol, rows } = makeProtocol();
+        const { protocol, rows, seedRow } = makeProtocol();
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'invoice'), packageId: WRITABLE });
         const atPackage = await protocol.getMetaItem({ type: 'action', name: NAME, packageId: WRITABLE });
 
@@ -722,9 +777,13 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
         const first = resolveThrownHttpError(await refusalOf(() => protocol.saveMetaItem({
             type: 'action', name: NAME, item: action(NAME, 'env', 'task'), parentVersion: before.version,
         })));
-        expect([first.status, first.code]).toEqual([409, 'METADATA_CONFLICT']);
+        // [#38174] Before the environment's row exists the save on `task` is
+        // a package-less CREATE (ADR-0070 D1), refused before its version is
+        // judged (FROM: 409 METADATA_CONFLICT on the version it carried).
+        expect([first.status, first.code]).toEqual([422, 'WRITABLE_PACKAGE_REQUIRED']);
         expect(stored(rows('action', NAME))).toEqual([[WRITABLE, 'invoice', 'p']]);
 
+        layEnv(seedRow, 'task', 'active');
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'env', 'task') });
         const after = await protocol.getMetaItem({ type: 'action', name: NAME });
         expect([(after.item as any)?.objectName, (after.item as any)?.label]).toEqual(['task', 'env']);
@@ -748,7 +807,7 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
             // [#38174] A package-less CREATE is refused (ADR-0070 D1): environment
             // first, the environment's row is seeded loose and its save runs in place.
             const seedEnv = () => seedRow({ type: 'action', name: NAME, package_id: null, metadata: JSON.stringify(action(NAME, 'seeded', 'task')), checksum: 'sha-seeded' });
-            if (order === 'P first') { await saveP(); await saveEnv(); } else { seedEnv(); await saveEnv(); await saveP(); }
+            if (order === 'P first') { await saveP(); seedEnv(); await saveEnv(); } else { seedEnv(); await saveEnv(); await saveP(); }
             expect(stored(rows('action', NAME))).toEqual([[WRITABLE, 'invoice', 'p'], [null, 'task', 'env']]);
             const face = (item: any) => [item?.objectName ?? null, item?.label ?? null];
 
@@ -774,8 +833,9 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
     // names both, as the read and the delete naming no package already serve
     // and remove the environment's (BASE: the list named P's item only).
     it('[#33904] P\'s action OBJECT-LESS, the environment\'s on `task`: the list names both, the read naming no package serves the environment\'s, and the delete naming no package removes it', async () => {
-        const { protocol, rows } = makeProtocol();
+        const { protocol, rows, seedRow } = makeProtocol();
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p'), packageId: WRITABLE });
+        layEnv(seedRow, 'task', 'active');
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'env', 'task') });
         expect(stored(rows('action', NAME))).toEqual([[WRITABLE, null, 'p'], [null, 'task', 'env']]);
         const face = (item: any) => [item?.objectName ?? null, item?.label ?? null];
@@ -791,7 +851,7 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
     });
 
     it('[#33904] CONTROL: with no environment row on another object, the delete naming no package removes P\'s row, as the generic re-addressing does', async () => {
-        const { protocol, rows } = makeProtocol();
+        const { protocol, rows, seedRow } = makeProtocol();
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'invoice'), packageId: WRITABLE });
         const deleted = await protocol.deleteMetaItem({ type: 'action', name: NAME });
         expect(deleted.message).toContain(`package=${WRITABLE}`);
@@ -803,7 +863,7 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
     // `invoice` is not a served holder. Read through the at-object address
     // alone, the save fell to the two-binding refusal (409 naming both).
     it('an ENABLED holder on `task` beside a DISABLED holder on `invoice`: the save on `task` is the enabled holder\'s, as on main (never 409 naming both)', async () => {
-        const { protocol, rows } = makeProtocol();
+        const { protocol, rows, seedRow } = makeProtocol();
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'task'), packageId: WRITABLE });
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'q', 'invoice'), packageId: OTHER_WRITABLE });
         protocol.engine.registry.isPackageDisabled = (id: string) => id === OTHER_WRITABLE;
@@ -816,7 +876,7 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
 
     describe('CONTROLs (unchanged)', () => {
         it('the draft save on `invoice`, the object P binds: P\'s draft, and its publish is P\'s row', async () => {
-            const { protocol, rows } = makeProtocol();
+            const { protocol, rows, seedRow } = makeProtocol();
             await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'invoice'), packageId: WRITABLE });
 
             await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'edited', 'invoice'), mode: 'draft' });
@@ -828,7 +888,7 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
         });
 
         it('the same save on `invoice`, the object P binds: re-addressed into P, as the generic pin above', async () => {
-            const { protocol, rows } = makeProtocol();
+            const { protocol, rows, seedRow } = makeProtocol();
             await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'invoice'), packageId: WRITABLE });
 
             const saved = await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'edited', 'invoice') });
