@@ -25,4 +25,5 @@ export const frGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "objects.sys_approval_request.fields.process_name.label": "8fe786e8e29c8cec",
   "objects.sys_approval_request.fields.process_package.help": "2c4cfa5880a99e24",
   "objects.sys_approval_request.fields.process_package.label": "e2102a7a50e2a26d",
+  "objects.sys_approval_token.fields.action.label": "a36bba313a7aa9ab",
 };

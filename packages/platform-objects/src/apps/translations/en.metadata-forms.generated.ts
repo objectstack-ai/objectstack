@@ -3143,7 +3143,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       name: {
         label: "Name",
-        helpText: "Filled in from the label's Latin letters and digits when you create the set; if the label has none, type it yourself. snake_case"
+        helpText: "Filled in from the label when you create the set: Latin letters and digits are kept and Chinese is spelled in pinyin. If nothing can be filled in, for example from a label that contains Japanese kana, type it yourself. snake_case"
       },
       description: {
         label: "Description",

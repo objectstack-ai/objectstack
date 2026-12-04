@@ -424,5 +424,73 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         message: "Delegate must be someone other than the Delegator. A delegation hands your approvals to another user while you are away, so naming yourself as the delegate never reroutes an approval."
       }
     }
+  },
+  sys_approval_approver: {
+    label: "Approbateur en attente",
+    pluralLabel: "Approbateurs en attente",
+    description: "Lignes normalisées des approbateurs en attente, pour interroger la boîte de réception par index",
+    fields: {
+      id: {
+        label: "ID de ligne"
+      },
+      display_title: {
+        label: "Titre",
+        help: "Titre de l’enregistrement : l’identité de l’approbateur et sa demande (calculé à la lecture)"
+      },
+      organization_id: {
+        label: "Organisation",
+        help: "Locataire propriétaire de cette ligne (identique à la demande parente)"
+      },
+      request_id: {
+        label: "Demande"
+      },
+      approver: {
+        label: "Approbateur",
+        help: "Une identité d’approbateur en attente : ID d’utilisateur, e-mail ou littéral position:/team:"
+      },
+      created_at: {
+        label: "Créé le"
+      }
+    }
+  },
+  sys_approval_token: {
+    label: "Jeton d’action d’approbation",
+    pluralLabel: "Jetons d’action d’approbation",
+    description: "Jetons à usage unique derrière les liens qui permettent d’approuver directement",
+    fields: {
+      id: {
+        label: "ID du jeton"
+      },
+      organization_id: {
+        label: "Organisation"
+      },
+      token_hash: {
+        label: "Empreinte du jeton",
+        help: "Empreinte SHA-256 hexadécimale du jeton brut ; la valeur brute n’est jamais stockée"
+      },
+      request_id: {
+        label: "Demande"
+      },
+      action: {
+        label: "Action",
+        options: {
+          approve: "Approuver",
+          reject: "Rejeter"
+        }
+      },
+      approver_id: {
+        label: "Approbateur",
+        help: "Identité à laquelle le jeton est lié ; la décision est auditée au nom de cet approbateur"
+      },
+      expires_at: {
+        label: "Expire le"
+      },
+      consumed_at: {
+        label: "Utilisé le"
+      },
+      created_at: {
+        label: "Créé le"
+      }
+    }
   }
 };
