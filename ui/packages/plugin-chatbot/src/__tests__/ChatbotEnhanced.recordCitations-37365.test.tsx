@@ -129,6 +129,14 @@ describe('objectstack#39507 — the cited passages are marked where the answer q
     );
   });
 
+  it('an excerpt that skips words with an ellipsis still marks its passage', async () => {
+    const onOpenRecord = renderQuoting('- Scope: "Applies to every……on site."', [citationsPart([SECTION_CITATION])]);
+    await vi.waitFor(() => expect(marked()).toHaveLength(1));
+    expect(chips()).toHaveLength(0);
+    fireEvent.click(marked()[0]);
+    expect(onOpenRecord).toHaveBeenCalledWith(expect.objectContaining({ quote: SECTION_CITATION.quote }));
+  });
+
   it('a citation the answer does not quote is listed as a chip under it; nothing is fetched to verify it again', async () => {
     const fetchSpy = vi.fn(async () => new Response('{}'));
     vi.stubGlobal('fetch', fetchSpy);

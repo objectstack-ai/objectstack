@@ -56,12 +56,19 @@ const HIGHLIGHT_STYLE_ID = 'record-cited-passage-style';
 /** The shortest excerpt of a passage that marks it: shorter ones are too likely to be found anywhere. */
 const MIN_EXCERPT = 6;
 
-/** The readings of the text a block puts inside quotation marks (“…”, 「…」, 『…』, "…"), long enough to mark a passage. */
+/**
+ * The readings of the text a block puts inside quotation marks (“…”, 「…」,
+ * 『…』, "…"), long enough to mark a passage. An excerpt that skips words with
+ * an ellipsis (`……`, `…`, `...`) is read as its pieces, each of which must be
+ * in the passage on its own.
+ */
 function quotedExcerptsOf(text: string): string[] {
   const out: string[] = [];
   for (const m of text.matchAll(/[“「『"]([^”」』"]+)[”」』"]/g)) {
-    const r = readingOf(m[1]);
-    if (r.length >= MIN_EXCERPT) out.push(r);
+    for (const piece of m[1].split(/…+|\.{3,}/)) {
+      const r = readingOf(piece);
+      if (r.length >= MIN_EXCERPT) out.push(r);
+    }
   }
   return out;
 }
