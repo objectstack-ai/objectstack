@@ -4566,6 +4566,12 @@ const ja = {
       derivedAiAccess: 'AI アクセスが有効',
     },
   },
+  // The mark beside a share recipient whose permission sets grant no read on the
+  // shared object (objectstack#39419). `{{object}}` is the object's label.
+  shareRecipientAccess: {
+    cannotOpen: '{{object}}を開けません',
+    remedy: 'このユーザーは{{object}}のレコードを開けません。どの権限セットも{{object}}の参照を許可していないため、レコードを共有しても効果がありません。{{object}}の参照を許可する権限セットを割り当ててください。',
+  },
   cloudWorkspaceTimezoneNotice: {
     seeded: "環境のタイムゾーンは、作成時にブラウザーに合わせて {{zone}} に設定されました。「設定 → ローカリゼーション」で変更できます。",
   },

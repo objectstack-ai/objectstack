@@ -4564,6 +4564,12 @@ const de = {
       derivedAiAccess: 'KI-Zugriff aktiviert',
     },
   },
+  // The mark beside a share recipient whose permission sets grant no read on the
+  // shared object (objectstack#39419). `{{object}}` is the object's label.
+  shareRecipientAccess: {
+    cannotOpen: 'Kann {{object}} nicht öffnen',
+    remedy: 'Dieser Benutzer kann keinen Datensatz von {{object}} öffnen: Keiner seiner Berechtigungssätze gewährt Lesezugriff auf {{object}}, daher bewirkt eine Freigabe von Datensätzen nichts. Weisen Sie ihm einen Berechtigungssatz zu, der Lesezugriff auf {{object}} gewährt.',
+  },
   cloudWorkspaceTimezoneNotice: {
     seeded: "Die Zeitzone der Umgebung wurde beim Erstellen anhand Ihres Browsers auf {{zone}} festgelegt. Sie können sie unter Einstellungen → Lokalisierung ändern.",
   },

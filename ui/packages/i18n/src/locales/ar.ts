@@ -4946,6 +4946,12 @@ const ar = {
       derivedAiAccess: 'الوصول إلى الذكاء الاصطناعي مُفعَّل',
     },
   },
+  // The mark beside a share recipient whose permission sets grant no read on the
+  // shared object (objectstack#39419). `{{object}}` is the object's label.
+  shareRecipientAccess: {
+    cannotOpen: 'لا يمكنه فتح {{object}}',
+    remedy: 'لا يمكن لهذا المستخدم فتح أي سجل من {{object}}: لا تمنح أي من مجموعات أذوناته صلاحية القراءة على {{object}}، لذا لا تأثير لمشاركة السجلات معه. عيّن له مجموعة أذونات تمنح القراءة على {{object}}.',
+  },
   cloudWorkspaceTimezoneNotice: {
     seeded: "تم تعيين المنطقة الزمنية للبيئة إلى {{zone}} وفقًا لمتصفحك عند إنشائها. يمكنك تغييرها من الإعدادات → التوطين.",
   },
