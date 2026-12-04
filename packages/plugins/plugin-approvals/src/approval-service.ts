@@ -186,6 +186,7 @@ import { enMessages } from './translations/messages.js';
 import { closedValuesOf, judgeApprovalOpening, type OpeningFlow } from './approval-opening-check.js';
 import { approvalStepLabels, flowBodyReadable, openBranchAtEnd, openBranchWhy, runFlowBody } from './approval-fanout-judge.js';
 import { gapsAreAboutTheField, openingRefusalText } from './approval-opening-refusal.js';
+import { closeRequestForEndedRun, type EndedRunCloseAnswer, type EndedRunStatus } from './approval-ended-run-close.js';
 import {
   approvalMessageKey,
   approvalNotificationText,
@@ -12919,37 +12920,23 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   }
 
   /**
-   * [#39032] The engine ended the run a request's approval step parked on,
-   * without a decision: it failed the run (a branch or region refusal, a
-   * descendant failing under it) or cancelled it (`cancelRun`). Called by the
-   * approval node's `onSuspensionReleased`, at the moment the pause is
-   * released, so no request is left `pending` whose decision can never resume
-   * its run (the invariant of #38876).
-   *
-   * The request is closed exactly as the dead-run sweep closes it
-   * ({@link abandonForDeadRun}): `recalled`, an audit row that names the run
-   * and how it ended and records nobody, the approver index emptied, the
-   * record's approval field put back, the earlier marks cleared. The sweep
-   * stays the recovery for a run that dies where no release is told (a
-   * process crash).
-   *
-   * Nothing is written, and the answer says why, where the request is not
-   * this pause's: `none` (no such request), `other-run` (another run opened
-   * it), `closed` (no longer `pending`: a decision, a recall or a cancel
-   * wrote its end before the run's, and that act owns it).
+   * [#39032] Close the still-pending request whose run the engine failed or
+   * cancelled while its approval step was parked, as the dead-run sweep
+   * closes one. Called by the approval node's `onSuspensionReleased`; the
+   * body and its answers live in `approval-ended-run-close.ts`.
    */
-  async closeForEndedRun(input: {
-    requestId: string; runId: string; runStatus: 'failed' | 'cancelled';
-  }): Promise<'closed-now' | 'closed' | 'other-run' | 'none'> {
-    const rows = await this.engine.find('sys_approval_request', {
-      where: { id: input.requestId }, limit: 1, context: SYSTEM_CTX,
-    });
-    const raw: any = Array.isArray(rows) ? rows[0] : undefined;
-    if (!raw) return 'none';
-    if (String(raw.flow_run_id ?? '') !== input.runId) return 'other-run';
-    if (raw.status !== 'pending') return 'closed';
-    await this.abandonForDeadRun(raw, input.runId, input.runStatus);
-    return 'closed-now';
+  closeForEndedRun(input: {
+    requestId: string; runId: string; runStatus: EndedRunStatus;
+  }): Promise<EndedRunCloseAnswer> {
+    return closeRequestForEndedRun({
+      readRequest: async (requestId) => {
+        const rows = await this.engine.find('sys_approval_request', {
+          where: { id: requestId }, limit: 1, context: SYSTEM_CTX,
+        });
+        return Array.isArray(rows) ? rows[0] : undefined;
+      },
+      abandonForDeadRun: (raw, runId, runStatus) => this.abandonForDeadRun(raw, runId, runStatus),
+    }, input);
   }
 
   /** Execute the configured escalation action for one overdue request. */
