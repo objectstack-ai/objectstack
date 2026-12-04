@@ -27,6 +27,7 @@ import { render, cleanup, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { MetadataCtx, SchemaRendererProvider, type MetadataContextValue } from '@object-ui/react';
 import { EXPLAIN_BATCH_MAX_RECORD_IDS } from '@objectstack/spec/security';
+import { I18nProvider } from '@object-ui/i18n';
 // Imported at module scope: the registered cell loads this face lazily.
 import { RecipientCellFace } from '../WidgetRefCellFaces';
 import { recipientAccessAskOf } from '../recipientObjectAccess';
@@ -86,17 +87,19 @@ const shareRow = (recordId: string, object = OBJECT, recipient = MANAGER) => ({
 });
 const ruleRow = (object = OBJECT) => ({ object_name: object, recipient_type: 'user', recipient_id: MANAGER, access_level: 'read', active: true });
 
-function renderRows(rows: Array<Record<string, unknown>>, apiFetch: any) {
+function renderRows(rows: Array<Record<string, unknown>>, apiFetch: any, language = 'en') {
   return render(
-    <MetadataCtx.Provider value={metadataStore()}>
-      <SchemaRendererProvider dataSource={directorySource() as any} apiFetch={apiFetch}>
-        {rows.map((row, i) => (
-          <div key={i} data-testid={`cell-${i}`}>
-            <RecipientCellFace value={row.recipient_id} field={{ name: 'recipient_id', type: 'text' } as any} dependentValues={row} />
-          </div>
-        ))}
-      </SchemaRendererProvider>
-    </MetadataCtx.Provider>,
+    <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }} persistLanguage={false}>
+      <MetadataCtx.Provider value={metadataStore()}>
+        <SchemaRendererProvider dataSource={directorySource() as any} apiFetch={apiFetch}>
+          {rows.map((row, i) => (
+            <div key={i} data-testid={`cell-${i}`}>
+              <RecipientCellFace value={row.recipient_id} field={{ name: 'recipient_id', type: 'text' } as any} dependentValues={row} />
+            </div>
+          ))}
+        </SchemaRendererProvider>
+      </MetadataCtx.Provider>
+    </I18nProvider>,
   );
 }
 
@@ -153,10 +156,19 @@ describe('objectstack#39419 — the share list marks a recipient denied at the o
     expect(sentence, 'the object is named by its label').toContain('Repair Order');
     expect(sentence, 'never by its api name').not.toContain(OBJECT);
     expect(sentence, 'the string resolved').not.toContain('shareRecipientAccess');
+    expect(sentence, 'it names the remedy').toContain('Assign them a permission set that grants read on Repair Order');
     expect(mark.getAttribute('aria-label')).toBe(sentence);
     expect(mark.textContent).toContain('Repair Order');
     // The recipient's name still draws beside the mark.
     expect(cell(0)).toHaveTextContent('Zhang Manager');
+  });
+
+  it('the mark reads in the viewer\'s language', async () => {
+    const { fn } = explainFetch(batchOf(() => ({ visible: false, decidedBy: 'object_crud' })));
+    renderRows([shareRow('rec_zh')], fn, 'zh');
+    await waitFor(() => expect(cell(0).querySelector(MARK)).not.toBeNull());
+    expect(cell(0).querySelector(MARK)?.textContent).toBe('无法打开Repair Order');
+    expect(cell(0).querySelector(MARK)?.getAttribute('title')).toContain('权限集');
   });
 
   it('a page past the cap is split under it, never sent whole', async () => {
