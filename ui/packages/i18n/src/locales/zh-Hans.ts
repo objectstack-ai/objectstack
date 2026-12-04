@@ -3797,6 +3797,9 @@ const zh = {
       notSent: '没有发送：仍保留，等下次保存。',
       waited: '没有发送：它指向的「{{name}}」没有保存。',
       dismiss: '关闭',
+      pins: '页头按钮：{{name}}',
+      tabs: '标签页：{{name}}',
+      other: '其他改动',
     },
     pins: {
       button: '页头按钮',

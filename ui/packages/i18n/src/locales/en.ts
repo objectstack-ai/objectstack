@@ -4383,6 +4383,9 @@ const en = {
       notSent: 'Not sent: still staged for the next save.',
       waited: 'Not sent: it points at {{name}}, which was not saved.',
       dismiss: 'Dismiss',
+      pins: 'Header buttons: {{name}}',
+      tabs: 'Tabs: {{name}}',
+      other: 'Another change',
     },
     pins: {
       button: 'Header buttons',

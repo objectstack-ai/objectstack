@@ -10,12 +10,15 @@
  * - After a save that stopped, the bar lists every item it held with its
  *   outcome (saved / failed and why / not sent); the saved ones left the
  *   staging area, the others stay, the mode stays on.
+ * - An item staged with no label (header pins, record tabs) is named from
+ *   its key's prefix; no row ever shows a staged key.
  * - While something is staged, the bar says a reload drops it.
  * - The menu names the items its entries open as its references.
  *
  * Real subjects: `useDesignModeController`, `DesignModeProvider`,
  * `useDesignModeChange`, `designModeCommitOrder`, `designModeItemKey`,
- * `DesignModeBar`, `menuReferences`; `sonner`'s toast is spied.
+ * `designModeItemName`, `DesignModeBar`, `menuReferences`; `sonner`'s toast
+ * is spied.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -42,6 +45,7 @@ import {
   DesignModeProvider,
   designModeCommitOrder,
   designModeItemKey,
+  designModeItemName,
   useDesignMode,
   useDesignModeChange,
   useDesignModeController,
@@ -49,6 +53,8 @@ import {
 } from '../designMode';
 import { DesignModeBar } from '../DesignModeBar';
 import { menuReferences } from '../designModeMenuSave';
+import { pinsChangeKey } from '../designModeHeaderPinsModel';
+import { recordTabsChangeKey } from '../../views/RecordTabsConfig';
 
 function Shell({ children }: { children?: React.ReactNode }) {
   const mode = useDesignModeController({ appName: 'crm', appBasePath: '/apps/crm', enabled: true });
@@ -193,13 +199,13 @@ describe('the save lists every item it held (objectstack#39369)', () => {
     const later = vi.fn(async () => {});
     render(
       <Shell>
-        <Stager name="object-pins:crm_lead" commit={async () => {}} options={{ label: 'Header buttons: Lead' }} />
+        {/* Pins and tabs stage with no label: the list names them from their key's prefix. */}
+        <Stager name={pinsChangeKey('crm_lead')} commit={async () => {}} />
         <Stager
-          name="record-tabs:crm_lead"
+          name={recordTabsChangeKey('crm_lead')}
           commit={async () => {
             throw new Error('Package is read-only');
           }}
-          options={{ label: 'Tabs: Lead' }}
         />
         <Stager name="unlabelled" commit={later} />
       </Shell>,
@@ -222,10 +228,12 @@ describe('the save lists every item it held (objectstack#39369)', () => {
     const list = await screen.findByTestId('design-mode-results');
     const rows = within(list).getAllByRole('listitem');
     expect(rows.map((row) => [row.getAttribute('data-outcome'), row.textContent])).toEqual([
-      ['saved', 'Header buttons: LeadSaved'],
-      ['failed', 'Tabs: LeadNot saved: Package is read-only'],
-      ['not-sent', 'unlabelledNot sent: still staged for the next save.'],
+      ['saved', 'Header buttons: crm_leadSaved'],
+      ['failed', 'Tabs: crm_leadNot saved: Package is read-only'],
+      ['not-sent', 'Another changeNot sent: still staged for the next save.'],
     ]);
+    // No row shows a staged key.
+    expect(list.textContent).not.toMatch(/object-pins:|record-tabs:|unlabelled/);
 
     // Put away, its button goes with it; the next save that stops lists again.
     fireEvent.click(screen.getByTestId('design-mode-results-dismiss'));
@@ -258,6 +266,17 @@ describe('the save lists every item it held (objectstack#39369)', () => {
     expect(bar()).toBeNull();
     fireEvent.click(screen.getByText('enter'));
     expect(results()).toBeNull();
+  });
+});
+
+describe('an item with no label is named from its key, never by it (objectstack#39369)', () => {
+  const t = ((key: string, o?: Record<string, unknown>) =>
+    String(o?.defaultValue ?? key).replace(/\{\{(\w+)\}\}/g, (_hole, name: string) => String(o?.[name] ?? ''))) as never;
+  it("reads the pins' and the tabs' own key builders, and any other key as a generic change", () => {
+    expect(designModeItemName(pinsChangeKey('crm_lead'), t)).toBe('Header buttons: crm_lead');
+    expect(designModeItemName(recordTabsChangeKey('crm_lead'), t)).toBe('Tabs: crm_lead');
+    expect(designModeItemName(designModeItemKey('dashboard', 'pipeline'), t)).toBe('Another change');
+    expect(designModeItemName('object-pins:', t)).toBe('Another change');
   });
 });
 

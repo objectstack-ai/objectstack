@@ -114,7 +114,7 @@ import { registerUnsavedEdits } from '../chrome/unsavedEdits.js';
 
 /** What a surface says about a change besides its value and its write. */
 export interface DesignModeChangeOptions {
-  /** What the save's result list calls the item, in the viewer's language; the key when absent. */
+  /** What the save's result list calls the item, in the viewer's language; absent, {@link designModeItemName}. */
   readonly label?: string;
   /**
    * The keys of the other items this change points at ({@link designModeItemKey}):
@@ -164,13 +164,34 @@ export function designModeCommitOrder(changes: ReadonlyMap<string, { readonly re
   return order;
 }
 
+/** The key prefix the page header's pins stage under (`pinsChangeKey`): they name no `label`. */
+const PINS_KEY_PREFIX = 'object-pins:';
+/** The key prefix a record page's tabs stage under (`recordTabsChangeKey`): they name no `label`. */
+const RECORD_TABS_KEY_PREFIX = 'record-tabs:';
+
+/**
+ * What the save's result list calls the item staged under `key` when its
+ * change names no `label`: the header buttons or the tabs of the object the
+ * key names, read from the key's prefix; any other change, a generic name.
+ * A key itself is never shown.
+ */
+export function designModeItemName(key: string, t: ReturnType<typeof useObjectTranslation>['t']): string {
+  if (key.startsWith(PINS_KEY_PREFIX) && key.length > PINS_KEY_PREFIX.length) {
+    return t('designMode.results.pins', { name: key.slice(PINS_KEY_PREFIX.length), defaultValue: 'Header buttons: {{name}}' });
+  }
+  if (key.startsWith(RECORD_TABS_KEY_PREFIX) && key.length > RECORD_TABS_KEY_PREFIX.length) {
+    return t('designMode.results.tabs', { name: key.slice(RECORD_TABS_KEY_PREFIX.length), defaultValue: 'Tabs: {{name}}' });
+  }
+  return t('designMode.results.other', { defaultValue: 'Another change' });
+}
+
 /** How one staged item fared in a save. */
 export type DesignModeItemOutcome = 'saved' | 'failed' | 'not-sent';
 
 /** One line of a save's result list. */
 export interface DesignModeItemResult {
   readonly key: string;
-  /** The change's `label`, else its key. */
+  /** The change's `label`, else the name {@link designModeItemName} reads from its key. */
   readonly label: string;
   readonly outcome: DesignModeItemOutcome;
   /** Why it failed (`failed`), or the item it waited on (`not-sent`, when it referenced the failed one). */
@@ -364,7 +385,7 @@ export function useDesignModeController({
     const start = heldRef.current;
     if (start.app === null) return false;
     const changes = extra ? new Map(start.changes).set(extra.key, extra.change) : start.changes;
-    const labelOf = (key: string) => changes.get(key)?.label ?? key;
+    const labelOf = (key: string) => changes.get(key)?.label ?? designModeItemName(key, t);
     savingRef.current = true;
     setSaving(true);
     setHeld((prev) => (prev.results ? { ...prev, results: null } : prev));
