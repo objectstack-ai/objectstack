@@ -186,6 +186,12 @@ export const NotificationTemplate = ObjectSchema.create({
             description: 'Template body, interpreted per `format`. '
                 + 'Variables: {{ title }} and {{ body }} (the notification\'s own title and text), {{ topic }}, '
                 + 'and {{ payload.<key> }} for any other value its topic sends.',
+            // [#39569, ruling 7405856818 on #39412 item 2 = B] The record
+            // page draws the body with the saved row's preview under it, as
+            // the preview door (`notification-template-preview-routes.ts`)
+            // renders it against sample values. A read face only: the edit
+            // form keeps the markdown editor (the hint degrades to `type`).
+            widget: 'notification-template-preview',
         }),
 
         format: Field.select(['markdown', 'html', 'text', 'mjml'], {
