@@ -24,6 +24,8 @@ import {
   DEFAULT_APPROVER_COPY,
   approverCopyFrom,
   approverDisplay,
+  approverOriginRefs,
+  approverOriginText,
   formatIdentity,
   parseApproverRef,
   prettifyMachineName,
@@ -182,16 +184,46 @@ describe('unresolvedApproverRefs — the gate that keeps the lookup free', () =>
         'position:sales_manager',
         'u_bare_id',
         'manager:',
-        'queue:q1',
+        'org_membership_level:admin',
         '',
         null,
       ],
     })).toEqual(['position:sales_manager']);
   });
 
+  it('asks about a legacy queue:NAME slot: a queue is looked up in the registry and its rows', () => {
+    // A `queue` approver opens on its members, so this literal survives only in
+    // rows stored before; it is read the way a `position:` seat is.
+    expect(unresolvedApproverRefs({ pending_approvers: ['queue:q1', 'u_bare_id'] })).toEqual(['queue:q1']);
+  });
+
   it('is empty for a row with nothing pending, and for a non-row', () => {
     expect(unresolvedApproverRefs({ pending_approvers: [] })).toEqual([]);
     expect(unresolvedApproverRefs(null)).toEqual([]);
+  });
+});
+
+describe('approverOriginRefs / approverOriginText — where a pending person came from', () => {
+  it('asks only about the origins of slots still pending, once each', () => {
+    expect(approverOriginRefs({
+      pending_approvers: ['u7', 'u8'],
+      pending_approver_origins: {
+        u7: ['queue:billing', 'position:sales_manager'],
+        u8: ['queue:billing'],
+        u_decided: ['queue:legal'],
+      },
+    })).toEqual(['queue:billing', 'position:sales_manager']);
+    expect(approverOriginRefs({ pending_approvers: ['u7'] })).toEqual([]);
+    expect(approverOriginRefs(null)).toEqual([]);
+  });
+
+  it('labels each origin by the directory, else its machine name, joined once each', () => {
+    const directory = { 'queue:billing': { label: 'Billing Desk' } };
+    expect(approverOriginText(['queue:billing', 'position:sales_manager'], { directory, copy: DEFAULT_APPROVER_COPY }))
+      .toBe('Billing Desk, Sales Manager');
+    expect(approverOriginText(['queue:billing', 'queue:billing'], { directory, copy: DEFAULT_APPROVER_COPY }))
+      .toBe('Billing Desk');
+    expect(approverOriginText(undefined, { copy: DEFAULT_APPROVER_COPY })).toBe('');
   });
 });
 
