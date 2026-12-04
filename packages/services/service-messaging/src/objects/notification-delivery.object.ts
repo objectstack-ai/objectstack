@@ -84,6 +84,27 @@ export const NotificationDelivery = ObjectSchema.create({
     nameField: 'display_title', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
     highlightFields: ['notification_id', 'recipient_id', 'channel', 'status', 'attempts'],
 
+    // [#39439 item 5] What Setup → Notifications → Delivery Log opens
+    // (`nav_notifications`, `@objectstack/platform-objects`): one row per send,
+    // naming who it was for (the person, and the address it went to), the
+    // channel, the outcome and when — what "did the approver get the email?"
+    // asks, and what the notification EVENT (`sys_notification`) cannot say. The
+    // shape of Setup's other delivery log, `sys_http_delivery`'s `recent`:
+    // `error` beside the status, because a `pending` row waiting for its retry
+    // carries the last attempt's error too.
+    listViews: {
+        recent: {
+            type: 'grid',
+            name: 'recent',
+            label: 'Recent',
+            data: { provider: 'object', object: 'sys_notification_delivery' },
+            columns: ['recipient_user_id', 'recipient_id', 'channel', 'status', 'topic', 'attempts', 'error', 'created_at'],
+            sort: [{ field: 'created_at', order: 'desc' }],
+            pagination: { pageSize: 50 },
+            emptyState: { title: 'No deliveries', message: 'Nothing has been sent to anyone yet.' },
+        },
+    },
+
     fields: {
         id: Field.text({ label: 'Delivery ID', required: true, readonly: true }),
 

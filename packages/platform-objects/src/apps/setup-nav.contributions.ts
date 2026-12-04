@@ -274,11 +274,16 @@ export const SETUP_NAV_CONTRIBUTIONS: NavigationContribution[] = [
     // Last in the group, after Notification Preferences.
     priority: 400,
     items: [
-      // What was sent, to whom and whether it arrived (`sys_notification`'s
-      // `recent` list). Gated on `manage_platform_settings`, the gate the
-      // retired Diagnostics group gave it, so it is served to exactly the
-      // members it was before.
-      { id: 'nav_notifications', type: 'object', label: 'Delivery Log', objectName: 'sys_notification', viewName: 'recent', icon: 'bell', requiresObject: 'sys_notification', requiredPermissions: ['manage_platform_settings'], keywords: ['Notification Events', 'Notifications'] },
+      // What was sent, to whom and whether it arrived: the delivery outbox's
+      // `recent` list, one row per recipient and channel with its status
+      // (`sys_notification_delivery`, `@objectstack/service-messaging`). It
+      // opened the notification EVENT list (`sys_notification`) before, which
+      // carries no recipient, channel or outcome (#39439 item 5).
+      // `requiresObject` hides the entry where the messaging service, which
+      // registers the object, is not mounted. Gated on
+      // `manage_platform_settings`, the gate the retired Diagnostics group gave
+      // it, so it is served to exactly the members it was before.
+      { id: 'nav_notifications', type: 'object', label: 'Delivery Log', objectName: 'sys_notification_delivery', viewName: 'recent', icon: 'bell', requiresObject: 'sys_notification_delivery', requiredPermissions: ['manage_platform_settings'], keywords: ['Notification Events', 'Notifications'] },
     ],
   },
   {
