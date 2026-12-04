@@ -1214,13 +1214,14 @@ const STACK_DEFINITION_COLLECTIONS_SHAPE = {
    *   default third-party path declares no tool records: a skill's `tools[]`
    *   names a platform-registered tool (`PLATFORM_PROVIDED_TOOL_NAMES`) or a
    *   tool the runtime materialises from the app's own declarative actions
-   *   (`action_<name>`) — the executable, its authz and its audit stay on the
+   *   (`action_<object>__<action>`, or `action_<action>` for a top-level
+   *   action) — the executable, its authz and its audit stay on the
    *   action/flow the app already ships. A `stack.tools` record exists only
    *   for AI-presentation refinement (Phase 2: LLM description, parameter
    *   narrowing, flow exposure) and has no runtime reader until that lands.
    */
   agents: z.array(AgentSchema).optional().describe('AI Agents — platform-internal (ADR-0063 §2): the kernel ships exactly two (ask/build); third parties extend via skills, not agents'),
-  tools: z.array(ToolSchema).optional().describe('AI Tool metadata records — optional refinement layer, never required: the default path is skills referencing platform tools or materialised action_<name> tools (ADR-0109)'),
+  tools: z.array(ToolSchema).optional().describe('AI Tool metadata records — optional refinement layer, never required: the default path is skills referencing platform tools or materialised action tools, action_<object>__<action> or action_<action> for a top-level action (ADR-0109)'),
   skills: z.array(SkillSchema).optional().describe('AI Skills (reusable capability bundles — the third-party AI extension primitive, ADR-0063)'),
   /**
    * [ADR-0160 D1] Context packs: which of one record's fields, related lists
