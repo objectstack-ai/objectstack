@@ -8,8 +8,10 @@
  * started on an empty report: the preview says 「Choose a data source」 and
  * that picker opens by itself. Save writes the report and publishes it in the
  * same press (the maintainer's ruling on epic #36510 — see `ReportView`), then
- * lands on the report's page. Admin only, as the Edit is: a report is shared
- * by every member of the workspace.
+ * lands on the report's page. Gated as the report's Edit is, the dashboard's
+ * gate (objectstack#39374, epic objectstack#39368 decision 1): a workspace
+ * admin holding metadata authoring, since a report is shared by every member
+ * of the workspace.
  *
  * The report's identifier is derived from the name the author typed (Chinese
  * romanised, as the Studio inspector derives it) and made unique against the
@@ -17,9 +19,11 @@
  *
  * Opened from the reports index's 「New report」 (objectstack#36692): a report
  * is made from its own entry, never from the design mode, whose menu only
- * links reports that exist. The builder's Save and Close in its own header
- * are the screen's one Save/Cancel set: while the builder is open it holds
- * the design mode out (`useHoldDesignModeOut`), so entering the mode refuses.
+ * links reports that exist; an existing report is designed inside the mode
+ * (objectstack#39374), a new one is not (the epic's decision 3 keeps this
+ * flow). The builder's Save and Close in its own header are the screen's one
+ * Save/Cancel set: while the builder is open it holds the design mode out
+ * (`useHoldDesignModeOut`), so entering the mode refuses.
  * The address can still be reached with the mode already on (the browser's
  * Back from a page of the app the mode was entered on), so while the mode is
  * on the page draws a prompt in place of the builder, and the builder opens
@@ -40,6 +44,7 @@ import type { DataSource } from '@object-ui/types';
 import type { ReportDraft } from '@object-ui/plugin-report';
 import { ReportBuilderHost } from './ReportBuilderHost.js';
 import { useDesignModeActive, useHoldDesignModeOut } from '../layout/designMode.js';
+import { useCanAuthorMetadata } from '../hooks/useCanAuthorMetadata.js';
 import {
   isRuntimeCreateNotSaved,
   pickRuntimeCreatePackage,
@@ -102,7 +107,10 @@ export function ReportNewPage({ dataSource }: { dataSource?: DataSource }) {
   const navigate = useNavigate();
   const metadataClient = useMetadataClient();
   const { reports, apps, loading, refresh } = useMetadata();
-  const { isAdmin, isResolved } = useWorkspaceAdminStatus();
+  const { isAdmin: isWorkspaceAdmin, isResolved } = useWorkspaceAdminStatus();
+  // objectstack#39374 — the dashboard's gate: an admin who may author metadata.
+  const canAuthorMetadata = useCanAuthorMetadata();
+  const isAdmin = isWorkspaceAdmin && canAuthorMetadata;
   const designing = useDesignModeActive();
   // The builder is open whenever this page draws it (objectstack#36692).
   useHoldDesignModeOut(isResolved && isAdmin && !designing);

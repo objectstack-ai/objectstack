@@ -34,10 +34,6 @@ describe('consoleChatSurface — the page in view as cloud#1610 `context.surface
 
   it('a dashboard, a report and a page name themselves with their metadata type', () => {
     expect(consoleChatSurface('/apps/crm/dashboard/sales')).toEqual({ artifact: { type: 'dashboard', name: 'sales' } });
-    expect(consoleChatSurface('/apps/crm/design/dashboard/sales')).toEqual({
-      artifact: { type: 'dashboard', name: 'sales' },
-      mode: 'design',
-    });
     expect(consoleChatSurface('/apps/crm/report/pipeline')).toEqual({ artifact: { type: 'report', name: 'pipeline' } });
     expect(consoleChatSurface('/apps/crm/page/welcome')).toEqual({ artifact: { type: 'page', name: 'welcome' } });
   });

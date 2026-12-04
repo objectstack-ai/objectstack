@@ -31,6 +31,11 @@
  *   reports them (`InstallPreview.objectExtensions`). The install surfaces read the
  *   catalog's field first; this reading serves a catalog that does not serve
  *   the key yet.
+ * - Objects the package defines: every body's object names
+ *   (`InstallPreview.definedObjects`). An extension whose target is one of
+ *   them is one module of the package extending another module's object: the
+ *   install creates that object, so it is not an existing object the install
+ *   changes, and neither reading lists it (`extensionsBeyondPackage`).
  */
 
 import type { MarketplaceObjectExtension } from './marketplaceApi.js';
@@ -44,8 +49,13 @@ export interface InstallPreview {
   sampleRecordsAtMost: boolean;
   /** Permission-set names the install will suggest granting to Everyone. */
   suggestedGrants: string[];
-  /** The existing objects the package extends, platform (`sys_*`) targets first; `[]` = none. */
+  /**
+   * The existing objects the package extends, platform (`sys_*`) targets
+   * first; `[]` = none. A target the package itself defines is not listed.
+   */
   objectExtensions: MarketplaceObjectExtension[];
+  /** The names of the objects the package's bodies define, in the order declared. */
+  definedObjects: string[];
 }
 
 const ALL_ENVS = ['prod', 'dev', 'test'];
@@ -65,6 +75,16 @@ function objectCount(objects: unknown): number {
   if (Array.isArray(objects)) return objects.filter(isRecord).length;
   if (isRecord(objects)) return Object.values(objects).filter(isRecord).length;
   return 0;
+}
+
+function objectNames(objects: unknown): string[] {
+  if (Array.isArray(objects)) {
+    return objects
+      .filter((o): o is Record<string, any> => isRecord(o) && typeof o.name === 'string' && o.name.length > 0)
+      .map((o) => o.name as string);
+  }
+  if (isRecord(objects)) return Object.keys(objects).filter((name) => isRecord(objects[name]));
+  return [];
 }
 
 function permissionSetsOf(permissions: unknown): Record<string, any>[] {
@@ -93,11 +113,27 @@ function bodiesOf(top: Record<string, any>): Record<string, any>[] {
 const names = (value: unknown): string[] => (isRecord(value) ? Object.keys(value) : []);
 
 /**
+ * The extensions whose target is an object outside the package: a target in
+ * `definedObjects` is an object the install itself creates (or, on a
+ * re-install or an update, one the package already owns), never an existing
+ * object it changes. The order is kept.
+ */
+export function extensionsBeyondPackage<T extends Pick<MarketplaceObjectExtension, 'object'>>(
+  extensions: readonly T[],
+  definedObjects: readonly string[],
+): T[] {
+  if (definedObjects.length === 0) return [...extensions];
+  const own = new Set(definedObjects);
+  return extensions.filter((e) => !own.has(e.object));
+}
+
+/**
  * The objects the bodies extend, one entry per target object (two extensions
  * of one object read as one), platform (`sys_*`) targets first, each group in
- * the order the bodies declare them.
+ * the order the bodies declare them. A target the bodies define is left out
+ * (`extensionsBeyondPackage`).
  */
-function objectExtensionsIn(bodies: Record<string, any>[]): MarketplaceObjectExtension[] {
+function objectExtensionsIn(bodies: Record<string, any>[], definedObjects: readonly string[]): MarketplaceObjectExtension[] {
   const byObject = new Map<string, MarketplaceObjectExtension>();
   const add = (list: string[], more: string[]) => { for (const n of more) if (!list.includes(n)) list.push(n); };
   for (const body of bodies) {
@@ -125,7 +161,7 @@ function objectExtensionsIn(bodies: Record<string, any>[]): MarketplaceObjectExt
       }
     }
   }
-  const all = [...byObject.values()];
+  const all = extensionsBeyondPackage([...byObject.values()], definedObjects);
   return [...all.filter((e) => e.platform), ...all.filter((e) => !e.platform)];
 }
 
@@ -140,10 +176,12 @@ export function installPreviewOf(served: unknown): InstallPreview | null {
   const bodies = bodiesOf(top);
 
   let objects = 0;
+  const definedObjects: string[] = [];
   let permissionSets = 0;
   const suggestedGrants: string[] = [];
   for (const body of bodies) {
     objects += objectCount(body.objects);
+    for (const name of objectNames(body.objects)) if (!definedObjects.includes(name)) definedObjects.push(name);
     const sets = permissionSetsOf(body.permissions);
     permissionSets += sets.length;
     for (const set of sets) {
@@ -159,6 +197,7 @@ export function installPreviewOf(served: unknown): InstallPreview | null {
 
   return {
     objects, permissionSets, sampleRecords, sampleRecordsAtMost, suggestedGrants,
-    objectExtensions: objectExtensionsIn(bodies),
+    objectExtensions: objectExtensionsIn(bodies, definedObjects),
+    definedObjects,
   };
 }

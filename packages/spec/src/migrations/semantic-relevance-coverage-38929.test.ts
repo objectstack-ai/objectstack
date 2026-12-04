@@ -298,6 +298,7 @@ const LIST_VIEW = [
 const FORM_VIEW = ['internal-record-forms-not-loaded', 'ui-form-view-modal-size-retired', 'ui-form-view-subforms-retired'];
 const FIELD = [
   'field-inline-edit-boolean-retired',
+  'field-option-value-repeated-refused',
   'field-precision-zero-refused',
   'lookup-depends-on-param-computed-field-refused',
   'lookup-depends-on-param-computed-field-refused-on-tree',
@@ -401,6 +402,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     entries: [
       'flow-concurrent-branch-durable-pause-refused',
       'flow-condition-bare-ordering-before-record-date-arithmetic-refused',
+      'flow-condition-date-number-ordering-refused',
       'flow-condition-mixed-or-index-spelling-date-text-refused',
       'flow-condition-record-date-arithmetic-refused',
       'flow-dotted-write-read-by-run-expressions-only',

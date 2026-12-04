@@ -1951,6 +1951,7 @@ const fr = {
       noPackage: "Ce tableau de bord ne peut pas être enregistré ici : son application n’a aucun paquet que ce compte peut personnaliser.",
       walled: "Sur ce déploiement, seul l’opérateur de la plateforme peut personnaliser le tableau de bord d’une application installée.",
       noVersion: "La liste des paquets n’indique pas quelle version de cette application est installée : son tableau de bord ne peut donc pas être personnalisé ici.",
+      notChecked: 'Impossible de vérifier si ce tableau de bord peut être modifié.',
       resizeCard: "Redimensionner la carte",
       panelTitle: "Propriétés",
     },
@@ -2635,6 +2636,7 @@ const fr = {
       invalidPhone: "Saisissez un numéro de téléphone composé uniquement de chiffres, d’espaces et de + ( ) - .",
       invalidColor: "Saisissez une couleur hexadécimale, par exemple #1a2b3c",
       jsonStoredAsText: "Cette valeur est enregistrée sous forme de texte, et non comme objet JSON. Enregistrez pour la stocker comme objet ; la page l'a marquée comme modification non enregistrée.",
+      calendarZoneDiffers: "Le calendrier de travail par défaut « {{calendar}} » utilise {{calendarZone}}, alors que le fuseau horaire de l'organisation est {{orgZone}}. Les heures ouvrées et les échéances SLA sans calendrier propre suivent {{calendarZone}}.",
       clientAddressDirect: "Votre adresse, telle que le serveur la juge : {{address}}. Une liste qui ne la contient pas ne peut pas être enregistrée d’ici. Ce serveur ne fait pas confiance aux en-têtes de proxy : derrière un proxy, c’est donc l’adresse du proxy.",
       clientAddressViaProxy: "Votre adresse, telle que le serveur la juge : {{address}}, lue dans les en-têtes transférés par le proxy auquel ce serveur fait confiance. Une liste qui ne la contient pas ne peut pas être enregistrée d’ici.",
       clientAddressUnknown: "Le serveur ne peut pas établir votre adresse : une liste non vide ne peut donc pas être enregistrée d’ici.",
@@ -2929,11 +2931,15 @@ const fr = {
         saveAsMyView: "Enregistrer comme ma vue",
         copyName: "{{name}} (copie)",
         saved: "Enregistré",
-        saveToViewConfirmTitle: "Enregistrer dans cette vue ?",
-        saveToViewConfirm: "Toutes les personnes qui utilisent « {{name}} » verront ces modifications.",
-        saveToViewConfirmButton: "Enregistrer pour tous",
-        savedForEveryone: "Enregistré, visible par tous",
-        pendingDraft: "Cette vue contient des modifications non publiées. Publiez-les ou abandonnez-les d’abord dans les paramètres de la vue.",
+        // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
+        stageToView: "Appliquer à cette vue",
+      },
+      // objectstack#39377 — a shared view's structure is changed under the design mode.
+      designMode: {
+        viewItem: "Vue : {{name}}",
+        outsideMode: "Les vues partagées se modifient dans {{mode}}. Activez-le depuis le menu de l’application pour modifier cette vue.",
+        viewPendingDraft: "Cette vue a des modifications non publiées dans App Studio. Publiez-les ou annulez-les là-bas, puis modifiez-la ici.",
+        viewNotWritable: "Cette vue provient d’un package en lecture seule et ne peut pas être modifiée ici. Enregistrez plutôt la liste comme votre propre vue.",
       },
       linkFilterRefused: 'Le filtre de ce lien n’a pas été appliqué. Il cite un champ sur lequel vous ne pouvez pas filtrer ici, la liste affiche donc la vue sans ce filtre.',
       personalizedParts: {
@@ -3669,6 +3675,10 @@ const fr = {
   designMode: {
     title: 'Mode conception',
     leaveUnsaved: 'Quitter le mode conception ? Les modifications non enregistrées seront perdues.',
+    pageInStudio: {
+      hint: 'Cette page personnalisée se conçoit dans App Studio.',
+      open: 'Concevoir cette page dans Studio',
+    },
     saveFailed: 'Certaines modifications n’ont pas été enregistrées : {{reason}}',
     editorOpen: 'Enregistrez ou abandonnez vos modifications du tableau de bord ou du rapport avant de passer en mode conception.',
     menu: {
@@ -3713,6 +3723,10 @@ const fr = {
       storedUnread: 'Le menu enregistré de cette application n’a pas pu être lu : rien n’a été enregistré.',
       publishedMoved: 'Quelqu’un a publié le menu de cette application pendant l’enregistrement : rien n’a été enregistré. Enregistrez de nouveau pour appliquer vos modifications par-dessus les siennes.',
       translationPendingDraft: 'Les noms du menu de cette application dans cette langue ont des modifications non publiées dans App Studio. Publiez-les ou abandonnez-les là-bas, puis enregistrez de nouveau.',
+      refusedNotListed: 'Le package de cette application n’est pas répertorié, son menu ne peut donc pas être modifié ici.',
+      refusedPendingDraft: 'Cette application a des modifications non publiées dans App Studio. Publiez-les ou abandonnez-les là-bas pour modifier son menu ici.',
+      refusedWalled: 'Cette application est installée et vous ne pouvez pas personnaliser son package, son menu ne peut donc pas être modifié ici.',
+      refusedNotWritable: 'Le package de personnalisation de cette application ne peut pas être écrit, son menu ne peut donc pas être modifié ici.',
       keyboardHint: 'Faites glisser un élément pour le déplacer, ou placez le focus dessus et appuyez sur Espace, puis sur les flèches. Entrée l’ouvre.',
       newDashboard: 'Nouveau tableau de bord…',
       newDashboardTitle: 'Nouveau tableau de bord',
@@ -3746,6 +3760,7 @@ const fr = {
       pins: 'Boutons d’en-tête : {{name}}',
       tabs: 'Onglets : {{name}}',
       dashboard: 'Tableau de bord : {{name}}',
+      report: 'Rapport : {{name}}',
       other: 'Autre modification',
       object: 'Disposition : {{name}}',
       fields: 'Disposition des champs : {{name}}',
@@ -3760,9 +3775,6 @@ const fr = {
       unpin: 'Déplacer {{name}} dans Plus',
       drag: 'Faites glisser {{name}} pour réordonner',
       full: 'Au plus {{cap}} boutons sont épinglés dans l’en-tête. Désépinglez-en un d’abord.',
-      notListed: 'Le package de cet objet n’est pas listé : ses boutons d’en-tête ne peuvent pas être enregistrés.',
-      pendingDraft: 'Cet objet a des modifications non publiées dans App Studio. Publiez-les ou annulez-les là-bas, puis enregistrez à nouveau.',
-      pairNotWritable: 'Le package de personnalisation de cette app n\'est pas modifiable : ses boutons d’en-tête ne peuvent pas être enregistrés.',
       unknown: '« {{name}} » n’est plus une action de cet objet. Désépinglez-la, puis enregistrez à nouveau.',
       notPlaced: '« {{name}} » n’est plus proposée sur cette page. Désépinglez-la, puis enregistrez à nouveau.',
       stale: 'N’est plus proposé ici, omis à l’enregistrement : {{names}}',
@@ -3772,13 +3784,7 @@ const fr = {
       refusedNotWritable: 'Le package de personnalisation de cette application ne peut pas être écrit, ses boutons d’en-tête ne peuvent donc pas être modifiés ici.',
     },
     recordTabs: {
-      entry: 'Configurer les onglets',
       title: 'Configurer les onglets',
-      leaveUnsaved: 'Quitter sans enregistrer ? Vos modifications des onglets seront perdues.',
-      saveFailed: 'Les onglets n\'ont pas été enregistrés : {{reason}}',
-      notListed: 'Le package de cet objet n\'est pas répertorié : ses onglets ne peuvent pas être enregistrés.',
-      pendingDraft: 'Cet objet a des modifications non publiées dans App Studio. Publiez-les ou abandonnez-les là-bas, puis enregistrez à nouveau.',
-      notWritable: 'Le package de cet objet n\'est pas modifiable : ses onglets ne peuvent pas être enregistrés ici.',
       name: 'Nom de l\'onglet',
       rename: 'Renommer {{name}}',
       drag: 'Déplacer {{name}}',
@@ -3790,8 +3796,6 @@ const fr = {
       contributed: 'Un autre package ajoute cet onglet et le place lui-même.',
       renameSourceOnly: 'Les noms d\'onglet se modifient dans la langue source de l\'application',
       builtinFixed: 'La plateforme affiche cet onglet en dernier, sous son propre nom.',
-      adjustFieldGroups: 'Ajuster les groupes de champs',
-      pairNotWritable: 'Le package de personnalisation de cette app n\'est pas modifiable : ses onglets ne peuvent pas être enregistrés.',
       builtinMoves: 'Un onglet intégré peut être déplacé, mais pas masqué ni renommé.',
       sourceBase: 'Package d\'origine',
       sourcePackage: 'De {{name}}',
@@ -3806,6 +3810,10 @@ const fr = {
       refusedPendingDraft: 'Cet objet a des modifications non publiées dans App Studio. Publiez-les ou abandonnez-les là-bas pour modifier ici sa disposition des champs.',
       refusedWalled: 'Cet objet est installé et vous ne pouvez pas personnaliser son package, sa disposition des champs ne peut donc pas être modifiée ici.',
       refusedNotWritable: 'Le package de personnalisation de cette application ne peut pas être écrit, sa disposition des champs ne peut donc pas être modifiée ici.',
+      tabsRefusedNotListed: 'Le package de cet objet n’est pas répertorié, ses onglets ne peuvent donc pas être modifiés ici.',
+      tabsRefusedPendingDraft: 'Cet objet a des modifications non publiées dans App Studio. Publiez-les ou abandonnez-les là-bas pour modifier ses onglets ici.',
+      tabsRefusedWalled: 'Cet objet est installé et vous ne pouvez pas personnaliser son package, ses onglets ne peuvent donc pas être modifiés ici.',
+      tabsRefusedNotWritable: 'Le package de personnalisation de cette application ne peut pas être écrit, les onglets de cet objet ne peuvent donc pas être modifiés ici.',
     },
     fieldLayout: {
       button: 'Disposition des champs',
@@ -4246,6 +4254,10 @@ const fr = {
     },
     editor: {
       panelTitle: "Modifier le rapport",
+    },
+    // objectstack#39374 — a report designed in place under the design mode.
+    inPageEdit: {
+      pendingDraft: 'Ce rapport a des modifications non publiées dans App Studio. Publiez-les ou abandonnez-les là-bas, puis modifiez-le ici.',
     },
     // objectstack#36374 — the report builder's 「Computed values」 fold under the chart.
     computedValues: "Valeurs calculées",

@@ -375,7 +375,14 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "Status",
-        help: "pending | in_flight | success | failed | dead"
+        help: "Em que ponto está esta entrega. Aguardando envio também inclui uma nova tentativa após uma falha; Abandonada significa que não haverá mais tentativas, e o erro diz por quê.",
+        options: {
+          pending: "Aguardando envio",
+          in_flight: "Enviando",
+          success: "Entregue",
+          failed: "Falhou",
+          dead: "Abandonada"
+        }
       },
       attempts: {
         label: "Tentativas",

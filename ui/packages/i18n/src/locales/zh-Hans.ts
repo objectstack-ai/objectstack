@@ -1908,6 +1908,10 @@ const zh = {
     editor: {
       panelTitle: '编辑报表',
     },
+    // objectstack#39374 — a report designed in place under the design mode.
+    inPageEdit: {
+      pendingDraft: '这个报表在应用搭建里有未发布的改动。请先在那里发布或放弃，再在这里编辑。',
+    },
     // objectstack#36374 — the report builder's 「Computed values」 fold under the chart.
     computedValues: '计算值',
     // objectstack#36374 — the report builder (`ReportBuilder`, `ReportNewPage`).
@@ -2138,6 +2142,7 @@ const zh = {
       noPackage: '这个仪表盘不能在这里保存：它所在的应用没有这个账号能定制的软件包。',
       walled: "在此部署中，只有平台运营方可以定制已安装应用的仪表盘。",
       noVersion: "软件包列表没有给出此应用已安装的版本，因此无法在此定制它的仪表盘。",
+      notChecked: '无法确认这个仪表盘能否编辑。',
       resizeCard: '调整卡片大小',
       panelTitle: '属性',
     },
@@ -2462,6 +2467,7 @@ const zh = {
       invalidPhone: '请输入仅由数字、空格和 + ( ) - . 组成的电话号码',
       invalidColor: '请输入十六进制颜色，例如 #1a2b3c',
       jsonStoredAsText: '该值以文本形式保存，而不是 JSON 对象。保存后将改存为对象；页面已将其标记为未保存的更改。',
+      calendarZoneDiffers: '默认工作日历“{{calendar}}”使用 {{calendarZone}}，而组织时区为 {{orgZone}}。未指定日历的工作时间与 SLA 到期时间按 {{calendarZone}} 计算。',
       clientAddressDirect: '服务器判定的你的地址：{{address}}。不包含该地址的列表无法在此保存。此服务器不信任代理转发头，若部署在代理之后，这里显示的是代理的地址。',
       clientAddressViaProxy: '服务器判定的你的地址：{{address}}，取自此服务器所信任代理的转发头。不包含该地址的列表无法在此保存。',
       clientAddressUnknown: '服务器无法确定你的地址，因此无法在此保存非空的列表。',
@@ -2995,11 +3001,15 @@ const zh = {
         saveAsMyView: '另存为我的视图',
         copyName: '{{name}} 副本',
         saved: '已保存',
-        saveToViewConfirmTitle: '保存到这个视图？',
-        saveToViewConfirm: '所有用「{{name}}」的人都会看到这些改动。',
-        saveToViewConfirmButton: '保存，所有人可见',
-        savedForEveryone: '已保存，所有人可见',
-        pendingDraft: '这个视图有未发布的修改，请先在视图设置里发布或放弃。',
+        // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
+        stageToView: '应用到此视图',
+      },
+      // objectstack#39377 — a shared view's structure is changed under the design mode.
+      designMode: {
+        viewItem: '视图：{{name}}',
+        outsideMode: '共享视图在「{{mode}}」中修改。请从应用菜单开启它，再修改此视图。',
+        viewPendingDraft: '这个视图在应用搭建里有未发布的改动。请先在那里发布或丢弃，再在这里修改。',
+        viewNotWritable: '这个视图来自只读的包，不能在这里修改。可以把列表另存为你自己的视图。',
       },
       linkFilterRefused: '此链接的筛选条件未应用：其中包含你在此处无法筛选的字段，因此列表按视图本身显示。',
       personalizedParts: {
@@ -3723,6 +3733,10 @@ const zh = {
   designMode: {
     title: '设计模式',
     leaveUnsaved: '离开设计模式？未保存的改动将会丢失。',
+    pageInStudio: {
+      hint: '这个自定义页面在 App Studio 中设计。',
+      open: '在 Studio 中设计此页面',
+    },
     saveFailed: '部分改动没有保存：{{reason}}',
     editorOpen: '请先保存或取消仪表盘、报表的修改，再进入设计模式。',
     menu: {
@@ -3767,6 +3781,10 @@ const zh = {
       storedUnread: '无法读取这个应用已保存的菜单，所以没有保存任何内容。',
       publishedMoved: '保存期间有人发布了这个应用的菜单，所以没有保存任何内容。再次保存即可把你的修改应用在他们的修改之上。',
       translationPendingDraft: '这个应用在当前语言下的菜单名称在应用搭建里有未发布的改动。请先在那里发布或放弃，再保存。',
+      refusedNotListed: '这个应用的软件包未被列出，无法在这里修改它的菜单。',
+      refusedPendingDraft: '这个应用在应用搭建里有未发布的改动。请先在那里发布或放弃，才能在这里修改它的菜单。',
+      refusedWalled: '这个应用是已安装的，你无权定制它的软件包，无法在这里修改它的菜单。',
+      refusedNotWritable: '这个应用的定制软件包不可写入，无法在这里修改它的菜单。',
       keyboardHint: '拖动菜单项即可移动；也可以聚焦后按空格键，再用方向键移动。按回车键打开。',
       newDashboard: '新建仪表盘…',
       newDashboardTitle: '新建仪表盘',
@@ -3800,6 +3818,7 @@ const zh = {
       pins: '页头按钮：{{name}}',
       tabs: '标签页：{{name}}',
       dashboard: '仪表盘：{{name}}',
+      report: '报表：{{name}}',
       other: '其他改动',
       object: '布局：{{name}}',
       fields: '字段布局：{{name}}',
@@ -3814,9 +3833,6 @@ const zh = {
       unpin: '把 {{name}} 移到「更多」',
       drag: '拖动 {{name}} 调整顺序',
       full: '页头最多固定 {{cap}} 个按钮，请先取消固定一个。',
-      notListed: '这个对象所在的包不在列表中，页头按钮无法保存。',
-      pendingDraft: '这个对象在应用搭建里有未发布的改动。请先在那里发布或丢弃，再保存。',
-      pairNotWritable: '这个应用的定制包不可写，页头按钮无法保存。',
       unknown: '「{{name}}」已不是这个对象的动作。请取消固定后再保存。',
       notPlaced: '「{{name}}」已不在这个页面上。请取消固定后再保存。',
       stale: '已不在这个页面上，保存时会去掉：{{names}}',
@@ -3826,13 +3842,7 @@ const zh = {
       refusedNotWritable: '这个应用的定制软件包不可写入，无法在这里修改它的页头按钮。',
     },
     recordTabs: {
-      entry: '配置页签',
       title: '配置页签',
-      leaveUnsaved: '尚未保存，确定离开？对页签的改动将丢失。',
-      saveFailed: '页签未保存：{{reason}}',
-      notListed: '此对象所在的软件包不在列表中，无法保存页签。',
-      pendingDraft: '此对象在应用搭建中有未发布的改动。请先在那里发布或丢弃，再保存。',
-      notWritable: '此对象所在的软件包不可写，无法在这里保存页签。',
       name: '页签名称',
       rename: '重命名{{name}}',
       drag: '移动{{name}}',
@@ -3844,8 +3854,6 @@ const zh = {
       contributed: '此页签由另一个软件包添加，在那里摆放。',
       renameSourceOnly: '页签名称只能在应用的源语言下修改',
       builtinFixed: '此页签由平台绘制，固定在最后，名称不可改。',
-      adjustFieldGroups: '调整字段分组',
-      pairNotWritable: '这个应用的定制包不可写，页签无法保存。',
       builtinMoves: '内置页签可以移动，不能隐藏或改名。',
       sourceBase: '原始包',
       sourcePackage: '来自{{name}}',
@@ -3860,6 +3868,10 @@ const zh = {
       refusedPendingDraft: '这个对象在应用工作室里有未发布的改动。请先在那里发布或丢弃，再在这里修改它的字段布局。',
       refusedWalled: '这个对象来自已安装的软件包，你无权定制该软件包，无法在这里修改它的字段布局。',
       refusedNotWritable: '这个应用的定制软件包不可写入，无法在这里修改它的字段布局。',
+      tabsRefusedNotListed: '这个对象的软件包未被列出，无法在这里修改它的标签页。',
+      tabsRefusedPendingDraft: '这个对象在应用搭建里有未发布的改动。请先在那里发布或放弃，才能在这里修改它的标签页。',
+      tabsRefusedWalled: '这个对象是已安装的，你无权定制它的软件包，无法在这里修改它的标签页。',
+      tabsRefusedNotWritable: '这个应用的定制软件包不可写入，无法在这里修改这个对象的标签页。',
     },
     fieldLayout: {
       button: '字段布局',

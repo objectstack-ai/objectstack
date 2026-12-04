@@ -57,11 +57,12 @@ vi.mock('../../hooks/useStudioDesignGate', async (importOriginal) => ({
 }));
 
 const written = vi.hoisted(() => [] as Array<[string, ...unknown[]]>);
-const stored = vi.hoisted(() => ({ relatedLists: undefined as unknown[] | undefined }));
+/** objectstack#39459 — `draft`: a draft of the object pending in App Studio. */
+const stored = vi.hoisted(() => ({ relatedLists: undefined as unknown[] | undefined, draft: false }));
 const client = vi.hoisted(() => ({
   layered: async () => {
     const code = { name: 'account', label: 'Account', ...(stored.relatedLists ? { relatedLists: stored.relatedLists } : {}) };
-    return { code, effective: code };
+    return { code, effective: code, ...(stored.draft ? { draft: { name: 'account', label: 'Account (draft)' } } : {}) };
   },
   save: async (...args: unknown[]) => {
     written.push(['save', ...args]);
@@ -148,6 +149,7 @@ const flush = () => act(async () => {
 beforeEach(() => {
   written.length = 0;
   stored.relatedLists = [{ list: 'contact', label: 'People' }, 'task'];
+  stored.draft = false;
   session.language = 'en';
   session.defaultLocale = 'en';
   session.gate = true;
@@ -351,5 +353,35 @@ describe('the tabs are part of the design mode (objectstack#36737)', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Show Tasks' })).toBeEnabled());
     expect(screen.getByTestId('record-tabs-hidden').querySelector('[data-record-tabs-hidden-tab="task.account"]')).not.toBeNull();
     expect(screen.getByTestId('preview')).toHaveTextContent(JSON.stringify([{ list: 'contact', label: 'People' }]));
+  });
+});
+
+describe('the record tabs refuse an object with a pending draft when it is selected (objectstack#39459)', () => {
+  it('draws the tabs read-only with the reason, and nothing is staged', async () => {
+    stored.draft = true;
+    render(<Harness />);
+    fireEvent.click(screen.getByText('design'));
+    expect(await screen.findByTestId('record-tabs-refused')).toHaveTextContent(
+      'This object has unpublished changes in App Studio. Publish or discard them there to change its tabs here.',
+    );
+    const hide = screen.getByRole('button', { name: 'Hide Tasks' });
+    expect(hide).toBeDisabled();
+    fireEvent.click(hide);
+    await flush();
+    expect(screen.getByTestId('record-tabs-hidden').querySelector('[data-record-tabs-hidden-tab="task.account"]')).toBeNull();
+    // A drag played anyway moves nothing.
+    act(() => dragEnd.current?.({ active: { id: 'task.account' }, over: { id: 'contact.account' } }));
+    await flush();
+    const editor = screen.getByRole('region', { name: 'Configure tabs' });
+    const shown = Array.from(editor.querySelectorAll('[data-record-tabs-tab]')).map((el) => el.getAttribute('data-record-tabs-tab'));
+    expect(shown).toEqual(['contact.account', 'task.account', 'sys_approval_request', 'sys_activity']);
+    expect(save()).toBeDisabled();
+    expect(written).toEqual([]);
+  });
+
+  it('control: with no draft pending, the tabs are offered, with no reason', async () => {
+    await open();
+    expect(screen.queryByTestId('record-tabs-refused')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Hide Tasks' })).toBeEnabled();
   });
 });

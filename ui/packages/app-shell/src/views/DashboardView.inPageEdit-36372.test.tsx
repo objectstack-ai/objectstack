@@ -45,12 +45,17 @@ import { MetadataCtx } from '@object-ui/react';
 import '@objectstack/lint';
 
 const meta = vi.hoisted(() => ({ value: null as unknown }));
-const gate = vi.hoisted(() => ({ entry: null as null | { path: string; posture: 'edit' | 'view' }, walled: false }));
+/** `reading`: the gate's package list not answered yet (objectstack#39459). */
+const gate = vi.hoisted(() => ({ entry: null as null | { path: string; posture: 'edit' | 'view' }, walled: false, reading: false }));
 const client = vi.hoisted(() => ({ value: null as any }));
 const packages = vi.hoisted(() => ({
   listed: new Map<string, any>(),
   ensure: null as null | ((base: string) => Promise<{ packageId: string; writable: boolean }>),
   ensured: [] as string[],
+  /** objectstack#39494 — the package list read fails with this. */
+  listError: null as null | Error,
+  /** objectstack#39494 — resolving where the dashboard would save throws with this. */
+  resolveError: null as null | Error,
 }));
 /** objectstack#36364 — the navigation state the page is reached with, and its replaces. */
 const route = vi.hoisted(() => ({
@@ -76,16 +81,32 @@ vi.mock('./MetadataInspector', () => ({
 }));
 vi.mock('../providers/AdapterProvider', () => ({ useAdapter: () => ({}) }));
 vi.mock('../providers/ExpressionProvider', () => ({ useExpressionContext: () => ({ app: undefined }) }));
-vi.mock('../hooks/useStudioDesignGate', () => ({ useStudioEntryGate: () => gate.entry }));
+vi.mock('../hooks/useStudioDesignGate', () => ({
+  useStudioEntryGate: () => (gate.reading ? null : gate.entry),
+  useStudioEntryGateRead: () => (gate.reading ? undefined : gate.entry),
+}));
 vi.mock('./metadata-admin/useMetadata', () => ({ useMetadataClient: () => client.value }));
 vi.mock('./studio-design/packages-io', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  fetchListedPackageManifests: async () => packages.listed,
+  fetchListedPackageManifests: async () => {
+    if (packages.listError) throw packages.listError;
+    return packages.listed;
+  },
   ensureCustomizationPackage: (base: string) => {
     packages.ensured.push(base);
     return packages.ensure!(base);
   },
 }));
+vi.mock('./runtime-metadata-persistence', async (importOriginal) => {
+  const original = await importOriginal<Record<string, any>>();
+  return {
+    ...original,
+    resolveDashboardEditTarget: (...a: unknown[]) => {
+      if (packages.resolveError) throw packages.resolveError;
+      return original.resolveDashboardEditTarget(...a);
+    },
+  };
+});
 vi.mock('./studio-design/customizeOverride', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useCustomizeDoorWalled: () => gate.walled,
@@ -137,6 +158,7 @@ import {
   type DesignModeOpening,
 } from '../layout/designMode';
 import { DesignModeBar } from '../layout/DesignModeBar';
+import { useDesignModeArrival } from '../layout/useDesignModeArrival';
 
 /** The served dashboard: translated for the session, with its read's decorations. */
 const served = {
@@ -181,7 +203,23 @@ function Shell({ children }: { children: React.ReactNode }) {
   );
 }
 
-function mount(dashboard: Record<string, unknown> = served, dataSource?: object) {
+/**
+ * objectstack#39375 — the shell as `ConsoleLayout` holds it, with the reader
+ * of the arrivals that enter the mode.
+ */
+function ArrivingShell({ children }: { children: React.ReactNode }) {
+  const enabled = window.innerWidth >= 768;
+  const mode = useDesignModeController({ appName: 'crm', appBasePath: '/apps/crm', enabled });
+  useDesignModeArrival(mode, enabled);
+  return (
+    <DesignModeProvider value={mode}>
+      {mode.active && <DesignModeBar mode={mode} />}
+      {children}
+    </DesignModeProvider>
+  );
+}
+
+function mount(dashboard: Record<string, unknown> = served, dataSource?: object, TheShell: React.ComponentType<{ children: React.ReactNode }> = Shell) {
   meta.value = {
     apps: [],
     objects: [],
@@ -199,9 +237,9 @@ function mount(dashboard: Record<string, unknown> = served, dataSource?: object)
   };
   return render(
     <MetadataCtx.Provider value={meta.value as React.ContextType<typeof MetadataCtx>}>
-      <Shell>
+      <TheShell>
         <DashboardView dataSource={dataSource} />
-      </Shell>
+      </TheShell>
     </MetadataCtx.Provider>,
   );
 }
@@ -218,10 +256,13 @@ const barCancel = () => screen.getByTestId('design-mode-cancel');
 beforeEach(() => {
   gate.entry = { path: '/studio/crm', posture: 'edit' };
   gate.walled = false;
+  gate.reading = false;
   client.value = makeClient();
   packages.listed = new Map([['crm', { id: 'crm', writable: true, manifest: { id: 'crm', version: '1.4.0' } }]]);
   packages.ensure = async (base) => ({ packageId: `${base}.custom`, writable: true });
   packages.ensured = [];
+  packages.listError = null;
+  packages.resolveError = null;
   toasts.success = [];
   toasts.error = [];
   route.name = 'ops_board';
@@ -414,6 +455,63 @@ describe('DashboardView in-page edit (objectstack#36372)', () => {
   });
 });
 
+describe('DashboardView refusal says why (objectstack#39494)', () => {
+  async function selectRefused() {
+    const edit = await screen.findByTestId('dashboard-edit');
+    await act(async () => {
+      fireEvent.click(edit);
+    });
+    return screen.findByTestId('dashboard-design-refused');
+  }
+
+  it('a load failure shows the error under the refusal line; nothing is staged', async () => {
+    client.value = makeClient({ layered: vi.fn(async () => { throw new Error('metadata read exploded (39494)'); }) });
+    mount();
+    expect(await selectRefused()).toHaveTextContent('could not be opened for editing');
+    expect(screen.getByTestId('dashboard-design-refused-detail')).toHaveTextContent('metadata read exploded (39494)');
+    expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
+    expect(barSave()).toBeDisabled();
+    expect(client.value.save).not.toHaveBeenCalled();
+  });
+
+  it('a no-package refusal shows its detail under the refusal line; nothing is staged', async () => {
+    packages.listed = new Map();
+    gate.entry = { path: '/studio/crm', posture: 'view' };
+    mount();
+    expect(await selectRefused()).toHaveTextContent('has no package this account can customize');
+    expect(screen.getByTestId('dashboard-design-refused-detail').textContent?.trim()).not.toBe('');
+    expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
+    expect(barSave()).toBeDisabled();
+    expect(client.value.save).not.toHaveBeenCalled();
+  });
+
+  it('a refusal with nothing to add draws no detail line', async () => {
+    client.value = makeClient({ getDraft: vi.fn(async () => ({ item: { name: 'ops_board' } })) });
+    mount();
+    await selectRefused();
+    expect(screen.queryByTestId('dashboard-design-refused-detail')).not.toBeInTheDocument();
+  });
+
+  it('a package list that fails to read refuses as no-package, with the error under the line', async () => {
+    packages.listError = new Error('package list unreachable (39494)');
+    mount();
+    expect(await selectRefused()).toHaveTextContent('has no package this account can customize');
+    expect(screen.getByTestId('dashboard-design-refused-detail')).toHaveTextContent('package list unreachable (39494)');
+    expect(client.value.save).not.toHaveBeenCalled();
+  });
+
+  it('a check that throws shows a reason line with the error\'s message; nothing is staged', async () => {
+    packages.resolveError = new Error('package list unreachable (39494)');
+    mount();
+    expect(await selectRefused()).toHaveTextContent('Could not check whether this dashboard can be edited');
+    expect(screen.getByTestId('dashboard-design-refused-detail')).toHaveTextContent('package list unreachable (39494)');
+    expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
+    expect(barSave()).toBeDisabled();
+    expect(client.value.save).not.toHaveBeenCalled();
+    expect(client.value.publish).not.toHaveBeenCalled();
+  });
+});
+
 describe('DashboardView arrival from the design mode (objectstack#36364)', () => {
   it('a dashboard the design mode just created enters the mode on arrival with it selected, and the landing is cleared', async () => {
     const navigate = vi.fn();
@@ -569,6 +667,53 @@ describe('DashboardView inside the design mode (objectstack#39371)', () => {
     expect(await screen.findByTestId('dashboard-edit')).toBeInTheDocument();
     expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
     expect(screen.queryByTestId('dashboard-edit-panel')).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * objectstack#39459 (epic objectstack#39368 invariant 3) — a menu entry can
+ * open a dashboard served from another package than the app's: under the
+ * mode, the dashboard's own gate is read for that package, and a gate that
+ * answers no refuses it at selection, with the reason, instead of drawing it
+ * read-only unsaid.
+ */
+describe('DashboardView of another package, selected inside the design mode (objectstack#39459)', () => {
+  const otherPackage = { ...served, _packageId: 'com.acme.ops' };
+
+  it("refuses the dashboard when its own package's gate answers no: read-only with why, nothing read, staged or written", async () => {
+    gate.entry = null;
+    mount(otherPackage);
+    await screen.findAllByText('Total (served)');
+    fireEvent.click(screen.getByTestId('enter-design-mode'));
+    expect(await screen.findByTestId('dashboard-design-refused')).toHaveTextContent(
+      'This dashboard cannot be saved here: its app has no package this account can customize.',
+    );
+    expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dashboard-edit-panel')).not.toBeInTheDocument();
+    expect(barSave()).toBeDisabled();
+    expect(client.value.getDraft).not.toHaveBeenCalled();
+    expect(client.value.layered).not.toHaveBeenCalled();
+    expect(client.value.save).not.toHaveBeenCalled();
+  });
+
+  it('control: while the gate is still reading, nothing is said', async () => {
+    gate.reading = true;
+    mount(otherPackage);
+    await screen.findAllByText('Total (served)');
+    fireEvent.click(screen.getByTestId('enter-design-mode'));
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(screen.queryByTestId('dashboard-design-refused')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
+  });
+
+  it('control: a gate that lets the principal in opens the dashboard for editing in place', async () => {
+    gate.entry = { path: '/studio/com.acme.ops', posture: 'edit' };
+    packages.listed = new Map([['com.acme.ops', { id: 'com.acme.ops', writable: true, manifest: { id: 'com.acme.ops', version: '1.0.0' } }]]);
+    mount(otherPackage);
+    await screen.findByTestId('dashboard-edit');
+    fireEvent.click(screen.getByTestId('enter-design-mode'));
+    expect(await screen.findByTestId('dashboard-editing-badge')).toBeInTheDocument();
+    expect(screen.queryByTestId('dashboard-design-refused')).not.toBeInTheDocument();
   });
 });
 
@@ -768,5 +913,133 @@ describe('dashboards designed in place under the design mode (objectstack#39371)
     // Still in the mode, still editing, the edit still staged.
     expect(screen.getByTestId('design-mode-bar')).toBeInTheDocument();
     await draftLabel('Renamed (36372)');
+  });
+});
+
+/**
+ * objectstack#39375 — a Studio list's click on a dashboard opens its page in
+ * the app with the select arrival (`designModeSelectArrival`) and the list in
+ * the address (`?studio=`): the shell enters the mode with the dashboard
+ * selected and editable, and the bar's × goes back to the list, asking first
+ * while anything is staged. The page's own × is not drawn while the bar draws
+ * one, and is back once the mode is off; after a reload it still returns.
+ */
+describe('a Studio list click lands in the design mode with the dashboard selected (objectstack#39375)', () => {
+  const studioList = '/studio/crm/metadata/dashboard?q=ops';
+  const fromStudio = `?studio=${encodeURIComponent(studioList)}`;
+  const arrival = { designModeSelect: { type: 'dashboard', name: 'ops_board' } };
+  const barX = () => screen.queryByTestId('design-mode-studio-return');
+  const pageX = () => screen.queryByTestId('studio-return');
+
+  let widthBefore = 0;
+  let confirmBefore: typeof window.confirm;
+  const confirm = vi.fn((_message?: string) => false);
+  beforeEach(() => {
+    widthBefore = window.innerWidth;
+    // This DOM ships no window.confirm: install one, and put back what was there.
+    confirmBefore = window.confirm;
+    confirm.mockReset();
+    confirm.mockReturnValue(false);
+    window.confirm = confirm as unknown as typeof window.confirm;
+  });
+  afterEach(() => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: widthBefore });
+    window.confirm = confirmBefore;
+  });
+
+  it('the dashboard is selected and editable, the arrival is cleared, and the bar alone draws × back to the list', async () => {
+    const navigate = vi.fn();
+    route.navigate = navigate;
+    route.state = arrival;
+    route.search = fromStudio;
+    mount(served, undefined, ArrivingShell);
+    expect(await screen.findByTestId('dashboard-editing-badge')).toBeInTheDocument();
+    expect(screen.getByTestId('design-mode-bar')).toBeInTheDocument();
+    expect(client.value.layered).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith(`/apps/crm/dashboard/ops_board${fromStudio}`, { replace: true, state: null });
+    expect(barX()).toHaveAttribute('data-target', studioList);
+    expect(pageX()).not.toBeInTheDocument();
+  });
+
+  it('× with nothing staged leaves the mode and goes back to the list, asking nothing', async () => {
+    const navigate = vi.fn();
+    route.navigate = navigate;
+    route.state = arrival;
+    route.search = fromStudio;
+    mount(served, undefined, ArrivingShell);
+    await screen.findByTestId('dashboard-editing-badge');
+    fireEvent.click(barX()!);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenLastCalledWith(studioList);
+    expect(screen.queryByTestId('design-mode-bar')).not.toBeInTheDocument();
+  });
+
+  it('× over a staged change asks first: staying keeps it, going goes back to the list and writes nothing', async () => {
+    const navigate = vi.fn();
+    route.navigate = navigate;
+    route.state = arrival;
+    route.search = fromStudio;
+    mount(served, undefined, ArrivingShell);
+    await screen.findByTestId('dashboard-editing-badge');
+    fireEvent.keyDown(screen.getByTestId('dashboard-widget-resize-handle'), { key: 'ArrowRight' });
+    expect(barSave()).not.toBeDisabled();
+    fireEvent.click(barX()!);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(navigate).not.toHaveBeenCalledWith(studioList);
+    expect(screen.getByTestId('dashboard-editing-badge')).toBeInTheDocument();
+    expect(barSave()).not.toBeDisabled();
+
+    confirm.mockReturnValue(true);
+    fireEvent.click(barX()!);
+    expect(navigate).toHaveBeenLastCalledWith(studioList);
+    expect(screen.queryByTestId('design-mode-bar')).not.toBeInTheDocument();
+    expect(client.value.save).not.toHaveBeenCalled();
+    expect(client.value.publish).not.toHaveBeenCalled();
+  });
+
+  it("the bar's Cancel leaves the mode, and the page's × is back, still going to the list", async () => {
+    const navigate = vi.fn();
+    route.navigate = navigate;
+    route.state = arrival;
+    route.search = fromStudio;
+    mount(served, undefined, ArrivingShell);
+    await screen.findByTestId('dashboard-editing-badge');
+    fireEvent.click(barCancel());
+    expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
+    expect(barX()).not.toBeInTheDocument();
+    expect(pageX()).toHaveAttribute('data-target', studioList);
+    fireEvent.click(pageX()!);
+    expect(navigate).toHaveBeenLastCalledWith(studioList);
+  });
+
+  it("after a reload (no arrival), the page's × returns to the list, and Edit enters the mode with it kept", async () => {
+    const navigate = vi.fn();
+    route.navigate = navigate;
+    route.search = fromStudio;
+    mount(served, undefined, ArrivingShell);
+    await screen.findByTestId('dashboard-edit');
+    expect(screen.queryByTestId('design-mode-bar')).not.toBeInTheDocument();
+    expect(pageX()).toHaveAttribute('data-target', studioList);
+    // An entry that names no Studio list: the bar draws no ×, so the page keeps its own.
+    await openEdit();
+    expect(barX()).not.toBeInTheDocument();
+    fireEvent.click(pageX()!);
+    expect(navigate).toHaveBeenLastCalledWith(studioList);
+  });
+
+  it('on a phone, where the mode is never on, the arrival is cleared and the page stays a viewer with its ×', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 390 });
+    const navigate = vi.fn();
+    route.navigate = navigate;
+    route.state = arrival;
+    route.search = fromStudio;
+    mount(served, undefined, ArrivingShell);
+    await screen.findAllByText('Total (served)');
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(navigate).toHaveBeenCalledWith(`/apps/crm/dashboard/ops_board${fromStudio}`, { replace: true, state: null });
+    expect(screen.queryByTestId('design-mode-bar')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
+    expect(client.value.layered).not.toHaveBeenCalled();
+    expect(pageX()).toBeInTheDocument();
   });
 });

@@ -80,6 +80,7 @@ import {
   setupMetadataStudioPath,
 } from '../views/studio-design/setupMetadataRedirect.js';
 import { usePermissions } from '@object-ui/permissions';
+import { resolveAffordance } from '@object-ui/core';
 import { holdsSetupAccess } from '../views/setup/accessDirectoryRef.js';
 import { NO_RECORD_DRAWERS_OPENING, NO_RECORD_PAGE_DRAWERS_OPEN, RecordDrawerOpeningProvider, RecordPageDrawerOpenProvider, useRecordFormOpensOverDrawers, type RecordDrawersOpening, type RecordPageDrawersOpen } from '../views/recordDrawerStack.js';
 import { SkeletonGrid } from '../skeletons/index.js';
@@ -163,13 +164,13 @@ const MetadataResourceListPage = routeChunk.lazy(() => import('../views/metadata
 const MetadataResourceEditPage = routeChunk.lazy(() => import('../views/metadata-admin/index.js').then(m => m.MetadataResourceEditPage));
 const MetadataResourceHistoryPage = routeChunk.lazy(() => import('../views/metadata-admin/index.js').then(m => m.MetadataResourceHistoryPage));
 
-// App authoring + dashboard editor pages — sourced from
-// @object-ui/plugin-designer so third-party hosts can opt out by not
-// registering these routes.
+// App authoring pages — sourced from @object-ui/plugin-designer so
+// third-party hosts can opt out by not registering these routes.
+// objectstack#39375 — no `design/dashboard/:dashboardName` route: a dashboard
+// is designed in place, under the app's design mode.
 // objectstack#38149 — the console's wrapper saves the new app into a package the author picks or creates.
 const CreateAppPage = routeChunk.lazy(() => import('./ConsoleCreateAppPage.js').then(m => m.ConsoleCreateAppPage));
 const EditAppPage = routeChunk.lazy(() => import('@object-ui/plugin-designer').then(m => m.EditAppPage));
-const DashboardDesignPage = routeChunk.lazy(() => import('@object-ui/plugin-designer').then(m => m.DashboardDesignPage));
 
 // Marketplace pages — first-class platform feature; mounted at `system/marketplace`
 // under any active app so admins can browse + install from inside the runtime.
@@ -195,7 +196,6 @@ const APP_ROUTE_CHUNKS: ReadonlyArray<{ path: string; chunk: { preload: () => Pr
   { path: 'reports/new', chunk: ReportNewPage },
   { path: 'page/:pageName', chunk: PageView },
   { path: 'component/:ns/:name/*', chunk: ComponentNavView },
-  { path: 'design/dashboard/:dashboardName', chunk: DashboardDesignPage },
   { path: 'search', chunk: SearchResultsPage },
   { path: 'inbox', chunk: InboxPage },
   { path: 'inbox/:inboxTab', chunk: InboxPage },
@@ -1051,8 +1051,37 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
     ? allObjects.find((o: any) => o.name === formObjectParam)
     : currentObjectDef;
   const isChildFormTask = !!formObjectParam && formObjectParam !== currentObjectDef?.name;
+  // objectstack#39555 — `?form=new` on an object whose generic create is
+  // CLOSED (a better-auth table such as `sys_team`, whose served operations
+  // are get/list only) opens nothing. The verdict is the create form's own
+  // lock, `resolveAffordance('createFormFields', …)` (the one `gateFormFields`
+  // disables every field on and `ClosedAffordanceNotice` explains), so the
+  // console never opens a form that could only draw read-only with a "no
+  // permission" sentence. Which action is the object's create action is a
+  // separate contract question; until one is declared, the param is dropped.
+  const perms = usePermissions();
+  const genericCreateClosed =
+    recordFormParam === 'new' &&
+    !!formObjectDef &&
+    !resolveAffordance('createFormFields', {
+      objectSchema: formObjectDef,
+      objectName: formObjectDef.name,
+      perms,
+    }).allowed;
+  // Strip the param only on a settled answer: before `/me/permissions` lands
+  // the grant reads fail-closed, and an open object's link must survive that.
+  useEffect(() => {
+    if (!genericCreateClosed || !perms.isLoaded) return;
+    setSearchParams((prev) => {
+      const sp = new URLSearchParams(prev);
+      sp.delete(RECORD_FORM_PARAM);
+      sp.delete(RECORD_FORM_OBJECT_PARAM);
+      sp.delete(RECORD_FORM_LINK_PARAM);
+      return sp;
+    }, { replace: true });
+  }, [genericCreateClosed, perms.isLoaded, setSearchParams]);
   const recordFormShown = useRecordFormOpensOverDrawers(
-    isDialogOpen && !!formObjectDef && routeReadsSettled && routeSlotShown,
+    isDialogOpen && !!formObjectDef && !genericCreateClosed && routeReadsSettled && routeSlotShown,
     recordDrawersOpening,
   );
   // objectstack#37444: the record form mounts the first time it opens, not with
@@ -1742,7 +1771,6 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
                     landed. Redirect to the new /metadata/:type/... shape. */}
                 <Route path="component/metadata/directory" element={<LegacyMetadataRedirect mode="directory" />} />
                 <Route path="component/metadata/resource/*" element={<LegacyMetadataRedirect mode="resource" />} />
-                <Route path="design/dashboard/:dashboardName" element={<DashboardDesignPage />} />
                 <Route path="search" element={<SearchResultsPage />} />
                 <Route path="inbox" element={<InboxPage dataSource={dataSource} objects={allObjects} />} />
                 <Route path="inbox/:inboxTab" element={<InboxPage dataSource={dataSource} objects={allObjects} />} />
