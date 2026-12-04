@@ -296,8 +296,8 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_queue: {
-    label: "File d’attente",
-    pluralLabel: "Files d’attente",
+    label: "File de travail",
+    pluralLabel: "Files de travail",
     description: "Un groupe nommé de personnes où les enregistrements non attribués attendent que l’une d’elles les prenne.",
     fields: {
       label: {

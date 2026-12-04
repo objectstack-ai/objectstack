@@ -296,8 +296,8 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_queue: {
-    label: "Queue",
-    pluralLabel: "Queues",
+    label: "作業キュー",
+    pluralLabel: "作業キュー",
     description: "A named group of people that unassigned records can wait in until one of them takes the record.",
     fields: {
       label: {

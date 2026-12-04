@@ -296,8 +296,8 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_queue: {
-    label: "佇列",
-    pluralLabel: "佇列",
+    label: "工作佇列",
+    pluralLabel: "工作佇列",
     description: "一組有名稱的成員；尚未指派負責人的記錄可在此等候，直到其中一人認領。",
     fields: {
       label: {

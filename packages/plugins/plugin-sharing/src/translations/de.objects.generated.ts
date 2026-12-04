@@ -296,8 +296,8 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_queue: {
-    label: "Warteschlange",
-    pluralLabel: "Warteschlangen",
+    label: "Arbeitswarteschlange",
+    pluralLabel: "Arbeitswarteschlangen",
     description: "Eine benannte Gruppe von Personen, in der nicht zugewiesene Datensätze warten, bis eine davon sie übernimmt.",
     fields: {
       label: {

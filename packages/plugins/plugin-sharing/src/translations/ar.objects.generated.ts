@@ -296,8 +296,8 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_queue: {
-    label: "قائمة الانتظار",
-    pluralLabel: "قوائم الانتظار",
+    label: "قائمة انتظار العمل",
+    pluralLabel: "قوائم انتظار العمل",
     description: "مجموعة مسمّاة من الأشخاص تنتظر فيها السجلات غير المسندة حتى يتولاها أحدهم.",
     fields: {
       label: {

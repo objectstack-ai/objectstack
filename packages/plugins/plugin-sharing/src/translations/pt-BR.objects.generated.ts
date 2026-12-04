@@ -296,8 +296,8 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_queue: {
-    label: "Fila",
-    pluralLabel: "Filas",
+    label: "Fila de trabalho",
+    pluralLabel: "Filas de trabalho",
     description: "Um grupo nomeado de pessoas em que registros não atribuídos aguardam até que uma delas os assuma.",
     fields: {
       label: {

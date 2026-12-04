@@ -296,8 +296,8 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_queue: {
-    label: "대기열",
-    pluralLabel: "대기열",
+    label: "작업 대기열",
+    pluralLabel: "작업 대기열",
     description: "배정되지 않은 레코드가 그중 한 사람이 가져갈 때까지 대기하는, 이름이 있는 사람들의 그룹입니다.",
     fields: {
       label: {

@@ -296,8 +296,8 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_queue: {
-    label: "队列",
-    pluralLabel: "队列",
+    label: "工作队列",
+    pluralLabel: "工作队列",
     description: "一组有名字的成员。尚未分配负责人的记录可以放进队列，等其中一人认领。",
     fields: {
       label: {

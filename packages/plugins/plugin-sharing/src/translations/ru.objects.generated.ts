@@ -296,8 +296,8 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_queue: {
-    label: "Очередь",
-    pluralLabel: "Очереди",
+    label: "Рабочая очередь",
+    pluralLabel: "Рабочие очереди",
     description: "Именованная группа людей, где неназначенные записи ждут, пока кто-то из них не возьмёт запись.",
     fields: {
       label: {
