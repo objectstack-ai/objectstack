@@ -43,7 +43,7 @@ vi.mock('recharts', async () => {
 });
 
 import AdvancedChartImpl from './AdvancedChartImpl';
-import { normalizeChartSchema } from './normalizeChartSchema';
+import { normalizeChartSchema, type DeclaredChartFamily } from './normalizeChartSchema';
 
 /** Reports `containerWidth` for an observed SVG surface; ignores every other node. */
 class SurfaceResizeObserver {
@@ -100,7 +100,7 @@ function draw(
   rows: Array<Record<string, unknown>>,
   series: Array<Record<string, unknown>>,
   extra: Record<string, unknown> = {},
-  { width = 640, chartType = 'column' }: { width?: number; chartType?: string } = {},
+  { width = 640, chartType = 'column' }: { width?: number; chartType?: DeclaredChartFamily } = {},
 ) {
   containerWidth = width;
   vi.stubGlobal('ResizeObserver', SurfaceResizeObserver);
