@@ -1,0 +1,35 @@
+{
+  "number": 39497,
+  "kind": "issue",
+  "title": "i18n: remove the nine design-mode locale keys left unused by #39376",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T04:34:57Z",
+  "updated_at": "2026-12-04T07:40:44Z",
+  "closed_at": "2026-12-04T07:39:46Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39497",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cypQd6ZDPDmXL5MaWR\n\nPart of epic #39368. Found in L1 of PR #39492 (card #39376), comment 7401367127.\n\n## Today (after PR #39492)\n\nAn object's header pins, record tabs, field groups and highlights now stage as one change, so these keys are no longer read by any code, yet every locale pack in `@object-ui/i18n` still defines them:\n\n- `designMode.pins.notListed`, `designMode.pins.pendingDraft`, `designMode.pins.pairNotWritable`\n- `designMode.recordTabs.notListed`, `designMode.recordTabs.pendingDraft`, `designMode.recordTabs.notWritable`, `designMode.recordTabs.pairNotWritable`, `designMode.recordTabs.adjustFieldGroups`\n\n(Count and names from the dev report on #39376; re-measure with a grep of `ui/packages` at claim time.)\n\n## Change\n\nRemove the unused keys from all eleven packs (zh-Hant via `gen:zh-hant`). `@object-ui/i18n` is published, so the changeset says the keys are removed.\n\n## Acceptance\n\n- A grep finds none of the keys in `ui/packages`; parity and `check:i18n-keys` pass.\n\nBlocked-by: #39376"
+}

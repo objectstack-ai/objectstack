@@ -2,8 +2,8 @@
   "number": 39375,
   "kind": "issue",
   "title": "design mode 5/9: a Studio list click on a dashboard or report opens the owning app in design mode with that item selected",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,21 @@
     "area:ux",
     "domain:ui",
     "enhancement",
-    "pm:blocked",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-03T15:15:05Z",
-  "updated_at": "2026-12-03T16:23:51Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T07:41:19Z",
+  "closed_at": "2026-12-04T07:39:45Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39375",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nPart of epic #39368 (rulings and invariants there).\n\nDepends on children 0 and 2. Extends to reports once child 4 lands.\n\n## Today\n\n`ui/packages/app-shell/src/views/studio-design/StudioAreaAppOpen.tsx` and `studioAppEdit.ts:43` send a dashboard or report click to `/apps/<app>/dashboard/<name>?studio=<list>` with an edit arrival (#36906). The shell swaps from Studio to the app, and the item opens in its own edit state. The maintainer described this as 「被弹来弹去」.\n\n## Change\n\n- The click opens the owning app (resolved by #36890 decision 6) in design mode with the item selected. It uses child 2's `DesignModeOpening` \"select item\" shape. `?studio=` stays the way back.\n- The bar's × returns to the Studio list. If anything is staged, it asks first.\n- Draft-only items keep falling back to the generic Studio page (`StudioAreaAppOpen.tsx`, around 216-219).\n- While here, confirm whether the routes `edit-app/:name` and `design/dashboard/:name` in `console/AppContent.tsx` have any producer. Remove them if not.\n\n## Acceptance\n\n- Studio → Dashboards → click: the app opens in design mode with that dashboard selected and editable.\n- × with nothing staged returns to the list. × with staged changes asks first.\n- After a reload, × still returns to Studio."

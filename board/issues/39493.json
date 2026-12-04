@@ -1,0 +1,38 @@
+{
+  "number": 39493,
+  "kind": "pull_request",
+  "title": "fix(spec): app inspector label, description and active rows carry translated help text",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:ui",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T03:59:38Z",
+  "updated_at": "2026-12-04T05:57:56Z",
+  "closed_at": "2026-12-04T05:57:53Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T05:57:53Z",
+  "comments": 10,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39493",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D6q8dUDEiRaQSo6oAsacVv3)_\n\nFixes #39468\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用中文等非英语界面在 Studio 编辑应用时，基础信息里“显示名称、描述、启用”三行的帮助说明从英文变成当前语言，其余行不变。\n- 属于管理端本地化收尾，替中文管理员解决应用检查器里夹着英文帮助的问题。\n- 出错时只会让这三行的帮助文字措辞不准或回到英文，不影响保存与运行，可直接撤回。\n- 无。\n\n## What changes\n\n- `packages/spec/src/ui/app.metadata-form.ts`: the `label`, `description` and `active` rows of the app form get `helpText`. A served form row with no `helpText` falls back to the schema's English `.describe()` text (\"App display label\", \"App description\", \"Whether the app is enabled\"), which no locale pack can translate. That fallback is the leak the card names. The `active` text matches what the shell does: an inactive app is filtered out of the App Switcher, the sidebar and the launcher (`active !== false` in `ui/packages/app-shell`), but the console route resolver matches every app, so a direct /apps/NAME URL still opens it (packages/spec/liveness/app.json, props.active.note). `AppSchema` and its `.describe()` text are untouched.\n- `packages/platform-objects/src/apps/translations/*.metadata-forms.generated.ts`: regenerated with `node scripts/check-i18n-bundles.mjs --write --filter=platform-objects` (the documented `os i18n extract --merge` run). The three new leaves were then translated as values only in the ten translated locales (zh-CN, zh-Hant, ja-JP, ko, es-ES, fr, de, pt-BR, ru, ar), per claim amendment 7399408859. Keys and structure stay generator-owned. A second extract dropped the 30 source-hash entries the first one wrote, so the `*.source-hashes.generated.ts` files net to zero change.\n- New pin: `packages/platform-objects/src/apps/translations/app-form-help-text.test.ts`.\n- Changeset `.changeset/39468-app-form-help-text.md`: `patch` on `@objectstack/spec` and `@objectstack/platform-objects` (fixed group).\n\nRead first, by risk:\n1. `packages/spec/src/ui/app.metadata-form.ts`: the three helpText strings, the source every locale leaf is judged against.\n2. `packages/platform-objects/src/apps/translations/zh-CN.metadata-forms.generated.ts`, the `app.fields.label/description/active` hunk.\n3. `packages/platform-objects/src/apps/translations/app-form-help-text.test.ts`.\n\n## Tests\n\n<details><summary>Pin test, ablation and package tests (tree 0737bda357)</summary>\n\n- `pnpm --filter @objectstack/platform-objects exec vitest run --maxWorkers=2 src/apps/translations/`: `Test Files 29 passed (29)`, `Tests 683 passed (683)`.\n- `pnpm --filter @objectstack/spec exec vitest run --maxWorkers=2 metadata-form repeater-item-titles`: `Test Files 5 passed (5)`, `Tests 154 passed (154)`.\n- `pnpm --filter @objectstack/platform-objects typecheck`: exit 0. The test layer compiles under `tsconfig.test.json`.\n- Ablation A: the zh-CN pack is restored to the English-echo regeneration (19cc6c2b07). Result: `Tests 6 failed | 30 passed (36)`. The failures are the three zh-CN \"is Chinese\" pins and the three zh-CN \"not the English source\" pins.\n- Ablation B: `app.metadata-form.ts` is restored to base 3a859c5268 and spec is rebuilt. Result: `Tests 3 failed | 33 passed (36)`, the three \"declares helpText and the en leaf is a byte copy\" pins.\n- After restoring and rebuilding: `Tests 36 passed (36)`, and `git status --porcelain` is empty.\n\n</details>\n\n## Acceptance notes\n\n- Out of scope, carried by the card's own \"Related\" note: any other served form row with no `helpText` still leaks its English `.describe()` text under a non-English locale. A class-wide guard is a separate judgement.\n- The fr pack still holds the source hashes on `metadataForms.app.fields.active.label` and `description.label` (\"Active\", \"Description\"). Those leaves were not touched here.\n\n## Verification\n\n<details><summary>Derived gates (dispatch-gates --commands / --ran, tree 0737bda357)</summary>\n\n91 derived. 85 ran, each exit 0, with exit codes captured before any pipe. 6 NOT MEASURED, left to CI:\n- `check-comment-mask-corpus`, `check:query-options-erasure`, `check:slot-lookup` and `check:type-check-debt` hit the 150 s timeout on the shared box (exit 124).\n- `check-plugin-teardown-shape --self-test` needs a deeper clone than this shallow checkout has (exit 3, prerequisite not met).\n- `check:dual-build-cjs-loads` needs dist for untouched packages (exit 3, prerequisite not met).\n\n`--ran` result: \"91 derived famil(ies) accounted for — 85 run, 6 NOT-MEASURED\". The checks relevant here include `check:i18n` (in sync), `check:i18n-stale-fill`, `check:docs`, `check:authorable-surface`, `check:api-surface`, `check:nul-bytes`, `check-empty-changeset` and `check-changeset-no-major`, all exit 0.\n\n</details>\n\nTwo-minute check: `pnpm --filter @objectstack/platform-objects exec vitest run src/apps/translations/app-form-help-text.test.ts` should print `Tests 36 passed (36)`. In the Console under zh-CN, open any app in Studio: the three Basics rows show Chinese help.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4d1cnRvyiAqrarmDhZV\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1cnRvyiAqrarmDhZV -->\n"
+}

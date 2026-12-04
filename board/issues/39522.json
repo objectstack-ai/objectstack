@@ -1,0 +1,32 @@
+{
+  "number": 39522,
+  "kind": "issue",
+  "title": "i18n: remove the shared-view draft keys left unused by #39377",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-04T06:44:28Z",
+  "updated_at": "2026-12-04T08:16:34Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39522",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cypQd6ZDPDmXL5MaWR\n\nPart of epic #39368. Found in L1 of PR #39514 (card #39377), comment 7403792443.\n\n## Today (after PR #39514)\n\nA shared list view's structure now saves only through design mode, so the old confirm-and-publish path's texts are no longer read, yet every locale pack in `@object-ui/i18n` still defines them: `console.objectView.draft.saveToViewConfirm*`, `console.objectView.draft.savedForEveryone`, `console.objectView.draft.pendingDraft` (names from L1; re-measure with a `git grep` of `ui/` at claim time, including dynamic key construction).\n\n## Change\n\nRemove the keys proven unused from all eleven packs (zh-Hant via `gen:zh-hant`); the changeset opens with a one-line summary and names the removed keys.\n\n## Acceptance\n\n- A grep finds none of the removed keys in `ui/`; parity and `check:i18n-keys` pass.\n\nBlocked-by: #39377"
+}

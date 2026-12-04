@@ -1,0 +1,36 @@
+{
+  "number": 39515,
+  "kind": "pull_request",
+  "title": "fix(app-shell): in design mode, a refused dashboard says why (refusal detail, and a check that throws)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T06:22:25Z",
+  "updated_at": "2026-12-04T07:32:10Z",
+  "closed_at": "2026-12-04T07:32:08Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T07:32:08Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39515",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DJPZJdVxMBrVNMrGc7QSDRP)_\n\nFixes #39494\nClaim: 7401931741\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:管理员在设计模式里选中一个不能编辑的仪表盘时,提示行下面会多一行具体原因;检查本身出错时也会说明「无法确认能否编辑」。\n- 为什么做:属于仪表盘就地设计这一组改动,此前管理员只看到只读却不知道原因。\n- 出错会怎样:只影响提示文字,不会改动任何仪表盘数据,可直接撤回。\n- 要你做什么:无。\n\n## What changes\n\n- `useDashboardInPageEdit` (`DashboardInPageEditor.tsx`) keeps the detail of the refusal it drew (new `dashboardRefusalDetail`, only for `no-package` and `load-failed`, whose detail is a message; `no-version` carries a package id and draws nothing). It exposes it as `refusalDetail`, and `DashboardView.tsx` draws it under the refusal line (`dashboard-design-refused-detail`).\n- A check that throws (the shared hook turns that into \"not checked\", which left the page read-only with no line) is caught in the dashboard's own check: the line reads `dashboard.inPageEdit.notChecked`, and the error's message, when it has one, goes under it. `layout/designMode.tsx` is untouched, so other surfaces keep their \"a check that fails to read refuses nothing\" behaviour.\n- New key `dashboard.inPageEdit.notChecked` in all 11 packs (zh-Hant through `gen:zh-hant`); the inline default is the en text byte for byte.\n\n## Tests\n\n- `DashboardView.inPageEdit-36372.test.tsx`, new top-level `describe` in the existing harness (the repo's rule for a component that already has one; the claim named a separate `*-39494` file): load failure shows its detail; no-package shows its detail; a package-list read failure shows its error; a refusal with nothing to add draws no detail line; a throwing check shows the reason line plus the error message. Each asserts nothing is staged (no editing badge, Save disabled, no save/publish).\n- `pnpm exec vitest run --maxWorkers=2 packages/app-shell/src/views/DashboardView.inPageEdit-36372.test.tsx` from `ui/`: 33 passed.\n- Ablation: with both source files restored to `origin/main`, the 4 new cases that exercise the change fail (4 failed, 29 passed); restored after.\n\n## Acceptance notes\n\n- Typecheck (`pnpm --filter @object-ui/app-shell type-check`) is NOT MEASURED locally: the ui dependency closure is not built in this worktree (TS2307 on `@object-ui/types`, `@object-ui/fields`); CI reads it.\n- Gates `check:comment-mask-corpus`, `check:query-options-erasure`, `check:type-check-debt` hit the local time cap (NOT MEASURED), and `pnpm --dir ui exec vitest run scripts/` was not run locally; CI covers them.\n\n<details><summary>Verification</summary>\n\nTwo-minute check: in design mode, select a dashboard whose app has no customizable package; the refusal line shows the reason beneath it.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cypQd6ZDPDmXL5MaWR\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cypQd6ZDPDmXL5MaWR -->"
+}

@@ -13,18 +13,20 @@
   "labels": [
     "area:data",
     "bug",
-    "pm:blocked",
+    "pm:dispatched",
     "priority:p1"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-03T23:47:18Z",
-  "updated_at": "2026-12-04T00:18:21Z",
+  "updated_at": "2026-12-04T07:33:13Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 9,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39434",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czHUJLmdQAqm4fdDs9\n\ncarries item 2 of #39418 (save-time check of a condition literal against the field's option values); #39418 keeps item 1 (an option picker for choice fields in the sharing-rule condition), folded into #39349's PR by zone em-admin on the seat's routing (seat `repo:objectstack@os-elon-musk`, #39410).\n\nBlocked-by: #39349\n\nFiling gate: ① a product defect with a named landing point and a measured reproduction (the #39418 filer's measurement) · Source: fleet (split of #39418 on the seat's routing).\n\n## What happens\n\nOn #39418 the filer saved a sharing rule whose condition `{\"jinji_chengdu\":\"紧急\"}` compares a `radio` field against an option LABEL. The stored values are option values (`jinji`), so the rule creates 0 `sys_record_share` rows, silently. The picker fix (#39418 item 1) stops the console from producing such a condition, but a condition written another way (API, MCP, an older form, a hand-edited `criteria_json`) still saves and still shares nothing, with no signal.\n\n## Expected (from #39418, verbatim)\n\n\"Saving a condition whose literal is not one of the field's option values is warned about, or refused.\"\n\n## Notes for the taker\n\n- Warn versus refuse: refusing narrows what an author can save today (`Clause-②: no (narrowing)`, a contract review before the queue); a save-time warning does not. The claim states which and why, with `Prior rulings read:`; a route the rulings do not settle goes to the decision inbox, not chosen silently.\n- Choice types: `select`, `radio`, `multiselect`, `checkboxes` (#39418).\n- `sys-sharing-rule.object.ts` is edited by open PR #39386 (os-bill); run `overlap-check.mjs` before each push.\n\nGrade: `area:data · Bug · p1 (parent #39418's grade: a sharing rule that silently shares nothing breaks a permission promise) · reach: admins and agents writing sharing-rule conditions on choice fields · evidence: measured on #39418`\n\nRe-check: `gh api repos/objectstack-ai/objectstack/issues/39349 --jq .state`"

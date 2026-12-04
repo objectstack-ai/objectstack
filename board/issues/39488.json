@@ -1,0 +1,37 @@
+{
+  "number": 39488,
+  "kind": "issue",
+  "title": "deps: the scheduled dependency scan on main fails on dompurify 3.4.17; move the pnpm override to the fixed 3.x release",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "dependencies",
+    "domain:devx",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-04T03:15:39Z",
+  "updated_at": "2026-12-04T07:47:59Z",
+  "closed_at": "2026-12-04T07:47:01Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39488",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nFiling gate: ① a failing probe, the main-red anchor for a scheduled run. Source: triage CI probe. Precedent: #39068 (public upstream advisories, routine refresh).\nGrading: area:fleet · domain:devx · Task · p1 · size XS · reach: `main`'s scheduled **Validate Package Dependencies** check is red until this lands. The package reaches the UI's HTML sanitising path. · evidence: run https://github.com/objectstack-ai/objectstack/actions/runs/47256232597 (schedule, `ad9ba58120`).\n\n## What happens\n\nThe scheduled OSV scan reports 2 known public advisories (1 High, 1 Medium) in `dompurify` 3.4.17, resolved from `pnpm-lock.yaml`. Both are fixed upstream within the 3.x line: one in 3.4.18 and one in 3.5.0. The scan exits 1, so the scheduled run is red. The run log names the advisory IDs.\n\n## Ask\n\nMove the existing override in `pnpm-workspace.yaml`, `'dompurify@<4.0.0': '^3.4.17'`, to the fixed 3.x release (`^3.5.0`) and refresh the lockfile. Keep the selector's upper bound at the major boundary, as `dev-traps.md` says for OSV overrides, and update the override's comment block to match.\n\nDone when the scheduled scan (or a manual dispatch of the same workflow) passes on the merged head.\n\nDedupe: open issues and PRs searched for `dompurify`: none. No open dependabot bump for it."
+}

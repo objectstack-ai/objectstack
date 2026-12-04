@@ -1,0 +1,35 @@
+{
+  "number": 39501,
+  "kind": "issue",
+  "title": "Example apps and starter grant allowExport in their own role sets",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:examples",
+    "enhancement",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T05:24:28Z",
+  "updated_at": "2026-12-04T07:53:19Z",
+  "closed_at": "2026-12-04T07:47:56Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39501",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxiJF5PkqquFk98Bh7\n\n## Problem\nRuled on #39475 (maintainer, 2026-12-04T05:23Z, option P1 of the analysis in https://github.com/objectstack-ai/objectstack/issues/39475#issuecomment-7399987518): export is on by default, but `member_default` and the built-in admin sets carry no `allowExport`, so a fresh app shows no Export until an app permission set grants it. The built-in sets stay as they are.\n\n## Ask\nThe shipped example apps and the starter grant `allowExport` in their own role permission sets, so Export shows out of the box there.\n\nParent: #39475"
+}

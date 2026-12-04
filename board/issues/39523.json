@@ -1,0 +1,36 @@
+{
+  "number": 39523,
+  "kind": "pull_request",
+  "title": "feat(app-shell): a custom page selected in design mode offers Design this page in Studio",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T06:47:05Z",
+  "updated_at": "2026-12-04T07:42:26Z",
+  "closed_at": "2026-12-04T07:42:24Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T07:42:24Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39523",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DJPZJdVxMBrVNMrGc7QSDRP)_\n\nFixes #39378\nClaim: 7401922787\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员在应用的设计模式里点开自定义页面(如「我的工作」)时,页面顶部多一条「在 Studio 中设计此页面」的提示和按钮。\n- 属于「设计模式」专题,替想改自定义页面的管理员解决「不知道去哪里改」;本轮只做跳转,不在页内编辑。\n- 没有 Studio 设计权限的用户看不到这条提示;出错最多是按钮不出现,可直接撤回。\n- 无\n\n## What changes\n\n- New `views/PageDesignInStudio.tsx`: while the design mode is on, `PageView` draws a strip with 「Design this page in Studio」 above a custom page. The Studio path is the one `useStudioDesignGate` already answers for the page's Edit in App Studio pencil, so the strip is absent for a caller the gate refuses, for a read-only package, and while the gate has no answer yet.\n- The way back needs nothing new: the shell already records every app page (`utils/appReturnPage.ts`) and Studio's back button returns to it.\n- With a change staged, the open goes through `confirmUnsavedLeave`, which asks the mode's own leave prompt (`designMode.leaveUnsaved`, from the registration the mode already makes while dirty). No new dialog.\n- Two i18n keys in all 11 packs (`designMode.pageInStudio.hint` / `.open`), zh-Hant through `gen:zh-hant`; inline defaults equal the en pack byte for byte.\n- `PageView.tsx`: +2 lines (import and one element). `layout/designMode.tsx` is untouched, so the sibling design-mode cards do not collide with this one.\n\n## Tests\n\n- `views/PageDesignInStudio-39378.test.tsx` (4 tests, passing): offered only while the mode is on; absent when the gate answers `null`; opens at once with nothing staged; with a change staged it asks the mode's leave question, stays on Cancel, and opens on OK.\n- `layout/__tests__/designMode-36362.test.tsx` and all of `packages/i18n` (110 files) pass.\n\n## Acceptance notes\n\n- No runtime canvas this round, per epic decision 5. The strip sits at the top of the page body; the mode has no separate inspector panel to host it.\n- `pnpm --filter @object-ui/app-shell type-check`: NOT MEASURED, the workspace dependencies' `dist/` are not built in this container, so the run reports only unresolved-module errors (none in a changed line that are not of that kind).\n- `pnpm --dir ui exec vitest run scripts/`: one failing test in a 466 s run, and a re-run was killed for memory, so it is not attributed; the i18n-related script tests (16 files) pass, and the three `ui/scripts/check-i18n-*` gates exit 0. CI's run on this head decides.\n\n## Verification\n\nTwo minutes: in an app with a custom page, turn design mode on as an admin, open the page: the strip is drawn. Stage a menu change and press the button: the confirm 「Leave Design mode? Your unsaved changes will be lost.」 appears; Cancel stays.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cypQd6ZDPDmXL5MaWR\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cypQd6ZDPDmXL5MaWR -->\n"
+}

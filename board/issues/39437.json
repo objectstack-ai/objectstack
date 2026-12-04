@@ -14,18 +14,20 @@
     "area:ux",
     "bug",
     "domain:ui",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-03T23:58:19Z",
-  "updated_at": "2026-12-04T00:19:35Z",
+  "updated_at": "2026-12-04T08:17:09Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39437",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## What happens\n\nSetup → 浏览应用市场 → HotCRM (v7.1.0) → 安装. This is an environment that has never had HotCRM; `GET /api/v1/meta/object` holds no `crm_*` object at all.\n\nThe confirm dialog shows a 「会修改已有对象」 section:\n\n> 安装会修改本环境中以下已有的对象：\n> crm_sales_order — 新增或替换字段: crm_quote planned_amount invoiced_amount …; 新增或替换校验规则: reconfirm_total_below_received …\n> crm_account — …\n> crm_opportunity, crm_contract, crm_expense, crm_expense_report, crm_expense_request, crm_billing_milestone\n\nEvery target listed is an object the package itself creates. One HotCRM module extends another module's object, and the catalog reports those as `object_extensions`. To an admin installing for the first time it reads as \"this package will alter data you already have\". That is the warning that should be rare and alarming, and here it is false.\n\n## Where\n\n`ui/packages/app-shell/src/console/marketplace/MarketplacePackagePage.tsx` (≈ line 1600) takes `pkg.latest_version.object_extensions` from the catalog as-is. `installPreview.ts` reads the same list from the manifest. Neither drops targets that the same package defines, or targets that do not exist in this environment.\n\n## Expected\n\nThe 「会修改已有对象」 section lists only objects that exist in the target environment before the install and are not defined by the package being installed. Platform `sys_*` targets would still show. On a fresh HotCRM install the section does not appear. On a re-install or upgrade, objects the package owns are not \"existing objects\" in this sense either.\n\n## Acceptance\n\n- Fresh install of a package whose modules extend each other's objects shows no 「会修改已有对象」 section.\n- A package that extends a platform object (or another installed package's object) still shows it.\n- `needsPlatformAcknowledgment` is computed on the filtered list."

@@ -1,0 +1,38 @@
+{
+  "number": 39502,
+  "kind": "issue",
+  "title": "objectstack-data skill teaches the allowExport grant",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:skills",
+    "enhancement",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T05:24:52Z",
+  "updated_at": "2026-12-04T07:32:13Z",
+  "closed_at": "2026-12-04T07:32:12Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39502",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxiJF5PkqquFk98Bh7\n\n## Problem\nRuled on #39475 (maintainer, 2026-12-04T05:23Z, option P1 of the analysis in https://github.com/objectstack-ai/objectstack/issues/39475#issuecomment-7399987518): the built-in permission sets do not grant `allowExport`; an app grants it in its own role sets.\n\n## Ask\nThe app-authoring permission guide in `skills/objectstack-data` teaches the `allowExport` grant (where it goes, that export is otherwise hidden), with an eval that exercises it.\n\nParent: #39475"
+}

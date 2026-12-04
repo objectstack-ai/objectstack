@@ -1,0 +1,33 @@
+{
+  "number": 39491,
+  "kind": "issue",
+  "title": "Metadata-admin object canvas draws a boolean field as a switch while the record form draws a checkbox",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-04T03:47:03Z",
+  "updated_at": "2026-12-04T07:52:54Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39491",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1cnRvyiAqrarmDhZV\n\nFollow-up of #39350, found by the dev in PR #39466 (out-of-scope finding, class a: user-visible).\n\n## Defect\n\nIn Setup's object page, the object canvas preview (ResourceEditPage -> ObjectPreview -> ObjectFormCanvas -> FieldStub) draws a `boolean` field with a Switch (`case 'boolean'` in `ui/packages/app-shell/src/views/metadata-admin/previews/FieldStub.tsx`). The real record form draws a boolean as a checkbox (`resolveBooleanControl`). An admin sees a different control on the canvas than users get on the form. Reach at a public door: not measured.\n\nThe Studio canvas had the same mismatch and was fixed in FieldControlPreview; FieldStub was missed.\n\n## Expected\n\nFieldStub draws a boolean the way the record form does (follow `resolveBooleanControl`, including any per-field override). Pin: a boolean field stub renders a checkbox, and a field configured for a switch renders a switch.\n\nParent: #39350"
+}

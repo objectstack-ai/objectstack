@@ -1,0 +1,33 @@
+{
+  "number": 39545,
+  "kind": "pull_request",
+  "title": "fix(service-automation): release a pause a refusal drops before the run stored it (#39465)",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T07:39:02Z",
+  "updated_at": "2026-12-04T08:13:07Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39545",
+  "body": "Fixes #39465\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 审批人与提交人:流程把一个审批步骤和另一个也会暂停的分支(例如子流程里等定时器)并行时,运行失败后,该审批请求现在当场关闭,不再挂在待办里等清扫。\n- 属于\"引擎结束运行即关闭审批请求\"这件事的最后一块:上一张修复只覆盖引擎已存下的暂停,这次补上引擎从未存下就丢弃的暂停。\n- 出错时最坏是某个暂停没被告知结束,请求仍等清扫关闭,和今天一样;改动只在引擎内部,可直接撤回。\n- 无\n\n## What changes\n\nThe automation engine now tells a node its pause is over (`onSuspensionReleased`, reason `failed`) when a refusal drops that pause before the run ever stored it. A stored pause is still released once, by the engine's consumption choke point (`forgetSuspendedRun`), and never a second time at a drop.\n\n- `parked-child-cancel.ts`: `cancelParkedChild` is the one function every refusal drop point already calls with the dropped suspension (the concurrent and sequential branch refusals, a pause collected beside a pause refusal, a late branch after the watch acted, a pause arriving after a sibling failed the run, the region refusal). It now first releases that suspension through the existing `releaseSuspension` (which catches and logs a throwing executor), then cancels the child run as before. Which suspensions qualify is decided by a note keyed by the signal object: `noteRaisedSuspension` (written where the node raised it) and `noteSuspensionStored` (said when the run stores it); the release is one-shot.\n- `dag-traversal.ts`: `executeNode` notes the run (`$runId`, `$flowName`) and the executor map on each suspend signal it throws; the region refusal passes the signal itself to `cancelParkedChild` instead of a copy of its fields.\n- `late-branch-watch.ts`: `watchLateBranches`, which every place that stores a pause arms right after storing it, marks the signal stored.\n- `branch-suspension-refusal.ts` (one line): `refuse()` passes the signal itself instead of a copy of its fields, so the release can find its note.\n\nThe correlation the release carries is the signal's own (the approval node's request id), and the run id is the run that raised it, read at the raise; nothing new is stored, the note lives beside the signal in process memory as the late branches already do.\n\nThis completes the engine half of the work #39032 started: PR #39457 made the approval node close its request on any release it receives; this makes the engine send that release for the never-stored pauses too. No approvals production code changes.\n\n## Tests\n\n- `plugin-approvals/src/engine-ended-run-closes-request-39032.integration.test.ts` (real engine, real approval service, sqlite): new case, a fan-out of an approval beside a `subflow` whose child parks on a timer. Red at `e43597b1` (`request a_review: expected 'pending' to be 'recalled'`), green after.\n- `service-automation/src/branch-suspension-refusal.test.ts`: new top-level describe with a pausing test node that records its releases: LATE (the measured shape), SEQUENTIAL at once, REGION, AFTER A FAILURE, and a CONTROL where the pause was stored first and is released exactly once. With the four source files restored to `e43597b1`: 4 failed, CONTROL passed. Ablation of `noteSuspensionStored(signal)` (via `scripts/ablation-replace.mjs`, restored to the HEAD blob): CONTROL red with a second `failed` release.\n- `plugin-approvals/src/approval-node-ended-run-38985.test.ts`: the \"unreadable run opens the step as before\" case pinned the request as `pending` after its run had already failed. The step still opens (a refused step writes no row); the engine now releases the pause the failed run dropped, so the request reads `recalled`. Assertion updated, with the reason in a comment.\n\n<details><summary>Local readings at c0c1f87c</summary>\n\n- `pnpm --filter @objectstack/service-automation test`: 307 files, 4565 tests passed (exit 0).\n- `pnpm --filter @objectstack/plugin-approvals test` (service-automation dist rebuilt from this branch first): 149 files, 2397 tests passed (exit 0).\n- `pnpm --filter @objectstack/service-automation --filter @objectstack/plugin-approvals typecheck`: exit 0.\n- Derived gate list (`dispatch-gates.mjs --commands`): 75 families, 73 exit 0, 2 NOT MEASURED (`check:dual-build-cjs-loads`, `check:i18n`: exit 3, PREREQUISITE NOT MET, they need the whole workspace built); `--ran` reconciliation: 75 accounted, 0 unrun. CI runs the full set.\n\n</details>\n\n## Acceptance notes\n\n- Reason is always `failed` at a drop, including the late-branch case where the run had already moved on (a decision resumed it) and was not failed itself: the dropped pause can never be resumed, so the approval side closes the request; its audit line then names the run as failed. Noted, not filed.\n- When the executor's release throws, the log line `releaseSuspension` writes says \"the run continued\", which reads oddly for a run that failed. Wording only, noted.\n- A side effect: a `wait` node whose pause is dropped this way now cancels its one-shot wake-up job (its `onSuspensionReleased` ignores the reason), where before the job stayed armed.\n- File surface: the claim named three source files; the drop in `branch-suspension-refusal.ts` `refuse()` handed a copy of the signal's fields, so it took a one-line edit there to reach the note. The two `plugin-approvals` test files are tests only.\n\n## Verification\n\nRead first (by risk):\n1. `packages/services/service-automation/src/parked-child-cancel.ts`: `releaseUnstoredSuspension` and the new first line of `cancelParkedChild`.\n2. `packages/services/service-automation/src/late-branch-watch.ts`: the `noteSuspensionStored(signal)` line at the top of `watchLateBranches` (what keeps a stored pause from a second release).\n3. `packages/services/service-automation/src/dag-traversal.ts`: the note at the suspend throw in `executeNode`.\n\nTwo-minute check: `pnpm --filter @objectstack/service-automation exec vitest run src/branch-suspension-refusal.test.ts -t 39465` shows 5 passing cases.\n\n---\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cwiNRyb9B38wT2fjYj\n"
+}

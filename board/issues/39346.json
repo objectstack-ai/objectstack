@@ -2,8 +2,8 @@
   "number": 39346,
   "kind": "issue",
   "title": "knowledge: on a host with no knowledge service, the package duplicate copies each knowledge source unserved (ADR-0161 K8 dated note, then the predicate change)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:package",
     "domain:server",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-03T14:11:59Z",
-  "updated_at": "2026-12-03T15:46:23Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T04:53:33Z",
+  "closed_at": "2026-12-04T04:52:12Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39346",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CaQsbKBMQtm6Tpsamd\n\nParent: #38374. Ruling A, comment 7380897321, answering analysis 7380145720.\n\n## What\nTwo PRs, in order:\n1. **Dated note under ADR-0161 K8 (Tier H, `docs/adr/**`).** On a host where no knowledge service is registered, `door: 'duplicate'` copies each knowledge source unserved. The capability gate (`manage_knowledge_sources` beside `manage_metadata`) is still asked; the author-may-search gate is not, because nothing on that host can judge it. Bound: the copy lists the installed source's fields, and nothing is built or embedded until an operator mounts and configures the service. Every search still asks the searcher's own gates.\n2. **Code.** The no-service predicate stops refusing the duplicate door. A scoped-factory miss (`knowledgeServiceNotInScope`) and an unresolvable service keep their refusals. The save doors and the package move-in are unchanged (ruling D on #37983 stands; an author's save there still answers 503). No notice field. Also update migration entry 19's surface, `content/docs/protocol/knowledge.mdx` (\"A deployment with no knowledge service saves no source\"), the module docblocks, and the pin in `packages/runtime/src/domains/packages-knowledge-source-gate.test.ts`. Follow the migration ledger's rule for a landed entry and say which rule applied.\n\n## Premise the dev verifies before the first edit\nOn the Starter's install-test host (no `requires`), `POST /packages/:id/duplicate` of the installed Starter answers 503 today. After the change it answers 200 with the source among `copied`, and `PUT /meta/knowledge_source/x` there still answers 503. If the change needs a new door value, a new exported input, or a touch on the save doors, the dev reports a fork. It never falls back to B.\n\n## Done when\nBoth PRs are merged; the premise reads as above on a booted kernel.\n\nGoverning text: ADR-0161 K8 (dated note of 2026-11-28 on item 12); ruling D on #37983 (7220511579); ADR-0078 §1 and §4."

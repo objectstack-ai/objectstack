@@ -1,0 +1,36 @@
+{
+  "number": 39528,
+  "kind": "pull_request",
+  "title": "examples: grant allowExport in the example apps and the starter role sets",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/m",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T06:59:03Z",
+  "updated_at": "2026-12-04T07:47:56Z",
+  "closed_at": "2026-12-04T07:47:54Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T07:47:54Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39528",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D6q8dUDEiRaQSo6oAsacVv3)_\nFixes #39501\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：启动 CRM、展示应用或入门示例后，持有对应角色权限集的成员在列表上能看到“导出”按钮；改动前任何人都看不到。\n- 为什么做：落实导出默认开启的裁决（P1：内置权限集不动，示例应用在自己的角色权限集里写明谁能导出）。\n- 出错会怎样：只影响三个示例应用里谁能导出数据；全体成员的基线权限集和内置管理员权限集都没动，撤回本 PR 即可恢复原样。\n- 要你做什么：无。\n\n## What changes\n\nThe built-in sets carry no `allowExport` (ruled P1 on the parent card, decision record 7402364820), so each shipped example now says who may export in its own role sets. Export is `read ∧ allowExport`, so every grant sits on an object the set already reads.\n\n**CRM** (`examples/app-crm/src/security/sales-positions.ts`): `crm_sales_user` exports all six objects it reads (account, contact, opportunity, opportunity line item, lead, activity). Every CRM role (rep, manager, finance approver) holds this one set, and a sales team exports what it works: pipeline reviews, call lists, account plans. The line item keeps the same grant as its master opportunity (the existing smoke pin holds them equal). `guest_portal` (public forms, no read) gets none.\n\n**Showcase** (`examples/app-showcase/src/security/permission-sets.ts`), role by role:\n\n| Set | Exports | Why |\n|:---|:---|:---|\n| `showcase_contributor` | project, task | their own work list; not the invoice and expense ledgers |\n| `showcase_manager` | inquiry, contact | the pipeline they oversee org-wide |\n| `showcase_executive` | inquiry | reporting; NOT private notes: their org-wide read there is oversight, not bulk extraction |\n| `showcase_auditor` | private note, inquiry, invoice, invoice line | audit evidence is the classic export |\n| `showcase_ops` | all seven objects it holds | back-office reconciliation and reference-data round trips with import |\n| `showcase_client_liaison` | none | budget-masked persona that publishes by share link |\n| `showcase_field_ops_delegate` | none | administers assignments, not business data |\n| `showcase_member_default`, `showcase_guest_portal` | none | the `everyone` and `guest` anchor sets may not carry export |\n\n**Starter** (`examples/app-starter`): a new role set `biz_staff` in `src/security/permission-sets.ts` (read and export on `biz_company`, `biz_contact`, `biz_article`), registered as `permissions` in `objectstack.config.ts`, with its zh-CN label and description in `src/translations/starter.translation.ts` (the starter claims zh-CN, and `check:i18n-coverage` counts both strings).\n\nNot touched: `member_default` and the built-in admin sets. No changeset, labelled `skip-changeset`: all three packages are private (`\"private\": true` in each `package.json`), so nothing here publishes to npm.\n\n## Tests\n\nOne roster pin per app, `test/export-grants.test.ts`: per declared set, the objects it exports (allowExport with a read), compared with `toEqual`, so a set that gains or loses export, including the ones left with none, fails it.\n\n<details><summary>Test and typecheck runs on 189e44f404</summary>\n\n- example-crm: `test/export-grants.test.ts test/smoke.test.ts test/position-bindings.test.ts`: Test Files 3 passed, Tests 26 passed.\n- example-showcase: `test/export-grants.test.ts test/nav-and-detail-grants.test.ts test/author-time-advisories.test.ts`: Test Files 3 passed, Tests 7 passed.\n- example-starter `pnpm test` (`boot.test.ts` installs the stack with the new set through the marketplace door): Test Files 3 passed, Tests 16 passed.\n- typecheck of all three examples: Done.\n\n</details>\n\n<details><summary>Ablation, one leg per app (scripts/ablation-replace.mjs, restored blob equals HEAD each time)</summary>\n\n- CRM: drop `allowExport` on `crm_lead`: Tests 1 failed, the diff names `crm_lead`.\n- Showcase: drop `allowExport` on `showcase_task`: Tests 1 failed, the diff names `showcase_task`.\n- Starter: drop `allowRead` on `biz_contact`, keeping `allowExport`: Tests 1 failed, the diff names `biz_contact` (the read half of the conjunction).\n\n</details>\n\n## Acceptance notes\n\n- Blank-template parity: `packages/create-objectstack/src/templates/blank` mirrors the starter, but its parity test compares only objects, views, menu and seed, not permission sets, so a scaffolded project still ships no role set and so no Export. **Dropped, not filed**: the parity test declares that scope, so nothing breaks a stated contract, and whether new projects should ship a role set is part of the guide follow-up (the `skills/objectstack-data` card), not a defect.\n- Who holds the role set out of the box: read from source, not booted. In the showcase the dev boot assigns the dev admin the `showcase_manager` and `showcase_exec` positions (`seed-approval-demo.ts`), so the dev admin sees Export on inquiries and contacts at once. In the CRM and the starter no seed assigns the role set, so Export appears once an admin assigns it. **Dropped, not filed**: this is how ruling P1 works (an app says who may export, and an admin decides who holds that role), not a defect.\n\n## Verification\n\nRead first, by risk:\n1. `examples/app-showcase/src/security/permission-sets.ts`: which roles export (the table above).\n2. `examples/app-crm/src/security/sales-positions.ts`: every CRM role exports all six objects.\n3. `examples/app-starter/src/security/permission-sets.ts`: the new set and how it is registered.\n\nTwo-minute check: `pnpm --filter @objectstack/example-showcase exec vitest run test/export-grants.test.ts`; expect 1 passed, with the roster in the table above.\n\n<details><summary>Local gates on 189e44f404</summary>\n\n`dispatch-gates --ran`: 46 derived families accounted for, 45 run with exit 0, 1 NOT MEASURED (`check:dual-build-cjs-loads` exits 3, prerequisite not met: it needs a full `pnpm build`; CI runs it). `check:i18n-coverage`: OK, none new.\n\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4d1cnRvyiAqrarmDhZV)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4d1cnRvyiAqrarmDhZV\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1cnRvyiAqrarmDhZV -->\n"
+}

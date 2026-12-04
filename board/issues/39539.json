@@ -1,0 +1,33 @@
+{
+  "number": 39539,
+  "kind": "pull_request",
+  "title": "fix(marketplace): install confirm no longer lists a package's own objects as existing objects it changes",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T07:22:05Z",
+  "updated_at": "2026-12-04T08:17:08Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39539",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibvMXrDPhCt3pGziYWE\n\nBody refreshed 2026-12-04T08:15Z after the L1 patch round (Tests counts).\n\nFixes #39437\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员在应用市场首次安装 HotCRM 这类多模块应用时，安装确认框不再出现「会修改已有对象」一节；扩展平台对象或其他已装应用对象时照旧显示。\n- 属于应用市场安装体验，替首次安装多模块应用的管理员去掉一条把应用自带对象误报为“会改你现有数据”的假警告。\n- 若判断有误，最坏是某个真实被修改的对象没被列出（仅在清单读不到时退回旧行为）；改动只在控制台界面，可直接撤回。\n- 无\n\n## What changes\n\nThe install confirm's \"changes existing objects\" section (`ObjectExtensionDisclosure`, in both the local-install confirm and the hosted install dialog) now leaves out every extension target the package itself defines.\n\n- `installPreview.ts`: `InstallPreview` gains `definedObjects`, the object names every package body defines (list entries by `name`, map entries by key, across the top body and each `packages[]` body). The manifest reading of `objectExtensions` drops targets in that set, and the filter is exported as `extensionsBeyondPackage`.\n- `MarketplacePackagePage.tsx`: the catalog's `object_extensions` is passed through `extensionsBeyondPackage` with the served manifest's `definedObjects`. Where the page reads the manifest, the catalog list now waits for that read (`undefined`, drawn as \"reading\"), so a false platform/business warning never flashes first. A manifest that cannot be read leaves the catalog list as served; a catalog `null` stays \"could not read\"; a runtime with no manifest read keeps the catalog list unchanged.\n- `needsPlatformAcknowledgment` reads the same filtered `objectExtensions`, so the platform acknowledgment is asked only for what remains.\n\nNo server or catalog change: the page already reads the manifest for install modes and the install preview.\n\n## Tests\n\n<details><summary>Affected test files, run on the final commit</summary>\n\n`pnpm --dir ui exec vitest run --maxWorkers=2 packages/app-shell/src/console/marketplace/` under `os-verify-lock.sh`: `Test Files 67 passed (67)`, `Tests 656 passed (656)`, `VERDICT command-exit 0` (head `1d1e52ac`, after the L1 patch round: two pending-read cases, local and hosted, assert Install is held while the manifest read is pending with a catalog platform target, each with a business-only CONTROL).\n\nNew cases:\n- `installPreview-30325.test.ts`: a multi-module body whose module extends another module's objects reads `objectExtensions: []` with `definedObjects` listed; CONTROL keeps a platform and another package's target beside an own one; `extensionsBeyondPackage` unit cases.\n- `MarketplacePackagePage.installPreview-30325.test.tsx` (local confirm): a catalog listing only own objects draws no section and does not hold Install; CONTROL with own + platform + foreign targets lists only `sys_user` and `hr_employee` and holds Install; a manifest-only extension of an own object draws no section.\n- `MarketplacePackagePage.installMode-12288.test.tsx` (hosted dialog): a catalog listing only the manifest's own `crm_lead` draws no section and does not hold Install.\n\nFixture triage: the existing local-confirm fixtures extended `crm_account`, which the same test bundle defines (the exact shape of this bug). They were retargeted to `hr_employee`, another package's object, so they keep pinning the business-row rendering.\n\nAblation (committed fix, on-disk mutation of `extensionsBeyondPackage` to return every target, then restored with `git restore --source=HEAD`): 7 failed, 73 passed across the three files, each failure one of the new cases above.\n\n</details>\n\n## Acceptance notes\n\n- The card's Expected also mentions targets absent from the environment. This PR filters by what the package defines, which covers the fresh-install and re-install cases in the acceptance list. It does not filter by this console's object registry: on the control plane's own console the install targets another environment, so the console's registry is not evidence about the target. A target that is neither defined by the package nor present in the target environment (an uninstalled dependency's object) is still listed.\n- The catalog list now waits for the manifest read on runtimes that make it; before, it was shown at once.\n\n## Verification\n\nRead first:\n1. `MarketplacePackagePage.tsx`, the `objectExtensions` reading block: the order of the catalog / manifest / reading branches is the risk.\n2. `installPreview.ts`, `objectNames` and `extensionsBeyondPackage`.\n3. `MarketplacePackagePage.installPreview-30325.test.tsx`, the retargeted fixtures.\n\nTwo-minute check: `pnpm --dir ui exec vitest run packages/app-shell/src/console/marketplace/__tests__/MarketplacePackagePage.installPreview-30325.test.tsx` and expect every case to pass, including \"the catalog lists only objects the package defines\".\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01L9qibvMXrDPhCt3pGziYWE)_\n\n"
+}

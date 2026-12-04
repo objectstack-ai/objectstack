@@ -23,11 +23,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-03T18:47:26Z",
-  "updated_at": "2026-12-04T01:56:48Z",
+  "updated_at": "2026-12-04T07:00:02Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 5,
+  "comments": 9,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39393",
   "body": "qa#2 · os-elon-musk · session_016WV4cxJNpkr4Xh649tuo55\n\nFound by two independent runs on the published `19.0.0-next.4`: #39390 (cell U, K2; reproduced on two DB copies) and #39391 (S2, D2; reproduced twice).\n\n**What:** the protocol-19 switch moves a stored view form \"with its body as written\". The written `form` row keeps `data` (keys `data,name,object,overrides,sections,type`). The next boot logs `[metadata_spec_invalid] … Unrecognized key(s) on this form: data`, `GET /api/v1/meta/form/…` answers `valid: false`, and `os migrate meta --stored` exits 1 with \"no conversion covers\". The same body sent to `PUT /api/v1/meta/form/…` is refused 422 `INVALID_METADATA`.\n\n**Repro (#39391 D2):** on 18.6.0, Studio-save the showcase task view (`PUT /api/v1/meta/view/showcase_task` with the GET body minus one column; the stored row carries `form`/`formViews` with `data`). Upgrade to next.4, `os migrate apply --yes`, `os migrate protocol --to 19 --apply --yes`: \"5 form row(s) written … ✓ Switched\". Boot: `[metadata_spec_invalid]` ×5.\n\n**Related cases on the same switch (fold here):**\n- The fix line it prints, `PUT /api/v1/meta/form/showcase_task.form`, is refused because of `overrides`; it works only with `?package=com.example.showcase.custom`, which the line does not name.\n- A stored container `app186_note_quick` moved to the form name `app186_note.app186_note_quick.form`, which the 19 naming rule (ADR-0159 D3) refuses (#39390 O-N7, weaker).\n- An 18.6 stored form row in the flattened overlay shape (`{object, viewKind:'form', type, sections}`, valid on 18.6) blocks the switch, and the fix is reachable only on 18.x (a merge PUT is refused; delete and recreate). `os migrate stored-forms` does not exist in 18.6.0 (#39390 K4, weak to moderate; the row was written over REST).\n\n**Expected:** `data` stripped as the source conversion does; a name the 19 rule accepts; the census not green over rows served invalid; a fix line that names the package.\n\n**Why p1:** every customer form edited in Studio on 18.x comes out of the mandatory switch invalid. Proposed GA-gating on #38907.\n\nQA-source: #39390 · smoke:npm-19.0.0-next.4 · U\nQA-source: #39391 · upgrade:18.6.0-to-19.0.0-next.4 · S2 D2"

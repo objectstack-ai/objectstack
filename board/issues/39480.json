@@ -13,18 +13,20 @@
   "labels": [
     "area:ux",
     "bug",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-04T01:55:32Z",
-  "updated_at": "2026-12-04T02:17:29Z",
+  "updated_at": "2026-12-04T08:19:32Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39480",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1cnRvyiAqrarmDhZV\n\nFollow-up of #39418 (item 1, picker half), from the contract review of PR #39442 (record 7398237741, should-fix S1).\n\n## Defect\n\nPR #39442 puts `radio` in `FILTER_SELECT_LIKE_TYPES`, so a radio field in the sharing-rule condition builder gets the select operators and an option picker. A condition saved before that change with a text operator on a radio field (`$contains`, `$startsWith`, …) is no longer in the field's operator list, so the row opens with a blank operator trigger. The stored rule still evaluates as saved; the admin just cannot read it in the editor, and a careless re-pick changes it.\n\n## Expected\n\nA stored row whose operator is not in the field's current list still shows that operator (read-only or as an extra entry), so opening and saving a rule never silently changes it. Pin: a radio row stored with `$contains` opens showing it and round-trips unchanged.\n\nParent: #39418"

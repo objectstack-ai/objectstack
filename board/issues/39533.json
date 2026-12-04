@@ -1,0 +1,32 @@
+{
+  "number": 39533,
+  "kind": "issue",
+  "title": "Mail channel: the log-only banner says notification mail is logged in sys_email, but notification e-mail is skipped while no provider is configured",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-04T07:01:50Z",
+  "updated_at": "2026-12-04T07:21:05Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39533",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxRrrjrsQAWAcsbV46\n\nCarries item 1 of #39412; #39412 keeps items 2, 3 and 4.\nFiling gate: split of a triaged card (#39412, triage 7395386340: area:ux · Bug · p2). Routing by seat `repo:objectstack@os-tesla` (zone ot-p1); item 2 of #39412 holds a product call and goes to the seat's decision batch, so item 1 is split off to land on its own.\nGrading: area:ux · domain:ui by the parent's file reading, fix lands in `packages/plugins/plugin-email` (domain:server by file) · Bug · p2 (inherited) · reach: every admin on Setup → 邮件通道 with the provider 「不发送（仅记录日志）」 · evidence: read on `origin/main` e43597b1.\n\n## What happens\n\nSetup → 邮件通道 shows the log-only banner (`noMailText` in `packages/plugins/plugin-email/src/live-transport-status.ts`, en and zh-CN entries). It says every message the server sends — invitations, password resets and **notifications** — is recorded in `sys_email` as logged.\n\nNotification e-mail is not logged. With the log transport live, an approval request creates `sys_notification` with `suppressed_channels: [{channel: 'email', reason: 'transport_not_configured'}]` and `sys_email` stays empty (observed in #39412). The suppression is deliberate: `emailTransportRefusal` in `packages/services/service-messaging/src/email-channel.ts` (#30510) treats a log transport as not delivering.\n\n## Expected\n\nThe banner names what is logged (invitations, password resets, test mail) and says notification e-mail is skipped, not logged, until a provider is configured. Both locale entries change together. The behaviour of the notification channel does not change.\n\n## Acceptance\n\n- `noMailText` (en and zh-CN) no longer claims notifications are recorded in `sys_email`, and states they are skipped until a provider is saved.\n- A test pins the banner text against the notification channel's refusal, so the two cannot drift apart again.\n\nRe-check: `grep -n \"noMailText:\" -A3 packages/plugins/plugin-email/src/live-transport-status.ts`"
+}

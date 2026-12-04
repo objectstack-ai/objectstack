@@ -24,11 +24,11 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-03T06:07:18Z",
-  "updated_at": "2026-12-03T15:32:26Z",
+  "updated_at": "2026-12-04T04:56:09Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39268",
   "body": "repo:cloud@zhuangjianguo · zhuangjianguo · session_01TsNV8Bsjqmw7aXCo2QuLU1\n\nFiled under category ① (class a): a measured defect in PM tooling. Source: objectstack PR #39260 (card #39229), L2 review record 7368220812 and dev report 7369314701.\n\n## 维护者速读\n\n- **问题**：开发按 `dispatch-gates.mjs --commands` 列出的检查跑了一遍，结果全绿，可 PR 一上 CI 就红了。原因是 PR 把一个文件改成了只做转发（re-export shim），而 `packages/spec/liveness` 账本里有三条引用指着这个文件、要求它提到某个属性名。PR 本身没碰 `packages/spec`，检查清单就没算上 `check:liveness`，红灯只有到了 CI 才看得见。\n- **改法**：PR 改动或删除的文件，只要有 liveness 引用指着它，就把 `check:liveness` 也算进检查清单。一个办法是在推算清单时扫一遍 `packages/spec/liveness/*.json` 里引用的路径。\n- **要你做什么**：无。\n\n## Measured\n\n- PR #39260 at `c61a3a922`: the diff touched `ui/packages/core/src/evaluator/handLock.ts` (now a re-export shim), `packages/formula/src/**` and other ui/core evaluator files, with no `packages/spec` path.\n- `dispatch-gates --commands` derived 70 families, and `check:liveness` was not among them. All local gates passed except one prerequisite.\n- CI `Type Check · source gates` (job 144018593971) went red on `@objectstack/spec check:liveness`. Three citations (`field.json:155` and `:206`, `object.json:341`) pointed at `handLock.ts`, which no longer names the property.\n- After the fix touched `packages/spec`, the same tool derived 79 families, including `check:liveness`.\n\n## Seam\n\n`scripts/pm/dispatch-gates.mjs` derives gate families from the diff's own paths. It does not consider files that a ledger cites, such as `packages/spec/liveness/*.json` evidence paths.\n\n## Acceptance\n\n- When a diff modifies or deletes a file that any `packages/spec/liveness` citation names, `dispatch-gates --commands` derives `check:liveness`.\n- The tool's self-test pins this with a diff like round 1 of PR #39260.\n\nDedupe: objectstack `dispatch-gates liveness`: 0 relevant."

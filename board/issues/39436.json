@@ -2,8 +2,8 @@
   "number": 39436,
   "kind": "issue",
   "title": "Sharing: restoring a deleted record from the recycle bin does not re-grant its sharing-rule shares until the record is edited",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,23 @@
     "area:data",
     "bug",
     "domain:server",
-    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-03T23:58:16Z",
-  "updated_at": "2026-12-04T00:17:26Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T05:50:33Z",
+  "closed_at": "2026-12-04T05:49:52Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39436",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## Repro (showcase dev server, latest `main`)\n\n1. Sharing rule `baoxiu_share_zhang` on `shebei_bao_xiu_bao_xiu_dan`: criteria `{\"jinji_chengdu\":\"jinji\"}`, recipient user 张经理, read. It had granted 5 rule shares, one of them on record `5dPg8WZ81SfJc-0h` (「校验测试A」, `jinji_chengdu = jinji`). `sys_record_share` held 6 rows.\n2. Delete the record from its record page (更多操作 → 删除). The share row goes with it, which is correct.\n3. Setup → 回收站 → 报修单 → 恢复. The record comes back with `jinji_chengdu = jinji`.\n4. `GET /api/v1/data/sys_record_share` now returns 5 rows, and none of them is for `5dPg8WZ81SfJc-0h`. The restored record still matches the rule, but the rule's share is not re-created.\n5. `PATCH` any field on the record. The rule share reappears and the list is back to 6.\n\nSo a restored record silently loses every rule-derived grant until someone happens to edit it. Recipients who relied on the rule cannot see it in the meantime. Manual shares presumably cannot come back at all; that is a separate question.\n\n## Where\n\n`packages/plugins/plugin-sharing` re-evaluates rules on insert and update, but has no handling for a restore. A grep for `restore` / `afterRestore` in its `src` finds nothing.\n\n## Expected\n\nRestoring a soft-deleted record re-evaluates the sharing rules for that record (the same path an insert takes), so its rule-derived shares exist as soon as the restore returns.\n\n## Acceptance\n\n- After restore, `sys_record_share` holds the rule shares the record qualifies for, without a further edit.\n- An integration test covers delete → restore → share present."

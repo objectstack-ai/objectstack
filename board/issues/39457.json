@@ -2,9 +2,9 @@
   "number": 39457,
   "kind": "pull_request",
   "title": "fix(approvals): a run the engine fails or cancels closes the approval request it parked on",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-04T01:13:31Z",
-  "updated_at": "2026-12-04T01:46:03Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 3,
+  "updated_at": "2026-12-04T06:42:37Z",
+  "closed_at": "2026-12-04T06:42:35Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T06:42:34Z",
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/39457",
   "body": "Part of #39032\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 审批人和提交人：引擎判失败或取消一次挂在审批上的运行后，它开出的审批请求当场作废（显示已撤回），不再留在待办里批不动；之前要等后台清理任务下一轮才撤。\n- 属于\"审批不能留下永远批不了的待办\"这一组修复，替审批人解决。\n- 只在引擎结束运行时才动；作废失败会记警告，由原有的清理任务兜底；可直接撤回本改动。\n- 要你做什么：无（另有一种情况尚未覆盖，见下文，由席位决定是否扩范围或拆新卡）。\n\n## What changes\n\n- The approval node implements `onSuspensionReleased`. When the engine releases an approval pause as `failed` or `cancelled` (the branch refusal failing a parked run, the child run a branch or region refusal cancels, `cancelRun`), the still-pending request that pause opened is closed the way the dead-run sweep closes one: `recalled`, an actor-less audit row naming the run and how it ended, approver index emptied, the record's approval field put back, earlier marks cleared. A request a decision, recall or cancel already ended is left as written; `resumed` writes nothing.\n- The close lives in a new sibling module, `approval-ended-run-close.ts`; `ApprovalService.closeForEndedRun` is a one-call delegation (the service file is far over the 1,000-line bar, so the new operation does not land in it).\n- Two existing pins used `cancelRun` only to make the run vanish; a cancel now closes the request, so each fails the best-effort close instead, which leaves the request pending for the sweep: the population both pins read (deleted-flow cancelled-run contrast; recall PIN 3).\n\nWhy `Part of`: one engine-ended path is not covered. Measured on this branch with the fix in place: a fan-out of an approval beside a `subflow` whose child parks on a timer `wait` answers `paused`, then the engine fails the run when the approval branch suspends late. The approval's own pause was never stored, so nothing releases it and its request stays `pending` (the sweep still closes it later). Closing it needs the engine to release a suspension it drops without storing; those drop points live in `late-branch-watch.ts`, `parked-child-cancel.ts` and `dag-traversal.ts`, outside this claim's file surface, so that half is left to the seat.\n\n## Tests\n\n- `engine-ended-run-closes-request-39032.integration.test.ts` (real ObjectQL on SQLite, real `AutomationEngine`, real approval node and service): branch refusal (parent request closed `failed`, cancelled child's request closed `cancelled`), region refusal (cancelled child's request closed), `cancelRun`, plus two controls (a decision resumes and writes no recall; a submitter's recall writes exactly its one row).\n\n<details><summary>Reverse verification: release hook disabled (ablation-replace, restored to HEAD blob)</summary>\n\nThe anchor `if (reason === 'resumed' || !correlation) return;` in `approval-node.ts` replaced with a bare `return;` (anchor 1 to 0, blob 28e6b560 to 1126e9f2):\n\n```\n× the branch refusal ... expected 'pending' to be 'recalled'\n× the region refusal ... expected 'pending' to be 'recalled'\n× the engine's cancelRun ... expected 'pending' to be 'recalled'\nTests  3 failed | 2 passed (5)\nok restored: blob == HEAD (28e6b56059ca) and `git diff HEAD` is empty\n```\n\nWith the hook: `Tests  5 passed (5)`.\n</details>\n\n<details><summary>Package suite and typecheck</summary>\n\n- `pnpm --filter @objectstack/plugin-approvals exec vitest run --maxWorkers=2` at 190f6ae0: `Test Files 2 failed | 147 passed (149)`, `Tests 2 failed | 2384 passed (2386)`; the two reds were the stale `cancelRun` pins above, fixed in d3010195; those files plus the 39032 file, `approval-node.test.ts` and `approval-node-ended-run-38985.test.ts` at 28525b5f: `Test Files 5 passed (5)`, `Tests 47 passed (47)`.\n- `pnpm --filter @objectstack/plugin-approvals typecheck` at 28525b5f: exit 0, `check:test-typecheck: OK`.\n</details>\n\n## Acceptance notes\n\n- The remaining case above (an approval pause the engine drops without storing) is not fixed here; its request still closes on the sweep's next pass.\n- `onSuspensionReleased` is best-effort: a failed close is logged by the engine at `warn` and the sweep remains the recovery.\n\n## Verification\n\n<details><summary>Derived gates (dispatch-gates --commands, 75 families)</summary>\n\n- 69 families re-run at 28525b5f: all exit 0. `check:comment-mask-corpus`, `check:type-check-debt` at 28525b5f and `check:query-options-erasure` on the same tree: exit 0 (the erasure gate was red once, 236 to 237 test sites, from an untyped options bag in the new test; typed in 28525b5f). `check:slot-lookup` exit 0 at d3010195.\n- NOT MEASURED: `check:dual-build-cjs-loads`, `check:i18n`: PREREQUISITE NOT MET (exit 3), they read every package's dist; CI runs them.\n- `--ran` reconciliation: 75 derived, 73 run, 2 NOT-MEASURED, 0 UNRUN.\n- After the changeset-only commit 669b2085: `check-empty-changeset`, `check-adr-0087-registration`, `check-changeset-no-major`, `check:issue-citations`, `check:nul-bytes`, `check:doc-authoring`, `check-closing-keyword-parity` re-run, all exit 0.\n</details>\n\nRead first: `packages/plugins/plugin-approvals/src/approval-node.ts` (the release hook), `packages/plugins/plugin-approvals/src/approval-ended-run-close.ts`, then the two re-levered pins.\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-approvals exec vitest run src/engine-ended-run-closes-request-39032.integration.test.ts`; expect `Tests 5 passed (5)`.\n"

@@ -1,0 +1,36 @@
+{
+  "number": 39514,
+  "kind": "pull_request",
+  "title": "feat(app-shell): a shared list view's structure is edited through design mode",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xl",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T06:17:03Z",
+  "updated_at": "2026-12-04T08:04:47Z",
+  "closed_at": "2026-12-04T08:04:45Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T08:04:45Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39514",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DJPZJdVxMBrVNMrGc7QSDRP)_\n\nFixes #39377\nClaim: 7398448411\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员在列表页：开着共享视图时，设计模式外只剩「重置」和「保存为我的视图」，视图设置只读；进入设计模式后，改列、分组、默认筛选排序会进顶栏暂存，点「保存」才发布。\n- 属于设计模式专题（第 7 张，共 9 张）：把共享视图结构修改并入设计模式，避免列表上一点就改了所有人的视图。\n- 出错时管理员会发现在模式外改不了共享视图，或模式内保存失败时该项留在暂存里并写明原因；个人视图不受影响，整个改动可直接撤回。\n- 无。\n\n## What changes\n\nA shared list view's STRUCTURE is the design mode's, per the maintainer's ruling on the epic (supersedes #36737 item 2):\n\n- **Outside the mode**, a shared view's list draft offers 「Reset」 and 「Save as my view」 only (the options menu's Save is not wired), and its view settings open read-only with a line that says the view is changed in the design mode.\n- **Inside the mode**, 「Update view」 → 「Apply to this view」 stages the list (columns and their order, grouping, the default filter and sort) under `designModeItemKey('view', OBJECT.KEY)`, and each edit in the view settings is staged the same way. The panel draws no Save of its own. The bar's 「Save」 saves and publishes the view (`saveAndPublishRuntimeMetadata`); 「Cancel」 drops it unwritten. The list draws what is staged.\n- **Refused at selection** (`useDesignModeRefusal`): a view whose package is read-only, and a view with a pending draft. A pending draft found at 「Save」 time fails the item with the same sentence and keeps it staged. A draft is never published on its saver's behalf (ruling record 7058616478 stands; the confirm dialog it guarded is replaced by the bar's Save).\n- **Never staged**: column widths, the row height, an ad-hoc filter or sort, collapse state. They stay the reader's own.\n- **Unchanged**: the reader's own views save at once, in or out of the mode. Creating, deleting, renaming, pinning, setting the default, Restore factory and sharing stay immediate. A built-in view's settings panel keeps its pre-#39377 behaviour.\n\nNew code lives in `objectViewViewSharing.ts` (`sharedViewItemKey`, `useSharedViewStaging`). `ObjectView.tsx` is over 1,000 lines, so it only gains the wiring.\n\n## Tests\n\n- New `ObjectView.sharedViewDesignMode-39377.test.tsx` covers the card's three acceptance statements: outside the mode no door updates a shared view; inside the mode an ad-hoc filter leaves the bar's Save off while a columns change (panel or 「Update view」) lights it and Save publishes; a personal view saves at once with the mode on or off. Plus the pending-draft refusal at selection.\n- Converted the suites that pinned the live save: `sharedViewSave-35955`, `viewWriteRefusal-11583`, `userListState-12418`, `readOnlyPackageViewSaves-35974`, `emptyColumnsNoProjection-10694`. Their shared-view cases now run under the mode.\n\n## Acceptance notes\n\n- Reading choice: inside the mode, toolbar column changes are NOT staged on their own. They stage through 「Update view」 → 「Apply to this view」, which stages the whole list as the view's defaults and resets the list draft. A panel edit stages immediately.\n- `handleViewConfigSave` is no longer reached for a shared view. It is still reached for a built-in view's panel, as before.\n- Restore factory still rewrites a shared view's structure for everyone immediately. It was left out of the card's boundary; filed #39490.\n- The old keys `saveToViewConfirm*`, `savedForEveryone` and `draft.pendingDraft` are now unread. They are kept because the fence allows new keys only; filed #39522.\n- The PM hypothesis placed designMode.tsx's view-actions doc at ~66-69. It was at 89-92, and only that paragraph changed.\n\n## Verification\n\n<details><summary>vitest, type-check, i18n</summary>\n\nDev report on #39377: comment 7399948696 (vitest, type-check, i18n gates on the dev's head). On the final head `c5cc4a934b` (after the merge of main), the zone ran `pnpm exec vitest run packages/app-shell/src/views/ObjectView.sharedViewDesignMode-39377.test.tsx packages/app-shell/src/layout/__tests__/designMode-39369.test.tsx packages/i18n` from `ui/`: 112 files passed, 1890 tests passed, 13 skipped. CI on the final head: 45 success, 15 expected skip, 0 failure.\n\n</details>\n\n**Read first:** `ObjectView.tsx` (the `shownViewDraft` block and the panel wiring: the risky hunk is `viewConfigPanelReadOnly`), `ViewConfigPanel.tsx` (staged seed and `handlePatch`), `objectViewViewSharing.ts` (`useSharedViewStaging`).\n\n**Two-minute check:** turn on design mode in an app, open a shared list view, hide a column, then 「Update view ▾」 → 「Apply to this view」. Expected: the bar's 「Save」 lights, and pressing it publishes the view. With the mode off, the same menu offers only 「Save as my view」.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cypQd6ZDPDmXL5MaWR\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cypQd6ZDPDmXL5MaWR -->"
+}

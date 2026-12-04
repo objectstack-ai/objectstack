@@ -1,0 +1,31 @@
+{
+  "number": 39512,
+  "kind": "issue",
+  "title": "pm-dispatch: a PR sent back for changes keeps pm:awaiting-merge, so the maintainer's inbox lists PRs that are not ready",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:skills",
+    "pm:queue",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-04T06:15:50Z",
+  "updated_at": "2026-12-04T07:14:31Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39512",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CY7zGwfU72j8D7ANvS\n\n## Problem\n\n`pm:awaiting-merge` is the maintainer's \"ready for you to approve and merge\" inbox. The skill says the label leaves only 「随获批或撤回判决离开」 (on approval or a withdrawal ruling). It says nothing about a PR that is **sent back for changes**, so when a labelled PR is dequeued for a self-caused red, fails a check, or gets a must/should-fix, the label stays on and the maintainer cannot tell which PRs in the inbox are actually ready.\n\nObserved on #39400: labelled at 2026-12-03T21:08Z; the merge queue removed it at 23:46Z, 00:28Z and 2026-12-04T05:59Z (a test creates records without a package after #38174 landed), and through each removal the label stayed on (or was re-added), so the maintainer re-queued a PR that still needed a fix.\n\nMaintainer, project thread, 2026-12-04T06:11:38Z, verbatim: 「技能是不是有问题，退回修改的时候应该撤掉维护者合并标签，否则我搞不清楚啊」\n\n## Change (skill text)\n\n- `.claude/skills/pm-dispatch/SKILL.md` §路径分叉: the label leaves on approval, a withdrawal ruling, **or a bounce-back** (退回); a non-exception head move is a bounce-back.\n- `.claude/skills/pm-dispatch/references/landing-operations.md`: a bounce-back (conflict or self-caused red, L2 FAIL or must/should-fix, the maintainer asking for changes) takes `pm:awaiting-merge` off in the same stroke as the disarm; fix within one round; re-add only after the fix passes re-review at the new head. A flake re-queue or a kick for a missing approval keeps the label.\n\n## Out of scope (tooling, a separate decision)\n\nA patrol row could flag a PR that carries `pm:awaiting-merge` while its head has moved past the last hand-off, or whose newest merge-queue removal followed a red queue build with no re-hand-off. Not built here."
+}

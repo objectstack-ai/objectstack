@@ -14,18 +14,20 @@
     "area:data",
     "domain:ui",
     "enhancement",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-03T22:46:38Z",
-  "updated_at": "2026-12-03T23:20:02Z",
+  "updated_at": "2026-12-04T08:03:39Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39413",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFrom a new-company walkthrough (zh-CN, origin/main f32b7d6d8f). The admin of a Studio-built repair app (object 报修单) wants \"estimated cost by urgency\".\n\n## 1. The report source picker cannot reach the app's own object\n\nStudio → 设备报修 → 报表 → 新建 opens the report editor. **数据来源** lists only datasets: nine unrelated English platform and showcase datasets (Task Metrics, Session Metrics, Package Installation Metrics, Audit Log Metrics, …). It does not list 报修单. Nothing says a dataset must be created first, or links to creating one.\n\nExpected: either offer the app's objects directly (creating the dataset behind the scenes), or show an empty state that explains datasets and opens \"new dataset on <object>\". The list should be scoped to, or at least lead with, the current package.\n\n## 2. Free-text first option in the dataset pickers\n\nIn the dataset editor, the base-object and field comboboxes put **「使用\"<typed text>\"」** (`fields.preferenceOption.useTyped`, `ui/packages/fields/src/widgets/RegistryRefField.tsx:746`) first and highlighted. A real match such as 紧急程度 `jinji_chengdu` comes second.\n\nTyping 紧急 and pressing Enter therefore sets the dimension field to the non-existent `紧急`. The member name is also auto-filled with `紧急`, which is not a valid name, and it does not change after the real field is picked. The preview then shows only \"Dataset query failed: 400 Bad Request — Invalid dataset definition.\" in English, without saying which member is wrong.\n\nExpected: an exact or prefix match ranks first, and the free-text option is last, or absent where only declared fields are valid. The auto-filled member name follows the picked field's API name. The preview error names the offending member.\n\n## 3. Members have no display label, so reports show API names\n\nThe dataset editor's dimension and measure cards have 名称 (API name), 字段 and 类型/聚合方式, but no label. In the report editor and the saved report:\n\n- the 指标 dropdown shows `count` / `yu_gu_feiyong`;\n- 分组 shows `jinji_chengdu`;\n- the table header shows `jinji_chengdu`, and the measure column is headed 求和.\n\nAn end user reads all of it. The member should default its label to the field label (预估费用, 紧急程度) and let the author override it.\n\n## 4. Save toast: a wall of English lint\n\nSaving the dataset shows 「已发布 — 编辑检查提出了 3 条建议」 followed by three long English `[dataset-member-no-vocabulary]` paragraphs (`packages/lint/src/rule-explanations/security-posture.ts:42`). They ask for `synonyms` and a `description` on each member. I did not find where on the form these are entered. A Studio author needs a short localized hint that points at the field, or the inputs shown on the member card.\n\n## 5. The new report is not reachable from the app\n\nAfter saving, the report lives at `/apps/<app>/report/<name>`, but the app's navigation still lists only 报修单. Nothing offers \"add to the app menu\", so a business user cannot find it. A prompt after the first save, or a default 报表 entry, would fix that.\n\n## 6. Chart details\n\n- Two measures with different scales (count 2–5 and a sum around 11,200) share one y-axis, so the count bars are invisible.\n- The top y-axis tick label is clipped on the left (\"JS$1.2万\" instead of \"US$1.2万\").\n\n## What worked\n\nLive preview while editing, API names derived from the label, and row-level security honoured in analytics. A member who owns 3 orders sees only those; a user without read on the object gets PERMISSION_DENIED."

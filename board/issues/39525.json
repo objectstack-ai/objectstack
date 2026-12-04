@@ -1,0 +1,36 @@
+{
+  "number": 39525,
+  "kind": "pull_request",
+  "title": "deps: lift the dompurify override target to ^3.5.0",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "dependencies",
+    "size/xs",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T06:54:28Z",
+  "updated_at": "2026-12-04T07:47:01Z",
+  "closed_at": "2026-12-04T07:46:59Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T07:46:59Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39525",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao8cPyHwJj9nyfYCdWTpPVtb)_\nFixes #39488\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:影响文档站、控制台的代码编辑器、以及 Markdown/图表渲染所用的净化库版本,界面与行为都不变。\n- 为什么做:每日依赖扫描因这个净化库出现两条新漏洞公告而变红,把它升到已修复版本。\n- 出错会怎样:只动依赖锁定,可整体撤回,最坏是文档站构建或上述控制台渲染出问题。\n- 要你做什么:无。\n\n## What changes\n\n- `pnpm-workspace.yaml`: the `'dompurify@<4.0.0'` override target moves `^3.4.17` to `^3.5.0`; selector unchanged at the 4.0.0 boundary. The comment block gains a dated entry naming GHSA-hrxw-jjj6-2g2j (7.6, fixed 3.5.0) and GHSA-qm7q-q8h9-jg8q (6.1, fixed 3.4.18), read from the scheduled scan's table.\n- `pnpm-lock.yaml`: dompurify 3.4.17 to 3.5.1 (one package entry, one snapshot entry, the mermaid edge and the monaco-editor edge); nothing else moved.\n\n## Tests\n\n- `node scripts/check-override-consistency.mjs`: exit 0, 65 declarations resolve to their override targets.\n- `node scripts/check-osv-exemptions.mjs`: exit 0, zero exemptions.\n- `node scripts/check-nul-bytes.mjs`: exit 0.\n\n## Acceptance notes\n\n- NOT MEASURED: the OSV scan itself. No scanner binary here and api.osv.dev is refused by the session proxy (HTTP 403). The scanner's verdict on this lockfile comes from `Validate Package Dependencies` on this PR (lockfile changed, so the base-relative scan runs) and then main's scheduled scan after merge.\n- Reach: dompurify is transitive. It reaches the docs site and the console through `mermaid@^11.17.2` (`ui/packages/plugin-markdown`, `ui/packages/plugin-chatbot`; the lockfile resolves mermaid 11.17.2, whose `^3.3.3` admits 3.5.x, so that edge is a dedupe) and through `monaco-editor@^0.55.1` (`ui/packages/plugin-editor`).\n- monaco-editor@0.55.1 pins dompurify exactly `3.2.7`, so for monaco the override was already forcing a version outside its declared range on main (3.2.7 to 3.4.17); this PR moves that forced version on to 3.5.1.\n- NOT MEASURED: the editor path under dompurify 3.5.1. `ui/packages/plugin-editor` has three test files (`index.test.ts`, `MonacoImpl.chunkFailure.test.tsx`, `bundledMonaco.noCdn.test.tsx`); none exercises monaco's sanitising path, and the Test UI shards were still running at head 822cc49c61 when this body was written. Their result is the only editor-side evidence.\n- No changeset: root workspace config and lockfile only, nothing in any package's `files[]`; `skip-changeset` is set.\n\n## Verification\n\nTwo-minute check: `git grep -n 'dompurify@3\\.' pnpm-lock.yaml` shows only 3.5.1.\n\n<!-- signed: repo:objectstack@os-tesla · os-tesla · session_01L9qibxRrrjrsQAWAcsbV46 -->\n"
+}

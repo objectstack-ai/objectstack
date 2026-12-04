@@ -1,0 +1,32 @@
+{
+  "number": 39561,
+  "kind": "pull_request",
+  "title": "i18n: remove the shared-view draft keys left unused by #39377",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T08:15:53Z",
+  "updated_at": "2026-12-04T08:16:56Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39561",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DJPZJdVxMBrVNMrGc7QSDRP)_\n\nFixes #39522\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:列表里「保存到共享视图」的确认文案早已无人使用,现在从语言包里清走。\n- 属于控制台界面文案清理,承接上一个把共享视图改动挪到设计模式的工作。\n- 若有遗漏的读取点,界面会显示键名;已全仓核对没有读取点,可以直接撤回。\n- 无需你做任何事。\n\n## What changes\n\nRemoves five locale keys under `console.objectView.draft` from all eleven `@object-ui/i18n` packs (zh-Hant regenerated with `gen:zh-hant`): `saveToViewConfirmTitle`, `saveToViewConfirm`, `saveToViewConfirmButton`, `savedForEveryone`, `pendingDraft`. The design-mode move left them unread. Changeset added.\n\n## Tests\n\n- `pnpm exec vitest run packages/i18n` from `ui/`: 110 files passed, 1874 tests passed, 13 skipped.\n- `pnpm check:i18n-keys` (ui): exit 0.\n\n## Acceptance notes\n\n- Re-measured on main: `git grep` for the five keys and for `objectView.draft` / dynamic `draft.` construction finds no reader outside the locale packs, changesets and changelogs; the other `pendingDraft` keys in the packs sit at different paths and are untouched.\n- NOT MEASURED locally: `check:i18n` / walk-parity need the CLI build; left to CI.\n\n## Verification\n\nOpen the console list view with unsaved changes: the bar shows Reset / Update view as before, no raw key text appears.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cypQd6ZDPDmXL5MaWR\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cypQd6ZDPDmXL5MaWR -->"
+}

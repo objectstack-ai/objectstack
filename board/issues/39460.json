@@ -2,8 +2,8 @@
   "number": 39460,
   "kind": "issue",
   "title": "Setup copy, server half: stale permission-set name hint, untranslated Approval Approver object label, English approval step descriptions in zh-CN (items 2, 4, 7 of #39407)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,21 @@
   "labels": [
     "area:ux",
     "enhancement",
-    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": null,
   "created_at": "2026-12-04T01:14:57Z",
-  "updated_at": "2026-12-04T01:16:46Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T06:33:16Z",
+  "closed_at": "2026-12-04T06:30:53Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39460",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1cnRvyiAqrarmDhZV\n\nCarries items 2, 4 and the spec half of item 7 of #39407; #39407 keeps items 3, 5, 6 and the ui half of 7 (PR #39455), and item 1 waits on a maintainer choice.\n\n## Items (located by the #39407 dev, report comment 7397451915, origin/main)\n\n2. **Permission-set name hint is stale.** The help text under the API name says a Chinese display name needs the API name typed by hand; the name is in fact derived (pinyin) as soon as the label is typed. Source: `packages/spec/src/security/permission.metadata-form.ts` (the `name` field's helpText) and its zh-CN entry in the `packages/platform-objects` metadata-forms bundle.\n4. **Audit log shows \"Approval Approver\" in zh-CN.** `packages/plugins/plugin-approvals/scripts/i18n-extract.config.ts` does not list `sys_approval_approver` (nor `sys_approval_token`), so no translation bundle carries their labels.\n7. **Approval step inspector jargon (spec half).** Descriptions in `packages/spec/src/automation/approval.zod.ts` that surface as help text show `current.*`, `$root`, `$parent` with no plain-language explanation.\n\n## Expected\n\nEach item fixed (hint matches behaviour; both objects translated; help text in plain words, with the expression names kept only as examples), with the generated bundles regenerated through their own gates."

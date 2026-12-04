@@ -1,0 +1,36 @@
+{
+  "number": 39509,
+  "kind": "pull_request",
+  "title": "i18n: remove the eleven design-mode locale keys no code reads",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T06:13:03Z",
+  "updated_at": "2026-12-04T07:39:46Z",
+  "closed_at": "2026-12-04T07:39:44Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T07:39:44Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39509",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DJPZJdVxMBrVNMrGc7QSDRP)_\n\nFixes #39497\nClaim: 7402047058\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户无感:设计模式里已不再读取的一批界面文案被清理掉了。\n- 属于设计模式改造(把对象的页头按钮、记录页签、字段分组一起暂存保存)的收尾。\n- 这些文案已无任何代码使用,出错的可能性极低,可直接撤回。\n- 无。\n\n## What changes\nRemoves eleven `designMode.pins.*` / `designMode.recordTabs.*` language-pack keys no code reads, from all eleven packs (zh-Hant regenerated with `gen:zh-hant`), plus a patch changeset for `@object-ui/i18n` naming them.\n\nRemoved: `designMode.pins.{notListed,pendingDraft,pairNotWritable}`; `designMode.recordTabs.{entry,leaveUnsaved,saveFailed,notListed,pendingDraft,notWritable,adjustFieldGroups,pairNotWritable}`.\n\n## Acceptance notes\n- The card named eight keys (L1 said nine); re-measuring found eleven. `recordTabs.entry`, `leaveUnsaved` and `saveFailed` are also read by nothing (`git grep` over all of `ui/`, tests and apps included, no dynamic `designMode.${...}` construction). They were the tab editor's own entry/leave/save strings, replaced by the one change. Removed as proven unused; trivial to restore if the maintainer wants the card's literal eight.\n- Every other `pins.*` / `recordTabs.*` key has a live call site and is kept.\n\n## Tests\n- `pnpm exec vitest run packages/i18n/` (from `ui/`): 110 files passed, 1874 passed, 13 skipped.\n- `check:i18n-keys`, `check:i18n-drift`, `check:i18n-dead-keys` exit 0; `git grep` of the eleven keys in `ui/` outside CHANGELOGs finds none.\n\n## Verification\n`cd ui && git grep -nE \"designMode\\.(pins|recordTabs)\\.(notListed|pendingDraft|pairNotWritable|entry|leaveUnsaved|saveFailed|notWritable|adjustFieldGroups)\" -- . ':!**/CHANGELOG.md'` prints nothing.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cypQd6ZDPDmXL5MaWR\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cypQd6ZDPDmXL5MaWR -->"
+}

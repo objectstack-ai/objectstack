@@ -1,0 +1,33 @@
+{
+  "number": 39542,
+  "kind": "pull_request",
+  "title": "fix(platform-objects): Setup teams open from the list, Create Team asks only the name, members tab first",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T07:28:51Z",
+  "updated_at": "2026-12-04T08:05:57Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39542",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D6q8dUDEiRaQSo6oAsacVv3)_\n\nFixes #39420 (items 1, 3 and 4 of the card; item 2, the `?form=new` URL, needs a console file outside the claimed surface and is split to #39555).\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:组织管理员在 Setup 的团队列表里点团队名称即可打开团队;新建团队弹窗只问名称;团队详情页默认先看到团队成员。\n- 为什么做:属于 Setup 身份与组织管理的可用性修复,让管理员能找到并维护团队成员,共享规则与队列依赖这些成员。\n- 出错会怎样:只影响团队列表的列顺序、新建弹窗字段和详情页标签顺序,不碰数据;回滚本 PR 即可恢复原样。\n- 要你做什么:无。\n\n## What changes\n\n`packages/platform-objects/src/identity/sys-team.object.ts`, by declaration only:\n\n1. **The name opens the team.** objectui's grid auto-links the FIRST shown column to the record (`objectGridGenerateColumns.tsx`, `isPrimaryField = colIndex === 0`). `by_org`, the first and so default view, led with `organization_id`, so the name was plain text. Working Setup lists (`sys_organization`, `sys_business_unit`) lead with `name`. `by_org` now leads with `name`; its grouping still shows the organization.\n2. **Create Team asks only for the name.** The `organizationId` param is dropped: better-auth's `create-team` defaults to the caller's active organization when it is omitted, the only organization an admin creates a team in from Setup. An action-param `defaultValue` is a literal (spec: no token resolution), so \"default it to the current org\" has no declarative spelling; omitting the param is the \"or hide it\" arm of the card. The AI description says the team lands in the active organization.\n3. **Team Members is the first tab.** On the wide record page the details are pinned and the remaining tabs open on their first (`recordPageColumns.ts`). With no `relatedLists`, Invitations came first. `relatedLists: ['sys_team_member', 'sys_invitation']` puts members first; the list names every relationship into `sys_team` that derives a tab (`sys_session.active_team_id` is `relatedList: false`), so declaring it hides nothing.\n\nNot in this PR: **`?form=new`** (card item 2). No better-auth-managed object routes `?form=new` to its create action today: the overlay in `ui/packages/app-shell/src/console/AppContent.tsx` (`recordFormParam` / `recordFormShown`) opens the generic `ObjectForm` for any object, and `plugin-form/src/closedAffordanceNotice.tsx` draws the read-only banner when generic create is closed. Action `mode: 'create'` is \"pure metadata; no runtime branching\" in the spec, so no declaration on `sys_team` changes it. Filed #39555.\n\n## Tests\n\nNew `packages/platform-objects/src/identity/sys-team-setup-list.test.ts` (7 cases): every grid leads with `name`; `create_team` collects only `name` and its AI description names no `organizationId`; `relatedLists` starts with `sys_team_member` and equals the set of children a relationship into `sys_team` derives.\n\n<details><summary>Readings at 1e9960fdd8</summary>\n\n- `vitest run` on the new file + `sys-team-derived-related-lists`, `sys-team-add-member-action`, `platform-objects.test.ts`: 4 files, 180 tests passed.\n- `pnpm --filter @objectstack/platform-objects typecheck` then full `vitest run`: typecheck clean; 134/136 files passed, the 2 others (`managed-api-method-affordance-sweep`, `platform-admin-affordance-standing`) failed on `Cannot find package '@objectstack/platform-objects/system'` (unbuilt own dist); after `pnpm --filter @objectstack/platform-objects build` both passed (12 tests).\n- Ablation: `git restore --source=` the base for `sys-team.object.ts` (on disk: `relatedLists:` 0, `organizationId` param 1, `by_org` leading with `organization_id` 1), new test: 5 failed / 2 passed; restored from `HEAD`, blob hash equal to HEAD, `git diff HEAD` empty. (A first attempt was a no-op because the base sha did not resolve; it was discarded and redone.)\n\n</details>\n\n## Acceptance notes\n\n- Double-clicking a team name still offers inline edit and answers \"no permission to edit this field\": the generic write is closed for a better-auth table (`apiMethods: ['get', 'list']`). Not filed; observation only.\n- An AI or API caller can no longer pass `organizationId` to `create_team`; a multi-organization owner creates a team in another organization by switching to it first.\n\n## Verification\n\nRead first: `sys-team.object.ts` (the `relatedLists` line and the `by_org` columns), then the new test.\n\nTwo minutes: `pnpm --filter @objectstack/platform-objects exec vitest run src/identity/sys-team-setup-list.test.ts` — expect 7 passed. In the console: Setup, Teams, the team name is a link; Create Team asks only for the name; a team opens on Team Members.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4d1cnRvyiAqrarmDhZV)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4d1cnRvyiAqrarmDhZV\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1cnRvyiAqrarmDhZV -->\n"
+}

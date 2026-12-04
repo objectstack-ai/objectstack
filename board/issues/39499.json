@@ -1,0 +1,37 @@
+{
+  "number": 39499,
+  "kind": "pull_request",
+  "title": "fix(plugin-sharing): re-grant sharing-rule shares when a record is restored from the recycle bin",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T04:47:11Z",
+  "updated_at": "2026-12-04T05:49:52Z",
+  "closed_at": "2026-12-04T05:49:50Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T05:49:50Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39499",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DJ7npdJXwxZoLMseExo4xN7)_\n\nFixes #39436\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:从回收站恢复一条记录后,共享规则授予的访问权限在恢复完成时就已回来,规则的接收人无需等别人编辑记录即可看到它。\n- 为什么做:属于数据访问正确性(记录级共享),修复「恢复后的记录对规则接收人不可见」的问题。\n- 出错会怎样:最坏情况是恢复后的记录仍缺共享授权(与修复前相同),或恢复时多一次规则评估;恢复本身不会因此失败,可直接撤回本改动。\n- 要你做什么:无。\n\n## What changes\n\nA recycle-bin restore writes its rows back through the driver and runs no hook (ADR-0148 D2), and the `data.record.restored` events it publishes reach only a composed `realtime` service. The delete had already removed the record's rule shares (`record-share-cascade.ts`), so a restored record came back with no rule grants until someone edited it.\n\n- `rule-hooks.ts`: new `bindRuleRestoreRecompute`, one engine middleware registered once per engine. It passes every operation except `restore` straight through. After a `restore` has answered, it runs each restored row on a rule-bound object through the same `evaluateAllForRecord` an insert runs, under the system context. The object set is the one `bindRuleHooks` last bound, kept live per engine and cleared by `unbindAllRuleHooks`, so a rule rebind needs no new middleware. A restore that refuses or fails re-evaluates nothing. A restore that landed with a stale roll-up (`ERR_SUMMARY_RECOMPUTE`, rows written) re-evaluates and rethrows. A failed evaluation logs a warning and never fails the restore, the same as the hooks.\n- `sharing-plugin.ts`: calls it next to the rule-hook bind at `kernel:ready`.\n- The pattern is the one `service-knowledge`'s record sync uses for restores (`knowledge-record-hooks.ts`, restore middleware). `packages/objectql` is not touched.\n\nManual shares are out of scope: they are not re-created by a restore.\n\n## Tests\n\n`src/rule-restore-recompute-39436.test.ts`: real stack (`ObjectKernel` + `ObjectQLPlugin` over better-sqlite3 + `SysRecycleBin` + `SharingServicePlugin`, isolated posture). A user-recipient rule on a private object; create → delete → restore. Then read `sys_record_share` and read as the recipient straight after `restore()` returns.\n\n- Matching record: the insert grants (control), the delete clears, and the restore re-grants. The recipient can read the record.\n- Control: a non-matching record gets no grant before or after, and the recipient reads nothing.\n\n<details><summary>Red at origin/main (ad9ba5812), green on the fix</summary>\n\nRed, test-only commit 5788402c5:\n\n```\n× re-grants the rule share of a restored record that still matches the rule, with no edit\nAssertionError: expected [] to deeply equal [ ObjectContaining{…} ]\n ❯ src/rule-restore-recompute-39436.test.ts:165:19   (the post-restore assertion; the insert control above it passed)\nTests  1 failed | 1 passed (2)\n```\n\nGreen, daac5a719:\n\n```\npnpm --filter @objectstack/plugin-sharing exec vitest run --maxWorkers=2 src/rule-restore-recompute-39436.test.ts\nTests  2 passed (2)\npnpm --filter @objectstack/plugin-sharing test\nTest Files  83 passed (83)   Tests  1798 passed | 11 skipped (1809)\npnpm --filter @objectstack/plugin-sharing typecheck   → exit 0 (check:test-typecheck: OK)\n```\n</details>\n\n## Acceptance notes\n\n- The share lands synchronously: the middleware wraps the `restore` operation in `executeWithMiddleware` and is awaited before `ObjectQL.restore` returns. Delivery does not depend on the `data.record.restored` event, which is published only to a composed `realtime` service.\n- The evaluation reads under the system context outside the restore's own unit, as the `afterInsert` hook's evaluation does. A restore issued inside a caller's still-open transaction has the same visibility the insert path has today. This PR does not change that.\n- Manual shares deleted with the record are not restored (as the card says, a separate question).\n\n## Verification\n\nRead first, by risk:\n1. `rule-hooks.ts`, `bindRuleRestoreRecompute`: the middleware and the per-engine bound-object set.\n2. `rule-hooks.ts`, `bindRuleHooks` / `unbindAllRuleHooks`: the two lines that keep that set live.\n3. `sharing-plugin.ts`: the single call site.\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-sharing exec vitest run src/rule-restore-recompute-39436.test.ts`. Expected: 2 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cxRh6Sbfo2Xm49JPx6\n"
+}

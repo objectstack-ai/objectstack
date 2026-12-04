@@ -1,0 +1,32 @@
+{
+  "number": 39544,
+  "kind": "pull_request",
+  "title": "test(plugin-hono-server): pin /me/apps against /meta/app and the launcher for a disabled package",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/m",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T07:33:36Z",
+  "updated_at": "2026-12-04T08:03:50Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39544",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DJ7npdJXwxZoLMseExo4xN7)_\nFixes #33648\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:这次只加一项测试,接口行为不变;停用某个包之后,\"我能打开哪些应用\"接口已经不再列出该包的应用,与元数据接口和控制台启动器一致。\n- 替 HotCRM 的停用包场景收口:当时在旧版本上看到的不一致,在当前主干上已不复现,缺的只是一项钉住三者一致的测试。\n- 出错的话只是测试变红,不影响任何用户;随时可以直接撤回。\n- 无。\n\n## What changes\n\nThe card's premise does not reproduce on `origin/main` (5f55f9622). Measured on a booted showcase (scratch dogfood run, not committed): install a package declaring one app, give a member a permission set with `tabPermissions: { APP: 'visible' }`, disable the package, then read the three surfaces.\n\n| state | `/me/apps` (member) | `/me/apps` (admin) | `/meta/app` | `/meta/app/NAME` |\n|:---|:---|:---|:---|:---|\n| enabled | listed | listed | listed | 200 |\n| disabled (served-list path) | omitted | omitted | omitted | 404 |\n| disabled (protocol list read throws, registry fallback) | omitted | omitted | (500, broken on purpose) | 404 |\n| re-enabled | listed | listed | listed | 200 |\n\nThe metadata service's own `list('app')` held no packaged app, so the additive merge in the handler re-adds nothing. Since the card was measured (18.4.0), `/me/apps` has moved to reading the protocol's served list (`servedAppsOf`, ADR-0146 D8 item 2); both it and the registry's `getAllApps()` leave a disabled package's items out.\n\nSo this PR adds the pin that acceptance item 3 asks for, and nothing else: `current-user-endpoints-disabled-package-apps.test.ts` holds `/me/apps`, `/meta/app`, `/meta/app/NAME` and the launcher rule (`useLauncherApps`: the `/meta/app` list narrowed to the names `/me/apps` lists) equal on one deployment state. The pin covers enable, disable and re-enable, on both the served-list path and the registry fallback, for a member whose set says `visible`.\n\n## Tests\n\n<details><summary>New pin, green on the branch head</summary>\n\n`pnpm --filter @objectstack/plugin-hono-server exec vitest run --maxWorkers=2 src/current-user-endpoints-disabled-package-apps.test.ts` → `Tests 2 passed (2)`.\n\n</details>\n\n<details><summary>Mutation check: the pin goes red</summary>\n\nTemporarily made the handler also merge `registry.listItems('app', undefined, { includeDisabledPackages: true })`, a source that keeps a disabled package's app. Both cases failed (`Tests 2 failed (2)`, the disabled-state `toEqual`). The file was then restored byte-identical (`git hash-object` = `HEAD:` blob `399920a5c`).\n\n</details>\n\n<details><summary>Typecheck</summary>\n\n`pnpm --filter @objectstack/plugin-hono-server typecheck` → exit 0, and `check:test-typecheck: OK` (the test layer compiles under `tsconfig.test.json`).\n\n</details>\n\n<details><summary>Derived gate families at fd69da8a6</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` derived 54 families from this diff. 53 exited 0. `pnpm check:dual-build-cjs-loads` exited 3 with `PREREQUISITE NOT MET` (no `dist/` for studio, client-react, scenarios and service-segmenter, none of them in this diff), so it is NOT MEASURED locally and CI owns it. The `--ran` reconciliation reports 54 accounted, 53 run, 1 NOT-MEASURED. `overlap-check`: `VERDICT clean exit 0`, 0 open PR heads share the file.\n\n</details>\n\n## Acceptance notes\n\n- The card's disable could not be reproduced through `PATCH /packages/:id/disable` on an install-local package. That door answers 422 `WRITABLE_PACKAGE_REQUIRED` for a package the deployment ships, by design. The measurement disabled the package through the registry's `disablePackage`, which is the state the door writes for a package you own.\n- No changeset: the diff is one test file, and `plugin-hono-server` ships `dist` only.\n\n## Verification\n\nRead first: the new test file. The riskiest part is the `registryOf` fake, which must match how `SchemaRegistry.listItems` filters disabled packages (`registry-package-addressing.ts`).\n\nTwo-minute check: run the vitest command above. Expect `2 passed`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cxRh6Sbfo2Xm49JPx6\n"
+}

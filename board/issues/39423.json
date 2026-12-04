@@ -14,18 +14,20 @@
     "area:workflow",
     "domain:ui",
     "enhancement",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-03T23:03:19Z",
-  "updated_at": "2026-12-03T23:27:41Z",
+  "updated_at": "2026-12-04T07:51:15Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39423",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nSetup → 集成与开发 → Webhooks → 新建, as a new company admin who wants each new 报修单 pushed to their ERP (zh-CN, origin/main f32b7d6d8f).\n\n## 1. A required raw-JSON 定义\n\nThe form has proper inputs for name, label, object, triggers (创建/更新/删除/批量…), target URL and method. It also has **定义 \\*** (required), a textarea whose help reads 「序列化的 Webhook JSON（参见 @objectstack/spec/automation/webhook）——超时及所编写信封的其余配置…」.\n\n- Leaving it empty: 「定义不能为空」.\n- Typing `{}` saves fine, and the webhook works.\n\nSo the field blocks a first-time admin and buys nothing in the common case. Make it optional (defaulting to `{}`), or replace it with the few settings it carries (timeout, retries, payload shape) as normal inputs under 高级.\n\n## 2. Developer vocabulary in admin help text\n\nThe help texts say `snake_case`, `bulk_update / bulk_delete`, `sys_secret`, `X-Objectstack-Signature`, `@objectstack/spec/automation/webhook`. Rewrite them in admin terms, and keep the technical names in docs.\n\n## 3. No way to try it\n\nThere is no 「发送测试」 on the form or the record. The only way to see whether the ERP endpoint accepts the payload is to create a real record.\n\n## 4. Deliveries are hard to read\n\nWith the target unreachable (`http://127.0.0.1:9/…`), Setup → HTTP 投递 lists the delivery as 来源 `webhook`, 标签 `data.record.created`, 状态 `pending`, 尝试次数 3, HTTP 状态码 —.\n\n- Status and event are raw values. Show them as 等待重试 / 记录创建.\n- The error (`fetch failed`) is stored on the row but not shown in the list.\n- The webhook's own record page shows no recent deliveries, so the admin has to know to look in a different menu.\n\n## Expected\n\n1. 定义 optional, or replaced by normal fields.\n2. Admin-language help.\n3. A test send.\n4. Delivery status and event as labels, the last error visible in the list, and a recent-deliveries related list on the webhook record."

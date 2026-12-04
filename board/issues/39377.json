@@ -2,8 +2,8 @@
   "number": 39377,
   "kind": "issue",
   "title": "design mode 7/9: shared list-view structure is edited through design mode; outside it, only reset and save-as-mine remain",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:ux",
     "domain:ui",
     "enhancement",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-03T15:15:14Z",
-  "updated_at": "2026-12-04T01:59:18Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T08:05:35Z",
+  "closed_at": "2026-12-04T08:04:48Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39377",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nPart of epic #39368 (rulings and invariants there).\n\nDepends on child 0. Supersedes **#36737 item 2** (amended 2026-11-23 15:12Z). Maintainer, 2026-12-03: 「共享视图的结构修改我觉得并入设计模式？」, approved with the epic's recommendations.\n\n## Today\n\n- `ui/packages/app-shell/src/views/ViewConfigPanel.tsx` plus `ListDraftActions` in `views/ObjectView.tsx` (around 994-1010) let an admin with metadata authoring (`views/objectViewViewSharing.ts:47-48`) update a shared view at any time.\n- Design mode explicitly leaves view actions live (`layout/designMode.tsx:66-69`).\n- A casual sort can rewrite everyone's list (#36737's measurement).\n\n## Boundary\n\n- **Structure (through the mode):** view type, the set and order of columns, group field, kanban lane field, card fields, and the shared view's default filter and sort.\n- **Personal state (never staged):** column widths, ad-hoc filter and sort, collapse state.\n- **Outside the mode** on a shared view: only 「重置」 and 「保存为我的视图」.\n- **Inside the mode:** 「更新视图」 becomes a staged change, committed by the bar.\n- Creating, deleting and sharing a view stay immediate this round (staging a creation brings back child 0's ordering problem).\n\n## Acceptance\n\n- Outside the mode there is no way to update a shared view's structure (test).\n- Inside the mode, an ad-hoc filter does not light the bar's Save; changing columns does.\n- Personal views behave as before."

@@ -22,11 +22,11 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-11-30T04:37:20Z",
-  "updated_at": "2026-12-03T15:31:52Z",
+  "updated_at": "2026-12-04T04:57:13Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 4,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38689",
   "body": "repo:objectstack#3 · os-steve · session_01ADHkmSAjFEZHRpRq3WCj6z\n\nFiled as a `finding` by seat `repo:objectstack#3` from the #38668 dev report (comment 7268878229, out of scope). Not triaged; not claimed. Blocked-by: #38684\n\n**Class:** b (a shipped instruction that fails when followed) · **Grade:** p2 · **Reach:** every session that runs `pnpm check:pm-dispatch-gates` in a capped container and reads its header or its refusal.\n\n## What\n\nPR #38684 (card #38668) rules out any background run of a gate past the foreground limit: a dev session's classifier refuses the detached form, and the new os-dev.md line records `NOT-MEASURED` instead, reading `check:pm-dispatch-gates` fast mode at 404 s in the foreground. Three places on main still prescribe the refused form:\n\n- `scripts/pm/check-dispatch-gates.mjs` header (≈:20–25): \"Detach it and poll the log instead: `nohup pnpm check:pm-dispatch-gates > /tmp/pm-dispatch-gates.log 2>&1 &`\".\n- `scripts/pm/check-dispatch-gates.mjs` ≈:455–459, the prerequisite refusal's printed remedy: the same `nohup … &` line.\n- `scripts/pm/dispatch-gates.mjs` header (≈:40–44): the same line.\n\n## Ask\n\nAfter #38684 lands, the three texts say what os-dev.md says: run in the foreground (the fast mode fits), else record NOT-MEASURED and leave it to CI. No behaviour change beyond the printed remedy; pin the refusal's text in the existing self-test if one reads it.\n\n## Likely lane\n\n`domain:skills` (`scripts/pm/**`, fleet tooling, Tier H by the governed-merge reader).\n\n## Re-check\n\n`grep -n \"nohup\" scripts/pm/check-dispatch-gates.mjs scripts/pm/dispatch-gates.mjs`"

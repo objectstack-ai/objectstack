@@ -1,0 +1,34 @@
+{
+  "number": 39485,
+  "kind": "issue",
+  "title": "Approver without object read cannot open the live record or attachments under review",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "domain:server",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T02:40:31Z",
+  "updated_at": "2026-12-04T07:52:40Z",
+  "closed_at": "2026-12-04T07:51:34Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39485",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxiJF5PkqquFk98Bh7\n\n## Problem\nSplit from the #39406 ruling (option E, analysis https://github.com/objectstack-ai/objectstack/issues/39406#issuecomment-7398609383). E lets an approver see the submitted snapshot. An approver whose permission sets do not grant read on the object still cannot open the live record or its attachments from the approval request. The #26180 ruling and PR #26397 point in different directions on whether that approver should.\n\n## Choice\nWhether an approver gains read on the record (and its attachments) under review for the life of the request, or stays limited to the served snapshot. The four-axis analysis is owed on this card.\n\nArea: workflow"
+}

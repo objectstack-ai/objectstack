@@ -2,7 +2,7 @@
   "number": 39463,
   "kind": "pull_request",
   "title": "fix(console): the add-view card says why a view type is greyed out, and the app preview names nav kinds in the designer language",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -21,10 +21,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-04T01:17:18Z",
-  "updated_at": "2026-12-04T02:04:47Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-04T02:27:10Z",
+  "closed_at": "2026-12-04T02:27:08Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T02:27:08Z",
   "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/39463",

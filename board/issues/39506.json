@@ -1,0 +1,32 @@
+{
+  "number": 39506,
+  "kind": "issue",
+  "title": "record-context：引用在被截断的正文上按全文核对，服务开放 verifyCitations（ADR-0160 D9 修订）",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "os-bob",
+    "id": 353326562,
+    "type": "User"
+  },
+  "labels": [
+    "area:ai",
+    "pm:dispatched",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-bob"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T06:00:24Z",
+  "updated_at": "2026-12-04T06:01:50Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39506",
+  "body": "属于专题 objectstack-ai/objectstack#39505。\n\n**做什么**\n- `verify-citations.ts`：引用没带 `anchor`、这次返回的正文被截断（目录或 `truncated`）时，用同一个 door 读这条记录，把正文字段全文加入比对；html / richtext 另加一份去掉标签的。\n- `RecordContextService` 增加 `verifyCitations(citations, door)`，供 cloud 的工具调用。\n- 修订 ADR-0160 D9：写入专题里已定的 ①；同步修改文件头说明和钉住旧规则的测试。\n\n**验收**\n- 长正文没带 anchor：原文在全文里，核对通过；不在，核对不过。\n- 被隐藏的正文不会被读取。\n"
+}

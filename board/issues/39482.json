@@ -14,18 +14,20 @@
     "area:data",
     "bug",
     "domain:server",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": null,
   "created_at": "2026-12-04T02:16:59Z",
-  "updated_at": "2026-12-04T02:16:59Z",
+  "updated_at": "2026-12-04T07:51:37Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39482",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxiJF5PkqquFk98Bh7\n\n## Problem\nFollow-up from PR #39454 (#39415), contract review https://github.com/objectstack-ai/objectstack/pull/39454#issuecomment-7398747505, S1.\n\n`assertReferencesResolve` (packages/objectql/src/engine-referential-integrity.ts) skips every `readonly` field on the ground that the readonly strip already removed a caller's value. The platform tenant column (`TENANT_SCOPE_FIELD_DEF`, `readonly: true`) is not stripped on a create of a `sys_` object (`staticReadonlyInsertSubject` returns nothing there), so a non-system caller's supplied `organization_id` is stored as sent with no reference probe. Where the write wall does not judge the column (the `single` posture, or a caller the wall lets cross), a row can be stored under an organization id that matches no organization. `sys_queue` behaves this way today, and `sys_assignment_rule` joins it with #39454. Read from code, not measured.\n\n## Ask\nDecide the platform-wide rule for a supplied tenant column on create: probe it as a reference (refuse a non-existent or unreadable organization), or strip it like other readonly fields; pin it for `sys_queue` and `sys_assignment_rule`.\n\nArea: data\nFile surface: packages/objectql/src/engine-referential-integrity.ts"

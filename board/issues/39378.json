@@ -2,8 +2,8 @@
   "number": 39378,
   "kind": "issue",
   "title": "design mode 8/9: custom app pages link out to their Studio editor from design mode (no runtime canvas this round)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,21 @@
     "area:ux",
     "domain:ui",
     "enhancement",
-    "pm:blocked",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-03T15:15:18Z",
-  "updated_at": "2026-12-03T16:23:59Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T07:43:20Z",
+  "closed_at": "2026-12-04T07:42:26Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39378",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nPart of epic #39368 (rulings and invariants there).\n\nDepends on child 0 only for the selection model. Epic decision 5: #36890 decision 3 stands (custom pages stay in Studio).\n\n## Today\n\n- In design mode, selecting a custom page (e.g. showcase 「我的工作」) shows it read-only.\n- Outside the mode, `views/PageView.tsx` (around 397-399, 548) offers 「Edit in App Studio」 behind `useStudioDesignGate`.\n\n## Change\n\nWhen a custom page is selected in design mode, show a clear \"design this page in Studio\" affordance in the mode's inspector area. It opens the page's Studio item with a return address, and asks first if anything is staged. No runtime `PageBlockCanvas` this round. Revisit after children 2–7 land.\n\n## Acceptance\n\n- Selecting a page in design mode shows the affordance. It is absent for users who fail the Studio design gate.\n- With staged changes, it asks before leaving."
