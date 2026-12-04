@@ -13,11 +13,25 @@
  *
  * It is the membership at node entry, never re-read: the same open-time answer
  * the slate itself is. A request opened before the snapshot carried it serves
- * no map, never a re-derived guess.
+ * no map, never a re-derived guess. The map is keyed by the slot's address,
+ * which for an expanded slot is the person's id: a person who holds two slots
+ * (named outright and also a member of the queue) reads the queue on both.
+ *
+ * A queue is addressed by (package, name) (ADR-0150 D3): two packages may each
+ * ship a queue of the same name, and the step reads the name from its flow's
+ * package. The reference keeps the bare name the step wrote, so the open write
+ * also records the label of the queue the queue service resolved for the
+ * step, and every read serves it as `pending_approver_origin_labels`. A reader
+ * never has to pick a queue by the bare name.
  */
+
+import type { IOwnershipQueueService } from '@objectstack/spec/contracts';
 
 /** The node-config snapshot key the open write records origins under. */
 export const APPROVER_ORIGINS_SNAPSHOT_KEY = '__approverOrigins';
+
+/** The node-config snapshot key the open write records queue origin labels under. */
+export const APPROVER_ORIGIN_LABELS_SNAPSHOT_KEY = '__approverOriginLabels';
 
 /**
  * The approver types whose slots are labelled with their origin: the two that
@@ -26,6 +40,83 @@ export const APPROVER_ORIGINS_SNAPSHOT_KEY = '__approverOrigins';
  * D6; a position catalog item by name).
  */
 const ORIGIN_APPROVER_TYPES: ReadonlySet<string> = new Set(['queue', 'position']);
+
+/** The reference an origin is recorded under: the approver's canonical type and its value. */
+export function approverOriginRef(type: string, value: unknown): string {
+  return `${type}:${String(value)}`;
+}
+
+/**
+ * The label of the queue `name` resolves to for the step, through the queue
+ * service's own resolver (`resolveQueue`) with the step's package
+ * (`callerPackageId`) and directory organization — the resolution its members
+ * came from. `undefined` when the service has no resolver, the name resolves
+ * nowhere, or the read fails: no label is better than another queue's.
+ */
+export async function resolveQueueOriginLabel(
+  source: unknown,
+  name: string,
+  organizationId: string | null,
+  callerPackageId: string | null,
+): Promise<string | undefined> {
+  const service = source as Partial<Pick<IOwnershipQueueService, 'resolveQueue'>> | null | undefined;
+  if (!service || typeof service.resolveQueue !== 'function') return undefined;
+  try {
+    const queue = await service.resolveQueue(name, organizationId, callerPackageId ? { callerPackageId } : undefined);
+    const label = typeof queue?.label === 'string' ? queue.label.trim() : '';
+    return label || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Record the label one origin reference resolved to. An unknown label records
+ * nothing; two different labels for one reference (two specs naming one bare
+ * name that resolved to different queues) record `null`, which is served as no
+ * label: ambiguity is reported as absence, never guessed.
+ */
+export function recordOriginLabel(
+  labels: Record<string, string | null> | undefined,
+  ref: string,
+  label: string | undefined,
+): void {
+  if (!labels || label === undefined) return;
+  if (!(ref in labels)) labels[ref] = label;
+  else if (labels[ref] !== label) labels[ref] = null;
+}
+
+/**
+ * The labels of the references `origins` names, or `undefined` when none has
+ * one: the snapshot keeps only what a served origin can read.
+ */
+export function originLabelsFor(
+  labels: Record<string, string | null>,
+  origins: Record<string, string[]> | undefined,
+): Record<string, string> | undefined {
+  if (!origins) return undefined;
+  const out: Record<string, string> = {};
+  for (const refs of Object.values(origins)) {
+    for (const ref of refs) {
+      const label = labels[ref];
+      if (typeof label === 'string' && label) out[ref] = label;
+    }
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/**
+ * `pending_approver_origin_labels` for a served request: the snapshot's label
+ * of each reference the served origins name, or `undefined` when none has one.
+ */
+export function pendingApproverOriginLabelsOf(
+  cfg: unknown,
+  origins: Record<string, string[]> | undefined,
+): Record<string, string> | undefined {
+  const stored = (cfg as Record<string, unknown> | null | undefined)?.[APPROVER_ORIGIN_LABELS_SNAPSHOT_KEY];
+  if (!origins || !stored || typeof stored !== 'object' || Array.isArray(stored)) return undefined;
+  return originLabelsFor(stored as Record<string, string | null>, origins);
+}
 
 /**
  * Record that `slot` was expanded from the approver `type`:`value`. A literal
@@ -41,7 +132,7 @@ export function recordApproverOrigin(
 ): void {
   if (!origins || !ORIGIN_APPROVER_TYPES.has(type)) return;
   if (!slot || slot.includes(':') || value == null || String(value) === '') return;
-  const ref = `${type}:${String(value)}`;
+  const ref = approverOriginRef(type, value);
   const refs = (origins[slot] ??= []);
   if (!refs.includes(ref)) refs.push(ref);
 }

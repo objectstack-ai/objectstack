@@ -186,7 +186,9 @@ import { approvalStepLabels, flowBodyReadable, openBranchAtEnd, openBranchWhy, r
 import { gapsAreAboutTheField, openingRefusalText } from './approval-opening-refusal.js';
 import { closeRequestForEndedRun, type EndedRunCloseAnswer, type EndedRunStatus } from './approval-ended-run-close.js';
 import {
-  APPROVER_ORIGINS_SNAPSHOT_KEY, approverOriginsOnSlate, pendingApproverOriginsOf, recordApproverOrigin,
+  APPROVER_ORIGIN_LABELS_SNAPSHOT_KEY, APPROVER_ORIGINS_SNAPSHOT_KEY, approverOriginRef, approverOriginsOnSlate,
+  originLabelsFor, pendingApproverOriginLabelsOf, pendingApproverOriginsOf, recordApproverOrigin, recordOriginLabel,
+  resolveQueueOriginLabel,
 } from './approver-origins.js';
 import {
   approvalMessageKey,
@@ -2259,6 +2261,7 @@ function rowFromRequest(row: any): ApprovalRequestRow {
   // [#34218] The slate as every door reads it ({@link pendingSlateOf}).
   const pending = pendingSlateAsDoorsRead(row.pending_approvers, platformAdminSlotOpened(cfg));
   const origins = pendingApproverOriginsOf(cfg, pending);
+  const originLabels = pendingApproverOriginLabelsOf(cfg, origins);
   return {
     id: String(row.id),
     organization_id: row.organization_id ?? undefined,
@@ -2304,6 +2307,7 @@ function rowFromRequest(row: any): ApprovalRequestRow {
     // The queue or position each still-pending slot was expanded from at node
     // entry (`approver-origins.ts`), off the same open-time snapshot.
     ...(origins ? { pending_approver_origins: origins } : {}),
+    ...(originLabels ? { pending_approver_origin_labels: originLabels } : {}),
     // #3447 P2: the node's author-declared decision outputs, surfaced so a
     // decision UI can render input fields for them and POST `outputs` on
     // approve/reject. Per-request (each node declares its own), which is why
@@ -3461,6 +3465,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
        * from (`approver-origins.ts`), snapshotted as the request opens.
        */
       origins?: Record<string, string[]>;
+      /** Collector: the label each queue origin resolved to for the step (`approver-origins.ts`). */
+      originLabels?: Record<string, string | null>;
       /** #3447 P2: `trigger`/`vars` roots for `expression` approvers. */
       exprCtx?: ApproverExpressionContext;
       /**
@@ -3563,6 +3569,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         if (named.has(u)) continue;
         named.add(u);
         out.push(u);
+      }
+      if (opts?.originLabels && canonicalApproverType(String(a.type)) === 'queue' && ids.some((u) => !!u && !u.includes(':'))) {
+        recordOriginLabel(opts.originLabels, approverOriginRef('queue', a.value), await resolveQueueOriginLabel(
+          this.queueSource(), String(a.value), (await this.directoryOrgFor(a, organizationId)) ?? null, opts.callerPackageId ?? null,
+        ));
       }
     }
     return out.filter(Boolean);
@@ -7397,6 +7408,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // The queue / position each expanded slot came from, kept for the slots
     // the request opens on (`approver-origins.ts`).
     const origins: Record<string, string[]> = {};
+    const originLabels: Record<string, string | null> = {};
     // #3447: resolve approvers against the record's LIVE state at node entry, not
     // the trigger snapshot carried in `input.record`. This is the whole fix — an
     // earlier step may have written the field this node routes on.
@@ -7467,7 +7479,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // slate with the node's declared fallback approvers.
     let approvers = withoutSubmitter(await this.expandApprovers(
       { approvers: input.config.approvers }, liveRecord, requestOrg, {
-        now: nowDate.getTime(), substitutions, groups, origins,
+        now: nowDate.getTime(), substitutions, groups, origins, originLabels,
         exprCtx,
         resolvedFrom,
         callerPackageId,
@@ -7530,7 +7542,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           const fallbackResolvedFrom: Record<string, unknown> = {};
           const fallbackApprovers = withoutSubmitter(await this.expandApprovers(
             { approvers: declared }, liveRecord, requestOrg, {
-              now: nowDate.getTime(), substitutions, groups, origins,
+              now: nowDate.getTime(), substitutions, groups, origins, originLabels,
               exprCtx,
               resolvedFrom: fallbackResolvedFrom,
               callerPackageId,
@@ -7695,8 +7707,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }
     // Every behavior: the origin of each slot the request opens on, for display.
     delete configSnapshot[APPROVER_ORIGINS_SNAPSHOT_KEY];
+    delete configSnapshot[APPROVER_ORIGIN_LABELS_SNAPSHOT_KEY];
     const slotOrigins = approverOriginsOnSlate(origins, approvers);
     if (slotOrigins) configSnapshot[APPROVER_ORIGINS_SNAPSHOT_KEY] = slotOrigins;
+    const slotOriginLabels = originLabelsFor(originLabels, slotOrigins);
+    if (slotOriginLabels) configSnapshot[APPROVER_ORIGIN_LABELS_SNAPSHOT_KEY] = slotOriginLabels;
     // #3447 P2: snapshot what the dynamic approver sources resolved FROM (the
     // live routing-field value / the expression's intermediate values) so the
     // audit trail answers "why these people" — the resolution INPUT, pairing
