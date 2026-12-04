@@ -2128,11 +2128,11 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       label: {
         label: "Rótulo",
-        helpText: "The name people see for this app in the App Switcher and the sidebar"
+        helpText: "O nome que as pessoas veem para este app no seletor de apps e na barra lateral"
       },
       description: {
         label: "Descrição",
-        helpText: "One sentence on what this app is for"
+        helpText: "Uma frase sobre para que serve este app"
       },
       icon: {
         label: "Ícone",
@@ -2140,7 +2140,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       active: {
         label: "Ativo",
-        helpText: "Turn off to take this app out of the App Switcher and stop the shell from opening it. The app is kept, not deleted."
+        helpText: "Desative para tirar este app do seletor de apps e impedir que o shell o abra. O app é mantido, não excluído."
       },
       isDefault: {
         label: "É padrão",

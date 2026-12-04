@@ -2128,11 +2128,11 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       label: {
         label: "레이블",
-        helpText: "The name people see for this app in the App Switcher and the sidebar"
+        helpText: "앱 전환기와 사이드바에 표시되는 이 앱의 이름"
       },
       description: {
         label: "설명",
-        helpText: "One sentence on what this app is for"
+        helpText: "이 앱의 용도를 한 문장으로"
       },
       icon: {
         label: "아이콘",
@@ -2140,7 +2140,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       active: {
         label: "활성",
-        helpText: "Turn off to take this app out of the App Switcher and stop the shell from opening it. The app is kept, not deleted."
+        helpText: "끄면 이 앱이 앱 전환기에서 빠지고 셸에서도 열리지 않습니다. 앱은 삭제되지 않고 유지됩니다."
       },
       isDefault: {
         label: "기본값 여부",

@@ -2128,11 +2128,11 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       label: {
         label: "Метка",
-        helpText: "The name people see for this app in the App Switcher and the sidebar"
+        helpText: "Название этого приложения, которое пользователи видят в переключателе приложений и на боковой панели"
       },
       description: {
         label: "Описание",
-        helpText: "One sentence on what this app is for"
+        helpText: "Одно предложение о том, для чего это приложение"
       },
       icon: {
         label: "Значок",
@@ -2140,7 +2140,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       active: {
         label: "Активно",
-        helpText: "Turn off to take this app out of the App Switcher and stop the shell from opening it. The app is kept, not deleted."
+        helpText: "Выключите, чтобы убрать это приложение из переключателя приложений и запретить оболочке открывать его. Приложение сохраняется, а не удаляется."
       },
       isDefault: {
         label: "По умолчанию",

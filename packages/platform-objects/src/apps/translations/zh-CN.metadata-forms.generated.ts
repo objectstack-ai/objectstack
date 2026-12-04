@@ -2128,11 +2128,11 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       label: {
         label: "显示名称",
-        helpText: "The name people see for this app in the App Switcher and the sidebar"
+        helpText: "用户在应用切换器和侧边栏中看到的应用名称"
       },
       description: {
         label: "描述",
-        helpText: "One sentence on what this app is for"
+        helpText: "用一句话说明此应用的用途"
       },
       icon: {
         label: "图标",
@@ -2140,7 +2140,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       active: {
         label: "启用",
-        helpText: "Turn off to take this app out of the App Switcher and stop the shell from opening it. The app is kept, not deleted."
+        helpText: "关闭后，该应用会从应用切换器中移除，外壳也不再打开它。应用仍保留，不会被删除。"
       },
       isDefault: {
         label: "默认",

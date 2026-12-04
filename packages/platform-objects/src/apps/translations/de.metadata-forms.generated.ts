@@ -2128,11 +2128,11 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       label: {
         label: "Bezeichnung",
-        helpText: "The name people see for this app in the App Switcher and the sidebar"
+        helpText: "Der Name, den Benutzer für diese App im App-Umschalter und in der Seitenleiste sehen"
       },
       description: {
         label: "Beschreibung",
-        helpText: "One sentence on what this app is for"
+        helpText: "Ein Satz dazu, wofür diese App da ist"
       },
       icon: {
         label: "Symbol",
@@ -2140,7 +2140,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       active: {
         label: "Aktiv",
-        helpText: "Turn off to take this app out of the App Switcher and stop the shell from opening it. The app is kept, not deleted."
+        helpText: "Ausschalten, um diese App aus dem App-Umschalter zu nehmen und zu verhindern, dass die Shell sie öffnet. Die App bleibt erhalten und wird nicht gelöscht."
       },
       isDefault: {
         label: "Ist Standard",

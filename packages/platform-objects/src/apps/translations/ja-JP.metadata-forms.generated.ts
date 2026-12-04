@@ -2128,11 +2128,11 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       label: {
         label: "表示名",
-        helpText: "The name people see for this app in the App Switcher and the sidebar"
+        helpText: "アプリスイッチャーとサイドバーに表示されるこのアプリの名前"
       },
       description: {
         label: "説明",
-        helpText: "One sentence on what this app is for"
+        helpText: "このアプリの用途を一文で"
       },
       icon: {
         label: "アイコン",
@@ -2140,7 +2140,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       active: {
         label: "有効",
-        helpText: "Turn off to take this app out of the App Switcher and stop the shell from opening it. The app is kept, not deleted."
+        helpText: "オフにすると、このアプリはアプリスイッチャーから外れ、シェルでも開けなくなります。アプリは削除されず残ります。"
       },
       isDefault: {
         label: "既定",

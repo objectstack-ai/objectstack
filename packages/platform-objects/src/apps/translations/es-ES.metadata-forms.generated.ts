@@ -2128,11 +2128,11 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       label: {
         label: "Etiqueta",
-        helpText: "The name people see for this app in the App Switcher and the sidebar"
+        helpText: "El nombre que ven los usuarios para esta aplicación en el conmutador de aplicaciones y en la barra lateral"
       },
       description: {
         label: "Descripción",
-        helpText: "One sentence on what this app is for"
+        helpText: "Una frase sobre para qué sirve esta aplicación"
       },
       icon: {
         label: "Icono",
@@ -2140,7 +2140,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       active: {
         label: "Activo",
-        helpText: "Turn off to take this app out of the App Switcher and stop the shell from opening it. The app is kept, not deleted."
+        helpText: "Desactívala para sacar esta aplicación del conmutador de aplicaciones e impedir que el shell la abra. La aplicación se conserva, no se elimina."
       },
       isDefault: {
         label: "Predeterminado",

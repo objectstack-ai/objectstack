@@ -2128,11 +2128,11 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       label: {
         label: "التسمية",
-        helpText: "The name people see for this app in the App Switcher and the sidebar"
+        helpText: "الاسم الذي يراه المستخدمون لهذا التطبيق في مبدّل التطبيقات والشريط الجانبي"
       },
       description: {
         label: "الوصف",
-        helpText: "One sentence on what this app is for"
+        helpText: "جملة واحدة عن الغرض من هذا التطبيق"
       },
       icon: {
         label: "الأيقونة",
@@ -2140,7 +2140,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       active: {
         label: "نشط",
-        helpText: "Turn off to take this app out of the App Switcher and stop the shell from opening it. The app is kept, not deleted."
+        helpText: "أوقفه لإخراج هذا التطبيق من مبدّل التطبيقات ومنع الواجهة من فتحه. يبقى التطبيق محفوظًا ولا يُحذف."
       },
       isDefault: {
         label: "افتراضي",
