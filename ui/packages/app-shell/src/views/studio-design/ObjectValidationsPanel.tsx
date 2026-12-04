@@ -88,9 +88,10 @@
  * base's paired `.custom` package, `pairValidations.ts`) and the package's
  * own rules as `packageRules`. The package's rules are listed first, marked as
  * the package's, and open read-only, whatever `disabled` says. A new rule, a
- * derived name or a typed one never takes a name a package rule holds: the
- * registry merges an extension's rules by name, so that name would replace the
- * package's rule (or, with `active: false`, turn it off), which is not offered.
+ * derived name or a typed one never takes a name a package rule holds, and a
+ * name the panel derives ends in `__c` (objectstack#39661): the extension door
+ * refuses a customer rule under a package rule's name or without the suffix,
+ * and the registry never lets one replace or switch off a package rule.
  */
 
 import React from 'react';
@@ -119,6 +120,7 @@ import { ScriptValidationSchema, type ScriptValidationParsed } from '@objectstac
 import { VALIDATION_PRESETS, type PresetPlan, type ValidationPreset } from './validationPresets.js';
 import { romanizeHan, useWhenRomanizerLands } from '../metadata-admin/romanizeHan.js';
 import { StudioEmptyState, StudioEmptyStateAction } from './StudioEmptyState.js';
+import { customerRuleSuffix } from './pairValidations.js';
 
 /**
  * objectui#11781 — the look a disabled control takes: the pair the
@@ -358,11 +360,11 @@ function readRules(input: unknown): ValidationRuleDraft[] {
   return input.filter((r): r is ValidationRuleDraft => !!r && typeof r === 'object');
 }
 
-function nextRuleName(existing: string[]): string {
+function nextRuleName(existing: string[], suffix = ''): string {
   let i = existing.length + 1;
-  let name = `validation_${i}`;
+  let name = `validation_${i}${suffix}`;
   const taken = new Set(existing);
-  while (taken.has(name)) name = `validation_${++i}`;
+  while (taken.has(name)) name = `validation_${++i}${suffix}`;
   return name;
 }
 
@@ -378,11 +380,11 @@ const DERIVED_RULE_NAME_MAX = 48;
  * romanisation, or a Chinese message typed before the dictionary landed,
  * keeps the minted name here.
  */
-function ruleNameFromMessage(message: string, taken: ReadonlySet<string>): string | null {
+function ruleNameFromMessage(message: string, taken: ReadonlySet<string>, suffix = ''): string | null {
   const base = toFieldNameOrEmpty(romanizeHan(message)).slice(0, DERIVED_RULE_NAME_MAX).replace(/_+$/, '');
   if (!base) return null;
-  let name = base;
-  for (let i = 2; taken.has(name); i++) name = `${base}_${i}`;
+  let name = `${base}${suffix}`;
+  for (let i = 2; taken.has(name); i++) name = `${base}_${i}${suffix}`;
   return name;
 }
 
@@ -996,6 +998,8 @@ export function ObjectValidationsPanel({
   // objectstack#39471 — the package's rules, read-only, and the names they hold.
   const locked = React.useMemo(() => readRules(packageRules), [packageRules]);
   const lockedNames = React.useMemo(() => new Set(locked.map((r) => r.name ?? '')), [locked]);
+  // objectstack#39661 — on an installed object every derived name ends in `__c`.
+  const suffix = customerRuleSuffix(packageRules !== undefined);
   const [nameTaken, setNameTaken] = React.useState<string | null>(null);
   const listed = React.useMemo(() => [...locked, ...rules, ...unsaved], [locked, rules, unsaved]);
   const [selected, setSelected] = React.useState<string | null>(() => focus?.name ?? null);
@@ -1147,7 +1151,7 @@ export function ObjectValidationsPanel({
   const derivedNames = React.useRef(new Set<string>());
   const patchMessage = (name: string, message: string) => {
     const next = derivedNames.current.has(name)
-      ? ruleNameFromMessage(message, new Set(listed.map((r) => r.name ?? '').filter((n) => n !== name)))
+      ? ruleNameFromMessage(message, new Set(listed.map((r) => r.name ?? '').filter((n) => n !== name)), suffix)
       : null;
     if (!next || next === name) {
       patchRule(name, { message });
@@ -1180,7 +1184,7 @@ export function ObjectValidationsPanel({
   };
 
   const addRule = (type: RuleType) => {
-    placeNewRule(newRule(type, nextRuleName(listed.map((r) => r.name ?? '')), firstField));
+    placeNewRule(newRule(type, nextRuleName(listed.map((r) => r.name ?? ''), suffix), firstField));
   };
 
   /**
@@ -1191,7 +1195,7 @@ export function ObjectValidationsPanel({
   const addPreset = (preset: ValidationPreset, plan: Extract<PresetPlan, { ready: true }>) => {
     const taken = listed.map((r) => r.name ?? '');
     const rule: ValidationRuleDraft = {
-      ...newRule(preset.type, ruleNameFromMessage(plan.message, new Set(taken)) ?? nextRuleName(taken), firstField),
+      ...newRule(preset.type, ruleNameFromMessage(plan.message, new Set(taken), suffix) ?? nextRuleName(taken, suffix), firstField),
       message: plan.message,
     };
     if (plan.fields) rule.fields = plan.fields;
@@ -1221,7 +1225,7 @@ export function ObjectValidationsPanel({
   useWhenRomanizerLands(() => {
     if (disabled || !sel?.name || !sel.message || !derivedNames.current.has(sel.name)) return;
     const taken = new Set(listed.map((r) => r.name ?? '').filter((n) => n !== sel.name));
-    const next = ruleNameFromMessage(sel.message, taken);
+    const next = ruleNameFromMessage(sel.message, taken, suffix);
     if (next && next !== sel.name) patchMessage(sel.name, sel.message);
   }, sel?.message ?? '');
 

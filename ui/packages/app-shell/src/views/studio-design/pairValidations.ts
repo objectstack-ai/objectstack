@@ -31,18 +31,30 @@
  * is still served until the Save publishes). Every other served rule is the
  * package's.
  *
- * ## Why a package rule's name is refused
+ * ## Why a package rule's name is refused, and a customer rule ends in `__c`
  *
- * The registry merges extension rules BY NAME (ADR-0029 D9.2a): a rule of the
- * extension that bears a package rule's name REPLACES that rule whole, its
- * condition included, and `active: false` turns it off. Measured: the publish
- * door admits such an extension. Overriding or disabling a package rule is not
- * offered here (the card's ruling), so the panel refuses a name a package rule
- * holds (`ObjectValidationsPanel`'s `packageRules`).
+ * A customer rule never replaces or switches off a package rule (ruling
+ * objectstack#39661, B): the extension door refuses a rule bearing a package
+ * rule's name, and one whose name does not end in `__c`, and the registry
+ * leaves such a stored copy out and runs the package's rule. So the panel
+ * refuses a name a package rule holds (`ObjectValidationsPanel`'s
+ * `packageRules`), and every name it derives for a customer rule carries the
+ * suffix ({@link customerRuleSuffix}), so a package's next version can never
+ * take it.
  */
 
 import * as React from 'react';
+import { EXTENSION_FIELD_SUFFIX } from '@objectstack/spec/data';
 import type { ObjectExtensionBody } from './customizeOverride.js';
+
+/**
+ * objectstack#39661 — the suffix a derived rule name carries: on an installed
+ * object (the panel is given the package's rules) the customer suffix, the
+ * spec's one spelling of `__c`; on an object of the customer's own, none.
+ */
+export function customerRuleSuffix(installed: boolean): string {
+  return installed ? EXTENSION_FIELD_SUFFIX : '';
+}
 
 /** The `name` of each rule in `list`, in order; a member with no string name is skipped. */
 export function ruleNamesOf(list: unknown): string[] {

@@ -171,9 +171,10 @@ describe('an installed object: the package rules read-only beside the customer r
     fireEvent.click(screen.getByText('New'));
     fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
     fireEvent.click(screen.getByRole('button', { name: 'Condition — reject the save when it is true' }));
-    // `validation_2` is the package's: the new rule is named past it.
+    // `validation_2` is the package's: the new rule is named past it, with
+    // the customer suffix (objectstack#39661).
     expect(screen.getAllByText('validation_2')).toHaveLength(1);
-    expect(screen.getByText('validation_3')).toBeInTheDocument();
+    expect(screen.getByText('validation_3__c')).toBeInTheDocument();
   });
 
   it('typing a package rule’s name into a customer rule is refused, and nothing is written', () => {
