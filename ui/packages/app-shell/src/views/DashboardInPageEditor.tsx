@@ -42,9 +42,10 @@
  *
  * objectstack#39630 — a card's dataset picker offers New dataset here too
  * (ruling record 7408596103, A): the dataset is saved and published at once
- * into the package this dashboard's Save writes ({@link datasetPublishFor}),
- * then picked for the card, so the dashboard the bar's Save publishes reads a
- * published dataset. A dashboard with no package to name offers none.
+ * into the dashboard's own package ({@link datasetPublishFor}), then picked
+ * for the card, so the dashboard the bar's Save publishes reads a published
+ * dataset. A dashboard with no package of its own to write, or an installed
+ * app's (saved as an override in its customization pair), offers none.
  *
  * Out of scope here: undo, a business user's own copy, a new dashboard, chart
  * drawing and drill-down.
@@ -235,31 +236,22 @@ export function withResizedWidget(
 
 /**
  * objectstack#39630 — where a card's New dataset writes in the design mode:
- * the package the bar's Save writes this dashboard to, so the dataset and the
- * dashboard that reads it land together. The owning package when writable;
- * for an installed (read-only) base, its customization pair, asked of the
- * ensure door (which creates it on first use) only when the author presses
- * Create, as the dashboard's own Save asks it; the door's refusal is the
- * dialog's error and nothing is written. `null` where there is no package to
- * name (a dashboard bound to none, or nothing open): no entry is offered.
+ * the dashboard's own package, when the bar's Save writes the dashboard there
+ * (a writable package; a dashboard an app's customization pair owns is one),
+ * so the dataset and the dashboard that reads it land together and the card
+ * reads it as its own package's (ADR-0150 D3).
+ *
+ * `null`, so no entry is offered, where there is no such package: a dashboard
+ * bound to none, nothing open, and an installed (read-only) app's dashboard,
+ * whose Save writes an override into the app's customization pair. That
+ * override is still served, and its cards read, as the installed app's
+ * package, whose dependency closure does not reach the pair: a dataset made
+ * there would be refused to the card (409) in the editor and after the Save.
  */
-export function datasetPublishFor(
-  target: WritableDashboardEditTarget | null | undefined,
-  doors?: Pick<DashboardSaveTargetDoors, 'ensureCustomization'>,
-): DatasetPublishAuthoring | null {
-  if (!target || target.kind === 'unbound') return null;
-  if (target.kind === 'package') {
-    const packageId = target.packageId;
-    return { packageId, pickPackage: async () => packageId };
-  }
-  return {
-    // The app's objects are its base's: the pair holds only what was customized.
-    packageId: target.base,
-    pickPackage: async () => {
-      const saveTarget = await ensureDashboardSaveTarget(target, doors);
-      return saveTarget.kind === 'unbound' ? null : saveTarget.packageId;
-    },
-  };
+export function datasetPublishFor(target: WritableDashboardEditTarget | null | undefined): DatasetPublishAuthoring | null {
+  if (!target || target.kind !== 'package') return null;
+  const packageId = target.packageId;
+  return { packageId, pickPackage: async () => packageId };
 }
 
 /** The label of the panel section that edits the page filters (`globalFilters`). */
@@ -686,7 +678,7 @@ export function useDashboardInPageEdit({
   );
 
   const editTarget = editing ? current!.target : null;
-  const datasetPublish = React.useMemo(() => datasetPublishFor(editTarget, doors), [editTarget, doors]);
+  const datasetPublish = React.useMemo(() => datasetPublishFor(editTarget), [editTarget]);
 
   const enterOpening = mode?.enterOpening;
   const open = React.useCallback(

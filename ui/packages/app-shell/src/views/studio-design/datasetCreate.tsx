@@ -24,10 +24,10 @@
  * provides {@link StudioDatasetAuthoringContext} on a writable package (a
  * draft, published with the package), and the app's design mode
  * (`DashboardInPageEditor`, objectstack#39630) provides
- * {@link DatasetPublishAuthoringContext} where the dashboard has a package to
- * save in (saved and published at once, as the dashboard's own Save is). A
- * picker under neither (Setup's editors, a read-only package with no
- * customization target) has no entry.
+ * {@link DatasetPublishAuthoringContext} where the dashboard's own package is
+ * writable (saved and published at once, as the dashboard's own Save is). A
+ * picker under neither (Setup's editors, a read-only package, an installed
+ * app's dashboard in the design mode) has no entry.
  *
  * Internal to app-shell: not exported from the package root.
  */
@@ -165,15 +165,15 @@ export interface DatasetPublishTarget {
 
 /**
  * objectstack#39630 — the app's design mode's New dataset, beside a dashboard
- * widget's dataset picker: saved and published at once in the package the
- * design mode's Save writes the dashboard to ({@link DatasetPublishTarget}),
- * so the dashboard the author then saves reads a published dataset.
+ * widget's dataset picker: saved and published at once in the dashboard's own
+ * writable package ({@link DatasetPublishTarget}), so the dashboard the author
+ * then saves reads a published dataset.
  */
 export interface DatasetPublishAuthoring extends DatasetPublishTarget {
   /**
-   * The package whose objects are the dashboard's app's objects: the dialog
-   * opens on its one object, the hint reads its objects, its datasets lead
-   * the picker. For a customization target, the base it customizes.
+   * The dashboard's package: its datasets lead the picker, and its objects
+   * are the app's objects the dialog opens on and the hint reads (with its
+   * base's, when it is an app's customization pair).
    */
   packageId: string;
 }

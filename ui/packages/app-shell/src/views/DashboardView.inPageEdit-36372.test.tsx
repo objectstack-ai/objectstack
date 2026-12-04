@@ -32,7 +32,8 @@
  *     read-only with the reason, and nothing is written;
  *   - the bar's Cancel drops every change and writes nothing;
  *   - objectstack#39630: a card's New dataset publishes into the dashboard's
- *     save target and picks the dataset for the card.
+ *     own writable package and picks the dataset for the card; an installed
+ *     app's dashboard offers none.
  *
  * Studio's two dashboard panels and the add-card picker are stubbed to the
  * props this view hands them: their own behaviour is pinned beside them. The
@@ -1112,8 +1113,9 @@ describe('a dashboard published by someone else since it was opened is refused a
 /**
  * objectstack#39630 — in the design mode, a card's dataset picker offers New
  * dataset (ruling record 7408596103, A): the dataset is saved and published
- * at once into the package the bar's Save writes the dashboard to, then
- * picked for the card. Studio's REAL card panel, entry and dialog are drawn
+ * at once into the dashboard's own writable package, then picked for the
+ * card. An installed app's dashboard (saved as an override in its pair)
+ * offers none. Studio's REAL card panel, entry and dialog are drawn
  * here, over a metadata client that keeps what it is told.
  */
 describe('DashboardView in the design mode: a card\'s New dataset (objectstack#39630)', () => {
@@ -1244,7 +1246,9 @@ describe('DashboardView in the design mode: a card\'s New dataset (objectstack#3
     expect(world.datasets.some((d) => d.name === 'repair_orders' && d._packageId === 'crm')).toBe(true);
   });
 
-  it('an installed (read-only) base publishes the dataset into its customization pair, asked of the ensure door only at Create', async () => {
+  it('an installed (read-only) app\'s dashboard, saved as an override in its pair, offers no New dataset', async () => {
+    // Its cards read as the installed package, whose closure does not reach the pair: a dataset made
+    // there would be refused to the card (ADR-0150 D3), in the editor and after the Save.
     packages.listed = new Map([['crm', { id: 'crm', writable: false, manifest: { id: 'crm', version: '1.4.0' } }]]);
     gate.entry = { path: '/studio/crm', posture: 'view' };
     client.value = worldClient({
@@ -1253,23 +1257,16 @@ describe('DashboardView in the design mode: a card\'s New dataset (objectstack#3
       ),
     });
     await selectCard();
-    await screen.findByTestId('widget-new-dataset-open');
-    expect(packages.ensured).toEqual([]);
-    await createRepairOrders();
-
-    await waitFor(() => expect(writes).toEqual([
-      ['save', 'dataset', 'repair_orders', 'crm.custom'],
-      ['publish', 'dataset', 'repair_orders', 'crm.custom'],
-    ]));
-    expect(packages.ensured).toEqual(['crm']);
+    // The real card panel is drawn and its catalog read, with no entry under the picker.
+    await waitFor(() => expect(client.value.list).toHaveBeenCalledWith('dataset'));
+    expect(screen.getByText(t('engine.inspector.widget.datasetSection', 'en-US'))).toBeInTheDocument();
     await act(async () => {
-      fireEvent.click(barSave());
+      await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    // The dashboard lands beside it, in the same pair.
-    expect(writes.slice(2)).toEqual([
-      ['save', 'dashboard', 'ops_board', 'crm.custom'],
-      ['publish', 'dashboard', 'ops_board', 'crm.custom'],
-    ]);
+    expect(screen.queryByTestId('widget-new-dataset-open')).toBeNull();
+    expect(screen.queryByTestId('widget-new-dataset-hint')).toBeNull();
+    expect(packages.ensured).toEqual([]);
+    expect(writes).toEqual([]);
   });
 
   it('a refused publish leaves no dataset, shows the server\'s reason, and picks nothing', async () => {

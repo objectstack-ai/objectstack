@@ -191,43 +191,22 @@ describe('the page\'s own buffer edits', () => {
 });
 
 describe('where a card\'s New dataset publishes in the design mode (objectstack#39630)', () => {
-  const ensureDoor = (answer: { packageId: string; writable: boolean } | Error) => ({
-    ensureCustomization: vi.fn(async (_base: string) => {
-      if (answer instanceof Error) throw answer;
-      return answer;
-    }),
-  });
-
-  it('a writable owning package: the dataset is published there, and no door is asked', async () => {
-    const door = ensureDoor({ packageId: 'crm.custom', writable: true });
-    const publish = datasetPublishFor({ kind: 'package', packageId: 'crm' }, door);
+  it('a writable owning package: the dataset is published there', async () => {
+    const publish = datasetPublishFor({ kind: 'package', packageId: 'crm' });
     expect(publish?.packageId).toBe('crm');
     await expect(publish!.pickPackage()).resolves.toBe('crm');
-    expect(door.ensureCustomization).not.toHaveBeenCalled();
   });
 
-  it('an installed base: the customization pair, asked of the ensure door only when the package is picked', async () => {
-    const door = ensureDoor({ packageId: 'crm.custom', writable: true });
-    const publish = datasetPublishFor({ kind: 'customization', base: 'crm', basedOn: '3.0.0', pair: null }, door);
-    // The app's objects are the base's: they are what the dialog opens on.
-    expect(publish?.packageId).toBe('crm');
-    // Offering the entry asks nothing.
-    expect(door.ensureCustomization).not.toHaveBeenCalled();
+  it('a dashboard an app\'s customization pair owns is a writable package like any other', async () => {
+    const publish = datasetPublishFor({ kind: 'package', packageId: 'crm.custom' });
+    expect(publish?.packageId).toBe('crm.custom');
     await expect(publish!.pickPackage()).resolves.toBe('crm.custom');
-    expect(door.ensureCustomization).toHaveBeenCalledWith('crm');
   });
 
-  it('an ensure door that refuses, or answers a pair that is not writable, rejects: the dialog says why and writes nothing', async () => {
-    const walled = datasetPublishFor(
-      { kind: 'customization', base: 'crm', basedOn: '3.0.0', pair: null },
-      ensureDoor(new Error('Customizing this app is reserved to the platform operator.')),
-    );
-    await expect(walled!.pickPackage()).rejects.toThrow('reserved to the platform operator');
-    const readOnly = datasetPublishFor(
-      { kind: 'customization', base: 'crm', basedOn: '3.0.0', pair: 'crm.custom' },
-      ensureDoor({ packageId: 'crm.custom', writable: false }),
-    );
-    await expect(readOnly!.pickPackage()).rejects.toThrow("'crm.custom' is not writable");
+  it('an installed (read-only) app\'s dashboard, saved as an override in its pair: no entry, listed pair or not', () => {
+    // Its cards read as the installed package, whose closure does not reach the pair (ADR-0150 D3).
+    expect(datasetPublishFor({ kind: 'customization', base: 'crm', basedOn: '3.0.0', pair: null })).toBeNull();
+    expect(datasetPublishFor({ kind: 'customization', base: 'crm', basedOn: '3.0.0', pair: 'crm.custom' })).toBeNull();
   });
 
   it('no package to name, or nothing open: no entry', () => {
