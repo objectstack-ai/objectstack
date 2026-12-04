@@ -4,14 +4,16 @@
  * The design mode's bar (objectstack#36362): 「Design mode」 at its left
  * (objectstack#36758: the word its door in the app menu reads),
  * 「Cancel」 and 「Save」 at its right, and nothing else (no app name, no
- * explanation, no way to Studio). `ConsoleLayout` draws it in the app shell's
+ * explanation). `ConsoleLayout` draws it in the app shell's
  * top slot, across the whole window, while the mode is on (`designMode.tsx`).
  *
  * Two things join it only while they hold (objectstack#39369): while a change
  * is staged, that a reload drops it (the mode keeps nothing across one); and
  * after a save that stopped, the save's result list, every item it held with
  * its outcome (saved, not saved and why, not sent), opened under the bar from
- * a button that stays until the list is put away.
+ * a button that stays until the list is put away. And while the mode was
+ * entered from a Studio list (objectstack#39375), a × back to that list after
+ * 「Save」, which asks first while anything is staged (`DesignModeStudioReturn`).
  */
 
 import * as React from 'react';
@@ -19,6 +21,7 @@ import { CircleAlert, PencilRuler } from 'lucide-react';
 import { Button, Popover, PopoverContent, PopoverTrigger } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import type { DesignModeItemResult, DesignModeValue } from './designMode.js';
+import { DesignModeStudioReturn } from './DesignModeStudioReturn.js';
 
 export function DesignModeBar({ mode }: { mode: DesignModeValue }) {
   const { t } = useObjectTranslation();
@@ -62,6 +65,7 @@ export function DesignModeBar({ mode }: { mode: DesignModeValue }) {
         >
           {t('common.save', { defaultValue: 'Save' })}
         </Button>
+        <DesignModeStudioReturn mode={mode} />
       </div>
     </div>
   );

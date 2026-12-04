@@ -220,5 +220,8 @@ export const StarterTranslationBundle = defineTranslationBundle({
         },
       },
     },
+    permissions: {
+      biz_staff: { label: '入门示例员工', description: '查看并导出公司、联系人与知识文章。' },
+    },
   },
 });

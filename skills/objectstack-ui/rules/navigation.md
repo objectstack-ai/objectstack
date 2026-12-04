@@ -79,8 +79,8 @@ export const CrmApp = App.create({
   (key = app `name`) on a permission set takes the app off its holders' Home
   tiles, App Switcher and `app:launcher` block: `GET /api/v1/me/apps` drops it,
   `/api/v1/meta/app` still serves it and its URL still opens. Not an access
-  gate. Any other value for it on another set they hold (`visible`, `default_on`,
-  `default_off`) outranks `hidden`: the set everyone holds must carry no
+  gate. Held sets merge per app, highest wins: `hidden` < `default_off` <
+  `visible` < `default_on`, so the set everyone holds must carry no
   `tabPermissions` entry for it.
 - **Access.** App `requiredPermissions: ['crm.access']` plus `systemPermissions:
   ['crm.access']` on the holders' permission set. Nobody else is served the app
@@ -88,8 +88,9 @@ export const CrmApp = App.create({
 - **Everyone.** App `hidden: true` keeps it off the App Switcher for all, still
   routable and permission-checked; the shell surfaces it (e.g. `account`) from
   the avatar menu.
-- **No per-position default app.** An app's `isDefault: true` is global: never
-  promise a landing app per position.
+- **First app, per position.** `tabPermissions` `'default_on'` on a set the
+  position distributes: on desktop a holder with no last-used app opens it,
+  before the `isDefault: true` app. Phones ignore it.
 
 ---
 
@@ -121,20 +122,19 @@ navigation pointing at objects. Escalate only on explicit signals:
 
 Ambiguity resolves to **no page and no view** — data mode is a functional
 superset; a missing page costs polish, a superfluous page (or one-off view)
-is a permanently-maintained duplicate asset.
+is a duplicate maintained forever.
 
 > One-sentence rule: prefer the object's default view over a pinned
 > `viewName`; prefer URL `filters` over authoring a view for one-off slices;
 > prefer a named view over a page; use a page only for composition a single
 > object view cannot express. Every target appears exactly once.
 
-**The iron rule (revised):** an interface page **IS the view definition**. It
+**The iron rule:** an interface page **IS the view definition**. It
 binds an object (`interfaceConfig.source`) and carries its **own** `columns` /
-`sort` / `filterBy` directly, plus presentation policy (`userFilters`,
-`appearance.allowedVisualizations`, `userActions`). The old
-`sourceView` ("inherit from a named object view") is **deprecated** legacy: it
-is still honored at runtime as a fallback when the page defines no `columns` of
-its own.
+`sort` / `filterBy`, plus presentation policy (`userFilters`,
+`appearance.allowedVisualizations`, `userActions`).
+`sourceView` (inherit from a named object view) is **deprecated**: still
+honored as a fallback when the page defines no `columns`.
 
 <!-- os:check -->
 ```typescript

@@ -1893,6 +1893,7 @@ const ja = {
       noPackage: "このダッシュボードはここでは保存できません。このアカウントがカスタマイズできるパッケージがアプリにありません。",
       walled: "このデプロイでは、インストール済みアプリのダッシュボードをカスタマイズできるのはプラットフォーム運営者だけです。",
       noVersion: "パッケージ一覧にこのアプリのインストール済みバージョンが示されていないため、ここではダッシュボードをカスタマイズできません。",
+      notChecked: 'このダッシュボードを編集できるかどうかを確認できませんでした。',
       resizeCard: "カードのサイズを変更",
       panelTitle: "プロパティ",
     },
@@ -2864,6 +2865,15 @@ const ja = {
         saveToViewConfirmButton: "全員に保存",
         savedForEveryone: "保存しました。全員に表示されます",
         pendingDraft: "このビューには未公開の変更があります。先にビューの設定で公開するか破棄してください。",
+        // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
+        stageToView: "このビューに適用",
+      },
+      // objectstack#39377 — a shared view's structure is changed under the design mode.
+      designMode: {
+        viewItem: "ビュー: {{name}}",
+        outsideMode: "共有ビューは「{{mode}}」で変更します。アプリメニューからオンにして、このビューを変更してください。",
+        viewPendingDraft: "このビューには App Studio に未公開の変更があります。そちらで公開または破棄してから、ここで変更してください。",
+        viewNotWritable: "このビューは読み取り専用のパッケージに含まれるため、ここでは変更できません。代わりにリストを自分のビューとして保存してください。",
       },
       linkFilterRefused: 'このリンクのフィルターは適用されませんでした。ここでは絞り込めないフィールドが含まれているため、ビュー本来の内容を表示しています。',
       personalizedParts: {
@@ -3593,6 +3603,10 @@ const ja = {
   designMode: {
     title: 'デザインモード',
     leaveUnsaved: 'デザインモードを終了しますか？保存されていない変更は失われます。',
+    pageInStudio: {
+      hint: 'このカスタムページは App Studio でデザインします。',
+      open: 'このページを Studio でデザイン',
+    },
     saveFailed: '一部の変更が保存されませんでした：{{reason}}',
     editorOpen: 'デザインモードに入る前に、ダッシュボードまたはレポートの変更を保存するか破棄してください。',
     menu: {
@@ -3684,9 +3698,6 @@ const ja = {
       unpin: '{{name}} を「その他」へ移動',
       drag: '{{name}} をドラッグして並べ替え',
       full: 'ヘッダーに固定できるボタンは最大 {{cap}} 個です。先にどれかの固定を外してください。',
-      notListed: 'このオブジェクトのパッケージが一覧にないため、ヘッダーのボタンを保存できません。',
-      pendingDraft: 'このオブジェクトには App Studio に未公開の変更があります。そちらで公開または破棄してから、もう一度保存してください。',
-      pairNotWritable: 'このアプリのカスタマイズパッケージは書き込めないため、ヘッダーのボタンを保存できません。',
       unknown: '「{{name}}」はこのオブジェクトの操作ではなくなりました。固定を外してから保存してください。',
       notPlaced: '「{{name}}」はこのページに表示されなくなりました。固定を外してから保存してください。',
       stale: 'ここには表示されなくなったため、保存時に除外されます: {{names}}',
@@ -3696,13 +3707,7 @@ const ja = {
       refusedNotWritable: 'このアプリのカスタマイズパッケージに書き込めないため、ここではヘッダーボタンを変更できません。',
     },
     recordTabs: {
-      entry: 'タブを設定',
       title: 'タブを設定',
-      leaveUnsaved: '保存せずに移動しますか？タブの変更は失われます。',
-      saveFailed: 'タブは保存されませんでした：{{reason}}',
-      notListed: 'このオブジェクトのパッケージが一覧にないため、タブを保存できません。',
-      pendingDraft: 'このオブジェクトには App Studio に未公開の変更があります。そこで公開または破棄してから、もう一度保存してください。',
-      notWritable: 'このオブジェクトのパッケージは書き込めないため、ここではタブを保存できません。',
       name: 'タブ名',
       rename: '{{name}} の名前を変更',
       drag: '{{name}} を移動',
@@ -3714,8 +3719,6 @@ const ja = {
       contributed: 'このタブは別のパッケージが追加しています。配置はそちらで行います。',
       renameSourceOnly: 'タブ名はアプリのソース言語でのみ変更できます',
       builtinFixed: 'このタブはプラットフォームが最後に固有の名前で表示します。',
-      adjustFieldGroups: 'フィールドグループを調整',
-      pairNotWritable: 'このアプリのカスタマイズパッケージは書き込めないため、タブを保存できません。',
       builtinMoves: '組み込みタブは移動できますが、非表示や名前の変更はできません。',
       sourceBase: '元のパッケージ',
       sourcePackage: '{{name}} から',

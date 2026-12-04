@@ -2509,6 +2509,7 @@ const en = {
       noPackage: 'This dashboard cannot be saved here: its app has no package this account can customize.',
       walled: "On this deployment, only the platform operator can customize an installed app's dashboard.",
       noVersion: 'The package list does not say which version of this app is installed, so its dashboard cannot be customized here.',
+      notChecked: 'Could not check whether this dashboard can be edited.',
       resizeCard: 'Resize card',
       panelTitle: 'Properties',
     },
@@ -3501,6 +3502,15 @@ const en = {
         saveToViewConfirmButton: 'Save for everyone',
         savedForEveryone: 'Saved, visible to everyone',
         pendingDraft: 'This view has unpublished changes. Publish or discard them in the view settings first.',
+        // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
+        stageToView: 'Apply to this view',
+      },
+      // objectstack#39377 — a shared view's structure is changed under the design mode.
+      designMode: {
+        viewItem: 'View: {{name}}',
+        outsideMode: 'Shared views are changed in {{mode}}. Turn it on from the app menu to change this view.',
+        viewPendingDraft: 'This view has unpublished changes in App Studio. Publish or discard them there, then change it here.',
+        viewNotWritable: 'This view comes from a read-only package, so it cannot be changed here. Save the list as your own view instead.',
       },
       linkFilterRefused: 'This link’s filter was not applied. It names a field you can’t filter on here, so the list shows the view without it.',
       personalizedParts: {
@@ -4309,6 +4319,10 @@ const en = {
   designMode: {
     title: 'Design mode',
     leaveUnsaved: 'Leave Design mode? Your unsaved changes will be lost.',
+    pageInStudio: {
+      hint: 'This custom page is designed in App Studio.',
+      open: 'Design this page in Studio',
+    },
     saveFailed: 'Some changes were not saved: {{reason}}',
     editorOpen: 'Save or cancel your dashboard or report changes before entering Design mode.',
     menu: {
@@ -4400,9 +4414,6 @@ const en = {
       unpin: 'Move {{name}} to More',
       drag: 'Drag {{name}} to reorder',
       full: 'At most {{cap}} buttons are pinned to the header. Unpin one first.',
-      notListed: 'This object\'s package is not listed, so its header buttons cannot be saved.',
-      pendingDraft: 'This object has unpublished changes in App Studio. Publish or discard them there, then save again.',
-      pairNotWritable: 'This app\'s customization package cannot be written, so its header buttons cannot be saved.',
       unknown: '"{{name}}" is no longer an action of this object. Unpin it, then save again.',
       notPlaced: '"{{name}}" is no longer offered on this page. Unpin it, then save again.',
       stale: 'No longer offered here, left out when you save: {{names}}',
@@ -4412,13 +4423,7 @@ const en = {
       refusedNotWritable: 'This app\'s customization package cannot be written, so its header buttons cannot be changed here.',
     },
     recordTabs: {
-      entry: 'Configure tabs',
       title: 'Configure tabs',
-      leaveUnsaved: 'Leave without saving? Your tab changes will be lost.',
-      saveFailed: 'The tabs were not saved: {{reason}}',
-      notListed: 'This object\'s package is not listed, so its tabs cannot be saved.',
-      pendingDraft: 'This object has unpublished changes in App Studio. Publish or discard them there, then save again.',
-      notWritable: 'This object\'s package cannot be written, so its tabs cannot be saved here.',
       name: 'Tab name',
       rename: 'Rename {{name}}',
       drag: 'Move {{name}}',
@@ -4430,8 +4435,6 @@ const en = {
       contributed: 'Another package adds this tab. It is placed there.',
       renameSourceOnly: 'Tab names are changed in the app\'s source language',
       builtinFixed: 'The platform draws this tab last, under its own name.',
-      adjustFieldGroups: 'Adjust field groups',
-      pairNotWritable: 'This app\'s customization package cannot be written, so its tabs cannot be saved.',
       builtinMoves: 'A built-in tab can be moved, not hidden or renamed.',
       sourceBase: 'Original package',
       sourcePackage: 'From {{name}}',
