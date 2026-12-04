@@ -9,6 +9,8 @@
  * - A passage no linked record holds gives nothing; a record that cannot be
  *   read holds nothing.
  * - A record is read once for every answer that links it.
+ * - The rows the pack reads with the record (`related`, an attachment) are
+ *   looked in after its body; a passage one holds is cited to that row.
  */
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
@@ -30,7 +32,25 @@ const adapter = {
     return r;
   }),
   getObjectSchema: vi.fn(async () => ({ fields: { name: { type: 'text' }, content: { type: 'html' }, note: { type: 'textarea' } } })),
-  getClient: () => ({ meta: { getItems: async () => ({ items: [{ name: 'policy_document', object: 'policy', body: { field: 'content' } }] }) } }),
+  find: vi.fn(async (object: string, params: { $filter?: Record<string, unknown> }) =>
+    object === 'policy_attachment' && params.$filter?.policy === 'pol_7'
+      ? { data: [{ id: 'att_3', title: 'Table 3', body_md: '11、禁止利用起重机吊具运送或起升人员。' }] }
+      : { data: [] },
+  ),
+  getClient: () => ({
+    meta: {
+      getItems: async () => ({
+        items: [
+          {
+            name: 'policy_document',
+            object: 'policy',
+            body: { field: 'content' },
+            related: [{ object: 'policy_attachment', field: 'policy', fields: ['title', 'body_md'], limit: 20 }],
+          },
+        ],
+      }),
+    },
+  }),
 };
 
 vi.mock('@object-ui/react', async (importOriginal) => ({
@@ -80,6 +100,21 @@ describe('objectstack#39507 — RecordReaderApi.locateQuotes', () => {
     await api.locateQuotes([{ object: 'policy', id: 'pol_7' }], ['不得提供鱼翅、燕窝等高档菜肴']);
     await api.locateQuotes([{ object: 'policy', id: 'pol_7' }], ['等高档菜肴不得提供']);
     expect(adapter.findOne.mock.calls.filter(([, id]) => id === 'pol_7')).toHaveLength(1);
+  });
+});
+
+describe('objectstack#39507 — RecordReaderApi.locateQuotes reads the rows the pack reads with the record', () => {
+  it('a passage in an attachment is cited to the attachment; a passage in the body stays the record\'s', async () => {
+    const api = readerApi();
+    const found = await api.locateQuotes(
+      [{ object: 'policy', id: 'pol_7' }],
+      ['禁止利用起重机吊具运送或起升人员', '不得提供鱼翅、燕窝等高档菜肴'],
+    );
+    expect(found).toEqual([
+      { object: 'policy_attachment', id: 'att_3', quote: '禁止利用起重机吊具运送或起升人员' },
+      { object: 'policy', id: 'pol_7', quote: '不得提供鱼翅、燕窝等高档菜肴' },
+    ]);
+    expect(adapter.find).toHaveBeenCalledWith('policy_attachment', { $filter: { policy: 'pol_7' }, $top: 20 });
   });
 });
 

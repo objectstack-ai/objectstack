@@ -39,7 +39,7 @@ import { HtmlCellRenderer, MarkdownCellRenderer } from '@object-ui/fields';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useAdapter } from '@object-ui/react';
 import { useLocation } from 'react-router-dom';
-import { bodyReadingsOf, declaredBodyFields, locateQuote, pickBodyField, readingOf, readPacks, RecordReaderContext, type BodyType, type LocatedQuote, type ReaderPack, type RecordReaderApi, type RecordReaderTarget } from './recordReader.js';
+import { bodyReadingsOf, declaredBodyFields, relatedOfPacks, locateQuote, pickBodyField, readingOf, readPacks, RecordReaderContext, type BodyType, type LocatedQuote, type ReaderPack, type RecordReaderApi, type RecordReaderTarget } from './recordReader.js';
 
 /** The record's title, as the console names a record: its display field, else a usual name field. */
 function titleOf(schema: unknown, record: Record<string, unknown>): string {
@@ -166,6 +166,66 @@ type RecordRead =
   | { key: string; state: 'ready'; record: Record<string, unknown>; schema: unknown; packs: ReaderPack[] }
   | { key: string; state: 'failed' };
 
+/** A record's text the answers' quotes are looked up in: its body (`own`) or a row read with it. */
+interface HeldText {
+  object: string;
+  id: string;
+  own: boolean;
+  readings: string[];
+}
+
+/** At most this many rows of one related list are read for a record. */
+const RELATED_ROWS_READ = 50;
+
+/**
+ * The texts of `object`/`id`, read as the signed-in user: its body (the field
+ * its packs declare, then its long-text fields), and the rows its packs read
+ * with it (`related`), each the text of its own record.
+ */
+async function readHeldTexts(
+  adapter: {
+    findOne?: (object: string, id: string) => Promise<unknown>;
+    find?: (object: string, params: Record<string, unknown>) => Promise<unknown>;
+    getObjectSchema?: (object: string) => Promise<unknown>;
+  },
+  object: string,
+  id: string,
+): Promise<HeldText[]> {
+  const [record, schema, packs] = await Promise.all([
+    adapter.findOne!(object, id),
+    adapter.getObjectSchema ? adapter.getObjectSchema(object).catch(() => null) : Promise.resolve(null),
+    readPacks(adapter),
+  ]);
+  const held: HeldText[] = [
+    { object, id, own: true, readings: bodyReadingsOf(schema, (record ?? {}) as Record<string, unknown>, declaredBodyFields(packs, object)) },
+  ];
+  if (!adapter.find) return held;
+  const lists = await Promise.all(
+    relatedOfPacks(packs, object).map(async (rel) => {
+      try {
+        const res = (await adapter.find!(rel.object, {
+          $filter: { [rel.field]: id },
+          $top: Math.min(rel.limit ?? RELATED_ROWS_READ, RELATED_ROWS_READ),
+        })) as unknown;
+        const rows = Array.isArray(res) ? res : ((res as { data?: unknown } | null)?.data ?? []);
+        return (Array.isArray(rows) ? rows : []).flatMap((row: Record<string, unknown>) => {
+          if (row?.id == null) return [];
+          const names = rel.fields ?? Object.keys(row);
+          const readings = names
+            .map((n) => row[n])
+            .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+            .map((v) => readingOf(v.replace(/<[^>]*>/g, ' ')));
+          return readings.length > 0 ? [{ object: rel.object, id: String(row.id), own: false, readings }] : [];
+        });
+      } catch {
+        // A list the user cannot read holds nothing.
+        return [];
+      }
+    }),
+  );
+  return [...held, ...lists.flat()];
+}
+
 /**
  * The reader's host: provides {@link RecordReaderContext} to the chat below
  * it and draws the drawer.
@@ -185,6 +245,7 @@ export function RecordReaderHost({
   const { t } = useObjectTranslation();
   const adapter = useAdapter() as unknown as {
     findOne?: (object: string, id: string) => Promise<unknown>;
+    find?: (object: string, params: Record<string, unknown>) => Promise<unknown>;
     getObjectSchema?: (object: string) => Promise<unknown>;
   } | null;
   const [target, setTarget] = React.useState<(RecordReaderTarget & { openFull: () => void; seq: number }) | null>(null);
@@ -213,8 +274,10 @@ export function RecordReaderHost({
   React.useLayoutEffect(() => {
     adapterRef.current = adapter;
   }, [adapter]);
-  // The body readings of the records the answers link to, read once per adapter.
-  const bodiesRead = React.useRef(new WeakMap<object, Map<string, Promise<string[]>>>());
+  // The texts of the records the answers link to, read once per adapter: each
+  // record's body, then the rows its context packs read with it (`related`,
+  // an attachment's text), each under the record that holds it.
+  const textsRead = React.useRef(new WeakMap<object, Map<string, Promise<HeldText[]>>>());
   const api = React.useMemo<RecordReaderApi>(
     () => ({
       open(next, openFull) {
@@ -224,39 +287,33 @@ export function RecordReaderHost({
       async locateQuotes(records, quotes) {
         const current = adapterRef.current;
         if (!current?.findOne || records.length === 0 || quotes.length === 0) return [];
-        let byRecord = bodiesRead.current.get(current);
+        let byRecord = textsRead.current.get(current);
         if (!byRecord) {
           byRecord = new Map();
-          bodiesRead.current.set(current, byRecord);
+          textsRead.current.set(current, byRecord);
         }
         const cache = byRecord;
-        const bodiesOf = (object: string, id: string): Promise<string[]> => {
+        const textsOf = (object: string, id: string): Promise<HeldText[]> => {
           const key = `${object}:${id}`;
           let read = cache.get(key);
           if (!read) {
-            read = Promise.all([
-              current.findOne!(object, id),
-              current.getObjectSchema ? current.getObjectSchema(object).catch(() => null) : Promise.resolve(null),
-              readPacks(current),
-            ]).then(
-              ([record, schema, packs]) =>
-                bodyReadingsOf(schema, (record ?? {}) as Record<string, unknown>, declaredBodyFields(packs, object)),
-              () => {
-                cache.delete(key);
-                return [];
-              },
-            );
+            read = readHeldTexts(current, object, id).catch(() => {
+              cache.delete(key);
+              return [];
+            });
             cache.set(key, read);
           }
           return read;
         };
-        const bodies = await Promise.all(records.map((r) => bodiesOf(r.object, r.id)));
+        const texts = await Promise.all(records.map((r) => textsOf(r.object, r.id)));
+        // A linked record's own body first, then the rows read with it.
+        const ordered = [...texts.map((t) => t.filter((h) => h.own)), ...texts.map((t) => t.filter((h) => !h.own))].flat();
         const found: LocatedQuote[] = [];
         for (const quote of quotes) {
           const reading = readingOf(quote);
           if (!reading) continue;
-          const at = bodies.findIndex((readings) => readings.some((body) => body.includes(reading)));
-          if (at >= 0) found.push({ object: records[at].object, id: records[at].id, quote });
+          const holder = ordered.find((h) => h.readings.some((body) => body.includes(reading)));
+          if (holder) found.push({ object: holder.object, id: holder.id, quote });
         }
         return found;
       },

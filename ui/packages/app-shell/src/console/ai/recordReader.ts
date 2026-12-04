@@ -133,6 +133,28 @@ export interface ReaderPack {
   name?: string;
   object?: string;
   body?: { field?: string };
+  /** The rows the pack reads with the record (ADR-0160 D1 `related`): an attachment's text, say. */
+  related?: Array<{ object?: string; field?: string; fields?: string[]; limit?: number }>;
+}
+
+/** The related rows the packs for `objectName` read with a record of it, each spec once. */
+export function relatedOfPacks(
+  packs: readonly ReaderPack[],
+  objectName: string,
+): Array<{ object: string; field: string; fields?: string[]; limit?: number }> {
+  const out: Array<{ object: string; field: string; fields?: string[]; limit?: number }> = [];
+  const seen = new Set<string>();
+  for (const pack of packs) {
+    if (pack.object !== objectName || !Array.isArray(pack.related)) continue;
+    for (const r of pack.related) {
+      if (typeof r?.object !== 'string' || typeof r.field !== 'string') continue;
+      const key = `${r.object}.${r.field}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ object: r.object, field: r.field, ...(Array.isArray(r.fields) ? { fields: r.fields } : {}), ...(typeof r.limit === 'number' ? { limit: r.limit } : {}) });
+    }
+  }
+  return out;
 }
 
 /** The packs read so far, per console client: a sign-in as someone else or another environment gets its own read. */
