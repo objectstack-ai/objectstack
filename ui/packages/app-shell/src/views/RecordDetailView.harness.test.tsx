@@ -4241,7 +4241,6 @@ describe('RecordDetailView.closedLock-37773', () => {
  *  - the served row's title and fields are drawn when the answer grants no
  *    read on the object and the row was served;
  *  - writes stay gated: no Edit in the header for that reader;
- *  - a field the server did not serve is not drawn with a value;
  *  - CONTROLS: a reader whose answer names the object keeps today's field
  *    mirror (a field it denies stays off the page, even when served), and a
  *    record the server did not serve keeps the not-found state.
@@ -4266,7 +4265,7 @@ describe('RecordDetailView.approverServedRow-39709', () => {
       secret_note: { label: 'Secret note', type: 'text' },
     },
   };
-  /** What the server serves the approver: its masker took `secret_note` out. */
+  /** What the server serves the approver: its masker took `secret_note` out (that strip is the server's to pin). */
   const SERVED = { id: REC, name: 'Supply contract', terms: 'Net 30 days' };
 
   /** A `/me/permissions` answer naming `objects` and `fields`, as the server resolves it. */
@@ -4377,13 +4376,6 @@ describe('RecordDetailView.approverServedRow-39709', () => {
     await waitFor(() => expect(document.body.textContent).toContain('Net 30 days'));
     await settle();
     expect(headerEdit()).toBeNull();
-  });
-
-  it('draws no value for a field the server did not serve', async () => {
-    await mountRecord(APPROVER, SERVED);
-    await waitFor(() => expect(document.body.textContent).toContain('Net 30 days'));
-    await settle();
-    expect(document.body.textContent).not.toContain('Merger planned');
   });
 
   it('CONTROL: a reader whose answer names the object keeps the field mirror, even for a served field', async () => {
