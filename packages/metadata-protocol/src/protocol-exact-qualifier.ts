@@ -58,6 +58,7 @@ import {
 import { ENVIRONMENT_ADDRESS_SEGMENT, readNamespacePositionSegment } from '@objectstack/spec/kernel';
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import { disabledHoldersOnlyRefusal } from './protocol-enabled-holders.js';
+import { withEnvironmentRowAdmission } from './protocol-environment-row-beside-shippers.js';
 import { canonicalizeMetaRequestType } from './protocol-meta-type-schema.js';
 import { bundleMemberDiscriminator } from './protocol-bundle-members.js';
 import type { ProtocolHost } from './protocol-host.js';
@@ -1041,7 +1042,14 @@ export function admitEnvironmentQualifier(
         callerPackageId: null,
         candidates,
     };
-    throw new PackageScopedNameRefusedError({ ...base, message: packageScopedRefusalMessage(base) });
+    const refusal = new PackageScopedNameRefusedError({ ...base, message: packageScopedRefusalMessage(base) });
+    // [#34348, ruling 6942981052 (b)] Two or more enabled holders: the read
+    // naming no package judges `_env`, which it admits where that read serves
+    // the environment's own package-unbound row ({@link withEnvironmentRowAdmission}).
+    if (served.length >= 2 && (registry as { readsByPackage?(type: string): boolean }).readsByPackage?.(request.type) === true) {
+        throw withEnvironmentRowAdmission(refusal, DISABLED_HOLDERS_ONLY_REFUSAL);
+    }
+    throw refusal;
 }
 
 /**

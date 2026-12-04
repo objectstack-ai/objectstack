@@ -1815,3 +1815,178 @@ describe('[#32605] the bare save of a name an enabled and a disabled package hol
         });
     });
 });
+
+// ---------------------------------------------------------------------------
+// [#34348, ADR-0150 D3, ruling 6942981052 option (b) as narrowed by
+// 7187668758] The environment's own item answers first: a package-unbound
+// row of a name two or more ENABLED packages ship in code is served by every
+// read that names no package (the plain read, `/layers`, `/published`, `_env`
+// and the execution read, on the runtime dispatcher and on `RestServer`), as
+// the bare save edits it, so reads and writes agree. A disabled shipper
+// counts for nothing. Both registration orders, before and after a reboot.
+//
+// FROM (`main` 198301bd, measured before the change): every one of those
+// reads answered `409 RESOURCE_CONFLICT` naming both shippers while the bare
+// save answered 200 and edited the row. The CONTROL: with no
+// package-unbound row the bare doors still refuse naming both shippers.
+// ---------------------------------------------------------------------------
+
+describe('[#34348] a package-unbound row beside two enabled shippers is the environment\'s own item, read as the bare save edits it', () => {
+    const SHIP_A = 'com.qa.env_ship_alpha';
+    const SHIP_B = 'com.qa.env_ship_beta';
+    const SHIP_C = 'com.qa.env_ship_gamma';
+    // Two enabled shippers; the same two beside a third, disabled one; the CONTROL with no stored row.
+    const TWO = 'env_two_dash';
+    const MIXED = 'env_mixed_dash';
+    const NONE = 'env_none_dash';
+    const shipperOf = (id: string) => ({
+        id, name: id.split('.').pop(), namespace: id.split('.').pop()!.replace(/[^a-z]/g, ''), version: '1.0.0', type: 'app', objects: [],
+        dashboards: [...(id === SHIP_C ? [MIXED] : [TWO, MIXED, NONE])].map((name) => ({ name, label: `${id} code`, widgets: [] })),
+    });
+    const roots: string[] = [];
+    afterAll(() => { for (const dir of roots) rmSync(dir, { recursive: true, force: true }); });
+
+    async function bootShippers(order: readonly string[], file: string): Promise<Booted> {
+        const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
+        const root = mkdtempSync(join(tmpdir(), 'os-meta-env-row-'));
+        roots.push(root);
+        const engine = new ObjectQL();
+        engine.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: file }, useNullAsDefault: true }) as any, true);
+        await kernel.use(new MetadataPlugin({ watch: false, rootDir: root }));
+        await kernel.use(new ObjectQLPlugin({ ql: engine }));
+        const host: Plugin = {
+            name: 'qa.env-row-host',
+            dependencies: ['com.objectstack.engine.objectql'],
+            init: async (ctx: PluginContext) => {
+                for (const id of order) await ctx.getService<ManifestDoor>('manifest').register(shipperOf(id));
+            },
+        };
+        await kernel.use(host);
+        await kernel.bootstrap();
+        await engine.syncSchemas();
+        engine.registry.disablePackage(SHIP_C);
+        return { kernel, engine, root };
+    }
+
+    /** `RestServer`'s registered handler for `method path`, answered against a stub response. */
+    function restDoor(kernel: ObjectKernel) {
+        const noop = () => {};
+        const server = { get: noop, post: noop, put: noop, delete: noop, patch: noop, use: noop, listen: async () => {}, close: async () => {} };
+        const rest: any = new RestServer(server as any, kernel.getService('protocol') as any, { api: { requireAuth: false } } as any);
+        rest.registerRoutes();
+        rest.resolveExecCtx = async () => ({ ...CALLER });
+        return async (method: string, path: string, params: Record<string, string>, body?: unknown) => {
+            const route = rest.getRoutes().find((r: any) => r.method === method && r.path === `/api/v1/meta${path}`);
+            if (!route) throw new Error(`${method} /api/v1/meta${path} is not registered`);
+            const res: any = { statusCode: 200, body: undefined, headers: {} as Record<string, string> };
+            res.status = (code: number) => { res.statusCode = code; return res; };
+            res.json = (payload: any) => { res.body = payload; return res; };
+            res.send = () => res;
+            res.end = () => res;
+            res.header = (k: string, v: string) => { res.headers[k] = v; return res; };
+            res.setHeader = () => {};
+            res.write = () => true;
+            await route.handler({ method, path: `/api/v1/meta${path}`, params, headers: {}, query: {}, body }, res);
+            return { status: res.statusCode as number, body: res.body };
+        };
+    }
+
+    /** Every read naming no package: `[door, status, served label or refusal code, the package it states]`. */
+    async function bareReads(kernel: ObjectKernel, name: string) {
+        const rest = restDoor(kernel);
+        const at = { type: 'dashboard', name };
+        const answers = [
+            ['dispatcher plain', await get(kernel, `/meta/dashboard/${name}`)],
+            ['dispatcher /layers', await get(kernel, `/meta/dashboard/${name}/layers`)],
+            ['dispatcher /published', await get(kernel, `/meta/dashboard/${name}/published`)],
+            ['dispatcher _env', await get(kernel, `/meta/dashboard/_env/${name}`)],
+            ['rest plain', await rest('GET', '/:type/:name', at)],
+            ['rest /layers', await rest('GET', '/:type/:name/layers', at)],
+            ['rest /published', await rest('GET', '/:type/:name/published', at)],
+            ['rest _env', await rest('GET', '/:type/:ns/:name', { ...at, ns: '_env' })],
+        ] as const;
+        const read = answers.map(([door, answer]) => {
+            const body = unwrap(answer.body);
+            const served = door.endsWith('/layers') ? body?.effective : (body?.item ?? body);
+            return [door, answer.status, answer.status === 200 ? served?.label : codeOf(answer.body), answer.status === 200 ? body?.packageId ?? served?._packageId : undefined];
+        });
+        const executed = await (kernel.getService('protocol') as any).getMetaItemForExecution({ type: 'dashboard', name }).then(
+            (answer: any) => [200, answer?.item?.label, answer?.packageId ?? answer?.item?._packageId],
+            (error: any) => [error?.httpStatus, error?.code, undefined],
+        );
+        return [...read, ['execution read', ...executed]];
+    }
+    const servedEverywhere = (label: string) => [
+        'dispatcher plain', 'dispatcher /layers', 'dispatcher /published', 'dispatcher _env',
+        'rest plain', 'rest /layers', 'rest /published', 'rest _env', 'execution read',
+    ].map((door) => [door, 200, label, undefined]);
+    const layersOf = async (kernel: ObjectKernel, name: string) => {
+        const layers = unwrap((await get(kernel, `/meta/dashboard/${name}/layers`)).body);
+        return [layers?.code ?? null, layers?.overlay?.label, layers?.effective?.label];
+    };
+    const storedRows = async (engine: ObjectQL, name: string) => ((await engine.find('sys_metadata', { where: { type: 'dashboard', name }, context: { isSystem: true } } satisfies EngineQueryOptions)) as any[])
+        .map((row) => `${row.state}:${row.package_id ?? null}:${JSON.parse(String(row.metadata)).label}`).sort();
+
+    describe.each([
+        { regOrder: 'registered A, B, C', order: [SHIP_A, SHIP_B, SHIP_C] },
+        { regOrder: 'registered C, B, A', order: [SHIP_C, SHIP_B, SHIP_A] },
+    ])('$regOrder (C disabled)', ({ order }) => {
+        it.each([
+            { shippers: 'two enabled shippers', name: TWO },
+            { shippers: 'two enabled shippers beside a disabled one', name: MIXED },
+        ])('$shippers: every read naming no package serves the row, on both transports, before and after a reboot; the bare save edits it and every read serves the edit', async ({ name }) => {
+            const file = join(mkdtempSync(join(tmpdir(), 'os-meta-env-row-db-')), 'meta.sqlite');
+            roots.push(join(file, '..'));
+            let booted = await bootShippers(order, file);
+            try {
+                await booted.engine.insert('sys_metadata', {
+                    type: 'dashboard', name, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge', state: 'active', version: 1,
+                    metadata: JSON.stringify({ name, label: 'environment row', widgets: [] }),
+                }, { context: { isSystem: true } } as any);
+                expect(await bareReads(booted.kernel, name)).toEqual(servedEverywhere('environment row'));
+                // No package's artifact is the environment item's code layer: the row is its overlay and effective layer.
+                expect(await layersOf(booted.kernel, name)).toEqual([null, 'environment row', 'environment row']);
+            } finally {
+                await booted.kernel.shutdown();
+            }
+            booted = await bootShippers(order, file);
+            try {
+                expect(await bareReads(booted.kernel, name)).toEqual(servedEverywhere('environment row'));
+                // Reads and writes agree: the bare save on each transport edits that row, and every read serves the edit.
+                const saved = await restDoor(booted.kernel)('PUT', '/:type/:name', { type: 'dashboard', name }, { name, label: 'edited on rest', widgets: [] });
+                expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+                expect(await storedRows(booted.engine, name)).toEqual(['active:null:edited on rest']);
+                expect(await bareReads(booted.kernel, name)).toEqual(servedEverywhere('edited on rest'));
+                const dispatcher = new HttpDispatcher(booted.kernel as any, undefined, { enforceProjectMembership: false });
+                (dispatcher as any).timedResolveExecutionContext = async () => ({ ...CALLER });
+                const body = { name, label: 'edited on dispatcher', widgets: [] };
+                const request = new Request(`http://localhost/api/v1/meta/dashboard/${name}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+                const out: any = await dispatcher.dispatch('PUT', `/meta/dashboard/${name}`, body, {}, { request } as any, '/api/v1');
+                expect(out.response?.status, JSON.stringify(out.response?.body)).toBe(200);
+                expect(await storedRows(booted.engine, name)).toEqual(['active:null:edited on dispatcher']);
+                expect(await bareReads(booted.kernel, name)).toEqual(servedEverywhere('edited on dispatcher'));
+            } finally {
+                await booted.kernel.shutdown();
+            }
+        }, 240_000);
+
+        it('CONTROL: with no package-unbound row, every read naming no package still refuses naming both enabled shippers, never the disabled one, before and after a reboot', async () => {
+            const file = join(mkdtempSync(join(tmpdir(), 'os-meta-env-row-db-')), 'meta.sqlite');
+            roots.push(join(file, '..'));
+            for (let boot = 0; boot < 2; boot += 1) {
+                const booted = await bootShippers(order, file);
+                try {
+                    for (const [door, status, code] of await bareReads(booted.kernel, NONE)) {
+                        expect([door, status, code]).toEqual([door, 409, 'RESOURCE_CONFLICT']);
+                    }
+                    const read = await get(booted.kernel, `/meta/dashboard/${NONE}`);
+                    expect([...(read.body?.error?.details?.candidates ?? [])].map((c: any) => c.packageId).sort(), JSON.stringify(read.body))
+                        .toEqual([SHIP_A, SHIP_B].sort());
+                    expect(await storedRows(booted.engine, NONE)).toEqual([]);
+                } finally {
+                    await booted.kernel.shutdown();
+                }
+            }
+        }, 240_000);
+    });
+});
