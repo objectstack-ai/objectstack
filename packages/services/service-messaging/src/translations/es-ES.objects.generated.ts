@@ -194,6 +194,15 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "Updated At"
       }
+    },
+    _views: {
+      recent: {
+        label: "Recientes",
+        emptyState: {
+          title: "Sin envíos",
+          message: "Todavía no se ha enviado nada a nadie."
+        }
+      }
     }
   },
   sys_notification_preference: {

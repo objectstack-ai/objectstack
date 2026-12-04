@@ -613,7 +613,7 @@ export const zhCN: PlatformTranslationData = {
 
     knowledge: {
       title: '知识库',
-      description: 'RAG / 知识源使用的向量存储后端。',
+      description: '知识源的索引默认值。向量化提供商在「AI 模型服务 → 向量化」中设置，保存后重启服务器才生效。知识源本身在「应用搭建 → AI → 知识源」中创建。',
       groups: {
         indexing: { title: '索引默认值', description: '在知识源上单独设定的值优先于这些默认值。' },
       },

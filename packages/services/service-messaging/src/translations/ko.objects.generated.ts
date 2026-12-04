@@ -194,6 +194,15 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "수정 일시"
       }
+    },
+    _views: {
+      recent: {
+        label: "최근",
+        emptyState: {
+          title: "발송 기록 없음",
+          message: "아직 누구에게도 알림을 보내지 않았습니다."
+        }
+      }
     }
   },
   sys_notification_preference: {

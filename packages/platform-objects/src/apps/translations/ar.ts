@@ -121,6 +121,7 @@ export const ar: TranslationData = {
         nav_sessions: { label: 'الجلسات النشطة', keywords: ['الجلسات'] },
         nav_audit_logs: { label: 'سجل التدقيق' },
         nav_notifications: { label: 'سجل الإرسال', keywords: ['الإشعارات'] },
+        nav_notification_events: { label: 'أحداث الإشعارات' },
 
         // Integrations — contributed at RUNTIME by the owning capability
         // plugins (ADR-0029 K2), so no static walk of SETUP_APP can see them.

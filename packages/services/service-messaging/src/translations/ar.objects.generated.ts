@@ -194,6 +194,15 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "تاريخ التحديث"
       }
+    },
+    _views: {
+      recent: {
+        label: "الأحدث",
+        emptyState: {
+          title: "لا توجد عمليات إرسال",
+          message: "لم يُرسَل شيء إلى أي أحد بعد."
+        }
+      }
     }
   },
   sys_notification_preference: {

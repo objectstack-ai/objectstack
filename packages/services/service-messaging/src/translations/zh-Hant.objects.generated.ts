@@ -194,6 +194,15 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "更新時間"
       }
+    },
+    _views: {
+      recent: {
+        label: "最近",
+        emptyState: {
+          title: "尚無傳送記錄",
+          message: "尚未向任何人傳送過通知。"
+        }
+      }
     }
   },
   sys_notification_preference: {
