@@ -12,7 +12,7 @@
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, cleanup, screen, waitFor } from '@testing-library/react';
+import { render, cleanup, waitFor } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
 import { DatasetReportRenderer } from '../DatasetReportRenderer';
 import { sourceFieldMembers } from '../sourceFieldHeaders';

@@ -522,6 +522,12 @@ export function DatasetDefaultInspector({
     const opt = fieldOptions.find((o) => o.value === field);
     return opt && opt.label && opt.label !== leafName(opt.value) ? opt.label : undefined;
   };
+  // The Label box's placeholder: what the member displays under while it has
+  // no label of its own — its source field's label, else its name.
+  const labelPlaceholder = (member: { name?: string; field?: string }): string => {
+    const fromField = sourceFieldLabel(member.field);
+    return fromField || member.name || tr('engine.inspector.dataset.displayLabel');
+  };
 
   /* ─── A field-less dimension → the host's Save gate (objectui#11402) ───
    *
@@ -747,7 +753,7 @@ export function DatasetDefaultInspector({
             {(() => { const rel = missingRelationship(d.field, include); return rel ? <RelWarning rel={rel} disabled={readOnly} locale={locale} onAdd={() => onPatch({ include: appendArray(include, rel) })} /> : null; })()}
             <InspectorSelectField label={tr('engine.inspector.dataset.type')} value={d.type} options={localizeOptions(DIMENSION_TYPE_OPTIONS, locale)} onCommit={(v) => patchDimension(i, { type: v })} disabled={readOnly} />
             <Advanced locale={locale}>
-              <InspectorTextField label={tr('engine.inspector.dataset.labelOptional')} value={d.label ?? ''} onCommit={(v) => patchDimension(i, { label: v || undefined })} placeholder={sourceFieldLabel(d.field) || d.name || tr('engine.inspector.dataset.displayLabel')} disabled={readOnly} />
+              <InspectorTextField label={tr('engine.inspector.dataset.labelOptional')} value={d.label ?? ''} onCommit={(v) => patchDimension(i, { label: v || undefined })} placeholder={labelPlaceholder(d)} disabled={readOnly} />
               {d.type === 'date' && (
                 <InspectorSelectField label={tr('engine.inspector.dataset.dateBucket')} value={d.dateGranularity ?? ''} options={localizeOptions(DATE_GRANULARITY_OPTIONS, locale)} onCommit={(v) => patchDimension(i, { dateGranularity: v || undefined })} disabled={readOnly} />
               )}
@@ -803,7 +809,7 @@ export function DatasetDefaultInspector({
               />
               {(() => { const rel = missingRelationship(m.field, include); return rel ? <RelWarning rel={rel} disabled={readOnly} locale={locale} onAdd={() => onPatch({ include: appendArray(include, rel) })} /> : null; })()}
               <Advanced locale={locale}>
-                <InspectorTextField label={tr('engine.inspector.dataset.labelOptional')} value={m.label ?? ''} onCommit={(v) => patchMeasure(i, { label: v || undefined })} placeholder={sourceFieldLabel(m.field) || m.name || tr('engine.inspector.dataset.displayLabel')} disabled={readOnly} />
+                <InspectorTextField label={tr('engine.inspector.dataset.labelOptional')} value={m.label ?? ''} onCommit={(v) => patchMeasure(i, { label: v || undefined })} placeholder={labelPlaceholder(m)} disabled={readOnly} />
                 <DatasetMemberVocabulary kind="measures" member={m} locale={locale} disabled={readOnly} onWrite={(key, value) => writeMeasureVocabulary(i, key, value)} />
                 <MeasureFormatField
                   measure={m}
