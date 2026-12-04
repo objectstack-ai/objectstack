@@ -11,12 +11,15 @@
  *  - Entering a group's title selects the whole name, so typing replaces it.
  *  - The group inspector's related-table picker is not labelled with the spec
  *    key it writes.
+ *  - The metadata-admin object canvas's field stub draws the same choice list
+ *    for `radio` and `checkboxes`.
  */
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ObjectFormDesigner } from './ObjectFormDesigner';
+import { FieldStub } from '../metadata-admin/previews/FieldStub';
 import { t } from '../metadata-admin/i18n';
 
 afterEach(cleanup);
@@ -108,5 +111,30 @@ describe('the group inspector does not label a control with its spec key (object
     const label = t('engine.studio.designer.group.relatedListLabel', locale);
     expect(label).not.toBe('engine.studio.designer.group.relatedListLabel');
     expect(label).not.toMatch(/relatedList/i);
+  });
+});
+
+describe('the metadata-admin field stub draws a choice field as the list the record form draws (objectstack#39350)', () => {
+  const stubOptions = [{ value: 'low', label: 'Low' }, { value: 'high', label: 'High' }, { value: 'urgent' }];
+
+  it('`radio` lists every choice with a round mark, and draws no dropdown', () => {
+    const { container } = render(<FieldStub type="radio" options={stubOptions} locale="en-US" />);
+    const list = container.querySelector('[data-choice-control]');
+    expect(list).toHaveAttribute('data-choice-control', 'radio');
+    expect(Array.from(list!.children).map((row) => row.textContent)).toEqual(['Low', 'High', 'urgent']);
+    expect(container.querySelector('svg.lucide-chevron-down')).toBeNull();
+  });
+
+  it('`checkboxes` lists every choice with a square mark', () => {
+    const { container } = render(<FieldStub type="checkboxes" options={stubOptions} locale="en-US" />);
+    const list = container.querySelector('[data-choice-control]');
+    expect(list).toHaveAttribute('data-choice-control', 'checkbox');
+    expect(list!.children).toHaveLength(stubOptions.length);
+  });
+
+  it('`select` still draws a dropdown', () => {
+    const { container } = render(<FieldStub type="select" options={stubOptions} locale="en-US" />);
+    expect(container.querySelector('[data-choice-control]')).toBeNull();
+    expect(container).toHaveTextContent('Low');
   });
 });
