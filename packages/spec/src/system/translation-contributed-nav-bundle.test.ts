@@ -21,7 +21,9 @@
  *   (this file is compiled by the package's test type-check);
  * - `defineStack` (strict) accepts the module stack carrying it;
  * - the bare schema parse — the `os validate` door's — accepts it;
- * - CONTROL: a navigation entry still owes its own `label`, at both layers;
+ * - CONTROL: a navigation entry with neither `label` nor `keywords` is refused
+ *   at the schema (the type takes it, since #39146 made `label` optional so a
+ *   node may carry only this locale's `keywords`);
  * - CONTROL: an app entry that does author `label` keeps it.
  *
  * The `os validate` exit-code pin lives in

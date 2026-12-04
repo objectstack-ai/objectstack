@@ -107,8 +107,8 @@ export interface KnowledgeServiceOptions {
    * [ADR-0161 K8, the dated note on item 12] The runtime composed this
    * service, so it is enabled by configuration: until the boot's reading
    * settles it ({@link KnowledgeService.settleEnablement}), the service hands
-   * out no tool definition, and once settled it either serves or holds its
-   * sources. `KnowledgeServicePlugin` sets it from its `runtimeComposed`
+   * out no tool definition and a record sync waits for the reading, calling
+   * no store, and once settled it either serves or holds its sources. `KnowledgeServicePlugin` sets it from its `runtimeComposed`
    * option. Omitted (a host that mounts the service itself), the service
    * serves from the start, as it always has.
    */
