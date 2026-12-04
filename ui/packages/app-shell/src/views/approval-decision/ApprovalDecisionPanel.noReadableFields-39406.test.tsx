@@ -7,28 +7,28 @@
  */
 
 /**
- * An approver who may read none of the submitted record's fields is told so
- * (objectstack#39406). The request page used to draw nothing at all in that
- * place: no field, no heading, no note, so the approver could not tell an
- * access gap from an empty submission.
+ * The request page draws the submitted record an approver is served, even when
+ * that approver may not read the object (objectstack#39406, ruled option E).
  *
- * Three ways the reader ends up seeing none of the snapshot's fields, each
- * pinned:
+ * The service serves the snapshot redacted by field and does not gate it on
+ * object read; the object's definition, though, is withheld from a reader who
+ * may not read the object. The page used to drop the served snapshot in that
+ * case and draw nothing. Pinned here:
  *
- * 1. the reader may not read the object: its definition is withheld (the
- *    metadata read answers as for a name that names no object) and the
- *    service has redacted the snapshot to nothing;
- * 2. the reader may read the object but no field of it: the snapshot is
- *    redacted to nothing;
- * 3. the service served the snapshot whole and the reader's field
- *    permissions deny every field on this page.
+ * 1. definition withheld, snapshot served whole: every served key is drawn
+ *    under the label the service sent, a reference by the name the service
+ *    resolved, headed with the object label the service sent; no notice;
+ * 2. definition withheld, snapshot served without a field the reader may not
+ *    read: that field appears nowhere;
+ * 3. definition withheld, no field served: the notice, and no field;
+ * 4. definition served, no field served: the notice;
+ * 5. definition served, snapshot served whole, the reader's field
+ *    permissions deny every field: no value is drawn, and no notice either,
+ *    because the service did serve fields.
  *
- * The redaction itself is not under test and does not change: no value
- * reaches the page in any of the three.
- *
- * Controls: a definition that is absent while the reader's permissions allow
- * the object (a deleted object) claims no access gap, and a reader who may
- * read one field gets the card, not the notice.
+ * Controls: a definition that is absent while the reader may read the object
+ * (a deleted object) draws nothing and claims no gap; a reader who may read
+ * one field gets the card with that field.
  *
  * The declared actions bar is doubled: what is under test is the page body.
  */
@@ -88,6 +88,8 @@ function mount(opts: {
   definition: Record<string, unknown> | null;
   /** The snapshot as the service serves it to this reader. */
   payload: Record<string, unknown>;
+  /** What the service serves beside the snapshot. */
+  served?: { payload_labels?: Record<string, string>; payload_display?: Record<string, string>; object_label?: string };
 }) {
   const adapter = {
     getObjectSchema: vi.fn(async (name: string) => (name === 'repair_order' ? opts.definition : null)),
@@ -112,6 +114,7 @@ function mount(opts: {
     pending_approver_names: { u1: 'Zhang Manager' },
     viewer: { can_act: true, is_submitter: false, can_override: false },
     payload: opts.payload,
+    ...opts.served,
   };
   render(
     <MetadataCtx.Provider value={metadata as never}>
@@ -138,24 +141,61 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe('an approver who may read none of the submitted fields is told so (objectstack#39406)', () => {
-  it('the object is withheld from the reader: the notice, not an empty pane', async () => {
+const SERVED_LABELS = { name: 'Order No', device: 'Device', fault: 'Fault', estimate: 'Estimate', assignee: 'Assignee' };
+
+const fieldKeys = (root: HTMLElement) =>
+  [...root.querySelectorAll('[data-submitted-field]')].map((el) => el.getAttribute('data-submitted-field'));
+
+describe('the request page draws the snapshot an approver is served (objectstack#39406)', () => {
+  it('1: definition withheld, snapshot served whole: every key under its served label, a reference by its served name, no notice', async () => {
     access.objectReadable = false;
     access.readableFields = new Set();
-    const panel = mount({ definition: null, payload: {} });
+    const panel = mount({
+      definition: null,
+      payload: { ...SUBMITTED, assignee: 'u7' },
+      served: { payload_labels: SERVED_LABELS, payload_display: { assignee: 'Ada Lovelace' }, object_label: 'Repair Order' },
+    });
+    const card = await within(panel).findByTestId('submitted-record');
+    expect(fieldKeys(card)).toEqual(['name', 'device', 'fault', 'estimate', 'assignee']);
+    const labelOf = (key: string) => card.querySelector(`[data-submitted-field="${key}"] dt`)?.textContent;
+    expect(labelOf('device')).toBe('Device');
+    expect(labelOf('assignee')).toBe('Assignee');
+    expect(card.querySelector('[data-submitted-field="fault"] dd')?.textContent).toBe('Seal leaks');
+    expect(card.querySelector('[data-submitted-field="estimate"] dd')?.textContent).toBe('1200');
+    expect(card.querySelector('[data-submitted-field="assignee"] dd')?.textContent).toBe('Ada Lovelace');
+    expect(card.querySelector('[data-submitted-heading]')?.textContent).toBe('As submitted');
+    expect(card.textContent).toContain('Repair Order');
+    expect(card.textContent).not.toContain('repair_order');
+    expect(within(panel).queryByTestId('submitted-record-no-access')).toBeNull();
+  });
+
+  it('2: definition withheld, a field the reader may not read is not served, and appears nowhere', async () => {
+    access.objectReadable = false;
+    access.readableFields = new Set();
+    const panel = mount({
+      definition: null,
+      payload: { name: 'RO-7', device: 'Pump 3' },
+      served: { payload_labels: { name: 'Order No', device: 'Device' }, object_label: 'Repair Order' },
+    });
+    const card = await within(panel).findByTestId('submitted-record');
+    expect(fieldKeys(card)).toEqual(['name', 'device']);
+    expect(panel.textContent).not.toContain('Fault');
+    expect(panel.textContent).not.toContain('Seal leaks');
+  });
+
+  it('3: definition withheld, no field served: the notice, and no field', async () => {
+    access.objectReadable = false;
+    access.readableFields = new Set();
+    const panel = mount({ definition: null, payload: { id: 'ro_1' }, served: { object_label: 'Repair Order' } });
     const notice = await within(panel).findByTestId('submitted-record-no-access');
     expect(notice.textContent).toBe(NOTICE);
-    // Inside the record's place on the page, headed like the card it stands in for.
     const card = within(panel).getByTestId('submitted-record');
     expect(card.contains(notice)).toBe(true);
-    expect(card.querySelector('[data-submitted-heading]')?.textContent).toBe('As submitted');
     expect(card.querySelectorAll('[data-submitted-field]')).toHaveLength(0);
-    // The note about the CURRENT record would be noise beside it.
-    expect(within(panel).queryByTestId('submitted-record-current-unreadable')).toBeNull();
     expectNoValueLeaks(panel);
   });
 
-  it('the object reads but none of its fields does: the snapshot is redacted to nothing, and the notice says so', async () => {
+  it('4: definition served, no field served: the notice', async () => {
     access.readableFields = new Set();
     // The served definition loses every field the reader may not read (ADR-0106 D1).
     const panel = mount({ definition: { ...REPAIR_ORDER, fields: {} }, payload: {} });
@@ -164,19 +204,21 @@ describe('an approver who may read none of the submitted fields is told so (obje
     expectNoValueLeaks(panel);
   });
 
-  it('the snapshot is served whole and the reader may read none of its fields: the notice, and no value', async () => {
+  it('5: definition served, fields served, the reader\'s field permissions deny every one: no value, and no notice', async () => {
     access.readableFields = new Set();
     const panel = mount({ definition: REPAIR_ORDER, payload: SUBMITTED });
-    const notice = await within(panel).findByTestId('submitted-record-no-access');
-    expect(notice.textContent).toBe(NOTICE);
+    await waitFor(() => expect(within(panel).getByTestId('declared-actions-probe')).toBeTruthy());
+    await new Promise((resolve) => setTimeout(resolve, 20));
     expectNoValueLeaks(panel);
+    expect(within(panel).queryByTestId('submitted-record-no-access')).toBeNull();
   });
 
-  it('CONTROL: an absent definition the reader is allowed to read claims no access gap', async () => {
-    const panel = mount({ definition: null, payload: SUBMITTED });
+  it('CONTROL: an absent definition the reader is allowed to read draws nothing and claims no gap', async () => {
+    const panel = mount({ definition: null, payload: SUBMITTED, served: { payload_labels: SERVED_LABELS } });
     // Let the definition read settle before asserting an absence.
     await waitFor(() => expect(within(panel).getByTestId('declared-actions-probe')).toBeTruthy());
     await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(within(panel).queryByTestId('submitted-record')).toBeNull();
     expect(within(panel).queryByTestId('submitted-record-no-access')).toBeNull();
   });
 
@@ -184,8 +226,7 @@ describe('an approver who may read none of the submitted fields is told so (obje
     access.readableFields = new Set(['device']);
     const panel = mount({ definition: REPAIR_ORDER, payload: { device: 'Pump 3' } });
     const card = await within(panel).findByTestId('submitted-record');
-    expect([...card.querySelectorAll('[data-submitted-field]')].map((el) => el.getAttribute('data-submitted-field')))
-      .toEqual(['device']);
+    expect(fieldKeys(card)).toEqual(['device']);
     expect(within(panel).queryByTestId('submitted-record-no-access')).toBeNull();
   });
 });
