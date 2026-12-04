@@ -467,8 +467,9 @@ describe('a toolbar change writes no view (objectui#12418); what it changes is a
     fireEvent.click(screen.getByTestId('stub-config'));
     await screen.findByTestId('view-config-notice');
     expect(screen.queryByTestId('view-config-save')).toBeNull();
-    expect(screen.queryByTestId('stub-inspector-edit')).not.toBeNull();
-    fireEvent.click(screen.getByTestId('stub-inspector-edit'));
+    // The inspector mounts after the notice (lazily, as above): wait for it, or a
+    // loaded runner finds nothing yet (merge-queue run 47283929480).
+    fireEvent.click(await screen.findByTestId('stub-inspector-edit'));
     await wait(300);
     expect(puts).toEqual([]);
     expect(viewWrites(ds)).toBe(0);
