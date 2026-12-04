@@ -4385,6 +4385,7 @@ const en = {
       dismiss: 'Dismiss',
       pins: 'Header buttons: {{name}}',
       tabs: 'Tabs: {{name}}',
+      dashboard: 'Dashboard: {{name}}',
       other: 'Another change',
     },
     pins: {

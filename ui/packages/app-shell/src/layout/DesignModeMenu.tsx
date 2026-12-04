@@ -58,8 +58,9 @@
  * (objectstack#36364): it asks for a name, and on 「Create」 the dashboard is
  * created, empty, where the menu is saved, its entry takes the dashed row's
  * place, and the mode saves at once, every other staged change with it
- * (`saveAppMenuWithNewItem`); then the mode is left and the new dashboard
- * opens for editing (`dashboardEditArrival`). 「Cancel」 writes nothing.
+ * (`saveAppMenuWithNewItem`); then the new dashboard's page opens with the
+ * mode entered again and that dashboard selected, editable in place
+ * (`dashboardEditArrival`, objectstack#39371). 「Cancel」 writes nothing.
  * 「Reports」 lists only reports that exist (objectstack#36692, the
  * maintainer's ruling to keep report editing its own entry, as Twenty does):
  * a new report is made from the reports index, then linked here.
@@ -167,7 +168,7 @@ import {
   fetchListedPackageManifests,
   listedCustomizationPairOf,
 } from '../views/studio-design/packages-io.js';
-import { useDesignModeChange, useDesignModeOpening } from './designMode.js';
+import { isAddMenuItemOpening, useDesignModeChange, useDesignModeOpening } from './designMode.js';
 import {
   MENU_TARGET_KINDS,
   aiChatFormOf,
@@ -498,8 +499,9 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
 
   // objectstack#36907 — what the mode arrived asking to open: the picker on
   // its 「Dashboards」, at the end of the top level, taken once. `arrivedFrom`
-  // is the Studio list it came from, kept while that picker is open.
-  const arrivalOpening = useDesignModeOpening();
+  // is the Studio list it came from, kept while that picker is open. An entry
+  // that selects an item is that item's page's to take (objectstack#39371).
+  const arrivalOpening = useDesignModeOpening(isAddMenuItemOpening);
   const [pickerKind, setPickerKind] = React.useState<MenuTargetKind | null>(null);
   const [arrivedFrom, setArrivedFrom] = React.useState<string | null>(null);
   const takeArrival = arrivalOpening.take;

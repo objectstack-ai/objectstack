@@ -3990,6 +3990,7 @@ const ar = {
       dismiss: 'إغلاق',
       pins: 'أزرار الرأس: {{name}}',
       tabs: 'علامات التبويب: {{name}}',
+      dashboard: 'لوحة القيادة: {{name}}',
       other: 'تغيير آخر',
     },
     pins: {

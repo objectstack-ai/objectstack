@@ -3799,6 +3799,7 @@ const zh = {
       dismiss: '关闭',
       pins: '页头按钮：{{name}}',
       tabs: '标签页：{{name}}',
+      dashboard: '仪表盘：{{name}}',
       other: '其他改动',
     },
     pins: {

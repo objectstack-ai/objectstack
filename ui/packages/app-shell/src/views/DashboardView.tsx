@@ -2,13 +2,15 @@
  * Dashboard View Component
  * Renders a dashboard based on the dashboardName parameter.
  *
- * A viewer, with one edit state for the people who may design the
- * dashboard's package (objectstack#36372): the header's Edit button opens it
- * in place, over the stored document, with Studio's own dashboard panels at
- * the right (`DashboardInPageEditor.tsx`). Its Save writes where Studio's
- * would and publishes that one item, so everyone sees the change at once.
- * Deeper authoring (a new dashboard, chart drawing) stays in Studio's
- * Interfaces pillar, reached through the top bar's "Design in Studio" icon.
+ * A viewer, designed in place under the shell's design mode for the people
+ * who may design the dashboard's package (objectstack#36372, objectstack#39371):
+ * while the mode is on, the dashboard on screen is drawn over its stored
+ * document with Studio's own dashboard panels at the right
+ * (`DashboardInPageEditor.tsx`), its change staged with the mode, whose bar is
+ * the one Save/Cancel. Outside the mode the header's Edit enters it with this
+ * dashboard selected. Deeper authoring (a new dashboard, chart drawing) stays
+ * in Studio's Interfaces pillar, reached through the top bar's "Design in
+ * Studio" icon.
  */
 
 import { useState, useEffect, useMemo, useRef, type ComponentProps } from 'react';
@@ -26,6 +28,7 @@ import {
   EmptyDescription,
 } from '@object-ui/components';
 import { LayoutDashboard, Lock, RefreshCw } from 'lucide-react';
+import { useDesignMode } from '../layout/designMode.js';
 import { MetadataPanel, useMetadataInspector } from './MetadataInspector.js';
 import { useActionModal } from '../hooks/useActionModal.js';
 import { useMetaItemRefusal } from '../hooks/useMetaItemRefusal.js';
@@ -46,8 +49,6 @@ import {
   DashboardEditButton,
   DashboardEditingBadge,
   DashboardEditPanel,
-  useDashboardEditFits,
-  useDashboardEditOffered,
   useDashboardInPageEdit,
 } from './DashboardInPageEditor.js';
 import { StudioReturnButton, useStudioReturnPath } from './StudioReturnButton.js';
@@ -268,67 +269,54 @@ export function DashboardView({ dataSource }: { dataSource?: any }) {
     if (registered.size === 0) return null;
     return (name) => !registered.has(name);
   }, [absentObjectNames, listedObjects]);
-  // ---- In-page edit (objectstack#36372) ------------------------------------
+  // ---- Designed in place under the mode (objectstack#36372, #39371) -------
   // The package the dashboard is served from, else the app's.
   const ownerPackageId: string | null =
     (dashboard as any)?._packageId ?? (activeApp as any)?._packageId ?? null;
-  const editOffered = useDashboardEditOffered(ownerPackageId);
+  const designMode = useDesignMode();
   const metadataClient = useMetadataClient();
   const customizeWalled = useCustomizeDoorWalled();
   const edit = useDashboardInPageEdit({
     name: dashboardName ?? '',
+    // What the mode's result list calls it: the served label, as the header draws it.
+    label: (dashboard ? resolveKeyedI18nLabel(dashboard.label, t) || dashboard.name : dashboardName) ?? '',
     ownerPackageId,
     client: metadataClient as any,
     dataSource: adapter as any,
     walled: customizeWalled,
   });
-  const editing = edit.draft !== null;
-  const startEdit = async () => {
-    const refused = await edit.open();
-    if (!refused) return;
-    if (refused.reason === 'pending-draft') toast.error(tt('dashboard.inPageEdit.pendingDraft', 'This dashboard has unpublished changes in App Studio. Publish or discard them there, then edit it here.'));
-    else if (refused.reason === 'walled') toast.error(tt('dashboard.inPageEdit.walled', "On this deployment, only the platform operator can customize an installed app's dashboard."));
-    else if (refused.reason === 'no-version') toast.error(tt('dashboard.inPageEdit.noVersion', 'The package list does not say which version of this app is installed, so its dashboard cannot be customized here.'));
-    else if (refused.reason === 'no-package') toast.error(tt('dashboard.inPageEdit.noPackage', "This dashboard cannot be saved here: its app has no package this account can customize."), refused.detail ? { description: refused.detail } : undefined);
-    else toast.error(tt('dashboard.inPageEdit.loadFailed', 'The dashboard could not be opened for editing'), refused.detail ? { description: refused.detail } : undefined);
-  };
-  const saveEdit = async () => {
-    try {
-      const outcome = await edit.save();
-      if (outcome === 'published') toast.success(tt('dashboard.inPageEdit.saved', 'Dashboard saved'));
-      else if (outcome === 'pending-draft') toast.error(tt('dashboard.inPageEdit.pendingDraft', 'This dashboard has unpublished changes in App Studio. Publish or discard them there, then edit it here.'));
-      else toast.error(tt('dashboard.inPageEdit.saveFailed', 'The dashboard could not be saved'));
-    } catch (err: any) {
-      toast.error(tt('dashboard.inPageEdit.saveFailed', 'The dashboard could not be saved'), { description: err?.message || String(err) });
-    }
-  };
+  const editing = edit.editing;
+  const editOffered = edit.offered;
 
   // objectstack#36364 — a dashboard the design mode just created arrives with
-  // its page asked to open the edit state, once the Edit button is offered;
-  // the landing is cleared as it is read, so Back or a reload opens nothing.
-  // objectstack#36906 — a dashboard opened from a Studio list lands the same
-  // way. On a phone the edit state is never offered, so the landing is
-  // cleared there and the page stays a viewer.
+  // its page asked to open for editing; objectstack#36906 — a dashboard opened
+  // from a Studio list lands the same way. Since objectstack#39371 that is the
+  // design mode, entered with this dashboard selected, once the Edit button
+  // is offered (the gate has answered). The landing is cleared as it is read,
+  // so Back or a reload enters nothing; where the mode cannot be on (a phone)
+  // or already is, it is cleared and nothing more is done.
   const location = useLocation();
   const navigate = useNavigate();
-  const editFits = useDashboardEditFits();
   const arrivedToEdit = readDashboardEditArrival(location.state, dashboardName);
+  const modeAvailable = designMode?.available ?? false;
+  const modeActive = designMode?.active ?? false;
   const landedRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!arrivedToEdit || !dashboard || editing) return;
-    if (!editOffered && editFits) return;
+    if (!arrivedToEdit || !dashboard) return;
+    if (!editOffered && modeAvailable && !modeActive) return;
     if (landedRef.current === location.key) return;
     landedRef.current = location.key;
     navigate(`${location.pathname}${location.search}${location.hash}`, {
       replace: true,
       state: withoutDashboardEditArrival(location.state),
     });
-    if (editOffered) void startEdit();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per landing; `startEdit` is a fresh closure each render
-  }, [arrivedToEdit, dashboard, editOffered, editFits, editing, location.key]);
+    if (editOffered) edit.open();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per landing; `edit` is a fresh object each render
+  }, [arrivedToEdit, dashboard, editOffered, modeAvailable, modeActive, location.key]);
   // objectstack#36906 — opened from a Studio list: × goes back to it.
   const studioReturn = useStudioReturnPath();
-  const studioReturnButton = studioReturn ? <StudioReturnButton to={studioReturn} dirty={editing && edit.dirty} /> : null;
+  // Leaving for Studio leaves the app, which drops whatever the mode holds.
+  const studioReturnButton = studioReturn ? <StudioReturnButton to={studioReturn} dirty={designMode?.dirty ?? false} /> : null;
 
   const previewSchema = useMemo(() => {
     if (!dashboard || !unregistered) return dashboard;
@@ -467,18 +455,13 @@ export function DashboardView({ dataSource }: { dataSource?: any }) {
         badge={editing ? <DashboardEditingBadge /> : undefined}
         actions={editing ? (
           <div className="flex items-center gap-2">
-          <DashboardEditActions
-            onAddCard={edit.addCard}
-            onDiscard={edit.discard}
-            onSave={saveEdit}
-            saving={edit.saving}
-            dirty={edit.dirty}
-          />
+          {/* No Save or Discard here: the mode's bar is the one Save/Cancel. */}
+          <DashboardEditActions onAddCard={edit.addCard} />
           {studioReturnButton}
           </div>
         ) : (refreshState || editOffered || studioReturnButton) && (
           <div className="flex items-center gap-2">
-          {editOffered && <DashboardEditButton onClick={startEdit} busy={edit.opening} />}
+          {editOffered && <DashboardEditButton onClick={edit.open} />}
           {refreshState && (
           <Button
             variant="outline"
@@ -501,6 +484,19 @@ export function DashboardView({ dataSource }: { dataSource?: any }) {
       {/* objectstack#30120 — Setup's System Overview opens on the deployment
           notice: administrators, production only. */}
       {isSystemOverview && <DeploymentNotice placement="system-overview" />}
+
+      {/* objectstack#39371 — selected under the mode, but not designable
+          here: drawn read-only, with why (refused at selection, not at Save). */}
+      {edit.refusal && (
+        <div
+          role="status"
+          className="flex items-start gap-2 border-b bg-muted/40 px-3 py-2 text-sm text-muted-foreground sm:px-4"
+          data-testid="dashboard-design-refused"
+        >
+          <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>{edit.refusal}</span>
+        </div>
+      )}
 
       {/* ── Main area ────────────────────────────────────────────── */}
       <div className="flex-1 overflow-hidden flex flex-col sm:flex-row relative">
