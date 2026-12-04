@@ -66,8 +66,9 @@ function i18nFor(language: string, bundle: Record<string, unknown>) {
   return createI18n({ defaultLanguage: language, detectBrowserLanguage: false, resources: { [language]: bundle } });
 }
 
-function sinkOf(language: FieldEditLanguage | null): FieldDisplayTranslationSink & { stage: ReturnType<typeof vi.fn> } {
-  return { language, pending: {}, stage: vi.fn() };
+function sinkOf(language: FieldEditLanguage | null) {
+  const stage = vi.fn<FieldDisplayTranslationSink['stage']>();
+  return { language, pending: {}, stage } satisfies FieldDisplayTranslationSink;
 }
 
 function renderInspector({
@@ -114,7 +115,7 @@ describe('ObjectFieldInspector — a translated base field label is the pair tra
     expect(labelInput().value).toBe('Lead Source');
     fireEvent.change(labelInput(), { target: { value: '客户来源' } });
     expect(onPatch).toHaveBeenCalledTimes(1);
-    expect((onPatch.mock.calls[0][0].fields as any).lead_source.label).toBe('客户来源');
+    expect((onPatch.mock.calls[0][0].fields as Record<string, { label?: string }>).lead_source.label).toBe('客户来源');
     expect(screen.getByTestId('field-label-translation-hint').textContent).toContain('线索来源');
   });
 
@@ -154,7 +155,7 @@ describe('ObjectFieldInspector — a translated base field label is the pair tra
     expect(labelInput().value).toBe('Lead Source');
     fireEvent.change(labelInput(), { target: { value: 'Source' } });
     expect(sink.stage).not.toHaveBeenCalled();
-    expect((onPatch.mock.calls[0][0].fields as any).lead_source.label).toBe('Source');
+    expect((onPatch.mock.calls[0][0].fields as Record<string, { label?: string }>).lead_source.label).toBe('Source');
   });
 
   it('in the source language over a translation the author is shown, the edit is that translation', () => {

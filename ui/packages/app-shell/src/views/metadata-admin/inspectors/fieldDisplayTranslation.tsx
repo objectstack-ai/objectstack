@@ -234,19 +234,21 @@ export function useFieldDisplayTranslationBuffer(options: {
   const readLocales = options.readLocales ?? fetchDeploymentLocales;
   const { i18n } = useObjectTranslation();
   const session = typeof i18n?.language === 'string' ? i18n.language : '';
-  const [language, setLanguage] = React.useState<FieldEditLanguage | null>(null);
+  // The language is read for the session language it was asked for: a switch
+  // reads none until its own answer is in.
+  const [read, setRead] = React.useState<{ session: string; language: FieldEditLanguage } | null>(null);
   React.useEffect(() => {
     let live = true;
-    setLanguage(null);
     if (!active || !session) return;
     void readLocales().then(
-      (locales) => live && setLanguage(labelLanguageOf(session, locales)),
-      () => live && setLanguage(labelLanguageOf(session, null)),
+      (locales) => live && setRead({ session, language: labelLanguageOf(session, locales) }),
+      () => live && setRead({ session, language: labelLanguageOf(session, null) }),
     );
     return () => {
       live = false;
     };
   }, [active, session, readLocales]);
+  const language = active && read?.session === session ? read.language : null;
   const [pending, setPending] = React.useState<FieldTranslationEdits>({});
   const stage = React.useCallback((objectName: string, fieldName: string, edit: FieldTranslationEdit) => {
     setPending((prev) => {
@@ -349,7 +351,7 @@ export function useRoutedFieldLabel(options: {
 /** One option of the inspector's option editor, as far as routing reads it. */
 interface RoutableOptionRow {
   readonly kind: string;
-  readonly option?: { readonly value: string; readonly label: string };
+  readonly option?: { readonly value: string; readonly label?: string };
 }
 
 /**
@@ -385,8 +387,8 @@ export function useRoutedOptionLabels<R extends RoutableOptionRow>(options: {
   const pendingOptions = sink.pending[objectName]?.[fieldName]?.options ?? {};
   const shownLabel = (row: R): string => {
     const value = row.option!.value;
-    if (value in pendingOptions) return pendingOptions[value] ?? row.option!.label;
-    return translatedOf(row) || row.option!.label;
+    if (value in pendingOptions) return pendingOptions[value] ?? row.option!.label ?? '';
+    return translatedOf(row) || (row.option!.label ?? '');
   };
   const shownRows = rows.map((row) =>
     row.kind === 'option' && row.option ? ({ ...row, option: { ...row.option, label: shownLabel(row) } } as R) : row,
@@ -396,8 +398,9 @@ export function useRoutedOptionLabels<R extends RoutableOptionRow>(options: {
     for (const row of next) {
       if (row.kind !== 'option' || !row.option) continue;
       const before = shownRows.find((r) => r.kind === 'option' && r.option?.value === row.option!.value);
-      if (!before?.option || before.option.label === row.option.label) continue;
-      edits[row.option.value] = row.option.label.trim() === '' ? null : row.option.label;
+      const label = row.option.label ?? '';
+      if (!before?.option || (before.option.label ?? '') === label) continue;
+      edits[row.option.value] = label.trim() === '' ? null : label;
     }
     if (Object.keys(edits).length > 0) sink.stage(objectName, fieldName, { options: edits });
   };
