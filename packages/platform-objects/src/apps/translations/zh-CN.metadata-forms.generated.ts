@@ -1343,6 +1343,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       }
     }
   },
+  picklist_extension: {
+    label: "共享选项集扩展",
+    description: "一个软件包向另一个软件包拥有的共享选项集添加的值"
+  },
   mapping: {
     label: "导入映射",
     description: "可复用的导入/导出字段映射（重命名 + 转换），在导入时按名称引用",

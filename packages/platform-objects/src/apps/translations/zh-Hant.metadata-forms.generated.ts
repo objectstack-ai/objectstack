@@ -1343,6 +1343,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       }
     }
   },
+  picklist_extension: {
+    label: "共用選項集擴充",
+    description: "一個套件向另一個套件擁有的共用選項集新增的值"
+  },
   mapping: {
     label: "匯入對應",
     description: "可複用的匯入/匯出欄位對應（重新命名 + 轉換），在匯入時依名稱參照",

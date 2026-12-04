@@ -1343,6 +1343,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       }
     }
   },
+  picklist_extension: {
+    label: "選択リスト拡張",
+    description: "パッケージが、別のパッケージの所有する選択リストに追加する値"
+  },
   mapping: {
     label: "インポートマッピング",
     description: "再利用可能なインポート／エクスポートのフィールドマッピング（リネーム + 変換）。インポート時に名前で参照します",
