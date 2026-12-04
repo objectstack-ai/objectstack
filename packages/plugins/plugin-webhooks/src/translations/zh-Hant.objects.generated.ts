@@ -25,18 +25,18 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "名稱",
-        help: "snake_case 名稱，在每個組織內唯一——用於日誌與稽核引用"
+        help: "此 Webhook 在本組織內的唯一名稱，只能使用小寫字母、數字和底線。日誌和稽核記錄以它來識別此 Webhook。"
       },
       label: {
         label: "顯示標籤"
       },
       object_name: {
         label: "物件",
-        help: "其記錄事件（create/update/delete）會觸發此 Webhook 的物件短名稱"
+        help: "其記錄發生變更時傳送此 Webhook 的物件。"
       },
       triggers: {
         label: "觸發條件",
-        help: "觸發此 Webhook 的記錄事件（bulk_* 傳送的是筆數，而非記錄）",
+        help: "哪些記錄變更會傳送此 Webhook。批次選項在一次更新或刪除多筆記錄時觸發，傳送的是變更的記錄筆數，而不是記錄本身。",
         options: {
           create: "建立",
           update: "更新",
@@ -64,23 +64,23 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "啟用",
-        help: "停用的 Webhook 會被排程器略過"
+        help: "停用的 Webhook 不會傳送任何內容。"
       },
       definition_json: {
         label: "定義",
-        help: "序列化的 Webhook JSON（參見 @objectstack/spec/automation/webhook）——逾時及所撰寫信封的其餘設定。憑證不儲存在此處：簽章密鑰保存在加密的 `signing_secret` 欄位中，自訂標頭保存在加密的 `headers_secret` 欄位中。"
+        help: "選填的進階設定（例如請求逾時），以 JSON 填寫。留空即使用預設值。密碼、權杖和自訂標頭不要填在這裡，請使用「自訂標頭」和「簽章密鑰」。"
       },
       headers_secret: {
         label: "自訂標頭",
-        help: "隨每次傳送一併送出的自訂 HTTP 標頭，採用 JSON 物件格式（{\"Authorization\": \"Bearer …\"}）。靜態儲存時加密寫入 sys_secret；讀取只會傳回遮罩，絕不傳回標頭內容。保持遮罩不變即保留目前的值。"
+        help: "隨每次投遞傳送的額外 HTTP 標頭，以 JSON 填寫，例如 {\"Authorization\": \"Bearer …\"}。加密儲存，儲存後不再顯示；保持遮罩值不變即保留目前的標頭。"
       },
       signing_secret: {
         label: "簽章密鑰",
-        help: "用於對傳送請求簽章的 HMAC-SHA256 金鑰（X-Objectstack-Signature）。靜態儲存時加密寫入 sys_secret；讀取只會傳回遮罩，絕不傳回金鑰。保持遮罩不變即保留目前的值。"
+        help: "用於為每次投遞簽章的共用密鑰，接收端系統可據此確認請求來自你。加密儲存，儲存後不再顯示；保持遮罩值不變即保留目前的密鑰。"
       },
       managed_by: {
         label: "管理來源",
-        help: "記錄來源：admin = 在 Setup 中或透過 API 建立 / package = 已退役的 18.0 啟動植入器寫入的程式碼宣告 Webhook 副本（現已不再寫入：宣告的 Webhook 從中繼資料登錄表讀取，不是資料列）/ platform = 保留。",
+        help: "此 Webhook 的來源：管理員 = 在 Setup 中或透過 API 建立；套件 = 舊版本留下的應用程式內建 Webhook 副本（現已不再建立）；平台 = 保留。",
         options: {
           platform: "平台",
           package: "套件",
@@ -89,7 +89,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       customized: {
         label: "已自訂",
-        help: "當管理員編輯 package 資料列（已退役的 18.0 啟動植入器寫入的副本）時設定。所有權程序會讀取它：宣告名稱下被編輯過的副本保留為複本，未改動的副本則被刪除。對 admin 來源的記錄無意義。"
+        help: "有人編輯從應用程式複製而來的 Webhook（管理來源為「套件」）時設定。升級時，已編輯的副本保留為獨立的 Webhook，未編輯的副本會被刪除。對其他 Webhook 無意義。"
       },
       created_at: {
         label: "建立時間"

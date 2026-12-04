@@ -25,18 +25,18 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "이름",
-        help: "조직별로 고유한 snake_case 이름 — 로그와 감사에서 참조됩니다"
+        help: "조직 내에서 고유한 이 웹훅의 이름으로, 영문 소문자, 숫자, 밑줄만 사용할 수 있습니다. 로그와 감사 기록에서 이 웹훅을 식별하는 데 쓰입니다."
       },
       label: {
         label: "표시 레이블"
       },
       object_name: {
         label: "개체",
-        help: "레코드 이벤트(create/update/delete)가 이 웹훅을 실행하는 개체의 짧은 이름"
+        help: "레코드가 변경될 때 이 웹훅을 보내는 개체입니다."
       },
       triggers: {
         label: "트리거",
-        help: "이 웹훅을 실행하는 레코드 이벤트(bulk_*는 레코드가 아닌 건수를 전송)",
+        help: "이 웹훅을 보내는 레코드 변경입니다. 일괄 옵션은 여러 레코드를 한꺼번에 업데이트하거나 삭제할 때 발생하며, 레코드 자체 대신 변경된 레코드 수를 보냅니다.",
         options: {
           create: "생성",
           update: "수정",
@@ -64,23 +64,23 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "활성",
-        help: "비활성 웹훅은 디스패처가 건너뜁니다"
+        help: "비활성 웹훅은 아무것도 보내지 않습니다."
       },
       definition_json: {
         label: "정의",
-        help: "직렬화된 웹훅 JSON(@objectstack/spec/automation/webhook 참조) — 시간 제한과 작성된 엔벌로프의 나머지 설정입니다. 자격 증명은 여기에 저장되지 않습니다. 서명 비밀 키는 암호화된 `signing_secret` 필드에, 사용자 지정 헤더는 암호화된 `headers_secret` 필드에 저장됩니다."
+        help: "요청 시간 제한 같은 선택적 고급 설정을 JSON으로 작성합니다. 비워 두면 기본값이 사용됩니다. 비밀번호, 토큰, 사용자 지정 헤더는 여기에 넣지 말고 '사용자 지정 헤더'와 '서명 비밀 키'를 사용하세요."
       },
       headers_secret: {
         label: "사용자 지정 헤더",
-        help: "전송할 때마다 함께 보내는 사용자 지정 HTTP 헤더로, JSON 객체 형식입니다({\"Authorization\": \"Bearer …\"}). 저장 시 sys_secret에 암호화되며, 읽으면 헤더 대신 마스크만 반환됩니다. 현재 값을 유지하려면 마스크를 그대로 두세요."
+        help: "모든 전송에 함께 보내는 추가 HTTP 헤더를 JSON으로 작성합니다(예: {\"Authorization\": \"Bearer …\"}). 암호화되어 저장되며 저장 후에는 다시 표시되지 않습니다. 마스킹된 값을 그대로 두면 현재 헤더가 유지됩니다."
       },
       signing_secret: {
         label: "서명 비밀 키",
-        help: "전송에 서명하는 데 쓰는 HMAC-SHA256 키(X-Objectstack-Signature)입니다. 저장 시 sys_secret에 암호화되며, 읽으면 키 대신 마스크만 반환됩니다. 현재 값을 유지하려면 마스크를 그대로 두세요."
+        help: "모든 전송에 서명하는 공유 비밀 키로, 받는 시스템은 이를 통해 전송이 귀하에게서 왔는지 확인할 수 있습니다. 암호화되어 저장되며 저장 후에는 다시 표시되지 않습니다. 마스킹된 값을 그대로 두면 현재 비밀 키가 유지됩니다."
       },
       managed_by: {
         label: "관리 주체",
-        help: "레코드 출처: admin = Setup 또는 API로 생성 / package = 사용 중단된 18.0 부팅 시더가 기록한, 코드로 선언된 웹훅의 사본(지금은 아무것도 기록하지 않음: 선언된 웹훅은 메타데이터 레지스트리에서 읽으며 행이 아님) / platform = 예약됨.",
+        help: "이 웹훅의 출처: 관리자 = Setup 또는 API로 생성 / 패키지 = 이전 버전이 남긴 앱 내장 웹훅의 사본(더 이상 생성되지 않음) / 플랫폼 = 예약됨.",
         options: {
           platform: "플랫폼",
           package: "패키지",
@@ -89,7 +89,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       customized: {
         label: "사용자 지정됨",
-        help: "관리자가 package 행(사용 중단된 18.0 부팅 시더가 기록한 사본)을 편집하면 설정됩니다. 소유권 절차가 이 값을 읽습니다. 선언된 이름 아래 편집된 사본은 복제본으로 유지되고, 변경되지 않은 사본은 삭제됩니다. admin 행에서는 의미가 없습니다."
+        help: "앱에서 복사된 웹훅(관리 주체가 '패키지')을 누군가 편집하면 설정됩니다. 업그레이드 시 편집된 사본은 별도의 웹훅으로 유지되고, 편집되지 않은 사본은 삭제됩니다. 다른 웹훅에서는 사용되지 않습니다."
       },
       created_at: {
         label: "생성 일시"

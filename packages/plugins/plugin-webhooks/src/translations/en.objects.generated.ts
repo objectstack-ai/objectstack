@@ -25,18 +25,18 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "Name",
-        help: "snake_case name, unique per organization — referenced in logs and audit"
+        help: "A unique name for this webhook within your organization, in lowercase letters, numbers and underscores. It identifies the webhook in logs and the audit trail."
       },
       label: {
         label: "Display Label"
       },
       object_name: {
         label: "Object",
-        help: "Short object name whose record events (create/update/delete) fire this webhook"
+        help: "The object whose record changes send this webhook."
       },
       triggers: {
         label: "Triggers",
-        help: "Record events that fire this webhook (bulk_* deliver a count, not a record)",
+        help: "Which record changes send this webhook. The bulk options fire when many records are updated or deleted at once, and send how many records changed instead of the records themselves.",
         options: {
           create: "create",
           update: "update",
@@ -64,23 +64,23 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Active",
-        help: "Inactive webhooks are skipped by the dispatcher"
+        help: "An inactive webhook sends nothing."
       },
       definition_json: {
         label: "Definition",
-        help: "Serialised Webhook JSON (see @objectstack/spec/automation/webhook) — timeout and the rest of the authored envelope. Credentials are NOT stored here: the signing secret lives in the encrypted `signing_secret` field and the custom headers in the encrypted `headers_secret` field."
+        help: "Optional advanced settings, written as JSON, such as the request timeout. Leave it empty to use the defaults. Passwords, tokens and custom headers do not belong here: use Custom Headers and Signing Secret."
       },
       headers_secret: {
         label: "Custom Headers",
-        help: "Custom HTTP headers sent with each delivery, as a JSON object ({\"Authorization\": \"Bearer …\"}). Encrypted at rest into sys_secret; reads return a mask, never the headers. Leave the mask untouched to keep the current value."
+        help: "Extra HTTP headers sent with every delivery, written as JSON, for example {\"Authorization\": \"Bearer …\"}. Stored encrypted and never shown again; leave the masked value unchanged to keep the current headers."
       },
       signing_secret: {
         label: "Signing Secret",
-        help: "HMAC-SHA256 key used to sign deliveries (X-Objectstack-Signature). Encrypted at rest into sys_secret; reads return a mask, never the key. Leave the mask untouched to keep the current value."
+        help: "A shared secret used to sign every delivery, so the receiving system can check that it came from you. Stored encrypted and never shown again; leave the masked value unchanged to keep the current secret."
       },
       managed_by: {
         label: "Managed By",
-        help: "Record provenance: admin = created in Setup or through the API / package = a copy of a code-declared webhook that the retired 18.0 boot seeder wrote (nothing writes one now: a declared webhook is read from the metadata registry and is not a row) / platform = reserved.",
+        help: "Where this webhook came from: admin = created in Setup or through the API; package = a copy of a webhook built into an app, left behind by an older version (none are created any more); platform = reserved.",
         options: {
           platform: "platform",
           package: "package",
@@ -89,7 +89,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       customized: {
         label: "Customized",
-        help: "Set when an admin edits a package row (a copy the retired 18.0 boot seeder wrote). The ownership ceremony reads it: an edited copy under a declared name is kept as a clone, a pristine one is deleted. Meaningless on admin rows."
+        help: "Set when someone edits a webhook copied from an app (Managed By is package). During an upgrade an edited copy is kept as its own webhook and an unedited one is removed. Not used on other webhooks."
       },
       created_at: {
         label: "Created At"

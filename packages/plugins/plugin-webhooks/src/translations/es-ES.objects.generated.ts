@@ -25,18 +25,18 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "Nombre",
-        help: "Nombre snake_case, único por organización; se usa en los registros y en la auditoría."
+        help: "Nombre único de este webhook dentro de su organización, con letras minúsculas, números y guiones bajos. Lo identifica en los registros y en la auditoría."
       },
       label: {
         label: "Nombre visible"
       },
       object_name: {
         label: "Objeto",
-        help: "Nombre corto del objeto cuyos eventos de registro (create/update/delete) activan este Webhook."
+        help: "El objeto cuyos cambios en los registros envían este webhook."
       },
       triggers: {
         label: "Desencadenantes",
-        help: "Eventos de registro que activan este Webhook. bulk_update / bulk_delete se activan en escrituras por predicado y entregan un recuento, no un registro.",
+        help: "Qué cambios en los registros envían este webhook. Las opciones masivas se activan al actualizar o eliminar muchos registros a la vez y envían cuántos registros cambiaron en lugar de los propios registros.",
         options: {
           create: "Crear",
           update: "Actualizar",
@@ -64,23 +64,23 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Activo",
-        help: "Los Webhooks inactivos se omiten en el despachador."
+        help: "Un webhook inactivo no envía nada."
       },
       definition_json: {
         label: "Definición",
-        help: "JSON serializado de Webhook (consulte @objectstack/spec/automation/webhook): el tiempo de espera y el resto del envelope definido. Las credenciales NO se almacenan aquí: el secreto de firma se guarda en el campo cifrado `signing_secret` y las cabeceras personalizadas, en el campo cifrado `headers_secret`."
+        help: "Ajustes avanzados opcionales, escritos en JSON, como el tiempo de espera de la solicitud. Déjelo vacío para usar los valores predeterminados. Las contraseñas, los tokens y las cabeceras personalizadas no van aquí: use Cabeceras personalizadas y Secreto de firma."
       },
       headers_secret: {
         label: "Cabeceras personalizadas",
-        help: "Cabeceras HTTP personalizadas enviadas con cada entrega, como un objeto JSON ({\"Authorization\": \"Bearer …\"}). Se cifran en reposo en sys_secret; las lecturas devuelven una máscara, nunca las cabeceras. Deje la máscara sin tocar para conservar el valor actual."
+        help: "Cabeceras HTTP adicionales que se envían con cada entrega, escritas en JSON, por ejemplo {\"Authorization\": \"Bearer …\"}. Se guardan cifradas y no se vuelven a mostrar; deje el valor enmascarado sin cambios para conservar las cabeceras actuales."
       },
       signing_secret: {
         label: "Secreto de firma",
-        help: "Clave HMAC-SHA256 usada para firmar las entregas (X-Objectstack-Signature). Se cifra en reposo en sys_secret; las lecturas devuelven una máscara, nunca la clave. Deje la máscara sin tocar para conservar el valor actual."
+        help: "Secreto compartido con el que se firma cada entrega, para que el sistema receptor pueda comprobar que procede de usted. Se guarda cifrado y no se vuelve a mostrar; deje el valor enmascarado sin cambios para conservar el secreto actual."
       },
       managed_by: {
         label: "Gestionado por",
-        help: "Procedencia del registro: admin = creado en Setup o mediante la API / package = una copia de un webhook declarado en código que escribió el sembrador de arranque retirado de la 18.0 (ya nada la escribe: un webhook declarado se lee del registro de metadatos y no es una fila) / platform = reservado.",
+        help: "De dónde procede este webhook: Administrador = creado en Setup o mediante la API; Paquete = copia de un webhook integrado en una aplicación, dejada por una versión anterior (ya no se crean); Plataforma = reservado.",
         options: {
           platform: "Plataforma",
           package: "Paquete",
@@ -89,7 +89,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       customized: {
         label: "Personalizado",
-        help: "Se establece cuando un administrador edita una fila package (una copia que escribió el sembrador de arranque retirado de la 18.0). La lee la ceremonia de propiedad: una copia editada bajo un nombre declarado se conserva como clon y una intacta se elimina. Sin sentido en filas admin."
+        help: "Se marca cuando alguien edita un webhook copiado de una aplicación (Gestionado por es Paquete). En una actualización, la copia editada se conserva como webhook propio y la no editada se elimina. No se usa en otros webhooks."
       },
       created_at: {
         label: "Creado el"

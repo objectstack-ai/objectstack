@@ -25,18 +25,18 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "Nom",
-        help: "Nom en snake_case, unique par organisation — cité dans les journaux et l’audit"
+        help: "Nom unique de ce webhook au sein de votre organisation, en lettres minuscules, chiffres et tirets bas. Il identifie le webhook dans les journaux et la piste d’audit."
       },
       label: {
         label: "Libellé affiché"
       },
       object_name: {
         label: "Objet",
-        help: "Nom court de l’objet dont les événements d’enregistrement (create/update/delete) déclenchent ce webhook"
+        help: "L’objet dont les modifications d’enregistrements envoient ce webhook."
       },
       triggers: {
         label: "Déclencheurs",
-        help: "Événements d’enregistrement qui déclenchent ce webhook (les bulk_* livrent un nombre, pas un enregistrement)",
+        help: "Les modifications d’enregistrements qui envoient ce webhook. Les options groupées se déclenchent quand de nombreux enregistrements sont mis à jour ou supprimés en une fois, et envoient le nombre d’enregistrements modifiés au lieu des enregistrements eux-mêmes.",
         options: {
           create: "création",
           update: "mise à jour",
@@ -64,23 +64,23 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Actif",
-        help: "Les webhooks inactifs sont ignorés par le répartiteur"
+        help: "Un webhook inactif n’envoie rien."
       },
       definition_json: {
         label: "Définition",
-        help: "JSON sérialisé du webhook (voir @objectstack/spec/automation/webhook) — le délai d’expiration et le reste de l’enveloppe rédigée. Les identifiants ne sont PAS stockés ici : le secret de signature se trouve dans le champ chiffré `signing_secret` et les en-têtes personnalisés dans le champ chiffré `headers_secret`."
+        help: "Paramètres avancés facultatifs, écrits en JSON, comme le délai d’expiration de la requête. Laissez vide pour utiliser les valeurs par défaut. Les mots de passe, jetons et en-têtes personnalisés n’ont pas leur place ici : utilisez En-têtes personnalisés et Secret de signature."
       },
       headers_secret: {
         label: "En-têtes personnalisés",
-        help: "En-têtes HTTP personnalisés envoyés avec chaque livraison, sous forme d’objet JSON ({\"Authorization\": \"Bearer …\"}). Chiffrés au repos dans sys_secret ; une lecture renvoie un masque, jamais les en-têtes. Laissez le masque intact pour conserver la valeur actuelle."
+        help: "En-têtes HTTP supplémentaires envoyés avec chaque livraison, écrits en JSON, par exemple {\"Authorization\": \"Bearer …\"}. Stockés chiffrés et jamais réaffichés ; laissez la valeur masquée inchangée pour conserver les en-têtes actuels."
       },
       signing_secret: {
         label: "Secret de signature",
-        help: "Clé HMAC-SHA256 utilisée pour signer les livraisons (X-Objectstack-Signature). Chiffrée au repos dans sys_secret ; une lecture renvoie un masque, jamais la clé. Laissez le masque intact pour conserver la valeur actuelle."
+        help: "Secret partagé servant à signer chaque livraison, afin que le système destinataire puisse vérifier qu’elle vient de vous. Stocké chiffré et jamais réaffiché ; laissez la valeur masquée inchangée pour conserver le secret actuel."
       },
       managed_by: {
         label: "Géré par",
-        help: "Provenance de l’enregistrement : admin = créé dans Setup ou via l’API / package = copie d’un webhook déclaré dans le code, écrite par l’ancien initialiseur de démarrage de la 18.0, désormais retiré (plus rien n’en écrit : un webhook déclaré est lu dans le registre des métadonnées et n’est pas une ligne) / platform = réservé.",
+        help: "Provenance de ce webhook : administrateur = créé dans Setup ou via l’API ; package = copie d’un webhook intégré à une application, laissée par une version antérieure (plus aucune n’est créée) ; plateforme = réservé.",
         options: {
           platform: "plateforme",
           package: "package",
@@ -89,7 +89,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       customized: {
         label: "Personnalisé",
-        help: "Positionné quand un administrateur modifie une ligne package (une copie écrite par l’ancien initialiseur de démarrage de la 18.0, désormais retiré). La procédure de propriété le lit : une copie modifiée sous un nom déclaré est conservée comme clone, une copie intacte est supprimée. Sans objet sur les lignes admin."
+        help: "Défini lorsqu’une personne modifie un webhook copié d’une application (Géré par vaut package). Lors d’une mise à niveau, une copie modifiée est conservée comme webhook distinct et une copie non modifiée est supprimée. Sans objet pour les autres webhooks."
       },
       created_at: {
         label: "Créé le"
