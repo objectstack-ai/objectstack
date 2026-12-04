@@ -231,7 +231,7 @@ describe('「Configure tabs」 (objectstack#36499)', () => {
     expect(go).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'Hide Tasks' }));
     confirmUnsavedLeave(go);
-    expect(confirm).toHaveBeenCalledWith('Leave Design layout? Your unsaved changes will be lost.');
+    expect(confirm).toHaveBeenCalledWith('Leave Design mode? Your unsaved changes will be lost.');
     expect(go).toHaveBeenCalledTimes(1);
   });
 
@@ -273,7 +273,7 @@ function OtherChange({ commit }: { commit: () => Promise<void> }) {
 describe('the tabs are part of the design mode (objectstack#36737)', () => {
   it('the tab row is the editor under the one bar: no bar of its own, and 「Save」 is off until a change', async () => {
     await open();
-    expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual(['Design layout', 'Configure tabs']);
+    expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual(['Design mode', 'Configure tabs']);
     expect(screen.queryByTestId('record-tabs-config-bar')).toBeNull();
     expect(save()).toBeDisabled();
   });
