@@ -15,80 +15,109 @@ import type { Doc } from '@objectstack/spec/system';
  * Principle (from the HotCRM reference docs): document the *invisible*
  * business logic, not what the Studio UI already shows on screen.
  *
+ * What the page states is read off the console: a Save writes the item's draft
+ * and publishes it in the same act (`publishSavedItem`, `studioSaveBar.tsx`),
+ * so nothing here is a private draft; only the AI assistant's drafts wait, on
+ * the package Overview's Pending tab (`StudioPackageOverviewPage.tsx`); and a
+ * read-only package's changes are held by its paired customization package.
+ *
  * `translations` carries per-locale variants (ADR-0046 i18n); the REST layer
  * collapses the doc to the request's `Accept-Language` and serves one body.
  */
 export const STUDIO_OVERVIEW_DOC: Doc = {
   name: 'studio_overview',
   label: 'Studio overview',
-  description: 'Orientation for builders: the metadata-first model, overlay precedence, and publishing.',
+  description:
+    'Orientation for builders: you edit definitions, a Save is live for everyone at once, and changes to a shipped app are kept beside it.',
   content: `# Studio overview
 
-Studio is the builder app — the workbench for shaping the platform's
-*metadata*: objects, fields, views, flows, agents, and the rest. Most of its
-screens are self-explanatory; this page covers the one rule that is not visible
-on screen but governs everything you do here. For the full reference, see
-<https://objectstack.ai>.
+> **Editions.** The AI assistant is not part of the open edition. Where this
+> page mentions drafts written by the assistant, it applies to editions that
+> include one.
 
-## Metadata-first
+Studio is the builder app: the workbench for an app's objects, fields, views,
+flows, permission sets and the rest. Its screens mostly explain themselves.
+This page covers the rules they do not show.
 
-In Studio you do not edit a running database — you edit *definitions*. Every
-object, field, and view is a metadata record, and the live application is
-generated from that metadata. This is why a change in Studio can reshape the UI
-and the API at once: you are changing the model, not patching a screen.
+## You edit definitions, not a database
 
-## Edits are overlays (the invisible rule)
+Every object, field and view is a definition, and the running app is generated
+from those definitions. That is why one change in Studio reshapes the screens
+and the API together.
 
-Your changes do not mutate the metadata shipped by a package in place. Studio
-writes an **overlay** on top of the base definition, and the runtime resolves
-the two by precedence: an unpublished **draft** wins for you while you work, a
-published **tenant overlay** wins over the package's baseline, and the package
-baseline is the fallback (ADR-0005, ADR-0033). The practical consequence: the
-base definition is never destroyed, so an overlay can always be reverted to
-recover the original — and a field that "won't change" is usually being shadowed
-by a higher-precedence layer.
+## A Save is live for everyone at once
 
-## Publishing & deploying
+There is no private draft and no review step for your own edits.
 
-A draft is visible only to you until you **publish** it, which promotes the
-overlay so the rest of the tenant sees it. Moving changes between environments
-(for example dev → production) is a separate **deploy** step, not an automatic
-side effect of publishing — keeping the two distinct is what lets you build
-safely in one environment before shipping.
+- **Save publishes.** The change is live for every user as soon as the Save
+  lands.
+- **Risky saves ask first.** A Save that would remove a published field, or
+  change its type, names each change and what it does to existing records
+  before anything is written.
+- **Two people on the same item.** If someone else published the item after
+  you opened it, your Save is not applied over theirs: you are asked to reload
+  or to overwrite.
+- **The AI assistant's changes wait.** Changes the assistant drafts do not go
+  live on their own. They wait on the **Pending** tab of the package's
+  **Overview** page until you review and publish them.
+- **Revert to last publish is not an undo.** It discards changes that were
+  never published. It does not take back a publish.
 
-See <https://objectstack.ai> for drafts, overlays, and deployment in depth.
+## A shipped app is read-only; your changes are kept beside it
+
+A package an app shipped cannot be changed directly. When you change something
+in it, your version is saved in the app's own customization package and served
+in place of the shipped one.
+
+- The shipped version is never altered, so an update to the app keeps your
+  changes (see *Installing and upgrading apps* in the Setup manual).
+- **Restore package original** deletes your customization of an item, and the
+  package's version is served again.
+
+## Moving work to another environment
+
+Nothing you save here reaches another environment. To move it, use **Export**
+on the package's **Overview** page and import the file in the other
+environment's Studio.
 `,
   translations: {
     zh: {
-      label: 'Studio 概览',
-      description: '搭建者入门:元数据优先模型、覆盖层优先级、发布与部署。',
-      content: `# Studio 概览
+      label: '应用搭建概览',
+      description:
+        '面向搭建者的导览：你编辑的是定义，保存会立即对所有人生效，对应用自带内容的改动保存在它旁边。',
+      content: `# 应用搭建概览
 
-Studio 是搭建者应用——塑造平台*元数据*的工作台:对象、字段、视图、流程、智能体等。
-它的大多数界面一目了然;本页讲的是那条界面上看不见、却支配你在这里一切操作的规则。
-完整参考见 <https://objectstack.ai>。
+> **版本说明。** 开源版不包含 AI 助手。本页提到由助手撰写的草稿之处，适用于包含助手的版本。
 
-## 元数据优先
+应用搭建是搭建者应用：用于处理应用的对象、字段、视图、流程、权限集等的工作台。它的界面大多一目了然。
+本页介绍界面上看不到的规则。
 
-在 Studio 里你编辑的不是运行中的数据库,而是*定义*。每个对象、字段、视图都是一条
-元数据记录,运行的应用由这些元数据生成。这就是为什么 Studio 里的一处改动能同时重塑
-UI 和 API:你改的是模型,而不是修补某个界面。
+## 你编辑的是定义，不是数据库
 
-## 编辑即覆盖层(看不见的规则)
+每个对象、字段和视图都是一份定义，运行中的应用由这些定义生成。
+所以在应用搭建中的一处改动，会同时改变界面和 API。
 
-你的改动不会原地修改某个包发布的元数据。Studio 在基础定义之上写一层**覆盖层**,
-运行时按优先级解析两者:未发布的**草稿**在你编辑时对你生效,已发布的**租户覆盖层**
-优先于包的基线,包基线则是兜底(ADR-0005、ADR-0033)。实际后果:基础定义永不被
-销毁,所以覆盖层总能回退以恢复原样——而一个"改不动"的字段,通常是被更高优先级的
-层遮住了。
+## 保存会立即对所有人生效
 
-## 发布与部署
+没有私有草稿，你自己的编辑也没有审核步骤。
 
-草稿只对你自己可见,直到你**发布**它,把覆盖层提升给整个租户看到。在环境之间搬运
-改动(例如开发 → 生产)是单独的**部署**步骤,不是发布的自动副作用——把两者分开,
-才能让你在一个环境里安全搭建、再上线。
+- **保存即发布。** 保存一完成，改动就对所有用户生效。
+- **有风险的保存会先询问。** 如果某次保存会删除已发布的字段或更改其类型，在写入任何内容之前，会逐条指出每项改动及其对现有记录的影响。
+- **两个人编辑同一个条目。** 如果在你打开该条目之后，别人发布了它，你的保存不会覆盖他们的：系统会询问你是重新加载还是覆盖。
+- **AI 助手的改动需要等待。** 助手起草的改动不会自行生效。它们会在软件包的**概览**页面的**待发布**标签页上等待，直到你审阅并发布。
+- **还原到上次发布不是撤销。** 它会丢弃从未发布的改动，不会撤回已经发布的内容。
 
-草稿、覆盖层与部署的细节见 <https://objectstack.ai>。
+## 应用自带的内容是只读的；你的改动保存在它旁边
+
+应用自带的软件包不能被直接修改。当你改动其中的内容时，你的版本会保存在该应用自己的定制包中，并取代自带的版本提供服务。
+
+- 自带的版本从不被改动，因此应用的更新会保留你的改动
+  （见系统设置手册中的《安装与升级应用》）。
+- **恢复软件包原版**会删除你对某个条目的定制，重新提供软件包的版本。
+
+## 把工作迁移到另一个环境
+
+你在这里保存的内容不会到达其他环境。要迁移它，请使用软件包**概览**页面上的**导出**，并在另一个环境的应用搭建中导入该文件。
 `,
     },
   },
