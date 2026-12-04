@@ -3855,6 +3855,10 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.rules.none': 'No validation rules yet.',
   'engine.studio.rules.newButton': 'New validation rule',
   'engine.studio.rules.noMessage': '(no message)',
+  // objectstack#39471 — an installed object's own rules, beside the customer's.
+  'engine.studio.rules.fromPackage': 'From the package',
+  'engine.studio.rules.packageRuleReadOnly': 'This rule comes with the installed package and is read-only. A rule you create here is saved to your customizations.',
+  'engine.studio.rules.nameTakenByPackage': 'The package already has a rule named {name}. Choose another name.',
   'engine.studio.rules.notSaved': 'Not saved — needs a condition',
   'engine.studio.rules.notSavedField': 'Not saved — needs a field',
   'engine.studio.rules.notSavedMessage': 'Not saved — needs a message',

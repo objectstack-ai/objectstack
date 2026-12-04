@@ -80,6 +80,17 @@
  * fills its condition from the object's fields is written at once, and one that
  * leaves it empty is held, and opens with the condition editor focused. A preset
  * whose fields the object lacks is listed disabled, saying what it needs.
+ *
+ * ## An installed object: the package's rules, and the customer's (objectstack#39471)
+ *
+ * On an object of a read-only package the Data pillar mounts this panel with
+ * the customer's rules as `draft.validations` (the object's extension in the
+ * base's paired `.custom` package, `pairValidations.ts`) and the package's
+ * own rules as `packageRules`. The package's rules are listed first, marked as
+ * the package's, and open read-only, whatever `disabled` says. A new rule, a
+ * derived name or a typed one never takes a name a package rule holds: the
+ * registry merges an extension's rules by name, so that name would replace the
+ * package's rule (or, with `active: false`, turn it off), which is not offered.
  */
 
 import React from 'react';
@@ -945,10 +956,17 @@ export function ObjectValidationsPanel({
   onBlockingIssuesChange,
   onCelVerdictsChange,
   focus,
+  packageRules,
 }: {
   draft: Record<string, unknown>;
   onPatch: (patch: Record<string, unknown>) => void;
   disabled?: boolean;
+  /**
+   * objectstack#39471 — an installed object's own rules, as its package ships
+   * them: listed before `draft.validations` and always read-only. Their names
+   * are taken (see the header).
+   */
+  packageRules?: readonly unknown[];
   /**
    * Report how many BLOCKING author-time issues the panel is showing — rule
    * guards whose CEL does not parse (objectui#4527). This panel owns no Save;
@@ -975,7 +993,11 @@ export function ObjectValidationsPanel({
   // edited here, and NOT in the draft (see "A new rule waits for its condition"
   // in the header). The first edit that gives one its guard writes it.
   const [unsaved, setUnsaved] = React.useState<ValidationRuleDraft[]>([]);
-  const listed = React.useMemo(() => [...rules, ...unsaved], [rules, unsaved]);
+  // objectstack#39471 — the package's rules, read-only, and the names they hold.
+  const locked = React.useMemo(() => readRules(packageRules), [packageRules]);
+  const lockedNames = React.useMemo(() => new Set(locked.map((r) => r.name ?? '')), [locked]);
+  const [nameTaken, setNameTaken] = React.useState<string | null>(null);
+  const listed = React.useMemo(() => [...locked, ...rules, ...unsaved], [locked, rules, unsaved]);
   const [selected, setSelected] = React.useState<string | null>(() => focus?.name ?? null);
   const [focusSeen, setFocusSeen] = React.useState(focus);
   if (focus !== focusSeen) {
@@ -1185,6 +1207,9 @@ export function ObjectValidationsPanel({
   };
 
   const sel = listed.find((r) => r.name === effectiveSelected) ?? null;
+  // objectstack#39471 — a package rule opens read-only, whatever `disabled` says.
+  const selLocked = sel !== null && locked.includes(sel);
+  const editorDisabled = disabled || selLocked;
   const selType = (typeof sel?.type === 'string' ? sel.type : 'script') as RuleType;
   const selUnsaved = sel !== null && isUnsaved(sel.name);
   const selMissing = selUnsaved && sel ? missingPart(sel) : null;
@@ -1352,8 +1377,8 @@ export function ObjectValidationsPanel({
   // nor focus, and Tab skipped the whole editor). One trigger for the editor
   // rather than one per control: the reason is the same for all of them.
   const ruleEditorBody = (content: React.ReactNode) => {
-    if (!disabled) return <div className={EDITOR_BODY}>{content}</div>;
-    const reason = t('engine.studio.pkg.readonlyHint', locale);
+    if (!editorDisabled) return <div className={EDITOR_BODY}>{content}</div>;
+    const reason = t(disabled ? 'engine.studio.pkg.readonlyHint' : 'engine.studio.rules.packageRuleReadOnly', locale);
     return (
       <TooltipProvider delayDuration={200}>
         <Tooltip>
@@ -1402,7 +1427,10 @@ export function ObjectValidationsPanel({
             <button
               key={r.name}
               type="button"
-              onClick={() => setSelected(r.name ?? null)}
+              onClick={() => {
+                setSelected(r.name ?? null);
+                setNameTaken(null);
+              }}
               className={
                 'flex w-full items-start gap-2 border-b px-3 py-2 text-left text-[12px] ' +
                 (effectiveSelected === r.name ? 'bg-muted' : 'hover:bg-muted/50')
@@ -1413,6 +1441,11 @@ export function ObjectValidationsPanel({
                 <span className="block truncate text-[11px] text-muted-foreground">
                   {r.message || t('engine.studio.rules.noMessage', locale)}
                 </span>
+                {locked.includes(r) && (
+                  <span data-testid="rule-from-package" className="block truncate text-[11px] text-muted-foreground">
+                    {t('engine.studio.rules.fromPackage', locale)}
+                  </span>
+                )}
                 {isUnsaved(r.name) && (
                   <span data-testid="rule-unsaved" className="block truncate text-[11px] italic text-muted-foreground">
                     {t(MISSING_WORDING[missingPart(r) ?? 'rule'].mark, locale)}
@@ -1450,7 +1483,7 @@ export function ObjectValidationsPanel({
               <RulePicker
                 testId="rule-type"
                 value={selType}
-                disabled={disabled}
+                disabled={editorDisabled}
                 onPick={(v) => changeType(sel.name!, v as RuleType)}
                 className={PICKER_FULL}
                 options={RULE_TYPES.map((rt) => ({ value: rt.value, label: t(rt.labelKey, locale) }))}
@@ -1460,9 +1493,15 @@ export function ObjectValidationsPanel({
               <span className="mb-1 block text-[11px] text-muted-foreground">{t('engine.studio.rules.nameLabel', locale)}</span>
               <input
                 value={sel.name ?? ''}
-                disabled={disabled}
+                disabled={editorDisabled}
                 onChange={(e) => {
                   const name = e.target.value;
+                  // objectstack#39471 — a package rule's name is refused, not written.
+                  if (lockedNames.has(name)) {
+                    setNameTaken(name);
+                    return;
+                  }
+                  setNameTaken(null);
                   derivedNames.current.delete(sel.name!);
                   patchRule(sel.name!, { name });
                   setSelected(name);
@@ -1470,11 +1509,16 @@ export function ObjectValidationsPanel({
                 className={`w-full rounded border bg-background px-2 py-1 text-[12px] ${DISABLED_LOOK}`}
               />
             </label>
+            {nameTaken !== null && !selLocked && (
+              <p data-testid="rule-name-taken" role="alert" className="text-[11px] text-destructive">
+                {tFormat('engine.studio.rules.nameTakenByPackage', locale, { name: nameTaken })}
+              </p>
+            )}
             <label className="block">
               <span className="mb-1 block text-[11px] text-muted-foreground">{t('engine.studio.rules.label', locale)}</span>
               <input
                 value={sel.label ?? ''}
-                disabled={disabled}
+                disabled={editorDisabled}
                 onChange={(e) => patchRule(sel.name!, { label: e.target.value || undefined })}
                 className={`w-full rounded border bg-background px-2 py-1 text-[12px] ${DISABLED_LOOK}`}
               />
@@ -1484,7 +1528,7 @@ export function ObjectValidationsPanel({
                 <span className="mb-1 block text-[11px] text-muted-foreground">{t('engine.studio.rules.messageLabel', locale)}</span>
                 <input
                   value={sel.message ?? ''}
-                  disabled={disabled}
+                  disabled={editorDisabled}
                   onChange={(e) => patchMessage(sel.name!, e.target.value)}
                   placeholder={t('engine.studio.rules.messagePlaceholder', locale)}
                   className={`w-full rounded border bg-background px-2 py-1 text-[12px] ${DISABLED_LOOK}`}
@@ -1498,7 +1542,7 @@ export function ObjectValidationsPanel({
               rule={sel}
               fields={fields}
               patch={(p) => patchRule(sel.name!, p)}
-              disabled={disabled}
+              disabled={editorDisabled}
               locale={locale}
               onBlockingIssuesChange={(count) => reportCel(sel.name!, count)}
               missing={selMissing}
@@ -1517,7 +1561,7 @@ export function ObjectValidationsPanel({
                     <input
                       type="checkbox"
                       checked={ruleRunsOn(sel).includes(ev)}
-                      disabled={disabled}
+                      disabled={editorDisabled}
                       onChange={(e) => patchRule(sel.name!, { events: writeRunsOn(sel, ev, e.target.checked) })}
                     />
                     {t(`engine.studio.rules.event.${ev}`, locale)}
@@ -1532,7 +1576,7 @@ export function ObjectValidationsPanel({
                 <RulePicker
                   testId="rule-severity"
                   value={sel.severity ?? 'error'}
-                  disabled={disabled}
+                  disabled={editorDisabled}
                   onPick={(v) => patchRule(sel.name!, { severity: v as ValidationRuleDraft['severity'] })}
                   className="h-6 w-auto gap-1.5 px-1.5 py-0.5 text-[12px]"
                   options={[
@@ -1547,7 +1591,7 @@ export function ObjectValidationsPanel({
                 <input
                   type="number"
                   value={typeof sel.priority === 'number' ? sel.priority : ''}
-                  disabled={disabled}
+                  disabled={editorDisabled}
                   onChange={(e) =>
                     patchRule(sel.name!, { priority: e.target.value === '' ? undefined : Number(e.target.value) })
                   }
@@ -1558,12 +1602,12 @@ export function ObjectValidationsPanel({
                 <input
                   type="checkbox"
                   checked={sel.active !== false}
-                  disabled={disabled}
+                  disabled={editorDisabled}
                   onChange={(e) => patchRule(sel.name!, { active: e.target.checked })}
                 />
                 {t('engine.studio.rules.enabled', locale)}
               </label>
-              {!disabled && (
+              {!editorDisabled && (
                 <button
                   type="button"
                   data-testid="rule-delete"

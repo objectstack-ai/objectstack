@@ -3401,6 +3401,10 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.rules.none': '还没有验证规则。',
   'engine.studio.rules.newButton': '新建验证规则',
   'engine.studio.rules.noMessage': '(无消息)',
+  // objectstack#39471 — 已安装对象自带的规则，与客户自己的规则并列。
+  'engine.studio.rules.fromPackage': '来自软件包',
+  'engine.studio.rules.packageRuleReadOnly': '这条规则随软件包安装，只读。你在这里新建的规则会保存到你的定制包。',
+  'engine.studio.rules.nameTakenByPackage': '软件包已有名为 {name} 的规则，请换一个名称。',
   'engine.studio.rules.notSaved': '未保存 —— 需要条件',
   'engine.studio.rules.notSavedField': '未保存 —— 需要字段',
   'engine.studio.rules.notSavedMessage': '未保存 —— 需要消息',
