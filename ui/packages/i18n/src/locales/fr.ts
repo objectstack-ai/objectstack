@@ -2934,6 +2934,15 @@ const fr = {
         saveToViewConfirmButton: "Enregistrer pour tous",
         savedForEveryone: "Enregistré, visible par tous",
         pendingDraft: "Cette vue contient des modifications non publiées. Publiez-les ou abandonnez-les d’abord dans les paramètres de la vue.",
+        // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
+        stageToView: "Appliquer à cette vue",
+      },
+      // objectstack#39377 — a shared view's structure is changed under the design mode.
+      designMode: {
+        viewItem: "Vue : {{name}}",
+        outsideMode: "Les vues partagées se modifient dans {{mode}}. Activez-le depuis le menu de l’application pour modifier cette vue.",
+        viewPendingDraft: "Cette vue a des modifications non publiées dans App Studio. Publiez-les ou annulez-les là-bas, puis modifiez-la ici.",
+        viewNotWritable: "Cette vue provient d’un package en lecture seule et ne peut pas être modifiée ici. Enregistrez plutôt la liste comme votre propre vue.",
       },
       linkFilterRefused: 'Le filtre de ce lien n’a pas été appliqué. Il cite un champ sur lequel vous ne pouvez pas filtrer ici, la liste affiche donc la vue sans ce filtre.',
       personalizedParts: {

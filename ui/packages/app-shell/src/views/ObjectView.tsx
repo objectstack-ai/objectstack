@@ -114,7 +114,8 @@ import { ListDraftActions } from './ListDraftActions.js';
 import { viewSaveRefusalText } from './viewSaveRefusal.js';
 import { listDraftPreference, listDraftScope, useListDraft } from './listDraftStore.js';
 import { useObjectViewViewCrud, useRuntimeCreateApp } from './objectViewViewCrud.js';
-import { mayManageViews, useViewSharing } from './objectViewViewSharing.js';
+import { mayManageViews, sharedViewItemKey, useSharedViewStaging, useViewSharing } from './objectViewViewSharing.js';
+import { useDesignModeActive, useDesignModeChange } from '../layout/designMode.js';
 import { sharedMappingDoors } from './objectViewSharedMapping.js';
 import { useCanAuthorMetadata } from '../hooks/useCanAuthorMetadata.js';
 import {
@@ -764,9 +765,20 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     }, [viewAccess.absent, missedViewName, t]);
     const activeViewId = resolvedViewId || pinnedViewId || defaultViewId || views[0]?.id;
     const baseView = views.find((v: any) => v.id === activeViewId) || views[0];
-    const activeView = viewDraft && viewDraft.id === baseView?.id
-        ? { ...baseView, ...viewDraft }
-        : baseView;
+    // objectstack#39377 — a shared view's structure is the design mode's: what
+    // is staged for the open view under the mode (`useSharedViewStaging`,
+    // below) is the view the list shows until 「Save」 or 「Cancel」 on the bar.
+    const designModeActive = useDesignModeActive();
+    const sharedViewKey = baseView?.id && !personalViewIds.has(baseView.id) && isSavedViewId(savedViews, String(baseView.id))
+        ? sharedViewItemKey(objectDef.name, String(baseView.id))
+        : null;
+    const stagedSharedView = useDesignModeChange<Record<string, any>>(sharedViewKey ?? '').value;
+    const stagedView = designModeActive && sharedViewKey && stagedSharedView ? stagedSharedView : undefined;
+    const activeView = stagedView
+        ? { ...baseView, ...(viewDraft && viewDraft.id === baseView?.id ? viewDraft : {}), ...stagedView, id: baseView.id }
+        : viewDraft && viewDraft.id === baseView?.id
+            ? { ...baseView, ...viewDraft }
+            : baseView;
     // The list's toolbar state is read through this field gate wherever it is
     // read (the seed, Save as my view, 保存): a field the object does not
     // declare, or one this reader cannot read, is no list state.
@@ -895,7 +907,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     const {
         handleViewConfigSave,
         handleDraftBarChange,
-        handleViewSaveAndPublish,
+        handleViewCommit,
         handleViewCreate,
         handleViewUpdate,
         handleViewChange,
@@ -932,14 +944,12 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         baseView,
     });
 
-    // objectstack#35955 — 「Save to this view」 on a shared view: offered to
-    // the reader who may edit it (an admin, on a view the metadata door
-    // stores, whose package takes saves). One confirm
-    // (everyone using the view sees it), then the list on screen is saved and
-    // published at once (ruling record 7058616478). A view with a pending
-    // draft is not saved: that draft is never published on its saver's
-    // behalf, and the reader is sent to the view settings. The reader's row
-    // height is theirs, never the view's: the view keeps its own.
+    // objectstack#35955 — the shared view's save from the list is the reader's
+    // who may edit it (an admin, on a view the metadata door stores, whose
+    // package takes saves). It is saved and published at once (ruling record
+    // 7058616478), and a view with a pending draft is not saved: that draft is
+    // never published on its saver's behalf. The reader's row height is
+    // theirs, never the view's: the view keeps its own.
     //
     // objectstack#36195 — whether the view's package takes saves is read
     // before the save is offered: the open saved view's own package (its
@@ -949,25 +959,37 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     // read-only. A failed read and a package the list leaves out still offer
     // it, as before: the server's write gate refuses what it refuses, and
     // the refusal is said in the reader's words (`viewSaveRefusalText`).
+    //
+    // objectstack#39377 — and it is the design mode's: a shared view's
+    // structure changes only under the mode, staged for the bar's 「Save」
+    // (`useSharedViewStaging`), which commits it as above. Outside the mode a
+    // shared view offers 「Reset」 and 「Save as my view」 alone.
     const activeSavedViewRow = activeView && isAdmin && !activeIsPersonal
         ? savedViews.find((sv: any) => viewRowId(sv) === activeView.id)
         : undefined;
     const activeViewPackageSaveRead = usePackageSaveRead(studioPackageId(activeSavedViewRow));
-    const canSaveToSharedView = !isEnvironmentList && !activeIsPersonal && !!activeView && canManageViews
-        && activeViewPackageSaveRead === 'takes' && isSavedViewId(savedViews, String(activeView.id));
-    const handleSaveToSharedView = async () => {
-        if (!activeView || !canSaveToSharedView) return;
-        const confirmed = await confirmHandler(
-            // The view's name as its tab draws it (objectstack#35955 L1-b S1): a
-            // label is an I18nLabel with no default, so never the raw value.
-            t('console.objectView.draft.saveToViewConfirm', { name: listLabel }),
-            {
-                title: t('console.objectView.draft.saveToViewConfirmTitle'),
-                confirmText: t('console.objectView.draft.saveToViewConfirmButton'),
-                cancelText: t('console.objectView.cancel'),
-            },
-        );
-        if (!confirmed) return;
+    const sharedViewStaging = useSharedViewStaging({
+        itemKey: sharedViewKey,
+        viewId: activeView?.id ? String(activeView.id) : undefined,
+        mayChange: !isEnvironmentList && !activeIsPersonal && !!activeView && canManageViews
+            && isSavedViewId(savedViews, String(activeView.id)),
+        packageSaveRead: activeViewPackageSaveRead,
+        metadataClient,
+        commit: handleViewCommit,
+        texts: {
+            notWritable: t('console.objectView.designMode.viewNotWritable'),
+            pendingDraft: t('console.objectView.designMode.viewPendingDraft'),
+        },
+    });
+    /** What the save's result list calls the open shared view: its name as its tab draws it. */
+    const sharedViewItemLabel = () => t('console.objectView.designMode.viewItem', { name: listLabel });
+    /**
+     * 「Update view」 under the mode: the list on screen, laid over the open
+     * view (what is already staged for it included), is staged for 「Save」,
+     * and the list's draft goes: the list now shows the view as staged.
+     */
+    const handleStageToSharedView = () => {
+        if (!activeView || !sharedViewStaging.stageable) return;
         const pref = draftPreferenceOf(activeView.id);
         const laid = layListStateOverView(activeView, {
             url: { ...parseListStateParams(searchParams, acceptListField), filters: readPanelFilters() },
@@ -980,33 +1002,27 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
             toast.error(t('form.saveError'), { description: t(FILTER_FOLD_REFUSAL_KEYS[laid.reason]) });
             return;
         }
-        const outcome = await handleViewSaveAndPublish(laid.view);
-        if (outcome === 'pending-draft') {
-            toast.error(t('console.objectView.draft.pendingDraft'));
-            return;
-        }
-        if (outcome !== 'published') return;
-        // The draft is the view now, for everyone: Discard and Save go, and
-        // the list opens again on the saved view (its chips stay).
+        sharedViewStaging.stage(laid.view, sharedViewItemLabel());
         handleResetView();
-        toast.success(t('console.objectView.draft.savedForEveryone'));
     };
     // objectstack#35955 — Reset and Update view while the list holds a draft,
-    // at the end of the condition row (the phone draws the same slot), the
-    // design mode on or off (objectstack#36737: a view saves on its own, as
-    // Twenty's 「Reset / Update view」 does). 「Save to
-    // this view」 writes one of the reader's own views, or the shared view
-    // for a reader who may edit it; 「Save as my view」 asks a name.
+    // at the end of the condition row (the phone draws the same slot).
+    // 「Save to this view」 writes one of the reader's own views, the design
+    // mode on or off (objectstack#36737: it saves on its own, as Twenty's
+    // 「Reset / Update view」 does); on a shared view it is offered only under
+    // the mode, where it stages the list for the bar (objectstack#39377).
+    // 「Save as my view」 asks a name.
     const saveToThisView = canUpdatePersonalView
         ? () => { void handleSaveToPersonalView(); }
-        : canSaveToSharedView
-            ? () => { void handleSaveToSharedView(); }
+        : sharedViewStaging.stageable
+            ? handleStageToSharedView
             : undefined;
     const draftActions = !isEnvironmentList && listDraftParts.length > 0 ? (
         <ListDraftActions
             parts={listDraftParts}
             onDiscard={handleResetView}
             onSaveToView={saveToThisView}
+            stagesToView={!canUpdatePersonalView && sharedViewStaging.stageable}
             onSaveAsMyView={canCreatePersonalView ? () => setPersonalViewDialog({ mode: 'saveAs' }) : undefined}
         />
     ) : null;
@@ -1285,8 +1301,21 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         const packageId = studioPackageId(savedViews.find((sv: any) => viewRowId(sv) === id));
         return packageId !== null && refusingPackages.has(packageId);
     };
-    const viewConfigPanelReadOnly = viewConfigPanelMode === 'edit'
+    const viewConfigPanelRefusesSaves = viewConfigPanelMode === 'edit'
         && (viewRefusesSaves(activeView?.id) || viewRefusesSaves(configTargetId));
+    // objectstack#39377 — the panel edits a shared view's structure, which is
+    // the design mode's: under the mode each edit is staged for the bar's
+    // 「Save」 (the panel draws no Save of its own); outside it, or for a view
+    // the mode refuses, the panel shows the view read-only and says why.
+    const viewConfigPanelStaged = viewConfigPanelMode === 'edit' && !viewConfigPanelRefusesSaves && sharedViewStaging.stageable;
+    const viewConfigPanelReadOnly = viewConfigPanelMode === 'edit' && !viewConfigPanelStaged;
+    const viewConfigPanelNotice = viewConfigPanelMode !== 'edit' || viewConfigPanelStaged
+        ? null
+        : viewConfigPanelRefusesSaves
+            ? t('console.objectView.designMode.viewNotWritable')
+            : !designModeActive
+                ? t('console.objectView.designMode.outsideMode', { mode: t('designMode.title') })
+                : sharedViewStaging.reason;
     const handleConfigViewFromRow = (id: string) => {
         setConfigTargetId(id);
         handleConfigView(id);
@@ -1752,12 +1781,17 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
                             activeView={activeView}
                             objectDef={objectDef}
                             onSave={handleViewConfigSave}
-                            onViewUpdate={handleViewUpdate}
+                            onViewUpdate={viewConfigPanelStaged ? undefined : handleViewUpdate}
                             onCreate={handleViewCreate}
                             metadataClient={metadataClient}
                             dataSource={dataSource}
                             onAfterChange={handleDraftBarChange}
                             readOnly={viewConfigPanelReadOnly}
+                            notice={viewConfigPanelNotice}
+                            staged={viewConfigPanelStaged ? {
+                                value: stagedView,
+                                stage: (view) => sharedViewStaging.stage(view, sharedViewItemLabel()),
+                            } : undefined}
                         />
                     </Suspense>}
                 </div>

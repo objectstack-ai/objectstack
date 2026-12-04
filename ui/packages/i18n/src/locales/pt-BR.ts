@@ -2933,6 +2933,15 @@ const pt = {
         saveToViewConfirmButton: "Salvar para todos",
         savedForEveryone: "Salvo, visível para todos",
         pendingDraft: "Esta exibição tem alterações não publicadas. Publique ou descarte-as primeiro nas configurações da exibição.",
+        // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
+        stageToView: "Aplicar a esta exibição",
+      },
+      // objectstack#39377 — a shared view's structure is changed under the design mode.
+      designMode: {
+        viewItem: "Exibição: {{name}}",
+        outsideMode: "Exibições compartilhadas são alteradas em {{mode}}. Ative-o no menu do aplicativo para alterar esta exibição.",
+        viewPendingDraft: "Esta exibição tem alterações não publicadas no App Studio. Publique ou descarte-as lá e depois altere-a aqui.",
+        viewNotWritable: "Esta exibição vem de um pacote somente leitura, então não pode ser alterada aqui. Salve a lista como sua própria exibição.",
       },
       linkFilterRefused: 'O filtro deste link não foi aplicado. Ele cita um campo pelo qual você não pode filtrar aqui, então a lista mostra a visualização sem ele.',
       personalizedParts: {

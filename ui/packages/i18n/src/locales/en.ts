@@ -3501,6 +3501,15 @@ const en = {
         saveToViewConfirmButton: 'Save for everyone',
         savedForEveryone: 'Saved, visible to everyone',
         pendingDraft: 'This view has unpublished changes. Publish or discard them in the view settings first.',
+        // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
+        stageToView: 'Apply to this view',
+      },
+      // objectstack#39377 — a shared view's structure is changed under the design mode.
+      designMode: {
+        viewItem: 'View: {{name}}',
+        outsideMode: 'Shared views are changed in {{mode}}. Turn it on from the app menu to change this view.',
+        viewPendingDraft: 'This view has unpublished changes in App Studio. Publish or discard them there, then change it here.',
+        viewNotWritable: 'This view comes from a read-only package, so it cannot be changed here. Save the list as your own view instead.',
       },
       linkFilterRefused: 'This link’s filter was not applied. It names a field you can’t filter on here, so the list shows the view without it.',
       personalizedParts: {

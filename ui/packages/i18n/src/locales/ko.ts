@@ -2862,6 +2862,15 @@ const ko = {
         saveToViewConfirmButton: "모두에게 저장",
         savedForEveryone: "저장했습니다. 모두에게 표시됩니다",
         pendingDraft: "이 보기에 게시되지 않은 변경 사항이 있습니다. 먼저 보기 설정에서 게시하거나 취소하세요.",
+        // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
+        stageToView: "이 보기에 적용",
+      },
+      // objectstack#39377 — a shared view's structure is changed under the design mode.
+      designMode: {
+        viewItem: "보기: {{name}}",
+        outsideMode: "공유 보기는 {{mode}}에서 변경합니다. 앱 메뉴에서 켠 뒤 이 보기를 변경하세요.",
+        viewPendingDraft: "이 보기에는 App Studio에 게시되지 않은 변경 사항이 있습니다. 그곳에서 게시하거나 취소한 뒤 여기에서 변경하세요.",
+        viewNotWritable: "이 보기는 읽기 전용 패키지에서 제공되므로 여기에서 변경할 수 없습니다. 대신 목록을 내 보기로 저장하세요.",
       },
       linkFilterRefused: '이 링크의 필터가 적용되지 않았습니다. 여기서 필터링할 수 없는 필드가 포함되어 있어 뷰를 그대로 표시합니다.',
       personalizedParts: {
