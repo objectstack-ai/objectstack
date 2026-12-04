@@ -993,6 +993,21 @@ async function selfTest() {
     '/repos/o/r/issues/15845/comments': [],
     '/repos/o/r/issues/15845': { state: 'open', number: 15845 },
   })).verdict.exit, EXIT_UNCLAIMED);
+  // #39703 — the card-thread shape `claude/project-thread-<id>`, the only branch a
+  // project card thread can push, is judged like the issue shape: match, mismatch,
+  // and a retired issue branch named in a note on a SEPARATE line.
+  const CARD_THREAD = 'claude/project-thread-7yrroi';
+  const RETIRED = 'claude/issue-15845-retired-slug';
+  const threadClaim = { body: `Claim: session_0deadbeef\nBranch: \`${CARD_THREAD}\`\nRetired: \`${RETIRED}\` (the card moved to its thread)` };
+  const threadRoutes = {
+    '/repos/o/r/issues/15845/comments': [threadClaim],
+    '/repos/o/r/issues/15845': { state: 'open', number: 15845 },
+  };
+  const threadMatch = await run('Closes #15845', threadRoutes, { head: CARD_THREAD });
+  t('MATCH: a claim naming this card-thread head is CLEAN (#39703)', threadMatch.verdict.exit, EXIT_CLEAN);
+  t('…with no UNDETERMINED warning — the branch now reads', text(threadMatch.verdict).includes('::warning::'), false);
+  t('MISMATCH: …another card thread\'s head is a FINDING', (await run('Closes #15845', threadRoutes, { head: 'claude/project-thread-hqa8ds' })).verdict.exit, EXIT_UNCLAIMED);
+  t('…and so is the retired issue branch its separate note line names', (await run('Closes #15845', threadRoutes, { head: RETIRED })).verdict.exit, EXIT_UNCLAIMED);
 
   // --- The negative controls: a PR that closes nothing and a PR that is only
   // `Part of` a card must be UNAFFECTED, and must add no output of their own.
@@ -1296,7 +1311,7 @@ async function selfTest() {
   const threadRace = [claimA(THREAD_BRANCH), claimB, lostBy(LOSE)];
   const threadWinner = await raced(threadRace, THREAD_BRANCH);
   t('a winner on a card-thread branch is no longer RED (the measured specimen)', threadWinner.verdict.exit, EXIT_CLEAN);
-  t('…it reads UNDETERMINED, warned about, because its branch is not one the reader parses', text(threadWinner.verdict).includes('::warning::UNDETERMINED'), true);
+  t('…it reads CLAIMED, with no UNDETERMINED warning, now that the card-thread branch parses (#39703)', [threadWinner.collected.targets[0].verdict === TARGET_CLAIMED, text(threadWinner.verdict).includes('::warning::UNDETERMINED')].join(), 'true,false');
   t('…and the loser\'s PR on that thread is no longer read as CLAIMED', (await raced(threadRace, OTHER)).collected.targets[0].verdict !== TARGET_CLAIMED, true);
   const noSession = [claimA(), claimB, yieldBy('already claimed — yielding · seat 2', '2026-01-01T10:01:00Z')];
   t('a yield naming NO session withdraws nothing — today\'s reading holds', (await raced(noSession, OTHER)).verdict.exit, EXIT_CLEAN);
