@@ -127,6 +127,9 @@ export function metadataListGridSchema(
     resizable: false,
     reorderableColumns: false,
     pagination: { pageSize },
+    // objectstack#39475 — a grid over an object offers export unasked; a
+    // metadata list is a platform screen, so it declares none.
+    exportOptions: { formats: [] },
   };
 }
 
