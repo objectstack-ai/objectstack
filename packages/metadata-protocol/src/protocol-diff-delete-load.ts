@@ -71,6 +71,7 @@ import type { ProtocolHost } from './protocol-host.js';
 import { disabledRowHoldersRefusal, packagelessHolderRefusal, packagelessRowHeldBaseAddress } from './protocol-save.js';
 import { countedRowHolders, shippedByCountedPackage, soleEnabledRowHolder } from './protocol-enabled-holders.js';
 import { isPlatformRecordRow } from '@objectstack/metadata';
+import { sealedOverlayRowOf, type SealedOverlayRow } from './protocol-sealed-overlay-report.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 
 /**
@@ -1413,7 +1414,7 @@ export class ProtocolDiffDeleteLoadFacet {
                 (r) => (PLURAL_TO_SINGULAR[String(r.type)] ?? r.type) === 'page',
             ) ? host.resolveSduiManifest() : undefined;
             /** [ADR-0131 D6] Overlays of sealed managed content, reported. */
-            const sealedOverlays: Array<{ type: string; name: string }> = [];
+            const sealedOverlays: SealedOverlayRow[] = [];
             for (const record of records) {
                 try {
                     // Normalize DB type to singular (DB may store legacy plural forms)
@@ -1457,7 +1458,8 @@ export class ProtocolDiffDeleteLoadFacet {
                                 ? someShipperOf(host, normalizedType, recordName, servedOverrideOf)
                                 : servedOverrideOf(host.packagedArtifactOwner({ type: normalizedType, name: recordName })))
                         ) {
-                            sealedOverlays.push({ type: normalizedType, name: String(record.name) });
+                            // [ADR-0146 D3] Beside one enabled holder, the row names that holder's pair.
+                            sealedOverlays.push(sealedOverlayRowOf(host, normalizedType, recordName));
                         }
                         if (normalizedType === 'object') continue;
                     }
