@@ -2208,8 +2208,10 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // (`UNDECLARED_EXPORT_OPTIONS`). A grid that names no object stays
   // explicit-only. Platform hosts that must not offer export write
   // `exportOptions: { formats: [] }` on the node they build.
-  const exportOptions: ListViewExportOptions | undefined =
-    schema.exportOptions ?? (objectName ? UNDECLARED_EXPORT_OPTIONS : undefined);
+  // Bound WITHOUT a type annotation and read directly (no second alias):
+  // `ObjectGrid.exportOptionsKeys.test.ts` follows `const NAME =
+  // schema.exportOptions` as an alias of the block, one level deep.
+  const exportOptions = schema.exportOptions ?? (objectName ? UNDECLARED_EXPORT_OPTIONS : undefined);
   const exportableFormats = useMemo(() => {
     const declared = exportOptions?.formats || ['csv', 'json'];
     const serverAvailable = typeof dataSource?.exportDownload === 'function'
@@ -2237,15 +2239,14 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // object's own verdict alone.
     if (schema.operations?.export === false) return;
     if (!objectExportOffered) return;
-    const exportConfig = exportOptions;
-    const maxRecords = exportConfig?.maxRecords || 0;
-    const includeHeaders = exportConfig?.includeHeaders !== false;
+    const maxRecords = exportOptions?.maxRecords || 0;
+    const includeHeaders = exportOptions?.includeHeaders !== false;
     // Download filename: `<配置前缀|对象中文标签|API名>-<视图名>-<日期时间>.<ext>`,
     // e.g. `合同-进行中-20260714-153045.xlsx`. The translated object label (when
     // the schema has loaded) beats the raw API name; a configured
     // exportOptions.fileNamePrefix beats both (and suppresses the view label).
     const fileNameFor = (ext: string) => buildExportFileName(ext, {
-      prefix: exportConfig?.fileNamePrefix,
+      prefix: exportOptions?.fileNamePrefix,
       label: objectSchema?.label,
       objectName: objectName || schema.objectName,
       // `title` is the deprecated spelling of `label` and takes the same door:
@@ -2264,7 +2265,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       && !!objectName
       && !hasInlineData
       // Honor an opt-out: schema.exportOptions.streaming === false forces client-side.
-      && exportConfig?.streaming !== false;
+      && exportOptions?.streaming !== false;
 
     if (serverEligible) {
       const cols = generateColumns().filter((c) => c.accessorKey !== '_actions');
