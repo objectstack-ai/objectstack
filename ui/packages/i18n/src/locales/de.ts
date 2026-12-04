@@ -1893,6 +1893,7 @@ const de = {
       noPackage: "Dieses Dashboard kann hier nicht gespeichert werden: Seine App hat kein Paket, das dieses Konto anpassen kann.",
       walled: "In dieser Bereitstellung kann nur der Plattformbetreiber das Dashboard einer installierten App anpassen.",
       noVersion: "Die Paketliste gibt nicht an, welche Version dieser App installiert ist, daher kann ihr Dashboard hier nicht angepasst werden.",
+      notChecked: 'Es konnte nicht geprüft werden, ob dieses Dashboard bearbeitet werden kann.',
       resizeCard: "Kartengröße ändern",
       panelTitle: "Eigenschaften",
     },
@@ -2862,6 +2863,15 @@ const de = {
         saveToViewConfirmButton: "Für alle speichern",
         savedForEveryone: "Gespeichert, für alle sichtbar",
         pendingDraft: "Diese Ansicht hat unveröffentlichte Änderungen. Veröffentliche oder verwirf sie zuerst in den Ansichtseinstellungen.",
+        // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
+        stageToView: "Auf diese Ansicht anwenden",
+      },
+      // objectstack#39377 — a shared view's structure is changed under the design mode.
+      designMode: {
+        viewItem: "Ansicht: {{name}}",
+        outsideMode: "Geteilte Ansichten werden in {{mode}} geändert. Schalten Sie es im App-Menü ein, um diese Ansicht zu ändern.",
+        viewPendingDraft: "Diese Ansicht hat unveröffentlichte Änderungen in App Studio. Veröffentlichen oder verwerfen Sie sie dort und ändern Sie sie dann hier.",
+        viewNotWritable: "Diese Ansicht stammt aus einem schreibgeschützten Paket und kann hier nicht geändert werden. Speichern Sie die Liste stattdessen als eigene Ansicht.",
       },
       linkFilterRefused: 'Der Filter dieses Links wurde nicht angewendet. Er nennt ein Feld, nach dem Sie hier nicht filtern können, daher zeigt die Liste die Ansicht ohne ihn.',
       personalizedParts: {
@@ -3591,6 +3601,10 @@ const de = {
   designMode: {
     title: 'Designmodus',
     leaveUnsaved: 'Designmodus verlassen? Nicht gespeicherte Änderungen gehen verloren.',
+    pageInStudio: {
+      hint: 'Diese benutzerdefinierte Seite wird im App Studio gestaltet.',
+      open: 'Diese Seite im Studio gestalten',
+    },
     saveFailed: 'Einige Änderungen wurden nicht gespeichert: {{reason}}',
     editorOpen: 'Speichern oder verwerfen Sie zuerst Ihre Änderungen am Dashboard oder Bericht, dann wechseln Sie in den Designmodus.',
     menu: {
@@ -3682,9 +3696,6 @@ const de = {
       unpin: '{{name}} nach „Mehr“ verschieben',
       drag: '{{name}} ziehen, um die Reihenfolge zu ändern',
       full: 'Höchstens {{cap}} Schaltflächen sind in der Kopfzeile angeheftet. Lösen Sie zuerst eine.',
-      notListed: 'Das Paket dieses Objekts ist nicht gelistet, daher können seine Kopfzeilen-Schaltflächen nicht gespeichert werden.',
-      pendingDraft: 'Dieses Objekt hat unveröffentlichte Änderungen in App Studio. Veröffentlichen oder verwerfen Sie sie dort und speichern Sie dann erneut.',
-      pairNotWritable: 'Das Anpassungspaket dieser App ist nicht beschreibbar, daher können die Kopfzeilen-Schaltflächen nicht gespeichert werden.',
       unknown: '„{{name}}“ ist keine Aktion dieses Objekts mehr. Lösen Sie sie und speichern Sie erneut.',
       notPlaced: '„{{name}}“ wird auf dieser Seite nicht mehr angeboten. Lösen Sie sie und speichern Sie erneut.',
       stale: 'Hier nicht mehr angeboten, beim Speichern weggelassen: {{names}}',
@@ -3694,13 +3705,7 @@ const de = {
       refusedNotWritable: 'Das Anpassungspaket dieser App kann nicht geschrieben werden, daher können seine Kopfzeilen-Schaltflächen hier nicht geändert werden.',
     },
     recordTabs: {
-      entry: 'Tabs konfigurieren',
       title: 'Tabs konfigurieren',
-      leaveUnsaved: 'Ohne Speichern verlassen? Ihre Änderungen an den Tabs gehen verloren.',
-      saveFailed: 'Die Tabs wurden nicht gespeichert: {{reason}}',
-      notListed: 'Das Paket dieses Objekts ist nicht gelistet, daher können seine Tabs nicht gespeichert werden.',
-      pendingDraft: 'Dieses Objekt hat unveröffentlichte Änderungen in App Studio. Veröffentlichen oder verwerfen Sie sie dort und speichern Sie dann erneut.',
-      notWritable: 'Das Paket dieses Objekts ist nicht beschreibbar, daher können seine Tabs hier nicht gespeichert werden.',
       name: 'Tab-Name',
       rename: '{{name}} umbenennen',
       drag: '{{name}} verschieben',
@@ -3712,8 +3717,6 @@ const de = {
       contributed: 'Ein anderes Paket fügt diesen Tab hinzu und platziert ihn dort.',
       renameSourceOnly: 'Tab-Namen werden in der Quellsprache der App geändert',
       builtinFixed: 'Die Plattform zeigt diesen Tab zuletzt und unter eigenem Namen.',
-      adjustFieldGroups: 'Feldgruppen anpassen',
-      pairNotWritable: 'Das Anpassungspaket dieser App ist nicht beschreibbar, daher können die Tabs nicht gespeichert werden.',
       builtinMoves: 'Ein integrierter Tab kann verschoben, aber nicht ausgeblendet oder umbenannt werden.',
       sourceBase: 'Ursprüngliches Paket',
       sourcePackage: 'Aus {{name}}',

@@ -20,6 +20,7 @@ import { ConditionalFormattingRuleSchema } from '../shared/conditional-formattin
 import { FilterConditionSchema } from './filter.zod';
 import { fieldKeyGuidanceAsStrictOptions, fieldSchemaAliases, SELECT_OPTION_ALIASES } from './field-key-aliases';
 import { DEFAULT_AUTONUMBER_FORMAT } from './autonumber-format';
+import { findRepeatedOptionValue, repeatedOptionValueMessage } from './option-values-distinct';
 // #7127 — the `defaultValue` authoring gate: shape discrimination (literal /
 // runtime token / CEL envelope), the per-token × per-type table, and the
 // shared literal-vs-stored-contract check. `default-value-shape` reaches
@@ -3807,6 +3808,19 @@ export const FieldSchema = lazySchema(() => {
           "one source. Keep `picklist: '<name>'` and delete `options`: the picklist holds them " +
           '(to offer a new value, add it to the picklist, or through `picklistExtensions` when another ' +
           'package owns it). Or delete `picklist` to keep an inline list of this field\'s own.',
+      });
+    }
+  }
+
+  // An inline option list carries each value once, as a shared `picklist`
+  // must (`option-values-distinct.ts` says why, and names the doors).
+  if (Array.isArray(field.options)) {
+    const repeat = findRepeatedOptionValue(field.options);
+    if (repeat) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['options', repeat.secondIndex, 'value'],
+        message: repeatedOptionValueMessage(repeat),
       });
     }
   }

@@ -1955,6 +1955,7 @@ const es = {
       noPackage: "Este panel de control no se puede guardar aquí: su aplicación no tiene un paquete que esta cuenta pueda personalizar.",
       walled: "En esta implementación, solo el operador de la plataforma puede personalizar el panel de control de una aplicación instalada.",
       noVersion: "La lista de paquetes no indica qué versión de esta aplicación está instalada, así que su panel de control no se puede personalizar aquí.",
+      notChecked: 'No se pudo comprobar si este panel de control se puede editar.',
       resizeCard: "Cambiar el tamaño de la tarjeta",
       panelTitle: "Propiedades",
     },
@@ -2938,6 +2939,15 @@ const es = {
         saveToViewConfirmButton: "Guardar para todos",
         savedForEveryone: "Guardado, visible para todos",
         pendingDraft: "Esta vista tiene cambios sin publicar. Publícalos o descártalos primero en la configuración de la vista.",
+        // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
+        stageToView: "Aplicar a esta vista",
+      },
+      // objectstack#39377 — a shared view's structure is changed under the design mode.
+      designMode: {
+        viewItem: "Vista: {{name}}",
+        outsideMode: "Las vistas compartidas se cambian en {{mode}}. Actívalo desde el menú de la aplicación para cambiar esta vista.",
+        viewPendingDraft: "Esta vista tiene cambios sin publicar en App Studio. Publícalos o descártalos allí y luego cámbiala aquí.",
+        viewNotWritable: "Esta vista viene de un paquete de solo lectura, así que no se puede cambiar aquí. Guarda la lista como tu propia vista.",
       },
       linkFilterRefused: 'No se aplicó el filtro de este enlace. Incluye un campo por el que no puede filtrar aquí, así que la lista muestra la vista sin él.',
       personalizedParts: {
@@ -3673,6 +3683,10 @@ const es = {
   designMode: {
     title: 'Modo de diseño',
     leaveUnsaved: '¿Salir del modo de diseño? Se perderán los cambios no guardados.',
+    pageInStudio: {
+      hint: 'Esta página personalizada se diseña en App Studio.',
+      open: 'Diseñar esta página en Studio',
+    },
     saveFailed: 'Algunos cambios no se guardaron: {{reason}}',
     editorOpen: 'Guarda o descarta los cambios del panel de control o del informe antes de entrar en el modo de diseño.',
     menu: {
@@ -3764,9 +3778,6 @@ const es = {
       unpin: 'Mover {{name}} a Más',
       drag: 'Arrastra {{name}} para reordenar',
       full: 'Se fijan como máximo {{cap}} botones en el encabezado. Desfija uno primero.',
-      notListed: 'El paquete de este objeto no está en la lista, así que sus botones del encabezado no se pueden guardar.',
-      pendingDraft: 'Este objeto tiene cambios sin publicar en App Studio. Publícalos o descártalos allí y vuelve a guardar.',
-      pairNotWritable: 'No se puede escribir en el paquete de personalización de esta app, así que sus botones del encabezado no se pueden guardar.',
       unknown: '"{{name}}" ya no es una acción de este objeto. Desfíjala y vuelve a guardar.',
       notPlaced: '"{{name}}" ya no se ofrece en esta página. Desfíjala y vuelve a guardar.',
       stale: 'Ya no se ofrece aquí; se omite al guardar: {{names}}',
@@ -3776,13 +3787,7 @@ const es = {
       refusedNotWritable: 'El paquete de personalización de esta aplicación no se puede escribir, así que sus botones de encabezado no se pueden cambiar aquí.',
     },
     recordTabs: {
-      entry: 'Configurar pestañas',
       title: 'Configurar pestañas',
-      leaveUnsaved: '¿Salir sin guardar? Se perderán los cambios en las pestañas.',
-      saveFailed: 'No se guardaron las pestañas: {{reason}}',
-      notListed: 'El paquete de este objeto no está en la lista, así que sus pestañas no se pueden guardar.',
-      pendingDraft: 'Este objeto tiene cambios sin publicar en App Studio. Publícalos o descártalos allí y vuelve a guardar.',
-      notWritable: 'El paquete de este objeto no admite escritura, así que sus pestañas no se pueden guardar aquí.',
       name: 'Nombre de la pestaña',
       rename: 'Cambiar el nombre de {{name}}',
       drag: 'Mover {{name}}',
@@ -3794,8 +3799,6 @@ const es = {
       contributed: 'Otro paquete añade esta pestaña y la coloca allí.',
       renameSourceOnly: 'Los nombres de las pestañas se cambian en el idioma de origen de la app',
       builtinFixed: 'La plataforma muestra esta pestaña al final, con su propio nombre.',
-      adjustFieldGroups: 'Ajustar grupos de campos',
-      pairNotWritable: 'No se puede escribir en el paquete de personalización de esta app, así que sus pestañas no se pueden guardar.',
       builtinMoves: 'Una pestaña integrada se puede mover, pero no ocultar ni renombrar.',
       sourceBase: 'Paquete original',
       sourcePackage: 'De {{name}}',

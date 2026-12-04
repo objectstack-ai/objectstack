@@ -256,7 +256,7 @@ const LIST_VIEW_INPUTS: ComponentInput[] = [
     name: 'exportOptions',
     type: 'object',
     description:
-      'The export menu, `{ formats, maxRecords, includeHeaders, fileNamePrefix, streaming }`. Declaring it offers the export on the toolbar, in the listed formats; `fileNamePrefix` names the file.',
+      'The export menu, `{ formats, maxRecords, includeHeaders, fileNamePrefix, streaming }`. The toolbar offers export whether or not the view declares it: absent, the menu offers `csv` and `json`; declared, it offers the listed formats, and `fileNamePrefix` names the file. `formats: []` turns the export off for the view, and the object\'s `userActions.exportCsv: false` for every view of the object. Who may export is the permission set\'s `allowExport`: a user without it sees no export.',
   },
   { name: 'allowPrinting', type: 'boolean', description: 'Draw a Print button that opens the browser\'s print dialog for the list.' },
   {

@@ -424,5 +424,73 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         message: "Delegate must be someone other than the Delegator. A delegation hands your approvals to another user while you are away, so naming yourself as the delegate never reroutes an approval."
       }
     }
+  },
+  sys_approval_approver: {
+    label: "Ausstehender Genehmiger",
+    pluralLabel: "Ausstehende Genehmiger",
+    description: "Normalisierte Zeilen ausstehender Genehmiger für indizierte Posteingangsabfragen",
+    fields: {
+      id: {
+        label: "Zeilen-ID"
+      },
+      display_title: {
+        label: "Titel",
+        help: "Datensatztitel: die Identität des Genehmigers und seine Anfrage (beim Lesen berechnet)"
+      },
+      organization_id: {
+        label: "Organisation",
+        help: "Mandant, dem diese Zeile gehört (wie die übergeordnete Anfrage)"
+      },
+      request_id: {
+        label: "Anfrage"
+      },
+      approver: {
+        label: "Genehmiger",
+        help: "Eine ausstehende Genehmiger-Identität: Benutzer-ID, E-Mail oder position:/team:-Literal"
+      },
+      created_at: {
+        label: "Erstellt am"
+      }
+    }
+  },
+  sys_approval_token: {
+    label: "Genehmigungsaktions-Token",
+    pluralLabel: "Genehmigungsaktions-Tokens",
+    description: "Einmal-Tokens hinter den Links, mit denen direkt genehmigt wird",
+    fields: {
+      id: {
+        label: "Token-ID"
+      },
+      organization_id: {
+        label: "Organisation"
+      },
+      token_hash: {
+        label: "Token-Hash",
+        help: "SHA-256-Hexwert des Roh-Tokens; der Rohwert wird nie gespeichert"
+      },
+      request_id: {
+        label: "Anfrage"
+      },
+      action: {
+        label: "Aktion",
+        options: {
+          approve: "Genehmigen",
+          reject: "Ablehnen"
+        }
+      },
+      approver_id: {
+        label: "Genehmiger",
+        help: "Identität, an die das Token gebunden ist; die Entscheidung wird als dieser Genehmiger protokolliert"
+      },
+      expires_at: {
+        label: "Läuft ab am"
+      },
+      consumed_at: {
+        label: "Verwendet am"
+      },
+      created_at: {
+        label: "Erstellt am"
+      }
+    }
   }
 };

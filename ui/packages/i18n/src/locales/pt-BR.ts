@@ -1950,6 +1950,7 @@ const pt = {
       noPackage: "Este painel não pode ser salvo aqui: o aplicativo dele não tem um pacote que esta conta possa personalizar.",
       walled: "Nesta implantação, somente o operador da plataforma pode personalizar o painel de um aplicativo instalado.",
       noVersion: "A lista de pacotes não informa qual versão deste aplicativo está instalada, então o painel dele não pode ser personalizado aqui.",
+      notChecked: 'Não foi possível verificar se este painel pode ser editado.',
       resizeCard: "Redimensionar cartão",
       panelTitle: "Propriedades",
     },
@@ -2933,6 +2934,15 @@ const pt = {
         saveToViewConfirmButton: "Salvar para todos",
         savedForEveryone: "Salvo, visível para todos",
         pendingDraft: "Esta exibição tem alterações não publicadas. Publique ou descarte-as primeiro nas configurações da exibição.",
+        // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
+        stageToView: "Aplicar a esta exibição",
+      },
+      // objectstack#39377 — a shared view's structure is changed under the design mode.
+      designMode: {
+        viewItem: "Exibição: {{name}}",
+        outsideMode: "Exibições compartilhadas são alteradas em {{mode}}. Ative-o no menu do aplicativo para alterar esta exibição.",
+        viewPendingDraft: "Esta exibição tem alterações não publicadas no App Studio. Publique ou descarte-as lá e depois altere-a aqui.",
+        viewNotWritable: "Esta exibição vem de um pacote somente leitura, então não pode ser alterada aqui. Salve a lista como sua própria exibição.",
       },
       linkFilterRefused: 'O filtro deste link não foi aplicado. Ele cita um campo pelo qual você não pode filtrar aqui, então a lista mostra a visualização sem ele.',
       personalizedParts: {
@@ -3668,6 +3678,10 @@ const pt = {
   designMode: {
     title: 'Modo de design',
     leaveUnsaved: 'Sair do modo de design? As alterações não salvas serão perdidas.',
+    pageInStudio: {
+      hint: 'Esta página personalizada é projetada no App Studio.',
+      open: 'Projetar esta página no Studio',
+    },
     saveFailed: 'Algumas alterações não foram salvas: {{reason}}',
     editorOpen: 'Salve ou descarte as alterações do painel ou do relatório antes de entrar no modo de design.',
     menu: {
@@ -3759,9 +3773,6 @@ const pt = {
       unpin: 'Mover {{name}} para Mais',
       drag: 'Arraste {{name}} para reordenar',
       full: 'No máximo {{cap}} botões ficam fixados no cabeçalho. Desafixe um primeiro.',
-      notListed: 'O pacote deste objeto não está listado, então os botões do cabeçalho não podem ser salvos.',
-      pendingDraft: 'Este objeto tem alterações não publicadas no App Studio. Publique ou descarte-as lá e salve novamente.',
-      pairNotWritable: 'O pacote de personalização deste app não pode ser gravado, então os botões do cabeçalho não podem ser salvos.',
       unknown: '"{{name}}" não é mais uma ação deste objeto. Desafixe-a e salve novamente.',
       notPlaced: '"{{name}}" não é mais oferecida nesta página. Desafixe-a e salve novamente.',
       stale: 'Não é mais oferecido aqui; fica de fora ao salvar: {{names}}',
@@ -3771,13 +3782,7 @@ const pt = {
       refusedNotWritable: 'O pacote de personalização deste aplicativo não pode ser gravado, então os botões do cabeçalho não podem ser alterados aqui.',
     },
     recordTabs: {
-      entry: 'Configurar abas',
       title: 'Configurar abas',
-      leaveUnsaved: 'Sair sem salvar? Suas alterações nas abas serão perdidas.',
-      saveFailed: 'As abas não foram salvas: {{reason}}',
-      notListed: 'O pacote deste objeto não está listado, então suas abas não podem ser salvas.',
-      pendingDraft: 'Este objeto tem alterações não publicadas no App Studio. Publique-as ou descarte-as lá e salve novamente.',
-      notWritable: 'O pacote deste objeto não pode ser gravado, então suas abas não podem ser salvas aqui.',
       name: 'Nome da aba',
       rename: 'Renomear {{name}}',
       drag: 'Mover {{name}}',
@@ -3789,8 +3794,6 @@ const pt = {
       contributed: 'Outro pacote adiciona esta aba e a posiciona lá.',
       renameSourceOnly: 'Os nomes das abas são alterados no idioma de origem do app',
       builtinFixed: 'A plataforma exibe esta aba por último, com o próprio nome.',
-      adjustFieldGroups: 'Ajustar grupos de campos',
-      pairNotWritable: 'O pacote de personalização deste app não pode ser gravado, então suas abas não podem ser salvas.',
       builtinMoves: 'Uma aba integrada pode ser movida, mas não ocultada nem renomeada.',
       sourceBase: 'Pacote original',
       sourcePackage: 'De {{name}}',

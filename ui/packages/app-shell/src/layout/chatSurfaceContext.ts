@@ -72,7 +72,6 @@ export const APP_ROUTE_SURFACES: Readonly<Record<string, (p: Params) => ChatSurf
   ':objectName/record/:recordId/edit': record,
   ':objectName/record/:recordId/page/:pageName': record,
   'dashboard/:dashboardName': named('dashboard', 'dashboardName'),
-  'design/dashboard/:dashboardName': named('dashboard', 'dashboardName', 'design'),
   'report/:reportName': named('report', 'reportName'),
   'page/:pageName': named('page', 'pageName'),
 };

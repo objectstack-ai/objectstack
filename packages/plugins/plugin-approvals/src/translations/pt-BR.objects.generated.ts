@@ -424,5 +424,73 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         message: "Delegate must be someone other than the Delegator. A delegation hands your approvals to another user while you are away, so naming yourself as the delegate never reroutes an approval."
       }
     }
+  },
+  sys_approval_approver: {
+    label: "Aprovador pendente",
+    pluralLabel: "Aprovadores pendentes",
+    description: "Linhas normalizadas de aprovadores pendentes para consultar a caixa de entrada por índice",
+    fields: {
+      id: {
+        label: "ID da linha"
+      },
+      display_title: {
+        label: "Título",
+        help: "Título do registro: a identidade do aprovador e sua solicitação (calculado na leitura)"
+      },
+      organization_id: {
+        label: "Organização",
+        help: "Locatário dono desta linha (igual à solicitação principal)"
+      },
+      request_id: {
+        label: "Solicitação"
+      },
+      approver: {
+        label: "Aprovador",
+        help: "Uma identidade de aprovador pendente: ID de usuário, e-mail ou literal position:/team:"
+      },
+      created_at: {
+        label: "Criado em"
+      }
+    }
+  },
+  sys_approval_token: {
+    label: "Token de ação de aprovação",
+    pluralLabel: "Tokens de ação de aprovação",
+    description: "Tokens de uso único por trás dos links para aprovar diretamente",
+    fields: {
+      id: {
+        label: "ID do token"
+      },
+      organization_id: {
+        label: "Organização"
+      },
+      token_hash: {
+        label: "Hash do token",
+        help: "Hash SHA-256 em hexadecimal do token original; o valor original nunca é armazenado"
+      },
+      request_id: {
+        label: "Solicitação"
+      },
+      action: {
+        label: "Ação",
+        options: {
+          approve: "Aprovar",
+          reject: "Rejeitar"
+        }
+      },
+      approver_id: {
+        label: "Aprovador",
+        help: "Identidade à qual o token está vinculado; a decisão é auditada como este aprovador"
+      },
+      expires_at: {
+        label: "Expira em"
+      },
+      consumed_at: {
+        label: "Usado em"
+      },
+      created_at: {
+        label: "Criado em"
+      }
+    }
   }
 };

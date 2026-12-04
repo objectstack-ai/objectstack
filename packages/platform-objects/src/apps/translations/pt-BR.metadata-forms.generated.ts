@@ -3143,7 +3143,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       name: {
         label: "Nome",
-        helpText: "Preenchido a partir das letras latinas e dígitos do rótulo quando você cria o conjunto; se o rótulo não tiver nenhum, digite-o você mesmo. snake_case"
+        helpText: "Preenchido a partir do rótulo quando você cria o conjunto: letras latinas e dígitos são mantidos e o chinês é escrito em pinyin. Se nada puder ser preenchido, por exemplo com um rótulo que contém kana japoneses, digite-o você mesmo. snake_case"
       },
       description: {
         label: "Descrição",

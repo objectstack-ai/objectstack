@@ -424,5 +424,73 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         message: "Delegate must be someone other than the Delegator. A delegation hands your approvals to another user while you are away, so naming yourself as the delegate never reroutes an approval."
       }
     }
+  },
+  sys_approval_approver: {
+    label: "承認待ちの承認者",
+    pluralLabel: "承認待ちの承認者",
+    description: "受信箱をインデックスで検索するための、承認待ちの承認者の正規化レコード",
+    fields: {
+      id: {
+        label: "行 ID"
+      },
+      display_title: {
+        label: "タイトル",
+        help: "レコードのタイトル：承認者の識別子とそのリクエスト（読み取り時に計算）"
+      },
+      organization_id: {
+        label: "組織",
+        help: "このレコードを所有するテナント（親リクエストと同じ）"
+      },
+      request_id: {
+        label: "リクエスト"
+      },
+      approver: {
+        label: "承認者",
+        help: "承認待ちの承認者 1 件：ユーザー ID、メールアドレス、または position:/team: リテラル"
+      },
+      created_at: {
+        label: "作成日時"
+      }
+    }
+  },
+  sys_approval_token: {
+    label: "承認アクショントークン",
+    pluralLabel: "承認アクショントークン",
+    description: "そのまま承認できるリンクの背後にある使い捨てトークン",
+    fields: {
+      id: {
+        label: "トークン ID"
+      },
+      organization_id: {
+        label: "組織"
+      },
+      token_hash: {
+        label: "トークンハッシュ",
+        help: "元のトークンの SHA-256 の 16 進値。元の値は保存されません"
+      },
+      request_id: {
+        label: "リクエスト"
+      },
+      action: {
+        label: "アクション",
+        options: {
+          approve: "承認",
+          reject: "却下"
+        }
+      },
+      approver_id: {
+        label: "承認者",
+        help: "トークンに紐づく識別子。判断はこの承認者として監査されます"
+      },
+      expires_at: {
+        label: "有効期限"
+      },
+      consumed_at: {
+        label: "使用日時"
+      },
+      created_at: {
+        label: "作成日時"
+      }
+    }
   }
 };
