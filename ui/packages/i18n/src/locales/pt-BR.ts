@@ -4221,7 +4221,7 @@ const pt = {
       nameTaken: "Todos os identificadores gerados a partir deste nome já estão em uso. Dê outro nome ao relatório e salve.",
       adminOnlyTitle: "Somente administradores do espaço de trabalho podem criar relatórios",
       adminOnly: "Um relatório é compartilhado com todo o espaço de trabalho, por isso um administrador o cria.",
-      designModeOnTitle: "Termine primeiro de projetar o layout",
+      designModeOnTitle: "Saia primeiro do modo de design",
       designModeOn: "Relatórios são criados fora do modo de design. Salve ou descarte o layout e o editor abrirá aqui.",
       type: {
         label: "Tipo de relatório",

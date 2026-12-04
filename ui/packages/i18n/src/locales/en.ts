@@ -2290,7 +2290,7 @@ const en = {
       nameTaken: 'Every name made from this one is already taken. Give the report another name, then save.',
       adminOnlyTitle: 'Only workspace admins can build reports',
       adminOnly: 'A report is shared with everyone in the workspace, so an admin builds it.',
-      designModeOnTitle: 'Finish designing the layout first',
+      designModeOnTitle: 'Finish Design mode first',
       designModeOn: 'A report is built outside the design mode. Save or cancel the layout, and the builder opens here.',
       type: {
         label: 'Report type',
@@ -4310,7 +4310,7 @@ const en = {
     title: 'Design mode',
     leaveUnsaved: 'Leave Design mode? Your unsaved changes will be lost.',
     saveFailed: 'Some changes were not saved: {{reason}}',
-    editorOpen: 'Save or cancel your dashboard or report changes before designing the layout.',
+    editorOpen: 'Save or cancel your dashboard or report changes before entering Design mode.',
     menu: {
       title: 'Menu',
       addItem: 'Add menu item',

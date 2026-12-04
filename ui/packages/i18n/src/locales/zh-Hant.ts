@@ -1924,7 +1924,7 @@ const zhHant = {
       nameTaken: '由這個名稱生成的標識都已被佔用。請給報表換個名稱再儲存。',
       adminOnlyTitle: '只有系統管理員能搭建報表',
       adminOnly: '報表對工作區裡所有人生效，所以由系統管理員搭建。',
-      designModeOnTitle: '請先完成佈局設計',
+      designModeOnTitle: '請先退出設計模式',
       designModeOn: '報表在設計模式之外搭建。儲存或取消設計模式的改動後，搭建器會在這裡開啟。',
       type: {
         label: '報表型別',
