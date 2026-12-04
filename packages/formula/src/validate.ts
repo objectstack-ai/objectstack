@@ -457,8 +457,9 @@ const SPEC_TYPE_TO_CEL: Readonly<Record<string, FieldCelType>> = {
   // Booleans — arithmetic / ordering against a number ALWAYS faults at runtime.
   boolean: 'bool', toggle: 'bool',
   // Dates — ARITHMETIC against a number always nulls (`date − date + 1`, `date + n`,
-  // #3306). Only arithmetic is flagged; ordering / equality / concatenation of a
-  // date field are runtime-tolerated (see `firstTypeMismatch`).
+  // #3306), and in a flow condition an ORDERING against a number faults (#39099).
+  // Ordering against a date or text, equality and concatenation of a date field
+  // are runtime-tolerated (see `firstTypeMismatch`).
   date: 'timestamp', datetime: 'timestamp',
 };
 
@@ -551,6 +552,13 @@ const DATE_FAIL_CLOSED_CLAUSE =
  *    worded for the failed run a fault there is (#29959); a flattened
  *    condition's `record.<field>` / `previous.<field>` read is judged as its
  *    bare name is.
+ *  - `date-ordering` (**error**, #39099): in a flattened (flow) condition, a
+ *    date, a date-time or a duration computed from one ORDERED against a
+ *    number (`due_date > 5`), in every spelling the condition reads the field
+ *    by. It faults on every row, so it is graded as `date-arith` is, under
+ *    the `date-number-ordering-run-fails` / `-run-may-fail` codes; a text or
+ *    boolean mismatch graded a warning does not mask it. Record-scoped sites
+ *    do not ask for it.
  *  - `date-text-ordering` (#38959 item 4): the one `type-mismatch` the run
  *    does not fault on — a date field ordered against a text counterpart no
  *    declared text names (#32595). Graded as the `type-mismatch` verdict at
@@ -580,7 +588,11 @@ function typeSoundnessIssue(
   const shadowed = scope === 'flattened' && flowVariables && flowVariables.length > 0
     ? new Set(flowVariables)
     : undefined;
-  let mismatch = firstTypeMismatch(source, celFieldTypes, scope, shadowed);
+  // [#39099] A flow condition also asks for a date ordered against a number
+  // (`due_date > 5`), which faults on every row: the run holds the field as its
+  // text. Record-scoped sites keep the answer they had.
+  const dateOrdering = scope === 'flattened';
+  let mismatch = firstTypeMismatch(source, celFieldTypes, scope, shadowed, { dateOrdering });
   // [#30025] Where the run can bind a bare name no reader sees
   // (`ExprSchemaHint.bareNamesUnproven`), a bare-name mismatch is not proven to
   // be the field's, so it takes no declared outcome. A `record.<field>` /
@@ -591,9 +603,21 @@ function typeSoundnessIssue(
     mismatch && scope === 'flattened' && bareNamesUnproven && faultOutcome !== undefined
     && mismatch.category === 'type-mismatch' && mismatch.root === undefined
   ) {
-    const rootRead = firstTypeMismatch(source, celFieldTypes, scope, new Set(Object.keys(celFieldTypes)));
+    const rootRead = firstTypeMismatch(source, celFieldTypes, scope, new Set(Object.keys(celFieldTypes)), { dateOrdering });
     if (rootRead && rootRead.root !== undefined) mismatch = rootRead;
     else outcome = undefined;
+  }
+  // [#39099] A text/boolean mismatch graded a WARNING never masks a date
+  // ordered against a number later in the same source (`title > 5 && due_date >
+  // 5`): the check reports its first fault, so it is asked again with only the
+  // date fields typed, and the error wins. A mismatch graded an error keeps its
+  // code and words.
+  if (dateOrdering && mismatch?.category === 'type-mismatch' && outcome === undefined) {
+    const datesOnly = Object.fromEntries(
+      Object.entries(celFieldTypes).map(([name, t]): [string, FieldCelType] => [name, t === 'timestamp' ? t : 'dyn']),
+    );
+    const ordering = firstTypeMismatch(source, datesOnly, scope, shadowed, { dateOrdering });
+    if (ordering?.category === 'date-ordering') mismatch = ordering;
   }
   /** The date-text family's verdict with the fields typed by `types`: the bare names, then the record roots. */
   const dateTextVerdict = (types: Readonly<Record<string, FieldCelType>>) => {
@@ -675,6 +699,34 @@ function typeSoundnessIssue(
           source,
           `${head}this faults at runtime, so the field silently evaluates to null. ${use}`,
         ),
+    };
+  }
+  if (mismatch.category === 'date-ordering') {
+    // [#39099] A date, a date-time or a duration computed from one, ORDERED
+    // against a number: no overload orders the date's text, a Timestamp or a
+    // Duration against a number, so the condition faults on every row and
+    // fails the run. Graded as `date-arith` is — an error at every flow
+    // condition, under the outcome arm its read takes — with its own sentence.
+    const arm = dateArm(scope, faultOutcome, mismatch.root !== undefined ? false : bareNamesUnproven) === 'run-fails'
+      ? 'run-fails'
+      : 'run-may-fail';
+    const duration = mismatch.operands.includes('Duration');
+    const subject = duration
+      ? `a duration computed from ${ref ?? 'a date field'}`
+      : ref ? `${ref}, a date field,` : 'a date field';
+    return {
+      severity: 'error',
+      issue: refusal(
+        `date-number-ordering-${arm}`,
+        { operands: mismatch.operands, operator: mismatch.operator, ...(reference !== undefined ? { reference } : {}) },
+        source,
+        `date ordered against a number \`${mismatch.operands}\` — \`${mismatch.operator}\` orders ${subject} ` +
+          `against a number. The runtime holds a date field as its text (\`YYYY-MM-DD\`; a datetime as its ISO-8601 ` +
+          `instant), and no overload orders that text, a date or a duration against a number: ` +
+          `${dateArmFault(arm, ref, 'date')} Use \`daysBetween(a, b)\` for the whole days from one date to another ` +
+          `(\`daysBetween(d, today()) > 5\`: more than five days after \`d\`), and compare a date with a date — ` +
+          `\`daysFromNow(n)\` / \`addDays(d, n)\` shift one (\`d < daysFromNow(5)\`: earlier than five days from now).`,
+      ),
     };
   }
   if (mismatch.dateTextOrdering) {
@@ -2212,8 +2264,9 @@ export function validateExpression(
       }
       // #1928 / #3306 — the same type-soundness check, for bare-field conditions:
       // a text/boolean field compared/arithmetic'd against a number (advisory), or
-      // date-field arithmetic (error). Flow variables stay `dyn` (never flagged);
-      // equality/ordering of a date is runtime-safe (never flagged).
+      // date-field arithmetic or a date ordered against a number (error). Flow
+      // variables stay `dyn` (never flagged); equality of a date, and ordering
+      // against a date or text, is runtime-safe (never flagged).
       if (schema.fieldTypes) {
         const r = typeSoundnessIssue(source, schema.fieldTypes, 'flattened', role, schema.faultOutcome, schema.flowVariables,
           schema.bareNamesUnproven, schema.timeRelativeSweep);
