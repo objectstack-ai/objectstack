@@ -4,8 +4,10 @@
  * Messaging route ledger — the audited disposition of every HTTP route
  * `registerPreferenceOptionsRoutes` (`preference-options-routes.ts`),
  * `registerMyPreferencesRoutes` (`my-preferences-routes.ts`),
- * `registerInAppMessageRoutes` (`in-app-message-routes.ts`) and
- * `registerSlackLinkRoutes` (`slack-link-routes.ts`) mount.
+ * `registerInAppMessageRoutes` (`in-app-message-routes.ts`),
+ * `registerSlackLinkRoutes` (`slack-link-routes.ts`) and
+ * `registerNotificationTemplatePreviewRoutes`
+ * (`notification-template-preview-routes.ts`) mount.
  *
  * WHY THIS EXISTS. `MessagingServicePlugin` reaches for the `http-server`
  * service and registers straight on `IHttpServer`, so neither the dispatcher
@@ -82,4 +84,7 @@ export const MESSAGING_ROUTE_LEDGER: readonly MessagingRouteLedgerEntry[] = [
         note: 'an organization administrator lists every Slack link in their organization' },
     { route: 'DELETE /api/v1/messaging/slack/links/:id', family: 'messaging', disposition: 'server-only',
         note: 'an organization administrator removes one person\'s Slack link; the person is told by inbox and email' },
+    // [ruling 7405856818 on #39412, item 2 = B] The notification template form's preview.
+    { route: 'POST /api/v1/messaging/notification-templates/:id/preview', family: 'messaging', disposition: 'server-only',
+        note: 'a saved sys_notification_template row rendered by the send-time renderer against sample values the caller types, for the template form\'s preview; the row is read as the caller (whoever may read it may preview it), nothing is delivered and no row is written' },
 ];
