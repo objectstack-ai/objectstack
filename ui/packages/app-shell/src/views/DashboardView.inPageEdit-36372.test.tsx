@@ -53,6 +53,8 @@ const packages = vi.hoisted(() => ({
   ensured: [] as string[],
   /** objectstack#39494 — the package list read fails with this. */
   listError: null as null | Error,
+  /** objectstack#39494 — resolving where the dashboard would save throws with this. */
+  resolveError: null as null | Error,
 }));
 /** objectstack#36364 — the navigation state the page is reached with, and its replaces. */
 const route = vi.hoisted(() => ({
@@ -91,6 +93,16 @@ vi.mock('./studio-design/packages-io', async (importOriginal) => ({
     return packages.ensure!(base);
   },
 }));
+vi.mock('./runtime-metadata-persistence', async (importOriginal) => {
+  const original = await importOriginal<Record<string, any>>();
+  return {
+    ...original,
+    resolveDashboardEditTarget: (...a: unknown[]) => {
+      if (packages.resolveError) throw packages.resolveError;
+      return original.resolveDashboardEditTarget(...a);
+    },
+  };
+});
 vi.mock('./studio-design/customizeOverride', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useCustomizeDoorWalled: () => gate.walled,
@@ -228,6 +240,7 @@ beforeEach(() => {
   packages.ensure = async (base) => ({ packageId: `${base}.custom`, writable: true });
   packages.ensured = [];
   packages.listError = null;
+  packages.resolveError = null;
   toasts.success = [];
   toasts.error = [];
   route.name = 'ops_board';
@@ -457,8 +470,16 @@ describe('DashboardView refusal says why (objectstack#39494)', () => {
     expect(screen.queryByTestId('dashboard-design-refused-detail')).not.toBeInTheDocument();
   });
 
-  it('a check that throws shows a reason line with the error\'s message; nothing is staged', async () => {
+  it('a package list that fails to read refuses as no-package, with the error under the line', async () => {
     packages.listError = new Error('package list unreachable (39494)');
+    mount();
+    expect(await selectRefused()).toHaveTextContent('has no package this account can customize');
+    expect(screen.getByTestId('dashboard-design-refused-detail')).toHaveTextContent('package list unreachable (39494)');
+    expect(client.value.save).not.toHaveBeenCalled();
+  });
+
+  it('a check that throws shows a reason line with the error\'s message; nothing is staged', async () => {
+    packages.resolveError = new Error('package list unreachable (39494)');
     mount();
     expect(await selectRefused()).toHaveTextContent('Could not check whether this dashboard can be edited');
     expect(screen.getByTestId('dashboard-design-refused-detail')).toHaveTextContent('package list unreachable (39494)');
