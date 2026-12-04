@@ -291,7 +291,7 @@ describe('pending person approvers as user references (objectstack#39438)', () =
     ...over,
   });
 
-  function renderWith(pending: ApprovalRequestLite, opts: { findOne?: (...a: unknown[]) => unknown } = {}) {
+  function renderWith(pending: ApprovalRequestLite, opts: { findOne?: (object: string, id: string) => unknown } = {}) {
     const recordHref = vi.fn((objectName: string, id: string | number) => `/apps/x/${objectName}/record/${id}`);
     const openRecord = vi.fn();
     const panel = (
@@ -329,7 +329,7 @@ describe('pending person approvers as user references (objectstack#39438)', () =
 
   it('names an approver the server left unnamed through the user reference\'s own lookup', async () => {
     const id = 'u_unnamed_by_server';
-    const findOne = vi.fn(async () => ({ id, name: 'Wu Gang' }));
+    const findOne = vi.fn(async (_object: string, _id: string) => ({ id, name: 'Wu Gang' }));
     renderWith(personRequest({ pending_approvers: [id], pending_approver_names: undefined }), { findOne });
     const chip = await screen.findByTestId('approver-chip');
     await waitFor(() => expect(chip.textContent).toContain('Wu Gang'));
