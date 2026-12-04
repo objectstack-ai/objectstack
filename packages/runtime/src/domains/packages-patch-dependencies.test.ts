@@ -225,3 +225,55 @@ describe('[#24670] PATCH /packages/:id — the three existing keys behave as bef
         expect(updatePackage).toHaveBeenCalledWith({ packageId: ID, patch: { description: 'after', dependencies: DECLARED } });
     });
 });
+
+/**
+ * [#39576] The door refuses a body key it does not read. It reads the
+ * `manifest` wrapper and, flat or inside it, `name`, `description`, `version`
+ * and `dependencies`; any other key answered `200` and was dropped, so an
+ * administrator or an agent sending `picklistExtensions` believed it saved.
+ * Now: `400 VALIDATION_ERROR` naming every unread key and the keys the door
+ * reads, and nothing written — not a valid `name` sent beside it, and on the
+ * protocol branch the protocol is never called.
+ */
+describe('[#39576] PATCH /packages/:id refuses a body key it does not read', () => {
+    for (const [form, wrap, prefix] of [
+        ['flat', (patch: object) => patch, ''],
+        ['under the `manifest` wrapper', (patch: object) => ({ manifest: patch }), 'manifest.'],
+    ] as const) {
+        it(`${form}: \`picklistExtensions\` and an unknown key beside a valid \`name\` are refused, and nothing is written`, async () => {
+            const updatePackage = vi.fn(async () => ({ package: {} }));
+            const p = boot({ updatePackage });
+            const before = p.stored();
+
+            const patched = await p.call('PATCH', `/${ID}`, wrap({
+                name: 'Renamed',
+                picklistExtensions: [{ extend: 'lead_source', options: [{ label: 'Trade show', value: 'trade_show__c' }] }],
+                colour: 'blue',
+            }));
+
+            expect({ status: patched.status, code: patched.code }, JSON.stringify(patched.body)).toEqual({ status: 400, code: 'VALIDATION_ERROR' });
+            const message = String(patched.body?.error?.message);
+            expect(message).toContain(`"${prefix}colour"`);
+            expect(message).toContain(`"${prefix}picklistExtensions"`);
+            expect(updatePackage).not.toHaveBeenCalled();
+            expect(p.stored()).toEqual(before);
+        });
+    }
+
+    it('a key beside the `manifest` wrapper is unread too: refused', async () => {
+        const p = boot();
+        const patched = await p.call('PATCH', `/${ID}`, { manifest: { name: 'Renamed' }, name: 'Other' });
+        expect({ status: patched.status, code: patched.code }).toEqual({ status: 400, code: 'VALIDATION_ERROR' });
+        expect(String(patched.body?.error?.message)).toContain('"name"');
+        expect(p.stored().name).toBe('Acme CRM');
+    });
+
+    it('CONTROL: a body of the four keys it reads is admitted, flat and wrapped', async () => {
+        const p = boot();
+        const flat = await p.call('PATCH', `/${ID}`, { name: 'Renamed', description: 'after', version: '1.1.0', dependencies: { ...DECLARED } });
+        expect(flat.status, JSON.stringify(flat.body)).toBe(200);
+        const wrapped = await p.call('PATCH', `/${ID}`, { manifest: { name: 'Again' } });
+        expect(wrapped.status, JSON.stringify(wrapped.body)).toBe(200);
+        expect(p.stored().name).toBe('Again');
+    });
+});

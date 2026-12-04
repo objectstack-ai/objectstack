@@ -351,6 +351,14 @@ describe('[#39536] refused at the door, leaving no row and registering nothing',
         expect(await rig.rows()).toEqual([]);
     }, 60_000);
 
+    it('a body carrying `overrides`: an extension takes no override, edited under the list\'s name (NOT_OVERRIDABLE / 403)', async () => {
+        const rig = await boot();
+        const caught = await rig.refusalOf(() => rig.protocol.saveMetaItem({ type: TYPE, name: LIST, item: { ...tradeShow(), overrides: { package: BASE, basedOn: '3.4.1' } }, mode: 'draft', packageId: PAIR }));
+        expect({ code: caught?.code, status: caught?.status }).toEqual({ code: 'NOT_OVERRIDABLE', status: 403 });
+        expect(String(caught?.message)).toContain(`edit the picklist_extension '${LIST}' itself`);
+        expect(await rig.rows()).toEqual([]);
+    }, 60_000);
+
     it('a read-only package: the base itself (WRITABLE_PACKAGE_REQUIRED / 422)', async () => {
         const rig = await boot();
         const caught = await rig.refusalOf(() => rig.protocol.saveMetaItem({ type: TYPE, name: LIST, item: tradeShow(), mode: 'draft', packageId: BASE }));

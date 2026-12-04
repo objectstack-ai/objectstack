@@ -111,7 +111,7 @@
 import { z } from 'zod';
 import { DEFAULT_METADATA_TYPE_REGISTRY, getMetadataTypeSchema } from '@objectstack/spec/kernel';
 import { SCHEMALESS_NODE_CONFIG_SCHEMAS } from '@objectstack/spec/automation';
-import { ObjectExtensionSchema } from '@objectstack/spec/data';
+import { ObjectExtensionSchema, PicklistExtensionSchema } from '@objectstack/spec/data';
 
 /**
  * One derived fact: an item of `fromType` may name a `target` item through a
@@ -296,7 +296,9 @@ function nameVocabularyRejectsKey(type: DeclaredMetadataType, separator: string)
  * yet what an extension references is readable off its own schema.
  */
 function declaredTypeSchema(type: string): z.ZodType | undefined {
-    return getMetadataTypeSchema(type) ?? (type === 'object_extension' ? ObjectExtensionSchema : undefined);
+    // [#39536] …and its twin `picklist_extension`, judged by `PicklistExtensionSchema`.
+    return getMetadataTypeSchema(type)
+        ?? (type === 'object_extension' ? ObjectExtensionSchema : type === 'picklist_extension' ? PicklistExtensionSchema : undefined);
 }
 
 /** A declared type's JSON Schema, or `undefined` when it resolves no schema or cannot be converted. */
