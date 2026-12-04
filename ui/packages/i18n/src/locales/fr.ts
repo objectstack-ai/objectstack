@@ -3745,9 +3745,9 @@ const fr = {
       dismiss: 'Fermer',
       pins: 'Boutons d’en-tête : {{name}}',
       tabs: 'Onglets : {{name}}',
+      other: 'Autre modification',
       object: 'Disposition : {{name}}',
       fields: 'Disposition des champs : {{name}}',
-      other: 'Autre modification',
     },
     pins: {
       button: 'Boutons de l’en-tête',

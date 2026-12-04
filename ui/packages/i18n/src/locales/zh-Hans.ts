@@ -3799,9 +3799,9 @@ const zh = {
       dismiss: '关闭',
       pins: '页头按钮：{{name}}',
       tabs: '标签页：{{name}}',
+      other: '其他改动',
       object: '布局：{{name}}',
       fields: '字段布局：{{name}}',
-      other: '其他改动',
     },
     pins: {
       button: '页头按钮',

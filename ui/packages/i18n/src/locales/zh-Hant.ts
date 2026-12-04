@@ -3799,9 +3799,9 @@ const zhHant = {
       dismiss: '關閉',
       pins: '頁頭按鈕：{{name}}',
       tabs: '標籤頁：{{name}}',
+      other: '其他改動',
       object: '佈局：{{name}}',
       fields: '欄位佈局：{{name}}',
-      other: '其他改動',
     },
     pins: {
       button: '頁頭按鈕',

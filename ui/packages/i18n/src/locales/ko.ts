@@ -3667,9 +3667,9 @@ const ko = {
       dismiss: '닫기',
       pins: '헤더 버튼: {{name}}',
       tabs: '탭: {{name}}',
+      other: '기타 변경 사항',
       object: '레이아웃: {{name}}',
       fields: '필드 레이아웃: {{name}}',
-      other: '기타 변경 사항',
     },
     pins: {
       button: '헤더 버튼',

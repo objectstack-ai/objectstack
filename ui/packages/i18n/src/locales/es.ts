@@ -3749,9 +3749,9 @@ const es = {
       dismiss: 'Cerrar',
       pins: 'Botones de encabezado: {{name}}',
       tabs: 'Pestañas: {{name}}',
+      other: 'Otro cambio',
       object: 'Diseño: {{name}}',
       fields: 'Diseño de campos: {{name}}',
-      other: 'Otro cambio',
     },
     pins: {
       button: 'Botones del encabezado',

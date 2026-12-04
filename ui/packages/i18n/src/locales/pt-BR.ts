@@ -3744,9 +3744,9 @@ const pt = {
       dismiss: 'Fechar',
       pins: 'Botões do cabeçalho: {{name}}',
       tabs: 'Abas: {{name}}',
+      other: 'Outra alteração',
       object: 'Layout: {{name}}',
       fields: 'Layout de campos: {{name}}',
-      other: 'Outra alteração',
     },
     pins: {
       button: 'Botões do cabeçalho',

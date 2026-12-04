@@ -3990,9 +3990,9 @@ const ar = {
       dismiss: 'إغلاق',
       pins: 'أزرار الرأس: {{name}}',
       tabs: 'علامات التبويب: {{name}}',
+      other: 'تغيير آخر',
       object: 'التخطيط: {{name}}',
       fields: 'تخطيط الحقول: {{name}}',
-      other: 'تغيير آخر',
     },
     pins: {
       button: 'أزرار الترويسة',

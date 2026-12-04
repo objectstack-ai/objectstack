@@ -3669,9 +3669,9 @@ const ja = {
       dismiss: '閉じる',
       pins: 'ヘッダーボタン：{{name}}',
       tabs: 'タブ：{{name}}',
+      other: 'その他の変更',
       object: 'レイアウト：{{name}}',
       fields: 'フィールドレイアウト：{{name}}',
-      other: 'その他の変更',
     },
     pins: {
       button: 'ヘッダーのボタン',

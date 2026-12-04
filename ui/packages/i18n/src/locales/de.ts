@@ -3667,9 +3667,9 @@ const de = {
       dismiss: 'Schließen',
       pins: 'Kopfzeilen-Schaltflächen: {{name}}',
       tabs: 'Tabs: {{name}}',
+      other: 'Weitere Änderung',
       object: 'Layout: {{name}}',
       fields: 'Feldlayout: {{name}}',
-      other: 'Weitere Änderung',
     },
     pins: {
       button: 'Kopfzeilen-Schaltflächen',
