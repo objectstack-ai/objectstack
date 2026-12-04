@@ -23,26 +23,28 @@ export const entry: SemanticMigration = {
     + 'GET /api/v1/meta/TYPE/NAME/layers, GET /api/v1/meta/TYPE/NAME/published, GET /api/v1/meta/TYPE/_env/NAME, and '
     + 'the in-process item, layered and execution reads with no packageId) of a type the registry reads by package, '
     + 'for a name two or more enabled packages ship in code while the environment stores a package-unbound active '
-    + 'row of it that the reads serve (an overlay type\'s; a sealed managed type\'s package-unbound row is declined '
-    + 'and stays refused)',
+    + 'row of it that the reads serve, with no row bound to a package beside it at the same member (an overlay '
+    + 'type\'s; a sealed managed type\'s package-unbound row is declined and stays refused)',
   replacement:
     'Nothing to rewrite for a reader of the environment\'s row: every read that names no package now answers that '
     + 'row (200), as the save naming no package edits it. A caller that relied on the 409 RESOURCE_CONFLICT '
-    + '(reason ambiguous-in-environment) to learn that two packages ship the name reads it with '
-    + '?package=PACKAGE, or deletes the environment\'s row (DELETE /api/v1/meta/TYPE/NAME naming no package) to '
-    + 'have the reads refuse naming the shippers again.',
+    + '(reason ambiguous-in-environment) to learn that two packages ship the name gets no package\'s item here: '
+    + '?package=PACKAGE also answers 409 while that row is stored. Deleting the environment\'s row '
+    + '(DELETE /api/v1/meta/TYPE/NAME naming no package, which removes that row) has the reads refuse naming the '
+    + 'shippers again.',
   reason:
     'The environment\'s own item answers first, and reads and writes give the same answer (ruling 6942981052, '
-    + 'narrowed by 7187668758). Beside two or more enabled shippers the save naming no package edited the '
+    + 'narrowed by 7187668758 and 7405866869). Beside two or more enabled shippers the save naming no package edited the '
     + 'environment\'s package-unbound row while every read naming no package refused 409 naming the shippers, '
     + 'and neither ?package= nor _env reached the row, so an environment could change an item no read would show. '
     + 'The reads now serve the row with no package\'s envelope: /layers reports no code layer, the row as overlay '
     + 'and effective. There is no mechanical rewrite: which item a caller meant is a judgement about that caller.',
   acceptanceCriteria:
-    'For every name two or more enabled packages ship while the environment stores a package-unbound row of it: '
+    'For every name two or more enabled packages ship while the environment stores a package-unbound row of it and '
+    + 'no row bound to a package at the same member: '
     + 'GET /api/v1/meta/TYPE/NAME, /layers (code null, the row as overlay and effective), /published, '
     + 'GET /api/v1/meta/TYPE/_env/NAME and the in-process execution read each answer that row, stating no package, '
     + 'in both registration orders and after a restart, and after a save naming no package they answer the saved '
     + 'body. With no such row every read naming no package still answers 409 RESOURCE_CONFLICT naming the enabled '
-    + 'shippers.',
+    + 'shippers, and beside a row bound to a package every such read answers as it did before.',
 };

@@ -1366,6 +1366,17 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
         item = host.foldObjectExtendersFromRegistry(request.type, request.name, item);
     }
 
+    // [#34348 contract review S1] The item face judged this read to serve the
+    // environment's own package-unbound row, so step 1 must have served it.
+    // Where it did not (no such row read at no package's address), the read
+    // never reaches the code layers, whose answer for a name two packages
+    // ship follows registration order: it gives the resolver's refusal
+    // naming the shippers, as it did before the judgment.
+    if (opts.environmentRow === true && (item === undefined || storedItemPackageId(item) !== undefined)) {
+        registry.resolveItem(request.type, request.name, null, member);
+        throw new Error(`[#34348] the environment's row of ${request.type} '${request.name}' was judged served and was not read`);
+    }
+
     // 1b. [#21442] A view name with no stored row of its own that a stored
     //     view container in this caller's scope EXPANDS — the item the
     //     object door (`GET /meta/view?object=`) lists under this name,

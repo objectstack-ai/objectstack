@@ -2,7 +2,7 @@
 
 /**
  * [#34348, ADR-0150 D3, ruling 6942981052 option (b) as narrowed by
- * 7187668758 and scoped by 7187358430] The environment's own item answers
+ * 7187668758 and 7405866869 and scoped by 7187358430] The environment's own item answers
  * first: a package-unbound active row of a name two or more ENABLED packages
  * ship in code is the environment's item, and the reads that name no package
  * serve it, as the bare save already edits it.
@@ -17,6 +17,9 @@
  *
  * Only that arrangement moves. Left as they were:
  *  - two shippers and no package-unbound row: the refusal naming both stands;
+ *  - a row bound to a package beside the package-unbound one (a shipper's
+ *    own copy or its pair's: the bare save edits that package's row, or
+ *    refuses two): the reads stay as they were (contract review M1);
  *  - a disabled shipper counts for nothing (ruling 7187668758, 「我觉得停用就该
  *    全部消失」): one enabled shipper beside a disabled one is one holder, and
  *    a name only disabled packages hold stays hidden at every door (#37499);
@@ -41,8 +44,9 @@ export type EnvironmentRowHost = Pick<MetaItemFaceHost,
  * Whether the read of `(type, name)` naming no package serves the
  * environment's own package-unbound row: a type the registry reads by
  * package, a name two or more enabled packages ship in code at `member`, and
- * an active package-unbound row at `member` the reads serve. A store that is
- * not provisioned holds no row.
+ * at `member` an active package-unbound row the reads serve with no row bound
+ * to any package beside it, so the bare save addresses that row (contract
+ * review M1). A store that is not provisioned holds no row.
  */
 export async function servesEnvironmentRowBesideShippers(
     host: EnvironmentRowHost,
@@ -60,12 +64,21 @@ export async function servesEnvironmentRowBesideShippers(
         host.rethrowUnlessMetadataStoreUnprovisioned(error, 'sys_metadata');
         return false;
     }
-    const servedUnbound = activeRows.filter((row) => {
-        const binding = (row as { package_id?: unknown }).package_id;
-        return (typeof binding !== 'string' || binding === '') && !host.declinesStoredRow(type, name, row as never);
-    });
-    if (servedUnbound.length === 0) return false;
-    return (await host.packagelessAddress(type, name, member, 'active', servedUnbound)).unbound;
+    // [#34348 contract review M1] The rows the bare save addresses: every
+    // active row at `member` the reads serve, whatever its binding, as
+    // `packagelessAddress` judges them for the save. A row bound to any
+    // package beside the unbound one (a shipper's own copy, its customization
+    // pair's, a disabled package's) makes the save address that package or
+    // refuse, so the read is left as it was there.
+    const served = activeRows.filter((row) => !host.declinesStoredRow(type, name, row as never));
+    const address = await host.packagelessAddress(type, name, member, 'active', served);
+    if (!address.unbound || address.candidates.length !== 0) return false;
+    // [#34348 contract review S1] The unbound rows at `member` are read at
+    // `package_id: null` by the content read: a row stored with the empty
+    // string is not, so it never makes the arrangement.
+    const atMember = await host.packagelessAddress(type, name, member, 'active',
+        served.filter((row) => (row as { package_id?: unknown }).package_id === ''));
+    return !atMember.unbound;
 }
 
 /**

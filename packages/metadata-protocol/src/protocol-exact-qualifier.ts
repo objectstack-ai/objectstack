@@ -1075,5 +1075,13 @@ export function admitEnvironmentQualifier(
  *    registry has not read), never the disabled one; naming none, the door
  *    admits `_env`, which answers as that read does. FROM (`main`
  *    8338d070): the refusal stood, naming the disabled package.
+ *
+ * [#34348 contract review N1] The mark also rides the refusal of a name two
+ * or more ENABLED packages hold, of a type the registry reads by package
+ * ({@link withEnvironmentRowAdmission}): it means "ask the read naming no
+ * package", not only "disabled holders alone". There that read never answers
+ * with no item (it serves the environment's own row or refuses naming the
+ * shippers), so the first step above is not reached; the second admits
+ * `_env` only where the read serves an item no package states.
  */
 const DISABLED_HOLDERS_ONLY_REFUSAL: unique symbol = Symbol.for('objectstack.metadata-protocol.disabledHoldersOnlyRefusal') as never;

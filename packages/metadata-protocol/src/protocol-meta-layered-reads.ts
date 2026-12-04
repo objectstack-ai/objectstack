@@ -661,6 +661,14 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
         // See {@link rethrowUnlessMetadataStoreUnprovisioned}.
         host.rethrowUnlessMetadataStoreUnprovisioned(error, 'sys_metadata');
     }
+    // [#34348 contract review S1] Judged to serve the environment's own
+    // package-unbound row, the layered read must have read it at no
+    // package's address. Where it did not, it answers the resolver's refusal
+    // naming the shippers, as before the judgment, never three empty layers.
+    if (environmentRow && overlay == null) {
+        host.engine.registry.resolveItem(request.type, request.name, null, member);
+        throw new Error(`[#34348] the environment's row of ${request.type} '${request.name}' was judged served and was not read`);
+    }
 
     // ── [ADR-0150 D4, #32407] The stored row at an exact address ──
     //

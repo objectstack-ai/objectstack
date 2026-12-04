@@ -1870,9 +1870,15 @@ describe('[#34348] a package-unbound row beside two enabled shippers is the envi
     const TWO = 'env_two_dash';
     const MIXED = 'env_mixed_dash';
     const NONE = 'env_none_dash';
+    // [contract review M1, S1] CONTROLs: the unbound row beside a row bound to
+    // one shipper (X), to both (Y), and an unbound row stored with the empty
+    // string as its binding (E).
+    const BOUND_ONE = 'env_x_dash';
+    const BOUND_BOTH = 'env_y_dash';
+    const EMPTY_BINDING = 'env_e_dash';
     const shipperOf = (id: string) => ({
         id, name: id.split('.').pop(), namespace: id.split('.').pop()!.replace(/[^a-z]/g, ''), version: '1.0.0', type: 'app', objects: [],
-        dashboards: [...(id === SHIP_C ? [MIXED] : [TWO, MIXED, NONE])].map((name) => ({ name, label: `${id} code`, widgets: [] })),
+        dashboards: [...(id === SHIP_C ? [MIXED] : [TWO, MIXED, NONE, BOUND_ONE, BOUND_BOTH, EMPTY_BINDING])].map((name) => ({ name, label: `${id} code`, widgets: [] })),
     });
     const roots: string[] = [];
     afterAll(() => { for (const dir of roots) rmSync(dir, { recursive: true, force: true }); });
@@ -1882,7 +1888,9 @@ describe('[#34348] a package-unbound row beside two enabled shippers is the envi
         const root = mkdtempSync(join(tmpdir(), 'os-meta-env-row-'));
         roots.push(root);
         const engine = new ObjectQL();
-        engine.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: file }, useNullAsDefault: true }) as any, true);
+        const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: file }, useNullAsDefault: true });
+        engine.registerDriver(driver as any, true);
+        (engine as any).__qaKnex = (driver as any).knex;
         await kernel.use(new MetadataPlugin({ watch: false, rootDir: root }));
         await kernel.use(new ObjectQLPlugin({ ql: engine }));
         const host: Plugin = {
@@ -1996,8 +2004,57 @@ describe('[#34348] a package-unbound row beside two enabled shippers is the envi
                 expect(out.response?.status, JSON.stringify(out.response?.body)).toBe(200);
                 expect(await storedRows(booted.engine, name)).toEqual(['active:null:edited on dispatcher']);
                 expect(await bareReads(booted.kernel, name)).toEqual(servedEverywhere('edited on dispatcher'));
+                // [contract review S2] The entry's remedy: the delete naming no package removes that row, and the
+                // reads refuse naming the enabled shippers again.
+                const removed = await restDoor(booted.kernel)('DELETE', '/:type/:name', { type: 'dashboard', name });
+                expect(removed.status, JSON.stringify(removed.body)).toBe(200);
+                expect((await storedRows(booted.engine, name)).filter((row) => row.startsWith('active:'))).toEqual([]);
+                for (const [door, status, code] of await bareReads(booted.kernel, name)) expect([door, status, code]).toEqual([door, 409, 'RESOURCE_CONFLICT']);
             } finally {
                 await booted.kernel.shutdown();
+            }
+        }, 240_000);
+
+        // [#34348 contract review M1, S1] Only the arrangement where the bare
+        // save addresses the environment's row moves. Beside a row bound to a
+        // shipper the save edits that package's row (one) or refuses (two),
+        // and a row stored with the empty string as its binding is not the row
+        // the content read finds at no package: no read naming no package
+        // serves the environment's row there, before and after a reboot.
+        it.each([
+            { cell: 'X: the unbound row beside a row bound to one shipper', name: BOUND_ONE, rows: [[null, 'environment row'], [SHIP_A, 'A row']] },
+            { cell: 'Y: the unbound row beside rows bound to both shippers', name: BOUND_BOTH, rows: [[null, 'environment row'], [SHIP_A, 'A row'], [SHIP_B, 'B row']] },
+            { cell: 'E: an unbound row stored with an empty binding', name: EMPTY_BINDING, rows: [['', 'environment row']] },
+        ] as const)('CONTROL, $cell: no read naming no package serves the environment\'s row, before and after a reboot', async ({ name, rows }) => {
+            const file = join(mkdtempSync(join(tmpdir(), 'os-meta-env-row-db-')), 'meta.sqlite');
+            roots.push(join(file, '..'));
+            for (let boot = 0; boot < 2; boot += 1) {
+                const booted = await bootShippers(order, file);
+                try {
+                    if (boot === 0) {
+                        for (const [packageId, label] of rows) {
+                            await booted.engine.insert('sys_metadata', {
+                                type: 'dashboard', name, namespace: 'default', package_id: packageId, scope: 'platform', strategy: 'merge', state: 'active', version: 1,
+                                metadata: JSON.stringify({ name, label, widgets: [] }),
+                            }, { context: { isSystem: true } } as any);
+                        }
+                        // The engine stores an empty binding as null: write the empty string under it, as an older store holds it.
+                        if (name === EMPTY_BINDING) {
+                            await (booted.engine as any).__qaKnex('sys_metadata').where({ type: 'dashboard', name }).update({ package_id: '' });
+                            const raw = await (booted.engine as any).__qaKnex('sys_metadata').where({ type: 'dashboard', name }).select('package_id');
+                            expect(raw.map((row: any) => row.package_id)).toEqual(['']);
+                        }
+                    }
+                    const answers = await bareReads(booted.kernel, name);
+                    for (const [door, status, served, stated] of answers) {
+                        expect([door, status === 200 && served === 'environment row' && stated === undefined], JSON.stringify(answers)).toEqual([door, false]);
+                    }
+                    if (name !== BOUND_ONE) {
+                        for (const [door, status, code] of answers) expect([door, status, code], JSON.stringify(answers)).toEqual([door, 409, 'RESOURCE_CONFLICT']);
+                    }
+                } finally {
+                    await booted.kernel.shutdown();
+                }
             }
         }, 240_000);
 
