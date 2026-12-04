@@ -27,10 +27,12 @@
  * helper's other host (`validate-page-field-bindings`) emits its group id on
  * no write the door judges.
  *
- * Names in a sentence are the API names the rule saw (`contract.intake`, a
- * field's name), not labels, for the reason `validate-security-posture.user-text.ts`
- * gives: the rule is a pure function of the stack with no label lookup in the
- * request's language. A form with no name shows the rule's own stand-in, as
+ * The form and the object are named by their stored labels, falling back to
+ * the API name, as `validate-security-posture.user-text.ts` states for every
+ * catalogue (a form in `views[]` by its container's label, the entry Studio
+ * lists). The `field` and `group` the finding reports name nothing the object
+ * declares, so they are shown as written, which is what the sentence asks the
+ * reader to correct. A form with no name shows the rule's own stand-in, as
  * its `message` does.
  *
  * `finding-user-text.pages-forms.test.ts` renders every entry from the rule's

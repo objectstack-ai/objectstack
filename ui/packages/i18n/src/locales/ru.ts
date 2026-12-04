@@ -5277,6 +5277,7 @@ const ru = {
     snapshotOpenRecord: 'Открыть запись',
     snapshotCurrentUnreadable: 'Не удаётся прочитать текущую запись, поэтому изменения после подачи не отмечены.',
     snapshotChildCurrent: 'Текущие строки: при подаче дочерние строки не сохраняются.',
+    snapshotNoFieldAccess: "У вас нет доступа к полям этого объекта; запросите доступ у администратора.",
     progressTitle: 'Ход согласования',
     attachmentsTitle: 'Вложения',
     attachmentChip: 'Вложение',

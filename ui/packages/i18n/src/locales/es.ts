@@ -5165,6 +5165,7 @@ const es = {
     snapshotOpenRecord: 'Abrir registro',
     snapshotCurrentUnreadable: 'No se puede leer el registro actual, así que los cambios posteriores al envío no se marcan.',
     snapshotChildCurrent: 'Filas actuales: el envío no guarda las filas secundarias.',
+    snapshotNoFieldAccess: "No tiene acceso a los campos de este objeto; pida acceso a su administrador.",
     progressTitle: 'Progreso de la aprobación',
     attachmentsTitle: 'Adjuntos',
     attachmentChip: 'Adjunto',

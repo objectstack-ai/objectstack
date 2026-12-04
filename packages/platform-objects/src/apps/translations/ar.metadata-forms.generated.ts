@@ -2127,17 +2127,20 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "بصيغة snake_case، فريد"
       },
       label: {
-        label: "التسمية"
+        label: "التسمية",
+        helpText: "الاسم الذي يراه المستخدمون لهذا التطبيق في مبدّل التطبيقات والشريط الجانبي"
       },
       description: {
-        label: "الوصف"
+        label: "الوصف",
+        helpText: "جملة واحدة عن الغرض من هذا التطبيق"
       },
       icon: {
         label: "الأيقونة",
         helpText: "اسم أيقونة Lucide ‏(مثل \"users\"، \"briefcase\")"
       },
       active: {
-        label: "نشط"
+        label: "نشط",
+        helpText: "أوقفه لإخراج هذا التطبيق من مبدّل التطبيقات والشريط الجانبي والمشغّل. للتنقل فقط: يظل التطبيق غير النشط يُفتح من رابط مباشر، ويبقى محفوظًا ولا يُحذف."
       },
       isDefault: {
         label: "افتراضي",

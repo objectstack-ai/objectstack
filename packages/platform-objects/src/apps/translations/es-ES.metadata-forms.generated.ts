@@ -2127,17 +2127,20 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "snake_case, único"
       },
       label: {
-        label: "Etiqueta"
+        label: "Etiqueta",
+        helpText: "El nombre que ven los usuarios para esta aplicación en el conmutador de aplicaciones y en la barra lateral"
       },
       description: {
-        label: "Descripción"
+        label: "Descripción",
+        helpText: "Una frase sobre para qué sirve esta aplicación"
       },
       icon: {
         label: "Icono",
         helpText: "Nombre de icono Lucide (p. ej. \"users\", \"briefcase\")"
       },
       active: {
-        label: "Activo"
+        label: "Activo",
+        helpText: "Desactívala para sacar esta aplicación del conmutador de aplicaciones, la barra lateral y el lanzador. Solo afecta a la navegación: una aplicación inactiva sigue abriéndose desde una URL directa, y se conserva, no se elimina."
       },
       isDefault: {
         label: "Predeterminado",

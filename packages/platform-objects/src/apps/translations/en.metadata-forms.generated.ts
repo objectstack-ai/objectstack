@@ -2127,17 +2127,20 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case, unique"
       },
       label: {
-        label: "Label"
+        label: "Label",
+        helpText: "The name people see for this app in the App Switcher and the sidebar"
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "One sentence on what this app is for"
       },
       icon: {
         label: "Icon",
         helpText: "Lucide icon name (e.g. \"users\", \"briefcase\")"
       },
       active: {
-        label: "Active"
+        label: "Active",
+        helpText: "Turn off to take this app out of the App Switcher, the sidebar and the launcher. Navigation only: an inactive app still opens from a direct URL, and it is kept, not deleted."
       },
       isDefault: {
         label: "Is Default",
