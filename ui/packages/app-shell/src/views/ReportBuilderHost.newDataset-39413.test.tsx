@@ -131,7 +131,7 @@ const hint = () => screen.queryByTestId('report-source-new-dataset-hint');
 /** Open New dataset on the repair order, and the dialog it opens. */
 async function openNewDataset() {
   fireEvent.click(await screen.findByTestId('report-source-new-dataset-repair_order'));
-  return screen.findByRole('dialog', { name: t('engine.studio.interfaces.newDataset.title', 'en-US') });
+  return screen.findByRole('dialog', { name: t('engine.studio.interfaces.newDataset.publishTitle', 'en-US') });
 }
 
 /** Name the dataset in `dialog`, group by Urgency, and press Create. */
@@ -141,7 +141,7 @@ async function nameAndCreate(dialog: HTMLElement) {
   });
   fireEvent.click(await within(dialog).findByRole('checkbox', { name: /^Urgency\b/ }));
   await act(async () => {
-    fireEvent.click(within(dialog).getByRole('button', { name: t('engine.studio.interfaces.newDataset.publishSubmit', 'en-US') }));
+    fireEvent.click(within(dialog).getByRole('button', { name: t('engine.studio.createLive', 'en-US') }));
   });
 }
 
@@ -228,7 +228,7 @@ describe('the explanation and New dataset (objectstack#39413)', () => {
     const dialog = await openNewDataset();
     // Opened on the repair order: its fields are offered at once.
     expect(await within(dialog).findByRole('checkbox', { name: /^Urgency\b/ })).toBeInTheDocument();
-    const create = within(dialog).getByRole('button', { name: t('engine.studio.interfaces.newDataset.publishSubmit', 'en-US') });
+    const create = within(dialog).getByRole('button', { name: t('engine.studio.createLive', 'en-US') });
     expect(create).toBeDisabled();
     fireEvent.click(create);
     expect(pickPackage).not.toHaveBeenCalled();
@@ -295,7 +295,7 @@ describe('the explanation and New dataset (objectstack#39413)', () => {
 
     pickPackage.mockRejectedValueOnce(new Error('Reports cannot be created in this app.'));
     await act(async () => {
-      fireEvent.click(within(dialog).getByRole('button', { name: t('engine.studio.interfaces.newDataset.publishSubmit', 'en-US') }));
+      fireEvent.click(within(dialog).getByRole('button', { name: t('engine.studio.createLive', 'en-US') }));
     });
     expect(await within(dialog).findByText('Reports cannot be created in this app.')).toBeInTheDocument();
     expect(client.save).not.toHaveBeenCalled();

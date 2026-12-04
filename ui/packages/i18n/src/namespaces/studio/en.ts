@@ -4013,7 +4013,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.interfaces.newDataset.openOn': 'New dataset on {object}',
   'engine.studio.interfaces.newDataset.publishDescription':
     'Saved in this app and available to everyone at once. It counts the records of the object it reads; the report shows its measures, grouped by the fields you pick.',
-  'engine.studio.interfaces.newDataset.publishSubmit': 'Create',
+  'engine.studio.interfaces.newDataset.publishTitle': 'New dataset',
   'engine.studio.interfaces.create.page': 'New page',
   'engine.studio.interfaces.create.pageNameLabel': 'Page name',
   'engine.studio.interfaces.create.pageNamePlaceholder': 'Page name (e.g. Team handbook)',

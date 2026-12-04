@@ -366,62 +366,74 @@ export function NewDatasetDialog({
   };
 
   const noFields = !objectFields.loading && candidates.groupBy.length === 0 && candidates.totals.length === 0;
-  return (
+  // The fields the dialog asks for, and the props both of its writes share.
+  const fieldsForm = (
+    <div className="space-y-3">
+      <ObjectPicker
+        label={t('engine.studio.interfaces.newDataset.object', locale)}
+        value={object}
+        onCommit={pickObject}
+        locale={locale}
+      />
+      {object &&
+        (objectFields.loading ? (
+          <p className="text-xs text-muted-foreground">{t('engine.studio.loading', locale)}</p>
+        ) : noFields ? (
+          <p className="text-xs text-muted-foreground" data-testid="new-dataset-no-fields">
+            {t('engine.studio.interfaces.newDataset.noFields', locale)}
+          </p>
+        ) : (
+          <>
+            <FieldChecklist
+              title={t('engine.studio.interfaces.newDataset.groupBy', locale)}
+              hint={t('engine.studio.interfaces.newDataset.groupByHint', locale)}
+              fields={candidates.groupBy}
+              picked={groupBy}
+              onToggle={(name, on) => setGroupBy((s) => toggled(s, name, on))}
+              testId="new-dataset-group-by"
+            />
+            <FieldChecklist
+              title={t('engine.studio.interfaces.newDataset.totals', locale)}
+              hint={t('engine.studio.interfaces.newDataset.totalsHint', locale)}
+              fields={candidates.totals}
+              picked={totals}
+              onToggle={(name, on) => setTotals((s) => toggled(s, name, on))}
+              testId="new-dataset-totals"
+            />
+          </>
+        ))}
+    </div>
+  );
+  const shared = {
+    open,
+    onOpenChange,
+    labelFieldLabel: t('engine.studio.interfaces.newDataset.nameLabel', locale),
+    labelPlaceholder: t('engine.studio.interfaces.newDataset.namePlaceholder', locale),
+    idFieldLabel: t('engine.studio.interfaces.create.idLabel', locale),
+    idPlaceholder: t('engine.studio.interfaces.newDataset.idPlaceholder', locale),
+    submittingLabel: t('engine.studio.creating', locale),
+    busy,
+    error,
+    locale,
+    onSubmit: ({ label, name }: { label: string; name: string }) => void create(label, name),
+    extra: fieldsForm,
+  };
+  // One dialog per write, each saying what its Create does (objectui#11787):
+  // the report builder's is published at once and says Create; the Studio's is
+  // a draft and says Save as draft.
+  return publishTo ? (
     <CreateItemDialog
-      open={open}
-      onOpenChange={onOpenChange}
+      {...shared}
+      title={t('engine.studio.interfaces.newDataset.publishTitle', locale)}
+      description={t('engine.studio.interfaces.newDataset.publishDescription', locale)}
+      submitLabel={t('engine.studio.createLive', locale)}
+    />
+  ) : (
+    <CreateItemDialog
+      {...shared}
       title={t('engine.studio.interfaces.newDataset.title', locale)}
-      description={t(
-        publishTo ? 'engine.studio.interfaces.newDataset.publishDescription' : 'engine.studio.interfaces.newDataset.description',
-        locale,
-      )}
-      labelFieldLabel={t('engine.studio.interfaces.newDataset.nameLabel', locale)}
-      labelPlaceholder={t('engine.studio.interfaces.newDataset.namePlaceholder', locale)}
-      idFieldLabel={t('engine.studio.interfaces.create.idLabel', locale)}
-      idPlaceholder={t('engine.studio.interfaces.newDataset.idPlaceholder', locale)}
-      submitLabel={t(publishTo ? 'engine.studio.interfaces.newDataset.publishSubmit' : 'engine.studio.createDraft', locale)}
-      submittingLabel={t('engine.studio.creating', locale)}
-      busy={busy}
-      error={error}
-      locale={locale}
-      onSubmit={({ label, name }) => void create(label, name)}
-      extra={
-        <div className="space-y-3">
-          <ObjectPicker
-            label={t('engine.studio.interfaces.newDataset.object', locale)}
-            value={object}
-            onCommit={pickObject}
-            locale={locale}
-          />
-          {object &&
-            (objectFields.loading ? (
-              <p className="text-xs text-muted-foreground">{t('engine.studio.loading', locale)}</p>
-            ) : noFields ? (
-              <p className="text-xs text-muted-foreground" data-testid="new-dataset-no-fields">
-                {t('engine.studio.interfaces.newDataset.noFields', locale)}
-              </p>
-            ) : (
-              <>
-                <FieldChecklist
-                  title={t('engine.studio.interfaces.newDataset.groupBy', locale)}
-                  hint={t('engine.studio.interfaces.newDataset.groupByHint', locale)}
-                  fields={candidates.groupBy}
-                  picked={groupBy}
-                  onToggle={(name, on) => setGroupBy((s) => toggled(s, name, on))}
-                  testId="new-dataset-group-by"
-                />
-                <FieldChecklist
-                  title={t('engine.studio.interfaces.newDataset.totals', locale)}
-                  hint={t('engine.studio.interfaces.newDataset.totalsHint', locale)}
-                  fields={candidates.totals}
-                  picked={totals}
-                  onToggle={(name, on) => setTotals((s) => toggled(s, name, on))}
-                  testId="new-dataset-totals"
-                />
-              </>
-            ))}
-        </div>
-      }
+      description={t('engine.studio.interfaces.newDataset.description', locale)}
+      submitLabel={t('engine.studio.createDraft', locale)}
     />
   );
 }

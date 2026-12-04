@@ -3549,7 +3549,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.interfaces.newDataset.openOn': '为「{object}」新建数据集',
   'engine.studio.interfaces.newDataset.publishDescription':
     '保存到本应用，保存后所有人立即可用。数据集统计所读对象的记录数；报表展示它的度量，并按你勾选的字段分组。',
-  'engine.studio.interfaces.newDataset.publishSubmit': '创建',
+  'engine.studio.interfaces.newDataset.publishTitle': '新建数据集',
   'engine.studio.interfaces.create.page': '新建页面',
   'engine.studio.interfaces.create.pageNameLabel': '页面名称',
   'engine.studio.interfaces.create.pageNamePlaceholder': '页面名称(如:团队手册)',
