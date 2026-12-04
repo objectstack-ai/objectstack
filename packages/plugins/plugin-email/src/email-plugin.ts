@@ -46,6 +46,7 @@ import {
   type LiveMailTransportOrigin,
   type LiveMailTransportStatus,
 } from './live-transport-status.js';
+import { mailTestCopy, mailTestProviderFix, type MailTestCopy } from './mail-test-copy.js';
 import {
   EMAIL_LOG_OBJECTS,
   TENANT_EMAIL_OBJECT,
@@ -223,21 +224,19 @@ const ACCOUNT_OBJECT = 'sys_user';
  * address), never a request field or an endpoint. The `to` override is for API
  * callers — a non-empty string `to` in the `mail/test` request body wins over
  * the account address and skips the account read — and is documented here,
- * not in the refusal.
+ * not in the refusal. Each refusal is written in the caller's display language
+ * (`copy`, `mail-test-copy.ts`).
  */
 async function resolveMailTestRecipient(
   payload: unknown,
   userId: unknown,
   engine: IDataEngine,
+  copy: MailTestCopy,
 ): Promise<{ to: string } | { refusal: string }> {
   const named = payload && typeof payload === 'object' ? (payload as { to?: unknown }).to : undefined;
   if (typeof named === 'string' && named.trim() !== '') return { to: named.trim() };
   if (typeof userId !== 'string' || userId === '') {
-    return {
-      refusal: 'No recipient — nothing was sent. The test email goes to the signed-in admin\'s own email '
-        + 'address, and no one is signed in on this call. Sign in as an admin whose account has an email '
-        + 'address, then press Send test email again.',
-    };
+    return { refusal: copy.noRecipient };
   }
   let row: Record<string, unknown> | null;
   try {
@@ -247,19 +246,11 @@ async function resolveMailTestRecipient(
       { context: { isSystem: true } },
     );
   } catch (err: any) {
-    return {
-      refusal: `Could not read your account's email address to send the test to (${err?.message ?? String(err)}) `
-        + '— nothing was sent. The test email goes to the signed-in admin\'s own address; '
-        + 'press Send test email again once your account can be read.',
-    };
+    return { refusal: copy.recipientUnreadable(err?.message ?? String(err)) };
   }
   const email = row?.email;
   if (typeof email !== 'string' || email.trim() === '') {
-    return {
-      refusal: 'Your account has no email address, and the test is sent to the signed-in admin\'s own address '
-        + '— nothing was sent. Press Send test email while signed in as an admin whose account has an email '
-        + 'address.',
-    };
+    return { refusal: copy.recipientNoAddress };
   }
   return { to: email.trim() };
 }
@@ -920,9 +911,11 @@ export class EmailServicePlugin implements Plugin {
               // the caller's display language (English when none is given).
               const callerLocale = typeof locale === 'string' ? locale : undefined;
               const copy = mailDeliveryCopy(callerLocale);
+              // The refusals answered before anything is sent, in the same language.
+              const refusals = mailTestCopy(callerLocale);
               const overrides = extractOverrides(payload);
               const merged: Record<string, unknown> = { ...(values ?? {}), ...overrides };
-              const recipient = await resolveMailTestRecipient(payload, actionCtx?.userId, engine);
+              const recipient = await resolveMailTestRecipient(payload, actionCtx?.userId, engine, refusals);
               if ('refusal' in recipient) {
                 return { ok: false, severity: 'error', message: recipient.refusal };
               }
@@ -946,7 +939,7 @@ export class EmailServicePlugin implements Plugin {
               if (provider === 'smtp') {
                 const smtp = smtpOptionsFromMailSettings(merged);
                 if (!smtp.host) {
-                  return { ok: false, severity: 'error', message: 'SMTP host is required — nothing was sent.' };
+                  return { ok: false, severity: 'error', message: refusals.smtpHostRequired };
                 }
                 try {
                   tempSmtp = this.buildSmtpTransport(smtp, ctx.logger);
@@ -965,7 +958,7 @@ export class EmailServicePlugin implements Plugin {
                   });
                   testedVia = `smtp (${smtp.host}:${smtp.port ?? 587})`;
                 } catch (err: any) {
-                  return { ok: false, severity: 'error', message: `Failed to build SMTP transport: ${err?.message ?? String(err)}` };
+                  return { ok: false, severity: 'error', message: refusals.transportBuildFailed('SMTP', err?.message ?? String(err)) };
                 }
               } else if (provider === 'log') {
                 // "None (log only — no real delivery)" on the form tests the
@@ -996,13 +989,11 @@ export class EmailServicePlugin implements Plugin {
                   return {
                     ok: false,
                     severity: 'error',
-                    message: `provider='${provider}' is not a provider this server can deliver with, so NOTHING was `
-                      + 'sent (and nothing has been sent through it since it was saved). Fix: '
-                      + unsupportedProviderFix(provider),
+                    message: refusals.providerNotDeliverable(provider, mailTestProviderFix(refusals, provider)),
                   };
                 }
                 if (!apiKey) {
-                  return { ok: false, severity: 'error', message: `${provider}: api_key is required.` };
+                  return { ok: false, severity: 'error', message: refusals.apiKeyRequired(provider) };
                 }
                 try {
                   const transport = this.buildTransport({
@@ -1023,7 +1014,7 @@ export class EmailServicePlugin implements Plugin {
                   });
                   testedVia = provider;
                 } catch (err: any) {
-                  return { ok: false, severity: 'error', message: `Failed to build ${provider} transport: ${err?.message ?? String(err)}` };
+                  return { ok: false, severity: 'error', message: refusals.transportBuildFailed(provider, err?.message ?? String(err)) };
                 }
               }
 
