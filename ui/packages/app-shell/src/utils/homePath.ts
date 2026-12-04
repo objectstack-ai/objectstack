@@ -112,11 +112,23 @@ export function isProductApp(app: { name?: unknown; _packageId?: unknown }): boo
 }
 
 /**
+ * The caller's merged per-app tab values, keyed by app name — the
+ * `tabPermissions` map `/auth/me/permissions` serves, merged across every
+ * permission set the caller holds (`default_on` outranks `visible`).
+ */
+export type MergedTabPermissions = Readonly<Record<string, string>>;
+
+/**
  * Where "home" is from 768 px up, now the platform home page is retired
  * (objectstack#36732): the app this person last had open while it is still an
- * active, visible app; else the App the product declares `isDefault`; else the
- * first visible product app; else {@link HOME_LAUNCHER_PATH}, which on a
- * desktop draws only the no-apps empty state.
+ * active, visible app; else the first visible app a permission set they hold
+ * marks `default_on` (ADR-0049: the value is their first-landing app), in the
+ * list's order; else the App the product declares `isDefault`; else the first
+ * visible product app; else {@link HOME_LAUNCHER_PATH}, which on a desktop
+ * draws only the no-apps empty state.
+ *
+ * `tabPermissions` absent (no answer held) skips the `default_on` step and
+ * leaves the rest of the order as it was.
  *
  * The same answer `/` redirects to on a desktop (`resolveDesktopLandingPath`
  * in apps/console), so a Home affordance and the post-login landing cannot
@@ -126,10 +138,15 @@ export function isProductApp(app: { name?: unknown; _packageId?: unknown }): boo
 export function resolveDesktopHomePath(
   apps: readonly DeclaredHomeApp[] | null | undefined,
   lastApp: string | null | undefined,
+  tabPermissions?: MergedTabPermissions | null,
 ): string {
   const list = (apps ?? []).filter((a): a is DeclaredHomeApp & { name: string } => Boolean(a?.name));
   const last = lastApp ? list.find((a) => a.name === lastApp && isVisible(a)) : undefined;
   if (last) return `/apps/${appAddressSegment(apps, last)}`;
+  const defaultOn = tabPermissions
+    ? list.find((a) => isVisible(a) && tabPermissions[a.name] === 'default_on')
+    : undefined;
+  if (defaultOn) return `/apps/${appAddressSegment(apps, defaultOn)}`;
   const declared = resolveDeclaredHomePath(apps);
   if (declared) return declared;
   const first = list.find((a) => isVisible(a) && isProductApp(a));
