@@ -154,6 +154,7 @@ import {
   type DesignModeOpening,
 } from '../layout/designMode';
 import { DesignModeBar } from '../layout/DesignModeBar';
+import { useDesignModeArrival } from '../layout/useDesignModeArrival';
 
 /** The served dashboard: translated for the session, with its read's decorations. */
 const served = {
@@ -198,7 +199,23 @@ function Shell({ children }: { children: React.ReactNode }) {
   );
 }
 
-function mount(dashboard: Record<string, unknown> = served, dataSource?: object) {
+/**
+ * objectstack#39375 — the shell as `ConsoleLayout` holds it, with the reader
+ * of the arrivals that enter the mode.
+ */
+function ArrivingShell({ children }: { children: React.ReactNode }) {
+  const enabled = window.innerWidth >= 768;
+  const mode = useDesignModeController({ appName: 'crm', appBasePath: '/apps/crm', enabled });
+  useDesignModeArrival(mode, enabled);
+  return (
+    <DesignModeProvider value={mode}>
+      {mode.active && <DesignModeBar mode={mode} />}
+      {children}
+    </DesignModeProvider>
+  );
+}
+
+function mount(dashboard: Record<string, unknown> = served, dataSource?: object, TheShell: React.ComponentType<{ children: React.ReactNode }> = Shell) {
   meta.value = {
     apps: [],
     objects: [],
@@ -216,9 +233,9 @@ function mount(dashboard: Record<string, unknown> = served, dataSource?: object)
   };
   return render(
     <MetadataCtx.Provider value={meta.value as React.ContextType<typeof MetadataCtx>}>
-      <Shell>
+      <TheShell>
         <DashboardView dataSource={dataSource} />
-      </Shell>
+      </TheShell>
     </MetadataCtx.Provider>,
   );
 }
@@ -844,5 +861,133 @@ describe('dashboards designed in place under the design mode (objectstack#39371)
     // Still in the mode, still editing, the edit still staged.
     expect(screen.getByTestId('design-mode-bar')).toBeInTheDocument();
     await draftLabel('Renamed (36372)');
+  });
+});
+
+/**
+ * objectstack#39375 — a Studio list's click on a dashboard opens its page in
+ * the app with the select arrival (`designModeSelectArrival`) and the list in
+ * the address (`?studio=`): the shell enters the mode with the dashboard
+ * selected and editable, and the bar's × goes back to the list, asking first
+ * while anything is staged. The page's own × is not drawn while the bar draws
+ * one, and is back once the mode is off; after a reload it still returns.
+ */
+describe('a Studio list click lands in the design mode with the dashboard selected (objectstack#39375)', () => {
+  const studioList = '/studio/crm/metadata/dashboard?q=ops';
+  const fromStudio = `?studio=${encodeURIComponent(studioList)}`;
+  const arrival = { designModeSelect: { type: 'dashboard', name: 'ops_board' } };
+  const barX = () => screen.queryByTestId('design-mode-studio-return');
+  const pageX = () => screen.queryByTestId('studio-return');
+
+  let widthBefore = 0;
+  let confirmBefore: typeof window.confirm;
+  const confirm = vi.fn((_message?: string) => false);
+  beforeEach(() => {
+    widthBefore = window.innerWidth;
+    // This DOM ships no window.confirm: install one, and put back what was there.
+    confirmBefore = window.confirm;
+    confirm.mockReset();
+    confirm.mockReturnValue(false);
+    window.confirm = confirm as unknown as typeof window.confirm;
+  });
+  afterEach(() => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: widthBefore });
+    window.confirm = confirmBefore;
+  });
+
+  it('the dashboard is selected and editable, the arrival is cleared, and the bar alone draws × back to the list', async () => {
+    const navigate = vi.fn();
+    route.navigate = navigate;
+    route.state = arrival;
+    route.search = fromStudio;
+    mount(served, undefined, ArrivingShell);
+    expect(await screen.findByTestId('dashboard-editing-badge')).toBeInTheDocument();
+    expect(screen.getByTestId('design-mode-bar')).toBeInTheDocument();
+    expect(client.value.layered).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith(`/apps/crm/dashboard/ops_board${fromStudio}`, { replace: true, state: null });
+    expect(barX()).toHaveAttribute('data-target', studioList);
+    expect(pageX()).not.toBeInTheDocument();
+  });
+
+  it('× with nothing staged leaves the mode and goes back to the list, asking nothing', async () => {
+    const navigate = vi.fn();
+    route.navigate = navigate;
+    route.state = arrival;
+    route.search = fromStudio;
+    mount(served, undefined, ArrivingShell);
+    await screen.findByTestId('dashboard-editing-badge');
+    fireEvent.click(barX()!);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenLastCalledWith(studioList);
+    expect(screen.queryByTestId('design-mode-bar')).not.toBeInTheDocument();
+  });
+
+  it('× over a staged change asks first: staying keeps it, going goes back to the list and writes nothing', async () => {
+    const navigate = vi.fn();
+    route.navigate = navigate;
+    route.state = arrival;
+    route.search = fromStudio;
+    mount(served, undefined, ArrivingShell);
+    await screen.findByTestId('dashboard-editing-badge');
+    fireEvent.keyDown(screen.getByTestId('dashboard-widget-resize-handle'), { key: 'ArrowRight' });
+    expect(barSave()).not.toBeDisabled();
+    fireEvent.click(barX()!);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(navigate).not.toHaveBeenCalledWith(studioList);
+    expect(screen.getByTestId('dashboard-editing-badge')).toBeInTheDocument();
+    expect(barSave()).not.toBeDisabled();
+
+    confirm.mockReturnValue(true);
+    fireEvent.click(barX()!);
+    expect(navigate).toHaveBeenLastCalledWith(studioList);
+    expect(screen.queryByTestId('design-mode-bar')).not.toBeInTheDocument();
+    expect(client.value.save).not.toHaveBeenCalled();
+    expect(client.value.publish).not.toHaveBeenCalled();
+  });
+
+  it("the bar's Cancel leaves the mode, and the page's × is back, still going to the list", async () => {
+    const navigate = vi.fn();
+    route.navigate = navigate;
+    route.state = arrival;
+    route.search = fromStudio;
+    mount(served, undefined, ArrivingShell);
+    await screen.findByTestId('dashboard-editing-badge');
+    fireEvent.click(barCancel());
+    expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
+    expect(barX()).not.toBeInTheDocument();
+    expect(pageX()).toHaveAttribute('data-target', studioList);
+    fireEvent.click(pageX()!);
+    expect(navigate).toHaveBeenLastCalledWith(studioList);
+  });
+
+  it("after a reload (no arrival), the page's × returns to the list, and Edit enters the mode with it kept", async () => {
+    const navigate = vi.fn();
+    route.navigate = navigate;
+    route.search = fromStudio;
+    mount(served, undefined, ArrivingShell);
+    await screen.findByTestId('dashboard-edit');
+    expect(screen.queryByTestId('design-mode-bar')).not.toBeInTheDocument();
+    expect(pageX()).toHaveAttribute('data-target', studioList);
+    // An entry that names no Studio list: the bar draws no ×, so the page keeps its own.
+    await openEdit();
+    expect(barX()).not.toBeInTheDocument();
+    fireEvent.click(pageX()!);
+    expect(navigate).toHaveBeenLastCalledWith(studioList);
+  });
+
+  it('on a phone, where the mode is never on, the arrival is cleared and the page stays a viewer with its ×', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 390 });
+    const navigate = vi.fn();
+    route.navigate = navigate;
+    route.state = arrival;
+    route.search = fromStudio;
+    mount(served, undefined, ArrivingShell);
+    await screen.findAllByText('Total (served)');
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(navigate).toHaveBeenCalledWith(`/apps/crm/dashboard/ops_board${fromStudio}`, { replace: true, state: null });
+    expect(screen.queryByTestId('design-mode-bar')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
+    expect(client.value.layered).not.toHaveBeenCalled();
+    expect(pageX()).toBeInTheDocument();
   });
 });

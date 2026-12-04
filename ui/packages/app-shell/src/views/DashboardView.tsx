@@ -289,8 +289,9 @@ export function DashboardView({ dataSource }: { dataSource?: any }) {
   const editOffered = edit.offered;
 
   // objectstack#36364 — a dashboard the design mode just created arrives with
-  // its page asked to open for editing; objectstack#36906 — a dashboard opened
-  // from a Studio list lands the same way. Since objectstack#39371 that is the
+  // its page asked to open for editing (a dashboard opened from a Studio list
+  // rides the shell's select arrival instead, objectstack#39375, and is taken
+  // by `useDesignModeSelected`). Since objectstack#39371 that is the
   // design mode, entered with this dashboard selected, once the Edit button
   // is offered (the gate has answered). The landing is cleared as it is read,
   // so Back or a reload enters nothing; where the mode cannot be on (a phone)

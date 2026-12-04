@@ -113,7 +113,10 @@
  * objectstack#36907), which asks {@link DesignModeValue.enterOpening}: the
  * same entry, refused the same way, with the 「Add menu item」 picker opened
  * on its dashboards once the menu's editor is drawn. A page's Edit enters it
- * the same way, naming its item ({@link DesignModeSelectOpening}). Each
+ * the same way, naming its item ({@link DesignModeSelectOpening}), and so does
+ * a Studio list's click on a dashboard (objectstack#39375,
+ * `designModeSelectArrival`), which also names the list it came from: the
+ * bar's × goes back to it ({@link DesignModeValue.studioReturn}). Each
  * change's `commit` is a write the server judges again.
  *
  * @module
@@ -224,6 +227,12 @@ export interface DesignModeAddMenuItemOpening {
  */
 export interface DesignModeSelectOpening {
   readonly select: DesignModeItemRef;
+  /**
+   * The Studio list the entry came from (objectstack#39375: a Studio list
+   * click opens the item's app with it selected), which the bar's × goes
+   * back to ({@link DesignModeValue.studioReturn}); absent or `null`, none.
+   */
+  readonly studioReturn?: string | null;
 }
 
 /** What an entry asks the mode to open first, held until the surface it names takes it. */
@@ -232,6 +241,12 @@ export type DesignModeOpening = DesignModeAddMenuItemOpening | DesignModeSelectO
 /** Whether `opening` asks for the 「Add menu item」 picker. */
 export function isAddMenuItemOpening(opening: DesignModeOpening | null): opening is DesignModeAddMenuItemOpening {
   return opening !== null && 'column' in opening && opening.column === 'dashboard';
+}
+
+/** The Studio list an entry's `opening` came from, or `null`. */
+function openingStudioReturn(opening: DesignModeOpening): string | null {
+  const studioReturn = opening.studioReturn;
+  return typeof studioReturn === 'string' && studioReturn ? studioReturn : null;
 }
 
 /** Whether `opening` selects an item, and, given `item`, that item. */
@@ -250,6 +265,12 @@ export interface DesignModeValue {
   readonly available: boolean;
   /** At least one change is staged. */
   readonly dirty: boolean;
+  /**
+   * The Studio list the mode was entered from, while it is on: the entry's
+   * opening named it (objectstack#39375), and the bar draws a × back to it.
+   * `null` when the entry came from the app itself.
+   */
+  readonly studioReturn: string | null;
   /** A save is under way: the bar's buttons wait, and so should every editor. */
   readonly saving: boolean;
   /**
@@ -300,9 +321,11 @@ interface HeldMode {
   readonly opening: DesignModeOpening | null;
   /** The last save's result list, while it stopped. */
   readonly results: readonly DesignModeItemResult[] | null;
+  /** The Studio list the mode was entered from, kept while it is on. */
+  readonly studioReturn: string | null;
 }
 
-const OFF: HeldMode = { app: null, changes: NO_CHANGES, opening: null, results: null };
+const OFF: HeldMode = { app: null, changes: NO_CHANGES, opening: null, results: null, studioReturn: null };
 
 /**
  * Whether `url` is a page of the app at `appBasePath` (`/apps/SEGMENT`), read
@@ -345,6 +368,7 @@ export function useDesignModeController({
   const changes = on ? held.changes : NO_CHANGES;
   const opening = active ? held.opening : null;
   const results = on ? held.results : null;
+  const studioReturn = active ? held.studioReturn : null;
   const dirty = changes.size > 0;
 
   const heldRef = React.useRef(held);
@@ -364,7 +388,8 @@ export function useDesignModeController({
       }
       setHeld((prev) => {
         const entered = prev.app === appName ? prev : { ...OFF, app: appName };
-        return asked ? { ...entered, opening: asked } : entered;
+        if (!asked) return entered;
+        return { ...entered, opening: asked, studioReturn: openingStudioReturn(asked) ?? entered.studioReturn };
       });
       return true;
     },
@@ -494,6 +519,7 @@ export function useDesignModeController({
       active,
       available: enabled,
       dirty,
+      studioReturn,
       saving,
       enter,
       enterOpening,
@@ -509,7 +535,7 @@ export function useDesignModeController({
       saveWith,
       holdOut,
     }),
-    [active, enabled, dirty, saving, enter, enterOpening, cancel, save, results, dismissResults, changes, opening, takeOpening, stage, unstage, saveWith, holdOut],
+    [active, enabled, dirty, studioReturn, saving, enter, enterOpening, cancel, save, results, dismissResults, changes, opening, takeOpening, stage, unstage, saveWith, holdOut],
   );
 }
 
