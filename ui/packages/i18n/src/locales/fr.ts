@@ -3667,10 +3667,10 @@ const fr = {
     resize: 'Redimensionner la barre latérale',
   },
   designMode: {
-    title: 'Concevoir la mise en page',
-    leaveUnsaved: 'Quitter la conception de la mise en page ? Les modifications non enregistrées seront perdues.',
+    title: 'Mode conception',
+    leaveUnsaved: 'Quitter le mode conception ? Les modifications non enregistrées seront perdues.',
     saveFailed: 'Certaines modifications n’ont pas été enregistrées : {{reason}}',
-    editorOpen: 'Enregistrez ou abandonnez vos modifications du tableau de bord ou du rapport avant de concevoir la mise en page.',
+    editorOpen: 'Enregistrez ou abandonnez vos modifications du tableau de bord ou du rapport avant de passer en mode conception.',
     menu: {
       title: 'Menu',
       addItem: 'Ajouter un élément de menu',
@@ -3814,7 +3814,7 @@ const fr = {
     },
     aiAssistant: "Assistant IA",
     designInStudio: "Concevoir dans App Studio",
-    designLayout: "Concevoir la mise en page",
+    designLayout: "Mode conception",
     editApp: "Modifier l'application",
     openAppInStudio: "Voir {{app}} dans App Studio",
     viewInStudio: "Voir dans App Studio",
@@ -4054,7 +4054,7 @@ const fr = {
     appOpensFromMenuDescription: "Cette application n'a pas de page propre. Choisissez une entrée de son menu pour ouvrir un lien ou lancer une action.",
     // objectstack#36748 — an app whose stored menu is empty, for a caller who can fill it.
     appMenuEmpty: "Le menu de {{app}} est encore vide",
-    appMenuEmptyDescription: "Créez des objets pour cette application dans App Studio : ils rejoignent son menu. Vous pouvez aussi ajouter des entrées dans « Concevoir la mise en page ».",
+    appMenuEmptyDescription: "Créez des objets pour cette application dans App Studio : ils rejoignent son menu. Vous pouvez aussi ajouter des entrées dans « Mode conception ».",
     openInStudio: "Ouvrir dans App Studio",
     openSetup: "Ouvrir la configuration",
     createFirstApp: "Créer la première application",
@@ -4241,7 +4241,7 @@ const fr = {
       nameTaken: "Tous les identifiants dérivés de ce nom sont déjà pris. Donnez un autre nom au rapport, puis enregistrez.",
       adminOnlyTitle: "Seuls les administrateurs de l’espace de travail peuvent créer des rapports",
       adminOnly: "Un rapport est partagé avec tout l’espace de travail ; c’est donc un administrateur qui le crée.",
-      designModeOnTitle: "Terminez d’abord la conception de la mise en page",
+      designModeOnTitle: "Quittez d’abord le mode conception",
       designModeOn: "Un rapport se crée en dehors du mode conception. Enregistrez ou abandonnez la mise en page, puis l’éditeur s’ouvre ici.",
       type: {
         label: "Type de rapport",

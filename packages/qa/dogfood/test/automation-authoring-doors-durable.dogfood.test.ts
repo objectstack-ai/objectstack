@@ -31,10 +31,19 @@
 //   - a flow created and then removed through the door stays removed after the
 //     cold boot (the removal door keeps pace with the create door);
 //   - a packaged flow's name is still refused as a locked base (the control).
+//
+// [#38174] `POST /automation`, the create door, is retired: a new flow is
+// created through `PUT /meta/flow/NAME?package=PKG` (ADR-0070 D1), here into
+// the showcase's writable `.custom` pair, and the update and removal doors
+// under test act on it. The create cases pin that the retired door is not
+// served, that a `PUT` of a new name is refused `WRITABLE_PACKAGE_REQUIRED`
+// naming the `/meta` route, and that a create the store refuses registers
+// nothing on the door that now creates.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
+import { ensurePair } from './customization-pair.js';
 import { ConnectorRestPlugin } from '@objectstack/connector-rest';
 import { ConnectorOpenApiPlugin } from '@objectstack/connector-openapi';
 import { ConnectorMcpPlugin } from '@objectstack/connector-mcp';
@@ -59,6 +68,9 @@ const REMOVED = 'dogfood_removed_flow_20862';
  * Letter-led, because a `_`-led flow name is refused before the engine (ADR-0150 D5).
  */
 const UNSAVABLE = 'dogfood_unsavable_flow_20862';
+
+/** [#38174] The writable package new flows are created in: the showcase's paired customization package. */
+const PKG = 'com.example.showcase.custom';
 
 const UPDATED_LABEL = 'Updated through the automation door';
 
@@ -132,6 +144,8 @@ describe('the /automation definition doors persist what they register (showcase,
         dbFile = join(dir, 'showcase.db');
         stack = await boot(dbFile);
         token = await stack.signIn();
+        // [#38174] The writable package new flows are created in.
+        await ensurePair(stack, token, 'com.example.showcase');
     }, 180_000);
 
     afterAll(async () => {
@@ -140,9 +154,18 @@ describe('the /automation definition doors persist what they register (showcase,
         if (dir) rmSync(dir, { recursive: true, force: true });
     });
 
-    it('a flow created through the automation door reads back on the metadata door', async () => {
-        const created = await call('POST', '/automation', definition(CREATED));
+    it('a flow created through the metadata door is registered on the automation door and reads back on the metadata door', async () => {
+        // The retired create door is not served, and the update door does not create.
+        expect((await call('POST', '/automation', definition(CREATED))).status).toBe(404);
+        const refused = await call('PUT', `/automation/${CREATED}`, definition(CREATED));
+        expect(refused.status, JSON.stringify(refused.json)).toBe(422);
+        expect(dispatcherCode(refused.json)).toBe('WRITABLE_PACKAGE_REQUIRED');
+        expect((refused.json as DispatcherEnvelope).error?.message).toContain(`/api/v1/meta/flow/${CREATED}?package=`);
+        expect((await call('GET', `/automation/${CREATED}`)).status).toBe(404);
+
+        const created = await call('PUT', `/meta/flow/${CREATED}?package=${PKG}`, definition(CREATED));
         expect(created.status, JSON.stringify(created.json)).toBe(200);
+        expect(await engineLabel(CREATED)).toEqual({ status: 200, label: `Dogfood ${CREATED}` });
 
         const served = await metaRead(CREATED);
         expect(served.status, JSON.stringify(served.doc)).toBe(200);
@@ -150,7 +173,7 @@ describe('the /automation definition doors persist what they register (showcase,
     });
 
     it('an update through the automation door to a /meta-stored flow reads back on the metadata door', async () => {
-        const stored = await call('PUT', `/meta/flow/${META_STORED}`, definition(META_STORED, 'Stored through /meta'));
+        const stored = await call('PUT', `/meta/flow/${META_STORED}?package=${PKG}`, definition(META_STORED, 'Stored through /meta'));
         expect(stored.status, JSON.stringify(stored.json)).toBe(200);
 
         const updated = await call('PUT', `/automation/${META_STORED}`, definition(META_STORED, UPDATED_LABEL));
@@ -161,10 +184,10 @@ describe('the /automation definition doors persist what they register (showcase,
     });
 
     it('a create whose save the store refuses answers the store\'s refusal and leaves no engine registration', async () => {
-        const created = await call('POST', '/automation', gateRefused(UNSAVABLE));
+        const created = await call('PUT', `/meta/flow/${UNSAVABLE}?package=${PKG}`, gateRefused(UNSAVABLE));
 
         expect(created.status, JSON.stringify(created.json)).toBe(422);
-        expect(dispatcherCode(created.json)).toBe('INVALID_METADATA');
+        expect((created.json as { code?: string }).code).toBe('INVALID_METADATA');
         expect((await call('GET', `/automation/${UNSAVABLE}`)).status).toBe(404);
     });
 
@@ -177,8 +200,8 @@ describe('the /automation definition doors persist what they register (showcase,
         expect((await metaRead(META_STORED)).doc.label).toBe(UPDATED_LABEL);
     });
 
-    it('a flow created and then removed through the automation door is gone from the metadata door too', async () => {
-        const created = await call('POST', '/automation', definition(REMOVED));
+    it('a flow created through /meta and removed through the automation door is gone from the metadata door too', async () => {
+        const created = await call('PUT', `/meta/flow/${REMOVED}?package=${PKG}`, definition(REMOVED));
         expect(created.status, JSON.stringify(created.json)).toBe(200);
 
         const removed = await call('DELETE', `/automation/${REMOVED}`);
@@ -195,9 +218,9 @@ describe('the /automation definition doors persist what they register (showcase,
         expect(put.status, JSON.stringify(put.json)).toBe(403);
         expect(dispatcherCode(put.json)).toBe('NOT_OVERRIDABLE');
 
+        // [#38174] The create door is retired: a create onto the name is not served.
         const post = await call('POST', '/automation', { ...before, label: 'Overwritten via create' });
-        expect(post.status, JSON.stringify(post.json)).toBe(403);
-        expect(dispatcherCode(post.json)).toBe('NOT_OVERRIDABLE');
+        expect(post.status, JSON.stringify(post.json)).toBe(404);
 
         expect(dataOf((await call('GET', `/automation/${SHIPPED}`)).json)).toEqual(before);
     });

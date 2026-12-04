@@ -3,9 +3,9 @@
 /**
  * Design mode — the app shell's one place where an administrator changes the
  * app's frame in the running app (objectstack#36362, epic objectstack#36359):
- * entered from the app menu's 「Design layout」 (objectstack#36758: the mode
+ * entered from the app menu's 「Design mode」 (objectstack#36758: the mode
  * edits the app's layout; 「Edit app」 beside it opens the app in Studio),
- * shown as a bar across the top of the window with 「Design layout」,
+ * shown as a bar across the top of the window with 「Design mode」,
  * 「Cancel」 and 「Save」 and nothing else (`DesignModeBar`).
  *
  * ## What the mode holds
@@ -13,7 +13,7 @@
  * The mode is the shell's, not a page's: it is held by `ConsoleLayout` for the
  * app it was entered in, so it stays on while the administrator moves from
  * page to page of that app, and goes off when the app changes. It is never on
- * a phone, which draws no 「Design layout」.
+ * a phone, which draws no 「Design mode」.
  *
  * It holds the changes made under it, and nothing else but one thing: the
  * surface an arrival asked to open first ({@link DesignModeOpening},
@@ -366,7 +366,7 @@ export function useDesignModeController({
       if (heldOut.current > 0) {
         toast.error(
           t('designMode.editorOpen', {
-            defaultValue: 'Save or cancel your dashboard or report changes before designing the layout.',
+            defaultValue: 'Save or cancel your dashboard or report changes before entering Design mode.',
           }),
         );
         return false;
@@ -489,7 +489,7 @@ export function useDesignModeController({
 
   // Leaving the app drops what is staged; a page of the same app keeps it.
   const leaveMessage = t('designMode.leaveUnsaved', {
-    defaultValue: 'Leave Design layout? Your unsaved changes will be lost.',
+    defaultValue: 'Leave Design mode? Your unsaved changes will be lost.',
   });
   React.useEffect(() => {
     if (!dirty) return undefined;

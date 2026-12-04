@@ -117,6 +117,9 @@ interface Row {
     metadata: string;
 }
 
+/** The writable package a brand-new item is saved into. */
+const TEST_PKG = 'test_pkg';
+
 function makeStubEngine(artifacts: Array<{ type: string; name: string }> = []) {
     const rows = new Map<string, Row>();
     let nextId = 0;
@@ -159,6 +162,9 @@ function makeStubEngine(artifacts: Array<{ type: string; name: string }> = []) {
             // name is shipped by a code package (`_packageId` provenance).
             getArtifactItem: (type: string, name: string) =>
                 artifactKeys.has(`${type}|${name}`) ? { name, _packageId: 'showcase' } : undefined,
+            // [#38174] installs {@link TEST_PKG}: a new item is saved into a
+            // writable package (ADR-0070 D1).
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
         },
     };
     return { engine, rows };
@@ -318,12 +324,15 @@ describe('#6483 — the nine ADR-0005 divergences: allowEnvironmentOverlay rolle
         //     boot never reads, so the app went back to hidden on restart).
         //     Not papered over here — pinning a green org-scoped `app` write
         //     would be pinning that phantom.
+        // [#38174] A new item is saved into a writable package (ADR-0070 D1);
+        // the row stays env-wide.
         const { protocol } = makeProtocol([], 'env_prod');
 
         const result = await protocol.saveMetaItem({
             type,
             name: 'probe_item',
             item: BODIES[type],
+            packageId: TEST_PKG,
         });
 
         expect(result.success).toBe(true);

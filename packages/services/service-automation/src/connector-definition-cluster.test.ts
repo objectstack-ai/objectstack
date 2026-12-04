@@ -85,11 +85,14 @@ const plainFlow = (name: string) => ({
     edges: [{ id: 'e1', source: 'start', target: 'end' }],
 });
 
+/** The writable package every save names (ADR-0070 D1), installed on each replica. */
+const PKG = 'com.qa.connector-cluster';
+
 /** The protocol surface this suite drives: the doors `PUT /meta/:type/:name`, `POST …/publish` and `DELETE` call. */
 interface Protocol {
-    saveMetaItem(request: { type: string; name: string; item: unknown; mode?: 'draft' | 'publish' }): Promise<unknown>;
-    publishMetaItem(request: { type: string; name: string }): Promise<unknown>;
-    deleteMetaItem(request: { type: string; name: string }): Promise<unknown>;
+    saveMetaItem(request: { type: string; name: string; item: unknown; mode?: 'draft' | 'publish'; packageId?: string }): Promise<unknown>;
+    publishMetaItem(request: { type: string; name: string; packageId?: string }): Promise<unknown>;
+    deleteMetaItem(request: { type: string; name: string; packageId?: string }): Promise<unknown>;
     onMetadataMutation(listener: (evt: { type: string; name: string; state?: string }) => void): () => void;
     attachMetadataMutationPubSub(pubsub: IPubSub, nodeId: string): () => void;
 }
@@ -187,6 +190,8 @@ async function replica(file: string, nodeId: string, bus: IPubSub, opts: { lane2
     ql.registerDriver(driver as never, true);
     await ql.syncSchemas();
     await installDefaultOrganization(ql);
+    (ql as unknown as { registry: { installPackage(m: unknown, kind: string): unknown } })
+        .registry.installPackage({ id: PKG, name: PKG, version: '1.0.0' }, 'authored');
 
     const protocol = kernel.getService<Protocol>('protocol');
     const automation = kernel.getService<AutomationEngine>('automation');
@@ -199,14 +204,14 @@ async function replica(file: string, nodeId: string, bus: IPubSub, opts: { lane2
 
     /** The per-item publish door: a draft save, then `POST /api/v1/meta/connector/:name/publish`. */
     const publish = async (item: unknown) => {
-        await protocol.saveMetaItem({ type: 'connector', name: NAME, item, mode: 'draft' });
-        await protocol.publishMetaItem({ type: 'connector', name: NAME });
+        await protocol.saveMetaItem({ type: 'connector', name: NAME, item, mode: 'draft', packageId: PKG });
+        await protocol.publishMetaItem({ type: 'connector', name: NAME, packageId: PKG });
     };
     /** The direct door: `PUT /api/v1/meta/connector/:name`, saved active. */
-    const save = (item: unknown) => protocol.saveMetaItem({ type: 'connector', name: NAME, item });
-    const saveDraft = (item: unknown) => protocol.saveMetaItem({ type: 'connector', name: NAME, item, mode: 'draft' });
-    const remove = () => protocol.deleteMetaItem({ type: 'connector', name: NAME });
-    const saveFlow = (name: string) => protocol.saveMetaItem({ type: 'flow', name, item: plainFlow(name) });
+    const save = (item: unknown) => protocol.saveMetaItem({ type: 'connector', name: NAME, item, packageId: PKG });
+    const saveDraft = (item: unknown) => protocol.saveMetaItem({ type: 'connector', name: NAME, item, mode: 'draft', packageId: PKG });
+    const remove = () => protocol.deleteMetaItem({ type: 'connector', name: NAME, packageId: PKG });
+    const saveFlow = (name: string) => protocol.saveMetaItem({ type: 'flow', name, item: plainFlow(name), packageId: PKG });
     const reload = () => hooks!.trigger('metadata:reloaded', { changed: [`connector/${NAME}`] });
     const live = () => automation.getRegisteredConnectors().includes(NAME);
     /** Connector reconciles this replica ran — the run `metadata:reloaded` queues. */

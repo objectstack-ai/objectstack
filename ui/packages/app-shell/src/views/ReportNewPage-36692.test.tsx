@@ -259,7 +259,7 @@ describe('the new-report page saves on its own (objectstack#36692)', () => {
     fireEvent.click(screen.getByText('enter design mode'));
     await flush();
     expect(screen.getByTestId('mode')).toHaveTextContent('off');
-    expect(toastError).toHaveBeenCalledWith('Save or cancel your dashboard or report changes before designing the layout.');
+    expect(toastError).toHaveBeenCalledWith('Save or cancel your dashboard or report changes before entering Design mode.');
     expect(screen.getByTestId('builder')).toBeInTheDocument();
   });
 });

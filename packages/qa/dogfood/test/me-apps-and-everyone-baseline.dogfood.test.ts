@@ -33,6 +33,10 @@ import { createSecurityCatalogReader } from '@objectstack/core';
 import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
 import { SecurityPlugin } from '@objectstack/plugin-security';
+import { ensurePair } from './customization-pair.js';
+
+/** [#38174] The writable package this file's new items are created in. */
+const PAIR_PKG = 'com.example.showcase.custom';
 
 const SYS = { isSystem: true } as const;
 
@@ -59,6 +63,8 @@ describe('ADR-0090 D5 closures: /me/apps + anchor-bindable baseline', () => {
     // Nothing about the claim below changed; only who is saying it.
     stack = await bootShowcase({ security: new SecurityPlugin() });
     adminTok = await stack.signIn();
+    // [#38174] New items are created into a writable package (ADR-0070 D1): the showcase's `.custom` pair.
+    await ensurePair(stack, adminTok, 'com.example.showcase');
     memberTok = await stack.signUp('baseline-member@verify.test');
     ql = await stack.kernel.getServiceAsync('objectql');
   }, 90_000);
@@ -112,7 +118,7 @@ describe('ADR-0090 D5 closures: /me/apps + anchor-bindable baseline', () => {
     // Author the property: a set whose ONLY job is tabPermissions.hidden.
     // [ADR-0131 D3/D4] Authored through the metadata door, the security
     // catalog's write path: the definition it stores is what the resolver reads.
-    const hideSet = await stack.apiAs(adminTok, 'PUT', '/meta/permission/tab_probe_hide', {
+    const hideSet = await stack.apiAs(adminTok, 'PUT', `/meta/permission/tab_probe_hide?package=${PAIR_PKG}`, {
         name: 'tab_probe_hide',
         label: 'Tab probe — hide showcase',
         objects: {},
@@ -127,7 +133,7 @@ describe('ADR-0090 D5 closures: /me/apps + anchor-bindable baseline', () => {
 
     // Rank merge: hidden(0) loses to visible(3) from ANY other resolved set —
     // most-visible wins across the principal's sets, matching hono's tabRank.
-    const showSet = await stack.apiAs(adminTok, 'PUT', '/meta/permission/tab_probe_show', {
+    const showSet = await stack.apiAs(adminTok, 'PUT', `/meta/permission/tab_probe_show?package=${PAIR_PKG}`, {
         name: 'tab_probe_show',
         label: 'Tab probe — show showcase',
         objects: {},
@@ -172,7 +178,7 @@ describe('ADR-0090 D5 closures: /me/apps + anchor-bindable baseline', () => {
     // some wildcard happened to grant create.
     const memberUser = await ql.findOne('sys_user', { where: { email: 'baseline-member@verify.test' }, context: SYS });
     expect(memberUser?.id, 'baseline member resolved').toBeTruthy();
-    const inquirySet = await stack.apiAs(adminTok, 'PUT', '/meta/permission/baseline_inquiry_probe', {
+    const inquirySet = await stack.apiAs(adminTok, 'PUT', `/meta/permission/baseline_inquiry_probe?package=${PAIR_PKG}`, {
         name: 'baseline_inquiry_probe',
         label: 'Baseline probe — inquiry create, deliberately no delete',
         objects: {

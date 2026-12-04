@@ -35,6 +35,10 @@ import { onEnable } from '@objectstack/example-showcase';
 import { ExternalDatasourceServicePlugin } from '@objectstack/service-datasource';
 import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
+import { ensurePair } from './customization-pair.js';
+
+/** [#38174] The writable package this file's new items are created in. */
+const PAIR_PKG = 'com.example.showcase.custom';
 
 const SYS = { isSystem: true } as const;
 
@@ -83,6 +87,8 @@ describe('seeing a datasource\'s remote structure needs the read capability on e
     await onEnable({ logger: { info() {}, warn() {} } } as never);
     stack = await bootShowcase({ extraPlugins: [new ExternalDatasourceServicePlugin()] });
     admin = await stack.signIn();
+    // [#38174] New items are created into a writable package (ADR-0070 D1): the showcase's `.custom` pair.
+    await ensurePair(stack, admin, 'com.example.showcase');
     const ql: any = await stack.kernel.getServiceAsync('objectql');
 
     // Authored at runtime, the way an administrator authors a set.
@@ -90,7 +96,7 @@ describe('seeing a datasource\'s remote structure needs the read capability on e
       [WRITE_ONLY_SET, ['manage_metadata']],
       [BOTH_SET, ['manage_metadata', 'manage_platform_settings']],
     ] as const) {
-      const saved = await stack.apiAs(admin, 'PUT', `/meta/permission/${name}`, {
+      const saved = await stack.apiAs(admin, 'PUT', `/meta/permission/${name}?package=${PAIR_PKG}`, {
         name, label: name, objects: {}, systemPermissions: [...systemPermissions],
       });
       expect(saved.status, await saved.clone().text()).toBe(200);

@@ -448,15 +448,22 @@ describe('door 3 — deleteMetaItem’s legacy raw-engine exit projects state: d
 
 describe('no projector registered: unchanged behavior, best-effort by contract', () => {
     it('rollbackMetaItem succeeds exactly as before when the type has no registered projector', async () => {
-        const { protocol, projected } = makeProtocol();
+        const { protocol, projected, engine } = makeProtocol();
+        // [#38174] The view is saved into `PKG` (ADR-0070 D1), so the object
+        // it lists is stored in `PKG` too: a list view's object is judged
+        // against the package closure.
+        await engine.insert('sys_metadata', {
+            type: 'object', name: 'case', organization_id: null, package_id: PKG, state: 'active',
+            metadata: JSON.stringify(objectBody('case', 'Case')),
+        });
         // `view` has no projector registered by this harness (only `object`
         // and `api` do) — the exact "nothing registered for this type" arm
         // `runMutationProjector` itself documents.
         await protocol.saveMetaItem({
-            type: 'view', name: 'cases', item: { name: 'cases', type: 'grid', label: 'A', columns: ['id'], object: 'case', viewKind: 'list' },
+            type: 'view', name: 'cases', item: { name: 'cases', type: 'grid', label: 'A', columns: ['id'], object: 'case', viewKind: 'list' }, packageId: PKG,
         });
         await protocol.saveMetaItem({
-            type: 'view', name: 'cases', item: { name: 'cases', type: 'grid', label: 'B', columns: ['id'], object: 'case', viewKind: 'list' },
+            type: 'view', name: 'cases', item: { name: 'cases', type: 'grid', label: 'B', columns: ['id'], object: 'case', viewKind: 'list' }, packageId: PKG,
         });
 
         const res = await protocol.rollbackMetaItem({ type: 'view', name: 'cases', toVersion: 1 });
