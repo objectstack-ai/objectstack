@@ -31,6 +31,9 @@ import { defineStack } from '@objectstack/spec';
 import { bootStack, type VerifyStack } from './harness.js';
 import { warmUpBoot } from './boot-warm-up.testkit.js';
 
+// Paid at collection: the harness's boot loads this lazily (check:test-source-alias).
+import '@objectstack/service-automation';
+
 const BOOT_TIMEOUT = 120_000;
 
 await warmUpBoot();
