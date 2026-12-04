@@ -140,3 +140,21 @@ export const KNOWLEDGE_SOURCE_AFFINITY_FIELD_NOT_CALLER_TARGET_EXPLANATION: Rule
     KNOWLEDGE_SOURCE_DOORS,
   ],
 };
+
+export const KNOWLEDGE_SOURCE_WHERE_FIELD_UNKNOWN_EXPLANATION: RuleExplanation = {
+  rule: 'knowledge-source-where-field-unknown',
+  covers: 'why each field a `where` reads must exist on the object',
+  paragraphs: [
+    'A source\'s `where` selects the records it indexes. Each condition key names a field, and so does each ' +
+      '`{ $field }` comparand; a dotted path is judged on the field it starts from, and keys under `$and`, `$or` ' +
+      'and `$not` are judged like the rest. A field the object does not define holds no value on any record, ' +
+      'so the source would select its records by nothing.',
+    'Defined means what `knowledge-source-field-unknown` reads: declared in the object\'s `fields`, or `id` and ' +
+      'the system columns the platform injects (`owner_id`, `created_at` and the rest). A key that is no logical ' +
+      'key of the filter (`$and`, `$or`, `$not`) is a field name, so an operator the filter does not know, such ' +
+      'as `$nor`, is reported here rather than passed.',
+    'To clear it, name a field of the object (check the spelling), or remove the condition from `where`. The ' +
+      'same rule refuses the source when it is saved through the metadata API.',
+    KNOWLEDGE_SOURCE_DOORS,
+  ],
+};

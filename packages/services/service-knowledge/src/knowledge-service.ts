@@ -1496,9 +1496,10 @@ export class KnowledgeService implements IKnowledgeService {
    *
    * A refusal is coded (ADR-0112) and names the object, and the field for the
    * field gate: `403 PERMISSION_DENIED`. Ahead of every gate, a source whose
-   * object or listed field does not exist is refused `400 VALIDATION_ERROR`,
-   * naming it and the rule `os validate` reports
-   * (`knowledge-source-object-unknown`, `knowledge-source-field-unknown`),
+   * object, listed field or `where` field does not exist is refused `400
+   * VALIDATION_ERROR`, naming it and the rule `os validate` reports
+   * (`knowledge-source-object-unknown`, `knowledge-source-field-unknown`,
+   * `knowledge-source-where-field-unknown`),
    * decided from the object's definition alone ({@link absentSourceReference}),
    * so no answer about an object or a field that exists changes. Next, still
    * ahead of every permission arm, a `source.documentBy` that `metadataFields`

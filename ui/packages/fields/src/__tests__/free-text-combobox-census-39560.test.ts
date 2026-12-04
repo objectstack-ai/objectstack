@@ -46,9 +46,13 @@
  *  - A site listed `last` keeps its free-text row last. A site listed
  *    `{ trailing }` keeps exactly that many row elements after it, each named
  *    in `why`: a fixed action row, never a listed option.
- *  - A site listed `open` is a KNOWN free-text-first site, named with what
- *    carries it; its order is not asserted either way, so the change that
- *    fixes it lands without editing this file, and deletes the entry after.
+ *  - A site listed `{ exception }` leads with its free-text row by a recorded
+ *    ruling. It must still lead (an exception nobody needs fails, so it is
+ *    deleted rather than left behind), and its source must still carry the
+ *    reason the ruling gave, word for word: dropping the comment from the
+ *    code fails the census, and so does dropping the entry from this table
+ *    (the site would then lead with no exception). There is no other kind of
+ *    tolerated free-text-first site.
  *
  * It reads source, not behaviour: a row drawn by another shape (a hand-rolled
  * list of `<div>`s with no `role="option"`) is outside what it can see, and
@@ -81,12 +85,18 @@ declare global {
 
 /** For each free-text row, how many other row elements of its list follow it. */
 type Trailing = number[];
-type Site = 'last' | { trailing: number; why: string } | { open: string };
+/** A ruled free-text-first site: the ruling's record, and the reason its source must carry verbatim. */
+interface Exception {
+  ruling: string;
+  reason: string;
+}
+type Site = 'last' | { trailing: number; why: string } | { exception: Exception };
 
 /**
  * Every file under `ui/` that offers a free-text row, by its `ui/`-relative
- * path. ⛔ Never add a new site as `open` to turn this file green: rank the
- * real matches first and draw the free-text row last instead.
+ * path. ⛔ Never add a new site as an `exception` to turn this file green: rank
+ * the real matches first and draw the free-text row last instead. An
+ * exception is only ever written down from a recorded ruling.
  */
 const SITES: Record<string, Site> = {
   // The fillable `notification-topic` / `notification-channel` arm: "Use «text»".
@@ -98,12 +108,14 @@ const SITES: Record<string, Site> = {
   },
   // The metadata inspectors' combobox: "Use «text»", last since objectstack#39413.
   'packages/app-shell/src/views/metadata-admin/inspectors/InspectorComboField.tsx': 'last',
-  // The in-cell option list's "Add «text»" row LEADS by its own documented
-  // choice ("so Enter after typing a new tag adds it rather than toggling a
-  // longer tag that contains the text"). Not ruled here: reported on
-  // objectstack#39560 for the seat to decide.
+  // The in-cell option list's "Add «text»" row LEADS, by ruling: the tags
+  // cell keeps the Add row first (Enter adds the typed tag as a new tag).
   'packages/fields/src/widgets/InCellOptionList.tsx': {
-    open: 'leads by its own documented choice; reported on objectstack#39560, undecided',
+    exception: {
+      ruling:
+        'objectstack#39626, ruling record 7409740998 (option A): "the tags cell keeps the Add row first (Enter adds the typed tag as a new tag); recorded as a named exception to the in-cell pick-first rule, with its reason: rows are the record\'s own tags and a pick unchecks."',
+      reason: "rows are the record's own tags; a pick unchecks",
+    },
   },
 };
 
@@ -233,6 +245,13 @@ function uiPath(key: string): string {
   return segments.join('/');
 }
 
+/** The raw source of a `ui/`-relative path the glob read. */
+function sourceAt(path: string): string {
+  const key = Object.keys(SOURCES).find((k) => uiPath(k) === path);
+  if (key === undefined) throw new Error(`not read: ${path}`);
+  return SOURCES[key];
+}
+
 const census = new Map<string, Trailing>();
 for (const [key, source] of Object.entries(SOURCES)) {
   const trailing = freeTextRows(source);
@@ -258,6 +277,17 @@ describe('free-text rows: the census (objectstack#39560)', () => {
       expect(census.get(path)!.every((after) => after === 0)).toBe(true);
     },
   );
+
+  it.each(
+    Object.entries(SITES).flatMap(([path, site]) =>
+      typeof site === 'object' && 'exception' in site ? [[path, site.exception] as const] : [],
+    ),
+  )('%s leads with its free-text row by a named exception, and its source states the ruled reason', (path, exception) => {
+    expect(exception.ruling).toMatch(/ruling record \d+/);
+    expect(census.get(path)).toBeDefined();
+    expect(census.get(path)!.every((after) => after > 0)).toBe(true);
+    expect(sourceAt(path)).toContain(exception.reason);
+  });
 
   it.each(
     Object.entries(SITES).flatMap(([path, site]) =>
