@@ -65,6 +65,11 @@ const OUTLETS: Readonly<Record<string, OutletEntry>> = {};
 
 const NOT_OUTLETS: Readonly<Record<string, NotOutletEntry>> = {
   'import-template.ts': { why: 'names "html" as a sample field-type string in SAMPLE_TEXT_TYPES; renders nothing' },
+  // [#39566] The email-template preview door.
+  'email-routes.ts': {
+    why: 'relays the body `IEmailService.renderTemplate` rendered (plugin-email\'s renderer, the outlet, escapes by '
+      + 'context and is pinned on its own list) as one string field of a JSON answer; places no value into markup itself',
+  },
 };
 
 // ── The census ──────────────────────────────────────────────────────────────
