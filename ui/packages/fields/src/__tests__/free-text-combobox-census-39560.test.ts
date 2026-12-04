@@ -22,7 +22,7 @@
  * ## What it reads
  *
  * Every `.tsx` source under `ui/packages/<pkg>/src` and `ui/apps/<app>/src`,
- * tests and stories left out, comments blanked. In each file:
+ * tests and stories left out, comments blanked (`ui/scripts/js-comment-mask.mjs`). In each file:
  *
  *  1. the SEARCH STATE — the identifier a `<CommandInput>` or an
  *     `<input role="combobox">` takes as its `value={…}`, plus every `const`
@@ -57,17 +57,27 @@
  * `RegistryRefField.freeTextLast-39560.test.tsx`.
  */
 import { describe, it, expect } from 'vitest';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+// @ts-expect-error — plain-JS shared helper, intentionally untyped (`allowJs: false`)
 import { maskComments } from '../../../../scripts/js-comment-mask.mjs';
 
 /** Local annotation, since the import above is untyped — the call site stays checked. */
 const mask: (source: string) => string = maskComments;
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-// packages/fields/src/__tests__ -> the `ui/` tree
-const UI = resolve(HERE, '../../../..');
+/*
+ * The sources are read through Vite's `import.meta.glob`, not `node:fs`: this
+ * package's test program carries no Node typings on purpose (its
+ * `tsconfig.test.json`), and the glob is what Vitest resolves at transform
+ * time. Typed here, for this one call shape, rather than by pulling in all of
+ * `vite/client`.
+ */
+declare global {
+  interface ImportMeta {
+    glob(
+      patterns: string[],
+      options: { query: '?raw'; import: 'default'; eager: true },
+    ): Record<string, string>;
+  }
+}
 
 /** For each free-text row, how many other row elements of its list follow it. */
 type Trailing = number[];
@@ -196,32 +206,51 @@ function freeTextRows(source: string): Trailing {
 
 /* ─── the census ─── */
 
-function sources(): string[] {
-  const out: string[] = [];
-  const walk = (dir: string) => {
-    for (const entry of readdirSync(dir)) {
-      if (entry === 'node_modules' || entry === 'dist' || entry === '__tests__') continue;
-      const path = join(dir, entry);
-      if (statSync(path).isDirectory()) walk(path);
-      else if (entry.endsWith('.tsx') && !/\.(test|spec|stories)\.tsx$/.test(entry)) out.push(path);
-    }
-  };
-  for (const top of ['packages', 'apps']) {
-    for (const pkg of readdirSync(join(UI, top))) {
-      const src = join(UI, top, pkg, 'src');
-      if (existsSync(src)) walk(src);
-    }
+// Keys are relative to this file, which Vite shortens to the nearest form
+// (`../widgets/…` for this package's own sources).
+const SOURCES = import.meta.glob(
+  [
+    '../../../*/src/**/*.tsx',
+    '../../../../apps/*/src/**/*.tsx',
+    '!**/node_modules/**',
+    '!**/dist/**',
+    '!**/__tests__/**',
+    '!**/*.test.tsx',
+    '!**/*.spec.tsx',
+    '!**/*.stories.tsx',
+  ],
+  { query: '?raw', import: 'default', eager: true },
+);
+
+/** This file's directory, relative to `ui/`. */
+const HERE_IN_UI = ['packages', 'fields', 'src', '__tests__'];
+
+/** A glob key as its `ui/`-relative path. */
+function uiPath(key: string): string {
+  const segments = [...HERE_IN_UI];
+  for (const part of key.split('/')) {
+    if (part === '..') {
+      if (segments.length === 0) throw new Error(`glob key leaves the ui tree: ${key}`);
+      segments.pop();
+    } else if (part !== '.') segments.push(part);
   }
-  return out;
+  return segments.join('/');
 }
 
 const census = new Map<string, Trailing>();
-for (const path of sources()) {
-  const trailing = freeTextRows(readFileSync(path, 'utf8'));
-  if (trailing.length > 0) census.set(relative(UI, path).split(sep).join('/'), trailing);
+for (const [key, source] of Object.entries(SOURCES)) {
+  const trailing = freeTextRows(source);
+  if (trailing.length > 0) census.set(uiPath(key), trailing);
 }
 
 describe('free-text rows: the census (objectstack#39560)', () => {
+  it('reads the tree: both roots, hundreds of sources', () => {
+    const paths = Object.keys(SOURCES).map(uiPath);
+    expect(paths.length).toBeGreaterThan(500);
+    expect(paths).toContain('packages/fields/src/widgets/RegistryRefField.tsx');
+    expect(paths.some((path) => path.startsWith('apps/'))).toBe(true);
+  });
+
   it('every combobox that offers a free-text row is listed, and every listed one still offers it', () => {
     expect([...census.keys()].sort()).toEqual(Object.keys(SITES).sort());
   });

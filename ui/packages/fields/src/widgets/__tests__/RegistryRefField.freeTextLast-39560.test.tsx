@@ -63,7 +63,7 @@ function mount(Widget: typeof NotificationTopicField, testId: string) {
   const onChange = vi.fn();
   render(
     <SchemaRendererProvider dataSource={null} apiFetch={apiFetch}>
-      <Widget value="" onChange={onChange} field={{ name: 'x', type: 'text' } as any} />
+      <Widget value="" onChange={onChange} field={{ name: 'x', type: 'text' }} />
     </SchemaRendererProvider>,
   );
   return { onChange, trigger: () => screen.findByTestId(testId) };
