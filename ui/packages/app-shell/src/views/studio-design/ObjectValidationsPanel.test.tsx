@@ -260,3 +260,83 @@ describe('an installed object: a customer rule’s derived name ends in __c (obj
     expect(nameBox().value).toBe('validation_3');
   });
 });
+
+/**
+ * objectstack#39661 (ruling 7411414171, B) — a customer rule under a name a
+ * package rule holds does not run: the registry leaves the copy out and runs
+ * the package's rule. The panel lists the package's rule as the package's
+ * (read-only, its name refused) and lists the customer's copy beside it, named
+ * as taken, never as a live rule of the customer's; renaming the copy frees it.
+ */
+describe('an installed object: a customer copy under a package rule’s name is held (objectstack#39661)', () => {
+  const packageRule = {
+    type: 'script',
+    name: 'credit_check',
+    message: 'Package says no',
+    condition: 'record.amount > 100',
+  };
+  const heldCopy = { ...packageRule, message: 'Mine now', active: false };
+  const freeRule = { type: 'script', name: 'no_negative__c', message: '金额不能为负', condition: 'record.amount < 0' };
+  const customer = { fields: draft.fields, validations: [heldCopy, freeRule] };
+
+  function HeldHarness({ onPatch }: { onPatch: (p: Record<string, unknown>) => void }) {
+    const [d, setD] = React.useState<Record<string, unknown>>(customer);
+    return (
+      <ObjectValidationsPanel
+        draft={d}
+        onPatch={(p) => {
+          onPatch(p);
+          setD((prev) => ({ ...prev, ...p }));
+        }}
+        packageRules={[packageRule]}
+      />
+    );
+  }
+
+  it('lists the package’s rule as the package’s and the customer’s copy as held, each in its own row', () => {
+    render(<HeldHarness onPatch={() => {}} />);
+    const fromPackage = screen.getAllByTestId('rule-from-package');
+    expect(fromPackage).toHaveLength(1);
+    expect(fromPackage[0].closest('button')).toHaveTextContent('Package says no');
+    const held = screen.getAllByTestId('rule-held-by-package');
+    expect(held).toHaveLength(1);
+    expect(held[0]).toHaveTextContent('credit_check');
+    expect(held[0].closest('button')).toHaveTextContent('Mine now');
+    // CONTROL: the customer's free rule carries neither mark.
+    const free = screen.getByText('no_negative__c').closest('button')!;
+    expect(within(free).queryByTestId('rule-held-by-package')).toBeNull();
+    expect(within(free).queryByTestId('rule-from-package')).toBeNull();
+  });
+
+  it('selecting each row opens that rule: the package’s read-only, the customer’s copy editable and named as taken', () => {
+    render(<HeldHarness onPatch={() => {}} />);
+    // Selected first: the package's rule, read-only.
+    expect(screen.getByDisplayValue('Package says no')).toBeDisabled();
+    fireEvent.click(screen.getByTestId('rule-held-by-package').closest('button')!);
+    expect(screen.getByDisplayValue('Mine now')).toBeEnabled();
+    expect(screen.queryByDisplayValue('Package says no')).toBeNull();
+    expect(screen.getByTestId('rule-held-copy')).toHaveTextContent('credit_check');
+    fireEvent.click(screen.getByTestId('rule-from-package').closest('button')!);
+    expect(screen.getByDisplayValue('Package says no')).toBeDisabled();
+  });
+
+  it('renaming the held copy to a free name writes it and frees it; the package’s name stays refused', () => {
+    const onPatch = vi.fn();
+    render(<HeldHarness onPatch={onPatch} />);
+    fireEvent.click(screen.getByTestId('rule-held-by-package').closest('button')!);
+    const nameInput = screen.getByDisplayValue('credit_check');
+    fireEvent.change(nameInput, { target: { value: 'credit_check__c' } });
+    expect(onPatch).toHaveBeenLastCalledWith({
+      validations: [expect.objectContaining({ name: 'credit_check__c', message: 'Mine now' }), freeRule],
+    });
+    expect(screen.queryByTestId('rule-held-by-package')).toBeNull();
+    expect(screen.queryByTestId('rule-held-copy')).toBeNull();
+    // The package's rule is untouched and still listed as the package's.
+    expect(screen.getAllByTestId('rule-from-package')).toHaveLength(1);
+    // Typing the package's name back is refused, and nothing is written.
+    const calls = onPatch.mock.calls.length;
+    fireEvent.change(screen.getByDisplayValue('credit_check__c'), { target: { value: 'credit_check' } });
+    expect(screen.getByTestId('rule-name-taken')).toHaveTextContent('credit_check');
+    expect(onPatch.mock.calls.length).toBe(calls);
+  });
+});
