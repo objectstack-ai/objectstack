@@ -104,8 +104,9 @@ describe('NotificationTopicRegistry.render', () => {
                 topic: 'approval.rejected',
                 label: 'Approval rejected',
                 description: 'Sent to the submitter when their request is rejected.',
-                variables: [],
             });
+            // Not declared is not "declares none": the rendering keeps the member absent.
+            expect(rejected).not.toHaveProperty('variables');
         }
     });
 });

@@ -62,6 +62,22 @@ const REQUESTED = {
     description: { fallback: 'A step of an approval opened; each approver is told.' },
 };
 
+/** A registered topic whose sender declared its variables. */
+const REMINDER = {
+    topic: 'approval.reminder',
+    label: { fallback: 'Approval reminder' },
+    description: { fallback: 'An approval step is still waiting; each approver is reminded.' },
+    variables: [{ name: 'record_name', description: { fallback: 'The name of the record under approval.' } }],
+};
+
+/** A registered topic whose sender declared that it sends no variables. */
+const ANNOUNCEMENT = {
+    topic: 'org.announcement',
+    label: { fallback: 'Announcement' },
+    description: { fallback: 'An administrator sent a message to the organization.' },
+    variables: [],
+};
+
 let engine: ObjectQL | undefined;
 
 afterEach(async () => {
@@ -119,7 +135,7 @@ function door(setup: DoorSetup) {
     };
     // inbox and sms mounted; email known, its transport absent.
     const service = new MessagingService({ logger: silent });
-    service.registerNotificationTopics([REQUESTED]);
+    service.registerNotificationTopics([REQUESTED, REMINDER, ANNOUNCEMENT]);
     service.registerChannel(channel('inbox'));
     service.registerChannelProvider('email', () => undefined);
     service.registerChannelProvider('sms', () => channel('sms'));
@@ -220,8 +236,14 @@ describe('the preference options door — the list', () => {
             sources: ['platform', 'stored'],
             label: REQUESTED.label.fallback,
             description: REQUESTED.description.fallback,
-            variables: [],
         });
+        // `variables` is served only where the sender declared it: absent means "not declared yet"
+        // (the generic variables apply), `[]` means the sender declared that it sends none.
+        expect(byValue.get('approval.requested')).not.toHaveProperty('variables');
+        expect((byValue.get('approval.reminder') as any).variables).toEqual([
+            { name: 'record_name', description: 'The name of the record under approval.' },
+        ]);
+        expect((byValue.get('org.announcement') as any).variables).toEqual([]);
         // The registry is the only platform source: a topic no feature registered is not listed.
         expect(byValue.has('approval.approved')).toBe(false);
         expect(byValue.get('deal.won')).toEqual({ value: 'deal.won', wildcard: false, sources: ['flow', 'stored'] });

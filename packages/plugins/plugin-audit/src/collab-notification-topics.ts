@@ -11,8 +11,10 @@
  * template sets, and feature-detected the same way: a messaging service
  * without `registerNotificationTopics` is a composition that cannot describe
  * topics, never an error. A refusal (a topic another feature already
- * registered) is logged at `warn` and costs only the description: the
- * notices are sent either way.
+ * registered) is logged at `warn`, and the registry keeps nothing from the
+ * refused call: the topic pickers then do not offer either topic, unless a
+ * flow names it or the organization has stored it. The notices are sent
+ * either way.
  */
 
 import { MENTION_TOPIC, REPLY_TOPIC } from './mention-email.js';
@@ -80,7 +82,7 @@ export function registerCollabNotificationTopics(
   } catch (err) {
     logger.warn(
       'AuditPlugin: the @mention and comment reply notification topics were NOT described to the messaging service — ' +
-        'the notices are still sent, but the topic pickers show them with no name or description',
+        'the notices are still sent, but the topic pickers do not offer these topics',
       { error: err instanceof Error ? err.message : String(err) },
     );
     return false;

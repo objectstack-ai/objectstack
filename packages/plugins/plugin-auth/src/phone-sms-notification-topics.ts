@@ -11,8 +11,10 @@
  * Registered by `AuthPlugin` on `kernel:ready`, where every service is
  * registered, and feature-detected: a messaging service without
  * `registerNotificationTopics` cannot describe topics, which is no error. A
- * refusal (a topic another feature already registered) is logged at `warn`
- * and costs only the description: the texts are sent either way.
+ * refusal (a topic another feature already registered) is logged at `warn`,
+ * and the registry keeps nothing from the refused call: the template topic
+ * picker then does not offer either topic, unless the organization has
+ * stored it. The texts are sent either way.
  */
 
 import type { NotificationTopicDescriptor } from '@objectstack/service-messaging';
@@ -59,7 +61,7 @@ export function registerPhoneSmsNotificationTopics(messaging: unknown, logger: P
   } catch (err) {
     logger.warn(
       'Auth: the phone verification code and phone invitation topics were NOT described to the messaging service — ' +
-        'the texts are still sent, but the template topic picker shows them with no name or description',
+        'the texts are still sent, but the template topic picker does not offer these topics',
       { error: err instanceof Error ? err.message : String(err) },
     );
     return false;

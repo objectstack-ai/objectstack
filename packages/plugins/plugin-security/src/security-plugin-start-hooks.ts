@@ -659,10 +659,12 @@ export function registerStartHooks(
     void runOrgAdminBackfill();
   }
 
-  // The two upgrade reports' topics, described for the topic pickers. On
+  // The two upgrade reports' topics, registered for the topic pickers. On
   // `kernel:ready`, where every service is registered, and feature-detected:
   // a messaging service without the member cannot describe topics, which is
-  // no error. A refusal costs the description, never the reports.
+  // no error. A refusal keeps nothing from the call, so the pickers do not
+  // offer either topic (unless a flow names it or the organization has
+  // stored it); it never costs the reports.
   const registerUpgradeReportTopics = (): void => {
     let messaging: { registerNotificationTopics?: (d: typeof UPGRADE_REPORT_NOTIFICATION_TOPICS) => void } | undefined;
     try {
@@ -676,7 +678,7 @@ export function registerStartHooks(
     } catch (e) {
       ctx.logger.warn(
         '[security] the access upgrade and upgrade impact notification topics were NOT described to the messaging ' +
-          'service — the reports are still raised, but the topic pickers show them with no name or description',
+          'service — the reports are still raised, but the topic pickers do not offer these topics',
         { error: (e as Error)?.message },
       );
     }

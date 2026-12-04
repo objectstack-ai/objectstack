@@ -66,7 +66,12 @@ export interface PreferenceTopicOption {
     label?: string;
     /** When the topic fires, as its sending feature registered it; absent with `label`. */
     description?: string;
-    /** The payload members a template for the topic may use, as registered; absent with `label`. */
+    /**
+     * The payload members a template for the topic may use, as registered.
+     * Absent with `label`, and absent on a registered topic whose sender has
+     * not declared its variables: there the generic ones apply. `[]` means the
+     * sender declared that it sends none.
+     */
     variables?: PreferenceTopicVariable[];
 }
 
@@ -163,7 +168,9 @@ export async function readPreferenceOptions(
                     ? {
                           label: r.label,
                           description: r.description,
-                          variables: r.variables.map((v) => ({ name: v.name, description: v.description })),
+                          ...(r.variables !== undefined
+                              ? { variables: r.variables.map((v) => ({ name: v.name, description: v.description })) }
+                              : {}),
                       }
                     : {}),
             };

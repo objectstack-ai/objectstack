@@ -26,7 +26,6 @@ describe('registerPhoneSmsNotificationTopics', () => {
         topic: d.topic,
         label: d.label.fallback,
         description: d.description.fallback,
-        variables: [],
       });
     }
     expect(logger.warn).not.toHaveBeenCalled();

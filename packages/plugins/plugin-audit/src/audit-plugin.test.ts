@@ -709,7 +709,6 @@ describe('AuditPlugin — the collaboration notification topics', () => {
         topic: d.topic,
         label: d.label.fallback,
         description: d.description.fallback,
-        variables: [],
       });
     }
     expect(logs.warn.filter((m) => m.includes('notification topics'))).toEqual([]);

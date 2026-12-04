@@ -172,7 +172,6 @@ describe('the approval topics on the preference options door (#39641)', () => {
         sources: ['platform'],
         label: d.label.fallback,
         description: d.description.fallback,
-        variables: [],
       });
     }
     for (const id of [...NEVER_LISTED, ...FORMERLY_LISTED]) {

@@ -67,7 +67,11 @@ export interface NotificationTopicDescriptor {
     readonly label: NotificationTopicText;
     /** When the topic fires, in one sentence. */
     readonly description: NotificationTopicText;
-    /** The payload members the feature sends under this topic; absent or empty when it declares none. */
+    /**
+     * The payload members the feature sends under this topic. Empty when it
+     * sends none; absent when it has not declared them, which a reader tells
+     * apart (the generic variables apply), so the rendering keeps it absent.
+     */
     readonly variables?: readonly NotificationTopicVariable[];
 }
 
@@ -76,7 +80,8 @@ export interface RenderedNotificationTopic {
     readonly topic: string;
     readonly label: string;
     readonly description: string;
-    readonly variables: ReadonlyArray<{ readonly name: string; readonly description: string }>;
+    /** Absent exactly when the descriptor declares no `variables` member. */
+    readonly variables?: ReadonlyArray<{ readonly name: string; readonly description: string }>;
 }
 
 /** The slice of `II18nService` a rendering asks: `t()`, and `getLocales()` to negotiate when offered. */
@@ -198,7 +203,9 @@ export class NotificationTopicRegistry {
                 topic: id,
                 label: text(d.label),
                 description: text(d.description),
-                variables: (d.variables ?? []).map((v) => ({ name: v.name, description: text(v.description) })),
+                ...(d.variables !== undefined
+                    ? { variables: d.variables.map((v) => ({ name: v.name, description: text(v.description) })) }
+                    : {}),
             };
         });
     }

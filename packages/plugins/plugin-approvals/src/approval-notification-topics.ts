@@ -11,8 +11,10 @@
  * templates, and feature-detected the same way: a messaging service without
  * `registerNotificationTopics` is a composition that cannot describe topics,
  * never an error. A refusal (a topic another feature already registered) is
- * logged at `warn` and costs only the descriptions: the notices are sent
- * either way.
+ * logged at `warn`, and the registry keeps nothing from the refused call: the
+ * topic pickers then do not offer these topics at all (one collision drops
+ * all of them), unless a flow names one or the organization has stored one.
+ * The notices are sent either way.
  *
  * The texts are English; the catalog keys and the declared variables are not
  * filled yet.
@@ -143,7 +145,7 @@ export function registerApprovalNotificationTopics(messaging: unknown, logger: A
   } catch (err) {
     logger.warn(
       'ApprovalsServicePlugin: the approval notification topics were NOT described to the messaging service — ' +
-        'the notices are still sent, but the topic pickers show them with no name or description',
+        'the notices are still sent, but the topic pickers do not offer these topics',
       { error: err instanceof Error ? err.message : String(err) },
     );
     return false;

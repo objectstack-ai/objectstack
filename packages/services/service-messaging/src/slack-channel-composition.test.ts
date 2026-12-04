@@ -231,7 +231,6 @@ describe('the plugin describes the topics it sends, and the door it mounts serve
             sources: ['platform'],
             label: IN_APP_MESSAGE_TOPIC_DESCRIPTOR.label.fallback,
             description: IN_APP_MESSAGE_TOPIC_DESCRIPTOR.description.fallback,
-            variables: [],
         });
         for (const d of [SLACK_LINK_REMOVED_TOPIC_DESCRIPTOR, CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR]) {
             expect(byValue.get(d.topic)).toMatchObject({ sources: ['platform'], label: d.label.fallback, description: d.description.fallback });

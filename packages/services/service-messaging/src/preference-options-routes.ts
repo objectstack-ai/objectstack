@@ -50,8 +50,10 @@ import { readPreferenceOptions, type PreferenceOptionsSources } from './preferen
  *  - **Success:** `200` with `{ topics, channels }` (`PreferenceOptions`),
  *    the caller's organization's stored topics among the topics, and each
  *    topic a sending feature registered carrying its `label`, `description`
- *    and `variables` in the caller's language (`ExecutionContext.locale`: the
- *    request's `Accept-Language`, else the `localization` settings).
+ *    and, where the sender declared them, `variables` in the caller's
+ *    language (`ExecutionContext.locale`: the request's `Accept-Language`,
+ *    else the `localization` settings). No `variables` member means "not
+ *    declared"; `[]` means the sender declared none.
  *  - **A source that cannot be read** (the event table, the flow list) is a
  *    fault: `500` / `INTERNAL_ERROR` with this door's sentence and the error
  *    in the fault log. A partial list is never served as if it were whole.

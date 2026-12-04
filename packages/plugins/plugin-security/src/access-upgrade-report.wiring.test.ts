@@ -240,7 +240,7 @@ describe('the upgrade reports describe their topics to the messaging service at 
     const rendered = registry.notificationTopics.render(undefined, undefined);
     for (const d of UPGRADE_REPORT_NOTIFICATION_TOPICS) {
       expect(rendered.find((t) => t.topic === d.topic)).toEqual({
-        topic: d.topic, label: d.label.fallback, description: d.description.fallback, variables: [],
+        topic: d.topic, label: d.label.fallback, description: d.description.fallback,
       });
     }
     expect(logger.warn.mock.calls.some(([m]: any[]) => String(m).includes('notification topics were NOT described'))).toBe(false);
