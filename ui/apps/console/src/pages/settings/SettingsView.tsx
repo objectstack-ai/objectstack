@@ -949,7 +949,7 @@ export function SettingsView() {
                   key === CLIENT_ADDRESS_KEY
                     ? clientAddressNote(judgedAddress, t)
                     : calendarZone && key === TIMEZONE_KEY
-                      ? t('console.settingsView.calendarZoneDiffers', calendarZone)
+                      ? t('console.settingsView.calendarZoneDiffers', { ...calendarZone })
                       : isStoredJsonText(spec, resolved)
                         ? t('console.settingsView.jsonStoredAsText')
                         : undefined
