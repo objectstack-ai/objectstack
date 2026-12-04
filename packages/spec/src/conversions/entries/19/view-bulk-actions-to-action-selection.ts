@@ -64,12 +64,17 @@ import { type Dict, isDict } from '../shared.js';
  * - needs `actionLayout.selection` on an object the stack does not declare, or
  *   on one that already has a different `selection` arm.
  *
- * An object whose `selection` arm is already the one this conversion would
- * write (`pinned` and `more` the same names in the same order, `more` present
- * exactly when it names any) needs nothing more: its lists move and the arm is
- * left as declared. That is the state the source half leaves behind, so the
- * stored half rewrites a Studio-saved row against it. Any other arm is the
- * author's arrangement and is never overwritten, nor read as agreeing.
+ * An object whose `selection` arm already draws the lists' order needs
+ * nothing more: its lists move and the arm is left as declared. It draws it
+ * when every name the lists merge to is named by the arm, the arm's order
+ * (`pinned`, then `more`) restricted to those names is theirs, and each name
+ * sits on the side of the split it would get here (the first three pinned,
+ * the rest in `more`). An arm the source half wrote from more lists than a
+ * stored row carries is such an arm, so the stored half rewrites a
+ * Studio-saved row against it. For a list not in the default order, any other
+ * arm is the author's arrangement: it is never overwritten, nor read as
+ * agreeing. (A list already in the default order moves before any arm is
+ * read.)
  *
  * A list left as stored is refused by the protocol-19 schema until it is
  * moved by hand.
@@ -314,14 +319,15 @@ function planObject(
   const target = oi >= 0 ? (objects[oi] as Dict) : undefined;
   const layout = target?.actionLayout;
   const declaredArm = isDict(layout) ? layout.selection : undefined;
-  // The arm this conversion would write is already declared (the source half
-  // wrote it): the order is kept, and there is nothing to write.
-  if (target && declaredArm !== undefined && isSameArm(declaredArm, arm)) return plan;
+  // The declared arm already draws this order (the source half wrote it, from
+  // these lists or from more of the object's lists): there is nothing to write.
+  if (target && declaredArm !== undefined && armKeepsOrder(declaredArm, plan.names)) return plan;
   if (!target || declaredArm !== undefined) {
     plan.todo = `The selection bar of object \`${object}\` drew its actions in the order its list views name `
-      + `them (${plan.names.map((n) => `\`${n}\``).join(', ')}), which is not their default order, and keeping it `
-      + `needs the object's \`actionLayout.selection\` to be ${JSON.stringify(arm)}, which `
-      + `${target ? `it does not: it declares ${JSON.stringify(declaredArm)}` : 'this metadata does not declare the object to carry'}. `
+      + `them (${plan.names.map((n) => `\`${n}\``).join(', ')}), which is not their default order. Keeping it needs `
+      + 'the object\'s `actionLayout.selection` to name them in that order with the first three pinned and the rest '
+      + `in \`more\` (as ${JSON.stringify(arm)} does), which `
+      + `${target ? `the arm it declares, ${JSON.stringify(declaredArm)}, is not` : 'this metadata does not declare the object to carry'}. `
       + 'Left as stored; add `\'selection\'` to the `locations` of each action they name, write the order you '
       + 'keep as the object\'s `actionLayout.selection`, and delete the key on each view.';
     return plan;
@@ -331,24 +337,30 @@ function planObject(
   return plan;
 }
 
-/** Two arrays of names, equal in length, element and order. */
-function sameNames(a: unknown, b: readonly string[]): boolean {
-  return Array.isArray(a) && a.length === b.length && a.every((n, i) => n === b[i]);
+/** The string entries of a declared arm part, or `undefined` when it is not an array of strings. */
+function armPart(part: unknown): string[] | undefined {
+  if (part === undefined) return [];
+  return Array.isArray(part) && part.every((n) => typeof n === 'string') ? part : undefined;
 }
 
 /**
- * Whether a declared `selection` arm is exactly the one this conversion writes:
- * the same keys (`pinned`, and `more` only when it names any), each naming the
- * same actions in the same order. Strict on purpose: `more: []`, a reordered or
- * re-split arm is the author's arrangement, which this conversion never
- * overwrites and never reads as agreeing with a list it does not spell.
+ * Whether a declared `selection` arm already draws `names` in their order, as
+ * the arm this conversion writes would: every name is in the arm, the arm's
+ * order (`pinned`, then `more`) restricted to the names is `names`, and each
+ * name is pinned exactly when it is among the first three. The same criterion
+ * the multi-list merge applies to each list, so an arm the source half built
+ * from several lists agrees with each of them read alone. Any other arm (a
+ * name missing, another order, a name on the other side of the split, not an
+ * arm at all) is the author's arrangement, never read as agreeing.
  */
-function isSameArm(declared: unknown, arm: { pinned: string[]; more?: string[] }): boolean {
+function armKeepsOrder(declared: unknown, names: readonly string[]): boolean {
   if (!isDict(declared)) return false;
-  const keys = Object.keys(declared).filter((k) => declared[k] !== undefined).sort();
-  const want = Object.keys(arm).sort();
-  if (keys.join('\u0000') !== want.join('\u0000')) return false;
-  return sameNames(declared.pinned, arm.pinned) && (arm.more === undefined || sameNames(declared.more, arm.more));
+  const pinned = armPart(declared.pinned);
+  const more = armPart(declared.more);
+  if (!pinned || !more) return false;
+  const drawn = [...pinned, ...more].filter((n) => names.includes(n));
+  if (drawn.join('\u0000') !== names.join('\u0000')) return false;
+  return names.every((n, i) => pinned.includes(n) === i < OBJECT_SELECTION_ACTIONS_LIMIT);
 }
 
 /** The TODO path of one list. */
