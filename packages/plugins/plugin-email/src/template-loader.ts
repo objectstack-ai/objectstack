@@ -65,6 +65,7 @@ import {
   type PackageScopedRefusal,
   type PackageScopedRegistry,
 } from '@objectstack/objectql';
+import { installedManifestsOf, pairsOf } from '@objectstack/metadata-core';
 import { stripReadDecorations } from '@objectstack/spec/kernel';
 import { EmailTemplateDefinitionSchema, type EmailTemplateDefinitionParsed } from '@objectstack/spec/system';
 import {
@@ -440,21 +441,57 @@ export function createRegistryEmailTemplateLoader(
   const bundleLocales: TemplateBundleLocales = async (name, options) =>
     [...new Set((await readBundle(name, options)).map(itemLocale))].sort();
 
+  // [#39566] Every address the pending draft `item` (a listed draft row) may
+  // be stored at, in the order the strict draft read is asked. The list serves
+  // a draft in the slot of the package it belongs to, under that package's
+  // provenance (`_packageId`) — and a base's DECLARED OVERRIDE (ADR-0146 D8
+  // item 2), whose body declares `overrides.package` = that provenance, is
+  // served in its base's slot while its row is bound to the base's pair. The
+  // strict draft read answers the address a draft save writes, never the
+  // pair's on the base's behalf, so such a row is read at its pair:
+  // `pairsOf(base)` (the App's pair, then a legacy per-package pair while one
+  // is installed), the one lookup every override read asks. A package-less
+  // row has no address: the read names none.
+  const draftAddressesOf = (item: Record<string, unknown>): Array<string | undefined> => {
+    const served = typeof item._packageId === 'string' && item._packageId !== '' ? item._packageId : undefined;
+    if (served === undefined) return [undefined];
+    const declared = item.overrides;
+    const overrideOf = declared !== null && typeof declared === 'object' && !Array.isArray(declared)
+      ? (declared as { package?: unknown }).package
+      : undefined;
+    if (overrideOf !== served) return [served];
+    const pairs = pairsOf(served, installedManifestsOf(resolveSources()?.registry));
+    return pairs.length > 0 ? pairs : [served];
+  };
+
   // [#39566] The publish verdict of the pending draft a `previewDrafts` load
-  // rendered: the strict draft read of that member, at the package the draft
-  // row is bound to (the overlay's `_packageId`), so the verdict is the one
-  // its publish would give. No draft in the bundle, or a host with no by-name
-  // read: no verdict. A failed read propagates, as the bundle read's does.
+  // rendered. The row is chosen by the same `pick` `load` uses, so the verdict
+  // is the rendered draft's, never another draft of the same slot; it is the
+  // strict draft read of that member at the address the row is stored at
+  // ({@link draftAddressesOf}), so the verdict is the one its publish would
+  // give. The slot's row is no draft (published or discarded since the
+  // render), or a host with no by-name read: no verdict. A failed read
+  // propagates, as the bundle read's does — `NO_DRAFT` from the last address
+  // tried included.
   const draftVerdict: TemplateDraftVerdict = async (name, locale, options) => {
     const { protocol } = resolveSources() ?? {};
     if (typeof protocol?.getMetaItem !== 'function') return undefined;
-    const draft = (await readBundle(name, { ...options, previewDrafts: true }))
-      .find((item) => (item as { [PENDING_DRAFT]?: true })[PENDING_DRAFT] === true && itemLocale(item) === locale);
-    if (!draft) return undefined;
-    const packageId = typeof draft._packageId === 'string' ? draft._packageId : undefined;
-    const read = await protocol.getMetaItem({
-      type: EMAIL_TEMPLATE_TYPE, name, state: 'draft', member: locale, ...(packageId ? { packageId } : {}),
-    }) as { item?: { _diagnostics?: unknown } } | undefined;
+    const draft = pick(await readBundle(name, { ...options, previewDrafts: true }), locale);
+    if (!draft || (draft as { [PENDING_DRAFT]?: true })[PENDING_DRAFT] !== true) return undefined;
+    const addresses = draftAddressesOf(draft);
+    let read: { item?: { _diagnostics?: unknown } } | undefined;
+    for (const [at, packageId] of addresses.entries()) {
+      try {
+        read = await protocol.getMetaItem({
+          type: EMAIL_TEMPLATE_TYPE, name, state: 'draft', member: locale, ...(packageId ? { packageId } : {}),
+        }) as { item?: { _diagnostics?: unknown } } | undefined;
+        break;
+      } catch (error) {
+        // Only "no draft here" moves on to the next address; anything else,
+        // and "no draft" at the last one, is the read's own failure.
+        if ((error as { code?: unknown } | null)?.code !== 'NO_DRAFT' || at === addresses.length - 1) throw error;
+      }
+    }
     const verdict = read?.item?._diagnostics;
     return verdict && typeof verdict === 'object' ? verdict as Awaited<ReturnType<TemplateDraftVerdict>> : undefined;
   };

@@ -196,8 +196,8 @@ describe('EmailService.renderTemplate — the pending draft (#39566, ruling 7407
     JSON.stringify({ name, label: name, locale, subject, bodyHtml, ...extra });
   // The canonical member (`en-US`) is stored with no `bundle_member`, every
   // other member under its tag — as the metadata store writes them.
-  const row = (id: string, name: string, state: 'active' | 'draft', locale: string, metadata: string) =>
-    ({ id, type: 'email_template', name, state, package_id: null, bundle_member: locale === 'en-US' ? null : locale, metadata });
+  const row = (id: string, name: string, state: 'active' | 'draft', locale: string, metadata: string, packageId: string | null = null) =>
+    ({ id, type: 'email_template', name, state, package_id: packageId, bundle_member: locale === 'en-US' ? null : locale, metadata });
 
   /** The rows a person published and an agent left pending (ADR-0033: agents draft, people publish). */
   const ROWS = [
@@ -212,10 +212,21 @@ describe('EmailService.renderTemplate — the pending draft (#39566, ruling 7407
     })),
   ];
 
-  function world() {
+  /**
+   * `rows` are the `sys_metadata` rows; `shipped` installs each package id as
+   * a code-declared app and registers its template, as a package that ships
+   * one does.
+   */
+  function world(rows: AnyRecord[] = ROWS, shipped: Array<[string, AnyRecord]> = []) {
     const reg = new SchemaRegistry({ multiTenant: false } as never);
     reg.logLevel = 'silent';
-    const pick = (o?: { where?: AnyRecord; limit?: number }) => ROWS.filter((r) => matches(r, o?.where)).slice(0, o?.limit ?? ROWS.length);
+    for (const [id, item] of shipped) {
+      if (!reg.getPackage(id)) {
+        reg.installPackage({ id, name: id, version: '1.0.0', type: 'app', namespace: id.split('.').pop() } as never, 'code');
+      }
+      reg.registerItem('email_template', item, 'name' as never, id);
+    }
+    const pick = (o?: { where?: AnyRecord; limit?: number }) => rows.filter((r) => matches(r, o?.where)).slice(0, o?.limit ?? rows.length);
     // A read-only engine: no insert, update or delete verb, so a write of any
     // row (a `sys_email` one included) would throw rather than pass unseen.
     const engine = {
@@ -234,7 +245,7 @@ describe('EmailService.renderTemplate — the pending draft (#39566, ruling 7407
     const svc = new EmailService({
       transport,
       defaultFrom: { address: 'no-reply@x.com' },
-      templateLoader: createRegistryEmailTemplateLoader({ protocol: protocol as never }),
+      templateLoader: createRegistryEmailTemplateLoader({ protocol: protocol as never, registry: reg as never }),
       persistence: {
         async insert(r) { inserts.push(r); return { id: r.id }; },
         async update() { /* noop */ },
@@ -275,6 +286,31 @@ describe('EmailService.renderTemplate — the pending draft (#39566, ruling 7407
     const en = await svc.renderTemplate({ template: 'digest', locale: 'en-US', data: { who: 'Lin' }, previewDrafts: true });
     expect(en.subject).toBe('Digest Lin');
     expect(en.resolved).toEqual({ version: 'published', locale: 'en-US' });
+  });
+
+  it('red case 4 (L2 M1): a pending draft stored as the declared override in a shipped template\'s pair renders, with the verdict read where that row is stored', async () => {
+    // A template the package ships, and an agent's draft of it in the base's
+    // paired `.custom` package (ADR-0146 D3), whose body declares the override.
+    const BASE = 'com.acme.crm';
+    const PAIR = `${BASE}.custom`;
+    const shippedItem = { name: 'crm_welcome', label: 'crm_welcome', locale: 'en-US', subject: 'Shipped {{who}}', bodyHtml: '<p>Shipped {{who}}</p>' };
+    const pairDraft = row('c_en_d', 'crm_welcome', 'draft', 'en-US', body('crm_welcome', 'en-US', 'Customized {{who}}', '<p>Customized {{who}}</p>', {
+      overrides: { package: BASE, basedOn: '1.0.0' },
+    }), PAIR);
+    const { svc, protocol } = world([pairDraft], [[BASE, shippedItem]]);
+
+    const published = await svc.renderTemplate({ template: 'crm_welcome', data: { who: 'Ann' } });
+    expect(published.subject).toBe('Shipped Ann');
+    expect(published.resolved).toEqual({ version: 'published', locale: 'en-US' });
+
+    const out = await svc.renderTemplate({ template: 'crm_welcome', data: { who: 'Ann' }, previewDrafts: true });
+    expect(out.subject).toBe('Customized Ann');
+    expect(out.resolved).toMatchObject({ version: 'draft', locale: 'en-US' });
+    // The verdict of the row rendered, read at the address that row is stored
+    // at (the pair), compared against the protocol's own draft read there.
+    const read = await protocol.getMetaItem({ type: 'email_template', name: 'crm_welcome', state: 'draft', member: 'en-US', packageId: PAIR } as never) as AnyRecord;
+    expect(read.item._diagnostics).toBeDefined();
+    expect(out.resolved?.publishVerdict).toEqual(read.item._diagnostics);
   });
 
   it('without the switch the published template renders, labelled published', async () => {

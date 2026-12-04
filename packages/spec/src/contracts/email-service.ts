@@ -422,9 +422,11 @@ export interface RenderedTemplateVersion {
   /** The locale member the ladder landed on — the one rendered. */
   locale: string;
   /**
-   * For a `draft` only: the verdict the draft's publish would give (the
-   * metadata draft read's `_diagnostics`), so a preview shows what a publish
-   * would refuse before anyone publishes it.
+   * For a `draft` only: the verdict the publish of the draft rendered would
+   * give — the metadata draft read's `_diagnostics` for that row, read at the
+   * address the row is stored at (a base package's declared override: its
+   * paired customization package, where the draft save wrote it) — so a
+   * preview shows what a publish would refuse before anyone publishes it.
    */
   publishVerdict?: MetadataValidationResult;
 }
@@ -506,9 +508,12 @@ export interface IEmailService {
    *
    * Locale resolution is the ladder on {@link SendTemplateInput.locale}.
    * With {@link RenderTemplateInput.previewDrafts} a locale member's pending
-   * draft is rendered in place of its published version (a preview of what a
-   * publish would make real); {@link RenderTemplateResult.resolved} says
-   * which version and locale were rendered.
+   * draft — the one the metadata draft overlay serves in that member's slot,
+   * a base package's declared override drafted in its paired customization
+   * package included — is rendered in place of the version a send would use
+   * (a preview of what a publish would make real);
+   * {@link RenderTemplateResult.resolved} says which version and locale were
+   * rendered.
    *
    * Errors (same vocabulary as `sendTemplate`, since resolution is shared):
    * - `TEMPLATE_NOT_FOUND` — no rung of the locale ladder lands on a row of
@@ -526,6 +531,12 @@ export interface IEmailService {
    *   succeed until the template is re-published without that hole. The same
    *   code refuses a `currency` hole with no argument when the call carries no
    *   tenant default currency ({@link RenderTemplateInput.currency}).
+   *
+   * With {@link RenderTemplateInput.previewDrafts} only, after a draft
+   * rendered: the metadata draft read of its publish verdict can fail, and
+   * its error propagates unchanged — `NO_DRAFT` (404) when the draft was
+   * published or discarded between the render and that read, or the store's
+   * own failure. Nothing is answered in that case.
    */
   renderTemplate(input: RenderTemplateInput): Promise<RenderTemplateResult>;
 
