@@ -79,16 +79,26 @@ export const SysAssignmentRule = ObjectSchema.create({
   // The organization is the platform's tenant column, the one `sys_queue`
   // rides: it is not declared here, so registration injects it
   // (`applySystemFields`) and an insert is stamped with the caller's active
-  // organization before it is stored (the driver's `injectTenantOnInsert`; a
-  // system write's is resolved by the engine first). Declaring the column
-  // ourselves, `required`, made the record validator demand it from the
-  // caller before that stamp could run, so a rule created from Setup, whose
-  // form has no organization input, was refused with "Organization is
-  // required". Non-null is held where it is enforced: the tenant column is
-  // created NOT NULL (ADR-0131 D1), and the save guard
+  // organization before it is stored (the driver's `injectTenantOnInsert`).
+  // A system write's organization is resolved by the engine after the
+  // `beforeInsert` hooks, and the save guard is one of them: it already
+  // refuses a row whose own column and whose session both name no
+  // organization. Declaring the column ourselves, `required`, made the record
+  // validator demand it from the caller before that stamp could run, so a rule
+  // created from Setup, whose form has no organization input, was refused with
+  // "Organization is required". Non-null is held where it is enforced: the
+  // tenant column is created NOT NULL (ADR-0131 D1), and the save guard
   // (`assignment-rule-hooks.ts`) refuses a row that would land in no
-  // organization. A row that names its organization is stored under that
-  // name, as before; the stamp fills only an absent one.
+  // organization.
+  //
+  // A row that names its organization is stored under that name; the stamp
+  // fills only an absent one. The named value is no longer checked as a
+  // reference: the tenant column is `readonly`, so the engine's reference
+  // check skips it, while the create-side strip leaves a `sys_` object's value
+  // in place. Where the tenant wall judges the column, a value outside the
+  // caller's organizations is refused; where it does not (the `single`
+  // posture), a value naming no organization is stored as sent. `sys_queue`
+  // behaves the same; the platform-wide fix is #39482.
   fields: {
     name: Field.text({
       label: 'Name',
