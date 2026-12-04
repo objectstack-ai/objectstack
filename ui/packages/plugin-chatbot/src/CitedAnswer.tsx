@@ -258,34 +258,39 @@ export function CitedAnswer({
       const reading = quoteReading(citation.quote);
       if (!reading) return;
       // The answer quotes the passage, or (more often) an excerpt of it,
-      // inside quotation marks: the block quoting the longest excerpt of six
-      // letters or digits or more that the cited passage holds is the one it
-      // marks (an answer's 依据 quotes at length what its prose names in a
-      // few words), and the excerpt is what it marks. A passage the answer
-      // never quotes marks the first block that spells it whole.
-      let block: HTMLElement | undefined;
-      let marked = reading;
+      // inside quotation marks: the blocks quoting the longest excerpt of six
+      // letters or digits or more that the cited passage holds are the ones
+      // it marks (an answer's 依据 quotes at length what its prose names in a
+      // few words; where two blocks quote it alike, both), and the excerpt is
+      // what it marks. A passage the answer never quotes marks the first
+      // block that spells it whole.
+      const hits: Array<{ block: HTMLElement; marked: string }> = [];
       let longest = 0;
       for (const b of blocks) {
+        let best = '';
         for (const excerpt of quotedExcerptsOf(b.textContent ?? '')) {
-          if (excerpt.length > longest && reading.includes(excerpt)) {
-            block = b;
-            marked = excerpt;
-            longest = excerpt.length;
-          }
+          if (excerpt.length > best.length && reading.includes(excerpt)) best = excerpt;
         }
+        if (!best || best.length < longest) continue;
+        if (best.length > longest) {
+          hits.length = 0;
+          longest = best.length;
+        }
+        hits.push({ block: b, marked: best });
       }
-      if (!block) {
-        block = blocks.find((b) => readingOf(b.textContent ?? '').includes(reading));
-        marked = reading;
+      if (hits.length === 0) {
+        const whole = blocks.find((b) => readingOf(b.textContent ?? '').includes(reading));
+        if (whole) hits.push({ block: whole, marked: reading });
       }
-      if (!block) return;
+      if (hits.length === 0) return;
       found.add(index);
-      const range = rangeOf(block, marked);
-      if (range) ranges.push(range);
-      const list = perBlock.get(block) ?? [];
-      list.push({ index, range });
-      perBlock.set(block, list);
+      for (const { block, marked } of hits) {
+        const range = rangeOf(block, marked);
+        if (range) ranges.push(range);
+        const list = perBlock.get(block) ?? [];
+        list.push({ index, range });
+        perBlock.set(block, list);
+      }
     });
     const openCitation = (index: number) => {
       const citation = citations[index];

@@ -253,6 +253,12 @@ describe('objectstack#39507 — quoted passages the turn did not cite are found 
     await vi.waitFor(() => expect(marked()).toHaveLength(1));
   });
 
+  it('two blocks quoting a passage alike are both marked', async () => {
+    const text = `- The policy says "No ladder may stand on a pallet" plainly.\n\n**依据**\n- "No ladder may stand on a pallet."`;
+    renderAnswer(text, [citationsPart([{ object: 'policy', id: 'pol_7', quote: 'No ladder may stand on a pallet.' }])]);
+    await vi.waitFor(() => expect(marked()).toHaveLength(2));
+  });
+
   it('the block that quotes the most of a passage is the one it marks', async () => {
     const text = `- Ladders: "on a pallet" is not allowed.\n\n**依据**\n- "No ladder may stand on a pallet."`;
     renderAnswer(text, [citationsPart([{ object: 'policy', id: 'pol_7', quote: 'No ladder may stand on a pallet.' }])]);
