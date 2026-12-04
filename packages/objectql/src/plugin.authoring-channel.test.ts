@@ -155,11 +155,22 @@ function makeEngine() {
 const flowRows = (stores: Map<string, Map<string, Record<string, unknown>>>) =>
   Array.from(stores.get('sys_metadata')?.values() ?? []).filter((r) => r.type === 'flow');
 
+/**
+ * [#38174] A package-less create is refused (ADR-0070 D1): the flow is saved
+ * into this writable package, installed on the kernel's engine first.
+ */
+const PKG = 'test_pkg';
+function installTestPackage(protocol: any) {
+  const registry = protocol.engine.registry;
+  if (!registry.getPackage(PKG)) registry.installPackage({ id: PKG, name: PKG, version: '1.0.0' } as any, 'authored');
+}
+
 /** Attempt the end-user publish and report the verdict without throwing. */
 async function publish(protocol: any) {
   try {
+    installTestPackage(protocol);
     const r = await protocol.saveMetaItem({
-      type: 'flow', name: 'leave_approval', item: brokenApprovalFlow(),
+      type: 'flow', name: 'leave_approval', item: brokenApprovalFlow(), packageId: PKG,
     });
     return { refused: false as const, result: r };
   } catch (e: any) {
@@ -275,8 +286,10 @@ describe('#6710 — the authoring channel is threaded from plugin option to prot
     (flow.nodes[1] as any).config = {
       approvers: [{ type: 'expression', value: 'current.owner' }],
     };
-    const result = await (kernel.getService('protocol') as any).saveMetaItem({
-      type: 'flow', name: 'leave_approval', item: flow,
+    const protocol = kernel.getService('protocol') as any;
+    installTestPackage(protocol);
+    const result = await protocol.saveMetaItem({
+      type: 'flow', name: 'leave_approval', item: flow, packageId: PKG,
     });
     expect(result.success).toBe(true);
     expect(flowRows(stores).length).toBe(1);

@@ -197,6 +197,10 @@ const PROBES: Record<string, { name: string; item: Record<string, unknown> }> = 
     },
 };
 
+/** [#38174] An installed writable package a create names, and the `task` object its items bind. */
+const TEST_PKG = 'test_pkg';
+const TASK_IN_TEST_PKG = { name: 'task', label: 'Task', _packageId: TEST_PKG, fields: { name: { name: 'name', type: 'text', label: 'Name' } } };
+
 function makeStubEngine(artifacts: Array<{ type: string; name: string }> = []) {
     const rows = new Map<string, Row>();
     let nextId = 0;
@@ -240,7 +244,10 @@ function makeStubEngine(artifacts: Array<{ type: string; name: string }> = []) {
         registry: {
             registerItem: () => {},
             registerObject: () => {},
-            listItems: () => [],
+            // [#38174] A create names an installed writable package (ADR-0070
+            // D1), and an item bound to `task` is judged inside its closure.
+            listItems: (type: string) => (type === 'object' ? [TASK_IN_TEST_PKG] : []),
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
             getItem: () => undefined,
             // `isArtifactBacked` prefers this lookup — a hit here means the
             // name is shipped by a code package (`_packageId` provenance).
@@ -403,6 +410,7 @@ describe('code-only metadata types are refused on every kernel (#5086)', () => {
             const result = await protocol.saveMetaItem({
                 type: 'view',
                 name: 'rc3_probe_view',
+                packageId: TEST_PKG,
                 item: {
                     name: 'rc3_probe_view',
                     label: 'Probe',
@@ -432,6 +440,7 @@ describe('code-only metadata types are refused on every kernel (#5086)', () => {
                 const result = await protocol.saveMetaItem({
                     type: 'hook',
                     name: 'rc3_probe_hook',
+                    packageId: TEST_PKG,
                     // [#21689] A body-carrying hook: the save door refuses a hook
                     // with no `body` (it could never run), and this case measures
                     // the code-only gate, not that refusal.
@@ -454,6 +463,7 @@ describe('code-only metadata types are refused on every kernel (#5086)', () => {
             const result = await protocol.saveMetaItem({
                 type: 'webhook',
                 name: 'rc3_probe_webhook',
+                packageId: TEST_PKG,
                 item: { name: 'rc3_probe_webhook', label: 'Probe', object: 'task', triggers: ['create'], url: 'https://example.com/hook' },
             });
             expect(result.success).toBe(true);
@@ -475,7 +485,7 @@ describe('code-only metadata types are refused on every kernel (#5086)', () => {
                 // Only the gate is under test — a later stage may still object
                 // to the body, but never with the code-only verdict.
                 const err = await protocol
-                    .saveMetaItem({ type, name: probe.name, item: probe.item })
+                    .saveMetaItem({ type, name: probe.name, item: probe.item, packageId: TEST_PKG })
                     .then(() => null, (e: any) => e);
 
                 expect(err?.code).not.toBe('NOT_CREATABLE');
@@ -570,6 +580,7 @@ describe('code-only metadata types are refused on every kernel (#5086)', () => {
                     const result = await protocol.saveMetaItem({
                         type,
                         name: 'rc3_receipt_view',
+                        packageId: TEST_PKG,
                         item,
                     });
 
@@ -602,6 +613,7 @@ describe('code-only metadata types are refused on every kernel (#5086)', () => {
                     type,
                     name: probe.name,
                     item: probe.item,
+                    packageId: TEST_PKG,
                 });
 
                 expect(result.success).toBe(true);

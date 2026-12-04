@@ -2127,17 +2127,20 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "snake_case、一意"
       },
       label: {
-        label: "表示名"
+        label: "表示名",
+        helpText: "アプリスイッチャーとサイドバーに表示されるこのアプリの名前"
       },
       description: {
-        label: "説明"
+        label: "説明",
+        helpText: "このアプリの用途を一文で"
       },
       icon: {
         label: "アイコン",
         helpText: "Lucide アイコン名（例: \"users\", \"briefcase\"）"
       },
       active: {
-        label: "有効"
+        label: "有効",
+        helpText: "オフにすると、このアプリはアプリスイッチャー、サイドバー、ランチャーから外れます。ナビゲーションだけの設定で、無効なアプリも直接 URL からは開けます。アプリは削除されず残ります。"
       },
       isDefault: {
         label: "既定",

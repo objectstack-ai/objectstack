@@ -126,12 +126,14 @@ describe('authoredKnowledgeSourceRefusal — source admission at save', () => {
         const ask = (resolveKnowledgeService: () => unknown, item: unknown = ITEM) =>
             authoredKnowledgeSourceRefusal({ type: 'knowledge_source', item, executionContext: AUTHOR, resolveKnowledgeService, door: 'duplicate' });
 
-        const none = await ask(() => undefined);
-        expect(none).toMatchObject({ status: 503, code: 'SERVICE_UNAVAILABLE' });
-        expect(none?.message).toMatch(/^The knowledge source 'faq' cannot be copied: this deployment runs no knowledge service/);
-        expect(none?.message).toMatch(/requires: \['knowledge'\].*restart the server, then duplicate the package again: /);
-        // Unchanged for this door (ADR-0161 K8, note on item 12): a duplicate is not refused while held.
-        expect(none?.message).not.toContain('embedder');
+        // [ADR-0161 K8, the dated note of 2026-12-03] No knowledge service is
+        // registered: the duplicate is not refused, and the same item at the
+        // save door still is.
+        expect(await ask(() => undefined)).toBeUndefined();
+        expect(await ask(() => null)).toBeUndefined();
+        expect(await authoredKnowledgeSourceRefusal({
+            type: 'knowledge_source', item: ITEM, executionContext: AUTHOR, resolveKnowledgeService: () => undefined, door: 'save',
+        })).toMatchObject({ status: 503, code: 'SERVICE_UNAVAILABLE' });
 
         const scoped = await ask(() => knowledgeServiceNotInScope('northwind'));
         expect(scoped).toMatchObject({ status: 503, code: 'SERVICE_UNAVAILABLE' });
@@ -143,7 +145,7 @@ describe('authoredKnowledgeSourceRefusal — source admission at save', () => {
         expect(unresolved?.message).toMatch(/^The knowledge source cannot be copied: /);
         expect(unresolved?.message).toMatch(/Duplicate the package again\.$/);
 
-        for (const refusal of [none, scoped, unresolved]) {
+        for (const refusal of [scoped, unresolved]) {
             expect(refusal?.message).not.toMatch(/save the source|Nothing was written/);
         }
         // A verdict of the knowledge service is its own sentence, passed through

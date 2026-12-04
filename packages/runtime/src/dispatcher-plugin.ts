@@ -1813,22 +1813,12 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
             // `automation` service (which lives on the project kernel,
             // not the host kernel, in ObjectOS multi-tenant mode).
             const registerAutomationRoutes = (base: string) => {
-                // [#19543, door ④] No `GET ${base}/automation`: the flow-list
-                // route is RETIRED (「退役，统一走 /meta/flow」), so GET is not
-                // mounted at this path at all and the host gives its standard
-                // unmatched answer — on the Hono host a `405` with
-                // `Allow: POST`, because the POST below (createFlow) keeps the
-                // path; the same answer any POST-only path gets, with no
-                // residual refusal of its own. Flows are metadata (ADR-0106);
-                // the list is `GET /api/v1/meta/flow`.
-                server!.post(`${base}/automation`, async (req: any, res: any) => {
-                    try {
-                        const result = await dispatcher.dispatch('POST', '/automation', deferRequestBody(req), req.query, { request: req });
-                        sendResult(result, res);
-                    } catch (err: any) {
-                        errorResponse(err, res);
-                    }
-                });
+                // [#19543, door ④; #38174] Nothing is mounted at
+                // `${base}/automation` itself: the flow list (GET) and the
+                // create door (POST) are both RETIRED, so the host gives its
+                // standard unmatched answer. Flows are metadata (ADR-0106): the
+                // list is `GET /api/v1/meta/flow` and a new flow is created by
+                // `PUT /api/v1/meta/flow/:name?package=` (ruling 7234518908).
 
                 // [#7526] `/actions`, `/connectors`, `/_status` — REGISTERED
                 // BEFORE `/automation/:name`, which is the whole point.

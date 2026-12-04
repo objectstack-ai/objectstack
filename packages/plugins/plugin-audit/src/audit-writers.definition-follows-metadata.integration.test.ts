@@ -38,6 +38,8 @@ import { installDefaultOrganization } from './default-organization.testkit.js';
  */
 describe('audit writers answer from the current definition after a metadata-door change (#24565)', () => {
   const HARNESS_PACKAGE = 'com.objectstack.audit.test.definition-follows-metadata';
+  /** The writable package the door's saves land in. */
+  const AUTHORED_PACKAGE = 'com.objectstack.audit.test.authored';
   const SYSTEM = { context: { isSystem: true } } satisfies DataEngineInsertOptions;
 
   let kernel: ObjectKernel;
@@ -57,7 +59,8 @@ describe('audit writers answer from the current definition after a metadata-door
   });
 
   const save = async (name: string, extra: Record<string, unknown> = {}) => {
-    const result = await protocol.saveMetaItem({ type: 'object', name, item: objectBody(name, extra) });
+    // A new item names a writable package (ADR-0070 D1).
+    const result = await protocol.saveMetaItem({ type: 'object', name, item: objectBody(name, extra), packageId: AUTHORED_PACKAGE });
     expect(result?.success).toBe(true);
   };
 
@@ -95,6 +98,7 @@ describe('audit writers answer from the current definition after a metadata-door
       } as any,
       HARNESS_PACKAGE,
     );
+    engine.registry.installPackage({ id: AUTHORED_PACKAGE, name: AUTHORED_PACKAGE, version: '1.0.0' } as any, 'authored');
     await engine.syncSchemas();
     // A real `single` install's Default Organization: the system writes below
     // derive it (ADR-0131 D9), as a fresh NOT NULL tenant column requires (D1).

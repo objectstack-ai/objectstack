@@ -75,6 +75,10 @@ interface Row {
 const keyOf = (w: Record<string, unknown>) =>
     `${w.type}|${w.name}|${w.organization_id ?? '__env__'}|${w.state ?? 'active'}`;
 
+/** [#38174] An installed writable package a create names, and the objects its views bind. */
+const TEST_PKG = 'test_pkg';
+const OBJECTS_IN_TEST_PKG = [{ name: 'crm_lead', _packageId: TEST_PKG }, { name: 'lead', _packageId: TEST_PKG }];
+
 /**
  * The engine surface the repository write path touches — the same stub shape
  * `protocol.save-flow-canonicalization.test.ts` uses, for the same reason: a fix
@@ -147,7 +151,16 @@ function makeProtocol() {
             tableOf(table).delete(found.key);
             return { deleted: 1 };
         },
-        registry: { registerItem: () => {}, registerObject: () => {} },
+        registry: {
+            registerItem: () => {},
+            registerObject: () => {},
+            // [#38174] A create names an installed writable package (ADR-0070
+            // D1), and a packaged view's `object` is judged inside its closure:
+            // the bound objects are the package's own (no field map, so no
+            // field reference is judged against them, as before).
+            listItems: (type: string) => (type === 'object' ? OBJECTS_IN_TEST_PKG : []),
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
+        },
     };
     return { protocol: new ObjectStackProtocolImplementation(engine, () => new Map()), rows };
 }
@@ -155,7 +168,7 @@ function makeProtocol() {
 /** Save a view through the real write path and return the body the ROW holds. */
 async function storedViewBody(name: string, item: unknown): Promise<any> {
     const { protocol, rows } = makeProtocol();
-    const result: any = await (protocol as any).saveMetaItem({ type: 'view', name, item });
+    const result: any = await (protocol as any).saveMetaItem({ type: 'view', packageId: TEST_PKG, name, item });
     expect(result.success, JSON.stringify(result)).toBe(true);
     const row = Array.from(rows.values()).find((r) => r.type === 'view');
     expect(row, 'the save persisted no view row at all').toBeDefined();
@@ -165,7 +178,7 @@ async function storedViewBody(name: string, item: unknown): Promise<any> {
 /** Save a `form` item through the real write path and return the body the ROW holds. */
 async function storedFormBody(name: string, item: unknown): Promise<any> {
     const { protocol, rows } = makeProtocol();
-    const result: any = await (protocol as any).saveMetaItem({ type: 'form', name, item });
+    const result: any = await (protocol as any).saveMetaItem({ type: 'form', packageId: TEST_PKG, name, item });
     expect(result.success, JSON.stringify(result)).toBe(true);
     const row = Array.from(rows.values()).find((r) => r.type === 'form');
     expect(row, 'the save persisted no form row at all').toBeDefined();
@@ -184,7 +197,7 @@ async function refusedFormInView(
     const { protocol, rows } = makeProtocol();
     let err: any;
     try {
-        await (protocol as any).saveMetaItem({ type: 'view', name: item.name as string, item });
+        await (protocol as any).saveMetaItem({ type: 'view', packageId: TEST_PKG, name: item.name as string, item });
     } catch (e) { err = e; }
     expect(err?.code).toBe('INVALID_METADATA');
     expect(err?.status).toBe(422);
@@ -207,7 +220,7 @@ async function refusedUndeclared(item: Record<string, unknown>, type: 'view' | '
     const { protocol, rows } = makeProtocol();
     let err: any;
     try {
-        await (protocol as any).saveMetaItem({ type, name: item.name as string, item });
+        await (protocol as any).saveMetaItem({ type, packageId: TEST_PKG, name: item.name as string, item });
     } catch (e) { err = e; }
     expect(err?.code).toBe('INVALID_METADATA');
     expect(err?.status).toBe(422);
@@ -494,7 +507,7 @@ describe('[#25923] the save door refuses a flat list overlay\'s `options` bag', 
         const { protocol, rows } = makeProtocol();
         let err: any;
         try {
-            await (protocol as any).saveMetaItem({ type: 'view', name: 'crm_lead.timeline', item });
+            await (protocol as any).saveMetaItem({ type: 'view', packageId: TEST_PKG, name: 'crm_lead.timeline', item });
         } catch (e) { err = e; }
         return { err, rowsWritten: Array.from(rows.values()).filter((r) => r.type === 'view').length };
     }
@@ -543,7 +556,7 @@ describe('#20186 the save door judges a flattened overlay by the member its view
         const { protocol, rows } = makeProtocol();
         let err: any;
         try {
-            await (protocol as any).saveMetaItem({ type: 'view', name: item.name as string, item });
+            await (protocol as any).saveMetaItem({ type: 'view', packageId: TEST_PKG, name: item.name as string, item });
         } catch (e) { err = e; }
         expect(err?.code).toBe('INVALID_METADATA');
         expect(err?.status).toBe(422);
@@ -605,7 +618,7 @@ describe('#20186 the save door judges a flattened overlay by the member its view
         // form's column count, so a list's column array is refused there.
         const { protocol, rows } = makeProtocol();
         const err: any = await (protocol as any)
-            .saveMetaItem({ type: 'form', name: ID.name, item: { ...ID, type: 'simple', columns: ['name'] } })
+            .saveMetaItem({ type: 'form', packageId: TEST_PKG, name: ID.name, item: { ...ID, type: 'simple', columns: ['name'] } })
             .catch((e: unknown) => e);
         expect([err?.code, err?.status]).toEqual(['INVALID_METADATA', 422]);
         expect(rows.size).toBe(0);
@@ -793,7 +806,7 @@ describe('[#20051] stage (iv): a ViewItem record\'s top-level `options` bag is r
         const { protocol, rows } = makeProtocol();
         let err: any;
         try {
-            await (protocol as any).saveMetaItem({ type: 'view', name: item.name as string, item });
+            await (protocol as any).saveMetaItem({ type: 'view', packageId: TEST_PKG, name: item.name as string, item });
         } catch (e) { err = e; }
         expect(err?.code).toBe('INVALID_METADATA');
         expect(err?.status).toBe(422);
@@ -841,7 +854,7 @@ describe('[#20051] stage (iv): the projection is view-only', () => {
         const component = { type: 'record:details', visibleWhen: 'record.stage == "open"' };
         const page = { name: 'lead_record', label: 'Lead', type: 'record', object: 'lead', regions: [{ name: 'main', components: [component] }] };
         const { protocol, rows } = makeProtocol();
-        const result: any = await (protocol as any).saveMetaItem({ type: 'page', name: page.name, item: page });
+        const result: any = await (protocol as any).saveMetaItem({ type: 'page', packageId: TEST_PKG, name: page.name, item: page });
         expect(result.success, JSON.stringify(result)).toBe(true);
         const row = Array.from(rows.values()).find((r) => r.type === 'page');
         const stored = JSON.parse(row!.metadata);
@@ -876,7 +889,7 @@ describe('[#20051] stage (iv): the non-converging fallback stores the parse outp
         try {
             const { protocol, rows } = makeProtocol();
             const save = (name: string, n: number) => (protocol as any).saveMetaItem({
-                type: 'view', name, item: { name, object: 'crm_lead', viewKind: 'list', n },
+                type: 'view', packageId: TEST_PKG, name, item: { name, object: 'crm_lead', viewKind: 'list', n },
             });
             await save('crm_lead.a', 1);
             await save('crm_lead.a', 5);

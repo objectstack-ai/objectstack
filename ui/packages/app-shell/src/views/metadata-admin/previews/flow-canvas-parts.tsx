@@ -799,6 +799,16 @@ export function paletteTypeOptions(
     .map(({ item }) => ({ value: item.type, label: translateNodeLabel(item.type, locale, item.label) }));
 }
 
+/** How far (px) the add-node palette keeps from the window's edges. */
+export const PALETTE_COLLISION_PADDING = 8;
+
+/**
+ * On the add-node palette: a column no taller than the room Radix measured on
+ * the side it opened to, so the list shrinks and scrolls instead of the panel
+ * running off the window.
+ */
+export const PALETTE_FITS_VIEWPORT = 'flex flex-col max-h-[var(--radix-popover-content-available-height)]';
+
 /** Section heading style shared by the category groups and the recents group. */
 const PALETTE_GROUP_CLASS =
   'p-0 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-1 ' +
@@ -910,13 +920,19 @@ export function NodePalette({ locale, items = NODE_PALETTE, onPick, open, onOpen
   // Radix Popover (portaled to <body>) — the flow canvas root is
   // `overflow-hidden` (pan/zoom), so an `absolute` panel used to be clipped at
   // the canvas edge instead of overlaying it. Portaling escapes that clip.
+  // The panel is no taller than the room on the side it opens to (Radix's
+  // available height, kept `collisionPadding` off the window's edge): the list
+  // scrolls inside it, so the search box and the first rows are never drawn
+  // outside the window, whichever "+" opened it.
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
       <PopoverContent
         align="end"
         sideOffset={6}
-        className="w-60 overflow-hidden rounded-xl border bg-popover/95 p-0 shadow-xl shadow-foreground/[0.08] ring-1 ring-black/[0.03] backdrop-blur-md"
+        collisionPadding={PALETTE_COLLISION_PADDING}
+        data-testid="flow-node-palette"
+        className={cn('w-60 overflow-hidden rounded-xl border bg-popover/95 p-0 shadow-xl shadow-foreground/[0.08] ring-1 ring-black/[0.03] backdrop-blur-md', PALETTE_FITS_VIEWPORT)}
         onOpenAutoFocus={(e) => {
           e.preventDefault();
           inputRef.current?.focus();
@@ -929,7 +945,7 @@ export function NodePalette({ locale, items = NODE_PALETTE, onPick, open, onOpen
         // (objectui#11546's shape). The press is the palette's.
         onPointerDown={(e) => e.stopPropagation()}
       >
-        <Command shouldFilter={false} loop className="bg-transparent">
+        <Command shouldFilter={false} loop className="min-h-0 bg-transparent">
           <CommandInput
             ref={inputRef}
             value={q}
@@ -937,7 +953,7 @@ export function NodePalette({ locale, items = NODE_PALETTE, onPick, open, onOpen
             placeholder={tr('engine.flowPalette.search', locale)}
             className="h-9 text-[13px]"
           />
-          <CommandList className="max-h-[56vh] p-1">
+          <CommandList className="max-h-[56vh] min-h-0 p-1">
             <CommandEmpty className="py-6 text-center text-xs text-muted-foreground">
               {tr('engine.flowPalette.empty', locale)}
             </CommandEmpty>

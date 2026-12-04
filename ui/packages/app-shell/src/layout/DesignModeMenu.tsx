@@ -58,8 +58,9 @@
  * (objectstack#36364): it asks for a name, and on 「Create」 the dashboard is
  * created, empty, where the menu is saved, its entry takes the dashed row's
  * place, and the mode saves at once, every other staged change with it
- * (`saveAppMenuWithNewItem`); then the mode is left and the new dashboard
- * opens for editing (`dashboardEditArrival`). 「Cancel」 writes nothing.
+ * (`saveAppMenuWithNewItem`); then the new dashboard's page opens with the
+ * mode entered again and that dashboard selected, editable in place
+ * (`dashboardEditArrival`, objectstack#39371). 「Cancel」 writes nothing.
  * 「Reports」 lists only reports that exist (objectstack#36692, the
  * maintainer's ruling to keep report editing its own entry, as Twenty does):
  * a new report is made from the reports index, then linked here.
@@ -74,7 +75,10 @@
  * Every edit is staged with the mode (`useDesignModeChange`), under one key
  * for the app's menu: the mode's 「Save」 writes it (`saveAppMenu`), its
  * 「Cancel」 drops it. The menu drawn is the staged one, so it survives a page
- * change. Groups are not added, removed or renamed here, and nothing about
+ * change. The menu is staged naming the items its entries open
+ * (`menuReferences`), so a save commits any of them that is staged first and
+ * never publishes the menu over one that failed (objectstack#39369). Groups
+ * are not added, removed or renamed here, and nothing about
  * who sees an entry is changed: both stay in Studio.
  *
  * Each level is drawn in the order the sidebar draws it, `order` first
@@ -164,7 +168,7 @@ import {
   fetchListedPackageManifests,
   listedCustomizationPairOf,
 } from '../views/studio-design/packages-io.js';
-import { useDesignModeChange, useDesignModeOpening } from './designMode.js';
+import { isAddMenuItemOpening, useDesignModeChange, useDesignModeOpening } from './designMode.js';
 import {
   MENU_TARGET_KINDS,
   aiChatFormOf,
@@ -204,6 +208,7 @@ import {
   consoleAppMenuDoors,
   fetchDeploymentLocales,
   labelLanguageOf,
+  menuReferences,
   readStoredMenu,
   saveAppMenu,
   type DeploymentLocales,
@@ -311,7 +316,14 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
     [appName, packageId, served, labels, texts, client],
   );
   const stage = change.stage;
-  const update = React.useCallback((next: Menu) => stage(next, commit), [stage, commit]);
+  // The save's result list names the menu; it commits after the items it
+  // opens that are staged too (objectstack#39369).
+  const resultLabel = t('designMode.menu.resultLabel', { defaultValue: 'App menu' });
+  const stagedAs = React.useCallback(
+    (next: Menu) => ({ label: resultLabel, references: menuReferences(next) }),
+    [resultLabel],
+  );
+  const update = React.useCallback((next: Menu) => stage(next, commit, stagedAs(next)), [stage, commit, stagedAs]);
 
   const [addAt, setAddAt] = React.useState<AddAt | null>(null);
   const [renaming, setRenaming] = React.useState<string | null>(null);
@@ -487,8 +499,9 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
 
   // objectstack#36907 — what the mode arrived asking to open: the picker on
   // its 「Dashboards」, at the end of the top level, taken once. `arrivedFrom`
-  // is the Studio list it came from, kept while that picker is open.
-  const arrivalOpening = useDesignModeOpening();
+  // is the Studio list it came from, kept while that picker is open. An entry
+  // that selects an item is that item's page's to take (objectstack#39371).
+  const arrivalOpening = useDesignModeOpening(isAddMenuItemOpening);
   const [pickerKind, setPickerKind] = React.useState<MenuTargetKind | null>(null);
   const [arrivedFrom, setArrivedFrom] = React.useState<string | null>(null);
   const takeArrival = arrivalOpening.take;
@@ -544,12 +557,16 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
         name: label,
       }),
     };
-    const saved = await saveWith(insertEntry(menu, addAt.parentId, addAt.index, entry), (navigation) =>
-      saveAppMenuWithNewItem(
-        { appName, packageId, served, navigation, labels, item },
-        itemTexts,
-        consoleAppMenuDoors(client as never),
-      ),
+    const withNew = insertEntry(menu, addAt.parentId, addAt.index, entry);
+    const saved = await saveWith(
+      withNew,
+      (navigation) =>
+        saveAppMenuWithNewItem(
+          { appName, packageId, served, navigation, labels, item },
+          itemTexts,
+          consoleAppMenuDoors(client as never),
+        ),
+      stagedAs(withNew),
     );
     if (!saved) return false;
     const href = resolveHref(entry as unknown as NavigationItem, basePath).href;

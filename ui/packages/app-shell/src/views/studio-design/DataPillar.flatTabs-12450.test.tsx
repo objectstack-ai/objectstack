@@ -12,7 +12,7 @@
  * so every form is in the tree here, exactly as in a browser, and which one is
  * DISPLAYED is decided by CSS this environment does not run. The pins read
  * what decides it — the content column is the query container, each flat tab
- * and each "Advanced ▾" trigger carries the class for its width band, and the
+ * and each "More ▾" trigger carries the class for its width band, and the
  * classes name the two widths.
  *
  * The REAL `DataPillar`; the records grid and two panels are stubbed, because
@@ -86,7 +86,7 @@ const ROW_NAMES = ['records', 'form', 'rules', 'actions', 'settings', 'hooks', '
   t(`engine.studio.data.tab.${k}`, 'en'),
 );
 const TOOL_NAMES = ['references', 'history', 'source'].map((k) => t(`engine.studio.itemTabs.${k}`, 'en'));
-const ADVANCED = t('engine.studio.data.tab.advanced', 'en');
+const MORE = t('engine.studio.data.tab.more', 'en');
 
 afterEach(() => {
   cleanup();
@@ -138,7 +138,7 @@ describe('the object designer’s tab row (objectui#12450, objectstack#36904)', 
   it('the row holds the seven views in #36513’s order, the two folded triggers, then the item tools', async () => {
     await renderPillar();
     const buttons = within(tabRow()).getAllByRole('button');
-    expect(buttons.map((b) => b.textContent)).toEqual([...ROW_NAMES, ADVANCED, ADVANCED, ...TOOL_NAMES]);
+    expect(buttons.map((b) => b.textContent)).toEqual([...ROW_NAMES, MORE, MORE, ...TOOL_NAMES]);
     expect(buttons[7]).toBe(screen.getByTestId('data-tabs-advanced-first'));
     expect(buttons[8]).toBe(screen.getByTestId('data-tabs-advanced'));
   });

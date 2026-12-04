@@ -264,10 +264,13 @@ describe('[#22203] security-domain allowEnvironmentOverlay:false — the package
     // ── controls ─────────────────────────────────────────────────────────
 
     it.each(TOPOLOGIES)('%s: a position no package declares still saves (the allowRuntimeCreate tier)', async (topology) => {
-        const { protocol, storedRows } = await boot(topology);
+        const { engine, protocol, storedRows } = await boot(topology);
+        // [#38174] a package-less create is refused (ADR-0070 D1): the new
+        // position is saved into a writable, installed package.
+        engine.registry.installPackage({ id: 'env_pkg', name: 'env_pkg', version: '1.0.0' } as any, 'authored');
 
         const result: any = await protocol.saveMetaItem({
-            type: 'position', name: 'env_only_position', item: { name: 'env_only_position', label: 'Env only' },
+            type: 'position', name: 'env_only_position', packageId: 'env_pkg', item: { name: 'env_only_position', label: 'Env only' },
         });
 
         expect(result?.success).toBe(true);

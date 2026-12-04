@@ -13,9 +13,9 @@
  *   that 「New」 on no phone;
  * - elsewhere the mode is asked to enter with the 「Add menu item」 picker
  *   opened on its dashboards (`enterOpening`). Where `enter` refuses (a
- *   dashboard's or a report's own editor holds the mode out,
- *   objectstack#36692), the arrival does nothing more, and the mode says why,
- *   as it does for its own menu door.
+ *   report's own editor holds the mode out, objectstack#36692), the arrival
+ *   does nothing more, and the mode says why, as it does for its own menu
+ *   door.
  *
  * @module
  */

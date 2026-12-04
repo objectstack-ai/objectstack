@@ -56,9 +56,9 @@ const BRANCHES: Array<[string, Branch, Record<string, unknown>]> = [
 const BASE = { id: 'nav_position_members', label: 'Position Members' };
 const KEYWORDS = ['Position Holders', 'Assignments'];
 
-/** Refused at both doors: blank, untrimmed, a line break, over 60 characters, over 20 entries, not strings. */
+/** Refused at both doors: an empty list (#39210), blank, untrimmed, a line break, over 60 characters, over 20 entries, not strings. */
 const REFUSED_KEYWORDS: unknown[] = [
-  [''], ['ok', ''], ['   '], [' Holders'], ['Holders '], ['Position\nHolders'], ['x'.repeat(61)],
+  [], [''], ['ok', ''], ['   '], [' Holders'], ['Holders '], ['Position\nHolders'], ['x'.repeat(61)],
   Array.from({ length: 21 }, (_, i) => `word ${i}`), [42], 'Position Holders',
 ];
 /** Accepted at both doors: an inner space, CJK, and the two bounds exactly. */

@@ -289,3 +289,28 @@ describe('validateRecordPageHeader · user text', () => {
     }
   });
 });
+
+// The page, the object and the title field are named by their stored labels,
+// falling back to the API name (ruling of record on analysis 7397883558,
+// option B); `where` and `message` keep the API names.
+describe('validateRecordPageHeader · user sentence names by stored label, falling back to the API name', () => {
+  const LABELLED_LEAD = {
+    ...LEAD,
+    label: '线索',
+    fields: { ...LEAD.fields, display_title: { type: 'text', label: '显示标题' } },
+  };
+
+  it('the title sentence names the page, the object and the name field by their labels', () => {
+    const stack = stackOf(leadPage({ title: '{full_name}' }, { label: '线索详情' }), leadActions(), [LABELLED_LEAD]);
+    const [title] = validateRecordPageHeader(stack).filter((f) => f.rule === RECORD_PAGE_HEADER_TITLE_DIFFERS);
+    expect(title!.userTextParams).toEqual({ page: '线索详情', object: '线索', field: '显示标题' });
+    expect(findingUserMessage(title!, ['zh-CN'])).toContain('页面“线索详情”');
+    expect(title!.where).toBe('page "lead_detail"');
+  });
+
+  it('the actions sentence names the page and the object by their labels', () => {
+    const stack = stackOf(leadPage({ actions: LISTED }, { label: '线索详情' }), leadActions(), [LABELLED_LEAD]);
+    const [actions] = validateRecordPageHeader(stack).filter((f) => f.rule === RECORD_PAGE_HEADER_ACTIONS_DIFFER);
+    expect(actions!.userTextParams).toEqual({ page: '线索详情', object: '线索' });
+  });
+});

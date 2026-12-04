@@ -90,6 +90,9 @@ function keyOf(w: Record<string, unknown>) {
     return `${w.type}|${w.name}|${w.organization_id ?? '__env__'}|${w.state ?? 'active'}|${w.package_id ?? '__nopkg__'}`;
 }
 
+/** The writable package a first save of a new item names. */
+const TEST_PKG = 'test_pkg';
+
 function makeStubEngine() {
     const rows = new Map<string, Row>();
     let nextId = 0;
@@ -136,7 +139,9 @@ function makeStubEngine() {
             getItem: () => undefined,
             registerItem: () => {},
             registerObject: () => {},
-            getPackage: () => undefined,
+            // [#38174] installs {@link TEST_PKG}: a new item is saved into a
+            // writable package (ADR-0070 D1).
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
         },
     };
     return { engine, rows };
@@ -704,10 +709,13 @@ describe('#20552 — first save of a registry-only (code-authored) flow keeps it
         expect(allStrings(served)).not.toContain(FLOW_SECRET);
         const { _diagnostics: _d, ...editable } = served;
         void _d;
+        // [#38174] The first stored row of the name is a create: it names a
+        // writable package (ADR-0070 D1).
         await protocol.saveMetaItem({
             type: 'flow',
             name: 'inbound_hook',
             item: { ...editable, label: 'Edited in the designer', nodes: [editable.nodes[1], editable.nodes[0]] },
+            packageId: TEST_PKG,
         });
 
         const row = overlayRow(rows, 'active');
@@ -724,7 +732,7 @@ describe('#20552 — first save of a registry-only (code-authored) flow keeps it
         const served: any = (await protocol.getMetaItem({ type: 'flow', name: 'inbound_hook' })).item;
         const { _diagnostics: _d, ...editable } = served;
         void _d;
-        await protocol.saveMetaItem({ type: 'flow', name: 'inbound_hook', mode: 'draft', item: { ...editable, label: 'Draft edit' } });
+        await protocol.saveMetaItem({ type: 'flow', name: 'inbound_hook', mode: 'draft', item: { ...editable, label: 'Draft edit' }, packageId: TEST_PKG });
         expect(startNodeOf(JSON.parse(overlayRow(rows, 'draft')!.metadata)).config.secret).toBe(FLOW_SECRET);
 
         await protocol.publishMetaItem({ type: 'flow', name: 'inbound_hook' });
@@ -743,7 +751,7 @@ describe('#20552 — first save of a registry-only (code-authored) flow keeps it
         const { _diagnostics: _d, ...rotated } = served;
         void _d;
         startNodeOf(rotated).config.secret = ROTATED;
-        await protocol.saveMetaItem({ type: 'flow', name: 'inbound_hook', item: rotated });
+        await protocol.saveMetaItem({ type: 'flow', name: 'inbound_hook', item: rotated, packageId: TEST_PKG });
         expect(startNodeOf(JSON.parse(overlayRow(rows, 'active')!.metadata)).config.secret).toBe(ROTATED);
     });
 });
@@ -1277,7 +1285,7 @@ describe('#20611 — the runtime authoring gate reads a withheld-and-stored secr
         const protocol = new ObjectStackProtocolImplementation(engine);
 
         const err: any = await protocol
-            .saveMetaItem({ type: 'flow', name: 'fresh_hook', item: freshInboundFlow() })
+            .saveMetaItem({ type: 'flow', name: 'fresh_hook', item: freshInboundFlow(), packageId: TEST_PKG })
             .catch((e: unknown) => e);
         expect({ code: err?.code, status: err?.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
         expect(err.issues.map((i: any) => [i.rule, i.path])).toEqual([
@@ -1304,6 +1312,7 @@ describe('#20611 — the runtime authoring gate reads a withheld-and-stored secr
                 type: 'flow',
                 name: 'fresh_hook',
                 item: freshInboundFlow({ triggerType: 'api', hookId: 'intake', secret: ROTATED }),
+                packageId: TEST_PKG,
             }),
         ).resolves.toMatchObject({ success: true });
     });
@@ -1312,7 +1321,7 @@ describe('#20611 — the runtime authoring gate reads a withheld-and-stored secr
         const { engine, rows } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
 
-        await protocol.saveMetaItem({ type: 'flow', name: 'fresh_hook', mode: 'draft', item: freshInboundFlow() });
+        await protocol.saveMetaItem({ type: 'flow', name: 'fresh_hook', mode: 'draft', item: freshInboundFlow(), packageId: TEST_PKG });
         expect(flowRowsNamed(rows, 'fresh_hook').map((r) => r.state)).toEqual(['draft']);
 
         const err: any = await protocol.publishMetaItem({ type: 'flow', name: 'fresh_hook' }).catch((e: unknown) => e);
@@ -1913,7 +1922,7 @@ describe('the connector doors judge a provider URL the way a URL parser reads it
         const { engine, rows } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
         const url = `${UNIT_SEPARATOR}https:/api.vendor.example/v1?page=2`;
-        await protocol.saveMetaItem({ type: 'connector', name: 'vendor_clean', item: connectorWith('vendor_clean', url) });
+        await protocol.saveMetaItem({ type: 'connector', name: 'vendor_clean', item: connectorWith('vendor_clean', url), packageId: TEST_PKG });
         expect(readPath(storedConnector(rows), path)).toBe(url);
     });
 
