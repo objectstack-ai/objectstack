@@ -7,6 +7,8 @@
  * is what that language reads, so a patched label changed nothing there.
  */
 
+// The source loads this lazily; pay that load at collection, not inside a case's clocked window.
+import '@objectstack/lint';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, renderHook, act } from '@testing-library/react';
