@@ -120,7 +120,7 @@ describe('[#39419] the explain door answers an administrator about a share recip
           const ms = Math.round(performance.now() - t0);
           let json: any = null;
           try { json = JSON.parse(text); } catch { /* the status still reports */ }
-          return { status: res.status, text, decision: json?.data ?? json, ms };
+          return { status: res.status, text, decision: json, ms };
         };
         const crud = (decision: any) => (decision?.layers ?? []).find((l: any) => l.layer === 'object_crud');
         const readStatus = async (token: string, id: string) =>
