@@ -5232,13 +5232,16 @@ export function selfTest({ tier = 'full' } = {}) {
 
   // ── The liveness-cited-file kind ─────────────────────────────────────────
   //
-  // Read from the spec liveness ledger, not from the diff's own paths: CI
-  // triggers `check:liveness` on spec paths only, and a ledger row cites its
+  // Read from the spec liveness ledger, not from the diff's own paths: the
+  // path-filtered CI trigger names no consumer file, and a ledger row cites its
   // consumer anywhere. The pin is a diff shaped like round 1 of PR #39260 — a
   // cited renderer file turned into a re-export, plus the package it moved to,
   // and no spec path at all — against a scratch ledger, then the live tree.
   const LIVE_FX_CITED = 'ui/packages/core/src/evaluator/handLock.ts';
   const LIVE_FX_SIBLING = 'ui/packages/core/src/evaluator/fieldRules.ts';
+  const LIVE_FX_ESCAPED_LEAD = 'packages/a/src/lead.ts';
+  const LIVE_FX_ESCAPED = 'packages/b/src/after-newline.ts';
+  const LIVE_FX_KEYED = 'packages/c/src/named-by-a-key.ts';
   const ROUND_ONE_DIFF = [LIVE_FX_CITED, 'packages/formula/src/field-hand-lock.ts', 'packages/formula/src/index.ts'];
   t('livenessLedgerPathTokens: a cited path is read whole, its #symbol and :line left off',
     livenessLedgerPathTokens(`"evidence": "${LIVE_FX_CITED}#fieldReadOnlyByHand; packages/a/src/b.ts:150 (prose)"`).has(LIVE_FX_CITED)
@@ -5252,6 +5255,8 @@ export function selfTest({ tier = 'full' } = {}) {
     writeFileSync(nodePath.join(liveFx, LIVENESS_LEDGER_DIR, 'field.json'), JSON.stringify({
       uiReadonlyWhen: { status: 'live', evidence: `${LIVE_FX_CITED}#fieldReadOnlyByHand (the one hand-lock verdict)` },
       readonlyWhen: { status: 'live', evidence: 'packages/objectql/src/validation/rule-validator.ts' },
+      // A real newline, which JSON.stringify writes as the two-character escape `\n`.
+      escapedWhen: { status: 'live', evidence: `${LIVE_FX_ESCAPED_LEAD}:1\n${LIVE_FX_ESCAPED}`, [LIVE_FX_KEYED]: 'key' },
     }, null, 2));
     writeFileSync(nodePath.join(liveFx, LIVENESS_LEDGER_DIR, 'README.md'), `not a ledger: ${LIVE_FX_SIBLING}`);
     const fxCited = () => livenessCitedPaths(liveFx);
@@ -5261,6 +5266,13 @@ export function selfTest({ tier = 'full' } = {}) {
     t('…and so does deleting it: the read is the ledger\'s, never the disk\'s', !existsSync(nodePath.join(liveFx, LIVE_FX_CITED)) && citedByALivenessRow(LIVE_FX_CITED, fxCited));
     t('CONTROL: an uncited sibling in the same directory is not a hit', !citedByALivenessRow(LIVE_FX_SIBLING, fxCited));
     t('a leading ./ is tolerated', citedByALivenessRow(`./${LIVE_FX_CITED}`, fxCited));
+    t('⛔ REGRESSION PIN: a path after an escaped newline is read from the PARSED string, never glued to the escape\'s letter',
+      readFileSync(nodePath.join(liveFx, LIVENESS_LEDGER_DIR, 'field.json'), 'utf8').includes(`\\n${LIVE_FX_ESCAPED}`)
+        && citedByALivenessRow(LIVE_FX_ESCAPED, fxCited) && citedByALivenessRow(LIVE_FX_ESCAPED_LEAD, fxCited)
+        && ![...fxCited().paths].some((p) => p.startsWith('n') && p.endsWith(LIVE_FX_ESCAPED)));
+    t('…and a path that is a KEY is read too', citedByALivenessRow(LIVE_FX_KEYED, fxCited));
+    writeFileSync(nodePath.join(liveFx, LIVENESS_LEDGER_DIR, 'broken.json'), '{ not json');
+    t('livenessCitedPaths: a ledger file that does not parse THROWS naming it', throwsNaming(() => livenessCitedPaths(liveFx), 'broken.json'));
     t('livenessCitedPaths: a ledger directory with no JSON THROWS rather than reading as nothing cited',
       throwsNaming(() => livenessCitedPaths(liveFx, 'nowhere'), 'yielded no JSON file'));
   } finally {

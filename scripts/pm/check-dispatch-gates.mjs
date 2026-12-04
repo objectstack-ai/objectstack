@@ -468,8 +468,8 @@ if (result.signal) {
       ` \`<command> :: exit ${EXIT_PREREQUISITE_NOT_MET}\` reconciles as NOT-MEASURED rather than as a run that failed.`,
   );
   console.error(
-    '  Remedy — run it again in the FOREGROUND (with no flag a dev box runs the fast tier, which fits a quiet box);' +
-      ' if the cap kills it again, record it NOT-MEASURED in your --ran record and leave it to CI:',
+    '  Remedy — the run the cap killed was the foreground run, so do not re-run it: record it NOT-MEASURED in your' +
+      ' --ran record and leave it to CI:',
   );
   console.error(`      ${NOT_MEASURED_RECORD_HEAD}killed by ${result.signal} after ${seconds}s on this box`);
   console.error('  ⛔ Never detach it, in any spelling: the background form is refused. CI runs this step with no such cap.');

@@ -1152,12 +1152,12 @@ export const CHANGE_KIND_ROWS = [
     ],
   },
   {
-    kind: 'edits, moves or deletes a file a spec liveness ledger row names (read from packages/spec/liveness — CI triggers this gate on spec paths only)',
+    kind: 'edits, moves or deletes a file a spec liveness ledger row names (read from packages/spec/liveness — the path-filtered CI trigger the derivation reads names no consumer file outside its globs)',
     matches: 'liveness-cited-file',
     gates: [
       {
         name: 'check:liveness',
-        why: "every ledger row's evidence, producer and proof citation must resolve: the cited file must exist, a cited line must be inside it, a cited symbol must still be declared there, and the file must still name the key the row is about. So a diff that deletes a cited file, moves it, or turns it into a re-export that no longer names the key reds the gate from outside packages/spec, where CI's own path trigger and the derivation that reads it name the gate only for spec paths. A diff that moved a renderer verdict three rows cited into another package paid a CI round trip for that silence. It needs NO build, being a source audit of the spec registry against the ledger, and it names the type, the row and the citation. Repair by repointing the row at the file that now carries the consumer (and the line or symbol with it), never by deleting a row whose key is still live. ⚠ The lead reads every path-shaped token in the ledger text, notes and cross-repo pointers included, so it fires on a few files the gate does not resolve: the wasted run is one gate and the miss is a CI round trip",
+        why: "every ledger row's evidence, producer and proof citation must resolve: the cited file must exist, a cited line must be inside it, a cited symbol must still be declared there, and the file must still name the key the row is about. So a diff that deletes a cited file, moves it, or turns it into a re-export that no longer names the key reds the gate from outside packages/spec, where the path-filtered CI trigger and the derivation that reads it name the gate only for that workflow's own globs. A diff that moved a renderer verdict three rows cited into another package paid a CI round trip for that silence. It needs NO build, being a source audit of the spec registry against the ledger, and it names the type, the row and the citation. Repair by repointing the row at the file that now carries the consumer (and the line or symbol with it), never by deleting a row whose key is still live. ⚠ The lead reads every path-shaped token in the ledger text, notes and cross-repo pointers included, so it fires on a few files the gate does not resolve: the wasted run is one gate and the miss is a CI round trip",
       },
     ],
   },

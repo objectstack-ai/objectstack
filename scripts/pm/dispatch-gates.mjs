@@ -11398,8 +11398,10 @@ export function breaksAnAdrAnchor(path, targets = adrAnchorTargets, onDisk = (p)
  *
  * ## Why the trigger list does not cover it
  *
- * CI's own `paths:` trigger binds the gate to `packages/spec/**`, and the
- * derivation reads that trigger (the section on CI's trigger above). But a
+ * The path-filtered workflow (`spec-liveness-check.yml`) is the only CI
+ * trigger the derivation reads (the section on CI's trigger above), and its
+ * globs name no consumer file outside them; other workflows run the gate on
+ * every pull request, which is why the red lands in CI at all. But a
  * ledger row cites its consumer by path — `evidence`, `producer`, `proof` —
  * anywhere in the repository, and the gate reds when a cited file is deleted,
  * stops naming the key, or loses a cited symbol or line. A diff that turns a
@@ -11408,8 +11410,12 @@ export function breaksAnAdrAnchor(path, targets = adrAnchorTargets, onDisk = (p)
  *
  * ## What it reads, and why wider than the gate
  *
- * Every path-shaped token in the raw text of each ledger file: a run of path
- * characters holding a slash, not preceded by a path character (so
+ * Every path-shaped token in every STRING of each parsed ledger file, keys and
+ * values alike — never the raw file text, where a JSON whitespace escape
+ * (`\n`, `\t`, `\r`) is a backslash and a path letter and would glue itself to
+ * the next path (`npackages/…`), while the gate parses the string and splits on
+ * the whitespace. A token is a run of path characters holding a slash, not
+ * preceded by a path character (so
  * `packages/x.ts` is not read inside `ui/packages/x.ts`), with a sentence's
  * trailing dot dropped. The gate's own citation grammar lives in TypeScript
  * under the spec package (`scanEvidence`), which this tool cannot import
@@ -11446,8 +11452,27 @@ export function livenessCitedPaths(root = ROOT, dir = LIVENESS_LEDGER_DIR) {
     );
   }
   const paths = new Set();
+  const walk = (value) => {
+    if (typeof value === 'string') {
+      for (const p of livenessLedgerPathTokens(value)) paths.add(p);
+    } else if (Array.isArray(value)) {
+      value.forEach(walk);
+    } else if (value && typeof value === 'object') {
+      for (const [key, inner] of Object.entries(value)) {
+        walk(key);
+        walk(inner);
+      }
+    }
+  };
   for (const name of ledgers) {
-    for (const p of livenessLedgerPathTokens(readFileSync(nodePath.join(root, dir, name), 'utf8'))) paths.add(p);
+    const file = nodePath.join(dir, name);
+    let parsed;
+    try {
+      parsed = JSON.parse(readFileSync(nodePath.join(root, file), 'utf8'));
+    } catch (error) {
+      throw new Error(`dispatch-gates: the liveness ledger file ${file} does not parse as JSON (${error.message}), so the files it cites cannot be read`);
+    }
+    walk(parsed);
   }
   const cited = { paths, ledgers: ledgers.length };
   if (root === ROOT && dir === LIVENESS_LEDGER_DIR) livenessCited = cited;
