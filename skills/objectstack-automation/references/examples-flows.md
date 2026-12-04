@@ -108,9 +108,9 @@ A recipient string, written or evaluated, may be an audience selector:
 > route does not let a user start an `autolaunched`, `record_change` or
 > `schedule` flow declared `runAs: 'system'` (403 `PERMISSION_DENIED`).
 
-> **Elevate the write, not the flow.** Prefer the `subflow` route — raising a
-> whole `screen` flow silently elevates every other write in it, and an `api`
-> flow adds a webhook secret and an inbound endpoint a button never uses.
+> **Elevate the write, not the flow.** Prefer `SKILL.md`'s `subflow` route:
+> raising a `screen` flow silently elevates every other write in it, and an
+> `api` flow adds a webhook secret and an inbound endpoint a button never uses.
 >
 > **A `runAs: 'system'` identity write** is refused on every operation, insert
 > through purge, a system subflow included. Invitations and memberships change
