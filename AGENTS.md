@@ -259,7 +259,12 @@ See `ui/AGENTS.md` for the app-id / localStorage / auth gotchas.
     as an **ADR-0087 conversion-layer entry** (never a bare `??`, no executor shims) so it is declared, loud, tested,
     and *removable on a schedule*. Stored rows: `applyConversionsToStoredItem` replays the chain the installed release
     carries, retired entries included; kits age out one major after retiring (ADR-0087 as amended, ruling 6434038284),
-    so run `os migrate meta --stored --apply` before leaving a release that still converts the row. Strengthens #5.
+    so run `os migrate meta --stored --apply` before leaving a release that still converts the row. **A write and a
+    load take two postures:** a save, a publish or `os validate` refuses; a door loading a body already published or
+    stored reads it through `parseAtRest`, past only the rules of `AT_REST_TOLERATED_RULES`
+    (`@objectstack/spec/automation`) with a finding each, refusing every other error, structural ones included (ruling
+    record 7372216489); the generic stored-row read keeps ADR-0087's 2026-07-31 addendum (reads diagnose, never drop),
+    and ⛔ no rule joins that set without a ruling. Strengthens #5.
 13. **An accepted ADR binds until a superseding ADR says otherwise.** Reversing a recorded decision is itself a
     decision: it needs a **new ADR** (or an amended status line on the old one), not a changeset that quietly does the
     opposite. Before changing behaviour in `docs/adr/`-governed territory, **grep the ADRs for the surface you are
