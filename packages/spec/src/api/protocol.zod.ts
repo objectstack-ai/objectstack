@@ -4625,8 +4625,8 @@ function aiRequestOptionsSchema<T extends z.ZodRawShape>(surface: string, extra:
     {
       surface,
       history:
-        'Closed by #38943: it was an open record, and the hosted doors dropped every key outside this shape '
-        + 'without a word. An unrecognized key is now refused.',
+        'Was an open record, and the hosted doors dropped every key outside this shape without a word. '
+        + 'An unrecognized key is now refused.',
     },
     {
       model: z.string().optional().describe('Model id override'),
