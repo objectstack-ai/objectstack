@@ -41,6 +41,8 @@ import '@objectstack/rest';
 import '@objectstack/plugin-security';
 import '@objectstack/service-datasource';
 import '@objectstack/driver-turso';
+// …and the protocol-gap reading `doctor` reaches through `schema-migrate` (check:test-source-alias).
+import '@objectstack/spec/migrations';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI_ROOT = resolve(HERE, '..', '..', '..');
@@ -246,7 +248,8 @@ describe('os migrate stored-forms', () => {
     expect(payload.holds).toEqual([expect.objectContaining({
       cause: 'unreadable',
       row: expect.objectContaining({ name: BROKEN }),
-      action: expect.stringContaining('Save the view again'),
+      // A `viewKind: 'form'` item with no `config`: the remedy that clears it is delete and re-create (#39393 K4).
+      action: expect.stringContaining(`DELETE /api/v1/meta/view/${BROKEN}`),
     })]);
     expect(await storeSnapshot(db)).toBe(before);
   }, CASE_TIMEOUT_MS);
