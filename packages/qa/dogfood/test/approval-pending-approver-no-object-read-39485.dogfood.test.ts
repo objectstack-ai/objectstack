@@ -293,10 +293,11 @@ describe('[#39485] the pending approver without a grant on the object reads the 
         // ⭐ 1 — while step one is pending, the approver reads the record under
         // review, is served it alone in the list, downloads its attachment and
         // reads its comment thread.
-        expect(await readStatus(approver, underReview), 'the pending approver reads the record under review').toBe(200);
-        expect(await listIds(approver), 'the list serves the record under review and no other row').toEqual([underReview]);
-        expect(await downloadStatus(approver, reviewFile), "the pending approver downloads the record's attachment").toBe(200);
-        expect(await commentBodies(approver, underReview), "the pending approver reads the record's comments").toEqual([
+        // Soft, so a red run names every door that refuses, not the first.
+        expect.soft(await readStatus(approver, underReview), 'the pending approver reads the record under review').toBe(200);
+        expect.soft(await listIds(approver), 'the list serves the record under review and no other row').toEqual([underReview]);
+        expect.soft(await downloadStatus(approver, reviewFile), "the pending approver downloads the record's attachment").toBe(200);
+        expect.soft(await commentBodies(approver, underReview), "the pending approver reads the record's comments").toEqual([
           'note on the order under review',
         ]);
         const counted = await stack.apiAs(approver, 'POST', `/data/${OBJECT}/query`, { count: true });
