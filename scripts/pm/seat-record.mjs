@@ -49,11 +49,11 @@
  * it, `**ACCEPT** · head …`. `--self-test` reads that template out of the
  * checklist, renders it for each verdict word and pins every rendering
  * against this file's reading and against the markers it IMPORTS from
- * `check-half-states.mjs`. ⛔ A marker is never re-spelled here: REWORK and
- * REJECT have no line marker of their own on `main`, so each is the ACCEPT
- * marker with its word swapped, derived from the imported source, and a
- * marker that file comes to export under `<WORD>_VERDICT_MARKER` is pinned
- * as well, beside it.
+ * `check-half-states.mjs`. ⛔ A marker is never re-spelled here: each verdict
+ * is held to the ACCEPT marker with its word swapped, derived from the
+ * imported source, and to the marker that file exports under
+ * `<WORD>_VERDICT_MARKER` wherever it exports one (REWORK, beside ACCEPT;
+ * REJECT has none, and H48 does not read it).
  *
  * ⛔ No network, no I/O, one import (the entry predicate): a body in, a
  * reading out. Only `--self-test` reads a file and loads
@@ -217,7 +217,7 @@ async function selfTest() {
   const markersFor = (verdict) => {
     const derived = verdict === 'ACCEPT' ? accept : new RegExp(accept.source.replace('ACCEPT', verdict), accept.flags);
     const exported = halfStates[`${verdict}_VERDICT_MARKER`];
-    return { accept, anyVerdict, perVerdict: exported instanceof RegExp && exported !== derived ? [derived, exported] : [derived] };
+    return { accept, anyVerdict, perVerdict: exported instanceof RegExp && verdict !== 'ACCEPT' ? [derived, exported] : [derived] };
   };
 
   battery('the template: one block in the checklist, one verdict slot');
@@ -265,7 +265,8 @@ async function selfTest() {
     process.exitCode = 1;
     return;
   }
-  console.log(`✓ seat-record self-test: ${total} cases across ${declared.length} batteries pass.`);
+  const own = SEAT_RECORD_VERDICTS.filter((v) => halfStates[`${v}_VERDICT_MARKER`] instanceof RegExp);
+  console.log(`✓ seat-record self-test: ${total} cases across ${declared.length} batteries pass (verdicts with an exported marker of their own: ${own.join(', ') || 'none'}).`);
   selfTestReachedVerdict = true;
 }
 
