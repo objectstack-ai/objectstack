@@ -1189,7 +1189,10 @@ class SourceGraph {
           if (ts.isIdentifier(decl.name) && decl.name.text === name) return key;
         }
       } else if (ts.isExportAssignment(stmt) && !stmt.isExportEquals && name === 'default') {
-        return key;
+        // `export default X;` of a module-level `X` hands out X itself, so a
+        // default import reads X — counted against X, never a binding of its own.
+        const local = this.defaultExportedLocal(stmt);
+        return local === undefined ? key : `${mod.path}#${local}`;
       } else if (ts.isExportDeclaration(stmt) && !stmt.isTypeOnly) {
         const specifier = stmt.moduleSpecifier && ts.isStringLiteral(stmt.moduleSpecifier) ? stmt.moduleSpecifier.text : undefined;
         const clause = stmt.exportClause;
@@ -1211,11 +1214,27 @@ class SourceGraph {
     return hits.length === 1 ? this.bindingOfExport(hits[0]!, name, visiting) : null;
   }
 
+  /**
+   * The module-level variable an `export default X;` names, or undefined when
+   * its expression is anything else (an import, a call, a literal, `(X)`).
+   */
+  private defaultExportedLocal(stmt: TS.ExportAssignment): string | undefined {
+    const ts = this.ts;
+    const e = stmt.expression;
+    if (stmt.isExportEquals || !ts.isIdentifier(e)) return undefined;
+    const declared = stmt.getSourceFile().statements.some((s) => ts.isVariableStatement(s)
+      && s.declarationList.declarations.some((d) => ts.isIdentifier(d.name) && d.name.text === e.text));
+    return declared ? e.text : undefined;
+  }
+
   /** Whether an identifier occurrence READS a binding (not a declaration, key, type or specifier). */
   private isReference(id: TS.Identifier): boolean {
     const ts = this.ts;
     const p = id.parent;
     if (!p) return false;
+    // `export default X;` re-exports X like `export { X }` does: the module's
+    // importers are its uses (see `bindingOfExport`), not this line (#39396).
+    if (ts.isExportAssignment(p) && p.expression === id && this.defaultExportedLocal(p) !== undefined) return false;
     if ((ts.isVariableDeclaration(p) || ts.isFunctionDeclaration(p) || ts.isClassDeclaration(p)
       || ts.isEnumDeclaration(p) || ts.isInterfaceDeclaration(p) || ts.isTypeAliasDeclaration(p)
       || ts.isParameter(p) || ts.isPropertyAssignment(p) || ts.isMethodDeclaration(p)

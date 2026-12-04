@@ -61,6 +61,7 @@ import { normalizeDatasetTerm } from '@objectstack/spec/ui';
 import { printHeader, printSuccess, printError, printInfo, printStep, printWarning, createTimer, isReportedError, CLI_ALIAS } from '../utils/format.js';
 import { metadataFileName } from '../utils/metadata-file-name.js';
 import { namespacedItemName, readProjectNamespace, type ProjectNamespace } from '../utils/project-namespace.js';
+import { reportGenerateLocaleHint } from '../utils/generate-locale-hint.js';
 import { findEmissionParseFailures } from '../utils/emitted-source-parses.js';
 import { findBarrelAliasRefusal } from '../utils/importable-binding.js';
 import {
@@ -2334,6 +2335,7 @@ async function runMetadataGeneration(
     if (generator.navEntry) {
       reportNavEntry(generator.navEntry(name, namespace), type, project.kind === 'loaded' ? project.config : undefined);
     }
+    reportGenerateLocaleHint(project.kind === 'loaded' ? project.config : undefined);
 }
 
 /**
