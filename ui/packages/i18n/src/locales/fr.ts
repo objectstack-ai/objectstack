@@ -2636,6 +2636,7 @@ const fr = {
       invalidPhone: "Saisissez un numéro de téléphone composé uniquement de chiffres, d’espaces et de + ( ) - .",
       invalidColor: "Saisissez une couleur hexadécimale, par exemple #1a2b3c",
       jsonStoredAsText: "Cette valeur est enregistrée sous forme de texte, et non comme objet JSON. Enregistrez pour la stocker comme objet ; la page l'a marquée comme modification non enregistrée.",
+      calendarZoneDiffers: "Le calendrier de travail par défaut « {{calendar}} » utilise {{calendarZone}}, alors que le fuseau horaire de l'organisation est {{orgZone}}. Les heures ouvrées et les échéances SLA sans calendrier propre suivent {{calendarZone}}.",
       clientAddressDirect: "Votre adresse, telle que le serveur la juge : {{address}}. Une liste qui ne la contient pas ne peut pas être enregistrée d’ici. Ce serveur ne fait pas confiance aux en-têtes de proxy : derrière un proxy, c’est donc l’adresse du proxy.",
       clientAddressViaProxy: "Votre adresse, telle que le serveur la juge : {{address}}, lue dans les en-têtes transférés par le proxy auquel ce serveur fait confiance. Une liste qui ne la contient pas ne peut pas être enregistrée d’ici.",
       clientAddressUnknown: "Le serveur ne peut pas établir votre adresse : une liste non vide ne peut donc pas être enregistrée d’ici.",

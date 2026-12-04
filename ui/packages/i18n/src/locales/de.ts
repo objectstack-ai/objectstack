@@ -2566,6 +2566,7 @@ const de = {
       invalidPhone: "Geben Sie eine Telefonnummer nur mit Ziffern, Leerzeichen und + ( ) - . ein",
       invalidColor: "Geben Sie eine Hex-Farbe ein, z. B. #1a2b3c",
       jsonStoredAsText: "Dieser Wert ist als Text gespeichert, nicht als JSON-Objekt. Speichern Sie, um ihn als Objekt zu speichern; die Seite hat ihn als ungespeicherte Änderung markiert.",
+      calendarZoneDiffers: "Der Standard-Arbeitskalender „{{calendar}}“ verwendet {{calendarZone}}, die Zeitzone der Organisation ist jedoch {{orgZone}}. Geschäftszeiten und SLA-Fristen ohne eigenen Kalender laufen in {{calendarZone}}.",
       clientAddressDirect: "Ihre Adresse, wie der Server sie beurteilt: {{address}}. Eine Liste ohne diese Adresse kann von hier aus nicht gespeichert werden. Dieser Server vertraut keinen Proxy-Headern, hinter einem Proxy ist dies also die Adresse des Proxys.",
       clientAddressViaProxy: "Ihre Adresse, wie der Server sie beurteilt: {{address}}, gelesen aus den Weiterleitungs-Headern des Proxys, dem dieser Server vertraut. Eine Liste ohne diese Adresse kann von hier aus nicht gespeichert werden.",
       clientAddressUnknown: "Der Server kann Ihre Adresse nicht ermitteln, daher kann von hier aus keine nicht leere Liste gespeichert werden.",

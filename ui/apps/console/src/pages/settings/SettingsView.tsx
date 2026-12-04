@@ -30,6 +30,8 @@ import {
   type JudgedClientAddressRoute,
 } from './api';
 import { AI_PROVIDER_NAMESPACE, aiProviderManagedByPlatform, isPlatformManagedRefusal } from './platformManaged';
+import { calendarZoneMismatch, useDefaultCalendar } from './defaultCalendarZone';
+import { LOCALIZATION_NAMESPACE, TIMEZONE_KEY } from './firstRunChecklistLogic';
 import { resolveLabel, type SettingsNamespacePayload, type Specifier } from './types';
 import { useSettingsLabel, type SettingsLabelHelpers } from './useSettingsLabel';
 import { useUnsavedLeaveGuard } from './useUnsavedLeaveGuard';
@@ -528,6 +530,7 @@ export function SettingsView() {
   // never draws it.
   const judgedAddress =
     judgedRead && judgedRead.namespace === namespace ? judgedRead.judged : null;
+  const defaultCalendar = useDefaultCalendar(namespace);
 
   /**
    * The values the page shows, draft over stored: what the rows read, what
@@ -618,6 +621,11 @@ export function SettingsView() {
   const title = labels.title(resolveLabel(manifest.label));
   const description = labels.description(manifest.description);
   const aiProviderManaged = aiProviderManagedByPlatform(namespace, manifest.specifiers, authFeatures);
+  // Informational only (ADR-0157 D7): a calendar may keep its own zone.
+  const calendarZone =
+    namespace === LOCALIZATION_NAMESPACE
+      ? calendarZoneMismatch(values[TIMEZONE_KEY]?.value, defaultCalendar)
+      : null;
 
   /**
    * Read the namespace again after a successful save or action and take the
@@ -940,9 +948,11 @@ export function SettingsView() {
                   clientAddressRouteOf(namespace) !== undefined &&
                   key === CLIENT_ADDRESS_KEY
                     ? clientAddressNote(judgedAddress, t)
-                    : isStoredJsonText(spec, resolved)
-                      ? t('console.settingsView.jsonStoredAsText')
-                      : undefined
+                    : calendarZone && key === TIMEZONE_KEY
+                      ? t('console.settingsView.calendarZoneDiffers', calendarZone)
+                      : isStoredJsonText(spec, resolved)
+                        ? t('console.settingsView.jsonStoredAsText')
+                        : undefined
                 }
                 // The scope the server writes this key at: the specifier's
                 // own, else the manifest's, else the spec's default `tenant`.
