@@ -1,13 +1,13 @@
 ---
-'@objectstack/service-knowledge': patch
+'@objectstack/service-knowledge': minor
 '@objectstack/spec': patch
-'@objectstack/lint': patch
+'@objectstack/lint': minor
 ---
 
 fix(service-knowledge,lint): a knowledge source whose `where` reads a field the object does not define is named as that mistake, at save and by `os validate`
 
 Clause-②: no (narrowing)
-Metadata-protocol: none
+Metadata-protocol: narrowed
 
 <!-- adr-0087: registered knowledge-source-where-field-unknown-refused -->
 
