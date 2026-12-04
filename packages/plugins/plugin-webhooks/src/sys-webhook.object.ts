@@ -119,8 +119,12 @@ export const SysWebhook = ObjectSchema.create({
       required: true,
       maxLength: 100,
       // [#8554] "unique per organization", not bare "unique" — the bare wording
-      // described the installation-wide index this card removed.
-      description: 'snake_case name, unique per organization — referenced in logs and audit',
+      // described the installation-wide index this card removed. The help is
+      // an administrator's words (#39423): "lowercase letters, numbers and
+      // underscores" is the snake_case the spec's `WebhookSchema.name` asks for.
+      description:
+        'A unique name for this webhook within your organization, in lowercase letters, numbers and '
+        + 'underscores. It identifies the webhook in logs and the audit trail.',
       group: 'Definition',
     }),
 
@@ -138,7 +142,7 @@ export const SysWebhook = ObjectSchema.create({
       // Object picker (same widget as sys_sharing_rule) instead of a free-text
       // machine name. Falls back to a text input when the widget is unavailable.
       widget: 'object-ref',
-      description: 'Short object name whose record events (create/update/delete) fire this webhook',
+      description: 'The object whose record changes send this webhook.',
       group: 'Definition',
     }),
 
@@ -155,8 +159,12 @@ export const SysWebhook = ObjectSchema.create({
         // delivery carries `matched` instead of a record — opt-in precisely
         // because that body is a different shape. Kept in step with
         // `WebhookTriggerType` (`@objectstack/spec/automation`), which is the
-        // contract the auto-enqueuer validates against.
-        description: 'Record events that fire this webhook (bulk_* deliver a count, not a record)',
+        // contract the auto-enqueuer validates against. The help names the
+        // `bulk_update` / `bulk_delete` options by what an administrator sees
+        // (#39423), never by their stored values.
+        description:
+          'Which record changes send this webhook. The bulk options fire when many records are updated or '
+          + 'deleted at once, and send how many records changed instead of the records themselves.',
         group: 'Definition',
       },
     ),
@@ -197,14 +205,38 @@ export const SysWebhook = ObjectSchema.create({
       label: 'Active',
       required: true,
       defaultValue: true,
-      description: 'Inactive webhooks are skipped by the dispatcher',
+      description: 'An inactive webhook sends nothing.',
       group: 'Definition',
     }),
 
+    /**
+     * [#39423] Optional. The serialised `Webhook` envelope
+     * (`@objectstack/spec/automation/webhook`); of its keys only `timeoutMs`
+     * (and `method`, under the row's own `method` column) is read, by
+     * `AutoEnqueuer`'s row parser, which reads an absent or empty value as
+     * `{}`. Every other reader (the legacy-credential door and sweep, the
+     * ownership ceremony) reads absent the same way. So the column bought a
+     * first-time administrator nothing but a refusal: typing `{}` passed.
+     *
+     * No credential is stored here: the signing secret lives in the encrypted
+     * `signing_secret` column and the custom headers in the encrypted
+     * `headers_secret` column (#7799 / #7986). The help says that in an
+     * administrator's words; the technical names stay in this comment.
+     *
+     * No migration entry: ADR-0113 binds the physical NOT NULL to
+     * `storage.notNull`, never to `required`, so every column the platform
+     * creates is already nullable. A column a pre-ADR-0113 driver created
+     * NOT NULL is now reported by the drift differ (`nullability_mismatch`,
+     * `needs_confirm`, relaxed through `os migrate apply`) instead of staying
+     * silent behind the old `required: true`.
+     */
     definition_json: Field.textarea({
       label: 'Definition',
-      required: true,
-      description: 'Serialised Webhook JSON (see @objectstack/spec/automation/webhook) — timeout and the rest of the authored envelope. Credentials are NOT stored here: the signing secret lives in the encrypted `signing_secret` field and the custom headers in the encrypted `headers_secret` field.',
+      required: false,
+      description:
+        'Optional advanced settings, written as JSON, such as the request timeout. Leave it empty to use '
+        + 'the defaults. Passwords, tokens and custom headers do not belong here: use Custom Headers and '
+        + 'Signing Secret.',
       group: 'Definition',
     }),
 
@@ -241,10 +273,12 @@ export const SysWebhook = ObjectSchema.create({
     headers_secret: Field.secret({
       label: 'Custom Headers',
       required: false,
+      // [#39423] Help in an administrator's words: "stored encrypted" is the
+      // `sys_secret` channel described above.
       description:
-        'Custom HTTP headers sent with each delivery, as a JSON object ({"Authorization": "Bearer …"}). '
-        + 'Encrypted at rest into sys_secret; reads return a mask, never the headers. Leave the mask '
-        + 'untouched to keep the current value.',
+        'Extra HTTP headers sent with every delivery, written as JSON, for example '
+        + '{"Authorization": "Bearer …"}. Stored encrypted and never shown again; leave the masked value '
+        + 'unchanged to keep the current headers.',
       group: 'Definition',
     }),
 
@@ -274,9 +308,13 @@ export const SysWebhook = ObjectSchema.create({
     signing_secret: Field.secret({
       label: 'Signing Secret',
       required: false,
+      // [#39423] Help in an administrator's words: the HMAC-SHA256 signature
+      // travels in the `X-Objectstack-Signature` header, and "stored
+      // encrypted" is the `sys_secret` channel described above.
       description:
-        'HMAC-SHA256 key used to sign deliveries (X-Objectstack-Signature). Encrypted at rest into '
-        + 'sys_secret; reads return a mask, never the key. Leave the mask untouched to keep the current value.',
+        'A shared secret used to sign every delivery, so the receiving system can check that it came from '
+        + 'you. Stored encrypted and never shown again; leave the masked value unchanged to keep the current '
+        + 'secret.',
       group: 'Definition',
     }),
 
@@ -295,10 +333,13 @@ export const SysWebhook = ObjectSchema.create({
         required: false,
         readonly: true,
         defaultValue: 'admin',
+        // [#39423] Help in an administrator's words: `package` rows are the
+        // copies the retired 18.0 boot seeder wrote; a declared webhook is now
+        // read from the metadata registry and writes no row.
         description:
-          'Record provenance: admin = created in Setup or through the API / package = a copy of a ' +
-          'code-declared webhook that the retired 18.0 boot seeder wrote (nothing writes one now: a ' +
-          'declared webhook is read from the metadata registry and is not a row) / platform = reserved.',
+          'Where this webhook came from: admin = created in Setup or through the API; package = a copy of a '
+          + 'webhook built into an app, left behind by an older version (none are created any more); '
+          + 'platform = reserved.',
         group: 'System',
       },
     ),
@@ -308,10 +349,12 @@ export const SysWebhook = ObjectSchema.create({
       required: false,
       readonly: true,
       defaultValue: false,
+      // [#39423] Help in an administrator's words: the "upgrade" is the
+      // ownership ceremony, which keeps an edited copy under a declared name
+      // as a clone and deletes a pristine one.
       description:
-        'Set when an admin edits a package row (a copy the retired 18.0 boot seeder wrote). The ' +
-        'ownership ceremony reads it: an edited copy under a declared name is kept as a clone, a ' +
-        'pristine one is deleted. Meaningless on admin rows.',
+        'Set when someone edits a webhook copied from an app (Managed By is package). During an upgrade an '
+        + 'edited copy is kept as its own webhook and an unedited one is removed. Not used on other webhooks.',
       group: 'System',
     }),
 

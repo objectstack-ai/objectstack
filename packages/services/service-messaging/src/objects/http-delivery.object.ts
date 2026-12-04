@@ -63,7 +63,9 @@ export const HttpDelivery = ObjectSchema.create({
             name: 'recent',
             label: 'Recent',
             data: { provider: 'object', object: 'sys_http_delivery' },
-            columns: ['source', 'label', 'url', 'status', 'attempts', 'response_code', 'updated_at'],
+            // [#39423] `error` on every list, not only Failures: a `pending`
+            // row waiting for its retry carries the last attempt's error too.
+            columns: ['source', 'label', 'url', 'status', 'attempts', 'response_code', 'error', 'updated_at'],
             sort: [{ field: 'updated_at', order: 'desc' }],
             pagination: { pageSize: 50 },
         },
@@ -82,7 +84,7 @@ export const HttpDelivery = ObjectSchema.create({
             name: 'pending',
             label: 'Pending',
             data: { provider: 'object', object: 'sys_http_delivery' },
-            columns: ['source', 'url', 'attempts', 'next_retry_at', 'updated_at'],
+            columns: ['source', 'url', 'attempts', 'next_retry_at', 'error', 'updated_at'],
             filter: [{ field: 'status', operator: 'equals', value: 'pending' }],
             sort: [{ field: 'next_retry_at', order: 'asc' }],
             pagination: { pageSize: 50 },
@@ -218,12 +220,30 @@ export const HttpDelivery = ObjectSchema.create({
         // subscription's discarded event is written `dead` with its cause in
         // `error`, so it appears in the existing "Failures" view with no new
         // vocabulary for an operator (or a driver, or a saved filter) to learn.
-        status: Field.text({
+        //
+        // [#39423] A select over exactly those five stored values, so Setup
+        // shows a translated label instead of the raw value. Display only:
+        // every value, writer, filter and index is unchanged (the sibling
+        // `sys_notification_delivery.status` has the same shape under the same
+        // kind of outbox writer). `failed` stays a legal member although no
+        // `ack()` writes it today. No `maxLength`: the SQL emitter sizes a
+        // select's column itself (`varchar(255)`), so a declared 16 would read
+        // as a destructive `narrow_varchar` drift on every freshly created
+        // table; an existing `varchar(16)` column is left as it is, with no
+        // declared bound to compare it to.
+        status: Field.select([
+            { label: 'Waiting to send', value: 'pending' },
+            { label: 'Sending', value: 'in_flight' },
+            { label: 'Delivered', value: 'success' },
+            { label: 'Failed', value: 'failed' },
+            { label: 'Given up', value: 'dead' },
+        ], {
             label: 'Status',
             required: true,
             defaultValue: 'pending',
-            maxLength: 16,
-            description: 'pending | in_flight | success | failed | dead',
+            description:
+                'Where this delivery stands. Waiting to send also covers a retry after a failed attempt; '
+                + 'Given up means no more attempts will be made, and Error says why.',
         }),
 
         // [#8069] Part of the redelivery CONTRACT, not just a diagnostic count.
