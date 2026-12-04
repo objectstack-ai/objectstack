@@ -30,13 +30,16 @@ export const appForm = defineMetadataForm({
       columns: 2,
       fields: [
         { field: 'name', type: 'text', required: true, colSpan: 1, helpText: 'snake_case, unique' },
-        { field: 'label', type: 'text', required: true, colSpan: 1 },
-        { field: 'description', type: 'textarea', colSpan: 2 },
+        // label / description / active carry their own helpText: a row with
+        // none falls back to the schema's English `.describe()` text, which no
+        // locale pack can translate.
+        { field: 'label', type: 'text', required: true, colSpan: 1, helpText: 'The name people see for this app in the App Switcher and the sidebar' },
+        { field: 'description', type: 'textarea', colSpan: 2, helpText: 'One sentence on what this app is for' },
         // `version` removed: tombstoned on AppSchema in 17.0.0 (2026-06 liveness
         // audit) — an app is versioned by its owning package's `manifest.version`,
         // and a second per-app number had no reader to disagree with.
         { field: 'icon', type: 'text', colSpan: 1, helpText: 'Lucide icon name (e.g. "users", "briefcase")' },
-        { field: 'active', type: 'boolean', colSpan: 1 },
+        { field: 'active', type: 'boolean', colSpan: 1, helpText: 'Turn off to take this app out of the App Switcher and stop the shell from opening it. The app is kept, not deleted.' },
         { field: 'isDefault', type: 'boolean', colSpan: 1, helpText: 'Make this the default app for new users' },
         // #19331 — `hidden` is declared by AppSchema and was offered by no
         // control. The copy carries the boundary the key's own contract draws:
