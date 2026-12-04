@@ -6342,7 +6342,8 @@ export function yieldedClaimIndexes(commentRows) {
  * measured last. That is the treadmill #16170 already bought once: it closes
  * one spelling and leaves the next one exactly as silent. What is returned here
  * is the STATE, so the next unrecognised spelling is a visible error on its
- * first occurrence instead of a wrong reading.
+ * first occurrence instead of a wrong reading. (The card-thread arm, #39703, is
+ * a second branch SHAPE the platform forces, not a spelling dialect.)
  *
  * ## What `malformed` means, precisely
  *

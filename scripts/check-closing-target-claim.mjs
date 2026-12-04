@@ -16,8 +16,9 @@
  *
  * Every agent in this repository shares ONE GitHub identity, so the assignee
  * field is a presence bit and the `Claim:` comment — first line beginning
- * `Claim:`, with a `Branch:` line naming `claude/issue-N-slug` — is the
- * identity record. Two guards already run at pull-request time: the Duplicate
+ * `Claim:`, with a `Branch:` line naming `claude/issue-N-slug` or, for a card
+ * resumed in a project card thread, that thread's `claude/project-thread-<id>` —
+ * is the identity record. Two guards already run at pull-request time: the Duplicate
  * Fix Guard asks whether another OPEN PR claims the same card, and the
  * Single-Claim Path Guard asks whether another open PR writes the same
  * at-most-one-writer path. Neither asks the question that actually decides
@@ -146,7 +147,8 @@
  * measured last — that treadmill closes one spelling and leaves the next one
  * exactly as silent, and widening what a claim IS is the one change the
  * 2026-08-11 ruling closes. The repair direction is the WRITE side, and the
- * patrol rows that report a malformed claim are what drive it.
+ * patrol rows that report a malformed claim are what drive it. (The card-thread
+ * arm, #39703, is a second branch SHAPE the platform forces, not a spelling.)
  *
  * ## Which numbers are judged, and which are declined
  *
