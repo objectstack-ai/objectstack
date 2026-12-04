@@ -198,18 +198,18 @@ for (const [doorName, boot] of DOORS) {
         it('a zh-CN request reads the advisory in Simplified Chinese; rule, message and hint are unchanged', async () => {
             const door = await boot();
             const zh = advisoryOf(await door.save(caller('zh-CN', 'en'), 'finance_user'));
-            expect(zh.userMessage).toContain('权限集“finance_user”');
+            expect(zh.userMessage).toContain('权限集“Finance User”');
             const en = advisoryOf(await door.save(caller('en', 'en'), 'finance_user'));
-            expect(en.userMessage).toContain('permission set "finance_user"');
+            expect(en.userMessage).toContain('permission set "Finance User"');
             expect({ rule: zh.rule, message: zh.message, hint: zh.hint }).toEqual({ rule: en.rule, message: en.message, hint: en.hint });
         }, 60_000);
 
         it('a request language the platform has no text in falls back to the workspace default, then to en', async () => {
             const door = await boot();
             const workspace = advisoryOf(await door.save(caller('tlh', 'zh-CN'), 'finance_user'));
-            expect(workspace.userMessage).toContain('权限集“finance_user”');
+            expect(workspace.userMessage).toContain('权限集“Finance User”');
             const floor = advisoryOf(await door.save(caller('tlh', 'tlh'), 'finance_user'));
-            expect(floor.userMessage).toContain('permission set "finance_user"');
+            expect(floor.userMessage).toContain('permission set "Finance User"');
         }, 60_000);
     });
 }
