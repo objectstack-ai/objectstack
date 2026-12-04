@@ -87,12 +87,32 @@
  * Add, edit, delete or row action: the request page never edits the record.
  * They are drawn only once the record itself read.
  *
+ * ## A reader who may read none of the fields is told so
+ *
+ * When the reader may read none of the snapshot's fields, the card says so
+ * and names who can change it (objectstack#39406), instead of drawing
+ * nothing: an approver must be able to tell an access gap from an empty
+ * submission. Two answers mean that, and nothing else does
+ * ({@link SubmittedRecordModel.noFieldAccess}):
+ *
+ * - the object's definition is withheld from the reader (the platform answers
+ *   a schema read of an object the reader may not read as for a name that
+ *   names no object) while the reader's permissions deny reading the object;
+ * - the definition answered, and neither row, narrowed for the reader, holds
+ *   one of its declared fields (framework bookkeeping aside).
+ *
+ * A definition that is absent while the reader may read the object claims
+ * nothing, and a reader who may read a field the page does not draw (a
+ * `hidden: true` one) is not told they lack access. The redaction itself is
+ * unchanged: the notice draws no value and no field name.
+ *
  * Module-internal: nothing re-exports it from the package entry.
  */
 
 import * as React from 'react';
 import { Badge, EmptyValue, LazyIcon, cn, type FormSectionNavItem } from '@object-ui/components';
 import { isDeadlineSettled, withoutDeniedFields } from '@object-ui/core';
+import { isSystemManagedField } from '@object-ui/types';
 import { getCellRenderer, resolveCellRendererType } from '@object-ui/fields';
 import { useSafeFieldLabel } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
@@ -141,6 +161,23 @@ export interface SubmittedRecordModel {
   display: Record<string, string> | undefined;
   plan: SubmittedRecordPlan;
   current: CurrentRecordState;
+  /**
+   * The reader may read none of the snapshot's fields (see "A reader who may
+   * read none of the fields is told so" above): the card draws the notice in
+   * their place.
+   */
+  noFieldAccess: boolean;
+}
+
+/** Does either row, already narrowed for the reader, hold a declared, non-bookkeeping field? */
+function servesDeclaredField(
+  fields: Record<string, FieldDef | undefined>,
+  rows: ReadonlyArray<Record<string, unknown> | null>,
+): boolean {
+  return rows.some((row) => row !== null && Object.keys(row).some((key) => {
+    const def = fields[key];
+    return !!def && typeof def === 'object' && !isSystemManagedField(key, def as { system?: boolean });
+  }));
 }
 
 /** An object's definition, when the one answered is `name`'s. */
@@ -204,7 +241,8 @@ function useCurrentRecord(objectName: string | null, recordId: string | null): C
  * and the current row narrowed for the reader, and the plan of what to draw.
  * Null until the definition answers, and when there is no snapshot or no
  * definition: without the declarations there is no label, face or `hidden`
- * to honour.
+ * to honour. The one exception is a definition withheld from a reader who may
+ * not read the object: the model then carries no field and `noFieldAccess`.
  */
 export function useSubmittedRecord(request: {
   object_name?: string | null;
@@ -217,7 +255,7 @@ export function useSubmittedRecord(request: {
   const payload = request.payload;
   const hasSnapshot = !!payload && typeof payload === 'object' && !Array.isArray(payload);
   // No snapshot, nothing to draw: neither the definition nor the record is asked for.
-  const { item } = useMetadataItem('object', hasSnapshot ? target : null);
+  const { item, loading: definitionLoading } = useMetadataItem('object', hasSnapshot ? target : null);
   const current = useCurrentRecord(hasSnapshot ? target : null, hasSnapshot ? recordId : null);
   const perms = usePermissions();
   const { t } = useObjectTranslation();
@@ -226,14 +264,33 @@ export function useSubmittedRecord(request: {
   const objectDef = target === null ? null : definitionOf(item, target);
   const display = request.payload_display ?? undefined;
 
+  // The definition is withheld because the reader may not read the object,
+  // not because it is still loading or names no object.
+  const definitionWithheld = target !== null && hasSnapshot && objectDef === null && !definitionLoading
+    && perms?.isLoaded === true && !perms.can(target, 'read');
+
   return React.useMemo(() => {
-    if (target === null || objectDef === null || !hasSnapshot) return null;
+    if (target === null || !hasSnapshot) return null;
+    if (objectDef === null) {
+      if (!definitionWithheld) return null;
+      return {
+        objectName: target,
+        recordId,
+        objectDef: { name: target, fields: {} },
+        snapshot: {},
+        display: undefined,
+        plan: { sections: [], attachments: [], changedCount: 0 },
+        current,
+        noFieldAccess: true,
+      };
+    }
     const snapshot = withoutDeniedFields(payload as Record<string, unknown>, perms, target);
     const currentRow = current.status === 'readable' ? withoutDeniedFields(current.row, perms, target) : null;
     const sections = resolveSections(objectDef, sectionLabel, t);
     const plan = planSubmittedRecord(sections, objectDef.fields, snapshot, currentRow);
-    return { objectName: target, recordId, objectDef, snapshot, display, plan, current };
-  }, [target, recordId, objectDef, hasSnapshot, payload, perms, current, sectionLabel, t, display]);
+    const noFieldAccess = !servesDeclaredField(objectDef.fields, [snapshot, currentRow]);
+    return { objectName: target, recordId, objectDef, snapshot, display, plan, current, noFieldAccess };
+  }, [target, recordId, objectDef, definitionWithheld, hasSnapshot, payload, perms, current, sectionLabel, t, display]);
 }
 
 /**
@@ -453,10 +510,13 @@ export function SubmittedRecordCard({ model, className }: { model: SubmittedReco
   const recordLinks = useRelatedRecordActions();
   const headingId = React.useId();
   const { plan, current } = model;
-  if (plan.sections.length === 0) return null;
+  if (plan.sections.length === 0 && !model.noFieldAccess) return null;
   const anchorOf = (index: number) => `${headingId}-section-${index}`;
 
-  const objectName = servedObjectLabel(model.objectDef, language, objectLabel, model.objectName);
+  // A withheld definition carries no label: its machine name is not shown in its place.
+  const objectName = model.objectDef.label === undefined && model.noFieldAccess
+    ? null
+    : servedObjectLabel(model.objectDef, language, objectLabel, model.objectName);
   const href =
     current.status === 'readable' && model.recordId !== null && recordLinks?.recordHref
       ? recordLinks.recordHref(model.objectName, model.recordId)
@@ -494,7 +554,14 @@ export function SubmittedRecordCard({ model, className }: { model: SubmittedReco
           </a>
         )}
       </div>
-      {current.status === 'unreadable' && (
+      {model.noFieldAccess && (
+        <p className="px-4 py-3 text-sm text-muted-foreground" data-testid="submitted-record-no-access">
+          {String(t('approvalsInbox.snapshotNoFieldAccess', {
+            defaultValue: "You don't have access to this object's fields; ask an administrator.",
+          }))}
+        </p>
+      )}
+      {current.status === 'unreadable' && !model.noFieldAccess && (
         <p className="px-4 pt-3 text-xs text-muted-foreground" data-testid="submitted-record-current-unreadable">
           {String(t('approvalsInbox.snapshotCurrentUnreadable', {
             defaultValue: 'The current record cannot be read, so changes made after submission are not marked.',
@@ -507,7 +574,7 @@ export function SubmittedRecordCard({ model, className }: { model: SubmittedReco
           section.label ? [{ key: section.key, label: section.label, anchorId: anchorOf(i) }] : [],
         )}
       />
-      <div className="space-y-6 px-4 py-3">
+      {plan.sections.length > 0 && <div className="space-y-6 px-4 py-3">
         {plan.sections.map((section, i) => (
           <div key={section.key} data-submitted-section={section.key}>
             {section.label && <SectionHeading id={anchorOf(i)} label={section.label} icon={section.icon} />}
@@ -531,7 +598,7 @@ export function SubmittedRecordCard({ model, className }: { model: SubmittedReco
             </dl>
           </div>
         ))}
-      </div>
+      </div>}
     </section>
   );
 }

@@ -5967,6 +5967,7 @@ const en = {
     snapshotOpenRecord: 'Open record',
     snapshotCurrentUnreadable: 'The current record cannot be read, so changes made after submission are not marked.',
     snapshotChildCurrent: 'Current rows: the submission does not keep child rows.',
+    snapshotNoFieldAccess: "You don't have access to this object's fields; ask an administrator.",
     progressTitle: 'Approval progress',
     attachmentsTitle: 'Attachments',
     attachmentChip: 'Attachment',
