@@ -70,6 +70,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
+import { ensurePair } from './customization-pair.js';
 import { leaveOrganization } from './armed.js';
 import { catalogPermissionSet } from './catalog-permission-set.js';
 import { relaxTenantColumns } from './pre-18-tenant-column.testkit.js';
@@ -132,7 +133,7 @@ describe('#8158 — a manage_sharing holder with NO active organization cannot r
 
   beforeAll(async () => {
     stack = await bootShowcase();
-    await stack.signIn(); // the first user: the bootstrap account
+    const adminTok = await stack.signIn(); // the first user: the bootstrap account
     ql = await stack.kernel.getServiceAsync('objectql');
 
     // Two tenants — the anti-vacuity premise.
@@ -147,10 +148,13 @@ describe('#8158 — a manage_sharing holder with NO active organization cannot r
     // precisely the caller who holds the org capability and no platform one.
     // Saved through the metadata door, the security catalog's one write path
     // (ADR-0131 D3): a grant names it, and the resolver reads it from there.
+    // [#38174] A new item is created into a writable package (ADR-0070 D1): the showcase's `.custom` pair.
+    const pair = await ensurePair(stack, adminTok, 'com.example.showcase');
     const protocol = (await stack.kernel.getServiceAsync('protocol')) as any;
     await protocol.saveMetaItem({
       type: 'permission',
       name: 'sharing_admin_8158',
+      packageId: pair,
       item: { name: 'sharing_admin_8158', label: 'Sharing Administrator (org-scoped)', objects: {}, systemPermissions: ['manage_sharing'] },
     });
 

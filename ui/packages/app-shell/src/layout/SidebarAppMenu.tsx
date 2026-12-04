@@ -17,7 +17,7 @@
  * as before.
  *
  * objectstack#36758 — the design mode edits the app's layout only (its menu,
- * header pins and page arrangement), so its door reads 「Design layout」, the
+ * header pins and page arrangement), so its door reads 「Design mode」, the
  * word its bar shows. 「Edit app」 beside it opens this app's package in
  * Studio: the app switcher's Studio row, on its target and posture
  * (`useAppStudioEntry`), so the two cannot disagree. An installed
@@ -63,7 +63,7 @@ import { postureHasOrgWall, useTenancyPosture } from '../hooks/useTenancyPosture
 export const APP_MENU_SEARCH_FROM = 8;
 
 /**
- * What 「Design layout」 does for this viewer, or `null` where it is not
+ * What 「Design mode」 does for this viewer, or `null` where it is not
  * drawn: it turns the shell's design mode on for the app on screen, in place.
  *
  * Drawn on the page header's button's condition, unchanged: a workspace admin
@@ -91,7 +91,7 @@ function useEnterDesignMode(apps: Parameters<typeof matchAppBySegment>[0], activ
   return designMode.enter;
 }
 
-/** 「Design layout」: the door into the design mode, named as its bar is. */
+/** 「Design mode」: the door into the design mode, named as its bar is. */
 function DesignLayoutItem({ onEnter }: { onEnter: () => void }) {
   const { t } = useObjectTranslation();
   return (
@@ -99,7 +99,7 @@ function DesignLayoutItem({ onEnter }: { onEnter: () => void }) {
       <span className="flex size-[22px] shrink-0 items-center justify-center text-muted-foreground" aria-hidden>
         <PencilRuler className="size-4" />
       </span>
-      <span className="flex-1 truncate">{t('topbar.designLayout', { defaultValue: 'Design layout' })}</span>
+      <span className="flex-1 truncate">{t('topbar.designLayout', { defaultValue: 'Design mode' })}</span>
     </DropdownMenuItem>
   );
 }
@@ -291,7 +291,7 @@ export function SidebarAppMenu({ activeAppName, onAppChange }: SidebarAppMenuPro
  * neutral 「Documentation」 head where an app's name is, since the portal is
  * in no app. It opens the same app list as the app menu, under 「Your apps」,
  * with no row checked, and 「Add app」 for the viewers who may build. The
- * app-scoped rows (「Design layout」, 「Edit app」) are not drawn: there is no
+ * app-scoped rows (「Design mode」, 「Edit app」) are not drawn: there is no
  * app here for them to act on. Choosing an app opens it.
  */
 export function SidebarDocsPortalMenu({ onAppChange }: { onAppChange: (segment: string) => void }) {

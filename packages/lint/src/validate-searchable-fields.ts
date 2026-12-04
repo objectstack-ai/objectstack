@@ -790,7 +790,40 @@ export function validateSearchableFields(stack: AnyRec): SearchableFieldFinding[
     }
   }
 
-  return findings;
+  return withShownObjectNames(findings, stack);
+}
+
+/**
+ * The name a USER sentence shows for an object
+ * (`validate-searchable-fields.user-text.ts`): its stored `label` when that is
+ * a non-blank string, else `fallback`, the API name. Only `userTextParams`
+ * read it; `where`, `message` and `hint` keep the API names (ruling of record
+ * on analysis 7397883558, option B).
+ */
+function userTextName(doc: unknown, fallback: string): string {
+  const label = doc && typeof doc === 'object' ? (doc as AnyRec).label : undefined;
+  return typeof label === 'string' && label.trim() !== '' ? label : fallback;
+}
+
+/**
+ * The findings with each user sentence's `object` param named by the object's
+ * label as served ({@link userTextName}), else left as its API name. Done once
+ * here rather than in {@link checkSearchableFieldList}, whose exported
+ * signature and target type stay as published. The `field` param is a
+ * registry-injected column the object does not author, so it has no label and
+ * keeps its name.
+ */
+function withShownObjectNames(findings: SearchableFieldFinding[], stack: AnyRec): SearchableFieldFinding[] {
+  if (!findings.some((f) => f.userTextParams?.object !== undefined)) return findings;
+  const shown = new Map<string, string>();
+  for (const obj of objectsAsServed(stack).objects) {
+    if (typeof obj.name === 'string' && !shown.has(obj.name)) shown.set(obj.name, userTextName(obj, obj.name));
+  }
+  return findings.map((f) => {
+    const object = f.userTextParams?.object;
+    if (object === undefined) return f;
+    return { ...f, userTextParams: { ...f.userTextParams, object: shown.get(object) ?? object } };
+  });
 }
 
 /** A list view's own object binding: `data: { provider: 'object', object }`. */

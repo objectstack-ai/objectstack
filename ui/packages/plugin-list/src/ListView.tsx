@@ -62,7 +62,7 @@ import { useListEffectiveFilterReport, type ListEffectiveFilter } from './listEf
 import { SchemaRenderer, useNavigationOverlay, classifyLoadError, answeredLoadFailure, isPermissionError, usePredicateScope, useDataInvalidation, useFilterScope, useResolvedFilter, NonGridRowCeilingNote, OwnWritesContext, createOwnWrites } from '@object-ui/react';
 import type { LoadErrorKind, AnsweredLoadFailure } from '@object-ui/react';
 import { useDensityMode, resolveInlineAriaProps } from '@object-ui/react';
-import type { DataTableSchema, DependsOnInput, ListViewSchema, ObjectMapConfig } from '@object-ui/types';
+import type { DataTableSchema, DependsOnInput, ListViewExportOptions, ListViewSchema, ObjectMapConfig } from '@object-ui/types';
 import { AUDIT_FIELD_NAMES, detectStatusField, isSystemManagedField } from '@object-ui/types';
 import { usePullToRefresh } from '@object-ui/mobile';
 import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNodeSafely, FilterOperatorError, columnIdentity, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
@@ -744,9 +744,18 @@ export interface ListViewProps {
    * load settles with a different answer (objectstack#26613). The `list-view`
    * page block hands it the count channel of the `page:tabs` panel it sits in,
    * so the tab's badge says how many records its list holds. Only a paged grid
-   * that draws the rows it fetched answers; other kinds never call it.
+   * that draws the rows it fetched answers; other kinds never call it. A list
+   * that declined the total calls `onTotalDeclined` instead.
    */
   onTotalChange?: (total: number) => void;
+  /**
+   * Called once per settled load when the list declined the total
+   * (objectstack#39270): it loads as it scrolls and its view hides the count
+   * (`showRecordCount: false`), so no match count is known. A host drops any
+   * count an earlier view gave it through `onTotalChange`, rather than read the
+   * rows loaded so far as one. Absent ⇒ nothing is said, as before.
+   */
+  onTotalDeclined?: () => void;
   /**
    * Called with the rows the list shows, in the order it shows them, each
    * time that set changes once a load settles — another page, sort, filter or
@@ -2344,6 +2353,15 @@ const OUTSIDE_OPTIONS = 'outside';
 const ROW_OPENS_RECORD_VIEW_TYPES: ReadonlySet<string> = new Set(['object-grid', 'object-gallery', 'object-kanban']);
 
 /**
+ * The export block a list view that declares none is read as (objectstack#39475):
+ * every member unset, so the menu offers the default formats and every other
+ * member keeps its own default. A list offers export unasked, as a report does;
+ * who may use it is the caller's export grant, read through `exportPermitted`.
+ * Frozen, so no reader can write into the shared default.
+ */
+const UNDECLARED_EXPORT_OPTIONS: Readonly<ListViewExportOptions> = Object.freeze({});
+
+/**
  * objectui#11865 — the toolbar's "Color by field" and the record-count bar's
  * rows-per-page selector, drawn with the shared `Select`, the control the rest
  * of the console picks with. Both used to be browser-native `<select>`
@@ -2484,6 +2502,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   compact = false,
   capped = false,
   onTotalChange,
+  onTotalDeclined,
   onRowsChange,
   onFindParamsChange,
   onEffectiveFilterChange,
@@ -3213,6 +3232,14 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // (`view.zod.ts`), so its presence is the declaration. The capped posture
   // (a page block's bounded list) keeps its one window.
   const infiniteScroll = paginate && !cappedWindow && schema.pagination === undefined;
+  // objectstack#39270 (ruling C) — a scroll-loading list whose view hides its
+  // record count (`showRecordCount: false`) declines the total (`$count:
+  // false`): nothing on screen reads it, it pages on "the last window came back
+  // full" (`hasMoreRows`), and the server then skips the `count(*)` it would
+  // otherwise run over the whole filtered table beside every window. A view
+  // that keeps a numbered pager keeps asking (the pager needs the total), and so
+  // does the compact posture, whose header prints the total.
+  const totalDeclined = infiniteScroll && !compact && schema.showRecordCount === false;
   // objectstack#37029 — this mount returns to a kept position (the grid
   // restores it once its rows are back, `useInfiniteRowLoad`). Marked on the
   // list's root as `data-list-kept-position`, which the record drawer's
@@ -3645,9 +3672,14 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
    */
   const rowsCarryConcurrencyToken = inlineEditOffered;
 
-  // Normalize exportOptions: support both ObjectUI object format and spec string[] format
+  // Normalize exportOptions: support both ObjectUI object format and spec string[] format.
+  // An undeclared block is the default block, never "no export"
+  // (objectstack#39475): who may export is `exportPermitted` (the caller's
+  // export grant, through the server's effective `export` operation), and the
+  // off switches are `exportOptions: { formats: [] }` on the view and
+  // `userActions.exportCsv: false` on the object.
   const resolvedExportOptions = React.useMemo(() => {
-    if (!schema.exportOptions) return undefined;
+    if (!schema.exportOptions) return UNDECLARED_EXPORT_OPTIONS;
     // Spec format: simple string[] like ['csv', 'xlsx']
     if (Array.isArray(schema.exportOptions)) {
       return { formats: schema.exportOptions };
@@ -4839,6 +4871,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
            // each later step's `$top` and `$skip` itself.
            $top: calendarWindowNode ? DEFAULT_LIST_FETCH_BATCH_SIZE : effectivePageSize,
            ...(skip > 0 ? { $skip: skip } : {}),
+           // objectstack#39270 — see `totalDeclined`.
+           ...(totalDeclined ? { $count: false } : {}),
            ...(selectFields ? { $select: selectFields } : {}),
            ...(expandFields.length > 0 ? { $expand: expandFields } : {}),
            ...(searchTerm ? {
@@ -5057,7 +5091,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     // silently un-suppresses nothing, because the finding it was suppressing
     // simply moves elsewhere. Add prose ABOVE this point, never below it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [schema.objectName, inlineRows, dataSource, authoredFilter, effectivePageSize, serverSort, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, refreshKey, searchTerm, searchFieldsSent, schema.columns, schema.kanban, schema.calendar, schema.gallery, schema.timeline, schema.gantt, schema.map, objectDef?.fields, objectDefLoaded, schema.refreshTrigger, perms, fetchSkip, infiniteScroll, groupingConfig, predicateProjectionKey, invalidationNonce, groupingNeedsHeaderQuery, calendarWindowKey, rowsCarryConcurrencyToken, queryDropFields]); // Re-fetch on filter/sort/search/refreshTrigger/perms/window change; `rowsCarryConcurrencyToken` (objectui#12292) re-reads the rows with their token when inline edit turns on
+  }, [schema.objectName, inlineRows, dataSource, authoredFilter, effectivePageSize, serverSort, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, refreshKey, searchTerm, searchFieldsSent, schema.columns, schema.kanban, schema.calendar, schema.gallery, schema.timeline, schema.gantt, schema.map, objectDef?.fields, objectDefLoaded, schema.refreshTrigger, perms, fetchSkip, infiniteScroll, totalDeclined, groupingConfig, predicateProjectionKey, invalidationNonce, groupingNeedsHeaderQuery, calendarWindowKey, rowsCarryConcurrencyToken, queryDropFields]); // Re-fetch on filter/sort/search/refreshTrigger/perms/window change; `rowsCarryConcurrencyToken` (objectui#12292) re-reads the rows with their token when inline edit turns on
 
   // Any change to the result-defining inputs (object, filters, sort, search,
   // grouping, page size) invalidates the current page number — snap back to
@@ -7227,20 +7261,28 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // The records the query matched, once a load settles: the server's total, or
   // the rows in hand when the whole result is in memory. The capped list's
   // 「View all N」 and the tab badge (`onTotalChange`) both say this number.
-  const settledTotal = paginate && surfaceDrawsFetchedRows && !loading && !loadError
+  // objectstack#39270 — none where the list declined the total
+  // (`totalDeclined`): the rows in hand are a window, not the match count.
+  const settledTotal = paginate && surfaceDrawsFetchedRows && !loading && !loadError && !totalDeclined
     ? (serverTotal ?? data.length)
     : null;
   // Read through a ref, so the report below keys on the number alone and never
   // on the identity of the callback a host hands down (AGENTS.md #10).
   const onTotalChangeRef = React.useRef(onTotalChange);
+  const onTotalDeclinedRef = React.useRef(onTotalDeclined);
   React.useEffect(() => {
     onTotalChangeRef.current = onTotalChange;
+    onTotalDeclinedRef.current = onTotalDeclined;
   });
   // A load in flight keeps the last answer: the badge does not blink out while
   // the list refetches.
+  // objectstack#39270 — a declined total is said once per settled load
+  // (`onTotalDeclined`), so a host clears what a counted view told it before.
+  const declinedSettled = totalDeclined && paginate && surfaceDrawsFetchedRows && !loading && !loadError;
   React.useEffect(() => {
     if (settledTotal != null) onTotalChangeRef.current?.(settledTotal);
-  }, [settledTotal]);
+    else if (declinedSettled) onTotalDeclinedRef.current?.();
+  }, [settledTotal, declinedSettled]);
   // objectstack#26679 — the rows on show, for a host that steps through them.
   // Keyed on the ids in their order (never on the identity of `data` or of
   // the callback, AGENTS.md #10), so an equal refetch reports nothing new; a

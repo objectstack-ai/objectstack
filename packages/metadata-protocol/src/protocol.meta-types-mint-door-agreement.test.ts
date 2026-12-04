@@ -79,6 +79,9 @@ const LIVE_TYPES = [
     'policy', 'data', 'package', 'kind',
 ];
 
+const TEST_PKG = 'test_pkg';
+const TASK_OBJECT = { name: 'task', label: 'Task', fields: { name: { name: 'name', type: 'text', label: 'Name' } }, _packageId: TEST_PKG };
+
 function makeProtocol() {
     const rows = new Map<string, Record<string, unknown>>();
     let nextId = 0;
@@ -109,9 +112,12 @@ function makeProtocol() {
             registerItem: () => {},
             registerObject: () => {},
             unregisterItem: () => {},
-            listItems: () => [],
+            // [#38174] A new item is saved into an installed writable package
+            // (ADR-0070 D1); the `task` the samples bind is that package's.
+            listItems: (type: string) => (type === 'object' ? [TASK_OBJECT] : []),
             getItem: () => undefined,
             getArtifactItem: () => undefined,
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
         },
     };
     const protocol = new ObjectStackProtocolImplementation(
@@ -236,7 +242,7 @@ describe('#8421 — the read door and the mint door agree, across all three clas
         '$klass `$type`: PUT /meta/:type/:name behaves as advertised',
         async ({ type, creatable, item }) => {
             const { protocol, rows } = makeProtocol();
-            const save = protocol.saveMetaItem({ type, name: item.name, item });
+            const save = protocol.saveMetaItem({ type, name: item.name, packageId: TEST_PKG, item });
 
             if (creatable) {
                 await expect(save).resolves.toMatchObject({ success: true });
@@ -269,7 +275,7 @@ describe('#8421 — the read door and the mint door agree, across all three clas
             const fresh = makeProtocol();
             let honoured: boolean;
             try {
-                await fresh.protocol.saveMetaItem({ type, name: item.name, item });
+                await fresh.protocol.saveMetaItem({ type, name: item.name, packageId: TEST_PKG, item });
                 honoured = true;
             } catch {
                 honoured = false;

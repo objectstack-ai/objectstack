@@ -68,7 +68,22 @@ const whereValueMatches = (actual: unknown, want: unknown): boolean =>
  * that path consults — answering nothing, so the served item is the stored row
  * after the rehydration seam and nothing else.
  */
-function makeProtocol(seed: Array<{ type: string; name: string; metadata: Record<string, unknown> }> = []) {
+/**
+ * [#38174] A new item is saved into an installed writable package (ADR-0070
+ * D1): a package-less create is refused. `packaged` installs `TEST_PKG` and
+ * registers the objects the control bodies bind (no package provenance, so the
+ * package closure keeps them), for the controls that save through `saveIn`.
+ */
+const TEST_PKG = 'test_pkg';
+const TEST_OBJECTS = [
+    { name: 'task', label: 'Task', fields: { title: { name: 'title', type: 'text' }, status: { name: 'status', type: 'text' }, amount: { name: 'amount', type: 'number' } } },
+    { name: 'lead', label: 'Lead', fields: { name: { name: 'name', type: 'text' }, email: { name: 'email', type: 'text' }, owner: { name: 'owner', type: 'text' } } },
+];
+
+function makeProtocol(
+    seed: Array<{ type: string; name: string; metadata: Record<string, unknown> }> = [],
+    opts: { packaged?: boolean } = {},
+) {
     // ⚠️ Keyed BY TABLE. `find`/`findOne` below answer nothing, so this harness
     // cannot serve a `sys_metadata_history` row as a `sys_metadata` row the way
     // #16223 measured — but one flat map still made `rows.size` the total of
@@ -117,9 +132,17 @@ function makeProtocol(seed: Array<{ type: string; name: string; metadata: Record
             assertEngineDeleteDispatch(opts);
             return { deleted: 0 };
         },
-        registry: seed.length === 0
-            ? { registerItem: () => {}, registerObject: () => {} }
-            : { registerItem: () => {}, registerObject: () => {}, getItem: () => undefined, getObject: () => undefined },
+        registry: {
+            ...(seed.length === 0
+                ? { registerItem: () => {}, registerObject: () => {} }
+                : { registerItem: () => {}, registerObject: () => {}, getItem: () => undefined, getObject: () => undefined }),
+            ...(opts.packaged
+                ? {
+                    getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
+                    listItems: (type: string) => (type === 'object' ? TEST_OBJECTS : []),
+                }
+                : {}),
+        },
     };
     const protocol: any = new ObjectStackProtocolImplementation(engine, () => new Map());
     return { protocol, rows };
@@ -127,6 +150,9 @@ function makeProtocol(seed: Array<{ type: string; name: string; metadata: Record
 
 const save = (protocol: any, item: unknown, name = 'task_list', type = 'view') =>
     protocol.saveMetaItem({ type, name, item });
+/** [#38174] `save`, into `TEST_PKG` — for a harness built with `{ packaged: true }`. */
+const saveIn = (protocol: any, item: unknown, name = 'task_list', type = 'view') =>
+    protocol.saveMetaItem({ type, name, item, packageId: TEST_PKG });
 
 async function rejection(promise: Promise<unknown>): Promise<any> {
     try {
@@ -213,9 +239,9 @@ describe('#5364 saveMetaItem 422 expands union branches', () => {
     });
 
     it('a spec-valid view still saves — the expansion never invents a rejection', async () => {
-        const { protocol, rows } = makeProtocol();
+        const { protocol, rows } = makeProtocol([], { packaged: true });
 
-        const result = await save(protocol, {
+        const result = await saveIn(protocol, {
             // [#7741] carries the object binding the inline arm now requires.
             name: 'task_list', object: 'task', viewKind: 'list', type: 'grid', label: 'Tasks',
             columns: [{ field: 'title' }],
@@ -351,8 +377,8 @@ describe('#7510 the 422 for a broken ViewItem names its own key, not the contain
         delete form.sections[0].fields[0].keyField.sort;
 
         for (const [item, name, type] of [[list, 'lead.all', 'view'], [form, 'lead.contact', 'form']] as const) {
-            const { protocol, rows } = makeProtocol();
-            const result = await save(protocol, item, name, type);
+            const { protocol, rows } = makeProtocol([], { packaged: true });
+            const result = await saveIn(protocol, item, name, type);
             expect(result.success, `${type}/${name}`).toBe(true);
             expect(rows.size).toBe(1);
         }
@@ -572,7 +598,7 @@ describe('#35400 an explained union head is dropped only when it says nothing of
         // (`list-columns-mix.ts`); this walker keeps such a head by the same
         // rule `zodIssuesToFields` follows, so the save door's 422 opens on the
         // sentence and not on `columns.0: expected string, received object`.
-        const { protocol, rows } = makeProtocol();
+        const { protocol, rows } = makeProtocol([], { packaged: true });
         const body = { name: 'task_list', object: 'task', viewKind: 'list', type: 'grid', columns: ['title', { field: 'status' }] };
 
         const err = await rejection(save(protocol, body));
@@ -587,7 +613,7 @@ describe('#35400 an explained union head is dropped only when it says nothing of
         // …first among the `columns` entries: nothing located below it precedes it.
         expect(head).toBe(err.issues.findIndex((i: any) => i.path === 'columns' || i.path.startsWith('columns.')));
         // CONTROL — the same view in one spelling saves.
-        await save(protocol, { ...body, columns: ['title', 'status'] });
+        await saveIn(protocol, { ...body, columns: ['title', 'status'] });
         expect(rows.size).toBe(1);
     });
 
@@ -673,8 +699,8 @@ describe('#20230 a flattened overlay carrying a retired owner/hidden is refused 
 
     it('RESIDUE CONTROL: the same stripped row plus a real view key (a toolbar toggle) saves', async () => {
         const served = applyConversionsToStoredItem('view', { name: 'task_list', ...BOUND_LIST, hidden: true }) as Record<string, unknown>;
-        const { protocol, rows } = makeProtocol();
-        const result = await save(protocol, { ...served, isDefault: true });
+        const { protocol, rows } = makeProtocol([], { packaged: true });
+        const result = await saveIn(protocol, { ...served, isDefault: true });
         expect(result.success).toBe(true);
         expect(rows.size).toBe(1);
     });
@@ -705,8 +731,8 @@ describe('#20230 a flattened overlay carrying a retired owner/hidden is refused 
     });
 
     it('CONTROL: the same bound list overlay without the keys still saves, one row', async () => {
-        const { protocol, rows } = makeProtocol();
-        const result = await save(protocol, { name: 'task_list', ...BOUND_LIST, isDefault: true, order: 2 });
+        const { protocol, rows } = makeProtocol([], { packaged: true });
+        const result = await saveIn(protocol, { name: 'task_list', ...BOUND_LIST, isDefault: true, order: 2 });
         expect(result.success).toBe(true);
         expect(rows.size).toBe(1);
     });
@@ -753,8 +779,8 @@ describe('#26711 the view write door refuses an unknown top-level key', () => {
         ['an inline list view', OVERLAY, 'task_list'],
         ['a view item record', RECORD, 'task.mine'],
     ] as const)('CONTROL: %s without the key saves, one row', async (_label, body, name) => {
-        const { protocol, rows } = makeProtocol();
-        const result = await protocol.saveMetaItem({ type: 'view', name, item: body, mode: 'draft' });
+        const { protocol, rows } = makeProtocol([], { packaged: true });
+        const result = await protocol.saveMetaItem({ type: 'view', name, item: body, mode: 'draft', packageId: TEST_PKG });
         expect(result.success).toBe(true);
         expect(rows.size).toBe(1);
     });

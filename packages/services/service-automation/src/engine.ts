@@ -1,6 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import type { FlowParsed, FlowNodeParsed } from '@objectstack/spec/automation';
+import type { AtRestFinding, FlowParsed, FlowNodeParsed, ParsePosture } from '@objectstack/spec/automation';
 import type {
     ExecutionStatus,
     ActionDescriptor,
@@ -168,7 +168,10 @@ import {
     withdrawFlow,
     hydrateFlowActivations,
     toggleFlow,
+    type FlowCanonicalizeOptions,
+    type FlowRegistrationOptions,
     type FlowRuntimeStateRow,
+    type StoredFlowCanonicalizeOptions,
 } from './flow-definitions.js';
 // [#25222] The subflow guards' bodies: finding and describing disabled or
 // packaged subflows and their callers, and refusing what would reach a disabled
@@ -643,6 +646,13 @@ export class AutomationEngine implements IAutomationService {
      * the caller's classification when it hands one, else `runtime`.
      */
     private readonly flowArms = new WeakMap<object, FlowContender>();
+    /**
+     * [#39282] What an `at-rest` registration loaded each armed body past
+     * (`AT_REST_TOLERATED_RULES`), keyed by the parsed body {@link registerFlow}
+     * stores, as {@link flowArms} is — so a replaced or withdrawn body takes its
+     * findings with it. {@link getFlowRegistration} serves them.
+     */
+    private readonly flowAtRestFindings = new WeakMap<object, readonly AtRestFinding[]>();
     /**
      * [ADR-0150 D3] The reader that answers which declared connector instance a
      * bare name means for a caller — see {@link setConnectorNameResolver}.
@@ -2192,11 +2202,12 @@ export class AutomationEngine implements IAutomationService {
      * of being lifted. {@link registerFlow}, the rehydration seam, never passes
      * it. The default-flip ids stay excluded either way.
      */
-    canonicalizeStoredFlow(name: string, definition: unknown, options: { includeRetired?: boolean } = {}): {
+    canonicalizeStoredFlow(name: string, definition: unknown, options: StoredFlowCanonicalizeOptions = {}): {
         parsed: FlowParsed;
         storable: unknown;
         notices: ConversionNotice[];
         todos: ConversionTodoNotice[];
+        findings: readonly AtRestFinding[];
     } {
         // The body lives in ./flow-definitions.ts (#25222).
         const host: ThisParameterType<typeof canonicalizeStoredFlow> = {
@@ -2210,14 +2221,17 @@ export class AutomationEngine implements IAutomationService {
      * {@link canonicalizeStoredFlow}'s pass without the registration checks:
      * convert, parse, and refuse what the parse, the cycle check and the
      * region validator refuse. {@link registerFlow} calls this and then runs
-     * the checks itself, so registration judges a flow once. `options` is
-     * {@link canonicalizeStoredFlow}'s, and only that method passes it.
+     * the checks itself, so registration judges a flow once. `includeRetired`
+     * is {@link canonicalizeStoredFlow}'s, and only that method passes it.
+     * [#39282] `posture` is REQUIRED (`FlowCanonicalizeOptions`): `at-rest` for
+     * a body already published or stored, `strict` for one being written.
      */
-    private canonicalizeFlow(name: string, definition: unknown, options: { includeRetired?: boolean } = {}): {
+    private canonicalizeFlow(name: string, definition: unknown, options: FlowCanonicalizeOptions): {
         parsed: FlowParsed;
         storable: unknown;
         notices: ConversionNotice[];
         todos: ConversionTodoNotice[];
+        findings: readonly AtRestFinding[];
     } {
         // The body lives in ./flow-definitions.ts (#25222).
         const host: ThisParameterType<typeof canonicalizeFlow> = {
@@ -2501,8 +2515,8 @@ export class AutomationEngine implements IAutomationService {
      * registerFlow would refuse … throws what registerFlow throws for it"),
      * so the two cannot disagree about what registers.
      */
-    private judgeFlowRegistration(name: string, definition: unknown): FlowParsed {
-        return RegistrationFacet.judgeFlowRegistration.call(registrationHost.of(this), name, definition);
+    private judgeFlowRegistration(name: string, definition: unknown, posture: ParsePosture): { parsed: FlowParsed; findings: readonly AtRestFinding[] } {
+        return RegistrationFacet.judgeFlowRegistration.call(registrationHost.of(this), name, definition, posture);
     }
 
     /**
@@ -2515,8 +2529,15 @@ export class AutomationEngine implements IAutomationService {
         return RegistrationFacet.dryRun.call(registrationHost.of(this), definition, options);
     }
 
-    registerFlow(name: string, definition: unknown, armedFrom?: FlowContender): FlowParsed {
-        return RegistrationFacet.registerFlow.call(registrationHost.of(this), name, definition, armedFrom);
+    /**
+     * @param options [#39282] `posture`, `strict` when omitted: the definition
+     *   is refused for every rule, as at a write door. The automation plugin's
+     *   arming steps pass `at-rest` for a body already published or stored, which
+     *   arms past the rules of `AT_REST_TOLERATED_RULES` with findings, warned
+     *   once and served on {@link getFlowRegistration}.
+     */
+    registerFlow(name: string, definition: unknown, armedFrom?: FlowContender, options?: FlowRegistrationOptions): FlowParsed {
+        return RegistrationFacet.registerFlow.call(registrationHost.of(this), name, definition, armedFrom, options);
     }
 
     /**
@@ -7658,6 +7679,7 @@ export class AutomationEngine implements IAutomationService {
             evaluateValueEnvelope: (...a) => engine.evaluateValueEnvelope(...a),
             executeWithTimeout: (...a) => engine.executeWithTimeout(...a),
             get flowArms() { return engine.flowArms; },
+            get flowAtRestFindings() { return engine.flowAtRestFindings; },
             get flowChecksums() { return engine.flowChecksums; },
             flowKeyOfRun: (...a) => engine.flowKeyOfRun(...a),
             get flowRefusals() { return engine.flowRefusals; },

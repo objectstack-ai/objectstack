@@ -668,6 +668,20 @@ interface DashFilterDef {
   field: string;
   /** Legacy widget-id allow-list; gates the DEFAULT binding only. */
   targetWidgets?: string[];
+  /** The filter's user-sentence name: its plain-string `label`, else {@link name} ({@link userTextName}). */
+  shown: string;
+}
+
+/**
+ * The name a USER sentence shows for a dashboard, widget, filter, dataset or
+ * object (`validate-widget-bindings.user-text.ts`): `label` (a widget's
+ * `title`) when it is a non-blank plain string, else `fallback`, the API name.
+ * An inline locale map is not a plain string, so it falls back too. Only
+ * `userTextParams` read it; `where`, `message` and `hint` keep the API names
+ * (ruling of record on analysis 7397883558, option B).
+ */
+function userTextName(label: unknown, fallback: string): string {
+  return typeof label === 'string' && label.trim() !== '' ? label : fallback;
 }
 
 /**
@@ -683,7 +697,7 @@ function dashboardFilterDefs(dash: AnyRec): DashFilterDef[] {
   if (dateRange && typeof dateRange === 'object') {
     const declared = (dateRange as AnyRec).field;
     const field = typeof declared === 'string' && declared ? declared : DATE_RANGE_DEFAULT_FIELD;
-    byName.set(DATE_RANGE_FILTER_NAME, { name: DATE_RANGE_FILTER_NAME, field });
+    byName.set(DATE_RANGE_FILTER_NAME, { name: DATE_RANGE_FILTER_NAME, field, shown: DATE_RANGE_FILTER_NAME });
   }
 
   for (const f of recordsOf(dash.globalFilters)) {
@@ -692,7 +706,7 @@ function dashboardFilterDefs(dash: AnyRec): DashFilterDef[] {
     const targetWidgets = Array.isArray(f.targetWidgets)
       ? f.targetWidgets.filter((w): w is string => typeof w === 'string')
       : undefined;
-    byName.set(name, { name, field: f.field, targetWidgets });
+    byName.set(name, { name, field: f.field, targetWidgets, shown: userTextName(f.label, name) });
   }
 
   return [...byName.values()];
@@ -1128,6 +1142,11 @@ export function validateWidgetBindings(stack: AnyRec): WidgetBindingFinding[] {
   // wins is registration order.
   const servedStack = objectsAsServed(stack);
   const served = servedStack.objects;
+  // object name → the name a user sentence shows for it (label, else API name).
+  const objectShown = new Map<string, string>();
+  for (const o of served) {
+    if (typeof o.name === 'string' && !objectShown.has(o.name)) objectShown.set(o.name, userTextName(o.label, o.name));
+  }
   const objectFieldTypes = new Map<string, Map<string, string>>();
   for (const o of objectsWithoutTiedFields(servedStack)) {
     if (typeof o.name !== 'string') continue;
@@ -1180,6 +1199,7 @@ export function validateWidgetBindings(stack: AnyRec): WidgetBindingFinding[] {
   for (let i = 0; i < dashboards.length; i++) {
     const dash = dashboards[i];
     const dashName = typeof dash.name === 'string' ? dash.name : `(dashboard ${i})`;
+    const dashShown = userTextName(dash.label, dashName);
     const widgets = Array.isArray(dash.widgets) ? (dash.widgets as AnyRec[]) : [];
     // [#35143] No widget at all — see DASHBOARD_WITHOUT_WIDGETS. Judged on an array only: a missing or malformed `widgets` is
     // the schema's refusal, not this rule's.
@@ -1204,6 +1224,7 @@ export function validateWidgetBindings(stack: AnyRec): WidgetBindingFinding[] {
     for (let j = 0; j < widgets.length; j++) {
       const w = widgets[j];
       const widgetId = typeof w.id === 'string' ? w.id : `(widget ${j})`;
+      const widgetShown = userTextName(w.title, widgetId);
       const where = `dashboard "${dashName}" › widget "${widgetId}"`;
       const path = `dashboards[${i}].widgets[${j}]`;
       const suppressed = (rule: string): boolean =>
@@ -1256,7 +1277,7 @@ export function validateWidgetBindings(stack: AnyRec): WidgetBindingFinding[] {
           push({
             severity: 'warning',
             rule: WIDGET_LEGACY_ANALYTICS_SHAPE,
-            userTextParams: { dashboard: dashName, widget: widgetId, keys: legacyUsed.join(', ') },
+            userTextParams: { dashboard: dashShown, widget: widgetShown, keys: legacyUsed.join(', ') },
             message:
               `sets legacy analytics key${plural ? 's' : ''} ${keyList} that the ADR-0021 ` +
               `single-form cutover removed — the dashboard renderer ignores ${plural ? 'them' : 'it'}.`,
@@ -1302,6 +1323,8 @@ export function validateWidgetBindings(stack: AnyRec): WidgetBindingFinding[] {
       // ── (a) dataset reference resolves ──
       const dsName = typeof w.dataset === 'string' ? w.dataset : undefined;
       const dataset = dsName ? datasets.get(dsName) : undefined;
+      // The bound dataset's user-sentence name: its label, else the name bound.
+      const datasetShown = (name: string): string => userTextName(dataset?.label, name);
       const refusal = dsName && !dataset ? resolution.refused.get(dsName) : undefined;
       if (dsName && refusal?.reason === 'outside-closure' && resolution.outsideDependencies.length > 0) {
         // [#32967 S1] A dependency this artifact does not carry may hold the
@@ -1484,7 +1507,12 @@ export function validateWidgetBindings(stack: AnyRec): WidgetBindingFinding[] {
               severity: 'warning',
               rule: DASHBOARD_FILTER_FIELD_UNPROVISIONED,
               userTextParams: {
-                dashboard: dashName, widget: widgetId, filter: def.name, field: leafField, object: leafObject,
+                // The leaf is an injected column with no label of its own: its API name.
+                dashboard: dashShown,
+                widget: widgetShown,
+                filter: def.shown,
+                field: leafField,
+                object: objectShown.get(leafObject) ?? leafObject,
               },
               message: `${provenance}${unprovisionedAnchorVerdict(leafObject, leafField)}, so the widget renders empty`,
               // [#22161] The shared one-line anchor fix; how to vouch for or
@@ -1665,7 +1693,9 @@ export function validateWidgetBindings(stack: AnyRec): WidgetBindingFinding[] {
           push({
             severity: 'warning',
             rule: CHART_FIELD_UNKNOWN,
-            userTextParams: { dashboard: dashName, widget: widgetId, dataset: dsName, field: xAxis.field, axis: 'x' },
+            userTextParams: {
+              dashboard: dashShown, widget: widgetShown, dataset: datasetShown(dsName), field: xAxis.field, axis: 'x',
+            },
             message:
               `chartConfig.xAxis.field "${xAxis.field}" is not a dimension of dataset "${dsName}" ` +
               `and is ignored anyway: the x-axis stays bound to this widget's first dimension (${list(dims)})`,
@@ -1705,7 +1735,11 @@ export function validateWidgetBindings(stack: AnyRec): WidgetBindingFinding[] {
             severity: 'warning',
             rule: CHART_FIELD_UNKNOWN,
             userTextParams: {
-              dashboard: dashName, widget: widgetId, dataset: dsName, field, axis: kind === 'series' ? 'series' : 'y',
+              dashboard: dashShown,
+              widget: widgetShown,
+              dataset: datasetShown(dsName),
+              field,
+              axis: kind === 'series' ? 'series' : 'y',
             },
             message: `${nameClause}, ${consequence}`,
             hint: `Delete the key: \`${key}\` is refused on a dataset-bound widget${instead}`,
@@ -1771,7 +1805,7 @@ export function validateWidgetBindings(stack: AnyRec): WidgetBindingFinding[] {
           push({
             severity: 'warning',
             rule: CHART_MEASURES_MISSING,
-            userTextParams: { dashboard: dashName, widget: widgetId, dataset: dsName },
+            userTextParams: { dashboard: dashShown, widget: widgetShown, dataset: datasetShown(dsName) },
             message:
               `'${w.type}' widget selects no measures (\`values\` is empty), so the renderer ` +
               `shows the "Pick measures (values) for this dataset widget." placeholder and no chart is drawn at all`,
@@ -1794,7 +1828,7 @@ export function validateWidgetBindings(stack: AnyRec): WidgetBindingFinding[] {
             severity: 'warning',
             rule: WIDGET_MEASURES_MISSING,
             userTextParams: {
-              dashboard: dashName, widget: widgetId, dataset: dsName,
+              dashboard: dashShown, widget: widgetShown, dataset: datasetShown(dsName),
               shows: METRIC_WIDGET_TYPES.has(w.type as string) ? 'number' : 'table',
             },
             message:
@@ -1812,7 +1846,7 @@ export function validateWidgetBindings(stack: AnyRec): WidgetBindingFinding[] {
           push({
             severity: 'warning',
             rule: CHART_DIMENSIONS_MISSING,
-            userTextParams: { dashboard: dashName, widget: widgetId, dataset: dsName },
+            userTextParams: { dashboard: dashShown, widget: widgetShown, dataset: datasetShown(dsName) },
             message:
               `'${w.type}' widget selects no dimensions, so the renderer draws a single KPI ` +
               `number instead of a '${w.type}' chart`,
@@ -1844,7 +1878,7 @@ export function validateWidgetBindings(stack: AnyRec): WidgetBindingFinding[] {
       push({
         severity: 'warning',
         rule: TABLE_COUNT_ONLY,
-        userTextParams: { dashboard: dashName, widget: widgetId, dataset: dsName },
+        userTextParams: { dashboard: dashShown, widget: widgetShown, dataset: datasetShown(dsName) },
         message:
           `a '${w.type}' widget bound to dataset "${dsName}" selects only count ` +
           `measure(s) (${values.join(', ')}) and no dimensions, so it renders a ` +

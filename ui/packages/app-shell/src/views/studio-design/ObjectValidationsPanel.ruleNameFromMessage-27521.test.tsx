@@ -20,10 +20,15 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { ObjectSchema } from '@objectstack/spec/data';
+// The condition editor's source loads these lazily; paid here, at collection,
+// so no case's clocked window pays the first load (`check:test-source-alias`).
+import '@objectstack/lint';
+import '@object-ui/core';
 
 import { ObjectValidationsPanel } from './ObjectValidationsPanel';
+import { romanizerPending } from '../metadata-admin/romanizeHan';
 
 afterEach(() => cleanup());
 
@@ -103,10 +108,11 @@ describe('a new rule is named from its message (objectstack#27521)', () => {
     expect(nameBox().value).toBe('no_negative_2');
   });
 
-  it('a message with no Latin letters keeps the minted name', () => {
+  it('a message in a script with no romanisation keeps the minted name', () => {
     render(<Harness onPatch={vi.fn()} />);
     addFromMenu('Condition — reject the save when it is true');
-    fireEvent.change(messageBox(), { target: { value: '工时超过 四十' } });
+    // Kana: Japanese, which the pinyin step leaves alone.
+    fireEvent.change(messageBox(), { target: { value: 'じかんオーバー' } });
     expect(nameBox().value).toBe('validation_2');
   });
 
@@ -117,5 +123,40 @@ describe('a new rule is named from its message (objectstack#27521)', () => {
     fireEvent.change(messageBox(), { target: { value: 'Hours must be zero or more' } });
     expect(nameBox().value).toBe('no_negative');
     expect(lastValidations(onPatch)[0]).toMatchObject({ name: 'no_negative', message: 'Hours must be zero or more' });
+  });
+});
+
+/**
+ * A Chinese message names the rule through its pinyin, as every other Studio
+ * door that names an item from its words does. The dictionary is a lazy chunk,
+ * so the minted name holds until it lands and is replaced then, without
+ * another keystroke; a name the author typed is never replaced.
+ */
+describe('a Chinese message names the rule through its pinyin', () => {
+  it('the minted name becomes gongshi_chaoguo_sishi once the dictionary lands', async () => {
+    const onPatch = vi.fn();
+    render(<Harness onPatch={onPatch} />);
+    addFromMenu('Condition — reject the save when it is true');
+    expect(nameBox().value).toBe('validation_2');
+
+    fireEvent.change(messageBox(), { target: { value: '工时超过四十' } });
+    // This file loads the dictionary nowhere before this case, so it is still in flight.
+    expect(romanizerPending('工时超过四十')).toBe(true);
+    expect(nameBox().value).toBe('validation_2');
+    await waitFor(() => expect(nameBox().value).toBe('gongshi_chaoguo_sishi'), { timeout: 8000 });
+    typeGuard('record.hours > 40');
+
+    const written = lastValidations(onPatch).find((r) => r.name === 'gongshi_chaoguo_sishi');
+    expect(written).toMatchObject({ message: '工时超过四十', condition: 'record.hours > 40' });
+    expect(ObjectSchema.safeParse({ ...baseDraft, validations: lastValidations(onPatch) }).success).toBe(true);
+  });
+
+  it('CONTROL — a name the author typed stays when a Chinese message follows', async () => {
+    render(<Harness onPatch={vi.fn()} />);
+    addFromMenu('Condition — reject the save when it is true');
+    fireEvent.change(nameBox(), { target: { value: 'my_rule' } });
+    fireEvent.change(messageBox(), { target: { value: '金额不能为负数' } });
+    await waitFor(() => expect(romanizerPending('金额不能为负数')).toBe(false), { timeout: 8000 });
+    expect(nameBox().value).toBe('my_rule');
   });
 });

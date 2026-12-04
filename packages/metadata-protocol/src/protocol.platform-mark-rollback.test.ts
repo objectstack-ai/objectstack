@@ -86,13 +86,31 @@ function makeEngine() {
 }
 
 
+/**
+ * [#38174] A package-less create is refused (ADR-0070 D1), and the loose rows
+ * this file pins are the platform's own registration (W13, which never reaches
+ * the save door). The name's loose row and its v1 history snapshot are seeded
+ * directly through the engine, as the store writes them; later saves run in place.
+ */
+async function seedLooseV1(engine: any, item: { name: string } & Record<string, unknown>): Promise<void> {
+    const metadata = JSON.stringify(item);
+    await engine.insert('sys_metadata', {
+        type: 'skill', name: item.name, state: 'active', organization_id: null, package_id: null,
+        version: 1, checksum: `seed_${item.name}_v1`, source: 'database', metadata,
+    });
+    await engine.insert('sys_metadata_history', {
+        id: `hist_${item.name}_v1`, type: 'skill', name: item.name, version: 1, organization_id: null, package_id: null,
+        operation_type: 'create', checksum: `seed_${item.name}_v1`, metadata,
+    });
+}
+
 const skill = (label: string) => ({ name: 'helper', label, instructions: 'help', tools: ['query_records'] });
 
 describe('[#37013] the protocol\'s save and restore doors write a body without the platform\'s mark', () => {
     it('a version that held the mark is restored without it (BASE: the row was marked again)', async () => {
         const { engine, rows, historyRows } = makeEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
-        await protocol.saveMetaItem({ type: 'skill', name: 'helper', item: skill('v1') });
+        await seedLooseV1(engine, skill('v1'));
         // The version as the platform's own registration stored it.
         const v1 = historyRows.find((r) => r.name === 'helper')!;
         v1.metadata = JSON.stringify({ ...JSON.parse(String(v1.metadata)), _provenance: 'platform' });
@@ -108,6 +126,7 @@ describe('[#37013] the protocol\'s save and restore doors write a body without t
     it('the save door stores a body that carried the mark without it (BASE: stored as sent)', async () => {
         const { engine, rows } = makeEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
+        await seedLooseV1(engine, skill('v0'));
         await protocol.saveMetaItem({ type: 'skill', name: 'helper', item: { ...skill('v1'), _provenance: 'platform' } });
         const stored = JSON.parse(String(rows.find((r) => r.name === 'helper')!.metadata));
         expect(stored.label).toBe('v1');
@@ -117,7 +136,7 @@ describe('[#37013] the protocol\'s save and restore doors write a body without t
     it('revertCommit\'s restore limb writes a version that held the mark back without it (BASE: the row was marked again)', async () => {
         const { engine, rows, historyRows, serveCommit } = makeEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
-        await protocol.saveMetaItem({ type: 'skill', name: 'helper', item: skill('v1') });
+        await seedLooseV1(engine, skill('v1'));
         const v1 = historyRows.find((r) => r.name === 'helper')!;
         v1.metadata = JSON.stringify({ ...JSON.parse(String(v1.metadata)), _provenance: 'platform' });
         await protocol.saveMetaItem({ type: 'skill', name: 'helper', item: skill('v2') });
@@ -156,7 +175,7 @@ describe('[#37130] the protocol\'s restore doors refuse a restore whose row is t
     async function platformRecord(name = 'helper') {
         const harness = makeEngine();
         const protocol = new ObjectStackProtocolImplementation(harness.engine);
-        await protocol.saveMetaItem({ type: 'skill', name, item: { ...skill('platform v1'), name } });
+        await seedLooseV1(harness.engine, { ...skill('platform v1'), name });
         await protocol.saveMetaItem({ type: 'skill', name, item: { ...skill('platform v2'), name } });
         const mark = (row: Row) => { row.metadata = JSON.stringify({ ...JSON.parse(String(row.metadata)), _provenance: 'platform' }); };
         for (const row of harness.historyRows.filter((r) => r.name === name)) mark(row);
@@ -176,8 +195,8 @@ describe('[#37130] the protocol\'s restore doors refuse a restore whose row is t
     });
 
     it('revertCommit\'s restore limb: the item lands in failed[] 409-coded, nothing written, and the commit\'s other item still reverts (BASE: written back without the mark)', async () => {
-        const { protocol, rows, serveCommit } = await platformRecord();
-        await protocol.saveMetaItem({ type: 'skill', name: 'other', item: { ...skill('other v1'), name: 'other' } });
+        const { protocol, engine, rows, serveCommit } = await platformRecord();
+        await seedLooseV1(engine, { ...skill('other v1'), name: 'other' });
         await protocol.saveMetaItem({ type: 'skill', name: 'other', item: { ...skill('other v2'), name: 'other' } });
         const helperBefore = JSON.stringify(rows.find((r) => r.name === 'helper'));
         serveCommit({
@@ -241,7 +260,7 @@ describe('[#37604] a version the platform registered is never restored into a pa
     async function withdrawnPlatformRecord() {
         const harness = makeEngine();
         const protocol = new ObjectStackProtocolImplementation(harness.engine);
-        await protocol.saveMetaItem({ type: 'skill', name: 'helper', item: skill('platform v1') });
+        await seedLooseV1(harness.engine, skill('platform v1'));
         await protocol.saveMetaItem({ type: 'skill', name: 'helper', item: skill('platform v2') });
         const mark = (row: Row) => { row.metadata = JSON.stringify({ ...JSON.parse(String(row.metadata)), _provenance: 'platform' }); };
         for (const row of harness.historyRows.filter((r) => r.name === 'helper')) mark(row);

@@ -228,9 +228,16 @@ async function waitFor(predicate: () => Promise<boolean>, ms = 15_000): Promise<
   return false;
 }
 
+/**
+ * [#38174] The writable package the runtime-authored items are created in: a
+ * new item is saved into one (ADR-0070 D1), and the pin app's code package is a
+ * read-only base. It depends on that app, whose table the items bind.
+ */
+const AUTHORED_PKG = 'com.pin.boundary21520.authored';
+
 /** Save an `action` item through the metadata door, as the administrator: the platform's own family write. */
 async function saveThroughMetadataDoor(name: string, label: string): Promise<Response> {
-  return as(adminToken, 'PUT', `/meta/action/${name}`, {
+  return as(adminToken, 'PUT', `/meta/action/${name}?package=${AUTHORED_PKG}`, {
     name,
     label,
     objectName: ORDINARY,
@@ -256,6 +263,11 @@ beforeAll(async () => {
   await kernel.use(createRestApiPlugin({}));
   await kernel.use(createDispatcherPlugin({}));
   await kernel.bootstrap();
+
+  (await engine()).registry.installPackage(
+    { id: AUTHORED_PKG, name: 'Body boundary authored', version: '1.0.0', type: 'app', dependencies: { [PIN_APP.manifest.id]: '*' } },
+    'authored',
+  );
 
   httpServer = await kernel.getServiceAsync('http-server');
   app = httpServer.getRawApp();
@@ -314,13 +326,13 @@ describe('[#21520] ① binding — a body hook targeting a family table is not b
   });
 
   it('a hook authored at runtime through the metadata door is not bound to a family table; an ordinary one is', async () => {
-    const familyHook = await as(adminToken, 'PUT', '/meta/hook/boundary_authored_on_metadata', {
+    const familyHook = await as(adminToken, 'PUT', `/meta/hook/boundary_authored_on_metadata?package=${AUTHORED_PKG}`, {
       name: 'boundary_authored_on_metadata',
       object: 'sys_metadata',
       events: ['beforeInsert', 'beforeUpdate'],
       body: js(append('tags', 'authored-ran')),
     });
-    const ordinaryHook = await as(adminToken, 'PUT', '/meta/hook/boundary_authored_ordinary', {
+    const ordinaryHook = await as(adminToken, 'PUT', `/meta/hook/boundary_authored_ordinary?package=${AUTHORED_PKG}`, {
       name: 'boundary_authored_ordinary',
       object: ORDINARY,
       events: ['beforeInsert'],

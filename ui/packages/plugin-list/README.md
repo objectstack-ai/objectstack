@@ -774,6 +774,15 @@ A host that mounts the block with its own `onTotalChange` hears the count as
 well: the block calls both, so the dashboard drill (which hands the count to
 the record page it opens, for its 「N of M」) and the tab badge each get it.
 
+A list that declines its total (objectstack#39270) — an ungrouped grid with
+no declared `pagination`, which loads as it scrolls, whose view declares
+`showRecordCount: false` — never calls `onTotalChange`: it asks the server
+for no count, and the rows it has loaded are not one. It calls
+`onTotalDeclined()` instead, once per settled load, so a host that held a
+count from an earlier view drops it (the console's record drawer and record
+page then step through the loaded rows with no 「N / M」). The tab badge gets
+no number.
+
 ### The query behind the rows — `onFindParamsChange`
 
 `onFindParamsChange(findParams)` is called with the params of the read that

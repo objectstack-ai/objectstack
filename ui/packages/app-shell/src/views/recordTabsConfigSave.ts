@@ -1,47 +1,44 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * The write behind the record page's 「Configure tabs」 「Save」
- * (objectstack#36499): the object's `relatedLists`, written where the object
- * is kept and published at once, so everyone sees it.
+ * The record page's tabs under the design mode (objectstack#36499): where a
+ * save of them lands, the stored entries the editor reads, and the tabs' own
+ * form of the object's one write.
  *
- * Where it is written is decided once, here ({@link resolveRecordTabsSaveTarget}):
- * the object's own package, when the server lists it writable (an object of a
- * self-built app); else, for a package the server lists read-only (an
- * installed app), the object extension of the base's paired `.custom`
- * package (ADR-0146 D10), written by the one arrangement writer
- * (`saveObjectExtensionArrangement`) in the extension's own shape
- * (`installedTabsEntries`).
+ * The write itself is the object's (`designModeObjectSave.ts`,
+ * objectstack#39376): the tabs are one part of the one change the mode
+ * stages for an object, written with its header buttons, field groups and
+ * highlight fields as one document and published once.
+ * {@link saveRecordTabs} is that write for the tabs alone.
+ *
+ * Where it is written is decided by the package list
+ * ({@link resolveRecordTabsSaveTarget}): the object's own package, when the
+ * server lists it writable (an object of a self-built app); else, for a
+ * package the server lists read-only (an installed app), the object
+ * extension of the base's paired `.custom` package (ADR-0146 D10), written by
+ * the one arrangement writer (`saveObjectExtensionArrangement`) in the
+ * extension's own shape (`installedTabsEntries`).
  *
  * What is written is composed over what is STORED, never what is served — the precedent of
  * the design mode's menu save (`saveAppMenu`, objectstack#36363, review
  * 7081226692): the served object carries read decorations and may carry
  * another package's `place` spliced into its `relatedLists`, so writing it
- * back would store what the object never declared. The stored object is the
- * layered read, and the draft is replayed over its `relatedLists`
- * (`recordTabsEntries`).
- *
- * How it is written is the runtime's confirmed-save rule (objectstack#35955):
- * the draft is written with the first-write pin, so a draft somebody left
- * pending (in Studio, say) is refused, never overwritten nor published on its
- * saver's behalf, and the refusal is said; a publish the server refuses
- * discards the draft this save wrote. A landed publish announces itself
- * (`emitMetadataRefresh`), and the console reads the object again.
+ * back would store what the object never declared. The draft is replayed
+ * over the stored `relatedLists` (`recordTabsEntries`).
  *
  * @module
  */
 
 import { stripReadDecorations } from '@objectstack/spec/kernel';
 import { emitMetadataRefresh } from '../assistant/assistantBus.js';
-import { draftReceiptVersion, isDraftVersionConflict } from './metadata-admin/draftVersionGuard.js';
+import { saveObjectChange } from '../layout/designModeObjectSave.js';
 import {
   ensureCustomizationPackage,
   fetchListedPackageManifests,
   type ListedPackageManifest,
 } from './studio-design/packages-io.js';
-import { recordTabsEntries, type RecordTabsCatalog, type RecordTabsDraft } from './recordTabsConfigModel.js';
-import { saveObjectExtensionArrangement, type ExtensionArrangementDoors } from './objectExtensionArrangementSave.js';
-import { installedTabsEntries } from './recordTabsInstalled.js';
+import type { RecordTabsCatalog, RecordTabsDraft } from './recordTabsConfigModel.js';
+import type { ExtensionArrangementDoors } from './objectExtensionArrangementSave.js';
 import { OBJECT_EXTENSION_TYPE, objectExtensionBodyOf } from './studio-design/customizeOverride.js';
 
 /** The doors the save goes through; the defaults are the console's own. */
@@ -111,8 +108,11 @@ export function storedObjectOf(layers: unknown): Record<string, unknown> {
 
 /**
  * Save `draft` as the record-page tabs of the object `objectName` of the
- * package `packageId`, and publish it. `initial` is the draft the editor
- * opened on: a tab it did not rename keeps its stored name.
+ * package `packageId`, and publish it: the tabs alone, written by the
+ * object's one write (`saveObjectChange`, objectstack#39376), which the
+ * design mode's 「Save」 calls with every part staged for the object.
+ * `initial` is the draft the editor opened on: a tab it did not rename keeps
+ * its stored name.
  */
 export async function saveRecordTabs(
   input: {
@@ -126,70 +126,20 @@ export async function saveRecordTabs(
   doors: RecordTabsSaveDoors,
 ): Promise<void> {
   const { objectName, packageId, draft, catalog, initial } = input;
-  const manifests = await doors.listPackages();
-  const target = resolveRecordTabsSaveTarget(packageId, manifests);
-  if (!target) throw new Error(texts.notListed);
-  if (target.kind === 'pair') {
-    await saveObjectExtensionArrangement(
-      {
-        objectName,
-        basePackageId: target.basePackageId,
-        arrange: ({ extension, object }) => ({
-          relatedLists: installedTabsEntries(
-            draft,
-            catalog,
-            {
-              extension: Array.isArray(extension?.relatedLists) ? (extension.relatedLists as unknown[]) : undefined,
-              owner: Array.isArray(object.relatedLists) ? (object.relatedLists as unknown[]) : undefined,
-            },
-            initial,
-          ),
-        }),
-      },
-      { notListed: texts.notListed, pendingDraft: texts.pendingDraft, notWritable: texts.pairNotWritable },
-      { ...doors, listPackages: async () => manifests },
-    );
-    return;
-  }
-  const stored = storedObjectOf(await doors.client.layered('object', objectName, { packageId: target.packageId }));
-  const base = Array.isArray(stored.relatedLists) ? (stored.relatedLists as unknown[]) : undefined;
-  const entries = recordTabsEntries(draft, base, catalog, initial);
-  const { relatedLists: _previous, ...rest } = stored;
-  const body: Record<string, unknown> = { ...rest, name: objectName, ...(entries ? { relatedLists: entries } : {}) };
-  let draftVersion: string | undefined;
-  try {
-    draftVersion = draftReceiptVersion(
-      await doors.client.save('object', objectName, body, { mode: 'draft', packageId: target.packageId, ifNoneMatch: '*' }),
-    );
-  } catch (err) {
-    if (isDraftVersionConflict(err)) throw Object.assign(new Error(texts.pendingDraft), { cause: err });
-    throw err;
-  }
-  // objectstack#37440 — the publish is pinned to the draft this save wrote
-  // (its receipt's version): a draft another writer changed in between is
-  // refused, and nothing is published on their behalf.
-  const pin = draftVersion ? { draftVersion } : {};
-  try {
-    await doors.client.publish('object', objectName, { packageId: target.packageId, ...pin });
-  } catch (err) {
-    // The discard is pinned to the same draft: one that moved holds the
-    // other writer's change, is refused, and stays pending, said as such.
-    let moved = false;
-    try {
-      await doors.client.reset('object', objectName, {
-        state: 'draft',
-        packageId: target.packageId,
-        ...(draftVersion ? { ifMatch: draftVersion } : {}),
-      });
-    } catch (discardErr) {
-      moved = !!draftVersion && isDraftVersionConflict(discardErr);
-      if (!moved) console.error('[record-tabs] a refused publish left the object draft pending:', discardErr);
-    }
-    doors.refreshed();
-    if (moved) throw Object.assign(new Error(texts.pendingDraft), { cause: err });
-    throw err;
-  }
-  doors.refreshed();
+  const mode = resolveRecordTabsSaveTarget(packageId, await doors.listPackages())?.kind === 'pair' ? 'pair' : 'own';
+  await saveObjectChange(
+    { objectName, packageId, tabs: { objectName, packageId, mode, catalog, draft, ...(initial ? { initial } : {}) } },
+    {
+      notListed: texts.notListed,
+      pendingDraft: texts.pendingDraft,
+      pairNotWritable: texts.pairNotWritable,
+      // Only the tabs are written: no header button or highlight field is.
+      highlightsInstalled: texts.notWritable,
+      unknown: () => texts.notWritable,
+      notPlaced: () => texts.notWritable,
+    },
+    doors,
+  );
 }
 
 /** The console's doors, around `client` (`useMetadataClient()`). */

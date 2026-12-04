@@ -73,6 +73,8 @@ interface Row {
 const keyOf = (w: Record<string, unknown>) =>
     `${w.type}|${w.name}|${w.organization_id ?? '__env__'}|${w.state ?? 'active'}`;
 
+const TEST_PKG = 'test_pkg';
+
 /** The engine surface the repository write path touches (as #5364's harness). */
 function makeProtocol() {
     // ⚠️ Keyed BY TABLE. `find`/`findOne` below answer nothing, so this harness
@@ -108,7 +110,8 @@ function makeProtocol() {
             assertEngineDeleteDispatch(opts);
             return { deleted: 0 };
         },
-        registry: { registerItem: () => {}, registerObject: () => {} },
+        // [#38174] a create names an installed writable package (ADR-0070 D1).
+        registry: { registerItem: () => {}, registerObject: () => {}, getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined) },
     };
     const protocol: any = new ObjectStackProtocolImplementation(engine, () => new Map());
     return { protocol, rows };
@@ -224,7 +227,7 @@ describe('#8783 the 422 an author actually receives', () => {
         const { protocol, rows } = makeProtocol();
 
         const err = await rejection(
-            protocol.saveMetaItem({ type: 'object', name: 'contact', item: authoredObject('firstName') }),
+            protocol.saveMetaItem({ type: 'object', name: 'contact', packageId: TEST_PKG, item: authoredObject('firstName') }),
         );
 
         // The ADR-0112 envelope, both halves.
@@ -257,6 +260,7 @@ describe('#8783 the 422 an author actually receives', () => {
         const result = await protocol.saveMetaItem({
             type: 'object',
             name: 'contact',
+            packageId: TEST_PKG,
             item: authoredObject('first_name'),
         });
 

@@ -246,14 +246,15 @@ describe('[#28990] the permission-set save door — a grant on an object that do
 
     it('a draft save does not count an object draft that is gone by its publish: the per-item publish is refused', async () => {
         const { protocol, rows } = makeSession();
-        await protocol.saveMetaItem({ type: 'object', name: 'qa_widget', item: object('qa_widget'), mode: 'draft' });
-        await protocol.saveMetaItem({ type: 'permission', name: 'qa_probe', item: set('qa_probe', ['qa_widget']), mode: 'draft' });
+        // [#38174] a new item is saved into an installed writable package (ADR-0070 D1).
+        await protocol.saveMetaItem({ type: 'object', name: 'qa_widget', item: object('qa_widget'), mode: 'draft', packageId: PKG });
+        await protocol.saveMetaItem({ type: 'permission', name: 'qa_probe', item: set('qa_probe', ['qa_widget']), mode: 'draft', packageId: PKG });
 
         // The set alone goes live; its object stays a draft.
-        const err = await refusalOf(protocol.publishMetaItem({ type: 'permission', name: 'qa_probe' }));
+        const err = await refusalOf(protocol.publishMetaItem({ type: 'permission', name: 'qa_probe', packageId: PKG }));
 
         expectRefusal(err, 'qa_probe', ['qa_widget'], 'publish');
-        expect(stored(rows, 'permission', 'qa_probe')).toEqual(['draft|-|qa_widget']);
+        expect(stored(rows, 'permission', 'qa_probe')).toEqual([`draft|${PKG}|qa_widget`]);
     });
 });
 
@@ -325,16 +326,24 @@ describe('[#28990] controls — a grant on an object that exists is not refused'
         await protocol.saveMetaItem({ type: 'permission', name: 'qa_ok', item: set('qa_ok', grants), mode: 'draft', packageId: PKG });
         const res = await protocol.publishPackageDrafts({ packageId: PKG });
         expect(res.outcome, JSON.stringify(res.failed)).toBe('published');
-        expect((await protocol.saveMetaItem({ type: 'permission', name: 'qa_ok2', item: set('qa_ok2', grants) })).success).toBe(true);
+        // [#38174] a new item is saved into an installed writable package (ADR-0070 D1).
+        expect((await protocol.saveMetaItem({ type: 'permission', name: 'qa_ok2', item: set('qa_ok2', grants), packageId: PKG })).success).toBe(true);
         expect(stored(rows, 'permission', 'qa_ok')).toEqual([`active|${PKG}|${grants.join(',')}`]);
     });
 
     it('an object stored in this environment that the registry has not registered', async () => {
         const { protocol, rows } = makeSession();
-        await protocol.saveMetaItem({ type: 'object', name: 'qa_widget', item: object('qa_widget') });
-        await protocol.saveMetaItem({ type: 'permission', name: 'qa_ok', item: set('qa_ok', ['qa_widget']), mode: 'draft' });
-        expect((await protocol.publishMetaItem({ type: 'permission', name: 'qa_ok' })).success).toBe(true);
-        expect(stored(rows, 'permission', 'qa_ok')).toEqual(['active|-|qa_widget']);
+        // [#38174] A package-less create is refused (ADR-0070 D1): the object
+        // stored in this environment is seeded as the store writes it, and the
+        // set is saved into an installed writable package.
+        const objectRow = {
+            type: 'object', name: 'qa_widget', organization_id: null, package_id: null, state: 'active',
+            metadata: JSON.stringify(object('qa_widget')),
+        };
+        rows.set(keyOf(objectRow), { ...objectRow, id: 'planted_object_qa_widget' });
+        await protocol.saveMetaItem({ type: 'permission', name: 'qa_ok', item: set('qa_ok', ['qa_widget']), mode: 'draft', packageId: PKG });
+        expect((await protocol.publishMetaItem({ type: 'permission', name: 'qa_ok', packageId: PKG })).success).toBe(true);
+        expect(stored(rows, 'permission', 'qa_ok')).toEqual([`active|${PKG}|qa_widget`]);
     });
 
     it('an object drafted in the same package publishes with the set, even promoted after it', async () => {
@@ -372,13 +381,14 @@ describe('[#28990] controls — a grant on an object that exists is not refused'
     it('[#30255] a copy that inherits a grant on an object not registered here (the clone door): saved; a grant the copy adds is still refused', async () => {
         const { protocol, rows } = makeSession({ objects: ['qa_widget'] });
 
+        // [#38174] a new item is saved into an installed writable package (ADR-0070 D1).
         const result = await protocol.saveMetaItem({
             type: 'permission', name: 'qa_copy', item: set('qa_copy', ['qa_widget', 'qa_plugin_object']),
-            inheritedGrantObjects: ['qa_widget', 'qa_plugin_object'],
+            inheritedGrantObjects: ['qa_widget', 'qa_plugin_object'], packageId: PKG,
         });
 
         expect(result.success).toBe(true);
-        expect(stored(rows, 'permission', 'qa_copy')).toEqual(['active|-|qa_widget,qa_plugin_object']);
+        expect(stored(rows, 'permission', 'qa_copy')).toEqual([`active|${PKG}|qa_widget,qa_plugin_object`]);
         // …while an unknown object the copy does not inherit is this save's grant, and refused.
         const err = await refusalOf(protocol.saveMetaItem({
             type: 'permission', name: 'qa_copy2', item: set('qa_copy2', ['qa_plugin_object', 'qa_typo']),
@@ -390,8 +400,9 @@ describe('[#28990] controls — a grant on an object that exists is not refused'
 
     it('a registry that cannot look an object up refuses nothing', async () => {
         const { protocol, rows } = makeSession({ looksUpObjects: false });
-        expect((await protocol.saveMetaItem({ type: 'permission', name: 'qa_probe', item: set('qa_probe', ['qa_no_such_object']) })).success).toBe(true);
-        expect(stored(rows, 'permission', 'qa_probe')).toEqual(['active|-|qa_no_such_object']);
+        // [#38174] a new item is saved into an installed writable package (ADR-0070 D1).
+        expect((await protocol.saveMetaItem({ type: 'permission', name: 'qa_probe', item: set('qa_probe', ['qa_no_such_object']), packageId: PKG })).success).toBe(true);
+        expect(stored(rows, 'permission', 'qa_probe')).toEqual([`active|${PKG}|qa_no_such_object`]);
     });
 });
 
@@ -524,7 +535,10 @@ describe('[#32162] the held-grants read is the landing package\'s own set', () =
     });
 
     it('the doors hand the landing package: a save naming it, a draft publish into it, a restore bound to it', async () => {
-        const { protocol } = makeSession({ objects: ['qa_widget'] });
+        const { protocol, rows } = makeSession({ objects: ['qa_widget'] });
+        // [#38174] A package-less create is refused (ADR-0070 D1): the
+        // environment's set is seeded loose, and its package-less save runs in place.
+        plant(rows, set('qa_env', ['qa_widget']), 'active', null);
         const spy = vi.spyOn(protocol, 'unknownGrantObjectSaveRefusal');
         const landing = () => spy.mock.calls[spy.mock.calls.length - 1]?.[7];
         await protocol.saveMetaItem({ type: 'permission', name: 'qa_ok', item: set('qa_ok', ['qa_widget']), mode: 'draft', packageId: PKG });

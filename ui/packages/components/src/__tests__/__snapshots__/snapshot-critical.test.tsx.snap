@@ -536,15 +536,19 @@ exports[`Progress snapshots > renders progress at 0% 1`] = `
 <div
   aria-valuemax="100"
   aria-valuemin="0"
+  aria-valuenow="0"
+  aria-valuetext="0%"
   class="relative h-4 w-full overflow-hidden rounded-full bg-secondary"
   data-max="100"
-  data-state="indeterminate"
+  data-state="loading"
+  data-value="0"
   role="progressbar"
 >
   <div
     class="h-full w-full flex-1 bg-primary transition-all"
     data-max="100"
-    data-state="indeterminate"
+    data-state="loading"
+    data-value="0"
     style="transform: translateX(-100%);"
   />
 </div>
@@ -554,15 +558,19 @@ exports[`Progress snapshots > renders progress at 50% 1`] = `
 <div
   aria-valuemax="100"
   aria-valuemin="0"
+  aria-valuenow="50"
+  aria-valuetext="50%"
   class="relative h-4 w-full overflow-hidden rounded-full bg-secondary"
   data-max="100"
-  data-state="indeterminate"
+  data-state="loading"
+  data-value="50"
   role="progressbar"
 >
   <div
     class="h-full w-full flex-1 bg-primary transition-all"
     data-max="100"
-    data-state="indeterminate"
+    data-state="loading"
+    data-value="50"
     style="transform: translateX(-50%);"
   />
 </div>
@@ -572,15 +580,19 @@ exports[`Progress snapshots > renders progress at 100% 1`] = `
 <div
   aria-valuemax="100"
   aria-valuemin="0"
+  aria-valuenow="100"
+  aria-valuetext="100%"
   class="relative h-4 w-full overflow-hidden rounded-full bg-secondary"
   data-max="100"
-  data-state="indeterminate"
+  data-state="complete"
+  data-value="100"
   role="progressbar"
 >
   <div
     class="h-full w-full flex-1 bg-primary transition-all"
     data-max="100"
-    data-state="indeterminate"
+    data-state="complete"
+    data-value="100"
     style="transform: translateX(-0%);"
   />
 </div>

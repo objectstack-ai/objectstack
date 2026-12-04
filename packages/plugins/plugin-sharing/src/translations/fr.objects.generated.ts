@@ -362,10 +362,6 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "Règles d’attribution",
     description: "Envoie chaque nouvel enregistrement qui remplit une condition à une file d’attente ou à une personne.",
     fields: {
-      organization_id: {
-        label: "Organisation",
-        help: "L’organisation à laquelle appartient cette règle."
-      },
       name: {
         label: "Nom",
         help: "Identifie la règle. Lettres minuscules, chiffres et traits de soulignement uniquement, et pas le nom d’une règle fournie par une application installée."

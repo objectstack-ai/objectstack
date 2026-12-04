@@ -94,8 +94,14 @@ const storedNav = vi.hoisted(() => ({
   gate: null as Promise<void> | null,
   overlayVersion: undefined as string | undefined,
 }));
+/** objectstack#39459 — a draft of the app pending where the menu's save writes. */
+const appDraft = vi.hoisted(() => ({ pending: false, reads: [] as unknown[][] }));
 const client = vi.hoisted(() => ({
   list: async (type: string) => listed[type] ?? [],
+  getDraft: async (...args: unknown[]) => {
+    appDraft.reads.push(args);
+    return appDraft.pending ? { type: 'app', name: 'crm', item: { name: 'crm', navigation: [] } } : null;
+  },
   layered: async (type?: string) => {
     // objectstack#36504: no menu translation item is stored yet.
     if (type === 'translation') return { code: null, overlay: null, overlayScope: null, effective: null };
@@ -253,6 +259,8 @@ beforeEach(() => {
   server.appSave = null;
   server.appPublish = null;
   servedNav.current = null;
+  appDraft.pending = false;
+  appDraft.reads.length = 0;
   __resetDefaultLocale();
   vi.stubGlobal(
     'fetch',
@@ -271,25 +279,27 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function start() {
+async function start() {
   render(
     <MemoryRouter initialEntries={['/apps/crm']}>
       <Harness />
     </MemoryRouter>,
   );
   fireEvent.click(screen.getByText('enter'));
+  // objectstack#39459 — the menu is read-only until its selection check has answered.
+  await flush();
 }
 
 describe('the menu under the design mode (objectstack#36363)', () => {
-  it('each group and the top level end with 「Add menu item」; each entry has a 「⋮」 menu', () => {
-    start();
+  it('each group and the top level end with 「Add menu item」; each entry has a 「⋮」 menu', async () => {
+    await start();
     expect(order()).toEqual(['home', ['sales', ['leads', 'accounts']], ['insights', []]]);
     for (const at of ['sales', 'insights', 'top']) expect(screen.getByTestId(`design-menu-add-${at}`)).toHaveTextContent('Add menu item');
     expect(within(entry('leads')).getByRole('button', { name: 'Actions for Leads' })).toBeInTheDocument();
   });
 
   it('「⋮ → Move up」 is staged, and 「Save」 writes the app with the new menu and publishes it', async () => {
-    start();
+    await start();
     await act_on('accounts', 'Move up');
     expect(order()).toEqual(['home', ['sales', ['accounts', 'leads']], ['insights', []]]);
     expect(written).toEqual([]);
@@ -309,7 +319,7 @@ describe('the menu under the design mode (objectstack#36363)', () => {
   });
 
   it('「Move to group」 lists the other groups and moves the entry to the end of the one picked', async () => {
-    start();
+    await start();
     const trigger = within(entry('leads')).getByTestId('design-menu-actions');
     fireEvent.pointerDown(trigger, { button: 0, pointerType: 'mouse' });
     await flush();
@@ -325,7 +335,7 @@ describe('the menu under the design mode (objectstack#36363)', () => {
   });
 
   it('「Add menu item」 holds a dashed row there, and the picker offers only what exists and is not in the menu', async () => {
-    start();
+    await start();
     fireEvent.click(screen.getByTestId('design-menu-add-insights'));
     expect(order()).toEqual(['home', ['sales', ['leads', 'accounts']], ['insights', ['…']]]);
     const picker = await screen.findByTestId('design-menu-picker');
@@ -342,7 +352,7 @@ describe('the menu under the design mode (objectstack#36363)', () => {
   });
 
   it('the search runs over every kind; a record page is never offered', async () => {
-    start();
+    await start();
     fireEvent.click(screen.getByTestId('design-menu-add-top'));
     const picker = await screen.findByTestId('design-menu-picker');
     fireEvent.change(within(picker).getByTestId('design-menu-picker-search'), { target: { value: 'e' } });
@@ -355,7 +365,7 @@ describe('the menu under the design mode (objectstack#36363)', () => {
   });
 
   it('「Remove from menu」 takes the entry off, and the picker offers it again', async () => {
-    start();
+    await start();
     await act_on('leads', 'Remove from menu');
     expect(order()).toEqual(['home', ['sales', ['accounts']], ['insights', []]]);
     fireEvent.click(screen.getByTestId('design-menu-add-sales'));
@@ -366,7 +376,7 @@ describe('the menu under the design mode (objectstack#36363)', () => {
   });
 
   it('「Rename and icon」 renames the entry in the menu', async () => {
-    start();
+    await start();
     await act_on('leads', 'Rename and icon');
     const dialog = await screen.findByTestId('design-menu-rename');
     const name = within(dialog).getByLabelText('Name');
@@ -383,7 +393,7 @@ describe('the menu under the design mode (objectstack#36363)', () => {
     session.language = 'zh-CN';
     session.defaultLocale = 'zh-CN';
     session.sourceLocale = 'en';
-    start();
+    await start();
     await flush();
     await act_on('leads', 'Rename and icon');
     const dialog = await screen.findByTestId('design-menu-rename');
@@ -407,7 +417,7 @@ describe('the menu under the design mode (objectstack#36363)', () => {
 
   it('in the source language, an entry shown under a label other than its stored one is renamed in that language\'s translation', async () => {
     storedNav.current = NAVIGATION.map((e) => (e.id === 'home' ? { ...e, label: 'apps.crm.home' } : e));
-    start();
+    await start();
     await flush();
     await act_on('home', 'Rename and icon');
     const dialog = await screen.findByTestId('design-menu-rename');
@@ -424,7 +434,7 @@ describe('the menu under the design mode (objectstack#36363)', () => {
   });
 
   it('in the source language, over the stored label, the rename says nothing of a translation and writes the stored label', async () => {
-    start();
+    await start();
     await flush();
     await act_on('leads', 'Rename and icon');
     const dialog = await screen.findByTestId('design-menu-rename');
@@ -442,7 +452,7 @@ describe('the menu under the design mode (objectstack#36363)', () => {
     storedNav.current = NAVIGATION.map((e) =>
       e.id === 'sales' ? { ...e, children: (e.children ?? []).filter((c) => c.id !== 'accounts') } : e,
     );
-    start();
+    await start();
     await flush();
     const trigger = within(entry('accounts')).getByTestId('design-menu-actions');
     fireEvent.pointerDown(trigger, { button: 0, pointerType: 'mouse' });
@@ -458,7 +468,7 @@ describe('the menu under the design mode (objectstack#36363)', () => {
     storedNav.current = NAVIGATION.map((e) =>
       e.id === 'sales' ? { ...e, children: (e.children ?? []).filter((c) => c.id !== 'accounts') } : e,
     );
-    start();
+    await start();
     await flush();
     const trigger = within(entry('leads')).getByTestId('design-menu-actions');
     fireEvent.pointerDown(trigger, { button: 0, pointerType: 'mouse' });
@@ -475,7 +485,7 @@ describe('the menu under the design mode (objectstack#36363)', () => {
       e.id === 'sales' ? { ...e, children: (e.children ?? []).filter((c) => c.id !== 'accounts') } : e,
     );
     storedNav.failReads = 1; // the editor's read on entry; the save's read answers
-    start();
+    await start();
     await flush();
     await act_on('accounts', 'Move up');
     expect(order()).toEqual(['home', ['sales', ['accounts', 'leads']], ['insights', []]]);
@@ -493,7 +503,7 @@ describe('the menu under the design mode (objectstack#36363)', () => {
 
   it("「Add menu item」 at the end of a group that ends with another package's entries holds the row, and puts the pick, before them", async () => {
     storedNav.current = ACCOUNTS_CONTRIBUTED();
-    start();
+    await start();
     await flush();
     fireEvent.click(screen.getByTestId('design-menu-add-sales'));
     expect(order()).toEqual(['home', ['sales', ['leads', '…', 'accounts']], ['insights', []]]);
@@ -512,7 +522,7 @@ describe('the menu under the design mode (objectstack#36363)', () => {
 
   it("「Add an item after」 on another package's entry, and 「Move to group」 into its group, land before it", async () => {
     storedNav.current = ACCOUNTS_CONTRIBUTED();
-    start();
+    await start();
     await flush();
     await act_on('accounts', 'Add an item after');
     expect(order()).toEqual(['home', ['sales', ['leads', '…', 'accounts']], ['insights', []]]);
@@ -530,7 +540,7 @@ describe('the menu under the design mode (objectstack#36363)', () => {
 
   it("dropped on the end of a group that ends with another package's entries, an entry lands before them", async () => {
     storedNav.current = ACCOUNTS_CONTRIBUTED();
-    start();
+    await start();
     await flush();
     act(() => dragEnd.current!({ active: { id: 'home' }, over: { id: 'design-menu-end:sales' } }));
     expect(order()).toEqual([['sales', ['leads', 'home', 'accounts']], ['insights', []]]);
@@ -644,7 +654,7 @@ describe('the menu under the design mode (objectstack#36363)', () => {
 
   it('adding and moving stay open under zh-CN', async () => {
     session.language = 'zh-CN';
-    start();
+    await start();
     await flush();
     await act_on('accounts', 'Move up');
     expect(order()).toEqual(['home', ['sales', ['accounts', 'leads']], ['insights', []]]);
@@ -654,7 +664,7 @@ describe('the menu under the design mode (objectstack#36363)', () => {
 
   // N4 on review 7081253549: the drop's wiring, to another group.
   it('an entry dropped on another group\'s end moves there; dropped on an entry elsewhere, it takes that place', async () => {
-    start();
+    await start();
     act(() => dragEnd.current!({ active: { id: 'leads' }, over: { id: 'design-menu-end:insights' } }));
     expect(order()).toEqual(['home', ['sales', ['accounts']], ['insights', ['leads']]]);
     act(() => dragEnd.current!({ active: { id: 'accounts' }, over: { id: 'home' } }));
@@ -675,7 +685,7 @@ describe('the menu under the design mode (objectstack#36363)', () => {
   });
 
   it('「Cancel」 after three edits leaves the menu as it was, and writes nothing', async () => {
-    start();
+    await start();
     await act_on('accounts', 'Move up');
     await act_on('home', 'Remove from menu');
     await act_on('leads', 'Move down');
@@ -690,12 +700,12 @@ describe('the menu under the design mode (objectstack#36363)', () => {
   it('a moved entry not yet saved: switching app asks first; staying keeps the change, leaving goes on', async () => {
     const confirmSpy = vi.fn((_message?: string): boolean => false);
     vi.stubGlobal('confirm', confirmSpy);
-    start();
+    await start();
     await act_on('accounts', 'Move up');
     expect(order()).toEqual(['home', ['sales', ['accounts', 'leads']], ['insights', []]]);
 
     fireEvent.click(screen.getByText('switch to hr'));
-    expect(confirmSpy).toHaveBeenCalledWith('Leave Design layout? Your unsaved changes will be lost.');
+    expect(confirmSpy).toHaveBeenCalledWith('Leave Design mode? Your unsaved changes will be lost.');
     expect(switchedTo).toEqual([]);
     expect(screen.getByTestId('design-mode-bar')).toBeInTheDocument();
     expect(order()).toEqual(['home', ['sales', ['accounts', 'leads']], ['insights', []]]);
@@ -713,7 +723,7 @@ describe('the menu under the design mode (objectstack#36363)', () => {
       window.dispatchEvent(unload);
       return unload.defaultPrevented;
     };
-    start();
+    await start();
     expect(held()).toBe(false);
     await act_on('accounts', 'Move up');
     expect(held()).toBe(true);
@@ -723,10 +733,10 @@ describe('the menu under the design mode (objectstack#36363)', () => {
     expect(held()).toBe(false);
   });
 
-  it('with nothing changed, switching app asks nothing', () => {
+  it('with nothing changed, switching app asks nothing', async () => {
     const confirmSpy = vi.fn((_message?: string): boolean => false);
     vi.stubGlobal('confirm', confirmSpy);
-    start();
+    await start();
     fireEvent.click(screen.getByText('switch to hr'));
     expect(confirmSpy).not.toHaveBeenCalled();
     expect(switchedTo).toEqual(['hr']);
@@ -739,7 +749,7 @@ function Landing() {
   return <span data-testid="landing">{`${location.pathname} ${JSON.stringify(location.state)}`}</span>;
 }
 
-function startWithLanding() {
+async function startWithLanding() {
   render(
     <MemoryRouter initialEntries={['/apps/crm']}>
       <Harness />
@@ -747,6 +757,8 @@ function startWithLanding() {
     </MemoryRouter>,
   );
   fireEvent.click(screen.getByText('enter'));
+  // objectstack#39459 — the menu is read-only until its selection check has answered.
+  await flush();
 }
 
 /** 「Add menu item」 under Insights, then 「Dashboards」: the picker's dashboard list. */
@@ -762,7 +774,7 @@ describe('a new dashboard from 「Add menu item」 (objectstack#36364)', () => {
   it('「Dashboards」 lists 「New dashboard…」 first, above the dashboards not in the menu yet', async () => {
     listed.dashboard = [{ name: 'revenue', label: 'Revenue' }];
     try {
-      start();
+      await start();
       const picker = await openDashboards();
       const rows = within(within(picker).getByTestId('design-menu-picker-rows')).getAllByRole('button').map((b) => b.textContent);
       expect(rows).toEqual(['New dashboard…', 'Revenue']);
@@ -777,7 +789,7 @@ describe('a new dashboard from 「Add menu item」 (objectstack#36364)', () => {
   });
 
   it('「Cancel」 at the name writes nothing and leaves nothing in the menu', async () => {
-    start();
+    await start();
     const picker = await openDashboards();
     fireEvent.click(within(picker).getByTestId('design-menu-picker-new-dashboard'));
     const naming = await screen.findByTestId('design-menu-new-dashboard');
@@ -792,7 +804,7 @@ describe('a new dashboard from 「Add menu item」 (objectstack#36364)', () => {
 
   it('「Create」: the dashboard, then the menu with its entry in the held place and every other staged edit; the mode is left and the dashboard opens for editing', async () => {
     server.held.add('dashboard/payment_analysis'); // a dashboard of another app holds the plain name
-    startWithLanding();
+    await startWithLanding();
     await act_on('accounts', 'Move up'); // another staged edit, saved with it
     const picker = await openDashboards();
     fireEvent.click(within(picker).getByTestId('design-menu-picker-new-dashboard'));
@@ -822,7 +834,7 @@ describe('a new dashboard from 「Add menu item」 (objectstack#36364)', () => {
 
   it('a refused menu removes the new dashboard; the mode, the held place and the other staged edits stay', async () => {
     server.appSave = new Error('the app was refused');
-    startWithLanding();
+    await startWithLanding();
     await act_on('accounts', 'Move up');
     const picker = await openDashboards();
     fireEvent.click(within(picker).getByTestId('design-menu-picker-new-dashboard'));
@@ -868,7 +880,7 @@ describe('「Reports」 links existing reports only (objectstack#36692)', () => 
       { name: 'revenue_by_month', label: 'Revenue by month' },
     ];
     try {
-      start();
+      await start();
       const picker = await openReports();
       const rows = within(within(picker).getByTestId('design-menu-picker-rows')).getAllByRole('button').map((b) => b.textContent);
       // The report the menu already opens (Home → pipeline) is not offered again.
@@ -883,7 +895,7 @@ describe('「Reports」 links existing reports only (objectstack#36692)', () => 
   it('picking one links it in the held place, staged with the mode; nothing is written, nothing navigates', async () => {
     listed.report = [{ name: 'revenue_by_month', label: 'Revenue by month' }];
     try {
-      startWithLanding();
+      await startWithLanding();
       const picker = await openReports();
       fireEvent.click(within(picker).getByRole('button', { name: 'Revenue by month' }));
       await flush();
@@ -983,9 +995,9 @@ describe('the design-mode menu in the sidebar order (objectstack#36591)', () => 
       ...(Array.isArray(e.children) ? orderKeys(e.children) : []),
     ]);
 
-  it('an app whose entries carry `order` reads in the design mode as in the sidebar', () => {
+  it('an app whose entries carry `order` reads in the design mode as in the sidebar', async () => {
     servedNav.current = ORDERED();
-    start();
+    await start();
     expect(editorOrder()).toEqual(['Customers', 'Contacts', 'Opportunities', 'Reports', 'Follow-ups', 'Pipeline']);
     cleanup();
     expect(sidebarOrder(ORDERED())).toEqual(['Customers', 'Contacts', 'Opportunities', 'Reports', 'Follow-ups', 'Pipeline']);
@@ -993,7 +1005,7 @@ describe('the design-mode menu in the sidebar order (objectstack#36591)', () => 
 
   it('「Move up」 on Contacts, saved: the sidebar reads Contacts, Customers, …, and the design mode reads the same again', async () => {
     servedNav.current = ORDERED();
-    start();
+    await start();
     await act_on('contacts', 'Move up');
     const shown = editorOrder();
     expect(shown).toEqual(['Contacts', 'Customers', 'Opportunities', 'Reports', 'Follow-ups', 'Pipeline']);
@@ -1003,13 +1015,13 @@ describe('the design-mode menu in the sidebar order (objectstack#36591)', () => 
     // The saved app, served again, opens the design mode in that order.
     servedNav.current = saved;
     storedNav.current = saved;
-    start();
+    await start();
     expect(editorOrder()).toEqual(shown);
   });
 
   it('「Add an item after」 and 「Move to group」, saved: the sidebar puts both where the design mode showed them', async () => {
     servedNav.current = ORDERED();
-    start();
+    await start();
     await flush();
     await act_on('contacts', 'Add an item after');
     const picker = await screen.findByTestId('design-menu-picker');
@@ -1032,7 +1044,7 @@ describe('the design-mode menu in the sidebar order (objectstack#36591)', () => 
   });
 
   it('CONTROL: an app whose entries carry no `order` saves a move by array order, and gains no `order` key', async () => {
-    start();
+    await start();
     await act_on('accounts', 'Move up');
     const shown = editorOrder();
     expect(shown).toEqual(['Home', 'Sales', 'Accounts', 'Leads', 'Insights']);
@@ -1047,7 +1059,7 @@ describe('the design-mode menu in the sidebar order (objectstack#36591)', () => 
     // The sidebar reads an absent `order` as 0: Customers, Contacts, Opportunities.
     const MIXED = () => [object('opps', 'crm_opportunity', 'Opportunities', 1), object('customers', 'crm_customer', 'Customers'), object('contacts', 'crm_contact', 'Contacts')];
     servedNav.current = MIXED();
-    start();
+    await start();
     expect(editorOrder()).toEqual(['Customers', 'Contacts', 'Opportunities']);
     await act_on('opps', 'Move up');
     const shown = editorOrder();
@@ -1066,7 +1078,7 @@ describe('the design-mode menu save and drag, hardened (objectstack#36538)', () 
   /** A group another package puts into the menu, with its own entry. */
   const PARTNER = { id: 'partner', type: 'group', label: 'Partner', children: [{ id: 'partner_cases', type: 'object', objectName: 'crm_case', label: 'Cases' }] };
 
-  function startWhere() {
+  async function startWhere() {
     render(
       <MemoryRouter initialEntries={['/apps/crm']}>
         <Harness />
@@ -1074,6 +1086,8 @@ describe('the design-mode menu save and drag, hardened (objectstack#36538)', () 
       </MemoryRouter>,
     );
     fireEvent.click(screen.getByText('enter'));
+    // objectstack#39459 — the menu is read-only until its selection check has answered.
+    await flush();
   }
   const where = () => screen.getByTestId('where').textContent;
   /** A press on `el`, released, then the click it ends with. */
@@ -1100,7 +1114,7 @@ describe('the design-mode menu save and drag, hardened (objectstack#36538)', () 
   // Item 2 (review N8): the layered read answers a 404 as an empty view.
   it('a stored read answering 404: 「Save」 writes nothing and the bar says so; on entry no entry reads as another package\'s', async () => {
     storedNav.missing = true;
-    start();
+    await start();
     await flush();
     // CONTROL of the entry read: an empty stored menu would mark every entry another package's and shut 「Move up」.
     fireEvent.pointerDown(within(entry('accounts')).getByTestId('design-menu-actions'), { button: 0, pointerType: 'mouse' });
@@ -1121,7 +1135,7 @@ describe('the design-mode menu save and drag, hardened (objectstack#36538)', () 
   it("「Save」 pins the publish to the read's published row; a publish landed in between is refused, discarded and said", async () => {
     storedNav.overlayVersion = 'v7';
     server.appPublish = Object.assign(new Error('conflict'), { status: 409, code: 'METADATA_CONFLICT' });
-    start();
+    await start();
     await flush();
     await act_on('accounts', 'Move up');
     fireEvent.click(screen.getByTestId('design-mode-save'));
@@ -1137,7 +1151,7 @@ describe('the design-mode menu save and drag, hardened (objectstack#36538)', () 
   it("another package's group is not offered by 「Move to group」, has no 「Add menu item」, and takes no drop", async () => {
     servedNav.current = [...NAVIGATION, PARTNER];
     storedNav.current = NAVIGATION;
-    start();
+    await start();
     await flush();
     const offered = await groupsOffered('leads');
     expect(offered).toContain('Insights'); // CONTROL: an own group is offered
@@ -1156,7 +1170,7 @@ describe('the design-mode menu save and drag, hardened (objectstack#36538)', () 
   it("「Add an item before / after」 is off on an entry of another package's group, and open on one of an own group", async () => {
     servedNav.current = [...NAVIGATION, PARTNER];
     storedNav.current = NAVIGATION;
-    start();
+    await start();
     await flush();
     fireEvent.pointerDown(within(entry('partner_cases')).getByTestId('design-menu-actions'), { button: 0, pointerType: 'mouse' });
     await flush();
@@ -1175,7 +1189,7 @@ describe('the design-mode menu save and drag, hardened (objectstack#36538)', () 
     storedNav.current = ACCOUNTS_FOREIGN();
     let land!: () => void;
     storedNav.gate = new Promise<void>((resolve) => (land = resolve));
-    start();
+    await start();
     await flush();
     fireEvent.click(screen.getByTestId('design-menu-add-sales'));
     const picker = await screen.findByTestId('design-menu-picker');
@@ -1199,7 +1213,7 @@ describe('the design-mode menu save and drag, hardened (objectstack#36538)', () 
   it('a pointer drag cancelled by Escape with the button held: the late release opens nothing; a plain click then opens', async () => {
     const time = clock();
     try {
-      startWhere();
+      await startWhere();
       await flush();
       const leads = linkOf('leads');
       fireEvent.pointerDown(leads, { button: 0, pointerType: 'mouse' });
@@ -1219,7 +1233,7 @@ describe('the design-mode menu save and drag, hardened (objectstack#36538)', () 
 
   // N15: each clear of the drag flag has its own case.
   it('a new press clears a drag whose end was never reported: its click opens the page', async () => {
-    startWhere();
+    await startWhere();
     await flush();
     act(() => dragStart.current!({ active: { id: 'leads' } })); // started, no end, no pointer held
     press(linkOf('home'));
@@ -1229,7 +1243,7 @@ describe('the design-mode menu save and drag, hardened (objectstack#36538)', () 
   it('a window pointercancel clears a drag whose end was never reported: a later click opens the page', async () => {
     const time = clock();
     try {
-      startWhere();
+      await startWhere();
       await flush();
       act(() => dragStart.current!({ active: { id: 'leads' } }));
       fireEvent.pointerCancel(window);
@@ -1245,7 +1259,7 @@ describe('the design-mode menu save and drag, hardened (objectstack#36538)', () 
   it('a click during a held keyboard move opens nothing; once the move ends, a click opens', async () => {
     const time = clock();
     try {
-      startWhere();
+      await startWhere();
       await flush();
       act(() => dragStart.current!({ active: { id: 'leads' }, activatorEvent: new KeyboardEvent('keydown', { code: 'Space' }) }));
       press(linkOf('home'));
@@ -1261,7 +1275,7 @@ describe('the design-mode menu save and drag, hardened (objectstack#36538)', () 
 
   // N13: Space moves, Enter opens; the editor says so.
   it('Space on an entry starts a keyboard move; Enter does not, and is left to open the link; the editor says which', async () => {
-    start();
+    await start();
     await flush();
     const leads = linkOf('leads');
     leads.focus();
@@ -1292,7 +1306,7 @@ describe('the design-mode menu save and drag, hardened (objectstack#36538)', () 
       }) as unknown as Parameters<CollisionDetection>[0];
 
     it("the editor's rule: a pointer outside the menu is over nothing; inside it, and from the keyboard, the nearest entry", async () => {
-      start();
+      await start();
       await flush();
       vi.spyOn(screen.getByTestId('design-menu-area'), 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 200, 400));
       const rule = collisionRule.current!;
@@ -1303,7 +1317,7 @@ describe('the design-mode menu save and drag, hardened (objectstack#36538)', () 
     });
 
     it('a drop the rule answers nothing for moves nothing', async () => {
-      start();
+      await start();
       await flush();
       act(() => dragEnd.current!({ active: { id: 'home' }, over: null }));
       expect(order()).toEqual(['home', ['sales', ['leads', 'accounts']], ['insights', []]]);
@@ -1471,7 +1485,7 @@ describe("the arrival from a Studio dashboard list's New (objectstack#36907)", (
     );
     fireEvent.click(screen.getByText('arrive again'));
     await flush();
-    expect(toastError).toHaveBeenCalledWith('Save or cancel your dashboard or report changes before designing the layout.');
+    expect(toastError).toHaveBeenCalledWith('Save or cancel your dashboard or report changes before entering Design mode.');
     expect(screen.queryByTestId('design-mode-bar')).toBeNull();
     expect(screen.queryByTestId('design-menu-picker')).toBeNull();
     expect(here()).toEqual({ at: '/apps/crm', state: null });
@@ -1481,7 +1495,7 @@ describe("the arrival from a Studio dashboard list's New (objectstack#36907)", (
   it('the same refusal when the editor opens in the very commit the arrival lands in', async () => {
     arrive({ editorOpen: true });
     await flush();
-    expect(toastError).toHaveBeenCalledWith('Save or cancel your dashboard or report changes before designing the layout.');
+    expect(toastError).toHaveBeenCalledWith('Save or cancel your dashboard or report changes before entering Design mode.');
     expect(screen.queryByTestId('design-mode-bar')).toBeNull();
     expect(here()).toEqual({ at: '/apps/crm', state: null });
   });
@@ -1530,7 +1544,7 @@ describe("the arrival from a Studio dashboard list's New (objectstack#36907)", (
   });
 
   it('CONTROL — the menu door enters the mode with no picker open', async () => {
-    start();
+    await start();
     await flush();
     expect(screen.getByTestId('design-mode-bar')).toBeInTheDocument();
     expect(screen.queryByTestId('design-menu-picker')).toBeNull();
@@ -1549,7 +1563,7 @@ describe('the AI inquiry page entry in the picker and its 「⋮」 (objectstack
   }
 
   it('offers 「AI inquiry」 while the menu holds no `ai:chat` entry, and leaves it out once one is added', async () => {
-    start();
+    await start();
     await flush();
     fireEvent.click(screen.getByTestId('design-menu-add-top'));
     let picker = await screen.findByTestId('design-menu-picker');
@@ -1570,7 +1584,7 @@ describe('the AI inquiry page entry in the picker and its 「⋮」 (objectstack
 
   it('leaves 「AI inquiry」 out when the app already holds one, nested in a group', async () => {
     servedNav.current = NAVIGATION.map((e) => (e.id === 'sales' ? { ...e, children: [...(e.children ?? []), ASK] } : e));
-    start();
+    await start();
     await flush();
     fireEvent.click(screen.getByTestId('design-menu-add-top'));
     const picker = await screen.findByTestId('design-menu-picker');
@@ -1580,7 +1594,7 @@ describe('the AI inquiry page entry in the picker and its 「⋮」 (objectstack
 
   it("that entry's 「⋮」 shows 「Edit inquiry page」 and 「Set as home」; another entry's shows neither", async () => {
     servedNav.current = [...NAVIGATION, ASK];
-    start();
+    await start();
     await flush();
     expect(await itemsOf('ask')).toEqual(expect.arrayContaining(['Edit inquiry page', 'Set as home']));
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
@@ -1592,7 +1606,7 @@ describe('the AI inquiry page entry in the picker and its 「⋮」 (objectstack
 
   it('「Set as home」 moves the entry to the first place of the top level, and the save writes no `landing`', async () => {
     servedNav.current = NAVIGATION.map((e) => (e.id === 'sales' ? { ...e, children: [...(e.children ?? []), ASK] } : e));
-    start();
+    await start();
     await flush();
     expect(order()).toEqual(['home', ['sales', ['leads', 'accounts', 'ask']], ['insights', []]]);
     await act_on('ask', 'Set as home');
@@ -1603,5 +1617,37 @@ describe('the AI inquiry page entry in the picker and its 「⋮」 (objectstack
     const save = written.find(([verb, type]) => verb === 'save' && type === 'app')!;
     expect((save[3] as { navigation: Array<{ id: string }> }).navigation.map((e) => e.id)).toEqual(['ask', 'home', 'sales', 'insights']);
     expect(save[3]).not.toHaveProperty('landing');
+  });
+});
+
+describe('the menu refuses an app with a pending draft when it is selected (objectstack#39459)', () => {
+  it('draws the menu read-only with the reason: no 「Add menu item」, no 「⋮」, no drag, nothing staged', async () => {
+    appDraft.pending = true;
+    await start();
+    expect(await screen.findByTestId('design-menu-refused')).toHaveTextContent(
+      'This app has unpublished changes in App Studio. Publish or discard them there to change its menu here.',
+    );
+    // Read where the save would write: the app's own writable package.
+    expect(appDraft.reads).toContainEqual(['app', 'crm', { packageId: 'com.acme.crm' }]);
+    expect(order()).toEqual(['home', ['sales', ['leads', 'accounts']], ['insights', []]]);
+    expect(screen.queryByTestId('design-menu-add-top')).toBeNull();
+    expect(screen.queryByTestId('design-menu-add-sales')).toBeNull();
+    expect(screen.queryAllByTestId('design-menu-actions')).toHaveLength(0);
+    expect(screen.queryByTestId('design-menu-keyboard-hint')).toBeNull();
+
+    // A drag played anyway moves nothing and stages nothing.
+    act(() => dragEnd.current?.({ active: { id: 'accounts' }, over: { id: 'leads' } }));
+    await flush();
+    expect(order()).toEqual(['home', ['sales', ['leads', 'accounts']], ['insights', []]]);
+    expect(screen.getByTestId('design-mode-save')).toBeDisabled();
+    expect(written).toEqual([]);
+  });
+
+  it('control: with no draft pending, the editor offers its edits once the check has answered', async () => {
+    await start();
+    expect(await screen.findByTestId('design-menu-add-top')).toBeInTheDocument();
+    expect(screen.queryByTestId('design-menu-refused')).toBeNull();
+    expect(screen.getByTestId('design-menu-keyboard-hint')).toBeInTheDocument();
+    expect(within(entry('leads')).getByRole('button', { name: 'Actions for Leads' })).toBeInTheDocument();
   });
 });

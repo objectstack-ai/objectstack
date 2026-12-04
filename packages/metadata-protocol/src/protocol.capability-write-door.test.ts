@@ -82,6 +82,8 @@ interface Row {
     metadata: string;
 }
 
+const TEST_PKG = 'test_pkg';
+
 function makeStubEngine(
     registeredTypes: string[] = [],
     packageHeld: Array<{ catalogType: string; name: string; packageIds: string[] }> = [],
@@ -135,6 +137,8 @@ function makeStubEngine(
             // The registry's own package-held reading (`@objectstack/objectql`
             // `packageHeldSecurityCatalogNames`), which the save door asks.
             packageHeldSecurityCatalogNames: () => packageHeld,
+            // [#38174] a new item is saved into an installed writable package (ADR-0070 D1).
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
         },
     };
     return { engine, rows };
@@ -204,7 +208,7 @@ describe('#5961 / #35157 — capability: runtime-creatable, schema-judged, one n
         // The control for the case above, and the acceptance criterion of
         // #35157: an unmanaged copy writes its capabilities through this door.
         const { protocol, rows } = makeProtocol([], 'env_prod');
-        const result = await protocol.saveMetaItem({ type: 'capability', name: 'billing.refund', item: CAPABILITY });
+        const result = await protocol.saveMetaItem({ type: 'capability', name: 'billing.refund', packageId: TEST_PKG, item: CAPABILITY });
         expect(result.success).toBe(true);
         expect(rows.size).toBe(1);
     });
@@ -256,16 +260,16 @@ describe('#5961 / #35157 — capability: runtime-creatable, schema-judged, one n
         const { protocol, rows } = makeProtocol([], 'env_prod', [
             { catalogType: 'permission', name: 'billing.refund', packageIds: ['com.acme.billing'] },
         ]);
-        const result = await protocol.saveMetaItem({ type: 'capability', name: 'billing.refund', item: CAPABILITY });
+        const result = await protocol.saveMetaItem({ type: 'capability', name: 'billing.refund', packageId: TEST_PKG, item: CAPABILITY });
         expect(result.success).toBe(true);
         expect(rows.size).toBe(1);
     });
 
     it('re-saving the environment\'s own capability is untouched — the owner meets itself', async () => {
         const { protocol, rows } = makeProtocol([], 'env_prod');
-        await protocol.saveMetaItem({ type: 'capability', name: 'billing.refund', item: CAPABILITY });
+        await protocol.saveMetaItem({ type: 'capability', name: 'billing.refund', packageId: TEST_PKG, item: CAPABILITY });
         const again = await protocol.saveMetaItem({
-            type: 'capability', name: 'billing.refund', item: { ...CAPABILITY, label: 'Refund payments' },
+            type: 'capability', name: 'billing.refund', packageId: TEST_PKG, item: { ...CAPABILITY, label: 'Refund payments' },
         });
         expect(again.success).toBe(true);
         expect(rows.size).toBe(1);

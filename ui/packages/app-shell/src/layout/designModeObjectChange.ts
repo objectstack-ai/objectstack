@@ -1,0 +1,133 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * One object's change under the design mode (objectstack#39376): everything
+ * the mode changes about an object's pages, staged as ONE change under the
+ * object's item key ({@link objectChangeKey}, `object/NAME`, the spelling
+ * `designModeItemKey` gives every whole item) and written by one 「Save」 as
+ * one write of the object (`designModeObjectSave.ts`):
+ *
+ * - `pins`: the header buttons of its list page and record page
+ *   (`actionLayout`, objectstack#36366);
+ * - `tabs`: its record page's tabs (`relatedLists`, objectstack#36499);
+ * - `fieldGroups`: its field groups, laid out on the record page
+ *   (`fieldGroups`);
+ * - `highlights`: its highlight fields (`highlightFields`, ADR-0085).
+ *
+ * Each surface edits its own part and leaves the others as staged
+ * ({@link withObjectChangePart}); a part edited back to where it opened is
+ * taken off, and the change goes when its last part does. So a 「Save」 after
+ * pins, a tab and a field group were changed on one object publishes the
+ * object once, never once per surface.
+ *
+ * This module is the light half every surface reads (the page header
+ * included): the key, the parts and their names. The write is
+ * `designModeObjectSave.ts`.
+ *
+ * @module
+ */
+
+import type { useObjectTranslation } from '@object-ui/i18n';
+import { designModeItemKey } from './designMode.js';
+import type { ObjectPins } from './designModeHeaderPinsModel.js';
+import type { RecordTabsChange } from '../views/RecordTabsConfig.js';
+import type { RecordTabsDraft } from '../views/recordTabsConfigModel.js';
+
+/** The type an object's change is staged under (`designModeItemKey`). */
+const OBJECT_ITEM_TYPE = 'object';
+const OBJECT_KEY_PREFIX = designModeItemKey(OBJECT_ITEM_TYPE, '');
+
+/** The design mode's key for everything staged about the object `objectName`. */
+export function objectChangeKey(objectName: string): string {
+  return designModeItemKey(OBJECT_ITEM_TYPE, objectName);
+}
+
+/** The object a staged key names, when it is an object's change ({@link objectChangeKey}); else `null`. */
+export function objectChangeName(key: string): string | null {
+  return key.startsWith(OBJECT_KEY_PREFIX) && key.length > OBJECT_KEY_PREFIX.length
+    ? key.slice(OBJECT_KEY_PREFIX.length)
+    : null;
+}
+
+/** The header buttons, and the object as served when they were arranged (what a name is checked against). */
+export interface ObjectPinsPart {
+  readonly pins: ObjectPins;
+  readonly served: unknown;
+}
+
+/**
+ * The field groups as arranged (`fieldGroups[].fields` spelling, every group
+ * listing its members), and as the editor opened them: a group whose label
+ * did not change keeps the label its document stores.
+ */
+export interface ObjectFieldGroupsPart {
+  readonly fieldGroups: readonly Record<string, unknown>[];
+  readonly opened: readonly Record<string, unknown>[];
+}
+
+/** The highlight fields, in order; `null` takes the key off. */
+export interface ObjectHighlightsPart {
+  readonly highlightFields: readonly string[] | null;
+}
+
+/**
+ * The record page's tabs as the tabs editor stages them; `initial` is the
+ * draft it opened on (a tab it did not rename keeps its stored name), absent
+ * when the tabs are written with no editor behind them.
+ */
+export type ObjectTabsPart = Omit<RecordTabsChange, 'initial'> & { readonly initial?: RecordTabsDraft };
+
+/** What the mode holds for one object: the parts changed, and where the object is kept. */
+export interface ObjectChange {
+  readonly objectName: string;
+  /** The package the object is served from (`_packageId`). */
+  readonly packageId: string;
+  readonly pins?: ObjectPinsPart;
+  readonly tabs?: ObjectTabsPart;
+  readonly fieldGroups?: ObjectFieldGroupsPart;
+  readonly highlights?: ObjectHighlightsPart;
+}
+
+/** The parts of an {@link ObjectChange}, in the order a save composes them. */
+export const OBJECT_CHANGE_PARTS = ['pins', 'tabs', 'fieldGroups', 'highlights'] as const;
+export type ObjectChangePart = (typeof OBJECT_CHANGE_PARTS)[number];
+
+/** The parts `change` holds. */
+export function objectChangeParts(change: ObjectChange | null | undefined): ObjectChangePart[] {
+  return change ? OBJECT_CHANGE_PARTS.filter((part) => change[part] !== undefined) : [];
+}
+
+/**
+ * `held` with `part` set to `value` (taken off when `undefined`), every other
+ * part as held; `null` when no part is left, so the change is unstaged. A
+ * change is started for `object` when nothing is held yet.
+ */
+export function withObjectChangePart<P extends ObjectChangePart>(
+  held: ObjectChange | null | undefined,
+  object: { readonly objectName: string; readonly packageId: string },
+  part: P,
+  value: ObjectChange[P] | undefined,
+): ObjectChange | null {
+  const base: Record<string, unknown> = held ? { ...held } : { objectName: object.objectName, packageId: object.packageId };
+  if (value === undefined) delete base[part];
+  else base[part] = value;
+  const next = base as unknown as ObjectChange;
+  return objectChangeParts(next).length > 0 ? next : null;
+}
+
+/**
+ * What the save's result list calls an object's change: the one part it
+ * holds (its header buttons, its tabs, its field layout), else its layout as
+ * a whole.
+ */
+export function objectChangeLabel(change: ObjectChange, t: ReturnType<typeof useObjectTranslation>['t']): string {
+  const name = change.objectName;
+  const parts = objectChangeParts(change);
+  const only = parts.length === 1 ? parts[0] : null;
+  if (only === 'pins') return t('designMode.results.pins', { name, defaultValue: 'Header buttons: {{name}}' });
+  if (only === 'tabs') return t('designMode.results.tabs', { name, defaultValue: 'Tabs: {{name}}' });
+  if (parts.every((part) => part === 'fieldGroups' || part === 'highlights')) {
+    return t('designMode.results.fields', { name, defaultValue: 'Field layout: {{name}}' });
+  }
+  return t('designMode.results.object', { name, defaultValue: 'Layout: {{name}}' });
+}

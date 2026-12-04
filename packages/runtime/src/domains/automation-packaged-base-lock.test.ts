@@ -47,6 +47,8 @@ import { SchemaRegistry } from '@objectstack/objectql';
 
 import { HttpDispatcher } from '../http-dispatcher.js';
 import type { HttpProtocolContext } from '../http-dispatcher.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/metadata';
 
 /** A flow a code package ships — registered with a package id, as an artifact loader does. */
 const PACKAGED = 'pkg_alert_flow';
@@ -272,26 +274,28 @@ describe('a PACKAGED flow — the base is locked at both /automation definition 
         });
     });
 
-    it('POST / onto a packaged flow\'s name — a create that would overwrite — is refused as a locked base; a new name is created', async () => {
+    // [#38174] The create door `POST /` is RETIRED: no branch answers it, so
+    // neither a packaged name nor a new one is written through it (a new flow
+    // is created by `PUT /meta/flow/:name?package=`, ADR-0070 D1).
+    it('POST / — the retired create door — is not served: a packaged flow\'s name is not overwritten, and no new name is created', async () => {
         const h = boot();
         const before = h.held(PACKAGED);
 
         const overwrite = await h.dispatcher.handleAutomation(
             '', 'POST', definitionOf(PACKAGED, 'Overwritten via create'), AUTHOR(), undefined,
         );
-        expect(statusOf(overwrite.response)).toBe(403);
-        expect(errorOf(overwrite.response).code).toBe('NOT_OVERRIDABLE');
-        expectRegimeCPrescription(overwrite.response, 'save');
+        expect(overwrite.handled).toBe(false);
+        expect(overwrite.response).toBeUndefined();
         expect(h.registerFlow).not.toHaveBeenCalled();
         expect(h.held(PACKAGED)).toBe(before);
 
-        // Control: a name no code package ships is created exactly as before.
         h.standInStore();
         const created = await h.dispatcher.handleAutomation(
             '', 'POST', definitionOf('brand_new_flow', 'New'), AUTHOR(), undefined,
         );
-        expect(statusOf(created.response)).toBe(200);
-        expect(h.registerFlow).toHaveBeenCalledWith('brand_new_flow', expect.objectContaining({ label: 'New' }));
+        expect(created.handled).toBe(false);
+        expect(created.response).toBeUndefined();
+        expect(h.registerFlow).not.toHaveBeenCalled();
     });
 
     it('keys on the NAME the artifact loader registered — provenance stamps in the request body decide nothing', async () => {
