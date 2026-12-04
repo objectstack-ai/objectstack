@@ -42,7 +42,7 @@
  *           envelope — the harness discriminates the two doors.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { AutomationEngine, InMemorySuspendedRunStore } from '@objectstack/service-automation';
 // [#4550] The engine double below routes its write verbs through ObjectQL's OWN
 // dispatch predicates rather than a hand-mirrored copy.
@@ -312,6 +312,11 @@ describe('#15970 — a recall whose resume strands carries the discriminator', (
     const automation = boot();
     const req = await park(automation);
     const runId = req.flow_run_id as string;
+    // [#39032] A cancel now closes the request through the approval node's
+    // release, so the recall would meet a closed request. The population here
+    // is the run gone while that best-effort close did not land (it fails),
+    // the request still `pending` when the submitter recalls it.
+    vi.spyOn(service, 'closeForEndedRun').mockRejectedValue(new Error('approvals store unavailable'));
     expect(await automation.cancelRun(runId), 'the run is gone before the recall lands').toBe(true);
 
     const result = await service.recall(req.id, { actorId: 'submitter' }, SYSTEM_CTX);
