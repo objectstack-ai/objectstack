@@ -669,6 +669,8 @@ export function writeOutcomeJson(outcome: WriteOutcome) {
       path: w.application.path,
       file: w.file,
       line: w.line,
+      // A move to another place of the stack: where its destination was written.
+      ...(w.movedTo ? { movedTo: w.movedTo } : {}),
     })),
     manual: plan.manual.map((m) => ({
       conversionId: m.application.conversionId,
@@ -842,7 +844,8 @@ function printWriteOutcome(outcome: WriteOutcome, appliedCount: number): void {
     console.log('');
   } else {
     // The files holding the chain's edits; a file holding only the range is the range group's.
-    const chainFiles = plan.rewrites.filter((r) => plan.written.some((w) => w.file === r.file));
+    // A moved item's destination counts too: it is the half that keeps the content.
+    const chainFiles = plan.rewrites.filter((r) => plan.written.some((w) => w.file === r.file || w.movedTo?.file === r.file));
     // A partial write says so on its first line, and what it left and why (#38922).
     const left = plan.manual.length > 0 ? `; ${plan.manual.length} left because of ${leftBecause(plan)}, listed below` : '';
     console.log(chalk.bold(
@@ -852,6 +855,12 @@ function printWriteOutcome(outcome: WriteOutcome, appliedCount: number): void {
       console.log(`    ${chalk.white(r.file)}`);
       for (const w of plan.written.filter((x) => x.file === r.file)) {
         console.log(`      ${chalk.dim(`:${w.line}`)} ${w.application.path} ${chalk.dim(`(${w.application.conversionId})`)}`);
+      }
+      for (const w of plan.written.filter((x) => x.movedTo?.file === r.file)) {
+        console.log(
+          `      ${chalk.dim(`:${w.movedTo!.line}`)} ${w.application.to} ← ${w.application.path} `
+          + chalk.dim(`(${w.application.conversionId})`),
+        );
       }
     }
     console.log('');
