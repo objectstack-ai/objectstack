@@ -10,13 +10,20 @@
  *
  * `firstTypeMismatch(…, { dateOrdering: true })` answers it as
  * `category: 'date-ordering'`, one pin per spelling; off, the answer is the
- * `null` it always was, so no caller's verdict moves until the caller serves
- * the category. Each row is judged twice: by the check, and by the evaluator
- * over the row a read door serves (dates as their text) — so the check flags
- * exactly the orderings that fault, and nothing the evaluator answers.
+ * `null` it always was. Each row is judged twice: by the check, and by the
+ * evaluator over the row a read door serves (dates as their text) — so the
+ * check flags exactly the orderings that fault, and nothing the evaluator
+ * answers.
+ *
+ * `validateExpression` asks for the category in a flow condition (a flattened
+ * scope) and serves it under `date-number-ordering-run-fails` /
+ * `-run-may-fail`: an error at every flow condition, as date arithmetic is,
+ * so `os validate` reports it and the flow publish door refuses it. One pin
+ * per spelling at that door, below.
  */
 import { describe, expect, it } from 'vitest';
 import { celEngine, firstTypeMismatch, type FieldCelType } from './cel-engine';
+import { validateExpression, type ExprSchemaHint } from './validate';
 
 const TYPES: Readonly<Record<string, FieldCelType>> = {
   title: 'string',
@@ -108,5 +115,92 @@ describe('a comparison the evaluator answers stays clean', () => {
   ])('%s: `%s`', (_label, source) => {
     expect(evaluates(source)).toBe(true);
     expect(on(source)).toBeNull();
+  });
+});
+
+describe('a flow condition refuses a date ordered against a number, one pin per spelling', () => {
+  const FLOW: ExprSchemaHint = {
+    fields: ['title', 'due_date', 'due_at', 'amount'],
+    fieldTypes: { title: 'text', due_date: 'date', due_at: 'datetime', amount: 'number' },
+  };
+  /** The codes and params a flow condition is refused with, and the first sentence of each message. */
+  const refused = (source: string, hint: ExprSchemaHint = FLOW) => {
+    const r = validateExpression('predicate', source, hint);
+    expect(r.warnings).toEqual([]);
+    return r.errors.map((e) => ({ code: e.code, params: e.params, head: e.message.split('. ')[0] }));
+  };
+
+  const SPELLINGS: ReadonlyArray<readonly [string, string, string]> = [
+    ['bare name', 'due_date > 5', 'due_date'],
+    ['record member read', 'record.due_date > 5', 'record.due_date'],
+    ['record index read', "record['due_date'] > 5", 'record.due_date'],
+    ['macro variable over the field', '[due_date].exists(d, d > 5)', 'due_date'],
+  ];
+
+  it.each(SPELLINGS)('%s: `%s` is refused wherever the flow binds the field', (_label, source, reference) => {
+    expect(evaluates(source)).toBe(false);
+    const said = (arm: 'run-fails' | 'run-may-fail') => [{
+      code: `date-number-ordering-${arm}`,
+      params: { operands: 'google.protobuf.Timestamp > int', operator: '>', reference },
+      head: `date ordered against a number \`google.protobuf.Timestamp > int\` — \`>\` orders \`${reference}\`, a date ` +
+        'field, against a number',
+    }];
+    // A record-triggered flow (or a sweep) of the typed object proves the field.
+    expect(refused(source, { ...FLOW, faultOutcome: 'run-fails' })).toEqual(said('run-fails'));
+    // Any other flow: the run fails wherever the name holds the field's date.
+    expect(refused(source)).toEqual(said('run-may-fail'));
+  });
+
+  it('a date-time, the number on the left and a double', () => {
+    expect(refused('5 < due_at')).toMatchObject([{ code: 'date-number-ordering-run-may-fail', params: { operator: '<', reference: 'due_at' } }]);
+    expect(refused('due_at >= 2.5', { ...FLOW, faultOutcome: 'run-fails' })).toMatchObject([{
+      code: 'date-number-ordering-run-fails',
+      params: { operands: 'google.protobuf.Timestamp >= double', operator: '>=' },
+    }]);
+  });
+
+  it('a record read keeps the row\'s arm where bare names are unproven; a bare name takes -run-may-fail', () => {
+    const unproven = { ...FLOW, faultOutcome: 'run-fails' as const, bareNamesUnproven: true };
+    expect(refused('record.due_date > 5', unproven)).toMatchObject([{ code: 'date-number-ordering-run-fails' }]);
+    expect(refused('due_date > 5', unproven)).toMatchObject([{ code: 'date-number-ordering-run-may-fail' }]);
+  });
+
+  it('a bare name a flow variable holds is not the field: no verdict, while its record read keeps one', () => {
+    const shadowed = { ...FLOW, flowVariables: ['due_date'] };
+    expect(refused('due_date > 5', shadowed)).toEqual([]);
+    expect(refused('record.due_date > 5', shadowed)).toMatchObject([{ code: 'date-number-ordering-run-may-fail' }]);
+  });
+
+  it('a text mismatch graded a warning does not mask the ordering behind it', () => {
+    expect(refused('title > 5 && due_date > 5')).toMatchObject([{
+      code: 'date-number-ordering-run-may-fail',
+      params: { reference: 'due_date' },
+    }]);
+    // A text mismatch graded an error keeps its code and words.
+    expect(refused('title > 5 && due_date > 5', { ...FLOW, faultOutcome: 'run-fails' }))
+      .toMatchObject([{ code: 'type-mismatch-run-fails', params: { reference: 'title' } }]);
+  });
+
+  it.each([
+    ['against today()', 'due_date > today()'],
+    ['the prescribed span', 'daysBetween(due_date, today()) > 5'],
+    ['the prescribed shifted date', 'due_date < daysFromNow(5)'],
+    ['the changeset TO: a record read against a shifted date', 'record.due_date < daysFromNow(7)'],
+    ['the changeset TO: a macro variable span', '[due_date].exists(d, daysBetween(d, today()) > 5)'],
+    ['against a date text literal', "due_date > '2026-01-01'"],
+    ['a number field against a number', 'amount > 5'],
+  ])('a comparison the evaluator answers stays clean: %s, `%s`', (_label, source) => {
+    expect(evaluates(source)).toBe(true);
+    const r = validateExpression('predicate', source, { ...FLOW, faultOutcome: 'run-fails' });
+    expect([...r.errors, ...r.warnings]).toEqual([]);
+  });
+
+  it('a record-scoped site is not asked: its answer is the one it had', () => {
+    const r = validateExpression('predicate', 'record.due_date > 5', {
+      scope: 'record',
+      fieldTypes: { due_date: 'date' },
+      faultOutcome: 'fail-closed',
+    });
+    expect([...r.errors, ...r.warnings].map((e) => e.code)).toEqual([]);
   });
 });
