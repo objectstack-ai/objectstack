@@ -470,9 +470,10 @@ export function unbindAllRuleHooks(engine: MinimalEngine): number {
  * ({@link optionLabelCriteriaRefusal}, `defineRule`'s own sentence):
  * `VALIDATION_FAILED` under `criteria_json`. Judged on an insert, and on an
  * update only when the supplied criteria differs from the stored one, so a
- * rule saved with a label can still be switched off. System writes pass, as
- * with the object and recipient guards: `defineRule` judges its own
- * non-system callers, and its write runs under the system context.
+ * rule saved with a label can still be switched off. Like the match-all check
+ * above it, and unlike the object and recipient guards, it judges system
+ * writes too: what it refuses depends on the criteria alone, never on who
+ * writes it, and `defineRule` makes the same check for every caller.
  */
 export function bindRuleCriteriaGuard(
   engine: MinimalEngine & OptionLabelSchemaSource,
@@ -488,7 +489,6 @@ export function bindRuleCriteriaGuard(
     const supplied = Object.prototype.hasOwnProperty.call(data, 'criteria_json');
     if (!insert && !supplied) return;
     if (isMatchAllCriteria(data.criteria_json)) throw new SharingCriteriaValidationError();
-    if ((ctx?.session as any)?.isSystem) return;
     const previous = !insert && ctx?.previous && typeof ctx.previous === 'object'
       ? ctx.previous as Record<string, unknown>
       : undefined;

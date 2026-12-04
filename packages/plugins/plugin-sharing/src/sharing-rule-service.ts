@@ -851,6 +851,19 @@ export class SharingRuleService implements ISharingRuleService {
     // `active: false` on an over-sharing rule must survive redeploys.
     const seedMode = input.managedBy === 'package' || input.managedBy === 'platform';
 
+    // [#39434] A criteria literal on a choice field that is an option's
+    // LABEL, where the records hold the value, makes a rule that shares
+    // nothing (or, negated, everything). Judged for every caller, as the
+    // match-all check above is: the verdict depends on the criteria alone. The
+    // `/data` door's criteria guard gives the same sentence. An upsert that
+    // keeps the stored criteria is not re-judged, so a rule saved with a label
+    // can still be switched off.
+    const storedRule: any = Array.isArray(existing) ? existing[0] : undefined;
+    if (!storedRule || !sameCriteria(storedRule.criteria_json, criteriaJson)) {
+      const labelRefusal = optionLabelCriteriaRefusal(this.engine, input.object, criteriaJson);
+      if (labelRefusal) throw new Error(`VALIDATION_FAILED: ${labelRefusal}`);
+    }
+
     // [#30621] A rule on an object no sharing gate consults would save and then
     // share nothing: refuse it here, with the reconcile's own verdict. The
     // `sys_sharing_rule` hook guard makes the same check on the `/data` door;
@@ -888,15 +901,6 @@ export class SharingRuleService implements ISharingRuleService {
         const ruleOrgId = orgId ?? (stored?.organization_id || null);
         const unresolved = await this.sharing.userRecipientRefusal(String(input.recipientId), ruleOrgId, 'rule');
         if (unresolved) throw new Error(`VALIDATION_FAILED: ${unresolved}`);
-      }
-      // [#39434] A criteria literal on a choice field that is an option's
-      // LABEL, where the records hold the value, makes a rule that shares
-      // nothing (or, negated, everything). The `/data` door's criteria guard
-      // gives the same sentence. An upsert that keeps the stored criteria is
-      // not re-judged, so a rule saved with a label can still be switched off.
-      if (!stored || !sameCriteria(stored.criteria_json, criteriaJson)) {
-        const labelRefusal = optionLabelCriteriaRefusal(this.engine, input.object, criteriaJson);
-        if (labelRefusal) throw new Error(`VALIDATION_FAILED: ${labelRefusal}`);
       }
     }
 

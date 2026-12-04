@@ -316,6 +316,16 @@ describe('[#39434] POST /sharing/rules (defineRule) refuses identically', () => 
     expect((await storedCriteria()).map(([name]) => name).sort()).toEqual(['r_other', 'r_value']);
   });
 
+  it('the system context is judged at both doors, as the match-all check is: the verdict is the criteria\'s alone', async () => {
+    const { ql, rules, storedCriteria } = await boot();
+    const SYSTEM_A = { isSystem: true, tenantId: ORG_A, positions: [], permissions: [] } as unknown as ExecutionContext;
+    const viaData = await refusalOf(ql.insert('sys_sharing_rule', ruleRow('r_sys_data', { jinji_chengdu: '紧急' }), { context: SYSTEM_A } as never));
+    const viaService = await refusalOf(rules.defineRule(defineInput('r_sys_service', { jinji_chengdu: '紧急' }) as never, SYSTEM_A));
+    expect(viaData?.code).toBe('VALIDATION_FAILED');
+    expect(viaService?.message).toBe(`VALIDATION_FAILED: ${viaData!.message}`);
+    expect(await storedCriteria()).toEqual([]);
+  });
+
   it('an upsert that keeps a stored label criteria saves; one that changes it to a label is refused', async () => {
     const { rules, seedRule, storedCriteria } = await boot();
     await seedRule('r_kept', { jinji_chengdu: '紧急' });
