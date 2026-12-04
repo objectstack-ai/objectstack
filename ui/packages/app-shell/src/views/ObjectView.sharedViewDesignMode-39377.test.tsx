@@ -433,7 +433,7 @@ describe('objectstack#39372 — a shared view published by someone else since it
 
     const line = await screen.findByTestId(`design-mode-result-view/${SHARED_NAME}`);
     expect(line).toHaveAttribute('data-outcome', 'failed');
-    expect(line).toHaveTextContent('designMode.results.changedElsewhere');
+    expect(line).toHaveTextContent('Changed by someone else since you opened it');
     // Pinned to the row the selection read, beside the draft it wrote.
     expect(meta.client.publish).toHaveBeenCalledTimes(1);
     expect(meta.client.publish).toHaveBeenCalledWith('view', SHARED_NAME, { ifMatch: 'live-1', draftVersion: 'draft-1' });

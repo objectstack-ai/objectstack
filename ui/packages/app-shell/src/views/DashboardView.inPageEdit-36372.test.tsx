@@ -393,7 +393,9 @@ describe('DashboardView in-page edit (objectstack#36372)', () => {
     const [, , body, options] = client.value.save.mock.calls[0];
     expect(options).toEqual({ mode: 'draft', ifNoneMatch: '*', packageId: 'crm.custom' });
     expect(body).toMatchObject({ label: 'Renamed (36372)', overrides: { package: 'crm', basedOn: '1.4.0' } });
-    expect(client.value.publish).toHaveBeenCalledWith('dashboard', 'ops_board', { packageId: 'crm.custom' });
+    // objectstack#39372 — no pair was listed when the dashboard was opened, so nothing was published
+    // there: the publish lands only where that still holds.
+    expect(client.value.publish).toHaveBeenCalledWith('dashboard', 'ops_board', { packageId: 'crm.custom', ifNoneMatch: '*' });
   });
 
   it('an edit then the bar\'s Cancel on an installed app creates no customization package and writes nothing', async () => {
