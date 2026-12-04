@@ -258,7 +258,8 @@ describe('the request page draws the served snapshot to an approver whose read c
       served: { payload_labels: SERVED_LABELS, object_label: 'Repair Order' },
     });
     const card = await within(panel).findByTestId('submitted-record');
-    expect(fieldKeys(card)).toEqual(['name', 'device', 'fault', 'estimate']);
+    // In the layout of the object's default record page, a long-form field last.
+    expect(fieldKeys(card)).toEqual(['name', 'device', 'estimate', 'fault']);
     expect(labelOf(card, 'device')).toBe('Device');
     expect(labelOf(card, 'fault')).toBe('Fault');
     expect(valueOf(card, 'device')).toBe('Pump 3');

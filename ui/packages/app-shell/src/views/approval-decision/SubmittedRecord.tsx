@@ -63,12 +63,18 @@
  *
  * A field is drawn when the object declares it, it is not `hidden: true`, it
  * is not framework bookkeeping (`isSystemManagedField`), and at least one of
- * the two rows serves it to this reader. Both rows pass through
- * `withoutDeniedFields` with the reader's field permissions first, as every
- * surface that draws a whole row does (objectui#10594), and the service has
- * already redacted the snapshot per reader. So a field the reader may not read
- * is never drawn, from either row. A field whose value is empty is drawn with
- * the empty placeholder, so the reader sees that it was submitted empty.
+ * the two rows serves it to this reader. The service has already redacted the
+ * snapshot per reader by field, and the data API serves the current row the
+ * same way. Where the reader's permissions grant read of the object, both rows
+ * also pass through `withoutDeniedFields` with the reader's field
+ * permissions, as every surface that draws a whole row does (objectui#10594):
+ * those verdicts are the ones the service applied. Where they grant no read of
+ * the object, the read comes from the pending approval (see "Read through the
+ * approval" below), every client field verdict on the object fails closed
+ * only because the reader's permission sets do not name it, and the rows are
+ * drawn as served. So a field the service withholds is never drawn, from
+ * either row. A field whose value is empty is drawn with the empty
+ * placeholder, so the reader sees that it was submitted empty.
  *
  * Each value is drawn through the record page's own cell for its type. A
  * reference the service resolved is drawn by `payload_display`, the name the
@@ -86,6 +92,17 @@
  * read of the child object. Each is the plugin's `RelatedList` with no New,
  * Add, edit, delete or row action: the request page never edits the record.
  * They are drawn only once the record itself read.
+ *
+ * ## Read through the approval: the snapshot as served
+ *
+ * A pending approver routinely holds no read of the object they approve; the
+ * approval is what lets them read it (the snapshot, and the record itself
+ * while the step is pending). The reader's own permissions then answer no
+ * read of the object, and every field verdict on it fails closed. Those
+ * verdicts describe the data API's rule for the reader's permission sets, not
+ * the approval's door, so they narrow nothing here (objectstack#39709): the
+ * served definition draws the rows as the service served them, already
+ * redacted by field for this reader.
  *
  * ## A withheld definition: the snapshot as served
  *
@@ -106,14 +123,17 @@
  * definition that is absent while the reader may read the object draws
  * nothing, as before.
  *
- * ## The notice: the service served no field
+ * ## The notice: no served field is left to draw
  *
- * When the service served no field of the snapshot (framework bookkeeping
+ * When no field of the snapshot is left for the reader (framework bookkeeping
  * aside), the card says so in place of the fields: "You don't have access to
- * this object's fields; ask an administrator." It appears on that condition
- * alone ({@link SubmittedRecordModel.noFieldAccess}), with or without the
- * definition. A snapshot that holds only keys the object does not declare is
- * a served snapshot: the card draws nothing for it and claims no gap.
+ * this object's fields; ask an administrator." It appears when the service
+ * served no field, with or without the definition, and when the reader's
+ * field permissions withheld what it served so that nothing is left to draw
+ * ({@link SubmittedRecordModel.noFieldAccess}): a pane narrowed to nothing is
+ * never left blank. A snapshot that holds only keys the object does not
+ * declare, with nothing withheld, is a served snapshot: the card draws
+ * nothing for it and claims no gap.
  *
  * Module-internal: nothing re-exports it from the package entry.
  */
@@ -171,8 +191,8 @@ export interface SubmittedRecordModel {
   plan: SubmittedRecordPlan;
   current: CurrentRecordState;
   /**
-   * The service served no field of the snapshot (see "The notice" above): the
-   * card draws the notice in place of the fields.
+   * No served field of the snapshot is left for the reader (see "The notice"
+   * above): the card draws the notice in place of the fields.
    */
   noFieldAccess: boolean;
   /**
@@ -332,10 +352,13 @@ export function useSubmittedRecord(request: {
   const labels = request.payload_labels ?? undefined;
   const objectLabel = typeof request.object_label === 'string' && request.object_label !== '' ? request.object_label : undefined;
 
+  // The reader's permissions grant no read of the object: what they read of
+  // it comes from the approval (see "Read through the approval" above).
+  const readThroughApproval = target !== null && perms?.isLoaded === true && !perms.can(target, 'read');
   // The definition is withheld because the reader may not read the object,
   // not because it is still loading or names no object.
   const definitionWithheld = target !== null && hasSnapshot && objectDef === null && !definitionLoading
-    && perms?.isLoaded === true && !perms.can(target, 'read');
+    && readThroughApproval;
 
   return React.useMemo(() => {
     if (target === null || !hasSnapshot) return null;
@@ -343,13 +366,18 @@ export function useSubmittedRecord(request: {
       if (!definitionWithheld) return null;
       return servedModel(target, recordId, payload as Record<string, unknown>, labels, objectLabel, display, current);
     }
-    const snapshot = withoutDeniedFields(payload as Record<string, unknown>, perms, target);
-    const currentRow = current.status === 'readable' ? withoutDeniedFields(current.row, perms, target) : null;
+    const served = payload as Record<string, unknown>;
+    const asServed = <T,>(row: T): T => (readThroughApproval ? row : withoutDeniedFields(row, perms, target));
+    const snapshot = asServed(served);
+    const currentRow = current.status === 'readable' ? asServed(current.row) : null;
     const sections = resolveSections(objectDef, sectionLabel, t);
     const plan = planSubmittedRecord(sections, objectDef.fields, snapshot, currentRow);
-    const noFieldAccess = servedFieldKeys(payload as Record<string, unknown>).length === 0;
+    const left = servedFieldKeys(snapshot);
+    const withheld = left.length < servedFieldKeys(served).length;
+    const drawsNothing = plan.sections.length === 0 && plan.attachments.length === 0;
+    const noFieldAccess = left.length === 0 || (withheld && drawsNothing);
     return { objectName: target, recordId, objectDef, snapshot, display, plan, current, noFieldAccess, face: 'declared' };
-  }, [target, recordId, objectDef, definitionWithheld, hasSnapshot, payload, perms, current, sectionLabel, t, display, labels, objectLabel]);
+  }, [target, recordId, objectDef, definitionWithheld, readThroughApproval, hasSnapshot, payload, perms, current, sectionLabel, t, display, labels, objectLabel]);
 }
 
 /**
