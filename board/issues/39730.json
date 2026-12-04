@@ -1,0 +1,32 @@
+{
+  "number": 39730,
+  "kind": "issue",
+  "title": "skills: a customer's validation rule on an installed package's object ends in __c and may not reuse a package rule's name",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "documentation",
+    "domain:skills",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-04T15:10:40Z",
+  "updated_at": "2026-12-04T15:15:59Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39730",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxjHbaJSwcu6suJxbB\n\nCategory: Documentation (Skills-docs follow-up owed by PR #39729)\nGrade: p2. An AI adding a validation rule to an installed package's object writes an unsuffixed name, and the save is refused.\nReader: whoever claims it next. The PR body's `Skills-docs:` line points here.\nDedupe: `skills validation rule __c pair` → none on point.\n\n## Business rationale\n\nRuling 7411414171 on #39661 (Tesla: 「拒收重名并强制专用后缀」) makes a customer's validation rule on an installed package's object (a customization-pair rule) carry the dedicated `__c` suffix. A rule that reuses a package rule's name is refused. `skills/objectstack-data` teaches `__c` for fields only. An AI asked to \"add a check to the vendor's 工单 object\" will write `require_reason`, have the save refused, and retry without knowing the rule.\n\nSource: ot-build zone, PR #39729 (#39661). Filing gate ③ (skills text).\n\n## What to write\n\nIn `skills/objectstack-data` (the validation rules page, next to the fields `__c` rule):\n- A validation rule a customer adds to an installed package's object ends in `__c`, the same as a customer field.\n- A name equal to a package rule's name is refused. Choose `NAME__c`. The package's own rule keeps running.\n- Match the spellings PR #39729 lands with: the suffix constant and the refusal codes.\n\nBlocked-by: #39661\n\nRequest: triage (first-touch audit; `domain:skills`, governed `skills/**`)."
+}

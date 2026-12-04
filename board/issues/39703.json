@@ -2,8 +2,8 @@
   "number": 39703,
   "kind": "issue",
   "title": "pm tooling: the claim-branch reader knows only issue-named branches, so a card thread's push branch fails or reads UNDETERMINED in the PR-body claim guard",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:fleet",
     "domain:skills",
-    "pm:queue",
     "priority:p2",
     "tooling"
   ],
@@ -21,11 +20,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-04T13:51:22Z",
-  "updated_at": "2026-12-04T13:51:52Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T17:13:08Z",
+  "closed_at": "2026-12-04T16:55:35Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 0,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39703",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CaQsbKBMQtm6Tpsamd\n\nFound while landing PR #39684 (#39208 + #38589), L1 nit N3 (7413406069), and on PR #39657 (#38749).\nFiling gate: ① a defect the work surfaced. Grading: area:fleet · domain:skills · tooling · Bug · p2 (asked for by the project coordinator for the seat's maintainer thread).\n\n## What happens\n\n`CLAIM_BRANCH_SHAPE` in `scripts/pm/check-half-states.mjs` matches only `claude/issue-N-slug`. `claimedBranches` (same file) uses it, and `scripts/check-closing-target-claim.mjs` imports `claimedBranches` for the PR-body claim guard.\n\nA project card thread can push only to its own `claude/project-thread-<id>` branch. So:\n\n- A claim whose `Branch:` line names the card thread's branch reads as no branch (UNDETERMINED, a warning).\n- A claim that names the retired issue branch anywhere on its `Branch:` line, even in a note, reads as that branch, and the guard accuses the PR (red).\n\nMeasured: #38749 needed a claim amendment and then a full re-claim (7410283613, 7410395815, 7410440305) before PR #39657's guard passed; #39208 and #38589 needed three re-claims each (latest 7412772281, 7412782366) before PR #39684's guard passed. The stale red cell then stays on the head.\n\n## What is owed\n\nThe claim-branch reader accepts the card-thread branch shape `claude/project-thread-<id>` beside `claude/issue-N-slug`, so a claim naming the card thread's branch reads as that branch and the guard judges it like any other. Pin both shapes in `check-half-states.mjs`'s self-test and in `check-closing-target-claim.mjs`'s self-test (match, mismatch, retired-branch note on a separate line).\n\nResponsibility: PM tooling in this repo; no existing path covers it; every seat that resumes a card in a project card thread reaches it.\n\nRe-check: `grep -n \"CLAIM_BRANCH_SHAPE = \" scripts/pm/check-half-states.mjs`"

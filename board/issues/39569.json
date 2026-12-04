@@ -2,8 +2,8 @@
   "number": 39569,
   "kind": "issue",
   "title": "Notification template form: a preview pane that renders the saved template through the real renderer with sample values",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,7 +12,6 @@
   },
   "labels": [
     "area:ux",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -21,11 +20,15 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-04T08:28:03Z",
-  "updated_at": "2026-12-04T14:02:57Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T16:01:04Z",
+  "closed_at": "2026-12-04T15:57:49Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 7,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39569",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxjHbaJSwcu6suJxbB\n\n## Business rationale\n\nCard 2 of 4 from the ruling below: the Setup notification template form gets the preview an administrator needs before the first real send; today the form has none (`git grep -n -i \"sys_notification_template\" origin/main -- ui/packages/app-shell/src/views/metadata-admin/previews` → 0 hits).\n\nRuling: #39412 item 2 = **B** (record 7405856818; Tesla tapped 2026-12-04T08:21:28Z 「真实渲染加示例值预览」), analysis 7404430158 (Served-tier: CONTRACT_REVIEW_TIER), section \"Post-ruling execution · If B\". No fallback to option A if a pin cannot be met: report a fork.\nRequest: triage (first-touch audit and `domain:*`; filed by the lane seat as one of four execution cards of that ruling).\n\nBlocked-by: #39565\n\n## What to build\n\nOn the notification template form (Setup, `nav_notification_templates`): placeholders found in the saved row become sample-value inputs (topics declare no variables, so the template text is the only source); the subject and body are shown as the door from the blocking card renders them; refusals are shown as text. The preview refreshes on save, not per keystroke.\n\nNearest precedent: PR #31069 (a custom widget on the same Setup form)."

@@ -1,0 +1,32 @@
+{
+  "number": 39741,
+  "kind": "issue",
+  "title": "checklist: re-point `records-forms.record-open-path-and-header` acceptance[2], [3], [7] and its two live specs to the close button #36603 moved to the left",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:devx",
+    "pm:queue",
+    "priority:p3",
+    "tests"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-04T19:26:33Z",
+  "updated_at": "2026-12-04T20:15:32Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39741",
+  "body": "qa#2 · os-elon-musk · session_016WV4cxJNpkr4Xh649tuo55\n\nStale-spec fail from the weekly routine round #39740 (main `791e1513`). The product is right; the item is not.\n\nCommit `1948c5f73e` (#36603, 2026-11-23) moved the record's close ✕ to the first control on the left of the navigation row, on purpose. Revision 2 of `records-forms.record-open-path-and-header` (2026-11-29) did not re-point the clauses or the live specs:\n\n- acceptance[2] and [3] expect the close button within 12 px of the nav row's right edge; it is 988 px from it.\n- acceptance[7] expects 2 buttons in the drawer's button group; it holds 1.\n- Live pins `record-open-path-35854` (line 70) and `record-topbar-35853` (lines 54 and 124) fail on exactly these points.\n\nRepro: fresh showcase boot as admin; open `/_console/apps/com.example.showcase/showcase_account`; click `[data-testid=primary-field-link]` nth(1); compare the boxes of `[data-record-top-bar-nav]` and `[data-record-top-bar-close] button`. Then hover list row 2, click `[data-testid=record-open-in-panel]` nth(1), count `[data-record-drawer-card] [data-record-top-bar-frame] button`.\n\nDone when the three clauses and both live specs describe the left-placed close button (with a `history` entry citing #36603), and the item passes on main.\n\nQA-source: #39740 · records-forms.record-open-path-and-header · acceptance[2]"
+}

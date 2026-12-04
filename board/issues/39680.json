@@ -2,8 +2,8 @@
   "number": 39680,
   "kind": "issue",
   "title": "Related list: the record-count badge's accessible name is hard-coded English (\"3 records\") in every locale",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,20 +14,21 @@
     "area:ux",
     "bug",
     "domain:ui",
-    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [
-    "os-elon-musk"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-04T13:10:05Z",
-  "updated_at": "2026-12-04T13:42:14Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T15:17:42Z",
+  "closed_at": "2026-12-04T15:16:39Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39680",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## What happens\n\nOn a record page in a 简体中文 console, for example a HotCRM opportunity's 商机产品明细 list, the count badge beside the list title has `aria-label=\"3 records\"`. A screen reader therefore announces English in a Chinese console, while the visible text and the rest of the page are Chinese.\n\nSource: `ui/packages/plugin-detail/src/RelatedList.tsx:4761`:\n\n```tsx\naria-label={`${recordCount} records`}\n```\n\nThe translated strings already exist and the same file uses them elsewhere: `detail.relatedRecords` / `detail.relatedRecordOne` (zh-Hans 「{{count}} 条记录」, ja 「{{count}} 件のレコード」), reached through the `count === 1 ? … : …` helper around line 3981.\n\n## Expected\n\nThe badge's accessible name goes through the same `t('detail.relatedRecords' | 'detail.relatedRecordOne', { count })` helper, so it reads 「3 条记录」 in zh-CN.\n\nFound during the new-company walkthrough retest on `main` at `f7c60e5b86`."

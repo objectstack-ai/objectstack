@@ -2,8 +2,8 @@
   "number": 39579,
   "kind": "issue",
   "title": "spec: a datetime answer-field format, so a result dialog draws a timestamp in the workspace zone and language",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:data",
     "domain:spec",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-04T08:41:53Z",
-  "updated_at": "2026-12-04T13:55:48Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T15:01:21Z",
+  "closed_at": "2026-12-04T15:00:07Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 7,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39579",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxjHbaJSwcu6suJxbB\n\n## Business rationale\n\nThe \"key created\" dialogs show the key's expiry as a raw ISO string; an administrator must work out the local date themselves. Spec half of #39428 item 3b under the ruling below; the console half on #39428 waits on this card.\n\nRuling-ref: 7406195553 (#39428 item 3b = **A**, Tesla tapped 2026-12-04T08:33:48Z 「弹窗增加日期时间显示」), 6915677641 (#33187, same fork). Analysis 7404381004 (Served-tier: CONTRACT_REVIEW_TIER).\nMetadata-protocol: added · reviewed at the contract-review tier.\n\n## What to build\n\n- `datetime` in the answer-field format set; the renderer contract on `resultDialog` (draw in the workspace time zone and language).\n- A control pin that every existing row parses unchanged.\n- Regenerated artifacts and a minor changeset.\n- No fallback to options B or C: fork.\n\nRequest: triage (first-touch audit; `domain:spec` per the ruling)."

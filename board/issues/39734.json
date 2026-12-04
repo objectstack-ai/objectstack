@@ -1,0 +1,35 @@
+{
+  "number": 39734,
+  "kind": "pull_request",
+  "title": "fix(pm): claim-branch reader accepts the card-thread branch shape",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-mickey"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T15:44:57Z",
+  "updated_at": "2026-12-04T16:55:36Z",
+  "closed_at": "2026-12-04T16:55:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T16:55:33Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39734",
+  "body": "Fixes #39703\nrepo:objectstack@os-mickey · os-mickey · session_01ASNY8VYEJsv7qCYaPgM6nB\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户无感:车队内部的认领读取器现在认得卡线程自己的推送分支,合并前的认领守卫不再对这类拉取请求误报未定或误判红。\n- 替在项目卡线程里续做卡片的各席位解决反复重贴认领才能过守卫的问题。\n- 出错时最坏是守卫把一条卡线程分支的认领判为已认领,影响只在内部检查,可直接撤回此次改动。\n- 无\n\n## What changes\n\n- The claim-branch shape constant in the half-states module gains a second arm: beside the issue-branch shape (claude/issue-N-slug) it now matches the card-thread shape (claude/project-thread-ID). The id takes the same character class as the issue slug, so a suffixed thread branch is read whole rather than truncated to its base.\n- The line anchor of the `Branch:` reader is untouched; only the branch shape widens. A thread branch in prose or on a non-`Branch:` line is still not read.\n- The anchored card-number reader (`branchNameTarget`) stays issue-only on purpose: a thread branch names no card number, and the one reader that feeds claim branches into it (H37's fold roster) already skips a null answer.\n- Prose: the closing-target-claim header names the card-thread branch beside the issue branch as a claim branch, and the two \"never widen the reader for the latest spelling\" passages (closing-target-claim header, `claimGovernance` header) each gain one sentence: the card-thread arm is a second branch SHAPE the platform forces, not a spelling. The passages themselves stand.\n- Self-test rows in both scripts: match, mismatch, and a retired issue branch named in a note on a separate line. The yield-race rows that pinned the old reading (the winner's card-thread claim read as malformed / UNDETERMINED) now pin the new one (it governs; CLAIMED, no warning).\n\nRead first (by risk):\n1. `scripts/pm/check-half-states.mjs`: the `CLAIM_BRANCH_SHAPE` constant and its header note. Risk: every claim reader (H20 ref probe, H27, H37, H46, governance, the handover reconciler) now sees thread branches.\n2. `scripts/check-closing-target-claim.mjs`: the new rows at the end of the acceptance-pair battery, the rewritten card-thread row in the yield battery, and the header prose.\n\n## Tests\n\n<details><summary>Both self-tests at head 7b30853002</summary>\n\n- `node scripts/pm/check-half-states.mjs --self-test`: exit 0, \"5529 cases pass\".\n- `node scripts/check-closing-target-claim.mjs --self-test`: exit 0, \"125 cases pass\".\n- Consumer of the reader, unchanged: `node scripts/pm/check-handover.mjs --self-test`: exit 0, \"116 cases pass\".\n\n</details>\n\n<details><summary>Ablation (head 5af555e909): the new arm removed on disk, then restored</summary>\n\nConstant reverted to the issue-only shape: half-states self-test exit 1, 8 of 5529 failed (the 4 new reader rows, the H46 MATCH row, the 3 rewritten yield rows); closing-target-claim self-test exit 1, 4 of 125 failed (the no-warning row, MISMATCH, the retired-note row, the rewritten yield row).\nId class narrowed to the measured six-character base: half-states exit 1, 1 of 5529 failed (the suffixed-branch row, which read the truncated base thread).\nRestored with `git checkout`; both suites green again.\n\n</details>\n\n<details><summary>Derived gate families (dispatch-gates --commands, 69) at head 7b30853002</summary>\n\n68 run, exit 0 each; 1 NOT MEASURED: `pnpm check:i18n-coverage` refuses with its own prerequisite (exit 3, needs the CLI and example build closure); this diff touches scripts only, CI runs it. `--ran` reconciliation: 69 derived, 68 run, 1 NOT-MEASURED, 0 UNRUN. `check-platform-checklist --changed-from origin/main`: exit 0, 0 anchored files.\n\n</details>\n\n## Acceptance notes\n\n- Measured spelling: 320 live heads under claude/project-thread on 2026-12-04; 315 are a six-character lowercase-alphanumeric id, 5 carry a suffix (wip, evidence, pr2, a card number plus verify). The slug class covers all 320.\n- The second failure mode on the card (a retired issue branch on the same `Branch:` line accuses the PR) is cured by the widening itself: the guard's positive predicate asks whether the head is among the claimed branches, and the thread branch now is. A same-line note still adds the retired branch to the claimed set (the permissive direction); the reader keeps reading every branch on the line, because the plural `Branches:` line legitimately lists several. The card's pinned case, a note on a separate line, is not read at all.\n- Both script headers keep their prose that the branch reader is not to be widened for a new spelling; each now says in one sentence that the card-thread arm is a second branch shape the platform forces, not a spelling (the seat's reading of the 2026-08-11 ruling's scope is in claim amendment 7416449736; the maintainer may veto it). The closing-target-claim remedy text names the PR's own head, not a shape, so it needed no change.\n- No changeset: both paths are repo scripts, the root package is private, nothing ships.\n\n## Verification\n\nTwo minutes: `node scripts/check-closing-target-claim.mjs --self-test | grep 39703` prints two passing rows naming #39703 (MATCH clean; the yield winner CLAIMED with no warning).\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ASNY8VYEJsv7qCYaPgM6nB)_\n\n<!-- signed: repo:objectstack@os-mickey · os-mickey · session_01ASNY8VYEJsv7qCYaPgM6nB -->\n"
+}

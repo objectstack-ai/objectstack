@@ -1,0 +1,31 @@
+{
+  "number": 39744,
+  "kind": "issue",
+  "title": "QA weekly routine round (2026-12-04) close-out anchor: partial gaps and checklist-accuracy notes",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "priority:p3",
+    "tests",
+    "tracking"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T19:29:27Z",
+  "updated_at": "2026-12-04T19:29:27Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39744",
+  "body": "qa#2 · os-elon-musk · session_016WV4cxJNpkr4Xh649tuo55\n\nClose-out anchor of the weekly routine `owed:weekly` round #39740 (main `791e1513`, 17 PASS / 2 PARTIAL / 1 FAIL). Item edits per checklist-test §3, not product defects.\n\n## Partial gaps\n\n- `studio-authoring.view-authoring-live`: the form half writes a container with a `form` member, which spec 19 removed (ADR-0159 D7; refused 422). New/Edit dialogs lay out by the object's fields since #36425. Owed: re-point or retire the form half.\n- `ux-conventions.disabled-control-reason`: variants 1 (Studio Publish on a read-only package) and 4 (form submit) are not drawn on this subject, so not judged. Owed: re-point to a surface that draws them, or retire them. Related defect: #39742 (Studio read-only controls).\n\n## Item-text staleness\n\n- `access-security.sharing-rules-widen`: the position-variant explain now says `decidedBy: \"sharing\"`, not `\"depth\"`.\n- `dashboards.cube-query`: the `{query}` refusal comes from the generic unknown-key check with an upgrade-guide link, not the cited `retiredKey` hint; a minimal-preset showcase boot is refused, so the empty-slot arm cannot be staged.\n- Fixture steps that save without `?package=` (currency object, permission-set export grant, new view name) are refused `WRITABLE_PACKAGE_REQUIRED` on a DB that holds an authored package (ADR-0070); RUNNER's environment fact \"a fresh name no package ships still writes package-less (200)\" is out of date the same way.\n- controlled_by_parent fixture: its master_detail must be `required: true`.\n- seed-mode replay: the draft must be saved again before republishing (else `nothing_to_publish`).\n- Blank scaffold now ships article/company/contact, not note.\n- `records-forms.list-view-capabilities`: acceptance[10] header figures assume a 48 px shell bar not drawn here (124 px, same 44+40+40 stack); acceptance[9] row actions are the right-click menu, not a ⋮ column.\n- `dashboards.global-filters-rescope` D2: the inspector's field picker lists only the dataset's dimensions, so a date-range re-target is not possible on the stock datasets.\n- `studio-authoring.first-run-loop`: Active is on by default.\n- `platform-core.app-management-toggle`: the landing clause ignores that the last-used app wins (#35881/#36732).\n- `ux-conventions.disabled-control-reason`: a member is shown Reassign…, contrary to the variant text.\n- `ux-conventions.write-feedback`: link_only message text changed; update-mode import does toast; a member is offered row selection; variant 8 is a Save button, not autosave; Revoke is now \"Stop granting by default\".\n- `studio-authoring.draft-publish-lifecycle`: the chip reads \"Unpublished draft · N pending\".\n\nDone when each line is edited into its item (with a `history` entry) or closed with a reason here.\n\nQA-source: #39740 · studio-authoring.view-authoring-live · form half (removed by ADR-0159 D7)"
+}

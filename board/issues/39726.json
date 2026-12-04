@@ -1,0 +1,37 @@
+{
+  "number": 39726,
+  "kind": "pull_request",
+  "title": "feat(example-starter): ship all 11 platform locales, one translation file per locale",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T14:58:38Z",
+  "updated_at": "2026-12-04T15:48:37Z",
+  "closed_at": "2026-12-04T15:48:35Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T15:48:35Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39726",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoH5fmko2CactxXhCwMfoosn)_\n\nFixes #39322\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 从应用市场安装起步示例的组织，界面语言菜单里从原来的英文和简体中文两种，变成平台支持的全部 11 种语言，每种语言的对象、字段、视图、仪表盘名称都已翻译。\n- 落实 Bill 定下的规则：空白模板和起步示例都要带齐平台的 11 种语言；简体中文改用平台的标准写法。\n- 出错的后果只是某种语言下的文字翻得不地道，不影响数据；改回只需撤回本次合并。\n- 无。\n\n## What changes\n- `examples/app-starter/objectstack.config.ts`: `supportedLocales` lists all 11 `PLATFORM_LOCALE_TAGS`, written out literally (`en`, `zh-Hans`, `zh-Hant`, `es`, `ar`, `fr`, `pt-BR`, `ru`, `de`, `ja`, `ko`). Simplified Chinese is written as `zh-Hans`; `zh-CN` stays only a read alias (ruling F 6580034558 on #29349).\n- `src/translations/`: the single `starter.translation.ts` (en + zh-CN) becomes one file per locale plus `index.ts`, which assembles `StarterTranslationBundle` in table order (layout after `service-messaging/src/translations/`). The `zh-Hans` file carries the former `zh-CN` data unchanged (deep-equal checked against the old export before deletion); `en` is unchanged.\n- Nine new bundles are AI-written from the English source in this PR (the #17508 rule, #30512 precedent); `zh-Hant` is derived from `zh-Hans`. Each carries the same 99 leaves as `zh-Hans`.\n- README's translations line names the 11 locales; one changeset (patch, `@objectstack/example-starter`).\n- New pin `test/translations-locales-39322.test.ts`: the 11 tags written out equal `PLATFORM_LOCALE_TAGS` and `supportedLocales`; one `TAG.translation.ts` per locale and nothing else; `zh-CN` absent as a write tag; every translated locale has the same key set as `zh-Hans`.\n\nGoverning ruling: os-bill 2026-12-03 12:13Z (recorded on #38456).\n\n## Tests\n- `examples/app-starter`: `vitest run` 4 files, 25 tests passed; `tsc --noEmit` exit 0; `objectstack validate` exit 0.\n- Ablation: with `zh-CN` put back in `supportedLocales`, the new pin goes red (2 failed: locale list, never writes zh-CN), then restored.\n\n## Acceptance notes\n- Size: 2,092 changed lines (+1,862 / −230, 17 files, `dispatch-gates` count), above the card's ~1,000 estimate and under the 3,000 human-merge threshold. No generated files.\n- The translations are machine-written; a native reader may want to polish wording, which does not affect coverage or behaviour.\n\n## Verification\n<details><summary>os i18n check --strict (examples/app-starter)</summary>\n\n```\nen       100.0%  (95/95, missing 0)\nzh-Hans  100.0%  (95/95, missing 0)\nzh-Hant  100.0%  (95/95, missing 0)\nes       100.0%  (95/95, missing 0)\nar       100.0%  (95/95, missing 0)\nfr       100.0%  (95/95, missing 0)\npt-BR    100.0%  (95/95, missing 0)\nru       100.0%  (95/95, missing 0)\nde       100.0%  (95/95, missing 0)\nja       100.0%  (95/95, missing 0)\nko       100.0%  (95/95, missing 0)\nAll 95 translation keys covered across 11 locale(s)\n```\n</details>\n\n<details><summary>publish-starter-marketplace dry run</summary>\n\n`pnpm turbo run build --filter=@objectstack/example-starter` then `node scripts/ci/publish-starter-marketplace.mjs --dry-run`: exit 0, \"dry run: no HTTP request is made\", bundle `translations 1 · i18n {3 keys}`; the built `dist/objectstack.json` carries all 11 locale keys in its translation bundle and in `i18n.supportedLocales`.\n</details>\n\n<details><summary>Local derived gates at 51db5fa0 (dispatch-gates --commands, 55 families)</summary>\n\n- 53 of 55 exit 0 on the first pass.\n- `pnpm check:i18n-coverage`: exit 3 on the first pass (app-showcase could not load: dependency builds missing in this checkout, not this diff); after building the showcase closure, exit 0: `check-i18n-coverage: OK (15 config(s), 577 baselined untranslated string(s), none new)`.\n- `pnpm check:dual-build-cjs-loads`: exit 3, `Run pnpm build first` (needs every package built). NOT MEASURED locally: left to CI.\n- `dispatch-gates --ran`: 55 derived, 55 run, 0 unrun.\n</details>\n\nRead first: `src/translations/index.ts` (bundle assembly and order), `objectstack.config.ts` (locale list), `zh-Hans.translation.ts` (the migrated data).\nTwo-minute check: `cd examples/app-starter && npx objectstack i18n check --strict`, expect 11 locales at 100%.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibvqSPRf68vj73hQF3s\n"
+}

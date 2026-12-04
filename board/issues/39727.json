@@ -1,0 +1,36 @@
+{
+  "number": 39727,
+  "kind": "pull_request",
+  "title": "refactor(plugin-approvals): move the approval service's timing constants and run-liveness tables to their own modules",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xl",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T14:58:48Z",
+  "updated_at": "2026-12-04T15:54:08Z",
+  "closed_at": "2026-12-04T15:54:06Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T15:54:06Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39727",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao6b3sg9unxpwCQHMkkc6XxT)_\n\nPart of #38665 (PR 0a-2 of the series ordered by ruling 7310432861 and the step-1 map 7310940257: the second slice of the prelude ahead of the class. No class member moves. The rest of the prelude and the class modules follow in later PRs; the next slice is recorded on the card as a Resume-from hand-over.)\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户无感：审批的提醒间隔、超时升级、搁浅请求判定等行为都不变，只是把审批服务大文件里约 530 行常量和类型搬进同目录子文件夹里的两个新文件。\n- 为什么做：拆分审批服务大文件专题的第二步，接在已合并的第一步后面，让这个大文件逐步按职责拆开，减少审批相关的卡互相排队。\n- 出错会怎样：最坏是编译不过，CI 会直接拦下；运行行为不受影响，撤回本 PR 即还原。\n- 要你做的：无。\n\n## What changes\n\nMove-only, two leaf modules under `src/approval-service/`, neither importing from `approval-service.ts`:\n\n| Moved declaration | New file |\n|---|---|\n| `REMIND_COOLDOWN_MS`, `ESCALATION_JOB_NAME`, `ESCALATION_SCAN_INTERVAL_MS`, `SLA_ACTOR_ID`, `ESCALATION_ENABLED_FLIP_CUTOFF_MS` | `approval-service/sla-constants.ts` |\n| `RunLiveness`, `RUN_STATUS_LIVENESS`, `TERMINAL_RUN_STATUSES`, `RequestStrandability`, `REQUEST_STATUS_STRANDABILITY`, `STRANDABLE_REQUEST_STATUSES`, `STRANDED_CONTINUATION_KEY`, `CONTINUATIONS_A_STATUS_CAN_ISSUE`, `classifyStrandedRunState`, `refineFailedRunState`, `StrandedRunState`, `StrandedContinuationSignal`, `ApprovalContinuationResult`, `StrandedApprovalRequest` | `approval-service/run-liveness.ts` |\n\n`approval-service.ts` imports what it still uses and re-exports the 11 names it exported before (`export { … }` for the 7 values, `export type { … }` for the 4 types), so every importer is unchanged. The `[#16433]` comment on the `ExecutionStatus` import moved with the import to `run-liveness.ts`, the only place that now reads it.\n\nNet growth past a pure move (1,115 changed lines: +586 / −529):\n- `run-liveness.ts` +16 over its moved lines: a 7-line header comment, the 5 import lines (with the moved 2-line `[#16433]` comment) and `export` on the file-local declarations `approval-service.ts` imports.\n- `sla-constants.ts` +7: the header comment.\n- `approval-service.ts` +31: the two import blocks and the two re-export blocks, minus the `ExecutionStatus` specifier and the `ConsumedSuspensionVerdict` import it no longer needs.\n- `.changeset/38665-approval-service-run-liveness-module.md` +10, patch on `@objectstack/plugin-approvals`.\n\n`approval-service.ts`: 15,045 → 14,547 lines against current main (09a1d7b9).\n\n## Tests\n- `pnpm --filter @objectstack/plugin-approvals exec vitest run --maxWorkers=2` at e72994f9 (after merging main with #39662): 149 of 149 files, 2,443 of 2,443 tests pass. Before the merge, at cb5ff9a8: 149 / 2,397 pass.\n- `pnpm --filter @objectstack/plugin-approvals typecheck` exit 0 (`check:test-typecheck` OK).\n\n## Acceptance notes\n- Published output, built from base 3896b704 and from cb5ff9a8: `dist/index.d.ts` sorted line by line differs by one blank line; `dist/index.js` / `index.mjs` differ only in the bundler's per-file source comments and in the position of one unchanged function (`approvalNotice`), as the bundler now emits the two new modules first. No statement added, removed or changed.\n- Anchors: `docs/qa/platform-checklist/areas/approvals.json` cites `approval-service.ts#ESCALATION_SCAN_INTERVAL_MS`; the name is still exported from that file (re-export), and `node scripts/check-platform-checklist.mjs --changed-from origin/main` reads 20 anchors judged, 0 lost. The prose anchor is left as it is; the docs file is outside this claim's surface.\n- Merged main once after #39662 (same file, earlier claim) landed; clean merge, the delta against main is exactly the four files above.\n\n## Verification\n<details><summary>Local gates at e72994f9 (dispatch-gates --commands, 69 derived)</summary>\n\n`node scripts/pm/dispatch-gates.mjs --ran FILE --repo objectstack-ai/objectstack`: 69 derived, 69 run, 0 NOT-MEASURED, all exit 0 recorded per line. `npx eslint --no-inline-config` over `approval-service.ts` and `approval-service/*.ts`: exit 0. Dependency closure build, typecheck and package build: exit 0 under os-verify-lock.\n</details>\n\nTwo-minute check: `git diff --color-moved=dimmed-zebra origin/main...HEAD -- packages/plugins/plugin-approvals/src` shows the declarations as moved blocks; what is not dimmed is the imports, the re-exports and the two header comments.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01L9qibwUJvVPPjkmMrE42t7)_\n"
+}

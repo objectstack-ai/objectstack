@@ -13,18 +13,18 @@
   "labels": [
     "area:data",
     "domain:server",
-    "pm:blocked",
+    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": null,
   "created_at": "2026-12-04T01:23:01Z",
-  "updated_at": "2026-12-04T06:50:32Z",
+  "updated_at": "2026-12-04T16:19:17Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39467",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxiJF5PkqquFk98Bh7\n\n## Problem\nFollow-up from PR #39448 (Fixes #39339), L1-b record https://github.com/objectstack-ai/objectstack/pull/39448#issuecomment-7397640060, follow-up 2.\n\n#39448 lets ownership admit delete beside an authored delete policy (ruling C, #38517 comment 7288570890), but only for delete. Update on `private` / `public_read` objects has the same shape by code reading (not measured): an owner who did not create the row keeps the creator floor beside an authored update policy. The update `allow` from the sharing service also carries edit shares and the record queue, which neither ruling A (7063130499) nor ruling C covers, so emptying the floor for update would admit share and queue holders too.\n\n## Choice\n- A: extend ruling C to update for the owner term only (owner admits; shares and queue stay floored).\n- B: extend it to the whole update `allow` (owner, edit shares, queue).\n- C: keep update as is and document the asymmetry with delete.\n\nNeeds the maintainer's ruling; the four-axis analysis is owed on this card.\n\nArea: data\nFile surface: packages/plugins/plugin-security/src/security-plugin-rls-filter.ts"

@@ -1,0 +1,32 @@
+{
+  "number": 39738,
+  "kind": "issue",
+  "title": "Studio: validation-rule ownership comes from server-side provenance, and a held rule says it does not run",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:ui",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-04T17:13:57Z",
+  "updated_at": "2026-12-04T18:15:49Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39738",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxjHbaJSwcu6suJxbB\n\nCategory: Bug (follow-up of PR #39729, L1-a N5 and N6)\nGrade: p2. Studio can mark the wrong validation rule as the customer's or the vendor's, and the held rule's wording misleads.\nReader: whoever claims it next.\nDedupe: `validation rule provenance Studio` → none on point.\n\n## Business rationale\n\nAfter PR #39729 (#39661, ruling 7411414171), Studio shows which validation rules on an installed object belong to the customer and which to the vendor, and marks a customer copy that collides with a vendor name as held. That ownership judgement is a client-side comparison of rule sets, not a fact the server reports. When the comparison is wrong (an extend contributor, a renamed vendor rule, a stale cache), an admin sees a rule attributed to the wrong owner and may edit or delete the wrong thing. The held mark also says the name is \"taken\". What the admin needs to know is that the rule **does not run**.\n\nSource: L1-a ACCEPT 7418545479 on PR #39729, nits N5 and N6.\n\n## Expected\n\n- The server reports per-rule provenance (owning package, held or active) on the object's validation rules, and Studio reads it instead of recomputing ownership.\n- The held mark says the rule does not run and why, through an `@object-ui/i18n` key in every locale pack.\n\nBlocked-by: #39661 (PR #39729)\n\nRequest: triage (first-touch audit)."
+}

@@ -1,0 +1,37 @@
+{
+  "number": 39724,
+  "kind": "pull_request",
+  "title": "fix(marketplace): the install confirm names the sample-data language, the install note agrees with the clear, and a reinstall offers no accepted grant",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T14:45:56Z",
+  "updated_at": "2026-12-04T16:03:45Z",
+  "closed_at": "2026-12-04T16:03:43Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T16:03:43Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39724",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao4tpxkw1RPwPXnsQkyCYm1m)_\n\nFixes #39681\nrepo:objectstack@os-tesla · os-tesla · session_01L9qibzuc2GU96KTJbcqdg8\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\nThe widening: a new read-only route, `GET /api/v1/marketplace/install-local/seed-locale`, served to `manage_metadata` holders, and a new `objects` member on the install answer's `seeded`; nothing that was served before changes.\n\n## 维护者速读\n- 管理员在中文界面里从应用市场安装带示例数据的应用时，确认框会写明示例数据将用哪种语言载入；如果和界面语言不同，会提示并给出「语言与区域」的入口。安装结果、清除确认和示例数据数量三处的条数现在一致，重新安装不会再建议已经接受的权限。\n- 解决新公司首次安装应用时拿到英文示例数据却毫不知情的问题（应用市场首装体验）。\n- 出错时只影响安装确认框和安装结果的说明文字，不改变安装本身、示例数据语言的选择顺序和写入的数据，撤回即恢复原样。\n- 无\n\n## What changes\n\n**Server (`@objectstack/cloud-connection`)**\n- `GET /api/v1/marketplace/install-local/seed-locale?appDefaultLocale=` answers `{ locale, source }` from `resolveSeedLocaleForLoad`, the install's own resolver, for the caller and the caller's active organization. Same gate as the install (`manage_metadata`), closed query set, ledgered and pinned in both auth-gate pin suites. A read that throws is a 500 naming no language.\n- The install answer's `seeded` gains `objects`: per object, `inPackage`, `inserted`, `updated`, and the skipped rows split into `existing` / `withdrawn` / `noRowToUpdate`, derived from the loader's own per-dataset results (`landedIds`, `mode`). The new code lives in `marketplace-install-seed-report.ts`; the 8.8k-line plugin only calls it. `inserted` / `updated` / `skipped` keep their meaning.\n\n**Console (`@object-ui/app-shell`, `@object-ui/i18n`)**\n- Confirm: a \"Sample data language\" row when the datasets are locale-scoped, the mismatch notice when it is not the console's language, linking to Language & Region (`/apps/setup/system/settings/localization`, where `localization.locale` is set; the card said 公司信息, but the organization language lives on Language & Region).\n- Install note: sample records = the package's own objects' rows, so it agrees with the clear and `GET …/sample-data`. Rows written to objects the package does not define and updates that found no record are named. \"Already here, or deleted after an earlier load\" covers only `existing + withdrawn`. An older runtime without `objects` reads as before.\n- Reinstall: opens with `reinstallIntro`; suggested grants whose Everyone suggestion is `confirmed` are not offered again. #39683's customization line is untouched.\n- 12 new keys in all 11 marketplace namespace packs (zh-Hant regenerated).\n\nSeed-locale fallback order: unchanged. The zone settled the design question by precedent as option A (reading 7414358295 on the card); analysis at `/mnt/project-files/card-39681/seed-locale-fallback-analysis.md`.\n\n## Tests\n- `packages/cloud-connection`: `marketplace-install-seed-report.test.ts` (new, 7), `cloud-connection-auth-gate.pin.test.ts`, `marketplace-install-local-api-key-account-posture.pin.test.ts`: 24 passed. `tsc --noEmit` clean.\n- `ui`: `MarketplacePackagePage.installConfirm-39681.test.tsx` (new, 7), `sampleDataCounts-39681.test.ts` (new, 4), plus the existing install-preview, sample-data notice and installed-suggestions suites: 84 passed in total.\n- `check:i18n-keys`, `check:i18n-drift`, `check:i18n-dead-keys`: green.\n\n## Acceptance notes\n- **The 4 extra rows, read statically on hotcrm 3377e24**: `leadInteractionPointers` in `src/sales/data/activity.seed.ts` seeds `sys_activity` pointers for held lead calls/meetings younger than 14 days; there are exactly 4. `sys_activity` is a platform object, so the purge matcher and the count never see them.\n- **The 1 skipped row: NOT MEASURED.** Most likely candidate: `salesOrderQuoteLinks` (`mode: 'update'`, `sales-order-quote.seed.ts`) finding no order row on the install path, which would mean the Acme order has no Source Quote after a marketplace install. That would be an ordering defect in hotcrm or the loader, outside this card. After this PR the install note names the object, so a retest reads it directly.\n- Local `ui` app-shell typecheck NOT MEASURED: its `@object-ui/*` dependencies were not built in this container (all errors are TS2307 or callbacks typed through those unresolved modules, none on changed lines). Left to CI.\n\n## Verification\nTwo-minute check: on a fresh database with a 简体中文 console and no organization language, open HotCRM in 浏览应用市场 and press Install. The confirm shows 示例数据语言: 英语 and the amber notice with 打开「语言与区域」. After the install, the note says 482 sample records plus 4 other records (`sys_activity (4)`), and 清除示例数据 says up to 482.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibzuc2GU96KTJbcqdg8\n\n<!-- signed: repo:objectstack@os-tesla · os-tesla · session_01L9qibzuc2GU96KTJbcqdg8 -->\n"
+}

@@ -1,0 +1,32 @@
+{
+  "number": 39731,
+  "kind": "issue",
+  "title": "upgrade: rename a customer's unsuffixed pair validation rule to NAME__c in stored .custom object_extension rows",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:server",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-04T15:11:47Z",
+  "updated_at": "2026-12-04T15:55:40Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39731",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxjHbaJSwcu6suJxbB\n\nCategory: Bug (execution of ruling 7411414171 term (3), as amended in reading 7415462403)\nGrade: p2. Customers who already wrote a validation rule with a package rule's name keep a rule that does nothing after upgrade, until someone renames it by hand.\nReader: whoever claims it after PR #39729. Source: fleet.\nDedupe: `rename validation rule __c object_extension` → none on point. Parent #39661.\n\n## Business rationale\n\nTesla ruled on #39661 (「拒收重名并强制专用后缀」, 7411414171): a customer's validation rule on an installed package's object must not reuse a package rule's name, and must end in `__c`. Term (3) says rules already written unsuffixed are renamed on upgrade. PR #39729 refuses new collisions and ships an upgrade notice. ADR-0087 cannot carry the rename itself: a semantic entry only gives notice, and a D2 conversion cannot tell a customer's `.custom` row from a vendor row. So a customer who already stored `require_reason` beside the vendor's `require_reason` keeps a held copy that is inert and reported, and their check silently stops applying until they rename it. Reading 7415462403 settles this as execution of term (3) by a different vehicle, not a change of the ruling.\n\n## Expected\n\nA package-aware stored pass (a migrate step) that renames `NAME` → `NAME__c` for validation rules in `.custom` `object_extension` rows only. Vendor rows and authored source are untouched. It is idempotent, reports each rename, and is pinned with a two-row case (customer row renamed, vendor row untouched).\n\nBlocked-by: #39661 (PR #39729)\n\nRequest: triage (first-touch audit)."
+}

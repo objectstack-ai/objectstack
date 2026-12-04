@@ -1,0 +1,37 @@
+{
+  "number": 39725,
+  "kind": "pull_request",
+  "title": "feat(plugin-sharing): Setup share rows name their object (Object column, object-ref face)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T14:46:54Z",
+  "updated_at": "2026-12-04T15:43:46Z",
+  "closed_at": "2026-12-04T15:43:44Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T15:43:44Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39725",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao4zDCm6gnxBbwFyWVh7jk1W)_\nPart of #39439 (PR 4 of the card: item 9a only, the Object column on the share rows. Item 9b, naming the rule, is split to its own Feature card; item 13 goes to the cloud route; neither is in this PR.)\n\nrepo:objectstack@os-tesla · os-tesla · session_01L9qibzbZZbDRcKrdCMMS2i\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：管理员在「系统设置 → 共享明细」的「全部」视图里，「记录」列后面多出一列「对象」，显示对象的图标和中文名（例如「联系人」），「按对象」视图也以这一列开头；其余视图不变。\n- 为什么做：新公司演练（后台打磨卡）发现共享明细的一行只写着人名，看不出是哪个对象的记录；这推翻了此前一次席位决定里「列表不显示对象列」的那条测试钉子，改成「显示就必须用对象名称的样式」，按席位决定的惯例落地，你有否决窗口。\n- 出错会怎样：最坏情况是这一列显示成对象的英文接口名而不是中文名，只影响显示，不改任何存储或权限，可直接撤回本改动。\n- 要你做什么：无（如不同意推翻那条钉子，在否决窗口内说一声即可）。\n\n## What changes\n\n**Item 9a, by a declared face (decision-thread reading 7413481800, claim amendment 6 = 7413531619; seat ruling 6282390889 on #24701 for the same object and question).**\n\n- `sys_record_share.object_name` declares `widget: 'object-ref'`, the key `sys_assignment_rule`, `sys_webhook` and `sys_notification` already carry on their object-name text fields. A display hint only: the column stays a required text column, the data API stays read-only (`get`, `list`), no form draws the picker as an editor.\n- `all_shares` (what Setup's `nav_record_shares` opens) shows `object_name` right after `record_id`; `by_object` shows it first, the shape `sys_sharing_rule.by_object` ships. The other four views, every `sort`, `nameField` and `highlightFields` are unchanged. No view groups on the column.\n- The two comments that explained the column's absence are rewritten to say why it is now shown and why grouping stays out.\n- No `ui/**`, spec, stored column or locale-key edit: the column label 对象 is already in `plugin-sharing`'s generated `zh-CN` object translations.\n\n**Reversed pin, under the veto window.** `sharing-pointer-pairs.test.ts` \"no list view shows a referenceVia sibling beside its id half\" (set by the #24611 seat call) went red by design and is rewritten to the rule it stood for: **a type half shown as a column declares the object-label face** (`widget: 'object-ref'`). A companion case pins the set it judges as non-empty (exactly `all_shares` and `by_object`), so the rule cannot pass on nothing. Kept as controls, untouched and green: no `sys_share_link` view shows its type half (now its own case); \"no list view groups on a type half\"; `sys-sharing-rule.by-object.test.ts` \"no list view groups on a field that stores an object API name\".\n\n## Live measurement (before the tests were written)\n\nShowcase on a fresh boot (`objectstack dev --fresh`), console from the current `ui/` source through its Vite dev server proxied to that backend, zh-CN, signed in as the seeded admin. Served metadata (`GET /api/v1/meta/object/sys_record_share`) carried `widget: 'object-ref'` on `object_name` and the new column lists.\n\n<details><summary>What the screens showed</summary>\n\n- Setup → 共享明细 → 全部: header row 记录 · 对象 · 接收方类型 · 接收方 · 访问级别 · 来源 · 创建时间. The one seeded row: Record cell `Nora West` with the contact icon (the target still resolves), Object cell the object icon and `联系人`; the stored value is `showcase_contact`, never drawn.\n- 按对象: 对象 first, `联系人`, then `Nora West`.\n- The record page's Details tab draws no separate Object row: the Record row is the pointer card headed `联系人` over `Nora West`, as before this change.\n\n</details>\n\n## Tests\n\n- New `src/objects/sys-record-share.object-column-39439.test.ts`: the widget and the column's stored shape; `all_shares` and `by_object` column orders; only those two views show it; CONTROL: sorts, `nameField`, `highlightFields` unchanged and no view groups.\n- `src/sharing-pointer-pairs.test.ts`: the rewritten rule, its non-empty companion, the `sys_share_link` control.\n\n<details><summary>Red before / green after, ablation, package runs</summary>\n\n```\nLeg A: BASE 64188fb414 object file, new tests            -> 5 failed | 18 passed (red, as intended)\n  x object_name declares the object-ref widget and stays a required text column\n  x all_shares shows object_name right after record_id\n  x by_object shows object_name first, as sys_sharing_rule.by_object does\n  x only those two views show the column\n  x the rule above judges a non-empty set: the share list views that show the Object column\nLeg B: new object file, BASE sharing-pointer-pairs.test.ts -> 1 failed | 15 passed\n  x no list view shows a referenceVia sibling beside its id half   (the reversed pin)\nRestore: git diff HEAD empty.\n\nAblation (scripts/ablation-replace.mjs, anchor \"widget: 'object-ref',\" x1 -> x0, restored blob == HEAD):\n  x object_name declares the object-ref widget and stays a required text column\n  x every type half a list view shows as a column declares the object-ref face\n  Tests 2 failed | 21 passed (23)\n\npnpm --filter @objectstack/plugin-sharing typecheck                                        exit 0\npnpm --filter @objectstack/plugin-sharing exec vitest run --maxWorkers=2\n  Test Files 86 passed (86) · Tests 1842 passed | 11 skipped (1853)                          head 85fdc6d475\n```\n\n</details>\n\n## Acceptance notes\n\n- The record page's activity feed names a share row by its stored recipient id (创建了 记录共享 \"TZeOq…\"), not by the face the H1 and the Recipient cell use. Not touched here; reported to the seat.\n\n## Verification\n\nRead first: `sys-record-share.object.ts` (the widget and the two column lists; the only behaviour hunk), then `sharing-pointer-pairs.test.ts` (the reversed pin).\n\nTwo-minute check: boot showcase, open Setup → 共享明细 → 全部; the second column 对象 shows the object's icon and name (联系人), not `showcase_contact`.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01L9qibzbZZbDRcKrdCMMS2i)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibzbZZbDRcKrdCMMS2i\n\n<!-- signed: repo:objectstack@os-tesla · os-tesla · session_01L9qibzbZZbDRcKrdCMMS2i -->\n"
+}

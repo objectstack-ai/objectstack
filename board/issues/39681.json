@@ -2,8 +2,8 @@
   "number": 39681,
   "kind": "issue",
   "title": "Marketplace install: a 简体中文 console on an organization with no language gets English sample data, the confirm never names the language, and the three sample counts disagree",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -15,18 +15,21 @@
     "bug",
     "domain:server",
     "domain:ui",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-04T13:10:23Z",
-  "updated_at": "2026-12-04T14:16:33Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T16:04:53Z",
+  "closed_at": "2026-12-04T16:03:45Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39681",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## Context\n\nThis is a retest of the new-company walkthrough on `main` at `f7c60e5b86`, which includes the #39469 / #39437 fixes. The run used a fresh database, `pnpm console:build`, and the dev admin with the console in 简体中文 (browser language). Organization basic info was not saved yet, which is what a new company looks like right after its first sign-in; since f927afa48a the dev seed writes no localization setting either. HotCRM 7.1.0 was then installed from 浏览应用市场.\n\n#39469 and #39437 are confirmed fixed:\n\n- the false 「会修改已有对象」 section is gone;\n- seed-file rows load, so `crm_contract` / `crm_quote` exist with their signed PDFs and the flagship order's links resolve;\n- a reinstall now reports 「487 条示例记录没有写入」 instead of a stale count.\n\nThe items below are what remains.\n\n## What happens\n\n1. **The sample data comes in the wrong language, and nothing says so.**\n   - The confirm's sample row reads 「示例记录：取决于安装时使用的语言」 and never names that language.\n   - The install loaded the English story (\"Acme Annual Renewal 2025 Order\", \"Globex …\"), while the admin reads the whole console in Chinese.\n   - The cause is the seed-locale fallback (#30281): organization `localization.locale`, then `sys_user.locale`, then the app default. Here the organization has no language and the admin has no stored locale (`get-session` user.locale = null), so the fallback lands on the app default, `en`. The console's own language, taken from the browser, is never consulted.\n   - The admin learns this only after the install, from the records themselves. To get Chinese samples, they would have to find 公司信息, set the language, clear the samples and reseed.\n2. **The three sample counts on one page disagree.**\n   - The install result says 「本次安装载入了 486 条示例记录 … 1 条示例记录没有写入：它们已经存在，或在之前载入后已被删除。」. The answer body is `seeded: { inserted: 486, updated: 0, skipped: 1, errors: 0, droppedRefs: 0 }`.\n   - The database was created empty for this run, so nothing could already exist or have been deleted earlier. The explanation offered for the skipped row cannot be true here, and the result names no row.\n   - 清除示例数据 then says 「最多删除 482 条示例记录」, and `GET …/install-local/app.objectstack.hotcrm/sample-data` answers `count: 482`.\n   - The `crm_*` objects hold 482 rows in total (summed per object through the data API).\n   - So the install claims 4 more \"sample records\" than exist as app records or can be cleared. Those 4 are probably non-record writes counted as records, such as stored seed files; not verified.\n3. **The reinstall confirm offers a grant that is already accepted.** After 「CRM 用户」 was granted to Everyone, 重新安装 still says 「安装后会建议将「crm_user」授予所有已登录用户（Everyone 岗位）。在你接受之前不会授予任何权限。」. It also opens with 「安装会向此运行时加入以下内容」, which describes a first install. The customization side of the reinstall wording is already tracked in #39472.\n\n## Expected\n\n- The confirm names the language the samples will load in. When it differs from the language the installing admin is reading, it says so and offers a way to choose: at least a link to set the organization language first, or a language choice in the confirm.\n- Possibly, as a design call: the installing user's current console language joins the seed-locale fallback before the app default.\n- `inserted` counts records of the package's objects only, or the result says what the other writes were. The result, the clear dialog and the sample-data count agree.\n- A skipped row on an empty database is named, or the \"already exist / deleted earlier\" explanation is shown only when it can be true.\n- A reinstall confirm does not re-offer a grant that is already accepted, and its wording describes a reinstall.\n\n## Where to look\n\n- `packages/runtime/src/seed-locale.ts` (`resolveSeedLocaleForLoad`) and `packages/cloud-connection/src/marketplace-install-local-plugin.ts` around the `seed locale` log line (~8212).\n- `ui/packages/app-shell/src/console/marketplace/sampleDataNotice.ts` (`sampleDataOutcome`), `installPreview.ts` (the 「取决于安装时使用的语言」 branch), and `MarketplacePackagePage.tsx` (the reinstall confirm)."

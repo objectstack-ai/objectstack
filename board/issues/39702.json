@@ -11,19 +11,21 @@
     "type": "Bot"
   },
   "labels": [
-    "area:build",
+    "area:package",
     "bug",
+    "domain:server",
+    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-04T13:47:28Z",
-  "updated_at": "2026-12-04T14:14:35Z",
+  "updated_at": "2026-12-04T14:21:40Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 1,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39702",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxjHbaJSwcu6suJxbB\n\n## Business rationale\n\nWhen an administrator disables an installed package, its contributions should leave the app. Per the os-dev finding on PR #39668, a disabled package's code `picklistExtensions` values are not withheld. The values it added to a shared option list stay selectable on the fields bound to that list after the package is switched off. Users can keep choosing values that belong to a disabled package, and records written with them are hard to clean up once the package is removed.\n\nSource: os-dev out-of-scope finding (b), escalated in L2 contract review 7413270616 on PR #39668. Not yet reproduced in a browser. Filing gate ③.\n\n## Expected\n\nA disabled package's `picklistExtensions` (code) and its stored `picklist_extension` rows are withheld from the served list the same way its other contributions are, with a pin covering enable → disable → enable. First confirm what the disable path withholds today for `object_extension`, the twin, and match it.\n\nBlocked-by: #39668 (PR)\n\nRequest: triage (first-touch audit)."

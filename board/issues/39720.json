@@ -1,0 +1,32 @@
+{
+  "number": 39720,
+  "kind": "issue",
+  "title": "skills: validation conditions compare a select field to its option value; a label is refused at publish",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "documentation",
+    "domain:skills",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-04T14:26:14Z",
+  "updated_at": "2026-12-04T15:14:55Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39720",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxjHbaJSwcu6suJxbB\n\nCategory: Documentation (Skills-docs follow-up owed by PR #39688)\nGrade: p2. An AI writing validation rules keeps comparing select fields to labels and has its publish refused, with nothing in the skill telling it why.\nReader: whoever claims it after the wind-down; the PR body's `Skills-docs:` line points here.\nDedupe: `validation-condition-option-label` → 0 open; `skills validation option label` → none on point.\n\n## Business rationale\n\nPR #39688 (#39441, settled by precedent 7413097187) makes publish refuse a validation-rule condition that compares a select field to an option label instead of its value (rule `validation-condition-option-label`). Before this, such a rule saved and then silently never fired. Customers believed a check was in force when it wasn't. The skill an AI builder reads, `skills/objectstack-data/rules/validation.md`, does not teach the value-not-label rule or the way out. An AI will write the label (the natural reading of \"status is 已关闭\"), get refused, and retry blindly. A rule already stored this way also blocks the object's next publish.\n\nSource: `Skills-docs: follow-up owed` on PR #39688. Filing gate ③ (skills text).\n\n## What to write\n\nIn `skills/objectstack-data/rules/validation.md`:\n- A select field's condition compares to the option **value**. Comparing to its label is refused at publish (`validation-condition-option-label`).\n- A stored rule that already compares to a label blocks the object's next publish. Fix it by writing the value, or switch the rule off with `active: false`.\n\nMatch the spellings PR #39688 lands with.\n\nBlocked-by: #39441\n\nRequest: triage (first-touch audit; `domain:skills`, governed `skills/**`)."
+}

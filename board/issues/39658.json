@@ -2,8 +2,8 @@
   "number": 39658,
   "kind": "issue",
   "title": "Units of measure: a unit record is titled by its label, so \"unit created\" and every lookup name it (JIN1 → 斤)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,20 +14,21 @@
     "area:ux",
     "bug",
     "domain:server",
-    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [
-    "os-elon-musk"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-04T11:39:00Z",
-  "updated_at": "2026-12-04T14:08:54Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T15:16:06Z",
+  "closed_at": "2026-12-04T15:15:05Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39658",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibzbZZbDRcKrdCMMS2i\n\nFiling category ① — a user-visible defect reproduced on the public UI · Source: fleet · carries item 12a of #39439; #39439 keeps every other item\n\nGrade: `area:ux · Bug · p3 (suggested; triage grades) · Setup admins creating custom units · evidence: reproduced (UI) + read (code)`\n\n## 维护者速读\n\n- **问题**：在设置里新建自定义计量单位「斤」（编码 `JIN1`），成功提示写的是「计量单位\"JIN1\"已创建」，显示的是编码，不是名称。\n- **原因**：平台的 `sys_unit` 对象把标题字段定成了编码（`sys-unit.object.ts:125-126`：`displayNameField: 'code'`、`nameField: 'code'`）。界面只是按声明的标题字段显示，界面本身没错。\n- **本卡做**：`sys_unit` 改为按 `label`（名称）作标题，和平台其他对象一致，例如 `sys_email_template`、`sys_personal_view` 都用 `nameField: 'label'`。\n- **不做**：比例显示 12 位小数（第 12b 项）。那是声明的精度，按裁决 A′ 5791809146（#19628）照声明显示，不改。\n\n## Business reason\n\nAn admin who creates a unit sees it named by a machine code in the toast and on every face that shows a record title (pickers, list titles, the record header). The label is \"The name shown beside a quantity in this unit\" (`sys-unit.object.ts:144-152`), and ADR-0079 (`:61`) defines a record's title as \"A record's human name\". Customers in China type 斤/公斤/箱 as names; seeing `JIN1` back reads as broken.\n\n## Evidence\n\n- Reproduced in the #39439 walkthrough (showcase dev server, zh-CN console): creating unit 斤 (`JIN1`, ratio 0.5) answers 「计量单位\"JIN1\"已创建」.\n- `packages/platform-objects/src/system/sys-unit.object.ts:125-126`: `displayNameField: 'code'`, `nameField: 'code'`.\n- The toast reads the declared name field: `ui/packages/i18n/src/recordSaveMessage.ts:48`, `:57` (`form.createdNamed`). The UI is correct; the producer decides.\n- Precedent for a label title on a platform object: `packages/platform-objects/src/audit/sys-email-template.object.ts:36` and `packages/platform-objects/src/identity/sys-personal-view.object.ts:58` (`nameField: 'label'`).\n- ADR-0158 U4 rules that a *quantity* names its unit by code; it does not rule the unit row's title. No lookup points at `sys_unit` today, and no recorded reason for `code` as the title was found (PR #35581 history; issue search below).\n\nSettled without a maintainer question: decision-thread reading 7410294142 on #39439 (item 12a → split to a platform card).\n\n## Scope\n\n- `sys_unit` only. Out of scope: `sys_standard_unit_setting` and `sys_exchange_rate`, whose title is the code a person recognises.\n- Done when: creating a unit answers with its label in the toast, and the record's title on its list/record page is the label; a pin test reads the declared `nameField`/`displayNameField`.\n\n## Who acts\n\nThe seat holding the card's area on objectstack (os-dev, one small PR in `packages/platform-objects`).\n\n## Dedupe\n\n`gh api search/issues` with `repo:objectstack-ai/objectstack is:issue`, open + closed: `sys_unit nameField` (2: #39439, #6015 seat post), `sys_unit title label` (11: #39439 and closed unit-of-measure cards #35488, #35970, #38939, #35339; none covers the title field)."

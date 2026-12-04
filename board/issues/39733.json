@@ -1,0 +1,33 @@
+{
+  "number": 39733,
+  "kind": "issue",
+  "title": "Platform admin help, wave 1: fix the Setup/Studio overviews and add three in-product Setup pages (go-live, who sees what, install & upgrade)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:docs",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-04T15:40:39Z",
+  "updated_at": "2026-12-04T16:26:51Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39733",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cyCTeavBDbQmtMEQeS\n\nFiling-gate: ③ maintainer-directed task · Source: maintainer — Elon (project thread, 2026-12-04): 「hotcrm 元数据项目有一些帮助文档，但是平台级别的帮助文档是不是应该补齐，综合分析并和我沟通。」→ tapped 「产品内手册为主,外网镜像」 → 「只写最有业务价值的第一波吧」「界面上一看就懂的不用写吧？」「我觉得一个新用户上手，常用的功能要写，不写客户搞不明白的要写」 → 「0+1+2+3」 (items 0–3 of the wave-1 list below).\nTriage line: area:docs · Task · p2 · reach: in-product docs served to every tenant admin today (setup_overview / studio_overview) · evidence: read\n\n## 速读（中文）\n\n平台给客户管理员的产品内帮助现在只有 Setup、Studio 各一页概览，且两页都有错。本卡做第一波：先修正这两页，再在 Setup 手册里新增三页管理员帮助（上线清单、谁能看到什么、安装与升级应用），中英双语（英文用 Fable 写，再用 Sonnet 按界面中文译名翻译）。只写界面看不出来的规则和后果，不写界面导览。约 4.5 人日。\n\n## Business reason\n\nA customer admin opening Setup today gets two short overview pages, one of which teaches the retired role model, and no in-product help for going live, access, or app upgrades. The full admin guide exists only on the English public site (`content/docs/permissions/administrator-guide.mdx`). Without these pages admins misconfigure access (\"can't see a record\" tickets), invite users before positions exist, and cannot tell whether an app upgrade keeps their customizations. The in-product docs are also what the AI assistant grounds on.\n\n## Scope (wave 1 = items 0–3 only)\n\nWriting rule (maintainer): do not document what the UI already makes obvious; document what a new admin needs to get started and the rules/consequences the UI does not show. Every claim must be traced to code before it is written; drop anything that cannot be.\n\n| # | Page | Must cover | Est. |\n|---|---|---|---|\n| 0 | Fix `packages/apps/setup/src/setup-overview.doc.ts` and `packages/apps/studio/src/studio-overview.doc.ts` (en + zh) | Setup: replace \"roles / role hierarchy\" (also in the file's JSDoc) with positions + business units (`content/docs/permissions/positions.mdx`). Studio: \"a draft is visible only to you until you publish\" is wrong — a designer Save publishes at once (`ui/packages/app-shell/src/views/runtime-metadata-persistence.ts` `saveAndPublishRuntimeMetadata`, `inPlacePublishPin.ts`); only AI-assistant drafts wait on the package Overview's Pending tab (matches `content/docs/build-without-code.mdx`). | 0.5d |\n| 1 | `setup_go_live` | Order of first-week setup and why it matters (company information → business units → positions → invitations → sign-in methods; nav in `packages/platform-objects/src/apps/setup-nav.contributions.ts`); a user is identity not access; deactivation revokes sign-in but keeps records; state of an invitation not yet accepted. Rewrite from `administrator-guide.mdx`, not a screen tour. | 1d |\n| 2 | `setup_access` | Access is additive (union of permission sets via positions); object permission vs record visibility (org-wide defaults, business-unit depth, sharing rules); \"can't see / can't edit a record\" troubleshooting incl. the access explain panel (`ui/packages/app-shell/src/views/metadata-admin/AccessExplainPanel.tsx`, `content/docs/permissions/explain.mdx`), record locked by an approval, field hidden by field security. | 1.5d |\n| 3 | `setup_install_upgrade` | Marketplace install and upgrade (`ui/packages/app-shell/src/console/marketplace/` — `UpdateAvailableBadge.tsx`, `SchemaUpgradeFindings.tsx`, `MarketplaceRowActions.tsx`); upgrade keeps customizations (install preview `keepsCustomizations`); what schema-upgrade findings mean for existing data; no user-facing version rollback (only uninstall and per-item history restore); uninstall leaves the records; catalog comes from the cloud and shows \"Marketplace is off\" when `OS_CLOUD_URL=off`. Tag edition differences (open / Cloud / EE) at the top. | 1.5d |\n\nAuthoring (maintainer, 2026-12-04: 「用 fable 写英文版，然后用 opus 翻译成其他语言。」 then 「是不是翻译的话 sonnet也可以」): the English text of every page is written by a Fable-tier model; `translations.zh` (and any other locale) is translated from that English by a Sonnet-tier model, given the product's own zh UI labels (`*.translation.ts` / nav translations) as the glossary so terms match the screens. Say in the PR body which model wrote and which translated.\n\nPlacement: `setup_*` docs register through `SETUP_MANUAL_BOOK` (`include: 'setup_*'`, audience `setup.access`) in `packages/apps/setup/src/index.ts` — no new book needed for this wave. en + `translations.zh` in the same item. Extend `manual-claims-docs.test.ts` as needed so each new page's claims are pinned.\n\nOut of scope (later waves, not filed): Studio/console/approvals/import pages, an all-members book, public-site mirror, AI ask-data (open edition has no in-product assistant — `ui/packages/app-shell/src/console/ai/AiUnavailable.tsx`).\n\n## Who acts\n\nThe objectstack lane that picks this card after triage; one PR, `packages/apps/setup` + `packages/apps/studio` only. Full analysis: project files `platform-help-docs/gap-analysis-2026-12-04.md`, `platform-help-docs/wave1-list-2026-12-04.md`.\n\nDedupe: `repo:objectstack-ai/objectstack is:issue setup_overview OR studio_overview OR \"Setup overview\"` → 83 hits, none open on these pages (closest closed: #36029 book audience, #39059 Setup path names)."
+}

@@ -12,6 +12,8 @@
   },
   "labels": [
     "area:data",
+    "domain:ui",
+    "enhancement",
     "pm:queue",
     "priority:p3"
   ],
@@ -19,11 +21,11 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-04T13:56:08Z",
-  "updated_at": "2026-12-04T14:14:41Z",
+  "updated_at": "2026-12-04T14:22:49Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 1,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39706",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibzbZZbDRcKrdCMMS2i\n\nFiling category ② — a fleet `Feature` (new public surface) · Source: fleet · carries item 9b of #39439; #39439 keeps item 9a (Object column, PR in flight)\n\nGrade: `area:data · Feature · p3 (suggested; triage grades) · Setup admins auditing who can see a record and why · evidence: read (code)`\n\n## 维护者速读\n\n- **问题**：设置 → 共享明细里，来自共享规则的那一行只写「规则」，看不出是哪条规则；「规则授予」视图显示的是规则的内部编号或机器名。\n- **原因**：共享行只存了规则的标识（`source_id`）：组织自建的规则存行 id，声明在包里的规则存规则名、没有记录行。现有的单元格显示方式里没有一种能把它显示成规则名称。\n- **本卡做**：给共享列表加一种「按规则名称显示」的单元格，两种规则都能显示名称；是一个新的公开显示键，所以单独立卡。\n- **要你做什么**：无需裁决；分诊定级后排队。若你不想新增这个显示键，在卡上说一句即可。\n\n## Business reason\n\nAn admin who asks \"why can this person see this record?\" opens 共享明细 and sees 来源 = 规则 with no rule named. Since #33683 a grant is keyed per rule, so two rules reaching one user on one record are two rows that differ only in `source_id`, and the admin cannot tell them apart or know which rule to edit. Without this, auditing sharing means reading raw ids against the rules list by hand.\n\n## Evidence (measured by the decision thread's reading 7413481800 on #39439, file `/mnt/project-files/card-39439/items9-13-reading.md` § Item 9b)\n\n- `source_id` holds two kinds of value: an organization's rule carries its `sys_sharing_rule` row id; a declared rule carries its **name** and has no row (`packages/plugins/plugin-sharing/src/sharing-rule-service.ts:217-223`, `:377-381`; `declared-sharing-rules.ts:5-12`).\n- `rule_grants` already shows `source_id` raw (`sys-record-share.object.ts:136`), so that view draws a row id or a machine name today.\n- The published cell set has three keys, none for a rule (`ui/packages/fields/src/index.tsx:3605-3608`).\n\n## Scope and needed general block\n\n- Needed general block: a read face for a text id whose kind is a sibling column's value (here: a sharing-rule reference over both stores, row id or declared name), resolving to the rule's label. ⛔ Not a product-named widget.\n- Excluded by standing text: a pointer pair on `source_id` (`sharing-pointer-pairs.test.ts:46-53`: \"it names a sharing RULE, not a record\"); a stored label copy (seat ruling 6282390889 on #24701: \"a second source of truth\"); a lookup type (a declared rule's name would dangle; a stored-shape change).\n- Done when: `rule_grants` and the share rows show the rule's label for both an organization rule and a declared rule; a deleted rule draws a stated fallback, not a raw id.\n\n<!-- os-decision-facets -->\nos-decision-facets\n- ① Long-term: one general read face reused by every list that stores a kind-tagged text id, rather than a sharing-only special case; no stored column added.\n- ② Business pull: Setup admins auditing access hit it today (item 9 of #39439, walkthrough); per-rule grant rows since #33683 make it worse.\n- ③ AI-error: a closed face key declared on the field beats free-form console guessing from column names.\n- ④ No spread: one new face key, permanent obligation; the alternative (stored label) is excluded by 6282390889.\nPrior rulings read: source_id rule label; share row rule; #24701 family → 3 hits (6282390889, #24611 seat call, 7406165681 cannot-open mark, not on point); ADR none; thread: 7413481800\n\n## Who acts\n\nTriage grades; then the seat holding `area:data` on objectstack (os-dev; spec/ui surface means contract review at CONTRACT_REVIEW_TIER).\n\n## Dedupe\n\n`gh api search/issues` `repo:objectstack-ai/objectstack is:issue`, open + closed: `record share source_id rule name` (32: #39439, #33683, #30759, #23952, #24701 closed — none names the rule), `rule_grants source_id` (2: #39439, #24701), `share row rule label` (top hits #39416 #39441 #39527 #35238 #39439, none on point)."

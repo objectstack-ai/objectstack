@@ -1,0 +1,33 @@
+{
+  "number": 39721,
+  "kind": "pull_request",
+  "title": "fix(skills): the published skills package leaves each skill's evals/ out",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T14:31:59Z",
+  "updated_at": "2026-12-04T15:04:23Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39721",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgRP63e7di7gj7w9EZEsyng2)_\nFixes #39278\nClaim for this branch: #39278 comment 7414250838\nClause-②: no\nMetadata-protocol: none\n\nrepo:objectstack@os-bill · os-bill · session_01Utp6Cbhu3maMQVtwmBB23s\n\n## 维护者速读\n\n- 用户能看到什么变化：装 `@objectstack/skills` 后，每个技能目录里不再有 `evals/`（评测题库）；技能正文、references、rules 全部不变。\n- 为什么做：#34770 裁决 B「结卡+安装包不带题库」（7370568647）。\n- 出错会怎样：最坏是发布包少文件或多文件；构建步骤逐字节比对，不对就拒绝发布。`next` 渠道（从 main 安装）不变，仍带题库。\n- 要你做什么：skills/** 发布面，Tier H，按惯例座位复核后交 os-zhuang 审批。\n\n## What changes\n\n- **Copy step** (`packages/skills/scripts/sync-catalog.mjs`): the publish tree is `skills/**` minus `<skill>/evals/**` (`isEvalFixture`: `evals/` directly under a skill directory, by path). `compareTrees` compares against that shipped set and names a fixture found in the publish tree as `eval fixture in the publish tree`, never only an extra file. Self-test 9 → 12 batteries (floor raised).\n- **`skill-evals --skills-from VERSION`** takes bundles from the packed version and cases (and case `files`) from the checkout: `loadSkillEvalCatalog(root, casesRoot)`, `placeCaseFiles(…, casesRoot, …)`, wired through `cli.ts` / `run.ts`; self-test rows added.\n- **Docs**: `packages/skills/README.md`, `skills/README.md`, `content/docs/ai/skills.mdx`, `content/docs/ai/skills-reference.mdx`, `packages/qa/scenarios/README.md` (`--skills-from` lines) no longer say `evals/` ships.\n- **Token ratchet**: the \"whole shipped tree\" label becomes \"bundle total (repository tree; evals/ do not ship)\"; no ceiling changes.\n- Changeset: `@objectstack/skills` patch.\n\nNot in scope (ruled): the `next` channel, moving fixtures out of `skills/**`, reference cuts, new gates. `skills/objectui/README.md` keeps its layout line (`evals/ # Evaluation prompts`), which says nothing about shipping.\n\nPremise 6 of 7367244433 (nothing in a consumer install reads `evals/**`) holds: no reader in `packages/cli/src`, `packages/create-objectstack/src`, `packages/mcp/src` or any `skills/*/SKILL.md`. No fork.\n\n## Tests\n\n- `node packages/skills/scripts/sync-catalog.mjs --self-test`: 12/12. Real build: 73 files across 14 skills, `--check` byte-identical; `pnpm pack` tarball 77 entries, 0 under `evals/`.\n- `node scripts/check-skills-token-ratchet.mjs --self-test`: 111/111; real run green (61 authored files within ceilings, 42 eval fixtures measured, not ratcheted).\n- `packages/qa/scenarios`: `tsc --noEmit` clean; `vitest run test/skill-evals` 40/40; `skill-evals --self-test` 45 rows pass.\n- Changeset/docs gates: `check-changeset-fixed`, `check-changeset-no-major`, `check-empty-changeset`, `check-docs-single-h1`, `check-docs-nav-label`, `check-docs-redirects`, `check-skill-links` all pass.\n- `overlap-check`: clean against main and #39314 (shares `packages/qa/scenarios/README.md`).\n\nMerged main once before opening (723400104b).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6Cbhu3maMQVtwmBB23s\n"
+}

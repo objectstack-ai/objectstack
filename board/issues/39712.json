@@ -2,9 +2,9 @@
   "number": 39712,
   "kind": "pull_request",
   "title": "fix(platform-objects): title a unit of measure by its label, not its code",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-04T14:08:52Z",
-  "updated_at": "2026-12-04T14:10:50Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 1,
+  "updated_at": "2026-12-04T15:15:04Z",
+  "closed_at": "2026-12-04T15:15:02Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T15:15:02Z",
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/39712",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D6q8dUDEiRaQSo6oAsacVv3)_\nFixes #39658\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：管理员在设置里新建计量单位「斤」（编码 JIN1）后，成功提示、记录标题、列表标题和选择框都显示「斤」，不再显示编码 JIN1。\n- 为什么做：属于计量单位这组工作，替设置管理员解决「新建单位后看到的是机器编码」的问题。\n- 出错会怎样：只影响自定义计量单位记录的标题显示，数量字段仍按编码存储和引用，改回原样即可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n`sys_unit` declared `code` as its title (`nameField` and `displayNameField`). Both now name `label`, the required \"name shown beside a quantity in this unit\". This follows `sys_email_template` and `sys_personal_view`, and matches ADR-0079's \"a record's human name\". A quantity still stores and names its unit by code (ADR-0158 U4); only the unit row's own title changes. `sys_standard_unit_setting` and `sys_exchange_rate` are untouched, and so is item 12b (the ratio's 12-decimal display).\n\nNothing reads `sys_unit`'s title as a code. No reference field points at `sys_unit`, and the console's unit display (`ui/packages/core/src/utils/unit-display.ts`) reads the `label` column by name, not through the title pointer. No test pinned `code` as the title. No generated artifact carries these two declarations.\n\n**Read first** (by risk):\n1. `packages/platform-objects/src/system/sys-unit.object.ts` lines 125-126: the two-pointer change.\n2. `packages/platform-objects/src/system/sys-unit.object.test.ts`: the new pin, which also asserts that `label` stays required, so the title can never be empty.\n\n**Two-minute check:** `pnpm --filter @objectstack/platform-objects exec vitest run --maxWorkers=2 src/system/sys-unit.object.test.ts` should report 31 passed. In a running console, create unit 斤 (code JIN1): the toast should read 「计量单位\"斤\"已创建」.\n\n## Tests\n\n- Pin test: `sys_unit` is titled by `label` (`nameField`, `displayNameField`), and `label` is required.\n- Ablation: I reverted `nameField` to `'code'` on disk, and the pin turned red (`Expected: \"label\"`, `Received: \"code\"`, 1 failed / 30 passed). Then I restored it.\n\n<details><summary>Package suite and typecheck, at f577f2f56f</summary>\n\n- `pnpm --filter @objectstack/platform-objects test`: Test Files 137 passed (137), Tests 2458 passed (2458), command-exit 0 under os-verify-lock. The package was built first: its own suite self-imports `@objectstack/platform-objects/system` from `dist`, and the first run without that build failed on exactly that import.\n- `pnpm --filter @objectstack/platform-objects typecheck`: exit 0 (`check:test-typecheck: OK`).\n- `pnpm --filter '@objectstack/platform-objects^...' build`: dependency closure built.\n\n</details>\n\n## Acceptance notes\n\n- The object's `description` still says \"named by a code in the organization namespace\". That describes the code namespace, not the title. It is outside this card's file surface and I left it unchanged.\n\n## Verification\n\n<details><summary>Derived gate subset (dispatch-gates --commands, at f577f2f56f)</summary>\n\n- 65 derived, 57 run with exit 0, 8 NOT MEASURED, 0 UNRUN (`dispatch-gates --ran`: `65 derived famil(ies) accounted for`).\n- NOT MEASURED, exit 3 PREREQUISITE NOT MET: `check:dual-build-cjs-loads` and `check:lean-entry-closure` (they need a workspace-wide `dist`), `check:i18n` (the CLI is not built), `check-plugin-teardown-shape --self-test` (shallow clone). CI runs these.\n- NOT MEASURED, exit 124 (killed by timeout on a shared box, no verdict printed): `check-comment-mask-corpus`, `check:query-options-erasure`, `check:slot-lookup`, `check:type-check-debt`. CI runs these.\n- `check:nul-bytes`: exit 0.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4d1cnRvyiAqrarmDhZV\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1cnRvyiAqrarmDhZV -->\n"

@@ -2,8 +2,8 @@
   "number": 39439,
   "kind": "issue",
   "title": "Setup admin polish: knowledge-base setup is split across three places, delivery log lacks recipients, and smaller rough edges",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:ux",
     "domain:ui",
     "enhancement",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-03T23:58:26Z",
-  "updated_at": "2026-12-04T13:57:18Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T15:45:48Z",
+  "closed_at": "2026-12-04T15:45:48Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 20,
+  "comments": 23,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39439",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## Context\n\nNew-company walkthrough, second pass over Setup (showcase dev server, latest `main`, console in 简体中文). Each item below was hit while doing a concrete task. Grouped because each is small.\n\n## Knowledge base: making repair history searchable for AI\n\n1. **The setup is split across three places with no links between them.**\n   - Setup → 知识库 says 「RAG / 知识源使用的向量存储后端」 but only holds chunk size.\n   - The vectorization provider lives under Setup → AI 模型服务 → 向量化. Saving it needs a server restart.\n   - Knowledge sources themselves are created in 应用搭建 → AI → 知识源.\n   - Setup → 知识库 should link to both and say where sources are made.\n2. **Only object records can be indexed.**\n   - 来源 → 类型 offers only 对象的记录.\n   - The first thing a maintenance company wants indexed is its PDF manuals, so a file/document source type is the expected next step.\n3. **The content field picker offers system fields** (组织 `organization_id`, 创建人, 更新时间, `Search Index __search` in English) next to the business fields.\n4. **Keystrokes land in the wrong field.** Typing while that picker is open goes into the previously focused 标签 input: the label became 「报修故障库故障」. The picker is not searchable and does not take focus.\n\n(The source itself worked: 10 报修单 rows indexed, build `done`.)\n\n## Notifications and onboarding\n\n5. **发送记录 (`sys_notification` 最近) has no recipient column.** It shows the topic as raw keys (`approval.requested`, `approval.approved`) and has no recipient, channel or delivery status. An admin asking \"did the approver get the email?\" cannot answer it here.\n6. **The invite flow cannot pre-assign access, and does not point to the invite link.**\n   - 邀请用户 only picks an org role. A permission set or position cannot be pre-assigned, and 权限集授权 → 添加用户 cannot pick a pending invitee. So a new member lands with nothing until an admin returns.\n   - When mail is off, the success toast says the invitee will not be notified, but does not point to 复制邀请链接.\n7. **The user picker does not mark existing holders.** 权限集授权 → 添加用户 lists users who already hold the set (李工 on 服务工程师) without marking or disabling them.\n8. **Only Slack is offered for instant messaging.** 企业微信 / 钉钉 / 飞书 are the channels a China-based customer expects; 短信 already offers 阿里云短信.\n\n## Data administration\n\n9. **共享明细 rows do not say which object or rule.** There is no object column (a row reading 「Nora West」 could be any object), and 来源 says 规则 without naming the rule.\n10. **The recycle bin has to be browsed object by object.** There is no \"all deleted records\" view; a user who deleted \"something yesterday\" must guess the object first.\n11. **The delete confirmation does not mention the recycle bin.** It says 「确定要删除此记录吗？」 without saying the record can be restored from 回收站 until a date.\n12. **Unit ratio formatting.** A custom unit 斤 (`JIN1`, ratio 0.5) shows 换算比例 as `0.500000000000`. The create toast names the code (「计量单位\"JIN1\"已创建」) rather than the name.\n13. **The marketplace listing ignores the console language.** The HotCRM listing reports 简体中文 99.7%, yet in a zh-CN console its description and README render in English, with the Chinese README only as a link.\n\n## Acceptance\n\nEach numbered item is either fixed or split into its own issue with a decision recorded here."
