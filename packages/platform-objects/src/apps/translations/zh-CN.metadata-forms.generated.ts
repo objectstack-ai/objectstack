@@ -2127,17 +2127,20 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "snake_case 唯一标识符"
       },
       label: {
-        label: "显示名称"
+        label: "显示名称",
+        helpText: "用户在应用切换器和侧边栏中看到的应用名称"
       },
       description: {
-        label: "描述"
+        label: "描述",
+        helpText: "用一句话说明此应用的用途"
       },
       icon: {
         label: "图标",
         helpText: "Lucide 图标名（如 users、briefcase）"
       },
       active: {
-        label: "启用"
+        label: "启用",
+        helpText: "关闭后，该应用会从应用切换器、侧边栏和启动器中移除。这只影响导航：停用的应用仍可通过直接链接打开，且会保留，不会被删除。"
       },
       isDefault: {
         label: "默认",

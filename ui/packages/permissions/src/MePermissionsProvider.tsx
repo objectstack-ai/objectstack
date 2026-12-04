@@ -581,6 +581,9 @@ export function MePermissionsProvider({
     // [objectstack#34602] The server's per-object queue answer, verbatim;
     // `undefined` with no authenticated answer.
     objectsUsingQueues: authed?.objectsUsingQueues,
+    // The server's merged app tab map, verbatim — do NOT `?? {}` this:
+    // absent means unknown, exactly as for `systemPermissions`.
+    tabPermissions: authed?.tabPermissions,
     isLoaded,
   }));
 

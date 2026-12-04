@@ -524,8 +524,9 @@ export const ExecutionContextSchema = lazySchema(() => z.object({
   systemPermissions: z.array(z.string()).optional(),
 
   /**
-   * Aggregated tab/app visibility overrides (merged most-permissive across
-   * the user's resolved permission sets: visible > default_on > default_off > hidden).
+   * Aggregated tab/app visibility overrides (merged by rank across the user's
+   * resolved permission sets, highest wins: default_on > visible > default_off
+   * > hidden, so `hidden` is the lowest).
    * Keyed by app name. A `hidden` value forces an app off the user's
    * authorized list even if `requiredPermissions` would otherwise pass.
    */
