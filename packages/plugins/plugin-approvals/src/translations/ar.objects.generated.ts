@@ -426,70 +426,70 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_approval_approver: {
-    label: "Approval Approver",
-    pluralLabel: "Approval Approvers",
-    description: "Normalized pending-approver rows for indexed inbox queries",
+    label: "معتمد معلّق",
+    pluralLabel: "المعتمدون المعلّقون",
+    description: "صفوف موحّدة للمعتمدين المعلّقين للاستعلام عن صندوق الوارد عبر الفهرس",
     fields: {
       id: {
-        label: "Row ID"
+        label: "معرّف الصف"
       },
       display_title: {
-        label: "Title",
-        help: "Record title: the approver identity and its request (computed on read)"
+        label: "العنوان",
+        help: "عنوان السجل: هوية المعتمد وطلبه (يُحسب عند القراءة)"
       },
       organization_id: {
-        label: "Organization",
-        help: "Tenant that owns this row (mirrors the parent request)"
+        label: "المؤسسة",
+        help: "المستأجر الذي يملك هذا الصف (مثل الطلب الأصلي)"
       },
       request_id: {
-        label: "Request"
+        label: "الطلب"
       },
       approver: {
-        label: "Approver",
-        help: "One pending-approver identity: user id, email, or position:/team: literal"
+        label: "المعتمد",
+        help: "هوية معتمد معلّق واحدة: معرّف مستخدم أو بريد إلكتروني أو قيمة حرفية position:/team:"
       },
       created_at: {
-        label: "Created At"
+        label: "تاريخ الإنشاء"
       }
     }
   },
   sys_approval_token: {
-    label: "Approval Action Token",
-    pluralLabel: "Approval Action Tokens",
-    description: "Single-use tokens behind actionable approval links",
+    label: "رمز إجراء الموافقة",
+    pluralLabel: "رموز إجراء الموافقة",
+    description: "رموز تُستخدم مرة واحدة خلف روابط الموافقة المباشرة",
     fields: {
       id: {
-        label: "Token ID"
+        label: "معرّف الرمز"
       },
       organization_id: {
-        label: "Organization"
+        label: "المؤسسة"
       },
       token_hash: {
-        label: "Token Hash",
-        help: "SHA-256 hex of the raw token — the raw value is never stored"
+        label: "تجزئة الرمز",
+        help: "قيمة SHA-256 الست عشرية للرمز الخام؛ لا تُخزَّن القيمة الخام أبدًا"
       },
       request_id: {
-        label: "Request"
+        label: "الطلب"
       },
       action: {
-        label: "Action",
+        label: "الإجراء",
         options: {
-          approve: "approve",
-          reject: "reject"
+          approve: "موافقة",
+          reject: "رفض"
         }
       },
       approver_id: {
-        label: "Approver",
-        help: "Identity the token is bound to; the decision is audited as this approver"
+        label: "المعتمد",
+        help: "الهوية المرتبط بها الرمز؛ يُسجَّل القرار في التدقيق باسم هذا المعتمد"
       },
       expires_at: {
-        label: "Expires At"
+        label: "تاريخ الانتهاء"
       },
       consumed_at: {
-        label: "Consumed At"
+        label: "تاريخ الاستخدام"
       },
       created_at: {
-        label: "Created At"
+        label: "تاريخ الإنشاء"
       }
     }
   }

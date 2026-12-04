@@ -426,70 +426,70 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_approval_approver: {
-    label: "Approval Approver",
-    pluralLabel: "Approval Approvers",
-    description: "Normalized pending-approver rows for indexed inbox queries",
+    label: "待審批人",
+    pluralLabel: "待審批人",
+    description: "待審批人的正規化記錄，用於依索引查詢審批收件匣",
     fields: {
       id: {
-        label: "Row ID"
+        label: "列 ID"
       },
       display_title: {
-        label: "Title",
-        help: "Record title: the approver identity and its request (computed on read)"
+        label: "標題",
+        help: "記錄標題：審批人身分及其所屬請求（讀取時計算）"
       },
       organization_id: {
-        label: "Organization",
-        help: "Tenant that owns this row (mirrors the parent request)"
+        label: "組織",
+        help: "擁有此記錄的租戶（與所屬請求一致）"
       },
       request_id: {
-        label: "Request"
+        label: "請求"
       },
       approver: {
-        label: "Approver",
-        help: "One pending-approver identity: user id, email, or position:/team: literal"
+        label: "審批人",
+        help: "一個待審批人身分：使用者 ID、電子郵件，或 position:/team: 字面值"
       },
       created_at: {
-        label: "Created At"
+        label: "建立時間"
       }
     }
   },
   sys_approval_token: {
-    label: "Approval Action Token",
-    pluralLabel: "Approval Action Tokens",
-    description: "Single-use tokens behind actionable approval links",
+    label: "審批動作權杖",
+    pluralLabel: "審批動作權杖",
+    description: "可直接審批的連結背後的一次性權杖",
     fields: {
       id: {
-        label: "Token ID"
+        label: "權杖 ID"
       },
       organization_id: {
-        label: "Organization"
+        label: "組織"
       },
       token_hash: {
-        label: "Token Hash",
-        help: "SHA-256 hex of the raw token — the raw value is never stored"
+        label: "權杖雜湊",
+        help: "原始權杖的 SHA-256 十六進位摘要，原始值從不儲存"
       },
       request_id: {
-        label: "Request"
+        label: "請求"
       },
       action: {
-        label: "Action",
+        label: "動作",
         options: {
-          approve: "approve",
-          reject: "reject"
+          approve: "核准",
+          reject: "駁回"
         }
       },
       approver_id: {
-        label: "Approver",
-        help: "Identity the token is bound to; the decision is audited as this approver"
+        label: "審批人",
+        help: "權杖綁定的身分；審批決定以此審批人的身分記入稽核"
       },
       expires_at: {
-        label: "Expires At"
+        label: "到期時間"
       },
       consumed_at: {
-        label: "Consumed At"
+        label: "使用時間"
       },
       created_at: {
-        label: "Created At"
+        label: "建立時間"
       }
     }
   }

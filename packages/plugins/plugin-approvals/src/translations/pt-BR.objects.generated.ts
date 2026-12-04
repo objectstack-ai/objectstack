@@ -426,70 +426,70 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_approval_approver: {
-    label: "Approval Approver",
-    pluralLabel: "Approval Approvers",
-    description: "Normalized pending-approver rows for indexed inbox queries",
+    label: "Aprovador pendente",
+    pluralLabel: "Aprovadores pendentes",
+    description: "Linhas normalizadas de aprovadores pendentes para consultar a caixa de entrada por índice",
     fields: {
       id: {
-        label: "Row ID"
+        label: "ID da linha"
       },
       display_title: {
-        label: "Title",
-        help: "Record title: the approver identity and its request (computed on read)"
+        label: "Título",
+        help: "Título do registro: a identidade do aprovador e sua solicitação (calculado na leitura)"
       },
       organization_id: {
-        label: "Organization",
-        help: "Tenant that owns this row (mirrors the parent request)"
+        label: "Organização",
+        help: "Locatário dono desta linha (igual à solicitação principal)"
       },
       request_id: {
-        label: "Request"
+        label: "Solicitação"
       },
       approver: {
-        label: "Approver",
-        help: "One pending-approver identity: user id, email, or position:/team: literal"
+        label: "Aprovador",
+        help: "Uma identidade de aprovador pendente: ID de usuário, e-mail ou literal position:/team:"
       },
       created_at: {
-        label: "Created At"
+        label: "Criado em"
       }
     }
   },
   sys_approval_token: {
-    label: "Approval Action Token",
-    pluralLabel: "Approval Action Tokens",
-    description: "Single-use tokens behind actionable approval links",
+    label: "Token de ação de aprovação",
+    pluralLabel: "Tokens de ação de aprovação",
+    description: "Tokens de uso único por trás dos links para aprovar diretamente",
     fields: {
       id: {
-        label: "Token ID"
+        label: "ID do token"
       },
       organization_id: {
-        label: "Organization"
+        label: "Organização"
       },
       token_hash: {
-        label: "Token Hash",
-        help: "SHA-256 hex of the raw token — the raw value is never stored"
+        label: "Hash do token",
+        help: "Hash SHA-256 em hexadecimal do token original; o valor original nunca é armazenado"
       },
       request_id: {
-        label: "Request"
+        label: "Solicitação"
       },
       action: {
-        label: "Action",
+        label: "Ação",
         options: {
-          approve: "approve",
-          reject: "reject"
+          approve: "Aprovar",
+          reject: "Rejeitar"
         }
       },
       approver_id: {
-        label: "Approver",
-        help: "Identity the token is bound to; the decision is audited as this approver"
+        label: "Aprovador",
+        help: "Identidade à qual o token está vinculado; a decisão é auditada como este aprovador"
       },
       expires_at: {
-        label: "Expires At"
+        label: "Expira em"
       },
       consumed_at: {
-        label: "Consumed At"
+        label: "Usado em"
       },
       created_at: {
-        label: "Created At"
+        label: "Criado em"
       }
     }
   }

@@ -426,70 +426,70 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_approval_approver: {
-    label: "Approval Approver",
-    pluralLabel: "Approval Approvers",
-    description: "Normalized pending-approver rows for indexed inbox queries",
+    label: "待审批人",
+    pluralLabel: "待审批人",
+    description: "待审批人的规范化记录，用于按索引查询审批收件箱",
     fields: {
       id: {
-        label: "Row ID"
+        label: "行 ID"
       },
       display_title: {
-        label: "Title",
-        help: "Record title: the approver identity and its request (computed on read)"
+        label: "标题",
+        help: "记录标题：审批人身份及其所属请求（读取时计算）"
       },
       organization_id: {
-        label: "Organization",
-        help: "Tenant that owns this row (mirrors the parent request)"
+        label: "组织",
+        help: "拥有此记录的租户（与所属请求一致）"
       },
       request_id: {
-        label: "Request"
+        label: "请求"
       },
       approver: {
-        label: "Approver",
-        help: "One pending-approver identity: user id, email, or position:/team: literal"
+        label: "审批人",
+        help: "一个待审批人身份：用户 ID、邮箱，或 position:/team: 字面值"
       },
       created_at: {
-        label: "Created At"
+        label: "创建时间"
       }
     }
   },
   sys_approval_token: {
-    label: "Approval Action Token",
-    pluralLabel: "Approval Action Tokens",
-    description: "Single-use tokens behind actionable approval links",
+    label: "审批操作令牌",
+    pluralLabel: "审批操作令牌",
+    description: "可直接审批的链接背后的一次性令牌",
     fields: {
       id: {
-        label: "Token ID"
+        label: "令牌 ID"
       },
       organization_id: {
-        label: "Organization"
+        label: "组织"
       },
       token_hash: {
-        label: "Token Hash",
-        help: "SHA-256 hex of the raw token — the raw value is never stored"
+        label: "令牌哈希",
+        help: "原始令牌的 SHA-256 十六进制摘要，原始值从不存储"
       },
       request_id: {
-        label: "Request"
+        label: "请求"
       },
       action: {
-        label: "Action",
+        label: "操作",
         options: {
-          approve: "approve",
-          reject: "reject"
+          approve: "批准",
+          reject: "驳回"
         }
       },
       approver_id: {
-        label: "Approver",
-        help: "Identity the token is bound to; the decision is audited as this approver"
+        label: "审批人",
+        help: "令牌绑定的身份；审批决定以该审批人的身份记入审计"
       },
       expires_at: {
-        label: "Expires At"
+        label: "过期时间"
       },
       consumed_at: {
-        label: "Consumed At"
+        label: "使用时间"
       },
       created_at: {
-        label: "Created At"
+        label: "创建时间"
       }
     }
   }

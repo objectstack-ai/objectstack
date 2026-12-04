@@ -3140,7 +3140,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       name: {
         label: "이름",
-        helpText: "세트를 만들 때 레이블의 라틴 문자와 숫자로 채워집니다. 레이블에 없으면 직접 입력하세요. snake_case"
+        helpText: "세트를 만들 때 레이블에서 채워집니다. 라틴 문자와 숫자는 그대로 쓰고 중국어는 병음으로 바꿉니다. 채울 수 없으면(예: 일본어 레이블) 직접 입력하세요. snake_case"
       },
       description: {
         label: "설명",

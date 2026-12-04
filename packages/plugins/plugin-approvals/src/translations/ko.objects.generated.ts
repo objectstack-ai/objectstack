@@ -426,70 +426,70 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_approval_approver: {
-    label: "Approval Approver",
-    pluralLabel: "Approval Approvers",
-    description: "Normalized pending-approver rows for indexed inbox queries",
+    label: "대기 중인 승인자",
+    pluralLabel: "대기 중인 승인자",
+    description: "인덱스로 받은 편지함을 조회하기 위한 대기 중인 승인자의 정규화된 레코드",
     fields: {
       id: {
-        label: "Row ID"
+        label: "행 ID"
       },
       display_title: {
-        label: "Title",
-        help: "Record title: the approver identity and its request (computed on read)"
+        label: "제목",
+        help: "레코드 제목: 승인자 식별자와 해당 요청(읽을 때 계산)"
       },
       organization_id: {
-        label: "Organization",
-        help: "Tenant that owns this row (mirrors the parent request)"
+        label: "조직",
+        help: "이 레코드를 소유한 테넌트(상위 요청과 동일)"
       },
       request_id: {
-        label: "Request"
+        label: "요청"
       },
       approver: {
-        label: "Approver",
-        help: "One pending-approver identity: user id, email, or position:/team: literal"
+        label: "승인자",
+        help: "대기 중인 승인자 하나: 사용자 ID, 이메일 또는 position:/team: 리터럴"
       },
       created_at: {
-        label: "Created At"
+        label: "생성 일시"
       }
     }
   },
   sys_approval_token: {
-    label: "Approval Action Token",
-    pluralLabel: "Approval Action Tokens",
-    description: "Single-use tokens behind actionable approval links",
+    label: "승인 작업 토큰",
+    pluralLabel: "승인 작업 토큰",
+    description: "바로 승인할 수 있는 링크에 쓰이는 일회용 토큰",
     fields: {
       id: {
-        label: "Token ID"
+        label: "토큰 ID"
       },
       organization_id: {
-        label: "Organization"
+        label: "조직"
       },
       token_hash: {
-        label: "Token Hash",
-        help: "SHA-256 hex of the raw token — the raw value is never stored"
+        label: "토큰 해시",
+        help: "원본 토큰의 SHA-256 16진수 값. 원본 값은 저장되지 않습니다"
       },
       request_id: {
-        label: "Request"
+        label: "요청"
       },
       action: {
-        label: "Action",
+        label: "작업",
         options: {
-          approve: "approve",
-          reject: "reject"
+          approve: "승인",
+          reject: "반려"
         }
       },
       approver_id: {
-        label: "Approver",
-        help: "Identity the token is bound to; the decision is audited as this approver"
+        label: "승인자",
+        help: "토큰이 연결된 식별자. 결정은 이 승인자로 감사 기록됩니다"
       },
       expires_at: {
-        label: "Expires At"
+        label: "만료 일시"
       },
       consumed_at: {
-        label: "Consumed At"
+        label: "사용 일시"
       },
       created_at: {
-        label: "Created At"
+        label: "생성 일시"
       }
     }
   }

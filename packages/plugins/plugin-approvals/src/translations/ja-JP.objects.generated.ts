@@ -426,70 +426,70 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_approval_approver: {
-    label: "Approval Approver",
-    pluralLabel: "Approval Approvers",
-    description: "Normalized pending-approver rows for indexed inbox queries",
+    label: "承認待ちの承認者",
+    pluralLabel: "承認待ちの承認者",
+    description: "受信箱をインデックスで検索するための、承認待ちの承認者の正規化レコード",
     fields: {
       id: {
-        label: "Row ID"
+        label: "行 ID"
       },
       display_title: {
-        label: "Title",
-        help: "Record title: the approver identity and its request (computed on read)"
+        label: "タイトル",
+        help: "レコードのタイトル：承認者の識別子とそのリクエスト（読み取り時に計算）"
       },
       organization_id: {
-        label: "Organization",
-        help: "Tenant that owns this row (mirrors the parent request)"
+        label: "組織",
+        help: "このレコードを所有するテナント（親リクエストと同じ）"
       },
       request_id: {
-        label: "Request"
+        label: "リクエスト"
       },
       approver: {
-        label: "Approver",
-        help: "One pending-approver identity: user id, email, or position:/team: literal"
+        label: "承認者",
+        help: "承認待ちの承認者 1 件：ユーザー ID、メールアドレス、または position:/team: リテラル"
       },
       created_at: {
-        label: "Created At"
+        label: "作成日時"
       }
     }
   },
   sys_approval_token: {
-    label: "Approval Action Token",
-    pluralLabel: "Approval Action Tokens",
-    description: "Single-use tokens behind actionable approval links",
+    label: "承認アクショントークン",
+    pluralLabel: "承認アクショントークン",
+    description: "そのまま承認できるリンクの背後にある使い捨てトークン",
     fields: {
       id: {
-        label: "Token ID"
+        label: "トークン ID"
       },
       organization_id: {
-        label: "Organization"
+        label: "組織"
       },
       token_hash: {
-        label: "Token Hash",
-        help: "SHA-256 hex of the raw token — the raw value is never stored"
+        label: "トークンハッシュ",
+        help: "元のトークンの SHA-256 の 16 進値。元の値は保存されません"
       },
       request_id: {
-        label: "Request"
+        label: "リクエスト"
       },
       action: {
-        label: "Action",
+        label: "アクション",
         options: {
-          approve: "approve",
-          reject: "reject"
+          approve: "承認",
+          reject: "却下"
         }
       },
       approver_id: {
-        label: "Approver",
-        help: "Identity the token is bound to; the decision is audited as this approver"
+        label: "承認者",
+        help: "トークンに紐づく識別子。判断はこの承認者として監査されます"
       },
       expires_at: {
-        label: "Expires At"
+        label: "有効期限"
       },
       consumed_at: {
-        label: "Consumed At"
+        label: "使用日時"
       },
       created_at: {
-        label: "Created At"
+        label: "作成日時"
       }
     }
   }

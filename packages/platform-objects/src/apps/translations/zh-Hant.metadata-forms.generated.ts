@@ -3140,7 +3140,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       name: {
         label: "名稱",
-        helpText: "建立權限集時由顯示名稱中的拉丁字母和數字自動填寫；顯示名稱不含這些字元時（如全為中文）請自行輸入。snake_case"
+        helpText: "建立權限集時根據顯示名稱自動填寫：保留拉丁字母和數字，中文轉為拼音。無法自動填寫時（如日文顯示名稱）請自行輸入。snake_case"
       },
       description: {
         label: "描述",

@@ -426,70 +426,70 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_approval_approver: {
-    label: "Approval Approver",
-    pluralLabel: "Approval Approvers",
-    description: "Normalized pending-approver rows for indexed inbox queries",
+    label: "Ожидающий утверждающий",
+    pluralLabel: "Ожидающие утверждающие",
+    description: "Нормализованные строки ожидающих утверждающих для запросов к входящим по индексу",
     fields: {
       id: {
-        label: "Row ID"
+        label: "ID строки"
       },
       display_title: {
-        label: "Title",
-        help: "Record title: the approver identity and its request (computed on read)"
+        label: "Заголовок",
+        help: "Заголовок записи: идентификатор утверждающего и его запрос (вычисляется при чтении)"
       },
       organization_id: {
-        label: "Organization",
-        help: "Tenant that owns this row (mirrors the parent request)"
+        label: "Организация",
+        help: "Арендатор, которому принадлежит строка (как у родительского запроса)"
       },
       request_id: {
-        label: "Request"
+        label: "Запрос"
       },
       approver: {
-        label: "Approver",
-        help: "One pending-approver identity: user id, email, or position:/team: literal"
+        label: "Утверждающий",
+        help: "Один ожидающий утверждающий: ID пользователя, email или литерал position:/team:"
       },
       created_at: {
-        label: "Created At"
+        label: "Создано"
       }
     }
   },
   sys_approval_token: {
-    label: "Approval Action Token",
-    pluralLabel: "Approval Action Tokens",
-    description: "Single-use tokens behind actionable approval links",
+    label: "Токен действия утверждения",
+    pluralLabel: "Токены действия утверждения",
+    description: "Одноразовые токены для ссылок, по которым утверждают напрямую",
     fields: {
       id: {
-        label: "Token ID"
+        label: "ID токена"
       },
       organization_id: {
-        label: "Organization"
+        label: "Организация"
       },
       token_hash: {
-        label: "Token Hash",
-        help: "SHA-256 hex of the raw token — the raw value is never stored"
+        label: "Хеш токена",
+        help: "SHA-256 исходного токена в шестнадцатеричном виде; исходное значение никогда не хранится"
       },
       request_id: {
-        label: "Request"
+        label: "Запрос"
       },
       action: {
-        label: "Action",
+        label: "Действие",
         options: {
-          approve: "approve",
-          reject: "reject"
+          approve: "Одобрить",
+          reject: "Отклонить"
         }
       },
       approver_id: {
-        label: "Approver",
-        help: "Identity the token is bound to; the decision is audited as this approver"
+        label: "Утверждающий",
+        help: "Идентификатор, к которому привязан токен; решение записывается в аудит от имени этого утверждающего"
       },
       expires_at: {
-        label: "Expires At"
+        label: "Истекает"
       },
       consumed_at: {
-        label: "Consumed At"
+        label: "Использован"
       },
       created_at: {
-        label: "Created At"
+        label: "Создано"
       }
     }
   }

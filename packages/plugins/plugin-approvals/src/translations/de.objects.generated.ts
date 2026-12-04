@@ -426,70 +426,70 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_approval_approver: {
-    label: "Approval Approver",
-    pluralLabel: "Approval Approvers",
-    description: "Normalized pending-approver rows for indexed inbox queries",
+    label: "Ausstehender Genehmiger",
+    pluralLabel: "Ausstehende Genehmiger",
+    description: "Normalisierte Zeilen ausstehender Genehmiger für indizierte Posteingangsabfragen",
     fields: {
       id: {
-        label: "Row ID"
+        label: "Zeilen-ID"
       },
       display_title: {
-        label: "Title",
-        help: "Record title: the approver identity and its request (computed on read)"
+        label: "Titel",
+        help: "Datensatztitel: die Identität des Genehmigers und seine Anfrage (beim Lesen berechnet)"
       },
       organization_id: {
-        label: "Organization",
-        help: "Tenant that owns this row (mirrors the parent request)"
+        label: "Organisation",
+        help: "Mandant, dem diese Zeile gehört (wie die übergeordnete Anfrage)"
       },
       request_id: {
-        label: "Request"
+        label: "Anfrage"
       },
       approver: {
-        label: "Approver",
-        help: "One pending-approver identity: user id, email, or position:/team: literal"
+        label: "Genehmiger",
+        help: "Eine ausstehende Genehmiger-Identität: Benutzer-ID, E-Mail oder position:/team:-Literal"
       },
       created_at: {
-        label: "Created At"
+        label: "Erstellt am"
       }
     }
   },
   sys_approval_token: {
-    label: "Approval Action Token",
-    pluralLabel: "Approval Action Tokens",
-    description: "Single-use tokens behind actionable approval links",
+    label: "Genehmigungsaktions-Token",
+    pluralLabel: "Genehmigungsaktions-Tokens",
+    description: "Einmal-Tokens hinter den Links, mit denen direkt genehmigt wird",
     fields: {
       id: {
-        label: "Token ID"
+        label: "Token-ID"
       },
       organization_id: {
-        label: "Organization"
+        label: "Organisation"
       },
       token_hash: {
-        label: "Token Hash",
-        help: "SHA-256 hex of the raw token — the raw value is never stored"
+        label: "Token-Hash",
+        help: "SHA-256-Hexwert des Roh-Tokens; der Rohwert wird nie gespeichert"
       },
       request_id: {
-        label: "Request"
+        label: "Anfrage"
       },
       action: {
-        label: "Action",
+        label: "Aktion",
         options: {
-          approve: "approve",
-          reject: "reject"
+          approve: "Genehmigen",
+          reject: "Ablehnen"
         }
       },
       approver_id: {
-        label: "Approver",
-        help: "Identity the token is bound to; the decision is audited as this approver"
+        label: "Genehmiger",
+        help: "Identität, an die das Token gebunden ist; die Entscheidung wird als dieser Genehmiger protokolliert"
       },
       expires_at: {
-        label: "Expires At"
+        label: "Läuft ab am"
       },
       consumed_at: {
-        label: "Consumed At"
+        label: "Verwendet am"
       },
       created_at: {
-        label: "Created At"
+        label: "Erstellt am"
       }
     }
   }

@@ -426,70 +426,70 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_approval_approver: {
-    label: "Approval Approver",
-    pluralLabel: "Approval Approvers",
-    description: "Normalized pending-approver rows for indexed inbox queries",
+    label: "Approbateur en attente",
+    pluralLabel: "Approbateurs en attente",
+    description: "Lignes normalisées des approbateurs en attente, pour interroger la boîte de réception par index",
     fields: {
       id: {
-        label: "Row ID"
+        label: "ID de ligne"
       },
       display_title: {
-        label: "Title",
-        help: "Record title: the approver identity and its request (computed on read)"
+        label: "Titre",
+        help: "Titre de l’enregistrement : l’identité de l’approbateur et sa demande (calculé à la lecture)"
       },
       organization_id: {
-        label: "Organization",
-        help: "Tenant that owns this row (mirrors the parent request)"
+        label: "Organisation",
+        help: "Locataire propriétaire de cette ligne (identique à la demande parente)"
       },
       request_id: {
-        label: "Request"
+        label: "Demande"
       },
       approver: {
-        label: "Approver",
-        help: "One pending-approver identity: user id, email, or position:/team: literal"
+        label: "Approbateur",
+        help: "Une identité d’approbateur en attente : ID d’utilisateur, e-mail ou littéral position:/team:"
       },
       created_at: {
-        label: "Created At"
+        label: "Créé le"
       }
     }
   },
   sys_approval_token: {
-    label: "Approval Action Token",
-    pluralLabel: "Approval Action Tokens",
-    description: "Single-use tokens behind actionable approval links",
+    label: "Jeton d’action d’approbation",
+    pluralLabel: "Jetons d’action d’approbation",
+    description: "Jetons à usage unique derrière les liens qui permettent d’approuver directement",
     fields: {
       id: {
-        label: "Token ID"
+        label: "ID du jeton"
       },
       organization_id: {
-        label: "Organization"
+        label: "Organisation"
       },
       token_hash: {
-        label: "Token Hash",
-        help: "SHA-256 hex of the raw token — the raw value is never stored"
+        label: "Empreinte du jeton",
+        help: "Empreinte SHA-256 hexadécimale du jeton brut ; la valeur brute n’est jamais stockée"
       },
       request_id: {
-        label: "Request"
+        label: "Demande"
       },
       action: {
         label: "Action",
         options: {
-          approve: "approve",
-          reject: "reject"
+          approve: "Approuver",
+          reject: "Rejeter"
         }
       },
       approver_id: {
-        label: "Approver",
-        help: "Identity the token is bound to; the decision is audited as this approver"
+        label: "Approbateur",
+        help: "Identité à laquelle le jeton est lié ; la décision est auditée au nom de cet approbateur"
       },
       expires_at: {
-        label: "Expires At"
+        label: "Expire le"
       },
       consumed_at: {
-        label: "Consumed At"
+        label: "Utilisé le"
       },
       created_at: {
-        label: "Created At"
+        label: "Créé le"
       }
     }
   }
