@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useState, useEffect, useCallback, useMemo, lazy, Suspense } from 'react';
+import { useParams } from 'react-router-dom';
 const ReportRenderer = lazy(() =>
   import('@object-ui/plugin-report').then((m) => ({ default: m.ReportRenderer })),
 );
@@ -10,7 +10,6 @@ import { ReportBuilderHost } from './ReportBuilderHost.js';
 // A joined report, and a pre-dataset one, keep the spec-driven report
 // inspector: the builder draws one dataset (see `opensInBuilder`).
 import { ReportConfigPanel } from './ReportConfigPanel.js';
-import { readReportBuilderArrival, withoutReportBuilderArrival } from './reportBuilderArrival.js';
 import { StudioReturnButton, useStudioReturnPath } from './StudioReturnButton.js';
 import { Pencil, BarChart3, Loader2, Lock } from 'lucide-react';
 import { PageHeader } from '../layout/PageHeader.js';
@@ -242,29 +241,6 @@ export function ReportView({ dataSource }: { dataSource?: DataSource }) {
     },
     [metadataClient, objects, reportData, editSchema, language],
   );
-
-  // objectstack#36374, objectstack#36906 — a page that lands here asking for
-  // the builder (a report opened from a Studio list) opens it: since
-  // objectstack#39374 that is the design mode, entered with this report
-  // selected, once the Edit is offered (the gate has answered). The landing
-  // is cleared as it is read, so Back or a reload enters nothing; where the
-  // mode cannot be on (a phone) or already is, it is cleared and nothing more
-  // is done.
-  const location = useLocation();
-  const navigate = useNavigate();
-  const arrivedToEdit = readReportBuilderArrival(location.state, reportName);
-  const modeAvailable = designMode?.available ?? false;
-  const modeActive = designMode?.active ?? false;
-  const arrivalReadRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!arrivedToEdit || loading || !initialReport) return;
-    if (!edit.offered && modeAvailable && !modeActive) return;
-    if (arrivalReadRef.current === location.key) return;
-    arrivalReadRef.current = location.key;
-    navigate(location.pathname + location.search, { replace: true, state: withoutReportBuilderArrival(location.state) });
-    if (edit.offered) edit.open();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per landing; `edit` is a fresh object each render
-  }, [arrivedToEdit, loading, initialReport, edit.offered, modeAvailable, modeActive, location.key]);
 
   // objectstack#36906 — opened from a Studio list: the header's × goes back
   // to it, from the builder too. Leaving for Studio leaves the app, which
