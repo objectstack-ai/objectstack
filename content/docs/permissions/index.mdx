@@ -133,7 +133,7 @@ administrator moves on.
 For an integration that must keep running on its own, such as an ERP sync:
 
 1. Create a user for the integration and give it only the permission sets
-   (and positions) its job needs. Keep it out of the administrator role.
+   (and positions) its job needs, and do not make it an administrator.
 2. Sign in as that user and create the key there. Store it as the
    integration's secret, never in a person's name.
 3. Revoke or rotate that key from the API Keys list when the integration
