@@ -70,9 +70,11 @@ import { EmailTemplateDefinitionSchema, type EmailTemplateDefinitionParsed } fro
 import {
   DEFAULT_TEMPLATE_LOCALE,
   TEMPLATE_BUNDLE_LOCALES,
+  TEMPLATE_DRAFT_VERDICT,
   type EmailTemplateRow,
   type TemplateLoader,
   type TemplateBundleLocales,
+  type TemplateDraftVerdict,
   type TemplateLoadOptions,
 } from './email-service.js';
 
@@ -98,7 +100,16 @@ export interface EmailTemplateRegistrySources {
    * slot — read on its execution face, the one an in-process engine that
    * runs the definitions it reads is meant to use.
    */
-  protocol?: { getMetaItemsForExecution(request: { type: string; packageId?: string }): Promise<{ items?: unknown[] }> };
+  protocol?: {
+    getMetaItemsForExecution(request: { type: string; packageId?: string; previewDrafts?: boolean }): Promise<{ items?: unknown[] }>;
+    /**
+     * [#39566] The by-name read, asked only for a previewed draft's publish
+     * verdict: the strict draft read of one bundle member (`state: 'draft'`,
+     * `member`) serves the draft with `_diagnostics`, the verdict its publish
+     * would give (#26707).
+     */
+    getMetaItem?(request: { type: string; name: string; packageId?: string; state?: 'draft'; member?: string }): Promise<unknown>;
+  };
   /**
    * The ObjectQL `SchemaRegistry`. Its items are read ONLY when no `protocol`
    * is registered: such a host has no metadata door, so no environment item
@@ -282,6 +293,13 @@ function withoutCallerHolding(
   } as PackageScopedRegistry;
 }
 
+/**
+ * [#39566] The module-private mark a listed item carries when the protocol's
+ * draft overlay served it (its `_draft` read decoration, which
+ * `stripReadDecorations` removes). Never part of the definition parsed.
+ */
+const PENDING_DRAFT = Symbol('pending draft');
+
 /** An item's locale as the bundle key reads it: the schema default when it declares none. */
 function itemLocale(item: Record<string, unknown>): string {
   return typeof item.locale === 'string' ? item.locale : DEFAULT_TEMPLATE_LOCALE;
@@ -292,8 +310,9 @@ function itemLocale(item: Record<string, unknown>): string {
  * rather than `null`, so the renderer derives the plain-text part from the
  * HTML exactly when the author wrote no `bodyText`.
  */
-function toRenderInput(tpl: EmailTemplateDefinitionParsed): EmailTemplateRow {
+function toRenderInput(tpl: EmailTemplateDefinitionParsed, draft: boolean): EmailTemplateRow {
   return {
+    ...(draft ? { draft: true } : {}),
     name: tpl.name,
     locale: tpl.locale,
     subject: tpl.subject,
@@ -366,10 +385,20 @@ export function createRegistryEmailTemplateLoader(
     if (address === NO_BUNDLE) return [];
     let items: unknown[];
     if (viaProtocol) {
+      // [#39566] With `previewDrafts`, the protocol's draft overlay (ADR-0033):
+      // a member's pending draft wins its slot and a draft-only name is
+      // listed. Its `_draft` tag is a read decoration, so it is kept aside
+      // under a module-private key before the decorations are stripped.
+      const drafts = options?.previewDrafts === true ? { previewDrafts: true } : {};
       const listed = await protocol.getMetaItemsForExecution(
-        address === undefined ? { type: EMAIL_TEMPLATE_TYPE } : { type: EMAIL_TEMPLATE_TYPE, packageId: address },
+        address === undefined ? { type: EMAIL_TEMPLATE_TYPE, ...drafts } : { type: EMAIL_TEMPLATE_TYPE, packageId: address, ...drafts },
       );
-      items = (listed?.items ?? []).map(stripReadDecorations);
+      items = (listed?.items ?? []).map((item) => {
+        const stripped = stripReadDecorations(item);
+        return (item as { _draft?: unknown } | null)?._draft === true && stripped && typeof stripped === 'object'
+          ? { ...(stripped as Record<string, unknown>), [PENDING_DRAFT]: true }
+          : stripped;
+      });
     } else if (typeof registry?.listItems === 'function') {
       items = registry.listItems(EMAIL_TEMPLATE_TYPE) ?? [];
       if (address !== undefined) {
@@ -392,14 +421,15 @@ export function createRegistryEmailTemplateLoader(
 
   const render = (item: Record<string, unknown> | undefined): EmailTemplateRow | null => {
     if (!item) return null;
-    const parsed = EmailTemplateDefinitionSchema.safeParse(item);
+    const { [PENDING_DRAFT]: draft, ...definition } = item as Record<string, unknown> & { [PENDING_DRAFT]?: true };
+    const parsed = EmailTemplateDefinitionSchema.safeParse(definition);
     if (!parsed.success) {
       throw new Error(
         `email template '${String(item.name)}' (${itemLocale(item)}) is not a valid email template, so it `
         + `cannot be sent: ${parsed.error.issues.map((i) => i.message).join('; ')}`,
       );
     }
-    return toRenderInput(parsed.data);
+    return toRenderInput(parsed.data, draft === true);
   };
 
   // [#28880] The bundle's tags, for the service's fold (module-private key,
@@ -410,8 +440,31 @@ export function createRegistryEmailTemplateLoader(
   const bundleLocales: TemplateBundleLocales = async (name, options) =>
     [...new Set((await readBundle(name, options)).map(itemLocale))].sort();
 
-  const loader: TemplateLoader & { [TEMPLATE_BUNDLE_LOCALES]: TemplateBundleLocales } = {
+  // [#39566] The publish verdict of the pending draft a `previewDrafts` load
+  // rendered: the strict draft read of that member, at the package the draft
+  // row is bound to (the overlay's `_packageId`), so the verdict is the one
+  // its publish would give. No draft in the bundle, or a host with no by-name
+  // read: no verdict. A failed read propagates, as the bundle read's does.
+  const draftVerdict: TemplateDraftVerdict = async (name, locale, options) => {
+    const { protocol } = resolveSources() ?? {};
+    if (typeof protocol?.getMetaItem !== 'function') return undefined;
+    const draft = (await readBundle(name, { ...options, previewDrafts: true }))
+      .find((item) => (item as { [PENDING_DRAFT]?: true })[PENDING_DRAFT] === true && itemLocale(item) === locale);
+    if (!draft) return undefined;
+    const packageId = typeof draft._packageId === 'string' ? draft._packageId : undefined;
+    const read = await protocol.getMetaItem({
+      type: EMAIL_TEMPLATE_TYPE, name, state: 'draft', member: locale, ...(packageId ? { packageId } : {}),
+    }) as { item?: { _diagnostics?: unknown } } | undefined;
+    const verdict = read?.item?._diagnostics;
+    return verdict && typeof verdict === 'object' ? verdict as Awaited<ReturnType<TemplateDraftVerdict>> : undefined;
+  };
+
+  const loader: TemplateLoader & {
+    [TEMPLATE_BUNDLE_LOCALES]: TemplateBundleLocales;
+    [TEMPLATE_DRAFT_VERDICT]: TemplateDraftVerdict;
+  } = {
     [TEMPLATE_BUNDLE_LOCALES]: bundleLocales,
+    [TEMPLATE_DRAFT_VERDICT]: draftVerdict,
     async load(name, locale, options) {
       const bundle = await readBundle(name, options);
       if (locale) return render(pick(bundle, locale));
