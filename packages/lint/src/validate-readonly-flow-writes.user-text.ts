@@ -18,6 +18,9 @@
  *
  * Params, set at the push site in `validate-readonly-flow-writes.ts`: `flow`,
  * `node` (the node's label, as the rule's `where` shows it), `field`, `object`.
+ * The flow, the field and the object are named by their stored labels, falling
+ * back to the API name where there is no label or it is not a plain string, as
+ * `finding-user-text.ts` (`UserTextParams`) states for every catalogue.
  *
  * `finding-user-text.test.ts` renders it from the rule's real
  * finding in every platform locale.
