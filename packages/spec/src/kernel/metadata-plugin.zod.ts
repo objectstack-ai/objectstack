@@ -93,6 +93,7 @@ export const MetadataTypeSchema = lazySchema(() => z.enum([
   'seed',        // Seed/fixture data — runtime-draftable; publishing applies it (SeedSchema)
   'mapping',     // Import/export field mappings (MappingSchema) — consumed by POST /data/:object/import via mappingName (#2611); promoted to a kind per the ADR-0088 admission test once the consumer landed
   'picklist',    // Shared option list that select fields reference by name (PicklistSchema)
+  'picklist_extension', // Values a package adds to a picklist another package owns (PicklistExtensionSchema; ruling 7406020670 on #39536)
 
   // UI Protocol
   'view',        // List/form views (ViewSchema)
@@ -948,6 +949,19 @@ export const DEFAULT_METADATA_TYPE_REGISTRY: MetadataTypeRegistryEntryParsed[] =
   // adds values through `picklistExtensions`, on the artifact route.
   // `loadOrder: 8` — before `object` (10), whose fields reference it.
   { type: 'picklist', label: 'Picklist', description: 'Shared option list that select fields reference by name', filePatterns: ['**/*.picklist.ts', '**/*.picklist.yml', '**/*.picklist.json'], supportsOverlay: false, allowEnvironmentOverlay: false, allowRuntimeCreate: false, supportsVersioning: false, executionPinned: false, loadOrder: 8, domain: 'data' },
+  // [#39536, ruling 7406020670] `picklist_extension`: values a package adds to
+  // a picklist another package owns, stored as an item of the writing package —
+  // the twin of `object_extension`. A code package's `picklistExtensions` are
+  // never stored as items of this type: `registerApp` hands each entry to the
+  // registry. This type's items are the rows the `/api/v1/meta` doors write, so
+  // a customer adds a value to an installed package's list in the base's paired
+  // `.custom` package, with draft, publish, history and export. One item per
+  // package per target list, stored under the list's name; the body is
+  // `PicklistExtensionSchema` (`extend`, `options`, no `name`), judged by the
+  // metadata-protocol doors, and every value it adds ends in `__c`. Never
+  // overlaid: a package changes its own item. `loadOrder: 9` — after
+  // `picklist` (8), before `object` (10), whose fields resolve the list.
+  { type: 'picklist_extension', label: 'Picklist Extension', description: 'Values a package adds to a picklist another package owns', filePatterns: ['**/*.picklist-extension.ts'], supportsOverlay: false, allowEnvironmentOverlay: false, allowRuntimeCreate: true, supportsVersioning: true, executionPinned: false, loadOrder: 9, domain: 'data' },
   { type: 'mapping', label: 'Import Mapping', description: 'Reusable import/export field mapping (rename + transforms), referenced by name at import', filePatterns: ['**/*.mapping.ts', '**/*.mapping.yml', '**/*.mapping.json'], supportsOverlay: false, allowEnvironmentOverlay: false, allowRuntimeCreate: true, supportsVersioning: true, executionPinned: false, loadOrder: 96, domain: 'data' },
 
   // UI Protocol

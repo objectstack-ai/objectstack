@@ -155,6 +155,10 @@ export const SCHEMA_REGISTRY_METHOD_KINDS: Readonly<Record<SchemaRegistryMethodN
   getAllKinds: 'read',
   // Picklists
   registerPicklistExtension: 'write',
+  replacePicklistExtension: 'write',
+  picklistExtensionReplacementRefusal: 'read',
+  withdrawPicklistExtension: 'write',
+  storedPicklistExtenders: 'read',
   resolvePicklistOptions: 'read',
   picklistReferenceVerdict: 'read',
   findUnresolvedPicklistReferences: 'read',

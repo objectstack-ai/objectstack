@@ -1,0 +1,280 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#39536, ruling 7406020670; ADR-0146 D2 / D10] A picklist extension is an
+ * authorable item of a writable package — the twin of the object-extension
+ * item (`protocol-object-extension-item.ts`).
+ *
+ * A code package's `picklistExtensions` are never stored as items of this
+ * type: the ObjectQL engine's `registerApp` hands each entry to
+ * `SchemaRegistry.registerPicklistExtension` with the package id. This type's
+ * items are the stored rows the `/api/v1/meta` doors write: a customer adds a
+ * value to an installed package's shared list ("one more lead source") in the
+ * base's paired `.custom` package, with draft, publish, history, rollback,
+ * delete and export, the way a field is added to the base's object. The row is
+ * stored under the writing package with the TARGET list's name as its row
+ * name — one item per package per target list — and its body is
+ * `PicklistExtensionSchema` as it stands: `extend` and `options`, no `name`.
+ *
+ * The ruling's rider: every value such an item adds ends in `__c`
+ * (`EXTENSION_FIELD_SUFFIX`, the suffix ADR-0146 D10 reserves for a customer's
+ * extension fields), refused otherwise at the item's doors. The vendor's next
+ * version can then never ship a value the customer already holds: the registry
+ * refuses a list registered after an extension added one of its values
+ * (`assertPicklistValuesDistinct`), so without the suffix the customer's value
+ * would block the vendor's upgrade. The option `label` stays free text, so a
+ * user never sees the suffix.
+ *
+ * This module holds what the doors ask that is particular to the type:
+ *
+ *  - {@link picklistExtensionItemRefusal} — the save / publish / restore gate;
+ *  - {@link registrablePicklistExtension} — the parsed body every sync
+ *    registers as the package's contribution
+ *    (`SchemaRegistry.replacePicklistExtension`).
+ *
+ * The body's SHAPE is judged by the doors' own schema gate
+ * (`resolveOverlaySchema` → {@link PICKLIST_EXTENSION_ITEM_SCHEMA}). What the
+ * gate here adds is the body against its address and the list it extends,
+ * `VALIDATION_ERROR` / 400, the envelope of the object-extension item's
+ * refusals. No code is minted.
+ */
+
+import { z } from 'zod';
+import { PicklistExtensionSchema, EXTENSION_FIELD_SUFFIX, isExtensionFieldName } from '@objectstack/spec/data';
+import { withoutProtectionEnvelope } from './protocol-object-extension-item.js';
+import type { MetadataIssueEntry } from './protocol.js';
+
+/** The metadata type of a picklist extension item. */
+export const PICKLIST_EXTENSION_TYPE = 'picklist_extension' as const;
+
+/** The manifest collection a pair's picklist extensions travel in (export and pair install). */
+export const PICKLIST_EXTENSIONS_KEY = 'picklistExtensions' as const;
+
+/**
+ * The schema the doors' shape gate judges a `picklist_extension` body by:
+ * `PicklistExtensionSchema` itself, strict, over the body with the ADR-0010
+ * envelope a read or a loader stamps peeled off (as its twin's).
+ */
+export const PICKLIST_EXTENSION_ITEM_SCHEMA = z.preprocess(withoutProtectionEnvelope, PicklistExtensionSchema);
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+    v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/** One option as the registry reads it. */
+export interface PicklistExtensionOption {
+    value?: unknown;
+    label?: unknown;
+    [key: string]: unknown;
+}
+
+/** The registry members the gate and the syncs read, reached through the engine. */
+export interface PicklistExtensionRegistry {
+    /** The list's resolved options from a caller package's closure; `undefined` = no list reachable. */
+    resolvePicklistOptions?(name: string, callerPackageId?: string | null): PicklistExtensionOption[] | undefined;
+    /** The refusal a {@link replacePicklistExtension} of this body would throw, without registering it. */
+    picklistExtensionReplacementRefusal?(extension: { extend: string; options: readonly PicklistExtensionOption[] }, packageId: string): Error | undefined;
+    replacePicklistExtension?(extension: { extend: string; options: readonly PicklistExtensionOption[] }, packageId: string): void;
+    withdrawPicklistExtension?(name: string, packageId: string): boolean;
+    /** The packages whose stored (`_provenance: 'org'`) extension of `name` is registered. */
+    storedPicklistExtenders?(name: string): string[];
+}
+
+type GateRefusal = Error & { code: 'VALIDATION_ERROR'; status: 400; issues?: MetadataIssueEntry[] };
+
+function refusal(message: string, issues?: ReadonlyArray<{ path: string; message: string }>): GateRefusal {
+    const err = new Error(message) as GateRefusal;
+    err.code = 'VALIDATION_ERROR';
+    err.status = 400;
+    if (issues !== undefined && issues.length > 0) err.issues = issues.map((i) => ({ ...i, code: 'custom' }));
+    return err;
+}
+
+/** What a door hands the gate. */
+export interface PicklistExtensionItemSubject {
+    /** The body as the door will store it. */
+    item: unknown;
+    /** The row name — the extension's target list. */
+    name: string;
+    /** The RESOLVED package the row is written into (the door's `saveWriteBinding`). */
+    binding: string | null | undefined;
+    /** The engine's registry. Absent ⇒ the list checks are not asked. */
+    registry: PicklistExtensionRegistry | undefined;
+}
+
+/**
+ * The save, publish and restore doors' question for one `picklist_extension`
+ * body, in order. `undefined` = admitted (or not this type). A body whose
+ * `extend` or `options` is malformed is left to the schema gate, which refuses
+ * it with the schema's own sentence.
+ *
+ *  1. The row is a package's item: a write bound to no package is refused.
+ *  2. The row name is the target: `extend` equals the name it is filed under.
+ *  3. Every value the item adds ends in `__c` (the ruling's rider), each one
+ *     located at `options[i].value`.
+ *  4. The target list is reachable from the written package: its own list or
+ *     the one holder in its declared dependency closure
+ *     (`resolvePicklistOptions` from the package, the resolver every field's
+ *     reference takes), refused naming the dependency to declare.
+ *  5. Additive only: no value repeats inside the item, and none is a value the
+ *     list or another package's extension already carries — the registry's own
+ *     refusal (`picklistExtensionReplacementRefusal`, the sentence a sync
+ *     would otherwise throw at registration), asked before anything is stored.
+ *
+ * Whether the package is writable is the door's own refusal
+ * (`WRITABLE_PACKAGE_REQUIRED`), asked before any of this.
+ */
+export function picklistExtensionItemRefusal(
+    singularType: string,
+    subject: PicklistExtensionItemSubject,
+): Error | undefined {
+    if (singularType !== PICKLIST_EXTENSION_TYPE) return undefined;
+    const { item, name, binding, registry } = subject;
+    if (!isRecord(item)) return undefined;
+
+    // 1.
+    if (typeof binding !== 'string' || binding === '') {
+        return refusal(
+            `Picklist extension '${name}': a picklist extension is an item of a package, and this write names none. `
+            + 'Save it into the writable package it belongs to (`?package=`): for a base\'s list, the base\'s '
+            + 'paired `.custom` package.',
+        );
+    }
+
+    // 2.
+    const target = typeof item.extend === 'string' ? item.extend : undefined;
+    if (target === undefined) return undefined;
+    if (target !== name) {
+        const message = `Picklist extension '${name}' extends '${target}': a picklist extension is stored under the `
+            + `name of the list it extends. Save it as '${target}', or set \`extend\` to '${name}'.`;
+        return refusal(message, [{ path: 'extend', message }]);
+    }
+
+    // 3.
+    const options = Array.isArray(item.options) ? item.options : [];
+    const unsuffixed = options
+        .map((option, index) => ({ option, index }))
+        .filter(({ option }) => isRecord(option) && typeof option.value === 'string' && !isExtensionFieldName(option.value));
+    if (unsuffixed.length > 0) {
+        const issues = unsuffixed.map(({ option, index }) => {
+            const value = String((option as Record<string, unknown>).value);
+            return {
+                path: `options.${index}.value`,
+                message: `value '${value}' must end in \`${EXTENSION_FIELD_SUFFIX}\` — spell it '${value}${EXTENSION_FIELD_SUFFIX}'`,
+            };
+        });
+        const values = unsuffixed.map(({ option }) => `'${String((option as Record<string, unknown>).value)}'`).join(', ');
+        return refusal(
+            `Picklist extension '${name}': a value a package adds to another package's list ends in `
+            + `\`${EXTENSION_FIELD_SUFFIX}\`, so the list's owner can never ship the same value in a later version — `
+            + `${values} ${unsuffixed.length === 1 ? 'does' : 'do'} not. Add the suffix to the value; the label stays `
+            + 'as users should read it.',
+            issues,
+        );
+    }
+
+    if (!registry) return undefined;
+
+    // 4.
+    if (typeof registry.resolvePicklistOptions === 'function'
+        && registry.resolvePicklistOptions(target, binding) === undefined) {
+        const message = `Picklist extension '${name}' in package '${binding}': no picklist named '${target}' is `
+            + `reachable from the package — neither its own nor one a package it depends on declares. Name a list an `
+            + `installed package declares in \`extend\`, and declare that package in \`${binding}\`'s \`dependencies\`.`;
+        return refusal(message, [{ path: 'extend', message }]);
+    }
+
+    // 5.
+    if (typeof registry.picklistExtensionReplacementRefusal === 'function') {
+        const registrable = { extend: target, options: options.filter(isRecord) as PicklistExtensionOption[] };
+        const duplicate = registry.picklistExtensionReplacementRefusal(registrable, binding);
+        if (duplicate) return refusal(duplicate.message, [{ path: 'options', message: duplicate.message }]);
+    }
+    return undefined;
+}
+
+/**
+ * The body a sync registers for a stored `picklist_extension` row: the parsed
+ * body (`PicklistExtensionSchema`, its rewrites applied) with the envelope
+ * peeled off. Throws `INVALID_METADATA` / 422 for a body the schema refuses,
+ * so each sync's own per-row handling names it.
+ */
+export function registrablePicklistExtension(body: unknown): { extend: string; options: PicklistExtensionOption[] } {
+    const parsed = PICKLIST_EXTENSION_ITEM_SCHEMA.safeParse(body);
+    if (!parsed.success) {
+        const first = parsed.error.issues[0];
+        const err = new Error(
+            'stored picklist extension does not parse as PicklistExtensionSchema'
+            + (first ? ` (${first.path.join('.') || '<root>'}: ${first.message})` : ''),
+        ) as Error & { code: string; status: number };
+        err.code = 'INVALID_METADATA';
+        err.status = 422;
+        throw err;
+    }
+    return parsed.data as { extend: string; options: PicklistExtensionOption[] };
+}
+
+/**
+ * Register a stored `picklist_extension` row as its package's contribution to
+ * the list it names, REPLACING the package's prior one
+ * (`SchemaRegistry.replacePicklistExtension`): a re-publish that drops a value
+ * drops it. The one call every sync makes — the write-through, the boot
+ * hydration and the read-side hydration (`protocol-registry-hydration.ts`). A
+ * row bound to no package is never registered: the doors refuse to write one.
+ *
+ * Throws what the parse or the registry refuses, so each caller's own per-row
+ * handling names the row.
+ *
+ * @returns whether the row was registered.
+ */
+export function registerStoredPicklistExtension(
+    registry: PicklistExtensionRegistry | undefined,
+    body: unknown,
+    packageId: string | null | undefined,
+): boolean {
+    if (typeof packageId !== 'string' || packageId === '') return false;
+    if (typeof registry?.replacePicklistExtension !== 'function') return false;
+    registry.replacePicklistExtension(registrablePicklistExtension(body), packageId);
+    return true;
+}
+
+/** What {@link resyncStoredPicklistExtensions} reads the store with. */
+export interface StoredPicklistExtensionReads {
+    /** The ACTIVE `picklist_extension` rows of the list, each with its `package_id`. */
+    readonly activeRows: () => Promise<ReadonlyArray<Record<string, unknown>> | null | undefined>;
+    /** A row's stored body, its conversions replayed (`convertStoredItem` over the row's document). */
+    readonly bodyOf: (row: Record<string, unknown>) => unknown;
+}
+
+/**
+ * After a `picklist_extension` row of the list `name` is deleted: withdraw
+ * every stored-row contribution to the list whose row is no longer stored
+ * (`SchemaRegistry.withdrawPicklistExtension`), and re-register the ones that
+ * are. A code package's manifest entry for the same list is never touched
+ * (`storedPicklistExtenders` names stored contributions only). A failed read
+ * throws before anything is withdrawn: an outage is not an absence.
+ */
+export async function resyncStoredPicklistExtensions(
+    registry: PicklistExtensionRegistry | undefined,
+    name: string,
+    reads: StoredPicklistExtensionReads,
+): Promise<void> {
+    if (typeof registry?.storedPicklistExtenders !== 'function' || typeof registry.withdrawPicklistExtension !== 'function') return;
+    const rows = await reads.activeRows();
+    const stored = new Map<string, Record<string, unknown>>();
+    for (const row of rows ?? []) {
+        const pkg = typeof row.package_id === 'string' && row.package_id !== '' ? row.package_id : undefined;
+        if (pkg) stored.set(pkg, row);
+    }
+    for (const pkg of registry.storedPicklistExtenders(name)) {
+        if (!stored.has(pkg)) registry.withdrawPicklistExtension(name, pkg);
+    }
+    for (const [pkg, row] of stored) {
+        try {
+            registerStoredPicklistExtension(registry, reads.bodyOf(row), pkg);
+        } catch (err: any) {
+            console.warn(
+                `[Protocol] picklist extension '${name}' of package '${pkg}' could not be re-registered: ${err?.message ?? err}`,
+            );
+        }
+    }
+}

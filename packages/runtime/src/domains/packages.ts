@@ -5199,13 +5199,19 @@ context: HttpProtocolContext,
     // registering under a type of its own — so the pair is stated here, where
     // the item is read back out as the collection entry it is.
     const EXTENSIONS_KEY = 'objectExtensions';
+    // [#39536] …and its twin: a package's `picklist_extension` items travel as
+    // its `picklistExtensions`, the collection a pair install writes back as
+    // items and `registerApp` hands to the registry.
+    const PICKLIST_EXTENSIONS_KEY = 'picklistExtensions';
     const singularOf = (plural: string): string =>
-        plural === EXTENSIONS_KEY ? 'object_extension' : PLURAL_TO_SINGULAR[plural];
+        plural === EXTENSIONS_KEY ? 'object_extension'
+            : plural === PICKLIST_EXTENSIONS_KEY ? 'picklist_extension'
+                : PLURAL_TO_SINGULAR[plural];
 
     const manifest: Record<string, any> = {};
     let total = 0;
     const perPackageLayer = typeof protocol.getMetaItemsPerPackage === 'function';
-    for (const plural of [...exportPluralKeys, EXTENSIONS_KEY]) {
+    for (const plural of [...exportPluralKeys, EXTENSIONS_KEY, PICKLIST_EXTENSIONS_KEY]) {
         const singular = singularOf(plural);
         let items: any[] = [];
         try {

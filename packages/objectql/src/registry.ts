@@ -2144,7 +2144,9 @@ export class SchemaRegistry {
    * refused ({@link registerPicklistExtension}). The owning list itself lives
    * in the generic item store under type `picklist`, like every other kind.
    */
-  private picklistExtensionContributions = new Map<string, Map<string, { packageId: string | undefined; options: Map<string, PicklistOptionLike> }>>();
+  // `stored`: the contribution is a stored `picklist_extension` row of the
+  // package ({@link replacePicklistExtension}), not its manifest's entry.
+  private picklistExtensionContributions = new Map<string, Map<string, { packageId: string | undefined; options: Map<string, PicklistOptionLike>; stored?: boolean }>>();
 
   /**
    * Package ids that must be installed in a DISABLED state **when they have no
@@ -5616,6 +5618,57 @@ export class SchemaRegistry {
   }
 
   /**
+   * [#39536] Replace one package's contribution to a picklist with
+   * `extension` — the registration of a stored `picklist_extension` row
+   * (`@objectstack/metadata-protocol`), where a re-publish REPLACES the
+   * package's values instead of adding to them ({@link registerPicklistExtension}
+   * merges, for a manifest replay). Every judge {@link registerPicklistExtension}
+   * asks is asked; a refusal throws and leaves the package's prior
+   * contribution in place. The contribution is marked stored
+   * ({@link storedPicklistExtenders}).
+   */
+  replacePicklistExtension(
+    extension: { extend: string; options: readonly PicklistOptionLike[] },
+    packageId: string,
+  ): void {
+    return PicklistsFacet.replacePicklistExtension.call(picklistsHost.of(this), extension, packageId);
+  }
+
+  /**
+   * [#39536] The refusal {@link replacePicklistExtension} would throw for this
+   * extension's values — a value repeated inside it, or one the list or
+   * another package's extension already carries (`INVALID_METADATA`, the
+   * additive rule's sentence) — without registering anything. `undefined` =
+   * admitted. The metadata doors ask it before a `picklist_extension` row is
+   * stored.
+   */
+  picklistExtensionReplacementRefusal(
+    extension: { extend: string; options: readonly PicklistOptionLike[] },
+    packageId: string,
+  ): Error | undefined {
+    return PicklistsFacet.picklistExtensionReplacementRefusal.call(picklistsHost.of(this), extension, packageId);
+  }
+
+  /**
+   * [#39536] Withdraw one package's contribution to the picklist `name`: the
+   * deletion of a stored `picklist_extension` row. `true` when there was one.
+   * A package's manifest entries leave with the package
+   * ({@link unregisterPicklistExtensionsByPackage}).
+   */
+  withdrawPicklistExtension(name: string, packageId: string): boolean {
+    return PicklistsFacet.withdrawPicklistExtension.call(picklistsHost.of(this), name, packageId);
+  }
+
+  /**
+   * [#39536] The packages whose contribution to the picklist `name` is a
+   * stored `picklist_extension` row ({@link replacePicklistExtension}), never
+   * a manifest's `picklistExtensions` entry.
+   */
+  storedPicklistExtenders(name: string): string[] {
+    return PicklistsFacet.storedPicklistExtenders.call(picklistsHost.of(this), name);
+  }
+
+  /**
    * The resolved options of a picklist — its own, then every extension's, in
    * registration order — or `undefined` when the name reaches no list.
    * Extensions held for an unregistered list resolve nothing on their own: a
@@ -6308,6 +6361,7 @@ export class SchemaRegistry {
       set picklistVocabularySealed(v) { registry.picklistVocabularySealed = v; },
       refusePicklistArrival: (...a) => registry.refusePicklistArrival(...a),
       refusePicklistItemArrival: (...a) => registry.refusePicklistItemArrival(...a),
+      registerPicklistExtension: (...a) => registry.registerPicklistExtension(...a),
       registeringPicklistArrival: (...a) => registry.registeringPicklistArrival(...a),
       get residualOwnerDependencies() { return registry.residualOwnerDependencies; },
       residualOwnerDependenciesOf: (...a) => registry.residualOwnerDependenciesOf(...a),

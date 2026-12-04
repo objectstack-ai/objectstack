@@ -84,6 +84,7 @@ export interface PicklistsHost {
   picklistVocabularySealed: SchemaRegistry['picklistVocabularySealed'];
   refusePicklistArrival: SchemaRegistry['refusePicklistArrival'];
   refusePicklistItemArrival: SchemaRegistry['refusePicklistItemArrival'];
+  registerPicklistExtension: SchemaRegistry['registerPicklistExtension'];
   registeringPicklistArrival: SchemaRegistry['registeringPicklistArrival'];
   readonly residualOwnerDependencies: SchemaRegistry['residualOwnerDependencies'];
   residualOwnerDependenciesOf: SchemaRegistry['residualOwnerDependenciesOf'];
@@ -452,6 +453,77 @@ export class PicklistsFacet {
       if (!verdicts.every((v) => v.status === 'resolved' && sameHolder(v.holder, head.holder))) return undefined;
     }
     return this.resolvePicklistOptions(picklist, first ?? null);
+  }
+
+  /**
+   * The body of `SchemaRegistry#picklistExtensionReplacementRefusal`; the
+   * method's docblock there is its contract. The additive rule of
+   * {@link registerPicklistExtension}, asked of a REPLACEMENT of the
+   * package's own contribution (its current values set aside, as
+   * {@link replacePicklistExtension} sets them aside), without registering
+   * anything.
+   */
+  static picklistExtensionReplacementRefusal(this: Pick<PicklistsHost, 'picklistContributions'>, extension: { extend: string; options: readonly PicklistOptionLike[] }, packageId: string): Error | undefined {
+    const target = extension.extend;
+    const candidate: PicklistContribution = { packageId, kind: 'extension', options: [...(extension.options ?? [])] };
+    const others = this.picklistContributions(target).filter(
+      (c) => !(c.kind === 'extension' && (c.packageId ?? '') === packageId),
+    );
+    const duplicate = findDuplicatePicklistValue([candidate]) ?? findDuplicatePicklistValue([...others, candidate]);
+    return duplicate ? duplicatePicklistValueError(target, duplicate) : undefined;
+  }
+
+  /**
+   * The body of `SchemaRegistry#replacePicklistExtension`; the method's
+   * docblock there is its contract. The package's own contribution to the
+   * list is set aside, the new one registered through
+   * {@link registerPicklistExtension} (every judge it asks, unchanged), and
+   * the set-aside one put back when that throws, so a refused replacement
+   * leaves the list as it was.
+   */
+  static replacePicklistExtension(this: Pick<PicklistsHost, 'invalidateAll' | 'notePicklistExtension' | 'picklistExtensionContributions' | 'registerPicklistExtension'>, extension: { extend: string; options: readonly PicklistOptionLike[] }, packageId: string): void {
+    const target = extension.extend;
+    this.notePicklistExtension(target, packageId);
+    const byPackage = this.picklistExtensionContributions.get(target);
+    const prior = byPackage?.get(packageId);
+    byPackage?.delete(packageId);
+    try {
+      this.registerPicklistExtension(extension, packageId);
+    } catch (err) {
+      if (prior) {
+        let now = this.picklistExtensionContributions.get(target);
+        if (!now) this.picklistExtensionContributions.set(target, now = new Map());
+        now.set(packageId, prior);
+      } else if (byPackage && byPackage.size === 0) {
+        this.picklistExtensionContributions.delete(target);
+      }
+      this.invalidateAll();
+      throw err;
+    }
+    const entry = this.picklistExtensionContributions.get(target)?.get(packageId);
+    if (entry) entry.stored = true;
+  }
+
+  /**
+   * The body of `SchemaRegistry#withdrawPicklistExtension`; the method's
+   * docblock there is its contract.
+   */
+  static withdrawPicklistExtension(this: Pick<PicklistsHost, 'invalidateAll' | 'log' | 'notePicklistExtension' | 'picklistExtensionContributions'>, name: string, packageId: string): boolean {
+    const byPackage = this.picklistExtensionContributions.get(name);
+    if (!byPackage?.has(packageId)) return false;
+    this.notePicklistExtension(name, packageId);
+    byPackage.delete(packageId);
+    if (byPackage.size === 0) this.picklistExtensionContributions.delete(name);
+    this.invalidateAll();
+    this.log(`[Registry] Withdrew picklist extension: ${name} from ${packageId}`);
+    return true;
+  }
+
+  /** The body of `SchemaRegistry#storedPicklistExtenders`; the method's docblock there is its contract. */
+  static storedPicklistExtenders(this: Pick<PicklistsHost, 'picklistExtensionContributions'>, name: string): string[] {
+    return [...(this.picklistExtensionContributions.get(name)?.values() ?? [])]
+      .filter((entry) => entry.stored === true && typeof entry.packageId === 'string')
+      .map((entry) => entry.packageId as string);
   }
 
   /** Drop a package's `picklistExtensions`; `true` when it had any. */
