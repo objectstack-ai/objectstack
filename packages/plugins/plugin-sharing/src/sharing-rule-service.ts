@@ -48,6 +48,7 @@ import {
   MATCH_ALL_CRITERIA_MESSAGE,
   SharingRuleObjectNotEnforcedError,
 } from './rule-criteria.js';
+import { optionLabelCriteriaRefusal, sameCriteria } from './rule-criteria-option-label.js';
 import { TeamGraphService, teamHasMember } from './team-graph.js';
 import { PositionGraphService } from './position-graph.js';
 import { BusinessUnitGraphService } from './business-unit-graph.js';
@@ -887,6 +888,15 @@ export class SharingRuleService implements ISharingRuleService {
         const ruleOrgId = orgId ?? (stored?.organization_id || null);
         const unresolved = await this.sharing.userRecipientRefusal(String(input.recipientId), ruleOrgId, 'rule');
         if (unresolved) throw new Error(`VALIDATION_FAILED: ${unresolved}`);
+      }
+      // [#39434] A criteria literal on a choice field that is an option's
+      // LABEL, where the records hold the value, makes a rule that shares
+      // nothing (or, negated, everything). The `/data` door's criteria guard
+      // gives the same sentence. An upsert that keeps the stored criteria is
+      // not re-judged, so a rule saved with a label can still be switched off.
+      if (!stored || !sameCriteria(stored.criteria_json, criteriaJson)) {
+        const labelRefusal = optionLabelCriteriaRefusal(this.engine, input.object, criteriaJson);
+        if (labelRefusal) throw new Error(`VALIDATION_FAILED: ${labelRefusal}`);
       }
     }
 

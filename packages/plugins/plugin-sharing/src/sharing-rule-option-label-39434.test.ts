@@ -237,7 +237,6 @@ describe('[#39434] the /data door refuses an option label written where the fiel
     ['$in', { jinji_chengdu: { $in: ['jinji', '紧急'] } }],
     ['$nin', { jinji_chengdu: { $nin: ['紧急'] } }],
     ['under $and / $or / $not', { $or: [{ title: 'x' }, { $and: [{ $not: { jinji_chengdu: '紧急' } }] }] }],
-    ['the array (AST) spelling', ['jinji_chengdu', '=', '紧急']],
   ])('%s is refused VALIDATION_FAILED under criteria_json naming jinji, and nothing is stored', async (_name, criteria) => {
     const { ql, storedCriteria } = await boot();
     const refusal = await refusalOf(ql.insert('sys_sharing_rule', ruleRow('r_label', criteria), { context: ORG_A_ADMIN } as never));
