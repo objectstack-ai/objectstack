@@ -11,8 +11,7 @@
  *  - the post-create selection: the draft is saved in this package through
  *    the draft door, the catalog is read again, and the picker binds it;
  *  - objectstack#39630, the app's design mode: the entry saves and publishes
- *    at once in the package its context picks, and the catalog stays the
- *    published one.
+ *    at once in the package its context picks.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -232,7 +231,7 @@ describe('the widget inspector\'s New dataset in the app\'s design mode (objects
     return dialog;
   }
 
-  it('Create saves and publishes in the picked package and binds the widget; the catalog stays the published one', async () => {
+  it('Create saves and publishes in the picked package and binds the widget', async () => {
     const onPatch = vi.fn();
     const pickPackage = vi.fn(async () => 'field_service.custom');
     renderWidget(onPatch, pickPackage);
@@ -255,7 +254,6 @@ describe('the widget inspector\'s New dataset in the app\'s design mode (objects
       packageId: 'field_service.custom',
       draftVersion: 'v1',
     });
-    expect(mockClient.withPreviewDrafts).not.toHaveBeenCalled();
   });
 
   it('a refused publish takes the draft back, shows the server\'s reason, and binds nothing', async () => {

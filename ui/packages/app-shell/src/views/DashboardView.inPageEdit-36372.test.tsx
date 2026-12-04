@@ -1132,6 +1132,8 @@ describe('DashboardView in the design mode: a card\'s New dataset (objectstack#3
   let world: { datasets: Array<Record<string, unknown>>; drafts: Map<string, Record<string, unknown>>; publishRefusal: Error | null };
   /** Every write, in order: `[door, type, name, packageId]`. */
   let writes: Array<[string, string, string, string | undefined]>;
+  /** Dataset catalog reads made in the draft world (the dialog's object reads are always draft-overlaid). */
+  let draftDatasetReads: number;
 
   function worldClient(over: Partial<Record<'layered', any>> = {}) {
     const base = makeClient({
@@ -1163,7 +1165,13 @@ describe('DashboardView in the design mode: a card\'s New dataset (objectstack#3
         type === 'object' ? (name === REPAIR_ORDER.name ? REPAIR_ORDER : null) : (world.datasets.find((d) => d.name === name) ?? null),
       ),
     };
-    c.withPreviewDrafts = vi.fn(() => c);
+    c.withPreviewDrafts = vi.fn(() => ({
+      ...c,
+      list: vi.fn(async (type: string) => {
+        if (type === 'dataset') draftDatasetReads += 1;
+        return c.list(type);
+      }),
+    }));
     return c;
   }
 
@@ -1173,6 +1181,7 @@ describe('DashboardView in the design mode: a card\'s New dataset (objectstack#3
     inspector.real = true;
     world = { datasets: [OTHER_DATASET], drafts: new Map(), publishRefusal: null };
     writes = [];
+    draftDatasetReads = 0;
     client.value = worldClient();
   });
 
@@ -1215,8 +1224,9 @@ describe('DashboardView in the design mode: a card\'s New dataset (objectstack#3
     ]));
     expect(world.datasets.map((d) => d.name)).toEqual(['task_metrics', 'repair_orders']);
     expect(world.drafts.size).toBe(0);
-    // The published world: the picker is never switched to drafts here.
-    expect(client.value.withPreviewDrafts).not.toHaveBeenCalled();
+    // The published world: the card's dataset catalog is never read from the drafts here.
+    await waitFor(() => expect(client.value.list.mock.calls.filter((c: unknown[]) => c[0] === 'dataset').length).toBeGreaterThan(1));
+    expect(draftDatasetReads).toBe(0);
     // Picked for the card: the dialog is gone, the edit is staged.
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(barSave()).not.toBeDisabled());
@@ -1300,8 +1310,9 @@ describe('DashboardView in the design mode: a card\'s New dataset (objectstack#3
     gate.entry = { path: '/studio/crm', posture: 'view' };
     gate.walled = true;
     mount(served, dataSource);
+    const edit = await screen.findByTestId('dashboard-edit');
     await act(async () => {
-      fireEvent.click(await screen.findByTestId('dashboard-edit'));
+      fireEvent.click(edit);
     });
     expect(await screen.findByTestId('dashboard-design-refused')).toBeInTheDocument();
     expect(screen.queryByTestId('dashboard-edit-panel')).toBeNull();
