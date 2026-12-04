@@ -534,6 +534,10 @@ const NO_REFUSAL_REACHES_THE_ANSWER: ReadonlyMap<string, string> = new Map([
         "every engine write on `EmailService.send`'s path (the `sys_email` persist and its status updates) is "
         + 'non-fatal by design and logs and continues, so no hook can refuse the send. (Its 500 arm does relay '
         + '`.message`, so a producer added there later would ship the wrapper.)'],
+    // [#39566] The render-only preview door.
+    ['POST /api/v1/email/render',
+        'it renders only: no engine write runs on its path (no `sys_email` row, no queue, no outbox), so no write '
+        + 'hook can refuse it, and its 500 arm answers a fixed sentence, never the thrown `.message`.'],
 ]);
 
 // ─── the pins ───────────────────────────────────────────────────────────────
