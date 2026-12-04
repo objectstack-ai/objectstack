@@ -28,9 +28,12 @@ import type { PermissionSet } from '@objectstack/spec/security';
  * - a read: `find`, `findOne`, `count` or `aggregate`. No write, so the
  *   approver's edit is refused at the grant as before. No export: the export
  *   door asks `canExport`, which reads the object grant alone and is untouched;
- * - a person acting for themselves: a user id, no system context, no
- *   on-behalf-of delegator (ADR-0090 D10: an agent's read is never widened by
- *   its delegator's grants, and the service grants it nothing either);
+ * - a person acting for themselves: a user id and no on-behalf-of delegator
+ *   (ADR-0090 D10: an agent's read is never widened by its delegator's
+ *   grants, and the service grants it nothing either). A system context never
+ *   asks: every caller has already answered it by its own total bypass (the
+ *   middleware's first step, `canReadObject` arm 1, `getReadFilter`'s first
+ *   line), so this reads no elevation flag of its own;
  * - the approvals service is composed and vouches for at least one record of
  *   this object for this caller.
  *
@@ -78,7 +81,7 @@ export async function pendingApproverReadAdmission(
 ): Promise<PendingApproverReadAdmission | null> {
   if (!resolveService || delegatorSets) return null;
   if (!object || !PENDING_APPROVER_READ_OPERATIONS.has(String(operation))) return null;
-  if (!context || context.isSystem || context.onBehalfOf?.userId) return null;
+  if (!context || context.onBehalfOf?.userId) return null;
   if (context.userId == null || String(context.userId) === '') return null;
   let grants: ReadonlyMap<string, readonly string[]> | null | undefined;
   try {

@@ -25,6 +25,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { resolveThrownHttpError } from '@objectstack/types';
+import type { FilterCondition } from '@objectstack/spec/data';
 import { SharingService, buildSharingMiddleware } from '@objectstack/plugin-sharing';
 import { SecurityPlugin } from './security-plugin.js';
 import { defaultPermissionSets } from './objects/index.js';
@@ -71,10 +72,9 @@ describe('[#39485] pendingApproverReadAdmission — the one judgment', () => {
     }
   });
 
-  it('admits nothing for an agent on behalf of a person, a system context, a context with no user, or a delegator leg', async () => {
+  it('admits nothing for an agent on behalf of a person, a context with no user, or a delegator leg', async () => {
     const { resolve, probe } = vouching();
     expect(await pendingApproverReadAdmission(resolve, OPEN, 'find', { ...APPROVER, onBehalfOf: { userId: 'u_approver' } }, null)).toBeNull();
-    expect(await pendingApproverReadAdmission(resolve, OPEN, 'find', { ...APPROVER, isSystem: true }, null)).toBeNull();
     expect(await pendingApproverReadAdmission(resolve, OPEN, 'find', { positions: [], permissions: [] }, null)).toBeNull();
     expect(await pendingApproverReadAdmission(resolve, OPEN, 'find', APPROVER, [NO_ORDER as any])).toBeNull();
     expect(probe.pendingApproverReadGrants).not.toHaveBeenCalled();
@@ -167,7 +167,7 @@ async function boot() {
   engine.registerMiddleware(buildSharingMiddleware(sharing, ctx.logger) as any, { object: '*' } as any);
   vi.spyOn((engine as any).logger, 'warn').mockImplementation(() => undefined);
   for (const object of [OPEN, CLOSED]) {
-    for (const id of ROWS) await engine.insert(object, { id, name: `${object} ${id}`, owner_id: 'u_submitter', organization_id: DEFAULT_ORGANIZATION_ID }, { context: SYS } as any);
+    for (const id of ROWS) await engine.insert(object, { id, name: `${object} ${id}`, owner_id: 'u_submitter', organization_id: DEFAULT_ORGANIZATION_ID }, { context: SYS });
   }
   return { engine, plugin, approvals, vouched };
 }
@@ -186,16 +186,16 @@ async function outcome<T>(run: () => Promise<T>): Promise<{ status: number; code
 /** Every door's answer for `context` on `object`. */
 async function doors(h: Harness, object: string, context: any) {
   const ids = async (rows: unknown) => (Array.isArray(rows) ? rows : []).map((r: any) => String(r.id)).sort();
-  const find = await outcome(async () => ids(await h.engine.find(object, { context } as any)));
-  const otherById = await outcome(async () => (await h.engine.findOne(object, { where: { id: 'o2' }, context } as any))?.id ?? null);
-  const count = await outcome(async () => h.engine.count(object, { context } as any));
+  const find = await outcome(async () => ids(await h.engine.find(object, { context })));
+  const otherById = await outcome(async () => (await h.engine.findOne(object, { where: { id: 'o2' }, context }))?.id ?? null);
+  const count = await outcome(async () => h.engine.count(object, { context }));
   const canRead = await h.plugin.canReadObject(object, context);
   const filter = await h.plugin.getReadFilter(object, context);
   // A bypassing door runs the filter it is handed: the rows under it, read as the system.
-  const underFilter = await ids(await h.engine.find(object, { where: filter ?? {}, context: SYS } as any));
+  const underFilter = await ids(await h.engine.find(object, { where: (filter ?? {}) as FilterCondition, context: SYS }));
   const explained: any = await h.plugin.explainAccessForCaller({ object, operation: 'read' }, context);
   const explainedRows = explained.allowed
-    ? await ids(await h.engine.find(object, { where: explained.readFilter ?? {}, context: SYS } as any))
+    ? await ids(await h.engine.find(object, { where: (explained.readFilter ?? {}) as FilterCondition, context: SYS }))
     : [];
   return { find, otherById, count, canRead, underFilter, explained, explainedRows };
 }
@@ -229,9 +229,9 @@ describe('[#39485] one admission, answered the same way by the read door, canRea
 
       it('reads only: the write is refused PERMISSION_DENIED, export is refused, and explain says so', async () => {
         const h = await boot();
-        const write = await outcome(() => h.engine.update(object, { id: 'o1', name: 'edited' }, { where: { id: 'o1' }, context: APPROVER } as any));
+        const write = await outcome(() => h.engine.update(object, { id: 'o1', name: 'edited' }, { where: { id: 'o1' }, context: APPROVER }));
         expect([write.status, write.code]).toEqual([403, 'PERMISSION_DENIED']);
-        expect((await h.engine.findOne(object, { where: { id: 'o1' }, context: SYS } as any))?.name).toBe(`${object} o1`);
+        expect((await h.engine.findOne(object, { where: { id: 'o1' }, context: SYS }))?.name).toBe(`${object} o1`);
         expect(await h.plugin.canExport(object, APPROVER)).toBe(false);
         for (const operation of ['update', 'create', 'export']) {
           const d: any = await h.plugin.explainAccessForCaller({ object, operation }, APPROVER);
