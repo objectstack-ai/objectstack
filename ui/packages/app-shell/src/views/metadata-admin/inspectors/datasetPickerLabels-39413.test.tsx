@@ -236,7 +236,7 @@ describe('C. an unlabelled member reads as its source field (objectstack#39413 i
   });
 
   it('withSourceFieldLabels resolves a relationship.field path through the catalog', () => {
-    const out = withSourceFieldLabels(
+    const out = withSourceFieldLabels<{ name: string; label?: string; field?: string }>(
       [{ name: 'region', field: 'account.region' }],
       [{ value: 'account.region', label: 'Region', group: 'Account' }],
     );
