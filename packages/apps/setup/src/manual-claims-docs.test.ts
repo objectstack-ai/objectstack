@@ -16,7 +16,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { resolveDocAudiences, type AudienceBook, type ResolverDoc } from '@objectstack/spec/system';
-import { en, SETUP_NAV_CONTRIBUTIONS } from '@objectstack/platform-objects/apps';
+import { en, zhCN, SETUP_NAV_CONTRIBUTIONS } from '@objectstack/platform-objects/apps';
 import {
   createSetupAppPlugin,
   SETUP_ACCESS_DOC,
@@ -78,10 +78,8 @@ describe('setup_manual claims every doc @objectstack/setup registers', () => {
  * does not show sends an administrator looking for a page that is not there.
  * Each pin below reads the name from the declaration the screen is drawn from
  * (the Setup app's navigation labels and the object labels, per language), so
- * a renamed entry turns the page that still uses the old name red.
- *
- * English only for now: the zh pages are not translated from the corrected
- * English yet. The same pins take the zh bundle when they are.
+ * a renamed entry turns the page that still uses the old name red, and the
+ * zh page is held to the labels the zh screens show.
  *
  * What these cannot hold: the rules a page states about `ui/` (the marketplace
  * and Studio screens) and about the security, sharing and approvals plugins.
@@ -100,15 +98,16 @@ interface Bundle {
   objects: Record<string, ObjectLabels | undefined>;
 }
 
-type Locale = 'en';
-const BUNDLES: Record<Locale, Bundle> = {
+const BUNDLES: Record<'en' | 'zh', Bundle> = {
   en: en as unknown as Bundle,
+  zh: zhCN as unknown as Bundle,
 };
 
-/** A page's body in one language: the base is the English. */
-function body(doc: RegisteredDoc, _locale: Locale): string {
-  expect(doc.content, `${doc.name} has no body`).toBeTruthy();
-  return doc.content;
+/** A page's body in one language: the base is English, `translations.zh` the Chinese. */
+function body(doc: RegisteredDoc, locale: 'en' | 'zh'): string {
+  const text = locale === 'en' ? doc.content : doc.translations?.zh?.content;
+  expect(text, `${doc.name} has no ${locale} body`).toBeTruthy();
+  return text!;
 }
 
 /** Every bold span of a page, with a span wrapped over two lines read as one. */
@@ -125,7 +124,7 @@ function navIdOf(bundle: Bundle, prefix: 'group_' | 'nav_', label: string): stri
  * The menu paths a page names, as `[group id, entry id]`: every bold span that
  * opens with the Setup app's own name in that language and an arrow.
  */
-function menuPaths(doc: RegisteredDoc, locale: Locale): Array<[string, string]> {
+function menuPaths(doc: RegisteredDoc, locale: 'en' | 'zh'): Array<[string, string]> {
   const bundle = BUNDLES[locale];
   const app = bundle.apps.setup.label;
   return boldSpans(body(doc, locale))
@@ -147,11 +146,14 @@ const DECLARED_GROUP = new Map<string, string>(
 );
 
 describe('the Setup manual names the menu by the labels Setup shows', () => {
-  it('every menu path of every page is a group and an entry of the Setup app', async () => {
+  it('every menu path of every page is a group and an entry of the Setup app, in English and in Chinese', async () => {
     const m = await registeredManifest();
     let named = 0;
     for (const doc of m.docs) {
       const enPaths = menuPaths(doc, 'en');
+      const zhPaths = menuPaths(doc, 'zh');
+      // The Chinese page sends the reader to the same screens, in the same order.
+      expect(zhPaths, `${doc.name}: the zh page names other menu paths than the English one`).toEqual(enPaths);
       for (const [group, entry] of enPaths) {
         // An entry another package contributes is held to its label alone.
         const declared = DECLARED_GROUP.get(entry);
@@ -173,7 +175,7 @@ describe('the Setup manual names the menu by the labels Setup shows', () => {
     const names = new Set(m.docs.map((d) => d.name));
     let links = 0;
     for (const doc of m.docs) {
-      for (const locale of ['en'] as const) {
+      for (const locale of ['en', 'zh'] as const) {
         // The console's rule (`doc-links.ts`): `./<name>.md` opens the doc `<name>`.
         for (const [, target] of body(doc, locale).matchAll(/\]\((?:\.\/)?([a-z][a-z0-9_]*)\.md(?:#[^)\s]*)?\)/g)) {
           expect(names.has(target!), `${doc.name} (${locale}) links to ${target}, which is not registered`).toBe(true);
@@ -195,7 +197,7 @@ describe('the going-live page names actions and lists by the labels their screen
     ['sys_invitation', 'copy_invitation_link'],
   ];
 
-  it.each(['en'] as const)('%s: each action, the Pending list and the Role field carry the bundle label', (locale) => {
+  it.each(['en', 'zh'] as const)('%s: each action, the Pending list and the Role field carry the bundle label', (locale) => {
     const objects = BUNDLES[locale].objects;
     const spans = new Set(boldSpans(body(SETUP_GO_LIVE_DOC as RegisteredDoc, locale)));
     const expected: Array<[what: string, label: string | undefined]> = [
@@ -218,11 +220,25 @@ describe('the Setup manual keeps to the platform vocabulary', () => {
     const m = await registeredManifest();
     for (const doc of m.docs) {
       expect(body(doc, 'en')).not.toMatch(/role hierarchy/i);
+      expect(body(doc, 'zh')).not.toMatch(/角色层级/);
     }
     const overview = SETUP_OVERVIEW_DOC as RegisteredDoc;
     // The one place the word stays is the invitation's membership Role field, on the going-live page.
     expect(body(overview, 'en')).not.toMatch(/\broles?\b/i);
+    expect(body(overview, 'zh')).not.toMatch(/角色/);
     expect(body(overview, 'en')).toMatch(/positions/);
     expect(body(overview, 'en')).toMatch(/business-unit tree/);
+    expect(body(overview, 'zh')).toMatch(/岗位/);
+    expect(body(overview, 'zh')).toMatch(/业务单元/);
+  });
+
+  it('every page carries a zh label, description and body', async () => {
+    const m = await registeredManifest();
+    for (const doc of m.docs) {
+      const zh = doc.translations?.zh;
+      expect(zh?.label, `${doc.name} has no zh label`).toBeTruthy();
+      expect(zh?.description, `${doc.name} has no zh description`).toBeTruthy();
+      expect(zh?.content, `${doc.name} has no zh body`).toBeTruthy();
+    }
   });
 });
