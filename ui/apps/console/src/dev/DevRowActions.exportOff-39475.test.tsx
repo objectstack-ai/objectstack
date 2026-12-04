@@ -5,7 +5,6 @@
  * draws an Export entry. The rows are read first, so the absence is of drawn
  * grids.
  */
-import React from 'react';
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
