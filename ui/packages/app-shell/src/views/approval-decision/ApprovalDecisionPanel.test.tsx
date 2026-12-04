@@ -312,11 +312,20 @@ describe('names who the pending step waits on (objectui#12482)', () => {
     expect(adapter.find.mock.calls.map(([object]) => object).filter((object) => object !== 'sys_approval_action')).toEqual([]);
   });
 
-  it('CONTROL: an id nothing can name keeps the face the inbox sheet draws for it, the raw id on hover only', () => {
+  it('CONTROL: a person id nothing can name is drawn as the user reference draws it, whole and marked unresolved, never shortened (objectstack#39559)', async () => {
     mountNamed({ ...REQUEST, pending_approvers: ['zzUnresolvedIdXyz123'] });
-    const chip = screen.getByTitle('zzUnresolvedIdXyz123');
-    expect(chip.textContent).toBe('zzUnre…z123');
-    expect(panelText()).not.toContain('zzUnresolvedIdXyz123');
+    const [chip] = chips();
+    // The raw slot still rides the chip's hover.
+    expect(chip.getAttribute('title')).toBe('zzUnresolvedIdXyz123');
+    // The `sys_user` lookup renderer, as on the record's approvals panel and
+    // the owner field: the whole id, inside its unresolved-reference mark.
+    const mark = await waitFor(() => {
+      const m = chip.querySelector('[data-slot="unresolved-reference"]');
+      expect(m).not.toBeNull();
+      return m!;
+    });
+    expect(mark.textContent).toBe('zzUnresolvedIdXyz123');
+    expect(panelText()).not.toContain('zzUnre…z123');
   });
 
   it('CONTROL: a request with no pending approvers draws no "Waiting on" row, and still its tally and decisions', () => {
