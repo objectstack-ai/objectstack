@@ -142,7 +142,7 @@ export function runSelfTest(deps: SelfTestDeps): SelfTestResult {
     judgeTurn(c, arm, 1, exited(stdout), { bundles: ['demo-skill', 'other-skill', 'quiet-skill'], unlisted: ['quiet-skill'] }, 'fixture', grade);
 
   // Two bundles: `demo-skill` with a behaviour case and a trigger case of each kind; `other-skill` with a behaviour case only.
-  const selectCatalog = { root: 'fixture', bundles: ['demo-skill', 'other-skill'], unlistedBundles: [], refusals: [], cases: [
+  const selectCatalog = { root: 'fixture', casesRoot: 'fixture', bundles: ['demo-skill', 'other-skill'], unlistedBundles: [], refusals: [], cases: [
     fixtureCase(),
     fixtureCase({ id: 2, key: 'demo-skill/demo#2', shouldTrigger: true, mustContain: [] }),
     fixtureCase({ id: 3, key: 'demo-skill/demo#3', shouldTrigger: false, mustContain: [] }),
