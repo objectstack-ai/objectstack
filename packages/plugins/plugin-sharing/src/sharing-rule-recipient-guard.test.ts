@@ -212,6 +212,16 @@ describe('[#38254] the /data door refuses a sharing rule whose user recipient do
     expect(refusal?.message).toBe(RULE_REFUSAL(UNKNOWN));
   });
 
+  it('a recipient_type key carrying undefined leaves the stored type in force: the new id is judged', async () => {
+    const { ql, storedRules, seedRule } = await boot('isolated');
+    await seedRule('r_undef', MEMBER_A);
+    const refusal = await refusalOf(ql.update(
+      'sys_sharing_rule', { id: 'srule_r_undef', recipient_type: undefined, recipient_id: UNKNOWN }, { context: ORG_A_ADMIN } as never,
+    ));
+    expect(refusal?.message).toBe(RULE_REFUSAL(UNKNOWN));
+    expect((await storedRules()).map((r) => r.recipient_id)).toEqual([MEMBER_A]);
+  });
+
   it('control: an update that moves a stored rule onto a member is stored', async () => {
     const { ql, storedRules, seedRule } = await boot('isolated');
     await seedRule('r_ok', UNKNOWN);

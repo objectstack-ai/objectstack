@@ -201,11 +201,12 @@ can still be switched off.
 A rule whose recipient is a `user` is refused when that id names no user the
 rule could share with: on a multi-organization deployment, a user who is not a
 member of the rule's organization; otherwise, an id no `sys_user` carries. It is
-refused with `VALIDATION_FAILED` (400) under `recipient_id`, and a user of
-another organization gets the same answer as an id that does not exist, so the
-form tells no one who exists in another tenant. This holds for Setup's form and
-the `/data` door as well as `POST /api/v1/sharing/rules`, and for an edit that
-moves a rule onto such a user. A rule saved before this check keeps its row and
+refused with `VALIDATION_FAILED` (400), and a user of another organization gets
+the same answer as an id that does not exist, so the form tells no one who
+exists in another tenant. Setup's form and the `/data` door answer with a
+`fields` entry under `recipient_id`; `POST /api/v1/sharing/rules` answers the
+same code and sentence, without `fields`. This holds for an edit that moves a
+rule onto such a user as well. A rule saved before this check keeps its row and
 can still be switched off.
 
 `externalSharingModel`, the external dial ADR-0090 D11 declared, was removed

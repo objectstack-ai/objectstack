@@ -478,7 +478,9 @@ export function bindRuleRecipientGuard(
     const previous = !insert && ctx?.previous && typeof ctx.previous === 'object'
       ? ctx.previous as Record<string, unknown>
       : undefined;
-    const has = (key: string) => Object.prototype.hasOwnProperty.call(data, key);
+    // A key present with the value `undefined` leaves the column alone (the tenant wall reads it the same way), so
+    // it is not a supplied value: the stored one stands and is the one judged.
+    const has = (key: string) => Object.prototype.hasOwnProperty.call(data, key) && data[key] !== undefined;
     if (!insert && !has('recipient_type') && !has('recipient_id')) return;
     const recipientType = has('recipient_type') ? data.recipient_type : previous?.recipient_type;
     if (recipientType !== 'user') return;
