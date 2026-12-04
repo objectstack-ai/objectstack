@@ -448,5 +448,19 @@ describe('#37112 the protocol-19 switch through both doors', () => {
       expect(await allRows(b)).toBe(rows);
       expect((await runSwitch(b)).switched).toBe(false);
     });
+
+    it('⛔ a container bound to an installed package that does not own its object is the same class: named, and nothing is written', async () => {
+      const OTHER = 'com.example.other37112';
+      const MEMBER = `${OBJECT}.other_quick.contact`;
+      const b = await boot({});
+      await b.install(OTHER);
+      await b.seedRow('view', 'other_quick', OTHER, { name: 'other_quick', ...container(true) });
+      const rows = await allRows(b);
+      const census = await listStoredFormsOf(b.protocol);
+      expect(census.bodyRefusals).toEqual([expect.objectContaining({ form: MEMBER, writes: true, path: 'name' })]);
+      expect(census.bodyRefusals![0]!.action).toContain(`DELETE /api/v1/meta/view/other_quick?package=${OTHER})`);
+      expect((await runSwitch(b)).switched).toBe(false);
+      expect(await allRows(b)).toBe(rows);
+    });
   });
 });

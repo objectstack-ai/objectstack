@@ -164,10 +164,21 @@ describe('[ADR-0159 D3] a container stored under a name apart from its object', 
         const refusals = storedFormBodyRefusals(census.forms, [place]);
         expect(refusals).toEqual([expect.objectContaining({ form: name, outcome: 'move', writes: true, path: 'name' })]);
         expect(storedFormBodyRefusalText(refusals)).toContain(`view "${OBJECT}_quick"`);
-        // The action names the remedies that exist: no correction of the body renames the form.
-        // Ablation: the generic action → neither door is named.
-        expect(refusals[0]!.action).toContain(`DELETE /api/v1/meta/view/${OBJECT}_quick`);
-        expect(refusals[0]!.action).toContain(`PUT /api/v1/meta/view/${OBJECT}?package=`);
+        // The action names the remedy that exists: no correction of the body renames the form.
+        // Ablation: the generic action → the delete door and the `OBJECT.KEY` name are not named.
+        expect(refusals[0]!.action).toContain(`DELETE /api/v1/meta/view/${OBJECT}_quick)`);
+        expect(refusals[0]!.action).toContain(`'${OBJECT}.KEY'`);
+    });
+
+    it('a container bound to a package that does not own its object is the same class: named, and its delete door names its package', () => {
+        const OTHER = 'com.other.app';
+        const place = containerRow(`${OBJECT}_quick`, { object: OBJECT, form: { type: 'simple', sections: [{ fields: [{ field: 'name' }] }], ...sharing(true) } }, OTHER, ownNameHost);
+        const census = plan([place], {});
+        const name = `${OBJECT}.${OBJECT}_quick.form`;
+        expect(census.forms.map((p) => [p.form, p.outcome])).toEqual([[name, 'move']]);
+        const refusals = storedFormBodyRefusals(census.forms, [place]);
+        expect(refusals).toEqual([expect.objectContaining({ form: name, writes: true, path: 'name' })]);
+        expect(refusals[0]!.action).toContain(`DELETE /api/v1/meta/view/${OBJECT}_quick?package=${OTHER})`);
     });
 });
 

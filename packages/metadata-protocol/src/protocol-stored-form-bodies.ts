@@ -17,8 +17,13 @@
  *    ({@link withoutPlainObjectBinding}, the same test). Any other `data` is
  *    kept, and the verdict below refuses it.
  *  - **anything else the schema refuses**, such as a name whose prefix is not
- *    the form's `object` (D3): a container stored under a name apart from its
- *    object expands its forms under `OBJECT.CONTAINER.KEY`.
+ *    the form's `object` (D3): a container whose package is not the package
+ *    that owns its object (package-less, a customization pair, any other
+ *    package) serves each form its object's package does not ship under
+ *    `OBJECT.CONTAINER.KEY` (the runtime door's own-name arm). The upgrade
+ *    renames no form (ruled question 2), so such a form refuses the run, and
+ *    its action names the remedy that exists: delete the container and
+ *    re-create each form as its own `OBJECT.KEY` item.
  *
  * ⛔ The ceremony never writes a row the `form` schema refuses: the runtime
  * would serve it `valid: false`, and the `form` save door refuses the same
@@ -182,13 +187,15 @@ function actionFor(plan: StoredFormAddressPlan & { outcome: 'move' | 'keep' }, p
             + 'carrying the corrected body, then run this command again.';
     }
     if (path === 'name' && row.type === 'view' && row.grain === 'expansion' && typeof object === 'string' && object !== '') {
-        // [ADR-0159 D3; ruled question 2] The name is the one the container's form is served under,
-        // and the upgrade renames no form: no correction of the body gives it a name the rule accepts.
+        // [ADR-0159 D3; ruled question 2] A container whose package is not the one that owns its
+        // object (package-less, a customization pair, any other package) serves a form its object's
+        // package does not ship as `OBJECT.CONTAINER.KEY`: the runtime door's own-name arm. The
+        // upgrade renames no form, and no correction of the body, nor a re-save of the container in
+        // another package that does not own the object, gives it a name the rule accepts.
         return `The upgrade writes nothing while this form stands, and it renames no form. On the release you are running, `
-            + `either delete the container once nothing needs its forms (DELETE /api/v1/meta/view/${row.name}`
-            + `${row.packageId !== undefined ? `?package=${row.packageId}` : ''}), or save its forms again in a container named '${object}' `
-            + `bound to the package that ships '${object}' or its customization package (PUT /api/v1/meta/view/${object}?package=PACKAGE), `
-            + `where each is served as '${object}.KEY'; then run this command again.`;
+            + `delete the container (DELETE /api/v1/meta/view/${row.name}${row.packageId !== undefined ? `?package=${row.packageId}` : ''}), `
+            + `re-create each of its forms as its own form named '${object}.KEY' (in Studio, a new form on '${object}'), `
+            + `point anything that opened '${plan.form}' at the new name, then run this command again.`;
     }
     return 'The upgrade writes nothing while this body stands. On the release you are running, correct the form where it '
         + `is stored and save it again, in Studio or with ${doorOf(row.type, row.name, row.packageId)} carrying the corrected `
