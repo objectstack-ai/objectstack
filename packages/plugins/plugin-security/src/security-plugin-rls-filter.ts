@@ -87,6 +87,7 @@ import { RESERVED_RLS_MEMBERSHIP_KEYS } from '@objectstack/spec/contracts';
 import { isConfiguredPlatformAdminEmail, resolvePlatformAdminEmails } from '@objectstack/core';
 import { RLS_DENY_FILTER, policyDeclaresClause } from './rls-compiler.js';
 import { isPlatformOwnershipFloorPolicy } from './platform-ownership-policies.js';
+import { modifyAllOwnerDeleteTerm } from './modify-all-owner-delete-term.js';
 import { rlsOperationForVerb } from './lifecycle-verb-rls-operation.js';
 import { noteResolverStagedKeys, policiesReadCurrentUserKey, stageDeclaredMembershipKeys } from './object-membership-keys.js';
 import { stageKernelQueues } from './kernel-queue-membership.js';
@@ -463,14 +464,24 @@ export async function computeLayeredRlsFilter(
     // The predicate write reaches the same answer per row: its floor
     // relief asks this composition with the floor replaced, finds it null,
     // and hands each row its by-id verdict (`predicateWriteFloorRelief`).
-    const ownershipAllowAdmitsRow =
+    //
+    // [ruling of record 7403225870, route A] The Modify All holder keeps the
+    // OWNER term, read off the row and nothing wider: the owner half the
+    // `allow` cannot speak for them is added to the OR beside the floor
+    // (`modify-all-owner-delete-term.ts`), and the bypass stays out.
+    const holdsModifyAllOnDelete =
       !!opts?.dropPlatformOwnershipFloor &&
       rlsOperation === 'delete' &&
-      !this.permissionEvaluator.hasSuperuserWriteBypass(object, permissionSets, { isPrivate: meta.isPrivate });
+      this.permissionEvaluator.hasSuperuserWriteBypass(object, permissionSets, { isPrivate: meta.isPrivate });
+    const ownershipAllowAdmitsRow =
+      !!opts?.dropPlatformOwnershipFloor && rlsOperation === 'delete' && !holdsModifyAllOnDelete;
     if (withoutFloor.length < collected.length) {
       const rest = fieldExistencePassOne(withoutFloor);
       if (rest.dropped > 0 || rest.compilable.some((p) => !!p.using)) {
-        allRlsPolicies = ownershipAllowAdmitsRow ? [] : collected;
+        const ownerTerm = holdsModifyAllOnDelete
+          ? modifyAllOwnerDeleteTerm(object, this.ql?.getSchema?.(object), objectFields)
+          : null;
+        allRlsPolicies = ownershipAllowAdmitsRow ? [] : ownerTerm ? [...collected, ownerTerm] : collected;
       }
     }
     if (allRlsPolicies.length > 0) {
