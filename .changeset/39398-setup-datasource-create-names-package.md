@@ -1,15 +1,15 @@
 ---
-'@objectstack/service-datasource': patch
-'@objectstack/metadata-protocol': patch
-'@objectstack/spec': patch
-'@object-ui/app-shell': patch
+'@objectstack/service-datasource': minor
+'@objectstack/metadata-protocol': minor
+'@objectstack/spec': minor
+'@object-ui/app-shell': minor
 ---
 
 fix(service-datasource): a datasource created in Setup is saved through the kernel save, into a named package, and a create naming none is refused `422 WRITABLE_PACKAGE_REQUIRED`
 
 Clause-②: no (narrowing)
-Metadata-protocol: none
-Skills-docs: none here — skills/** teach no Setup datasource create; the one docs sentence about it (content/docs/data-modeling/external-datasources.mdx, "A datasource created in Setup") is outside this change's surface and is named in the PR for the seat
+Metadata-protocol: narrowed
+Skills-docs: updated here — content/docs/data-modeling/external-datasources.mdx (a datasource created in Setup is saved into the writable package the request names; skills/** teach no Setup datasource create)
 
 <!-- adr-0087: registered setup-datasource-create-names-package -->
 
