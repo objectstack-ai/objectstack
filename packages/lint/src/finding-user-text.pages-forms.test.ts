@@ -342,3 +342,50 @@ describe('form, visibility and page-sort advisories user text · from the runtim
     expect(issueOf(root!, ['fr-FR']).userMessage).toContain('la page « customer_page »');
   });
 });
+
+// The form, page and object a sentence names are named by their stored labels,
+// falling back to the API name; a field or group the finding reports names
+// nothing declared, and a platform-injected column has no label, so those stay
+// as written (ruling of record on analysis 7397883558, option B).
+describe('page and form advisories user text · names by stored label, falling back to the API name', () => {
+  const LABELLED_CONTRACT = { ...CONTRACT, label: '合同' };
+  const one = (found: readonly Finding[], rule: string): Finding => {
+    const hits = found.filter((f) => f.rule === rule);
+    expect(hits, rule).toHaveLength(1);
+    return hits[0]!;
+  };
+
+  it('a form sentence names the form and the object by their labels; the unknown field stays as written', () => {
+    const stack = {
+      objects: [LABELLED_CONTRACT],
+      forms: [simpleForm({ label: '合同登记', sections: [{ label: 'Main', fields: ['ghost_field'] }] })],
+    };
+    expect(one(validateFormLayout(stack as never), FORM_FIELD_UNKNOWN).userTextParams)
+      .toEqual({ form: '合同登记', object: '合同', field: 'ghost_field' });
+  });
+
+  it('a form in views[] is named by its container\'s label; a form with no label keeps its name', () => {
+    const labelled = {
+      objects: [LABELLED_CONTRACT],
+      views: [{ name: 'contract_entry', label: '合同录入', object: 'contract', sections: [{ label: 'Main', group: 'money' }] }],
+    };
+    expect(one(validateFormLayout(labelled as never), FORM_SECTION_GROUP_UNKNOWN).userTextParams)
+      .toEqual({ form: '合同录入', object: '合同', group: 'money' });
+    const bare = formStack(simpleForm({ sections: [{ label: 'Money', group: 'money' }] }));
+    expect(one(validateFormLayout(bare as never), FORM_SECTION_GROUP_UNKNOWN).userTextParams)
+      .toEqual({ form: 'contract.intake', object: 'contract', group: 'money' });
+  });
+
+  it('a page-sort sentence names the page and the external object by their labels; the injected column keeps its name', () => {
+    const stack = {
+      objects: [{ ...EXTERNAL, label: '外部客户' }],
+      pages: [{
+        name: 'customer_page', label: '客户列表', type: 'list', object: 'showcase_ext_customer',
+        interfaceConfig: { sort: UNSTORED_SORT },
+      }],
+    };
+    const finding = one(validateSortableFields(stack as never), PAGE_FIELD_UNPROVISIONED);
+    expect(finding.userTextParams).toEqual({ page: '客户列表', object: '外部客户', field: 'created_at' });
+    expect(findingUserMessage(finding, ['zh-CN'])).toContain('页面“客户列表”');
+  });
+});

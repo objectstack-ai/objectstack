@@ -55,6 +55,8 @@ import { defineStack, type ObjectStackDefinition } from '@objectstack/spec';
 import { SysApprovalRequest } from '../src/sys-approval-request.object.js';
 import { SysApprovalAction } from '../src/sys-approval-action.object.js';
 import { SysApprovalDelegation } from '../src/sys-approval-delegation.object.js';
+import { SysApprovalApprover } from '../src/sys-approval-approver.object.js';
+import { SysApprovalToken } from '../src/sys-approval-token.object.js';
 import { SysApprovalRequestDetailPage } from '../src/sys-approval-request.page.js';
 import { enObjects } from '../src/translations/en.objects.generated.js';
 import { zhCNObjects } from '../src/translations/zh-CN.objects.generated.js';
@@ -84,7 +86,17 @@ import { approvalsPageTranslations } from '../src/translations/pages.js';
  * precision: the annotated type is the function's own return type.
  */
 const config: ObjectStackDefinition = defineStack({
-  objects: [SysApprovalRequest, SysApprovalAction, SysApprovalDelegation] as any,
+  // Every object this plugin registers is listed, the two engine-owned index
+  // tables included: their rows surface by label in Setup (the audit log names
+  // the object a write touched), so a missing entry shows an English label in
+  // every other locale.
+  objects: [
+    SysApprovalRequest,
+    SysApprovalAction,
+    SysApprovalDelegation,
+    SysApprovalApprover,
+    SysApprovalToken,
+  ] as any,
   pages: [SysApprovalRequestDetailPage],
   translations: [
     { en: { objects: enObjects, pages: approvalsPageTranslations.en } },

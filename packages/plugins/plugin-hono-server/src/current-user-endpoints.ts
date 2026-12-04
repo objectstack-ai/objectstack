@@ -281,7 +281,13 @@ interface ResolvedPermissionSetLike {
     tabPermissions?: unknown;
 }
 
-/** The tab visibilities `/auth/me/permissions` merges, most-restrictive first. */
+/**
+ * The tab visibilities `/auth/me/permissions` and `/me/apps` merge across the
+ * caller's sets. The highest rank wins: `hidden` < `default_off` < `visible` <
+ * `default_on`, so a set that marks an app `default_on` (its holders'
+ * first-landing app, per the maintainer's ruling on #39408 item 2) is not erased by a baseline set that only shows
+ * it. The same table as `foldCatalogSetBodies` in `@objectstack/core`.
+ */
 type MePermissionsTabVisibility = 'visible' | 'hidden' | 'default_on' | 'default_off';
 
 /**
@@ -1219,7 +1225,7 @@ export function registerCurrentUserEndpoints(
             // service answers from.)
             const fields = buildEffectiveFieldPermissions(resolved);
             const systemPermissions = new Set<string>();
-            const tabRank: Record<string, number> = { hidden: 0, default_off: 1, default_on: 2, visible: 3 };
+            const tabRank: Record<string, number> = { hidden: 0, default_off: 1, visible: 2, default_on: 3 };
             const tabPermissions: Record<string, MePermissionsTabVisibility> = {};
             for (const ps of resolved) {
                 if (Array.isArray(ps?.systemPermissions)) {
@@ -1420,7 +1426,7 @@ export function registerCurrentUserEndpoints(
                 if (resolvePermissionSets) {
                     const resolved: ResolvedPermissionSetLike[] =
                         await resolvePermissionSets(execCtx).catch(() => []);
-                    const tabRank: Record<string, number> = { hidden: 0, default_off: 1, default_on: 2, visible: 3 };
+                    const tabRank: Record<string, number> = { hidden: 0, default_off: 1, visible: 2, default_on: 3 };
                     for (const ps of resolved) {
                         for (const sp of (Array.isArray(ps?.systemPermissions) ? ps.systemPermissions : [])) {
                             if (typeof sp === 'string') sysPerms.add(sp);

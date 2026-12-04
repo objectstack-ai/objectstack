@@ -33,11 +33,15 @@
  * | `chart-dimensions-missing` | `dashboard`, `widget`, `dataset` |
  * | `table-count-only` | `dashboard`, `widget`, `dataset` |
  *
- * Names in a sentence are the API names the rule saw (`spend_dashboard`, a
- * widget's `id`), not labels, for the reason `validate-security-posture.user-text.ts`
- * gives: the rule is a pure function of the stack with no label lookup in the
- * request's language. A widget or dashboard with no name shows the rule's own
- * stand-in, as its `message` does.
+ * Names in a sentence are the names the dashboard editor shows, as
+ * `validate-security-posture.user-text.ts` states for every catalogue: the
+ * dashboard's, the dataset's, the filter's and the object's stored `label`,
+ * and the widget's `title`, each falling back to the API name (`spend_dashboard`,
+ * a widget's `id`) where it has none or it is not a plain string (an inline
+ * locale map). A `field` the finding reports either names nothing the dataset
+ * declares or is a column the platform injects, so it is shown as written. A
+ * widget or dashboard with no name shows the rule's own stand-in, as its
+ * `message` does.
  *
  * `finding-user-text.dashboards.test.ts` renders every entry from the rule's
  * real findings in every platform locale.

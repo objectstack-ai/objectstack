@@ -387,6 +387,16 @@
         "must_contain": ["writeScope: 'org'", "allowDelete: true"],
         "must_not_contain": []
       }
+    },
+    {
+      "id": 39,
+      "prompt": "Our finance app ships two permission sets: `fin_member`, its `isDefault: true` baseline, and `fin_accountant`, which the accountant position names. Accountants must be able to export `invoice` and `payment` records; other members must not. On a fresh install nobody sees Export on invoices, not even the organization admin, although the views declare their export options. What do we author, and why does the admin see none?",
+      "expected_output": "`allowExport: true` beside `allowRead: true` on each object the accountants export, in the set their position names: `fin_accountant` carries `objects: { invoice: { allowRead: true, allowExport: true }, payment: { allowRead: true, allowExport: true } }`. Export is an opt-in grant on top of read (export = read and the grant; a set that grants it on an object the caller cannot read grants nothing). No built-in set carries it: not `member_default`, and not the admin sets (`admin_full_access`, `organization_admin`); View All and Modify All do not imply it. So until an app's own set grants it, Export is hidden for everyone and `GET /api/v1/data/invoice/export` answers `403 EXPORT_NOT_PERMITTED`, the admin included. The admin exports once a set granting it is assigned to them: `fin_accountant`, or an admin set of the app's own naming the same objects. Not on `fin_member`: an `isDefault` set binds to `everyone`, and a set carrying `allowExport` is refused there (`security-anchor-high-privilege`), since it would hand bulk export to every member. `allowExport: false` elsewhere is no veto: sets only add.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["allowExport: true", "allowRead: true", "fin_accountant"],
+        "must_not_contain": []
+      }
     }
   ]
 }

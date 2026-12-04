@@ -186,6 +186,7 @@ import { enMessages } from './translations/messages.js';
 import { closedValuesOf, judgeApprovalOpening, type OpeningFlow } from './approval-opening-check.js';
 import { approvalStepLabels, flowBodyReadable, openBranchAtEnd, openBranchWhy, runFlowBody } from './approval-fanout-judge.js';
 import { gapsAreAboutTheField, openingRefusalText } from './approval-opening-refusal.js';
+import { closeRequestForEndedRun, type EndedRunCloseAnswer, type EndedRunStatus } from './approval-ended-run-close.js';
 import {
   approvalMessageKey,
   approvalNotificationText,
@@ -12916,6 +12917,26 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       object: latest.object_name, record: latest.record_id,
     });
     return 'abandoned';
+  }
+
+  /**
+   * [#39032] Close the still-pending request whose run the engine failed or
+   * cancelled while its approval step was parked, as the dead-run sweep
+   * closes one. Called by the approval node's `onSuspensionReleased`; the
+   * body and its answers live in `approval-ended-run-close.ts`.
+   */
+  closeForEndedRun(input: {
+    requestId: string; runId: string; runStatus: EndedRunStatus;
+  }): Promise<EndedRunCloseAnswer> {
+    return closeRequestForEndedRun({
+      readRequest: async (requestId) => {
+        const rows = await this.engine.find('sys_approval_request', {
+          where: { id: requestId }, limit: 1, context: SYSTEM_CTX,
+        });
+        return Array.isArray(rows) ? rows[0] : undefined;
+      },
+      abandonForDeadRun: (raw, runId, runStatus) => this.abandonForDeadRun(raw, runId, runStatus),
+    }, input);
   }
 
   /** Execute the configured escalation action for one overdue request. */

@@ -424,5 +424,73 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         message: "Delegate must be someone other than the Delegator. A delegation hands your approvals to another user while you are away, so naming yourself as the delegate never reroutes an approval."
       }
     }
+  },
+  sys_approval_approver: {
+    label: "待審批人",
+    pluralLabel: "待審批人",
+    description: "待審批人的正規化記錄，用於依索引查詢審批收件匣",
+    fields: {
+      id: {
+        label: "列 ID"
+      },
+      display_title: {
+        label: "標題",
+        help: "記錄標題：審批人身分及其所屬請求（讀取時計算）"
+      },
+      organization_id: {
+        label: "組織",
+        help: "擁有此記錄的租戶（與所屬請求一致）"
+      },
+      request_id: {
+        label: "請求"
+      },
+      approver: {
+        label: "審批人",
+        help: "一個待審批人身分：使用者 ID、電子郵件，或 position:/team: 字面值"
+      },
+      created_at: {
+        label: "建立時間"
+      }
+    }
+  },
+  sys_approval_token: {
+    label: "審批動作權杖",
+    pluralLabel: "審批動作權杖",
+    description: "可直接審批的連結背後的一次性權杖",
+    fields: {
+      id: {
+        label: "權杖 ID"
+      },
+      organization_id: {
+        label: "組織"
+      },
+      token_hash: {
+        label: "權杖雜湊",
+        help: "原始權杖的 SHA-256 十六進位摘要，原始值從不儲存"
+      },
+      request_id: {
+        label: "請求"
+      },
+      action: {
+        label: "動作",
+        options: {
+          approve: "核准",
+          reject: "駁回"
+        }
+      },
+      approver_id: {
+        label: "審批人",
+        help: "權杖綁定的身分；審批決定以此審批人的身分記入稽核"
+      },
+      expires_at: {
+        label: "到期時間"
+      },
+      consumed_at: {
+        label: "使用時間"
+      },
+      created_at: {
+        label: "建立時間"
+      }
+    }
   }
 };

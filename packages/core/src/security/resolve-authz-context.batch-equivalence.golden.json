@@ -256,7 +256,7 @@
       ],
       "email": "pos@x.com",
       "tabPermissions": {
-        "crm": "visible"
+        "crm": "default_on"
       },
       "posture": "MEMBER"
     },

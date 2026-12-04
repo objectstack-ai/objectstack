@@ -247,6 +247,22 @@ function list(names: Iterable<string>): string {
 interface DatasetNames {
   dimensions: Set<string>;
   measures: Set<string>;
+  /** The dataset's user-sentence name ({@link userTextName}). */
+  shown: string;
+  /** Each declared measure's user-sentence name, by measure name. */
+  measureShown: Map<string, string>;
+}
+
+/**
+ * The name a USER sentence shows for a report, dataset or measure
+ * (`validate-chart-bindings.user-text.ts`): its stored `label` when that is a
+ * non-blank string, else `fallback`, the API name. Only `userTextParams` read
+ * it; `where`, `message` and `hint` keep the API names (ruling of record on
+ * analysis 7397883558, option B).
+ */
+function userTextName(doc: unknown, fallback: string): string {
+  const label = doc && typeof doc === 'object' ? (doc as AnyRec).label : undefined;
+  return typeof label === 'string' && label.trim() !== '' ? label : fallback;
 }
 
 /**
@@ -275,11 +291,14 @@ function indexDatasets(resolution: ArtifactDatasetResolution): Map<string, Datas
       if (n) dimensions.add(n);
     }
     const measures = new Set<string>();
+    const measureShown = new Map<string, string>();
     for (const m of recordsOf(ds.measures)) {
       const n = strName(m.name);
-      if (n) measures.add(n);
+      if (!n) continue;
+      measures.add(n);
+      if (!measureShown.has(n)) measureShown.set(n, userTextName(m, n));
     }
-    out.set(name, { dimensions, measures });
+    out.set(name, { dimensions, measures, shown: userTextName(ds, name), measureShown });
   }
   return out;
 }
@@ -338,8 +357,9 @@ interface ChartBinding {
    */
   ownSelection?: string[];
   /**
-   * The report a report CHART binding belongs to, for the user sentence of its
-   * advisory `series[]` findings (`validate-chart-bindings.user-text.ts`). Set
+   * The report a report CHART binding belongs to, by its user-sentence name
+   * ({@link userTextName}), for the user sentence of its advisory `series[]`
+   * findings (`validate-chart-bindings.user-text.ts`). Set
    * on the report chart binding and nowhere else: that is the one advisory
    * position the publish door reaches.
    */
@@ -527,7 +547,8 @@ export function validateChartBindings(stack: AnyRec): ChartBindingFinding[] {
           // The user sentence (`validate-chart-bindings.user-text.ts`): only a
           // report chart's series entry is advice the publish door returns.
           ...(position === 'report-series' && binding.report !== undefined
-            ? { userTextParams: { report: binding.report, measure: name, dataset: dsName } }
+            // The entry names no measure, so it is shown as written.
+            ? { userTextParams: { report: binding.report, measure: name, dataset: ds.shown } }
             : {}),
         });
         return;
@@ -555,7 +576,10 @@ export function validateChartBindings(stack: AnyRec): ChartBindingFinding[] {
           ...(position === 'report-series' && binding.report !== undefined
             ? {
               userTextParams: {
-                report: binding.report, measure: name, dataset: dsName, plotted: [...selected].sort().join(', '),
+                report: binding.report,
+                measure: ds.measureShown.get(name) ?? name,
+                dataset: ds.shown,
+                plotted: [...selected].sort().map((m) => ds.measureShown.get(m) ?? m).join(', '),
               },
             }
             : {}),
@@ -683,7 +707,7 @@ export function validateChartBindings(stack: AnyRec): ChartBindingFinding[] {
           .filter((s): s is { name: string; path: string; kind: 'report-series' } => !!s.name),
         where: `${where} · chart`,
         path: `${path}.chart`,
-        report: reportName,
+        report: userTextName(report, reportName),
       });
     };
 
