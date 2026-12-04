@@ -1,0 +1,270 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+//
+// [#39485 · ruling 7402324742, option A of analysis 7399361545] The pending
+// approver's read admission beside the object grant.
+//
+// Two blocks:
+//
+//   1. the judgment itself (`pendingApproverReadAdmission`): every condition
+//      that makes it admit nothing;
+//   2. one admission answered the same way by every door that says what the
+//      read door does — the engine middleware (find, findOne, count), the
+//      object-read answer (`canReadObject`), the bypassing doors' row scope
+//      (`getReadFilter`) and `security/explain` — on a real ObjectQL over a SQL
+//      driver, on a `public_read` object and a `private` one. A `public_read`
+//      object is where an admission that fell through to the object's ordinary
+//      answer would hand out every row, so a row the approvals service does not
+//      vouch for must stay refused through each door.
+//
+// The approvals service is a stand-in: it vouches for what the test says, as
+// `ApprovalService.pendingApproverReadGrants` does from the slate (pinned in
+// plugin-approvals and end to end in the dogfood pin
+// `approval-pending-approver-no-object-read-39485`).
+
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { ObjectQL } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
+import { resolveThrownHttpError } from '@objectstack/types';
+import { SharingService, buildSharingMiddleware } from '@objectstack/plugin-sharing';
+import { SecurityPlugin } from './security-plugin.js';
+import { defaultPermissionSets } from './objects/index.js';
+import { pendingApproverReadAdmission } from './pending-approver-read-admission.js';
+import { installDefaultOrganization, DEFAULT_ORGANIZATION_ID } from './default-organization.testkit.js';
+
+const SYS = { isSystem: true } as const;
+const OPEN = 'qa_open_order';
+const CLOSED = 'qa_closed_order';
+const ROWS = ['o1', 'o2', 'o3'];
+
+/** No set names either order object. */
+const NO_ORDER = { name: 'qa_no_order', label: 'No order grant', objects: { sys_user: { allowRead: true } } };
+const PERMISSIONS = [...defaultPermissionSets, NO_ORDER];
+
+const ctxOf = (userId: string, extra: Record<string, unknown> = {}) =>
+  ({ userId, positions: [], permissions: [NO_ORDER.name], tenantId: DEFAULT_ORGANIZATION_ID, ...extra });
+const APPROVER = ctxOf('u_approver');
+const STRANGER = ctxOf('u_stranger');
+
+const grantsOf = (entries: Array<[string, string[]]>) => new Map<string, readonly string[]>(entries);
+
+describe('[#39485] pendingApproverReadAdmission — the one judgment', () => {
+  const vouching = (grants = grantsOf([['o1', ['req_1']], ['o2', ['req_2', 'req_1']]])) => {
+    const probe = { pendingApproverReadGrants: vi.fn(async () => grants) };
+    return { probe, resolve: (name: string) => (name === 'approvals' ? probe : undefined) };
+  };
+
+  it('admits a read the approvals service vouches for: id IN the vouched ids, and the requests that vouch, each once', async () => {
+    const { resolve, probe } = vouching();
+    for (const op of ['find', 'findOne', 'count', 'aggregate']) {
+      expect(await pendingApproverReadAdmission(resolve, OPEN, op, APPROVER, null)).toEqual({
+        scope: { id: { $in: ['o1', 'o2'] } },
+        requestIds: ['req_1', 'req_2'],
+      });
+    }
+    expect(probe.pendingApproverReadGrants).toHaveBeenCalledWith(OPEN, APPROVER);
+  });
+
+  it('admits nothing for a write, an export or any other verb', async () => {
+    const { resolve } = vouching();
+    for (const op of ['insert', 'update', 'delete', 'export', 'transfer', 'purge', undefined]) {
+      expect(await pendingApproverReadAdmission(resolve, OPEN, op, APPROVER, null), String(op)).toBeNull();
+    }
+  });
+
+  it('admits nothing for an agent on behalf of a person, a system context, a context with no user, or a delegator leg', async () => {
+    const { resolve, probe } = vouching();
+    expect(await pendingApproverReadAdmission(resolve, OPEN, 'find', { ...APPROVER, onBehalfOf: { userId: 'u_approver' } }, null)).toBeNull();
+    expect(await pendingApproverReadAdmission(resolve, OPEN, 'find', { ...APPROVER, isSystem: true }, null)).toBeNull();
+    expect(await pendingApproverReadAdmission(resolve, OPEN, 'find', { positions: [], permissions: [] }, null)).toBeNull();
+    expect(await pendingApproverReadAdmission(resolve, OPEN, 'find', APPROVER, [NO_ORDER as any])).toBeNull();
+    expect(probe.pendingApproverReadGrants).not.toHaveBeenCalled();
+  });
+
+  it('admits nothing, failing closed, with no approvals service, no member, an empty answer or a read that throws', async () => {
+    expect(await pendingApproverReadAdmission(null, OPEN, 'find', APPROVER, null)).toBeNull();
+    expect(await pendingApproverReadAdmission(() => undefined, OPEN, 'find', APPROVER, null)).toBeNull();
+    expect(await pendingApproverReadAdmission(() => ({}), OPEN, 'find', APPROVER, null)).toBeNull();
+    expect(await pendingApproverReadAdmission(vouching(grantsOf([])).resolve, OPEN, 'find', APPROVER, null)).toBeNull();
+    const throwing = { pendingApproverReadGrants: async () => { throw new Error('approver index unavailable'); } };
+    expect(await pendingApproverReadAdmission(() => throwing, OPEN, 'find', APPROVER, null)).toBeNull();
+    expect(await pendingApproverReadAdmission(() => { throw new Error('no such service'); }, OPEN, 'find', APPROVER, null)).toBeNull();
+  });
+});
+
+const engines: ObjectQL[] = [];
+afterEach(async () => {
+  vi.restoreAllMocks();
+  while (engines.length) {
+    try { await engines.pop()?.destroy(); } catch { /* noop */ }
+  }
+});
+
+/**
+ * A real ObjectQL over SQLite with the real `SecurityPlugin`, and an
+ * `approvals` stand-in vouching for `vouched` (object → record id → request
+ * ids) for the approver alone, as the service does for a person on the slate.
+ */
+async function boot() {
+  const engine = new ObjectQL();
+  engine.registerDriver(
+    new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }),
+    true,
+  );
+  await engine.init();
+  engine.registerApp({
+    id: 'com.objectstack.qa.pending-approver-read-admission',
+    name: 'Pending approver read admission',
+    version: '1.0.0',
+    type: 'plugin',
+    scope: 'system',
+    objects: [
+      { name: OPEN, label: 'Open order', sharingModel: 'public_read', fields: { name: { name: 'name', type: 'text' } } },
+      { name: CLOSED, label: 'Closed order', sharingModel: 'private', fields: { name: { name: 'name', type: 'text' } } },
+    ],
+  } as any);
+  await engine.syncSchemas();
+  await installDefaultOrganization(engine as any);
+  engines.push(engine);
+
+  const vouched: Record<string, Map<string, readonly string[]>> = {
+    [OPEN]: grantsOf([['o1', ['req_open']]]),
+    [CLOSED]: grantsOf([['o1', ['req_closed']]]),
+  };
+  const approvals = {
+    pendingApproverReadGrants: vi.fn(async (object: string, context: any) =>
+      String(context?.userId) === 'u_approver' ? (vouched[object] ?? new Map()) : new Map()),
+  };
+  let security: any;
+  let sharing: SharingService | undefined;
+  const services: Record<string, unknown> = {
+    manifest: { register: vi.fn() },
+    objectql: engine,
+    approvals,
+    // The real sharing service, which ORs the same vouched ids into its read
+    // filter (#26180): the composition a real stack runs.
+    get sharing() { return sharing; },
+    metadata: {
+      get: async (type: string, name: string) =>
+        (type === 'permission' ? PERMISSIONS.find((p) => p.name === name)
+          : type === 'position' || type === 'capability' ? undefined
+          : engine.getSchema(name)) ?? null,
+      list: async (type: string) => (type === 'permission' ? PERMISSIONS : []),
+    },
+  };
+  const ctx: any = {
+    logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+    hook: vi.fn(),
+    registerService: (name: string, impl: any) => { if (name === 'security') security = impl; },
+    getService: (name: string) => {
+      if (!(name in services)) throw new Error(`service not registered: ${name}`);
+      return services[name];
+    },
+  };
+  const plugin = new SecurityPlugin({ fallbackPermissionSet: NO_ORDER.name });
+  await plugin.init(ctx);
+  await plugin.start(ctx);
+  sharing = new SharingService({ engine: engine as any, securityService: () => security, approvals: () => approvals });
+  engine.registerMiddleware(buildSharingMiddleware(sharing, ctx.logger) as any, { object: '*' } as any);
+  vi.spyOn((engine as any).logger, 'warn').mockImplementation(() => undefined);
+  for (const object of [OPEN, CLOSED]) {
+    for (const id of ROWS) await engine.insert(object, { id, name: `${object} ${id}`, owner_id: 'u_submitter', organization_id: DEFAULT_ORGANIZATION_ID }, { context: SYS } as any);
+  }
+  return { engine, plugin, approvals, vouched };
+}
+
+type Harness = Awaited<ReturnType<typeof boot>>;
+
+async function outcome<T>(run: () => Promise<T>): Promise<{ status: number; code?: string; value?: T }> {
+  try {
+    return { status: 200, value: await run() };
+  } catch (e) {
+    const r = resolveThrownHttpError(e);
+    return { status: r.status, code: r.code };
+  }
+}
+
+/** Every door's answer for `context` on `object`. */
+async function doors(h: Harness, object: string, context: any) {
+  const ids = async (rows: unknown) => (Array.isArray(rows) ? rows : []).map((r: any) => String(r.id)).sort();
+  const find = await outcome(async () => ids(await h.engine.find(object, { context } as any)));
+  const otherById = await outcome(async () => (await h.engine.findOne(object, { where: { id: 'o2' }, context } as any))?.id ?? null);
+  const count = await outcome(async () => h.engine.count(object, { context } as any));
+  const canRead = await h.plugin.canReadObject(object, context);
+  const filter = await h.plugin.getReadFilter(object, context);
+  // A bypassing door runs the filter it is handed: the rows under it, read as the system.
+  const underFilter = await ids(await h.engine.find(object, { where: filter ?? {}, context: SYS } as any));
+  const explained: any = await h.plugin.explainAccessForCaller({ object, operation: 'read' }, context);
+  const explainedRows = explained.allowed
+    ? await ids(await h.engine.find(object, { where: explained.readFilter ?? {}, context: SYS } as any))
+    : [];
+  return { find, otherById, count, canRead, underFilter, explained, explainedRows };
+}
+
+describe('[#39485] one admission, answered the same way by the read door, canReadObject, getReadFilter and explain', () => {
+  for (const [object, request] of [[OPEN, 'req_open'], [CLOSED, 'req_closed']] as const) {
+    describe(`${object === OPEN ? 'public_read' : 'private'} object`, () => {
+      it('the pending approver with no grant on the object reads the vouched row through every door, and no other row', async () => {
+        const h = await boot();
+        const d = await doors(h, object, APPROVER);
+        expect(d.find).toEqual({ status: 200, value: ['o1'] });
+        expect(d.otherById, 'another row by id').toEqual({ status: 200, value: null });
+        expect(d.count).toEqual({ status: 200, value: 1 });
+        expect(d.canRead).toBe(true);
+        expect(d.underFilter, 'getReadFilter confines a bypassing door to the vouched row').toEqual(['o1']);
+        expect(d.explained.allowed).toBe(true);
+        expect(d.explainedRows, "explain's readFilter is the door's").toEqual(['o1']);
+        const crud = d.explained.layers.find((l: any) => l.layer === 'object_crud');
+        expect(crud.verdict).toBe('grants');
+        expect(crud.detail).toContain(`approval request ${request}`);
+      });
+
+      it('explain of one record: the vouched row is visible, another row is not', async () => {
+        const h = await boot();
+        const visible: any = await h.plugin.explainAccessForCaller({ object, operation: 'read', recordId: 'o1' }, APPROVER);
+        expect(visible.record).toMatchObject({ recordId: 'o1', visible: true });
+        // Another row is answered as the door answers it: not returned to this asker.
+        const other: any = await h.plugin.explainAccessForCaller({ object, operation: 'read', recordId: 'o2' }, APPROVER);
+        expect(other.record).toMatchObject({ recordId: 'o2', visible: false });
+      });
+
+      it('reads only: the write is refused PERMISSION_DENIED, export is refused, and explain says so', async () => {
+        const h = await boot();
+        const write = await outcome(() => h.engine.update(object, { id: 'o1', name: 'edited' }, { where: { id: 'o1' }, context: APPROVER } as any));
+        expect([write.status, write.code]).toEqual([403, 'PERMISSION_DENIED']);
+        expect((await h.engine.findOne(object, { where: { id: 'o1' }, context: SYS } as any))?.name).toBe(`${object} o1`);
+        expect(await h.plugin.canExport(object, APPROVER)).toBe(false);
+        for (const operation of ['update', 'create', 'export']) {
+          const d: any = await h.plugin.explainAccessForCaller({ object, operation }, APPROVER);
+          expect(d.allowed, operation).toBe(false);
+        }
+      });
+
+      it('a caller the service vouches nothing for — a stranger, an agent on the approver\'s behalf — is refused by every door', async () => {
+        const h = await boot();
+        for (const context of [STRANGER, { ...APPROVER, onBehalfOf: { userId: 'u_approver' } }]) {
+          const d = await doors(h, object, context);
+          expect([d.find.status, d.find.code]).toEqual([403, 'PERMISSION_DENIED']);
+          expect([d.count.status, d.count.code]).toEqual([403, 'PERMISSION_DENIED']);
+          expect(d.canRead).toBe(false);
+          expect(d.explained.allowed).toBe(false);
+        }
+      });
+
+      it('the step resolves (the service vouches nothing) and every door refuses again; a failing service refuses too', async () => {
+        const h = await boot();
+        expect(await h.plugin.canReadObject(object, APPROVER)).toBe(true);
+        h.vouched[object] = new Map();
+        // A fresh context per question: the service memoizes per context, the doors ask it each time.
+        const resolved = await doors(h, object, { ...APPROVER });
+        expect([resolved.find.status, resolved.find.code]).toEqual([403, 'PERMISSION_DENIED']);
+        expect(resolved.canRead).toBe(false);
+        expect(resolved.explained.allowed).toBe(false);
+        h.approvals.pendingApproverReadGrants.mockImplementation(async () => { throw new Error('approver index unavailable'); });
+        const failing = await doors(h, object, { ...APPROVER });
+        expect([failing.find.status, failing.find.code]).toEqual([403, 'PERMISSION_DENIED']);
+        expect(failing.canRead).toBe(false);
+        expect(failing.explained.allowed).toBe(false);
+      });
+    });
+  }
+});

@@ -300,11 +300,13 @@ describe('[#39485] the pending approver without a grant on the object reads the 
         expect.soft(await commentBodies(approver, underReview), "the pending approver reads the record's comments").toEqual([
           'note on the order under review',
         ]);
-        const counted = await stack.apiAs(approver, 'POST', `/data/${OBJECT}/query`, { count: true });
-        if (counted.status === 200) {
-          const body = (await counted.json()) as { total?: number; count?: number; records?: unknown[]; data?: unknown[] };
-          expect(body.total ?? body.count ?? (body.records ?? body.data ?? []).length, 'a count serves the vouched row alone').toBe(1);
-        }
+        // The query door, asked for every row of the object, serves the vouched row alone.
+        const queried = await stack.apiAs(approver, 'POST', `/data/${OBJECT}/query`, {});
+        const queriedText = await queried.text();
+        expect(queried.status, queriedText).toBe(200);
+        const queriedBody = JSON.parse(queriedText) as { records?: Array<{ id: string }>; data?: Array<{ id: string }>; total?: number };
+        expect((queriedBody.records ?? queriedBody.data ?? []).map((r) => String(r.id)), 'the query door serves the vouched row alone').toEqual([underReview]);
+        if (queriedBody.total !== undefined) expect(queriedBody.total, 'the total counts the vouched row alone').toBe(1);
 
         // ⭐ 1b — `explain` says what the door does.
         const explained = await stack.apiAs(approver, 'POST', '/security/explain', {
@@ -321,9 +323,7 @@ describe('[#39485] the pending approver without a grant on the object reads the 
         // stays refused by id, in the list (above) and on its attachment.
         expect(await readStatus(approver, moved), 'another row of the object stays refused').toBeGreaterThanOrEqual(400);
         expect(await downloadStatus(approver, movedFile), "another row's attachment stays refused").toBe(403);
-        expect(await commentBodies(approver, moved), "another row's comments stay out of reach").not.toEqual([
-          'note on the order moved on',
-        ]);
+        expect(await commentBodies(approver, moved), "another row's comments stay out of reach").toEqual([]);
 
         // ⭐ 3 — read only: an edit is refused and nothing lands; no export.
         const edit = await stack.apiAs(approver, 'PATCH', `/data/${OBJECT}/${underReview}`, { name: 'edited by the approver' });
@@ -335,16 +335,17 @@ describe('[#39485] the pending approver without a grant on the object reads the 
 
         // ⭐ 4 — the stranger, on no slate, still gets nothing.
         expect(await readStatus(stranger, underReview)).toBeGreaterThanOrEqual(400);
-        expect(await listIds(stranger)).not.toEqual(expect.arrayContaining([underReview]));
+        expect(await listIds(stranger), 'the stranger is refused the object').toBe(403);
+        expect(await commentBodies(stranger, underReview)).toEqual([]);
         expect(await downloadStatus(stranger, reviewFile)).toBe(403);
 
         // ⭐ 5 — the step resolves and every read goes with it.
         await decide(approver, reviewStep.id, 'reject');
         expect(await pendingOn(underReview)).toEqual([]);
         expect(await readStatus(approver, underReview), 'the read closes with the step').toBeGreaterThanOrEqual(400);
-        expect(await listIds(approver)).not.toEqual(expect.arrayContaining([underReview]));
+        expect(await listIds(approver), 'the object closes with the step').toBe(403);
         expect(await downloadStatus(approver, reviewFile), 'the download closes with the step').toBe(403);
-        expect(await commentBodies(approver, underReview)).not.toEqual(['note on the order under review']);
+        expect(await commentBodies(approver, underReview), 'the comment thread closes with the step').toEqual([]);
       } finally {
         await stack.stop();
         await fs.rm(rootDir, { recursive: true, force: true });
