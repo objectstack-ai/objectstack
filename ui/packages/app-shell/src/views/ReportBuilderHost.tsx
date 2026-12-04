@@ -27,6 +27,10 @@
  * Save, Discard or Close of its own, since the mode's bar is the one
  * Save/Cancel. The new-report page keeps its own buffer and its own buttons.
  *
+ * The new-report page also hands in New dataset (`reportSourceNewDataset.tsx`,
+ * objectstack#39413): its data source leads with the app's datasets and, while
+ * none reads one of the app's objects, explains and offers to create one.
+ *
  * @module
  */
 
@@ -42,6 +46,7 @@ import { shownLabel, writtenLabel, servedLabelNote, useLabelLanguage } from './m
 import { tFormat, useMetadataLocale } from './metadata-admin/i18n.js';
 import type { ServedReportText } from './studio-design/servedReportText.js';
 import { useShellPageActionsSlot } from '../layout/shellPageActionsSlot.js';
+import { useReportSource, type ReportNewDatasetDoor } from './reportSourceNewDataset.js';
 
 export interface ReportBuilderHostProps {
   /** The report as the builder opens on it: the authored buffer, or a new report's seed. */
@@ -67,6 +72,12 @@ export interface ReportBuilderHostProps {
   banner?: React.ReactNode;
   dataSource?: DataSource;
   onDrill?: (args: DatasetDrillArgs) => void;
+  /**
+   * The new-report page's New dataset (objectstack#39413): the app's datasets
+   * lead the data source, and while none reads one of the app's objects the
+   * builder explains and offers New dataset on them. Absent, the catalog as served.
+   */
+  newDataset?: ReportNewDatasetDoor;
 }
 
 function Note({ note, locale, testId }: { note: ReturnType<typeof servedLabelNote>; locale: string; testId: string }) {
@@ -92,6 +103,7 @@ export function ReportBuilderHost({
   banner,
   dataSource,
   onDrill,
+  newDataset,
 }: ReportBuilderHostProps) {
   const [ownDraft, setOwnDraft] = React.useState<ReportDraft>(initial);
   const draft = staged ? staged.draft : ownDraft;
@@ -108,6 +120,7 @@ export function ReportBuilderHost({
   const language = useLabelLanguage(locale);
 
   const catalog = useDatasetCatalog();
+  const source = useReportSource(catalog, newDataset, locale);
   const dataset = typeof draft.dataset === 'string' ? draft.dataset : '';
   const semantics = useDatasetSemantics(dataset || undefined, catalog);
   const members = React.useMemo(
@@ -181,8 +194,9 @@ export function ReportBuilderHost({
           }),
         note: <Note note={servedLabelNote(draft.description, servedText?.description, language)} locale={locale} testId="report-builder-description-note" />,
       }}
-      datasets={catalog.datasets}
-      datasetsLoading={catalog.loading}
+      datasets={source.datasets}
+      datasetsLoading={catalog.loading || source.loading}
+      emptySource={source.emptySource}
       members={members}
       membersLoading={!!dataset && semantics.loading}
       catalogError={catalog.error ?? semantics.error ?? undefined}
