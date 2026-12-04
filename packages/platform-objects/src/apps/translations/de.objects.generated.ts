@@ -519,6 +519,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       user_agent: {
         label: "User-Agent"
       },
+      device: {
+        label: "Gerät",
+        help: "Browser und System, mit denen die Sitzung angemeldet wurde, beim Lesen aus dem User-Agent ermittelt; der unveränderte User-Agent, wenn eines von beiden nicht erkannt wird."
+      },
       impersonated_by: {
         label: "Identität übernommen von",
         help: "Benutzer-ID des Administrators, der diese Identitätsübernahme-Sitzung gestartet hat, falls vorhanden."
@@ -1375,7 +1379,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     _actions: {
       create_api_key: {
         label: "Schlüssel anlegen",
-        description: "Legen Sie einen Schlüssel für ein Skript oder eine Integration an. Der Schlüssel handelt als Sie, mit Ihrem Zugriff, in der Organisation, in der Sie gerade arbeiten.",
+        description: "Legen Sie einen Schlüssel für ein Skript oder eine Integration an. Der Schlüssel handelt als Sie, mit Ihrem Zugriff, in der Organisation, in der Sie gerade arbeiten. Für ein System, das auch ohne Sie weiterlaufen muss, legen Sie einen eigenen Benutzer an, der nur die nötigen Berechtigungssätze erhält, und erstellen den Schlüssel, während Sie als dieser Benutzer angemeldet sind.",
         params: {
           expires_at: {
             helpText: "Leer lassen für die Standardlaufzeit unter „Setup → Anmeldung & Sicherheit → Anmeldemethoden → API-Schlüssel“ (Standardlaufzeit für Schlüssel, 90 Tage, sofern nicht geändert). Ein Datum nach der dort festgelegten maximalen Schlüssellaufzeit wird abgelehnt."

@@ -402,6 +402,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     entries: [
       'flow-concurrent-branch-durable-pause-refused',
       'flow-condition-bare-ordering-before-record-date-arithmetic-refused',
+      'flow-condition-date-number-ordering-refused',
       'flow-condition-mixed-or-index-spelling-date-text-refused',
       'flow-condition-record-date-arithmetic-refused',
       'flow-dotted-write-read-by-run-expressions-only',

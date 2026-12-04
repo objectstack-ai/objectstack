@@ -5,7 +5,7 @@ import { signInMember, type LiveMember } from '../member';
  * Shared fixtures for the Setup navigation e2e (objectstack#39060, the
  * end-to-end row of the Setup navigation epic objectstack#39050).
  *
- * Two roles are driven here, each read from the code on `main`:
+ * Three roles are driven here, each read from the code on `main`:
  *
  * - the PLATFORM ADMINISTRATOR is the dev server's seeded admin, the account
  *   `global-setup.ts` signs in (`admin_full_access`, every capability), so a
@@ -19,11 +19,16 @@ import { signInMember, type LiveMember } from '../member';
  *   pair (`['setup.access', 'view_all_audit_log']`) over the wire. No shipped
  *   set carries the pair, so the spec authors one the way an administrator
  *   does, through the metadata door (`PUT /api/v1/meta/permission/:name`,
- *   ADR-0131 D3), and the member is created holding it (`member.ts`).
- *
- * The department administrator the card names has no definition on `main`
- * (no permission set, position or seeded user carries the role), so it is not
- * driven here: the dev report raises it as an open question.
+ *   ADR-0131 D3), and the member is created holding it (`member.ts`);
+ * - the DEPARTMENT ADMINISTRATOR is the shipped organization-scoped admin set,
+ *   `organization_admin` (`@objectstack/plugin-security`'s
+ *   `default-permission-sets.ts`), the maintainer's ruling on objectstack#39319
+ *   (option A): an administrator of the organization's records and members in
+ *   Setup (`setup.access`, `setup.write`, `manage_org_users`, wildcard object
+ *   read) with no platform-settings power (`manage_platform_settings`), no
+ *   Studio (`studio.access`) and no ledger read capability
+ *   (`view_all_audit_log`). The set ships, so nothing is authored: the member
+ *   is created holding it (`member.ts`).
  */
 
 const API = process.env.LIVE_API_URL || 'http://localhost:3000';
@@ -149,6 +154,9 @@ export const ALL_GROUPS = [
   'Integrations & Developer',
 ];
 
+/** The shipped organization-scoped admin set the department administrator row drives. */
+export const DEPARTMENT_ADMIN_PERMISSION_SET = 'organization_admin';
+
 /** The entries gated on `manage_platform_settings`, alone or by their group's gate. */
 const PLATFORM_SETTINGS_ENTRIES = [
   // group_apps_ai: every entry carries the gate.
@@ -241,6 +249,41 @@ export const ROLES = {
     },
     exact: ['Access & Sharing', 'Audit & Data'],
     notShown: ['System Overview', 'Positions and Permissions', ...PLATFORM_SETTINGS_ENTRIES],
+  },
+  /**
+   * The department administrator (`organization_admin`: `setup.access`,
+   * `setup.write`, `manage_org_users`, `manage_mailboxes`,
+   * `manage_connector_connections`, and read on every object): every entry no
+   * capability gates, the object entries included, since the set reads every
+   * object. Nothing gated on `manage_platform_settings` (alone or by its
+   * group), so the same three groups as the auditor's are not shown; not the
+   * environment directory (`studio.access`); and not the Audit Log, whose
+   * entry is gated on `view_all_audit_log`, which the set does not carry (a
+   * platform administrator holds it by default, every other position only by
+   * explicit grant). No entry is gated on the capabilities it adds.
+   */
+  deptAdmin: {
+    overview: false,
+    groups: [
+      'Users & Organization',
+      'Access & Sharing',
+      'Audit & Data',
+      'Company Settings',
+      'Currency & Units',
+      'Notifications',
+      'Login & Security',
+    ],
+    sees: {
+      'Users & Organization': ['Company Information', 'Users', 'Invitations', 'Teams', 'Business Units'],
+      'Access & Sharing': ['Position Holders', 'Permission Set Assignment'],
+      'Audit & Data': ['Recycle Bin'],
+      'Company Settings': ['Language & Region', 'Working Calendars', 'Holidays & Workday Swaps'],
+      'Currency & Units': ['Exchange Rates', 'Units of Measure', 'Standard Unit Decimals'],
+      Notifications: ['Notification Templates', 'Notification Preferences'],
+      'Login & Security': ['Access policy'],
+    },
+    exact: ['Access & Sharing', 'Audit & Data'],
+    notShown: ['System Overview', 'Positions and Permissions', 'Audit Log', ...PLATFORM_SETTINGS_ENTRIES],
   },
 } satisfies Record<string, RoleExpectation>;
 
@@ -368,7 +411,11 @@ export async function searchPalette(page: Page, query: string): Promise<void> {
  */
 async function openSetupAs(kind: Viewport, role: RoleName, browser: Browser, request: APIRequestContext): Promise<Page> {
   const storageState =
-    role === 'admin' ? test.info().project.use.storageState : (await signInAuditor(request)).storageState;
+    role === 'admin'
+      ? test.info().project.use.storageState
+      : role === 'auditor'
+        ? (await signInAuditor(request)).storageState
+        : (await signInMember(request, DEPARTMENT_ADMIN_PERMISSION_SET)).storageState;
   expect(storageState, `a session for the ${role}`).toBeTruthy();
   const context = await browser.newContext({ ...VIEWPORTS[kind], storageState });
   const page = await context.newPage();
@@ -396,7 +443,7 @@ export function defineSetupNavSuite(kind: Viewport): void {
         const menu = setupMenu(page, kind);
         await menuDrawn(menu, expected.groups[0]);
         // Audit & Data opens by default (ruling: the first five groups) and holds
-        // neither role's landing page; Company Settings starts closed.
+        // no role's landing page; Company Settings starts closed.
         const opened = groupButton(menu, 'Audit & Data');
         const closed = groupButton(menu, 'Company Settings');
         await expect(opened).toHaveAttribute('aria-expanded', 'true');

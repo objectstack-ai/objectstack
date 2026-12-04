@@ -647,7 +647,7 @@
       "title": "The built-in apps a stock boot REGISTERS (Setup / Account) render every merged-nav destination; app-level and entry-level gates are enforced, not errored — and Studio's deliberate absence is asserted, never hunted",
       "since": "v15",
       "status": "active",
-      "revision": 21,
+      "revision": 22,
       "priority": "P0",
       "surface": "browser",
       "personas": [
@@ -667,7 +667,7 @@
         ]
       },
       "steps": [
-        "as admin, GET /api/v1/meta/app?id=setup and extract every merged nav destination — Setup is a SHELL of empty group anchors (packages/platform-objects/src/apps/setup.app.ts: group_overview/apps/people_org/access_control/approvals/configuration/diagnostics/integrations/advanced) filled by SETUP_NAV_CONTRIBUTIONS (setup-nav.contributions.ts) plus capability-plugin contributions (plugin-security Positions/Permission Sets, plugin-sharing Sharing Rules/Record Shares, plugin-approvals, plugin-webhooks)",
+        "as admin, GET /api/v1/meta/app?id=setup and extract every merged nav destination — Setup is a SHELL of empty group anchors (packages/platform-objects/src/apps/setup.app.ts: group_users_org/access_sharing/apps_ai/routing_approvals/audit_data/company/currency_units/notifications/login_security/integrations_dev, with the System Overview entry nav_system_overview pinned above them) filled by SETUP_NAV_CONTRIBUTIONS (setup-nav.contributions.ts) plus capability-plugin contributions (plugin-security Positions/Permission Sets, plugin-sharing Sharing Rules/Record Shares, plugin-approvals, plugin-webhooks)",
         "GET /api/v1/meta/app with NO query first and record the names actually served — a stock boot answers exactly showcase_app, setup, account. Then GET /api/v1/meta/app?id=account (account.app.ts — Profile + Inbox/Security/Developer groups). ⚠️ GET /api/v1/meta/app?id=studio answers 200 {\"items\":[]} on every stock boot and that is the expected result (knownGap): record the absence as an assertion and move on — do NOT install @objectstack/studio to make the step runnable",
         "as admin, hand-walk each destination in each app. At a window narrower than 1280 px a browser with no choice kept opens Setup and Account with the sidebar collapsed, and from 1280 px expanded (ui/packages/app-shell/src/layout/consoleSidebarRail.ts CONSOLE_SIDEBAR_RAIL_BELOW_WIDTH, ruling 7069868269 on objectstack#36112); a reader's own collapse or expand is kept per browser, on each side of that width. Collapsed, the sidebar is hidden, with no icon column (ruling 6973617688 on objectstack#35062): press the expand button at the page header's left edge, or press Ctrl/⌘+B, which does the same (ruling 7074574380 on objectstack#36112), to put it back beside the page before expanding any group — or rest the pointer on the window's left edge to float the full menu over the page; the float folds back after each chosen entry, so float it again for the next destination. EXPAND every nav group first: some render collapsed by default — Setup's Advanced group and Account's Developer group declare `expanded: false` (packages/platform-objects/src/apps/setup.app.ts, account.app.ts), and QA run #24557 found Setup's Configuration group collapsed as well — so a walk that never expands them never reaches their entries. Then navigate, wait for render, SCREENSHOT FIRST, then read the DOM — assert no pageerror, no 'failed to load', no blank <main>, no 'no actions configured' placeholder",
         "Setup detail: confirm each settings URL entry (nav_settings_* → /apps/setup/system/settings/<namespace>) opens the settings namespace form — the 11 namespaces of a stock single-posture showcase boot, localization/company/branding/auth/access_policy/mail/sms/storage/ai/lifecycle/knowledge: the nav_settings_* entries of packages/platform-objects/src/apps/setup-nav.contributions.ts, plus nav_settings_branding, which packages/services/service-settings/src/settings-service-plugin.ts contributes only where no organization wall stands (Knowledge, nav_settings_knowledge, is contributed by packages/services/service-knowledge/src/knowledge-settings-contribution.ts only where the knowledge service is mounted, and the showcase mounts it: KnowledgeServicePlugin in examples/app-showcase/objectstack.config.ts, ADR-0161 K4; QA run #38417, at ff69bcab, read all 11 namespaces), and Users / Organization / Business Units / Teams / Sessions / OAuth Applications render. User preferences and identity links are not Setup destinations: open a user's record page, /_console/apps/setup/sys_user/record/ID (a row click on the Users list opens a side panel at ?recordId=, which is not that page: take the id from the row or the panel), and confirm the user page's Preferences and Linked Accounts tabs (packages/platform-objects/src/pages/sys-user.page.ts#SysUserDetailPage) render that user's rows",
@@ -853,6 +853,12 @@
           "date": "2026-11-29",
           "change": "steps[3] and steps[5] recounted, and acceptance[4].verify's account-nav parity reading extended (stale count, card #38426; QA run #38417, at ff69bcab, read 55 Setup and 10 Account destinations served and rendered). The showcase now mounts the knowledge service (examples/app-showcase/objectstack.config.ts, ADR-0161 K4), so steps[3] lists 11 settings namespaces, knowledge included, and Setup carries nav_settings_knowledge and nav_knowledge_sync_states; the Account app adds Mobile App and Notification Settings. No clause changed. Read from source at base 0c1b2ffe; no product change",
           "ref": "#38426"
+        },
+        {
+          "revision": 22,
+          "date": "2026-12-04",
+          "change": "steps[0] re-pointed off the retired Setup group ids (card #39319): it now names the ten groups setup.app.ts declares, each of which took its retired predecessor over through renamedFrom, and the System Overview entry (nav_system_overview), which is pinned above the groups because the retired overview group left no successor. The contribution sources it names are unchanged. No clause changed. Read from source at base 91d5e9b3; no product change",
+          "ref": "#39319"
         }
       ]
     },
@@ -2401,7 +2407,7 @@
       "title": "Marketplace console honesty: nav entries live and die with their capability, the disabled state renders the configuration conclusion (never a red 'failed to load') for every viewer ahead of the admin guard, Installed Apps drives the real same-origin lifecycle, and an enabled runtime turns a non-admin away with access-denied",
       "since": "v17",
       "status": "active",
-      "revision": 8,
+      "revision": 9,
       "priority": "P2",
       "surface": "browser",
       "personas": [
@@ -2420,18 +2426,18 @@
         ]
       },
       "steps": [
-        "boot B (OS_CLOUD_URL=off), as admin in Setup: confirm the group_apps nav carries Installed Apps (nav_marketplace_installed — the entry rides MARKETPLACE_INSTALLED_UI_BUNDLE, registered by the install-local plugin that IS mounted) and does NOT carry Browse Marketplace (nav_marketplace_browse rides the browse proxy, which is not mounted) — the marketplace-ui.ts ownership rule: 'the entry lives and dies with the capability → no dead page'",
+        "boot B (OS_CLOUD_URL=off), as admin in Setup: confirm the group_apps_ai nav carries Installed Apps (nav_marketplace_installed — the entry rides MARKETPLACE_INSTALLED_UI_BUNDLE, registered by the install-local plugin that IS mounted) and does NOT carry Browse Marketplace (nav_marketplace_browse rides the browse proxy, which is not mounted) — the marketplace-ui.ts ownership rule: 'the entry lives and dies with the capability → no dead page'",
         "boot B: navigate directly to /apps/setup/system/marketplace — the page renders the MarketplaceDisabled card (data-testid marketplace-disabled): muted informational styling, a hint addressed to the operator naming the action, a Back-home button. Screenshot",
         "boot B: open the Installed Apps page — the installed CRM entry renders with its manifest identity; open that package's Details page, where reseed and purge live in the 'More install options' menu (objectui#11627 — they are not on the Installed Apps list itself), drive both and capture the same-origin POSTs to /api/v1/marketplace/install-local/:manifestId/{reseed,purge}-sample-data on the wire",
-        "boot A (default), as admin: the group_apps nav now carries BOTH Browse Marketplace and Installed Apps, and the group_integrations nav carries Cloud Connection (nav_cloud_connection — it moved out of group_apps; a boot holding OS_CLOUD_API_KEY is platform-managed and carries no such entry at all); open the browse page — if the control plane is reachable the catalog renders; if not, record blocked(environment) for the catalog leg only (the page mounting and asking is this kernel's part)",
+        "boot A (default), as admin: the group_apps_ai nav now carries BOTH Browse Marketplace and Installed Apps, and the group_integrations_dev nav carries Cloud Connection (nav_cloud_connection — it moved out of the apps group; a boot holding OS_CLOUD_API_KEY is platform-managed and carries no such entry at all); open the browse page — if the control plane is reachable the catalog renders; if not, record blocked(environment) for the catalog leg only (the page mounting and asking is this kernel's part)",
         "as the plain member on boot A (marketplace enabled): navigate directly to /apps/com.example.showcase/system/marketplace (the marketplace pages mount under every app, ui/packages/app-shell/src/console/AppContent.tsx `system/marketplace`; a member cannot open the Setup app itself, which requires setup.access, packages/platform-objects/src/apps/setup.app.ts, so /apps/setup/… never reaches the page for them) — once the admin verdict resolves (MarketplaceResolving holds only until then) the page renders MarketplaceAccessDenied, never an indefinite spinner and never the destructive card; then open a package URL (…/system/marketplace/:packageId) and confirm the package page issues no package request for the member. On boot B the same URLs render the MarketplaceDisabled card for the member too: objectui#5557 moved the disabled return AHEAD of the !isAdmin guard, because 'there is no marketplace here' is true of every viewer",
         "on boot B reload the disabled page several times: confirm no transient red 'Failed to load' card paints before the disabled card settles (the objectui#5533/#5557 resolving-state work — MarketplaceResolving covers the gap)"
       ],
       "acceptance": [
         {
-          "clause": "nav ownership: on the offline boot, Installed Apps is present and Browse Marketplace is ABSENT from Setup's group_apps; on the cloud boot both are present (plus Cloud Connection, in group_integrations) — each entry registered by the plugin that owns its capability, so no nav entry ever points at a dead page",
+          "clause": "nav ownership: on the offline boot, Installed Apps is present and Browse Marketplace is ABSENT from Setup's group_apps_ai; on the cloud boot both are present (plus Cloud Connection, in group_integrations_dev) — each entry registered by the plugin that owns its capability, so no nav entry ever points at a dead page",
           "oracle": "api",
-          "verify": "GET /api/v1/meta/app?id=setup on each boot and diff the group_apps items (nav_marketplace_browse / nav_marketplace_installed presence per boot) and the group_integrations items (nav_cloud_connection presence per boot); confirm the rendered sidebar matches",
+          "verify": "GET /api/v1/meta/app?id=setup on each boot and diff the group_apps_ai items (nav_marketplace_browse / nav_marketplace_installed presence per boot) and the group_integrations_dev items (nav_cloud_connection presence per boot); confirm the rendered sidebar matches",
           "evidence": "the two nav payloads + sidebar screenshots"
         },
         {
@@ -2521,6 +2527,12 @@
           "date": "2026-11-15",
           "change": "fixtures.requires[2] re-pointed (row 110 of ledger 6896511848 on #33761; QA run #33853 at a557fa38): install-local's ledger follows OS_HOME (OS_HOME/installed-packages) and falls back to the working directory's .objectstack/installed-packages only without it, adopting a working-directory ledger once (local-manifest-source.ts resolveInstalledPackagesDir); the text said OS_HOME does not redirect it. The scratch-copy rule stands. No clause changed. Read from source at base 0ac112fc",
           "ref": "#34004"
+        },
+        {
+          "revision": 9,
+          "date": "2026-12-04",
+          "change": "steps[0], steps[3], acceptance[0].clause and acceptance[0].verify re-pointed off the retired Setup group ids (card #39319) to the groups that took them over through renamedFrom in setup.app.ts: Apps & AI (group_apps_ai) and Integrations & Developer (group_integrations_dev). The entries each group is checked for, and the ownership rule this item judges, are unchanged. No clause changed in substance. Read from source at base 91d5e9b3; not driven live",
+          "ref": "#39319"
         }
       ]
     },

@@ -99,15 +99,17 @@ import {
 import { useDependencyMissingText } from './dependencyMissing.js';
 import { useProtocolCheckSkippedText } from './protocolCheckSkipped.js';
 import { ProtocolCheckSkippedNote } from './ProtocolCheckSkippedNote.js';
-import { installPreviewOf, type InstallPreview } from './installPreview.js';
+import { extensionsBeyondPackage, installPreviewOf, type InstallPreview } from './installPreview.js';
 import {
   forgetSampleData,
   noteServedSampleCount,
   rememberSampleData,
   sampleDataGeneration,
   sampleDataNotice,
+  sampleDataOutcome,
   sampleRecordsLoaded,
   takeClearConfirmRequest,
+  type SampleDataOutcome,
 } from './sampleDataNotice.js';
 import { SampleDataLeaveBanner } from './SampleDataLeaveBanner.js';
 import { getCloudBase, getCloudHomeUrl, getRuntimeConfig, isMarketplaceEnabled } from '../../runtime-config.js';
@@ -336,10 +338,12 @@ function MarketplacePackagePageBody() {
     // objectstack#30326 — the install answer's `protocolCheckSkipped`, drawn:
     // installed, but its platform protocol range was not checked.
     protocolNote?: string;
-    // objectstack#30323 — the sample records the install answer says it left
-    // in place (`seeded`), and whether this was an install over an existing
-    // one, which loads the sample data again. Cleared once they are purged.
-    sampleData?: { count: number; reinstall: boolean };
+    // objectstack#30323 — what the install answer's `seeded` says its sample
+    // data run did: what it wrote, what it left as it was and what did not
+    // load (`outcome`); the sample records the app holds after it (`count`,
+    // `null` when none, so there is nothing to clear); and whether this was an
+    // install over an existing one. Cleared once they are purged.
+    sampleData?: { count: number | null; reinstall: boolean; outcome: SampleDataOutcome };
   } | null>(null);
   // objectstack#30323 — the console's own confirm for a sample-data purge, in
   // place of the browser's: which install it purges. The count it draws for a
@@ -874,8 +878,10 @@ function MarketplacePackagePageBody() {
       // install left in place. Remembered for this session: the clear confirm
       // reads it back, and the banner that follows the installer to the app is
       // raised from it. An unmanaged copy loads none (`seeded.mode: skipped`).
+      // The note itself says what the run did, its failures included.
       const loaded = sampleRecordsLoaded(result);
-      const withSampleData = loaded !== null ? { sampleData: { count: loaded, reinstall } } : {};
+      const outcome = sampleDataOutcome(result);
+      const withSampleData = outcome !== null ? { sampleData: { count: loaded, reinstall, outcome } } : {};
       if (loaded !== null) {
         rememberSampleData({ manifestId: result.manifestId, name, count: loaded, path: `${basePath}/system/marketplace/${packageId}` });
       }
@@ -1367,15 +1373,42 @@ function MarketplacePackagePageBody() {
       <div className="flex-1">
         {localResult.message}
         {localResult.protocolNote ? <ProtocolCheckSkippedNote text={localResult.protocolNote} /> : null}
-        {/* objectstack#30323 — how many sample records the install loaded, and
-            the clear, right where the installer reads that it is installed. */}
+        {/* objectstack#30323 — what the install's sample-data run did, and
+            the clear, right where the installer reads that it is installed:
+            the records it wrote, the ones it left as they were, and every
+            record or link that did not load, listed under a disclosure. */}
         {localResult.sampleData ? (
           <div className="mt-2 whitespace-normal text-foreground" data-testid="install-sample-data">
-            <p>
-              {t('marketplace.detail.sampleDataLoaded', { count: localResult.sampleData.count })}
-              {localResult.sampleData.reinstall ? <>{' '}{t('marketplace.detail.sampleDataReloaded')}</> : null}
-            </p>
-            {localInstall?.manifestId && !localInstall.notLoaded ? (
+            {localResult.sampleData.outcome.written > 0 || localResult.sampleData.outcome.kept > 0 || localResult.sampleData.reinstall ? (
+              <p>
+                {localResult.sampleData.outcome.written > 0
+                  ? <>{t('marketplace.detail.sampleDataLoaded', { count: localResult.sampleData.outcome.written })}{' '}</>
+                  : null}
+                {localResult.sampleData.outcome.kept > 0
+                  ? <>{t('marketplace.detail.sampleDataKept', { count: localResult.sampleData.outcome.kept })}{' '}</>
+                  : null}
+                {localResult.sampleData.reinstall ? t('marketplace.detail.sampleDataReinstall') : null}
+              </p>
+            ) : null}
+            {localResult.sampleData.outcome.problems > 0 ? (
+              <div
+                className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-2 text-amber-800 dark:text-amber-300"
+                data-testid="install-sample-data-problems"
+              >
+                <p>{t('marketplace.detail.sampleDataProblems', { count: localResult.sampleData.outcome.problems })}</p>
+                {localResult.sampleData.outcome.details.length > 0 ? (
+                  <details className="mt-1" data-testid="install-sample-data-problem-details">
+                    <summary className="cursor-pointer select-none">{t('marketplace.detail.sampleDataProblemDetails')}</summary>
+                    <ul className="mt-1 max-h-48 list-disc space-y-0.5 overflow-y-auto break-words pl-5 text-xs">
+                      {localResult.sampleData.outcome.details.map((message, i) => (
+                        <li key={i}>{message}</li>
+                      ))}
+                    </ul>
+                  </details>
+                ) : null}
+              </div>
+            ) : null}
+            {localResult.sampleData.count !== null && localInstall?.manifestId && !localInstall.notLoaded ? (
               <Button
                 size="sm"
                 variant="outline"
@@ -1597,15 +1630,33 @@ function MarketplacePackagePageBody() {
   // `object_extensions` for the version installed (`latest`); on a catalog that
   // does not serve the key, the same reading of the manifest read above. No
   // manifest read on this runtime, or none readable: `null`, "could not read".
+  // objectstack#39437 — a target the package itself defines (one module
+  // extending another module's object) is not an existing object: the catalog's
+  // list is read without the objects the served manifest defines, so it waits
+  // for that read where one is made. A manifest that cannot be read leaves the
+  // catalog's list as served: what the package owns is then unknown.
   const catalogExtensions = pkg.latest_version?.object_extensions;
+  const manifestRead = !!getRuntimeConfig().features.installLocal || !!getCloudBase();
   const objectExtensions: ObjectExtensionsReading = catalogExtensions !== undefined
-    ? catalogExtensions
-    : !getRuntimeConfig().features.installLocal && !getCloudBase()
+    ? !catalogExtensions || !manifestRead
+      ? catalogExtensions
+      : !localPreviewRead
+        ? undefined
+        : localPreviewRead.preview
+          ? extensionsBeyondPackage(catalogExtensions, localPreviewRead.preview.definedObjects)
+          : catalogExtensions
+    : !manifestRead
       ? null
       : !localPreviewRead
         ? undefined
         : localPreviewRead.preview?.objectExtensions ?? null;
-  const extensionsUnacknowledged = needsPlatformAcknowledgment(objectExtensions) && !extensionsAcknowledged;
+  // While the manifest is read, the catalog's list as served decides the
+  // acknowledgment: a platform (`sys_*`) target is never one the package
+  // defines, so the filter above cannot remove it, and Install stays held
+  // until the list is drawn and its acknowledgment given.
+  const extensionsUnacknowledged = needsPlatformAcknowledgment(
+    objectExtensions === undefined && catalogExtensions ? catalogExtensions : objectExtensions,
+  ) && !extensionsAcknowledged;
   const primaryAction = supportsLocal
     ? {
       label: installingLocal
@@ -1963,9 +2014,11 @@ function MarketplacePackagePageBody() {
                 <dd className="font-medium tabular-nums" data-testid="install-preview-permission-sets">{localPreviewRead.preview.permissionSets}</dd>
                 <dt className="text-muted-foreground">{t('marketplace.install.preview.sampleRecords')}</dt>
                 <dd className="font-medium tabular-nums" data-testid="install-preview-sample-records">
-                  {localPreviewRead.preview.sampleRecordsAtMost
-                    ? t('marketplace.install.preview.atMost', { count: localPreviewRead.preview.sampleRecords })
-                    : localPreviewRead.preview.sampleRecords}
+                  {localPreviewRead.preview.sampleRecordsByLanguage
+                    ? t('marketplace.install.preview.byLanguage')
+                    : localPreviewRead.preview.sampleRecordsAtMost
+                      ? t('marketplace.install.preview.atMost', { count: localPreviewRead.preview.sampleRecords })
+                      : localPreviewRead.preview.sampleRecords}
                 </dd>
               </dl>
               {localPreviewRead.preview.sampleRecords > 0 && (

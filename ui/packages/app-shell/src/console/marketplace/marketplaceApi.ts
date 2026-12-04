@@ -1039,9 +1039,15 @@ export interface LocalManagedInstallResult {
  * deployment's session named no active organization to seed into. `replayer`
  * is in the door's declared vocabulary and carries no counts.
  *
- * `skipped` inside an `inline` run counts records whose row was already in the
- * database (a reinstall over live sample data), so `inserted + updated +
- * skipped` is the number of sample records the run left in place.
+ * `skipped` inside an `inline` run counts records the run did not write: their
+ * row was already in the database (a reinstall over live sample data), or a
+ * person deleted it after an earlier load and the load keeps it out. So
+ * `inserted + updated` is what this run wrote, and `inserted + updated +
+ * skipped` is at most the number of sample records the app now holds.
+ *
+ * The run's failures: `errors` counts the loader's problems, each a record
+ * that did not load or a link between records left empty; `errorList` names
+ * each one (`message`), and `errorSample` is the first one's message.
  */
 export interface LocalInstallSeeded {
   mode: 'inline' | 'replayer' | 'skipped' | 'refused';
@@ -1050,6 +1056,16 @@ export interface LocalInstallSeeded {
   skipped?: number;
   errors?: number;
   reason?: string;
+  errorSample?: string;
+  errorList?: LocalInstallSeedProblem[];
+}
+
+/** One problem of a seed run: the loader's reference-resolution error, as the install answer carries it. */
+export interface LocalInstallSeedProblem {
+  sourceObject?: string;
+  field?: string;
+  recordIndex?: number;
+  message?: string;
 }
 
 /**

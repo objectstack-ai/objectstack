@@ -362,10 +362,6 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "Assignment Rules",
     description: "Sends each new record that matches a condition to a queue or a person.",
     fields: {
-      organization_id: {
-        label: "Organization",
-        help: "The organization this rule belongs to."
-      },
       name: {
         label: "Name",
         help: "Identifies the rule. Lowercase letters, digits and underscores only, and not the name of a rule an installed app provides."

@@ -375,7 +375,14 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "Статус",
-        help: "pending | in_flight | success | failed | dead"
+        help: "Состояние этой доставки. «Ожидает отправки» включает и повторную попытку после неудачной; «Прекращена» означает, что попыток больше не будет, а причина указана в ошибке.",
+        options: {
+          pending: "Ожидает отправки",
+          in_flight: "Отправляется",
+          success: "Доставлена",
+          failed: "Не удалась",
+          dead: "Прекращена"
+        }
       },
       attempts: {
         label: "Попытки",
