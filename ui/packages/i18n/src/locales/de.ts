@@ -2863,6 +2863,15 @@ const de = {
         saveToViewConfirmButton: "Für alle speichern",
         savedForEveryone: "Gespeichert, für alle sichtbar",
         pendingDraft: "Diese Ansicht hat unveröffentlichte Änderungen. Veröffentliche oder verwirf sie zuerst in den Ansichtseinstellungen.",
+        // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
+        stageToView: "Auf diese Ansicht anwenden",
+      },
+      // objectstack#39377 — a shared view's structure is changed under the design mode.
+      designMode: {
+        viewItem: "Ansicht: {{name}}",
+        outsideMode: "Geteilte Ansichten werden in {{mode}} geändert. Schalten Sie es im App-Menü ein, um diese Ansicht zu ändern.",
+        viewPendingDraft: "Diese Ansicht hat unveröffentlichte Änderungen in App Studio. Veröffentlichen oder verwerfen Sie sie dort und ändern Sie sie dann hier.",
+        viewNotWritable: "Diese Ansicht stammt aus einem schreibgeschützten Paket und kann hier nicht geändert werden. Speichern Sie die Liste stattdessen als eigene Ansicht.",
       },
       linkFilterRefused: 'Der Filter dieses Links wurde nicht angewendet. Er nennt ein Feld, nach dem Sie hier nicht filtern können, daher zeigt die Liste die Ansicht ohne ihn.',
       personalizedParts: {

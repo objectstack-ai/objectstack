@@ -3001,6 +3001,15 @@ const zhHant = {
         saveToViewConfirmButton: '儲存，所有人可見',
         savedForEveryone: '已儲存，所有人可見',
         pendingDraft: '這個檢視有未釋出的修改，請先在檢視設定裡釋出或放棄。',
+        // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
+        stageToView: '應用到此檢視',
+      },
+      // objectstack#39377 — a shared view's structure is changed under the design mode.
+      designMode: {
+        viewItem: '檢視：{{name}}',
+        outsideMode: '共享檢視在「{{mode}}」中修改。請從應用選單開啟它，再修改此檢視。',
+        viewPendingDraft: '這個檢視在應用搭建裡有未釋出的改動。請先在那裡釋出或丟棄，再在這裡修改。',
+        viewNotWritable: '這個檢視來自只讀的包，不能在這裡修改。可以把列表另存為你自己的檢視。',
       },
       linkFilterRefused: '此連結的篩選條件未應用：其中包含你在此處無法篩選的欄位，因此列表按檢視本身顯示。',
       personalizedParts: {

@@ -3159,6 +3159,15 @@ const ar = {
         saveToViewConfirmButton: "حفظ للجميع",
         savedForEveryone: "تم الحفظ، مرئي للجميع",
         pendingDraft: "يحتوي هذا العرض على تغييرات غير منشورة. انشرها أو تجاهلها أولاً في إعدادات العرض.",
+        // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
+        stageToView: "تطبيق على هذا العرض",
+      },
+      // objectstack#39377 — a shared view's structure is changed under the design mode.
+      designMode: {
+        viewItem: "العرض: {{name}}",
+        outsideMode: "تُغيَّر العروض المشتركة في {{mode}}. شغّله من قائمة التطبيق لتغيير هذا العرض.",
+        viewPendingDraft: "لهذا العرض تغييرات غير منشورة في App Studio. انشرها أو تجاهلها هناك، ثم غيّره هنا.",
+        viewNotWritable: "يأتي هذا العرض من حزمة للقراءة فقط، لذا لا يمكن تغييره هنا. احفظ القائمة كعرض خاص بك بدلاً من ذلك.",
       },
       linkFilterRefused: 'لم يُطبَّق عامل التصفية في هذا الرابط، لأنه يذكر حقلًا لا يمكنك التصفية حسبه هنا، لذا تعرض القائمة طريقة العرض دونه.',
       personalizedParts: {
