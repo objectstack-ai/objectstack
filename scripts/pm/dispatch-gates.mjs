@@ -12562,13 +12562,21 @@ function callArgumentAt(masked, at, call, argument, end = masked.length) {
  * member is not taken for it, and an edit to a sibling member moves nothing the step reads.
  *
  * A literal that opens with a bracket instead of a brace is an enum's value list (`z.enum([...])`), read by
- * `arrayLiteralElements`: the set answered is then the VALUES, compared exactly as a key set is.
+ * `arrayLiteralElements`: the set answered is then the VALUES, compared exactly as a key set is. A literal that is
+ * one quoted string (a `z.literal('js')` a `within` step reaches: a union arm's discriminator) is a one-value set,
+ * its content, so a value renamed moves the row exactly as a key renamed does; a string with a substitution in it
+ * is not one value and reads null (wide).
  */
 export function declaredKeySet(source, row) {
   const masked = maskCommentsAndLiterals(source);
   const place = rowLiteral(masked, row);
   if (place === null) return null;
   const { open } = place;
+  if (masked[open] === "'" || masked[open] === '"' || masked[open] === '`') {
+    const close = masked.indexOf(masked[open], open + 1);
+    const value = close < 0 ? null : source.slice(open + 1, close);
+    return value === null || (masked[open] === '`' && value.includes('${')) ? null : [value];
+  }
   const members = masked[open] === '[' ? arrayLiteralElements(source, open, masked) : objectLiteralMembers(source, open, masked);
   return members === null ? null : [...members].sort();
 }

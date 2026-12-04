@@ -2241,6 +2241,288 @@ export const CHANGE_KIND_ROWS = [
     ],
   },
   {
+    kind: "changes the KEY SET of a spec schema the ui zod mirror parity pairs with a mirror that restates its keys (the form-view field entry's base shape and its extension, the props schemas of the flat object-* mirrors, the list view entry, the empty and approvals props) or ComponentPropsMap's block list, as its spec-only direction holds them (a key added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'zod-mirror-spec-only-key-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/types/src/__tests__/zod-mirror-parity.test.ts',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it pairs every objectui zod mirror with the spec schema of the same name and with the ComponentPropsMap row its `type` literal names, and requires every key the spec side declares to be declared or refused by the mirror or recorded in SPEC_ONLY_KEY_ROWS, and every row to name a key that is still spec-only, so a key added to a paired schema whose mirror restates its keys reds it, a recorded key removed from the form-view field entry reds it, and a block added to the map for a type a mirror already owns pairs a new mirror and reds it. Measured: one key added to each of the 48 spec schemas the pairs name reds it for exactly the ones rowed here (the mirrors that read their row by reference follow a new key and stay green), and one block added to the map for a mirror-owned type reds it. ⚠ A NEW pair formed by a spec export renamed to a mirror's name is not a key set and derives nothing. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by declaring the key on the mirror by reference, refusing it by name, or adding its SPEC_ONLY_KEY_ROWS row with the reason (and deleting the row of a key the spec dropped)",
+      },
+    ],
+  },
+  {
+    kind: "changes InvitationStatus's VALUE SET as the client SDK's invitation vocabulary pin holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'invitation-status-client-value-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/client exec vitest run src/invitation-status-vocabulary.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/client/src/invitation-status-vocabulary.test.ts',
+        why: "it holds the spec's invitation status options equal to the five values it spells, in order, so a status added, removed or renamed reds it until the SDK's typed methods and the pin agree. Measured: one value added to the enum reds it. It is a client test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package to source, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/client^...' build . Repair by moving the pinned list with the enum (and the SDK methods typed from it)",
+      },
+    ],
+  },
+  {
+    kind: "changes InvitationStatus's VALUE SET as the invitation screens' copy pin holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'invitation-status-screens-value-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/platform-objects exec vitest run src/identity/invitation-screens-copy.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/platform-objects/src/identity/invitation-screens-copy.test.ts',
+        why: "it holds the invitation object's status select options equal to the spec enum's options, in order, each labelled, so a status added reds it until the object offers and labels it. Measured: one value added to the enum (with its label, which the object's typed label table requires) reds it. It is a platform-objects test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package to source, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/platform-objects^...' build . Repair by giving the status its label and colour in the invitation object",
+      },
+    ],
+  },
+  {
+    kind: "changes the VALUE SET of DataEventType or BulkDataEventType as the client realtime delivery pin holds them (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'data-event-type-value-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/client exec vitest run src/realtime-api-data-event-types.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/client/src/realtime-api-data-event-types.test.ts',
+        why: "it delivers one event of every type each enum declares and requires the subscriber to see exactly the enum's options, so a type added to either enum reds it until the realtime client routes it. Measured: one value added to each enum reds it, one case each. It is a client test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package to source, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/client^...' build . Repair by routing the type in the realtime client's subscribeData or subscribeBulkData",
+      },
+    ],
+  },
+  {
+    kind: "changes DateGranularity's VALUE SET (TimeUpdateInterval reuses its options) as the memory driver's time granularity pin holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'date-granularity-memory-value-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/driver-memory exec vitest run src/memory-analytics-time-granularity.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/drivers/driver-memory/src/memory-analytics-time-granularity.test.ts',
+        why: "it holds TimeUpdateInterval's options, which are DateGranularity's, equal to the driver's BUCKET_GRANULARITIES, so a granularity added reds it until the memory driver buckets it. Measured: one value added to DateGranularity reds it. ⚠ TimeUpdateInterval respelled to a list of its own moves no row (its declaration reads another enum's options, no literal). It is a driver-memory test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config aliases the spec package to source, but the rest of its closure is read BUILT and a stale dist answers for your edit: build the closure first, pnpm --filter '@objectstack/driver-memory^...' build . Repair by bucketing the granularity in the memory driver",
+      },
+    ],
+  },
+  {
+    kind: "changes DateGranularity's VALUE SET (TimeUpdateInterval reuses its options) as the analytics bucket enumeration holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'date-granularity-echo-value-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/service-analytics exec vitest run src/__tests__/objectql-echo-bucket-enumeration.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/services/service-analytics/src/__tests__/objectql-echo-bucket-enumeration.test.ts',
+        why: "it enumerates every granularity TimeUpdateInterval declares (DateGranularity's options) against the echo bucket shapes, so a granularity added reds its cases until the analytics service buckets it. Measured: one value added to DateGranularity reds it. It is a service-analytics test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package to source, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/service-analytics^...' build . Repair by bucketing the granularity in the analytics service's echo path",
+      },
+    ],
+  },
+  {
+    kind: "changes HookBodyCapability's VALUE SET as lint's action-body capability token pin holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'hook-capability-token-value-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/lint exec vitest run src/validate-action-body-capabilities.hook-and-tokens-37815.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/lint/src/validate-action-body-capabilities.hook-and-tokens-37815.test.ts',
+        why: "it holds the capability enum's options equal to the gate tokens the action-body runner holds, both sorted, so a capability added reds it until the runner gates it. Measured: one value added to the enum reds it. It is a lint test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package to source, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/lint^...' build . Repair by gating the capability in the runner",
+      },
+    ],
+  },
+  {
+    kind: "changes AggregationMetricType's live VALUE SET (the first argument of its enumWithRetiredValues call) as lint's dataset measure aggregate pin holds it (a value added, removed, renamed or retired, read from the DIFF against the merge base)",
+    matches: 'metric-type-lint-value-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/lint exec vitest run src/validate-dataset-measure-aggregates.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/lint/src/validate-dataset-measure-aggregates.test.ts',
+        why: "it sweeps every metric type the enum declares, against every field type, through the cube doors' rules and the dataset measure aggregate check, so a metric type added reds it until lint's AGGREGATES table and the doors agree on it. Measured: one value added to the enum reds it. It is a lint test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package to source, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/lint^...' build . Repair by classifying the metric type in lint's AGGREGATES table",
+      },
+    ],
+  },
+  {
+    kind: "changes AggregationMetricType's live VALUE SET (the first argument of its enumWithRetiredValues call) as the analytics metric type coverage pin holds it (a value added, removed, renamed or retired, read from the DIFF against the merge base)",
+    matches: 'metric-type-coverage-value-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/service-analytics exec vitest run src/metric-type-coverage.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/services/service-analytics/src/metric-type-coverage.test.ts',
+        why: "it holds the SQL aggregate table's keys equal to the enum's options, both sorted, and compiles every option, so a metric type added reds it until the analytics service has its SQL. Measured: one value added to the enum reds it. It is a service-analytics test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package to source, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/service-analytics^...' build . Repair by adding the metric type's SQL to the aggregate table",
+      },
+    ],
+  },
+  {
+    kind: "changes ShareRecipientType's VALUE SET as lint's org-axis red-line partition holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'share-recipient-partition-value-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/lint exec vitest run src/validate-org-axis-red-lines.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/lint/src/validate-org-axis-red-lines.test.ts',
+        why: "it requires the org-axis check's BU-tree and flat recipient lists to partition the enum's options exactly, so a recipient type added reds it until the check accounts for it. Measured: one value added to the enum reds it. It is a lint test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package to source, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/lint^...' build . Repair by placing the recipient type in BU_TREE_RECIPIENTS or FLAT_RECIPIENTS",
+      },
+    ],
+  },
+  {
+    kind: "changes ShareRecipientType's VALUE SET as plugin-sharing's field recipient pin holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'share-recipient-field-value-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/plugin-sharing exec vitest run src/field-recipient.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/plugins/plugin-sharing/src/field-recipient.test.ts',
+        why: "it requires the share rule object's recipient select to store every member of the enum, so a recipient type added reds it until the select offers it. Measured: one value added to the enum reds it. It is a plugin-sharing test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package to source, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/plugin-sharing^...' build . Repair by adding the member to the recipient select's options",
+      },
+    ],
+  },
+  {
+    kind: "changes MetadataLockSchema's VALUE SET as the metadata-protocol lock resolution pin holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'metadata-lock-value-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/metadata-protocol exec vitest run src/protocol.lock-one-resolution.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/metadata-protocol/src/protocol.lock-one-resolution.test.ts',
+        why: "it holds the lock enum's options equal to the four values it spells and walks every lock against every request scope, so a lock added reds it until the one resolution decides it. Measured: one value added to the enum reds it. It is a metadata-protocol test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package to source, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/metadata-protocol^...' build . Repair by deciding the lock in the protocol's one lock resolution, and moving the pinned list",
+      },
+    ],
+  },
+  {
+    kind: "changes MetadataTypeSchema's VALUE SET as objectql's package-scoped exact qualifier pin holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'metadata-type-package-read-value-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/objectql exec vitest run src/package-scoped-exact-qualifier.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/objectql/src/package-scoped-exact-qualifier.test.ts',
+        why: "it splits every metadata type the enum declares outside the package-scoped read list into the classifications its cases name and requires each to land in one, so a metadata type added reds it until the qualifier's lists decide it. Measured: one value added to the enum reds it. It is a objectql test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package to source, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/objectql^...' build . Repair by adding the type to the package-scoped read list or to the classification the test names",
+      },
+    ],
+  },
+  {
+    kind: "changes SpecifierScopeSchema's VALUE SET as the settings object's organization-unique pin holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'specifier-scope-unique-value-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/platform-objects exec vitest run src/system/sys-setting.organization-unique.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/platform-objects/src/system/sys-setting.organization-unique.test.ts',
+        why: "it holds the cascade layers the enum declares equal to the three it spells, and the settings object's scope options equal to them less the global rung, in order, so a layer added reds it until the object and the pin move with it. Measured: one value added to the enum reds it. It is a platform-objects test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package to source, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/platform-objects^...' build . Repair by storing the layer in the settings object's scope options, and moving the pinned list",
+      },
+    ],
+  },
+  {
+    kind: "changes SpecifierScopeSchema's VALUE SET as the settings object's scope options pin holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'specifier-scope-options-value-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/platform-objects exec vitest run src/system/sys-setting.scope-options.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/platform-objects/src/system/sys-setting.scope-options.test.ts',
+        why: "it holds the settings object's scope options equal to the enum's options less the global rung, so a scope added reds it until the object offers it. Measured: one value added to the enum reds it. It is a platform-objects test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package to source, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/platform-objects^...' build . Repair by offering the scope in the settings object's scope field",
+      },
+    ],
+  },
+  {
+    kind: "changes ExecutionStatus's VALUE SET as plugin-approvals' dead-run sweep pin holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'execution-status-liveness-value-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/plugin-approvals exec vitest run src/run-status-liveness.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/plugins/plugin-approvals/src/run-status-liveness.test.ts',
+        why: "it holds RUN_STATUS_LIVENESS's keys equal to the enum's options, both sorted, so a status added reds it until the sweep classifies it. Measured: one value added to the enum reds it. It is a plugin-approvals test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package to source, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/plugin-approvals^...' build . Repair by classifying the status in RUN_STATUS_LIVENESS",
+      },
+    ],
+  },
+  {
+    kind: "changes EmailProviderSchema's VALUE SET as plugin-email's provider parity holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'email-provider-value-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/plugin-email exec vitest run src/transports/spec-provider-parity.contract.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/plugins/plugin-email/src/transports/spec-provider-parity.contract.test.ts',
+        why: "it holds the spec provider enum equal to EMAIL_TRANSPORT_PROVIDERS as sets and builds a transport for every provider, so a provider added reds it until plugin-email ships its transport. Measured: one value added to the enum reds it. It is a plugin-email test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package to source, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/plugin-email^...' build . Repair by adding the provider's transport to EMAIL_TRANSPORT_PROVIDERS",
+      },
+    ],
+  },
+  {
+    kind: "changes ValueDomainSchema's VALUE SET as service-settings' value domain pin holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'value-domain-settings-value-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/service-settings exec vitest run src/value-domains.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/services/service-settings/src/value-domains.test.ts',
+        why: "it requires every member of the value domain vocabulary to be enforceable by the settings service and to carry a garbage probe in its table, so a domain added reds it until the service judges it. Measured: one value added to the enum (with the label, field-name and membership entries the spec's own typed tables require) reds it. It is a service-settings test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config aliases the spec package to source, but the rest of its closure is read BUILT and a stale dist answers for your edit: build the closure first, pnpm --filter '@objectstack/service-settings^...' build . Repair by teaching the settings service the domain",
+      },
+    ],
+  },
+  {
+    kind: "changes UploadScopeSchema's VALUE SET as service-storage's upload scope vocabulary pin holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'upload-scope-value-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/service-storage exec vitest run src/upload-scope-vocabulary.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/services/service-storage/src/upload-scope-vocabulary.test.ts',
+        why: "it holds the file object's scope options and UPLOAD_SCOPES equal to the enum's options, in order, so a scope added reds it until the storage service and its file object carry it. Measured: one value added to the enum (with the label the file object's typed table requires) reds it. It is a service-storage test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package to source, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/service-storage^...' build . Repair by adding the scope to UPLOAD_SCOPES and the file object's labelled options",
+      },
+    ],
+  },
+  {
+    kind: "changes PluginRuntimeSchema's VALUE SET as the marketplace plugin runtime tier pin holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'plugin-runtime-tier-value-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/app-shell/src/console/marketplace/__tests__/plugin-runtime-tier-3846.test.tsx',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds RUNTIME_FALLBACK's keys equal to the enum's options, both sorted, and requires a label for each, so a tier added reds it until the console labels it. Measured: one value added to the enum reds it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by giving the tier its label in RUNTIME_FALLBACK",
+      },
+    ],
+  },
+  {
+    kind: "changes ValueDomainSchema's VALUE SET as the field inspector's value domain pin holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'value-domain-inspector-value-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/inspectors/ObjectFieldInspector.valueDomain-7597.test.tsx',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it walks every member of the value domain vocabulary through the field inspector's value domain control, so a domain added reds it until the inspector labels and offers it. Measured: one value added to the enum (with the entries the spec's own typed tables require) reds it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by offering the domain in the field inspector's value domain control",
+      },
+    ],
+  },
+  {
+    kind: "changes ActionType's live VALUE SET (ACTION_TYPE_VALUES, the list its enumWithRetiredValues call reads) as the studio actions panel's preset pin holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'action-type-presets-value-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/app-shell/src/views/studio-design/ObjectActionsPanel.presets-11861.test.tsx',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it runs one case per action type the enum declares and requires the preset module to hold an input exactly when the spec refuses the type without a target, so a type added reds it until the preset tables decide it. Measured: one value added to the list reds it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by giving the type its row in the preset module's tables",
+      },
+    ],
+  },
+  {
     kind: 'changes the generated-artifact merge routing (a `merge=os-regen` line added, removed or edited in .gitattributes, read from the DIFF against the merge base) or edits scripts/pm/os-regen-merge.sh itself, or edits the driver table scripts/regen-artifacts.mjs that its self-test imports',
     matches: 'os-regen-merge-input',
     gates: [
@@ -2517,6 +2799,49 @@ export const SERVED_KEY_SET_DECLARATIONS = Object.freeze([
     within: Object.freeze([Object.freeze({ member: 'sections', call: 'strictObject', argument: 1 })]),
   }),
   Object.freeze({ schema: 'DecisionConfigSchema', path: 'packages/spec/src/automation/schemaless-node-config.zod.ts', declares: 'DecisionConfigSchema', call: 'strictObject', argument: 1 }),
+  // The ui zod mirror parity's spec-only direction: the spec sides whose mirror restates its keys (measured by run). The
+  // form-view field entry is its base's `shape` literal (the first `const shape` binding in view.zod.ts, held to the
+  // entry's keys by a live census in the self-test) plus the one key the `.extend()` adds.
+  Object.freeze({ schema: 'FormFieldBaseSchema', path: 'packages/spec/src/ui/view.zod.ts', declares: 'shape', call: null, argument: 0 }),
+  Object.freeze({ schema: 'FormFieldSchema', path: 'packages/spec/src/ui/view.zod.ts', declares: 'FormFieldSchema', call: 'extend', argument: 0 }),
+  // The hook body union's discriminators: each arm's `language` literal, one value, read through a `within` step.
+  Object.freeze({
+    schema: 'ExpressionBodySchema.language',
+    path: 'packages/spec/src/data/hook-body.zod.ts',
+    declares: 'ExpressionBodySchema',
+    call: 'strictObject',
+    argument: 1,
+    within: Object.freeze([Object.freeze({ member: 'language', call: 'z.literal', argument: 0 })]),
+  }),
+  Object.freeze({
+    schema: 'ScriptBodySchema.language',
+    path: 'packages/spec/src/data/hook-body.zod.ts',
+    declares: 'ScriptBodySchema',
+    call: 'strictObject',
+    argument: 1,
+    within: Object.freeze([Object.freeze({ member: 'language', call: 'z.literal', argument: 0 })]),
+  }),
+  // The enums no row read before the enum census (measured by run): each one a value added reds a holder of.
+  Object.freeze({ schema: 'InvitationStatus', path: 'packages/spec/src/identity/organization.zod.ts', declares: 'InvitationStatus', call: 'z.enum', argument: 0 }),
+  Object.freeze({ schema: 'DataEventType', path: 'packages/spec/src/api/events.zod.ts', declares: 'DataEventType', call: 'z.enum', argument: 0 }),
+  Object.freeze({ schema: 'BulkDataEventType', path: 'packages/spec/src/api/events.zod.ts', declares: 'BulkDataEventType', call: 'z.enum', argument: 0 }),
+  Object.freeze({ schema: 'DateGranularity', path: 'packages/spec/src/data/query.zod.ts', declares: 'DateGranularity', call: 'z.enum', argument: 0 }),
+  Object.freeze({ schema: 'HookBodyCapability', path: 'packages/spec/src/data/hook-body.zod.ts', declares: 'HookBodyCapability', call: 'z.enum', argument: 0 }),
+  Object.freeze({ schema: 'AggregationMetricType', path: 'packages/spec/src/data/analytics.zod.ts', declares: 'AggregationMetricType', call: 'enumWithRetiredValues', argument: 0 }),
+  Object.freeze({ schema: 'ShareRecipientType', path: 'packages/spec/src/security/sharing.zod.ts', declares: 'ShareRecipientType', call: 'z.enum', argument: 0 }),
+  Object.freeze({ schema: 'MetadataLockSchema', path: 'packages/spec/src/kernel/metadata-protection.zod.ts', declares: 'MetadataLockSchema', call: 'z.enum', argument: 0 }),
+  Object.freeze({ schema: 'MetadataTypeSchema', path: 'packages/spec/src/kernel/metadata-plugin.zod.ts', declares: 'MetadataTypeSchema', call: 'z.enum', argument: 0 }),
+  Object.freeze({ schema: 'SpecifierScopeSchema', path: 'packages/spec/src/system/settings-manifest.zod.ts', declares: 'SpecifierScopeSchema', call: 'z.enum', argument: 0 }),
+  Object.freeze({ schema: 'ExecutionStatus', path: 'packages/spec/src/automation/execution.zod.ts', declares: 'ExecutionStatus', call: 'z.enum', argument: 0 }),
+  Object.freeze({ schema: 'EmailProviderSchema', path: 'packages/spec/src/system/email-config.zod.ts', declares: 'EmailProviderSchema', call: 'z.enum', argument: 0 }),
+  Object.freeze({ schema: 'ValueDomainSchema', path: 'packages/spec/src/shared/value-domain.zod.ts', declares: 'ValueDomainSchema', call: 'z.enum', argument: 0 }),
+  Object.freeze({ schema: 'UploadScopeSchema', path: 'packages/spec/src/api/storage.zod.ts', declares: 'UploadScopeSchema', call: 'z.enum', argument: 0 }),
+  Object.freeze({ schema: 'PluginRuntimeSchema', path: 'packages/spec/src/kernel/manifest.zod.ts', declares: 'PluginRuntimeSchema', call: 'enum', argument: 0 }),
+  // ActionType's live values and the action locations are const arrays the enums read (the array after the `=`); the
+  // quick-actions location enum is the location enum less an `.exclude()` list, its own row.
+  Object.freeze({ schema: 'ActionType', path: 'packages/spec/src/ui/action.zod.ts', declares: 'ACTION_TYPE_VALUES', call: null, argument: 0 }),
+  Object.freeze({ schema: 'ActionLocationSchema', path: 'packages/spec/src/ui/action.zod.ts', declares: 'ACTION_LOCATIONS', call: null, argument: 0 }),
+  Object.freeze({ schema: 'RecordQuickActionsLocationSchema', path: 'packages/spec/src/ui/action.zod.ts', declares: 'RecordQuickActionsLocationSchema', call: 'exclude', argument: 0 }),
 ]);
 
 /**
@@ -2726,7 +3051,11 @@ export const SERVED_KEY_SET_PINS = Object.freeze({
   'notification-surfaces-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['NotificationTypeSchema']), throughSpreads: true }),
   'chart-type-widget-picker-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ChartTypeSchema']), throughSpreads: true }),
   // The ui/ re-measure and the two dogfood explain holders (measured by run, or read where the job is the queue's).
-  'script-body-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['HookBodySchema', 'ExpressionBodySchema', 'ScriptBodySchema']), throughSpreads: true }),
+  'script-body-key-set': Object.freeze({
+    types: Object.freeze([]),
+    schemas: Object.freeze(['HookBodySchema', 'ExpressionBodySchema', 'ScriptBodySchema', 'ExpressionBodySchema.language', 'ScriptBodySchema.language']),
+    throughSpreads: true,
+  }),
   'end-message-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['EndConfigSchema']), throughSpreads: true }),
   'end-output-variable-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['EndConfigSchema']), throughSpreads: true }),
   'approval-config-zh-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ApprovalNodeConfigSchema', 'DecisionConfigSchema']), throughSpreads: true }),
@@ -2735,7 +3064,11 @@ export const SERVED_KEY_SET_PINS = Object.freeze({
   'color-variant-swatch-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['WidgetColorVariantSchema']), throughSpreads: true }),
   'color-variant-accent-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['WidgetColorVariantSchema']), throughSpreads: true }),
   'filter-operator-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['FieldOperatorsSchema']), throughSpreads: true }),
-  'page-block-type-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['PageComponentType', 'RecordDetailsProps.sections']), throughSpreads: true }),
+  'page-block-type-value-set': Object.freeze({
+    types: Object.freeze([]),
+    schemas: Object.freeze(['PageComponentType', 'RecordDetailsProps.sections', 'ActionLocationSchema', 'RecordQuickActionsLocationSchema']),
+    throughSpreads: true,
+  }),
   'page-kind-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['PageTypeSchema']), throughSpreads: true }),
   'aggregation-function-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['AggregationFunction']), throughSpreads: true }),
   'list-gantt-block-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['GanttConfigSchema']), throughSpreads: true }),
@@ -2752,6 +3085,39 @@ export const SERVED_KEY_SET_PINS = Object.freeze({
   'marketplace-taxonomy-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['MarketplaceBusinessFunctionSchema', 'MarketplaceIndustrySchema', 'MarketplaceSolutionTypeSchema']), throughSpreads: true }),
   'explain-door-parity-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ExplainOperationSchema']), throughSpreads: true }),
   'explain-master-write-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ExplainOperationSchema']), throughSpreads: true }),
+  // The ui zod mirror parity's spec-only direction (by run). throughSpreads false: the list view entry spreads the list
+  // view's shape, whose keys the paired mirror reads by reference (a key added there stayed green).
+  'zod-mirror-spec-only-key-set': Object.freeze({
+    types: Object.freeze([]),
+    schemas: Object.freeze([
+      'FormFieldBaseSchema', 'FormFieldSchema', 'ComponentPropsMap', 'emptyProps', 'ListViewPageProps', 'ObjectCalendarPropsSchema',
+      'ObjectFormPropsSchema', 'ObjectGanttPropsSchema', 'ObjectGridPropsSchema', 'ObjectKanbanPropsSchema', 'ObjectMapPropsSchema',
+      'ObjectTreePropsSchema', 'RecordApprovalsProps',
+    ]),
+    throughSpreads: false,
+  }),
+  // The enum census (by run): the holders a value added reds, of enums no row read before.
+  'invitation-status-client-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['InvitationStatus']), throughSpreads: true }),
+  'invitation-status-screens-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['InvitationStatus']), throughSpreads: true }),
+  'data-event-type-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['DataEventType', 'BulkDataEventType']), throughSpreads: true }),
+  'date-granularity-memory-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['DateGranularity']), throughSpreads: true }),
+  'date-granularity-echo-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['DateGranularity']), throughSpreads: true }),
+  'hook-capability-token-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['HookBodyCapability']), throughSpreads: true }),
+  'metric-type-lint-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['AggregationMetricType']), throughSpreads: true }),
+  'metric-type-coverage-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['AggregationMetricType']), throughSpreads: true }),
+  'share-recipient-partition-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ShareRecipientType']), throughSpreads: true }),
+  'share-recipient-field-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ShareRecipientType']), throughSpreads: true }),
+  'metadata-lock-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['MetadataLockSchema']), throughSpreads: true }),
+  'metadata-type-package-read-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['MetadataTypeSchema']), throughSpreads: true }),
+  'specifier-scope-unique-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['SpecifierScopeSchema']), throughSpreads: true }),
+  'specifier-scope-options-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['SpecifierScopeSchema']), throughSpreads: true }),
+  'execution-status-liveness-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ExecutionStatus']), throughSpreads: true }),
+  'email-provider-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['EmailProviderSchema']), throughSpreads: true }),
+  'value-domain-settings-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ValueDomainSchema']), throughSpreads: true }),
+  'upload-scope-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['UploadScopeSchema']), throughSpreads: true }),
+  'plugin-runtime-tier-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['PluginRuntimeSchema']), throughSpreads: true }),
+  'value-domain-inspector-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ValueDomainSchema']), throughSpreads: true }),
+  'action-type-presets-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ActionType']), throughSpreads: true }),
 });
 
 /**
