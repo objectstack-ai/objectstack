@@ -10,12 +10,12 @@
  * entry over a Studio-saved view row with the deployment's declared objects
  * and actions beside it (`judgeStoredViewBulkActions` builds exactly the
  * `{ views: [row], objects, actions }` stack used here). The row is rewritten
- * when the declared arm already draws its order — every name in the arm, the
- * arm's order restricted to the row's names is the row, each name on the side
- * of the pinned / more split it would get (the criterion the entry's own
- * multi-list merge applies to each list) — and left as stored, with its TODO,
- * for any other arm: a declared arrangement is never overwritten and never
- * read as agreeing with a list it does not keep.
+ * when the declared arm already keeps its order — every name in the arm, and
+ * the arm's order (pinned, then more) restricted to the row's names is the
+ * row; which names are buttons is the arm's own split, as the entry's
+ * multi-list merge lets a list's names land in more — and left as stored,
+ * with its TODO, for any other arm: a declared arrangement is never
+ * overwritten and never read as agreeing with a list it does not keep.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -86,6 +86,10 @@ describe(`${ID} — a declared actionLayout.selection`, () => {
     ['wider, naming another action after the row', TWO, { pinned: ['beta_act', 'alpha_act', 'gamma_act'] }],
     ['wider, naming another action between the row', TWO, { pinned: ['beta_act', 'gamma_act', 'alpha_act'] }],
     ['wider in more', FOUR, { pinned: ['delta_act', 'beta_act', 'alpha_act'], more: ['gamma_act', 'epsilon_act'] }],
+    // The arm keeps the row's order; which names are buttons is the arm's own
+    // split, and the source half's merge accepts a list whose names land in more.
+    ['the same order split differently', TWO, { pinned: ['beta_act'], more: ['alpha_act'] }],
+    ['wider, with a named action in more', TWO, { pinned: ['gamma_act', 'delta_act', 'beta_act'], more: ['alpha_act'] }],
   ])('rewrites the row when the declared arm is %s', (_label, names, arm) => {
     const { out, applied, todos } = run(storedStack(names, arm));
     expect(todos).toEqual([]);
@@ -94,18 +98,25 @@ describe(`${ID} — a declared actionLayout.selection`, () => {
     expect(out.objects[0]!.actionLayout).toEqual({ selection: arm });
   });
 
-  it('rewrites each stored row of an object whose arm the source half merged from several lists', () => {
-    // Source half: views [beta, alpha] and [beta, alpha, gamma] merge to pinned [beta, alpha, gamma].
+  it.each([
+    ['one a prefix of the other', [TWO, [...TWO, 'gamma_act']], { pinned: ['beta_act', 'alpha_act', 'gamma_act'] }],
+    [
+      'the shorter one past the third place of the merged order',
+      [['alpha_act', 'beta_act', 'gamma_act', 'epsilon_act', 'delta_act'], ['epsilon_act', 'delta_act']],
+      { pinned: ['alpha_act', 'beta_act', 'gamma_act'], more: ['epsilon_act', 'delta_act'] },
+    ],
+  ])('rewrites each stored row of an object whose arm the source half merged from two lists, %s', (_label, lists, merged) => {
+    // Source half: both lists in one stack, the object declaring no arm.
     const source = run({
-      views: [{ ...row(TWO), name: 'lead_short' }, { ...row([...TWO, 'gamma_act']), name: 'lead_long' }],
+      views: lists.map((names, i) => ({ ...row(names), name: `lead_grid_${i}` })),
       objects: [{ name: 'crm_lead' }],
       actions: structuredClone(ACTIONS),
     });
     expect(source.todos).toEqual([]);
     const arm = (source.out.objects[0]!.actionLayout as { selection: unknown }).selection;
-    expect(arm).toEqual({ pinned: ['beta_act', 'alpha_act', 'gamma_act'] });
+    expect(arm).toEqual(merged);
     // Stored half: each row replayed alone against that arm.
-    for (const names of [TWO, [...TWO, 'gamma_act']]) {
+    for (const names of lists) {
       const { out, applied, todos } = run(storedStack(names, arm));
       expect(todos).toEqual([]);
       expect(out.views[0]!.list).not.toHaveProperty('bulkActions');
@@ -115,9 +126,9 @@ describe(`${ID} — a declared actionLayout.selection`, () => {
 
   it.each([
     ['another order', TWO, { pinned: ['alpha_act', 'beta_act'] }],
-    ['the same order split differently', TWO, { pinned: ['beta_act'], more: ['alpha_act'] }],
+    ['another order across the split', TWO, { pinned: ['alpha_act'], more: ['beta_act'] }],
     ['a subset of the names', FOUR, { pinned: ['delta_act', 'beta_act', 'alpha_act'] }],
-    ['wider, moving a named action to more', TWO, { pinned: ['gamma_act', 'delta_act', 'beta_act'], more: ['alpha_act'] }],
+    ['wider, in another order', TWO, { pinned: ['alpha_act', 'gamma_act', 'beta_act'] }],
     ['not an arm', TWO, ['beta_act', 'alpha_act']],
   ])('leaves the row as stored, with its TODO, when the declared arm is %s', (_label, names, arm) => {
     const { out, applied, todos } = run(storedStack(names, arm));
