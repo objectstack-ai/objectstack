@@ -141,7 +141,8 @@ export function referencesCheckedBeforeRules(context: unknown): boolean {
  *   The one platform column a caller's value can still reach the row in is
  *   the tenant column on a create the readonly strip does not judge (a
  *   `sys_` object, a platform-internal `managedBy` bucket): that value is the
- *   caller's, and it is checked like any lookup the caller names
+ *   caller's, and where no organization wall judged it (`wallJudgesOrganization`)
+ *   it is checked like any lookup the caller names
  *   ({@link suppliedTenantColumnKeptOnCreate}).
  * - **Non-system writes only**, like every other write-path guard in this
  *   engine (`stripReadonlyFields` — which since #14147 runs on the create
@@ -253,6 +254,7 @@ export async function assertReferencesResolve(
   context: any,
   msgCtx?: { locale?: string; translate?: any; objectName?: string },
   storedRows?: StoredReferenceRows,
+  wallJudgesOrganization?: boolean,
 ): Promise<void> {
   // [#28881] A system caller is exempt, except a flow run's elevated write:
   // its elevation is for authorization, and it keeps this check (see
@@ -301,7 +303,7 @@ export async function assertReferencesResolve(
     // `sys_` object or a platform-internal `managedBy` bucket. There the
     // value is the caller's and is stored as sent, so it is judged like any
     // lookup the caller names ({@link suppliedTenantColumnKeptOnCreate}).
-    if (fields[name]?.readonly === true && !suppliedTenantColumnKeptOnCreate(schema, name, data, supplied, systemWrite)) continue;
+    if (fields[name]?.readonly === true && !suppliedTenantColumnKeptOnCreate(schema, name, data, supplied, systemWrite, wallJudgesOrganization === true)) continue;
     // Only a value the CALLER actually supplied is theirs to answer for.
     //
     // Key presence is not enough: a form serializes an unpicked control as
@@ -391,7 +393,7 @@ export async function assertReferencesResolve(
  * caller supplied that no readonly strip removed: the one `readonly` value
  * {@link assertReferencesResolve} checks as the caller's reference.
  *
- * All five must hold:
+ * All six must hold:
  *
  *  1. `name` is `organization_id` and the object's column is the platform's
  *     (`TENANT_SCOPE_FIELD_DEF`, injected), never an author's own declaration:
@@ -416,6 +418,19 @@ export async function assertReferencesResolve(
  *  5. The row holds the very value the caller supplied. A `beforeInsert`
  *     hook that wrote over it stamped the platform's value, which is not the
  *     caller's to answer for, as the readonly skip says.
+ *  6. The organization wall has not judged this write's organization
+ *     (`wallJudgesOrganization`: the wall's own seam declares it,
+ *     `PostHookWriteImageCheck.judgesOrganization`, read by the write and by
+ *     its preview). Where the wall is composed with its parts (`isolated`,
+ *     `group`) it has already refused every value outside the caller's
+ *     organizations, and under `group` it admits any accessible one
+ *     (ADR-0105 D5), including one the caller's read door on
+ *     `sys_organization` does not return (its row scope serves the active
+ *     organization only). That admitted value is the wall's to answer for.
+ *     So this check covers what no wall judges: the `single` posture, and a
+ *     caller the wall lets cross (the platform operator's seam, which judges
+ *     no organization), where it is answered through that caller's own read
+ *     door.
  *
  * Checked as the lookup it is (`TENANT_SCOPE_FIELD_DEF` references
  * `sys_organization`): the caller's read door first, then the elevated,
@@ -431,9 +446,11 @@ function suppliedTenantColumnKeptOnCreate(
   data: Record<string, unknown>,
   supplied: Record<string, unknown> | null | undefined,
   systemWrite: boolean,
+  wallJudgesOrganization: boolean,
 ): boolean {
   if (name !== SystemFieldName.ORGANIZATION_ID) return false;
   if (systemWrite) return false;
+  if (wallJudgesOrganization) return false;
   if (resolveInjectedColumnProvenance(schema, name) !== 'injected-provisioned') return false;
   const subject = staticReadonlyInsertSubject(schema);
   if (subject && Object.prototype.hasOwnProperty.call(subject.fields, name)) return false;

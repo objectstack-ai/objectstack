@@ -15,6 +15,12 @@
  * `sys_queue` or `sys_assignment_rule` row under an organization id that
  * names no organization.
  *
+ * Where the organization wall HAS judged the write's organization (its seam
+ * declares `judgesOrganization`: `isolated`, `group`), the value is the
+ * wall's to answer for and this check stands down. Under `group` the wall
+ * admits any accessible organization (ADR-0105 D5), including one the
+ * caller's read door on `sys_organization` does not return.
+ *
  * ## The rig
  *
  * A store-backed driver that stamps the write's organization when the row
@@ -24,14 +30,29 @@
  * own active organization. `sys_queue` is shaped as plugin-sharing ships it;
  * `sys_assignment_rule` twice: with the column injected (the shape the
  * assignment-rule stamp change gives it) and with its own declared lookup
- * (the shape it has had so far, which was always probed). No wall is
- * composed: the `single` posture, where nothing else judges the column.
+ * (the shape it has had so far, which was always probed).
+ *
+ * No wall is composed. The read scope is a stand-in for the caller's read
+ * door, installed in every case; it is not a claim about any one posture
+ * (the shipped `single` posture strips that row scope). What the wall
+ * contributes is stood in by the marker it sets: the insert's seam
+ * (`OperationContext.postHookWriteImageCheck.judgesOrganization`) and the
+ * preview's verdict (`registerWriteWallVerdict`). The platform operator who
+ * crosses the wall is a caller with no active organization whose seam judges
+ * no organization; the stand-in read scope serves it every organization, as
+ * its Layer 1 bypass would (read from the security plugin, not composed here).
  *
  * ## Pins
  *
  *  - an organization that exists nowhere, and one the caller cannot read,
  *    answer `400 VALIDATION_FAILED` with `reference_not_found` on
  *    `organization_id`, and nothing is stored;
+ *  - with no wall seam, the write's preview refuses the same way;
+ *  - where the wall's seam judges the organization (`group`), a member
+ *    naming another member organization its read door does not return is
+ *    stored, and the preview admits it;
+ *  - the crossing operator: an organization that exists nowhere is refused,
+ *    one its read door returns is stored;
  *  CONTROLS: the caller's own organization saves; a create naming no
  *  organization saves under the stamped one; a system write is left alone;
  *  an update's supplied value is still taken by the update strip, never
@@ -50,6 +71,8 @@ const ORG_NOWHERE = 'org_does_not_exist';
 
 /** A non-system member whose active organization is X. */
 const MEMBER_X = { userId: 'u_x', tenantId: ORG_X };
+/** A platform operator crossing the wall: no active organization. */
+const OPERATOR = { userId: 'u_operator' };
 /** Seed replay, package install, boot provisioning. */
 const SYSTEM = { isSystem: true, userId: 'u_x', tenantId: ORG_X };
 
@@ -175,12 +198,15 @@ function makeStoreDriver() {
 /** Every read of the organization table, with whether it ran elevated. */
 type OrganizationRead = { operation: string; elevated: boolean };
 
-function makeEngine(sysObjects: ReadonlyArray<Record<string, unknown>>) {
+/** What the organization wall would declare on this write, stood in by the marker it sets. */
+type WallStandIn = { posture: 'isolated' | 'group'; judgesOrganization: boolean };
+
+function makeEngine(sysObjects: ReadonlyArray<Record<string, unknown>>, wall?: WallStandIn) {
   const store = makeStoreDriver();
   const engine = new ObjectQL();
-  // [ADR-0131 D8] `single`: no organization wall, so nothing but this check
-  // judges the supplied column.
-  engine.setTenancyPostureProvider(() => 'single');
+  // No wall unless the case stands one in: nothing but this check judges the
+  // supplied column.
+  engine.setTenancyPostureProvider(() => wall?.posture ?? 'single');
   engine.registerDriver(store.driver, true);
   engine.registerApp({
     id: 'stc',
@@ -193,7 +219,8 @@ function makeEngine(sysObjects: ReadonlyArray<Record<string, unknown>>) {
       const elevated = ctx.context?.isSystem === true;
       organizationReads.push({ operation: ctx.operation, elevated });
       // `sys_organization_self`: a non-system caller reads its active organization only.
-      if (!elevated) {
+      // The crossing operator's Layer 1 bypass reads every one.
+      if (!elevated && ctx.context?.userId !== OPERATOR.userId) {
         const scoped = { id: ctx.context?.tenantId ?? '__none__' };
         const ast: any = ctx.ast ?? { object: ctx.object };
         ast.where = ast.where ? { $and: [ast.where, scoped] } : scoped;
@@ -202,6 +229,19 @@ function makeEngine(sysObjects: ReadonlyArray<Record<string, unknown>>) {
     }
     await next();
   });
+  if (wall) {
+    // The insert's seam, as the wall installs it (`PostHookWriteImageCheck`):
+    // the engine reads `judgesOrganization` and runs `evaluate` on the rows.
+    engine.registerMiddleware(async (ctx: any, next: () => Promise<void>) => {
+      if (ctx.operation === 'insert' && !ctx.context?.isSystem) {
+        ctx.postHookWriteImageCheck = { judgesOrganization: wall.judgesOrganization, async evaluate() {} };
+      }
+      await next();
+    });
+    // The preview's verdict, as the wall answers it for each admitted row.
+    engine.registerWriteWallVerdict(async (_object, _operation, _context, rows) =>
+      rows.map(() => ({ admitted: true as const, judgesOrganization: wall.judgesOrganization })));
+  }
   const orgs = store.storeFor('sys_organization');
   orgs.set(ORG_X, { id: ORG_X, name: 'Acme' });
   orgs.set(ORG_Y, { id: ORG_Y, name: 'Globex' });
@@ -358,5 +398,58 @@ describe('control: an app object\'s supplied tenant column is still the create s
     expect(rows).toHaveLength(1);
     expect(rows[0].organization_id).toBe(ORG_X);
     expect(organizationReads).toEqual([]);
+  });
+});
+
+describe.each(CASES.slice(0, 2))('the organization wall and $title', ({ object, row }) => {
+  const name = object.name as string;
+  const stored = (storeFor: (o: string) => Map<string, Record<string, any>>) => [...storeFor(name).values()];
+
+  it('no wall seam: the preview refuses an organization that exists nowhere, as the write does', async () => {
+    const { engine } = makeEngine([object]);
+
+    const result: any = await engine.validate(name, { ...row, organization_id: ORG_NOWHERE }, { mode: 'insert', context: MEMBER_X } as any);
+
+    expect(result.valid).toBe(false);
+    expect(result.results[0].errors.map((e: any) => ({ field: e.field, code: e.code })))
+      .toEqual([{ field: 'organization_id', code: 'reference_not_found' }]);
+  });
+
+  it('group, the wall judged it: a member naming another member organization is stored, not refused', async () => {
+    const { engine, organizationReads, storeFor } = makeEngine([object], { posture: 'group', judgesOrganization: true });
+
+    await engine.insert(name, { ...row, organization_id: ORG_Y }, { context: MEMBER_X } as any);
+
+    expect(stored(storeFor)).toHaveLength(1);
+    expect(stored(storeFor)[0].organization_id).toBe(ORG_Y);
+    // The wall's admitted value is not this check's: no read door was asked.
+    expect(organizationReads).toEqual([]);
+  });
+
+  it('group, the wall judged it: the preview admits the same row', async () => {
+    const { engine } = makeEngine([object], { posture: 'group', judgesOrganization: true });
+
+    const result: any = await engine.validate(name, { ...row, organization_id: ORG_Y }, { mode: 'insert', context: MEMBER_X } as any);
+
+    expect(result.valid).toBe(true);
+    expect(result.results[0].errors).toEqual([]);
+  });
+
+  it('the crossing operator (a seam that judges no organization): an organization that exists nowhere is refused', async () => {
+    const { engine, storeFor } = makeEngine([object], { posture: 'isolated', judgesOrganization: false });
+
+    const err = await refusalOf(() => engine.insert(name, { ...row, organization_id: ORG_NOWHERE }, { context: OPERATOR } as any));
+
+    expect(envelopeOf(err)).toEqual(ORGANIZATION_NOT_FOUND);
+    expect(stored(storeFor)).toEqual([]);
+  });
+
+  it('the crossing operator: an organization its read door returns is stored', async () => {
+    const { engine, storeFor } = makeEngine([object], { posture: 'isolated', judgesOrganization: false });
+
+    await engine.insert(name, { ...row, organization_id: ORG_Y }, { context: OPERATOR } as any);
+
+    expect(stored(storeFor)).toHaveLength(1);
+    expect(stored(storeFor)[0].organization_id).toBe(ORG_Y);
   });
 });
