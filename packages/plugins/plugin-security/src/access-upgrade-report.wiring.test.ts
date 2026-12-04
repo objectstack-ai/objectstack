@@ -20,6 +20,10 @@
  * none in any other organization. The same finding set carries the same
  * `dedupKey` on the next boot, which is what the ingress deduplicates on. An
  * unknown value raises nothing in-app and says so.
+ *
+ * [#39641] The two upgrade reports' topics are described to the messaging
+ * service's topic registry at `kernel:ready`: a real `MessagingService`
+ * registry behind the `messaging` service, so its own checks judge them.
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -30,12 +34,15 @@ import {
   SysMetadataObject, SysMetadataHistoryObject, SysMetadataCommitObject, SysMetadataAuditObject,
 } from '@objectstack/metadata-core';
 import { resetPlatformAdminEmailMemo } from '@objectstack/core';
+import { MessagingService } from '@objectstack/service-messaging';
 import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
 import { SysMetadataActivation } from '@objectstack/platform-objects/system';
 
 import { SecurityPlugin } from './security-plugin.js';
 import { SysUserPermissionSet } from './objects/sys-user-permission-set.object.js';
 import { ACCESS_UPGRADE_TOPIC } from './access-upgrade-report.js';
+import { UPGRADE_IMPACT_TOPIC } from './upgrade-impact-report.js';
+import { UPGRADE_REPORT_NOTIFICATION_TOPICS } from './security-plugin-start-hooks.js';
 
 const SYS = { isSystem: true } as const;
 const POSTURE_ENV = 'OS_TENANCY_POSTURE';
@@ -59,7 +66,12 @@ afterEach(async () => {
   }
 });
 
-async function boot(posture: 'single' | 'isolated' | 'group', renamed: boolean, ownerOrganization?: string) {
+async function boot(
+  posture: 'single' | 'isolated' | 'group',
+  renamed: boolean,
+  ownerOrganization?: string,
+  messagingMembers: Record<string, unknown> = {},
+) {
   const walled = posture !== 'single';
   if (walled) process.env[POSTURE_ENV] = posture;
   process.env[OWNER_ENV] = OPERATOR;
@@ -103,7 +115,7 @@ async function boot(posture: 'single' | 'isolated' | 'group', renamed: boolean, 
     objectql: engine,
     metadata,
     protocol,
-    messaging: { emit },
+    messaging: { emit, ...messagingMembers },
     sharingRules: { listDeclaredRules: async () => [] },
     ...(walled ? { 'org-scoping': { name: 'com.objectstack.org-scoping' }, tenancy: { posture } } : {}),
   };
@@ -147,7 +159,7 @@ async function boot(posture: 'single' | 'isolated' | 'group', renamed: boolean, 
   }, { context: { isSystem: true, tenantId: DEFAULT_ORG } } as any);
 
   for (const handler of hooks.get('kernel:bootstrapped') ?? []) await handler();
-  return { emit, logger };
+  return { emit, logger, hooks };
 }
 
 describe('[ADR-0126 §6 wall 3] the access upgrade report, wired at kernel:bootstrapped', () => {
@@ -212,4 +224,36 @@ describe('[ADR-0126 §6 wall 3] the access upgrade report, wired at kernel:boots
       expect(logger.info.mock.calls.some(([m]: any[]) => String(m).includes('access upgrade report: every activation ledger row'))).toBe(true);
     });
   }
+});
+
+describe('the upgrade reports describe their topics to the messaging service at kernel:ready', () => {
+  const silent = { debug() {}, info() {}, warn() {}, error() {} } as any;
+
+  it('registers security.access_upgrade and system.upgrade_impact with a label and a description', async () => {
+    const registry = new MessagingService({ logger: silent });
+    const { hooks, logger } = await boot('single', false, undefined, {
+      registerNotificationTopics: (d: never) => registry.registerNotificationTopics(d),
+    });
+    expect(registry.notificationTopics.ids()).toEqual([]);
+    for (const handler of hooks.get('kernel:ready') ?? []) await handler();
+    expect(registry.notificationTopics.ids()).toEqual([ACCESS_UPGRADE_TOPIC, UPGRADE_IMPACT_TOPIC]);
+    const rendered = registry.notificationTopics.render(undefined, undefined);
+    for (const d of UPGRADE_REPORT_NOTIFICATION_TOPICS) {
+      expect(rendered.find((t) => t.topic === d.topic)).toEqual({
+        topic: d.topic, label: d.label.fallback, description: d.description.fallback, variables: [],
+      });
+    }
+    expect(logger.warn.mock.calls.some(([m]: any[]) => String(m).includes('notification topics were NOT described'))).toBe(false);
+  });
+
+  it('a refused registration is one warn, and the boot goes on', async () => {
+    const registry = new MessagingService({ logger: silent });
+    registry.registerNotificationTopics([UPGRADE_REPORT_NOTIFICATION_TOPICS[1]!]);
+    const { hooks, logger } = await boot('single', false, undefined, {
+      registerNotificationTopics: (d: never) => registry.registerNotificationTopics(d),
+    });
+    for (const handler of hooks.get('kernel:ready') ?? []) await handler();
+    expect(registry.notificationTopics.ids()).toEqual([UPGRADE_IMPACT_TOPIC]);
+    expect(logger.warn.mock.calls.filter(([m]: any[]) => String(m).includes('notification topics were NOT described'))).toHaveLength(1);
+  });
 });

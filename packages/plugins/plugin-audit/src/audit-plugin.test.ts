@@ -2,7 +2,9 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { ObjectQLPlugin } from '@objectstack/objectql';
+import { MessagingService } from '@objectstack/service-messaging';
 import { AuditPlugin } from './audit-plugin.js';
+import { COLLAB_NOTIFICATION_TOPICS } from './collab-notification-topics.js';
 
 /**
  * Regression coverage: a freshly provisioned env READS sys_activity (the home
@@ -675,5 +677,55 @@ describe('AuditPlugin — hands its sealer\'s expiry to the lifecycle service (A
   it('registers none, and still starts, beside a lifecycle service without the seam or with none at all', async () => {
     await expect(start(new AuditPlugin({ cryptoProvider: { label: 'host' } as never }), {})).resolves.toBeUndefined();
     await expect(start(new AuditPlugin({ cryptoProvider: { label: 'host' } as never }), undefined)).resolves.toBeUndefined();
+  });
+});
+
+/**
+ * [#39641] The `@mention` and comment reply topics are described to the
+ * messaging service's topic registry at `kernel:ready`, beside the e-mail
+ * templates: the real `MessagingService`, so the registry's own checks judge
+ * the descriptors. A refusal is a `warn` and the boot goes on; a messaging
+ * service without the member is no error.
+ */
+describe('AuditPlugin — the collaboration notification topics', () => {
+  async function bootWith(messaging: unknown) {
+    const { engine } = makeFakeEngine();
+    const { ctx, logs, fireReady } = makeCtx(engine);
+    if (messaging !== undefined) ctx.registerService('messaging', messaging);
+    const plugin = new AuditPlugin();
+    await plugin.init(ctx);
+    await plugin.start(ctx);
+    await fireReady();
+    return logs;
+  }
+
+  it('registers collab.mention and collab.reply with a label and a description', async () => {
+    const messaging = new MessagingService({ logger: { debug() {}, info() {}, warn() {}, error() {} } as any });
+    const logs = await bootWith(messaging);
+    expect(messaging.notificationTopics.ids()).toEqual(['collab.mention', 'collab.reply']);
+    const rendered = messaging.notificationTopics.render(undefined, undefined);
+    for (const d of COLLAB_NOTIFICATION_TOPICS) {
+      expect(rendered.find((t) => t.topic === d.topic)).toEqual({
+        topic: d.topic,
+        label: d.label.fallback,
+        description: d.description.fallback,
+        variables: [],
+      });
+    }
+    expect(logs.warn.filter((m) => m.includes('notification topics'))).toEqual([]);
+  });
+
+  it('a refused registration is one warn naming the topics, and the boot goes on', async () => {
+    const messaging = new MessagingService({ logger: { debug() {}, info() {}, warn() {}, error() {} } as any });
+    // Another feature already holds the topic: the registry refuses the whole call.
+    messaging.registerNotificationTopics([COLLAB_NOTIFICATION_TOPICS[0]!]);
+    const logs = await bootWith(messaging);
+    expect(messaging.notificationTopics.ids()).toEqual(['collab.mention']);
+    expect(logs.warn.filter((m) => m.includes('@mention and comment reply notification topics'))).toHaveLength(1);
+  });
+
+  it('a messaging service without the member registers nothing and logs nothing about it', async () => {
+    const logs = await bootWith({ emit: async () => undefined });
+    expect(logs.warn.filter((m) => m.includes('notification topics'))).toEqual([]);
   });
 });

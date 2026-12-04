@@ -19,6 +19,11 @@
  * `/api/v1/meta/app` door serves (`SchemaRegistry.getApp`): listed under
  * Integrations with connector-slack composed, absent without it.
  *
+ * [#39641] The topics this package sends (the Slack link removal notice and
+ * the in-app message door's) and core's Change Owner notice are registered by
+ * the plugin at init, and the preference options door it mounts serves each
+ * with its label and description.
+ *
  * [#36301] The mounted channel's DM link goes under the Console's mount the
  * composition's auth service composes (`getConsoleUrl`), and carries none on a
  * composition whose auth service has no composer.
@@ -31,13 +36,15 @@ import {
     assertEngineUpdateDispatch,
     type EngineFindOneQueryInput,
 } from '@objectstack/metadata-core';
+import { CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR } from '@objectstack/core';
 import { SchemaRegistry } from '@objectstack/objectql';
 import { SETUP_APP } from '@objectstack/platform-objects/apps';
 import { ManifestSchema } from '@objectstack/spec/kernel';
 import { PLATFORM_CAPABILITIES } from '@objectstack/spec/security';
 import { MessagingServicePlugin } from './messaging-service-plugin.js';
 import { SLACK_ADMIN_CAPABILITY } from './slack-link-routes.js';
-import { SlackLinkStore } from './slack-links.js';
+import { SLACK_LINK_REMOVED_TOPIC_DESCRIPTOR, SlackLinkStore } from './slack-links.js';
+import { IN_APP_MESSAGE_TOPIC_DESCRIPTOR } from './in-app-message-routes.js';
 import { SLACK_SETUP_COMPONENT_REF, SLACK_SETUP_UI_BUNDLE } from './slack-setup-ui.js';
 import type { MessagingService } from './messaging-service.js';
 import { MY_PREFERENCES_ROUTE } from './my-preferences-routes.js';
@@ -113,6 +120,7 @@ async function compose(opts: { slack: boolean; getConsoleUrl?: (path: string) =>
         messaging: services.get('messaging') as MessagingService,
         manifests,
         optionChannels: async () => (await get(PREFERENCE_OPTIONS_ROUTE)).channels.map((c: any) => c.value),
+        optionTopics: async () => (await get(PREFERENCE_OPTIONS_ROUTE)).topics as Array<Record<string, unknown>>,
         myChannels: async () => (await get(MY_PREFERENCES_ROUTE)).channels.map((c: any) => c.channel),
     };
 }
@@ -207,5 +215,31 @@ describe('Setup lists the Slack page only where connector-slack is composed', ()
         expect(setupIntegrations(c.manifests).map((item) => item.id)).not.toContain('nav_slack');
         // The control: the same boot registered the messaging manifest, whose Setup entries it serves.
         expect(c.manifests.map((m) => m.id)).toContain('com.objectstack.service.messaging');
+    });
+});
+
+describe('the plugin describes the topics it sends, and the door it mounts serves them', () => {
+    it('serves the Slack link removal, in-app message and Change Owner topics with label and description', async () => {
+        const c = await compose({ slack: false });
+        expect(c.messaging.notificationTopics.ids()).toEqual(
+            ['messaging.slack_link_removed', 'org.announcement', 'record.owner_changed'],
+        );
+        const byValue = new Map((await c.optionTopics()).map((t) => [t.value, t]));
+        expect(byValue.get('org.announcement')).toEqual({
+            value: 'org.announcement',
+            wildcard: false,
+            sources: ['platform'],
+            label: IN_APP_MESSAGE_TOPIC_DESCRIPTOR.label.fallback,
+            description: IN_APP_MESSAGE_TOPIC_DESCRIPTOR.description.fallback,
+            variables: [],
+        });
+        for (const d of [SLACK_LINK_REMOVED_TOPIC_DESCRIPTOR, CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR]) {
+            expect(byValue.get(d.topic)).toMatchObject({ sources: ['platform'], label: d.label.fallback, description: d.description.fallback });
+        }
+        // CONTROL: a topic no feature of this composition registered is offered without either.
+        const mention = byValue.get('collab.mention');
+        expect(mention).toBeDefined();
+        expect(mention).not.toHaveProperty('label');
+        expect(mention).not.toHaveProperty('description');
     });
 });
