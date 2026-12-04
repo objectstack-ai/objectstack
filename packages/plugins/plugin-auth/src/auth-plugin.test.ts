@@ -8,6 +8,8 @@ import { invitationAcceptPath } from './invitation-link-action';
 import { PHONE_SMS_NOTIFICATION_TOPICS } from './phone-sms-notification-topics';
 import { MessagingService } from '@objectstack/service-messaging';
 import { ObjectKernel } from '@objectstack/core';
+// Paid at collection: the source under test reaches it by dynamic import (`sso-discovery-egress.ts`).
+import '@objectstack/core/egress';
 import type { Plugin, PluginContext } from '@objectstack/core';
 import { ObjectQLPlugin, assertEngineFindOnePredicate, assertEngineUpdateDispatch } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
