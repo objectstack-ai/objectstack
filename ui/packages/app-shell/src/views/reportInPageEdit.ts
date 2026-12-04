@@ -238,7 +238,7 @@ export async function commitStagedReport(
     });
   } catch (err) {
     // objectui#11583: a refused save is said with the door's message.
-    throw new Error(formatMetadataError(err), { cause: err });
+    throw Object.assign(new Error(formatMetadataError(err)), { cause: err });
   }
   if (outcome === 'pending-draft') throw new Error(ctx.texts.pendingDraft);
 }
