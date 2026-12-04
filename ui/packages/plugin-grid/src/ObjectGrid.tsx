@@ -2091,11 +2091,17 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // objectstack#35702 — the reader's footer picks, each held until the view
   // the host hands back declares it.
   const [summaryPicks, setSummaryPicks] = useState<Readonly<Record<string, ColumnSummaryType | null>>>({});
+  // objectstack#39270 — the host's `rowCount` is only the rows it has loaded
+  // so far: it loads window by window, says there is more, and handed no
+  // larger count (a list that declined the total). That number is a window
+  // size, never the set's count, so nothing here prints it as one.
+  const hostCountIsWindow = externalManualPagination && !!onLoadMore && !!hasMoreRows
+    && typeof hostRowCount === 'number' && hostRowCount <= savedData.length;
   const {
     bulkFanoutParams, resolvedTotalMatching, summaries, hasSummary, summaryTypes,
   } = useObjectGridSummaries({
     schema, dataSource, objectName, objectSchema, objectFields, objectTypesPending, data: savedData, hasInlineData,
-    externalManualPagination, hostFindParams, hostRowCount, lastFindParamsRef, totalMatching, refreshKey, serverPage,
+    externalManualPagination, hostCountIsWindow, hostFindParams, hostRowCount, lastFindParamsRef, totalMatching, refreshKey, serverPage,
     fetchWindow, serverGroupedFetch, isGrouped, summaryPicks,
   });
   const declaredSummaryKey = declaredColumnSummaryKey(schema.columns);
@@ -3771,7 +3777,11 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // that draws them itself (`onColumnSummaryChange`) gets no row here.
   const summaryRow: ObjectGridDataTableSchema['summaryRow'] = (hasSummary || residentRowDrawn) && !onColumnSummaryChange
     ? {
-        lead: summaryRowLead
+        // objectstack#39270 — no count lead while the rows are a window with
+        // more to load: the loaded length is not the set's count.
+        lead: hostCountIsWindow
+          ? undefined
+          : summaryRowLead
           ? summaryRowLead(typeof resolvedTotalMatching === 'number' ? resolvedTotalMatching : data.length)
           : t('grid.summary.countLead', {
             value: (typeof resolvedTotalMatching === 'number' ? resolvedTotalMatching : data.length).toLocaleString(displayLocale),

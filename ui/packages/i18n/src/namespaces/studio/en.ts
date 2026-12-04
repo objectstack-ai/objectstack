@@ -1502,6 +1502,12 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.condition.previousField': '{field} (before the change)',
   'engine.inspector.condition.remove': 'Remove condition',
   'engine.inspector.condition.valuePlaceholder': 'value',
+  // objectstack#39405 — a choice subject's value cell is a picker over its
+  // options; a literal that is not an option value is warned under the row.
+  'engine.inspector.condition.optionPlaceholder': 'Pick an option',
+  'engine.inspector.condition.optionLabelLiteral': 'Records store the option value "{value}", not its label "{label}": as written, this comparison never tells one record from another.',
+  'engine.inspector.condition.optionUnknownLiteral': '"{value}" is not one of this field\'s option values. Records hold an option value, so as written this comparison never tells one record from another.',
+  'engine.inspector.condition.optionUseValue': 'Use {value}',
   'engine.inspector.condition.add': 'Add condition',
   'engine.inspector.condition.op.equals': 'equals',
   'engine.inspector.condition.op.notEquals': 'not equals',
@@ -2332,7 +2338,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.externalDatasource.import.source': 'Generated source',
   'engine.externalDatasource.import.importing': 'Importing…',
   'engine.externalDatasource.import.writable': 'Allow writes to this object (read-only otherwise)',
-  'engine.studio.data.tab.advanced': 'Advanced',
+  'engine.studio.data.tab.more': 'More',
   'engine.studio.data.nameLabel': 'Object name',
   'engine.studio.data.idLabel': 'Identifier',
   'engine.studio.auto.nameLabel': 'Automation name',
@@ -2682,8 +2688,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.data.newFieldLabel': 'New field',
   'engine.studio.data.nameFieldLabel': 'Name',
   // objectstack#36748 — a new object joins its package's one app menu.
-  'engine.studio.data.appMenu.failed': '“{object}” was created, but it could not be added to the menu of “{app}”: {reason} You can add it in the app’s Design layout.',
-  'engine.studio.data.appMenu.failedNoApp': '“{object}” was created, but it could not be added to its app’s menu: {reason} You can add it in the app’s Design layout.',
+  'engine.studio.data.appMenu.failed': '“{object}” was created, but it could not be added to the menu of “{app}”: {reason} You can add it in the app’s Design mode.',
+  'engine.studio.data.appMenu.failedNoApp': '“{object}” was created, but it could not be added to its app’s menu: {reason} You can add it in the app’s Design mode.',
   'engine.studio.data.appMenu.pendingDraft': 'The app has unpublished changes in App Studio.',
   'engine.studio.data.appMenu.unreadable': 'The app’s menu could not be read.',
   'engine.studio.data.fieldCount': '{count} fields',

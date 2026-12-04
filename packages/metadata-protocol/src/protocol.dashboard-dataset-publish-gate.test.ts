@@ -46,6 +46,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // would close a dependency cycle turbo rejects outright (#5619).
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, assertEngineFindOnePredicate } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from './protocol.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/lint';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Fixtures — every one of them Zod-valid, so the refusal under test is the one
@@ -117,6 +119,9 @@ interface Row {
 
 const keyOf = (w: Record<string, unknown>) =>
     `${w.type}|${w.name}|${w.organization_id ?? '__env__'}|${w.state ?? 'active'}`;
+
+/** The writable package a new board or report is saved into; it declares no dependencies. */
+const TEST_PKG = 'test_pkg';
 
 function makeStubEngine() {
     // ⚠️ Keyed BY TABLE, and that is a correctness property of this harness
@@ -217,6 +222,9 @@ function makeStubEngine() {
                 return [];
             },
             getItem: () => undefined,
+            // [#38174] installs {@link TEST_PKG}: a new item is saved into a
+            // writable package (ADR-0070 D1).
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
         },
     };
     return { engine, rows, tableOf };
@@ -280,7 +288,7 @@ describe('dashboard dataset bindings at the publish door (#7529)', () => {
     it('lets the identical body through as a DRAFT — the forward-reference workflow', async () => {
         const { protocol, rows } = makeProtocol();
 
-        const result = await save(protocol, danglingBoard(), { mode: 'draft' });
+        const result = await save(protocol, danglingBoard(), { mode: 'draft', packageId: TEST_PKG });
 
         expect(
             result.success,
@@ -294,7 +302,7 @@ describe('dashboard dataset bindings at the publish door (#7529)', () => {
 
     it('gates the draft→active PROMOTION, so the draft door is not a bypass', async () => {
         const { protocol } = makeProtocol();
-        await save(protocol, danglingBoard(), { mode: 'draft' });
+        await save(protocol, danglingBoard(), { mode: 'draft', packageId: TEST_PKG });
 
         const err = await protocol
             .publishMetaItem({ type: 'dashboard', name: 'ops_board' })
@@ -314,7 +322,7 @@ describe('dashboard dataset bindings at the publish door (#7529)', () => {
     it('publishes a fully legitimate 3-widget board — the datasets really reach the gate', async () => {
         const { protocol, rows } = makeProtocol();
 
-        const result = await save(protocol, legitBoard());
+        const result = await save(protocol, legitBoard(), { packageId: TEST_PKG });
 
         expect(
             result.success,
@@ -328,7 +336,7 @@ describe('dashboard dataset bindings at the publish door (#7529)', () => {
 
     it('publishes a clean draft of the same legitimate board', async () => {
         const { protocol } = makeProtocol();
-        await save(protocol, legitBoard(), { mode: 'draft' });
+        await save(protocol, legitBoard(), { mode: 'draft', packageId: TEST_PKG });
         const result = await protocol.publishMetaItem({ type: 'dashboard', name: 'ops_board' });
         expect(result.success).toBe(true);
     });
@@ -347,7 +355,7 @@ describe('dashboard dataset bindings at the publish door (#7529)', () => {
         const protocol: any = new ObjectStackProtocolImplementation(engine, () => new Map(), 'env_test');
 
         await protocol.saveMetaItem({
-            type: 'dashboard', name: 'ops_board', item: legitBoard(), mode: 'draft',
+            type: 'dashboard', name: 'ops_board', item: legitBoard(), mode: 'draft', packageId: TEST_PKG,
         });
 
         // Publishing while the dataset does not exist anywhere: refused.
@@ -416,7 +424,7 @@ const filteredReport = (runtimeFilter: Record<string, unknown>) => ({
 /** Draft PUT, then POST publish: the two calls the card's reproduction makes. */
 async function draftThenPublish(type: 'report' | 'dashboard', name: string, item: unknown) {
     const { protocol, rows } = makeReportProtocol();
-    const draft = await protocol.saveMetaItem({ type, name, item, mode: 'draft' });
+    const draft = await protocol.saveMetaItem({ type, name, item, mode: 'draft', packageId: TEST_PKG });
     const published = await protocol.publishMetaItem({ type, name }).catch((e: any) => e);
     return { draft, published, rows };
 }
@@ -673,7 +681,7 @@ describe('#16225 a `sys_metadata` read is not answered from the journal tables',
     it('serves the store row only, never the history/audit rows the same save wrote', async () => {
         const { protocol, engine, tableOf } = makeProtocol();
 
-        const saved = await save(protocol, legitBoard(), { mode: 'draft' });
+        const saved = await save(protocol, legitBoard(), { mode: 'draft', packageId: TEST_PKG });
         expect(saved.success).toBe(true);
         expect(saved.state, 'the artifact exists as a DRAFT and nothing else').toBe('draft');
 

@@ -64,6 +64,8 @@ import { showcaseAppDefaultSecurity } from './showcase-security.js';
 import { catalogPermissionSet } from './catalog-permission-set.js';
 
 const OBJECT = 'mcpif_vault';
+/** [#38174] The writable package the fixture's object and set are created in. */
+const PKG = 'com.dogfood.mcpif';
 const FLAGGED = 'pin';
 const ORDINARY = 'tier';
 const SYS = { context: { isSystem: true } } as const;
@@ -291,13 +293,19 @@ describe('MCP data tools refuse an internal field in every evaluate position, as
     sessionTokens.admin = await stack.signIn();
     sessionTokens.member = await stack.signUp(MEMBER_EMAIL);
 
-    const saved = await stack.apiAs(sessionTokens.admin, 'PUT', `/meta/object/${OBJECT}`, DEFINITION);
+    // [#38174] New items are created into a writable package (ADR-0070 D1),
+    // whose namespace is the object's prefix (`mcpif_`).
+    const pkg = await stack.apiAs(sessionTokens.admin, 'POST', '/packages', {
+      manifest: { id: PKG, name: 'MCP internal field', version: '1.0.0', type: 'app', namespace: 'mcpif' },
+    });
+    expect(pkg.status, await pkg.clone().text()).toBe(201);
+    const saved = await stack.apiAs(sessionTokens.admin, 'PUT', `/meta/object/${OBJECT}?package=${PKG}`, DEFINITION);
     expect(saved.status, `runtime object authored: ${await saved.clone().text()}`).toBe(200);
     const ql = await stack.kernel.getServiceAsync<FixtureEngine>('objectql');
     for (const row of ROWS) await ql.insert(OBJECT, row, SYS);
 
     // The member reads the object through one authored set and nothing else.
-    const authored = await stack.apiAs(sessionTokens.admin, 'PUT', `/meta/permission/${READER_SET}`, {
+    const authored = await stack.apiAs(sessionTokens.admin, 'PUT', `/meta/permission/${READER_SET}?package=${PKG}`, {
       name: READER_SET,
       label: 'Scratch: object read on the MCP internal-field fixture',
       objects: { [OBJECT]: { allowRead: true } },

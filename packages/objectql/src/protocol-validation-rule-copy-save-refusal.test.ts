@@ -79,8 +79,11 @@ function keyOf(w: Record<string, unknown>) {
 }
 
 /** A `sys_metadata` store over a REAL {@link SchemaRegistry}. */
+const TENANT_PKG = 'tenant_pkg';
+
 function makeHost() {
     const registry = new SchemaRegistry({ multiTenant: false, searchCompanion: false } as never);
+    registry.installPackage({ id: TENANT_PKG, name: TENANT_PKG, version: '1.0.0' } as any, 'authored');
     const rows = new Map<string, Row>();
     let nextId = 0;
     const findRow = (w: Record<string, unknown>) => {
@@ -135,7 +138,10 @@ function makeHost() {
 /** The tenant's object saved, then extended by a code package with one rule. */
 async function seeded() {
     const host = makeHost();
-    await host.protocol.saveMetaItem({ type: 'object', name: OBJ, item: clone(AUTHORED) } as never);
+    // [#38174] A package-less create is refused (ADR-0070 D1): the tenant's
+    // object is saved into its writable package; the saves below naming none
+    // address that one row.
+    await host.protocol.saveMetaItem({ type: 'object', name: OBJ, item: clone(AUTHORED), packageId: TENANT_PKG } as never);
     host.registry.registerObject({ name: OBJ, validations: [extRule()] } as never, EXT_PKG, undefined, 'extend');
     return host;
 }

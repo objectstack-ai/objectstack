@@ -916,7 +916,11 @@ export default class OrganizationOwnershipCeremony extends Command {
               name,
               item: body,
               actor: CEREMONY_ACTOR,
-              ...(target ? { packageId: target.packageId } : {}),
+              ...(target && 'packageId' in target ? { packageId: target.packageId } : {}),
+              // [#38174, ruling 7380917604 (A)] A conversion that lands loose
+              // states the ceremony's provenance, which only the kernel's
+              // package-less create judgment reads (the fifth exemption).
+              ...(target && 'leftLoose' in target ? { packagelessCreateProvenance: 'organization-ownership-ceremony' } : {}),
             });
           },
         },

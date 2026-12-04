@@ -19,6 +19,10 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { type VerifyStack } from '@objectstack/verify';
 import { createSecurityCatalogReader } from '@objectstack/core';
 import { bootShowcase } from './showcase-boot.js';
+import { ensurePair } from './customization-pair.js';
+
+/** [#38174] The writable package this file's new items are created in. */
+const PAIR_PKG = 'com.example.showcase.custom';
 
 const SET = 'door_reach_auditor';
 const SYS = { context: { isSystem: true } } as const;
@@ -33,6 +37,8 @@ describe('a metadata-door permission save reaches the security catalog (ADR-0131
   beforeAll(async () => {
     stack = await bootShowcase();
     admin = await stack.signIn();
+    // [#38174] New items are created into a writable package (ADR-0070 D1): the showcase's `.custom` pair.
+    await ensurePair(stack, admin, 'com.example.showcase');
     await stack.signUp('door-reach@verify.test');
     ql = await stack.kernel.getServiceAsync('objectql');
     reader = createSecurityCatalogReader({ registry: ql.registry, metadata: stack.kernel.getService('metadata') });
@@ -54,7 +60,7 @@ describe('a metadata-door permission save reaches the security catalog (ADR-0131
   });
 
   it('a create: the catalog serves the saved body, and a grant naming it is accepted', async () => {
-    const saved = await stack.apiAs(admin, 'PUT', `/meta/permission/${SET}`, {
+    const saved = await stack.apiAs(admin, 'PUT', `/meta/permission/${SET}?package=${PAIR_PKG}`, {
       name: SET, label: 'Door v1', objects: { sys_user: { allowRead: true } },
     });
     expect(saved.status, await saved.clone().text()).toBe(200);
@@ -67,7 +73,7 @@ describe('a metadata-door permission save reaches the security catalog (ADR-0131
   });
 
   it('an edit: the catalog serves the new body, not the one first saved', async () => {
-    const saved = await stack.apiAs(admin, 'PUT', `/meta/permission/${SET}`, {
+    const saved = await stack.apiAs(admin, 'PUT', `/meta/permission/${SET}?package=${PAIR_PKG}`, {
       name: SET, label: 'Door v2', objects: {},
     });
     expect(saved.status, await saved.clone().text()).toBe(200);

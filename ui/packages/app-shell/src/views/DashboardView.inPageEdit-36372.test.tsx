@@ -572,7 +572,7 @@ describe('DashboardView and the design mode exclude each other (objectstack#3669
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     expect(screen.queryByTestId('design-mode-bar')).not.toBeInTheDocument();
     expect(screen.queryByTestId('design-mode-cancel')).not.toBeInTheDocument();
-    expect(toasts.error).toEqual([['Save or cancel your dashboard or report changes before designing the layout.']]);
+    expect(toasts.error).toEqual([['Save or cancel your dashboard or report changes before entering Design mode.']]);
     expect(screen.getByTestId('dashboard-editing-badge')).toBeInTheDocument();
     expect(screen.getByTestId('dashboard-edit-save')).toBeInTheDocument();
     // The edit state closed, the door opens.

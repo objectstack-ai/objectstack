@@ -64,6 +64,8 @@ import '@objectstack/platform-objects/plugin';
 import '@objectstack/rest';
 import '@objectstack/runtime';
 import '@objectstack/service-datasource';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/spec/migrations';
 
 let dir: string;
 let file: string;
@@ -142,11 +144,11 @@ function catalog(opts: { adminSetDeclared?: boolean } = {}): CatalogPort & Metad
     },
     async save(type, name, body, target) {
       if (type === 'view') {
-        viewSaves.push({ name, body, packageId: target?.packageId ?? null });
+        viewSaves.push({ name, body, packageId: (target && "packageId" in target ? target.packageId : undefined) ?? null });
         return;
       }
       if (type === 'form') {
-        formSaves.push({ name, body, packageId: target?.packageId ?? null });
+        formSaves.push({ name, body, packageId: (target && "packageId" in target ? target.packageId : undefined) ?? null });
         return;
       }
       if (type === 'email_template') {
@@ -241,7 +243,7 @@ function storingDoor(c: ReturnType<typeof catalog>): ReturnType<typeof catalog> 
       await c.save(type, name, body, target);
       // The catalog conversion and the template promotion keep the catalog double's own store.
       if (!['view', 'form', 'dashboard', 'report', 'translation'].includes(type)) return;
-      const pkg = target?.packageId ?? null;
+      const pkg = (target && "packageId" in target ? target.packageId : undefined) ?? null;
       let version = 1;
       if (has('sys_metadata_history')) {
         const scoped = has('sys_metadata_history', 'organization_id');
@@ -1439,7 +1441,7 @@ describe('ADR-0131 D10 --apply — organization customizations and form withdraw
       const refusing: ReturnType<typeof catalog> = {
         ...c,
         async save(type, name, body, target) {
-          if (type === 'form') throw new Error(`NOT_OVERRIDABLE: refused in ${String(target?.packageId)}`);
+          if (type === 'form') throw new Error(`NOT_OVERRIDABLE: refused in ${String((target && "packageId" in target ? target.packageId : undefined))}`);
           return c.save(type, name, body, target);
         },
       };
@@ -1611,7 +1613,7 @@ describe('ADR-0131 D10 --apply — a customization conflict resolved by --metada
     const refusing: ReturnType<typeof catalog> = {
       ...c,
       async save(type, name, body, target) {
-        if (type === 'view' && target?.packageId === null) throw new Error('VALIDATION_ERROR: refused');
+        if (type === 'view' && (target && "packageId" in target ? target.packageId : undefined) === null) throw new Error('VALIDATION_ERROR: refused');
         return c.save(type, name, body, target);
       },
     };

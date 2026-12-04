@@ -1501,6 +1501,13 @@ export function runRuntimeAuthoringRules(args: {
    */
   flowNodeTypeVocabulary?: readonly string[];
   /**
+   * [#38174] On a `flow` write: the channels the host's messaging service
+   * knows, stated only once the host's boot has SETTLED. Handed to the rules
+   * as `AuthoringRuleContext.notifyChannelRoster`, the same value in every
+   * pass. Omitted, a `notify` node's channels are not judged.
+   */
+  notifyChannelRoster?: readonly string[];
+  /**
    * On a `flow` write: the names of every flow the deployment holds, as the
    * host read them (every installed package's flows, a disabled package's
    * included, the stored flow rows in every state, the flows of the batch or
@@ -1604,6 +1611,12 @@ export function runRuntimeAuthoringRules(args: {
     // so it moves no baseline.
     ...(args.flowNodeTypeVocabulary !== undefined && args.flowNodeTypeVocabulary.length > 0
       ? { flowNodeTypeVocabulary: new Set(args.flowNodeTypeVocabulary) }
+      : {}),
+    // [#38174] The settled channel roster, stated by the host on a flow write;
+    // the same value in every pass, so it moves no baseline. An EMPTY roster
+    // is a verdict too (the deployment registers no channel), so it is passed.
+    ...(args.notifyChannelRoster !== undefined
+      ? { notifyChannelRoster: new Set(args.notifyChannelRoster) }
       : {}),
     // The deployment's flow names, stated by the host on a flow write; the
     // same value in every pass, so it moves no baseline.

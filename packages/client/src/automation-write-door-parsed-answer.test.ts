@@ -1,8 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [#12206, Option A — ruled 2026-08-26] The two `/automation` definition-write
- * doors answer the CANONICALIZED, PARSED flow the engine stored — the same
+ * [#12206, Option A — ruled 2026-08-26] The `/automation` definition-write
+ * door answers the CANONICALIZED, PARSED flow the engine stored — the same
  * shape `GET /automation/:name` answers — never an echo of the caller's own
  * pre-parse bytes.
  *
@@ -24,11 +24,14 @@
  *     survey measured, zero consumers);
  *  2. write ≡ read — the write door's `data` deep-equals what the read door
  *     then serves for the same resource, so write-then-read is stable;
- *  3. the published `CreateFlowResponseSchema` / `UpdateFlowResponseSchema`
- *     parse the REAL wire body (inherited item ①: conformant, not
+ *  3. the published `UpdateFlowResponseSchema` parses the REAL wire body (inherited item ①: conformant, not
  *     aspirational — the first response these schemas have ever seen);
  *  4. the PUT answer always carries `name`, which the old echo could omit
  *     (the name rode the path, not the body).
+ *
+ * [#38174, Q-g C] The create door `POST /automation` is retired (a flow is
+ * created on the metadata door, in a package), so its leg is gone and the
+ * flow the PUT leg updates is registered in the engine first.
  *
  * Reverse verification, direction predicted BEFORE running: reverting the two
  * route exits in `packages/runtime/src/domains/automation.ts` back to
@@ -41,7 +44,7 @@
 import { describe, it, expect } from 'vitest';
 import { AutomationEngine, InMemorySuspendedRunStore } from '@objectstack/service-automation';
 import { HttpDispatcher } from '@objectstack/runtime';
-import { CreateFlowResponseSchema, UpdateFlowResponseSchema } from '@objectstack/spec/api';
+import { UpdateFlowResponseSchema } from '@objectstack/spec/api';
 import type { FlowParsed } from '@objectstack/spec/automation';
 import { ObjectStackClient } from './index';
 
@@ -114,39 +117,10 @@ function producerBackedClient() {
     return { client, engine, wire };
 }
 
-describe('#12206 — POST /automation answers the canonicalized parsed flow, not the echo', () => {
-    it('materializes schema defaults, lowers edge.condition, matches the read door, and conforms to CreateFlowResponseSchema', async () => {
-        const { client, wire } = producerBackedClient();
-
-        const answered: FlowParsed = await client.automation.create('wd_flow', RAW_DEFINITION);
-
-        // ① NOT the echo: the caller never wrote any of these.
-        expect(answered.name).toBe('wd_flow');
-        expect(answered.version).toBe(1);
-        expect(answered.status).toBe('draft');
-        expect((answered as any).runAs).toBe('user');
-        expect(answered.edges[0]).toMatchObject({ type: 'default', isDefault: false });
-        // The one genuine type change the survey measured: string condition →
-        // lowered `{dialect, source}` envelope.
-        expect(answered.edges[0].condition).toEqual({ dialect: 'cel', source: RAW_CONDITION });
-
-        // ③ Inherited item ①: the published response schema parses the REAL
-        // wire envelope — conformant, no longer aspirational.
-        const envelope = CreateFlowResponseSchema.parse(wire.last);
-        expect(envelope.success).toBe(true);
-        expect(envelope.data.name).toBe('wd_flow');
-
-        // ② Write ≡ read: the write door answered exactly what the read door
-        // now serves for the same resource.
-        const read = await client.automation.get('wd_flow');
-        expect(answered).toEqual(read);
-    });
-});
-
 describe('#12206 — PUT /automation/:name answers the canonicalized parsed flow, not the echo', () => {
     it('always carries name, matches the read door, and conforms to UpdateFlowResponseSchema', async () => {
-        const { client, wire } = producerBackedClient();
-        await client.automation.create('wd_flow', RAW_DEFINITION);
+        const { client, engine, wire } = producerBackedClient();
+        engine.registerFlow('wd_flow', { name: 'wd_flow', ...RAW_DEFINITION } as never);
 
         // The SDK sends `{ definition }`; the engine requires a COMPLETE
         // definition (inherited item ② — `UpdateFlowRequestSchema` no longer
@@ -158,7 +132,7 @@ describe('#12206 — PUT /automation/:name answers the canonicalized parsed flow
         // omit `name` entirely; the parsed answer always carries it.
         expect(answered.name).toBe('wd_flow');
         expect(answered.label).toBe('Write Door Flow v2');
-        // ① NOT the echo — same materialized defaults as the POST door.
+        // ① NOT the echo: schema defaults the caller never wrote are materialized.
         expect(answered.version).toBe(1);
         expect(answered.edges[0].condition).toEqual({ dialect: 'cel', source: RAW_CONDITION });
 

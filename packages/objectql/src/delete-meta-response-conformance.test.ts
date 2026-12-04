@@ -160,8 +160,12 @@ async function makeProtocol() {
     await engine.init();
     engine.registry.registerObject(sysMetadataObject, 'test-package');
     for (const o of [SysMetadataHistoryObject, SysMetadataAuditObject, SysMetadataCommitObject]) engine.registry.registerObject(o as any, 'test-package');
+    engine.registry.installPackage({ id: PKG, name: PKG, version: '1.0.0' } as any, 'authored');
     return { p: new ObjectStackProtocolImplementation(engine), stores };
 }
+
+/** [#38174] A package-less create is refused (ADR-0070 D1): the view is saved into this writable package. */
+const PKG = 'test_pkg';
 
 // [#7741] the inline arm requires the object binding pair
 // [#24668] Bound to `sys_metadata`, an object this harness registers: the overlay save door refuses a list view bound to an object that exists nowhere (it read `case`).
@@ -179,11 +183,11 @@ describe('deleteMetaItem response conforms to DeleteMetaItemResponseSchema (#131
     it('repository path, row deleted: parses green, strips nothing, and carries seq', async () => {
         const { p } = await makeProtocol();
         await (p as any).saveMetaItem({
-            type: 'view', name: 'cases', item: viewBody('A'),
+            type: 'view', name: 'cases', packageId: PKG, item: viewBody('A'),
         });
 
         const raw: any = await (p as any).deleteMetaItem({
-            type: 'view', name: 'cases',
+            type: 'view', name: 'cases', packageId: PKG,
         });
 
         // The assertion that was red before the declaration: `seq` rode the
@@ -204,14 +208,14 @@ describe('deleteMetaItem response conforms to DeleteMetaItemResponseSchema (#131
     it('with an ADR-0094 projector registered: projectionApplied is carried through', async () => {
         const { p } = await makeProtocol();
         await (p as any).saveMetaItem({
-            type: 'view', name: 'cases', item: viewBody('P'),
+            type: 'view', name: 'cases', packageId: PKG, item: viewBody('P'),
         });
         // Registered AFTER the save so the save's own projection is not what
         // this case reads — the delete's is.
         (p as any).registerMutationProjector('view', async () => { throw new Error('boom-from-projector'); });
 
         const raw: any = await (p as any).deleteMetaItem({
-            type: 'view', name: 'cases',
+            type: 'view', name: 'cases', packageId: PKG,
         });
 
         expect(Object.keys(raw)).toContain('projectionApplied');
@@ -228,11 +232,11 @@ describe('deleteMetaItem response conforms to DeleteMetaItemResponseSchema (#131
     it('no projector registered → projectionApplied is absent, which is why it is optional', async () => {
         const { p } = await makeProtocol();
         await (p as any).saveMetaItem({
-            type: 'view', name: 'cases', item: viewBody('N'),
+            type: 'view', name: 'cases', packageId: PKG, item: viewBody('N'),
         });
 
         const raw: any = await (p as any).deleteMetaItem({
-            type: 'view', name: 'cases',
+            type: 'view', name: 'cases', packageId: PKG,
         });
 
         expect(raw.projectionApplied).toBeUndefined();
@@ -262,10 +266,10 @@ describe('deleteMetaItem response conforms to DeleteMetaItemResponseSchema (#131
     it('seq really is the history event sequence: it advances across the item\'s writes', async () => {
         const { p } = await makeProtocol();
         const saved: any = await (p as any).saveMetaItem({
-            type: 'view', name: 'cases', item: viewBody('S'),
+            type: 'view', name: 'cases', packageId: PKG, item: viewBody('S'),
         });
         const raw: any = await (p as any).deleteMetaItem({
-            type: 'view', name: 'cases',
+            type: 'view', name: 'cases', packageId: PKG,
         });
 
         // The delete's tombstone event comes after the save's write event on

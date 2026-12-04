@@ -106,7 +106,7 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
 import '@objectstack/lint';
 import { ReportView } from './ReportView';
 
-const PROMPT = 'Save or cancel your dashboard or report changes before designing the layout.';
+const PROMPT = 'Save or cancel your dashboard or report changes before entering Design mode.';
 
 /** A dataset report opens in the builder; a pre-dataset one in the panel. */
 const DATASET_REPORT = { name: 'revenue_by_month', label: 'Revenue by Month', type: 'summary', dataset: 'ds_revenue', values: ['amount'] };

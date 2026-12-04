@@ -48,6 +48,8 @@ import { HttpDispatcher } from '../http-dispatcher.js';
 import type { HttpProtocolContext } from '../http-dispatcher.js';
 import { bindTestSecurityCatalog } from '../security/security-catalog.testkit.js';
 import { VALIDATION_FAILED_STATUS, validationFailureDetails } from '../validation-failure.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/metadata';
 
 interface FieldRow {
     field?: unknown;
@@ -318,13 +320,11 @@ const CENSUS: CensusCase[] = [
         { site: `automation.ts run-lifecycle body (${verb}) — \`reason\` not a string`, run: automationDoor(runLifecyclePath(verb), 'POST', { reason: 42 }, OPERATOR), rows: [{ field: 'reason', code: 'invalid_type' }] },
     ]),
 
-    // automation.ts `POST /` (createFlow), `PUT /:name` (updateFlow) and `flowDefinitionRefusal`'s fallback row
-    { site: 'automation.ts POST / — body not an object', run: automationDoor('', 'POST', 'garbage', AUTHOR), rows: [{ field: '(body)', code: 'invalid_type' }] },
-    { site: 'automation.ts POST / — `name` missing', run: automationDoor('', 'POST', { trigger: { type: 'manual' } }, AUTHOR), rows: [{ field: 'name', code: 'required' }] },
-    { site: 'automation.ts POST / — `name` not a string', run: automationDoor('', 'POST', { name: 42 }, AUTHOR), rows: [{ field: 'name', code: 'invalid_type' }] },
+    // automation.ts `PUT /:name` (updateFlow) and `flowDefinitionRefusal`'s fallback row.
+    // [#38174] `POST /` (createFlow) is retired with the rows it built; the fallback row is reached through PUT.
     {
         site: 'automation.ts flowDefinitionRefusal — an engine refusal with no status and no issues',
-        run: automationDoor('', 'POST', { name: 'new_flow', nodes: [] }, AUTHOR, { registerThrows: new Error('the engine refused this definition') }),
+        run: automationDoor('/welcome_flow', 'PUT', { name: 'welcome_flow', nodes: [] }, AUTHOR, { registerThrows: new Error('the engine refused this definition') }),
         rows: [{ field: '(body)', code: 'invalid_value' }],
     },
     { site: 'automation.ts PUT /:name — definition not an object', run: automationDoor('/welcome_flow', 'PUT', 'garbage', AUTHOR), rows: [{ field: '(body)', code: 'invalid_type' }] },

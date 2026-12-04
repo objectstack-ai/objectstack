@@ -11,6 +11,24 @@ import { SchemaRegistry } from './registry.js';
  * Validates dual-write strategy (SchemaRegistry + database), DB fallback for reads,
  * graceful degradation when DB is unavailable, and the loadMetaFromDb() bootstrap method.
  */
+const PKG = 'test_pkg';
+
+/**
+ * [#38174] A package-less create is refused (ADR-0070 D1). A case that pins a
+ * package-less save keeps it by answering the store reads with the item's
+ * package-less row (the row it saves in place over), as a stored row would.
+ */
+function answerLooseRow(engine: any, type: string, name: string, body: Record<string, unknown>) {
+    const row = { id: `loose-${name}`, type, name, package_id: null, organization_id: null, state: 'active', metadata: JSON.stringify(body) };
+    engine.find.mockImplementation(async (table: string, opts: any) => {
+        const where = opts?.where ?? {};
+        if (table !== 'sys_metadata' || where.name !== name) return [];
+        if (where.state !== undefined && where.state !== 'active') return [];
+        if (where.package_id !== undefined && where.package_id !== null) return [];
+        return [row];
+    });
+}
+
 describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
     let protocol: ObjectStackProtocolImplementation;
     let mockEngine: any;
@@ -39,6 +57,9 @@ describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
         // Each test owns a fresh registry instance — the protocol reads it
         // via `engine.registry`, mirroring the real ObjectQL contract.
         registry = new SchemaRegistry({ multiTenant: false });
+        // [#38174] A package-less create is refused (ADR-0070 D1): the new items
+        // the accepting cases save are saved into this writable, installed package.
+        registry.installPackage({ id: PKG, name: PKG, version: '1.0.0' } as any, 'authored');
 
         mockEngine = {
             registry,
@@ -217,7 +238,7 @@ describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
             // the registry (#4432 F1 → #4521). The rest of ADR-0005 is intact:
             // `sys_metadata` is still the authoritative store and `getMetaItem`
             // still consults it first.
-            await protocol.saveMetaItem({ type: 'app', name: 'test_app', item: sampleApp });
+            await protocol.saveMetaItem({ packageId: PKG, type: 'app', name: 'test_app', item: sampleApp });
 
             const stored = registry.getItem('app', 'test_app');
             expect(stored).toBeDefined();
@@ -225,7 +246,7 @@ describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
         });
 
         it('should register `object` type items in SchemaRegistry (engine schema-sync needs it)', async () => {
-            await protocol.saveMetaItem({
+            await protocol.saveMetaItem({ packageId: PKG,
                 type: 'object',
                 name: 'test_obj',
                 // [#8310] The runtime object door requires an authored OWD.
@@ -240,11 +261,12 @@ describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
         it('should insert a new record in the database when item does not exist', async () => {
             mockEngine.findOne.mockResolvedValue(null); // not existing
 
-            await protocol.saveMetaItem({ type: 'app', name: 'test_app', item: sampleApp });
+            await protocol.saveMetaItem({ packageId: PKG, type: 'app', name: 'test_app', item: sampleApp });
 
             expect(mockEngine.findOne).toHaveBeenCalledWith('sys_metadata', {
-                // ADR-0048 — package-less save scopes the lookup to the global row.
-                where: { type: 'app', name: 'test_app', state: 'active', package_id: null },
+                // ADR-0048 — the save scopes the lookup to its package's row
+                // ([#38174] a package-less create is refused, ADR-0070 D1).
+                where: { type: 'app', name: 'test_app', state: 'active', package_id: PKG },
                 // [#21911] The platform store read carries the explicit system opt-in.
                 context: { isSystem: true },
             });
@@ -292,7 +314,7 @@ describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
 
             // parentVersion: null because the mock row has no checksum column
             // (existingHash = existing?.checksum ?? null = null).
-            await protocol.saveMetaItem({ type: 'app', name: 'test_app', item: sampleApp, parentVersion: null });
+            await protocol.saveMetaItem({ packageId: PKG, type: 'app', name: 'test_app', item: sampleApp, parentVersion: null });
 
             expect(mockEngine.update).toHaveBeenCalledWith('sys_metadata', expect.objectContaining({
                 metadata: JSON.stringify(sampleApp),
@@ -306,6 +328,7 @@ describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
         });
 
         it('should return success=true on DB success (control-plane path)', async () => {
+            answerLooseRow(mockEngine, 'app', 'test_app', { ...sampleApp, label: 'Seeded' });
             const result = await protocol.saveMetaItem({ type: 'app', name: 'test_app', item: sampleApp });
 
             expect(result.success).toBe(true);
@@ -367,14 +390,14 @@ describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
             mockEngine.insert.mockRejectedValue(new Error('Table not found'));
 
             await expect(
-                protocol.saveMetaItem({ type: 'app', name: 'test_app', item: sampleApp })
+                protocol.saveMetaItem({ packageId: PKG, type: 'app', name: 'test_app', item: sampleApp })
             ).rejects.toThrow(/Table not found/);
         });
 
         it('should use version=1 for initial insert when existing record has no version', async () => {
             mockEngine.findOne.mockResolvedValue(null);
 
-            await protocol.saveMetaItem({ type: 'app', name: 'test_app', item: sampleApp });
+            await protocol.saveMetaItem({ packageId: PKG, type: 'app', name: 'test_app', item: sampleApp });
 
             expect(mockEngine.insert).toHaveBeenCalledWith('sys_metadata', expect.objectContaining({
                 version: 1,
@@ -385,7 +408,7 @@ describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
             mockEngine.findOne.mockResolvedValue({ id: 'uuid', version: 0 });
 
             // parentVersion: null because the mock row has no checksum column.
-            await protocol.saveMetaItem({ type: 'app', name: 'test_app', item: sampleApp, parentVersion: null });
+            await protocol.saveMetaItem({ packageId: PKG, type: 'app', name: 'test_app', item: sampleApp, parentVersion: null });
 
             expect(mockEngine.update).toHaveBeenCalledWith('sys_metadata', expect.objectContaining({
                 version: 1, // history-based counter (empty history → 1)
@@ -418,6 +441,7 @@ describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
             };
 
             it('accepts a spec-conformant view payload', async () => {
+                answerLooseRow(mockEngine, 'view', 'all_leads', { ...validView, label: 'Seeded' });
                 await expect(
                     protocol.saveMetaItem({ type: 'view', name: 'all_leads', item: validView })
                 ).resolves.toMatchObject({ success: true });
@@ -448,6 +472,7 @@ describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
                     },
                     _packageId: 'com.objectstack.service-ai',
                 };
+                answerLooseRow(mockEngine, 'view', 'ai_traces', { ...containerView, _packageId: undefined, listViews: {} });
                 await expect(
                     protocol.saveMetaItem({ type: 'view', name: 'ai_traces', item: containerView })
                 ).resolves.toMatchObject({ success: true });
@@ -472,7 +497,7 @@ describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
 
                 // Protocol 19: the form is its own item, named `OBJECT.KEY`.
                 await expect(
-                    protocol.saveMetaItem({ type: 'form', name: 'lead.form', item: { name: 'lead.form', object: 'lead', ...body } })
+                    protocol.saveMetaItem({ packageId: PKG, type: 'form', name: 'lead.form', item: { name: 'lead.form', object: 'lead', ...body } })
                 ).resolves.toMatchObject({ success: true });
             });
 
@@ -494,7 +519,7 @@ describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
                 }, 'name');
 
                 await expect(
-                    protocol.saveMetaItem({
+                    protocol.saveMetaItem({ packageId: PKG,
                         type: 'dashboard',
                         name: 'sales_dashboard',
                         item: validDashboard,
@@ -519,6 +544,7 @@ describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
                     sortOrder: 5,
                 };
 
+                answerLooseRow(mockEngine, 'view', 'all_leads', { ...validView, label: 'Seeded' });
                 await protocol.saveMetaItem({
                     type: 'view',
                     name: 'all_leads',
@@ -632,6 +658,7 @@ describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
             });
 
             it('accepts plural type strings (e.g. `views`, `dashboards`)', async () => {
+                answerLooseRow(mockEngine, 'view', 'all_leads', { ...validView, label: 'Seeded' });
                 await expect(
                     protocol.saveMetaItem({ type: 'views', name: 'all_leads', item: validView })
                 ).resolves.toMatchObject({ success: true });
@@ -1508,7 +1535,7 @@ describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
         it('accepts brand-new hook (no artifact at this name)', async () => {
             mockEngine.findOne.mockResolvedValue(null);
 
-            const result = await scoped.saveMetaItem({
+            const result = await scoped.saveMetaItem({ packageId: PKG,
                 type: 'hook',
                 name: 'my_user_hook',
                 // [#21689] With a `body`: the door refuses a hook without one.
@@ -1528,6 +1555,9 @@ describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
                 { name: 'my_user_hook', object: 'case', events: ['beforeUpdate'] },
                 'name' as any,
             ); // no packageId arg — DB-rehydration parity
+            // [#38174] …and its package-less row is stored (a package-less
+            // CREATE is refused, ADR-0070 D1; this edit of it runs in place).
+            answerLooseRow(mockEngine, 'hook', 'my_user_hook', { name: 'my_user_hook', object: 'case', events: ['beforeUpdate'], body: { language: 'js', source: 'return;' } });
 
             mockEngine.findOne.mockResolvedValue(null);
 
@@ -1561,7 +1591,7 @@ describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
             // whose object nothing resolves.
             registry.registerObject({ name: 'case', label: 'Case', fields: { name: { type: 'text', label: 'Name' } } } as never);
 
-            const mappingResult = await scoped.saveMetaItem({
+            const mappingResult = await scoped.saveMetaItem({ packageId: PKG,
                 type: 'mapping',
                 name: 'my_mapping',
                 item: {
@@ -1570,7 +1600,7 @@ describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
                     fieldMapping: [{ source: 'Title', target: 'title' }],
                 },
             });
-            const seedResult = await scoped.saveMetaItem({
+            const seedResult = await scoped.saveMetaItem({ packageId: PKG,
                 type: 'seed',
                 name: 'my_seed',
                 item: { object: 'case', records: [] },
@@ -1673,7 +1703,7 @@ describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
         it('accepts brand-new plugin-registered type (no static registry entry)', async () => {
             mockEngine.findOne.mockResolvedValue(null);
 
-            const result = await scoped.saveMetaItem({
+            const result = await scoped.saveMetaItem({ packageId: PKG,
                 type: 'connector',
                 name: 'my_plugin_kind_item',
                 item: { name: 'my_plugin_kind_item', label: 'Test', type: 'api' },
@@ -1756,7 +1786,7 @@ describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
         it('accepts a spec-valid `webhook` item (write door unchanged by the schema binding)', async () => {
             mockEngine.findOne.mockResolvedValue(null);
 
-            const result = await scoped.saveMetaItem({
+            const result = await scoped.saveMetaItem({ packageId: PKG,
                 type: 'webhook',
                 name: 'my_webhook',
                 item: {
@@ -1793,7 +1823,7 @@ describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
         it('accepts a spec-valid `connector` item (write door unchanged by the schema binding)', async () => {
             mockEngine.findOne.mockResolvedValue(null);
 
-            const result = await scoped.saveMetaItem({
+            const result = await scoped.saveMetaItem({ packageId: PKG,
                 type: 'connector',
                 name: 'my_connector',
                 item: { name: 'my_connector', label: 'My Connector', type: 'api' },
@@ -1899,7 +1929,7 @@ describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
         it('accepts a spec-valid `webhook` item (write door unchanged by the schema binding)', async () => {
             mockEngine.findOne.mockResolvedValue(null);
 
-            const result = await scoped.saveMetaItem({
+            const result = await scoped.saveMetaItem({ packageId: PKG,
                 type: 'webhook',
                 name: 'my_hook',
                 item: {
@@ -1950,7 +1980,7 @@ describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
         it('accepts a spec-valid `analytics_cube` item (write door unchanged by the schema binding)', async () => {
             mockEngine.findOne.mockResolvedValue(null);
 
-            const result = await scoped.saveMetaItem({
+            const result = await scoped.saveMetaItem({ packageId: PKG,
                 type: 'analytics_cube',
                 name: 'orders',
                 item: {
@@ -2166,6 +2196,7 @@ describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
                 'sys_metadata',
             );
             mockEngine.findOne.mockResolvedValue(null);
+            answerLooseRow(mockEngine, 'object', 'crm_quote', { name: 'crm_quote', label: 'Quote', sharingModel: 'private', fields: { name: { type: 'text' } } });
 
             const result = await scoped.saveMetaItem({
                 type: 'object',

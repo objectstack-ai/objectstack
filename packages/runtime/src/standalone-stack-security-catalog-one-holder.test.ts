@@ -180,8 +180,19 @@ describe('a package\'s security catalog name another holder holds refuses the bo
     const first = await boot((await artifactStack({ manifest: manifestOf('com.test.env-project'), packages: [{ manifest: base }] }, databaseUrl)).plugins);
     expect(first.refusal).toBeUndefined();
     const protocol = first.kernel.getService('protocol');
-    await protocol.saveMetaItem({ type: 'permission', name: 'env_held_set', item: { name: 'env_held_set', label: 'saved in the environment', objects: {} } });
-    await protocol.saveMetaItem({ type: 'position', name: 'env_held_position', item: { name: 'env_held_position', label: 'saved in the environment' } });
+    const heldSet = { name: 'env_held_set', label: 'saved in the environment', objects: {} };
+    const heldPosition = { name: 'env_held_position', label: 'saved in the environment' };
+    // [#38174] A package-less CREATE is refused (ADR-0070 D1): the environment
+    // catalog's loose rows are laid straight into the store, and their saves run in place.
+    const engine = first.kernel.getService('objectql');
+    for (const [type, item] of [['permission', heldSet], ['position', heldPosition]] as const) {
+      await engine.insert('sys_metadata', {
+        type, name: item.name, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge',
+        state: 'active', version: 1, metadata: JSON.stringify(item),
+      }, { context: { isSystem: true } });
+    }
+    await protocol.saveMetaItem({ type: 'permission', name: 'env_held_set', item: heldSet });
+    await protocol.saveMetaItem({ type: 'position', name: 'env_held_position', item: heldPosition });
     await first.kernel.shutdown();
     kernels.splice(kernels.indexOf(first.kernel), 1);
 

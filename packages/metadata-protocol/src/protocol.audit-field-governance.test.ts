@@ -82,6 +82,9 @@ function keyOf(w: Record<string, unknown>) {
     return `${w.type}|${w.name}|${w.organization_id ?? '__env__'}|${w.state ?? 'active'}|${w.package_id ?? '__nopkg__'}`;
 }
 
+/** [#38174] An installed writable package: a save of a NEW item names one (ADR-0070 D1). */
+const TEST_PKG = 'test_pkg';
+
 function makeStubEngine() {
     const rows = new Map<string, Row>();
     let nextId = 0;
@@ -128,7 +131,8 @@ function makeStubEngine() {
             getItem: () => undefined,
             registerItem: () => {},
             registerObject: () => {},
-            getPackage: () => undefined,
+            // [#38174] the installed writable package a create names (ADR-0070 D1).
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
         },
     };
     return { engine, rows };
@@ -232,7 +236,7 @@ async function seed(mode: 'active' | 'draft', name: string) {
     const { engine, rows } = makeStubEngine();
     const protocol = new ObjectStackProtocolImplementation(engine);
     await protocol.saveMetaItem({
-        type: 'object', name, item: artifactObject(name),
+        type: 'object', name, item: artifactObject(name), packageId: TEST_PKG,
         ...(mode === 'draft' ? { mode: 'draft' as const } : {}),
     });
     return { protocol, rows };
@@ -292,7 +296,7 @@ describe('[#4513] the /meta read surface agrees with the enforced write behaviou
             ...artifactObject('legacy_ledger'),
             systemFields: { audit: false },
         };
-        await protocol.saveMetaItem({ type: 'object', name: 'legacy_ledger', item: optedOut });
+        await protocol.saveMetaItem({ type: 'object', name: 'legacy_ledger', item: optedOut, packageId: TEST_PKG });
 
         const served: any = (await protocol.getMetaItem({ type: 'object', name: 'legacy_ledger' })).item;
         expect(served.fields.created_at.readonly).toBe(false);

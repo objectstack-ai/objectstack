@@ -267,7 +267,7 @@ describe('#7819 tier 2 — duplicatePackage must copy the source’s env-wide ro
 });
 
 describe('#7819 tier 2 — a package-less save writes an env-wide loose row', () => {
-  it('a package-less saveMetaItem still mints an env-wide orphan TODAY (why this is live, not legacy)', async () => {
+  it('a package-less saveMetaItem no longer mints an env-wide orphan: the create is refused 422 and nothing is stored', async () => {
     const { engine, protocol } = await boot();
 
     // ADR-0070 D1 rejects a new loose row that names a READ-ONLY package
@@ -276,16 +276,15 @@ describe('#7819 tier 2 — a package-less save writes an env-wide loose row', ()
     // door (`moveIntoPackage`, #38150) reads, in exactly the scope an
     // org-scoped caller once could not see. This case is the reason the
     // measurement came back live instead of latent.
-    const res = await (protocol as any).saveMetaItem({
+    // [#38174] a package-less create is refused (ADR-0070 D1)
+    const refused: any = await (protocol as any).saveMetaItem({
       type: 'view',
       name: 'loose_view',
       item: viewBody('loose_view'),
       mode: 'publish',
-    });
-    expect(res?.success ?? true).toBeTruthy();
+    }).then(() => undefined, (e: unknown) => e);
+    expect({ code: refused?.code, status: refused?.status }).toEqual({ code: 'WRITABLE_PACKAGE_REQUIRED', status: 422 });
 
-    expect((await rowsOf(engine)).map((r) => ({ name: r.name, org: r.org, pkg: r.pkg }))).toEqual([
-      { name: 'loose_view', org: null, pkg: null },
-    ]);
+    expect(await rowsOf(engine)).toEqual([]);
   });
 });

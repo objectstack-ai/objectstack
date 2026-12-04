@@ -82,6 +82,8 @@ const SWEEP_ACCOUNT_METRICS: any = {
     measures: [{ name: 'amount_sum', label: 'Amount', aggregate: 'sum', field: 'amount' }],
 };
 
+const SWEEP_PKG = 'sweep_pkg';
+
 function makeProtocol() {
     const registry = new SchemaRegistry({ multiTenant: false });
     // [#19542] The live resolution universe this harness hands the runtime
@@ -108,6 +110,9 @@ function makeProtocol() {
     // an object this tenant does not declare is refused exactly as before.
     registry.registerObject(structuredClone(SWEEP_ACCOUNT));
     registry.registerItem('dataset', structuredClone(SWEEP_ACCOUNT_METRICS));
+    // [#38174] A package-less create is refused (ADR-0070 D1) before the body
+    // is judged: every sweep save names this writable, installed package.
+    registry.installPackage({ id: SWEEP_PKG, name: SWEEP_PKG, version: '1.0.0' } as any, 'authored');
     const mockEngine: any = {
         registry,
         find: vi.fn().mockResolvedValue([]),
@@ -397,6 +402,7 @@ async function runOne(type: string, fx: Fixture | undefined): Promise<Row> {
             type,
             name: fx.valid.name ?? `sweep_${type}`,
             item: fx.valid,
+            packageId: SWEEP_PKG,
         });
         if (res?.success) validOk = 'ok';
         else validNote = `save returned ${JSON.stringify(res)}`;
@@ -411,6 +417,7 @@ async function runOne(type: string, fx: Fixture | undefined): Promise<Row> {
             type,
             name: fx.invalid.name ?? 'sweep_invalid',
             item: fx.invalid,
+            packageId: SWEEP_PKG,
         });
         invalidNote = hasSchema ? 'expected 422 but save succeeded' : 'no schema → fall-through (OK)';
         invalidRejected = hasSchema ? 'fail' : 'ok';

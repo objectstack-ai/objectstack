@@ -14,6 +14,10 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import { AppPreview } from './AppPreview';
+import { t } from '../i18n';
+
+/** The `doc` kind's badge word (objectstack#39351), not the raw key. */
+const DOC_WORD = t('engine.studio.if.kind.doc', 'en-US');
 
 afterEach(cleanup);
 
@@ -30,7 +34,7 @@ const DRAFT = {
 describe('objectui#11197 — AppPreview (read-only) draws a `doc` entry', () => {
   it('keeps a label-less `doc` entry, badged `doc`, with its target and its portal route', () => {
     render(<AppPreview type="app" name="crm" draft={DRAFT} />);
-    expect(screen.getByText('doc')).toBeTruthy();
+    expect(screen.getByText(DOC_WORD)).toBeTruthy();
     // Twice: as its target, and as its text — a label-less entry reads what it
     // inherits, here its book (objectui#11196).
     expect(screen.getAllByText('crm_manual')).toHaveLength(2);
@@ -75,7 +79,7 @@ describe('objectui#11197 — AppNavCanvas (design mode) draws a `doc` entry', ()
         onSelectionChange={() => {}}
       />,
     );
-    expect(screen.getByText('doc')).toBeTruthy();
+    expect(screen.getByText(DOC_WORD)).toBeTruthy();
     expect(screen.queryByText('untyped')).toBeNull();
     // The card's inherited text is the page it opens (objectui#11196), and the
     // card's title names that page as its target (objectui#12519).

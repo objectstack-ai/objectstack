@@ -453,6 +453,15 @@ describe('[#34777] `os meta register --mode draft` against the real save door', 
 
   it('UNFLAGGED and `--mode publish`: no query string, an active row, and no draft — the request this command always sent', async () => {
     const { engine, client, saveRequests, wire } = await bootDoor();
+    // [#38174] A package-less CREATE is refused (ADR-0070 D1): the two loose
+    // rows are seeded directly, and the unflagged / `--mode publish` registers
+    // run in place over them.
+    for (const name of ['plain_view', 'published_view']) {
+      await engine.insert('sys_metadata', {
+        type: 'view', name, state: 'active', package_id: null,
+        metadata: JSON.stringify(VIEW(name, 'Seeded')),
+      }, { context: { isSystem: true } });
+    }
 
     const plain = await runCli(['view', '--data', dataFile(VIEW('plain_view', 'P'))]);
     expect(plain.exitCode).toBe(0);

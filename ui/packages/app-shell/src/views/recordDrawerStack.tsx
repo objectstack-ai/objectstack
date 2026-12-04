@@ -120,6 +120,12 @@ export interface RecordDrawerLevel {
    * Absent: the sibling set's own length.
    */
   total?: number;
+  /**
+   * objectstack#39270 — the level's list declined its total (it loads as it
+   * scrolls and hides its count): the sibling set is the rows loaded so far,
+   * not the set, so the counter prints no 「N / M」 — ↓ ↑ alone.
+   */
+  totalUnknown?: boolean;
   /** The record's title, learned when a level above it was opened from it. */
   title?: string;
   /** The `?tab=` the level showed when a level above it was opened. */
@@ -432,7 +438,9 @@ export function useRecordDrawerStack({
     return {
       onPrevious: index > 0 ? go(current.siblings[index - 1], -1) : undefined,
       onNext: index < current.siblings.length - 1 ? go(current.siblings[index + 1], 1) : undefined,
-      position: { index, total: Math.max(current.total ?? 0, current.siblings.length) },
+      ...(current.totalUnknown
+        ? {}
+        : { position: { index, total: Math.max(current.total ?? 0, current.siblings.length) } }),
     };
   }, [current, depth, onRootStep]);
 
@@ -842,6 +850,11 @@ function readFromTotal(state: unknown): number | undefined {
   return typeof total === 'number' && Number.isSafeInteger(total) && total > 0 ? total : undefined;
 }
 
+/** Whether that list declined its total, so no M is known (objectstack#39270). */
+function readFromTotalUnknown(state: unknown): boolean {
+  return (state as { from?: { totalUnknown?: unknown } } | null | undefined)?.from?.totalUnknown === true;
+}
+
 /** The list's own URL, which the page's ✕ returns to (objectstack#35854). */
 function readFromPathname(state: unknown): string | undefined {
   const pathname = (state as { from?: { pathname?: unknown } } | null | undefined)?.from?.pathname;
@@ -868,6 +881,7 @@ export function useRecordPageReturn(recordId: string | undefined): RecordPageRet
     const siblings = readFromSiblings(location.state);
     const scope = readFromScope(location.state);
     const total = readFromTotal(location.state);
+    const totalUnknown = readFromTotalUnknown(location.state);
     const index = recordId && siblings ? siblings.indexOf(recordId) : -1;
     if (!recordId || !siblings || index < 0) return toList ? { toList } : {};
     // The `from` state goes along unchanged: the next page has the same list.
@@ -885,7 +899,9 @@ export function useRecordPageReturn(recordId: string | undefined): RecordPageRet
       stepper: {
         onPrevious: index > 0 ? go(siblings[index - 1]) : undefined,
         onNext: index < siblings.length - 1 ? go(siblings[index + 1]) : undefined,
-        position: { index, total: Math.max(total ?? 0, siblings.length) },
+        // objectstack#39270 — a list that declined its total: its rows are
+        // the windows it loaded, so no 「N / M」, ↓ ↑ alone.
+        ...(totalUnknown ? {} : { position: { index, total: Math.max(total ?? 0, siblings.length) } }),
         ...(scope ? { scope } : {}),
       },
     };

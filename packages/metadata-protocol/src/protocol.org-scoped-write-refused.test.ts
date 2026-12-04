@@ -370,22 +370,23 @@ describe('[ADR-0131 D6] no organization-scoped metadata write is accepted', () =
     }
 
     // ── the controls: environment-wide writes are accepted ─────────────────
+    // [#38174] Each create names an installed writable package (ADR-0070 D1).
 
     it('control — an environment-wide view save succeeds and stores no organization_id', async () => {
         const { protocol, rows } = makeProtocol([], 'env_prod');
-        expect((await protocol.saveMetaItem({ type: 'view', name: 'org_grid', item: VIEW })).success).toBe(true);
+        expect((await protocol.saveMetaItem({ type: 'view', name: 'org_grid', item: VIEW, packageId: 'app.demo' })).success).toBe(true);
         expect(orgRows(rows)).toEqual([{ type: 'view', name: 'org_grid', org: false, state: 'active' }]);
     });
 
     it('control — an environment-wide object save succeeds', async () => {
         const { protocol, rows } = makeProtocol([], 'env_prod');
-        expect((await protocol.saveMetaItem({ type: 'object', name: 'org_widget', item: OBJECT })).success).toBe(true);
+        expect((await protocol.saveMetaItem({ type: 'object', name: 'org_widget', item: OBJECT, packageId: 'app.demo' })).success).toBe(true);
         expect(orgRows(rows)).toEqual([{ type: 'object', name: 'org_widget', org: false, state: 'active' }]);
     });
 
     it('control — an environment-wide brand-new flow saves (the runtime-create tier is intact)', async () => {
         const { protocol, rows } = makeProtocol([], 'env_prod');
-        expect((await protocol.saveMetaItem({ type: 'flow', name: 'org_sweep', item: FLOW })).success).toBe(true);
+        expect((await protocol.saveMetaItem({ type: 'flow', name: 'org_sweep', item: FLOW, packageId: 'app.demo' })).success).toBe(true);
         expect(orgRows(rows)).toEqual([{ type: 'flow', name: 'org_sweep', org: false, state: 'active' }]);
     });
 
@@ -540,6 +541,8 @@ describe('two packages shipping a form name', () => {
 // promotion is handed the judged draft's hash, so a draft saved between the
 // two reads is refused as a conflict, never promoted unjudged.
 describe('a publish promotes only the draft its gate judged', () => {
+    // [#38174] a create names an installed writable package (ADR-0070 D1).
+    const PUBLISH_PKG = 'app.demo';
     const judged = { ...VIEW, label: 'Org grid (judged)' };
     const later = { ...VIEW, label: 'Org grid (saved after the gate read)' };
 
@@ -548,7 +551,7 @@ describe('a publish promotes only the draft its gate judged', () => {
         const repo = protocol.getOverlayRepo(null);
         const promote = repo.promoteDraft.bind(repo);
         repo.promoteDraft = async (...args: unknown[]) => {
-            expect((await protocol.saveMetaItem({ type: 'view', name: VIEW.name, item: body, mode: 'draft' })).success)
+            expect((await protocol.saveMetaItem({ type: 'view', name: VIEW.name, item: body, mode: 'draft', packageId: PUBLISH_PKG })).success)
                 .toBe(true);
             return promote(...args);
         };
@@ -560,11 +563,11 @@ describe('a publish promotes only the draft its gate judged', () => {
 
     it('a draft saved after the gate read is not promoted, and the conflict answers', async () => {
         const { protocol, rows } = makeProtocol();
-        expect((await protocol.saveMetaItem({ type: 'view', name: VIEW.name, item: judged, mode: 'draft' })).success)
+        expect((await protocol.saveMetaItem({ type: 'view', name: VIEW.name, item: judged, mode: 'draft', packageId: PUBLISH_PKG })).success)
             .toBe(true);
         saveBeforePromotion(protocol, later);
 
-        await expect(protocol.publishMetaItem({ type: 'view', name: VIEW.name }))
+        await expect(protocol.publishMetaItem({ type: 'view', name: VIEW.name, packageId: PUBLISH_PKG }))
             .rejects.toMatchObject({ code: 'METADATA_CONFLICT', status: 409 });
         expect(labelsIn(rows, 'active')).toEqual([]);
         expect(labelsIn(rows, 'draft')).toEqual([later.label]);
@@ -574,7 +577,7 @@ describe('a publish promotes only the draft its gate judged', () => {
         const { protocol, rows } = makeProtocol();
         saveBeforePromotion(protocol, later);
 
-        await expect(protocol.publishMetaItem({ type: 'view', name: VIEW.name }))
+        await expect(protocol.publishMetaItem({ type: 'view', name: VIEW.name, packageId: PUBLISH_PKG }))
             .rejects.toMatchObject({ code: 'METADATA_CONFLICT', status: 409 });
         expect(labelsIn(rows, 'active')).toEqual([]);
         expect(labelsIn(rows, 'draft')).toEqual([later.label]);
@@ -582,10 +585,10 @@ describe('a publish promotes only the draft its gate judged', () => {
 
     it('control: with no save in between, the judged draft is promoted and its draft row drained', async () => {
         const { protocol, rows } = makeProtocol();
-        expect((await protocol.saveMetaItem({ type: 'view', name: VIEW.name, item: judged, mode: 'draft' })).success)
+        expect((await protocol.saveMetaItem({ type: 'view', name: VIEW.name, item: judged, mode: 'draft', packageId: PUBLISH_PKG })).success)
             .toBe(true);
 
-        expect((await protocol.publishMetaItem({ type: 'view', name: VIEW.name })).success).toBe(true);
+        expect((await protocol.publishMetaItem({ type: 'view', name: VIEW.name, packageId: PUBLISH_PKG })).success).toBe(true);
         expect(labelsIn(rows, 'active')).toEqual([judged.label]);
         expect(labelsIn(rows, 'draft')).toEqual([]);
     });

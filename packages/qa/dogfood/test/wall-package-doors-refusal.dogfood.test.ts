@@ -131,6 +131,14 @@ async function boot(posture: 'isolated' | 'group' | 'single'): Promise<Harness> 
   await ok(await call(stack, operator, 'POST', `/packages/${OP_PKG}/publish-drafts`, {}));
   h.c2 = (await commitIds(stack, operator, OP_PKG))[0]!;
   await ok(await call(stack, operator, 'PUT', `/meta/permission/${OP_SET}?package=${OP_PKG}&mode=draft`, set(OP_SET, ['manage_users', 'manage_metadata'])));
+  // [#38174] The orphan is a legacy loose row, which no door creates any more
+  // (ADR-0070 D1): seeded directly, then saved in place, which stays open.
+  const now = new Date().toISOString();
+  await ql.insert('sys_metadata', {
+    type: 'permission', name: ENV_SET, package_id: null, scope: 'platform',
+    state: 'active', version: 1, checksum: null, created_at: now, updated_at: now,
+    metadata: JSON.stringify(set(ENV_SET, [])),
+  }, { context: SYS });
   await ok(await call(stack, operator, 'PUT', `/meta/permission/${ENV_SET}`, set(ENV_SET, [])));
 
   const grant = (user: string, permissionSet: string, org: string | undefined) =>

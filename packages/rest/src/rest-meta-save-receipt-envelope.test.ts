@@ -74,6 +74,9 @@ const TASK = {
     },
 };
 
+/** [#38174] The writable package the probe view is created in. */
+const TEST_PACKAGE_ID = 'objectstack-test';
+
 async function boot() {
     const engine = new ObjectQL();
     liveEngines.push(engine);
@@ -82,6 +85,9 @@ async function boot() {
     engine.registry.registerObject(TASK as any);
     engine.registry.registerObject(SysMetadata as any);
     engine.registry.registerObject(SysMetadataHistoryObject as any);
+    // [#38174] The probe view is saved into an installed, writable package: a
+    // package-less create is refused (ADR-0070 D1), so the receipt names it.
+    engine.registry.installPackage({ id: TEST_PACKAGE_ID, name: TEST_PACKAGE_ID, version: '1.0.0' } as any, 'code');
     // Real DDL, `sys_metadata` included — the overlay store the PUT writes to.
     await engine.syncSchemas();
 
@@ -98,7 +104,7 @@ async function boot() {
 
 const putMeta = async (route: any, type: string, name: string, body: unknown) => {
     const res = makeRes();
-    await route.handler({ params: { type, name }, query: {}, headers: {}, body } as any, res);
+    await route.handler({ params: { type, name }, query: { package: TEST_PACKAGE_ID }, headers: {}, body } as any, res);
     return res;
 };
 
@@ -120,7 +126,7 @@ describe('[#5265] PUT /meta receipt reaches the envelope truthfully', () => {
         // The exact sentence the issue measured, corrected. Asserted whole, so
         // a REST-layer paraphrase or a dropped suffix is a failure here.
         expect(res._json.message).toBe(
-            `Saved view 'rc5_probe_view' (env-wide, state=active) [seq=${res._json.seq}]`,
+            `Saved view 'rc5_probe_view' (env-wide, package=${TEST_PACKAGE_ID}, state=active) [seq=${res._json.seq}]`,
         );
         expect(res._json.message).not.toContain('customization overlay');
     }, 60_000);
@@ -153,10 +159,10 @@ describe('[#5265] PUT /meta receipt reaches the envelope truthfully', () => {
         });
 
         expect(first._json.message).toBe(
-            `Saved view 'rc5_probe_view' (env-wide, state=active) [seq=${first._json.seq}]`,
+            `Saved view 'rc5_probe_view' (env-wide, package=${TEST_PACKAGE_ID}, state=active) [seq=${first._json.seq}]`,
         );
         expect(second._json.message).toBe(
-            `Saved view 'rc5_probe_view' (env-wide, state=active) [seq=${second._json.seq}]`,
+            `Saved view 'rc5_probe_view' (env-wide, package=${TEST_PACKAGE_ID}, state=active) [seq=${second._json.seq}]`,
         );
         expect(second._json.seq).toBeGreaterThan(first._json.seq);
     }, 60_000);

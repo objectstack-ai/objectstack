@@ -250,6 +250,12 @@ const findings = (report: CatalogReferenceReport) =>
 describe('[ADR-0131 D4] the catalog reference report — references whose names resolve nowhere, per organization', () => {
   it('a deployment whose every reference resolves reports nothing: declared, packaged and environment-defined names', async () => {
     const b = await boot();
+    // [#38174] A package-less CREATE is refused (ADR-0070 D1): the environment's
+    // loose row is laid straight into the store, and its save runs in place.
+    await b.engine.insert('sys_metadata', {
+      type: 'position', name: 's3_env_lead', namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge',
+      state: 'active', version: 1, metadata: JSON.stringify({ name: 's3_env_lead', label: 'Env lead' }),
+    }, { context: SYS } as any);
     await b.protocol.saveMetaItem({ type: 'position', name: 's3_env_lead', item: { name: 's3_env_lead', label: 'Env lead' } });
     await insertRows(b, 'sys_user_position', [
       { id: 'up_declared', user_id: 'usr_a', position: FIELD_LEAD.name, organization_id: ORG },
