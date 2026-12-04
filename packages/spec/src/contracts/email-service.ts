@@ -426,10 +426,14 @@ export interface RenderedTemplateVersion {
   locale: string;
   /**
    * For a `draft` only: the verdict the publish of the draft rendered would
-   * give — the metadata draft read's `_diagnostics` for that row, read at the
-   * address the row is stored at (a base package's declared override: its
-   * paired customization package, where the draft save wrote it) — so a
-   * preview shows what a publish would refuse before anyone publishes it.
+   * give — the `_diagnostics` the metadata by-name read's draft-preview arm
+   * serves for that member, which resolves the stored row by the same
+   * served-row order as the list the render read, so every stored shape the
+   * render can show is judged (the package's own row, the package-less row,
+   * a declared override in the package's paired customization package, an
+   * edit stored against a package of the same App that shipped the item
+   * before it moved), each at the row's own binding — so a preview shows
+   * what a publish would refuse before anyone publishes it.
    */
   publishVerdict?: MetadataValidationResult;
 }
@@ -512,8 +516,8 @@ export interface IEmailService {
    * Locale resolution is the ladder on {@link SendTemplateInput.locale}.
    * With {@link RenderTemplateInput.previewDrafts} a locale member's pending
    * draft — the one the metadata draft overlay serves in that member's slot,
-   * a base package's declared override drafted in its paired customization
-   * package included — is rendered in place of the version a send would use
+   * whichever stored shape it is ({@link RenderedTemplateVersion.publishVerdict}
+   * names them) — is rendered in place of the version a send would use
    * (a preview of what a publish would make real);
    * {@link RenderTemplateResult.resolved} says which version and locale were
    * rendered.
@@ -536,10 +540,11 @@ export interface IEmailService {
    *   tenant default currency ({@link RenderTemplateInput.currency}).
    *
    * With {@link RenderTemplateInput.previewDrafts} only, after a draft
-   * rendered: the metadata draft read of its publish verdict can fail, and
-   * its error propagates unchanged — `NO_DRAFT` (404) when the draft was
-   * published or discarded between the render and that read, or the store's
-   * own failure. Nothing is answered in that case.
+   * rendered: the metadata read of its publish verdict can fail (a store
+   * failure, say), and its error propagates unchanged: nothing is answered.
+   * A draft published or discarded between the render and that read raises
+   * nothing: the read then serves the published item, and the answer carries
+   * no `publishVerdict`.
    */
   renderTemplate(input: RenderTemplateInput): Promise<RenderTemplateResult>;
 

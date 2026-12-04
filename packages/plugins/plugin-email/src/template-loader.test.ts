@@ -876,7 +876,7 @@ describe('createRegistryEmailTemplateLoader — the draft verdict is the rendere
       },
       async getMetaItem(request: AnyRecord) {
         asked.push({ ...request });
-        return { type: request.type, name: request.name, item: { _diagnostics: { valid: true, errors: [], warnings: [], readAt: request.packageId } } };
+        return { type: request.type, name: request.name, item: { _draft: true, _diagnostics: { valid: true, errors: [], warnings: [], readAt: request.packageId } } };
       },
     };
     const loader = createRegistryEmailTemplateLoader({ protocol: protocol as never });
@@ -886,7 +886,7 @@ describe('createRegistryEmailTemplateLoader — the draft verdict is the rendere
 
     const verdictOf = (loader as unknown as { [TEMPLATE_DRAFT_VERDICT]: TemplateDraftVerdict })[TEMPLATE_DRAFT_VERDICT];
     const verdict = await verdictOf('auth.password_reset', 'en-US', { previewDrafts: true });
-    expect(asked.map((r) => [r.state, r.packageId])).toEqual([['draft', APP_PACKAGE]]);
+    expect(asked.map((r) => [r.previewDrafts, r.member, r.packageId])).toEqual([[true, 'en-US', APP_PACKAGE]]);
     expect(verdict).toMatchObject({ readAt: APP_PACKAGE });
   });
 });

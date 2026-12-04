@@ -217,9 +217,11 @@ describe('EmailService.renderTemplate — the pending draft (#39566, ruling 7407
    * a code-declared app and registers its template, as a package that ships
    * one does.
    */
-  function world(rows: AnyRecord[] = ROWS, shipped: Array<[string, AnyRecord]> = []) {
+  function world(rows: AnyRecord[] = ROWS, shipped: Array<[string, AnyRecord]> = [], manifests: AnyRecord[] = []) {
     const reg = new SchemaRegistry({ multiTenant: false } as never);
     reg.logLevel = 'silent';
+    // Packages installed with their own manifests first (an App and its modules).
+    for (const manifest of manifests) reg.installPackage(manifest as never, 'code');
     for (const [id, item] of shipped) {
       if (!reg.getPackage(id)) {
         reg.installPackage({ id, name: id, version: '1.0.0', type: 'app', namespace: id.split('.').pop() } as never, 'code');
@@ -311,6 +313,45 @@ describe('EmailService.renderTemplate — the pending draft (#39566, ruling 7407
     const read = await protocol.getMetaItem({ type: 'email_template', name: 'crm_welcome', state: 'draft', member: 'en-US', packageId: PAIR } as never) as AnyRecord;
     expect(read.item._diagnostics).toBeDefined();
     expect(out.resolved?.publishVerdict).toEqual(read.item._diagnostics);
+  });
+
+  /**
+   * [L2 S3] A tenant's edit follows its item across the packages of one App
+   * (`suite-moved-overlay.ts`): the template moved from the App to its module,
+   * and the pending draft is still stored against the former owner — in the
+   * App's pair declaring the App, or bound to the App itself, declaring
+   * nothing. The list serves either in the module's slot; the verdict is the
+   * protocol's own for the row it serves there.
+   */
+  const APP = 'com.acme.crm';
+  const MODULE = 'com.acme.crm.sales';
+  const movedWorld = (draft: AnyRecord) => world([draft], [[MODULE, {
+    name: 'crm_welcome', label: 'crm_welcome', locale: 'en-US', subject: 'Shipped {{who}}', bodyHtml: '<p>Shipped {{who}}</p>',
+  }]], [
+    { id: APP, name: APP, version: '2.0.0', type: 'app', namespace: 'crm' },
+    { id: MODULE, name: MODULE, version: '2.0.0', type: 'module', namespace: 'sales', dependencies: { [APP]: '^2.0.0' } },
+  ]);
+  const movedDraft = (extra: AnyRecord, packageId: string) =>
+    row('m_en_d', 'crm_welcome', 'draft', 'en-US', body('crm_welcome', 'en-US', 'Customized {{who}}', '<p>Customized {{who}}</p>', extra), packageId);
+
+  it.each([
+    ['the App\'s pair, declaring the former owner', movedDraft({ overrides: { package: APP, basedOn: '1.0.0' } }, `${APP}.custom`)],
+    ['bound to the former owner itself, declaring nothing', movedDraft({}, APP)],
+  ])('red case 5 (L2 S3): a moved edit\'s pending draft (%s) renders, with the publish verdict of the row served', async (_shape, draft) => {
+    const { svc, protocol } = movedWorld(draft);
+
+    const published = await svc.renderTemplate({ template: 'crm_welcome', data: { who: 'Ann' } });
+    expect(published.subject).toBe('Shipped Ann');
+    expect(published.resolved).toEqual({ version: 'published', locale: 'en-US' });
+
+    const out = await svc.renderTemplate({ template: 'crm_welcome', data: { who: 'Ann' }, previewDrafts: true });
+    expect(out.subject).toBe('Customized Ann');
+    expect(out.resolved).toMatchObject({ version: 'draft', locale: 'en-US' });
+    expect(out.resolved?.publishVerdict).toMatchObject({ valid: expect.any(Boolean) });
+    // Compared, not restated: the protocol's strict draft read at the address
+    // the row is stored at (its own binding) judges the same row.
+    const strict = await protocol.getMetaItem({ type: 'email_template', name: 'crm_welcome', state: 'draft', member: 'en-US', packageId: draft.package_id } as never) as AnyRecord;
+    expect(out.resolved?.publishVerdict).toEqual(strict.item._diagnostics);
   });
 
   it('without the switch the published template renders, labelled published', async () => {
