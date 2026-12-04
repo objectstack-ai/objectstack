@@ -204,10 +204,7 @@ export {
  *   - `validations` are merged BY NAME ({@link mergeValidationsByName},
  *     [ADR-0029 D9.2a, 2026-10-30 note]): rules of different names add, and a
  *     rule of a name already folded replaces it — with `tenantRules`, carrying
- *     the tenant's `message` and `active`, never the tenant's condition. With
- *     `packagedRuleNames` (the extension is a `.custom` package's, ruling
- *     7411414171) a rule under a package rule's name is left out instead: a
- *     customer rule never replaces or switches off a package rule.
+ *     the tenant's `message` and `active`, never its condition (`packagedRuleNames`: see there).
  *   - The three {@link OBJECT_FOLD_SCALAR_KEYS} (`label`, `pluralLabel`,
  *     `description`) are overridden last-writer-wins, subject to the
  *     `tenantAuthored` yield rule below. [#30391] A `label` that renames the
@@ -285,8 +282,7 @@ function mergeObjectDefinitions(
     merged.validations = mergeValidationsByName(
       base.validations,
       extension.validations,
-      tenantRules,
-      packagedRuleNames,
+      tenantRules, packagedRuleNames,
     ) as ServiceObject['validations'];
   }
 
