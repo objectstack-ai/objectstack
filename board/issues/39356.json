@@ -2,9 +2,9 @@
   "number": 39356,
   "kind": "pull_request",
   "title": "feat(spec,app-shell)!: review follow-ups of #39207 — a navigation keywords list is never empty, and a cleared menu label keeps the entry's keywords",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "os-bill",
     "id": 324100929,
@@ -13,7 +13,6 @@
   "labels": [
     "documentation",
     "needs:dogfood-battery",
-    "pm:awaiting-merge",
     "protocol:system",
     "protocol:ui",
     "size/m",
@@ -24,11 +23,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-03T14:39:39Z",
-  "updated_at": "2026-12-03T16:55:34Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 7,
+  "updated_at": "2026-12-04T00:28:19Z",
+  "closed_at": "2026-12-04T00:28:17Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T00:28:17Z",
+  "comments": 10,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/39356",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg5TiSxMNEj6hh6mizejX4T6)_\n\nFixes #39210\n\nAll four review items of #39207: N1 per the maintainer's ruling (decision card, 2026-12-03 14:48Z: refuse an empty list at both doors), N2, N3 and N4.\n\nClause-②: yes (narrowing)\nMetadata-protocol: narrowed\nSkills-docs: none — `skills/**` does not teach navigation `keywords` (grep over `skills/` finds no navigation keywords text)\n\n## Why N1 is a narrowing\n\n`@objectstack/spec` 19.0.0-next.4 (the `version packages (next)` cut, 779ff419, on npm since 15:39Z) shipped both keys while this PR was open, and it accepts `keywords: []`. Refusing it now narrows a released shape, so N1 carries its own BREAKING changeset and an ADR-0087 ledger entry. The two consumed notes under `.changeset/pre/` are left as main has them.\n\n## What changes\n\n- **N1 (ruled, narrowing).** A navigation `keywords` list is never empty: `.min(1)` with a message that says to leave the key out, on the nav item's `navKeywordsSchema` (`packages/spec/src/ui/app.zod.ts`) and on the translation node's `keywords` (`packages/spec/src/system/translation.zod.ts`). Describes read \"at least 1, at most 20\". The `@object-ui/types` mirror follows (`ui/packages/types/src/zod/app.zod.ts`). `[]` joins `REFUSED_KEYWORDS` in `app-nav-keywords.test.ts`, which holds both doors to the same verdicts. `content/docs/references/ui/app.mdx` is regenerated. `requiredOneOf` is untouched, and `.min(1)` projects as `minItems`. No writer emits `[]`: the nav editor omits the key, and `mergeNavKeywords` answers `undefined`.\n  - Changeset `.changeset/39210-nav-keywords-never-empty.md` (`@objectstack/spec` minor, `@object-ui/types` patch), BREAKING, with `adr-0087: registered nav-keywords-empty-list-refused`.\n  - Ledger entry `packages/spec/src/migrations/entries/semantic/19.nav-keywords-empty-list-refused.ts`, relevance `stack-declares ['apps', 'translations']`, pinned in `semantic-relevance.test.ts` and `semantic-relevance-coverage-38929.test.ts`.\n- **N2.** The `translation-contributed-nav-bundle.test.ts` header now describes the current control: a node with neither `label` nor `keywords` is refused at the schema. It used to say a node \"still owes its own `label`, at both layers\".\n- **N3.** The new spec changeset names the two other faces that took the 19.0.0-next.4 widening and take this narrowing: `PlatformTranslationData` and `ServedTranslationData` (the body of `GET /i18n/translations/:locale`).\n- **N4 (defect, user-reachable).** `ui/packages/app-shell/src/layout/designModeMenuSave.ts` `writeMenuTranslation`: clearing an entry's translated label used to delete the whole navigation translation node, and this locale's `keywords` went with it. A cleared label now drops `label` only, and the node stays when it still has keywords. A node left with no keywords is deleted as before. Changeset `.changeset/39210-menu-clear-label-keeps-keywords.md` (`@object-ui/app-shell` patch).\n\n## Tests\n\n- New `ui/packages/app-shell/src/layout/__tests__/designModeMenuSave-39210.test.ts`: a node with keywords loses only its label. CONTROLs: a label-only node (deleted), an empty keywords list (deleted), a set label (keywords kept).\n- ui vitest on designModeMenuSave-39210, designModeMenuSave-36538, designModeMenuSave-36363 and DesignModeMenu-36363: 4 files, 130 tests passed. `@object-ui/types` vitest: 391 files, 10528 tests passed.\n- `@objectstack/spec` full vitest after N1, before the main merge: 1025 files passed (1 skipped), 30962 tests passed. After the merge: `src/migrations` 6 files, 255 passed.\n- `check-adr-0087-registration`: 1 declared-breaking changeset, registered, new here.\n- `@object-ui/app-shell` type-check clean. eslint clean on the touched app-shell files.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Utp6CXktGqE1JUHFoagYGj)_\n"

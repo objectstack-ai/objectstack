@@ -1,0 +1,36 @@
+{
+  "number": 39477,
+  "kind": "pull_request",
+  "title": "docs(releases/v19): date the four next.2 breaking changes, add #38810 and name each late-listed set",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T01:36:14Z",
+  "updated_at": "2026-12-04T02:15:43Z",
+  "closed_at": "2026-12-04T02:15:41Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T02:15:41Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39477",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DJ7npdJXwxZoLMseExo4xN7)_\n\nFixes #38300\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:升级到 19 预发布版的客户在 v19 发布说明页上看到四条破坏性改动正确标为第二个预发布版已发出,新增「已关闭状态下审批期间记录被锁定」这条破坏性改动,并有一节列出每次发版晚一版才进更新说明的条目。\n- 为什么做:执行你对「19 预发布版的更新说明晚一版才补全」的裁定(维持发版流程不变,事后补正升级指南),替照着指南升级的客户把日期和漏项补齐。\n- 出错会怎样:只改一页文档,写错只会让读者看到错误的版本标注,不影响任何代码或发版,可直接撤回。\n- 要你做什么:无。\n\n## What changes\n\nOne file, `content/docs/releases/v19/index.mdx`, per ruling 7397389525 (route D) and `docs/releases-maintenance.md` step 3:\n\n- **Re-dated to `next.2`.** #37929, #37971, #37963 and #37896 were marked \"on `main`\" (defined on the page as first shipping in `19.0.0-next.3`). Each landed before the `19.0.0-next.2` version commit `9d111a7f` and shipped in it; their lines now carry \"`next.2`\".\n- **Added #38810 under 需手动处理** (Access section), marked \"`next.3`\": on an object that declares `closedStates`, an edit while the approval is between steps or after its last decision is refused `409 RECORD_LOCKED`, with the changeset's one-line fix.\n- **New subsection \"Listed one prerelease late\"** under \"How a breaking change lands on this line\", naming the pending set at each version commit: next.2 (7 changesets: the four above plus #37897, #38059, #38067), next.3 (19 changesets, all #38810, one breaking), next.4 (1 changeset, #39342, not breaking).\n- The intro defines the new markers, and the \"How this list was built\" sentence on the 30 pending breaking changesets now says four of them shipped in next.2.\n\nNo release-procedure change, no gate, no edit to a generated `CHANGELOG.md` or a pending changeset.\n\n## Tests\n\nDocs only; no tested behaviour changed. Measurements behind every date, on objectstack-ai/objectstack at `6ba7fa8f3` (history fetched from origin):\n\n<details><summary>Ship version of each PR</summary>\n\n- `packages/spec/package.json` version at `9d111a7f` / `ea6e312a` / `779ff419`: `19.0.0-next.2` / `next.3` / `next.4`; at `9d111a7f^`: `next.1`.\n- `git merge-base --is-ancestor C V`: #37929 `58b513a6`, #37971 `35506654`, #37963 `9351562c`, #37896 `560b558f` are ancestors of `9d111a7f` (exit 0); #38810 `440574f6` is not an ancestor of `9d111a7f` (exit 1, landed after it) and is of `ea6e312a` (exit 0); #39342 `ac14a744` is an ancestor of `779ff419` only.\n- `git ls-tree --name-only V .changeset/` (root `*.md`, README excluded): 7 at `9d111a7f`, 19 at `ea6e312a`, 1 at `779ff419`; each mapped to its landing commit with `git log --diff-filter=A`.\n- `classifyReleaseBullet` over those 27 bodies: next.2 set: 36495 migrated, 37307 migrated, 37467 manual, runtime-object-less-action manual, the other three not breaking; next.3 set: only `37767-hold.md` breaking (manual); next.4: not breaking.\n- Late entries in the tarball CHANGELOGs at `779ff419`: `packages/spec/CHANGELOG.md` lists `58b513a` and `3550665` under `## 19.0.0-next.3` with \"Shipped in 19.0.0-next.2\"; `packages/plugins/plugin-approvals/CHANGELOG.md` lists `440574f` under `## 19.0.0-next.4` with \"Shipped in 19.0.0-next.3\".\n\n</details>\n\n## Acceptance notes\n\n- Step 3 says to name each pending changeset, so the new subsection also names the three non-breaking next.2 fixes (#37897, #38059, #38067), which the ruling did not list by number. They appear only in that subsection, not in the breaking list.\n- The status blockquote (\"Read on 2026-12-03\") and the page's other counts are unchanged.\n- The analysis noted a possible wording point on step 1 of `docs/releases-maintenance.md` (its list cannot see queue entries ahead of the Version PR). It is outside this claim's file surface and was not touched.\n\n## Verification\n\nRead first: `content/docs/releases/v19/index.mdx`, the new \"Listed one prerelease late\" subsection and the #38810 line in the Access section.\n\nTwo-minute check: `git merge-base --is-ancestor 58b513a6 9d111a7f; echo $?` prints `0` (the action-locations change is in the next.2 version commit).\n\n<details><summary>Local gates at 6ba7fa8f3</summary>\n\n`node scripts/pm/dispatch-gates.mjs --repo objectstack-ai/objectstack --ran FILE`: \"Run reconciliation — 52 derived, 52 run, 0 NOT-MEASURED, 0 UNRUN\", \"a DERIVED zero — all 52 recorded an exit code and none of them is 3\". All 52 exited 0, including:\n\n- `pnpm check:release-notes`: \"OK — every released major has a curated, navigable release page.\"\n- `pnpm check:release-page-status`: exit 0\n- `node scripts/check-release-section-coverage.mjs --strict`: exit 0\n- `pnpm check:doc-anchors`: \"1232 internal #fragment link(s) across 369 source file(s) all resolve to a real heading\"\n\nThree lint/spec gates first exited 3 (prerequisite not met: `@objectstack/lint` and `@objectstack/client-react` not built); after building those closures they exited 0.\n\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4cxRh6Sbfo2Xm49JPx6)_\n"
+}

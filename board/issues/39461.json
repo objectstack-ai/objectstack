@@ -1,0 +1,34 @@
+{
+  "number": 39461,
+  "kind": "pull_request",
+  "title": "fix(plugin-chatbot,app-shell): the AI chat composer takes images and spreadsheets only (#39458)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "os-bob",
+    "id": 353326562,
+    "type": "User"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T01:15:12Z",
+  "updated_at": "2026-12-04T02:05:55Z",
+  "closed_at": "2026-12-04T02:05:53Z",
+  "closed_by": {
+    "login": "os-bob",
+    "id": 353326562,
+    "type": "User"
+  },
+  "merged_at": "2026-12-04T02:05:53Z",
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39461",
+  "body": "Fixes #39458\n\n## What changes\n\n- `plugin-chatbot` `composerAttachments.tsx`: the composer's default accept list `CHAT_COMPOSER_ACCEPTED_FILE_TYPES` is now `image/*,.txt,.csv,.tsv,.xlsx,.xlsm` (it was `image/*,.pdf,.doc,.docx,.txt,.csv,.tsv,.xlsx,.xlsm`). A PDF, Word or any other file picked, pasted or dropped is refused with the composer's existing notice, which names the file and the accepted list.\n- `app-shell` `chatAttachments.ts`: the console uploads images only. `uploadableMediaType` no longer takes `application/pdf`, so a host that sets its own accept list still cannot send a PDF; such a file is named in the turn's model note as not read, as any other unsupported type is.\n- Spreadsheets keep the in-page parse (cloud#797) and images keep the upload, unchanged.\n\n## Why\n\nA PDF was uploaded and sent to the model as a file part. On OpenAI-compatible providers that refuse an inline PDF (DeepSeek: \"file must have a file_id or file_data\") the whole turn failed, and every retry did too. A Word file was offered by the picker but never read. The server half is objectstack-ai/cloud#5428.\n\n## Verification\n\n- Tests rewritten to the new rule (7 cases that pinned \"a PDF attaches and is sent\"):\n  - `ChatbotEnhanced.sendError.test.tsx`: the default accept list; a new case that a PDF and a `.docx` are refused with the notice.\n  - `AiChatPage.attachmentsUpload-32749.test.tsx`: the image is uploaded, the PDF beside it is not and is named as not read.\n  - `AiChatPage.bubbleAttachments-39249.test.tsx`: a PDF shows in the bubble as not sent.\n  - `AskHome.attachments-39239.test.tsx`: the home box attaches a spreadsheet and refuses a PDF.\n- `pnpm --dir ui exec vitest run packages/plugin-chatbot/ packages/app-shell/src/console/ai/`: 136 files, 1186 tests passed.\n- `tsc --noEmit` for `@object-ui/plugin-chatbot` and `@object-ui/app-shell`: clean. ESLint on the touched files: no errors (3 warnings that were already there).\n- These ran in a local checkout with this diff applied on an older `main` (the files touched are identical to current `main` apart from this diff).\n- Checked on a local EE stack with a DeepSeek model: a PDF and a `.docx` put into the home box were refused with the notice; an image question and a CSV question each answered from the file.\n\nClause-②: no\nMetadata-protocol: none\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"
+}

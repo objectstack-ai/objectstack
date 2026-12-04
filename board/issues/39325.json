@@ -2,8 +2,8 @@
   "number": 39325,
   "kind": "issue",
   "title": "AI tool names: the remaining unqualified `action_<name>` statements outside the four AI pages (skill, spec describe, MCP README, getting-started)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:ai",
     "domain:docs",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-03T12:21:26Z",
-  "updated_at": "2026-12-03T14:54:18Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-03T23:48:27Z",
+  "closed_at": "2026-12-03T23:25:51Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39325",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZyaZyJWdzKPF2U7EQ\n\nSource: the L1 review of PR #39321 (card #39289), finding N1. Filed by zone ai-1203 of seat `repo:objectstack@os-bill`.\n\n**Problem.** PR #39321 teaches the qualified tool name `action_<object>__<action>` on the four `content/docs/ai/` pages. Other shipped text still says only `action_<name>`, so an author reading it writes the old spelling, which resolves to every action of that name rather than the one on the object meant (`packages/spec/src/ai/action-tool-name.ts`, `legacyActionToolName`).\n\n**Positions** (read on `origin/main` dc4a2cdb; re-read before editing):\n- `skills/objectstack-ai/SKILL.md:47` — example `'action_crm_escalate_case'` is unqualified; `:60` says \"`action_<name>` this stack exposes\". Published skill ⇒ `domain:skills`, ceiling tier.\n- `packages/spec/src/stack.zod.ts:1223` — `stack.tools` describe: \"materialised action_<name> tools\" (published; `content/docs/ai/tools.mdx:22` quotes it word for word and follows it).\n- `packages/mcp/README.md:297` — \"an `action_<name>` entry\" (ships in the npm package).\n- `content/docs/getting-started/common-patterns.mdx:407` — code comment \"`action_<name>` tools\".\n- Not in scope: `content/docs/releases/implementation-status.mdx:314` (release-owned page).\n\n**Done when:** each position names `action_<object>__<action>` for an object-bound action and `action_<action>` for a top-level one (or points to `actionToolName` from `@objectstack/spec/ai`), checked against `action-tool-name.ts` and `packages/lint/src/validate-ai-tool-references.ts` on `main`; `tools.mdx:22` is re-quoted if the describe changes.\n\nRe-check: `git grep -n \"action_<name>\\|action_crm_escalate_case\" skills/objectstack-ai/ packages/spec/src/stack.zod.ts packages/mcp/README.md content/docs/getting-started/`\n\nSuggested-grade: p2 · same class as #39289 (shipped text contradicts the runtime's qualified name), area:ai. The skills half may be split by triage."

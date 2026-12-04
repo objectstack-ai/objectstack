@@ -1,0 +1,31 @@
+{
+  "number": 39456,
+  "kind": "issue",
+  "title": "condition builder: an option value spelled true, false or null, or shaped like a dotted path, is written unquoted and compiles to a bool, null or a field reference",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-04T01:05:55Z",
+  "updated_at": "2026-12-04T01:26:13Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39456",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1cnRvyiAqrarmDhZV\n\n## What happens\n\n`fmtValue` in `ui/packages/app-shell/src/views/metadata-admin/inspectors/ConditionBuilder.tsx` writes some literals bare. An option value that the spec's option-value pattern accepts but that is spelled `true`, `false` or `null`, or shaped like a root-dotted path (`user.x`), therefore compiles to a boolean, `null` or a field reference instead of the string the field stores. A condition on such an option never matches (or matches the wrong thing), with no warning.\n\nPR #39440 (#39405) adds an option picker to this builder, so picking such a value is now one click. The behaviour itself is older than that PR.\n\n## Where\n\n`ConditionBuilder.tsx`, `fmtValue` (origin/main; read by the #39405 dev and by L1-a in the ACCEPT on PR #39440, comment 7397437196). Not reproduced through a public entry point yet.\n\n## Expected\n\nA value picked from a choice field's options is always emitted as a quoted string literal, whatever its spelling. A test pins `true`, `null` and `user.x` as option values.\n\nSource: Acceptance notes of PR #39440 (\"Noted, not filed\"), filed by the zone on L1-a's filing-gate note."
+}

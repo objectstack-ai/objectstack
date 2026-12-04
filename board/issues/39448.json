@@ -1,0 +1,37 @@
+{
+  "number": 39448,
+  "kind": "pull_request",
+  "title": "fix(security): the owner deletes a record beside an authored delete policy",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T00:38:58Z",
+  "updated_at": "2026-12-04T01:54:30Z",
+  "closed_at": "2026-12-04T01:54:28Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T01:54:28Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39448",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cwiNRyb9B38wT2fjYj\n\n<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DTtCLb2dbULoi7gkDfXXW6o)_\n\nFixes #39339\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:应用给某个有负责人字段的对象另写了删除规则时,记录的负责人(以及负责人的上级、全组织写权限持有人)重新可以删除自己负责、但不是自己创建的记录;此前这些人会被拒绝。\n- 为什么做:让\"删除跟随负责人\"的既有裁决在应用自写删除规则时同样成立,替转派、导入、交接记录的负责人解决删不掉的问题。\n- 出错会怎样:最坏情况是负责人能删除一条本应被拒的记录;本改动只放宽删除,不碰编辑,且\"修改全部数据\"权限仍不越过应用的删除规则,可直接撤回本次合并。\n- 要你做什么:无\n\n## What changes\n\nOne composition in `packages/plugins/plugin-security/src/security-plugin-rls-filter.ts` (`computeLayeredRlsFilter`). Under ruling A (7063130499) the platform floor stays an OR term beside an authored update/delete `using` policy; on `delete` that term was only the creator half (`created_by == current_user.id`), so the record's owner who did not create the row was refused 403 on every row the authored policy does not admit, against ruling C (7288570890).\n\nNow, on `delete` only, when the declared write authority (`ISharingService.checkDelete`) answered `allow` and the caller holds no Modify All on the object, that `allow` is ownership (the owner, someone above the owner by write depth, a declared `writeScope: 'org'`), so the OR has a true term for the row and Layer 1 is null. The floor widens to ownership; it is not dropped (a `deny` keeps today's composition, floor and authored term both).\n\nUnchanged on purpose:\n- update (its `allow` also carries an `edit` share and the queue, which are not ownership);\n- a Modify All holder keeps the floor plus authored term (ADR-0066 ①: Modify All does not lift an authored write policy on a business object);\n- an object with no owner column keeps the `created_by` floor (the authority abstains there);\n- the delegated (on-behalf-of) by-id delete keeps both floors.\n\nThe predicate (bulk) delete reaches the same rows through `predicateWriteFloorRelief`, and `security/explain` agrees with both.\n\nTwo existing pins encoded the defect and are rewritten to ruling C: `predicate-write-floor-deferral.test.ts` (BOB, owner of rows he did not create, now deletes them beside the widener; update unchanged) and `delegated-write-never-exceeds-delegator.test.ts` (the delete cells' rows follow ownership; a new cell pins the delegator's own delete of an owned row admitted while the delegated delete stays refused). Patch changeset.\n\nRead first, by risk:\n1. `security-plugin-rls-filter.ts`, the `ownershipAllowAdmitsRow` hunk: the three conditions (floor replaced, `delete`, no Modify All) are the whole widening.\n2. `owner-beside-authored-delete-policy.test.ts`: 20 cases on `public_read_write` and `private`, by id, by predicate and via `security/explain`, including the Modify All, creator-who-no-longer-owns and stranger refusals.\n3. `predicate-write-floor-deferral.test.ts`: the rewritten #35917 matrix cells.\n\n## Tests\n\nAll readings at head `e8c0f8ff` (the branch merged with `origin/main` 5c00c572).\n\n<details><summary>New pin, green at the tip and 9 red with the fix reverted</summary>\n\n```\npnpm --filter @objectstack/plugin-security exec vitest run --maxWorkers=2 src/owner-beside-authored-delete-policy.test.ts\n Test Files  1 passed (1)\n      Tests  20 passed (20)\n```\n\nFix reverted on disk with `scripts/ablation-replace.mjs` (anchor `allRlsPolicies = ownershipAllowAdmitsRow ? [] : collected;` x1 -> x0, blob 2b4ebae9c700 -> b88a5348b620; the subject is imported from `src/`, no build in the path):\n\n```\n Test Files  1 failed (1)\n      Tests  9 failed | 11 passed (20)\n```\n\nThe 9 red: owner, manager above the owner and write depth `org` by id on both objects (6), the owner's predicate delete on both objects (2), the manager's predicate delete (1). Restored: blob == HEAD (2b4ebae9c700), `git diff HEAD` empty.\n\n</details>\n\n<details><summary>Package suite and typecheck</summary>\n\n```\npnpm --filter @objectstack/plugin-security test\n Test Files  293 passed (293)\n      Tests  7439 passed | 52 skipped (7491)\npnpm --filter @objectstack/plugin-security typecheck   exit 0\ncheck:test-typecheck: OK, 0 file(s) / 0 error(s) held in test-typecheck-debt.json\n```\n\n</details>\n\n<details><summary>Derived gates (dispatch-gates --commands, 69 families)</summary>\n\n67 run, all exit 0; 2 NOT MEASURED locally (`check:dual-build-cjs-loads`, `check:i18n`: PREREQUISITE NOT MET, they read every package's `dist/`; CI runs both). `dispatch-gates --ran`: 69 derived, 67 run, 2 NOT-MEASURED, 0 UNRUN. `check-plugin-teardown-shape --self-test` first exited 3 on the shallow clone (its pinned fixture commit unreachable) and exited 0 after fetching that commit.\n\n</details>\n\n## Acceptance notes\n\n- Noted, not fixed here; filed #39464 (a Modify All holder who owns a row they did not create is refused beside an authored delete policy, ADR-0066 ① against ruling C) and #39467 (update on `private` / `public_read` has the same shape; its `allow` also carries edit shares and the queue). The delegated by-id delete keeping both floors is pre-existing and pinned, so no card is owed.\n- The branch is `claude/issue-39339-wip`, not the claim's `claude/issue-39339-owner-beside-delete-policy`: this run may push only to that name. It carries the previous holder's three commits unchanged plus one merge of `origin/main`.\n\n## Verification\n\nTwo minutes: `pnpm --filter @objectstack/plugin-security exec vitest run --maxWorkers=2 src/owner-beside-authored-delete-policy.test.ts` shows 20 passed; change `ownershipAllowAdmitsRow ? [] : collected` to `collected` and the same command shows 9 failed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4cwiNRyb9B38wT2fjYj)_\n\n"
+}

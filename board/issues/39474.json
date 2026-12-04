@@ -1,0 +1,32 @@
+{
+  "number": 39474,
+  "kind": "issue",
+  "title": "Recycle bin overview across objects with per-object counts",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-04T01:31:49Z",
+  "updated_at": "2026-12-04T02:15:15Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39474",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxiJF5PkqquFk98Bh7\n\n## Problem\nRuled on #39409 item 1 (maintainer, 2026-12-04T01:30Z, option A of the analysis in https://github.com/objectstack-ai/objectstack/issues/39409#issuecomment-7397866372): the recycle bin requires picking an object first.\n\n## Ask\nA cross-object recycle-bin overview with per-object counts, within the analysis's boundary conditions: only objects whose bin the admin manages, unreadable objects omitted, field-level masking applied, no purge-all.\n\nParent: #39409\n\nBlocked-by: #39443\n"
+}

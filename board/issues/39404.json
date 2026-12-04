@@ -1,0 +1,31 @@
+{
+  "number": 39404,
+  "kind": "issue",
+  "title": "os migrate --stored: the stored own-field-row review prints no protocol-18 release span, unlike the --from note",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-03T21:48:55Z",
+  "updated_at": "2026-12-03T22:12:20Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39404",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CaQsbKBMQtm6Tpsamd\n\nPart of #39176 · review follow-up of PR #39403 (contract review 7393294121, S1).\nGoverning text: the upgrade notes PR #39403 lands for the `--from` run, which name the 18.x release span.\nFiling gate: ③ a follow-up the reviewed change owes. Grading: area:build · domain:server · Task · p3.\n\n## What is owed\n\nThe `--stored` review (`packages/metadata-protocol/src/stored-own-field-rows.ts`:12 and :48, `packages/metadata-protocol/src/stored-migration.ts`:647–654) still prints \"protocol 18 read and edit\" with no release span. The span note that PR #39403 adds is printed only in a `--from` run. Bring the `--stored` output level with the `--from` notes, including every own-row case those notes name, and pin it.\n\nRe-check: `grep -n \"protocol 18\" packages/metadata-protocol/src/stored-own-field-rows.ts packages/metadata-protocol/src/stored-migration.ts`"
+}

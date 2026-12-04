@@ -1,0 +1,32 @@
+{
+  "number": 39458,
+  "kind": "issue",
+  "title": "AI 对话输入框不再收 PDF、Word：只收图片和表格",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "os-bob",
+    "id": 353326562,
+    "type": "User"
+  },
+  "labels": [],
+  "assignees": [
+    "os-bob"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T01:13:41Z",
+  "updated_at": "2026-12-04T02:05:55Z",
+  "closed_at": "2026-12-04T02:05:55Z",
+  "closed_by": {
+    "login": "os-bob",
+    "id": 353326562,
+    "type": "User"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39458",
+  "body": "**现象与原因**\n\nAI 对话的输入框目前接受 `image/*,.pdf,.doc,.docx,.txt,.csv,.tsv,.xlsx,.xlsm`。其中：\n- PDF 会被上传并作为文件部件发给模型，在 OpenAI 兼容接口的提供方（如 DeepSeek）上整轮失败（详见 cloud 草稿一）；\n- Word（.doc/.docx）本来就不上传、不读，只会在消息里显示「未发送」。\n\n能选、却用不了，对用户是误导。\n\n**决定**\n\n输入框只收图片和表格：\n- 图片（PNG、JPEG、GIF、WebP）照旧上传，交给模型；\n- 表格（.xlsx、.xlsm、.csv、.tsv、.txt）照旧在页面里解析后发给模型（cloud#797）；\n- PDF、Word 和其他类型：选、粘贴、拖入时都被输入框拒收，弹出「不支持的类型」提示并列出可收的类型。\n\n**改动**\n\n- `ui/packages/plugin-chatbot/src/chat/composerAttachments.tsx`：`CHAT_COMPOSER_ACCEPTED_FILE_TYPES` 改为 `image/*,.txt,.csv,.tsv,.xlsx,.xlsm`。\n- `ui/packages/app-shell/src/console/ai/chatAttachments.ts`：上传只认图片，去掉 PDF（防止自定义了 accept 的宿主仍把 PDF 送上来）。\n- 测试（按新规则改写）：\n  - `ChatbotEnhanced.sendError.test.tsx`：默认 accept 列表更新；新增「PDF、Word 被拒收并提示」；\n  - `AiChatPage.attachmentsUpload-32749.test.tsx`：图片上传、PDF 不上传并在说明里写明未读；\n  - `AiChatPage.bubbleAttachments-39249.test.tsx`：PDF 在气泡里显示为「未发送」；\n  - `AskHome.attachments-39239.test.tsx`：首页大框选表格可附上，PDF 被拒收。\n\n**本地验证**\n\n- `pnpm exec vitest run packages/plugin-chatbot/ packages/app-shell/src/console/ai/`：136 个文件、1186 条全过。\n- 本地 EE 真机：\n  - 首页大输入框选入一个 PDF 和一个 .docx：两个都被拒收，提示「\"差旅制度.pdf, 说明.docx\" 不是允许的文件类型（image/*, .txt, .csv, .tsv, .xlsx, .xlsm）」，都没有附上；\n  - 对话里附一张图片提问：正常上传，模型答出图上内容；\n  - 对话里同时选入一个 CSV 和一个 PDF：CSV 附上，PDF 被拒收并提示；发送后模型从表中答出数值。\n\n**关联**\n\n- 服务端配套改动：objectstack-ai/cloud#5428。\n"
+}

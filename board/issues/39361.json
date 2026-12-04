@@ -2,9 +2,9 @@
   "number": 39361,
   "kind": "pull_request",
   "title": "fix(plugin-sharing): refuse an unresolved user recipient on the sys_sharing_rule /data door",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -13,7 +13,6 @@
   "labels": [
     "documentation",
     "needs:dogfood-battery",
-    "pm:awaiting-merge",
     "size/m",
     "tests",
     "tooling"
@@ -24,11 +23,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-03T14:45:55Z",
-  "updated_at": "2026-12-03T16:49:00Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 6,
+  "updated_at": "2026-12-04T01:53:47Z",
+  "closed_at": "2026-12-04T01:53:45Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T01:53:45Z",
+  "comments": 13,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/39361",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgGzFNam9dAPU2DuCdHGaknq)_\n\nFixes #38254\n\nClause-②: no (narrowing)\nMetadata-protocol: none\nSkills-docs: updated here\n\n## 维护者速读\n\n- 用户能看到什么变化：在 Setup 的共享规则表单里，选了一个不存在的用户（或别的组织的用户）作为接收人，保存时会被拒绝（400，提示换一个本组织的用户），不再存下一条谁都共享不到的规则。\n- 为什么做：`POST /api/v1/sharing/rules` 早已（#33912）拒收这种接收人，但表单走 `/data` 门，绕过了那道检查。\n- 出错会怎样：只收紧一个写入口；已存的旧规则不受影响，照样能停用或编辑。规则改到另一个组织时，按新组织判断接收人。\n- 要你做什么：无需决定。按收窄申报，入队前欠一次契约档审核。\n\n## What changes\n\n- `packages/plugins/plugin-sharing/src/rule-hooks.ts`: new `bindRuleRecipientGuard` (`beforeInsert` / `beforeUpdate` on `sys_sharing_rule`, its own package id `plugin-sharing:rule-recipient-guard`). It refuses a `user` recipient with `SharingService.userRecipientRefusal(id, organization, 'rule')`, the verdict and sentence `defineRule` uses, thrown as `validationFailure` (`VALIDATION_FAILED`, 400) with one `fields` entry under `recipient_id` (`invalid_value`, the code plugin-auth's guards already use).\n  - Insert: judged when the recipient type is `user`.\n  - Update: judged only when the resulting recipient is `user` and differs from the pre-image (type or id), so a rule whose user has since left can still be switched off or edited.\n  - Organization: the one the write leaves the rule in. An `organization_id` the write supplies (on an update, a re-point the tenant wall admitted), else the stored row's, else the caller's active organization (the Setup form posts none). With none under a wall the verdict stands aside, as it does for `defineRule` (the engine refuses that insert for every recipient alike).\n  - System writes are not judged, like the object guard beside it.\n- `packages/plugins/plugin-sharing/src/sharing-plugin.ts`: binds the guard next to `bindRuleObjectEnforcementGuard`.\n- `packages/plugins/plugin-sharing/src/sharing-rule-recipient-guard.test.ts`: real `ObjectQL` + `SqlDriver` pins, isolated, group and single posture, including one pin per organization arm (a form-shaped insert with no `organization_id`, an update by a caller with no active organization, a re-pointing update).\n- `content/docs/permissions/system-context.mdx`: the guard's system-context early return is an elevation read, so row 40 names `bindRuleRecipientGuard` and the generated register is regenerated (`check-system-context-census`).\n- `packages/runtime/src/sharing-rule-declared-name.data-door.pin.test.ts`: its authored rows named a made-up `user` recipient, which the new guard (bound first) now refuses before the declared-name guard the pin targets; they now name the signed-in dev admin's real `sys_user` id. A module-top `import '@objectstack/metadata'` pays that package's lazy load (reached through `app-plugin.ts`) during collection instead of inside the first timed case, as `check-test-source-alias` requires for a changed test file that reaches it. One new case asserts the wire answer at the real door: `400`, `VALIDATION_FAILED`, `fields[0].field === 'recipient_id'`, no row.\n- `content/docs/kernel/runtime-services/sharing-service.mdx` and `content/docs/permissions/sharing-rules.mdx`: state the recipient refusal for the `/data` door too.\n- One `patch` changeset for `@objectstack/plugin-sharing` (non-protocol narrowing: BREAKING line, the caller's fix, ADR-0087 `not-required`).\n\nNo new error code, export from the package index, or locale key.\n\n## Why\n\nPR #38216 made `SharingService.grant` and `SharingRuleService.defineRule` refuse a `user` recipient that resolves to no user, and named the `/data` door as unchanged. The Setup form writes through that door, so it kept storing inert rules that told the admin they saved.\n\n## Verification\n\n- `pnpm exec vitest run src/sharing-rule-recipient-guard.test.ts` (plugin-sharing): 15 passed. With the bind commented out, every refusal case fails. Each organization arm ablated in turn (session arm removed; stored-row arm removed; pre-image ahead of the supplied value) turns exactly its own pin red.\n- Pinned: unknown id refused with the exact sentence and `fields`; a user of another organization answers the same code and sentence (id aside) as an unknown id; the `/data` sentence equals `defineRule`'s; position recipient and system context pass; update moving onto an unresolved user (by id or by switching type) refused and the row unchanged; update keeping the stored recipient (and switching off) admitted; single posture refuses an unknown id and admits any existing user; the three organization arms above.\n- `pnpm exec vitest run src/sharing-rule-declared-name.data-door.pin.test.ts` (runtime): 5 passed, the three 409 assertions unchanged.\n- Whole plugin-sharing suite at the first head: 82 files, 1792 passed. `check-system-context-census`, `check-adr-0087-registration`, `check-test-source-alias` and ESLint on the changed files pass locally.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (not touched)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CZVKCmRkE5bj7Rwba3\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CZVKCmRkE5bj7Rwba3 -->\n"

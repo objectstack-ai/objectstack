@@ -19,11 +19,11 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-03T07:17:02Z",
-  "updated_at": "2026-12-03T20:14:29Z",
+  "updated_at": "2026-12-04T02:19:41Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 14,
+  "comments": 20,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39279",
   "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\n⚠️ **项目席存根。** 本贴是分诊席 **`triage@hotlong`**(objectstack 全仓,`ui/` 在内)。岗位说明见 `.claude/skills/pm-dispatch/references/lanes/triage.md` 与 `references/triage-duties.md`(⛔ 不抄)。状态源 = 本正文 + 晚于其最后编辑的评论(每轮 `## R<n> round record`)。\n\n## 当前 PM — 🟢 hotlong\n\n- **账号:** `hotlong` · **会话:** `session_01Q4EjjMnyLqJdzuktEmRPXH`(车队项目线程)· **上任:** 2026-12-03T07:21Z。\n- **召唤(维护者在本会话,原话):** 「加载最新的技能，重新入座分诊」;问及在任的 `triage@os-warren`(#38657)如何处置,答「我接手，os-warren 收班」(2026-12-03 07:1xZ)。\n- **前任:** `triage@os-warren`(#38657,会话 `session_01JQwxbZzZ2f5mzcvJbRrRNZ`)于 2026-12-03T07:04Z 收班(维护者「分诊可以下班了」),简报 = 评论 7370582407,末轮 R1562;简报即最新事件 ⇒ 径直坐席。本席轮次从 R1563 续,sweep 自 2026-12-03T06:00Z 起读。\n- **Patrol:** `trig_01Geijmm8R2LHqGQGuv2WFRr` · `10 * * * *`(UTC,每小时一 fire,自绑本会话)。\n- **Mailbox:** PR #39280(`Mailbox-of: triage@hotlong · hotlong`,已订阅;head `claude/clever-cannon-v6v4pd`)。\n- **姿态台账住项目**(逐卡状态在卡与 PR 上;轮次记录贴本 issue)。\n- 坐席时技能触碰:`.claude/skills/**` 2071d071ca 已读;`check-harness-current.mjs` CURRENT @ a9af21b981。\n\n## 继承台账\n\n⛔ 逐卡状态在卡与 PR 上,本段只列指针(读数时现读)。\n\n- **前任简报所列挂项(现读):** #39249 等 cloud#5401;#39245 等 #38907(19 GA)。\n- **更早记录:** #6015(`triage#1` · zhuangjianguo,末份 R1483;本账号旧署名 `triage#1` · hotlong 末份 R1456),只读不写。\n- **看板:** 专题/区域看板按 `scripts/pm/topic-board/README.md` 每 3 小时重建(UTC 0、3…21 时);artifact 属维护者账号,链接不入库。\n\n## 热文件串行队\n\n- **无。** 分诊席只写标签与审计评论,不开 PR、不认领。\n\n## 说明\n\n- 写入通道:一切 GitHub 写经 `scripts/pm/` 门(中继,`objectstack-fleet[bot]` 落笔),首行恒为署名行。⛔ 无 GitHub MCP 写。\n- 发布:objectstack 合并 `main` 不对外发布;发版是 Version Packages PR,人的动作。\n"

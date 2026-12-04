@@ -1,0 +1,35 @@
+{
+  "number": 39405,
+  "kind": "issue",
+  "title": "validation rules: a condition on a choice field compares against whatever text is typed, so an option label silently never matches",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:studio",
+    "bug",
+    "domain:ui",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-03T22:31:12Z",
+  "updated_at": "2026-12-04T02:02:34Z",
+  "closed_at": "2026-12-04T01:48:03Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39405",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## What happens\n\nA new admin adds a validation rule on a custom object in Studio. One field is a single-choice field, 紧急程度, with the options 高 (`gao`) and 紧急 (`jinji`). Studio derives the option values from the labels in pinyin.\n\nThe rule's condition is \"紧急程度 equals 紧急\". The value cell is a free text input, so the admin types the label they see everywhere in the UI. The condition compiles to `jinji_chengdu == \"紧急\"`. Stored rows hold `jinji`, so the rule never fires: creating a 紧急 record with the field the rule requires left empty saves fine.\n\nThere is no warning at save time and none at runtime. Typing `jinji` makes the rule work, which I confirmed through the UI and the REST API. Nothing in the builder tells the admin that the value is the stored code, or what the codes are.\n\n#36964 fixed the same trap for flows (filters and decision conditions). The validation-rule condition builder still has it.\n\n## Where\n\n`ui/packages/app-shell/src/views/metadata-admin/inspectors/ConditionBuilder.tsx:1327` (origin/main 301a378496). The value is always `<Input value={r.value} …>`, whatever the field's type.\n\n## Expected\n\n- For `select` / `radio` / `multiselect` / `checkboxes` fields, the value cell is a picker over the field's options. It shows labels and stores values.\n- A condition saved with a literal that is not one of the field's option values gets a save-time warning, like the one the flow fix added.\n\n## Repro\n\n1. `objectstack dev --ui --seed-admin` (any app). In Studio, create an object with a 单选 field whose options are Chinese labels.\n2. Add a validation rule on it: field equals the Chinese label, and another field is required.\n3. Create a record with that option and leave the required field empty. It saves."
+}

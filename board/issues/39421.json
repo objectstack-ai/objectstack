@@ -1,0 +1,31 @@
+{
+  "number": 39421,
+  "kind": "issue",
+  "title": "knowledge boot window: the reap-guard pin uses a later hook as the first reap, and a stop before the enablement reading completes claimed queue messages as not-synced",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-03T23:00:01Z",
+  "updated_at": "2026-12-03T23:28:37Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39421",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CaQsbKBMQtm6Tpsamd\n\nPart of #38479 · found by contract review 7394925444 (round 1, N3) and 7394926558 (delta) on draft PR #39414, accepted there as nits.\nFiling gate: ① a defect the work surfaced. Grading: area:ai · domain:server · Bug · p3.\n\n## Findings (read at #39414 head `b172943c`)\n\n- **N3, test pin.** The reap-guard pin in `packages/services/service-knowledge/src/__tests__/boot-window-38479.test.ts` treats a later plugin's `kernel:bootstrapped` hook as the first reap. On a real host the first reap is the ObjectQL lifecycle timer (`initialDelayMs`, 60 s by default). The pin therefore does not prove the guard against the reap that actually runs first. The review dates this gap to #38470.\n- **N4, failed boot only.** When the service stops before the enablement reading (`stopBuilds` from `destroy()` after a boot that failed first), queue messages already claimed complete as `not-synced` and leave the queue, so they are not retried on the next boot. A normal shutdown is unaffected: the reading has already run.\n\n## What is owed\n\n- N3: pin the guard against the lifecycle timer's first reap, or record why the hook stands in for it.\n- N4: decide whether messages claimed before a failed boot should be released back to the queue rather than completed; pin whichever is chosen.\n\nResponsibility: platform code in this repo; no existing path covers either; N3 is test-only, and N4 is reached only by a boot that fails before `kernel:bootstrapped`.\n\nRe-check: `grep -n \"enablementWaiters\\|kernel:bootstrapped\" packages/services/service-knowledge/src/knowledge-service-indexing.ts packages/services/service-knowledge/src/__tests__/boot-window-38479.test.ts`"
+}

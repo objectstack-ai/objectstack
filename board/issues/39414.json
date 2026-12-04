@@ -1,0 +1,37 @@
+{
+  "number": 39414,
+  "kind": "pull_request",
+  "title": "fix(service-knowledge): a record write before the boot reads a runtime-composed knowledge service calls no store",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-03T22:48:12Z",
+  "updated_at": "2026-12-04T00:13:42Z",
+  "closed_at": "2026-12-04T00:13:40Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T00:13:40Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39414",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgNdLPCyWnpE5AwiFhzTdGe9)_\n\nFixes #38479\n\n## What changes\n\n`@objectstack/service-knowledge`: a record sync that arrives before the boot reads a runtime-composed knowledge service as enabled or held (ADR-0161 K8, the dated note on item 12) now waits for that reading and calls no store meanwhile.\n\n- A new `KnowledgeService` field, `enablementWaiters`, holds the waiting syncs. `settleEnablement` wakes them (`knowledge-service-sources.ts`).\n- Queue worker paths (`processRecordSync`, `processRecordSyncBatch`) await the reading before they resolve a message.\n- Inline paths (`handleRecordUpsert`, `handleRecordDelete`) are deferred past the reading and return at once. A write the boot itself awaits, such as a seed, would otherwise wait for a reading that comes after it. A deferred sync that fails is one `warn` line.\n- Once the reading is taken, held completes each sync with no store call (`not-synced` on the queue paths), and enabled runs it as before. A host-mounted service (`enabledByConfiguration` unset) has no window and is unchanged.\n- The logic lives in the facets (`knowledge-service-record-sync.ts`, `knowledge-service-sources.ts`). The facade gets one field and one host getter, so `check-facade-delegation-only` stays green.\n\n## Why\n\nOn a held deployment (no embedder), a seed written before `kernel:bootstrapped` reached the store. A fresh blank-template or Starter scaffold printed `WARN [knowledge] a batch of 4 record syncs of source 'blank-blank_articles' failed (knowledge-turso has no embedder …)`. That contradicts #38369's \"no store is called\" for a held service. This blocks #38374 (draft PR #39340), whose template `starter.test.ts` no-embedder case is red on this line alone.\n\n## Verification\n\n- New `src/__tests__/boot-window-38479.test.ts` (4 cases): the held case and the enabled case are red on main and green here. The host-mounted control is green both ways. The fourth case is the card's second pin. On an enabled runtime-composed service, the reap guard is registered at the reading, before a sweep a later plugin runs at `kernel:bootstrapped`, and that sweep de-indexes before it deletes.\n- `@objectstack/service-knowledge`: vitest 34 files / 912 tests green on `origin/main` 301a3784 + this diff. `pnpm typecheck` (incl. `check:test-typecheck`) green. `node scripts/check-facade-delegation-only.mjs` green (knowledge-service.ts 1696/1758 lines). eslint on the four touched files is clean.\n- #39340's blank-template `starter.test.ts`, run from a copy of the template against PR #39340's head `ca114a34` plus this diff: 6/6 green. Control: the same run with this diff's source reverted and the package rebuilt fails only the no-embedder case, on the exact WARN line above. `@objectstack/example-starter` tests 17/17 and the create-objectstack parity test 15/15 are green on the same tree.\n\nClause-②: no\nMetadata-protocol: none\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (not touched)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes. (eslint on the touched files)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CYvu4t9zSjsTHiUubP\n"
+}

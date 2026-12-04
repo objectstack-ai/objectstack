@@ -1,0 +1,32 @@
+{
+  "number": 39438,
+  "kind": "issue",
+  "title": "Approval tab on a record shows the pending approver as a raw user id",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-03T23:58:22Z",
+  "updated_at": "2026-12-04T00:20:31Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39438",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## What happens\n\nOpen a 报修单 record that has a pending 「报修费用审批」 request (showcase dev server, 设备报修 app, record 「webhook测试单」). The record's 审批 tab reads:\n\n> 报修费用审批 · 审批 — 待审批\n> 等待以下审批人\n> 457qtBMoZaNl4xfrcG5hVl0LytC4SH6q\n> [催办]\n\nThe id is Dev Admin's user id. The same record's 负责人 field on the same page renders that user as 「Dev Admin」 with a link. The submitter looking at the tab cannot tell who they are waiting on, or whom 催办 will nudge.\n\n## Expected\n\nThe pending-approver list resolves user ids to display names, linking to the user like other user references. For queue or position approvers it shows their labels. A raw id should only appear if the user can no longer be resolved, and then marked as such.\n\n## Acceptance\n\n- The 审批 tab shows 「Dev Admin」 (or the approver's name) for a user approver.\n- Queue and position approvers render with their labels."
+}

@@ -1,0 +1,32 @@
+{
+  "number": 39481,
+  "kind": "issue",
+  "title": "Stale reason for sys_assignment_rule in organization-ownership-inventory",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "chore",
+    "domain:devx",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T02:16:45Z",
+  "updated_at": "2026-12-04T02:16:45Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39481",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxiJF5PkqquFk98Bh7\n\n## Problem\nFollow-up from PR #39454 (#39415), contract review https://github.com/objectstack-ai/objectstack/pull/39454#issuecomment-7398747505, N3.\n\n`packages/cli/src/utils/organization-ownership-inventory.ts` (around line 871) cites `sys_assignment_rule` as \"its organization column is required, so no NULL row has a producer\". After #39454 the object no longer declares the column; the conclusion still holds, but the reason is now the platform tenant column's NOT NULL and the assignment-rule save guard.\n\n## Ask\nRewrite the stated reason to match. Comment-only.\n\nArea: build\nFile surface: packages/cli/src/utils/organization-ownership-inventory.ts"
+}

@@ -1,0 +1,34 @@
+{
+  "number": 39409,
+  "kind": "issue",
+  "title": "operations pages: recycle bin needs an object picked first, no export next to import, a \"高级\" tab overflow and a clipped flow popover",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-03T22:31:27Z",
+  "updated_at": "2026-12-04T02:06:41Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 11,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39409",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFrom the operations part of a new-company walkthrough (zh-CN, 1280px-wide console unless noted).\n\n## Items\n\n1. **The recycle bin starts empty until an object is picked.** There are no per-object counts and no \"all deleted records\" view, so an admin looking for \"the order someone deleted yesterday\" has to guess the object first. Restore itself works.\n2. **There is no export next to import.** The list toolbar's ⇅ menu (导入) has a single item, 导入. I found no export of the current view anywhere on the list. A new user expects import and export to live together. If export lives elsewhere, the menu should point there.\n3. **The object-tab overflow is labelled 「高级」.** At a narrower window, the trailing object tabs collapse into a dropdown whose trigger reads 高级 (\"advanced\"). Users read it as a settings menu, not \"more tabs\". Use 更多 / an overflow icon.\n4. **The flow \"add node\" popover is clipped.** Opening it on a node near the top of the canvas cuts off the popover's top rows. It should flip or shift inside the viewport.\n\n## Positives to keep\n\nThe import wizard auto-mapped columns, accepted pasted rows, converted option labels to stored values (高 → `gao`) and validated before writing. The audit dashboard is clear."
+}

@@ -2,8 +2,8 @@
   "number": 39369,
   "kind": "issue",
   "title": "design mode 0/9: staging area orders commits, reports per-item results and refuses unsaveable items at selection",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,23 @@
     "area:ux",
     "domain:ui",
     "enhancement",
-    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-03T15:14:47Z",
-  "updated_at": "2026-12-03T16:23:35Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T01:53:40Z",
+  "closed_at": "2026-12-04T01:52:41Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39369",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nPart of epic #39368 (rulings and invariants there).\n\nBlocks children 2–8 of the epic.\n\n## Today\n\n`ui/packages/app-shell/src/layout/designMode.tsx` commits staged changes one by one, in Map insertion order. On the first failure it shows one toast and returns. Changes saved before the failure stay saved (`designMode.tsx:282-292`). That was enough while only the menu, header pins and record tabs were staged. It breaks once the mode stages several documents:\n\n- **Order.** If the menu is staged first and an item it references is staged later and then fails, the menu has already been published pointing at nothing. `saveWith` (`designMode.tsx:35-41`) solves this for one case only.\n- **Reporting.** One toast cannot say which items went live, which one failed and why.\n- **Late refusal.** The dashboard editor refuses an item with a pending draft when it opens (`DashboardInPageEditor.tsx:18-23`), but header pins refuse only at save (`designModeHeaderPinsSave.ts:161`).\n- **Refresh.** The mode has no address. A reload drops everything staged (`designMode.tsx:76-77`); only the browser's leave prompt protects it (`designMode.tsx:322-327`).\n\n## Change\n\n1. **Commit order by dependency.** A staged change can declare what it references. Referenced documents commit before the documents that point at them, e.g. menu last.\n2. **Per-item results.** After a save, list every staged item as saved / failed with its reason. Saved items leave the staging area. Failed items and everything not yet sent stay staged, and the mode stays on (decision 6 of the epic: no server batch).\n3. **Refuse at selection.** When an item is selected in the mode, check for a pending draft, a read-only package without a customization door, and the per-item gate (the mode's gate is per app package; a menu can link another package's dashboard). Show the item read-only with the reason.\n4. **Refresh.** At least keep the leave prompt for every staged kind. Decide in the PR whether staged changes survive a reload (e.g. sessionStorage); if not, say so in the bar.\n\n## Acceptance\n\n- A test pins the ordering case: stage a menu change, then a change to an item the menu references that fails. The menu is not published, and both stay staged.\n- A test pins the per-item result list.\n- A test pins the selection-time refusal for a pending draft."

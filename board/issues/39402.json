@@ -1,0 +1,31 @@
+{
+  "number": 39402,
+  "kind": "issue",
+  "title": "option values: the repeated-value refusal is not mirrored by the AI blueprint, grid inline column options, or the Studio option editor",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:spec",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-03T21:09:54Z",
+  "updated_at": "2026-12-03T21:14:02Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39402",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CaQsbKBMQtm6Tpsamd\n\nPart of #39336 · review follow-up of PR #39400 (contract review 7391735037, ③ items b–d and N1).\nGoverning text: PR #39400's rule that an inline option list declares each value once, refused at parse.\nFiling gate: ③ a follow-up the reviewed change owes. Grading: area:package · domain:spec · Task · p3.\n\n## What is owed\n\n- `BlueprintFieldSchema` (the AI blueprint) does not mirror the repeated-value rule, so a blueprint passes and then fails at save.\n- A grid column's `inlineColumns[].options` can still repeat a value.\n- The Studio option editor has no inline guard, so the author learns only at save.\n- No test pins publishing a pre-release stored draft that carries a repeat. It is refused today by the #35924 re-parse.\n\nDone when each surface refuses or prevents a repeated value with the same message, and the publish case is pinned.\n\nRe-check: `grep -rn \"option-values-distinct\\|optionValuesDistinct\" packages ui --include=*.ts | grep -v test`"
+}

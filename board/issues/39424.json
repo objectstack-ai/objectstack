@@ -1,0 +1,36 @@
+{
+  "number": 39424,
+  "kind": "pull_request",
+  "title": "docs(v19, upgrading): the protocol-19 database switch as an ordered step, and the release page through next.4",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-03T23:11:41Z",
+  "updated_at": "2026-12-04T00:13:42Z",
+  "closed_at": "2026-12-04T00:13:40Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T00:13:40Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39424",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxRh6Sbfo2Xm49JPx6\n\n<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DJ7npdJXwxZoLMseExo4xN7)_\n\nFixes #39394\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 从 18.x 升级到 19 的客户在版本说明页和升级指南里，现在能按顺序看到\"启动 19 之前先切换数据库协议\"这一步；版本说明页也更新到了 19.0.0-next.4，补上了它的破坏性变更。\n- 属于\"平台升级与迁移\"，替所有从 18.x 升级的客户解决：漏掉这一步时 19 的服务直接拒绝启动、而文档没写。\n- 只改文档，不改代码；若描述有误，客户最多照着说明多跑一次预览命令，可随时撤回本次文档修改。\n- 无\n\n## What changes\n\nDocs only, two pages:\n\n- `content/docs/releases/v19/index.mdx`\n  - Status line: npm `next` is `19.0.0-next.4` (published 2026-12-03, read with `npm view @objectstack/spec time`); next.4 added to the prerelease list.\n  - \"What makes it a major\" gains the database switch: `os migrate protocol --to 19` (preview), then `--apply --yes`; a 19 `os serve` / `os dev` / `os start` refuses a pre-19 database with `FORM_TYPE_SWITCH_REQUIRED` until it is recorded (#38844, #38957).\n  - \"Coming from 18.x\" gains step 5, the switch, ordered after the build and before the first 19 boot, linking `stored-forms-upgrade.mdx`. Later steps renumbered 6 to 10; the walk callout's step numbers follow, and it says step 5 was not walked.\n  - The \"after `next.3`\" wording becomes \"from `next.4`\". Every change that wording describes is in `ea6e312a..779ff419`: #39090, #39115, #39096, #39123, #39131, #39136.\n  - The 11 PRs titled with `!` in `ea6e312a..779ff419` are listed in customer terms, each marked \"`next.4`\". Each sits in the section `classifyReleaseBullet` puts its changeset in. Needs-action entries: #39216 (Access), plus #38957, #39306 and #39076 (new \"Forms, flows and printing\" group). Migrated-for-you entries: #39061 (Keys retired), #39211, #38949 and #39072 (Build and publish checks), plus #38871, #38970 and #39144 (new \"Flows that park the run\" group).\n- `content/docs/upgrading.mdx`, \"The loop\" only: a new step 5, `os migrate protocol --to 19`, before ship and restart, with one paragraph saying when it is owed and how to read a held preview. Ship/restart and plan/apply become steps 6 and 7.\n\nCommand spelling and order were checked against `packages/cli/src/commands/migrate/protocol.ts` (flags `--to`, `--apply`, `--yes`, `--database-url`, `--preset`, `--dev`; examples `--to 19` then `--to 19 --apply --yes`), against the boot guard in `packages/cli/src/commands/serve.ts`, and against the runtime section of `upgrading.mdx`. `protocol.ts` is absent from the `19.0.0-next.3` tree (`ea6e312a`) and present in `19.0.0-next.4` (`779ff419`), so the step is written as \"from `next.4`\".\n\nRead first, by risk:\n1. `content/docs/releases/v19/index.mdx` \"Coming from 18.x\" step 5: the order a customer follows.\n2. The same page's \"Forms, flows and printing\" group: the customer-facing restatement of #38957, #39306 and #39076.\n3. `content/docs/upgrading.mdx` \"The loop\" code block.\n\nTwo-minute verification: `git grep -n \"migrate protocol\" -- content/docs/releases/v19/index.mdx content/docs/upgrading.mdx` lists the new step on both pages (0 hits on the release page at `origin/main`).\n\n## Tests\n\nNo code changed. Docs gates derived by `node scripts/pm/dispatch-gates.mjs --commands` on head `4690676a`: 52 ran with exit 0, 1 NOT MEASURED.\n\n<details><summary>Gate readings (head 4690676a)</summary>\n\n- 53 derived. 52 exited 0, among them `check:release-notes`, `check:release-page-status`, `check-release-section-coverage.mjs --strict`, `check:doc-anchors`, `check:doc-authoring`, `check:docs-redirects`, `check:issue-citations`, `check:role-word`, `check:nul-bytes`, `@objectstack/spec check:docs`, `@objectstack/lint check:doc-formula-expressions` / `check:doc-security-posture` and `check:docs-transcript-drift`. The last four ran after `pnpm --filter '@objectstack/lint...' build`.\n- NOT MEASURED: `@objectstack/spec check:skill-examples`. Its prerequisite was not met because the client SDK's `dist` is not built here. Its scan surface is `skills/` and the client SDK, which this diff does not touch. CI runs it.\n- `dispatch-gates --ran`: 53 derived, 52 run, 1 NOT-MEASURED, 0 UNRUN.\n- `overlap-check.mjs`: clean against `origin/main`, exit 0.\n\n</details>\n\n## Acceptance notes\n\n- This is a dedicated docs-only PR on a release page. AGENTS.md allows that route for a factual error on a releases page, and the PR touches no code.\n- `skip-changeset`: no published package's `files[]` ships `content/docs`.\n- Not documented here, on purpose: workarounds for the two open bugs in the same switch command, #39392 and #39393. The pages describe the command as it ships.\n- The release page's counting paragraph still covers the changesets at `6eb23c87`. The other changesets of the next.4 version pass are pointed to each package's `CHANGELOG.md` under `19.0.0-next.4`.\n- Not changed: other spots in `upgrading.mdx` outside \"The loop\" that still say \"From the first 19 release after `19.0.0-next.3`\". The claim scoped this PR's edits there to that section.\n\n## Verification\n\n- `git log ea6e312a..779ff419 --format='%h %s' | grep -E '^[0-9a-f]+ [a-z]+(\\([^)]*\\))?!:'` lists 11 PRs, all now on the page (clone deepened to reach `ea6e312a`).\n- The `@objectstack/spec` / `@objectstack/cli` tags `19.0.0-next.3` and `19.0.0-next.4` point at `ea6e312a` and `779ff419` (`git ls-remote --tags`).\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4cxRh6Sbfo2Xm49JPx6)_\n\n"
+}

@@ -1,0 +1,32 @@
+{
+  "number": 39470,
+  "kind": "issue",
+  "title": "Studio: renaming an installed package's field does nothing in a translated language: the package's translation keeps winning",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-04T01:30:44Z",
+  "updated_at": "2026-12-04T02:15:54Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39470",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## Context\n\nNew-company walkthrough, customizing the installed HotCRM 7.1.0 package (showcase dev server, latest `main`, console in 简体中文).\n\nFor a field of an installed package, the Studio inspector says only display properties are editable: 「你只能修改它的显示名、描述、帮助文本、占位符、选项显示名，修改会保存为你的定制」. The display name is the first of those.\n\n## Steps\n\n1. Studio → 对象 → `crm_opportunity` → 字段布局 → select 线索来源 (`lead_source`).\n2. The 显示名 input reads `Lead Source`. A hint under it says 「在 zh-CN 中显示为\"线索来源\"：应用的翻译包覆盖了此显示名。」\n3. Change it to 客户来源 and click the header 保存. The save succeeds: `GET /api/v1/meta/objects/crm_opportunity` now serves `\"label\":\"客户来源\"`.\n4. Open 新建商机, or any record page, in the console.\n\n## Actual\n\nThe field still reads 线索来源 everywhere in zh-CN. For a customer whose users work in Chinese, the one property the inspector lets them change has no visible effect. The hint explains why, but offers no way to do what they wanted.\n\n## Expected\n\nThe customer's rename is shown in the language they made it in. Design mode already does this for menus: since #36504, a menu rename in a non-source language is stored as that language's translation in the `.custom` pair, and the dialog says 「新名称只在中文（中国）下显示」. Renaming the 商机 menu item to 销售机会 that way took effect immediately and survived a reinstall.\n\nThe field inspector should do the same for label, description, help text, placeholder and option labels:\n\n- When the active language has a package translation, write the edit as a `.custom` translation for that language.\n- Or at least offer that choice instead of only the hint.\n\nRelated history: #30193 (an override's own label losing to the base translation), #11782 (the hint itself).\n\n## Where to look\n\n- `ui/packages/app-shell/src/views/metadata-admin/inspectors/ObjectFieldInspector.tsx`: `LabelTranslationHint`, the Label input.\n- The design-mode menu rename write path from #36504.\n\n## Acceptance\n\n- [ ] Renaming an installed package's field in zh-CN changes what zh-CN users see.\n- [ ] Other languages keep the package's translation.\n- [ ] The rename survives reinstalling the package."
+}

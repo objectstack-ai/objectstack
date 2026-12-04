@@ -1,0 +1,34 @@
+{
+  "number": 39475,
+  "kind": "issue",
+  "title": "Export on by default when a view declares no exportOptions",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T01:31:52Z",
+  "updated_at": "2026-12-04T01:44:56Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39475",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxiJF5PkqquFk98Bh7\n\n## Problem\nRuled on #39409 item 2 (maintainer, 2026-12-04T01:30Z, option A of the analysis in https://github.com/objectstack-ai/objectstack/issues/39409#issuecomment-7397854343): list views offer import but no export.\n\n## Ask\nExport is on by default when a view declares no `exportOptions`; the `allowExport` grant stays the permission wall. Metadata-protocol: semantic (changeset and upgrade note owed). Details and boundary conditions as in the analysis.\n\nParent: #39409"
+}

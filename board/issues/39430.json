@@ -1,0 +1,36 @@
+{
+  "number": 39430,
+  "kind": "pull_request",
+  "title": "fix(studio): app preview Open and nav route links keep the console basename",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-03T23:30:11Z",
+  "updated_at": "2026-12-04T00:18:42Z",
+  "closed_at": "2026-12-04T00:18:40Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T00:18:40Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39430",
+  "body": "Fixes #39348\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 在 Studio 里预览一个应用,点工具栏的\"打开\"或导航行旁的路由链接,新标签页以前跳到控制台外面报 404,现在落在控制台里的这个应用上。\n- 属于 Studio 搭建体验;替每个在 Studio 里预览应用的人解决打不开的问题。\n- 若出错,受影响的是预览面板里的这几个链接打开的地址;改动只在预览组件,可直接撤回。\n- 无。\n\n## What changes\n\n- `AppPreview.tsx`: the toolbar **Open** link and each nav row's route link now render through a small `RuntimeLink`, which uses react-router's `Link` when a router sits above the preview. `Link` puts the router basename (`/_console`) in front of the router path, so the href is `/_console/apps/crm/` instead of `/apps/crm/`. `target=\"_blank\"` is kept: `Link` leaves a new-tab click to the browser. This is the same pattern the agent and tool previews already use (`AgentChatLink`).\n- With no router above (the designer gallery harness, the router-less unit tests) the anchor keeps the bare path, as before.\n- A nav row whose entry `resolveHref` marks `external` (a `url` entry with `target: _blank`) stays a raw anchor; every other row goes through `Link`, exactly as `NavigationRenderer` draws the same entry in the running shell. An absolute `https://` url without a target also keeps its address (react-router's `Link` renders absolute URLs verbatim; pinned in the test).\n- Bounded in-place fix, declared: the card names only the Open link; the nav row route links in the same file had the same raw-href defect (same defect class, same mechanical shape, same file under this claim, same gate family), so they are fixed here and pinned in the same test.\n- Changeset `@object-ui/app-shell: patch` (the precedent other app-shell fixes follow).\n\n## Tests\n\nNew `AppPreview.openBasename-39348.test.tsx` (5 cases): under `MemoryRouter basename=\"/_console\"` Open's href is `/_console/apps/crm/` with `target=_blank`; a nav row's route link href is `/_console/apps/crm/account` while its text stays `/apps/crm/account`; an absolute url entry keeps `https://docs.example.com`; controls at a root router and with no router give the bare path.\n\nAblation (original `AppPreview.tsx` restored on disk, test file kept): 2 failed / 3 passed, `expected '/apps/crm/' to be '/_console/apps/crm/'` and `expected '/apps/crm/account' to be '/_console/apps/crm/account'`; fix restored afterwards.\n\n<details><summary>Local readings at 8bff2354</summary>\n\n- `vitest run` over `AppPreview*`, `adminPreviews*`, `ResourceEditPage.navDeepLink-11153` (from `ui/`): Test Files 9 passed (9), Tests 95 passed (95).\n- `tsc --noEmit -p tsconfig.json` (app-shell src): exit 0. eslint on the two files: 0 errors (7 pre-existing `no-explicit-any` warnings on untouched lines).\n- Test typecheck: the whole-package `tsconfig.test.json` run hit the 4 GB heap cap (NOT MEASURED, CI); the same config narrowed to the new test file: exit 0.\n\n</details>\n\n## Acceptance notes\n\n- Read first: `AppPreview.tsx` `RuntimeLink` (the router/no-router branch) and the NavRow `item.external` branch.\n\n## Verification\n\nTwo-minute check: `objectstack dev --ui --seed-admin` in `examples/app-showcase`, Studio, open any app, Preview, click **Open**: the new tab lands on `/_console/apps/APP/`, not a 404.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4d1cnRvyiAqrarmDhZV\n"
+}

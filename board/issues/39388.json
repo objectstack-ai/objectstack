@@ -2,8 +2,8 @@
   "number": 39388,
   "kind": "issue",
   "title": "service-automation: a package-bound flow's run checksum includes the served _packageId stamp, so it never matches its history row",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,23 @@
     "area:workflow",
     "bug",
     "domain:server",
-    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-03T17:08:48Z",
-  "updated_at": "2026-12-03T17:13:48Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T01:00:20Z",
+  "closed_at": "2026-12-04T00:58:18Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39388",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CaQsbKBMQtm6Tpsamd\n\nPart of #38174 · found by the card thread while migrating suites for PR #39386.\nGoverning text: the run-identity pinning of #28405 says a run records the checksum of the flow version it ran, and that checksum is the one its history row is keyed by.\nFiling gate: ① a defect the work surfaced. Grading: area:workflow · domain:server · Bug · p2. It predates PR #39386 for packaged flows, but that PR makes every new runtime flow package-bound, so the defect reaches every new flow.\n\n## Evidence\n\n`flowContentChecksum` in service-automation's `flow-identity.ts` hashes the body handed to `registerFlow`. For a package-bound flow, that body carries the served `_packageId` stamp, but the history row it is looked up by does not. In `flow-version-pinning.integration.test.ts`, with a package-bound flow, the run's `flow_checksum` differs from the v1 history checksum, and `_packageId` is the only difference (measured by the card thread).\n\n## What is owed\n\nHash the authored flow body without served stamps (drop `_packageId`, and check for other served-only keys) so that a run's checksum matches its history row. Pin it with a package-bound flow in the version-pinning suite. The resume-after-restart half of that suite also needs the package installed before boot. Until then the suite keeps a seeded loose flow.\n\nResponsibility: platform code in this repo (service-automation); no existing path covers it; anyone running a package-bound flow reaches it.\n\nRe-check: `grep -n \"_packageId\\|flowContentChecksum\" packages/services/service-automation/src/flow-identity.ts`"

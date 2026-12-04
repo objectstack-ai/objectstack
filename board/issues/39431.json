@@ -1,0 +1,37 @@
+{
+  "number": 39431,
+  "kind": "pull_request",
+  "title": "fix(service-automation): a package-bound flow's run records the checksum its history row is keyed by",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-03T23:33:01Z",
+  "updated_at": "2026-12-04T00:58:18Z",
+  "closed_at": "2026-12-04T00:58:16Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T00:58:16Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39431",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DMmPgXVVfb8MdCS5amdMX6N)_\n\nFixes #39388\nrepo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czHUJLmdQAqm4fdDs9\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 运行打进软件包的流程时,挂起的运行现在记下的版本校验和与该流程版本历史里的那一行一致;改动前它多算了服务端读取时加上的包标记,永远对不上;未打包的流程不变。\n- 属于流程运行版本固定(重启或改版后,挂起的运行仍按它开始时的版本跑完),替所有用软件包承载流程的作者解决;另一个正在进行的改动会让每个新流程都绑定到软件包。\n- 碰到的是有挂起运行、且流程绑在软件包上的用户:修复前这类运行在重启或再次保存后找不回原版本;此改动只改一个计算,可直接撤回。已按旧值记录的运行不迁移(尚无生产客户)。\n- 无\n\n## What changes\n\n`flowContentChecksum` (service-automation `flow-identity.ts`) is the identity a run records (`flow_checksum`) and a resume looks its body up by in `sys_metadata_history` (`getByHash`). It hashed the body handed to `registerFlow`. For a flow bound to a package, that body is a served body: the read stamps `_packageId` on it. The metadata write door strips `_packageId`, `_packageVersion` and `_provenance` (`DERIVED_PROVENANCE_KEYS` / `stripDerivedProvenance`, `metadata-protocol` `protocol-package-bindings.ts`) before it stores the body and hashes it into `sys_metadata.checksum` and the history row. So the run's checksum named no history row.\n\nThe checksum now drops exactly those three derived provenance stamps before `hashSpec(body, 'flow')`:\n\n- **Measured**, not assumed: on the publish path the body `registerFlow` receives carries `_packageId` and nothing else beyond the stored history body (a one-off spy on `registerFlow` in this suite's package-bound case; diagnostic removed).\n- **Not the `_lock*` family.** A lock is author-declarable and the write door persists it, so it is part of the stored body and of its checksum. Dropping it would break the match in the other direction.\n- **Not `METADATA_READ_DECORATIONS`.** The flow schema is closed, so a body carrying `_diagnostics` and the rest is refused by `registerFlow` before any checksum is taken.\n- **One list, not reused.** The write door's list is module-private in `@objectstack/metadata-protocol` and the claim's file surface is `flow-identity.ts`. The three keys are spelled once more there, and the docblock names the write door's list as the authority (see Acceptance notes).\n\nEvery reader of the identity goes through this one function (`registerFlow` → `flowChecksums`), or stores the history checksum as given (`recoverStoredFlow`). The approvals run-body witness compares the engine against itself. A loose (package-less) flow carries no stamp, so its checksum is unchanged. Per the maintainer rule, runs recorded with the old checksum are not migrated.\n\n## Read first\n\n1. `packages/services/service-automation/src/flow-identity.ts`: the whole change. The risk is the key set. Compare it with `DERIVED_PROVENANCE_KEYS` in `packages/metadata-protocol/src/protocol-package-bindings.ts` and the strip at `protocol-save.ts` (`request.item = stripDerivedProvenance(request.item)`).\n2. `packages/services/service-automation/src/flow-checksum-served-stamps-39388.integration.test.ts`: the pin. It compares the run row's `flow_checksum` with the history row the real save wrote, never with a hash the test computes.\n\n## Two-minute verification\n\n`pnpm --filter @objectstack/service-automation exec vitest run --maxWorkers=2 src/flow-checksum-served-stamps-39388.integration.test.ts` should show 2 passed. Change `hashSpec(withoutServedStamps(definition), 'flow')` back to `hashSpec(definition, 'flow')` and the package-bound case goes red, with two different `sha256:` values.\n\n## Tests\n\n- New pin, its own file (the shared harness `flow-version-pinning.integration.test.ts` is held by open PR 39386, so the claim excludes it): one kernel over sqlite, the real metadata protocol save, the real engine.\n  - A flow saved into an authored package parks a run, and the run's `flow_checksum` equals its v1 history row's checksum.\n  - A loose flow is pinned beside it, unchanged. Its row is laid in the store first and the save runs in place, so the pin holds whether or not a package-less create is refused.\n- Red first, on `f32b7d6d` (before the fix): package-bound case failed, `expected 'sha256:19e1044b…' to be 'sha256:061e7f8c…'`; loose case passed.\n- Ablation at `1cf80b34` (`scripts/ablation-replace.mjs`, anchor hit 1 → 0, blob `8d9cc8da` → `d54ffdf1`): package-bound red with the same two hashes, loose green; restored blob == HEAD, `git diff HEAD` empty.\n- `pnpm --filter @objectstack/service-automation exec vitest run --maxWorkers=2` at `1cf80b34`: 307 files, 4560 tests passed.\n- `pnpm --filter @objectstack/service-automation typecheck` at `1cf80b34`: exit 0 (tsc and `check:test-typecheck` OK).\n- Consumer spot check: `pnpm --filter @objectstack/plugin-approvals exec vitest run --maxWorkers=2 src/flow-route.integration.test.ts` against a rebuilt service-automation `dist`: 58 passed.\n\n## Acceptance notes\n\n- **Drift risk, noted and not filed.** The three keys are spelled in `flow-identity.ts` and in metadata-protocol's module-private `DERIVED_PROVENANCE_KEYS`. If the write door ever strips a fourth served key, this list must follow it. Exporting the write door's list from `@objectstack/metadata-protocol` and importing it here would remove the second spelling. That change is outside this claim's file surface.\n- **Prose that now reads one step short:** comments still describe the identity as \"`hashSpec(body, 'flow')`\": `run-body-witness.ts` (plugin-approvals), `run-flow-checksum.ts`, `engine-resume.ts`, `sys-automation-run.object.ts`. They are still true of the stored body and out of surface, so they are not edited here.\n- The card's other half (the version-pinning suite's resume-after-restart with a package installed before boot) belongs to open PR 39386's suite and is not in this PR.\n\n## Verification\n\nLocal gates: the families `node scripts/pm/dispatch-gates.mjs --commands` derived for this diff at `1cf80b34`. Readings are in the report comment on the card. CI runs every family on the PR.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4czHUJLmdQAqm4fdDs9)_\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czHUJLmdQAqm4fdDs9 -->"
+}

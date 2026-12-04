@@ -1,0 +1,33 @@
+{
+  "number": 39444,
+  "kind": "pull_request",
+  "title": "fix(spec): rewrite a stored bulk-actions list when the object already declares the same selection arm",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T00:14:41Z",
+  "updated_at": "2026-12-04T02:11:24Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 10,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39444",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxRh6Sbfo2Xm49JPx6\n\n<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DJ7npdJXwxZoLMseExo4xN7)_\n\nFixes #39395\nFixes #39446\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：从旧版升级的客户，在源码已按新写法改好后，再跑数据库内已保存列表视图的升级时，这些视图会被自动改写，不再卡住、不再要求手工重存。\n- 为什么做：属于协议 19 升级工具链，替所有带工作室保存列表视图、且对象已声明批量操作顺序的老库解决升级卡死。\n- 出错会怎样：只在对象声明的顺序保留了该视图自己的顺序时才改写，其余情况保持原样并给出待办说明，不会覆盖作者的排列；可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nThe protocol-19 conversion `view-bulk-actions-to-action-selection` left every list of an object as stored (with a TODO) whenever the object already declared `actionLayout.selection`, without comparing it. The source half (`os migrate meta --from 18 --write`) writes exactly that arm, so after the source edit a Studio-saved row stayed unconverted and `os migrate meta --stored --apply` exited 1, its TODO prescribing the edit already made.\n\nNow the declared arm is read against the list's order, the way the entry's own multi-list merge reads each list against the merged order. **Agreement definition** (source: the source half's own output, i.e. the arm this same entry builds in `planObject`, merged from every list of the object): the declared arm names every action the list names, and its order (`pinned`, then `more`) restricted to those names is the list's order. Which names are buttons is the arm's own split, as declared, never recomputed from one list, because the merge already lets a list's names land in `more`. So views `[b, a]` and `[b, a, c]` (merged `pinned: [b, a, c]`), or `[alpha, beta, gamma, epsilon, delta]` and `[epsilon, delta]` (merged `pinned: [alpha, beta, gamma], more: [epsilon, delta]`), each move when replayed alone. Agreeing ⇒ the list moves and the arm is left as declared; the named actions still gain `'selection'` where they lack it, and no arm is written. Any other arm (another order, a name of the list missing, not an arm) is the author's arrangement: never overwritten, the row stays as stored, and the TODO names the declared arm beside an arm that would keep the list's order.\n\nReview N3 (the comment in `packages/metadata-protocol/src/protocol-stored-view-selection.ts` naming \"an arm the object already declares\" under left) is outside this claim's file surface and is left unchanged.\n\n## Tests\n\n- `view-bulk-actions-to-action-selection-39395.test.ts`: 16 cases. Equal arm (pinned only; pinned and more); six agreeing arms (empty `more`, wider after, wider between, wider in `more`, the same order split differently, wider with a named action in `more`); the source half over two lists then each row replayed alone in the stored half, for a prefix pair and for `[alpha, beta, gamma, epsilon, delta]` + `[epsilon, delta]`; five disagreeing arms (each pinning the TODO's declared-arm wording); and the undeclared/absent-object regression.\n- On the previous head's conversion (76b51059 source, new tests kept): `Tests 3 failed | 13 passed (16)`, exit 1 (the two split cases and the `[epsilon, delta]` replay). On `origin/main` source the two equal-arm cases failed (first round). On this branch: pass.\n- `vitest run src/conversions` in `@objectstack/spec` at 171441c2: `Test Files 30 passed (30)`, `Tests 897 passed (897)`, exit 0. Full `@objectstack/spec` suite left to CI (declared narrowing).\n- `pnpm --filter @objectstack/spec build && typecheck`: exit 0.\n\n## Acceptance notes\n\n- `armKeepsOrder` reads a declared arm as agreeing when it keeps the list's order; the arm's own `pinned`/`more` split is accepted as declared, as the source half's merge does (so `more: []` and a re-split arm agree). A list already in the default order moves before any arm is read, as on `main`.\n\n## Verification\n\nRead first: `packages/spec/src/conversions/entries/19/view-bulk-actions-to-action-selection.ts` (`planObject` early return and `armKeepsOrder`).\n\nTwo-minute check: `pnpm --filter @objectstack/spec exec vitest run --maxWorkers=2 src/conversions/entries/19/view-bulk-actions-to-action-selection-39395.test.ts` — expect 16 passed.\n\n<details><summary>Local gates at 171441c2</summary>\n\n`dispatch-gates --ran`: 83 derived, 76 run (exit 0), 7 NOT-MEASURED (repo-wide scans timed out on the shared box or need dist of other packages / a full clone: comment-mask-corpus, plugin-teardown-shape self-test, dual-build-cjs-loads, lean-entry-closure, query-options-erasure, slot-lookup, type-check-debt; measured as such on the first round, not rerun), 0 UNRUN — left to CI. `overlap-check`: VERDICT clean exit 0.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cxRh6Sbfo2Xm49JPx6\n"
+}

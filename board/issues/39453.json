@@ -1,0 +1,33 @@
+{
+  "number": 39453,
+  "kind": "pull_request",
+  "title": "fix(cli): os migrate meta --write writes a moved form as a form item, or leaves it in its view",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T00:51:01Z",
+  "updated_at": "2026-12-04T02:04:15Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39453",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DJ7npdJXwxZoLMseExo4xN7)_\n\nFixes #39392\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 开发者把带表单视图的 18.x 应用一键升级到 19 时，表单以前被从视图里删掉却没写到任何地方，现在要么写成独立表单项，要么原样留在视图里并列为待手工处理。\n- 属于 19 版升级路径（正式发布前的重点），替所有带表单视图（含公开收集线索表单）的老应用解决升级后表单丢失、公开表单打不开的问题。\n- 出错时最坏是某个表单被留在原处、命令以失败退出并点名要手工搬的那一项，不会再静默丢内容；改动只在升级命令里，可直接撤回。\n- 无\n\n## What changes\n\n`os migrate meta --from 18 --write` plans its source edits by diffing the normalized stack against the migrated one and attributing each change to the conversion entry that explains it, by path. A conversion that MOVES content to another collection (the protocol-19 form move `views[i].formViews.KEY` → `forms[name=OBJECT.KEY]`, and its translation-tail move `_views.KEY.title` / `submitBehavior` → the bundle's `forms['OBJECT.KEY']`) reports the site it took the content from and names the destination only in `to`. No path rule tied the destination's change to that entry, and a change no entry explains is never written, so the source's removal was written alone: the form was deleted from the view file and written nowhere, the run said \"no mechanical change remains\", and `os validate` passed.\n\n- `packages/cli/src/utils/authored-source-codemod.ts`: new `moveDestination()` reads an absolute destination path out of an entry's `to` (keys, `[0]`, `['a.b']`, `[name=X]`; resolved against the migrated stack, or `packages[i].manifest` when the entry's path starts there) and returns it only when it reaches a value the chain changed. `explainingEntries()` joins every entry whose destination a change sits at, inside or around, unconditionally. Source and destination are therefore one component: written together, or both left as `not written` with the reason (for example a stack whose `forms` is built by a call such as `exportsOf(forms)`), and the view block keeps its bytes. No conversion is known by name; a `to` that is a display value, a single key, relative, or unresolvable names no destination.\n- `WrittenSite` gains optional `movedTo { file, line }`; the human report prints `forms[name=OBJECT.KEY] ← views[i].formViews.KEY` under the destination's file, and `--json` adds `movedTo` to the written site.\n- An internal record form (record-form slot, no public link, no action opening it) is still deleted, as the conversion already decided.\n- Changeset: `@objectstack/cli` patch.\n\n## Tests\n\nNew `packages/cli/src/commands/migrate/meta.write-form-move-39392.test.ts` (unit tier, in-process `MigrateMeta.run` over temp projects linking the real `@objectstack/spec`), 5 cases:\n\n1. Blank scaffold wiring (`exportsOf(…)`, no `forms:` key): `formViews.intake` lands in a new `forms:` list with the converted body, the view block goes only then, re-run is clean; the internal record form is deleted.\n2. Human report lists the destination beside the site; nothing reported unexplained.\n3. A public form plus its zh-CN `submitBehavior` tail: both moves write both halves.\n4. Refuse-and-keep: `forms:` built by a call ⇒ view file keeps its bytes, move listed `not written`, exit 1.\n5. The human report names that move as not written.\n\nFails on main, passes here (both the write path and the refuse path), measured by swapping `origin/main`'s `meta.ts` and `authored-source-codemod.ts` into this tree:\n\n```text\nmain source:  Tests  5 failed (5)   e.g. \"expected [ 'forms' ] to deeply equal []\" (the destination was the unexplained change),\n              \"expected [ 'translations[0].zh-CN.forms', …(1) ] to deeply equal []\", \"expected undefined to be 1\" (no exit 1 on the refuse path)\nthis branch:  Test Files  1 passed (1)   Tests  5 passed (5)\n```\n\nLocal, at 2e00cd31 (all under `os-verify-lock`):\n\n```text\nturbo build --filter=@objectstack/cli^... --filter=@objectstack/cli   70/70 successful   VERDICT command-exit 0\nvitest --project unit, the 22 unit files importing meta.ts or authored-source-codemod.ts   22 files / 173 tests passed   VERDICT command-exit 0\npnpm --filter @objectstack/cli run typecheck   tsc + check:test-typecheck OK   VERDICT command-exit 0\n```\n\nThe full cli `unit` project did not fit the container's foreground cap and was stopped, so it is narrowed to the 22 files above and declared to CI; the `integration` tier is CI's.\n\n## Acceptance notes\n\n- Narrowing declared: full cli unit project and integration tier, CI. Derived gates: 72 derived, 67 run green, 5 not measured locally (two refused on prerequisites outside the cli closure: `check:dual-build-cjs-loads`, `check:i18n-coverage`; one checker-health self-test needing a deeper clone: `check-plugin-teardown-shape --self-test`; two killed on the shared box: `check:query-options-erasure`, `check:type-check-debt`), all CI's.\n- Resumed from `claude/issue-39392-wip@90b28ccb` after a container restart; this run verified the commit, merged `origin/main`, and ran the tests and gates.\n- No spec, conversion entry or stored-form file is touched; the stored-metadata half of the same switch is a separate card.\n\n## Verification\n\nRead first, by risk:\n\n1. `packages/cli/src/utils/authored-source-codemod.ts`: `moveDestination` and the `explainingEntries` join (the only change to what gets written).\n2. `packages/cli/src/utils/authored-source-codemod.ts`: the `written.push` hunk computing `movedTo`.\n3. `packages/cli/src/commands/migrate/meta.ts`: the report lines.\n\nTwo-minute check: `pnpm --filter @objectstack/cli exec vitest run --maxWorkers=2 src/commands/migrate/meta.write-form-move-39392.test.ts` ⇒ `Tests  5 passed (5)`.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4cxRh6Sbfo2Xm49JPx6)_\n"
+}

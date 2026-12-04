@@ -17,17 +17,15 @@
     "needs-user-decision",
     "priority:p2"
   ],
-  "assignees": [
-    "zhuangjianguo"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-02T23:14:45Z",
-  "updated_at": "2026-12-03T08:06:17Z",
+  "updated_at": "2026-12-03T22:59:19Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 6,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39197",
   "body": "repo:cloud#3 · zhuangjianguo · session_01TsNV8Bsjqmw7aXCo2QuLU1\n\nFiling category ① (class b): a measured defect, filed under cross-repo rule 1. Source: objectstack-ai/cloud#5381, dev report 7361699745 on that card, and cloud PR #5390, which carries the tests that measure it.\n\n## 维护者速读\n\n- **问题**：框架升到协议 19 后，旧格式存下的表单要先跑一次「切换」才能打开，否则一直是 404。但切换要么全做、要么不做，必须在事务里完成。托管租户库用的 Turso 远程连接不支持事务，所以框架直接拒绝切换（NO-ROLLBACK）。结果是：托管租户里凡是有旧格式表单的，现在没有任何办法让它们恢复。\n- **改法**：框架给远程连接提供一条切换路径。比如把切换做成一次 libSQL 批量写入，或者改用 Hrana 交互式事务。云端不应该绕开框架自己去改。\n- **要你做什么**：无。先等云端跑完普查（cloud#5381 的 `--rows` 探针），看实际有多少租户受影响，再定优先级。\n\n## Measured\n\nIn cloud PR #5390, `protocol-switch.e2e.test.ts` runs at pin `b706ec6e` against libSQL behind TursoDriver's remote face:\n- the census reads NO-ROLLBACK;\n- apply is refused and writes nothing, and the form stays 404;\n- with the guard ablated, `applyStoredFormsOf` itself fails, answering 500.\n\nThe same flow on SQLite switches and serves the form again.\n\n## Seam\n\n`spec`: ADR-0159 D7's switch (`FORM_TYPE_SWITCH_MIGRATION_ID`, `os migrate protocol --to 19 --apply`), consumed by `runtime`: `metadata-protocol`'s `storedFormRunRefusal` and `applyStoredFormsOf`, and the `driver-turso` remote transport (`transactionsUnsupported`).\n\nf42afe7f64 (#38957) says moved forms are served again \"including hosts that assemble their own kernel\", but no switch path exists for the transport every hosted tenant uses.\n\n## Also (same seam, not a defect)\n\nThe framework exports no host-side switch orchestration, so cloud re-spells the CLI's order: census, refusal, ceremony, census, `recordDataMigrationRun`. An exported `switchStoredFormsOf(protocol, engine)` would remove the copy and the drift risk.\n\n## Acceptance\n\n- On the Turso remote face, the protocol-19 switch either moves old-shape forms with an all-or-nothing guarantee or refuses with a documented operator remedy.\n- A test covers it on libSQL's remote transport.\n\nDedupe: objectstack `applyStoredFormsOf turso` 0."

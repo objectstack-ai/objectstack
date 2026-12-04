@@ -1,0 +1,37 @@
+{
+  "number": 39432,
+  "kind": "pull_request",
+  "title": "cli: os g prints one hint when the project declares other locales",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-03T23:46:37Z",
+  "updated_at": "2026-12-04T01:04:48Z",
+  "closed_at": "2026-12-04T01:04:46Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T01:04:46Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39432",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DMmPgXVVfb8MdCS5amdMX6N)_\n\nFixes #39324\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：开发者在声明了多种语言的项目里用生成命令新建对象、视图等之后，会多看到一行提示：标签只写了源语言，请运行翻译检查命令，并说明翻译写在哪里；单语言项目看不到这行。\n- 为什么做：落实\"模板携带全部平台语言、生成器只写源语言\"的裁决，让开发者知道其他语言还没翻译，而不是悄悄留下缺口。\n- 出错会怎样：最坏情况是提示该出现时没出现或多出现一行，不会写入或改动任何文件；改动可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n- New module `packages/cli/src/utils/generate-locale-hint.ts`: `declaredOtherLocales(config)` reads the loaded stack the way `os i18n check` reads it (`normalizeStackInput` then `authoringRuleUnionStack`; source locale through `resolveSourceLocale`, i.e. `sourceLocale`, else `defaultLocale`, else `en`; declared locales through `withGatedDefaultLocale` over `supportedLocales`) and answers the declared locales minus the source. `reportGenerateLocaleHint(config)` prints one `printInfo` line when that set is non-empty, nothing otherwise.\n- `packages/cli/src/commands/generate.ts` (4,664 lines, so the new concern lives in the sibling module): one import and one call, as the last statement of `runMetadataGeneration`, i.e. only after a successful write. A `--dry-run`, every refusal and the reach-refusal rollback return or exit before it.\n- The line (with all 11 platform locales declared, source `en`): ``Labels written in the source locale (en) only; this project also declares zh-Hans, zh-Hant, es and 7 more. Run `os i18n check` to list what is untranslated, and add translations to the stack's `translations` bundles (`os i18n extract` scaffolds them).``\n- No translation stub is written (the card's ruling: coverage counts any string as translated).\n- Changeset `.changeset/39324-generate-locale-hint.md`, patch on `@objectstack/cli`.\n\n## Tests\n\nNew `packages/cli/test/generate-locale-hint-39324.test.ts` (unit tier, in-process `Generate.run` in a sandbox project under this package's `node_modules`):\n\n- all 11 `PLATFORM_LOCALE_TAGS` declared: exactly one hint line naming `en`, `zh-Hans, zh-Hant, es and 7 more`, `os i18n check` and `translations`; the tree afterwards is exactly the config, `src/objects/index.ts` and `src/objects/note.object.ts` (no stub), and the scaffold carries `label: 'Note'`;\n- `supportedLocales: ['en']`: no line; no `i18n` block: no line; `--dry-run`: nothing written and no line;\n- reader cases: `supportedLocales` minus `defaultLocale`; `sourceLocale` outranks `defaultLocale` and a differing users' `defaultLocale` counts as declared; source-only stacks and no config answer nothing.\n\n<details><summary>Readings at a4c7b5b7</summary>\n\n- `vitest run test/generate-locale-hint-39324.test.ts`: `Tests 8 passed (8)`, VERDICT command-exit 0.\n- Ablation (`scripts/ablation-replace.mjs`, call line in `generate.ts` deleted, mutation landed blob 11b7cfbf to ea314788, restored to HEAD): `Tests 1 failed | 7 passed (8)`, the failing case is the every-locale one.\n- `vitest run --project unit` over the generate-related unit files (`commands.test.ts` included; the spawning ones are integration tier): `Test Files 14 passed (14)`, `Tests 368 passed (368)`.\n- `pnpm --filter @objectstack/cli typecheck`: exit 0 (`check:test-typecheck: OK`).\n- Full `packages/cli` unit tier: NOT MEASURED, reason: did not finish inside the 570 s foreground window on the shared box; Test Core runs it.\n\n</details>\n\n## Acceptance notes\n\n- \"Declared\" means `i18n.supportedLocales` (plus the gated users' `defaultLocale`). A project with translation bundles but no `i18n` block gets no line, although `os i18n check` would gate the bundle locales there; the card scopes the hint to declared locales.\n- Locales are compared as written, as `os i18n check` compares them; a project declaring `zh-CN` sees `zh-CN` named.\n- `os g` has no `--json` mode, so the line goes to stdout with the command's other output.\n\n## Verification\n\nFirst read: `packages/cli/src/utils/generate-locale-hint.ts` (`declaredOtherLocales`), then the one-call hunk at the end of `runMetadataGeneration` in `generate.ts`.\n\nTwo-minute check: in a project whose `objectstack.config.ts` declares `i18n: { defaultLocale: 'en', supportedLocales: ['en', 'zh-Hans'] }`, run `os g object note`; expect the usual Created lines and one info line ending in \"this project also declares zh-Hans. Run `os i18n check` ...\". With `supportedLocales: ['en']`, no such line.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4czHUJLmdQAqm4fdDs9)_\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czHUJLmdQAqm4fdDs9 -->"
+}

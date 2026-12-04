@@ -1,0 +1,32 @@
+{
+  "number": 39428,
+  "kind": "issue",
+  "title": "Setup sign-in and session admin: revoke actions hidden in right-click menus, stale paths, and env-var instructions shown to org admins",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:ui",
+    "enhancement",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-03T23:17:47Z",
+  "updated_at": "2026-12-04T00:16:50Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39428",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## Context\n\nNew-company walkthrough, Setup → 登录与安全 (登录方式, 访问策略, 在线会话, API 密钥, OAuth 应用), showcase dev server, latest `main`, console in 简体中文.\n\nWhat works well:\n- 登录方式 refuses an IP allow-list that excludes the admin's own address (`::1`), with a clear inline error.\n- Password and session values save and are reflected in `/api/settings/auth`.\n- 访问策略 saves an org idle timeout.\n- Revoking a session or an API key takes effect (the row leaves the active view, and `revoked=true` is set).\n- A new API key is shown once, masked, with copy.\n\nThese are the gaps a security admin runs into.\n\n## Findings\n\n1. **Revoke is only in the right-click menu.**\n   - Scenario: a manager's laptop is lost and the admin wants to sign that user out. On 在线会话, a row shows only 在侧边打开 and 编辑. The side panel's 更多操作 menu has 分享 / 复制记录 ID / 整页打开.\n   - 撤销会话 (`revoke_session`, declared at `record_row`) appears only when the admin right-clicks the row.\n   - API 密钥 is the same: 撤销 API 密钥 is only in the context menu.\n   - Neither action is discoverable without already knowing it is there. The row's 编辑 button on a read-only session only shows a \"该字段不能编辑\" tooltip.\n2. **The session list shows raw user-agent strings**, for example `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 … Chrome/158.0.0.0 Safari/537.36`, instead of something like \"Chrome · macOS\". That makes it hard to tell which device to revoke.\n3. **The API key dialog points to a path that does not exist.**\n   - 创建密钥 says 「留空则使用『设置 → 身份验证 → API 密钥』中的默认密钥有效期」. The setting actually lives under 登录与安全 → 登录方式 → API 密钥, and there is no 身份验证 group.\n   - The 「API 密钥已创建」 dialog shows the expiry as a raw ISO string (`2027-03-03T23:11:20.598Z`), while the list shows a localized date.\n4. **The org MFA refusal tells an org admin to change deployment config.**\n   - On 访问策略, choosing 要求多因素认证 = 管理员 on a deployment without two-factor enrollment is refused (correctly).\n   - The message tells the org admin to 「在部署上设置 OS_AUTH_TWO_FACTOR=true」 or enable the raw key `auth.mfa_required`.\n   - An org admin cannot set env vars. The message should say this needs the platform administrator, and name the 登录方式 → 多因素 setting by its UI label.\n5. **The two pages use different terms for the same thing.**\n   - 登录方式: 空闲超时（分钟）, 会话绝对有效期（小时）, 每用户最大并发会话数.\n   - 访问策略: 闲置超时(分钟), 会话最长有效期(小时), 每个用户的最大同时会话数, with half-width parentheses.\n   - The org page is explicitly a stricter overlay of the deployment page, so the terms should match.\n6. **API keys are personal only (suggestion).**\n   - The key dialog says the key acts 「以你的身份、按你的访问权限」.\n   - For the obvious first integration (an ERP sync), the only option is a key that carries the creating admin's full rights and dies with that admin's account.\n   - Consider an integration/service-user path, or at least narrowing a key to a permission set.\n\n## Acceptance\n\n- Session and API key revoke actions are visible on the row (or row overflow) and in the side panel's action menu, not only on right-click.\n- The session list shows a parsed browser and OS, with the raw UA kept in details.\n- The API key dialog names the real settings path, and the created dialog shows a localized expiry.\n- The org MFA refusal is phrased for an org admin and contains no env var names or raw setting keys.\n- The deployment and org session settings use the same zh-CN terms and punctuation."
+}

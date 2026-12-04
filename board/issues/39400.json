@@ -1,0 +1,36 @@
+{
+  "number": 39400,
+  "kind": "pull_request",
+  "title": "fix(spec)!: refuse a field whose inline options repeat a value",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "protocol:data",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-03T20:36:31Z",
+  "updated_at": "2026-12-04T00:51:45Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 14,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39400",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg57UbZoRWv3ge8wNKnVU5SZ)_\n\nFixes #39336\n\nClause-②: no (narrowing)\nMetadata-protocol: narrowed\nSkills-docs: none — `skills/objectstack-data/references/examples-objects.md` teaches inline select options and already declares each value once; the refusal names the value, both entries and the fix\n\n## 维护者速读\n\n- 作者（含 AI）在对象字段里手写的下拉选项若同一个值写了两遍，保存、发布、构建和校验现在都会直接报错，之前会悄悄通过。\n- 共享选项列表早就拒收重复值，这次让字段里手写的选项列表与它同一规则，避免一个存储值对应两个显示名。\n- 已有重复值的对象下次保存会被拒，需作者删掉重复项；仓内示例与平台对象实测没有重复值，可整体撤回。\n- 请 os-zhuang 审批；合入前需跑一次 dogfood 套件。\n\n## What changes\n\n- New `packages/spec/src/data/option-values-distinct.ts`: `findRepeatedOptionValue(options)` (first value declared twice, with both positions) and `repeatedOptionValueMessage(repeat)` (worded as the shared-picklist refusal in `packages/objectql/src/picklist-resolution.ts`: \"would carry the value 'a' twice … Remove the repeated value, or give the new option a value of its own.\").\n- `packages/spec/src/data/field.zod.ts`: one call in the `FieldSchema` superRefine. Any field whose `options` is an array is judged (select, radio, multiselect, checkboxes, a lookup's static options), on objects and object extensions alike. The issue is located at `options.INDEX.value` of the second entry.\n- Why the spec door and not objectql/lint (the claim's first surface): the metadata save (draft and active) and publish parse the object with `ObjectSchema` (`saveMetaItem` → 422 `INVALID_METADATA` with curated `issues`), and `os validate` / `os build` parse the stack with the same schema. One rule at that door makes all four agree with no second implementation. Claim amendment 7391195322 records the surface.\n- ADR-0087 semantic entry `19.field-option-value-repeated-refused` (`relevantWhen: objects, objectExtensions`), joined to the two reviewed relevance tables.\n- Changeset: `@objectstack/spec` minor, BREAKING, FROM → TO and one-line fix, ADR-0087 marker.\n\n## Tests\n\n- `packages/spec/src/data/field-option-value-repeated.test.ts`: refusal located at the repeated entry (select; radio / multiselect / checkboxes), the card repro at `ObjectSchema`, the stack parse (`ObjectStackDefinitionSchema`, the `os validate` / `os build` parse) in an object and an object extension, the `Field.select(['In Progress', 'in progress'])` string form, controls (distinct values; one label on two values), the scan's order and skipping.\n- `packages/metadata-protocol/src/protocol.option-value-repeated-refusal.test.ts`: the save door, `mode: 'publish'` and `mode: 'draft'`, answers 422 `INVALID_METADATA` with one issue at `fields.s.options.1.value` and stores nothing; control saves.\n- Local at head `0afd7188` (after merging main): `pnpm --filter @objectstack/spec test` 932 files / 29341 passed; the door test 3 passed; `pnpm --filter @objectstack/spec check:generated` all up to date; `pnpm check:adr-0087-registration` green; `check-nul-bytes` clean; `overlap-check.mjs` clean (origin/main and #39356 merge cleanly).\n\n## Acceptance notes\n\n- Corpus measured before narrowing: a bracket-matching scan of `options: [` arrays in `examples/**`, `packages/**`, `ui/apps/**`, `ui/packages/**` (about 2,000 arrays) found no repeated value outside test fixtures, plus a slug check of the `Field.select([...])` string forms (34 sites, none colliding). No fork to report.\n- The shared-picklist registration check (`findDuplicatePicklistValue`) is untouched: it judges values across contributions (list plus extensions), which a single field parse cannot see.\n- The Studio option editor has no inline guard; the save now refuses with the located issue, so the author sees it on save. Not filed.\n- A stored object whose body already repeats a value is refused at its next save (same posture as the `choice-without-options` refusal beside it); no conversion can choose between the two labels.\n\n## Verification\n\nRead first: `packages/spec/src/data/option-values-distinct.ts`, the new block in `field.zod.ts` (search `option-values-distinct.ts says why`), the door test.\n\nTwo-minute check: `pnpm --filter @objectstack/spec exec vitest run src/data/field-option-value-repeated.test.ts` → 9 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CXCYLwsKv4Xp3sqQVN\n"
+}

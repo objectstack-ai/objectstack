@@ -1,0 +1,34 @@
+{
+  "number": 39406,
+  "kind": "issue",
+  "title": "approvals: an approver without read on the object sees a blank request page, and nothing warns when the flow is saved",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:ui",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-03T22:31:15Z",
+  "updated_at": "2026-12-04T02:13:52Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39406",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## What happens\n\nA new company sets up an approval on its repair-order object. The approver step uses the default, the submitter's manager (上级). The manager, 张经理, holds a permission set that does not grant read on the repair-order object. Nobody notices, because the flow save gives no hint.\n\nAn engineer submits an order. 张经理 gets the inbox item and opens the request. The submitted-record pane is **blank**: no fields, no note. He can approve or reject, but he cannot see what he is deciding on. A direct read of the record returns `PERMISSION_DENIED` for him.\n\nThis is consistent with the current design. `SubmittedRecord.tsx` draws the snapshot only for fields the reader may read, and the service redacts the snapshot per reader. So nothing leaks. The issue is that the gap is silent at both ends.\n\n## Where\n\n- `ui/packages/app-shell/src/views/approval-decision/SubmittedRecord.tsx` (origin/main 301a378496). It draws nothing when every field is denied, and gives no explanation.\n- The flow / approval save-time checks. They already warn about a missing manager, but they do not check whether the configured approvers can read the object.\n\n## Expected\n\n- **At design time:** when an approval step's approver (a user, position, role or the manager relation where it can be resolved) has no read on the object, the save warns and names the object and the approver. It uses labels, not API names.\n- **At decision time:** when the reader can see none of the snapshot's fields, the pane says so (\"You don't have access to this object's fields; ask an administrator\") instead of rendering empty.\n\nWhether an approver should see the snapshot regardless of object permissions is a separate product decision. This card does not propose changing the redaction.\n\n## Repro\n\n1. Showcase: create an object, an approval flow on create with the approver set to the manager, and two users (an engineer and their manager).\n2. Give the manager a permission set without read on the object.\n3. Submit as the engineer, then open the inbox item as the manager."
+}

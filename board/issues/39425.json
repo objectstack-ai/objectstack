@@ -1,0 +1,36 @@
+{
+  "number": 39425,
+  "kind": "pull_request",
+  "title": "fix(ui): rename the design mode door and bar back to 设计模式 / Design mode",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-03T23:11:42Z",
+  "updated_at": "2026-12-04T02:14:22Z",
+  "closed_at": "2026-12-04T02:14:18Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T02:14:18Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39425",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DJPZJdVxMBrVNMrGc7QSDRP)_\n\nFixes #39370\nClaim: 7395299261\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员在应用菜单里看到的入口和设计模式顶栏标题，由「设计布局」改回「设计模式」，各语言同步。\n- 属于「设计模式」专题（#39368）的第 1 步，按维护者的裁决改名。\n- 只是文案，出错最坏是个别语言用词不顺，可直接撤回。\n- 无。\n\n## What changes\n\n- The app-menu door and the design-mode bar title read 「设计模式」 / \"Design mode\" (zh-Hant 「設計模式」; de Designmodus, es Modo de diseño, fr Mode conception, ja デザインモード, ko 디자인 모드, pt-BR Modo de design, ru Режим дизайна, ar وضع التصميم).\n- Strings that name the mode follow: leave prompt, editor-open notice, menu-editor note, report notice, empty-app hint, and the two `engine.studio.data.appMenu.failed*` strings.\n- Doc comments, the app-shell README and `content/docs/ui/actions.mdx` follow. The i18n key `topbar.designLayout` keeps its name; only values changed. The 「编辑应用」 / 「在 Studio 中查看」 row is untouched.\n- Patch changeset for `@object-ui/app-shell` and `@object-ui/i18n`.\n\n## Tests\n\n- Label-pinning tests updated (SidebarAppMenu-36112, designMode-36362, DesignModeMenu-36363, UnifiedSidebar.hiddenCollapse-35062, RecordTabsConfig-36499): 5 files, 167 tests pass.\n\n## Acceptance notes\n\n- `git grep` for 「设计布局」 / \"Design layout\" under `ui/`, `content/docs`, `skills/` now hits only `CHANGELOG.md` history. `docs/adr/**` untouched.\n- `check:authorable`-style gates not derived; ran changeset, doc-authoring, frontmatter, single-h1, nul-bytes, doc-anchors, role-word, sdui-manifest, published-readme-links: all exit 0. `overlap-check` could not answer on a shallow checkout (NOT MEASURED).\n\n## Verification\n\nOpen the app menu as an admin who may author: the row reads 「设计模式」; entering it shows the bar titled 「设计模式」.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cypQd6ZDPDmXL5MaWR\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cypQd6ZDPDmXL5MaWR -->\n"
+}

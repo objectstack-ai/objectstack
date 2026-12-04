@@ -1,0 +1,33 @@
+{
+  "number": 39452,
+  "kind": "pull_request",
+  "title": "fix(console): the Setup page behind 岗位成员 uses the navigation term",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T00:50:36Z",
+  "updated_at": "2026-12-04T02:21:51Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39452",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D6q8dUDEiRaQSo6oAsacVv3)_\n\nFixes #39408 — item 1 (the 岗位成员 page follows the menu term). Item 2 (first landing app) was ruled by the maintainer (option D) into its own card, #39476.\nRefs #39476\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员在设置里点「岗位成员」后，打开的页面标题、说明、按钮和提示现在都叫「岗位成员」，不再叫「岗位持有人」；英文界面不变。\n- 属于新公司上手体验：同一个概念用两个名字，新管理员会怀疑点错了地方。\n- 只改了中文文案，出错也只是措辞不对，可以直接撤回。\n- 新员工首次登录落到演示应用的问题（这张卡的第二项）没有在这里改，等你决定用哪种方式判断“员工被授权的应用”。\n\n## What changes\n\nItem 1 of the card only. The Setup navigation names the entry 岗位成员 (the platform zh-CN pack, `nav_position_holders`, which keeps 岗位持有人 as a search keyword). The page it opens now uses the same term:\n\n- `ui/packages/i18n/src/locales/zh-Hans.ts`: `setupAssignments.positionsTitle`, `positionsSubtitle`, `positionsPick`.\n- `ui/packages/app-shell/src/views/metadata-admin/PositionHoldersSection.tsx` (zh copy of `useCopy()`): `title`, `add`, `empty`, `removeBody`, `loadFailed`.\n\nThe picker title (选择要分配此岗位的组织成员) and the organization-member lines are unchanged: they name organization members, a different concept. English copy is unchanged. The navigation pack is not touched: the page follows the menu.\n\nItem 2 (a new employee lands in the demo app) is NOT in this PR: the maintainer ruled it (option D, honour the permission set's `default_on` app) into #39476.\n\n## Tests\n\nNew `ui/packages/app-shell/src/views/setup/positionsMenuTerm-39408.test.ts` holds the navigation menu term as a constant (`MENU_TERM`, the platform zh-CN pack's label, written out so the Test UI filter needs no path outside ui/; a rename of the menu term updates it in the same edit) and asserts, in 3 cases: the zh-Hans page-frame title equals it; no `setupAssignments.positions*` string uses the retired term; the holder list's zh copy is titled with it and uses no retired term. `zh-Hant.ts` is regenerated from `zh-Hans.ts` and pinned byte-equal by its own generated test.\n\nReverse check: with the copy fix reverted to the merge base, the case file goes red (measured on the earlier 4-case version: 3 failed, 1 passed; the case removed since only compared the constant with itself).\n\n<details><summary>Readings (head 59e2061f)</summary>\n\n- `pnpm --dir ui exec vitest run --maxWorkers=2 packages/i18n/src/__tests__/zh-hant-generated.test.ts packages/app-shell/src/views/setup/positionsMenuTerm-39408.test.ts packages/app-shell/src/views/metadata-admin/PositionHoldersSection.confirmAndMembers-13337.test.tsx`: Test Files 3 passed (3), Tests 21 passed (21).\n- `pnpm check:ci-filter-parity` on this tree: exit 0.\n- At 1780e03b (same i18n tree): `vitest run packages/i18n/` plus the two card files: Test Files 112 passed (112), Tests 1886 passed, 13 skipped.\n- `dispatch-gates --ran`: 40 derived, 38 run (each exit 0), 2 NOT-MEASURED (`check:query-options-erasure`, green in CI; `vitest run scripts/`, covered by CI Test UI).\n- CI on 59e2061f: 45 success, 15 skipped, 0 failed; Check Changeset success.\n\n</details>\n\n## Acceptance notes\n\n- Item 2: the measurement that was returned as `needs_decision` led to the maintainer's ruling (option D); the work is #39476 (claimed, in progress). Measured on origin/main 4eca9da0: the desktop landing (`resolveDesktopLandingPath` in `RootLandingRedirect.tsx`, mirrored by `resolveDesktopHomePath` in `homePath.ts`) picks the last-visited or first app.\n- zh-Hant: `zh-Hant.ts` is generated from `zh-Hans.ts` and was regenerated here (`pnpm --filter @object-ui/i18n gen:zh-hant`), so the zh-Hant page frame now reads 崗位成員, while the zh-Hant menu pack says 職位成員. Seat: dropped — both are correct Traditional terms for the same thing and the generated catalogue is not hand-edited; reopen as a card if a Traditional-Chinese tenant reports it. The Studio position list column 持有人数: Seat: dropped — it names the holder count, which is what the column shows.\n\n## Verification\n\nTwo-minute check: switch the console to 简体中文, open Setup, click 岗位成员 under 人员与组织. Expected: the page title reads 岗位成员, and the selected position's list shows 岗位成员 and an 添加成员 button.\n\nRead first: `PositionHoldersSection.tsx` (the zh copy block), then `zh-Hans.ts` (`setupAssignments`).\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4d1cnRvyiAqrarmDhZV)_\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1cnRvyiAqrarmDhZV -->\n"
+}

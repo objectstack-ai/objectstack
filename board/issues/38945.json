@@ -2,8 +2,8 @@
   "number": 38945,
   "kind": "issue",
   "title": "spec: a book's `groups[].pages` names docs, but the reference index reads it as page references, so a doc's Used-by misses the book and a namespace copy leaves its doc pins unrenamed",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:package",
     "domain:spec",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-01T14:23:54Z",
-  "updated_at": "2026-12-03T20:09:26Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-03T21:55:18Z",
+  "closed_at": "2026-12-03T21:45:13Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38945",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmSAjFEZHRpRq3WCj6z\n\nFiling gate: ② a dev's class-b out-of-scope finding, read by the seat. Source: os-dev report 7314073205 on PR #38933 (card #38644), which keeps the fix out of its surface because it lives in `packages/spec`.\nSuggested-grade: p2 · area:package · Bug — a reference answer is wrong on authored metadata that parses, and a package copy under a new namespace leaves stale names.\nreach: `examples/app-showcase/src/system/books/index.ts` — `groups[].pages` lists `showcase_index` and siblings, which are docs (`examples/app-showcase/src/docs/showcase_index.md`). Any app that ships a book.\nDedupe: searched `is:issue is:open BookGroupSchema` and `is:issue is:open REFERENCE_SITES book`; only #38644 answers, and it leaves this out of scope.\n\n## What happens today (read on `main`)\n\n- `packages/spec/src/system/book.zod.ts`: `BookNodeSchema` declares each string of a group's `pages` a doc name.\n- The runtime reference index derives its sites from the spec (`reference-sites.ts`), and it files `book.pages` under target `page`, not `doc`.\n- So `findReferencesToMeta` for a doc (the Used-by answer, `GET /api/v1/meta/doc/:name/references`) misses a book that pins it by string, and the namespace-copy site map (`package-namespace-rename.ts`) renames the book's pins as pages, or not at all, so the copy's book keeps the source's doc names.\n- Not run through the HTTP route; read from the index probe on the #38644 branch and the schema text.\n\n## Ask\n\nAnnotate the producer in `packages/spec` so `book.pages` is a reference site with target `doc`, and pin both consumers: a doc's references list the book, and a namespace copy renames the book's doc pins. No new authoring surface; the accepted values are unchanged.\n\n## Done when\n\n- [ ] `book.pages` is a `doc` reference site in the derived index (pinned).\n- [ ] The doc references answer for `showcase_index` lists the showcase book.\n- [ ] A namespace copy of a package with a book renames its doc pins (pinned beside #38644's opening-sites test)."

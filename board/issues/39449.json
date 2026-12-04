@@ -1,0 +1,37 @@
+{
+  "number": 39449,
+  "kind": "pull_request",
+  "title": "fix(cli): migrate meta --write reads `export default X` as an export, not a second use",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T00:42:08Z",
+  "updated_at": "2026-12-04T01:52:41Z",
+  "closed_at": "2026-12-04T01:52:39Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T01:52:39Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39449",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DJ7npdJXwxZoLMseExo4xN7)_\nFixes #39396\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：开发者用命令行升级项目元数据时，按官方生成器写法的对象文件，改动现在会自动写回，不再大批列成\"需手改\"。\n- 为什么做：升级验收中，标准生成器写出的项目十处改动有七处被误判为\"多处共用\"而留给人工，替升级用户省掉这部分手工活。\n- 出错会怎样：判错时改动会写进一个确实被别处共用的对象定义；真正的别处引用仍按原样拒写，本改动只在升级命令里，撤回即可恢复原行为。\n- 要你做什么：无。\n\n## What changes\n\n`os migrate meta --write` refuses to edit a literal whose binding is read somewhere the walk did not go (`[shared]`). The generator's module shape, `export const X = …;` then `export default X;`, was refused: the reference count in `authored-source-codemod.ts` read the identifier in `export default X;` as a second use of `X`.\n\n- **`isReference`**: the identifier in `export default X;` is no longer a read when `X` is a module-level variable of that module. It is treated like the `export { X }` specifier, which was already skipped.\n- **`bindingOfExport`**: for the same statement, the module's `default` export now resolves to the binding `X` and not to a separate `default` binding. So a default import of the module (`import person from './contact.object'`) counts as a use of `X`. Without this half, skipping the export line would hide a real second use that comes through the default import. The ablation below pins it.\n- Anything else stays as before and is counted: `export default (X)`, `export default someImport`, a call or a literal.\n\n## Tests\n\nNew `packages/cli/src/utils/authored-source-codemod-39396.test.ts`, which runs the planner in-process over temp projects:\n\n1. Generator shape, barrel `export { contact } from …`: the edit is written. **Red on `main`** (`expected [ 'shared' ] to deeply equal []`), green after the fix.\n2. Generator shape, barrel `export { default as contact } from …`: the edit is written. This was already green; it pins that the `bindingOfExport` change did not break it.\n3. Another module default-imports the object module and reads it: still `[shared]`.\n4. Another module imports `contact` by name and reads it: still `[shared]`.\n5. The module reads `contact` again itself: still `[shared]`.\n\nAblation: with the `bindingOfExport` half reverted (on disk, same run), case 3 goes red (`expected [] to deeply equal [ 'shared' ]`). Without the `isReference` half, case 1 stays red as on `main`.\n\n## Acceptance notes\n\n- The fix covers `export default X;` where `X` is a module-level `const`. If `export default X;` re-exports an imported binding, it is still counted as a use, as before. That keeps the refusal on the safe side, and the generator never writes that shape.\n- A barrel re-export (`export { X } from …`) is still not a use. Only modules that import and read `X` are counted, as before this change.\n\n## Verification\n\nRead first:\n1. `packages/cli/src/utils/authored-source-codemod.ts`, the `bindingOfExport` hunk. This is the riskiest change: it moves default-import uses onto `X`.\n2. `packages/cli/src/utils/authored-source-codemod.ts`, the `isReference` and `defaultExportedLocal` hunk.\n3. `packages/cli/src/utils/authored-source-codemod-39396.test.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/cli exec vitest run --maxWorkers=2 src/utils/authored-source-codemod-39396.test.ts` should report 5 passed.\n\n<details><summary>Local gate readings at 2f035937</summary>\n\n- New test file: 5 passed with the fix. On `main` code: 1 failed, 4 passed (case 1, `expected [ 'shared' ] to deeply equal []`).\n- Codemod-adjacent suites (`migrate-meta-write`, `-composed`, `-protocol-range`, `-own-field-row-38924`, `-default-range`, `-default-range-window`, `-strict-factories`, plus the new file): 8 files, 77 passed, 1 skipped.\n- `pnpm --filter @objectstack/cli typecheck`: exit 0.\n- `dispatch-gates.mjs --commands`: 68 derived. 63 exited 0 on the first run. `check:i18n`, `check:i18n-coverage` and `check:i18n-walk-parity` exited 3 (CLI not built) and exited 0 after building the CLI. 2 NOT MEASURED: `check-plugin-teardown-shape.mjs --self-test` (shallow clone, pinned fixture commit unreachable) and `check:dual-build-cjs-loads` (needs every package's dist). `--ran` reports 68 derived, 66 run, 2 NOT-MEASURED, 0 UNRUN.\n- Overlap: `overlap-check.mjs` is clean. `git merge-tree --write-tree` against `claude/issue-39392-wip` (2e00cd31), which edits the same file in the form-move path, merges cleanly.\n- NOT MEASURED: the full `@objectstack/cli` unit layer and `test:repo`. Both are left to CI, as declared.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cxRh6Sbfo2Xm49JPx6\n"
+}

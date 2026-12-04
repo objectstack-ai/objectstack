@@ -1,0 +1,32 @@
+{
+  "number": 39420,
+  "kind": "issue",
+  "title": "teams: the team list offers no way to open a team, and the ?form=new link opens a read-only \"no permission\" form for an admin",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-03T22:57:36Z",
+  "updated_at": "2026-12-03T23:26:02Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39420",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nSetup → 用户与组织 → 团队, signed in as the organization's admin (zh-CN, origin/main f32b7d6d8f).\n\n## 1. A created team cannot be opened from the list\n\nAfter 创建团队 → 维修部, the list shows the row, but:\n\n- the name cell is not a link;\n- double-clicking it shows 「您没有编辑此字段的权限」 (inline edit, refused);\n- there is no row action or \"open\" affordance.\n\nThe record page exists and works: `/apps/com.objectstack.setup/sys_team/record/<id>` shows 添加成员 and the 团队成员 tab, and adding 李工 worked. An admin who does not know the URL cannot get there, so cannot add members, and a team with no members is useless for sharing rules and queues.\n\n## 2. Two different \"new team\" surfaces\n\n- The toolbar button 创建团队 opens a working dialog (名称 + 组织).\n- The URL `…/sys_team?form=new`, which is what other Setup lists use and what a bookmark or link produces, opens the generic create form with the banner 「您没有创建团队的权限，字段均为只读」 and a disabled 名称 field. For an admin that is wrong, and it contradicts the empty state (\"可用「创建团队」新建\").\n\n## 3. Smaller\n\n- The create dialog asks for 组织 although the admin's organization is the only possible value. Default it, or hide it.\n- The team record opens on the 邀请 tab. 团队成员 is what an admin comes for.\n\n## Expected\n\n1. The team name opens the record, as on other Setup lists.\n2. `?form=new` routes to the same create dialog as the button, or is not reachable for this object.\n3. 组织 defaults to the current organization.\n4. 团队成员 is the default tab."
+}

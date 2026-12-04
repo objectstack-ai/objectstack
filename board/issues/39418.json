@@ -1,0 +1,32 @@
+{
+  "number": 39418,
+  "kind": "issue",
+  "title": "sharing rules: the condition value for a single-choice (radio) field is free text, so the option label is stored and the rule shares nothing",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-03T22:57:30Z",
+  "updated_at": "2026-12-03T23:47:53Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39418",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## What happens\n\nSetup → 共享规则 → 新建. Object 报修单, condition 紧急程度 等于 …, recipient a user, access 读取.\n\n紧急程度 is a Studio 单选 field (stored type `radio`) with options 高 → `gao` and 紧急 → `jinji`. The condition's value cell is a plain text input with no option picker, so the admin types the label they see everywhere: 紧急.\n\n- The rule saves with `criteria_json: {\"jinji_chengdu\":\"紧急\"}`.\n- Five rows have `jinji_chengdu = 'jinji'`. The rule creates **0** `sys_record_share` rows, with no warning at save time or anywhere after.\n- PATCHing the criteria to `{\"jinji_chengdu\":\"jinji\"}` immediately creates 5 shares, so the engine is fine. The authoring UI produced a condition that cannot match.\n\nUnlike a validation rule that never fires, this fails silently on **access**: the people the admin meant to share with never see the records.\n\n## Likely root\n\nThe same family as #39405 (validation-rule ConditionBuilder) and #39349. `normalizeFieldType` in `ui/packages/plugin-view/src/config/view-config-utils.ts` maps `select`/`picklist`/… to `select` but not `radio`, `multiselect` or `checkboxes`. A filter row on a radio field therefore gets a text value editor instead of the option picker that a `select` field gets. Please confirm whether the sharing-rule filter builder goes through that path. If it does, fixing the mapping fixes this card, and a test should pin the sharing-rule form specifically.\n\n## Expected\n\n- Choice fields (`select`, `radio`, `multiselect`, `checkboxes`) get an option picker in the sharing-rule condition: labels shown, values stored.\n- Saving a condition whose literal is not one of the field's option values is warned about, or refused.\n\n(origin/main f32b7d6d8f, showcase + Studio-built object.)"
+}

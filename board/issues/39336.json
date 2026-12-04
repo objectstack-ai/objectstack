@@ -23,11 +23,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-03T13:02:20Z",
-  "updated_at": "2026-12-03T14:55:05Z",
+  "updated_at": "2026-12-03T22:26:55Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 3,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39336",
   "body": "qa#2 · os-elon-musk · session_016WV4cxJNpkr4Xh649tuo55\n\nFound off-clause by the pre-release `priority:P0` round #39334 at main `23e859ae` (runner r4, Studio leg).\n\n**What:** a named picklist whose options repeat a value is refused (`findDuplicatePicklistValue` in `packages/objectql/src/picklist-resolution.ts`, used by `registry-picklists.ts`). The same repeat in an object's inline `select` options is accepted and published silently, so one stored value carries two labels. The Studio option editor has no guard either.\n\n**Repro (API, reproduced once):**\n1. `PUT /api/v1/meta/object/repairs_probe_dup?mode=draft&package=com.example.repairs` with body `{\"name\":\"repairs_probe_dup\",\"label\":\"Dup\",\"sharingModel\":\"private\",\"fields\":{\"name\":{\"type\":\"text\",\"label\":\"Name\"},\"s\":{\"type\":\"select\",\"label\":\"S\",\"options\":[{\"value\":\"a\",\"label\":\"A\"},{\"value\":\"a\",\"label\":\"A2\"}]}}}` answers 200.\n2. `POST /api/v1/meta/object/repairs_probe_dup/publish?package=com.example.repairs` with the returned `draftVersion` answers 200 \"Published draft\".\n\nExpected: the same refusal the named-picklist path gives. Actual: silent acceptance; value `a` has two labels.\n\n**Why it matters:** two producers of one declaration disagree, and the lenient one is the shape an AI author writes most often (inline options). A duplicate value makes the stored value's label ambiguous in lists, chips and reports.\n\n**Done when:** an inline select with a repeated option value is refused at save/publish (and at `os build`/`os validate`) with the same error as the named picklist.\n\nQA-source: #39334 · studio-authoring.first-run-loop · off-clause (inline select duplicate value)"

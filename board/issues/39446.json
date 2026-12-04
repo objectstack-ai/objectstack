@@ -1,0 +1,34 @@
+{
+  "number": 39446,
+  "kind": "issue",
+  "title": "conversion: a stored list view naming a subset of the object's declared selection arm, in the arm's order, is still left as stored and its TODO prints a wrong arm",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "finding",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-04T00:24:37Z",
+  "updated_at": "2026-12-04T02:11:25Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39446",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxRh6Sbfo2Xm49JPx6\n\nPart of #39395 · review follow-up of PR #39444 (contract review 7396734393, S1 should-fix).\nGoverning text: upgrading.mdx \"The stored half\" — the stored pass follows what the source half writes; the conversion entry's own merge test (`view-bulk-actions-to-action-selection.ts`, the multi-list merge around lines 287–299) is the criterion the full-stack pass already uses for \"this list agrees with the object's order\".\nFiling gate: ① a defect the work surfaced (fails closed: no row lost or wrongly rewritten). Suggested-grade: p2 · area:package · every pre-19 database whose object has two or more Studio-saved list views with `bulkActions`.\n\n## What happens\n\nThe source half (`os migrate meta --write`) merges every list of an object in walk order, so two views `[b, a]` and `[b, a, c]` yield `actionLayout.selection: { pinned: [b, a, c] }`. The stored pass (`os migrate meta --stored --apply`) replays each row alone: for the `[b, a]` row it builds `{ pinned: [b, a] }`, finds it unequal to the declared arm, leaves the row as stored and exits 1. Its TODO then says the order \"needs the object's `actionLayout.selection` to be `{\"pinned\":[\"b\",\"a\"]}`\", which is false: the declared arm already draws `b, a` first, and an operator who writes the printed arm demotes `c` from a button on every view.\n\n## What is owed\n\nAccept a declared arm whose order, restricted to the row's names, is the row's order and keeps them on the same side of the `pinned`/`more` split (the same agreement test the source half uses); or at least word the TODO for that case as \"delete the key; the declared arm already keeps this order\". Move the \"a superset of the names\" pin in `view-bulk-actions-to-action-selection-39395.test.ts` with it. Nits from the same record (N1–N3: header sentence wider than the code, TODO grammar, the stored-view-selection comment) ride along.\n\nRe-check: `grep -n \"isSameArm\" packages/spec/src/conversions/entries/19/view-bulk-actions-to-action-selection.ts` (present once #39444 merges)."
+}

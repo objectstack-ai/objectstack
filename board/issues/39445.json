@@ -1,0 +1,30 @@
+{
+  "number": 39445,
+  "kind": "issue",
+  "title": "metadata-protocol: export the write door's DERIVED_PROVENANCE_KEYS so service-automation's run checksum strips the same set by import, not by a second spelling",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-04T00:15:34Z",
+  "updated_at": "2026-12-04T01:24:35Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39445",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czHUJLmdQAqm4fdDs9\n\nFiling gate: ② follow-up named by an L1 ACCEPT (PR #39431, L1-b verdict 7396551302) · Source: fleet (os-dev open question on #39388, report 7395777922).\n\n## What\n\nPR #39431 (#39388) makes `flowContentChecksum` in `packages/services/service-automation/src/flow-identity.ts` drop `_packageId`, `_packageVersion` and `_provenance` before hashing, so a package-bound run's checksum equals its `sys_metadata_history` row. The key list is spelled a second time there (`SERVED_PROVENANCE_STAMPS`), because the write door's own list, `DERIVED_PROVENANCE_KEYS` / `stripDerivedProvenance` in `packages/metadata-protocol/src/protocol-package-bindings.ts`, is module-private.\n\nThe two sets must agree by construction: a new derived stamp added at the write door and not here silently breaks run identity again for package-bound flows.\n\n## Owed\n\n- Export the key list (or `stripDerivedProvenance`) from `@objectstack/metadata-protocol` and import it in `flow-identity.ts`, deleting the local copy. service-automation already imports from that package (`flow-precedence.ts`, read by L1-b).\n- Keep the #39388 pin green unchanged.\n- `Clause-②`: an added export from a published package widens the public surface; the claim answers it.\n\nResponsibility: platform code in this repo (metadata-protocol + service-automation); no path keeps the two lists equal today; reach is future: any added derived stamp.\n\nGrade: `area:workflow · Task · p3 · reach: package-bound flow run identity, latent until a new derived stamp is added · evidence: read (L1-b, PR #39431)`\n\nRe-check: `grep -n \"SERVED_PROVENANCE_STAMPS\\|DERIVED_PROVENANCE_KEYS\" packages/services/service-automation/src/flow-identity.ts packages/metadata-protocol/src/protocol-package-bindings.ts`"
+}
