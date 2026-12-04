@@ -333,6 +333,8 @@ describe('the served request page for a non-admin approver, under the real MePer
     fireEvent.click(tab);
     expect(await screen.findByText('Budget checked', undefined, { timeout: 8000 })).toBeTruthy();
     expect(screen.getByText('Please review the laptop order')).toBeTruthy();
+    // The rows came from the actions route, not the data API.
+    expect(timelineGets().length).toBeGreaterThan(0);
   });
 
   it("control: without ApprovalRecordReads the page draws its own served row (objectstack#39709), and the Timeline's other approval object stays dark", async () => {
@@ -345,6 +347,11 @@ describe('the served request page for a non-admin approver, under the real MePer
     // request's own fields are drawn without the console's scope.
     await screen.findByRole('heading', { level: 1, name: 'Invoice Approval' }, { timeout: 8000 });
     expect(pageText()).toContain('Manager Review');
+    // Reads only: the scope moves no write verdict, so the page offers no
+    // edit control for the request (header Edit, nor an inline-edit pencil).
+    expect(screen.queryByRole('button', { name: /^Edit$/ })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: /^Edit$/ })).toBeNull();
+    expect(document.querySelector('[data-record-page-root] svg.lucide-pencil')).toBeNull();
     // ...but nothing else: `sys_approval_action` is another object, which the
     // member may not read by the data API's answer, so the Timeline draws no
     // row. Only `ApprovalRecordReads` opens it (the Timeline test above).
