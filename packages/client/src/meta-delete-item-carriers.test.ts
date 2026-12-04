@@ -568,13 +568,13 @@ describe('[#12181] the real reset door: a concurrent edit is destroyed unpinned,
         const { engine, client, deleteRequests } = await bootDoor();
 
         // Author A writes, and reads back the OCC token the docstring names.
-        const first: any = await client.meta.saveItem('view', 'race_probe', VIEW('race_probe', 'A'));
+        const first: any = await client.meta.saveItem('view', 'race_probe', VIEW('race_probe', 'A'), { packageId: PKG });
         expect(first.success).toBe(true);
         const staleToken = first.version;
         expect(typeof staleToken).toBe('string');
 
         // Author B edits the same item. A's token is now stale.
-        const second: any = await client.meta.saveItem('view', 'race_probe', VIEW('race_probe', 'B'));
+        const second: any = await client.meta.saveItem('view', 'race_probe', VIEW('race_probe', 'B'), { packageId: PKG });
         expect(second.version).not.toBe(staleToken);
         expect(await overlayRows(engine, 'race_probe')).toHaveLength(1);
 
@@ -612,9 +612,9 @@ describe('[#12181] the real reset door: a concurrent edit is destroyed unpinned,
     it('PINNED: the same stale reset is REFUSED 409 metadata_conflict, and the other author\'s row survives', async () => {
         const { engine, client, deleteRequests } = await bootDoor();
 
-        const first: any = await client.meta.saveItem('view', 'race_probe', VIEW('race_probe', 'A'));
+        const first: any = await client.meta.saveItem('view', 'race_probe', VIEW('race_probe', 'A'), { packageId: PKG });
         const staleToken = first.version;
-        const second: any = await client.meta.saveItem('view', 'race_probe', VIEW('race_probe', 'B'));
+        const second: any = await client.meta.saveItem('view', 'race_probe', VIEW('race_probe', 'B'), { packageId: PKG });
         expect(second.version).not.toBe(staleToken);
 
         // Do literally what the docstring prescribes — impossible before this
@@ -644,7 +644,7 @@ describe('[#12181] the real reset door: a concurrent edit is destroyed unpinned,
         // The other half of the pin — it refuses a stale write, not every
         // write. Without this, "always 409" would pass the case above.
         const { engine, client } = await bootDoor();
-        const saved: any = await client.meta.saveItem('view', 'fresh_probe', VIEW('fresh_probe', 'A'));
+        const saved: any = await client.meta.saveItem('view', 'fresh_probe', VIEW('fresh_probe', 'A'), { packageId: PKG });
         const reset: DeleteMetaItemResponse = await client.meta.deleteItem('view', 'fresh_probe', { ifMatch: saved.version });
         expect(reset.success).toBe(true);
         expect(await overlayRows(engine, 'fresh_probe')).toHaveLength(0);
@@ -656,9 +656,9 @@ describe('[#12181] the real reset door: a concurrent edit is destroyed unpinned,
         const { engine, client, deleteRequests } = await bootDoor();
         const scoped = client.environment('env-123').meta;
 
-        const first: any = await scoped.saveItem('view', 'scoped_race', VIEW('scoped_race', 'A'));
+        const first: any = await scoped.saveItem('view', 'scoped_race', VIEW('scoped_race', 'A'), { packageId: PKG });
         const staleToken = first.version;
-        await scoped.saveItem('view', 'scoped_race', VIEW('scoped_race', 'B'));
+        await scoped.saveItem('view', 'scoped_race', VIEW('scoped_race', 'B'), { packageId: PKG });
 
         const err: any = await scoped
             .deleteItem('view', 'scoped_race', { ifMatch: staleToken })
@@ -684,8 +684,8 @@ describe('[#12181] the real reset door: `?state=draft` discards ONLY the pending
         const { engine, client, deleteRequests } = await bootDoor();
 
         // A published overlay, then a pending draft on top of it.
-        await client.meta.saveItem('view', 'draft_probe', VIEW('draft_probe', 'published'));
-        await client.meta.saveItem('view', 'draft_probe', VIEW('draft_probe', 'pending'), { mode: 'draft' });
+        await client.meta.saveItem('view', 'draft_probe', VIEW('draft_probe', 'published'), { packageId: PKG });
+        await client.meta.saveItem('view', 'draft_probe', VIEW('draft_probe', 'pending'), { mode: 'draft', packageId: PKG });
         const before = await overlayRows(engine, 'draft_probe');
         // Two rows: the active overlay and the draft.
         expect(before.length).toBe(2);
@@ -726,8 +726,8 @@ describe('[#12181] the real reset door: `?state=draft` discards ONLY the pending
         const { engine, client, deleteRequests } = await bootDoor();
         const scoped = client.environment('env-123').meta;
 
-        await scoped.saveItem('view', 'scoped_draft', VIEW('scoped_draft', 'published'));
-        await scoped.saveItem('view', 'scoped_draft', VIEW('scoped_draft', 'pending'), { mode: 'draft' });
+        await scoped.saveItem('view', 'scoped_draft', VIEW('scoped_draft', 'published'), { packageId: PKG });
+        await scoped.saveItem('view', 'scoped_draft', VIEW('scoped_draft', 'pending'), { mode: 'draft', packageId: PKG });
 
         const discarded: DeleteMetaItemResponse = await scoped.deleteItem('view', 'scoped_draft', { state: 'draft' });
         expect(discarded.success).toBe(true);

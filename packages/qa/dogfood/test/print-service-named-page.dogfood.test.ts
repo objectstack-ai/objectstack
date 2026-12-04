@@ -32,6 +32,9 @@ import { PrintService, type PrintEngine } from '../../../services/service-print/
 import type { IDataEngine } from '@objectstack/spec/contracts';
 import { PROJECT_BRIEF_PAGE } from './print-named-page.fixture.js';
 
+/** [#38174] The writable package the brief page is created in. */
+const BRIEF_PACKAGE = 'com.dogfood.printbrief';
+
 const SYS = { isSystem: true } as const;
 const CONSOLE = 'http://127.0.0.1:1/_console';
 const PDF = Buffer.from('%PDF-1.4\n% named print page dogfood\n%%EOF\n');
@@ -82,8 +85,19 @@ describe('a record printed on a print page that is not its object’s default re
     });
     ql = stack.kernel.getService<IDataEngine>('objectql');
     // The brief is added the way an author adds a page: through the metadata save door.
-    const protocol = await stack.kernel.getServiceAsync<{ saveMetaItem(r: Record<string, unknown>): Promise<unknown> }>('protocol');
-    await protocol.saveMetaItem({ type: 'page', name: PROJECT_BRIEF_PAGE.name, item: PROJECT_BRIEF_PAGE });
+    const protocol = await stack.kernel.getServiceAsync<{
+      saveMetaItem(r: Record<string, unknown>): Promise<unknown>;
+      installPackage(r: Record<string, unknown>): Promise<unknown>;
+    }>('protocol');
+    // [#38174] A new item is created into a writable package (ADR-0070 D1): one
+    // created as Studio's "New package" does, depending on the showcase whose object the page binds.
+    await protocol.installPackage({
+      manifest: {
+        id: BRIEF_PACKAGE, name: 'Print brief', version: '0.1.0', type: 'app', namespace: 'printbrief',
+        dependencies: { 'com.example.showcase': '*' },
+      },
+    });
+    await protocol.saveMetaItem({ type: 'page', name: PROJECT_BRIEF_PAGE.name, item: PROJECT_BRIEF_PAGE, packageId: BRIEF_PACKAGE });
     const [seeded] = await ql.find('showcase_project', { limit: 1 }, { context: SYS });
     project = String(seeded!.id);
     projectName = String(seeded!.name);

@@ -37,6 +37,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
+import { ensurePair } from './customization-pair.js';
 
 const SYS = { isSystem: true } as const;
 const LEDGER = 'sys_metadata_activation';
@@ -96,7 +97,9 @@ describe('activation doors on the stock `single` posture: the authoring tier ans
 
     // The scratch set: `manage_metadata` and nothing else, authored at runtime
     // the way an administrator authors one (no stock showcase set grants it).
-    const saved = await stack.apiAs(admin, 'PUT', `/meta/permission/${SCRATCH_SET}`, {
+    // [#38174] A new item is created into a writable package (ADR-0070 D1): the showcase's `.custom` pair.
+    const pkg = await ensurePair(stack, admin, 'com.example.showcase');
+    const saved = await stack.apiAs(admin, 'PUT', `/meta/permission/${SCRATCH_SET}?package=${pkg}`, {
       name: SCRATCH_SET, label: 'Activation gate meta author', objects: {}, systemPermissions: ['manage_metadata'],
     });
     expect(saved.status, await saved.clone().text()).toBe(200);

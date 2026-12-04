@@ -33,6 +33,8 @@ import '@objectstack/metadata';
 const PREFIX = '/api/v1';
 const META = `${PREFIX}/meta`;
 const TEST_PACKAGE_ID = 'objectstack-test';
+/** [#38174] The writable package each door's save names: a new item is saved into one (ADR-0070 D1). */
+const PKG = 'test_pkg';
 const RULE = 'security-private-no-readscope';
 
 interface Caller {
@@ -81,11 +83,12 @@ async function bootStore() {
         useNullAsDefault: true,
     }), true);
     await engine.init();
-    engine.registry.registerObject(EXPENSE as any, TEST_PACKAGE_ID);
+    engine.registry.registerObject(EXPENSE as any, PKG);
     engine.registry.registerObject(SysMetadata as any, TEST_PACKAGE_ID);
     engine.registry.registerObject(SysMetadataHistoryObject as any, TEST_PACKAGE_ID);
     engine.registry.registerObject(SysMetadataAuditObject as any, TEST_PACKAGE_ID);
     await engine.syncSchemas();
+    engine.registry.installPackage({ id: PKG, name: PKG, version: '1.0.0', type: 'app' } as any, 'authored');
     const protocol = new ObjectStackProtocolImplementation(engine as any);
     // What each save handed the protocol, read where the protocol receives it.
     const stated: unknown[] = [];
@@ -132,12 +135,12 @@ async function bootDispatcher(): Promise<Door> {
         save: async (who, name) => {
             (dispatcher as any).timedResolveExecutionContext = async () => clone(who);
             const body = permissionSet(name);
-            const request = new Request(`http://localhost${META}/permission/${name}`, {
+            const request = new Request(`http://localhost${META}/permission/${name}?package=${PKG}`, {
                 method: 'PUT',
                 headers: { 'content-type': 'application/json' },
                 body: JSON.stringify(body),
             });
-            const res = await dispatcher.dispatch('PUT', `/meta/permission/${name}`, body, {}, { request }, PREFIX);
+            const res = await dispatcher.dispatch('PUT', `/meta/permission/${name}`, body, { package: PKG }, { request }, PREFIX);
             const raw = res.response?.body as any;
             return { status: res.response?.status ?? 0, body: raw?.data ?? raw };
         },
@@ -160,7 +163,7 @@ async function bootRestServer(): Promise<Door> {
             const res = makeRes();
             await route.handler({
                 method: 'PUT', path: `${META}/permission/${name}`, params: { type: 'permission', name },
-                headers: {}, query: {}, body: permissionSet(name),
+                headers: {}, query: { package: PKG }, body: permissionSet(name),
             }, res);
             return { status: res.statusCode, body: res.body };
         },

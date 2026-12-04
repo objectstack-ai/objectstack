@@ -426,6 +426,12 @@ describe('[ADR-0146 D10] the save door refuses an object field spelled `__c` out
         const h = makeProtocol();
         await h.protocol.saveMetaItem({ type: 'object', name: 'probe_ticket', item: obj('probe_ticket', 'Ticket', 'x__c'), packageId: PAIR });
         await h.protocol.saveMetaItem({ type: 'object', name: 'probe_plain', item: obj('probe_plain', 'Plain', 'region'), packageId: BOUND });
+        // [#38174] a package-less CREATE is refused (ADR-0070 D1): the loose
+        // row is seeded directly, and the package-less save runs in place.
+        await h.engine.insert('sys_metadata', {
+            type: 'object', name: 'probe_env', organization_id: null, package_id: null, state: 'active',
+            metadata: JSON.stringify(obj('probe_env', 'Env')), checksum: 'sha256:seed', version: 1,
+        });
         await h.protocol.saveMetaItem({ type: 'object', name: 'probe_env', item: obj('probe_env', 'Env', 'x__c') });
         expect(storedObjects(h)).toEqual([
             { row: 'probe_ticket', state: 'active', binding: PAIR, fields: ['title', 'x__c'] },

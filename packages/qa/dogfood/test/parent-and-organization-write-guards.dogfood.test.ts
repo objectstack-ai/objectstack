@@ -38,6 +38,10 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
 import { catalogPermissionSet } from './catalog-permission-set.js';
+import { ensurePair } from './customization-pair.js';
+
+/** [#38174] The writable package this file's new items are created in. */
+const PAIR_PKG = 'com.example.showcase.custom';
 
 const SYS = { isSystem: true } as const;
 const LINES = '/data/showcase_invoice_line';
@@ -97,11 +101,13 @@ describe('a detail write naming an unreadable header answers what a nonexistent 
   beforeAll(async () => {
     stack = await bootShowcase();
     admin = await stack.signIn();
+    // [#38174] New items are created into a writable package (ADR-0070 D1): the showcase's `.custom` pair.
+    await ensurePair(stack, admin, 'com.example.showcase');
     ql = await stack.kernel.getServiceAsync('objectql');
 
     // A scratch set that writes tasks and selects no project: every member reads
     // projects through the stock baseline, so the set's row policy narrows it.
-    const saved = await stack.apiAs(admin, 'PUT', `/meta/permission/${TASK_WRITER}`, {
+    const saved = await stack.apiAs(admin, 'PUT', `/meta/permission/${TASK_WRITER}?package=${PAIR_PKG}`, {
       name: TASK_WRITER, label: 'QA task writer', systemPermissions: [],
       objects: { showcase_task: { allowRead: true, allowCreate: true, allowEdit: false, allowDelete: false } },
       rowLevelSecurity: [{

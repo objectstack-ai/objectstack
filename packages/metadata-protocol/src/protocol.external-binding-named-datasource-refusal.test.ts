@@ -37,6 +37,8 @@ import { describe, expect, it } from 'vitest';
 // not `@objectstack/objectql`, which depends on this package.
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, assertEngineFindOnePredicate } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from './protocol.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/lint';
 
 interface Row {
     id: string;
@@ -46,6 +48,13 @@ interface Row {
     metadata: string;
     [key: string]: unknown;
 }
+
+/**
+ * [#38174] The installed writable package the environment's items are saved
+ * into: a package-less create is refused (ADR-0070 D1). The #25279 rows the
+ * migration pass reads stay planted loose, and their saves run in place.
+ */
+const TEST_PKG = 'test_pkg';
 
 /** [#24371] One `where` value as the store reads it: `{ $in: [...] }` or equality. */
 const whereValueMatches = (actual: unknown, want: unknown): boolean =>
@@ -121,6 +130,8 @@ function makeSession(opts: {
             applyNavContributions: (app: unknown) => app,
             getArtifactItem: () => undefined,
             getAllPackages: () => [],
+            // [#38174] a new item is saved into an installed writable package (ADR-0070 D1).
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
             removeRuntimeShadow: () => false,
             removeOverlayEntry: () => {},
         },
@@ -183,9 +194,9 @@ describe('[#25211] the object save door — `external` on a managed datasource t
             ['publish under `force`', { force: true }],
         ])(`a stored datasource with ${shape}: %s is refused 422 at \`external\`, and no object row is stored`, async (_mode, saveOpts) => {
             const { protocol, rows } = makeSession();
-            await protocol.saveMetaItem({ type: 'datasource', name: 'wh', item: datasource('wh', dsExtra) });
+            await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'datasource', name: 'wh', item: datasource('wh', dsExtra) });
 
-            const err = await refusalOf(protocol.saveMetaItem({ type: 'object', name: 'wh_order', item: object('wh_order'), ...saveOpts }));
+            const err = await refusalOf(protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'wh_order', item: object('wh_order'), ...saveOpts }));
 
             expectRefusal(err, 'object/wh_order', 'external', ['wh_order']);
             expect(stored(rows, 'object', 'wh_order')).toEqual([]);
@@ -195,7 +206,7 @@ describe('[#25211] the object save door — `external` on a managed datasource t
     it('a datasource the code layer registers as managed refuses the binding the same way', async () => {
         const { protocol, rows } = makeSession({ registryDatasources: { wh: datasource('wh', { schemaMode: 'managed' }) } });
 
-        const err = await refusalOf(protocol.saveMetaItem({ type: 'object', name: 'wh_order', item: object('wh_order') }));
+        const err = await refusalOf(protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'wh_order', item: object('wh_order') }));
 
         expectRefusal(err, 'object/wh_order', 'external', ['wh_order']);
         expect(rows.size).toBe(0);
@@ -205,9 +216,9 @@ describe('[#25211] the object save door — `external` on a managed datasource t
         // Registered federated, stored managed: the door reads the stored row
         // first, as its own by-name read serves the datasource.
         const { protocol, rows } = makeSession({ registryDatasources: { wh: datasource('wh', FEDERATED) } });
-        await protocol.saveMetaItem({ type: 'datasource', name: 'wh', item: datasource('wh', { schemaMode: 'managed' }) });
+        await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'datasource', name: 'wh', item: datasource('wh', { schemaMode: 'managed' }) });
 
-        const err = await refusalOf(protocol.saveMetaItem({ type: 'object', name: 'wh_order', item: object('wh_order') }));
+        const err = await refusalOf(protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'wh_order', item: object('wh_order') }));
 
         expectRefusal(err, 'object/wh_order', 'external', ['wh_order']);
         expect(stored(rows, 'object', 'wh_order')).toEqual([]);
@@ -221,10 +232,10 @@ describe('[#25211] the datasource save door — managed while objects bind it wi
             ['draft', { mode: 'draft' }],
         ])(`re-saving a federated datasource with ${shape} under a stored external object: %s is refused 422 at \`schemaMode\`, and the row is unchanged`, async (_mode, saveOpts) => {
             const { protocol, rows } = makeSession();
-            await protocol.saveMetaItem({ type: 'datasource', name: 'wh', item: datasource('wh', FEDERATED) });
-            await protocol.saveMetaItem({ type: 'object', name: 'wh_order', item: object('wh_order') });
+            await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'datasource', name: 'wh', item: datasource('wh', FEDERATED) });
+            await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'wh_order', item: object('wh_order') });
 
-            const err = await refusalOf(protocol.saveMetaItem({ type: 'datasource', name: 'wh', item: datasource('wh', dsExtra), ...saveOpts }));
+            const err = await refusalOf(protocol.saveMetaItem({ packageId: TEST_PKG, type: 'datasource', name: 'wh', item: datasource('wh', dsExtra), ...saveOpts }));
 
             expectRefusal(err, 'datasource/wh', 'schemaMode', ['wh_order']);
             expect(stored(rows, 'datasource', 'wh')).toEqual(['active|external']);
@@ -233,10 +244,10 @@ describe('[#25211] the datasource save door — managed while objects bind it wi
 
     it('one finding per bound object, a stored row and a registered object alike', async () => {
         const { protocol, rows } = makeSession({ registryObjects: [object('wh_shipment')] });
-        await protocol.saveMetaItem({ type: 'datasource', name: 'wh', item: datasource('wh', FEDERATED) });
-        await protocol.saveMetaItem({ type: 'object', name: 'wh_order', item: object('wh_order') });
+        await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'datasource', name: 'wh', item: datasource('wh', FEDERATED) });
+        await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'wh_order', item: object('wh_order') });
 
-        const err = await refusalOf(protocol.saveMetaItem({ type: 'datasource', name: 'wh', item: datasource('wh') }));
+        const err = await refusalOf(protocol.saveMetaItem({ packageId: TEST_PKG, type: 'datasource', name: 'wh', item: datasource('wh') }));
 
         expectRefusal(err, 'datasource/wh', 'schemaMode', ['wh_order', 'wh_shipment']);
         expect(stored(rows, 'datasource', 'wh')).toEqual(['active|external']);
@@ -246,9 +257,9 @@ describe('[#25211] the datasource save door — managed while objects bind it wi
         // The stored row is the object's base layer (ADR-0029 D9): it dropped
         // `external`, so the registered binding binds nothing here.
         const { protocol, rows } = makeSession({ registryObjects: [object('wh_order')] });
-        await protocol.saveMetaItem({ type: 'object', name: 'wh_order', item: object('wh_order', { datasource: 'default', external: undefined }) });
+        await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'wh_order', item: object('wh_order', { datasource: 'default', external: undefined }) });
 
-        const result = await protocol.saveMetaItem({ type: 'datasource', name: 'wh', item: datasource('wh') });
+        const result = await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'datasource', name: 'wh', item: datasource('wh') });
 
         expect(result.success).toBe(true);
         expect(stored(rows, 'datasource', 'wh')).toEqual(['active|-']);
@@ -256,10 +267,10 @@ describe('[#25211] the datasource save door — managed while objects bind it wi
 
     it("an object's draft binds nothing until its publish", async () => {
         const { protocol, rows } = makeSession();
-        await protocol.saveMetaItem({ type: 'datasource', name: 'wh', item: datasource('wh', FEDERATED) });
-        await protocol.saveMetaItem({ type: 'object', name: 'wh_order', item: object('wh_order'), mode: 'draft' });
+        await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'datasource', name: 'wh', item: datasource('wh', FEDERATED) });
+        await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'wh_order', item: object('wh_order'), mode: 'draft' });
 
-        const result = await protocol.saveMetaItem({ type: 'datasource', name: 'wh', item: datasource('wh') });
+        const result = await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'datasource', name: 'wh', item: datasource('wh') });
 
         expect(result.success).toBe(true);
         expect(stored(rows, 'datasource', 'wh')).toEqual(['active|-']);
@@ -269,11 +280,11 @@ describe('[#25211] the datasource save door — managed while objects bind it wi
 describe('[#25211] the publish of a draft is judged again, against the other half as it stands', () => {
     it('an object draft saved on a federated datasource is refused at publish once the datasource is managed', async () => {
         const { protocol, rows } = makeSession();
-        await protocol.saveMetaItem({ type: 'datasource', name: 'wh', item: datasource('wh', FEDERATED) });
-        await protocol.saveMetaItem({ type: 'object', name: 'wh_order', item: object('wh_order'), mode: 'draft' });
-        await protocol.saveMetaItem({ type: 'datasource', name: 'wh', item: datasource('wh', { schemaMode: 'managed' }) });
+        await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'datasource', name: 'wh', item: datasource('wh', FEDERATED) });
+        await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'wh_order', item: object('wh_order'), mode: 'draft' });
+        await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'datasource', name: 'wh', item: datasource('wh', { schemaMode: 'managed' }) });
 
-        const err = await refusalOf(protocol.publishMetaItem({ type: 'object', name: 'wh_order' }));
+        const err = await refusalOf(protocol.publishMetaItem({ packageId: TEST_PKG, type: 'object', name: 'wh_order' }));
 
         expectRefusal(err, 'object/wh_order', 'external', ['wh_order']);
         expect(stored(rows, 'object', 'wh_order')).toEqual(['draft|external']);
@@ -281,11 +292,11 @@ describe('[#25211] the publish of a draft is judged again, against the other hal
 
     it('a datasource draft saved as managed is refused at publish once an object binds it with `external`', async () => {
         const { protocol, rows } = makeSession();
-        await protocol.saveMetaItem({ type: 'datasource', name: 'wh', item: datasource('wh', FEDERATED) });
-        await protocol.saveMetaItem({ type: 'datasource', name: 'wh', item: datasource('wh', { schemaMode: 'managed' }), mode: 'draft' });
-        await protocol.saveMetaItem({ type: 'object', name: 'wh_order', item: object('wh_order') });
+        await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'datasource', name: 'wh', item: datasource('wh', FEDERATED) });
+        await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'datasource', name: 'wh', item: datasource('wh', { schemaMode: 'managed' }), mode: 'draft' });
+        await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'wh_order', item: object('wh_order') });
 
-        const err = await refusalOf(protocol.publishMetaItem({ type: 'datasource', name: 'wh' }));
+        const err = await refusalOf(protocol.publishMetaItem({ packageId: TEST_PKG, type: 'datasource', name: 'wh' }));
 
         expectRefusal(err, 'datasource/wh', 'schemaMode', ['wh_order']);
         expect(stored(rows, 'datasource', 'wh').sort()).toEqual(['active|external', 'draft|managed']);
@@ -298,33 +309,33 @@ describe('[#25211] controls — what the doors do not refuse', () => {
         ["`schemaMode: 'validate-only'`", { schemaMode: 'validate-only', external: { allowWrites: false } }],
     ])('a datasource with %s: the datasource and the bound object both save, and the datasource re-saves', async (_label, dsExtra) => {
         const { protocol, rows } = makeSession();
-        expect((await protocol.saveMetaItem({ type: 'datasource', name: 'wh', item: datasource('wh', dsExtra) })).success).toBe(true);
-        expect((await protocol.saveMetaItem({ type: 'object', name: 'wh_order', item: object('wh_order') })).success).toBe(true);
-        expect((await protocol.saveMetaItem({ type: 'datasource', name: 'wh', item: datasource('wh', { ...dsExtra, label: 'Renamed' }) })).success).toBe(true);
+        expect((await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'datasource', name: 'wh', item: datasource('wh', dsExtra) })).success).toBe(true);
+        expect((await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'wh_order', item: object('wh_order') })).success).toBe(true);
+        expect((await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'datasource', name: 'wh', item: datasource('wh', { ...dsExtra, label: 'Renamed' }) })).success).toBe(true);
         expect(stored(rows, 'object', 'wh_order')).toEqual(['active|external']);
     });
 
     it('an object bound to a datasource no layer holds saves (absence is no evidence about `schemaMode`)', async () => {
         const { protocol, rows } = makeSession();
-        const result = await protocol.saveMetaItem({ type: 'object', name: 'wh_order', item: object('wh_order', { datasource: 'lake' }) });
+        const result = await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'wh_order', item: object('wh_order', { datasource: 'lake' }) });
         expect(result.success).toBe(true);
         expect(stored(rows, 'object', 'wh_order')).toEqual(['active|external']);
     });
 
     it('an object without `external` saves on a managed datasource, and the datasource re-saves managed under it', async () => {
         const { protocol, rows } = makeSession();
-        await protocol.saveMetaItem({ type: 'datasource', name: 'wh', item: datasource('wh') });
-        expect((await protocol.saveMetaItem({ type: 'object', name: 'wh_order', item: object('wh_order', { external: undefined }) })).success).toBe(true);
-        expect((await protocol.saveMetaItem({ type: 'datasource', name: 'wh', item: datasource('wh', { schemaMode: 'managed' }) })).success).toBe(true);
+        await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'datasource', name: 'wh', item: datasource('wh') });
+        expect((await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'wh_order', item: object('wh_order', { external: undefined }) })).success).toBe(true);
+        expect((await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'datasource', name: 'wh', item: datasource('wh', { schemaMode: 'managed' }) })).success).toBe(true);
         expect(stored(rows, 'datasource', 'wh')).toEqual(['active|managed']);
     });
 
     it('a datasource saves managed while external objects bind ANOTHER datasource', async () => {
         const { protocol } = makeSession({ registryObjects: [object('lake_order', { datasource: 'lake' })] });
-        await protocol.saveMetaItem({ type: 'datasource', name: 'lake', item: datasource('lake', FEDERATED) });
-        await protocol.saveMetaItem({ type: 'object', name: 'lake_item', item: object('lake_item', { datasource: 'lake' }) });
+        await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'datasource', name: 'lake', item: datasource('lake', FEDERATED) });
+        await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'lake_item', item: object('lake_item', { datasource: 'lake' }) });
 
-        expect((await protocol.saveMetaItem({ type: 'datasource', name: 'wh', item: datasource('wh') })).success).toBe(true);
+        expect((await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'datasource', name: 'wh', item: datasource('wh') })).success).toBe(true);
     });
 });
 
@@ -353,7 +364,7 @@ describe('[#25279] the stored-migration pass lists the object rows that door ref
     for (const [shape, dsExtra] of MANAGED_SHAPES) {
         it(`a stored object on a stored datasource with ${shape} is listed, and its next save is refused`, async () => {
             const { protocol, rows } = makeSession();
-            await protocol.saveMetaItem({ type: 'datasource', name: 'wh', item: datasource('wh', dsExtra) });
+            await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'datasource', name: 'wh', item: datasource('wh', dsExtra) });
             plantObjectRow(rows, object('wh_order'));
 
             const report = await protocol.migrateStoredMetadata({});
@@ -376,7 +387,7 @@ describe('[#25279] the stored-migration pass lists the object rows that door ref
 
     it("the environment's stored datasource row is the one judged, over the registered definition", async () => {
         const { protocol, rows } = makeSession({ registryDatasources: { wh: datasource('wh', { schemaMode: 'managed' }) } });
-        await protocol.saveMetaItem({ type: 'datasource', name: 'wh', item: datasource('wh', FEDERATED) });
+        await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'datasource', name: 'wh', item: datasource('wh', FEDERATED) });
         plantObjectRow(rows, object('wh_order'));
 
         const report = await protocol.migrateStoredMetadata({});
@@ -387,7 +398,7 @@ describe('[#25279] the stored-migration pass lists the object rows that door ref
     });
 
     it.each([
-        ['a federated stored datasource', (p: any) => p.saveMetaItem({ type: 'datasource', name: 'wh', item: datasource('wh', FEDERATED) })],
+        ['a federated stored datasource', (p: any) => p.saveMetaItem({ packageId: TEST_PKG, type: 'datasource', name: 'wh', item: datasource('wh', FEDERATED) })],
         ['a datasource no layer holds', async () => {}],
     ])('a stored object on %s is not listed', async (_label, seed) => {
         const { protocol, rows } = makeSession();

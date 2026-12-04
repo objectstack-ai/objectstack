@@ -36,6 +36,10 @@ import { WebhookOutboxPlugin } from '@objectstack/plugin-webhooks';
 import { defineStack } from '@objectstack/spec';
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 import { defineWebhook } from '@objectstack/spec/automation';
+import { ensurePair } from './customization-pair.js';
+
+/** [#38174] The writable package this file's new items are created in. */
+const PAIR_PKG = 'com.dogfood.webhook-credential-redaction.custom';
 
 const SYSTEM = { isSystem: true, positions: [], permissions: [] };
 
@@ -143,8 +147,10 @@ for (const composition of COMPOSITIONS) {
       ql = await stack.kernel.getServiceAsync('objectql');
       protocol = await stack.kernel.getServiceAsync('protocol');
       admin = await stack.signIn();
+      // [#38174] New items are created into a writable package (ADR-0070 D1): the fixture's `.custom` pair.
+      await ensurePair(stack, admin, 'com.dogfood.webhook-credential-redaction');
       member = await stack.signUp(`wcr-member-${composition.plugins().length}@redaction.test`);
-      const put = await stack.apiAs(admin, 'PUT', `/meta/webhook/${SAVED}`, savedBody());
+      const put = await stack.apiAs(admin, 'PUT', `/meta/webhook/${SAVED}?package=${PAIR_PKG}`, savedBody());
       expect(put.status, await put.clone().text()).toBe(200);
     }, 180_000);
 
@@ -212,7 +218,7 @@ for (const composition of COMPOSITIONS) {
       expect(Object.keys(body)).not.toContain('secret');
       expect(Object.keys(body)).not.toContain('headers');
 
-      const put = await stack.apiAs(admin, 'PUT', `/meta/webhook/${SAVED}`, { ...body, label: 'WCR Saved (edited)' });
+      const put = await stack.apiAs(admin, 'PUT', `/meta/webhook/${SAVED}?package=${PAIR_PKG}`, { ...body, label: 'WCR Saved (edited)' });
       expect(put.status, await put.clone().text()).toBe(200);
 
       const [row] = await stored('sys_metadata', SAVED);

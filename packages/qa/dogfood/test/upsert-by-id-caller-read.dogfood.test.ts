@@ -59,6 +59,10 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
+import { ensurePair } from './customization-pair.js';
+
+/** [#38174] The writable package this file's new items are created in. */
+const PAIR_PKG = 'com.example.showcase.custom';
 
 const SYS = { isSystem: true } as const;
 const PASS = 'Upsert-Read-Pass-0001';
@@ -166,12 +170,14 @@ describe('upsert by id: a row the caller cannot read answers as a create naming 
   beforeAll(async () => {
     stack = await bootShowcase();
     adminTok = await stack.signIn();
+    // [#38174] New items are created into a writable package (ADR-0070 D1): the showcase's `.custom` pair.
+    await ensurePair(stack, adminTok, 'com.example.showcase');
     ql = await stack.kernel.getServiceAsync('objectql');
     memberTok = await stack.signUp(MEMBER, PASS);
 
     // A principal who may CREATE contacts and do nothing else with them: no
     // read, no edit. The member baseline grants nothing on the object.
-    const saved = await stack.apiAs(adminTok, 'PUT', `/meta/permission/${CREATE_ONLY}`, {
+    const saved = await stack.apiAs(adminTok, 'PUT', `/meta/permission/${CREATE_ONLY}?package=${PAIR_PKG}`, {
       name: CREATE_ONLY, label: 'QA create-only contacts', systemPermissions: [],
       objects: { showcase_contact: { allowRead: false, allowCreate: true, allowEdit: false, allowDelete: false } },
     });
@@ -350,13 +356,15 @@ describe('upsert by id: a row behind the organization wall answers as a create n
     process.env.OS_AUTH_MEMBERSHIP_POLICY = 'invite-only';
     stack = await bootShowcase({ multiTenant: true });
     adminTok = await stack.signIn();
+    // [#38174] New items are created into a writable package (ADR-0070 D1): the showcase's `.custom` pair.
+    await ensurePair(stack, adminTok, 'com.example.showcase');
     ql = await stack.kernel.getServiceAsync('objectql');
 
     for (const [set, grant] of [
       [RW, { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false }],
       [CREATE, { allowRead: true, allowCreate: true, allowEdit: false, allowDelete: false }],
     ] as const) {
-      const saved = await stack.apiAs(adminTok, 'PUT', `/meta/permission/${set}`, {
+      const saved = await stack.apiAs(adminTok, 'PUT', `/meta/permission/${set}?package=${PAIR_PKG}`, {
         name: set, label: set, systemPermissions: [], objects: { [OBJECT]: grant },
       });
       expect(saved.status, await saved.clone().text()).toBe(200);

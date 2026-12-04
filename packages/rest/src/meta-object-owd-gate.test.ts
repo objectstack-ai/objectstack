@@ -318,7 +318,8 @@ describe('[#8310] the 422 lint door through PUT /api/v1/meta/object/:name', () =
         // the same discipline defers now.)
         const { put, protocol } = await boot();
 
-        const res = await put('qa_probe', probeObject(), { mode: 'draft' });
+        // [#38174] a new object is saved into an installed package: a package-less create is refused (ADR-0070 D1).
+        const res = await put('qa_probe', probeObject(), { mode: 'draft', package: 'demo_pkg' });
         expect(res._status, `draft save must pass ungated: ${JSON.stringify(res._json)}`).toBe(200);
 
         const err = await (protocol as any).publishMetaItem({ type: 'object', name: 'qa_probe' })
@@ -413,7 +414,8 @@ describe('[#7674] what the gate must still let through', () => {
     ])('a legal pair still saves — $pair', async ({ over }) => {
         const { put, storedRows } = await boot();
 
-        const res = await put('qa_probe', probeObject(over));
+        // [#38174] a new object is saved into an installed package: a package-less create is refused (ADR-0070 D1).
+        const res = await put('qa_probe', probeObject(over), { package: 'demo_pkg' });
 
         expect(res._status, `unexpected refusal: ${JSON.stringify(res._json)}`).toBe(200);
         expect(res._json?.success).toBe(true);
@@ -468,7 +470,8 @@ describe('[#7674] what the gate must still let through', () => {
     it('the `package-author` channel still bypasses the gate — the #6710 carve-out is intact', async () => {
         const { put, storedRows } = await boot({ channel: 'package-author' });
 
-        const res = await put('qa_probe', probeObject());
+        // [#38174] a new object is saved into an installed package: a package-less create is refused (ADR-0070 D1).
+        const res = await put('qa_probe', probeObject(), { package: 'demo_pkg' });
 
         expect(res._status, `the control plane must still install its own packages: ${JSON.stringify(res._json)}`).toBe(200);
         expect(await storedRows('qa_probe')).toHaveLength(1);

@@ -84,6 +84,9 @@ function packageBody(id: string, version: string, objects: unknown[] = []) {
 
 const META_AUTHOR = 'em_meta_author';
 const CATALOG_PKG = 'com.em.catalog';
+/** [#38174] `?package=` naming {@link CATALOG_PKG}: a new item is created into a writable package. */
+const IN_PKG = `package=${CATALOG_PKG}`;
+// (An object created into it carries the package's namespace prefix, `catalog_`.)
 /** The package that ships `crm_lead` (`examples/app-crm/objectstack.config.ts`, `manifest.id`). */
 const CRM_PKG = 'com.example.crm';
 
@@ -126,7 +129,11 @@ async function boot(posture: 'isolated' | 'group' | 'single'): Promise<Harness> 
     }
   }
   h.userA = String((await ql.find('sys_user', { where: { email: `em-a-${posture}@wall.test` }, limit: 1, context: SYS }))[0]?.id);
-  const created = await stack.apiAs(operator, 'POST', '/packages', { id: CATALOG_PKG, name: 'catalog', version: '1.0.0', type: 'app' });
+  // [#38174] Every NEW item below is created into this writable package (a
+  // package-less create is refused, ADR-0070 D1). It declares the CRM package,
+  // whose `crm_lead` the views bind (#24563's closure rule).
+  const created = await stack.apiAs(operator, 'POST', '/packages',
+    { id: CATALOG_PKG, name: 'catalog', version: '1.0.0', type: 'app', dependencies: { [CRM_PKG]: '*' } });
   expect(created.status, await created.clone().text()).toBe(201);
   const saved = await stack.apiAs(operator, 'PUT', `/meta/permission/${META_AUTHOR}?package=${CATALOG_PKG}`, set(META_AUTHOR, ['manage_metadata']));
   expect(saved.status, await saved.clone().text()).toBe(200);
@@ -199,30 +206,30 @@ for (const posture of ['isolated', 'group'] as const) {
 
     it("/meta save: A editing the operator's view is refused, and B reads the operator's label", async () => {
       const name = `crm_lead.em_${p}_opview`;
-      await ok(await h.stack.apiAs(h.operator, 'PUT', `/meta/view/${name}`, view(name, 'Operator')));
+      await ok(await h.stack.apiAs(h.operator, 'PUT', `/meta/view/${name}?${IN_PKG}`, view(name, 'Operator')));
       await refused(await h.stack.apiAs(h.tokA, 'PUT', `/meta/view/${name}`, view(name, 'Edited by A')), 'FORBIDDEN');
       expect(await readAsB(h, 'view', name)).toEqual({ status: 200, label: 'Operator' });
     });
 
     it("/meta publish: A publishing the operator's pending draft is refused, and B reads the published version", async () => {
       const name = `crm_lead.em_${p}_pub`;
-      await ok(await h.stack.apiAs(h.operator, 'PUT', `/meta/view/${name}`, view(name, 'Published v1')));
-      await ok(await h.stack.apiAs(h.operator, 'PUT', `/meta/view/${name}?mode=draft`, view(name, 'Operator draft')));
+      await ok(await h.stack.apiAs(h.operator, 'PUT', `/meta/view/${name}?${IN_PKG}`, view(name, 'Published v1')));
+      await ok(await h.stack.apiAs(h.operator, 'PUT', `/meta/view/${name}?${IN_PKG}&mode=draft`, view(name, 'Operator draft')));
       await refused(await h.stack.apiAs(h.tokA, 'POST', `/meta/view/${name}/publish`, {}), 'FORBIDDEN');
       expect(await readAsB(h, 'view', name)).toEqual({ status: 200, label: 'Published v1' });
     });
 
     it("/meta rollback: A rolling the operator's view back is refused, and B reads the current version", async () => {
       const name = `crm_lead.em_${p}_rb`;
-      await ok(await h.stack.apiAs(h.operator, 'PUT', `/meta/view/${name}`, view(name, 'Operator v1')));
-      await ok(await h.stack.apiAs(h.operator, 'PUT', `/meta/view/${name}`, view(name, 'Operator v2')));
+      await ok(await h.stack.apiAs(h.operator, 'PUT', `/meta/view/${name}?${IN_PKG}`, view(name, 'Operator v1')));
+      await ok(await h.stack.apiAs(h.operator, 'PUT', `/meta/view/${name}?${IN_PKG}`, view(name, 'Operator v2')));
       await refused(await h.stack.apiAs(h.tokA, 'POST', `/meta/view/${name}/rollback`, { toVersion: 1 }), 'FORBIDDEN');
       expect(await readAsB(h, 'view', name)).toEqual({ status: 200, label: 'Operator v2' });
     });
 
     it("/meta reset: A resetting the operator's view is refused, and B still reads it", async () => {
       const name = `crm_lead.em_${p}_rs`;
-      await ok(await h.stack.apiAs(h.operator, 'PUT', `/meta/view/${name}`, view(name, 'Operator reset target')));
+      await ok(await h.stack.apiAs(h.operator, 'PUT', `/meta/view/${name}?${IN_PKG}`, view(name, 'Operator reset target')));
       await refused(await h.stack.apiAs(h.tokA, 'DELETE', `/meta/view/${name}`), 'FORBIDDEN');
       expect(await readAsB(h, 'view', name)).toEqual({ status: 200, label: 'Operator reset target' });
     });
@@ -255,7 +262,14 @@ for (const posture of ['isolated', 'group'] as const) {
         .map((c: { id: string }) => c.id);
       expect(commits.length).toBeGreaterThan(0);
       await ok(await h.stack.apiAs(h.operator, 'PUT', `/meta/view/${pv}?package=${pkg}&mode=draft`, view(pv, 'pending')));
-      await ok(await h.stack.apiAs(h.operator, 'PUT', `/meta/view/crm_lead.em_${p}_orphan`, view(`crm_lead.em_${p}_orphan`, 'Orphan')));
+      // [#38174] `move-in` needs a package-less (loose) row, which no door
+      // creates any more (ADR-0070 D1): it is seeded directly, as a legacy row.
+      const now = new Date().toISOString();
+      await h.ql.insert('sys_metadata', {
+        type: 'view', name: `crm_lead.em_${p}_orphan`, package_id: null, scope: 'platform',
+        state: 'active', version: 1, checksum: null, created_at: now, updated_at: now,
+        metadata: JSON.stringify(view(`crm_lead.em_${p}_orphan`, 'Orphan')),
+      }, { context: SYS });
 
       for (const [method, path, body] of [
         ['POST', '/packages', { id: `com.em.${p}.a`, name: 'a', version: '1.0.0', type: 'app' }],
@@ -296,8 +310,12 @@ for (const posture of ['isolated', 'group'] as const) {
 
     it("/automation: A's create, update, deregister and clone of a flow definition are refused 403 PERMISSION_DENIED", async () => {
       const name = `em_${p}_opflow`;
-      await ok(await h.stack.apiAs(h.operator, 'POST', '/automation', flow(name, 'Operator flow')));
-      await refused(await h.stack.apiAs(h.tokA, 'POST', '/automation', flow(`em_${p}_aflow`, 'Flow by A')), 'PERMISSION_DENIED');
+      // [#38174] The `POST /automation` create door is retired: a new flow is
+      // created through `/meta` into a package, and A's create through this
+      // domain is a `PUT` of a new name, still gated before anything else.
+      await ok(await h.stack.apiAs(h.operator, 'PUT', `/meta/flow/${name}?${IN_PKG}`, flow(name, 'Operator flow')));
+      expect((await h.stack.apiAs(h.tokA, 'POST', '/automation', flow(`em_${p}_aflow`, 'Flow by A'))).status).toBe(404);
+      await refused(await h.stack.apiAs(h.tokA, 'PUT', `/automation/em_${p}_aflow`, flow(`em_${p}_aflow`, 'Flow by A')), 'PERMISSION_DENIED');
       await refused(await h.stack.apiAs(h.tokA, 'PUT', `/automation/${name}`, flow(name, 'Edited by A')), 'PERMISSION_DENIED');
       await refused(await h.stack.apiAs(h.tokA, 'POST', `/automation/${name}/clone`, { name: `em_${p}_aclone`, label: 'Clone by A' }), 'PERMISSION_DENIED');
       await refused(await h.stack.apiAs(h.tokA, 'DELETE', `/automation/${name}`), 'PERMISSION_DENIED');
@@ -307,13 +325,13 @@ for (const posture of ['isolated', 'group'] as const) {
     }, 60_000);
 
     it('CONTROL: the platform operator writes at every one of these doors', async () => {
-      await ok(await h.stack.apiAs(h.operator, 'PUT', `/meta/object/em_${p}_opobj`, object(`em_${p}_opobj`, 'Operator object')));
-      await ok(await h.stack.apiAs(h.operator, 'PUT', `/meta/flow/em_${p}_opmetaflow`, flow(`em_${p}_opmetaflow`, 'Operator flow')));
+      await ok(await h.stack.apiAs(h.operator, 'PUT', `/meta/object/catalog_em_${p}_opobj?${IN_PKG}`, object(`catalog_em_${p}_opobj`, 'Operator object')));
+      await ok(await h.stack.apiAs(h.operator, 'PUT', `/meta/flow/em_${p}_opmetaflow?${IN_PKG}`, flow(`em_${p}_opmetaflow`, 'Operator flow')));
       const name = `crm_lead.em_${p}_opctl`;
-      await ok(await h.stack.apiAs(h.operator, 'PUT', `/meta/view/${name}`, view(name, 'v1')));
-      await ok(await h.stack.apiAs(h.operator, 'PUT', `/meta/view/${name}`, view(name, 'v2')));
+      await ok(await h.stack.apiAs(h.operator, 'PUT', `/meta/view/${name}?${IN_PKG}`, view(name, 'v1')));
+      await ok(await h.stack.apiAs(h.operator, 'PUT', `/meta/view/${name}?${IN_PKG}`, view(name, 'v2')));
       await ok(await h.stack.apiAs(h.operator, 'POST', `/meta/view/${name}/rollback`, { toVersion: 1 }));
-      await ok(await h.stack.apiAs(h.operator, 'PUT', `/meta/view/${name}?mode=draft`, view(name, 'draft')));
+      await ok(await h.stack.apiAs(h.operator, 'PUT', `/meta/view/${name}?${IN_PKG}&mode=draft`, view(name, 'draft')));
       await ok(await h.stack.apiAs(h.operator, 'POST', `/meta/view/${name}/publish`, {}));
       expect(await readAsB(h, 'view', name)).toEqual({ status: 200, label: 'draft' });
       await ok(await h.stack.apiAs(h.operator, 'DELETE', `/meta/view/${name}`));
@@ -340,7 +358,10 @@ for (const posture of ['isolated', 'group'] as const) {
       expect(await readAsB(h, 'object', `em_${p}_opilobj`)).toEqual({ status: 200, label: 'v2' });
       await ok(await h.stack.apiAs(h.operator, 'DELETE', `${INSTALL_LOCAL}/${il}`));
 
-      await ok(await h.stack.apiAs(h.operator, 'POST', '/automation', flow(`em_${p}_opautoflow`, 'Operator automation')));
+      // [#38174] The create door is retired: created through `/meta` into a
+      // package, then updated and deregistered through `/automation`.
+      await ok(await h.stack.apiAs(h.operator, 'PUT', `/meta/flow/em_${p}_opautoflow?${IN_PKG}`, flow(`em_${p}_opautoflow`, 'Operator automation')));
+      await ok(await h.stack.apiAs(h.operator, 'PUT', `/automation/em_${p}_opautoflow`, flow(`em_${p}_opautoflow`, 'Operator automation v2')));
       await ok(await h.stack.apiAs(h.operator, 'DELETE', `/automation/em_${p}_opautoflow`));
       await ok(await h.stack.apiAs(h.operator, 'POST', '/meta/_migrate-stored', {}));
     }, 60_000);
@@ -362,9 +383,9 @@ describe('[ADR-0131 D12 items 7–8 · D11] single (CONTROL): the refusal is ine
     const a = await resolveUserAuthzGrants(h.ql as never, h.userA, { tenantId: await sessionOrgOf(h) });
     expect(a.systemPermissions).toContain('manage_metadata');
     expect(a.posture).not.toBe('PLATFORM_ADMIN');
-    await ok(await h.stack.apiAs(h.tokA, 'PUT', '/meta/object/em_sin_obj', object('em_sin_obj', 'Object by A')));
-    await ok(await h.stack.apiAs(h.tokA, 'PUT', '/meta/view/crm_lead.em_sin_view', view('crm_lead.em_sin_view', 'View by A')));
-    await ok(await h.stack.apiAs(h.tokA, 'PUT', '/meta/flow/em_sin_flow', flow('em_sin_flow', 'Flow by A')));
+    await ok(await h.stack.apiAs(h.tokA, 'PUT', `/meta/object/catalog_em_sin_obj?${IN_PKG}`, object('catalog_em_sin_obj', 'Object by A')));
+    await ok(await h.stack.apiAs(h.tokA, 'PUT', `/meta/view/crm_lead.em_sin_view?${IN_PKG}`, view('crm_lead.em_sin_view', 'View by A')));
+    await ok(await h.stack.apiAs(h.tokA, 'PUT', `/meta/flow/em_sin_flow?${IN_PKG}`, flow('em_sin_flow', 'Flow by A')));
     expect(await readAsB(h, 'view', 'crm_lead.em_sin_view')).toEqual({ status: 200, label: 'View by A' });
     // As in the walled /packages case: the package declares the CRM package, and
     // the publish line reads the receipt.
@@ -379,7 +400,10 @@ describe('[ADR-0131 D12 items 7–8 · D11] single (CONTROL): the refusal is ine
     await ok(await h.stack.apiAs(h.tokA, 'DELETE', '/packages/com.em.sin.a'));
     await ok(await h.stack.apiAs(h.tokA, 'POST', INSTALL_LOCAL, packageBody('com.em.sin.il', '1.0.0', [object('em_sin_ilobj', 'v1')])));
     await ok(await h.stack.apiAs(h.tokA, 'DELETE', `${INSTALL_LOCAL}/com.em.sin.il`));
-    await ok(await h.stack.apiAs(h.tokA, 'POST', '/automation', flow('em_sin_autoflow', 'Automation by A')));
+    // [#38174] The create door is retired: created through `/meta` into a
+    // package, then updated through `/automation`.
+    await ok(await h.stack.apiAs(h.tokA, 'PUT', `/meta/flow/em_sin_autoflow?${IN_PKG}`, flow('em_sin_autoflow', 'Automation by A')));
+    await ok(await h.stack.apiAs(h.tokA, 'PUT', '/automation/em_sin_autoflow', flow('em_sin_autoflow', 'Automation by A, v2')));
     await ok(await h.stack.apiAs(h.tokA, 'POST', '/meta/_migrate-stored', {}));
   }, 60_000);
 });

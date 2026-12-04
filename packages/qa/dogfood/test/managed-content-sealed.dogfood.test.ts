@@ -25,8 +25,9 @@
 //  - a regime-O customization: a packaged VIEW is customized in its base's
 //    `.custom` pair and the customization removed (#28576: the package-less
 //    write onto it is closed);
-//  - a NEW flow, through `PUT /meta/flow/:name` and through `POST /automation`
-//    (the card's positive control: creating a new flow in Studio works);
+//  - a NEW flow, through `PUT /meta/flow/:name?package=` into the `.custom`
+//    pair (the card's positive control: creating a new flow in Studio works;
+//    the `POST /automation` create door is retired, #38174);
 //  - the switch: `POST /automation/:name/toggle` turns the managed flow off and
 //    on (this `single`-posture boot is inert to the operator wall, whose
 //    walled-posture pins are `runtime/src/domains/activation-gate*.test.ts`);
@@ -211,7 +212,7 @@ describe('[ADR-0131 D6] managed content is sealed — the hatch opens nothing a 
         expect(del.text).toContain('reset to artifact default');
     });
 
-    it('control (the card\'s positive control): a NEW flow is created through /meta and through /automation', async () => {
+    it('control (the card\'s positive control): a NEW flow is created through /meta, in a writable package', async () => {
         const body = (name: string) => ({
             name,
             label: 'Seal control',
@@ -219,10 +220,15 @@ describe('[ADR-0131 D6] managed content is sealed — the hatch opens nothing a 
             nodes: [{ id: 'start', type: 'start', label: 'Start' }, { id: 'end', type: 'end', label: 'End' }],
             edges: [{ id: 'e1', source: 'start', target: 'end' }],
         });
-        const meta = await call('PUT', '/meta/flow/seal_control_meta', body('seal_control_meta'));
+        // [#38174] A new item is created in a writable package (ADR-0070 D1):
+        // the CRM's `.custom` pair. The `POST /automation` create door is
+        // retired, so the control there is that it is no longer served.
+        const pair = await call('POST', '/packages/com.example.crm/ensure-customization');
+        expect([200, 201], pair.text).toContain(pair.status);
+        const meta = await call('PUT', '/meta/flow/seal_control_meta?package=com.example.crm.custom', body('seal_control_meta'));
         expect(meta.status, meta.text).toBe(200);
         const automation = await call('POST', '/automation', body('seal_control_automation'));
-        expect(automation.status, automation.text).toBe(200);
+        expect(automation.status, automation.text).toBe(404);
         expect((await served('flow', 'seal_control_meta')).name).toBe('seal_control_meta');
     });
 

@@ -7,6 +7,8 @@ import { describe, expect, it, vi } from 'vitest';
 // `@objectstack/objectql`: objectql DEPENDS ON this package.
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, assertEngineFindOnePredicate } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from './protocol.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/lint';
 
 /**
  * [#26921, #26708, ADR-0070 D1] The named-base rule reaches the two doors
@@ -272,6 +274,12 @@ describe('[#26921] controls — doors over rows the rule does not judge are unch
     it('a save naming no package for an item with no binding still saves package-less, draft and active', async () => {
         const { engine, rows } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
+        // [#38174] a package-less create is refused (ADR-0070 D1): the loose
+        // row is seeded directly, and the package-less saves run in place.
+        await engine.insert('sys_metadata', {
+            type: 'dashboard', name: 'plain', organization_id: null, package_id: null, state: 'active',
+            metadata: JSON.stringify(BODIES.dashboard('plain', 'Seed')), checksum: 'sha256:seed', version: 1,
+        });
         expect(await save(protocol, { type: 'dashboard', name: 'plain', item: BODIES.dashboard('plain', 'Live') })).toBe('saved');
         expect(await save(protocol, { type: 'dashboard', name: 'plain', item: BODIES.dashboard('plain', 'Draft'), mode: 'draft' })).toBe('saved');
         expect(rowsFor(rows, 'dashboard', 'plain')).toEqual([
@@ -294,7 +302,12 @@ describe('[#26921] controls — doors over rows the rule does not judge are unch
     it('the per-item publish of a package-less draft still promotes it', async () => {
         const { engine, rows } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
-        expect(await save(protocol, { type: 'dashboard', name: 'plain', item: BODIES.dashboard('plain', 'Draft'), mode: 'draft' })).toBe('saved');
+        // [#38174] a package-less create is refused (ADR-0070 D1): the loose
+        // draft is seeded directly, and the publish promotes it.
+        await engine.insert('sys_metadata', {
+            type: 'dashboard', name: 'plain', organization_id: null, package_id: null, state: 'draft',
+            metadata: JSON.stringify(BODIES.dashboard('plain', 'Draft')), checksum: 'sha256:seed', version: 1,
+        });
         expect(await publish(protocol, { type: 'dashboard', name: 'plain' })).toBe('published');
         expect(rowsFor(rows, 'dashboard', 'plain')).toEqual([{ state: 'active', package_id: null, label: 'Draft' }]);
     });

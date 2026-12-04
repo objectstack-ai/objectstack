@@ -174,6 +174,8 @@ function makeStubEngine() {
             registerObject: () => {},
             // The connector door reads the registry for a shipped item of the name.
             getItem: () => undefined,
+            // [#38174] The one installed (writable) package the first saves name.
+            getPackage: (id: string) => (id === PKG ? { manifest: { id } } : undefined),
         },
     };
     return { engine, rows, historyRows };
@@ -184,6 +186,13 @@ const whereValueMatches = (actual: unknown, want: unknown): boolean =>
     want !== null && typeof want === 'object' && Array.isArray((want as { $in?: unknown }).$in)
         ? (want as { $in: unknown[] }).$in.includes(actual)
         : actual === want;
+
+/**
+ * [#38174] A package-less create is refused (ADR-0070 D1): the connector's
+ * FIRST save names this package; the later saves, publish and rollbacks naming
+ * none address the one row it holds.
+ */
+const PKG = 'test_pkg';
 
 const LEGACY_AUTH_VALUE = 'TEST_PLACEHOLDER_LEGACY_AUTH_VALUE';
 const DECLARED_AUTH = { type: 'bearer', credentialRef: 'VENDOR_API_TOKEN' };
@@ -210,7 +219,7 @@ describe('rollbackMetaItem and publishMetaItem write a connector live row withou
     it('rollbackMetaItem to a version that holds an undeclared `auth` key', async () => {
         const { engine, rows, historyRows } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
-        await protocol.saveMetaItem({ type: 'connector', name: 'vendor_api', item: connector('v1') });
+        await protocol.saveMetaItem({ type: 'connector', name: 'vendor_api', item: connector('v1'), packageId: PKG });
         await protocol.saveMetaItem({ type: 'connector', name: 'vendor_api', item: connector('v2') });
         const v1 = historyRows.find((h) => h.type === 'connector' && h.version === 1)!;
         v1.metadata = withLegacyKey(v1.metadata!);
@@ -226,7 +235,7 @@ describe('rollbackMetaItem and publishMetaItem write a connector live row withou
     it('publishMetaItem of a stored draft that holds an undeclared `auth` key', async () => {
         const { engine, rows } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
-        await protocol.saveMetaItem({ type: 'connector', name: 'vendor_api', item: connector('v1') });
+        await protocol.saveMetaItem({ type: 'connector', name: 'vendor_api', item: connector('v1'), packageId: PKG });
         await protocol.saveMetaItem({ type: 'connector', name: 'vendor_api', item: connector('v2-draft'), mode: 'draft' } as any);
         const draft = liveConnectorRow(rows, 'draft')!;
         draft.metadata = withLegacyKey(draft.metadata);
@@ -243,7 +252,7 @@ describe('rollbackMetaItem and publishMetaItem write a connector live row withou
     it('CONTROL: rollbackMetaItem to a version with nothing undeclared restores it as written', async () => {
         const { engine, rows } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
-        await protocol.saveMetaItem({ type: 'connector', name: 'vendor_api', item: connector('v1') });
+        await protocol.saveMetaItem({ type: 'connector', name: 'vendor_api', item: connector('v1'), packageId: PKG });
         const v1Stored = liveConnectorRow(rows)!.metadata;
         await protocol.saveMetaItem({ type: 'connector', name: 'vendor_api', item: connector('v2') });
 

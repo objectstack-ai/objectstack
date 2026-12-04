@@ -178,50 +178,43 @@ describe('#5519 — the mounted /actions and /automation routes deny anonymous c
         expect(getFlowRuntimeStates).not.toHaveBeenCalled();
     }, 60_000);
 
-    // ── #19543 door ④: the flow list is RETIRED, and on the wire that means ──
-    // `GET` is not mounted at the path at all. Flows are metadata (ADR-0106);
-    // the list is `GET /api/v1/meta/flow`. `POST` (createFlow) still lives at
-    // the same path, so the host answers its standard METHOD MISMATCH — `405`
-    // with an accurate `Allow` — exactly as it does for any path where only
-    // another verb was ever registered. No retirement-specific text, code or
+    // ── #19543 door ④ + #38174: the flow list AND the create door are RETIRED,
+    // and on the wire that means NOTHING is mounted at `/api/v1/automation`
+    // itself. Flows are metadata (ADR-0106): the list is `GET /api/v1/meta/flow`
+    // and a new flow is created by `PUT /api/v1/meta/flow/:name?package=`. The
+    // host answers its standard UNMATCHED answer — the same one any path no
+    // route was ever registered at gets. No retirement-specific text, code or
     // hint reaches the wire.
 
-    it('[#19543] GET /api/v1/automation answers the host\'s standard 405 + Allow: POST — anonymous AND with a session', async () => {
+    async function unmatched(res: Response, path: string): Promise<string> {
+        return (await res.text()).split(path).join('PATH');
+    }
+
+    it('[#19543, #38174] GET and POST /api/v1/automation answer the host\'s standard unmatched 404 — anonymous AND with a session', async () => {
         listFlows.mockClear();
-        // The control: a path of this domain where GET was NEVER registered
-        // and POST is (`/:name/runs/:runId/resume`). Same host, same answer
-        // shape. [ADR-0150 D5, child G1] Not a two-segment path: those now
-        // reach the domain under every verb (`/automation/:ns/:name`), which
-        // decides them, so the host's own 405 no longer answers there.
-        const control = await fetch(`${baseUrl}/api/v1/automation/crm_escalation_flow/runs/r1/resume`);
-        const controlBody: any = await control.json();
-        expect(control.status).toBe(405);
+        // The control: a path no route was ever registered at.
+        const controlPath = '/api/v1/never_a_route_38174';
+        const control = await fetch(`${baseUrl}${controlPath}`);
+        expect(control.status).toBe(404);
+        const controlBody = await unmatched(control, controlPath);
 
         for (const headers of [{}, { [SESSION_HEADER]: '1' }]) {
             const res = await fetch(`${baseUrl}/api/v1/automation`, { headers });
-            expect(res.status).toBe(405);
-            expect(res.headers.get('allow')).toBe('POST');
-            const body: any = await res.json();
-            expect(body.success).toBe(false);
-            expect(body.error.code).toBe('METHOD_NOT_ALLOWED');
-            expect(body.error.details).toEqual({ method: 'GET', path: '/api/v1/automation', allowed: ['POST'] });
-            // Byte-identical to the never-a-GET control once the echoed path is
-            // factored out — the retired route left nothing of its own behind.
-            const echoless = (b: unknown, path: string) => JSON.stringify(b).split(path).join('PATH');
-            expect(echoless(body, '/api/v1/automation'))
-                .toBe(echoless(controlBody, '/api/v1/automation/crm_escalation_flow/runs/r1/resume'));
+            expect(res.status).toBe(404);
+            // Byte-identical to the never-a-route control once the echoed path
+            // is factored out — the retired routes left nothing of their own behind.
+            expect(await unmatched(res, '/api/v1/automation')).toBe(controlBody);
         }
         // Answered by the host before any dispatch: the engine's name
         // enumeration is unreachable over HTTP.
         expect(listFlows).not.toHaveBeenCalled();
     }, 60_000);
 
-    it('[#19543] POST /api/v1/automation (createFlow) is still MOUNTED at the same path — the retirement is one verb', async () => {
-        // Anonymous, so the domain floor answers 401 — an answer only a mounted
-        // route can give. A 404 or 405 here would mean the retirement took the
-        // create door with it.
-        const res = await post('/automation', { name: 'injected_flow' });
-        expect(res.status).toBe(401);
+    it('[#38174] POST /api/v1/automation (the retired create door) is NOT mounted — the host\'s unmatched 404, anonymous AND with a session', async () => {
+        // Anonymous, a mounted route would answer the domain floor's 401; with
+        // a session it would reach the domain. Both get the unmatched 404.
+        expect((await post('/automation', { name: 'injected_flow' })).status).toBe(404);
+        expect((await post('/automation', { name: 'injected_flow' }, true)).status).toBe(404);
     }, 60_000);
 
     it('anonymous DELETE /api/v1/automation/:name → 401 — the destructive one', async () => {
