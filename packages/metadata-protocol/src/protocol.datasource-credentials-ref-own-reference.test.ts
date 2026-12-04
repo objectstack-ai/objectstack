@@ -339,6 +339,18 @@ describe('[ADR-0070 D1, ruling record 7408558495 (A2)] the admin door\'s minted 
             }));
         });
 
+        it('the reference written into the body, not stated by the caller, passes nothing', async () => {
+            const s = session();
+            const before = snapshot(s.rows);
+            const caught: any = await s.protocol.saveMetaItem({
+                type: 'datasource', name: 'fresh', packageId: TEST_PKG,
+                item: { ...datasourceBody('fresh', 'Fresh', UNHELD_REF), mintedCredentialsRef: UNHELD_REF },
+            }).then(() => undefined, (err: unknown) => err);
+            expect(caught, 'the save was accepted').toBeDefined();
+            expect([caught.code, caught.status], String(caught.message)).toEqual(['INVALID_METADATA', 422]);
+            expect(snapshot(s.rows)).toBe(before);
+        });
+
         it('(A2) a reference only a draft row holds is held', async () => {
             const s = session();
             const draftRef = 'sys_secret:held_by_a_draft_39398';
