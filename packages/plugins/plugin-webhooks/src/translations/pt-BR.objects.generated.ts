@@ -47,7 +47,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       url: {
         label: "URL de destino",
-        help: "Endpoint externo que recebe o POST"
+        help: "Endereço do sistema externo que recebe cada entrega."
       },
       method: {
         label: "Método HTTP",

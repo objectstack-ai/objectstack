@@ -47,7 +47,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       url: {
         label: "目標 URL",
-        help: "接收 POST 請求的外部端點"
+        help: "接收每次投遞的外部系統位址。"
       },
       method: {
         label: "HTTP 方法",

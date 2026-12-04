@@ -47,7 +47,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       url: {
         label: "目标 URL",
-        help: "接收 POST 请求的外部端点"
+        help: "接收每次投递的外部系统地址。"
       },
       method: {
         label: "HTTP 方法",

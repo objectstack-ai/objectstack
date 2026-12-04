@@ -47,7 +47,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       url: {
         label: "대상 URL",
-        help: "POST를 받는 외부 엔드포인트"
+        help: "각 전송을 받는 외부 시스템의 주소입니다."
       },
       method: {
         label: "HTTP 메서드",

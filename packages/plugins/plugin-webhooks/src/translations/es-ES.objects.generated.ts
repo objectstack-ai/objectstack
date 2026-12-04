@@ -47,7 +47,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       url: {
         label: "URL de destino",
-        help: "Endpoint externo que recibe el POST."
+        help: "Dirección del sistema externo que recibe cada entrega."
       },
       method: {
         label: "Método HTTP",

@@ -47,7 +47,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       url: {
         label: "Ziel-URL",
-        help: "Externer Endpunkt, der den POST empfängt"
+        help: "Adresse des externen Systems, das jede Zustellung empfängt."
       },
       method: {
         label: "HTTP-Methode",

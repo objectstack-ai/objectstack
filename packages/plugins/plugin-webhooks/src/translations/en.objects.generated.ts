@@ -47,7 +47,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       url: {
         label: "Target URL",
-        help: "External endpoint that receives the POST"
+        help: "The address of the outside system that receives each delivery."
       },
       method: {
         label: "HTTP Method",

@@ -47,7 +47,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       url: {
         label: "عنوان URL الهدف",
-        help: "نقطة النهاية الخارجية التي تستقبل طلب POST"
+        help: "عنوان النظام الخارجي الذي يستقبل كل تسليم."
       },
       method: {
         label: "أسلوب HTTP",

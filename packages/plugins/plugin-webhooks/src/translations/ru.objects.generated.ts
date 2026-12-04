@@ -47,7 +47,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       url: {
         label: "Целевой URL",
-        help: "Внешняя конечная точка, принимающая POST"
+        help: "Адрес внешней системы, которая получает каждую доставку."
       },
       method: {
         label: "Метод HTTP",

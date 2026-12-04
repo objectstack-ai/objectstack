@@ -47,7 +47,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       url: {
         label: "ターゲット URL",
-        help: "POST を受信する外部エンドポイント"
+        help: "各配信を受け取る外部システムのアドレス。"
       },
       method: {
         label: "HTTP メソッド",

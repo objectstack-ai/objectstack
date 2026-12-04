@@ -47,7 +47,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       url: {
         label: "URL cible",
-        help: "Point de terminaison externe qui reçoit le POST"
+        help: "Adresse du système externe qui reçoit chaque livraison."
       },
       method: {
         label: "Méthode HTTP",
