@@ -181,6 +181,15 @@ describe('a flow condition refuses a date ordered against a number, one pin per 
       .toMatchObject([{ code: 'type-mismatch-run-fails', params: { reference: 'title' } }]);
   });
 
+  it('a span computed from the field\'s text keeps the date-text verdict: the run faults on the arithmetic first', () => {
+    const hint: ExprSchemaHint = {
+      fields: [...(FLOW.fields ?? []), 'borrow_date'],
+      fieldTypes: { ...FLOW.fieldTypes, borrow_date: 'date' },
+    };
+    expect(evaluates('due_date - borrow_date > 3', { ...SERVED_ROW, borrow_date: '2026-11-01' })).toBe(false);
+    expect(refused('due_date - borrow_date > 3', hint).map((e) => e.code)).toEqual(['date-text-arithmetic-run-may-fail']);
+  });
+
   it.each([
     ['against today()', 'due_date > today()'],
     ['the prescribed span', 'daysBetween(due_date, today()) > 5'],

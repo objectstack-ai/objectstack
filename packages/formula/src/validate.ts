@@ -557,8 +557,9 @@ const DATE_FAIL_CLOSED_CLAUSE =
  *    number (`due_date > 5`), in every spelling the condition reads the field
  *    by. It faults on every row, so it is graded as `date-arith` is, under
  *    the `date-number-ordering-run-fails` / `-run-may-fail` codes; a text or
- *    boolean mismatch graded a warning does not mask it. Record-scoped sites
- *    do not ask for it.
+ *    boolean mismatch graded a warning does not mask it, and a date-text
+ *    verdict in the same source answers first (the run faults on that text
+ *    arithmetic before any ordering). Record-scoped sites do not ask for it.
  *  - `date-text-ordering` (#38959 item 4): the one `type-mismatch` the run
  *    does not fault on — a date field ordered against a text counterpart no
  *    declared text names (#32595). Graded as the `type-mismatch` verdict at
@@ -707,6 +708,11 @@ function typeSoundnessIssue(
     // Duration against a number, so the condition faults on every row and
     // fails the run. Graded as `date-arith` is — an error at every flow
     // condition, under the outcome arm its read takes — with its own sentence.
+    // The date-text family is asked first: where the date side is computed
+    // from the field's text (`due_date - borrow_date > 3`), the run faults on
+    // that arithmetic before any ordering, and that verdict keeps its code.
+    const dateText = dateTextVerdict(celFieldTypes);
+    if (dateText && dateText.severity === 'error') return dateText;
     const arm = dateArm(scope, faultOutcome, mismatch.root !== undefined ? false : bareNamesUnproven) === 'run-fails'
       ? 'run-fails'
       : 'run-may-fail';
