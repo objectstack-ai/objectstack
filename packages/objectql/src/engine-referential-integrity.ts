@@ -395,7 +395,9 @@ export async function assertReferencesResolve(
  *  1. `name` is `organization_id` and the object's column is the platform's
  *     (`TENANT_SCOPE_FIELD_DEF`, injected), never an author's own declaration:
  *     an authored `organization_id` keeps whatever its declaration says, and
- *     an authored lookup without `readonly` is checked already.
+ *     an authored lookup without `readonly` is checked already. And a column
+ *     with storage behind it: a federated object's injected column has none
+ *     (`injected-unprovisioned`), so nothing a write names there is stored.
  *  2. The write is not a system write. A system write is exempt from this
  *     check, and a flow run's elevated write, the one system write the check
  *     judges, runs none of the readonly strips: its readonly values stay the
@@ -431,7 +433,7 @@ function suppliedTenantColumnKeptOnCreate(
 ): boolean {
   if (name !== SystemFieldName.ORGANIZATION_ID) return false;
   if (context?.isSystem) return false;
-  if (resolveInjectedColumnProvenance(schema, name) === 'author') return false;
+  if (resolveInjectedColumnProvenance(schema, name) !== 'injected-provisioned') return false;
   const subject = staticReadonlyInsertSubject(schema);
   if (subject && Object.prototype.hasOwnProperty.call(subject.fields, name)) return false;
   if (!supplied || !Object.prototype.hasOwnProperty.call(data, name)) return false;
