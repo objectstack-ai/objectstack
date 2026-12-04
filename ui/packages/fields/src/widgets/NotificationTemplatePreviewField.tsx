@@ -154,7 +154,7 @@ async function askDoor(doFetch: ApiFetch, id: string, payload: Record<string, un
   } catch (err) {
     return { kind: 'refused', message: err instanceof Error ? err.message : String(err) };
   }
-  let body: { success?: unknown; data?: unknown; error?: { code?: unknown; message?: unknown } } | null = null;
+  let body: { success?: unknown; data?: unknown; error?: { code?: unknown; message?: unknown } } | null;
   try {
     body = await res.json();
   } catch {
