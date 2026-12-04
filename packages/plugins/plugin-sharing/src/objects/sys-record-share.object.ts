@@ -76,7 +76,7 @@ export const SysRecordShare = ObjectSchema.create({
       name: 'all_shares',
       label: 'All',
       data: { provider: 'object', object: 'sys_record_share' },
-      columns: ['record_id', 'recipient_type', 'recipient_id', 'access_level', 'source', 'created_at'],
+      columns: ['record_id', 'object_name', 'recipient_type', 'recipient_id', 'access_level', 'source', 'created_at'],
       sort: [{ field: 'created_at', order: 'desc' }],
       pagination: { pageSize: 100 },
     },
@@ -110,7 +110,7 @@ export const SysRecordShare = ObjectSchema.create({
       name: 'by_object',
       label: 'By Object',
       data: { provider: 'object', object: 'sys_record_share' },
-      columns: ['record_id', 'recipient_id', 'access_level', 'source', 'created_at'],
+      columns: ['object_name', 'record_id', 'recipient_id', 'access_level', 'source', 'created_at'],
       // [#24611] Ordered by the shared record's object, not grouped on it: a
       // group header draws `object_name` as its stored API name, and no column
       // holds the object's label. The sort keeps one object's grants together,
@@ -154,6 +154,7 @@ export const SysRecordShare = ObjectSchema.create({
       required: true,
       maxLength: 100,
       description: 'Short object name of the shared record',
+      widget: 'object-ref',
       group: 'Target',
     }),
 
