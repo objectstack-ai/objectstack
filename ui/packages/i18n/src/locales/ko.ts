@@ -3677,6 +3677,7 @@ const ko = {
       saved: '저장됨',
       failed: '저장되지 않음: {{reason}}',
       notSent: '전송되지 않음: 다음 저장까지 대기 중입니다.',
+      changedElsewhere: '연 이후 다른 사람이 변경했으므로 그 변경을 덮어써 저장하지 않았습니다. 변경 내용은 계속 대기 중입니다.',
       waited: '전송되지 않음: 참조하는 {{name}}이(가) 저장되지 않았습니다.',
       dismiss: '닫기',
       pins: '헤더 버튼: {{name}}',
@@ -4558,6 +4559,12 @@ const ko = {
       derivedPlatformAdmin: '구성된 플랫폼 관리자',
       derivedAiAccess: 'AI 액세스 켜짐',
     },
+  },
+  // The mark beside a share recipient whose permission sets grant no read on the
+  // shared object (objectstack#39419). `{{object}}` is the object's label.
+  shareRecipientAccess: {
+    cannotOpen: '{{object}}을(를) 열 수 없음',
+    remedy: '이 사용자는 {{object}} 레코드를 열 수 없습니다. 어떤 권한 세트도 {{object}} 읽기를 허용하지 않으므로 레코드를 공유해도 효과가 없습니다. {{object}} 읽기를 허용하는 권한 세트를 할당하세요.',
   },
   cloudWorkspaceTimezoneNotice: {
     seeded: "환경 시간대는 생성 시 브라우저에 맞춰 {{zone}}(으)로 설정되었습니다. 설정 → 현지화에서 변경할 수 있습니다.",

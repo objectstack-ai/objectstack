@@ -519,6 +519,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       user_agent: {
         label: "ユーザーエージェント"
       },
+      device: {
+        label: "デバイス",
+        help: "このセッションでサインインしたブラウザーとシステム。読み取り時にユーザーエージェントから判別します。どちらかを判別できない場合は元のユーザーエージェントを表示します。"
+      },
       impersonated_by: {
         label: "代理ログイン開始者",
         help: "この代理ログインセッションを開始した管理者のユーザー ID（該当する場合）。"

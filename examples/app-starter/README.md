@@ -19,11 +19,28 @@ notes in one menu.
 - `src/data/` — five sample companies, six sample contacts, and four help
   articles (setting up a laptop, a Wi-Fi and printing FAQ, a meeting rooms
   reference, and a draft on sharing files).
+- `src/knowledge/` — `biz_articles`, a knowledge source over the published
+  help articles: each `##` section of an article is one passage. See
+  [Searching the help articles](#searching-the-help-articles).
 - `src/translations/` — English and Simplified Chinese.
 
 The API names carry the `biz_` namespace, so a tenant can install this
 starter beside a CRM package without a name clash. Uninstalling the package
 removes companies, contacts and articles; tasks and notes stay.
+
+## Searching the help articles
+
+The knowledge source is served only where knowledge retrieval is enabled. On a
+deployment with no embedder (a fresh self-hosted server, `dev`, `test`) it is
+held: nothing is indexed or sent anywhere, AI clients are offered no
+`search_knowledge` tool, and the boot says so in one `info` line.
+
+To enable search on a self-hosted deployment, save an embedder provider (and
+its API key) in Settings, under **AI → Embedder**, then restart the server. At
+the next start the published articles are indexed and `search_knowledge`
+answers from them. **The body of every published article is then sent to that
+provider** to be embedded (it opens with the title), and again each time an
+article changes; drafts and the other fields are not.
 
 ## How to run
 

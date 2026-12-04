@@ -28,6 +28,7 @@
  */
 
 import type { useObjectTranslation } from '@object-ui/i18n';
+import type { DraftPin } from '../views/metadata-admin/draftVersionGuard.js';
 import { designModeItemKey } from './designMode.js';
 import type { ObjectPins } from './designModeHeaderPinsModel.js';
 import type { RecordTabsChange } from '../views/RecordTabsConfig.js';
@@ -86,6 +87,14 @@ export interface ObjectChange {
   readonly tabs?: ObjectTabsPart;
   readonly fieldGroups?: ObjectFieldGroupsPart;
   readonly highlights?: ObjectHighlightsPart;
+  /**
+   * objectstack#39372 — the read of the object's published row where its
+   * write publishes (its own package, or its extension in the pair), started
+   * when the change was first staged and kept by every later part: the pin
+   * the write's publish is sent with, so a publish another admin landed since
+   * is refused. Absent, or answering `null`, the publish is not pinned.
+   */
+  readonly publishedRead?: Promise<DraftPin | null>;
 }
 
 /** The parts of an {@link ObjectChange}, in the order a save composes them. */

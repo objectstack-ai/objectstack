@@ -23,7 +23,8 @@ import type { useMetadataClient } from './metadata-admin/useMetadata.js';
 import { persistRuntimeMetadata, createRuntimeMetadata, isRuntimeCreateNotSaved, saveAndPublishRuntimeMetadata, viewEnvelope } from './runtime-metadata-persistence.js';
 import type { PackageAskRequest } from './metadata-admin/PackageCreateAsk.js';
 import type { RuntimeCreateApp, SaveAndPublishOutcome } from './runtime-metadata-persistence.js';
-import type { DraftVersionGuard } from './metadata-admin/draftVersionGuard.js';
+import type { DraftPin, DraftVersionGuard } from './metadata-admin/draftVersionGuard.js';
+import { designModeChangedElsewhere } from '../layout/designMode.js';
 import { draftBarPackageOf } from '../preview/DraftPreviewBar.js';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import { buildAddViewSpec, setDefaultViewPatches, buildViewConfigSaveBody } from './objectViewTabs.js';
@@ -289,9 +290,12 @@ export function useObjectViewViewCrud({
      * draft is never published on its saver's behalf), and a refusal is said
      * with the door's own message (`viewSaveRefusalText`). Once published,
      * the list shows the saved body at once and keeps it until the saved views
-     * have been read again ({@link handleDraftBarChange}).
+     * have been read again ({@link handleDraftBarChange}). objectstack#39372 —
+     * the publish is pinned to `publishPin`, the published row read when the
+     * view was first staged: when another admin published it since, nothing
+     * is written over theirs and it throws that reason.
      */
-    const handleViewCommit = useCallback(async (view: Record<string, any>): Promise<void> => {
+    const handleViewCommit = useCallback(async (view: Record<string, any>, publishPin: DraftPin | null = null): Promise<void> => {
         const vid = view.id;
         if (!metadataClient || !vid) throw new Error(t('form.saveError'));
         let outcome: SaveAndPublishOutcome;
@@ -300,6 +304,7 @@ export function useObjectViewViewCrud({
                 metadataClient,
                 dataSource,
                 objectName,
+                publishPin,
             });
         } catch (err) {
             throw Object.assign(new Error(viewSaveRefusalText(err, t)), { cause: err });
@@ -307,6 +312,7 @@ export function useObjectViewViewCrud({
         if (outcome === 'pending-draft') {
             throw new Error(t('console.objectView.designMode.viewPendingDraft'));
         }
+        if (outcome === 'published-moved') throw new Error(designModeChangedElsewhere(t));
         setViewDraft(view);
         handleDraftBarChange();
     }, [metadataClient, dataSource, objectName, t, setViewDraft, handleDraftBarChange]);

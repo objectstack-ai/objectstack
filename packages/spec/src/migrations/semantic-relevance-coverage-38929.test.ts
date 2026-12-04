@@ -112,6 +112,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'a read of an action beside the environment\'s own stored row of its name',
   },
+  '19:environment-row-beside-two-shippers-bare-read-served': {
+    class: 'deployment',
+    why: 'a read that names no package, beside the environment\'s own stored row of a name installed packages ship',
+  },
   '19:flow-variable-key-reserved-segment-refused': {
     class: 'deployment',
     why: 'its check is `os migrate meta --stored` over the flows a deployment stores, and a run\'s resume signal',
@@ -429,7 +433,11 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   {
     site: 'knowledgeSources[]',
     stack: { knowledgeSources: [{ name: 'k' }] },
-    entries: ['knowledge-service-held-without-embedder-or-store', 'knowledge-source-publish-refuses-missing-references-and-gated-objects'],
+    entries: [
+      'knowledge-service-held-without-embedder-or-store',
+      'knowledge-source-publish-refuses-missing-references-and-gated-objects',
+      'knowledge-source-where-field-unknown-refused',
+    ],
   },
   { site: 'agents[]', stack: { agents: [{ name: 'a' }] }, entries: ['agent-model-provider-retired'] },
   { site: 'skills[]', stack: { skills: [{ name: 's', label: 'S', tools: [] }] }, entries: ['app-skill-text-over-cap-refused'] },

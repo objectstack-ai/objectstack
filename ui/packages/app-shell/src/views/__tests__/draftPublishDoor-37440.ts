@@ -17,7 +17,10 @@
  *    draft is pending goes live — the window the card closes;
  *  - a draft discard (`reset` with `state: 'draft'`) pinned `If-Match` removes
  *    that draft only, and is refused `409` when the draft moved;
- *  - the draft read answers the envelope with its `version`, `null` when none.
+ *  - the draft read answers the envelope with its `version`, `null` when none;
+ *  - objectstack#39372: the layered read answers the live row with its
+ *    `overlayVersion` (`null` when no live row), and the plain read the live
+ *    body, so a caller can pin its publish to the row it read.
  *
  * `interleave` runs ANOTHER writer's draft write right before the next
  * publish reaches the door: the race the pins are for.
@@ -38,6 +41,8 @@ export interface DraftPublishDoor {
     publish: (type: string, name: string, options?: Options) => Promise<unknown>;
     reset: (type: string, name: string, options?: Options) => Promise<unknown>;
     getDraft: (type: string, name: string, options?: Options) => Promise<unknown>;
+    layered: (type: string, name: string, options?: Options) => Promise<unknown>;
+    get: (type: string, name: string, options?: Options) => Promise<unknown>;
   };
   /** The same doors, typed as the console's client for callers that take one. */
   metadataClient: Pick<MetadataClient, 'save' | 'publish' | 'reset' | 'getDraft'>;
@@ -129,6 +134,24 @@ export function draftPublishDoor(): DraftPublishDoor {
       calls.push(['getDraft', type, name, options]);
       const draft = drafts.get(key(type, name, options.packageId));
       return draft ? { type, name, item: draft.body, version: draft.version } : null;
+    },
+    async layered(type, name, options = {}) {
+      calls.push(['layered', type, name, options]);
+      const k = key(type, name, options.packageId);
+      const row = live.get(k);
+      const draft = drafts.get(k);
+      return {
+        code: null,
+        overlay: row?.body ?? null,
+        overlayScope: row ? 'env' : null,
+        effective: row?.body ?? null,
+        draft: draft?.body ?? null,
+        overlayVersion: row?.version ?? null,
+      };
+    },
+    async get(type, name, options = {}) {
+      calls.push(['get', type, name, options]);
+      return live.get(key(type, name, options.packageId))?.body ?? null;
     },
   };
   return {

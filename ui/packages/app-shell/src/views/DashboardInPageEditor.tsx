@@ -32,6 +32,10 @@
  * the base listing no version to declare the override at), and over a draft
  * already pending there (a Studio edit not yet published): that draft is its
  * saver's, and is never published on their behalf. The commit judges again.
+ * Its publish is pinned to the published row read when the dashboard was
+ * opened (objectstack#39372): when another admin published it since, the
+ * commit is refused, nothing is written over theirs, and the edit stays
+ * staged.
  * The dashboard's own gate is read for the package it is served from, which
  * a menu entry may name apart from the app's (objectstack#39459): a gate
  * that answers no refuses it at selection too, with the reason.
@@ -54,8 +58,11 @@ import {
   type DashboardEditTarget,
   type DashboardSaveTargetDoors,
 } from './runtime-metadata-persistence.js';
+import { inPlacePinFor, publishedPinAt } from './inPlacePublishPin.js';
+import type { DraftPin } from './metadata-admin/draftVersionGuard.js';
 import { useStudioEntryGateRead } from '../hooks/useStudioDesignGate.js';
 import {
+  designModeChangedElsewhere,
   designModeItemKey,
   useDesignMode,
   useDesignModeChange,
@@ -87,6 +94,11 @@ export type DashboardEditOpening =
       doc: Record<string, unknown>;
       /** The dashboard as its package ships it (the layered read's `code`), `null` when none ships. */
       shipped: Record<string, unknown> | null;
+      /**
+       * objectstack#39372 — the published row at the address the commit
+       * publishes to, as read here: the pin its publish is sent with.
+       */
+      publishPin: DraftPin | null;
     }
   | { kind: 'refused'; reason: DashboardEditRefusal; detail?: string };
 
@@ -152,6 +164,9 @@ export async function openDashboardForEdit(
       return { kind: 'refused', reason: 'pending-draft' };
     }
     let layers = at ? await client.layered('dashboard', name, at) : null;
+    // objectstack#39372 — the read at the address the commit publishes to is
+    // the published row the edit is composed over; a pair not listed yet holds none.
+    const publishPin = at ? publishedPinAt(layers) : ({ ifNoneMatch: '*' } as const);
     let doc = authoredDoc(layers);
     if (!doc && target.kind === 'customization') {
       layers = await client.layered('dashboard', name, { packageId: target.base });
@@ -164,7 +179,7 @@ export async function openDashboardForEdit(
     if (target.kind === 'customization' && dashboardSaveBody(doc, target) === null) {
       return { kind: 'refused', reason: 'no-version', detail: target.base };
     }
-    return { kind: 'ready', target, doc, shipped };
+    return { kind: 'ready', target, doc, shipped, publishPin };
   } catch (err) {
     return { kind: 'refused', reason: 'load-failed', detail: err instanceof Error ? err.message : String(err) };
   }
@@ -373,6 +388,11 @@ export interface StagedDashboard {
   readonly published: Record<string, unknown>;
   /** The dashboard as its package ships it, `null` when none ships. */
   readonly shipped: Record<string, unknown> | null;
+  /**
+   * objectstack#39372 — the published row the document was opened over, as
+   * the pin the commit's publish is sent with; absent or `null`, unpinned.
+   */
+  readonly publishPin?: DraftPin | null;
 }
 
 /**
@@ -388,6 +408,8 @@ export function dashboardChangeKey(name: string): string {
 export interface DashboardCommitTexts {
   readonly pendingDraft: string;
   readonly saveFailed: string;
+  /** objectstack#39372 — somebody else published the dashboard since it was opened. */
+  readonly changedElsewhere: string;
 }
 
 /**
@@ -395,7 +417,10 @@ export interface DashboardCommitTexts {
  * pair asked for (and made) when the target is one, then the body written
  * there and published in the same act. Throws the reason it did not land,
  * which the mode's result list shows: a draft that came to be pending since
- * the selection, a body with no version to declare the override at.
+ * the selection, a body with no version to declare the override at, a
+ * publish somebody else landed since the dashboard was opened (the publish
+ * is pinned to the row read then, objectstack#39372: nothing is written over
+ * theirs).
  */
 export async function commitStagedDashboard(
   name: string,
@@ -408,8 +433,10 @@ export async function commitStagedDashboard(
   const outcome = await saveDashboardInPlace(name, body, target, {
     metadataClient: ctx.client,
     dataSource: (ctx.dataSource ?? null) as any,
+    publishPin: inPlacePinFor(staged.target, target, staged.publishPin),
   });
   if (outcome === 'pending-draft') throw new Error(ctx.texts.pendingDraft);
+  if (outcome === 'published-moved') throw new Error(ctx.texts.changedElsewhere);
 }
 
 /** Why a dashboard cannot be designed here, in the viewer's language. */
@@ -543,7 +570,13 @@ export function useDashboardInPageEdit({
 
   const fromOpened: StagedDashboard | null =
     opened && opened.item === item
-      ? { target: opened.ready.target, draft: opened.ready.doc, published: opened.ready.doc, shipped: opened.ready.shipped }
+      ? {
+          target: opened.ready.target,
+          draft: opened.ready.doc,
+          published: opened.ready.doc,
+          shipped: opened.ready.shipped,
+          publishPin: opened.ready.publishPin,
+        }
       : null;
   const current = change.value ?? fromOpened;
   const editing = selected && item !== null && !refusal.checking && refusal.reason === null && current !== null;
@@ -565,6 +598,7 @@ export function useDashboardInPageEdit({
         defaultValue: 'This dashboard has unpublished changes in App Studio. Publish or discard them there, then edit it here.',
       }),
       saveFailed: t('dashboard.inPageEdit.saveFailed', { defaultValue: 'The dashboard could not be saved' }),
+      changedElsewhere: designModeChangedElsewhere(t),
     }),
     [t],
   );

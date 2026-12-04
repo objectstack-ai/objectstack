@@ -3759,6 +3759,7 @@ const es = {
       saved: 'Guardado',
       failed: 'No guardado: {{reason}}',
       notSent: 'No enviado: sigue pendiente para el próximo guardado.',
+      changedElsewhere: 'Otra persona lo cambió desde que lo abriste, así que tus cambios no se guardaron encima de los suyos. Siguen pendientes.',
       waited: 'No enviado: apunta a {{name}}, que no se guardó.',
       dismiss: 'Cerrar',
       pins: 'Botones de encabezado: {{name}}',
@@ -4655,6 +4656,12 @@ const es = {
       derivedPlatformAdmin: 'Administrador de plataforma configurado',
       derivedAiAccess: 'Acceso a IA activado',
     },
+  },
+  // The mark beside a share recipient whose permission sets grant no read on the
+  // shared object (objectstack#39419). `{{object}}` is the object's label.
+  shareRecipientAccess: {
+    cannotOpen: 'No puede abrir {{object}}',
+    remedy: 'Este usuario no puede abrir ningún registro de {{object}}: ninguno de sus conjuntos de permisos concede lectura sobre {{object}}, así que compartir registros con él no tiene efecto. Asígnele un conjunto de permisos que conceda lectura sobre {{object}}.',
   },
   cloudWorkspaceTimezoneNotice: {
     seeded: "La zona horaria del entorno se configuró en {{zone}} a partir de su navegador al crearlo. Puede cambiarla en Configuración → Localización.",

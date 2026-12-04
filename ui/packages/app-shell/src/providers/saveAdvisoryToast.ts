@@ -178,11 +178,13 @@ function advisoryTitle(ev: MetadataSaveAdvisoryEvent, t: TranslateFn): string {
  * the field's actual guarantee.
  */
 export function emitSaveAdvisories(
-  ev: MetadataSaveAdvisoryEvent,
+  event: MetadataSaveAdvisoryEvent,
   t: TranslateFn,
   sink: SaveAdvisorySink,
 ): void {
-  if (!ev.advisories || ev.advisories.length === 0) return;
+  if (!event.advisories || event.advisories.length === 0) return;
+  const ev = withoutExpected(event);
+  if (ev.advisories.length === 0) return;
 
   if (listedBeforePublish(ev)) {
     sink.warning(advisoryTitle(ev, t), { duration: ADVISORY_TOAST_MS });
@@ -208,4 +210,64 @@ export function emitSaveAdvisories(
  */
 function listedBeforePublish(ev: MetadataSaveAdvisoryEvent): boolean {
   return ev.door === 'publish' && werePublishChecksShown(ev.type, ev.name, ev.member);
+}
+
+/**
+ * A finding one write is known to raise because its caller wrote that shape
+ * on purpose, and is showing it to the author as the write lands.
+ */
+export interface ExpectedAdvisory {
+  /** The door the write goes through. */
+  readonly door: MetadataSaveAdvisoryEvent['door'];
+  /** The written item. */
+  readonly type: string;
+  readonly name: string;
+  /** The finding's rule id (`RuntimeAuthoringIssue.rule`, the key a renderer suppresses by). */
+  readonly rule: string;
+}
+
+/** The expectations of the writes in flight. */
+const expected = new Set<ExpectedAdvisory>();
+
+/**
+ * Run `write`, declaring the one finding it is known to raise
+ * (objectstack#39427, ruling record 7406157162: the design mode's 「new
+ * dashboard」 publishes an empty dashboard and opens it in edit, so its toast
+ * does not tell the admin that the dashboard is empty).
+ *
+ * The declaration covers exactly one write and exactly one finding: the first
+ * advisory event on `door` for that item, while `write` runs, loses one
+ * finding with that rule, and nothing else. Every other finding on that
+ * write, every finding on any other write, and the same finding on any later
+ * write of the item are toasted as before. Only the toast changes: the door's
+ * response and the advisory event still carry the finding.
+ */
+export async function withExpectedAdvisory<T>(
+  expectation: ExpectedAdvisory,
+  write: () => Promise<T>,
+): Promise<T> {
+  const entry: ExpectedAdvisory = { ...expectation };
+  expected.add(entry);
+  try {
+    return await write();
+  } finally {
+    expected.delete(entry);
+  }
+}
+
+/**
+ * `ev` less the finding its write declared ({@link withExpectedAdvisory}),
+ * the declaration spent on it. `ev` itself when no write in flight declared
+ * one for its door and item.
+ */
+function withoutExpected(ev: MetadataSaveAdvisoryEvent): MetadataSaveAdvisoryEvent {
+  if (ev.member !== undefined) return ev;
+  for (const entry of expected) {
+    if (entry.door !== ev.door || entry.type !== ev.type || entry.name !== ev.name) continue;
+    expected.delete(entry);
+    const at = ev.advisories.findIndex((f) => f.rule === entry.rule);
+    if (at < 0) return ev;
+    return { ...ev, advisories: ev.advisories.filter((_, i) => i !== at) };
+  }
+  return ev;
 }

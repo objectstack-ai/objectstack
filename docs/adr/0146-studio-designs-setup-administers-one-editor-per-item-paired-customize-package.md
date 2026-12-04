@@ -29,6 +29,7 @@ It lands by the maintainer's hand-merge of the PR cut from #30881.
 · **Amended in place** (2026-11-24, card [#36891](https://github.com/objectstack-ai/objectstack/issues/36891) of epic [#36890](https://github.com/objectstack-ai/objectstack/issues/36890), maintainer, verbatim: 「元数据列表如果全部改成点击之后弹出全屏的详情页呢？是不是对象流程这些可以用同一种风格，顶部的导航也不需要了。」, 「我们说的弹出窗口全屏，应该是右侧全屏对吧，左侧菜单和前端一样可以折叠。」, and on the epic's fifteen numbered decisions, twice, 「全部按建议」): the "All metadata" area is Studio's only entry and the four pillars are no longer places — an item opens on its metadata address and fills the content pane beside one collapsible left menu, the object, the flow and the permission set opening their designers there and no longer a pillar; the menu's six groups and its type-to-group table are [ADR-0084](./0084-application-builder-information-architecture.md)'s as amended the same day; the item's address, its ‹ › order, its leave guard, and where a dashboard or a report opens (an app's own edit state) and is created are fixed in [D1](#d1), and the pillar and landing wording of [D2](#d2), [D3](#d3), [D4](#d4), [D8](#d8), [D11](#d11) and the [Consequences](#consequences) is read through it (merge questions 13 to 15). It lands by the hand-merge or authorized approval of the PR cut from #36891.
 · **Amended in place** (2026-11-24, [ADR-0159](./0159-forms-are-their-own-metadata-type-public-forms-are-form-items-view-is-lists-only.md) D4, on the maintainer's ruling 「拆成 form 类型，对外表单并入」, ruling record [`7123091354`](https://github.com/objectstack-ai/objectstack/issues/36444#issuecomment-7123091354)): `form`, the metadata type forms are carved into, joins [D2](#d2)'s "Which types" list as overridable by declaration, with no conditions; its classification row lands in the same change as its registry row, which the pin in `packages/spec/src/kernel/customization-package.test.ts` requires. It lands by an authorized approval or the maintainer's merge of the PR cut from #36868.
 · **Amended in place** (2026-11-26, card [#37451](https://github.com/objectstack-ai/objectstack/issues/37451) of epic [#37424](https://github.com/objectstack-ai/objectstack/issues/37424), maintainer, verbatim, as that epic records them: 「App Studio 就是开发软件包的入口吧」, and on the epic's decision 12, 「同意」): [D1](#d1)'s scope sentence reads Studio as the entry for developing one package, its top-left control beside a restored package switcher; and one thing D1 gave Studio, the cross-package environment directory, is to move to Setup, to a group that holds access pages. The Diagnostics page stays Studio's, and disabling, enabling and deleting a package stay Setup's: both were put to the maintainer and ruled the same day ([comment 7187264388](https://github.com/objectstack-ai/objectstack/issues/37451#issuecomment-7187264388)), and neither changes this record. The frame is [ADR-0084](./0084-application-builder-information-architecture.md)'s, amended the same day. It lands by the hand-merge or authorized approval of the PR cut from #37451.
+· **Amended in place** (2026-12-04, ruling **A** with its value-spelling rider on decision card [#39536](https://github.com/objectstack-ai/objectstack/issues/39536), ruling record [`7406020670`](https://github.com/objectstack-ai/objectstack/issues/39536#issuecomment-7406020670), maintainer, two decision cards tapped on 2026-12-04, verbatim as that record carries them: 「做成定制包里的正式条目」 at 08:21:42Z on 「要不要让客户给已装软件包的选项列表加值?」, and 「强制带专用后缀」 at 08:29:23Z on 「客户给已装软件包选项列表加的值,要不要强制带专用后缀?」): a customer adds values to an installed package's shared option list through a stored item of the pair, of type `picklist_extension`, the twin of `object_extension`; a shared list is extended, never replaced; and every value such an item adds ends in `__c`, its label free text ([D2](#d2), [D10](#d10)). The ruling of 2026-10-11, verbatim 「按组织追加 picklist 值，不考虑」, is reopened for that stored item only, and the per-organization axis stays as that ruling left it ([D6](#d6); the note under [D10](#d10)). It lands by the hand-merge or authorized approval of the PR cut from #39574.
 **Decided by**: the maintainer, 2026-10-30, in the desktop session that re-planned the epic, verbatim and
 untranslated as epic #28236 records them — the direction 「方向定为包级覆盖：代码和 Studio 用同一机制，定制都进 .custom。」; the suffix 「同意 后缀改成 .custom」; the eight questions 「等我拍板的 8 个问题，全部同意」; the extension
 fields 「扩展字段用 __c 后缀，只有 .custom 包能用。」; the item toolbar 「同意新增 2h「Studio 项工具栏」并放在 2a 之前」;
@@ -463,6 +464,16 @@ catalog holds one name per deployment for: **permission sets, positions and capa
 ([D6](#d6); ADR-0048's 2026-10-08 addendum, ADR-0131 D3). `object` is **extended**, never replaced ([D10](#d10));
 `field` rides with its object. The types ADR-0126 §3 assigns outside the regimes as code (`hook`, `job`, `api`,
 `agent`, …) stay outside: customization of those is a new version of the package. **`form`** (amended 2026-11-24, [ADR-0159](./0159-forms-are-their-own-metadata-type-public-forms-are-form-items-view-is-lists-only.md) D4) is on the list from the change that adds the type to the registry: a declared override of a base's form in the paired `.custom` replaces that form whole, and it is what Setup's public-form switch writes. A `view` override of a form stored before that change is the same override; ADR-0159 D7's ceremony moves it to `form` with its `overrides` declaration and its `basedOn` unchanged, and until it is moved the anonymous form doors keep reading its withdrawal (ADR-0159 D6).
+**`picklist_extension`** (amended 2026-12-04, ruling record 7406020670 on
+[#39536](https://github.com/objectstack-ai/objectstack/issues/39536)) is a stored item type and is not on the list: a
+shared option list, a `picklist`, is **extended**, never replaced ([D10](#d10)), as an object is. The type is the
+twin of `object_extension`, the stored item of an object extension: one item per package per target list, stored
+under the target list's name; its body is the declared extension shape, unchanged
+(`packages/spec/src/data/picklist.zod.ts#PicklistExtensionSchema`: `extend` and `options`); the override table
+(`packages/spec/src/kernel/customization-package.ts#OVERRIDE_TYPE_CLASSIFICATION`) classifies it `excluded`, as it
+classifies its twin, in a row that lands with the type's registry row, so no declared override applies to one; and
+it is written by the base's paired `.custom`, or by any writable package whose dependency closure holds the list.
+It takes draft, publish, history and export as any item of its package does.
 
 **What this lifts from ADR-0126 §9 and ADR-0131 D6.** §9's first bullet deferred it: "The ServiceNow-style overlay layer
 (badge / customization list / diff-vs-base / revert / upgrade skip-report) — recorded as the mature direction **if**
@@ -873,6 +884,40 @@ rules added:
 
 Studio's "add field" on a base object ([D3](#d3)'s one surface) writes exactly this: an extension in `.custom`, the
 name suffixed, the base untouched (N-23c).
+
+**A shared option list is extended, never replaced** (amended 2026-12-04, ruling record 7406020670 on
+[#39536](https://github.com/objectstack-ai/objectstack/issues/39536)). What holds for an object holds for the list a
+base ships as a `picklist` and binds its fields to. The list stays the base's: its type takes no runtime create, no
+overlay and no declared override, and the extension shape is additive only, with no key that removes, renames or
+relabels an option. A customer adds values to it through the `picklist_extension` item of [D2](#d2), and **every
+value such an item adds ends in `__c`**, refused otherwise at the item's doors (its save, its draft promotion and
+its restore); the option's label stays free text. Maintainer, on the question
+「客户给已装软件包选项列表加的值,要不要强制带专用后缀?」, verbatim: 「强制带专用后缀」. So a customer's lead source is
+`trade_show__c` under the label the customer writes, and the vendor's next version may ship `trade_show` beside it.
+Without the suffix the two would be one value: the registry refuses a list that arrives carrying a value an
+extension already added (`packages/objectql/src/registry-picklists.ts#assertPicklistValuesDistinct`), so the
+vendor's upgrade would be refused until the customer deleted theirs. The ruling places the refusal at the item's
+doors: it is asked of every `picklist_extension` item, the pair's or another writable package's, and of nothing
+else. A list's own values and a code package's `picklistExtensions` entry, which is never stored as an item, do not
+pass those doors; whether either is to be judged for the suffix was not asked and is not ruled, so this is one rule
+and not the two-sided reservation of the field rule above. It reaches shared lists only: a base field that declares
+its own `options` keeps them the vendor's, and `options` membership stays refused on the object extension, as the
+second rule above has it.
+
+> **Note (2026-12-04, [#39536](https://github.com/objectstack-ai/objectstack/issues/39536), ruling record
+> [`7406020670`](https://github.com/objectstack-ai/objectstack/issues/39536#issuecomment-7406020670); carried by
+> [#39574](https://github.com/objectstack-ai/objectstack/issues/39574)).** The paragraph above reopens an earlier
+> ruling, and only this far. The ruling that named the kind (2026-09-30, record
+> [`5904864936`](https://github.com/objectstack-ai/objectstack/issues/18164#issuecomment-5904864936) on #18164)
+> admitted `picklistExtensions` as the package-level extension and left the per-organization overlay
+> "deferred to its own sub-issue on a measured customer requirement". On 2026-10-11 the maintainer dropped
+> it, verbatim: 「按组织追加 picklist 值，不考虑」
+> ([#22869](https://github.com/objectstack-ai/objectstack/issues/22869), landed by PR
+> [#22982](https://github.com/objectstack-ai/objectstack/pull/22982)). Ruling 7406020670 reopens that ruling
+> **for the customization pair's stored item, and for nothing else**. The per-organization axis it names stays as
+> it left it: no organization appends values to a list, no environment overlay of a `picklist` opens, and
+> [D6](#d6)'s "No per-organization override" is unchanged. Whether a per-organization append axis outside the pair
+> is opened was not asked and is not ruled.
 
 > **Note (2026-11-22, [#35901](https://github.com/objectstack-ai/objectstack/issues/35901)).** A third rule rides on
 > the extension: **it places only what it brings.** `ObjectExtensionSchema.place` puts a field of the extension's own
@@ -1297,6 +1342,18 @@ of Q1's refusal and `action` — were ruled by the maintainer on 2026-10-31 (dec
   [#36848](https://github.com/objectstack-ai/objectstack/pull/36848) (report editing its own entry). Also read: epic
   [#36510](https://github.com/objectstack-ai/objectstack/issues/36510) (the save model) and
   [#36502](https://github.com/objectstack-ai/objectstack/issues/36502) (the Interfaces pillar's retirement).
+- Card [#39574](https://github.com/objectstack-ai/objectstack/issues/39574) (2026-12-04, the amendment in place that
+  admits the stored `picklist_extension` item and the `__c` rule for the values it adds): decision card
+  [#39536](https://github.com/objectstack-ai/objectstack/issues/39536), ruled **A** with the value-spelling rider,
+  ruling record [`7406020670`](https://github.com/objectstack-ai/objectstack/issues/39536#issuecomment-7406020670),
+  on the analysis [`7404705104`](https://github.com/objectstack-ai/objectstack/issues/39536#issuecomment-7404705104)
+  (§6, "If A").
+  The earlier rulings it is read with: record
+  [`5904864936`](https://github.com/objectstack-ai/objectstack/issues/18164#issuecomment-5904864936) on
+  [#18164](https://github.com/objectstack-ai/objectstack/issues/18164), and
+  [#22869](https://github.com/objectstack-ai/objectstack/issues/22869) with PR
+  [#22982](https://github.com/objectstack-ai/objectstack/pull/22982). This text is step 1 of that ruling's order;
+  the type's registry row, its doors and its export are step 2, on #39536 itself.
 - [#27356](https://github.com/objectstack-ai/objectstack/issues/27356) rows 12, 13, 14, 19, 20, 21 and their landed
   PRs #27376, #27927, #28076.
 - ADR-0005, ADR-0009, ADR-0010, ADR-0029, ADR-0048 (and its 2026-10-08 addendum), ADR-0070, ADR-0126, ADR-0131,

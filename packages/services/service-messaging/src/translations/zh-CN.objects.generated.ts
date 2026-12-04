@@ -278,11 +278,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       subject: {
         label: "主题 / 标题",
-        help: "邮件主题；短信仅在正文为空时发送它。支持 {{ payload.x }}。"
+        help: "邮件主题；短信仅在正文为空时发送它。可用变量：{{ title }} 和 {{ body }}（通知自身的标题和正文）、{{ topic }}，以及 {{ payload.<key> }}（该主题发送的其他任意值）。"
       },
       body: {
         label: "正文",
-        help: "模板正文。支持 {{ payload.x }},按 `format` 解释。"
+        help: "模板正文，按 `format` 解释。可用变量：{{ title }} 和 {{ body }}（通知自身的标题和正文）、{{ topic }}，以及 {{ payload.<key> }}（该主题发送的其他任意值）。"
       },
       format: {
         label: "正文格式",

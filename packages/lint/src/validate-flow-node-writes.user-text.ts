@@ -15,6 +15,11 @@
  *
  * Params, set at the push site in `validate-flow-node-writes.ts`: `flow`,
  * `node` (the node's label, as the rule's `where` shows it), `field`, `object`.
+ * The flow and the object are named by their stored labels, falling back to
+ * the API name where there is no label or it is not a plain string, as
+ * `validate-security-posture.user-text.ts` states for every catalogue. The
+ * field is a column the platform injects, with no label of its own, so it
+ * shows its API name, which is also the name the fix asks the reader to add.
  *
  * `finding-user-text.test.ts` renders it from the rule's real
  * finding in every platform locale.

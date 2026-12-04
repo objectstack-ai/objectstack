@@ -3813,6 +3813,7 @@ const zh = {
       saved: '已保存',
       failed: '没有保存：{{reason}}',
       notSent: '没有发送：仍保留，等下次保存。',
+      changedElsewhere: '你打开之后已被其他人修改，所以你的更改没有覆盖他们的更改，仍保留着。',
       waited: '没有发送：它指向的「{{name}}」没有保存。',
       dismiss: '关闭',
       pins: '页头按钮：{{name}}',
@@ -4813,6 +4814,12 @@ const zh = {
       derivedPlatformAdmin: '配置的平台管理员',
       derivedAiAccess: '已开启 AI 访问',
     },
+  },
+  // The mark beside a share recipient whose permission sets grant no read on the
+  // shared object (objectstack#39419). `{{object}}` is the object's label.
+  shareRecipientAccess: {
+    cannotOpen: '无法打开{{object}}',
+    remedy: '此用户无法打开任何{{object}}记录：其权限集均未授予{{object}}的查看权限，因此共享给他的记录不起作用。请为其分配一个授予{{object}}查看权限的权限集。',
   },
   cloudWorkspaceTimezoneNotice: {
     seeded: '环境时区在创建时已按你的浏览器设为 {{zone}}，可在「设置 → 本地化」中修改。',

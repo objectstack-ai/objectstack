@@ -81,7 +81,7 @@
 
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, cleanup, fireEvent, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { MetadataCtx } from '@object-ui/react';
 import { RecordChatterPanel, activityRowToFeedItem } from '@object-ui/plugin-detail';
@@ -217,10 +217,33 @@ function feedAsTheViewBuildsIt(fixture: Fixture): FeedItem[] {
   return [...comments, ...activities];
 }
 
+/**
+ * The `sys_activity` read answers on a LATER task than the comment read, every
+ * run. That is the ordering CI met when this file went red (objectstack#39639):
+ * the route drew its stream while the activity read was still out, and a
+ * reading taken then saw an empty stream. Pinning the late answer makes every
+ * run exercise it, so `settled()` below has to wait for the answer rather than
+ * win a race against it.
+ */
+const ACTIVITY_ANSWER_DELAY_MS = 60;
+
+/** Every feed read the data source has been asked, in the order asked. */
+const feedReads: { objectName: string; answer: Promise<unknown> }[] = [];
+
 function makeDataSource(fixture: Fixture) {
   const find = vi.fn((objectName: string) => {
-    if (objectName === 'sys_comment') return Promise.resolve({ data: commentRows(fixture) });
-    if (objectName === 'sys_activity') return Promise.resolve({ data: activityRows(fixture) });
+    if (objectName === 'sys_comment') {
+      const answer = Promise.resolve({ data: commentRows(fixture) });
+      feedReads.push({ objectName, answer });
+      return answer;
+    }
+    if (objectName === 'sys_activity') {
+      const answer = new Promise((resolve) =>
+        setTimeout(() => resolve({ data: activityRows(fixture) }), ACTIVITY_ANSWER_DELAY_MS),
+      );
+      feedReads.push({ objectName, answer });
+      return answer;
+    }
     return Promise.resolve({ data: [] });
   });
   return {
@@ -247,6 +270,9 @@ function makeMetadata(pages: any[]) {
 }
 
 function renderDetail(fixture: Fixture, pages: any[]) {
+  // One render's reads: a case reads two routes, and the first route's reads
+  // must not stand in for the second's.
+  feedReads.length = 0;
   // The synthesized page's whole feed is its 动态 tab (objectstack#27055,
   // objectstack#27524): the right column's panel draws only its newest lines.
   const search = pages.length === 0 ? '?related=timeline' : '';
@@ -308,9 +334,45 @@ function renderedRows(fixture: Fixture): string[] {
 // the 动态 panel in objectstack#27524).
 const loadMoreCount = () => screen.queryAllByRole('button', { name: LOAD_MORE }).length;
 
-/** Wait until BOTH feed reads have settled, so an absent row is an answer. */
+/**
+ * Wait until BOTH feed reads have ANSWERED and the route has drawn the answer,
+ * so an absent row is an answer.
+ *
+ * ⚠️ Waiting for `activity-loading` to be absent is not enough on its own: it
+ * is absent before the feed block mounts at all, so a wait that starts then
+ * passes at once, and a stream read in that moment is empty however many rows
+ * the late `sys_activity` answer carries (objectstack#39639). Each step below
+ * is a POSITIVE signal instead:
+ *   1. the route asked for its activity — the read exists;
+ *   2. every feed read it asked has answered, inside `act`, so the state those
+ *      answers set is rendered before the wait returns (repeated until no new
+ *      read was asked meanwhile);
+ *   3. only then is the loading marker's absence a reading.
+ */
 async function settled() {
+  await waitFor(() => expect(feedReads.some((r) => r.objectName === 'sys_activity')).toBe(true));
+  for (let answered = -1; answered !== feedReads.length; ) {
+    answered = feedReads.length;
+    await act(async () => {
+      await Promise.allSettled(feedReads.map((r) => r.answer));
+    });
+  }
   await waitFor(() => expect(screen.queryByTestId('activity-loading')).toBeNull());
+}
+
+/**
+ * The 动态 stream has drawn its settled answer: its row list, or its empty
+ * state. Neither is drawn while the feed is loading (the loading marker takes
+ * that slot), so this is the stream's own positive "answered" marker.
+ */
+async function streamDrawn() {
+  await waitFor(() => {
+    const stream = document.querySelector('[data-obj-type="record:activity"]');
+    expect(stream).not.toBeNull();
+    const answered =
+      stream!.querySelector('[data-stream-list]') ?? stream!.querySelector('[data-slot="data-empty-state"]');
+    expect(answered).not.toBeNull();
+  });
 }
 
 /** Drive one surface of `RecordDetailView` and read back what it rendered. */
@@ -330,6 +392,7 @@ const viaAuthoredBlock = (fixture: Fixture) => readSurface(fixture, [AUTHORED_PA
 async function viaSynthesizedBlock(fixture: Fixture) {
   renderDetail(fixture, []);
   await settled();
+  await streamDrawn();
   const stream = { rows: renderedRows(fixture), loadMore: loadMoreCount() };
   const button = await waitFor(() => {
     const el = document.querySelector('[data-comments-button]');

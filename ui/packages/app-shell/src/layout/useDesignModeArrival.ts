@@ -18,7 +18,7 @@
  *   door.
  *
  * The arrival that selects an item (objectstack#39375,
- * `designModeSelectArrival`: a Studio list's click on a dashboard) is read
+ * `designModeSelectArrival`: a Studio list's click on a dashboard or a report) is read
  * the same way, once per history entry, cleared, and nothing more on a
  * phone. Elsewhere the mode is asked to enter with that item selected, and
  * with the Studio list the address names (`?studio=`, read as a Studio

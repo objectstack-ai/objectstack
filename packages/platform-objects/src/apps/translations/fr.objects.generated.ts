@@ -519,6 +519,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       user_agent: {
         label: "Agent utilisateur"
       },
+      device: {
+        label: "Appareil",
+        help: "Le navigateur et le système depuis lesquels la session a été ouverte, lus dans l'agent utilisateur à la lecture ; l'agent utilisateur brut lorsque l'un des deux n'est pas reconnu."
+      },
       impersonated_by: {
         label: "Usurpée par",
         help: "ID utilisateur de l’administrateur qui a démarré cette session d’usurpation, le cas échéant."

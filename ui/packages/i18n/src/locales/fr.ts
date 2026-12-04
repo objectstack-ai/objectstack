@@ -3755,6 +3755,7 @@ const fr = {
       saved: 'Enregistré',
       failed: 'Non enregistré : {{reason}}',
       notSent: 'Non envoyé : reste en attente pour le prochain enregistrement.',
+      changedElsewhere: 'Quelqu’un d’autre l’a modifié depuis que vous l’avez ouvert : vos modifications n’ont pas été enregistrées par-dessus les siennes. Elles restent en attente.',
       waited: 'Non envoyé : il pointe vers {{name}}, qui n’a pas été enregistré.',
       dismiss: 'Fermer',
       pins: 'Boutons d’en-tête : {{name}}',
@@ -4651,6 +4652,12 @@ const fr = {
       derivedPlatformAdmin: 'Administrateur de plateforme configuré',
       derivedAiAccess: 'Accès IA activé',
     },
+  },
+  // The mark beside a share recipient whose permission sets grant no read on the
+  // shared object (objectstack#39419). `{{object}}` is the object's label.
+  shareRecipientAccess: {
+    cannotOpen: 'Ne peut pas ouvrir {{object}}',
+    remedy: 'Cet utilisateur ne peut ouvrir aucun enregistrement {{object}} : aucun de ses ensembles d’autorisations n’accorde la lecture sur {{object}}, donc partager des enregistrements avec lui n’a aucun effet. Attribuez-lui un ensemble d’autorisations qui accorde la lecture sur {{object}}.',
   },
   cloudWorkspaceTimezoneNotice: {
     seeded: "Le fuseau horaire de l’environnement a été défini sur {{zone}} d’après votre navigateur lors de sa création. Vous pouvez le modifier dans Paramètres → Localisation.",

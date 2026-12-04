@@ -4399,6 +4399,7 @@ const en = {
       saved: 'Saved',
       failed: 'Not saved: {{reason}}',
       notSent: 'Not sent: still staged for the next save.',
+      changedElsewhere: 'Changed by someone else since you opened it, so your changes were not saved over theirs. They are still staged.',
       waited: 'Not sent: it points at {{name}}, which was not saved.',
       dismiss: 'Dismiss',
       pins: 'Header buttons: {{name}}',
@@ -5472,6 +5473,12 @@ const en = {
       derivedPlatformAdmin: 'Configured platform administrator',
       derivedAiAccess: 'AI access turned on',
     },
+  },
+  // The mark beside a share recipient whose permission sets grant no read on the
+  // shared object (objectstack#39419). `{{object}}` is the object's label.
+  shareRecipientAccess: {
+    cannotOpen: 'Cannot open {{object}}',
+    remedy: 'This user cannot open any {{object}} record: none of their permission sets grants read on {{object}}, so sharing records with them has no effect. Assign them a permission set that grants read on {{object}}.',
   },
   // `cloud:workspace-timezone-notice` — the Cloud welcome page's line naming the
   // timezone a workspace was seeded with at creation (objectui#11930). `{{zone}}`

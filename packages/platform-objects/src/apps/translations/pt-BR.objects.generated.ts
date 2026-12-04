@@ -519,6 +519,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       user_agent: {
         label: "Agente do usuário"
       },
+      device: {
+        label: "Dispositivo",
+        help: "O navegador e o sistema usados para entrar nesta sessão, lidos do agente do usuário na leitura; o agente do usuário original quando algum deles não é reconhecido."
+      },
       impersonated_by: {
         label: "Personificado por",
         help: "ID do usuário administrador que iniciou esta sessão de personificação, se houver."

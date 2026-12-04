@@ -3813,6 +3813,7 @@ const zhHant = {
       saved: '已儲存',
       failed: '沒有儲存：{{reason}}',
       notSent: '沒有傳送：仍保留，等下次儲存。',
+      changedElsewhere: '你開啟之後已被其他人修改，所以你的更改沒有覆蓋他們的更改，仍保留著。',
       waited: '沒有傳送：它指向的「{{name}}」沒有儲存。',
       dismiss: '關閉',
       pins: '頁頭按鈕：{{name}}',
@@ -4813,6 +4814,12 @@ const zhHant = {
       derivedPlatformAdmin: '配置的平台管理員',
       derivedAiAccess: '已開啟 AI 訪問',
     },
+  },
+  // The mark beside a share recipient whose permission sets grant no read on the
+  // shared object (objectstack#39419). `{{object}}` is the object's label.
+  shareRecipientAccess: {
+    cannotOpen: '無法開啟{{object}}',
+    remedy: '此使用者無法開啟任何{{object}}記錄：其權限集均未授予{{object}}的檢視權限，因此共享給他的記錄不起作用。請為其分配一個授予{{object}}檢視權限的權限集。',
   },
   cloudWorkspaceTimezoneNotice: {
     seeded: '環境時區在建立時已按你的瀏覽器設為 {{zone}}，可在「設定 → 本地化」中修改。',

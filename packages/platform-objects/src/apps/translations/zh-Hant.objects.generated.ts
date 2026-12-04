@@ -519,6 +519,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       user_agent: {
         label: "使用者代理程式"
       },
+      device: {
+        label: "裝置",
+        help: "登入此工作階段所用的瀏覽器與系統，讀取時從使用者代理程式識別；任一項無法識別時顯示原始使用者代理程式。"
+      },
       impersonated_by: {
         label: "模擬發起人",
         help: "如存在，該欄位表示發起本次模擬工作階段的管理員使用者 ID。"

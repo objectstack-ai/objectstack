@@ -5,8 +5,9 @@
  * install door reads that body (objectstack#30325): every package body of the
  * shapes the door accepts, `objects` as a list or a map, `permissions` only as
  * a LIST of sets (the manifest-stage capability grant is an object), sample
- * records from the top-level `data[]` the seed step loads, and each
- * `isDefault: true` set as an Everyone suggestion.
+ * records from the `data[]` the seed step loads (the top level's, otherwise
+ * every package body's), and each `isDefault: true` set as an Everyone
+ * suggestion.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -27,7 +28,7 @@ describe('installPreviewOf (objectstack#30325)', () => {
         { object: 'crm_account', externalId: 'name', records: records(4) },
         { object: 'crm_contact', externalId: 'email', records: records(3) },
       ],
-    })).toEqual({ objects: 3, permissionSets: 2, sampleRecords: 7, sampleRecordsAtMost: false, suggestedGrants: ['crm_user'], objectExtensions: [],
+    })).toEqual({ objects: 3, permissionSets: 2, sampleRecords: 7, sampleRecordsAtMost: false, sampleRecordsByLanguage: false, suggestedGrants: ['crm_user'], objectExtensions: [],
       definedObjects: ['crm_account', 'crm_contact', 'crm_lead'] });
   });
 
@@ -36,7 +37,7 @@ describe('installPreviewOf (objectstack#30325)', () => {
       id: 'com.acme.tool', version: '1.0.0', type: 'plugin',
       permissions: { network: { hosts: ['x.test'] } },
       objects: { tool_item: { label: 'Item' }, tool_tag: { label: 'Tag' } },
-    })).toEqual({ objects: 2, permissionSets: 0, sampleRecords: 0, sampleRecordsAtMost: false, suggestedGrants: [], objectExtensions: [],
+    })).toEqual({ objects: 2, permissionSets: 0, sampleRecords: 0, sampleRecordsAtMost: false, sampleRecordsByLanguage: false, suggestedGrants: [], objectExtensions: [],
       definedObjects: ['tool_item', 'tool_tag'] });
   });
 
@@ -47,17 +48,47 @@ describe('installPreviewOf (objectstack#30325)', () => {
         { manifest: { id: 'app.acme.suite', type: 'app', objects: [{ name: 'a_one' }], permissions: [{ name: 'suite_user', isDefault: true }] } },
         { manifest: { id: 'app.acme.suite.extra', type: 'module', objects: [{ name: 'b_one' }, { name: 'b_two' }] } },
       ],
-    })).toEqual({ objects: 3, permissionSets: 1, sampleRecords: 0, sampleRecordsAtMost: false, suggestedGrants: ['suite_user'], objectExtensions: [],
+    })).toEqual({ objects: 3, permissionSets: 1, sampleRecords: 0, sampleRecordsAtMost: false, sampleRecordsByLanguage: false, suggestedGrants: ['suite_user'], objectExtensions: [],
       definedObjects: ['a_one', 'b_one', 'b_two'] });
   });
 
-  it('a dataset scoped by environment or locale makes the count an upper bound', () => {
+  it('a dataset scoped by environment makes the count an upper bound', () => {
     const env = installPreviewOf({ id: 'x', data: [{ object: 'o', env: ['dev'], records: records(2) }, { object: 'p', records: records(1) }] });
-    expect(env).toMatchObject({ sampleRecords: 3, sampleRecordsAtMost: true });
-    const locale = installPreviewOf({ id: 'x', data: [{ object: 'o', locale: ['zh-CN'], records: records(2) }] });
-    expect(locale).toMatchObject({ sampleRecords: 2, sampleRecordsAtMost: true });
+    expect(env).toMatchObject({ sampleRecords: 3, sampleRecordsAtMost: true, sampleRecordsByLanguage: false });
     const everywhere = installPreviewOf({ id: 'x', data: [{ object: 'o', env: ['prod', 'dev', 'test'], records: records(2) }] });
-    expect(everywhere).toMatchObject({ sampleRecords: 2, sampleRecordsAtMost: false });
+    expect(everywhere).toMatchObject({ sampleRecords: 2, sampleRecordsAtMost: false, sampleRecordsByLanguage: false });
+  });
+
+  it('a dataset scoped by locale: the count depends on the language the install picks, so it is not known before it', () => {
+    // One story per language market, the same rows in other words: summing
+    // both read as twice what any install loads.
+    const twins = installPreviewOf({ id: 'x', data: [
+      { object: 'o', locale: ['en', 'ja-JP'], records: records(3) },
+      { object: 'o', locale: ['zh-CN'], records: records(3) },
+    ] });
+    expect(twins).toMatchObject({ sampleRecordsByLanguage: true, sampleRecordsAtMost: false });
+    const withEnv = installPreviewOf({ id: 'x', data: [{ object: 'o', locale: ['zh-CN'], env: ['dev'], records: records(2) }] });
+    expect(withEnv).toMatchObject({ sampleRecordsByLanguage: true, sampleRecordsAtMost: false });
+  });
+
+  it('a multi-package artifact: the datasets of every package body, which is where it carries them', () => {
+    const preview = installPreviewOf({
+      manifest: { id: 'app.acme.suite', version: '1.0.0', type: 'app' },
+      packages: [
+        { manifest: { id: 'app.acme.suite', type: 'app', objects: [{ name: 'a_one' }], data: [{ object: 'a_one', records: records(4) }] } },
+        { manifest: { id: 'app.acme.suite.extra', type: 'module', objects: [{ name: 'b_one' }], data: [{ object: 'b_one', records: records(5) }] } },
+      ],
+    });
+    expect(preview).toMatchObject({ sampleRecords: 9, sampleRecordsAtMost: false, sampleRecordsByLanguage: false });
+  });
+
+  it('a top-level `data` wins over the package bodies\' (it already is their union), as the install reads it', () => {
+    const preview = installPreviewOf({
+      id: 'app.acme.suite',
+      data: [{ object: 'a_one', records: records(2) }],
+      packages: [{ manifest: { id: 'app.acme.suite', type: 'app', data: [{ object: 'a_one', records: records(2) }] } }],
+    });
+    expect(preview).toMatchObject({ sampleRecords: 2 });
   });
 
   it('skips data entries the seed step skips: no object, or no records list', () => {
