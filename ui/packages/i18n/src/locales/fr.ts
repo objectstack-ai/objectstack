@@ -5137,6 +5137,7 @@ const fr = {
     snapshotOpenRecord: 'Ouvrir l’enregistrement',
     snapshotCurrentUnreadable: 'L’enregistrement actuel est illisible ; les modifications après la soumission ne sont donc pas signalées.',
     snapshotChildCurrent: 'Lignes actuelles : la soumission ne conserve pas les lignes enfants.',
+    snapshotNoFieldAccess: "Vous n'avez pas accès aux champs de cet objet ; demandez l'accès à votre administrateur.",
     progressTitle: 'Avancement de l’approbation',
     attachmentsTitle: 'Pièces jointes',
     attachmentChip: 'Pièce jointe',

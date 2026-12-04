@@ -5136,6 +5136,7 @@ const pt = {
     snapshotOpenRecord: 'Abrir registro',
     snapshotCurrentUnreadable: 'Não é possível ler o registro atual, então as alterações após o envio não são marcadas.',
     snapshotChildCurrent: 'Linhas atuais: o envio não guarda as linhas filhas.',
+    snapshotNoFieldAccess: "Você não tem acesso aos campos deste objeto; peça acesso ao seu administrador.",
     progressTitle: 'Progresso da aprovação',
     attachmentsTitle: 'Anexos',
     attachmentChip: 'Anexo',

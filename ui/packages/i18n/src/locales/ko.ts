@@ -5037,6 +5037,7 @@ const ko = {
     snapshotOpenRecord: '레코드 열기',
     snapshotCurrentUnreadable: '현재 레코드를 읽을 수 없어 제출 후 변경 사항을 표시하지 않습니다.',
     snapshotChildCurrent: '현재 값: 제출 당시 하위 행은 저장되지 않습니다.',
+    snapshotNoFieldAccess: '이 개체의 필드에 접근할 권한이 없습니다. 관리자에게 접근 권한을 요청하세요.',
     progressTitle: '승인 진행 상황',
     attachmentsTitle: '첨부 파일',
     attachmentChip: '첨부 파일',
