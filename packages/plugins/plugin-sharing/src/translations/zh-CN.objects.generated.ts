@@ -296,8 +296,8 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_queue: {
-    label: "队列",
-    pluralLabel: "队列",
+    label: "工作队列",
+    pluralLabel: "工作队列",
     description: "一组有名字的成员。尚未分配负责人的记录可以放进队列，等其中一人认领。",
     fields: {
       label: {
@@ -360,7 +360,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
   sys_assignment_rule: {
     label: "分配规则",
     pluralLabel: "分配规则",
-    description: "将每条符合条件的新记录发送到一个队列或一个人。",
+    description: "将每条符合条件的新记录发送到一个队列或一个人。只分配创建时没有所有者的记录，例如来自对外表单或集成的记录；用户自己创建的记录仍归该用户所有。",
     fields: {
       name: {
         label: "名称",
@@ -374,7 +374,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "对象",
-        help: "该规则将其新记录发送出去的对象。只有记录带有所有者的对象才能被分配。"
+        help: "该规则将其新记录发送出去的对象。只有记录带有所有者的对象才能被分配。该规则只分配创建时没有所有者的记录，例如来自对外表单或集成的记录；用户自己创建的记录仍归该用户所有。"
       },
       criteria: {
         label: "条件",

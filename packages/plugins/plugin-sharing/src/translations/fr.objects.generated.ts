@@ -296,8 +296,8 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_queue: {
-    label: "File d’attente",
-    pluralLabel: "Files d’attente",
+    label: "File de travail",
+    pluralLabel: "Files de travail",
     description: "Un groupe nommé de personnes où les enregistrements non attribués attendent que l’une d’elles les prenne.",
     fields: {
       label: {
@@ -360,7 +360,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
   sys_assignment_rule: {
     label: "Règle d’attribution",
     pluralLabel: "Règles d’attribution",
-    description: "Envoie chaque nouvel enregistrement qui remplit une condition à une file d’attente ou à une personne.",
+    description: "Envoie chaque nouvel enregistrement qui remplit une condition à une file d’attente ou à une personne. Seuls les enregistrements créés sans propriétaire sont attribués, par exemple depuis un formulaire public ou une intégration ; un enregistrement créé par un utilisateur reste à cet utilisateur.",
     fields: {
       name: {
         label: "Nom",
@@ -374,7 +374,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "Objet",
-        help: "L’objet dont cette règle envoie les nouveaux enregistrements. Seuls les objets dont les enregistrements ont un propriétaire peuvent être attribués."
+        help: "L’objet dont cette règle envoie les nouveaux enregistrements. Seuls les objets dont les enregistrements ont un propriétaire peuvent être attribués. Seuls les enregistrements créés sans propriétaire sont attribués, par exemple depuis un formulaire public ou une intégration ; un enregistrement créé par un utilisateur reste à cet utilisateur."
       },
       criteria: {
         label: "Condition",
