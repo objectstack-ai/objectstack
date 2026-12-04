@@ -257,7 +257,8 @@ export async function assertReferencesResolve(
   // [#28881] A system caller is exempt, except a flow run's elevated write:
   // its elevation is for authorization, and it keeps this check (see
   // `keepsFlowWriteReferenceCheck`, @objectstack/core).
-  if (context?.isSystem && !keepsFlowWriteReferenceCheck(context)) return;
+  const systemWrite = Boolean(context?.isSystem);
+  if (systemWrite && !keepsFlowWriteReferenceCheck(context)) return;
   const fields = schema?.fields;
   if (!fields || !data) return;
 
@@ -300,7 +301,7 @@ export async function assertReferencesResolve(
     // `sys_` object or a platform-internal `managedBy` bucket. There the
     // value is the caller's and is stored as sent, so it is judged like any
     // lookup the caller names ({@link suppliedTenantColumnKeptOnCreate}).
-    if (fields[name]?.readonly === true && !suppliedTenantColumnKeptOnCreate(schema, name, data, supplied, context)) continue;
+    if (fields[name]?.readonly === true && !suppliedTenantColumnKeptOnCreate(schema, name, data, supplied, systemWrite)) continue;
     // Only a value the CALLER actually supplied is theirs to answer for.
     //
     // Key presence is not enough: a form serializes an unpicked control as
@@ -429,10 +430,10 @@ function suppliedTenantColumnKeptOnCreate(
   name: string,
   data: Record<string, unknown>,
   supplied: Record<string, unknown> | null | undefined,
-  context: any,
+  systemWrite: boolean,
 ): boolean {
   if (name !== SystemFieldName.ORGANIZATION_ID) return false;
-  if (context?.isSystem) return false;
+  if (systemWrite) return false;
   if (resolveInjectedColumnProvenance(schema, name) !== 'injected-provisioned') return false;
   const subject = staticReadonlyInsertSubject(schema);
   if (subject && Object.prototype.hasOwnProperty.call(subject.fields, name)) return false;
