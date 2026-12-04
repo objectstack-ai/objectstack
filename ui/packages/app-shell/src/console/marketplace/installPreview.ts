@@ -19,10 +19,17 @@
  * - Permission sets: each body's `permissions` LIST. The same key at the
  *   manifest stage is the capability grant (ADR-0025), an object, which is not
  *   a set and is not counted.
- * - Sample records: the body's top-level `data[]` entries that name an object
- *   and carry `records`, summed: the datasets the install's seed step loads.
- *   A dataset scoped to some environments (`env`) or locales (`locale`) may
- *   not load here, so then the count is an upper bound (`sampleRecordsAtMost`).
+ * - Sample records: the `data[]` entries that name an object and carry
+ *   `records`, summed: the datasets the install's seed step loads, read by the
+ *   door's own rule (`resolveStackCollection(body, 'data')`): the top-level
+ *   `data` when the body carries one, otherwise every `packages[]` body's. A
+ *   multi-package artifact carries its datasets only in its package bodies.
+ *   A dataset scoped to some environments (`env`) may not load here, so then
+ *   the count is an upper bound (`sampleRecordsAtMost`). A dataset scoped to
+ *   locales (`locale`) loads only when the install picks one of them, and the
+ *   install picks the locale (the organization's setting, then the installing
+ *   user's language, then the app's default) only when it runs, so then the
+ *   count is not known before it (`sampleRecordsByLanguage`).
  * - Suggested grants: each permission set declaring `isDefault: true`, which
  *   the install turns into a suggestion to grant it to the Everyone position
  *   (ADR-0090 D5). Nothing is granted until an administrator accepts it.
@@ -45,8 +52,14 @@ export interface InstallPreview {
   objects: number;
   permissionSets: number;
   sampleRecords: number;
-  /** A counted dataset is scoped by environment or locale: `sampleRecords` is at most what loads. */
+  /** A counted dataset is scoped by environment: `sampleRecords` is at most what loads. */
   sampleRecordsAtMost: boolean;
+  /**
+   * A counted dataset is scoped by locale: which datasets load depends on the
+   * language the install picks, so the count is not known before the install
+   * and `sampleRecords` is not drawn as one.
+   */
+  sampleRecordsByLanguage: boolean;
   /** Permission-set names the install will suggest granting to Everyone. */
   suggestedGrants: string[];
   /**
@@ -93,10 +106,23 @@ function permissionSetsOf(permissions: unknown): Record<string, any>[] {
     : [];
 }
 
-function scoped(dataset: Record<string, any>): boolean {
-  if (Array.isArray(dataset.locale) && dataset.locale.length > 0) return true;
-  if (Array.isArray(dataset.env)) return !ALL_ENVS.every((e) => dataset.env.includes(e));
-  return false;
+function envScoped(dataset: Record<string, any>): boolean {
+  return Array.isArray(dataset.env) && !ALL_ENVS.every((e) => dataset.env.includes(e));
+}
+
+function localeScoped(dataset: Record<string, any>): boolean {
+  return Array.isArray(dataset.locale) && dataset.locale.length > 0;
+}
+
+/**
+ * The seed datasets the install loads, by the door's rule: the top level's
+ * `data` when it carries one, otherwise every package body's, in order.
+ */
+function datasetsOf(top: Record<string, any>, bodies: Record<string, any>[]): Record<string, any>[] {
+  const all: unknown[] = Array.isArray(top.data)
+    ? top.data
+    : bodies.slice(1).flatMap((body) => (Array.isArray(body.data) ? body.data : []));
+  return all.filter((d): d is Record<string, any> => isRecord(d) && !!d.object && Array.isArray(d.records));
 }
 
 /** Every package body the served value carries: the top one first, then each `packages[]` entry's. */
@@ -189,14 +215,13 @@ export function installPreviewOf(served: unknown): InstallPreview | null {
     }
   }
 
-  const datasets = Array.isArray(top.data)
-    ? top.data.filter((d: unknown): d is Record<string, any> => isRecord(d) && !!d.object && Array.isArray(d.records))
-    : [];
-  const sampleRecords = datasets.reduce((sum: number, d: Record<string, any>) => sum + d.records.length, 0);
-  const sampleRecordsAtMost = datasets.some((d: Record<string, any>) => d.records.length > 0 && scoped(d));
+  const datasets = datasetsOf(top, bodies);
+  const sampleRecords = datasets.reduce((sum, d) => sum + d.records.length, 0);
+  const sampleRecordsByLanguage = datasets.some((d) => d.records.length > 0 && localeScoped(d));
+  const sampleRecordsAtMost = !sampleRecordsByLanguage && datasets.some((d) => d.records.length > 0 && envScoped(d));
 
   return {
-    objects, permissionSets, sampleRecords, sampleRecordsAtMost, suggestedGrants,
+    objects, permissionSets, sampleRecords, sampleRecordsAtMost, sampleRecordsByLanguage, suggestedGrants,
     objectExtensions: objectExtensionsIn(bodies, definedObjects),
     definedObjects,
   };
