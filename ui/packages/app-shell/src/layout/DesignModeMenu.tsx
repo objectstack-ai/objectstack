@@ -77,7 +77,10 @@
  * 「Cancel」 drops it. The menu drawn is the staged one, so it survives a page
  * change. The menu is staged naming the items its entries open
  * (`menuReferences`), so a save commits any of them that is staged first and
- * never publishes the menu over one that failed (objectstack#39369). Groups
+ * never publishes the menu over one that failed (objectstack#39369). What
+ * the save would refuse is asked when the editor is drawn (objectstack#39459,
+ * `designModeMenuRefusal.tsx`): while it reads, and when it refuses, the menu
+ * is drawn read-only, with the reason, and nothing is staged. Groups
  * are not added, removed or renamed here, and nothing about
  * who sees an entry is changed: both stay in Studio.
  *
@@ -215,6 +218,7 @@ import {
 } from './designModeMenuSave.js';
 import { freeItemName, isNewMenuItemKind, saveAppMenuWithNewItem, type NewMenuItemKind } from './designModeMenuCreate.js';
 import { dashboardEditArrival } from './designModeArrival.js';
+import { DesignModeMenuRefused, useAppMenuRefusal } from './designModeMenuRefusal.js';
 import { withStudioReturn } from '../views/studio-design/studioAddress.js';
 
 /**
@@ -279,6 +283,10 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
     [app.navigation],
   );
   const staged = change.value ?? served;
+  // objectstack#39459 — what the save would refuse is asked first: while it
+  // reads, and when it refuses, the menu is drawn read-only and stages nothing.
+  const refusal = useAppMenuRefusal(app);
+  const locked = refusal.checking || refusal.reason !== null;
 
   const texts = React.useMemo(
     () => ({
@@ -323,7 +331,12 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
     (next: Menu) => ({ label: resultLabel, references: menuReferences(next) }),
     [resultLabel],
   );
-  const update = React.useCallback((next: Menu) => stage(next, commit, stagedAs(next)), [stage, commit, stagedAs]);
+  const update = React.useCallback(
+    (next: Menu) => {
+      if (!locked) stage(next, commit, stagedAs(next));
+    },
+    [locked, stage, commit, stagedAs],
+  );
 
   const [addAt, setAddAt] = React.useState<AddAt | null>(null);
   const [renaming, setRenaming] = React.useState<string | null>(null);
@@ -494,6 +507,7 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
   };
 
   const startAdd = (at: AddAt) => {
+    if (locked) return;
     setAddAt({ parentId: at.parentId, index: Math.min(at.index, ownEndOf(menu, at.parentId)) });
   };
 
@@ -506,14 +520,15 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
   const [arrivedFrom, setArrivedFrom] = React.useState<string | null>(null);
   const takeArrival = arrivalOpening.take;
   React.useEffect(() => {
-    if (!arrivalOpening.opening) return;
+    // Answered once the menu's check has: a refused menu takes the opening and opens nothing.
+    if (!arrivalOpening.opening || refusal.checking) return;
     const taken = takeArrival();
-    if (!taken) return;
+    if (!taken || refusal.reason !== null) return;
     startAdd({ parentId: null, index: menu.length });
     setPickerKind(taken.column);
     setArrivedFrom(taken.studioReturn);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- answered once per opening
-  }, [arrivalOpening.opening, takeArrival]);
+  }, [arrivalOpening.opening, takeArrival, refusal.checking, refusal.reason]);
   const closePicker = () => {
     setAddAt(null);
     setPickerKind(null);
@@ -587,8 +602,9 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
         label={labelOf(entry)}
         basePath={basePath}
         resolveTargetIcon={resolveTargetIcon}
-        fixed={contributed(id)}
+        fixed={locked || contributed(id)}
         actions={
+          locked ? null : (
           <EntryActions
             label={labelOf(entry)}
             fixed={contributed(id)}
@@ -616,6 +632,7 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
                 : undefined
             }
           />
+          )
         }
       />
     );
@@ -647,7 +664,8 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
     });
     if (addAt && addAt.parentId === parentId && addAt.index >= entries.length) rows.push(<Placeholder key="placeholder" depth={depth} />);
     // Another package's group takes no own entry: no 「Add menu item」, no drop at its end.
-    if (foreignGroup(parentId)) return rows;
+    // A menu read-only (checking, or refused) takes none either.
+    if (locked || foreignGroup(parentId)) return rows;
     rows.push(
       <AddRow
         key="add"
@@ -678,12 +696,16 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
   return (
     <SidebarGroup data-testid="design-mode-menu">
       <SidebarGroupLabel className={HIDDEN_ICON_LABEL_NOT_FOCUSABLE}>{t('designMode.menu.title', { defaultValue: 'Menu' })}</SidebarGroupLabel>
-      <p
-        className={cn('px-2 pb-1 text-xs text-sidebar-foreground/60', HIDDEN_ICON_LABEL_NOT_FOCUSABLE)}
-        data-testid="design-menu-keyboard-hint"
-      >
-        {keyboardHint}
-      </p>
+      {refusal.reason ? (
+        <DesignModeMenuRefused reason={refusal.reason} className={HIDDEN_ICON_LABEL_NOT_FOCUSABLE} />
+      ) : (
+        <p
+          className={cn('px-2 pb-1 text-xs text-sidebar-foreground/60', HIDDEN_ICON_LABEL_NOT_FOCUSABLE)}
+          data-testid="design-menu-keyboard-hint"
+        >
+          {keyboardHint}
+        </p>
+      )}
       <SidebarGroupContent>
         <DndContext
           sensors={sensors}

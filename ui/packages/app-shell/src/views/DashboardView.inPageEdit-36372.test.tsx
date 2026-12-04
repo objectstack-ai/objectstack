@@ -45,7 +45,8 @@ import { MetadataCtx } from '@object-ui/react';
 import '@objectstack/lint';
 
 const meta = vi.hoisted(() => ({ value: null as unknown }));
-const gate = vi.hoisted(() => ({ entry: null as null | { path: string; posture: 'edit' | 'view' }, walled: false }));
+/** `reading`: the gate's package list not answered yet (objectstack#39459). */
+const gate = vi.hoisted(() => ({ entry: null as null | { path: string; posture: 'edit' | 'view' }, walled: false, reading: false }));
 const client = vi.hoisted(() => ({ value: null as any }));
 const packages = vi.hoisted(() => ({
   listed: new Map<string, any>(),
@@ -80,7 +81,10 @@ vi.mock('./MetadataInspector', () => ({
 }));
 vi.mock('../providers/AdapterProvider', () => ({ useAdapter: () => ({}) }));
 vi.mock('../providers/ExpressionProvider', () => ({ useExpressionContext: () => ({ app: undefined }) }));
-vi.mock('../hooks/useStudioDesignGate', () => ({ useStudioEntryGate: () => gate.entry }));
+vi.mock('../hooks/useStudioDesignGate', () => ({
+  useStudioEntryGate: () => (gate.reading ? null : gate.entry),
+  useStudioEntryGateRead: () => (gate.reading ? undefined : gate.entry),
+}));
 vi.mock('./metadata-admin/useMetadata', () => ({ useMetadataClient: () => client.value }));
 vi.mock('./studio-design/packages-io', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -252,6 +256,7 @@ const barCancel = () => screen.getByTestId('design-mode-cancel');
 beforeEach(() => {
   gate.entry = { path: '/studio/crm', posture: 'edit' };
   gate.walled = false;
+  gate.reading = false;
   client.value = makeClient();
   packages.listed = new Map([['crm', { id: 'crm', writable: true, manifest: { id: 'crm', version: '1.4.0' } }]]);
   packages.ensure = async (base) => ({ packageId: `${base}.custom`, writable: true });
@@ -662,6 +667,53 @@ describe('DashboardView inside the design mode (objectstack#39371)', () => {
     expect(await screen.findByTestId('dashboard-edit')).toBeInTheDocument();
     expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
     expect(screen.queryByTestId('dashboard-edit-panel')).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * objectstack#39459 (epic objectstack#39368 invariant 3) — a menu entry can
+ * open a dashboard served from another package than the app's: under the
+ * mode, the dashboard's own gate is read for that package, and a gate that
+ * answers no refuses it at selection, with the reason, instead of drawing it
+ * read-only unsaid.
+ */
+describe('DashboardView of another package, selected inside the design mode (objectstack#39459)', () => {
+  const otherPackage = { ...served, _packageId: 'com.acme.ops' };
+
+  it("refuses the dashboard when its own package's gate answers no: read-only with why, nothing read, staged or written", async () => {
+    gate.entry = null;
+    mount(otherPackage);
+    await screen.findAllByText('Total (served)');
+    fireEvent.click(screen.getByTestId('enter-design-mode'));
+    expect(await screen.findByTestId('dashboard-design-refused')).toHaveTextContent(
+      'This dashboard cannot be saved here: its app has no package this account can customize.',
+    );
+    expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dashboard-edit-panel')).not.toBeInTheDocument();
+    expect(barSave()).toBeDisabled();
+    expect(client.value.getDraft).not.toHaveBeenCalled();
+    expect(client.value.layered).not.toHaveBeenCalled();
+    expect(client.value.save).not.toHaveBeenCalled();
+  });
+
+  it('control: while the gate is still reading, nothing is said', async () => {
+    gate.reading = true;
+    mount(otherPackage);
+    await screen.findAllByText('Total (served)');
+    fireEvent.click(screen.getByTestId('enter-design-mode'));
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(screen.queryByTestId('dashboard-design-refused')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
+  });
+
+  it('control: a gate that lets the principal in opens the dashboard for editing in place', async () => {
+    gate.entry = { path: '/studio/com.acme.ops', posture: 'edit' };
+    packages.listed = new Map([['com.acme.ops', { id: 'com.acme.ops', writable: true, manifest: { id: 'com.acme.ops', version: '1.0.0' } }]]);
+    mount(otherPackage);
+    await screen.findByTestId('dashboard-edit');
+    fireEvent.click(screen.getByTestId('enter-design-mode'));
+    expect(await screen.findByTestId('dashboard-editing-badge')).toBeInTheDocument();
+    expect(screen.queryByTestId('dashboard-design-refused')).not.toBeInTheDocument();
   });
 });
 
