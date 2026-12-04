@@ -60,16 +60,22 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
 
 // The served operation sets `/me/permissions` hands down: the better-auth
 // table serves get/list only; the ordinary object carries no set (unrestricted).
-const API_OPERATIONS: Record<string, string[]> = { sys_team: ['get', 'list'] };
+const { API_OPERATIONS } = vi.hoisted(() => ({
+  API_OPERATIONS: { sys_team: ['get', 'list'] } as Record<string, string[]>,
+}));
 vi.mock('@object-ui/permissions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@object-ui/permissions')>();
-  const perms = {
-    ...actual.usePermissions(),
-    isLoaded: true,
-    can: () => true,
-    getObjectApiOperations: (object: string) => API_OPERATIONS[object],
+  return {
+    ...actual,
+    // A loaded `/me/permissions` answer that grants every verb; only the
+    // served operation set differs between the two objects.
+    usePermissions: () => ({
+      ...actual.usePermissions(),
+      isLoaded: true,
+      can: () => true,
+      getObjectApiOperations: (object: string) => API_OPERATIONS[object],
+    }),
   };
-  return { ...actual, usePermissions: () => perms };
 });
 
 const dataSourceStub = {
