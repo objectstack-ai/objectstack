@@ -2140,7 +2140,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       active: {
         label: "启用",
-        helpText: "关闭后，该应用会从应用切换器中移除，外壳也不再打开它。应用仍保留，不会被删除。"
+        helpText: "关闭后，该应用会从应用切换器、侧边栏和启动器中移除。这只影响导航：停用的应用仍可通过直接链接打开，且会保留，不会被删除。"
       },
       isDefault: {
         label: "默认",

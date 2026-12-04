@@ -2140,7 +2140,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       active: {
         label: "啟用",
-        helpText: "關閉後，該應用程式會從應用程式切換器中移除，外殼也不再開啟它。應用程式仍保留，不會被刪除。"
+        helpText: "關閉後，該應用程式會從應用程式切換器、側邊欄和啟動器中移除。這只影響導覽：停用的應用程式仍可透過直接連結開啟，且會保留，不會被刪除。"
       },
       isDefault: {
         label: "預設",

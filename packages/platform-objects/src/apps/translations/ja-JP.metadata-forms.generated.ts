@@ -2140,7 +2140,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       active: {
         label: "有効",
-        helpText: "オフにすると、このアプリはアプリスイッチャーから外れ、シェルでも開けなくなります。アプリは削除されず残ります。"
+        helpText: "オフにすると、このアプリはアプリスイッチャー、サイドバー、ランチャーから外れます。ナビゲーションだけの設定で、無効なアプリも直接 URL からは開けます。アプリは削除されず残ります。"
       },
       isDefault: {
         label: "既定",

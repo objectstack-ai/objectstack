@@ -2140,7 +2140,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       active: {
         label: "Active",
-        helpText: "Turn off to take this app out of the App Switcher and stop the shell from opening it. The app is kept, not deleted."
+        helpText: "Turn off to take this app out of the App Switcher, the sidebar and the launcher. Navigation only: an inactive app still opens from a direct URL, and it is kept, not deleted."
       },
       isDefault: {
         label: "Is Default",

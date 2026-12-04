@@ -2140,7 +2140,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       active: {
         label: "Aktiv",
-        helpText: "Ausschalten, um diese App aus dem App-Umschalter zu nehmen und zu verhindern, dass die Shell sie öffnet. Die App bleibt erhalten und wird nicht gelöscht."
+        helpText: "Ausschalten, um diese App aus dem App-Umschalter, der Seitenleiste und dem Launcher zu nehmen. Nur Navigation: Eine inaktive App öffnet sich weiterhin über eine direkte URL, und sie bleibt erhalten und wird nicht gelöscht."
       },
       isDefault: {
         label: "Ist Standard",

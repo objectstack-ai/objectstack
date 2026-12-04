@@ -2140,7 +2140,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       active: {
         label: "Activo",
-        helpText: "Desactívala para sacar esta aplicación del conmutador de aplicaciones e impedir que el shell la abra. La aplicación se conserva, no se elimina."
+        helpText: "Desactívala para sacar esta aplicación del conmutador de aplicaciones, la barra lateral y el lanzador. Solo afecta a la navegación: una aplicación inactiva sigue abriéndose desde una URL directa, y se conserva, no se elimina."
       },
       isDefault: {
         label: "Predeterminado",

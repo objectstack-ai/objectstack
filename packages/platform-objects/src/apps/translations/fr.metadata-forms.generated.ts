@@ -2140,7 +2140,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       active: {
         label: "Active",
-        helpText: "Désactivez pour retirer cette application du sélecteur d’applications et empêcher l’interface de l’ouvrir. L’application est conservée, pas supprimée."
+        helpText: "Désactivez pour retirer cette application du sélecteur d’applications, de la barre latérale et du lanceur. Navigation uniquement : une application inactive s’ouvre toujours depuis une URL directe, et elle est conservée, pas supprimée."
       },
       isDefault: {
         label: "Par défaut",

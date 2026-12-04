@@ -2140,7 +2140,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       active: {
         label: "활성",
-        helpText: "끄면 이 앱이 앱 전환기에서 빠지고 셸에서도 열리지 않습니다. 앱은 삭제되지 않고 유지됩니다."
+        helpText: "끄면 이 앱이 앱 전환기, 사이드바, 런처에서 빠집니다. 탐색에만 해당하며, 비활성 앱도 직접 URL로는 열립니다. 앱은 삭제되지 않고 유지됩니다."
       },
       isDefault: {
         label: "기본값 여부",

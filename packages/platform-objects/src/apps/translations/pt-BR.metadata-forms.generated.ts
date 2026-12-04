@@ -2140,7 +2140,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       active: {
         label: "Ativo",
-        helpText: "Desative para tirar este app do seletor de apps e impedir que o shell o abra. O app é mantido, não excluído."
+        helpText: "Desative para tirar este app do seletor de apps, da barra lateral e do inicializador. Apenas navegação: um app inativo continua abrindo por uma URL direta, e é mantido, não excluído."
       },
       isDefault: {
         label: "É padrão",
