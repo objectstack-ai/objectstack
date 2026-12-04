@@ -2127,17 +2127,20 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "snake_case 唯一标识符"
       },
       label: {
-        label: "显示名称"
+        label: "显示名称",
+        helpText: "The name people see for this app in the App Switcher and the sidebar"
       },
       description: {
-        label: "描述"
+        label: "描述",
+        helpText: "One sentence on what this app is for"
       },
       icon: {
         label: "图标",
         helpText: "Lucide 图标名（如 users、briefcase）"
       },
       active: {
-        label: "启用"
+        label: "启用",
+        helpText: "Turn off to take this app out of the App Switcher and stop the shell from opening it. The app is kept, not deleted."
       },
       isDefault: {
         label: "默认",

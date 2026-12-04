@@ -2127,17 +2127,20 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case, unique"
       },
       label: {
-        label: "Libellé"
+        label: "Libellé",
+        helpText: "The name people see for this app in the App Switcher and the sidebar"
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "One sentence on what this app is for"
       },
       icon: {
         label: "Icône",
         helpText: "Nom d’icône Lucide (par ex. « users », « briefcase »)"
       },
       active: {
-        label: "Active"
+        label: "Active",
+        helpText: "Turn off to take this app out of the App Switcher and stop the shell from opening it. The app is kept, not deleted."
       },
       isDefault: {
         label: "Par défaut",

@@ -2127,17 +2127,20 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "snake_case、一意"
       },
       label: {
-        label: "表示名"
+        label: "表示名",
+        helpText: "The name people see for this app in the App Switcher and the sidebar"
       },
       description: {
-        label: "説明"
+        label: "説明",
+        helpText: "One sentence on what this app is for"
       },
       icon: {
         label: "アイコン",
         helpText: "Lucide アイコン名（例: \"users\", \"briefcase\"）"
       },
       active: {
-        label: "有効"
+        label: "有効",
+        helpText: "Turn off to take this app out of the App Switcher and stop the shell from opening it. The app is kept, not deleted."
       },
       isDefault: {
         label: "既定",

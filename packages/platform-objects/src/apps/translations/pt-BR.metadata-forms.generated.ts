@@ -2127,17 +2127,20 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "snake_case, único"
       },
       label: {
-        label: "Rótulo"
+        label: "Rótulo",
+        helpText: "The name people see for this app in the App Switcher and the sidebar"
       },
       description: {
-        label: "Descrição"
+        label: "Descrição",
+        helpText: "One sentence on what this app is for"
       },
       icon: {
         label: "Ícone",
         helpText: "Nome do ícone Lucide (por exemplo \"users\", \"briefcase\")"
       },
       active: {
-        label: "Ativo"
+        label: "Ativo",
+        helpText: "Turn off to take this app out of the App Switcher and stop the shell from opening it. The app is kept, not deleted."
       },
       isDefault: {
         label: "É padrão",

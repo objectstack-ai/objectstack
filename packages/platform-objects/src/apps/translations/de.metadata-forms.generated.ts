@@ -2127,17 +2127,20 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case, eindeutig"
       },
       label: {
-        label: "Bezeichnung"
+        label: "Bezeichnung",
+        helpText: "The name people see for this app in the App Switcher and the sidebar"
       },
       description: {
-        label: "Beschreibung"
+        label: "Beschreibung",
+        helpText: "One sentence on what this app is for"
       },
       icon: {
         label: "Symbol",
         helpText: "Name des Lucide-Symbols (z. B. „users“, „briefcase“)"
       },
       active: {
-        label: "Aktiv"
+        label: "Aktiv",
+        helpText: "Turn off to take this app out of the App Switcher and stop the shell from opening it. The app is kept, not deleted."
       },
       isDefault: {
         label: "Ist Standard",

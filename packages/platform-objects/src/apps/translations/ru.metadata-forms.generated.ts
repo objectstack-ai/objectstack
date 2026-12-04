@@ -2127,17 +2127,20 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case, уникально"
       },
       label: {
-        label: "Метка"
+        label: "Метка",
+        helpText: "The name people see for this app in the App Switcher and the sidebar"
       },
       description: {
-        label: "Описание"
+        label: "Описание",
+        helpText: "One sentence on what this app is for"
       },
       icon: {
         label: "Значок",
         helpText: "Имя значка Lucide (например, \"users\", \"briefcase\")"
       },
       active: {
-        label: "Активно"
+        label: "Активно",
+        helpText: "Turn off to take this app out of the App Switcher and stop the shell from opening it. The app is kept, not deleted."
       },
       isDefault: {
         label: "По умолчанию",

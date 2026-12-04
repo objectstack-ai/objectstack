@@ -2127,17 +2127,20 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case, 고유"
       },
       label: {
-        label: "레이블"
+        label: "레이블",
+        helpText: "The name people see for this app in the App Switcher and the sidebar"
       },
       description: {
-        label: "설명"
+        label: "설명",
+        helpText: "One sentence on what this app is for"
       },
       icon: {
         label: "아이콘",
         helpText: "Lucide 아이콘 이름(예: \"users\", \"briefcase\")"
       },
       active: {
-        label: "활성"
+        label: "활성",
+        helpText: "Turn off to take this app out of the App Switcher and stop the shell from opening it. The app is kept, not deleted."
       },
       isDefault: {
         label: "기본값 여부",

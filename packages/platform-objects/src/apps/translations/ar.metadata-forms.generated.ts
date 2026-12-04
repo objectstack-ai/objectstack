@@ -2127,17 +2127,20 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "بصيغة snake_case، فريد"
       },
       label: {
-        label: "التسمية"
+        label: "التسمية",
+        helpText: "The name people see for this app in the App Switcher and the sidebar"
       },
       description: {
-        label: "الوصف"
+        label: "الوصف",
+        helpText: "One sentence on what this app is for"
       },
       icon: {
         label: "الأيقونة",
         helpText: "اسم أيقونة Lucide ‏(مثل \"users\"، \"briefcase\")"
       },
       active: {
-        label: "نشط"
+        label: "نشط",
+        helpText: "Turn off to take this app out of the App Switcher and stop the shell from opening it. The app is kept, not deleted."
       },
       isDefault: {
         label: "افتراضي",

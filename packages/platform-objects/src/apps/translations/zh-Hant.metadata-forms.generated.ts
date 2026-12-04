@@ -2127,17 +2127,20 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "snake_case 唯一識別碼"
       },
       label: {
-        label: "顯示名稱"
+        label: "顯示名稱",
+        helpText: "The name people see for this app in the App Switcher and the sidebar"
       },
       description: {
-        label: "描述"
+        label: "描述",
+        helpText: "One sentence on what this app is for"
       },
       icon: {
         label: "圖示",
         helpText: "Lucide 圖示名（如 users、briefcase）"
       },
       active: {
-        label: "啟用"
+        label: "啟用",
+        helpText: "Turn off to take this app out of the App Switcher and stop the shell from opening it. The app is kept, not deleted."
       },
       isDefault: {
         label: "預設",
