@@ -4,7 +4,7 @@
 
 feat(spec)!: `EXTENSION_FIELD_SUFFIX` (`__c`) is the one customer suffix for a validation rule a `.custom` package adds too, and the `pair-validation-rule-suffix` upgrade notice is registered
 
-Clause-②: no (narrowing)
+Clause-②: yes (narrowing)
 Metadata-protocol: narrowed
 
 <!-- adr-0087: registered pair-validation-rule-suffix -->

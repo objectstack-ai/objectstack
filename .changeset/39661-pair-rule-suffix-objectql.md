@@ -4,7 +4,7 @@
 
 feat(objectql)!: a `.custom` package's validation rule never replaces or switches off a package rule in the registry fold
 
-Clause-②: no (narrowing)
+Clause-②: yes (narrowing)
 Metadata-protocol: narrowed
 
 <!-- adr-0087: registered pair-validation-rule-suffix -->

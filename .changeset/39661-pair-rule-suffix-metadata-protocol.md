@@ -4,7 +4,7 @@
 
 feat(metadata-protocol)!: the `object_extension` save door refuses a `.custom` package's validation rule under a package rule's name, or without the `__c` suffix
 
-Clause-②: no (narrowing)
+Clause-②: yes (narrowing)
 Metadata-protocol: narrowed
 
 <!-- adr-0087: registered pair-validation-rule-suffix -->
