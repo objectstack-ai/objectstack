@@ -25,6 +25,7 @@ import { installedManifestsOf } from '@objectstack/metadata-core';
 import { deriveViewContainerObject, expandViewContainer } from '@objectstack/spec';
 import { FormSchema } from '@objectstack/spec/ui';
 import { storedViewRowHoldings, type StoredFormPlace } from './protocol-form-reads.js';
+import { formatStoredMigrationReport, type StoredMigrationReport, type StoredMigrationRow } from './stored-migration.js';
 import {
     plannedFormWrite,
     servedFormBody,
@@ -163,6 +164,10 @@ describe('[ADR-0159 D3] a container stored under a name apart from its object', 
         const refusals = storedFormBodyRefusals(census.forms, [place]);
         expect(refusals).toEqual([expect.objectContaining({ form: name, outcome: 'move', writes: true, path: 'name' })]);
         expect(storedFormBodyRefusalText(refusals)).toContain(`view "${OBJECT}_quick"`);
+        // The action names the remedies that exist: no correction of the body renames the form.
+        // Ablation: the generic action → neither door is named.
+        expect(refusals[0]!.action).toContain(`DELETE /api/v1/meta/view/${OBJECT}_quick`);
+        expect(refusals[0]!.action).toContain(`PUT /api/v1/meta/view/${OBJECT}?package=`);
     });
 });
 
@@ -192,5 +197,28 @@ describe('[ADR-0159 D2] a stored `form` row the census keeps is judged as it is 
         expect(row!.body).not.toHaveProperty('data');
         expect(row!.body.sharing).toMatchObject({ enabled: false });
         expect(storedFormBodyRefusals(census.forms, [kept, behind])).toEqual([]);
+    });
+});
+
+describe('[#39393] `os migrate meta --stored` names the package door for a row served invalid', () => {
+    const row = (packageId: string | null): StoredMigrationRow => ({
+        id: `r_${packageId ?? 'none'}`, type: 'form', name: NAME, organizationId: null, packageId, state: 'active',
+        outcome: 'skipped', notices: [], todos: [], servedInvalid: { path: '', message: 'Unrecognized key(s) on this form: data' },
+    });
+    const report = (rows: StoredMigrationRow[]): StoredMigrationReport => ({
+        apply: false, protocol: '19.0.0', scanned: rows.length, canonical: 0, pending: 0, rewritten: 0, skipped: rows.length, failed: 0,
+        servedInvalid: rows.length, rows, decisionModeReview: [], viewAllFieldsReview: [],
+    });
+    const fixLines = (rows: StoredMigrationRow[]) => formatStoredMigrationReport(report(rows)).filter((l) => l.trimStart().startsWith('fix:'));
+
+    it('a row saved in a package: the fix line addresses it with `?package=` (ablate: drop it from the door)', () => {
+        const [fix] = fixLines([row(PAIR)]);
+        expect(fix).toContain(`PUT /api/v1/meta/form/${NAME}?package=${PAIR} `);
+    });
+
+    it('CONTROL: a package-less row is addressed without one', () => {
+        const [fix] = fixLines([row(null)]);
+        expect(fix).toContain(`PUT /api/v1/meta/form/${NAME} `);
+        expect(fix).not.toContain('?package=');
     });
 });

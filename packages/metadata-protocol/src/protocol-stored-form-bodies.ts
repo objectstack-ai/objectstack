@@ -175,11 +175,20 @@ function doorOf(type: string, name: string, packageId: string | undefined): stri
     return `PUT /api/v1/meta/${type}/${name}${packageId !== undefined ? `?package=${packageId}` : ''}`;
 }
 
-function actionFor(plan: StoredFormAddressPlan & { outcome: 'move' | 'keep' }): string {
+function actionFor(plan: StoredFormAddressPlan & { outcome: 'move' | 'keep' }, path: string, object: unknown): string {
     const row = plan.served;
     if (plan.outcome === 'keep' && row.type === 'form') {
         return `Save the form again with a body the schema accepts, in Studio or with ${doorOf('form', row.name, row.packageId)} `
             + 'carrying the corrected body, then run this command again.';
+    }
+    if (path === 'name' && row.type === 'view' && row.grain === 'expansion' && typeof object === 'string' && object !== '') {
+        // [ADR-0159 D3; ruled question 2] The name is the one the container's form is served under,
+        // and the upgrade renames no form: no correction of the body gives it a name the rule accepts.
+        return `The upgrade writes nothing while this form stands, and it renames no form. On the release you are running, `
+            + `either delete the container once nothing needs its forms (DELETE /api/v1/meta/view/${row.name}`
+            + `${row.packageId !== undefined ? `?package=${row.packageId}` : ''}), or save its forms again in a container named '${object}' `
+            + `bound to the package that ships '${object}' or its customization package (PUT /api/v1/meta/view/${object}?package=PACKAGE), `
+            + `where each is served as '${object}.KEY'; then run this command again.`;
     }
     return 'The upgrade writes nothing while this body stands. On the release you are running, correct the form where it '
         + `is stored and save it again, in Studio or with ${doorOf(row.type, row.name, row.packageId)} carrying the corrected `
@@ -219,7 +228,7 @@ export function storedFormBodyRefusals(
             row,
             path: verdict.path,
             message: verdict.message,
-            action: actionFor(plan),
+            action: actionFor(plan, verdict.path, (body as Record<string, unknown> | undefined)?.object),
         });
     }
     return out;
