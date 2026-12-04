@@ -51,19 +51,7 @@ const RELATED_ROW_CITATION = {
 
 const citationsPart = (data: unknown) => ({ type: RECORD_CITATIONS_PART_TYPE, id: 'record-citations', data });
 
-const turn = (parts: unknown[]) =>
-  uiMessageToChatMessage({
-    id: 'a1',
-    role: 'assistant',
-    parts: [{ type: 'text', text: 'The policy covers contractors.' }, ...parts],
-  } as never);
-
 const question = { id: 'u1', role: 'user' as const, content: 'Who does the policy cover?' };
-
-function renderTurn(parts: unknown[], onOpenRecord = vi.fn()) {
-  render(<ChatbotEnhanced messages={[question, turn(parts)]} onOpenRecord={onOpenRecord} />);
-  return onOpenRecord;
-}
 
 const chips = () => screen.queryAllByTestId('record-citation');
 
@@ -96,46 +84,85 @@ describe('objectstack#37365 — extractRecordCitations reads the part through th
   });
 });
 
-describe('objectstack#37365 — the chips under an answer', () => {
-  it('each chip shows its quote, and a click opens the record at the cited section', () => {
-    const onOpenRecord = renderTurn([citationsPart([SECTION_CITATION])]);
-    expect(screen.getByTestId('record-citations')).toHaveTextContent('Cited from records');
-    expect(chips()).toHaveLength(1);
-    expect(chips()[0]).toHaveTextContent(SECTION_CITATION.quote);
-    fireEvent.click(chips()[0]);
-    expect(onOpenRecord).toHaveBeenCalledTimes(1);
-    expect(onOpenRecord).toHaveBeenCalledWith({ objectName: 'policy', recordId: 'pol_7', anchor: 'scope' });
+describe('objectstack#39507 — the cited passages are marked where the answer quotes them', () => {
+  const quoting = (text: string, parts: unknown[]) =>
+    uiMessageToChatMessage({ id: 'a1', role: 'assistant', parts: [{ type: 'text', text }, ...parts] } as never);
+  const renderQuoting = (
+    text: string,
+    parts: unknown[],
+    opener: 'opener' | 'none' = 'opener',
+    citationList: 'leftover' | 'none' = 'leftover',
+  ) => {
+    const onOpenRecord = vi.fn();
+    render(
+      <ChatbotEnhanced
+        messages={[question, quoting(text, parts)]}
+        citationList={citationList}
+        {...(opener === 'opener' ? { onOpenRecord } : {})}
+      />,
+    );
+    return onOpenRecord;
+  };
+  const marked = () => Array.from(document.querySelectorAll('[data-cited-passage]'));
+
+  it('a passage the answer quotes whole opens its record at it', async () => {
+    const onOpenRecord = renderQuoting(`- Scope: "${SECTION_CITATION.quote}"`, [citationsPart([SECTION_CITATION])]);
+    await vi.waitFor(() => expect(marked()).toHaveLength(1));
+    expect(chips()).toHaveLength(0);
+    fireEvent.click(marked()[0]);
+    expect(onOpenRecord).toHaveBeenCalledWith({
+      objectName: 'policy',
+      recordId: 'pol_7',
+      anchor: 'scope',
+      context: SECTION_CITATION.context,
+      quote: SECTION_CITATION.quote,
+      siblingQuotes: [],
+    });
   });
 
-  it('a quote from a related row opens the root record, with no anchor', () => {
-    const onOpenRecord = renderTurn([citationsPart([RELATED_ROW_CITATION])]);
-    fireEvent.click(chips()[0]);
-    expect(onOpenRecord).toHaveBeenCalledWith({ objectName: 'policy', recordId: 'pol_7' });
+  it('an excerpt of the passage inside quotation marks marks it too; the record carries its other passages', async () => {
+    const onOpenRecord = renderQuoting('- Article 3: "every contractor on site"', [citationsPart([SECTION_CITATION, RELATED_ROW_CITATION])]);
+    await vi.waitFor(() => expect(marked()).toHaveLength(1));
+    fireEvent.click(marked()[0]);
+    expect(onOpenRecord).toHaveBeenCalledWith(
+      expect.objectContaining({ quote: SECTION_CITATION.quote, siblingQuotes: [RELATED_ROW_CITATION.quote] }),
+    );
   });
 
-  it('draws the persisted list as it is: nothing is fetched to verify it again', () => {
+  it('a citation the answer does not quote is listed as a chip under it; nothing is fetched to verify it again', async () => {
     const fetchSpy = vi.fn(async () => new Response('{}'));
     vi.stubGlobal('fetch', fetchSpy);
-    renderTurn([citationsPart([SECTION_CITATION, RELATED_ROW_CITATION])]);
-    expect(chips()).toHaveLength(2);
-    fireEvent.click(chips()[1]);
+    const onOpenRecord = renderQuoting(`"${SECTION_CITATION.quote}"`, [citationsPart([SECTION_CITATION, RELATED_ROW_CITATION])]);
+    await vi.waitFor(() => expect(marked()).toHaveLength(1));
+    expect(chips()).toHaveLength(1);
+    expect(chips()[0]).toHaveTextContent(RELATED_ROW_CITATION.quote);
+    fireEvent.click(chips()[0]);
+    expect(onOpenRecord).toHaveBeenCalledWith(
+      expect.objectContaining({ quote: RELATED_ROW_CITATION.quote, siblingQuotes: [SECTION_CITATION.quote] }),
+    );
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('a part that fails the parse draws nothing; CONTROL: the same turn with a part that parses draws its chips', () => {
-    renderTurn([citationsPart([{ ...SECTION_CITATION, section: 'scope' }])]);
-    expect(screen.queryByTestId('record-citations')).toBeNull();
+  it('a host that draws no list (`citationList: none`) lists nothing under the answer, and still marks what it quotes', async () => {
+    renderQuoting(`"${SECTION_CITATION.quote}"`, [citationsPart([SECTION_CITATION, RELATED_ROW_CITATION])], 'opener', 'none');
+    await vi.waitFor(() => expect(marked()).toHaveLength(1));
     expect(chips()).toHaveLength(0);
-    cleanup();
-    renderTurn([citationsPart([SECTION_CITATION])]);
-    expect(screen.getByTestId('record-citations')).toBeInTheDocument();
-    expect(chips()).toHaveLength(1);
+    expect(screen.queryByTestId('record-citations')).toBeNull();
   });
 
-  it('with no record opener the chips are drawn and open nothing', () => {
-    render(<ChatbotEnhanced messages={[question, turn([citationsPart([SECTION_CITATION])])]} />);
-    expect(chips()).toHaveLength(1);
-    expect(chips()[0].tagName).not.toBe('BUTTON');
+  it('a part that fails the parse marks nothing; CONTROL: the same turn with a part that parses marks its passage', async () => {
+    renderQuoting(`"${SECTION_CITATION.quote}"`, [citationsPart([{ ...SECTION_CITATION, section: 'scope' }])]);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(marked()).toHaveLength(0);
+    cleanup();
+    renderQuoting(`"${SECTION_CITATION.quote}"`, [citationsPart([SECTION_CITATION])]);
+    await vi.waitFor(() => expect(marked()).toHaveLength(1));
+  });
+
+  it('with no record opener nothing is marked', async () => {
+    renderQuoting(`"${SECTION_CITATION.quote}"`, [citationsPart([SECTION_CITATION])], 'none');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(marked()).toHaveLength(0);
   });
 });
 

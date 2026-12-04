@@ -4726,6 +4726,14 @@ const ko = {
     recordCitations: {
       title: '레코드에서 인용',
     },
+    // The body reader the ai:chat page opens a cited record in: the body alone, at the cited passage.
+    recordReader: {
+      openFull: '전체 레코드 열기',
+      notLocated: '인용된 구절을 본문에서 찾지 못했습니다.',
+      noBody: '이 레코드에는 표시할 본문이 없습니다.',
+      body: '본문',
+      resize: '드래그하여 너비 조정, 더블클릭하여 초기화',
+    },
     // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
     answerFeedback: {
       groupLabel: '이 답변 평가',
@@ -4823,6 +4831,7 @@ const ko = {
       aggregate_data: "관련 데이터 집계하기",
       get_record: "이 레코드 읽기",
       get_record_context: "이 레코드의 자료 읽기",
+      cite_records: '인용된 구절 확인',
       list_datasets: "사용 가능한 지표 확인하기",
       query_data: "필요한 데이터 조회하기",
       query_dataset: "지표로 조회하기",

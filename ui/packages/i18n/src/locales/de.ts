@@ -4727,6 +4727,14 @@ const de = {
     recordCitations: {
       title: 'Zitiert aus Datensätzen',
     },
+    // The body reader the ai:chat page opens a cited record in: the body alone, at the cited passage.
+    recordReader: {
+      openFull: 'Vollständigen Datensatz öffnen',
+      notLocated: 'Die zitierte Stelle wurde in diesem Text nicht gefunden.',
+      noBody: 'Dieser Datensatz hat keinen Text zum Anzeigen.',
+      body: 'Text',
+      resize: 'Ziehen zum Ändern der Breite, Doppelklick zum Zurücksetzen',
+    },
     // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
     answerFeedback: {
       groupLabel: 'Diese Antwort bewerten',
@@ -4824,6 +4832,7 @@ const de = {
       aggregate_data: "Die Daten zusammenfassen",
       get_record: "Den Datensatz lesen",
       get_record_context: "Den Kontext des Datensatzes lesen",
+      cite_records: 'Zitierte Stellen prüfen',
       list_datasets: "Die verfügbaren Kennzahlen ansehen",
       query_data: "Die benötigten Daten abfragen",
       query_dataset: "Über eine Kennzahl abfragen",

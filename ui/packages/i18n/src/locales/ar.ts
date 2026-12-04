@@ -5109,6 +5109,14 @@ const ar = {
     recordCitations: {
       title: 'مقتبس من السجلات',
     },
+    // The body reader the ai:chat page opens a cited record in: the body alone, at the cited passage.
+    recordReader: {
+      openFull: 'فتح السجل كاملاً',
+      notLocated: 'لم يُعثر على المقطع المقتبس في هذا النص.',
+      noBody: 'لا يحتوي هذا السجل على نص لعرضه.',
+      body: 'النص',
+      resize: 'اسحب لتغيير العرض، وانقر نقرًا مزدوجًا للاستعادة',
+    },
     // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
     answerFeedback: {
       groupLabel: 'قيّم هذه الإجابة',
@@ -5218,6 +5226,7 @@ const ar = {
       aggregate_data: "تجميع البيانات ذات الصلة",
       get_record: "قراءة هذا السجل",
       get_record_context: "قراءة ملف سياق هذا السجل",
+      cite_records: 'التحقق من المقاطع المقتبسة',
       list_datasets: "عرض المؤشرات المتاحة",
       query_data: "الاستعلام عن البيانات المطلوبة",
       query_dataset: "الاستعلام حسب المؤشر",

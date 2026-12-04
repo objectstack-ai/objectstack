@@ -75,6 +75,7 @@ import {
 import { detectPackageRemovedResult } from './mapMessages';
 import { AnswerSourceBlock, type AnswerSourceBlockProps } from './AnswerSource';
 import { RecordCitations } from './RecordCitations';
+import { CitedAnswer } from './CitedAnswer';
 import { DraftReviewCard } from './chat/DraftReviewCard';
 import { ContinueTurnButton } from './chat/ContinueTurnButton';
 import { resumableTurnOf } from './chat/resumableTurn';
@@ -152,7 +153,8 @@ function formatMessageProps(role: ChatbotEnhancedMessage['role']): MessageProps[
 /**
  * objectstack#38457 — a finished assistant turn with no body: no showable
  * prose (empty, whitespace or the persisted `(called …)` placeholder), no
- * chart, no question, no record citations, no draft review. The conversation
+ * chart, no question, no draft review. A step that only called `cite_records`
+ * folds too: the turn's citations are drawn under its answer. The conversation
  * store persists each step of one answer as its own assistant row, so a
  * reloaded answer arrives as several of these in a row — steps of ONE answer,
  * not separate replies. A streaming turn never counts: it is still becoming
@@ -168,7 +170,8 @@ function isBodylessStepTurn(
   return (
     !message.charts?.length &&
     !questionsByMessage.has(message.id) &&
-    !message.recordCitations &&
+    // A step turn that only called `cite_records` folds like any other step:
+    // the turn's citations are drawn under its answer, not under the step.
     !message.draftReview
   );
 }
@@ -302,6 +305,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
       packageRemovalPartialLabel = (failed) =>
         `The package was partly deleted: ${failed} ${failed === 1 ? 'item was' : 'items were'} not removed.`,
       onOpenRecord,
+      citationList = 'leftover',
       onOpenList,
       onOpenReviewLink,
       reviewLinkHref,
@@ -543,6 +547,23 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
       () => new Map(findQuestions(messages).map((question) => [question.messageId, question])),
       [messages],
     );
+    // ADR-0160 D9 — a turn's citations are drawn once, under its answer: the
+    // last assistant message before the next user turn. A stored turn keeps
+    // the list on the step that called `cite_records` too.
+    const citationHosts = React.useMemo(() => {
+      const hosts = new Set<string>();
+      let carried: string | undefined;
+      messages.forEach((m, i) => {
+        if (m.role === 'user') return;
+        if (m.role !== 'assistant') return;
+        if (m.recordCitations?.length) carried = m.id;
+        const next = messages.slice(i + 1).find((n) => n.role === 'assistant' || n.role === 'user');
+        if ((!next || next.role === 'user') && m.recordCitations?.length) hosts.add(m.id);
+        else if ((!next || next.role === 'user') && carried) hosts.add(carried);
+        if (!next || next.role === 'user') carried = undefined;
+      });
+      return hosts;
+    }, [messages]);
     const pendingQuestion = React.useMemo(
       () =>
         findPendingQuestion(messages, promptStatus, {
@@ -1019,33 +1040,56 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                         // `open_record` card.
                         // objectstack#31869 — a list link the same way,
                         // through the host's list opener.
-                        <RecordLinkContext.Provider value={onOpenRecord ?? null}>
-                        <ListLinkContext.Provider value={onOpenList ?? null}>
-                          {answerBlocks.map((block, i) =>
-                            block.kind === 'charts' ? (
-                              <AnswerCharts key={i} charts={block.charts} />
-                            ) : hasVisibleProse ? (
-                              <React.Fragment key={i}>
-                                <MessageResponse isAnimating={Boolean(message.streaming)}>
-                                  {block.text}
-                                </MessageResponse>
-                                {message.streaming && i === lastTextBlock ? (
-                                  <span
-                                    aria-hidden
-                                    className="ml-0.5 inline-block w-[2px] h-4 align-middle bg-current animate-pulse"
-                                  />
-                                ) : null}
-                              </React.Fragment>
-                            ) : null,
-                          )}
-                        </ListLinkContext.Provider>
-                        </RecordLinkContext.Provider>
+                        (() => {
+                          // A record link in an answer that cites passages of that record (its
+                          // 出处) opens it with those passages, so the body reader marks them.
+                          const citedRecordLink =
+                            onOpenRecord && message.recordCitations && citationHosts.has(message.id)
+                              ? (target: { objectName: string; recordId: string }) =>
+                                  onOpenRecord({
+                                    ...target,
+                                    siblingQuotes: message.recordCitations!
+                                      .filter((c) => c.object === target.objectName && c.id === target.recordId)
+                                      .map((c) => c.quote),
+                                  })
+                              : undefined;
+                          const answer = (
+                          <RecordLinkContext.Provider value={citedRecordLink ?? onOpenRecord ?? null}>
+                          <ListLinkContext.Provider value={onOpenList ?? null}>
+                            {answerBlocks.map((block, i) =>
+                              block.kind === 'charts' ? (
+                                <AnswerCharts key={i} charts={block.charts} />
+                              ) : hasVisibleProse ? (
+                                <React.Fragment key={i}>
+                                  <MessageResponse isAnimating={Boolean(message.streaming)}>
+                                    {block.text}
+                                  </MessageResponse>
+                                  {message.streaming && i === lastTextBlock ? (
+                                    <span
+                                      aria-hidden
+                                      className="ml-0.5 inline-block w-[2px] h-4 align-middle bg-current animate-pulse"
+                                    />
+                                  ) : null}
+                                </React.Fragment>
+                              ) : null,
+                            )}
+                          </ListLinkContext.Provider>
+                          </RecordLinkContext.Provider>
+                          );
+                          // ADR-0160 D9 — the cited passages the answer quotes open their record where they stand (`CitedAnswer`).
+                          return hasVisibleProse && message.recordCitations && citationHosts.has(message.id) ? (
+                            <CitedAnswer citations={message.recordCitations!} onOpenRecord={onOpenRecord} streaming={Boolean(message.streaming)} listLeftover={citationList !== 'none'}>
+                              {answer}
+                            </CitedAnswer>
+                          ) : answer;
+                        })()
                       ) : null}
                       {!isUser ? (
                         <AnswerSourceBlock sources={answerSources} />
                       ) : null}
                       {/* ADR-0160 D9 — the records the answer rests on. */}
-                      {!isUser && message.recordCitations ? (
+                      {/* ADR-0160 D9 — the records an answer rests on: where the answer has no prose to mark them in (a question card ends it), listed as chips, unless the host draws no list. */}
+                      {!isUser && citationList !== 'none' && (threadQuestion || !answerBlocks || !hasVisibleProse) && message.recordCitations && citationHosts.has(message.id) ? (
                         <RecordCitations citations={message.recordCitations} onOpenRecord={onOpenRecord} />
                       ) : null}
                       {/* The drafts the turn saved; a person publishes one here (pinned to its version) or in Studio. */}

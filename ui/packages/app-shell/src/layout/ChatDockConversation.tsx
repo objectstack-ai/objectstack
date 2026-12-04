@@ -18,6 +18,7 @@ import {
   resolveAgentParam,
 } from '@object-ui/plugin-chatbot/core';
 import { ChatPane, type PendingFirstMessage } from '../console/ai/AiChatPage.js';
+import { RecordReaderHost } from '../console/ai/RecordReaderDrawer.js';
 import { ConversationsSidebar } from '../console/ai/ConversationsSidebar.js';
 import { resolvePublicShareBase } from '../console/organizations/resolveHomeUrl.js';
 import { useChatConversation, type HydratedUIMessage } from '../hooks/index.js';
@@ -135,6 +136,17 @@ export interface ChatDockConversationProps {
    * ADR-0057 A3 behaviour.
    */
   openLinksInNewTab?: boolean;
+  /**
+   * Where a record the answer cites or links opens: in the body reader
+   * (`RecordReaderDrawer.tsx`), from this edge, with the conversation kept
+   * where it is. Absent → records open as pages, as before.
+   */
+  recordReaderSide?: 'left' | 'right';
+}
+
+/** The body reader around the chat when the host asks for one. */
+function MaybeRecordReader({ side, children }: { side?: 'left' | 'right'; children: React.ReactNode }) {
+  return side ? <RecordReaderHost side={side}>{children}</RecordReaderHost> : <>{children}</>;
 }
 
 const EMPTY_INITIAL_MESSAGES: HydratedUIMessage[] = [];
@@ -195,6 +207,7 @@ export function ChatDockConversation({
   renderEmptyState,
   activeRecord,
   openLinksInNewTab,
+  recordReaderSide,
 }: ChatDockConversationProps) {
   const { agents, isLoading, error } = useAgents({ apiBase });
   const catalogNames = React.useMemo(() => agents.map((a) => a.name), [agents]);
@@ -490,6 +503,7 @@ export function ChatDockConversation({
       <div className="relative flex min-h-0 flex-1" data-testid="chat-dock-body" data-presentation={presentation}>
         {presentation === 'full' ? history : null}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <MaybeRecordReader side={recordReaderSide}>
           {showHostStart
             ? renderEmptyState(askFirst, { selectedModelId, onModelChange: setSelectedModelId })
             : (
@@ -528,6 +542,7 @@ export function ChatDockConversation({
             openLinksInNewTab={openLinksInNewTab}
           />
           )}
+          </MaybeRecordReader>
         </div>
         {/* Rail and sheet: the history covers the chat while open; the pane
             stays mounted under it, so a streaming answer is never cut. */}

@@ -4729,6 +4729,14 @@ const ja = {
     recordCitations: {
       title: 'レコードからの引用',
     },
+    // The body reader the ai:chat page opens a cited record in: the body alone, at the cited passage.
+    recordReader: {
+      openFull: 'レコード全体を開く',
+      notLocated: '引用された箇所が本文に見つかりませんでした。',
+      noBody: 'このレコードには表示できる本文がありません。',
+      body: '本文',
+      resize: 'ドラッグで幅を変更、ダブルクリックで元に戻す',
+    },
     // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
     answerFeedback: {
       groupLabel: 'この回答を評価',
@@ -4826,6 +4834,7 @@ const ja = {
       aggregate_data: "関連データを集計する",
       get_record: "このレコードを読み込む",
       get_record_context: "このレコードの資料を読む",
+      cite_records: '引用箇所を確認',
       list_datasets: "利用できる指標を確認する",
       query_data: "必要なデータを照会する",
       query_dataset: "指標で照会する",

@@ -4818,6 +4818,14 @@ const pt = {
     recordCitations: {
       title: 'Citado de registros',
     },
+    // The body reader the ai:chat page opens a cited record in: the body alone, at the cited passage.
+    recordReader: {
+      openFull: 'Abrir registro completo',
+      notLocated: 'O trecho citado não foi encontrado neste texto.',
+      noBody: 'Este registro não tem texto para exibir.',
+      body: 'Texto',
+      resize: 'Arraste para ajustar a largura; clique duas vezes para restaurar',
+    },
     // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
     answerFeedback: {
       groupLabel: 'Avaliar esta resposta',
@@ -4918,6 +4926,7 @@ const pt = {
       aggregate_data: "Resumir os dados",
       get_record: "Ler o registro",
       get_record_context: "Ler o contexto do registro",
+      cite_records: 'Verificar os trechos citados',
       list_datasets: "Ver as métricas disponíveis",
       query_data: "Consultar os dados necessários",
       query_dataset: "Consultar por métrica",

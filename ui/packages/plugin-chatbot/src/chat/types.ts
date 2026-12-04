@@ -544,7 +544,15 @@ export interface ChatbotEnhancedProps extends React.HTMLAttributes<HTMLDivElemen
    * the body section it cites when it names one; the host opens the record at
    * that section.
    */
-  onOpenRecord?: (handoff: { objectName: string; recordId: string; label?: string; reason?: string; anchor?: string }) => void;
+  onOpenRecord?: (handoff: { objectName: string; recordId: string; label?: string; reason?: string; anchor?: string; quote?: string; siblingQuotes?: string[]; context?: string }) => void;
+  /**
+   * ADR-0160 D9 — whether an answer's citations its text does not quote are
+   * listed under it as chips (`leftover`, the default) or drawn nowhere in the
+   * answer (`none`): a host whose record opener marks every cited passage of a
+   * record in a body reader passes `none`, so the answer is not followed by a
+   * second copy of its quotes.
+   */
+  citationList?: 'leftover' | 'none';
   /**
    * objectstack#31869 — open the list a `/list/OBJECT` link in an answer
    * names: the object, and optionally a view and the Filter panel conditions.

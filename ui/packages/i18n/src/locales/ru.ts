@@ -4928,6 +4928,14 @@ const ru = {
     recordCitations: {
       title: 'Цитаты из записей',
     },
+    // The body reader the ai:chat page opens a cited record in: the body alone, at the cited passage.
+    recordReader: {
+      openFull: 'Открыть запись полностью',
+      notLocated: 'Цитируемый фрагмент не найден в этом тексте.',
+      noBody: 'В этой записи нет текста для показа.',
+      body: 'Текст',
+      resize: 'Перетащите, чтобы изменить ширину; двойной щелчок — сбросить',
+    },
     // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
     answerFeedback: {
       groupLabel: 'Оценить этот ответ',
@@ -5031,6 +5039,7 @@ const ru = {
       aggregate_data: "Агрегировать данные",
       get_record: "Прочитать запись",
       get_record_context: "Прочитать сведения о записи",
+      cite_records: 'Проверить цитируемые фрагменты',
       list_datasets: "Посмотреть доступные метрики",
       query_data: "Запросить нужные данные",
       query_dataset: "Запросить данные по метрике",
