@@ -774,11 +774,21 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         : null;
     const stagedSharedView = useDesignModeChange<Record<string, any>>(sharedViewKey ?? '').value;
     const stagedView = designModeActive && sharedViewKey && stagedSharedView ? stagedSharedView : undefined;
-    const activeView = stagedView
-        ? { ...baseView, ...(viewDraft && viewDraft.id === baseView?.id ? viewDraft : {}), ...stagedView, id: baseView.id }
-        : viewDraft && viewDraft.id === baseView?.id
-            ? { ...baseView, ...viewDraft }
-            : baseView;
+    // The view's draft on screen: what is staged for it, over any local copy,
+    // read wherever the local copy is (the list's columns, the plugin's views).
+    // A staged body is the view as authored: on a tab whose columns the views
+    // memo drew (objectui#10694), a body that declares none keeps the drawn
+    // ones, as the stored view does.
+    const stagedDeclaresColumns = Array.isArray(stagedView?.columns) && stagedView.columns.length > 0;
+    const stagedShown = stagedView && !stagedDeclaresColumns && derivedColumnViewIds.has(baseView?.id)
+        ? (({ columns: _drawn, ...rest }) => rest)(stagedView)
+        : stagedView;
+    const shownViewDraft = stagedShown
+        ? { ...(viewDraft && viewDraft.id === baseView?.id ? viewDraft : {}), ...stagedShown, id: baseView.id }
+        : viewDraft;
+    const activeView = shownViewDraft && shownViewDraft.id === baseView?.id
+        ? { ...baseView, ...shownViewDraft }
+        : baseView;
     // The list's toolbar state is read through this field gate wherever it is
     // read (the seed, Save as my view, 保存): a field the object does not
     // declare, or one this reader cannot read, is no list state.
@@ -1303,19 +1313,29 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     };
     const viewConfigPanelRefusesSaves = viewConfigPanelMode === 'edit'
         && (viewRefusesSaves(activeView?.id) || viewRefusesSaves(configTargetId));
-    // objectstack#39377 — the panel edits a shared view's structure, which is
-    // the design mode's: under the mode each edit is staged for the bar's
-    // 「Save」 (the panel draws no Save of its own); outside it, or for a view
-    // the mode refuses, the panel shows the view read-only and says why.
-    const viewConfigPanelStaged = viewConfigPanelMode === 'edit' && !viewConfigPanelRefusesSaves && sharedViewStaging.stageable;
-    const viewConfigPanelReadOnly = viewConfigPanelMode === 'edit' && !viewConfigPanelStaged;
-    const viewConfigPanelNotice = viewConfigPanelMode !== 'edit' || viewConfigPanelStaged
+    // objectstack#39377 — on a SHARED view the panel edits its structure,
+    // which is the design mode's: under the mode each edit is staged for the
+    // bar's 「Save」 (the panel draws no Save of its own); outside it, or for a
+    // view the mode refuses, the panel shows the view read-only and says why.
+    // Any other view (built in) keeps the panel it had.
+    const isSharedViewId = (id: string | null | undefined): boolean =>
+        !!id && !personalViewIds.has(id) && isSavedViewId(savedViews, id);
+    // The view it was opened for counts too (a row of another view opens the
+    // panel before the switch lands): read-only until that view is the open one.
+    const viewConfigPanelOnShared = viewConfigPanelMode === 'edit'
+        && (sharedViewKey !== null || isSharedViewId(configTargetId));
+    const viewConfigPanelStaged = viewConfigPanelOnShared && !viewConfigPanelRefusesSaves && sharedViewStaging.stageable
+        && (!configTargetId || configTargetId === String(activeView?.id));
+    const viewConfigPanelReadOnly = viewConfigPanelRefusesSaves || (viewConfigPanelOnShared && !viewConfigPanelStaged);
+    const viewConfigPanelNotice = viewConfigPanelStaged
         ? null
         : viewConfigPanelRefusesSaves
             ? t('console.objectView.designMode.viewNotWritable')
-            : !designModeActive
-                ? t('console.objectView.designMode.outsideMode', { mode: t('designMode.title') })
-                : sharedViewStaging.reason;
+            : !viewConfigPanelOnShared
+                ? null
+                : !designModeActive
+                    ? t('console.objectView.designMode.outsideMode', { mode: t('designMode.title') })
+                    : sharedViewStaging.reason;
     const handleConfigViewFromRow = (id: string) => {
         setConfigTargetId(id);
         handleConfigView(id);
@@ -1352,7 +1372,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         t,
         viewEmptyState,
         localizeActionTexts,
-        viewDraft,
+        viewDraft: shownViewDraft,
         user,
         objectDef,
         refreshKey,
@@ -1436,7 +1456,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     const { mergedViews, objectViewSchema } = useObjectViewPluginSchema({
         views,
         activeViewId,
-        viewDraft,
+        viewDraft: shownViewDraft,
         activeView,
         objectDef,
         onEdit,
