@@ -34,7 +34,7 @@
 
 import * as React from 'react';
 import { Plus } from 'lucide-react';
-import { getMetadataCreateSeed } from '@objectstack/spec/kernel';
+import { customizationBasePackageId, getMetadataCreateSeed } from '@objectstack/spec/kernel';
 import type { Dataset } from '@objectstack/spec/ui';
 import { Button } from '@object-ui/components';
 import { t, tFormat, type SupportedLocale } from '../metadata-admin/i18n.js';
@@ -513,9 +513,16 @@ export function DatasetCreateEntry({
   const packageId = authoring ? authoring.packageId : publishTo.packageId;
   const served = objects.status === 'loaded' ? objects.data : null;
   const knownObjects = React.useMemo(() => new Set((served ?? []).map((o) => o.name)), [served]);
+  // In the design mode a dashboard may be owned by an app's customization
+  // pair (`<base>.custom`): the app's objects are its base's, and the pair's
+  // own. The Studio reads the package it is in, as before.
+  const basePackageId = publishTo ? customizationBasePackageId(packageId) : null;
   const packageObjects = React.useMemo(
-    () => (served ?? []).filter((o) => o.packageId === packageId && !o.isSystem).map((o) => o.name),
-    [served, packageId],
+    () =>
+      (served ?? [])
+        .filter((o) => (o.packageId === packageId || (basePackageId !== null && o.packageId === basePackageId)) && !o.isSystem)
+        .map((o) => o.name),
+    [served, packageId, basePackageId],
   );
   const unread =
     served !== null && !catalog.loading && !readsAnyObject(catalog.datasets, new Set(packageObjects));

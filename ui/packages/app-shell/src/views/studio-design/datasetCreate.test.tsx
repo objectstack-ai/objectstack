@@ -199,10 +199,14 @@ describe('the widget inspector\'s New dataset entry (objectstack#27518)', () => 
 });
 
 describe('the widget inspector\'s New dataset in the app\'s design mode (objectstack#39630)', () => {
-  function renderWidget(onPatch: (patch: Record<string, unknown>) => void, pickPackage: () => Promise<string | null>) {
+  function renderWidget(
+    onPatch: (patch: Record<string, unknown>) => void,
+    pickPackage: () => Promise<string | null>,
+    packageId: string = PKG,
+  ) {
     return render(
       <MemoryRouter initialEntries={['/apps/field_service/dashboard/ops']}>
-        <DatasetPublishAuthoringContext.Provider value={{ packageId: PKG, pickPackage }}>
+        <DatasetPublishAuthoringContext.Provider value={{ packageId, pickPackage }}>
           <DashboardWidgetInspector
             type="dashboard"
             name="ops"
@@ -264,6 +268,31 @@ describe('the widget inspector\'s New dataset in the app\'s design mode (objects
     expect(await within(dialog).findByText(/refused by the server \(39630\)/)).toBeInTheDocument();
     expect(mockClient.reset).toHaveBeenCalledWith('dataset', 'work_orders', { state: 'draft', ifMatch: 'v1', packageId: PKG });
     expect(onPatch).not.toHaveBeenCalled();
+  });
+
+  it('a dashboard owned by an app\'s customization pair reads the app\'s objects from its base: the hint goes once a dataset reads one', async () => {
+    const BASE = 'com.example.fs';
+    objects = [
+      { name: WORK_ORDER.name, label: WORK_ORDER.label, _packageId: BASE },
+      { name: 'sys_user', label: 'User', isSystem: true },
+    ];
+    renderWidget(vi.fn(), vi.fn(async () => `${BASE}.custom`), `${BASE}.custom`);
+    // No dataset reads the base's object yet: the hint shows, and the dialog opens on that object.
+    expect(await screen.findByTestId('widget-new-dataset-hint')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('widget-new-dataset-open'));
+    const dialog = await screen.findByRole('dialog', { name: t('engine.studio.interfaces.newDataset.publishTitle', 'en-US') });
+    expect(await within(dialog).findByRole('checkbox', { name: /^Status\b/ })).toBeInTheDocument();
+    cleanup();
+
+    // A dataset in the pair reading the base's object: no hint.
+    datasets = [PLATFORM_DATASET, { name: 'work_orders', object: WORK_ORDER.name, _packageId: `${BASE}.custom`, measures: [{ name: 'count', aggregate: 'count' }], dimensions: [] }];
+    renderWidget(vi.fn(), vi.fn(async () => `${BASE}.custom`), `${BASE}.custom`);
+    // Loaded: the catalog was read and the dialog opens on the base's object.
+    await waitFor(() => expect(mockClient.list).toHaveBeenCalledWith('dataset'));
+    fireEvent.click(screen.getByTestId('widget-new-dataset-open'));
+    const reopened = await screen.findByRole('dialog', { name: t('engine.studio.interfaces.newDataset.publishTitle', 'en-US') });
+    expect(await within(reopened).findByRole('checkbox', { name: /^Status\b/ })).toBeInTheDocument();
+    expect(screen.queryByTestId('widget-new-dataset-hint')).toBeNull();
   });
 
   it('a read-only panel offers no entry', async () => {
