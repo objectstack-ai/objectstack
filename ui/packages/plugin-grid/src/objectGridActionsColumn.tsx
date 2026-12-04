@@ -127,8 +127,8 @@ export function resolveObjectGridRowActionOffer({
       ),
     };
   };
-  const rowOffersAction = (row: any): boolean => {
-    const plan = planRowActionMenu({
+  const planRow = (row: any) =>
+    planRowActionMenu({
       row,
       scope: predicateScope,
       actionDefs: rowActionDefsGated,
@@ -140,7 +140,17 @@ export function resolveObjectGridRowActionOffer({
       deletePredicates,
       objectFields: objectSchema?.fields,
     });
+  const rowOffersAction = (row: any): boolean => {
+    const plan = planRow(row);
     return plan.inline.length > 0 || plan.menuCount > 0;
+  };
+  // A declared row action (`record_row`, or a legacy `rowActions` name the
+  // object resolves), not the built-in Edit / Delete: the record itself offers
+  // those once a row is opened, and a declared one it does not.
+  const rowOffersDeclaredAction = (row: any): boolean => {
+    if (rowActionDefsGated.length === 0) return false;
+    const plan = planRow(row);
+    return plan.inline.length > 0 || plan.custom.length > 0;
   };
   return {
     hasActions,
@@ -153,6 +163,8 @@ export function resolveObjectGridRowActionOffer({
     tableOffersRowActions: hasActions || hasRowActions,
     /** A row on screen offers an action. One row is enough, so the read stops at the first. */
     anyRowOffersAction: (): boolean => (hasActions || hasRowActions) && data.some(rowOffersAction),
+    /** A row on screen offers a declared row action, the built-in Edit / Delete aside. */
+    anyRowOffersDeclaredAction: (): boolean => data.some(rowOffersDeclaredAction),
   };
 }
 

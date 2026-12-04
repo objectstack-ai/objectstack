@@ -20,8 +20,9 @@
  *   row brings up its actions in the bar;
  * - where the author switched selection off, the rows keep their row-end
  *   controls instead;
- * - CONTROL: a list page grid whose rows offer nothing gains no selection
- *   column, and a grid outside a list page keeps the face it had.
+ * - CONTROL: a list page grid whose rows offer nothing, or only the built-in
+ *   Edit (which the opened record offers too), gains no selection column, and
+ *   a grid outside a list page keeps the face it had.
  *
  * The page column is a fixture built on the same `useListPageScope` the
  * Console page bars call; the grid, its table, the selection bar and the menus
@@ -80,13 +81,13 @@ const SelectionAvailableProbe: React.FC = () => {
   return <span data-testid="selection-available">{value}</span>;
 };
 
-function renderGrid(schema: any, { listPage }: { listPage: boolean }) {
+function renderGrid(schema: any, { listPage, onEdit }: { listPage: boolean; onEdit?: (record: any) => void }) {
   return render(
     <SchemaRendererProvider dataSource={undefined} apiFetch={apiFetch}>
       <ActionProvider>
         <div data-testid="page-column">
           {listPage && <PageBar />}
-          <ObjectGrid schema={schema} />
+          <ObjectGrid schema={schema} onEdit={onEdit} />
         </div>
         <SelectionAvailableProbe />
       </ActionProvider>
@@ -150,6 +151,14 @@ describe('objectstack#39435 — CONTROLS', () => {
     await waitFor(() => expect(screen.getByText('Laptop session')).toBeInTheDocument());
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
     expect(actionsHeader(container)).toBeNull();
+    expect(screen.getByTestId('selection-available')).toHaveTextContent('false');
+  });
+
+  it('a list page grid whose rows offer only the built-in Edit gains no selection column', async () => {
+    const editOnly = schemaOf({ rowActionDefs: [], operations: { update: true, delete: false } });
+    renderGrid(editOnly, { listPage: true, onEdit: () => {} });
+    await waitFor(() => expect(screen.getByText('Laptop session')).toBeInTheDocument());
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
     expect(screen.getByTestId('selection-available')).toHaveTextContent('false');
   });
 

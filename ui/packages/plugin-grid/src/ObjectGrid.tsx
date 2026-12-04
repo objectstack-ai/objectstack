@@ -2030,12 +2030,13 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // wires the bulk Change Owner whose grant it reads only once a selection
     // is open (objectstack#35403): without the selection it never gets asked.
     selectionMode = 'multiple';
-  } else if (listPageGrid && rowActionOffer.anyRowOffersAction()) {
+  } else if (listPageGrid && rowActionOffer.anyRowOffersDeclaredAction()) {
     // objectstack#39435 — a list page's rows draw no actions of their own
     // (objectstack#35554); one selected row lifts them into the selection bar.
     // So where no author asked for selection and no bulk action opened one,
-    // rows that offer an action are selectable one at a time — otherwise the
-    // row's context menu would be the only way to reach them.
+    // rows that offer a declared row action are selectable one at a time —
+    // otherwise the row's context menu would be the only way to reach it. The
+    // built-in Edit / Delete alone open nothing: the opened record offers them.
     selectionMode = 'single';
   }
   // objectstack#39435 — the author switched selection off (`selection.type:
