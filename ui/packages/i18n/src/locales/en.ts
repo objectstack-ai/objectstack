@@ -2274,6 +2274,10 @@ const en = {
       // any retired key that returns.
       panelTitle: 'Edit report',
     },
+    // objectstack#39374 — a report designed in place under the design mode.
+    inPageEdit: {
+      pendingDraft: 'This report has unpublished changes in App Studio. Publish or discard them there, then edit it here.',
+    },
     // objectstack#36374 — the report builder's 「Computed values」 fold under the chart.
     computedValues: 'Computed values',
     // objectstack#36374 — the report builder (`ReportBuilder`, `ReportNewPage`).
@@ -4386,6 +4390,7 @@ const en = {
       pins: 'Header buttons: {{name}}',
       tabs: 'Tabs: {{name}}',
       dashboard: 'Dashboard: {{name}}',
+      report: 'Report: {{name}}',
       other: 'Another change',
       object: 'Layout: {{name}}',
       fields: 'Field layout: {{name}}',

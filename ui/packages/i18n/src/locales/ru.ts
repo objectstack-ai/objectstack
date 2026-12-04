@@ -3837,6 +3837,7 @@ const ru = {
       pins: 'Кнопки заголовка: {{name}}',
       tabs: 'Вкладки: {{name}}',
       dashboard: 'Дашборд: {{name}}',
+      report: 'Отчёт: {{name}}',
       other: 'Другое изменение',
       object: 'Макет: {{name}}',
       fields: 'Макет полей: {{name}}',
@@ -4349,6 +4350,10 @@ const ru = {
     },
     editor: {
       panelTitle: "Редактировать отчёт",
+    },
+    // objectstack#39374 — a report designed in place under the design mode.
+    inPageEdit: {
+      pendingDraft: 'В App Studio есть неопубликованные изменения этого отчёта. Опубликуйте или отмените их там, затем редактируйте здесь.',
     },
     // objectstack#36374 — the report builder's 「Computed values」 fold under the chart.
     computedValues: "Вычисленные значения",
