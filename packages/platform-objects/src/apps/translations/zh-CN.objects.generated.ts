@@ -519,6 +519,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       user_agent: {
         label: "用户代理"
       },
+      device: {
+        label: "设备",
+        help: "登录此会话所用的浏览器和系统，读取时从用户代理识别；任一项无法识别时显示原始用户代理。"
+      },
       impersonated_by: {
         label: "模拟发起人",
         help: "如存在，该字段表示发起本次模拟会话的管理员用户 ID。"
