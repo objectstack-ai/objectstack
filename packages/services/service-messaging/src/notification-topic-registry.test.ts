@@ -18,6 +18,8 @@ import { MessagingService } from './messaging-service.js';
 import { NotificationTopicRegistry, type NotificationTopicDescriptor, type NotificationTopicI18n } from './notification-topic-registry.js';
 import { readPreferenceOptions, type PreferenceOptionsSources } from './preference-options.js';
 
+const silent: any = { debug() {}, info() {}, warn() {}, error() {}, fatal() {}, child() { return silent; } };
+
 const APPROVED: NotificationTopicDescriptor = {
     topic: 'approval.approved',
     label: { key: 'messages.approvalApprovedTopicLabel', fallback: 'Approval approved' },
@@ -44,7 +46,7 @@ const i18n: NotificationTopicI18n = {
 
 describe('MessagingService.registerNotificationTopics', () => {
     it('registers each topic once and keeps a copy the sender can no longer change', () => {
-        const service = new MessagingService({});
+        const service = new MessagingService({ logger: silent });
         const mine = { ...REJECTED, label: { fallback: 'Approval rejected' } };
         service.registerNotificationTopics([APPROVED, mine]);
         (mine.label as { fallback: string }).fallback = 'changed';
@@ -110,7 +112,7 @@ describe('NotificationTopicRegistry.render', () => {
 
 describe('readPreferenceOptions over the registry', () => {
     it('serves a registered topic as platform with its texts, and leaves the rest without them', async () => {
-        const service = new MessagingService({});
+        const service = new MessagingService({ logger: silent });
         service.registerNotificationTopics([APPROVED]);
         let askedLocale: string | undefined;
         const sources: PreferenceOptionsSources = {
