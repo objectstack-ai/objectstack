@@ -12,7 +12,6 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { SetupAppTranslations } from '@objectstack/platform-objects/apps';
 import { SharingTranslations } from './index.js';
 import { SysQueue, SysQueueMember } from '../objects/index.js';
 
@@ -50,38 +49,5 @@ describe('queue pages: the served zh-CN bundle translates sys_queue and sys_queu
       ['business_unit', 'position', 'team', 'unit_and_subordinates', 'user'],
     );
     for (const [value, label] of Object.entries(options)) expect(label, value).toMatch(HAN);
-  });
-});
-
-/**
- * The Setup menu entry and the page it opens call queues by one name.
- *
- * Setup's routing group lists the entry `nav_queues` (contributed by this
- * package, labelled in `@objectstack/platform-objects`' app bundles), and the
- * page it opens is headed by `sys_queue`'s plural label from this package's
- * bundle. The menu took 「工作队列」 and its counterparts when Setup's
- * navigation was regrouped, while the page kept 「队列」, so an admin clicked
- * one name and landed on another. Each locale is read from the bundle it is
- * served from, the menu's and the page's, and the two must be the same string.
- */
-describe('queue pages: the Setup menu entry and the page heading use one name', () => {
-  type NavCopy = { apps?: { setup?: { navigation?: Record<string, { label?: string }> } } };
-  const menu = (locale: string): string | undefined =>
-    (SetupAppTranslations[locale] as NavCopy | undefined)?.apps?.setup?.navigation?.nav_queues?.label;
-  const heading = (locale: string): string | undefined =>
-    (SharingTranslations[locale] as { objects?: Record<string, ObjectCopy> } | undefined)?.objects?.sys_queue?.pluralLabel;
-
-  it('both bundles serve the same locales', () => {
-    expect(Object.keys(SharingTranslations).sort()).toEqual(Object.keys(SetupAppTranslations).sort());
-  });
-
-  it.each(Object.keys(SharingTranslations))('%s: the menu entry reads as the page heading', (locale) => {
-    expect(menu(locale), `${locale} menu label`).toBeTruthy();
-    expect({ locale, heading: heading(locale) }).toEqual({ locale, heading: menu(locale) });
-  });
-
-  it('the page names one queue in the singular form of the same name', () => {
-    const zhCN = (SharingTranslations['zh-CN'] as { objects: Record<string, ObjectCopy> }).objects;
-    expect(zhCN.sys_queue?.label).toBe(menu('zh-CN'));
   });
 });

@@ -54,7 +54,14 @@ export const SysAssignmentRule = ObjectSchema.create({
   color: 'orange',
   isSystem: true,
   managedBy: 'config',
-  description: 'Sends each new record that matches a condition to a queue or a person.',
+  // The engine routes only a new record whose owner and queue are both still
+  // empty (`packages/objectql/src/assignment-rules.ts`): a signed-in creator
+  // is stamped as the owner first, so a record a user creates is never
+  // routed. The page sentence and the Object help say so, because an admin
+  // who tries a rule by creating a record reads "nothing happened" as broken.
+  description:
+    'Sends each new record that matches a condition to a queue or a person. Only records created without an owner ' +
+    'are routed, for example from a public form or an integration; a record a user creates stays with that user.',
   displayNameField: 'name',
   nameField: 'name',
   highlightFields: ['name', 'object_name', 'recipient_type', 'recipient_id', 'strategy', 'active'],
@@ -126,7 +133,10 @@ export const SysAssignmentRule = ObjectSchema.create({
       required: true,
       maxLength: 100,
       widget: 'object-ref',
-      description: 'The object whose new records this rule sends somewhere. Only objects whose records have an owner can be assigned.',
+      description:
+        'The object whose new records this rule sends somewhere. Only objects whose records have an owner can be ' +
+        'assigned. The rule routes only records created without an owner, for example from a public form or an ' +
+        'integration; a record a user creates stays with that user.',
       group: 'Condition',
     }),
 
