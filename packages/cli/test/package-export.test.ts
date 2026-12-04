@@ -200,7 +200,7 @@ describe('os package export', () => {
     ['com.acme\\crm'],
     ['..'],
     ['com.acme.crm\u0000'],
-  ])('a package id that is not one path segment is refused before anything is written (%j)', async (id) => {
+  ])('a package id that is not one path segment is refused before anything is written', async (id) => {
     stub.client = clientAnswering(200, { success: true, data: { packages: [BASE, { ...PAIR, id }] } });
     const out = join(root, 'ontology');
 
