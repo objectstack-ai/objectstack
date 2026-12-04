@@ -57,6 +57,9 @@ import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, within } from '@testing-library/react';
 import { WIDGETS, type RegisteredWidgetKey, type WidgetProps } from './widgets';
+// The source under test reaches a dynamic `import('@objectstack/lint')`: pay its
+// load at collection, never inside a case's clocked window (`check:test-source-alias`).
+import '@objectstack/lint';
 import { t } from './i18n';
 import { loaded, failed, NOT_ASKED, offeredOptions, type LoadState } from './loadState';
 import type {

@@ -28,6 +28,9 @@ import userEvent from '@testing-library/user-event';
 import { WIDGETS } from './widgets';
 import { loaded } from './loadState';
 import { objectCatalogOf } from './ResourceEditPage';
+// The source under test reaches a dynamic `import('@objectstack/lint')`: pay its
+// load at collection, never inside a case's clocked window (`check:test-source-alias`).
+import '@objectstack/lint';
 
 afterEach(cleanup);
 
