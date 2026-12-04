@@ -168,14 +168,17 @@ describe('AdvancedChartImpl — a value axis is as wide as its widest tick label
       AMOUNTS,
       [
         { dataKey: 'amount', measureFormat: USD },
-        { dataKey: 'orders', type: 'line', yAxis: 'right' },
+        { dataKey: 'orders', type: 'line', yAxis: 'right', aggregate: 'count' },
       ],
-      {},
+      { yAxis: [{}, {}] },
       { chartType: 'bar' },
     );
     const left = valueTicks(container, 'left');
     expect(left.map((t) => t.label)).toContain('US$1.2万');
     for (const t of left) expect(t.x).toBeGreaterThanOrEqual(labelRoomPx(t.label));
+    const right = valueTicks(container, 'right');
+    expect(right.length).toBeGreaterThan(0);
+    for (const t of right) expect(rightAxisWidth(t.x)).toBe(48);
   });
 
   it('CONTROL: short labels keep the 48px axis, so a chart without a wide tick lays out as before', () => {
