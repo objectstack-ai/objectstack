@@ -12,7 +12,9 @@ that returns or assigns values writes nothing
 (`action-record-write-discarded`): it calls `ctx.api.object(X).update(...)`
 or `.updateById(id, patch)` in `language: 'js'` (an `expression` body has no
 I/O) with `capabilities: ['api.write']`; without it, a write is refused at
-save (`action-body-write-capability-undeclared`).
+save (`action-body-write-capability-undeclared`). So is any other gated call
+missing its token (`action-body-capability-undeclared`): add the token the
+message names.
 
 ## Where Actions Appear (`locations`)
 
@@ -25,8 +27,6 @@ save (`action-body-write-capability-undeclared`).
 | `record_related` | Related-list section in a record |
 | `record_section` | Body section/tab of a record |
 | `selection` | Many records, once per ticked row: every grid view's selection bar |
-
-Until protocol 19: `list_toolbar` (now `list`), `list_item` (`record_row`), `record_header` / `record_more` (`record_page`), a view's `bulkActions` (`selection`).
 
 ## Button Order (`actionLayout`)
 
@@ -138,7 +138,8 @@ A server-side `body` or registered `handler` receives `ctx` with `input` (the di
 `recordId` is in scope), `api` (scoped cross-object CRUD) and the caller. Read
 the active organization as `ctx.user?.organizationId ?? ctx.session?.organizationId`.
 Bodies execute **trusted** (`ctx.api` /
-`ctx.engine` bypass RLS/FLS). `ctx.session.positions` (absent when the caller holds none) is
+`ctx.engine` bypass RLS/FLS); an identity-assignment write is refused
+(objectstack-automation → Elevation stops at identity assignment). `ctx.session.positions` (absent when the caller holds none) is
 **not an authorization input** — ask the security service for privilege (ADR-0095).
 
 ### Refusing by code (`refusals`)
@@ -266,5 +267,3 @@ Lines also written past the action (API, an agent, an import — one with
 automations off skips hooks) get the price from a `beforeInsert` hook on the
 line (objectstack-data → Lifecycle Hooks), `runAs: 'system'` when the
 writer cannot read it.
-
-> Set `refreshAfter: true` when the action mutates the record.

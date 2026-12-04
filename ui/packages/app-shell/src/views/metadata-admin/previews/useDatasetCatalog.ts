@@ -31,6 +31,17 @@
  * The text is display only. A picker shows it beside the machine name; what a
  * binding stores is still the name.
  *
+ * ## A member with no label reads as its field (objectstack#39427)
+ *
+ * A dimension or measure that declares no `label` of its own is shown under the
+ * label of the object field it reads — `紧急程度` for a dimension over
+ * `jinji_chengdu` — wherever {@link useDatasetSemantics} serves the members
+ * (the report and dashboard-widget pickers). It is a DISPLAY default, filled in
+ * where the hook returns: nothing is written into the dataset, and an authored
+ * label always wins. A member that reads no field (a row `count`, a derived
+ * measure) keeps showing its name, and so does a field whose label is only its
+ * own name.
+ *
  * ## Drafts (objectstack#27518)
  *
  * A Studio author's datasets are drafts until the package publishes, like
@@ -47,6 +58,7 @@ import * as React from 'react';
 import { resolveI18nLabel, type I18nLabel } from '@objectstack/spec/ui';
 import { useMetadataClient } from '../useMetadata.js';
 import { t, useMetadataLocale } from '../i18n.js';
+import { useDatasetFieldCatalog, type DatasetFieldOption } from '../inspectors/useDatasetFields.js';
 
 export interface DatasetDimensionInfo {
   /** Dimension name (snake_case, referenced by `report.rows`). */
@@ -76,6 +88,8 @@ export interface DatasetMeasureInfo {
   label?: string;
   /** Aggregate function (sum / avg / count / …) — display hint only. */
   aggregate?: string;
+  /** The object field the measure aggregates, when declared (absent on a row `count`). */
+  field?: string;
 }
 
 export interface DatasetCatalogEntry {
@@ -96,6 +110,12 @@ export interface DatasetCatalogEntry {
   packageId?: string;
   /** Served from its pending draft (`_draft`), not from a published version. */
   draft?: boolean;
+  /**
+   * The relationship paths the dataset joins (`DatasetSchema.include`), as
+   * served — what a `relationship.field` member resolves its field label
+   * through. Absent when the document declares none.
+   */
+  include?: string[];
   /** Human label, resolved in the designer locale (falls back to the name). */
   label: string;
   /**
@@ -170,6 +190,7 @@ export function toCatalogEntry(doc: Record<string, unknown>, locale: string): Da
           name: m.name as string,
           label: authoredText(m.label, locale),
           aggregate: typeof m.aggregate === 'string' ? (m.aggregate as string) : undefined,
+          ...(typeof m.field === 'string' && m.field ? { field: m.field } : {}),
         }))
     : [];
   return {
@@ -177,6 +198,9 @@ export function toCatalogEntry(doc: Record<string, unknown>, locale: string): Da
     ...(typeof doc.object === 'string' && doc.object ? { object: doc.object } : {}),
     ...(typeof doc._packageId === 'string' && doc._packageId ? { packageId: doc._packageId } : {}),
     ...(doc._draft === true ? { draft: true } : {}),
+    ...(Array.isArray(doc.include) && doc.include.length > 0
+      ? { include: (doc.include as unknown[]).filter((p): p is string => typeof p === 'string' && !!p) }
+      : {}),
     label: authoredText(doc.label, locale) ?? name,
     description: authoredText(doc.description, locale),
     dimensions,
@@ -243,6 +267,29 @@ export function useDatasetCatalog(
   );
 }
 
+/**
+ * Fill each member that declares no label with its source field's label
+ * (see "A member with no label reads as its field" in the file header).
+ * `fieldOptions` is the base object's field catalog: `field` and
+ * `relationship.field` paths with their labels. A member keeps its own label,
+ * and one whose field is not in the catalog — or whose field's label is only
+ * that field's own name — is returned as it is. Pure; the members are never
+ * mutated.
+ */
+export function withSourceFieldLabels<M extends { label?: string; field?: string }>(
+  members: M[],
+  fieldOptions: readonly DatasetFieldOption[],
+): M[] {
+  if (fieldOptions.length === 0) return members;
+  const byPath = new Map(fieldOptions.map((o) => [o.value, o.label] as const));
+  return members.map((m) => {
+    if (m.label !== undefined || !m.field) return m;
+    const label = byPath.get(m.field);
+    const leaf = m.field.slice(m.field.lastIndexOf('.') + 1);
+    return label && label.trim() && label !== leaf ? { ...m, label } : m;
+  });
+}
+
 export interface UseDatasetSemanticsResult {
   dimensions: DatasetDimensionInfo[];
   measures: DatasetMeasureInfo[];
@@ -256,6 +303,8 @@ export interface UseDatasetSemanticsResult {
  * a summary without them (some servers list names only). A draft-overlaid
  * catalog hydrates from the same world (objectstack#27518).
  */
+const NO_INCLUDE: string[] = [];
+
 export function useDatasetSemantics(
   name: string | undefined,
   catalog: UseDatasetCatalogResult,
@@ -307,9 +356,21 @@ export function useDatasetSemantics(
     [ownDoc, locale],
   );
   const resolved = own ? ownEntry : entry;
+  // The base object's field catalog, for the members that declare no label
+  // (objectstack#39427). Best-effort: until it answers, or if it fails, the
+  // members read as before.
+  const { fieldOptions } = useDatasetFieldCatalog(resolved?.object, resolved?.include ?? NO_INCLUDE);
+  const dimensions = React.useMemo(
+    () => withSourceFieldLabels(resolved?.dimensions ?? [], fieldOptions),
+    [resolved, fieldOptions],
+  );
+  const measures = React.useMemo(
+    () => withSourceFieldLabels(resolved?.measures ?? [], fieldOptions),
+    [resolved, fieldOptions],
+  );
   return {
-    dimensions: resolved?.dimensions ?? [],
-    measures: resolved?.measures ?? [],
+    dimensions,
+    measures,
     loading: catalog.loading || (needsFetch && fetched?.name !== name),
     error: (own ? (own.notFound ? t('engine.form.datasetNotFound', locale) : own.error) : null) ?? catalog.error,
   };

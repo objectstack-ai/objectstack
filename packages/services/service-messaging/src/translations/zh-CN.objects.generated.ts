@@ -375,7 +375,14 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "状态",
-        help: "pending | in_flight | success | failed | dead"
+        help: "此次投递的当前状态。「等待发送」也包括失败后等待重试；「已放弃」表示不会再尝试，原因见错误信息。",
+        options: {
+          pending: "等待发送",
+          in_flight: "发送中",
+          success: "已送达",
+          failed: "失败",
+          dead: "已放弃"
+        }
       },
       attempts: {
         label: "尝试次数",

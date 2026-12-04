@@ -109,9 +109,9 @@ describe('the app addresses', () => {
  * page takes the selection.
  */
 describe('the design mode select arrival (objectstack#39375)', () => {
-  it('a dashboard opens in the design mode; a report keeps its builder until its page takes the selection', () => {
+  it('a dashboard and a report open in the design mode, selected (objectstack#39573)', () => {
     expect(studioItemOpensInDesignMode('dashboard')).toBe(true);
-    expect(studioItemOpensInDesignMode('report')).toBe(false);
+    expect(studioItemOpensInDesignMode('report')).toBe(true);
   });
 
   it('carries the item by type and name, reads back only a well-formed one, and clears itself alone', () => {

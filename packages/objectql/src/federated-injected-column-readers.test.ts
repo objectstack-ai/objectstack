@@ -589,6 +589,20 @@ const READERS: Record<string, Row> = {
       'tells an authored organization_id from the injection while re-planning registered schemas ' +
       '(ADR-0131 D7); it reads definitions, never a row',
   },
+  // Whether a non-system create's supplied tenant column, which no readonly
+  // strip removed, is checked as the caller's reference.
+  'engine-referential-integrity.ts#suppliedTenantColumnKeptOnCreate :: resolveInjectedColumnProvenance()': {
+    disposition: 'excludes',
+    why:
+      "judges a supplied organization_id only on the platform's provisioned tenant column; " +
+      "a federated object's unprovisioned one stores nothing",
+  },
+  'engine-referential-integrity.ts#suppliedTenantColumnKeptOnCreate :: organization_id': {
+    disposition: 'not-a-read',
+    why:
+      "asks whether the insert strip's subject holds the column and whether the row keeps the caller's value; " +
+      'it reads a schema view and the row in hand, never storage',
+  },
   // [#24822] Whether a write's static-`readonly` passes spare the tenant column
   // where the Layer 0 wall's seam declares it judges the write's organization,
   // and the insert's and the update's subjects built from that one answer.

@@ -375,7 +375,14 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "Status",
-        help: "pending | in_flight | success | failed | dead"
+        help: "Where this delivery stands. Waiting to send also covers a retry after a failed attempt; Given up means no more attempts will be made, and Error says why.",
+        options: {
+          pending: "Waiting to send",
+          in_flight: "Sending",
+          success: "Delivered",
+          failed: "Failed",
+          dead: "Given up"
+        }
       },
       attempts: {
         label: "Attempts",

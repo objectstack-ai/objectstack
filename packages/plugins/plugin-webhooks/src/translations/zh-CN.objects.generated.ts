@@ -25,18 +25,18 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "名称",
-        help: "snake_case 名称，在每个组织内唯一——用于日志和审计引用"
+        help: "此 Webhook 在本组织内的唯一名称，只能使用小写字母、数字和下划线。日志和审计记录用它来标识此 Webhook。"
       },
       label: {
         label: "显示标签"
       },
       object_name: {
         label: "对象",
-        help: "触发该 Webhook 的记录事件（create/update/delete）的短对象名"
+        help: "其记录发生变化时发送此 Webhook 的对象。"
       },
       triggers: {
         label: "触发器",
-        help: "触发该 Webhook 的记录事件。bulk_update / bulk_delete 由谓词写（批量）触发，投递的是受影响条数而非记录。",
+        help: "哪些记录变化会发送此 Webhook。批量选项在一次更新或删除多条记录时触发，发送的是变化的记录条数，而不是记录本身。",
         options: {
           create: "创建",
           update: "更新",
@@ -47,7 +47,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       url: {
         label: "目标 URL",
-        help: "接收 POST 请求的外部端点"
+        help: "接收每次投递的外部系统地址。"
       },
       method: {
         label: "HTTP 方法",
@@ -64,23 +64,23 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "启用",
-        help: "停用的 Webhook 会被调度器跳过"
+        help: "停用的 Webhook 不会发送任何内容。"
       },
       definition_json: {
         label: "定义",
-        help: "序列化的 Webhook JSON（参见 @objectstack/spec/automation/webhook）——超时及所编写信封的其余配置。凭据不存储在此处：签名密钥保存在加密的 `signing_secret` 字段中，自定义请求头保存在加密的 `headers_secret` 字段中。"
+        help: "可选的高级设置（例如请求超时），以 JSON 填写。留空即使用默认值。密码、令牌和自定义请求头不要填在这里，请使用「自定义请求头」和「签名密钥」。"
       },
       headers_secret: {
         label: "自定义请求头",
-        help: "随每次投递发送的自定义 HTTP 请求头，采用 JSON 对象格式（{\"Authorization\": \"Bearer …\"}）。静态存储时加密写入 sys_secret；读取只返回掩码，绝不返回请求头内容。保持掩码不变即保留当前值。"
+        help: "随每次投递发送的额外 HTTP 请求头，以 JSON 填写，例如 {\"Authorization\": \"Bearer …\"}。加密保存，保存后不再显示；保持掩码值不变即保留当前请求头。"
       },
       signing_secret: {
         label: "签名密钥",
-        help: "用于对投递请求签名的 HMAC-SHA256 密钥（X-Objectstack-Signature）。静态存储时加密写入 sys_secret；读取只返回掩码，绝不返回密钥。保持掩码不变即保留当前值。"
+        help: "用于对每次投递签名的共享密钥，接收方系统可据此确认请求来自你。加密保存，保存后不再显示；保持掩码值不变即保留当前密钥。"
       },
       managed_by: {
         label: "管理来源",
-        help: "记录来源：admin = 在 Setup 中或通过 API 创建 / package = 已退役的 18.0 启动种入器写入的代码声明 Webhook 副本（如今不再写入：声明的 Webhook 从元数据注册表读取，不是数据行）/ platform = 保留。",
+        help: "此 Webhook 的来源：管理员 = 在 Setup 中或通过 API 创建；包 = 旧版本留下的应用内置 Webhook 副本（如今不再创建）；平台 = 保留。",
         options: {
           platform: "平台",
           package: "包",
@@ -89,7 +89,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       customized: {
         label: "已定制",
-        help: "当管理员编辑 package 行（已退役的 18.0 启动种入器写入的副本）时置位。所有权仪式读取它：声明名称下被编辑过的副本保留为克隆，未改动的副本被删除。对 admin 来源的记录无意义。"
+        help: "有人编辑从应用复制而来的 Webhook（管理来源为「包」）时设置。升级时，已编辑的副本保留为独立的 Webhook，未编辑的副本会被删除。对其他 Webhook 无意义。"
       },
       created_at: {
         label: "创建时间"

@@ -55,7 +55,7 @@ export interface ObjectPinsSaveDoors {
     layered: (type: string, name: string, options: { packageId?: string }) => Promise<unknown>;
     get: (type: string, name: string, options?: Record<string, unknown>) => Promise<unknown>;
     save: (type: string, name: string, body: unknown, options: Record<string, unknown>) => Promise<unknown>;
-    publish: (type: string, name: string, options: { packageId?: string; draftVersion?: string }) => Promise<unknown>;
+    publish: (type: string, name: string, options: { packageId?: string; draftVersion?: string; ifMatch?: string; ifNoneMatch?: '*' }) => Promise<unknown>;
     reset: (type: string, name: string, options: Record<string, unknown>) => Promise<unknown>;
   };
 }

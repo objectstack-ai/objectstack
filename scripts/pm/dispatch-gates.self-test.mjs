@@ -14540,6 +14540,26 @@ export function selfTest({ tier = 'full' } = {}) {
     '...and the driver-sql file row names the glob that matched it, so the claim can be checked',
     driverRow?.queueGlob === 'packages/drivers/driver-sql/**' && driverRow?.queuePath === 'packages/drivers/driver-sql/src/sql-driver.ts',
   );
+  // N4 (#38087): the bare directory a whole-subtree glob names is a match, not a reach.
+  const bareDirRow = jobFilteredSteps(liveWorkflows, ['packages/drivers/driver-sql']).rows.find((r) => r.job.startsWith('Temporal Conformance')) ?? null;
+  t(
+    "LIVE: the bare directory 'packages/drivers/driver-sql' gets the queue-build-first sentence, naming the whole-subtree glob, and NOT the hedge",
+    bareDirRow?.queueGlob === 'packages/drivers/driver-sql/**' && bareDirRow?.queuePath === 'packages/drivers/driver-sql'
+      && bareDirRow?.queueHedged === undefined && bareDirRow?.fullBatteryOnly === false
+      && jobFilteredNotMeasuredLine(bareDirRow).includes(QUEUE_FIRST) && !jobFilteredNotMeasuredLine(bareDirRow).includes(QUEUE_HEDGE),
+  );
+  // N5 (#38087): queueUncertain reaches the ROW — a plain negation in temporal_live hedges
+  // even a file the list matches exactly (the list cannot back the queue-build-first claim).
+  const negatedWorkflows = liveWorkflows.map((w) => (w.file === 'ci.yml'
+    ? { ...w, text: w.text.replace("              - 'packages/drivers/driver-sql/**'\n", "              - 'packages/drivers/driver-sql/**'\n              - '!packages/drivers/driver-sql/README.md'\n") }
+    : w));
+  t('the negation fixture really edits the live temporal_live list', negatedWorkflows.find((w) => w.file === 'ci.yml')?.text.includes("- '!packages/drivers/driver-sql/README.md'"));
+  const uncertainRow = jobFilteredSteps(negatedWorkflows, ['packages/drivers/driver-sql/src/sql-driver.ts']).rows.find((r) => r.job.startsWith('Temporal Conformance')) ?? null;
+  t(
+    'LIVE + a plain negation: the exactly-matched driver-sql file row is queueHedged with no queueGlob, and says the hedge, not queue build first',
+    uncertainRow?.queueHedged === true && uncertainRow?.queueGlob === undefined && uncertainRow?.fullBatteryOnly === false
+      && jobFilteredNotMeasuredLine(uncertainRow).includes(QUEUE_HEDGE) && !jobFilteredNotMeasuredLine(uncertainRow).includes(QUEUE_FIRST),
+  );
   const prJobRow = ledgerRow('Build Core');
   t(
     'LIVE NEGATIVE CONTROL: Build Core, scheduled by the same path and run on the PR, carries the fact as FALSE and no statement',

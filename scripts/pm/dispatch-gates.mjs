@@ -2946,7 +2946,8 @@ export function alwaysRunSteps(entries) {
  * alone; no match sets `fullBatteryOnly` too. ⛔ Never `triggerListCovers`'
  * directory reach here: a directory surface such as `packages/runtime` reaches
  * into a one-file glob under it, which says CI MAY run the leg, not that it
- * will. A surface that only reaches, or a queue list `queueUncertain` marks,
+ * will — unless the glob is that directory's whole subtree (`D/**` for the
+ * surface `D`), which every file under it matches. A surface that only reaches, or a queue list `queueUncertain` marks,
  * carries `queueHedged` and a sentence that says it depends on the files.
  * Both renderings print the fact on the row's own line, so
  * "scheduled BY YOUR PATHS" cannot be read as "this PR runs it".
@@ -3040,7 +3041,11 @@ export function jobFilteredSteps(entries, paths) {
       let queue = {};
       let queueMiss = false;
       if (queueOutput !== null) {
-        const exact = paths.map((p) => ({ path: p, glob: triggerListMatches(job.queuePaths, p) })).find((h) => h.glob);
+        // A bare directory whose whole subtree one glob names (`D` beside `D/**`) is
+        // matched too: every file under it hits. Negations already set queueUncertain.
+        const exact = paths
+          .map((p) => ({ path: p, glob: triggerListMatches(job.queuePaths, p) ?? (job.queuePaths ?? []).find((g) => g === `${p.replace(/\/+$/, '')}/**`) ?? null }))
+          .find((h) => h.glob);
         const reach = paths.find((p) => triggerListCovers(job.queuePaths, p));
         if (job.queueUncertain === true || (!exact && reach)) {
           queue = { queueOutput, queueHedged: true, ...(reach ? { queuePath: reach } : {}) };

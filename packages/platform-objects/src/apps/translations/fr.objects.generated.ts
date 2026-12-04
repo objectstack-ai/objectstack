@@ -1375,7 +1375,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     _actions: {
       create_api_key: {
         label: "Créer une clé",
-        description: "Créez une clé pour un script ou une intégration. La clé agit en votre nom, avec vos accès, dans l’organisation où vous travaillez actuellement.",
+        description: "Créez une clé pour un script ou une intégration. La clé agit en votre nom, avec vos accès, dans l’organisation où vous travaillez actuellement. Pour un système qui doit continuer à fonctionner sans vous, créez-lui un utilisateur dédié qui ne détient que les ensembles d’autorisations nécessaires, puis créez la clé en étant connecté en tant que cet utilisateur.",
         params: {
           expires_at: {
             helpText: "Laissez vide pour la durée de vie par défaut définie dans Configuration → Connexion et sécurité → Méthodes de connexion → Clés API (Durée de vie par défaut des clés, 90 jours sauf modification). Une date postérieure à la Durée de vie maximale des clés qui y est définie est refusée."
