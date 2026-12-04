@@ -568,6 +568,7 @@ export function DashboardView({ dataSource }: { dataSource?: any }) {
               served={dashboard as Record<string, unknown> | undefined}
               published={edit.published}
               shipped={edit.shipped}
+              datasetPublish={edit.datasetPublish}
             />
          )}
 
