@@ -401,9 +401,12 @@ export interface RenderTemplateInput {
    *
    * Render-only by contract: {@link SendTemplateInput} declares no such member
    * and `sendTemplate` never reads a draft, whatever its input object carries.
-   * A door that sets it from a caller's request asks the draft-read admission
-   * first (the REST door asks `mayReadPendingDrafts`), and answers a caller it
-   * does not admit the published rendering, never a refusal.
+   * A consumer that delivers what a render returns (a notification, an inbox
+   * row, a mail built from the rendering) never sets it: a pending draft is
+   * shown to the person reviewing it, never sent to anyone. A door that sets
+   * it from a caller's request asks the draft-read admission first (the REST
+   * preview door asks `mayReadPendingDrafts`), and answers a caller it does
+   * not admit the published rendering, never a refusal.
    */
   previewDrafts?: boolean;
 }
