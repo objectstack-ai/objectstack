@@ -197,6 +197,34 @@ describe('#39441 — what is refused and what saves', () => {
     };
     expect(labelFindings(atObjectDoor(ticket([rule(LABEL, { active: false }), off])).errors)).toEqual([]);
   });
+
+  it('⭐ a live rule sharing a switched-off rule\'s name is still judged, and so are its branches', () => {
+    // `validations` is an array and nothing refuses a repeated name; the
+    // evaluator runs every member, so the second rule below refuses writes.
+    const top = ticket([rule(LABEL, { active: false }), rule("record.priority != 'Urgent'")]);
+    expect(labelFindings(atObjectDoor(top).errors).map((f) => f.path)).toEqual([
+      'objects.fx_ticket.validations.urgent_needs_name.condition',
+    ]);
+
+    const gate = (extra: Record<string, unknown>, child: string) => ({
+      type: 'conditional',
+      name: 'gate',
+      when: 'true',
+      message: 'x',
+      then: { type: 'script', name: 'child', condition: child, message: 'y' },
+      ...extra,
+    });
+    const nested = ticket([gate({ active: false }, "record.priority == 'Low'"), gate({}, "record.priority == 'Urgent'")]);
+    const nestedHits = labelFindings(atObjectDoor(nested).errors);
+    expect(nestedHits.map((f) => f.path)).toEqual(['objects.fx_ticket.validations.gate.then.child.condition']);
+    expect(nestedHits[0]!.hint).toContain("write 'urgent' in place of 'Urgent'");
+
+    const entry = { extend: 'fx_ticket', validations: [rule(LABEL, { active: false }), rule(LABEL)] };
+    const ext = runRuntimeAuthoringRules({ type: 'object_extension', item: entry, context: { objects: [ticket([])] } });
+    expect(labelFindings(ext.errors).map((f) => f.path)).toEqual([
+      'objectExtensions[0].validations.urgent_needs_name.condition',
+    ]);
+  });
 });
 
 describe('#39441 — a stored object the publish door already holds', () => {

@@ -43,6 +43,10 @@
  * - A rule switched off (`active: false`), and every branch under it: the
  *   evaluator skips it, so it refuses nothing either way, and switching a
  *   rule off stays the one-key way out for a stored object that carries one.
+ *   Keyed on the rule record, not its name: another, active rule of the same
+ *   name is judged.
+ * - The membership spelling `'L' in record.F` on a `multiselect` /
+ *   `checkboxes` field: not a comparand form the shared reading knows.
  * - A literal that is neither a label nor a value: the spec admits stored
  *   values outside the options (`createMissingOptions`, a retired option rows
  *   still hold), so such a literal may match real records. The ruling did not
@@ -50,7 +54,7 @@
  */
 
 import { indexSelectOptions, optionLabelComparisons, type FieldReads, type SelectOptions } from './flow-select-options.js';
-import { walkObjectValidationRules } from './validate-rule-compilability.js';
+import { MAX_RULE_NESTING_DEPTH, walkObjectValidationRules } from './validate-rule-compilability.js';
 
 export const VALIDATION_CONDITION_OPTION_LABEL = 'validation-condition-option-label';
 
@@ -93,6 +97,24 @@ function writableOptionFields(stack: AnyRec): Map<string, ReadonlyMap<string, Se
   return out;
 }
 
+const isRec = (v: unknown): v is AnyRec => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * Every branch under a rule, depth-first, `then` before `otherwise`: the order
+ * {@link walkObjectValidationRules} hands them in right after the rule. Capped
+ * at the walk's own depth, so a cyclic record ends; where the walk stopped
+ * sooner, the first entry it does not hand ends the silencing.
+ */
+function branchesOf(rule: AnyRec, depth = 0): AnyRec[] {
+  const out: AnyRec[] = [];
+  if (depth >= MAX_RULE_NESTING_DEPTH) return out;
+  for (const branch of ['then', 'otherwise'] as const) {
+    const nested = rule[branch];
+    if (isRec(nested)) out.push(nested, ...branchesOf(nested, depth + 1));
+  }
+  return out;
+}
+
 /**
  * Refuse every validation-rule predicate that compares a choice field of the
  * rule's object with one of that field's option labels. Pure
@@ -106,13 +128,20 @@ export function validateValidationRuleOptionLabels(stack: unknown): ValidationRu
   const optionFields = writableOptionFields(stack as AnyRec);
   if (optionFields.size === 0) return findings;
 
-  // The walk hands a rule before its branches; a switched-off rule silences
-  // everything under its path.
-  const switchedOff: string[] = [];
+  // A switched-off rule silences itself and the branches under it, keyed on
+  // the walked records themselves, never on their path: the path is built from
+  // `name`, and a live rule sharing a switched-off rule's name is still live.
+  // The walk hands a rule, then its branches depth-first, so the silenced
+  // entries are exactly the ones that follow, in the order `branchesOf` lists.
+  let silenced: AnyRec[] = [];
   for (const { rule, objectName, where, basePath } of walked) {
-    if (switchedOff.some((p) => basePath === p || basePath.startsWith(`${p}.`))) continue;
+    if (silenced.length > 0 && silenced[0] === rule) {
+      silenced.shift();
+      continue;
+    }
+    silenced = [];
     if (rule.active === false) {
-      switchedOff.push(basePath);
+      silenced = branchesOf(rule);
       continue;
     }
     const options = optionFields.get(objectName);
@@ -128,8 +157,8 @@ export function validateValidationRuleOptionLabels(stack: unknown): ValidationRu
           path: `${basePath}.${slot}`,
           message:
             `compares '${objectName}.${hit.field}' with '${hit.label}', which is that option's label; the field ` +
-            `stores the value '${hit.value}', so no record holds '${hit.label}': compared with \`==\` or \`in\` the ` +
-            `rule never fires, and with \`!=\` or a negated \`in\` it refuses every write`,
+            `stores the option's value '${hit.value}', not its label: compared with \`==\` or \`in\` the rule never ` +
+            `fires on a row holding a value, and with \`!=\` or a negated \`in\` it refuses every write that stores one`,
           hint: `Compare with the option's value: write '${hit.value}' in place of '${hit.label}'`,
         });
       }

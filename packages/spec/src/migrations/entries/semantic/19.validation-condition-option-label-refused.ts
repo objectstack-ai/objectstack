@@ -14,8 +14,10 @@ export const entry: SemanticMigration = {
     + 'rule\'s then / otherwise branches included) that compares a select, radio, multiselect or checkboxes field '
     + 'of the rule\'s object, read as record.FIELD or previous.FIELD, with one of its option LABELS where the field '
     + 'stores the option VALUE (record.priority == \'Urgent\' for the option { value: \'urgent\', label: \'Urgent\' }), '
-    + 'with ==, !=, or as a member of FIELD in [...]. Not the shape: a label that is also some option\'s value, a '
-    + 'literal that is neither, a readonly field, a field bound to a shared picklist, a rule with active: false',
+    + 'as FIELD == \'L\', FIELD != \'L\', \'L\' == FIELD, \'L\' != FIELD or a member of FIELD in [...]. Not the shape: '
+    + 'the membership spelling \'L\' in FIELD, a label that is also some option\'s value, a literal that is '
+    + 'neither, a readonly field, a field bound to a shared picklist, a field two object extensions both declare, a '
+    + 'label holding a quote or a backslash, a predicate in a dialect other than CEL, a rule with active: false',
   replacement:
     'Write the option\'s value in place of its label (record.priority == \'urgent\'), as the refusal names it; or '
     + 'switch the rule off with active: false',
