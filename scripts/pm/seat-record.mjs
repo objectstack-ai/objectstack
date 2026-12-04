@@ -33,8 +33,38 @@
  * `ACCEPT` is the only verdict that lets a pull land; `REWORK` and `REJECT`
  * never do, and a record whose verdict cannot be read carries `null`.
  *
- * ⛔ No network, no I/O, no imports: a body in, a reading out.
+ * ## The record, as it is WRITTEN: the one template, and its pin
+ *
+ * Reading is wide on purpose; writing is not. Two more readers find a verdict
+ * through a LINE marker and nothing else: H48 through `ACCEPT_VERDICT_MARKER`
+ * (`**ACCEPT**` opening a line), and H44 through `H44_VERDICT_MARKER`. Both
+ * live in `check-half-states.mjs`, and the repair direction their headers name
+ * is the WRITE side. The inline heading above reads as a record here and as
+ * no verdict at all to H48, so a record written that way is an ACCEPT the
+ * patrol never sees.
+ *
+ * So the seat writes every verdict comment, ACCEPT, REWORK and REJECT alike,
+ * from the ONE template in `references/l1-review-checklist.md`: the heading
+ * with no verdict word on it, then the verdict line as the first line under
+ * it, `**ACCEPT** · head …`. `--self-test` reads that template out of the
+ * checklist, renders it for each verdict word and pins every rendering
+ * against this file's reading and against the markers it IMPORTS from
+ * `check-half-states.mjs`. ⛔ A marker is never re-spelled here: REWORK and
+ * REJECT have no line marker of their own on `main`, so each is the ACCEPT
+ * marker with its word swapped, derived from the imported source, and a
+ * marker that file comes to export under `<WORD>_VERDICT_MARKER` is pinned
+ * as well, beside it.
+ *
+ * ⛔ No network, no I/O, one import (the entry predicate): a body in, a
+ * reading out. Only `--self-test` reads a file and loads
+ * `check-half-states.mjs`, lazily, from inside the run: that file imports
+ * this one, so a static import back would be a cycle, and the dispatch below
+ * never awaits at module scope, so the lazy load finds this module settled
+ * (a top-level await here would deadlock it; `check-half-states.mjs` measures
+ * that shape).
  */
+
+import { isEntrypoint } from '../invoked-as.mjs';
 
 /**
  * The seat's record, as a heading line — line-anchored, an optional leading
@@ -76,4 +106,186 @@ export function seatRecordOf(body) {
 /** Does this comment body carry a seat record whose verdict is ACCEPT? Pure. */
 export function seatRecordAccepts(body) {
   return seatRecordOf(body)?.verdict === 'ACCEPT';
+}
+
+// ---------------------------------------------------------------------------
+// --self-test: the written template, pinned against every reader
+// ---------------------------------------------------------------------------
+
+/** The file the seat writes its verdict comments from, relative to the repo root. */
+const TEMPLATE_PATH = '.claude/skills/pm-dispatch/references/l1-review-checklist.md';
+
+/**
+ * Every fenced block of a markdown text whose lines carry a record heading:
+ * the template candidates. `[]` for none; more than one is the caller's
+ * refusal, never a choice made here. Pure.
+ */
+function templateBlocks(text) {
+  const blocks = [];
+  let open = null;
+  for (const line of String(text ?? '').split(/\r?\n/)) {
+    if (/^[ \t]*(?:`{3,}|~{3,})/.test(line)) {
+      if (open === null) open = [];
+      else {
+        if (open.some((l) => SEAT_RECORD_MARKER.test(l))) blocks.push(open.join('\n'));
+        open = null;
+      }
+      continue;
+    }
+    if (open !== null) open.push(line);
+  }
+  return blocks;
+}
+
+/** The template's verdict slot: the one `ACCEPT` it carries, swapped for `verdict`. */
+const renderTemplate = (block, verdict) => block.replace(/\bACCEPT\b/g, verdict);
+
+/**
+ * Why `body` is NOT a canonical `verdict` comment: `[]` when it is. `markers`
+ * holds the line markers this verdict must meet (`accept`, `perVerdict`,
+ * `anyVerdict`). The canonical shape: a record heading carrying no verdict
+ * word, its first non-blank line under it met by every line marker, the
+ * record reading `verdict`, and, for REWORK and REJECT, no ACCEPT anywhere
+ * H48 would see one. Pure.
+ */
+function canonicalVerdictProblems(body, verdict, markers) {
+  const text = String(body ?? '');
+  const problems = [];
+  const lines = text.split(/\r?\n/);
+  const at = lines.findIndex((line) => SEAT_RECORD_MARKER.test(line));
+  if (at === -1) return ['no `## 席位核对` heading opens a line'];
+  if (seatRecordOf(lines[at])?.verdict !== null) problems.push('the heading itself carries a verdict word');
+  const first = lines.slice(at + 1).find((line) => line.trim() !== '');
+  if (first === undefined) problems.push('no line under the heading');
+  else {
+    for (const marker of markers.perVerdict) {
+      if (!marker.test(first)) problems.push(`the first line under the heading misses ${marker}`);
+    }
+    if (!markers.anyVerdict.test(first)) problems.push('the first line under the heading misses `H44_VERDICT_MARKER`');
+  }
+  const read = seatRecordOf(text)?.verdict ?? null;
+  if (read !== verdict) problems.push(`the record reads ${read} here, not ${verdict}`);
+  if (verdict !== 'ACCEPT' && markers.accept.test(text)) problems.push('H48 would read this as an ACCEPT');
+  return problems;
+}
+
+/**
+ * The battery roster and its floor (AGENTS.md, Writing a `--self-test`): the
+ * NAMES are pinned, each with its minimum case count, and the roster's own
+ * size beside it, so a battery deleted or emptied reds by name.
+ */
+const SELF_TEST_BATTERIES = Object.freeze({
+  'the imported markers: present, and the ACCEPT word derivable': 3,
+  'the template: one block in the checklist, one verdict slot': 3,
+  'every verdict rendered from the template reads canonically': 3,
+  'a REWORK or REJECT rendering never reads as ACCEPT': 2,
+  'the live free-form spellings are refused': 6,
+});
+const SELF_TEST_BATTERY_FLOOR = 5;
+
+// Set as the self-test's last statement, after its verdict prints; the
+// dispatch refuses a run that returned without it (AGENTS.md: the handshake).
+let selfTestReachedVerdict = false;
+
+async function selfTest() {
+  const seen = new Map();
+  let current = null;
+  let failed = 0;
+  const battery = (name) => { current = name; seen.set(name, seen.get(name) ?? 0); };
+  const t = (label, actual, expected) => {
+    seen.set(current, (seen.get(current) ?? 0) + 1);
+    const ok = JSON.stringify(actual) === JSON.stringify(expected);
+    if (!ok) {
+      failed += 1;
+      console.error(`  ✗ [${current}] ${label}\n      expected ${JSON.stringify(expected)}\n      actual   ${JSON.stringify(actual)}`);
+    }
+  };
+
+  const halfStates = await import('./check-half-states.mjs');
+  const { readFileSync } = await import('node:fs');
+  const { ACCEPT_VERDICT_MARKER: accept, H44_VERDICT_MARKER: anyVerdict } = halfStates;
+
+  battery('the imported markers: present, and the ACCEPT word derivable');
+  t('`ACCEPT_VERDICT_MARKER` is a RegExp exported by check-half-states.mjs', accept instanceof RegExp, true);
+  t('`H44_VERDICT_MARKER` is a RegExp exported by check-half-states.mjs', anyVerdict instanceof RegExp, true);
+  t('the ACCEPT marker spells its word exactly once, so a swap derives the others', (String(accept?.source).match(/ACCEPT/g) ?? []).length, 1);
+  if (!(accept instanceof RegExp) || !(anyVerdict instanceof RegExp)) {
+    console.error('\n✗ seat-record self-test: the markers did not import; nothing below can be judged.');
+    process.exitCode = 1;
+    return;
+  }
+  const markersFor = (verdict) => {
+    const derived = verdict === 'ACCEPT' ? accept : new RegExp(accept.source.replace('ACCEPT', verdict), accept.flags);
+    const exported = halfStates[`${verdict}_VERDICT_MARKER`];
+    return { accept, anyVerdict, perVerdict: exported instanceof RegExp && exported !== derived ? [derived, exported] : [derived] };
+  };
+
+  battery('the template: one block in the checklist, one verdict slot');
+  const checklist = readFileSync(new URL(`../../${TEMPLATE_PATH}`, import.meta.url), 'utf8');
+  const blocks = templateBlocks(checklist);
+  t(`${TEMPLATE_PATH} carries exactly one fenced block with a record heading`, blocks.length, 1);
+  const template = blocks[0] ?? '';
+  t('the block carries exactly one verdict slot (`ACCEPT`)', (template.match(/\bACCEPT\b/g) ?? []).length, 1);
+  t('the extractor is capable of failing: a text with no template, and one with two', [templateBlocks('# x\n\n```\nplain\n```\n').length, templateBlocks(`\`\`\`\n${template}\n\`\`\`\n\`\`\`\n${template}\n\`\`\``).length], [0, 2]);
+
+  battery('every verdict rendered from the template reads canonically');
+  for (const verdict of SEAT_RECORD_VERDICTS) {
+    t(`${verdict}: the rendered template is canonical`, canonicalVerdictProblems(renderTemplate(template, verdict), verdict, markersFor(verdict)), []);
+  }
+
+  battery('a REWORK or REJECT rendering never reads as ACCEPT');
+  for (const verdict of SEAT_RECORD_VERDICTS.filter((v) => v !== 'ACCEPT')) {
+    const rendered = renderTemplate(template, verdict);
+    t(`${verdict}: H48's ACCEPT marker does not match, and this file's reading does not accept`, [accept.test(rendered), seatRecordAccepts(rendered)], [false, false]);
+  }
+
+  battery('the live free-form spellings are refused');
+  const refused = (body, verdict) => canonicalVerdictProblems(body, verdict, markersFor(verdict)).length > 0;
+  t('`L1-a verdict: **REWORK** at head` — no heading, the word not at line start', refused('L1-a verdict: **REWORK** at head `0123abcd`', 'REWORK'), true);
+  t('`**Verdict: REWORK.**` — the bold opens on another word', refused('## 席位核对\n\n**Verdict: REWORK.**', 'REWORK'), true);
+  t('`## 席位核对 — L1 REWORK @` — the verdict on the heading', refused('## 席位核对 — L1 REWORK @ `0123abcd`\n\n1. 范围 ✓', 'REWORK'), true);
+  t('`## 席位核对 — ACCEPT · …` — the inline heading H48 never sees', refused('## 席位核对 — ACCEPT · domain:skills#2\n\n1. 范围 ✓', 'ACCEPT'), true);
+  t('`**Accept**` — a lowercase verdict is malformed', refused('## 席位核对\n**Accept** · head `0123abcd`', 'ACCEPT'), true);
+  t('the verdict line below a checklist line — not the first line under the heading', refused('## 席位核对\n1. 范围 ✓\n**ACCEPT** · head `0123abcd`', 'ACCEPT'), true);
+
+  const declared = Object.keys(SELF_TEST_BATTERIES);
+  const floor = [];
+  if (declared.length < SELF_TEST_BATTERY_FLOOR) floor.push(`the roster declares ${declared.length} batteries, below its pinned ${SELF_TEST_BATTERY_FLOOR}`);
+  for (const name of seen.keys()) if (!declared.includes(name)) floor.push(`battery "${name}" ran but is not declared`);
+  for (const name of declared) {
+    const n = seen.get(name) ?? 0;
+    if (n < SELF_TEST_BATTERIES[name]) floor.push(n === 0 ? `battery "${name}" DID NOT RUN` : `battery "${name}" ran ${n} case(s), below its floor of ${SELF_TEST_BATTERIES[name]}`);
+  }
+  for (const message of floor) console.error(`✗ self-test floor: ${message}`);
+  failed += floor.length;
+
+  const total = [...seen.values()].reduce((a, b) => a + b, 0);
+  if (failed > 0) {
+    console.error(`\n✗ seat-record self-test: ${failed} failure(s) (cases and floor).`);
+    process.exitCode = 1;
+    return;
+  }
+  console.log(`✓ seat-record self-test: ${total} cases across ${declared.length} batteries pass.`);
+  selfTestReachedVerdict = true;
+}
+
+if (isEntrypoint(import.meta.url)) {
+  if (process.argv.includes('--self-test')) {
+    // ⛔ Never `await` here: a top-level await keeps this module unsettled, and the
+    // self-test's lazy load of check-half-states.mjs (which imports this file) deadlocks.
+    selfTest().then(
+      () => {
+        if (selfTestReachedVerdict || process.exitCode) return;
+        console.error('\n✗ seat-record self-test: selfTest() returned without reaching its verdict — a run that never finished is not a pass.');
+        process.exitCode = 1;
+      },
+      (err) => {
+        console.error(`\n✗ seat-record self-test threw: ${err?.stack ?? err}`);
+        process.exitCode = 1;
+      },
+    );
+  } else {
+    console.error('usage: node scripts/pm/seat-record.mjs --self-test   (a library otherwise; import it)');
+    process.exitCode = 2;
+  }
 }
