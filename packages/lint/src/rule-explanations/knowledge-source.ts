@@ -143,7 +143,7 @@ export const KNOWLEDGE_SOURCE_AFFINITY_FIELD_NOT_CALLER_TARGET_EXPLANATION: Rule
 
 export const KNOWLEDGE_SOURCE_WHERE_FIELD_UNKNOWN_EXPLANATION: RuleExplanation = {
   rule: 'knowledge-source-where-field-unknown',
-  covers: 'why each field a source\'s `where` reads must exist on the object',
+  covers: 'why each field a `where` reads must exist on the object',
   paragraphs: [
     'A source\'s `where` selects the records it indexes. Each condition key names a field, and so does each ' +
       '`{ $field }` comparand; a dotted path is judged on the field it starts from, and keys under `$and`, `$or` ' +
