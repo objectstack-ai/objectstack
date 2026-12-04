@@ -151,6 +151,7 @@ import {
     type StoredFormPlace,
 } from './protocol-form-reads.js';
 import { protocolHost, type ProtocolHost } from './protocol-host.js';
+import { storedFormBodyRefusals, type StoredFormBodyRefusal } from './protocol-stored-form-bodies.js';
 import type { ShipsName } from './suite-moved-overlay.js';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 
@@ -336,6 +337,14 @@ export interface StoredFormCensus {
     /** A public slug declared by more than one form name across the stored rows (a retired form and its successor, say). */
     readonly sharedSlugs: readonly { readonly slug: string; readonly forms: readonly string[] }[];
     readonly precheck: StoredFormPrecheck;
+    /**
+     * [ADR-0159 D2] Every body the protocol-19 `form` schema refuses: one the
+     * run would write, which refuses the run (nothing is written), or a stored
+     * `form` row the census keeps, which the runtime serves invalid
+     * (`protocol-stored-form-bodies.ts`). Set by {@link listStoredForms};
+     * absent from the pure plan, which reads no schema.
+     */
+    readonly bodyRefusals?: readonly StoredFormBodyRefusal[];
 }
 
 /** A draft row the report names. */
@@ -1836,7 +1845,7 @@ export async function listStoredForms(host: StoredFormCensusHost): Promise<Store
         }
     }
 
-    return planStoredForms({
+    const census = planStoredForms({
         places,
         installed,
         shippedForms,
@@ -1861,6 +1870,8 @@ export async function listStoredForms(host: StoredFormCensusHost): Promise<Store
             return [...out];
         },
     });
+    // [ADR-0159 D2] The schema's verdict on every body the run writes or the census keeps.
+    return { ...census, bodyRefusals: storedFormBodyRefusals(census.forms, places) };
 }
 
 /**

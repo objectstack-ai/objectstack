@@ -682,7 +682,10 @@ function servedInvalidFix(report: StoredMigrationReport, row: StoredMigrationRow
   }
   const where = `the row (sys_metadata id ${row.id})`;
   const todo = row.todos.length > 0 ? ' Each TODO line under the row above names the hand rewrite.' : '';
-  return `correct ${where} at the site named and save it again — in Studio, or with PUT /api/v1/meta/${row.type}/${row.name} ` +
+  // The save door addresses a package's row only by `?package=` (#39393):
+  // without it the body is judged as a package-less row, and refused.
+  const pkg = row.packageId !== null ? `?package=${row.packageId}` : '';
+  return `correct ${where} at the site named and save it again — in Studio, or with PUT /api/v1/meta/${row.type}/${row.name}${pkg} ` +
     `carrying the corrected body — or delete it by name through the metadata API once nothing needs it.${todo} ` +
     `Re-run this pass to confirm (protocol ${report.protocol}).`;
 }
