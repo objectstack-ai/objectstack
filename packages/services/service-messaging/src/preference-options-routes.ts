@@ -48,7 +48,10 @@ import { readPreferenceOptions, type PreferenceOptionsSources } from './preferen
  * ## What the door answers
  *
  *  - **Success:** `200` with `{ topics, channels }` (`PreferenceOptions`),
- *    the caller's organization's stored topics among the topics.
+ *    the caller's organization's stored topics among the topics, and each
+ *    topic a sending feature registered carrying its `label`, `description`
+ *    and `variables` in the caller's language (`ExecutionContext.locale`: the
+ *    request's `Accept-Language`, else the `localization` settings).
  *  - **A source that cannot be read** (the event table, the flow list) is a
  *    fault: `500` / `INTERNAL_ERROR` with this door's sentence and the error
  *    in the fault log. A partial list is never served as if it were whole.
@@ -113,7 +116,7 @@ async function handlePreferenceOptions(
     }
 
     try {
-        sendOk(res, await readPreferenceOptions(deps, context.tenantId));
+        sendOk(res, await readPreferenceOptions(deps, context.tenantId, context.locale));
     } catch (err) {
         sendServerFault(res, 500, 'INTERNAL_ERROR', 'The notification topics and channels could not be read.', err, {
             method: 'GET',

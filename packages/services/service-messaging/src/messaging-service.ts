@@ -28,6 +28,7 @@ import { assertActorReferenceResolves } from './actor-reference.js';
 import { USER_OBJECT } from './recipient-locale.js';
 import { DeviceRegistry } from './device-registry.js';
 import { BuiltinNotificationTemplates, type BuiltinNotificationTemplate } from './template-renderer.js';
+import { NotificationTopicRegistry, type NotificationTopicDescriptor } from './notification-topic-registry.js';
 import type {
     RegisterDeviceRequest,
     RegisterDeviceResponse,
@@ -384,6 +385,12 @@ export class MessagingService {
      * organization's own `sys_notification_template` rows.
      */
     readonly builtinTemplates = new BuiltinNotificationTemplates();
+    /**
+     * The topics the platform's sending features registered — see
+     * {@link MessagingService.registerNotificationTopics}. The preference
+     * options door reads it on every request.
+     */
+    readonly notificationTopics = new NotificationTopicRegistry();
 
     constructor(private readonly ctx: MessagingServiceContext) {
         this.now = ctx.now ?? (() => new Date().toISOString());
@@ -420,6 +427,23 @@ export class MessagingService {
      */
     registerBuiltinTemplates(templates: readonly BuiltinNotificationTemplate[]): void {
         this.builtinTemplates.register(templates);
+    }
+
+    /**
+     * Register the notification topics a feature sends: each topic's id, the
+     * label an administrator picks it by, one sentence on when it fires, and
+     * the payload members a template for it may use
+     * (`notification-topic-registry.ts`). Every text is a catalog key with its
+     * English fallback, rendered in the reader's language by the preference
+     * options door. Nothing is stored.
+     *
+     * A sender calls it at boot, beside {@link registerBuiltinTemplates}, and
+     * feature-detects it the same way. A malformed descriptor, or a topic
+     * already registered, is refused with a `TypeError` and nothing from the
+     * call is kept.
+     */
+    registerNotificationTopics(descriptors: readonly NotificationTopicDescriptor[]): void {
+        this.notificationTopics.register(descriptors);
     }
 
     /* ------------------------------------------------------------------ */
