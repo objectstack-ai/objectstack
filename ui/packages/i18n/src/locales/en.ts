@@ -2908,6 +2908,7 @@ const en = {
       // A `json` setting stored as text by the console before objectstack#31241:
       // the page puts that text in the draft so one Save stores it as an object.
       jsonStoredAsText: 'This value is stored as text, not as a JSON object. Save to store it as an object; the page has marked it as an unsaved change.',
+      calendarZoneDiffers: 'The default working calendar "{{calendar}}" uses {{calendarZone}}, while the organization\'s time zone is {{orgZone}}. Business hours and SLA due dates that name no calendar run on {{calendarZone}}.',
       // The address the server judges beside Allowed IP ranges (objectstack#30313),
       // one whole sentence per state of `GET /api/v1/auth/admin/client-address`:
       // `trustProxy` off, on, and no address the server can establish.
