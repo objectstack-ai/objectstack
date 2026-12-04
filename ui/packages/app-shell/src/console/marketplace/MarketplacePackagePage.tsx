@@ -101,6 +101,7 @@ import { useDependencyMissingText } from './dependencyMissing.js';
 import { useProtocolCheckSkippedText } from './protocolCheckSkipped.js';
 import { ProtocolCheckSkippedNote } from './ProtocolCheckSkippedNote.js';
 import { extensionsBeyondPackage, installPreviewOf, type InstallPreview } from './installPreview.js';
+import { languageName, seedLanguageDiffers, useInstallConfirmReadings } from './installConfirmReadings.js';
 import {
   forgetSampleData,
   noteServedSampleCount,
@@ -175,6 +176,11 @@ type DialogUpdate = { from: string; to: string } | null;
  */
 function majorOf(version: string): number {
   return Number(version.trim().split('.')[0]);
+}
+
+/** `sys_activity (4), crm_order (1)` — the objects an install note names, each with its count. */
+function objectCountList(items: readonly { object: string; count: number }[]): string {
+  return items.map((o) => `${o.object} (${o.count})`).join(', ');
 }
 
 /** The side panel's entry for a version, the target of the dialog's release-notes link. */
@@ -1132,6 +1138,14 @@ function MarketplacePackagePageBody() {
   const localInstall = (marketplaceEnabled
     ? localInstalls.find((i) => !!data && i.manifestId === data.package.manifest_id)
     : localInstalls.find((i) => i.packageId === packageId)) ?? null;
+  // objectstack#39681 — what the open confirm asks the runtime: the language
+  // the sample records load in, and (on a reinstall) the suggested grants
+  // already accepted, which are not offered again.
+  const confirmReadings = useInstallConfirmReadings(
+    confirmLocalOpen,
+    previewRead && previewRead.packageId === packageId ? previewRead.preview : null,
+    localInstall?.manifestId ?? null,
+  );
 
   // ADR-0090 D5 — an installed package's suggested audience bindings, on every
   // visit and not only in an install's own result: a package installed earlier,
@@ -1383,13 +1397,29 @@ function MarketplacePackagePageBody() {
             record or link that did not load, listed under a disclosure. */}
         {localResult.sampleData ? (
           <div className="mt-2 whitespace-normal text-foreground" data-testid="install-sample-data">
-            {localResult.sampleData.outcome.written > 0 || localResult.sampleData.outcome.kept > 0 || localResult.sampleData.reinstall ? (
+            {localResult.sampleData.outcome.written > 0 || localResult.sampleData.outcome.kept > 0 || localResult.sampleData.reinstall
+              || localResult.sampleData.outcome.outside.length > 0 || localResult.sampleData.outcome.noRowToUpdate.length > 0 ? (
               <p>
                 {localResult.sampleData.outcome.written > 0
                   ? <>{t('marketplace.detail.sampleDataLoaded', { count: localResult.sampleData.outcome.written })}{' '}</>
                   : null}
                 {localResult.sampleData.outcome.kept > 0
                   ? <>{t('marketplace.detail.sampleDataKept', { count: localResult.sampleData.outcome.kept })}{' '}</>
+                  : null}
+                {/* objectstack#39681 — rows written beside the sample records, to
+                    objects the package does not define, and updates that found
+                    no record: named, so the counts agree with the clear's. */}
+                {localResult.sampleData.outcome.outside.length > 0
+                  ? <span data-testid="install-sample-data-outside">{t('marketplace.detail.sampleDataOutside', {
+                    count: localResult.sampleData.outcome.outside.reduce((n, o) => n + o.count, 0),
+                    objects: objectCountList(localResult.sampleData.outcome.outside),
+                  })}{' '}</span>
+                  : null}
+                {localResult.sampleData.outcome.noRowToUpdate.length > 0
+                  ? <span data-testid="install-sample-data-no-row">{t('marketplace.detail.sampleDataNoRowToUpdate', {
+                    count: localResult.sampleData.outcome.noRowToUpdate.reduce((n, o) => n + o.count, 0),
+                    objects: objectCountList(localResult.sampleData.outcome.noRowToUpdate),
+                  })}{' '}</span>
                   : null}
                 {localResult.sampleData.reinstall ? t('marketplace.detail.sampleDataReinstall') : null}
               </p>
@@ -2033,7 +2063,7 @@ function MarketplacePackagePageBody() {
               {!localPreviewRead
                 ? t('marketplace.install.preview.reading')
                 : localPreviewRead.preview
-                  ? t('marketplace.install.preview.intro')
+                  ? t(localInstall ? 'marketplace.install.preview.reinstallIntro' : 'marketplace.install.preview.intro')
                   : t('marketplace.install.preview.unreadable')}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -2052,13 +2082,48 @@ function MarketplacePackagePageBody() {
                       ? t('marketplace.install.preview.atMost', { count: localPreviewRead.preview.sampleRecords })
                       : localPreviewRead.preview.sampleRecords}
                 </dd>
+                {localPreviewRead.preview.sampleRecordsByLanguage && (
+                  <>
+                    <dt className="text-muted-foreground">{t('marketplace.install.preview.sampleLanguage')}</dt>
+                    <dd className="font-medium" data-testid="install-preview-sample-language">
+                      {confirmReadings.seedLocale === 'reading'
+                        ? t('marketplace.install.preview.sampleLanguageReading')
+                        : confirmReadings.seedLocale === null
+                          ? t('marketplace.install.preview.byLanguage')
+                          : confirmReadings.seedLocale.locale === null
+                            ? t('marketplace.install.preview.sampleLanguageAll')
+                            : languageName(confirmReadings.seedLocale.locale, displayLocale)}
+                    </dd>
+                  </>
+                )}
               </dl>
+              {/* objectstack#39681 — the samples load in another language than
+                  the one the installer reads: said before the click, with the
+                  page where the organization's language is set. */}
+              {localPreviewRead.preview.sampleRecordsByLanguage
+                && confirmReadings.seedLocale !== null && confirmReadings.seedLocale !== 'reading'
+                && seedLanguageDiffers(confirmReadings.seedLocale.locale, language) && (
+                <p className="rounded-md border border-amber-500/40 bg-amber-500/5 p-2 text-amber-800 dark:text-amber-300" data-testid="install-preview-language-mismatch">
+                  {t('marketplace.install.preview.languageMismatch', {
+                    seed: languageName(confirmReadings.seedLocale.locale!, displayLocale),
+                    console: languageName(language, displayLocale),
+                  })}{' '}
+                  <a
+                    className="underline"
+                    href="/apps/setup/system/settings/localization"
+                    onClick={(e) => { e.preventDefault(); setConfirmLocalOpen(false); navigate('/apps/setup/system/settings/localization'); }}
+                    data-testid="install-preview-language-settings"
+                  >
+                    {t('marketplace.install.preview.languageSettings')}
+                  </a>
+                </p>
+              )}
               {localPreviewRead.preview.sampleRecords > 0 && (
                 <p className="text-muted-foreground">{t('marketplace.install.preview.sampleNote')}</p>
               )}
-              {localPreviewRead.preview.suggestedGrants.length > 0 && (
+              {localPreviewRead.preview.suggestedGrants.some((set) => !confirmReadings.acceptedGrants.has(set)) && (
                 <ul className="space-y-1" data-testid="install-preview-suggestions">
-                  {localPreviewRead.preview.suggestedGrants.map((set) => (
+                  {localPreviewRead.preview.suggestedGrants.filter((set) => !confirmReadings.acceptedGrants.has(set)).map((set) => (
                     <li key={set}>{t('marketplace.install.preview.suggestsEveryone', { set })}</li>
                   ))}
                 </ul>

@@ -69,6 +69,13 @@ export interface InstallPreview {
   objectExtensions: MarketplaceObjectExtension[];
   /** The names of the objects the package's bodies define, in the order declared. */
   definedObjects: string[];
+  /**
+   * The package's declared `i18n.defaultLocale` (objectstack#39681): the last
+   * rung of the install's seed-locale choice, which the confirm hands the
+   * runtime to ask which language the samples load in. `undefined` when the
+   * package declares none.
+   */
+  appDefaultLocale?: string;
 }
 
 const ALL_ENVS = ['prod', 'dev', 'test'];
@@ -224,5 +231,20 @@ export function installPreviewOf(served: unknown): InstallPreview | null {
     objects, permissionSets, sampleRecords, sampleRecordsAtMost, sampleRecordsByLanguage, suggestedGrants,
     objectExtensions: objectExtensionsIn(bodies, definedObjects),
     definedObjects,
+    appDefaultLocale: declaredDefaultLocale(served),
   };
+}
+
+/**
+ * The body's `i18n.defaultLocale`, read as the install door reads it
+ * (`appDefaultSeedLocale` in `@objectstack/runtime`): the top level first,
+ * then a nested `manifest`. A legacy `i18n` ARRAY declares no default.
+ */
+function declaredDefaultLocale(served: Record<string, any>): string | undefined {
+  for (const i18n of [served.i18n, isRecord(served.manifest) ? served.manifest.i18n : undefined]) {
+    if (isRecord(i18n) && typeof i18n.defaultLocale === 'string' && i18n.defaultLocale.trim() !== '') {
+      return i18n.defaultLocale.trim();
+    }
+  }
+  return undefined;
 }
