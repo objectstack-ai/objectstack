@@ -31,8 +31,8 @@ import { useDesignModeActive, useDesignModeChange } from './designMode.js';
 // the bridge below on every first load, and the root would bring every grid
 // renderer with it (`pluginCoreSubpaths-33581.test.ts`).
 import { StagedActionLayoutProvider } from '@object-ui/plugin-grid/core';
+import { objectChangeKey, type ObjectChange } from './designModeObjectChange.js';
 import {
-  pinsChangeKey,
   servedPins,
   stagedPinsByObject,
   type ObjectPins,
@@ -99,7 +99,8 @@ type ServedObject = { readonly name?: unknown; readonly _packageId?: unknown; re
  */
 export function useObjectPins(objectDef: ServedObject | null | undefined): ObjectPins {
   const name = typeof objectDef?.name === 'string' ? objectDef.name : '';
-  const staged = useDesignModeChange<ObjectPins>(pinsChangeKey(name)).value;
+  // The `pins` part of the object's one change (objectstack#39376).
+  const staged = useDesignModeChange<ObjectChange>(objectChangeKey(name)).value?.pins?.pins;
   return React.useMemo(() => staged ?? servedPins(objectDef), [staged, objectDef]);
 }
 

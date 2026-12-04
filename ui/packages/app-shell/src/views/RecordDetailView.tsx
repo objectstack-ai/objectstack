@@ -3521,7 +3521,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     // customization goes through an assigned Page schema):
     //   1) sections derived from the object's `fieldGroups`;
     //   2) auto-grouping (primary + collapsible "More details").
-    const sections = deriveRecordDetailSections(objectDef, {
+    // objectstack#39376 — under the design mode the field area previews the
+    // staged field groups (`tabsObjectDef`, the object as the mode draws it).
+    const sections = deriveRecordDetailSections(tabsObjectDef, {
       moreDetails: sectionLabel(objectDef.name, 'details', t('detail.sectionMoreDetails', 'More details')),
       ungrouped: t('common.ungroupedSection', 'Other'),
     });

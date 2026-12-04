@@ -1,0 +1,337 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * The write behind the design mode's 「Save」 for one object's change
+ * (objectstack#39376, `designModeObjectChange.ts`): its header buttons
+ * (`actionLayout`), its record page's tabs (`relatedLists`), its field groups
+ * (`fieldGroups`) and its highlight fields (`highlightFields`), composed into
+ * ONE document and published ONCE, so everyone sees all of them together.
+ * Before, the header buttons and the tabs were two staged changes, each
+ * reading the object, writing a draft and publishing it in turn.
+ *
+ * Where it is written follows ADR-0146 D10 (objects are extended, never
+ * replaced), as Studio's object editing does:
+ *
+ * - the object's own package when the server lists it writable: the object as
+ *   its author wrote it (`overlay ?? code` of its layered read,
+ *   `authoredPublished`, never the served object, which folds other packages'
+ *   actions and fields in and carries translated labels), with each changed
+ *   part's key replaced;
+ * - else the base's paired customization package, through the one writer of
+ *   an installed object's arrangement (`saveObjectExtensionArrangement`):
+ *   `actionLayout`, `relatedLists` and `fieldGroups` are the keys
+ *   `CUSTOM_ARRANGEMENT_KEYS` names, composed over the pair's stored
+ *   extension. `highlightFields` is no arrangement key, so an installed
+ *   object's highlight fields are refused (the editor says so when it is
+ *   opened, and stages none).
+ *
+ * How it is written is the runtime's confirmed-save rule: the draft is
+ * written with the first-write pin, so a draft somebody left pending is
+ * refused, never overwritten nor published on its saver's behalf; a publish
+ * the server refuses discards the draft this save wrote. A landed publish
+ * announces itself (`refreshed`), and the console reads the object again.
+ *
+ * Each part is composed as its own save composed it before:
+ *
+ * - header buttons: only the arms the administrator changed, each whole, and
+ *   every name checked against the object as served first
+ *   (`designModeHeaderPinsModel.ts`);
+ * - tabs: the draft replayed over the stored `relatedLists`
+ *   (`recordTabsEntries`), or the installed object's extension entries
+ *   (`installedTabsEntries`);
+ * - field groups: every group listing its members, a group whose label was
+ *   not changed keeping the label its document stores, and on an own object
+ *   each field's older `group` taken off where a group now lists the
+ *   membership (a listed field whose `group` names another group is refused
+ *   at parse);
+ * - highlight fields: the list as ordered, or the key taken off.
+ *
+ * @module
+ */
+
+import * as React from 'react';
+import { useObjectTranslation } from '@object-ui/i18n';
+import { emitMetadataRefresh } from '../assistant/assistantBus.js';
+import { draftReceiptVersion, isDraftVersionConflict } from '../views/metadata-admin/draftVersionGuard.js';
+import { authoredPublished, type AuthoredLayers } from '../views/metadata-admin/authoredObjectBuffer.js';
+import { saveObjectExtensionArrangement, type ExtensionArrangementPatch } from '../views/objectExtensionArrangementSave.js';
+import { recordTabsEntries } from '../views/recordTabsConfigModel.js';
+import { installedTabsEntries } from '../views/recordTabsInstalled.js';
+import {
+  ensureCustomizationPackage,
+  fetchListedPackageManifests,
+  type EnsuredCustomizationPackage,
+  type ListedPackageManifest,
+} from '../views/studio-design/packages-io.js';
+import { useDesignModeChange } from './designMode.js';
+import { actionLayoutValue, changedScopes, pinsRefusal } from './designModeHeaderPinsModel.js';
+import {
+  objectChangeKey,
+  objectChangeLabel,
+  objectChangeParts,
+  withObjectChangePart,
+  type ObjectChange,
+  type ObjectChangePart,
+  type ObjectFieldGroupsPart,
+} from './designModeObjectChange.js';
+
+/** The doors the write goes through; the defaults are the console's own ({@link consoleObjectChangeDoors}). */
+export interface ObjectChangeSaveDoors {
+  readonly listPackages: () => Promise<ReadonlyMap<string, Pick<ListedPackageManifest, 'writable'>>>;
+  readonly ensureCustomization: (basePackageId: string) => Promise<Pick<EnsuredCustomizationPackage, 'packageId' | 'writable'>>;
+  readonly client: {
+    get: (type: string, name: string, options: { packageId?: string }) => Promise<unknown>;
+    layered: (type: string, name: string, options: { packageId?: string }) => Promise<unknown>;
+    save: (type: string, name: string, body: unknown, options: Record<string, unknown>) => Promise<unknown>;
+    publish: (type: string, name: string, options: { packageId?: string; draftVersion?: string }) => Promise<unknown>;
+    reset: (type: string, name: string, options: Record<string, unknown>) => Promise<unknown>;
+  };
+  /** Announces the object changed, so the console reads it again. */
+  readonly refreshed: () => void;
+}
+
+/** The sentences a refused save is said with, in the viewer's language. */
+export interface ObjectChangeSaveTexts {
+  /** The object's package is not one the server lists. */
+  readonly notListed: string;
+  /** A draft of the object (or of its extension in the pair) is already pending. */
+  readonly pendingDraft: string;
+  /** The customization package the server answered for an installed object is not writable. */
+  readonly pairNotWritable: string;
+  /** An installed object's highlight fields: no customization key holds them. */
+  readonly highlightsInstalled: string;
+  /** `name`, pinned or in 「More」, is no action of the object. */
+  readonly unknown: (name: string) => string;
+  /** `name` is an action of the object not placed in that arm's scope. */
+  readonly notPlaced: (name: string) => string;
+}
+
+const asList = (value: unknown): unknown[] | undefined => (Array.isArray(value) ? value : undefined);
+
+const groupKeyOf = (group: unknown): string | undefined => {
+  const key = (group as { key?: unknown } | null | undefined)?.key;
+  return typeof key === 'string' ? key : undefined;
+};
+
+/**
+ * The field groups written: `part`'s groups in its order, each listing its
+ * members; a group the target document already stores keeps every property
+ * it stores there, its label included unless the editor renamed it; a group
+ * the editor added is written as added. A group the editor removed is gone.
+ */
+export function composeFieldGroups(stored: readonly unknown[], part: ObjectFieldGroupsPart): Record<string, unknown>[] {
+  const storedByKey = new Map<string, Record<string, unknown>>();
+  for (const group of stored) {
+    const key = groupKeyOf(group);
+    if (key !== undefined && !storedByKey.has(key)) storedByKey.set(key, group as Record<string, unknown>);
+  }
+  const openedLabel = new Map(part.opened.map((group) => [groupKeyOf(group), group.label] as const));
+  return part.fieldGroups.map((group) => {
+    const key = groupKeyOf(group);
+    const kept = key === undefined ? undefined : storedByKey.get(key);
+    if (!kept) return { ...group };
+    const renamed = openedLabel.has(key) && openedLabel.get(key) !== group.label;
+    const members = Array.isArray(group.fields) ? { fields: [...(group.fields as unknown[])] } : {};
+    return { ...kept, ...(renamed ? { label: group.label } : {}), ...members };
+  });
+}
+
+/**
+ * `fields` (either stored shape) with each field's own `group` taken off
+ * where it names one of `groupKeys`: the groups now list their members, and
+ * a listed field whose `group` names another declared group is refused at
+ * parse. Every other key of every field is kept as stored. The same value
+ * when nothing changes.
+ */
+export function withoutGroupMarks(fields: unknown, groupKeys: ReadonlySet<string>): unknown {
+  const strip = (def: unknown): unknown => {
+    if (!def || typeof def !== 'object' || Array.isArray(def)) return def;
+    const group = (def as { group?: unknown }).group;
+    if (typeof group !== 'string' || !groupKeys.has(group)) return def;
+    const { group: _taken, ...rest } = def as Record<string, unknown>;
+    return rest;
+  };
+  if (Array.isArray(fields)) {
+    const next = fields.map(strip);
+    return next.some((def, i) => def !== fields[i]) ? next : fields;
+  }
+  if (!fields || typeof fields !== 'object') return fields;
+  const entries = Object.entries(fields as Record<string, unknown>);
+  const next = entries.map(([name, def]) => [name, strip(def)] as const);
+  // `Object.fromEntries` keeps a `__proto__` field an own key (objectui#9237).
+  return next.some(([, def], i) => def !== entries[i][1]) ? Object.fromEntries(next) : fields;
+}
+
+/** `body` with `key` set to `value`, or without the key when `value` is `undefined`. */
+function withKey(body: Record<string, unknown>, key: string, value: unknown): Record<string, unknown> {
+  const { [key]: _held, ...rest } = body;
+  return value === undefined ? rest : { ...rest, [key]: value };
+}
+
+/**
+ * Write every part `change` holds as ONE document of the object, and publish
+ * it once. Nothing is written when no part changes anything (header buttons
+ * arranged back as served).
+ */
+export async function saveObjectChange(
+  change: ObjectChange,
+  texts: ObjectChangeSaveTexts,
+  doors: ObjectChangeSaveDoors,
+): Promise<void> {
+  const { objectName, packageId, pins, tabs, fieldGroups, highlights } = change;
+  if (pins) {
+    const refusal = pinsRefusal(pins.served, pins.pins, texts);
+    if (refusal) throw new Error(refusal);
+  }
+  const pinScopes = pins ? changedScopes(pins.pins, pins.served) : [];
+  if (pinScopes.length === 0 && !tabs && !fieldGroups && !highlights) return;
+  const manifests = await doors.listPackages();
+  const listed = manifests.get(packageId);
+  if (!listed) throw new Error(texts.notListed);
+
+  if (!listed.writable) {
+    if (highlights) throw new Error(texts.highlightsInstalled);
+    // An installed object: the one writer of its arrangement writes the pair.
+    await saveObjectExtensionArrangement(
+      {
+        objectName,
+        basePackageId: packageId,
+        arrange: ({ extension, object }) => {
+          const patch: ExtensionArrangementPatch = {};
+          if (pins && pinScopes.length > 0) {
+            patch.actionLayout = actionLayoutValue(extension?.actionLayout, pins.pins, pinScopes) as ExtensionArrangementPatch['actionLayout'];
+          }
+          if (tabs) {
+            patch.relatedLists = installedTabsEntries(
+              tabs.draft,
+              tabs.catalog,
+              { extension: asList(extension?.relatedLists), owner: asList(object.relatedLists) },
+              tabs.initial,
+            );
+          }
+          if (fieldGroups) {
+            patch.fieldGroups = composeFieldGroups(asList(extension?.fieldGroups) ?? asList(object.fieldGroups) ?? [], fieldGroups);
+          }
+          return patch;
+        },
+      },
+      { notListed: texts.notListed, pendingDraft: texts.pendingDraft, notWritable: texts.pairNotWritable },
+      { ...doors, listPackages: async () => manifests },
+    );
+    return;
+  }
+
+  const layers = (await doors.client.layered('object', objectName, { packageId })) as AuthoredLayers | null;
+  if (layers && 'draft' in layers && layers.draft) throw new Error(texts.pendingDraft);
+  const authored = authoredPublished('object', layers) as Record<string, unknown>;
+  let body: Record<string, unknown> = { ...authored, name: objectName };
+  if (pins && pinScopes.length > 0) body = withKey(body, 'actionLayout', actionLayoutValue(authored.actionLayout, pins.pins, pinScopes));
+  if (tabs) body = withKey(body, 'relatedLists', recordTabsEntries(tabs.draft, asList(authored.relatedLists), tabs.catalog, tabs.initial));
+  if (fieldGroups) {
+    const groups = composeFieldGroups(asList(authored.fieldGroups) ?? [], fieldGroups);
+    const keys = new Set(groups.map(groupKeyOf).filter((key): key is string => key !== undefined));
+    body = withKey(body, 'fieldGroups', groups);
+    if (body.fields !== undefined) body = { ...body, fields: withoutGroupMarks(body.fields, keys) };
+  }
+  if (highlights) body = withKey(body, 'highlightFields', highlights.highlightFields ? [...highlights.highlightFields] : undefined);
+
+  let draftVersion: string | undefined;
+  try {
+    draftVersion = draftReceiptVersion(
+      await doors.client.save('object', objectName, body, { mode: 'draft', packageId, ifNoneMatch: '*' }),
+    );
+  } catch (err) {
+    if (isDraftVersionConflict(err)) throw Object.assign(new Error(texts.pendingDraft), { cause: err });
+    throw err;
+  }
+  // objectstack#37440 — the publish is pinned to the draft this save wrote
+  // (its receipt's version): a draft another writer changed in between is
+  // refused, and nothing is published on their behalf.
+  const pin = draftVersion ? { draftVersion } : {};
+  try {
+    await doors.client.publish('object', objectName, { packageId, ...pin });
+  } catch (err) {
+    // The discard is pinned to the same draft: one that moved holds the
+    // other writer's change, is refused, and stays pending, said as such.
+    let moved = false;
+    try {
+      await doors.client.reset('object', objectName, {
+        state: 'draft',
+        packageId,
+        ...(draftVersion ? { ifMatch: draftVersion } : {}),
+      });
+    } catch (discardErr) {
+      moved = !!draftVersion && isDraftVersionConflict(discardErr);
+      if (!moved) console.error('[design-mode] a refused publish left the object draft pending:', discardErr);
+    }
+    doors.refreshed();
+    if (moved) throw Object.assign(new Error(texts.pendingDraft), { cause: err });
+    throw err;
+  }
+  doors.refreshed();
+}
+
+/** The console's doors, around `client` (`useMetadataClient()`). */
+export function consoleObjectChangeDoors(client: ObjectChangeSaveDoors['client']): ObjectChangeSaveDoors {
+  return {
+    listPackages: fetchListedPackageManifests,
+    ensureCustomization: ensureCustomizationPackage,
+    client,
+    refreshed: emitMetadataRefresh,
+  };
+}
+
+/**
+ * One object's change, for a surface that edits one part of it: the change
+ * as staged, and `stagePart`, which sets that part (`undefined` takes it off)
+ * and stages the whole change again with the one write that saves it, every
+ * other part kept as staged. `client` is the metadata client the write goes
+ * through, from the surface (which may load it lazily).
+ */
+export function useDesignModeObjectChange(objectName: string): {
+  readonly value: ObjectChange | undefined;
+  readonly stagePart: <P extends ObjectChangePart>(
+    packageId: string,
+    part: P,
+    value: ObjectChange[P] | undefined,
+    client: ObjectChangeSaveDoors['client'],
+  ) => void;
+} {
+  const { t } = useObjectTranslation();
+  const change = useDesignModeChange<ObjectChange>(objectChangeKey(objectName));
+  const texts = React.useMemo<ObjectChangeSaveTexts>(
+    () => ({
+      notListed: t('designMode.object.notListed', {
+        defaultValue: "This object's package is not listed, so its layout cannot be saved.",
+      }),
+      pendingDraft: t('designMode.object.pendingDraft', {
+        defaultValue: 'This object has unpublished changes in App Studio. Publish or discard them there, then save again.',
+      }),
+      pairNotWritable: t('designMode.object.pairNotWritable', {
+        defaultValue: "This app's customization package cannot be written, so this object's layout cannot be saved.",
+      }),
+      highlightsInstalled: t('designMode.object.highlightsInstalled', {
+        defaultValue: 'This object is installed: its highlight fields are set by its package and cannot be changed here.',
+      }),
+      unknown: (name: string) =>
+        t('designMode.pins.unknown', { name, defaultValue: '"{{name}}" is no longer an action of this object. Unpin it, then save again.' }),
+      notPlaced: (name: string) =>
+        t('designMode.pins.notPlaced', { name, defaultValue: '"{{name}}" is no longer offered on this page. Unpin it, then save again.' }),
+    }),
+    [t],
+  );
+  const { value, stage, unstage } = change;
+  const stagePart = React.useCallback(
+    <P extends ObjectChangePart>(packageId: string, part: P, next: ObjectChange[P] | undefined, client: ObjectChangeSaveDoors['client']) => {
+      const merged = withObjectChangePart(value, { objectName, packageId }, part, next);
+      if (!merged || objectChangeParts(merged).length === 0) {
+        unstage();
+        return;
+      }
+      const doors = consoleObjectChangeDoors(client);
+      stage(merged, (staged) => saveObjectChange(staged, texts, doors), { label: objectChangeLabel(merged, t) });
+    },
+    [value, objectName, stage, unstage, texts, t],
+  );
+  return { value, stagePart };
+}
