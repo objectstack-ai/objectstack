@@ -1,11 +1,11 @@
 # L1 审核清单细则
 
-见 execution-duties.md 〈L1 审核〉;本文逐项展开其判据,机械项现读 `l1-face.mjs --pr N`。
+见 execution-duties.md 〈L1 审核〉;本文展开其判据,机械项现读 `l1-face.mjs --pr N`。
 
 - 判决评论照下块,REWORK/REJECT 同形;⛔ 无他拼法。
 ```
 ## 席位核对
-**ACCEPT** · head `SHA8`
+**ACCEPT** · head `SHA8` · read YYYY-MM-DDThh:mmZ
 ```
 
 ## PR 形态与卡片关系
@@ -43,7 +43,7 @@
 ## 测试与门禁证据
 
 - 测试证据要有真实命令与通过输出,⛔ 不接受一句 tests pass。
-- 测量类交付先看阳性对照:对照本身失败 ⇒ 该读数记 INCONCLUSIVE,⛔ 不入账。
+- 测量类交付先看阳性对照:对照失败 ⇒ 该读数记 INCONCLUSIVE,⛔ 不入账。
 - L1 审核项证据已销毁(评论、卡或 PR 答 404)⇒ 记 NOT MEASURED 并写因,⛔ 不记通过或无旗。
 - 引 entry `.d.ts` 逐字节相同的读数必须同块带阳性对照,它只判名字集。
 - 对 barrel 已转发符号的形状恒无效:`export *` 与 `export type { X } from` 都不复述形状。

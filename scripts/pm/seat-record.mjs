@@ -46,10 +46,13 @@
  * So the seat writes every verdict comment, ACCEPT, REWORK and REJECT alike,
  * from the ONE template in `references/l1-review-checklist.md`: the heading
  * with no verdict word on it, then the verdict line as the first line under
- * it, `**ACCEPT** · head …`. `--self-test` reads that template out of the
- * checklist, renders it for each verdict word and pins every rendering
- * against this file's reading and against the markers it IMPORTS from
- * `check-half-states.mjs`. ⛔ A marker is never re-spelled here: each verdict
+ * it, `**ACCEPT** · head … · read …`, carrying the tip AND the UTC stamp a
+ * seat text owes (`reading-discipline.md`). `--self-test` reads that template
+ * out of the checklist, renders it for each verdict word and pins every
+ * rendering against this file's reading and against the markers it IMPORTS
+ * from `check-half-states.mjs`, and asks H44's own predicate
+ * (`h44UntimestampedReading`, imported too) whether the filled line is a
+ * reading with no time. ⛔ A marker is never re-spelled here: each verdict
  * is held to the ACCEPT marker with its word swapped, derived from the
  * imported source, and to the marker that file exports under
  * `<WORD>_VERDICT_MARKER` wherever it exports one (REWORK, beside ACCEPT;
@@ -141,6 +144,18 @@ function templateBlocks(text) {
 const renderTemplate = (block, verdict) => block.replace(/\bACCEPT\b/g, verdict);
 
 /**
+ * The template's two reading slots, and what a seat fills them with: the head
+ * tip (a hex short sha, the `tree` reading H44 looks for) and the UTC stamp
+ * (`reading-discipline.md` spells it `YYYY-MM-DDThh:mmZ`).
+ */
+const SHA_SLOT = 'SHA8';
+const STAMP_SLOT = 'YYYY-MM-DDThh:mmZ';
+const fillSlots = (text) => text.replace(SHA_SLOT, '0123abcd').replace(STAMP_SLOT, '2026-12-04T10:20Z');
+
+/** The rendering with the ` · ` segment that carries the stamp slot cut: the stampless control. Pure. */
+const withoutStamp = (text) => text.split('\n').map((line) => line.split(' · ').filter((seg) => !seg.includes(STAMP_SLOT)).join(' · ')).join('\n');
+
+/**
  * Why `body` is NOT a canonical `verdict` comment: `[]` when it is. `markers`
  * holds the line markers this verdict must meet (`accept`, `perVerdict`,
  * `anyVerdict`). The canonical shape: a record heading carrying no verdict
@@ -154,7 +169,8 @@ function canonicalVerdictProblems(body, verdict, markers) {
   const lines = text.split(/\r?\n/);
   const at = lines.findIndex((line) => SEAT_RECORD_MARKER.test(line));
   if (at === -1) return ['no `## 席位核对` heading opens a line'];
-  if (seatRecordOf(lines[at])?.verdict !== null) problems.push('the heading itself carries a verdict word');
+  // Any verdict word on the heading, not only one the inline arm reads (`— L1 REWORK @` is none).
+  if (new RegExp(`\\b(?:${VERDICT_WORD})\\b`).test(lines[at])) problems.push('the heading itself carries a verdict word');
   const first = lines.slice(at + 1).find((line) => line.trim() !== '');
   if (first === undefined) problems.push('no line under the heading');
   else {
@@ -179,9 +195,10 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the template: one block in the checklist, one verdict slot': 3,
   'every verdict rendered from the template reads canonically': 3,
   'a REWORK or REJECT rendering never reads as ACCEPT': 2,
-  'the live free-form spellings are refused': 6,
+  'the filled verdict line carries a stamp H44 accepts': 8,
+  'the live free-form spellings are refused, each for its named problem': 7,
 });
-const SELF_TEST_BATTERY_FLOOR = 5;
+const SELF_TEST_BATTERY_FLOOR = 6;
 
 // Set as the self-test's last statement, after its verdict prints; the
 // dispatch refuses a run that returned without it (AGENTS.md: the handshake).
@@ -203,7 +220,7 @@ async function selfTest() {
 
   const halfStates = await import('./check-half-states.mjs');
   const { readFileSync } = await import('node:fs');
-  const { ACCEPT_VERDICT_MARKER: accept, H44_VERDICT_MARKER: anyVerdict } = halfStates;
+  const { ACCEPT_VERDICT_MARKER: accept, H44_VERDICT_MARKER: anyVerdict, h44UntimestampedReading: untimestamped } = halfStates;
 
   battery('the imported markers: present, and the ACCEPT word derivable');
   t('`ACCEPT_VERDICT_MARKER` is a RegExp exported by check-half-states.mjs', accept instanceof RegExp, true);
@@ -239,14 +256,28 @@ async function selfTest() {
     t(`${verdict}: H48's ACCEPT marker does not match, and this file's reading does not accept`, [accept.test(rendered), seatRecordAccepts(rendered)], [false, false]);
   }
 
-  battery('the live free-form spellings are refused');
-  const refused = (body, verdict) => canonicalVerdictProblems(body, verdict, markersFor(verdict)).length > 0;
-  t('`L1-a verdict: **REWORK** at head` — no heading, the word not at line start', refused('L1-a verdict: **REWORK** at head `0123abcd`', 'REWORK'), true);
-  t('`**Verdict: REWORK.**` — the bold opens on another word', refused('## 席位核对\n\n**Verdict: REWORK.**', 'REWORK'), true);
-  t('`## 席位核对 — L1 REWORK @` — the verdict on the heading', refused('## 席位核对 — L1 REWORK @ `0123abcd`\n\n1. 范围 ✓', 'REWORK'), true);
-  t('`## 席位核对 — ACCEPT · …` — the inline heading H48 never sees', refused('## 席位核对 — ACCEPT · domain:skills#2\n\n1. 范围 ✓', 'ACCEPT'), true);
-  t('`**Accept**` — a lowercase verdict is malformed', refused('## 席位核对\n**Accept** · head `0123abcd`', 'ACCEPT'), true);
-  t('the verdict line below a checklist line — not the first line under the heading', refused('## 席位核对\n1. 范围 ✓\n**ACCEPT** · head `0123abcd`', 'ACCEPT'), true);
+  battery('the filled verdict line carries a stamp H44 accepts');
+  t('`h44UntimestampedReading` is a function exported by check-half-states.mjs', typeof untimestamped, 'function');
+  t(`the template carries exactly one \`${SHA_SLOT}\` slot and one \`${STAMP_SLOT}\` slot`, [template.split(SHA_SLOT).length - 1, template.split(STAMP_SLOT).length - 1], [1, 1]);
+  for (const verdict of SEAT_RECORD_VERDICTS) {
+    const rendered = renderTemplate(template, verdict);
+    t(`${verdict}: the filled rendering is no untimestamped reading`, untimestamped(fillSlots(rendered)), null);
+    // The control: the same line with its stamp segment cut is the form H44 calls malformed.
+    t(`${verdict}: control — the stampless rendering is a hit on its tip`, untimestamped(fillSlots(withoutStamp(rendered)))?.kind ?? null, 'tree');
+  }
+
+  battery('the live free-form spellings are refused, each for its named problem');
+  const refusedFor = (body, verdict, problem) => canonicalVerdictProblems(body, verdict, markersFor(verdict)).includes(problem);
+  const noHeading = 'no `## 席位核对` heading opens a line';
+  const onHeading = 'the heading itself carries a verdict word';
+  const missLine = (verdict) => `the first line under the heading misses ${markersFor(verdict).perVerdict[0]}`;
+  t('`L1-a verdict: **REWORK** at head` — no heading, the word not at line start', refusedFor('L1-a verdict: **REWORK** at head `0123abcd`', 'REWORK', noHeading), true);
+  t('`**Verdict: REWORK.**` — the bold opens on another word', refusedFor('## 席位核对\n\n**Verdict: REWORK.**', 'REWORK', missLine('REWORK')), true);
+  t('`## 席位核对 — L1 REWORK @` — the verdict on the heading', refusedFor('## 席位核对 — L1 REWORK @ `0123abcd`\n\n1. 范围 ✓', 'REWORK', onHeading), true);
+  t('`## 席位核对 — ACCEPT · …` — the inline heading H48 never sees', refusedFor('## 席位核对 — ACCEPT · domain:skills#2\n\n1. 范围 ✓', 'ACCEPT', missLine('ACCEPT')), true);
+  t('`**Accept**` — a lowercase verdict is malformed', refusedFor('## 席位核对\n**Accept** · head `0123abcd`', 'ACCEPT', missLine('ACCEPT')), true);
+  t('the verdict line below a checklist line — not the first line under the heading', refusedFor('## 席位核对\n1. 范围 ✓\n**ACCEPT** · head `0123abcd`', 'ACCEPT', missLine('ACCEPT')), true);
+  t('`**L1-a · ACCEPT · #N @ …**` — the live bold line, no heading over it', refusedFor('**L1-a · ACCEPT · #39606 @ `428eb43d50` · Area: ot-build · read 2026-12-04T10:20Z**', 'ACCEPT', noHeading), true);
 
   const declared = Object.keys(SELF_TEST_BATTERIES);
   const floor = [];
