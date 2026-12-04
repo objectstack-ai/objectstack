@@ -101,8 +101,8 @@ async function serve(users: UserRow[], opts: { userReadFails?: boolean } = {}) {
     }),
   });
 
-  /** POST /api/settings/mail/test with the body the console sends. */
-  const pressSendTest = async (body: unknown) => {
+  /** POST /api/settings/mail/test with the body the console sends (and its headers, e.g. `accept-language`). */
+  const pressSendTest = async (body: unknown, headers: Record<string, string> = {}) => {
     const handler = http.routes.get('POST /api/settings/:namespace/:actionId');
     if (!handler) throw new Error('the settings action route is not mounted');
     const captured: { status: number; body: any } = { status: 200, body: undefined };
@@ -116,7 +116,7 @@ async function serve(users: UserRow[], opts: { userReadFails?: boolean } = {}) {
       params: { namespace: 'mail', actionId: 'test' },
       query: {},
       body,
-      headers: {},
+      headers,
       method: 'POST',
       path: '/api/settings/mail/test',
     };
@@ -240,5 +240,67 @@ describe('served mail/test — the recipient refusals are admin copy', () => {
     expect(result.message).toContain('Sign in as an admin whose account has an email address');
     adminCopy(result.message);
     expect(nm.sendMail).not.toHaveBeenCalled();
+  });
+});
+
+// The answers "Send test email" gives before anything is sent are toasts the
+// administrator reads, so they come back in the language the console asks in
+// (`Accept-Language`, which the console stamps from the page's own language),
+// as the answers after a send already did. Without a language they keep their
+// English words. Pinned on the served door: the language travels the real
+// settings route, and the refusal is read where the console reads it.
+describe('served mail/test — the refusals before a send are in the reader\'s language', () => {
+  const ZH = { 'accept-language': 'zh-CN' };
+
+  it('an SMTP form with no host answers in Chinese, and nothing is sent', async () => {
+    const { pressSendTest } = await serve([{ id: ADMIN_ID, email: ADMIN_EMAIL }]);
+
+    const answer = await pressSendTest({ values: { provider: 'smtp', smtp_host: '' } }, ZH);
+
+    expect(answer.status).toBe(400);
+    expect(answer.body?.error?.code).toBe('SETTINGS_ACTION_FAILED');
+    expect(answer.body?.error?.details).toMatchObject({ ok: false, severity: 'error' });
+    expect(answer.body?.error?.details?.message).toBe('需要填写 SMTP 主机，未发送任何邮件。');
+    expect(nm.sendMail).not.toHaveBeenCalled();
+  });
+
+  it('an account with no email address answers in Chinese', async () => {
+    const { pressSendTest } = await serve([{ id: ADMIN_ID, email: null }]);
+
+    const answer = await pressSendTest({}, ZH);
+
+    expect(answer.body?.error?.code).toBe('SETTINGS_ACTION_FAILED');
+    expect(answer.body?.error?.details?.message).toMatch(/^你的账号没有邮箱地址/);
+    expect(nm.sendMail).not.toHaveBeenCalled();
+  });
+
+  it('a provider nothing delivers with, and an API provider with no key, answer in Chinese', async () => {
+    const { pressSendTest } = await serve([{ id: ADMIN_ID, email: ADMIN_EMAIL }]);
+
+    const retired = await pressSendTest({ values: { provider: 'sendgrid' } }, ZH);
+    expect(retired.body?.error?.details?.message).toMatch(/^服务商「sendgrid」不是本服务器能够投递的服务商/);
+    // The SMTP route the fix names survives the translation.
+    expect(retired.body?.error?.details?.message).toContain('smtp.sendgrid.net');
+
+    const keyless = await pressSendTest({ values: { provider: 'resend', api_key: '' } }, ZH);
+    expect(keyless.body?.error?.details?.message).toBe('resend 需要填写 API 密钥（api_key），未发送任何邮件。');
+    expect(nm.sendMail).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL — the answer after a log-only send was already in the reader\'s language', async () => {
+    const { pressSendTest } = await serve([{ id: ADMIN_ID, email: ADMIN_EMAIL }]);
+
+    const answer = await pressSendTest({ values: { provider: 'log' } }, ZH);
+
+    expect(answer.body?.error?.details).toMatchObject({ ok: false, severity: 'warning' });
+    expect(answer.body?.error?.details?.message).toMatch(/^没有投递任何邮件/);
+  });
+
+  it('CONTROL — with no language the same refusal keeps its English words', async () => {
+    const { pressSendTest } = await serve([{ id: ADMIN_ID, email: ADMIN_EMAIL }]);
+
+    const answer = await pressSendTest({ values: { provider: 'smtp', smtp_host: '' } });
+
+    expect(answer.body?.error?.details?.message).toBe('SMTP host is required — nothing was sent.');
   });
 });
