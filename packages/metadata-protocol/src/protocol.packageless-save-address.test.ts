@@ -484,7 +484,7 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
     });
 
     it('an ENABLED holder on `invoice` beside a DISABLED holder on `task`: the save on `task` is the disabled holder\'s, never the enabled holder\'s item moved (FROM: into P, its action moved to `task`)', async () => {
-        const { protocol, rows, seedRow } = makeProtocol();
+        const { protocol, rows } = makeProtocol();
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'invoice'), packageId: WRITABLE });
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'q', 'task'), packageId: OTHER_WRITABLE });
         protocol.engine.registry.isPackageDisabled = (id: string) => id === OTHER_WRITABLE;
@@ -594,7 +594,7 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
     });
 
     it('an ENABLED holder on `invoice`, and an ENABLED and a DISABLED holder on `task`: the save on `task` is the enabled holder\'s at `task`', async () => {
-        const { protocol, rows, seedRow } = makeProtocol();
+        const { protocol, rows } = makeProtocol();
         const THIRD = 'com.qa.thirdapp';
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'invoice'), packageId: WRITABLE });
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'q', 'task'), packageId: OTHER_WRITABLE });
@@ -851,7 +851,7 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
     });
 
     it('[#33904] CONTROL: with no environment row on another object, the delete naming no package removes P\'s row, as the generic re-addressing does', async () => {
-        const { protocol, rows, seedRow } = makeProtocol();
+        const { protocol, rows } = makeProtocol();
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'invoice'), packageId: WRITABLE });
         const deleted = await protocol.deleteMetaItem({ type: 'action', name: NAME });
         expect(deleted.message).toContain(`package=${WRITABLE}`);
@@ -863,7 +863,7 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
     // `invoice` is not a served holder. Read through the at-object address
     // alone, the save fell to the two-binding refusal (409 naming both).
     it('an ENABLED holder on `task` beside a DISABLED holder on `invoice`: the save on `task` is the enabled holder\'s, as on main (never 409 naming both)', async () => {
-        const { protocol, rows, seedRow } = makeProtocol();
+        const { protocol, rows } = makeProtocol();
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'task'), packageId: WRITABLE });
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'q', 'invoice'), packageId: OTHER_WRITABLE });
         protocol.engine.registry.isPackageDisabled = (id: string) => id === OTHER_WRITABLE;
@@ -876,7 +876,7 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
 
     describe('CONTROLs (unchanged)', () => {
         it('the draft save on `invoice`, the object P binds: P\'s draft, and its publish is P\'s row', async () => {
-            const { protocol, rows, seedRow } = makeProtocol();
+            const { protocol, rows } = makeProtocol();
             await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'invoice'), packageId: WRITABLE });
 
             await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'edited', 'invoice'), mode: 'draft' });
@@ -888,7 +888,7 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
         });
 
         it('the same save on `invoice`, the object P binds: re-addressed into P, as the generic pin above', async () => {
-            const { protocol, rows, seedRow } = makeProtocol();
+            const { protocol, rows } = makeProtocol();
             await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'invoice'), packageId: WRITABLE });
 
             const saved = await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'edited', 'invoice') });
