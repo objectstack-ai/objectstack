@@ -5,7 +5,11 @@ import { AuthPlugin } from './auth-plugin';
 import type { AuthPluginOptions } from './auth-plugin';
 import { AuthManager } from './auth-manager';
 import { invitationAcceptPath } from './invitation-link-action';
+import { PHONE_SMS_NOTIFICATION_TOPICS } from './phone-sms-notification-topics';
+import { MessagingService } from '@objectstack/service-messaging';
 import { ObjectKernel } from '@objectstack/core';
+// Paid at collection: the source under test reaches it by dynamic import (`sso-discovery-egress.ts`).
+import '@objectstack/core/egress';
 import type { Plugin, PluginContext } from '@objectstack/core';
 import { ObjectQLPlugin, assertEngineFindOnePredicate, assertEngineUpdateDispatch } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
@@ -233,6 +237,21 @@ describe('AuthPlugin', () => {
       await authPlugin.start(mockContext);
 
       expect(mockContext.hook).toHaveBeenCalledWith('kernel:ready', expect.any(Function));
+    });
+
+    it('[#39641] describes the two auth SMS topics to the messaging service on kernel:ready', async () => {
+      const messaging = new MessagingService({ logger: mockContext.logger as any });
+      mockContext.getService = vi.fn((name: string) => {
+        if (name === 'messaging') return messaging;
+        throw new Error(`Service not found: ${name}`);
+      }) as unknown as PluginContext['getService'];
+      await authPlugin.start(mockContext);
+      expect(messaging.notificationTopics.ids()).toEqual([]);
+
+      await hookCapture.trigger('kernel:ready');
+
+      expect(messaging.notificationTopics.ids()).toEqual(['auth.phone_invite', 'auth.phone_otp']);
+      expect(messaging.notificationTopics.get('auth.phone_otp')?.label.fallback).toBe(PHONE_SMS_NOTIFICATION_TOPICS[0]!.label.fallback);
     });
 
     it('should register routes with HTTP server on kernel:ready', async () => {
