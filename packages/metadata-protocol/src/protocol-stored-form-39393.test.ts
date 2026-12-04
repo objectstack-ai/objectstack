@@ -159,7 +159,7 @@ describe('[ADR-0159 D3] a container stored under a name apart from its object', 
         expect(census.forms).toEqual([expect.objectContaining({ form: name, outcome: 'move', destination: { kind: 'environment_form' } })]);
         const refusals = storedFormBodyRefusals(census.forms, [place]);
         expect(refusals).toEqual([expect.objectContaining({ form: name, outcome: 'move', writes: true, path: 'name' })]);
-        expect(storedFormBodyRefusalText(refusals)).toContain('Nothing was written');
+        expect(storedFormBodyRefusalText(refusals)).toContain(`view "${OBJECT}_quick"`);
     });
 });
 

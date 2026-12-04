@@ -171,12 +171,16 @@ async function allRows(b: Booted) {
  */
 async function runSwitch(b: Booted) {
   const before = await listStoredFormsOf(b.protocol);
-  if (!before.precheck.canSwitch) return { switched: false as const, before, ceremony: undefined, after: undefined };
+  // [ADR-0159 D2] A body the `form` schema refuses refuses the command before the ceremony, as a hold does.
+  if (!before.precheck.canSwitch || (before.bodyRefusals ?? []).length > 0) {
+    return { switched: false as const, before, ceremony: undefined, after: undefined };
+  }
   const ceremony = await applyStoredFormsOf(b.protocol, { actor: ACTOR });
   if (!ceremony.applied) return { switched: false as const, before, ceremony, after: undefined };
   const after = await listStoredFormsOf(b.protocol);
   const { canSwitch, counts } = after.precheck;
-  return { switched: canSwitch && counts.move === 0 && counts.remove === 0 && counts.hold === 0, before, ceremony, after };
+  const verified = canSwitch && counts.move === 0 && counts.remove === 0 && counts.hold === 0 && (after.bodyRefusals ?? []).length === 0;
+  return { switched: verified, before, ceremony, after };
 }
 
 const CLOSED = { get: [404, 'FORM_NOT_FOUND'], post: [404, 'FORM_NOT_FOUND'], wrote: 0 };
@@ -263,10 +267,21 @@ describe('#37112 the protocol-19 switch through both doors', () => {
       expect(before).toEqual(CLOSED);
       const run = await runSwitch(b);
       expect(run.before.forms.filter((f) => f.form === NAME).map((f) => f.outcome)).toEqual(['move']);
+      expect(run.before.bodyRefusals).toEqual([]);
       expect(run.ceremony?.applied).toBe(true);
       expect(run.switched).toBe(true);
       expect(run.after?.forms.filter((f) => f.form === NAME).map((f) => f.outcome)).toEqual(['keep']);
       expect(await doors(b)).toEqual(CLOSED);
+      // [ADR-0159 D2] The written row is a `form` item: the old view form's `data` binding stays behind.
+      // Ablation: write the projected body as it is → `data` stored, and the re-run census names the row.
+      const written = run.ceremony!.written.map((w) => w.row);
+      expect(written).toEqual([expect.objectContaining({ type: 'form', name: NAME })]);
+      const rows = (await b.engine.find('sys_metadata', { where: { type: 'form', name: NAME }, context: { isSystem: true } })) as any[];
+      expect(rows).toHaveLength(1);
+      const stored = typeof rows[0].metadata === 'string' ? JSON.parse(rows[0].metadata) : rows[0].metadata;
+      expect(stored).not.toHaveProperty('data');
+      expect(stored).toMatchObject({ name: NAME, object: OBJECT });
+      expect(run.after?.bodyRefusals).toEqual([]);
     });
 
     it('an internal record form is removed, and nothing a door answers changes', async () => {
@@ -406,15 +421,20 @@ describe('#37112 the protocol-19 switch through both doors', () => {
       expect(await doors(b)).toEqual(CLOSED);
     });
 
-    it('the census counts an open form member of a package-less stored container, and the switch moves it', async () => {
+    it('⛔ a container stored under a name apart from its object serves its member under a name the form schema refuses: the census names it and the ceremony writes nothing', async () => {
+      // A package-less container on a packaged object expands under its own name, `OBJECT.CONTAINER.KEY`
+      // (the runtime door's own-name arm): ADR-0159 D3 refuses that name, and ruled question 2 renames no form.
       const MEMBER = `${OBJECT}.intake.contact`;
       const b = await boot({});
       await b.seedRow('view', 'intake', null, { name: 'intake', ...container(true) });
-      const run = await runSwitch(b);
-      expect(run.before.forms.filter((f) => f.form === MEMBER).map((f) => f.outcome)).toEqual(['move']);
-      expect(run.before.precheck.counts.move).toBe(1);
-      expect(run.switched).toBe(true);
-      expect(run.after?.forms.filter((f) => f.form === MEMBER).map((f) => f.outcome)).toEqual(['keep']);
+      const rows = await allRows(b);
+      const census = await listStoredFormsOf(b.protocol);
+      expect(census.forms.filter((f) => f.form === MEMBER).map((f) => f.outcome)).toEqual(['move']);
+      expect(census.bodyRefusals).toEqual([expect.objectContaining({ form: MEMBER, outcome: 'move', writes: true, path: 'name' })]);
+      // The library refuses too, whoever calls it. Ablation: drop the guard → the row is written, served invalid.
+      await expect(applyStoredFormsOf(b.protocol, { actor: ACTOR })).rejects.toThrow(MEMBER);
+      expect(await allRows(b)).toBe(rows);
+      expect((await runSwitch(b)).switched).toBe(false);
     });
   });
 });
