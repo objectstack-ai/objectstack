@@ -388,7 +388,7 @@ describe('a new dashboard is created without a reminder that it is empty (object
     await commitStagedDashboard(
       ITEM.name,
       { target: { kind: 'package', packageId: 'com.acme.crm' }, draft: { ...body, label: '回款看板' }, published: body, shipped: null },
-      { client: c.client as never, texts: { pendingDraft: 'pending draft', saveFailed: 'save failed' } },
+      { client: c.client as never, texts: { pendingDraft: 'pending draft', saveFailed: 'save failed', changedElsewhere: 'changed elsewhere' } },
     );
     expect(c.toasts).toHaveLength(1);
     expect(c.toasts[0].description).toContain(`[${EMPTY.rule}]`);
