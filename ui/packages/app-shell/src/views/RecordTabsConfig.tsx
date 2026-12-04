@@ -34,7 +34,10 @@
  *   the base's paired `.custom` package instead (`recordTabsInstalled.ts`),
  *   where every tab can be moved, a related one hidden, and each is marked
  *   with where it comes from (the original package, another package, this
- *   environment). A reader's own arrangement is a diff laid over that default
+ *   environment). What that write would refuse is asked first, the object's
+ *   one refusal (`objectPinsSelectionRefusal`, objectstack#39459): while it
+ *   reads, and when it refuses, the tabs are read-only, with the reason, and
+ *   nothing is staged. A reader's own arrangement is a diff laid over that default
  *   (`relatedArrangement.ts`), and 「Restore default order」 returns them to
  *   it.
  * - The field area is arranged in place too (objectstack#39376): 「Field
@@ -69,9 +72,11 @@ import { Eye, EyeOff, GripVertical, LayoutPanelTop, Lock, Pencil } from 'lucide-
 import { Button, Input, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, cn } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { isRecordPageBuiltinTab, readRelatedListsArrangement, relatedListEntryName } from '@objectstack/spec/data';
-import { useDesignMode, useDesignModeActive } from '../layout/designMode.js';
+import { useDesignMode, useDesignModeActive, useDesignModeRefusal } from '../layout/designMode.js';
 import { useDesignModeObjectChange, withoutGroupMarks, type ObjectChangeSaveDoors } from '../layout/designModeObjectSave.js';
-import type { ObjectChange } from '../layout/designModeObjectChange.js';
+import { objectChangeKey, type ObjectChange } from '../layout/designModeObjectChange.js';
+import { objectPinsSelectionRefusal, type ObjectPinsSelectionDoors } from '../layout/designModeHeaderPinsSave.js';
+import { fetchListedPackageManifests } from './studio-design/packages-io.js';
 import { useStudioDesignGate, useStudioEntryGate } from '../hooks/useStudioDesignGate.js';
 import { useCustomizeDoorWalled } from './studio-design/customizeOverride.js';
 import { relatedListEntryNames, type DerivedRelatedList } from '../utils/deriveRelatedLists.js';
@@ -156,7 +161,7 @@ export interface RecordTabsConfig {
 
 /** The record page's tab configuration for the object on screen, under the design mode. */
 export function useRecordTabsConfig({ objectDef, objects, enabled, canRead, titleOf }: RecordTabsConfigInput): RecordTabsConfig {
-  const { language } = useObjectTranslation();
+  const { t, language } = useObjectTranslation();
   const designing = useDesignModeActive();
   const saving = useDesignMode()?.saving ?? false;
   const objectName = typeof objectDef?.name === 'string' ? objectDef.name : '';
@@ -199,6 +204,40 @@ export function useRecordTabsConfig({ objectDef, objects, enabled, canRead, titl
   }, [active]);
   const client = io?.client ?? null;
 
+  // objectstack#39459 — what the object's save would refuse is asked before
+  // anything is staged: the object's one refusal (`objectPinsSelectionRefusal`,
+  // the places its write writes). While it reads, and when it refuses, the
+  // tabs are drawn read-only, with the reason, and nothing is staged.
+  const tabsPackageId = session?.packageId ?? '';
+  const check = React.useCallback(
+    () =>
+      objectPinsSelectionRefusal(
+        { objectName, packageId: tabsPackageId, walled },
+        {
+          notListed: t('designMode.object.tabsRefusedNotListed', {
+            defaultValue: "This object's package is not listed, so its tabs cannot be changed here.",
+          }),
+          pendingDraft: t('designMode.object.tabsRefusedPendingDraft', {
+            defaultValue: 'This object has unpublished changes in App Studio. Publish or discard them there to change its tabs here.',
+          }),
+          walled: t('designMode.object.tabsRefusedWalled', {
+            defaultValue: 'This object is installed and you may not customize its package, so its tabs cannot be changed here.',
+          }),
+          pairNotWritable: t('designMode.object.tabsRefusedNotWritable', {
+            defaultValue: "This app's customization package cannot be written, so this object's tabs cannot be changed here.",
+          }),
+        },
+        { listPackages: fetchListedPackageManifests, client: client as unknown as ObjectPinsSelectionDoors['client'] },
+      ),
+    [objectName, tabsPackageId, walled, t, client],
+  );
+  // Asked again when the item or what the answer depends on changes; asked once the client the save writes through has loaded.
+  const refusal = useDesignModeRefusal(
+    session && client ? `${objectChangeKey(objectName)}@tabs@${tabsPackageId}@${walled}` : null,
+    check,
+  );
+  const locked = refusal.checking || refusal.reason !== null;
+
   // An edit stages the draft with the mode's other changes; an edit back to
   // where the editor opened takes it off, so 「Save」 has nothing of it to write.
   // The object's other staged parts (its header buttons, its field layout)
@@ -206,7 +245,7 @@ export function useRecordTabsConfig({ objectDef, objects, enabled, canRead, titl
   const { stagePart } = change;
   const edit = React.useCallback(
     (step: RecordTabsEdit) => {
-      if (!session || !client) return;
+      if (!session || !client || locked) return;
       const draft = editRecordTabsDraft(session.draft, step);
       stagePart(
         session.packageId,
@@ -215,7 +254,7 @@ export function useRecordTabsConfig({ objectDef, objects, enabled, canRead, titl
         client as ObjectChangeSaveDoors['client'],
       );
     },
-    [session, client, stagePart],
+    [session, client, locked, stagePart],
   );
 
   const fieldLayout = change.value;
@@ -240,6 +279,12 @@ export function useRecordTabsConfig({ objectDef, objects, enabled, canRead, titl
 
   const editor = session ? (
     <>
+      {refusal.reason && (
+        <p className="flex gap-2 rounded-md border bg-muted/40 p-3 text-sm" role="status" data-testid="record-tabs-refused">
+          <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span>{refusal.reason}</span>
+        </p>
+      )}
       <RecordTabsEditor
         catalog={session.catalog}
         draft={session.draft}
@@ -247,8 +292,9 @@ export function useRecordTabsConfig({ objectDef, objects, enabled, canRead, titl
         titleOf={titleOf}
         storedLists={storedLists}
         sourceLanguage={sourceLanguage}
-        // Until what a save writes through has loaded, and while the mode saves.
-        disabled={saving || !client}
+        // Until what a save writes through has loaded and the object's check has
+        // answered, while the object is refused, and while the mode saves.
+        disabled={saving || !client || locked}
         onEdit={edit}
         fieldLayout={
           objectDef && client ? (

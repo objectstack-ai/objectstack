@@ -362,10 +362,6 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "Zuweisungsregeln",
     description: "Sendet jeden neuen Datensatz, der eine Bedingung erfüllt, an eine Warteschlange oder an eine Person.",
     fields: {
-      organization_id: {
-        label: "Organisation",
-        help: "Die Organisation, zu der diese Regel gehört."
-      },
       name: {
         label: "Name",
         help: "Kennzeichnet die Regel. Nur Kleinbuchstaben, Ziffern und Unterstriche, und nicht der Name einer Regel, die eine installierte App bereitstellt."

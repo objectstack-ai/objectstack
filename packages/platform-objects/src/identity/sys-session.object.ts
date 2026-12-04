@@ -101,7 +101,11 @@ export const SysSession = ObjectSchema.create({
       icon: 'log-out',
       variant: 'danger',
       mode: 'delete',
-      locations: ['record_row'],
+      // `record`, not `record_row`: a list page draws no control on its rows,
+      // so a row-only action is reached by right-click or a one-row selection
+      // alone. `record` also puts it on the record page and the side preview,
+      // where an administrator looking at one session expects to end it.
+      locations: ['record'],
       type: 'api',
       // Keyed on the row's `id` — every list row carries it — and resolved to
       // the session SERVER-side by plugin-auth's `sys-session/revoke` door, so

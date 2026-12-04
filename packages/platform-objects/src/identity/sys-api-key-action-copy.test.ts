@@ -4,8 +4,9 @@
 // record-level success message names the record (the write-feedback
 // convention).
 //
-// Both are `record_row` row actions. The console's runner fills a
-// `successMessage` `{{ record.* }}` hole from the row the dispatch carries
+// Both are `record` actions (each list row and the record page). The
+// console's runner fills a `successMessage` `{{ record.* }}` hole from the
+// record the dispatch carries
 // (ActionRunner `composeSuccessMessage`, pinned in objectui's
 // `ActionRunner.copyTemplate-13367.test.ts`, "the row a dispatch carries is
 // `record`"), so `{{ record.name }}` prints the key's name. A copy without the

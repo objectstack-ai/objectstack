@@ -3731,6 +3731,10 @@ const es = {
       storedUnread: 'No se pudo leer el menú guardado de esta aplicación, así que no se guardó nada.',
       publishedMoved: 'Alguien publicó el menú de esta aplicación mientras guardabas, así que no se guardó nada. Vuelve a guardar para aplicar tus cambios sobre los suyos.',
       translationPendingDraft: 'Los nombres del menú de esta aplicación en este idioma tienen cambios sin publicar en App Studio. Publícalos o descártalos allí y vuelve a guardar.',
+      refusedNotListed: 'El paquete de esta aplicación no está en la lista, así que su menú no se puede cambiar aquí.',
+      refusedPendingDraft: 'Esta aplicación tiene cambios sin publicar en App Studio. Publícalos o descártalos allí para cambiar su menú aquí.',
+      refusedWalled: 'Esta aplicación está instalada y no puedes personalizar su paquete, así que su menú no se puede cambiar aquí.',
+      refusedNotWritable: 'El paquete de personalización de esta aplicación no se puede escribir, así que su menú no se puede cambiar aquí.',
       keyboardHint: 'Arrastra un elemento para moverlo, o enfócalo y pulsa Espacio y luego las flechas. Intro lo abre.',
       newDashboard: 'Nuevo panel…',
       newDashboardTitle: 'Nuevo panel',
@@ -3764,6 +3768,7 @@ const es = {
       pins: 'Botones de encabezado: {{name}}',
       tabs: 'Pestañas: {{name}}',
       dashboard: 'Panel de control: {{name}}',
+      report: 'Informe: {{name}}',
       other: 'Otro cambio',
       object: 'Diseño: {{name}}',
       fields: 'Diseño de campos: {{name}}',
@@ -3813,6 +3818,10 @@ const es = {
       refusedPendingDraft: 'Este objeto tiene cambios sin publicar en App Studio. Publícalos o descártalos allí para cambiar aquí su diseño de campos.',
       refusedWalled: 'Este objeto está instalado y no puedes personalizar su paquete, así que su diseño de campos no se puede cambiar aquí.',
       refusedNotWritable: 'El paquete de personalización de esta aplicación no se puede escribir, así que su diseño de campos no se puede cambiar aquí.',
+      tabsRefusedNotListed: 'El paquete de este objeto no está en la lista, así que sus pestañas no se pueden cambiar aquí.',
+      tabsRefusedPendingDraft: 'Este objeto tiene cambios sin publicar en App Studio. Publícalos o descártalos allí para cambiar sus pestañas aquí.',
+      tabsRefusedWalled: 'Este objeto está instalado y no puedes personalizar su paquete, así que sus pestañas no se pueden cambiar aquí.',
+      tabsRefusedNotWritable: 'El paquete de personalización de esta aplicación no se puede escribir, así que las pestañas de este objeto no se pueden cambiar aquí.',
     },
     fieldLayout: {
       button: 'Diseño de campos',
@@ -4253,6 +4262,10 @@ const es = {
     },
     editor: {
       panelTitle: "Editar informe",
+    },
+    // objectstack#39374 — a report designed in place under the design mode.
+    inPageEdit: {
+      pendingDraft: 'Este informe tiene cambios sin publicar en App Studio. Publícalos o descártalos allí y luego edítalo aquí.',
     },
     // objectstack#36374 — the report builder's 「Computed values」 fold under the chart.
     computedValues: "Valores calculados",

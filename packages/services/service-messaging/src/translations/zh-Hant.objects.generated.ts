@@ -375,7 +375,14 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "狀態",
-        help: "pending | in_flight | success | failed | dead"
+        help: "此次投遞的目前狀態。「等待傳送」也包括失敗後等待重試；「已放棄」表示不會再嘗試，原因見錯誤訊息。",
+        options: {
+          pending: "等待傳送",
+          in_flight: "傳送中",
+          success: "已送達",
+          failed: "失敗",
+          dead: "已放棄"
+        }
       },
       attempts: {
         label: "嘗試次數",

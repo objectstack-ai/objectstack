@@ -362,10 +362,6 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "배정 규칙",
     description: "조건에 맞는 각 새 레코드를 대기열 또는 한 사람에게 보냅니다.",
     fields: {
-      organization_id: {
-        label: "조직",
-        help: "이 규칙이 속한 조직입니다."
-      },
       name: {
         label: "이름",
         help: "규칙을 식별합니다. 영문 소문자, 숫자, 밑줄만 쓸 수 있으며, 설치된 앱이 제공하는 규칙의 이름은 쓸 수 없습니다."

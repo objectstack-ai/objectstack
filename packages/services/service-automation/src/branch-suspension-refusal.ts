@@ -246,7 +246,8 @@ async function refuse(
     // leaves the run as it is, and this child is cancelled all the same.
     const reason = `a branch of the run that started it was refused because it could not carry the pause, so nothing will resume this run: ${refusal.message}`;
     for (const signal of signals) {
-        await cancelParkedChild(host, { nodeId: signal.nodeId, correlation: signal.correlation }, where, reason);
+        // [#39465] The signal itself: the node that raised it is released through the note it carries.
+        await cancelParkedChild(host, signal, where, reason);
         // The run fails here, so a fan-out this suspension answered for has
         // nothing left to park on: what its other branches park is cancelled.
         drainLateBranches(host, signal, reason);

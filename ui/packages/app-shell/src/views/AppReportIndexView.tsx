@@ -35,9 +35,10 @@
  *
  * A report is made from its own entry: the header's 「New report」 opens the
  * report builder at `reports/new`, whose own Save and Close are the screen's
- * one Save/Cancel set. It is gated as the builder is (a workspace admin: a
- * report is shared by every member), and not offered while the shell's
- * design mode is on, which only links reports that exist.
+ * one Save/Cancel set. It is gated as the builder is, the dashboard's gate
+ * (objectstack#39374: a workspace admin holding metadata authoring, since a
+ * report is shared by every member), and not offered while the shell's design
+ * mode is on, which only links reports that exist.
  */
 
 import { useId, useState, type ReactNode } from 'react';
@@ -47,6 +48,7 @@ import { Button, Empty, EmptyTitle, EmptyDescription, Input, cn } from '@object-
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { useWorkspaceAdminStatus } from '@object-ui/auth';
 import { useDesignModeActive } from '../layout/designMode.js';
+import { useCanAuthorMetadata } from '../hooks/useCanAuthorMetadata.js';
 import { useServedAppLabel } from '../hooks/useServedAppLabel.js';
 import { PageHeader } from '../layout/PageHeader.js';
 import { useMetadata } from '../providers/MetadataProvider.js';
@@ -105,9 +107,10 @@ export function AppReportIndexView() {
   const otherApps = useOtherAppsWithReports(launcherApps, app);
   const { appLabel } = useServedAppLabel();
   const { isAdmin, isResolved } = useWorkspaceAdminStatus();
+  const canAuthorMetadata = useCanAuthorMetadata();
   const designing = useDesignModeActive();
   const newReport =
-    isResolved && isAdmin && !designing && appName ? (
+    isResolved && isAdmin && canAuthorMetadata && !designing && appName ? (
       <Button asChild size="sm" className="gap-1.5">
         <Link to={`/apps/${appName}/reports/new`} data-testid="report-index-new">
           <Plus className="h-4 w-4" aria-hidden />
