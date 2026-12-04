@@ -278,11 +278,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       subject: {
         label: "Assunto / Título",
-        help: "O assunto do e-mail; um SMS só o envia quando o corpo está vazio. Aceita {{ payload.x }}."
+        help: "O assunto do e-mail; um SMS só o envia quando o corpo está vazio. Variáveis: {{ title }} e {{ body }} (o título e o texto da própria notificação), {{ topic }} e {{ payload.<key> }} para qualquer outro valor que o tópico envie."
       },
       body: {
         label: "Corpo",
-        help: "Corpo do modelo. Aceita {{ payload.x }}. Interpretado conforme `format`."
+        help: "Corpo do modelo, interpretado conforme `format`. Variáveis: {{ title }} e {{ body }} (o título e o texto da própria notificação), {{ topic }} e {{ payload.<key> }} para qualquer outro valor que o tópico envie."
       },
       format: {
         label: "Formato do corpo",

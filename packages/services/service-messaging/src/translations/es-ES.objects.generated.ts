@@ -278,11 +278,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       subject: {
         label: "Subject / Title",
-        help: "El asunto del correo electrónico; un SMS lo envía solo cuando el cuerpo está vacío. Admite {{ payload.x }}."
+        help: "El asunto del correo electrónico; un SMS lo envía solo cuando el cuerpo está vacío. Variables: {{ title }} y {{ body }} (el título y el texto de la propia notificación), {{ topic }} y {{ payload.<key> }} para cualquier otro valor que envíe su tema."
       },
       body: {
         label: "Body",
-        help: "Template body. Supports {{ payload.x }}. Interpreted per `format`."
+        help: "Cuerpo de la plantilla, interpretado según `format`. Variables: {{ title }} y {{ body }} (el título y el texto de la propia notificación), {{ topic }} y {{ payload.<key> }} para cualquier otro valor que envíe su tema."
       },
       format: {
         label: "Body Format",

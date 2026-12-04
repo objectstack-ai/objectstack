@@ -126,7 +126,6 @@ export const jaJPGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "objects.sys_notification_receipt.fields.user_id.label": "0fd8db52eea0eb8f",
   "objects.sys_notification_receipt.label": "c12ae2509f823fbf",
   "objects.sys_notification_receipt.pluralLabel": "405256a600be0880",
-  "objects.sys_notification_template.fields.body.help": "af87336e946106ce",
   "objects.sys_notification_template.fields.body.label": "d1753a024d6a9bed",
   "objects.sys_notification_template.fields.channel.label": "979883fe73ee88cb",
   "objects.sys_notification_template.fields.created_at.label": "1f02d416befb595b",
