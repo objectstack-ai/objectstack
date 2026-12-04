@@ -272,16 +272,28 @@ describe('#37112 the protocol-19 switch through both doors', () => {
       expect(run.switched).toBe(true);
       expect(run.after?.forms.filter((f) => f.form === NAME).map((f) => f.outcome)).toEqual(['keep']);
       expect(await doors(b)).toEqual(CLOSED);
-      // [ADR-0159 D2] The written row is a `form` item: the old view form's `data` binding stays behind.
-      // Ablation: write the projected body as it is → `data` stored, and the re-run census names the row.
-      const written = run.ceremony!.written.map((w) => w.row);
-      expect(written).toEqual([expect.objectContaining({ type: 'form', name: NAME })]);
+    });
+
+    // [ADR-0159 D2] An 18.x Studio save of a container stores each form with
+    // `data: { provider: 'object', object }`, which a `form` item refuses by name.
+    // Ablation: write the projected body as it is → `data` stored, the census names
+    // the body and the run refuses before it writes.
+    it('⛔ a stored container\'s form moves as a `form` row without the old `data` binding, and the form stays closed', async () => {
+      const b = await boot({ forms: [formItem(true)] });
+      await b.seedRow('view', OBJECT, BASE, { name: OBJECT, ...container(false) });
+      expect(await doors(b)).toEqual(CLOSED);
+      const run = await runSwitch(b);
+      expect(run.before.forms.filter((f) => f.form === NAME).map((f) => f.outcome)).toEqual(['move']);
+      expect(run.before.bodyRefusals).toEqual([]);
+      expect(run.switched).toBe(true);
+      expect(run.ceremony!.written.map((w) => w.row)).toEqual([expect.objectContaining({ type: 'form', name: NAME })]);
       const rows = (await b.engine.find('sys_metadata', { where: { type: 'form', name: NAME }, context: { isSystem: true } })) as any[];
       expect(rows).toHaveLength(1);
       const stored = typeof rows[0].metadata === 'string' ? JSON.parse(rows[0].metadata) : rows[0].metadata;
       expect(stored).not.toHaveProperty('data');
       expect(stored).toMatchObject({ name: NAME, object: OBJECT });
       expect(run.after?.bodyRefusals).toEqual([]);
+      expect(await doors(b)).toEqual(CLOSED);
     });
 
     it('an internal record form is removed, and nothing a door answers changes', async () => {
