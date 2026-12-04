@@ -142,6 +142,20 @@ import { useFieldTranslation } from './useFieldTranslation.js';
  *    the list" — never refused, never rewritten;
  *  - a channel the door marks not configured is listed, labelled so, and
  *    selectable.
+ *
+ * ### A real match before the typed text (objectstack#39560)
+ *
+ * Once the person types, the listed options are ranked against the text: one
+ * whose value or label IS the text (any case) first, then one that starts
+ * with it, then one that only contains it, each rank in the door's order. The
+ * "Use «text»" row comes LAST, after every listed option, so the row the list
+ * highlights — the one Enter commits — is a listed value whenever one
+ * matches: typing part of a topic, a channel in another case, or the words a
+ * value is shown by ("All topics") and pressing Enter stores that value,
+ * never the typed text. With no match the row is the only one, and Enter
+ * still commits the typed text as written. The census pin
+ * `free-text-combobox-census-39560.test.ts` lists every combobox that offers
+ * such a row and holds each to this order.
  */
 
 export type { RegistryItemHeader };
@@ -602,6 +616,32 @@ function matchesSearch(option: FillableOption, needle: string): boolean {
   return option.value.toLowerCase().includes(q) || option.label.toLowerCase().includes(q);
 }
 
+/**
+ * How closely a listed option matches the typed text, lower first: 0 — its
+ * value or label IS the text; 1 — one starts with it; 2 — one only contains
+ * it. Case-insensitive, as {@link matchesSearch} is.
+ */
+function matchRank(option: FillableOption, needle: string): number {
+  const q = needle.toLowerCase();
+  const texts = [option.value.toLowerCase(), option.label.toLowerCase()];
+  if (texts.some((text) => text === q)) return 0;
+  if (texts.some((text) => text.startsWith(q))) return 1;
+  return 2;
+}
+
+/**
+ * The options that match `needle`, closest first ({@link matchRank}); options
+ * of one rank keep the list's own order, and an empty search keeps it whole.
+ */
+function rankedMatches(options: readonly FillableOption[], needle: string): FillableOption[] {
+  const hits = options.filter((option) => matchesSearch(option, needle));
+  if (!needle) return hits;
+  return hits
+    .map((option, at) => ({ option, at, rank: matchRank(option, needle) }))
+    .sort((a, b) => a.rank - b.rank || a.at - b.at)
+    .map((hit) => hit.option);
+}
+
 export interface PreferenceOptionFieldProps extends FieldWidgetComponentProps<string> {
   /** Which of the preference options door's two lists this field offers. */
   preferenceList: PreferenceList;
@@ -686,7 +726,7 @@ export function PreferenceOptionField({
   // A stored value the list does not hold stays its own option, marked.
   if (notInList) options.unshift({ value: current, label: notInListText, notConfigured: false });
 
-  const filtered = options.filter((option) => matchesSearch(option, search.trim()));
+  const filtered = rankedMatches(options, search.trim());
   // The typed text is offered as written whenever it is not already a value.
   const offerTyped = search.trim() !== '' && !options.some((option) => option.value === search);
   const commit = (next: string) => {
@@ -736,17 +776,6 @@ export function PreferenceOptionField({
           />
           <CommandList>
             {!offerTyped && filtered.length === 0 ? <CommandEmpty>{t('common.noResults')}</CommandEmpty> : null}
-            {offerTyped ? (
-              <CommandGroup>
-                <CommandItem
-                  value={`typed:${search}`}
-                  onSelect={() => commit(search)}
-                  data-testid={`${testId}-use-typed`}
-                >
-                  {t('fields.preferenceOption.useTyped', { value: search })}
-                </CommandItem>
-              </CommandGroup>
-            ) : null}
             {filtered.length > 0 ? (
               <CommandGroup>
                 {filtered.map((option) => (
@@ -762,6 +791,18 @@ export function PreferenceOptionField({
                     {option.label}
                   </CommandItem>
                 ))}
+              </CommandGroup>
+            ) : null}
+            {/* Last, after every listed option: see "A real match before the typed text" in the file header. */}
+            {offerTyped ? (
+              <CommandGroup>
+                <CommandItem
+                  value={`typed:${search}`}
+                  onSelect={() => commit(search)}
+                  data-testid={`${testId}-use-typed`}
+                >
+                  {t('fields.preferenceOption.useTyped', { value: search })}
+                </CommandItem>
               </CommandGroup>
             ) : null}
           </CommandList>
