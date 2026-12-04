@@ -285,7 +285,8 @@ describe('[#18546] §1 the `objectQLProvider` consumer census is mechanical', ()
         expect(wrappedIn('emailServiceProvider', 'wiredEngineOrLoud(')).toHaveLength(0);
         //   - …and it must still FIRE for the helper that slot really uses, so
         //     the zero above is a discrimination and not a dead predicate.
-        expect(wrappedIn('emailServiceProvider', 'seamOrUndefined(')).toHaveLength(1);
+        //     [#39566] Two sites: the send door and the render-only preview door.
+        expect(wrappedIn('emailServiceProvider', 'seamOrUndefined(')).toHaveLength(2);
 
         // …and the batch door is one of the three, identified by the answer its
         // `undefined` path produces a few lines later — so "3 via the seam" is
