@@ -17,7 +17,7 @@
  *
  *  - **create**: create-only (`parentVersion: null`), into the package the
  *    request names. No package named ⇒ the kernel's refusal, answered in this
- *    door's words ({@link packagelessDatasourceCreateError}). No exemption is
+ *    door's words ({@link inThisDoorsWords}). No exemption is
  *    added for this door (ruling 7184753035, question 2 A).
  *  - **update** (an edit, a credential migration): saved where its row is
  *    stored, the row's own package stated, so the save never moves it.
@@ -54,35 +54,33 @@ export interface MetadataSaveDoorLike {
 const NAMED_PACKAGES_CAP = 5;
 
 /** The kernel's package-less create refusal (ADR-0070 D1's code, with no package named). */
-function isPackagelessCreateRefusal(err: unknown): err is { writablePackages?: readonly string[] } {
+type PackagelessCreateRefusal = Error & { writablePackages?: readonly string[]; details?: unknown };
+function isPackagelessCreateRefusal(err: unknown): err is PackagelessCreateRefusal {
   const e = err as { code?: unknown; status?: unknown; packageId?: unknown } | null | undefined;
-  return e?.code === 'WRITABLE_PACKAGE_REQUIRED' && e.status === 422 && e.packageId === undefined;
+  return err instanceof Error && e?.code === 'WRITABLE_PACKAGE_REQUIRED' && e.status === 422 && e.packageId === undefined;
 }
 
 /**
- * The refusal of a datasource create that names no package, in this door's
- * words: the prescription is the request body's `package`, which this door
- * reads (the kernel's own sentence names the `/meta` door's `?package=`). The
- * writable packages ride on `details` too, so a console can offer them.
+ * The kernel's refusal of a datasource create that names no package, relayed
+ * in this door's words: the same error, its code and status the kernel's
+ * (this door stamps no code of its own), its sentence prescribing the request
+ * body's `package`, which this door reads (the kernel's own sentence names the
+ * `/meta` door's `?package=`). The writable packages ride on `details` too, so
+ * a console can offer them.
  */
-export function packagelessDatasourceCreateError(
-  name: string,
-  writable: readonly string[] | undefined,
-): Error & { code: 'WRITABLE_PACKAGE_REQUIRED'; status: 422; details: { writablePackages?: readonly string[] } } {
+function inThisDoorsWords(err: PackagelessCreateRefusal, name: string): PackagelessCreateRefusal {
+  const writable = err.writablePackages;
   const listed = writable === undefined
     ? ''
     : writable.length === 0
       ? ' No package in this environment is writable: create one first.'
       : ` Writable packages here: ${writable.slice(0, NAMED_PACKAGES_CAP).join(', ')}`
         + `${writable.length > NAMED_PACKAGES_CAP ? `, and ${writable.length - NAMED_PACKAGES_CAP} more` : ''}.`;
-  const err = new Error(
-    `Cannot create datasource '${name}' with no package: a new datasource is saved into a writable package `
-      + `(ADR-0070), so it travels with that package. Name one with \`package\` in the request body. `
-      + `Nothing was saved.${listed}`,
-  ) as Error & { code: 'WRITABLE_PACKAGE_REQUIRED'; status: 422; details: { writablePackages?: readonly string[] } };
-  err.code = 'WRITABLE_PACKAGE_REQUIRED';
-  err.status = 422;
-  err.details = writable === undefined ? {} : { writablePackages: [...writable] };
+  err.message = `Cannot create datasource '${name}' with no package: a new datasource is saved into a writable package `
+    + `(ADR-0070), so it travels with that package. Name one with \`package\` in the request body. `
+    + `Nothing was saved.${listed}`;
+  const kept = typeof err.details === 'object' && err.details !== null ? err.details : {};
+  err.details = writable === undefined ? kept : { ...kept, writablePackages: [...writable] };
   return err;
 }
 
@@ -121,7 +119,7 @@ export async function saveDatasourceRecord(args: {
     });
   } catch (err) {
     if (write?.create && isPackagelessCreateRefusal(err)) {
-      throw packagelessDatasourceCreateError(record.name, err.writablePackages);
+      throw inThisDoorsWords(err, record.name);
     }
     throw err;
   }

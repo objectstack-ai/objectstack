@@ -780,7 +780,7 @@ export function registerDatasourceAdminRoutes(
       return sendError(
         res,
         422,
-        'WRITABLE_PACKAGE_REQUIRED',
+        envelope.code,
         (err as Error).message,
         relayed !== null && typeof relayed === 'object' && !Array.isArray(relayed) ? { details: relayed as Record<string, unknown> } : undefined,
       );
