@@ -2859,11 +2859,6 @@ const de = {
         saveAsMyView: "Als meine Ansicht speichern",
         copyName: "{{name}} (Kopie)",
         saved: "Gespeichert",
-        saveToViewConfirmTitle: "In dieser Ansicht speichern?",
-        saveToViewConfirm: "Alle, die „{{name}}“ verwenden, sehen diese Änderungen.",
-        saveToViewConfirmButton: "Für alle speichern",
-        savedForEveryone: "Gespeichert, für alle sichtbar",
-        pendingDraft: "Diese Ansicht hat unveröffentlichte Änderungen. Veröffentliche oder verwirf sie zuerst in den Ansichtseinstellungen.",
         // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
         stageToView: "Auf diese Ansicht anwenden",
       },

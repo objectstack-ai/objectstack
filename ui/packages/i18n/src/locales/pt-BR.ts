@@ -2930,11 +2930,6 @@ const pt = {
         saveAsMyView: "Salvar como minha exibição",
         copyName: "{{name}} (cópia)",
         saved: "Salvo",
-        saveToViewConfirmTitle: "Salvar nesta exibição?",
-        saveToViewConfirm: "Todos que usam “{{name}}” verão estas alterações.",
-        saveToViewConfirmButton: "Salvar para todos",
-        savedForEveryone: "Salvo, visível para todos",
-        pendingDraft: "Esta exibição tem alterações não publicadas. Publique ou descarte-as primeiro nas configurações da exibição.",
         // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
         stageToView: "Aplicar a esta exibição",
       },
