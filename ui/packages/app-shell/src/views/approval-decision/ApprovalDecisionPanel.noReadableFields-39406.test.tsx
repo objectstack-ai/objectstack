@@ -299,6 +299,25 @@ describe('the request page draws the served snapshot to an approver whose read c
     expect(card.querySelector('[data-submitted-field="device"] [data-submitted-current]')?.textContent).toContain('Pump 4');
   });
 
+  it('object read, the field permissions withhold every declared field and leave an undeclared key: the notice, never a blank pane', async () => {
+    access.objectReadable = true;
+    access.readableFields = new Set(['legacy_note']);
+    const panel = mount({ definition: REPAIR_ORDER, payload: { ...SUBMITTED, legacy_note: 'kept' } });
+    const notice = await within(panel).findByTestId('submitted-record-no-access');
+    expect(notice.textContent).toBe(NOTICE);
+    expectNoValueLeaks(panel);
+  });
+
+  it('CONTROL: object read, a snapshot of undeclared keys only, nothing withheld: nothing drawn and no gap claimed', async () => {
+    access.objectReadable = true;
+    access.readableFields = new Set(['legacy_note']);
+    const panel = mount({ definition: REPAIR_ORDER, payload: { id: 'ro_1', legacy_note: 'kept' } });
+    await waitFor(() => expect(within(panel).getByTestId('declared-actions-probe')).toBeTruthy());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(within(panel).queryByTestId('submitted-record')).toBeNull();
+    expect(within(panel).queryByTestId('submitted-record-no-access')).toBeNull();
+  });
+
   it('CONTROL: object read, the reader\'s field permissions deny one served field: that field is not drawn, the rest are', async () => {
     access.objectReadable = true;
     access.readableFields = new Set(['name', 'device', 'estimate']);
