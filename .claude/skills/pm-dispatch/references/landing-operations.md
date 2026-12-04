@@ -36,8 +36,7 @@
 - 出队(中继 `pr_dequeue`)限三因:(a) 与基座冲突;(b) 自身改动致队列构建红,三事实判非 flake;
   (c) PR 正文签名尾行之席以签名评论自请。审计评论在先,回读离队且仍开未合才落地。
 - 该 op 实测离队见 `readings-queue.md`;在队受管面 PR 亦由落地席发(Prime Directive #14)。
-- 谁入队谁看护;退回(冲突/自因红、FAIL/前两级、维护者要改)⇒ 同笔撤挂摘
-  `pm:awaiting-merge`,一轮内修,复审 PASS 才重挂;flake/缺批准被踢不摘。
+- 谁入队谁看护;退回(自因红、FAIL/前两级、维护者要改)⇒同笔撤挂摘 `pm:awaiting-merge`,一轮内修;复审过再挂、入队,其间不补四件;flake/缺批准被踢不摘。
 - PR 侧红(非队列)同在本窗口处置:义务与三步只住 `readings-ci.md`「红检查先读日志」。
 - 挂 auto-merge/入队前读 K(PRBASE 至 origin/main 首父提交数)与任何 K 两腿,读 `landing-k.mjs --pr N`。
 - PRBASE = 末次绿 PR 跑 Test Core 所印 `Affected-set diff base`,⛔ 不取该跑起始时刻。
