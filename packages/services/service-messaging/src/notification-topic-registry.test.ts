@@ -111,7 +111,7 @@ describe('NotificationTopicRegistry.render', () => {
 });
 
 describe('readPreferenceOptions over the registry', () => {
-    it('serves a registered topic as platform with its texts, and leaves the rest without them', async () => {
+    it('serves a registered topic as platform with its texts, and lists no topic no feature registered', async () => {
         const service = new MessagingService({ logger: silent });
         service.registerNotificationTopics([APPROVED]);
         let askedLocale: string | undefined;
@@ -135,7 +135,7 @@ describe('readPreferenceOptions over the registry', () => {
             description: '申请获批时通知提交人。',
             variables: [{ name: 'record_name', description: '审批记录的名称。' }],
         });
-        const unregistered = topics.find((t) => t.value === 'collab.mention');
-        expect(unregistered).toEqual({ value: 'collab.mention', wildcard: false, sources: ['platform'] });
+        // The registry is the only platform source: there is no held list of ids beside it.
+        expect(topics.map((t) => t.value)).toEqual(['*', 'approval.approved']);
     });
 });

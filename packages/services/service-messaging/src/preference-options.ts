@@ -20,8 +20,8 @@
  *    under, as each sending feature registers them with the messaging service
  *    (`notification-topic-registry.ts`, ruling 7409753977 on #39412), each
  *    served with its label, description and variables in the caller's
- *    language; and, until every sender registers, the ids of
- *    {@link PLATFORM_NOTIFICATION_TOPICS}, served with none of the three.
+ *    language. The registry is the only platform source: a feature that sends
+ *    a fixed topic registers it at its own seam, and there is no list here.
  *  - **flow**: the topic each `notify` step of this environment's flows names.
  *    A step that names none sends under `notify` (the step's own default), so
  *    `notify` is listed for it. Flows are the environment's metadata, not an
@@ -45,39 +45,6 @@
  */
 
 import type { RenderedNotificationTopic } from './notification-topic-registry.js';
-
-/**
- * The platform's fixed notification topics, measured from their send and
- * template sites: `plugin-approvals` (`approval.*`), `plugin-audit`
- * (`collab.mention`, `collab.reply`), `plugin-security` (`security.access_upgrade`,
- * `system.upgrade_impact`), `plugin-auth` (the two phone SMS template
- * topics), this package's Slack link store (`messaging.slack_link_removed`)
- * and core's Change Owner (`record.owner_changed`, `change-record-owner.ts`).
- * Kept sorted; a feature that starts sending a new fixed topic adds
- * it here.
- */
-export const PLATFORM_NOTIFICATION_TOPICS: readonly string[] = [
-    'approval.comment',
-    'approval.escalated',
-    'approval.flow_not_continued',
-    'approval.ooo_skipped',
-    'approval.ooo_substituted',
-    'approval.reassigned',
-    'approval.reminder',
-    'approval.request_info',
-    'approval.requested',
-    'approval.returned',
-    'approval.sla_breached',
-    'approval.status_mirror_refused',
-    'auth.phone_invite',
-    'auth.phone_otp',
-    'collab.mention',
-    'collab.reply',
-    'messaging.slack_link_removed',
-    'record.owner_changed',
-    'security.access_upgrade',
-    'system.upgrade_impact',
-];
 
 /** The topic a `notify` step sends under when it names none (`notify-node.ts`). */
 export const NOTIFY_STEP_DEFAULT_TOPIC = 'notify';
@@ -180,7 +147,6 @@ export async function readPreferenceOptions(
         registered.set(t.topic, t);
         add(t.topic, 'platform');
     }
-    for (const topic of PLATFORM_NOTIFICATION_TOPICS) add(topic, 'platform');
     for (const topic of notifyStepTopics(await sources.readFlows())) add(topic, 'flow');
     for (const topic of await storedTopics(sources.getData(), organizationId)) add(topic, 'stored');
 

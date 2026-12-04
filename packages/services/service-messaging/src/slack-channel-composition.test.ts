@@ -236,10 +236,8 @@ describe('the plugin describes the topics it sends, and the door it mounts serve
         for (const d of [SLACK_LINK_REMOVED_TOPIC_DESCRIPTOR, CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR]) {
             expect(byValue.get(d.topic)).toMatchObject({ sources: ['platform'], label: d.label.fallback, description: d.description.fallback });
         }
-        // CONTROL: a topic no feature of this composition registered is offered without either.
-        const mention = byValue.get('collab.mention');
-        expect(mention).toBeDefined();
-        expect(mention).not.toHaveProperty('label');
-        expect(mention).not.toHaveProperty('description');
+        // CONTROL: a topic no feature of this composition registered is not offered at all;
+        // the registry is the door's only platform source.
+        expect(byValue.has('collab.mention')).toBe(false);
     });
 });
