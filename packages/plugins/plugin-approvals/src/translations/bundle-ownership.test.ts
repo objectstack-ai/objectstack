@@ -11,10 +11,10 @@
 // moved/removed object's keys were left behind — remove them from the bundles
 // (or migrate them to the owning package), then keep this list in sync.
 //
-// NB: this package defines more approval objects (sys_approval_approver,
-// sys_approval_token) that the extract config deliberately does NOT translate —
-// they are absent from both the config and the bundles, so they are correctly
-// out of scope here.
+// Every approval object this package registers is owned here, the two
+// engine-owned index tables (sys_approval_approver, sys_approval_token)
+// included: their labels reach Setup (the audit log names the object a write
+// touched), so leaving them out of the extract showed English in every locale.
 
 import { describe, it, expect } from 'vitest';
 import { enObjects } from './en.objects.generated.js';
@@ -25,6 +25,8 @@ const OWNED_OBJECTS = new Set([
   'sys_approval_request',
   'sys_approval_action',
   'sys_approval_delegation',
+  'sys_approval_approver',
+  'sys_approval_token',
 ]);
 
 describe('objects translation bundle ownership (ADR-0029 D8)', () => {
