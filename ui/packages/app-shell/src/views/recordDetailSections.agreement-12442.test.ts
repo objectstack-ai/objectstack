@@ -206,7 +206,9 @@ describe('objectui#12442 — one derivation, three call sites', () => {
 
   it('the runtime takes its sections from deriveRecordDetailSections and keeps no copy of the split', () => {
     const src = read('RecordDetailView.tsx');
-    expect(src).toMatch(/const sections = deriveRecordDetailSections\(objectDef,/);
+    // objectstack#39376: the design mode passes the staged object (`tabsObjectDef`, which is
+    // `objectDef` outside the mode), so either name is the one derivation.
+    expect(src).toMatch(/const sections = deriveRecordDetailSections\((?:objectDef|tabsObjectDef),/);
     expect(src).not.toMatch(/splitPrimarySecondary/);
   });
 

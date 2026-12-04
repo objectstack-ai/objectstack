@@ -19,9 +19,11 @@
  * surface an arrival asked to open first ({@link DesignModeOpening},
  * objectstack#36907), held until that surface takes it. Each change is staged
  * under a key by the surface that makes it ({@link useDesignModeChange}): the
- * menu editor, the page header's pinned actions, a record page's tabs (its
- * tab row is their editor while the mode is on, objectstack#36737, as Twenty
- * customizes record page layouts under its one layout bar). A staged change
+ * menu editor, and an object's one change (objectstack#39376, under
+ * `designModeItemKey('object', NAME)`): the page header's pinned actions, a
+ * record page's tabs, field groups and highlight fields (its tab row and its
+ * field layout are their editors while the mode is on, objectstack#36737, as
+ * Twenty customizes record page layouts under its one layout bar). A staged change
  * carries its own `commit`, the write that makes it real, so the mode needs
  * to know nothing about what a change is:
  *
@@ -174,24 +176,13 @@ export function designModeCommitOrder(changes: ReadonlyMap<string, { readonly re
   return order;
 }
 
-/** The key prefix the page header's pins stage under (`pinsChangeKey`): they name no `label`. */
-const PINS_KEY_PREFIX = 'object-pins:';
-/** The key prefix a record page's tabs stage under (`recordTabsChangeKey`): they name no `label`. */
-const RECORD_TABS_KEY_PREFIX = 'record-tabs:';
-
 /**
  * What the save's result list calls the item staged under `key` when its
- * change names no `label`: the header buttons or the tabs of the object the
- * key names, read from the key's prefix; any other change, a generic name.
- * A key itself is never shown.
+ * change names no `label`: a generic name. Every surface that stages an
+ * object's or another item's change names it (`label`); a key itself is
+ * never shown.
  */
-export function designModeItemName(key: string, t: ReturnType<typeof useObjectTranslation>['t']): string {
-  if (key.startsWith(PINS_KEY_PREFIX) && key.length > PINS_KEY_PREFIX.length) {
-    return t('designMode.results.pins', { name: key.slice(PINS_KEY_PREFIX.length), defaultValue: 'Header buttons: {{name}}' });
-  }
-  if (key.startsWith(RECORD_TABS_KEY_PREFIX) && key.length > RECORD_TABS_KEY_PREFIX.length) {
-    return t('designMode.results.tabs', { name: key.slice(RECORD_TABS_KEY_PREFIX.length), defaultValue: 'Tabs: {{name}}' });
-  }
+export function designModeItemName(_key: string, t: ReturnType<typeof useObjectTranslation>['t']): string {
   return t('designMode.results.other', { defaultValue: 'Another change' });
 }
 

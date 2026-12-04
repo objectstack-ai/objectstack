@@ -53,8 +53,7 @@ import {
 } from '../designMode';
 import { DesignModeBar } from '../DesignModeBar';
 import { menuReferences } from '../designModeMenuSave';
-import { pinsChangeKey } from '../designModeHeaderPinsModel';
-import { recordTabsChangeKey } from '../../views/RecordTabsConfig';
+import { objectChangeKey } from '../designModeObjectChange';
 
 function Shell({ children }: { children?: React.ReactNode }) {
   const mode = useDesignModeController({ appName: 'crm', appBasePath: '/apps/crm', enabled: true });
@@ -199,28 +198,29 @@ describe('the save lists every item it held (objectstack#39369)', () => {
     const later = vi.fn(async () => {});
     render(
       <Shell>
-        {/* Pins and tabs stage with no label: the list names them from their key's prefix. */}
-        <Stager name={pinsChangeKey('crm_lead')} commit={async () => {}} />
+        {/* An object's change names itself (objectstack#39376); an unlabelled one is named generically. */}
+        <Stager name={objectChangeKey('crm_lead')} commit={async () => {}} options={{ label: 'Header buttons: crm_lead' }} />
         <Stager
-          name={recordTabsChangeKey('crm_lead')}
+          name={objectChangeKey('crm_case')}
           commit={async () => {
             throw new Error('Package is read-only');
           }}
+          options={{ label: 'Tabs: crm_case' }}
         />
         <Stager name="unlabelled" commit={later} />
       </Shell>,
     );
     fireEvent.click(screen.getByText('enter'));
-    fireEvent.click(screen.getByText('stage object-pins:crm_lead'));
-    fireEvent.click(screen.getByText('stage record-tabs:crm_lead'));
+    fireEvent.click(screen.getByText('stage object/crm_lead'));
+    fireEvent.click(screen.getByText('stage object/crm_case'));
     fireEvent.click(screen.getByText('stage unlabelled'));
 
     fireEvent.click(screen.getByTestId('design-mode-save'));
     await flush();
 
     expect(later).not.toHaveBeenCalled();
-    expect(staged('object-pins:crm_lead')).toBe('');
-    expect(staged('record-tabs:crm_lead')).toBe('record-tabs:crm_lead-value');
+    expect(staged('object/crm_lead')).toBe('');
+    expect(staged('object/crm_case')).toBe('object/crm_case-value');
     expect(staged('unlabelled')).toBe('unlabelled-value');
     expect(toastError).toHaveBeenCalledWith('Some changes were not saved: Package is read-only');
 
@@ -229,11 +229,11 @@ describe('the save lists every item it held (objectstack#39369)', () => {
     const rows = within(list).getAllByRole('listitem');
     expect(rows.map((row) => [row.getAttribute('data-outcome'), row.textContent])).toEqual([
       ['saved', 'Header buttons: crm_leadSaved'],
-      ['failed', 'Tabs: crm_leadNot saved: Package is read-only'],
+      ['failed', 'Tabs: crm_caseNot saved: Package is read-only'],
       ['not-sent', 'Another changeNot sent: still staged for the next save.'],
     ]);
     // No row shows a staged key.
-    expect(list.textContent).not.toMatch(/object-pins:|record-tabs:|unlabelled/);
+    expect(list.textContent).not.toMatch(/object\/|unlabelled/);
 
     // Put away, its button goes with it; the next save that stops lists again.
     fireEvent.click(screen.getByTestId('design-mode-results-dismiss'));
@@ -243,7 +243,7 @@ describe('the save lists every item it held (objectstack#39369)', () => {
     fireEvent.click(screen.getByTestId('design-mode-save'));
     await flush();
     expect(results()?.map((r) => [r.key, r.outcome])).toEqual([
-      ['record-tabs:crm_lead', 'failed'],
+      ['object/crm_case', 'failed'],
       ['unlabelled', 'not-sent'],
     ]);
 
@@ -269,14 +269,12 @@ describe('the save lists every item it held (objectstack#39369)', () => {
   });
 });
 
-describe('an item with no label is named from its key, never by it (objectstack#39369)', () => {
+describe('an item with no label is named generically, never by its key (objectstack#39369, objectstack#39376)', () => {
   const t = ((key: string, o?: Record<string, unknown>) =>
     String(o?.defaultValue ?? key).replace(/\{\{(\w+)\}\}/g, (_hole, name: string) => String(o?.[name] ?? ''))) as never;
-  it("reads the pins' and the tabs' own key builders, and any other key as a generic change", () => {
-    expect(designModeItemName(pinsChangeKey('crm_lead'), t)).toBe('Header buttons: crm_lead');
-    expect(designModeItemName(recordTabsChangeKey('crm_lead'), t)).toBe('Tabs: crm_lead');
+  it('an object change names itself with its label; a key is never read for a name', () => {
+    expect(designModeItemName(objectChangeKey('crm_lead'), t)).toBe('Another change');
     expect(designModeItemName(designModeItemKey('dashboard', 'pipeline'), t)).toBe('Another change');
-    expect(designModeItemName('object-pins:', t)).toBe('Another change');
   });
 });
 
