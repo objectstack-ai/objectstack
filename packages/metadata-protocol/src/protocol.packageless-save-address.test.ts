@@ -374,7 +374,7 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
         .map((r) => [r.package_id ?? null, JSON.parse(r.metadata).objectName ?? null, JSON.parse(r.metadata).label])
         .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
 
-    it('[#38174, fable review M2] TO: with no environment row stored, the save on `task` is the environment\'s NEW item, refused 422 WRITABLE_PACKAGE_REQUIRED; nothing is written', async () => {
+    it('[#38174, contract review 7396202327 M2] TO: with no environment row stored, the save on `task` is the environment\'s NEW item, refused 422 WRITABLE_PACKAGE_REQUIRED; nothing is written', async () => {
         const { protocol, rows, metadataWrites } = makeProtocol();
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'invoice'), packageId: WRITABLE });
         const before = metadataWrites().length;

@@ -82,7 +82,7 @@ describe('[#33904] the action list agrees with the by-name read beside a package
       // [#38174] The environment's item is a package-less CREATE in either
       // order, which no door makes any more (ADR-0070 D1): saved second, P's
       // holder binds another object, so the name is still the environment's
-      // new item (ADR-0150 D4; fable review 7396202327 M2). Each order seeds
+      // new item (ADR-0150 D4; contract review 7396202327 M2). Each order seeds
       // the environment's row directly, as a legacy row, with the system
       // context; saved second, its package-less save then runs in place.
       const seedEnvironment = async () => {

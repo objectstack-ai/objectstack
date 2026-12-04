@@ -164,7 +164,7 @@ describe('[#38174] PUT /meta/:type/:name naming no package, of a new name, is re
     });
 
     it('publish: a new name whose only row is a package\'s DRAFT is refused; the draft stays and no active row is stored', async () => {
-        // [#38174, fable review M1] A package's draft binds a DRAFT-mode save
+        // [#38174, contract review 7396202327 M1] A package's draft binds a DRAFT-mode save
         // into that package (#23657); the publish-mode address reads active
         // rows only, so a publish-mode save of the name would write a new loose
         // active row beside the draft: a create.

@@ -69,7 +69,7 @@ describe('[ADR-0150 D4] a package-less action save on an object the package does
     return { status: res.status, message: String((JSON.parse(text) as any)?.message ?? (JSON.parse(text) as any)?.data?.message ?? ''), text };
   };
   // [#38174] The environment's action on another object than P binds is a
-  // package-less CREATE (ADR-0070 D1; ADR-0150 D4 keys it by object, fable
+  // package-less CREATE (ADR-0070 D1; ADR-0150 D4 keys it by object, contract
   // review 7396202327 M2), which no door makes any more: its loose row is
   // laid into the store with the system context, and the package-less save
   // below runs in place.
