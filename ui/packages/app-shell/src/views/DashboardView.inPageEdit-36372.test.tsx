@@ -129,18 +129,18 @@ vi.mock('./metadata-admin/inspectors/DashboardWidgetInspector', async (importOri
   // objectstack#36373: the stub reads the served title the real panel reads.
   const { useServedWidgetText } = await import('./studio-design/servedDashboardText');
   const { DashboardWidgetInspector: Real } = await importOriginal<Record<string, any>>();
+  const Stub = (p: any) => {
+    const pair = useServedWidgetText()?.widgets.get(p.selection.id);
+    return (
+      <div data-testid="stub-widget-inspector">
+        {p.selection.id}
+        <span data-testid="stub-widget-served-title">{pair ? `${pair.served} ← ${pair.authored}` : 'none'}</span>
+        <span data-testid="stub-widget-shipped">{JSON.stringify(p.shipped ?? null)}</span>
+      </div>
+    );
+  };
   return {
-    DashboardWidgetInspector: (p: any) => {
-      if (inspector.real) return <Real {...p} />;
-      const pair = useServedWidgetText()?.widgets.get(p.selection.id);
-      return (
-        <div data-testid="stub-widget-inspector">
-          {p.selection.id}
-          <span data-testid="stub-widget-served-title">{pair ? `${pair.served} ← ${pair.authored}` : 'none'}</span>
-          <span data-testid="stub-widget-shipped">{JSON.stringify(p.shipped ?? null)}</span>
-        </div>
-      );
-    },
+    DashboardWidgetInspector: (p: any) => (inspector.real ? <Real {...p} /> : <Stub {...p} />),
   };
 });
 vi.mock('./metadata-admin/inspectors/DashboardDefaultInspector', () => ({
