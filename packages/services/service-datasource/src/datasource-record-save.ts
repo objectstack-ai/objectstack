@@ -21,6 +21,12 @@
  *    added for this door (ruling 7184753035, question 2 A).
  *  - **update** (an edit, a credential migration): saved where its row is
  *    stored, the row's own package stated, so the save never moves it.
+ *  - **an edit** sends the body a read serves ({@link servedFormOf}), never
+ *    the record at rest: the kernel's schema judges what the author wrote,
+ *    and its credential carry-forward (#8154) puts back what the read
+ *    withheld, after every gate, exactly as on the `/meta` door's GET → edit
+ *    → PUT. A row stored before #8078 with cleartext in `config` therefore
+ *    keeps its `label` and `active: false` edits, and keeps the credential.
  *  - **a reference this write minted**: stated as `mintedCredentialsRef`,
  *    server-side only, so the own-reference judge lets exactly that reference
  *    through, when no other stored datasource row holds it (ruling record
@@ -30,6 +36,7 @@
  * refuses with `503 SERVICE_UNAVAILABLE`, nothing stored.
  */
 
+import { getMetadataTypeRedactor } from '@objectstack/spec/kernel';
 import type { DatasourceRecordWrite, StoredDatasource } from './datasource-admin-service.js';
 
 /** The metadata type a datasource record is saved as. */
@@ -48,6 +55,18 @@ export interface MetadataSaveDoorLike {
     packageId?: string;
     mintedCredentialsRef?: string;
   }): Promise<unknown>;
+}
+
+/**
+ * What a read serves for `record`: the type's own read-path redactor, the one
+ * the kernel's carry-forward compares an incoming body against. Sent as an
+ * edit's body, every withheld position equals what the read served, so the
+ * kernel restores the stored value there after its gates; nothing this door
+ * holds is lost and no stored cleartext reaches the schema gate.
+ */
+function servedFormOf(record: StoredDatasource): StoredDatasource {
+  const redactor = getMetadataTypeRedactor(DATASOURCE_TYPE);
+  return redactor ? (redactor(record as unknown as Record<string, unknown>).item as unknown as StoredDatasource) : record;
 }
 
 /** How many writable packages this door's refusal names before it counts the rest. */
@@ -112,7 +131,7 @@ export async function saveDatasourceRecord(args: {
     await protocol.saveMetaItem({
       type: DATASOURCE_TYPE,
       name: record.name,
-      item: record,
+      item: write?.servedForm ? servedFormOf(record) : record,
       ...(write?.create ? { parentVersion: null } : {}),
       ...(packageId !== undefined ? { packageId } : {}),
       ...(write?.mintedCredentialsRef !== undefined ? { mintedCredentialsRef: write.mintedCredentialsRef } : {}),

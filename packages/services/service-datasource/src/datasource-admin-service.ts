@@ -99,6 +99,12 @@ const PROBE_DRAFT_NAME = 'connection_test_draft';
  * it out of service (`active: false`) must stay possible on a row stored before
  * a gate landed. Every other patched key, and any supplied secret, is a change
  * to what the record binds, and the record is judged whole.
+ *
+ * That exemption is this door's own judgement. The kernel save every edit is
+ * stored through judges the body a read serves (`servedForm`), so the
+ * credential material a read withholds never reaches its schema and is carried
+ * forward after it (#8154); any OTHER at-rest content that schema refuses is
+ * refused there, whatever the patch touches.
  */
 const RECORD_JUDGE_EXEMPT_PATCH_KEYS: ReadonlySet<string> = new Set(['label', 'active']);
 
@@ -325,6 +331,13 @@ export interface DatasourceRecordWrite {
    * own-reference judge lets exactly this reference through.
    */
   mintedCredentialsRef?: string;
+  /**
+   * Send the kernel save the body a READ serves, not the record at rest: the
+   * kernel's credential carry-forward (#8154) restores the withheld material
+   * after its gates. Stated by an edit, so a row holding cleartext stored
+   * before #8078 is judged on what the author wrote and keeps its credential.
+   */
+  servedForm?: boolean;
 }
 
 /**
@@ -1179,6 +1192,12 @@ export class DatasourceAdminService implements IDatasourceAdminService {
     // (scope item 3) and is deliberately not attempted here — a write path that
     // quietly dropped a credential the operator still depends on would be the
     // destructive sweep that decision is reserved for.
+    //
+    // The same split holds at the kernel save the record is stored through:
+    // it is sent the body a read serves (`servedForm`, below), so its schema
+    // judges what the author wrote and its own carry-forward puts the withheld
+    // material back after every gate. This restore is what the POOL is built
+    // from; the kernel's is what is stored.
     if (patch.config !== undefined && merged.driver === existing.driver) {
       merged.config = restoreRedactedConfig(existing.driver, merged.config, existing.config);
     }
@@ -1228,6 +1247,7 @@ export class DatasourceAdminService implements IDatasourceAdminService {
     // write path: the record is stored once, after the pool settles, and the
     // working secret is retired only after that write.
     const rebuildNeeded = secret !== undefined || datasourceConnectivityChanged(existing, merged);
+    let rebuilt = false;
     if (merged.active !== false && rebuildNeeded) {
       const { previousPoolKept } = await this.tryReregisterPool(existing, merged);
       if (previousPoolKept) {
@@ -1235,11 +1255,23 @@ export class DatasourceAdminService implements IDatasourceAdminService {
         // Nothing was stored, so there is nothing for a peer to converge on.
         return this.toSummary(existing);
       }
+      rebuilt = true;
     }
 
     try {
-      await this.config.putDatasourceRecord(merged, newRef !== undefined ? { mintedCredentialsRef: newRef } : undefined);
+      // The body a read serves, so the kernel save judges what the author
+      // wrote and carries the withheld credential material forward after its
+      // gates (#8154); `merged`, credential included, is what the pool above
+      // was built from and what the slot registers.
+      await this.config.putDatasourceRecord(merged, {
+        servedForm: true,
+        ...(newRef !== undefined ? { mintedCredentialsRef: newRef } : {}),
+      });
     } catch (err) {
+      // [#29879] The stored record is still `existing`, so the pool serves it
+      // again: a pool left on the configuration the save refused would serve
+      // what no record declares, on a secret removed just below.
+      if (rebuilt) await this.convergePoolToStored(existing, merged);
       // The stored record still names the working secret; the one sealed for
       // this write has no referrer, so take it back out rather than orphan it.
       if (newRef && newRef !== prevRef) await this.tryRemoveSecret(newRef);
@@ -1797,6 +1829,24 @@ export class DatasourceAdminService implements IDatasourceAdminService {
       await this.config.registerPool?.(record);
     } catch (err) {
       this.logger?.warn(`registerPool('${record.name}') failed`, err);
+    }
+  }
+
+  /**
+   * Put the live pool back on the stored record after a save refused the one
+   * it was just rebuilt from. Through the host's `convergePool`, which reads
+   * the stored row (still `stored`) and rebuilds, keeps or evicts by the same
+   * decision table a peer's write converges with; a host without that seam
+   * gets the same answer from the record in hand. Degrade-not-throw: the
+   * refusal is what the caller rethrows.
+   */
+  private async convergePoolToStored(stored: StoredDatasource, refused: StoredDatasource): Promise<void> {
+    try {
+      if (this.config.convergePool) await this.config.convergePool(stored.name);
+      else if (stored.active === false) await this.tryUnregisterPool(stored.name);
+      else await this.tryReregisterPool(refused, stored);
+    } catch (err) {
+      this.logger?.warn(`convergePool('${stored.name}') after a refused save failed`, err);
     }
   }
 

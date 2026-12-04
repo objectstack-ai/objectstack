@@ -29,6 +29,7 @@
 import { describe, expect, it } from 'vitest';
 // [#5619] The producer's own dispatch decisions, so the stub cannot accept a call ObjectQL refuses.
 import { assertEngineFindOnePredicate, assertEngineUpdateDispatch, hashSpec } from '@objectstack/metadata-core';
+import { getMetadataTypeRedactor } from '@objectstack/spec/kernel';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 import type { MetadataWriteFace } from './protocol.js';
 // Pays these dist-resolved deps' first load at collection, never inside a clocked case.
@@ -364,4 +365,64 @@ describe('[ADR-0070 D1, ruling record 7408558495 (A2)] the admin door\'s minted 
             }));
         });
     });
+});
+
+/**
+ * A row stored before #8078: cleartext in `config` under the canonical key, a
+ * former alias spelling and a URL userinfo password, each refused by the
+ * datasource schema today.
+ */
+const LEGACY_CONFIG = {
+    host: 'db.internal',
+    database: 'legacy',
+    username: 'app',
+    password: 'hunter2',
+    passwd: 'alias-secret',
+    url: 'postgresql://app:url-secret@db.internal/legacy',
+};
+const legacyBody = () => ({ name: 'legacy', label: 'Legacy', driver: 'postgres', origin: 'runtime', config: { ...LEGACY_CONFIG } });
+
+function legacySession() {
+    const s = session();
+    const where = { type: 'datasource', name: 'legacy', organization_id: null, package_id: null, state: 'active' };
+    const body = legacyBody();
+    s.rows.set(keyOf(where), { id: 'r_seed_legacy', ...where, metadata: JSON.stringify(body), checksum: hashSpec(body), version: 1 });
+    return s;
+}
+
+const storedBodyOf = (rows: Map<string, Row>, name: string) => JSON.parse(rowOf(rows, name)!.metadata);
+
+describe('[#39398 M1] the admin door\'s edit of a legacy row: the served form, saved on the real save', () => {
+    it('control: the at-rest body itself, with a new label, is refused 422 INVALID_METADATA and nothing is written', async () => {
+        const s = legacySession();
+        const before = snapshot(s.rows);
+        const caught: any = await s.protocol.saveMetaItem({
+            type: 'datasource', name: 'legacy', item: { ...legacyBody(), label: 'Legacy (edited)' },
+        }).then(() => undefined, (err: unknown) => err);
+        expect(caught, 'the save was accepted').toBeDefined();
+        expect([caught.code, caught.status], String(caught.message)).toEqual(['INVALID_METADATA', 422]);
+        expect(snapshot(s.rows)).toBe(before);
+    });
+
+    it('the door\'s served form is what a read serves for the row', async () => {
+        const s = legacySession();
+        const { _diagnostics, ...served }: any = (await s.protocol.getMetaItem({ type: 'datasource', name: 'legacy' })).item;
+        expect(getMetadataTypeRedactor('datasource')!(legacyBody()).item).toEqual(served);
+        expect(Object.keys(served.config).sort()).toEqual(['database', 'host', 'url', 'username']);
+    });
+
+    const edits: Array<[string, Record<string, unknown>]> = [
+        ['a label edit', { label: 'Legacy (edited)' }],
+        ['`active: false`', { active: false }],
+    ];
+    for (const [edit, patch] of edits) {
+        it(`${edit} saves, and every credential the row holds is carried forward`, async () => {
+            const s = legacySession();
+            const servedForm = getMetadataTypeRedactor('datasource')!(legacyBody()).item;
+            await s.protocol.saveMetaItem({ type: 'datasource', name: 'legacy', item: { ...servedForm, ...patch } });
+            const stored = storedBodyOf(s.rows, 'legacy');
+            expect(stored).toMatchObject(patch);
+            expect(stored.config).toEqual(LEGACY_CONFIG);
+        });
+    }
 });

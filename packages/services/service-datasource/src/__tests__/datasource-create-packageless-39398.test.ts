@@ -18,6 +18,11 @@
  *    minted stated as `mintedCredentialsRef`;
  *  - an update is saved where its row is stored, and a refused one keeps the
  *    secret it replaces and drops the one it minted; so does a migration;
+ *  - an edit sends the body a read serves, so a row holding cleartext stored
+ *    before #8078 is judged on what the author wrote (the real save's carry-
+ *    forward is pinned in `@objectstack/metadata-protocol`);
+ *  - a refused update after the door rebuilt the pool puts the pool back on
+ *    the stored record;
  *  - the save's projector registers the stored row and leaves the pool to the
  *    door, whose own verdict is the one recorded: one connect per create,
  *    `connected`, and one rebuild per connection change;
@@ -36,9 +41,9 @@ import { registerDatasourceAdminRoutes } from '../admin-routes.js';
 import type { IDatasourceDriverFactory } from '../contracts/index.js';
 import { ENTITLED_CREDENTIAL, createSessionAuthService, createGrantsEngine } from './entitled-caller.fixture.js';
 import { kernelSaveFixture, TEST_PACKAGE } from './kernel-save.fixture.js';
-// Pay the dist-resolved spec subpath's first transform at module load
-// (`check-test-source-alias`, clocked-window rule).
-import '@objectstack/spec/kernel';
+// Paid at module load, so the dist-resolved spec subpath's first transform is
+// never inside a clocked case (`check-test-source-alias`, clocked-window rule).
+import { getMetadataTypeRedactor } from '@objectstack/spec/kernel';
 // Pay the source's dynamic `@objectstack/driver-sql` load at collection, not inside a
 // clocked case (`check-test-source-alias`).
 import '@objectstack/driver-sql';
@@ -99,14 +104,17 @@ function secretStore() {
   };
 }
 
-/** A factory that counts the drivers it builds, per datasource. */
-function countingFactory(): IDatasourceDriverFactory & { built: string[] } {
+/** A factory that counts the drivers it builds, per datasource, and the host each was built for. */
+function countingFactory(): IDatasourceDriverFactory & { built: string[]; hosts: unknown[] } {
   const built: string[] = [];
+  const hosts: unknown[] = [];
   return {
     built,
+    hosts,
     supports: (id: string) => id === 'postgres',
     create: async (spec) => {
       built.push(String(spec.name));
+      hosts.push((spec.config as { host?: unknown } | undefined)?.host);
       return { driver: { name: spec.name } as never, connect: async () => {}, disconnect: async () => {} };
     },
   };
@@ -280,6 +288,26 @@ describe('[ADR-0070 D1] the door\'s other writes go through the same save', () =
   });
 });
 
+describe('[#39398 M1] an edit of a legacy row sends the kernel save the body a read serves', () => {
+  // Stored before #8078: cleartext under the canonical key and a former alias.
+  const legacy = { name: 'legacy', label: 'Legacy', origin: 'runtime', driver: 'postgres', config: { ...PG.config, password: 'hunter2', passwd: 'alias-secret' } };
+  const edits: Array<[string, Row]> = [['a label edit', { label: 'Legacy (edited)' }], ['`active: false`', { active: false }]];
+  for (const [edit, patch] of edits) {
+    it(`${edit}: the saved body is the served form, no stored cleartext in it (the real save carries it forward)`, async () => {
+      const b = await boot();
+      b.data.rows.push({ id: 'legacy_row', type: 'datasource', name: 'legacy', state: 'active', version: 1, package_id: null, metadata: JSON.stringify(legacy) });
+      b.registry.set('legacy', legacy);
+
+      const res = await b.send('PATCH', '/datasources/legacy', patch);
+
+      expect(res.status).toBe(200);
+      const [save] = b.kernel.saves;
+      expect(save.item).toEqual(getMetadataTypeRedactor('datasource')!({ ...legacy, ...patch }).item);
+      expect(Object.keys((save.item as { config: Row }).config).sort()).toEqual(['database', 'host', 'username']);
+    });
+  }
+});
+
 describe('[ADR-0070 D1] the save\'s projector and the door\'s pool', () => {
   it('a create connects once and records the door\'s own verdict, `connected`: the projector registers the stored row and leaves the pool to the door', async () => {
     const b = await boot({ start: true });
@@ -302,6 +330,22 @@ describe('[ADR-0070 D1] the save\'s projector and the door\'s pool', () => {
 
     expect(res.status).toBe(200);
     expect(b.factory.built).toEqual(['wh', 'wh']);
+  });
+
+  it('an update the kernel refuses after the rebuild puts the pool back on the stored record', async () => {
+    const b = await boot({ start: true, refuseUpdates: true });
+    await b.send('POST', '/datasources', { name: 'wh', ...PG, secret: 'pw', package: TEST_PACKAGE });
+    const kept = b.kernel.saves[0].mintedCredentialsRef;
+
+    const res = await b.send('PATCH', '/datasources/wh', { config: { ...PG.config, host: 'db2.internal' }, secret: 'pw2' });
+
+    expect(res.status).toBe(400);
+    // The create, the rebuild onto the refused configuration, and the rebuild back.
+    expect(b.factory.built).toEqual(['wh', 'wh', 'wh']);
+    expect(b.factory.hosts[b.factory.hosts.length - 1]).toBe('db.internal');
+    expect(connectionStatus(b, 'wh')).toBe('connected');
+    expect(storedBody(b.data.rows.find((r) => r.name === 'wh')).external.credentialsRef).toBe(kept);
+    expect([...b.secrets.live.keys()]).toEqual([kept]);
   });
 
   it('control: a /meta save of a datasource, not the door\'s, still gets its pool from the projector', async () => {

@@ -27,4 +27,4 @@ Skills-docs: updated here — content/docs/data-modeling/external-datasources.md
 |:---|:---|
 | `POST /api/v1/datasources` `{ "name": "wh", "driver": "postgres", … }` | `POST /api/v1/datasources` `{ "name": "wh", "driver": "postgres", …, "package": "my_pkg" }` |
 
-One-line fix: name the writable package the new datasource belongs to. Existing package-less datasources keep saving in place.
+One-line fix: name the writable package the new datasource belongs to. An edit of an existing datasource is saved in place on the body a read serves: the credentials a row stored before inline credentials were refused still holds in `config` are carried forward by the save, so its `label` and `active: false` edits keep saving.

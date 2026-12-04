@@ -17,7 +17,8 @@
  *  - a create (no stored row) naming any reference is refused, unless it is
  *    the server-stated minted reference;
  *  - an edit naming a reference other than its row's, or naming one where its
- *    row holds none, is refused;
+ *    row holds none, is refused, unless it is the server-stated minted
+ *    reference;
  *  - an edit sending back its row's own reference — the GET → edit → PUT
  *    round trip, since the read serves the reference — keeps it, and so does a
  *    first draft sending back the reference of the active row it overlays;
@@ -87,6 +88,12 @@ function namedCredentialsRef(body: unknown): unknown {
  * Every state is read, drafts included: a reference a draft names is held. A
  * host with no store to read answers "held", and a read that fails throws: the
  * pass is never granted on a read that did not happen.
+ *
+ * The reference is compared here, not pushed into the query: it lives inside
+ * the serialized `metadata` body, which has no column of its own and no
+ * predicate that is portable across the drivers. The rows read are this
+ * environment's datasource rows only, and the read runs only on the
+ * server-stated path, when the body names the stated reference.
  */
 async function heldByAnotherDatasourceRow(
     engine: { find(object: string, query: Record<string, unknown>): Promise<unknown> } | undefined,
