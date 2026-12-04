@@ -3684,6 +3684,7 @@ const ja = {
       pins: 'ヘッダーボタン：{{name}}',
       tabs: 'タブ：{{name}}',
       dashboard: 'ダッシュボード：{{name}}',
+      report: 'レポート：{{name}}',
       other: 'その他の変更',
       object: 'レイアウト：{{name}}',
       fields: 'フィールドレイアウト：{{name}}',
@@ -4165,6 +4166,10 @@ const ja = {
     },
     editor: {
       panelTitle: "レポートを編集",
+    },
+    // objectstack#39374 — a report designed in place under the design mode.
+    inPageEdit: {
+      pendingDraft: 'このレポートには App Studio に未公開の変更があります。そちらで公開または破棄してから、ここで編集してください。',
     },
     // objectstack#36374 — the report builder's 「Computed values」 fold under the chart.
     computedValues: "計算値",

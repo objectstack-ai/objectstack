@@ -3682,6 +3682,7 @@ const ko = {
       pins: '헤더 버튼: {{name}}',
       tabs: '탭: {{name}}',
       dashboard: '대시보드: {{name}}',
+      report: '보고서: {{name}}',
       other: '기타 변경 사항',
       object: '레이아웃: {{name}}',
       fields: '필드 레이아웃: {{name}}',
@@ -4162,6 +4163,10 @@ const ko = {
     },
     editor: {
       panelTitle: "보고서 편집",
+    },
+    // objectstack#39374 — a report designed in place under the design mode.
+    inPageEdit: {
+      pendingDraft: '이 보고서에는 App Studio에 게시되지 않은 변경 사항이 있습니다. 그곳에서 게시하거나 취소한 뒤 여기서 편집하세요.',
     },
     // objectstack#36374 — the report builder's 「Computed values」 fold under the chart.
     computedValues: "계산 값",

@@ -4005,6 +4005,7 @@ const ar = {
       pins: 'أزرار الرأس: {{name}}',
       tabs: 'علامات التبويب: {{name}}',
       dashboard: 'لوحة القيادة: {{name}}',
+      report: 'التقرير: {{name}}',
       other: 'تغيير آخر',
       object: 'التخطيط: {{name}}',
       fields: 'تخطيط الحقول: {{name}}',
@@ -4521,6 +4522,10 @@ const ar = {
     },
     editor: {
       panelTitle: "تعديل التقرير",
+    },
+    // objectstack#39374 — a report designed in place under the design mode.
+    inPageEdit: {
+      pendingDraft: 'لهذا التقرير تغييرات غير منشورة في App Studio. انشرها أو تجاهلها هناك، ثم حرّره هنا.',
     },
     // objectstack#36374 — the report builder's 「Computed values」 fold under the chart.
     computedValues: "القيم المحسوبة",

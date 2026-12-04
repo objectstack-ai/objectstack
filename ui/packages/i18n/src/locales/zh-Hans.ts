@@ -1908,6 +1908,10 @@ const zh = {
     editor: {
       panelTitle: '编辑报表',
     },
+    // objectstack#39374 — a report designed in place under the design mode.
+    inPageEdit: {
+      pendingDraft: '这个报表在应用搭建里有未发布的改动。请先在那里发布或放弃，再在这里编辑。',
+    },
     // objectstack#36374 — the report builder's 「Computed values」 fold under the chart.
     computedValues: '计算值',
     // objectstack#36374 — the report builder (`ReportBuilder`, `ReportNewPage`).
@@ -3814,6 +3818,7 @@ const zh = {
       pins: '页头按钮：{{name}}',
       tabs: '标签页：{{name}}',
       dashboard: '仪表盘：{{name}}',
+      report: '报表：{{name}}',
       other: '其他改动',
       object: '布局：{{name}}',
       fields: '字段布局：{{name}}',

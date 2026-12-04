@@ -533,3 +533,37 @@ describe('the show-groups-with-no-records switch (objectstack#36722)', () => {
       .toEqual(['area', 'bar', 'column', 'combo', 'horizontal-bar', 'line', 'radar']);
   });
 });
+
+/**
+ * objectstack#39374 — a host that saves the report elsewhere (the console's
+ * design mode, whose bar is the one Save/Cancel) hands the builder none of
+ * `onSave`, `onDiscard` and `onClose`, and the header then draws none of the
+ * three; the name box and the host's end controls stay.
+ */
+describe('the builder with no Save, Discard or Close of its own (objectstack#39374)', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('draws none of the three when the host hands none; each one handed is drawn', () => {
+    const props = {
+      report: { name: 'r', label: 'R' } as ReportDraft,
+      onChange: () => {},
+      name: { value: 'R', onChange: () => {} },
+      description: { value: '', onChange: () => {} },
+      datasets: [],
+      headerEnd: <span data-testid="host-end" />,
+    };
+    const { rerender } = render(<ReportBuilder {...props} />);
+    expect(screen.queryByTestId('report-builder-save')).toBeNull();
+    expect(screen.queryByTestId('report-builder-discard')).toBeNull();
+    expect(screen.queryByTestId('report-builder-close')).toBeNull();
+    expect(screen.getByTestId('report-builder-name')).toHaveValue('R');
+    expect(screen.getByTestId('host-end')).toBeInTheDocument();
+
+    rerender(<ReportBuilder {...props} onSave={() => {}} onDiscard={() => {}} onClose={() => {}} />);
+    expect(screen.getByTestId('report-builder-save')).toBeInTheDocument();
+    expect(screen.getByTestId('report-builder-discard')).toBeInTheDocument();
+    expect(screen.getByTestId('report-builder-close')).toBeInTheDocument();
+  });
+});

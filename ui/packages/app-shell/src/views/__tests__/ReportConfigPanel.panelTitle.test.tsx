@@ -34,20 +34,28 @@
  * which reddens every case the same way.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
 import { en, zh } from '@object-ui/i18n/locales';
 import { ReportConfigPanel } from '../ReportConfigPanel';
+// The report inspector reaches a dynamic `import('@objectstack/lint')`: pay its load at
+// collection, never inside a case's clocked window (`check:test-source-alias`).
+import '@objectstack/lint';
 
 // The panel's own chrome is what is under test. The spec-driven inspector and
 // the draft/publish bar are heavy children with their own suites, and pulling
 // them in would put an unbounded module load inside a bounded RTL window
 // (AGENTS.md 测试纪律).
 vi.mock('../metadata-admin/inspectors/ReportDefaultInspector', () => ({
-  ReportDefaultInspector: () => <div data-testid="inspector-stub" />,
-}));
-vi.mock('../RuntimeDraftBar', () => ({
-  RuntimeDraftBar: () => <div data-testid="draft-bar-stub" />,
+  ReportDefaultInspector: ({ draft, readOnly, onPatch }: any) => (
+    <button
+      type="button"
+      data-testid="inspector-stub"
+      data-label={String(draft?.label)}
+      data-read-only={String(readOnly)}
+      onClick={() => onPatch({ label: 'Edited' })}
+    />
+  ),
 }));
 
 /** The panel's name, and the field label it must no longer borrow. */
@@ -65,12 +73,7 @@ function renderPanel(language = 'en') {
       config={{ defaultLanguage: language, detectBrowserLanguage: false }}
       persistLanguage={false}
     >
-      <ReportConfigPanel
-        open
-        onClose={() => {}}
-        config={{ label: 'Pipeline by Quarter', type: 'tabular' }}
-        onSave={() => {}}
-      />
+      <ReportConfigPanel open draft={{ label: 'Pipeline by Quarter', type: 'tabular' }} onPatch={() => {}} />
     </I18nProvider>,
   );
 }
@@ -132,5 +135,31 @@ describe('ReportConfigPanel — the panel is named, not labelled "Title" (object
       zh.report.editor.panelTitle,
     );
     expect(zh.report.editor.panelTitle).not.toBe(PANEL_NAME);
+  });
+});
+
+/**
+ * objectstack#39374 — the panel is drawn only inside the shell's design mode,
+ * over the report as staged there: every edit goes to the host (which stages
+ * it with the mode), and the panel draws no Save, Cancel, Close or draft bar
+ * of its own, since the mode's bar is the one Save/Cancel.
+ */
+describe('ReportConfigPanel under the design mode (objectstack#39374)', () => {
+  it('draws the staged report, hands each edit to the host, and has no Save, Cancel or Close of its own', () => {
+    const onPatch = vi.fn();
+    render(<ReportConfigPanel open draft={{ label: 'Pipeline by Quarter' }} onPatch={onPatch} />);
+    const inspector = screen.getByTestId('inspector-stub');
+    expect(inspector).toHaveAttribute('data-label', 'Pipeline by Quarter');
+    expect(inspector).toHaveAttribute('data-read-only', 'false');
+    fireEvent.click(inspector);
+    expect(onPatch).toHaveBeenCalledWith({ label: 'Edited' });
+    expect(screen.queryAllByRole('button').map((b) => b.getAttribute('data-testid'))).toEqual(['inspector-stub']);
+  });
+
+  it('takes no edit while the mode saves, and draws nothing without a staged report', () => {
+    const { rerender } = render(<ReportConfigPanel open draft={{ label: 'R' }} onPatch={() => {}} readOnly />);
+    expect(screen.getByTestId('inspector-stub')).toHaveAttribute('data-read-only', 'true');
+    rerender(<ReportConfigPanel open draft={null} onPatch={() => {}} />);
+    expect(screen.queryByRole('complementary')).toBeNull();
   });
 });

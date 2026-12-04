@@ -3682,6 +3682,7 @@ const de = {
       pins: 'Kopfzeilen-Schaltflächen: {{name}}',
       tabs: 'Tabs: {{name}}',
       dashboard: 'Dashboard: {{name}}',
+      report: 'Bericht: {{name}}',
       other: 'Weitere Änderung',
       object: 'Layout: {{name}}',
       fields: 'Feldlayout: {{name}}',
@@ -4163,6 +4164,10 @@ const de = {
     },
     editor: {
       panelTitle: "Bericht bearbeiten",
+    },
+    // objectstack#39374 — a report designed in place under the design mode.
+    inPageEdit: {
+      pendingDraft: 'Dieser Bericht hat unveröffentlichte Änderungen in App Studio. Veröffentlichen oder verwerfen Sie sie dort und bearbeiten Sie ihn dann hier.',
     },
     // objectstack#36374 — the report builder's 「Computed values」 fold under the chart.
     computedValues: "Berechnete Werte",
