@@ -216,7 +216,7 @@ Add it to the stack's `flows`, and declare `requires: ['automation', 'triggers']
 Both halves of the condition matter:
 
 - **`!isBlank(record.owner_id)`: a parked record tells nobody.** An entry with no `strategy` leaves the owner empty, and so does a queue nobody staffs, so there is no one for this flow to tell. To alert the people who staff the queue, address them directly, as the next section describes.
-- **`record.owner_id != record.created_by`: nobody is told about their own record.** A rule routes only records that arrive with no owner: a public form, an import, an integration, a flow that runs as the system. A signed-in person who creates a record through the data door or the Console owns it, so the rule leaves it alone. Without this half, the flow would tell them about the record they just filed.
+- **`record.owner_id != record.created_by`: nobody is told about their own record.** A rule routes only records that arrive with no owner: a public form, an import, a flow that runs as the system. A signed-in person who creates a record through the data door or the Console owns it, so the rule leaves it alone. So does an outside system that calls with an API key: the key acts as its user, and that user owns what it creates unless the call parks the record in a queue or names an owner. Without this half, the flow would tell them about the record they just filed.
 
 The flow is yours to change: add `email` to `channels`, put two `notify` steps behind a decision to word an urgent case differently, or narrow the start condition to the records worth telling someone about.
 
