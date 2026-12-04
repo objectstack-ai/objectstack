@@ -111,6 +111,17 @@
  * the other identity reads, so it still resolves in two legs. Its `grants`
  * envelope is byte-identical, and so is every other fixture's golden: each
  * already read the row.
+ *
+ * ⚠️ A seventh recorded move (the maintainer's ruling on #39408 item 2,
+ * option D, which gives the `tabPermissions` value `default_on` its meaning): the tab merge rank puts `default_on`
+ * above `visible` (`hidden` < `default_off` < `visible` < `default_on`), so a
+ * set that marks an app its holders' first-landing app is not erased by a
+ * baseline set that only shows it. ONE golden moved,
+ * `position-derived-grants`, the only fixture whose held sets disagree between
+ * those two values for one app (`read_all` says `crm: visible`, `base_access`
+ * says `crm: default_on`): `grants.tabPermissions.crm` reads `default_on`
+ * where the capture read `visible`. No read moved, and every other fixture's
+ * golden is byte-identical.
  */
 
 import { readFileSync } from 'node:fs';
