@@ -676,7 +676,7 @@ export async function readUnreadableFormBodies(
             `[Protocol] The stored view '${body.name}' (${where}) carries form content that cannot be read: `
             + `${body.reason}. The public forms it names are closed: ${closed}. `
             + (item !== undefined
-                ? `To re-open them (ADR-0159 D6 rule 7): ${item} Until then the row holds the upgrade to the next protocol major: `
+                ? `To re-open them (ADR-0159 D6 rule 7): ${item.charAt(0).toLowerCase()}${item.slice(1)} Until then the row holds the upgrade to the next protocol major: `
                 : `Save the view again with its form content repaired (a \`form\` or \`formViews\` entry that is an object) to re-open them (ADR-0159 D6 rule 7). `
                     + 'Until it is repaired the row holds the upgrade to the next protocol major: ')
             + `\`os migrate stored-forms\` lists it with every other stored row that does (ADR-0159 D7-c).`,
