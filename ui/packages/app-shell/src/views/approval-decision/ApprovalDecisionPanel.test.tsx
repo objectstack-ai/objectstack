@@ -55,6 +55,9 @@ import { I18nProvider } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
 import { ApprovalDecisionRenderer } from './ApprovalDecisionPanel';
 import { resetApproverDirectoryCache } from '../../hooks/useApproverDirectory';
+// The submitted record's detail surfaces load `@object-ui/plugin-detail` lazily;
+// pay that load at collection, never inside a clocked case.
+import '@object-ui/plugin-detail';
 // The package's registration leaf, imported for its side effect as the
 // package entry imports it (objectui#12342).
 import '../record-approval-decision-renderer';

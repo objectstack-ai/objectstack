@@ -36,6 +36,9 @@ import {
 import { createI18n, I18nProvider } from '@object-ui/i18n';
 import { ApprovalDecisionRenderer } from './ApprovalDecisionPanel';
 import { resetApproverDirectoryCache } from '../../hooks/useApproverDirectory';
+// The submitted record's detail surfaces load `@object-ui/plugin-detail` lazily;
+// pay that load at collection, never inside a clocked case.
+import '@object-ui/plugin-detail';
 
 const i18n = createI18n({ defaultLanguage: 'en', detectBrowserLanguage: false });
 
@@ -67,7 +70,7 @@ function mount(
   const openRecord = vi.fn();
   const page = (
     <I18nProvider instance={i18n}>
-      <RelatedRecordActionsProvider value={{ resolve: () => ({}) as any, recordHref, openRecord }}>
+      <RelatedRecordActionsProvider value={{ resolve: () => ({}) as never, recordHref, openRecord }}>
         <RecordContextProvider objectName="sys_approval_request" recordId={data.id as string} data={data}>
           <ApprovalDecisionRenderer />
         </RecordContextProvider>
@@ -76,7 +79,7 @@ function mount(
   );
   render(
     opts.findOne
-      ? <SchemaRendererProvider dataSource={{ findOne: opts.findOne, find: vi.fn(async () => []) } as any}>{page}</SchemaRendererProvider>
+      ? <SchemaRendererProvider dataSource={{ findOne: opts.findOne, find: vi.fn(async () => []) } as never}>{page}</SchemaRendererProvider>
       : page,
   );
   const row = screen.getByTestId('approval-decision-pending-approvers');
