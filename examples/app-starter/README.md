@@ -22,7 +22,10 @@ notes in one menu.
 - `src/knowledge/` — `biz_articles`, a knowledge source over the published
   help articles: each `##` section of an article is one passage. See
   [Searching the help articles](#searching-the-help-articles).
-- `src/translations/` — English and Simplified Chinese.
+- `src/translations/` — one file per platform locale, all 11: English
+  (`en`, the source), Simplified and Traditional Chinese (`zh-Hans`,
+  `zh-Hant`), Spanish, Arabic, French, Brazilian Portuguese, Russian, German,
+  Japanese and Korean. `os i18n check --strict` holds them complete.
 
 The API names carry the `biz_` namespace, so a tenant can install this
 starter beside a CRM package without a name clash. Uninstalling the package
