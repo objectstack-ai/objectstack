@@ -339,8 +339,10 @@ describe('objectui#13047 — the toolbar and chrome keys, drawn by `ListView` it
     expect(bar.textContent ?? '').toContain('Stage');
   });
 
-  it('`exportOptions`: `{ formats: [\'csv\'] }` offers the export, and `fileNamePrefix` names the file; absent offers none', async () => {
-    const control = mount({ compactToolbar: false });
+  it('`exportOptions`: `{ formats: [\'csv\'] }` offers the export, and `fileNamePrefix` names the file; `formats: []` offers none', async () => {
+    // An absent block offers the default formats (objectstack#39475), so the
+    // off control is the empty format list.
+    const control = mount({ compactToolbar: false, exportOptions: { formats: [] } });
     await loaded(control.dataSource);
     expect(screen.queryByRole('button', { name: /export/i })).toBeNull();
     cleanup();
