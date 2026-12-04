@@ -8,7 +8,10 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import { SchemaRegistry, assertEngineFindOnePredicate } from '@objectstack/objectql';
+import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { EmailService, type TemplateLoader, type EmailTemplateRow } from './email-service.js';
+import { createRegistryEmailTemplateLoader } from './template-loader.js';
 import type { IEmailTransport, NormalizedEmailMessage, TransportSendResult } from '@objectstack/spec/contracts';
 
 class CaptureTransport implements IEmailTransport {
@@ -209,10 +212,7 @@ describe('EmailService.renderTemplate — the pending draft (#39566, ruling 7407
     })),
   ];
 
-  async function world() {
-    const { SchemaRegistry, assertEngineFindOnePredicate } = await import('@objectstack/objectql');
-    const { ObjectStackProtocolImplementation } = await import('@objectstack/metadata-protocol');
-    const { createRegistryEmailTemplateLoader } = await import('./template-loader.js');
+  function world() {
     const reg = new SchemaRegistry({ multiTenant: false } as never);
     reg.logLevel = 'silent';
     const pick = (o?: { where?: AnyRecord; limit?: number }) => ROWS.filter((r) => matches(r, o?.where)).slice(0, o?.limit ?? ROWS.length);
@@ -244,7 +244,7 @@ describe('EmailService.renderTemplate — the pending draft (#39566, ruling 7407
   }
 
   it('red case 1: a published template with a pending draft renders the DRAFT, and says so', async () => {
-    const { svc, transport, inserts } = await world();
+    const { svc, transport, inserts } = world();
     const out = await svc.renderTemplate({ template: 'welcome', data: { who: 'Ann' }, previewDrafts: true });
     expect(out.subject).toBe('Pending welcome Ann');
     expect(out.html).toBe('<p>Hello there, Ann</p>');
@@ -254,14 +254,14 @@ describe('EmailService.renderTemplate — the pending draft (#39566, ruling 7407
   });
 
   it('red case 2: a template that exists only as a draft renders, and says so', async () => {
-    const { svc } = await world();
+    const { svc } = world();
     const out = await svc.renderTemplate({ template: 'brand_new', data: { who: 'Ann' }, previewDrafts: true });
     expect(out.subject).toBe('New Ann');
     expect(out.resolved).toMatchObject({ version: 'draft', locale: 'en-US' });
   });
 
   it('red case 3: a draft of ONE language member renders with its publish verdict; the other member stays published', async () => {
-    const { svc, protocol } = await world();
+    const { svc, protocol } = world();
     const zh = await svc.renderTemplate({ template: 'digest', locale: 'zh-CN', data: { who: 'Lin' }, previewDrafts: true });
     expect(zh.subject).toBe('待发布摘要 Lin');
     expect(zh.html).toBe('<p>Lin</p>');
@@ -278,7 +278,7 @@ describe('EmailService.renderTemplate — the pending draft (#39566, ruling 7407
   });
 
   it('without the switch the published template renders, labelled published', async () => {
-    const { svc } = await world();
+    const { svc } = world();
     const out = await svc.renderTemplate({ template: 'welcome', data: { who: 'Ann' } });
     expect(out.subject).toBe('Welcome Ann');
     expect(out.resolved).toEqual({ version: 'published', locale: 'en-US' });
@@ -286,7 +286,7 @@ describe('EmailService.renderTemplate — the pending draft (#39566, ruling 7407
   });
 
   it('a send never reads a draft: the switch smuggled onto a send input still delivers the published text', async () => {
-    const { svc, transport } = await world();
+    const { svc, transport } = world();
     await svc.sendTemplate({ template: 'welcome', to: 'ann@example.org', data: { who: 'Ann' }, previewDrafts: true } as never);
     expect(transport.sent).toHaveLength(1);
     expect(transport.sent[0].subject).toBe('Welcome Ann');
@@ -295,7 +295,7 @@ describe('EmailService.renderTemplate — the pending draft (#39566, ruling 7407
   });
 
   it('renders exactly what sendTemplate would, HTML escaping included', async () => {
-    const { svc, transport } = await world();
+    const { svc, transport } = world();
     const data = { who: '<b>Tom & Jerry</b>' };
     const out = await svc.renderTemplate({ template: 'welcome', data });
     await svc.sendTemplate({ template: 'welcome', to: 'ann@example.org', data });
@@ -305,7 +305,7 @@ describe('EmailService.renderTemplate — the pending draft (#39566, ruling 7407
   });
 
   it('a draft refuses MISSING_VARIABLES exactly as a send of it would, and nothing is delivered or logged', async () => {
-    const { svc, transport, inserts } = await world();
+    const { svc, transport, inserts } = world();
     await expect(svc.renderTemplate({ template: 'needs_vars', data: { who: 'Ann' }, previewDrafts: true }))
       .rejects.toThrow(/^MISSING_VARIABLES: deal$/);
     const ok = await svc.renderTemplate({ template: 'needs_vars', data: { who: 'Ann', deal: 'Acme' }, previewDrafts: true });
