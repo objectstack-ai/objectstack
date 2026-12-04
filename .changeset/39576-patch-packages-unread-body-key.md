@@ -11,3 +11,5 @@ Who sees it: an administrator or an agent who edits a package through `PATCH /ap
 
 - The door reads the `manifest` wrapper and, flat or inside it, `name`, `description`, `version` and `dependencies`. Any other key is now refused with `400 VALIDATION_ERROR`, naming every unread key (`manifest.<key>` inside the wrapper; beside an object wrapper every other top-level key is unread) and the keys the door reads, in the sentence closed query-parameter doors already answer. Nothing is written: not a valid `name` sent beside it.
 - Migration: send only the four keys. A package's metadata (a picklist extension, an object extension, any item) is saved as an item through `/api/v1/meta/<type>/<name>?package=<id>`, never on this door. Studio's package dialog sends only the four keys and is unaffected.
+
+<!-- adr-0087: registered package-patch-unread-body-key-refused -->
