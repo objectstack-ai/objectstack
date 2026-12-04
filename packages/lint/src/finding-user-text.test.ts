@@ -442,8 +442,8 @@ describe('security-posture user text · names by stored label, falling back to t
   });
 
   it('a qualified field reads OBJECT.FIELD by labels, each half falling back on its own', () => {
-    const stack = reopenStack({ readable: false }, { allowRead: true, viewAllFields: true });
-    stack.objects[0] = { ...stack.objects[0]!, fields: { margin: { type: 'number' } } };
+    const labelled = reopenStack({ readable: false }, { allowRead: true, viewAllFields: true });
+    const stack = { ...labelled, objects: [{ ...labelled.objects[0]!, fields: { margin: { type: 'number' } } }] };
     expect(one(stack, SECURITY_CROSS_SET_FIELD_REOPEN).userTextParams).toMatchObject({ field: 'Deal.margin', object: 'Deal' });
   });
 });
