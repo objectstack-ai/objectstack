@@ -8,8 +8,9 @@
  *
  * ## The shape
  *
- * Up to protocol 18 Modify All (`modifyAllRecords`) voted `readable: true` and
- * `editable: true` on every field of its object, OVER the set's own field rows:
+ * From 18.3.0 to 18.6.0, the last protocol-18 releases, Modify All
+ * (`modifyAllRecords`) voted `readable: true` and `editable: true` on every
+ * field of its object, OVER the set's own field rows:
  * a set holding Modify All on `contact` and its own `'contact.salary':
  * { readable: false }` row still read and edited `salary`. From 19 the bit
  * casts no field vote; the conversion `permission-view-all-fields-beside-record-bypass`
@@ -40,10 +41,22 @@
  * key (field rows have no wildcard, ruling of record 6912661484), so it is
  * inert on both sides of the split.
  *
- * View All (`viewAllRecords`) alone is not this shape: up to 18 the set's own
+ * View All (`viewAllRecords`) alone is not this shape: on 18.6.0 the set's own
  * row already beat its own View All (ADR-0066 D2 ⑧, note of 2026-11-15), and
  * View All never voted an edit, so its own rows give the same answer on both
  * sides of the split.
+ *
+ * ## Which 18.x the answer describes
+ *
+ * The protocol-18 answer is 18.3.0's to 18.6.0's (beside Modify All they
+ * agree). A source last run on an earlier 18.x differs, and no predicate here can
+ * tell, since `--from` names a major only; the step-19 semantic entry
+ * (`permission-view-all-modify-all-cast-no-field-vote`) carries the note:
+ * - 18.3.0 to 18.5.0: View All also read over the set's own `readable: false`
+ *   row, so such a row beside View All alone hides a field on 19 that it did
+ *   not hide there, and this list does not name it;
+ * - before 18.3.0: neither bit cast a field vote, so a listed row already
+ *   answered as it does on 19.
  *
  * ## Which entries
  *
@@ -67,7 +80,7 @@
 
 import { permissionViewAllFieldsBesideRecordBypass } from './entries/19/permission-view-all-fields-beside-record-bypass.js';
 
-/** What a holder of the set read and edited on the field through this set on protocol 18. */
+/** What a holder of the set read and edited on the field through this set on 18.3.0 to 18.6.0. */
 export type OwnFieldRowProtocol18Outcome = 'read-and-edit';
 
 /** What a holder of the set reads and edits on the field through this set on protocol 19. */

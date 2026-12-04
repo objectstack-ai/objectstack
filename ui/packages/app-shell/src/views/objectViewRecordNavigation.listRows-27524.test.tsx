@@ -68,6 +68,15 @@ describe('a page the list opens carries the list\'s rows (objectstack#27524, Tar
     });
   });
 
+  it('objectstack#39270 — a list that then declines its total drops the count: the origin says the total is unknown', () => {
+    const { result, navigate } = mount(undefined, 40);
+    act(() => result.current.handleListTotalDeclined());
+    act(() => result.current.handleRowClick({ id: 'r-2' }));
+    expect(lastState(navigate).from).toEqual({
+      pathname: '/apps/crm/crm_lead?view=all', label: 'All leads', siblings: ['r-1', 'r-2', 'r-3'], totalUnknown: true,
+    });
+  });
+
   it('objectstack#35854 — a declared `navigation.mode` changes nothing: the name still opens the page', () => {
     for (const mode of ['page', 'drawer'] as const) {
       const { result, navigate } = mount({ mode });

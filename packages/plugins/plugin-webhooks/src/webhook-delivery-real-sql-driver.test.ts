@@ -218,3 +218,60 @@ describe('#31699 — a declared webhook name at the old 128 boundary, one holder
         expect(webhookDedupKey('declared:y', 'e'.repeat(192 - 'declared:y:'.length))).not.toBe(past);
     });
 });
+
+// [#39423] A webhook an administrator saves with no Definition — the first-time
+// shape the Setup form now allows — is a working webhook. The row is written
+// through the engine's validator (the gate that used to answer `required` for
+// the empty textarea), read back with no definition, and turned into a
+// delivery by the real enqueuer, whose row parser reads the absent value as
+// `{}`. The delivery's stored `status` is the raw value the outbox writes: the
+// select that labels it in Setup changes the display only.
+describe('#39423 — a webhook saved with no definition delivers on a real SqlDriver', () => {
+    it('the row saves without definition_json, and a record event stores one pending delivery for it', async () => {
+        const driver = driverUnderTest();
+        const engine = new ObjectQL();
+        engine.registerDriver(driver, true);
+        await engine.init();
+        engine.registry.registerObject({ name: 'probe_task', label: 'Probe Task', fields: { title: { type: 'text', label: 'Title' } } } as any, 'test');
+        engine.registry.registerObject(HttpDelivery as any, 'test');
+        engine.registry.registerObject(SysWebhook as any, 'test');
+        await engine.syncSchemas();
+        await installDefaultOrganization(engine);
+        const realtime = new FakeRealtime();
+        engine.setRealtimeService(realtime);
+        const lost: string[] = [];
+        const logger = { info() {}, debug() {}, warn: (m: string) => { lost.push(m); }, error: (m: string) => { lost.push(m); } };
+        const messaging = new MessagingService({ logger: { info() {}, warn() {}, error() {}, debug() {} } as any });
+        messaging.setHttpOutbox(new SqlHttpOutbox(engine as any, { partitionCount: 1 }));
+        const enqueuer = new AutoEnqueuer(engine as any, realtime, (input: EnqueueHttpInput) => messaging.enqueueHttp(input), {
+            refreshIntervalMs: 0,
+            declaredWebhooks: new DeclaredWebhookSource(engine, { list: () => [] }),
+            logger,
+        });
+        const deliveries = async () => (await engine.find('sys_http_delivery', {}, SYSTEM)) as any[];
+        try {
+            const webhook: any = await engine.insert('sys_webhook', {
+                name: 'erp_push',
+                object_name: 'probe_task',
+                triggers: ['create'],
+                url: 'https://receiver.invalid/erp',
+                method: 'post',
+                active: true,
+            });
+            const stored: any = await engine.findOne('sys_webhook', { where: { id: webhook.id } }, SYSTEM);
+            expect(stored.name).toBe('erp_push');
+            expect(stored.definition_json ?? null).toBeNull();
+
+            await enqueuer.start();
+            await engine.insert('probe_task', { title: 'repair order' });
+            await waitFor(async () => (await deliveries()).length >= 1 || lost.length > 0);
+
+            expect(lost).toEqual([]);
+            const rows = await deliveries();
+            expect(rows.map((r) => [r.ref_id, r.label, r.status])).toEqual([[webhook.id, 'data.record.created', 'pending']]);
+        } finally {
+            await enqueuer.stop();
+            await driver.disconnect();
+        }
+    });
+});

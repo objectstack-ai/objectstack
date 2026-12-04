@@ -22,7 +22,7 @@
  */
 
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
-import type { ObjectGridSchema, DataSource, ViewData, TableSortItem, DataTableSchema, ListViewExportFormat, RecordNavigateAction } from '@object-ui/types';
+import type { ObjectGridSchema, DataSource, ViewData, TableSortItem, DataTableSchema, ListViewExportFormat, ListViewExportOptions, RecordNavigateAction } from '@object-ui/types';
 import { isSystemManagedField, detectStatusField } from '@object-ui/types';
 import { SchemaRenderer, isPermissionError, useDataScope, useNavigationOverlay, useAction, useSafeFieldLabel, usePredicateScope, useCapabilityGate, useRelatedRecordActions, notifyDataChanged, useMetadata, claimAnswerWarnings, toastRecordSave, useOwnWrites, createOwnWrites } from '@object-ui/react';
 // objectui#8920 — the grid reaches a cell renderer through THIS module and
@@ -941,6 +941,23 @@ function cellEditorWidthClass(type: string): string {
 
 /** objectstack#35689 — no record waits in its group. */
 const NO_HELD_RECORDS: ReadonlySet<string> = new Set();
+
+/**
+ * The export block a grid over an object that declares none is read as
+ * (objectstack#39475, the grid half of the list ruling): every member unset,
+ * so the menu offers the default formats, `csv` and `json`, and every other
+ * member keeps its own default, exactly as `plugin-list`'s list view reads an
+ * absent block. Who may export is not this block: it is the object's export
+ * verdict, `objectExportOffered`, which carries the caller's `allowExport`
+ * grant through the server's effective `export` operation.
+ *
+ * Platform screens that compose a grid for their own purposes write
+ * `exportOptions: { formats: [] }` on the node they build, so only the
+ * author-placed table gains the entry. A grid that names no object keeps the
+ * old reading: export only where the block is declared. Frozen, so no reader
+ * can write into the shared default.
+ */
+const UNDECLARED_EXPORT_OPTIONS: Readonly<ListViewExportOptions> = Object.freeze({});
 
 export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   schema,
@@ -2091,11 +2108,17 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // objectstack#35702 — the reader's footer picks, each held until the view
   // the host hands back declares it.
   const [summaryPicks, setSummaryPicks] = useState<Readonly<Record<string, ColumnSummaryType | null>>>({});
+  // objectstack#39270 — the host's `rowCount` is only the rows it has loaded
+  // so far: it loads window by window, says there is more, and handed no
+  // larger count (a list that declined the total). That number is a window
+  // size, never the set's count, so nothing here prints it as one.
+  const hostCountIsWindow = externalManualPagination && !!onLoadMore && !!hasMoreRows
+    && typeof hostRowCount === 'number' && hostRowCount <= savedData.length;
   const {
     bulkFanoutParams, resolvedTotalMatching, summaries, hasSummary, summaryTypes,
   } = useObjectGridSummaries({
     schema, dataSource, objectName, objectSchema, objectFields, objectTypesPending, data: savedData, hasInlineData,
-    externalManualPagination, hostFindParams, hostRowCount, lastFindParamsRef, totalMatching, refreshKey, serverPage,
+    externalManualPagination, hostCountIsWindow, hostFindParams, hostRowCount, lastFindParamsRef, totalMatching, refreshKey, serverPage,
     fetchWindow, serverGroupedFetch, isGrouped, summaryPicks,
   });
   const declaredSummaryKey = declaredColumnSummaryKey(schema.columns);
@@ -2179,23 +2202,33 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // runs. Such a value reaches here and is dropped by the same rule, with no
   // `'pdf'`-specific branch to keep alive (objectui#4535).
   // (Hoisted above the error/loading early returns to satisfy hooks rules.)
+  //
+  // [objectstack#39475] The block every export read below takes: the declared
+  // one, or — on a grid over an object that declares none — the default block
+  // (`UNDECLARED_EXPORT_OPTIONS`). A grid that names no object stays
+  // explicit-only. Platform hosts that must not offer export write
+  // `exportOptions: { formats: [] }` on the node they build.
+  // Bound WITHOUT a type annotation and read directly (no second alias):
+  // `ObjectGrid.exportOptionsKeys.test.ts` follows `const NAME =
+  // schema.exportOptions` as an alias of the block, one level deep.
+  const exportOptions = schema.exportOptions ?? (objectName ? UNDECLARED_EXPORT_OPTIONS : undefined);
   const exportableFormats = useMemo(() => {
-    const declared = schema.exportOptions?.formats || ['csv', 'json'];
+    const declared = exportOptions?.formats || ['csv', 'json'];
     const serverAvailable = typeof dataSource?.exportDownload === 'function'
       && !!objectName
       && !hasInlineData
-      && schema.exportOptions?.streaming !== false;
+      && exportOptions?.streaming !== false;
     const supported = serverAvailable ? ['csv', 'xlsx', 'json'] : ['csv', 'json'];
     return declared.filter((f: string) => supported.includes(f));
-  }, [schema.exportOptions, dataSource, objectName, hasInlineData]);
+  }, [exportOptions, dataSource, objectName, hasInlineData]);
   useEffect(() => {
-    const declared = schema.exportOptions?.formats;
+    const declared = exportOptions?.formats;
     if (!declared) return;
     const dropped = declared.filter((f) => !exportableFormats.includes(f));
     if (dropped.length > 0) {
       console.warn(`[ObjectUI] ObjectGrid export: unsupported format(s) hidden from the menu: ${dropped.join(', ')}`);
     }
-  }, [schema.exportOptions, exportableFormats]);
+  }, [exportOptions, exportableFormats]);
 
   const handleExport = useCallback((format: ListViewExportFormat) => {
     // Object-level export permission gate. Default-allow: an explicit
@@ -2206,15 +2239,14 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // object's own verdict alone.
     if (schema.operations?.export === false) return;
     if (!objectExportOffered) return;
-    const exportConfig = schema.exportOptions;
-    const maxRecords = exportConfig?.maxRecords || 0;
-    const includeHeaders = exportConfig?.includeHeaders !== false;
+    const maxRecords = exportOptions?.maxRecords || 0;
+    const includeHeaders = exportOptions?.includeHeaders !== false;
     // Download filename: `<配置前缀|对象中文标签|API名>-<视图名>-<日期时间>.<ext>`,
     // e.g. `合同-进行中-20260714-153045.xlsx`. The translated object label (when
     // the schema has loaded) beats the raw API name; a configured
     // exportOptions.fileNamePrefix beats both (and suppresses the view label).
     const fileNameFor = (ext: string) => buildExportFileName(ext, {
-      prefix: exportConfig?.fileNamePrefix,
+      prefix: exportOptions?.fileNamePrefix,
       label: objectSchema?.label,
       objectName: objectName || schema.objectName,
       // `title` is the deprecated spelling of `label` and takes the same door:
@@ -2233,7 +2265,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       && !!objectName
       && !hasInlineData
       // Honor an opt-out: schema.exportOptions.streaming === false forces client-side.
-      && exportConfig?.streaming !== false;
+      && exportOptions?.streaming !== false;
 
     if (serverEligible) {
       const cols = generateColumns().filter((c) => c.accessorKey !== '_actions');
@@ -2337,7 +2369,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       downloadFile(new Blob([JSON.stringify(unmasked, null, 2)], { type: 'application/json' }), fileNameFor('json'));
     }
     setShowExport(false);
-  }, [data, schema.exportOptions, schema.operations?.export, objectExportOffered, schema.objectName, objectName, objectSchema, objectFields, objectTypesPending, generateColumns, dataSource, hasInlineData, schemaFilter, schemaSort, t]);
+  }, [data, exportOptions, schema.operations?.export, objectExportOffered, schema.objectName, objectName, objectSchema, objectFields, objectTypesPending, generateColumns, dataSource, hasInlineData, schemaFilter, schemaSort, t]);
 
   // objectui#9050 step 2 — a refused filter: `schema.filter` (a render-time
   // `useMemo`, which would otherwise have thrown out of render), or a
@@ -3771,7 +3803,11 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // that draws them itself (`onColumnSummaryChange`) gets no row here.
   const summaryRow: ObjectGridDataTableSchema['summaryRow'] = (hasSummary || residentRowDrawn) && !onColumnSummaryChange
     ? {
-        lead: summaryRowLead
+        // objectstack#39270 — no count lead while the rows are a window with
+        // more to load: the loaded length is not the set's count.
+        lead: hostCountIsWindow
+          ? undefined
+          : summaryRowLead
           ? summaryRowLead(typeof resolvedTotalMatching === 'number' ? resolvedTotalMatching : data.length)
           : t('grid.summary.countLead', {
             value: (typeof resolvedTotalMatching === 'number' ? resolvedTotalMatching : data.length).toLocaleString(displayLocale),
@@ -4867,13 +4903,15 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // key the save gate refuses. Pinned by
   // `__tests__/gridNonAuthorKeys.test.tsx`.
   const showRowHeightToggle = schema.rowHeight !== undefined && !(schema as any).hideRowHeightToggle;
-  // Export is offered only when configured AND not blocked: by the view's
+  // Export is offered only when configured AND not blocked: configured is the
+  // declared block or, over an object, the default one (objectstack#39475,
+  // `exportOptions` above); blocked is by the view's
   // `operations.export`, or by the object's resolved export verdict
   // (`objectExportOffered`: `userActions.exportCsv` over the bucket default,
   // ANDed with the server's effective API operation set, objectstack#3391 /
   // objectstack#35619). Missing set → the object's own verdict alone.
   const exportEnabled =
-    !!schema.exportOptions &&
+    !!exportOptions &&
     exportableFormats.length > 0 &&
     schema.operations?.export !== false &&
     objectExportOffered;

@@ -35,8 +35,6 @@ export const CaseViews = defineView({
 
 ### Data Source (`data`)
 
-Two providers:
-
 ```typescript
 data: { provider: 'object', object: 'support_case' }
 data: { provider: 'value', items: [...] }
@@ -132,7 +130,6 @@ userFilters: {
 appearance: { allowedVisualizations: ['grid', 'kanban', 'gallery'] },  // one entry = locked, no switcher
 ```
 
-Rules:
 - Every `field` MUST exist on the source object — reference diagnostics
   (`_diagnostics`) flag unknown fields; treat `valid: false` as a failed write.
 - **A list view has no `tabs` key** — it was removed (a parse error that
@@ -170,7 +167,7 @@ export const CaseViews = defineView({
 });
 ```
 
-**What the object allows** is resolved server-side, and it is the whole rule:
+**What the object allows**, resolved server-side:
 
 | The object … | The allowed set is |
 |:-------------|:-------------------|
@@ -195,7 +192,7 @@ ingress gate refuses any entry outside the allowed set before the engine runs.
 | a renamed / mistyped column, or a dotted path (`account_id.name`) | `searchable-field-unknown` | `400 INVALID_FIELD` |
 | a real column outside the allowed set, or a virtual `formula` column | `searchable-field-unsearchable` | `400 INVALID_FIELD` |
 
-Both are **errors**: `os validate` fails.
+Both fail `os validate`.
 
 To remove the search box instead: `userActions: { search: false }` on the list.
 
@@ -255,7 +252,7 @@ const board: ListView = {
     showFieldLabels: false,  // optional, default true: cards name each field
     hideEmptyFields: false,  // optional, default true: cards drop an empty field
     columns: ['title', 'owner_id', 'priority'],   // fields shown on each card
-    cardFooter: { comments: true, attachments: true },  // optional foot counts
+    cardFooter: { comments: true, attachments: true },
   },
   sort: [{ field: 'priority', order: 'desc' }],
 };
@@ -340,6 +337,8 @@ following each field's rules (`visibleWhen`, `readonlyWhen`,
 `requiredWhen`: objectstack-data → Conditional Field Rules). Authored there:
 
 - `collapse: 'collapsed'` on a `fieldGroups` entry folds a rarely filled section.
+- A "stepped" form is these sections in order (a `form` item: `type: 'wizard'`),
+  before any `kind: 'react'` wizard page.
 - `showOnCreate: false` leaves a field off every create surface; edit,
   the record page and lists keep it. Beside `required: true` it is refused,
   whatever its `defaultValue`: keep it on create, or make it `requiredWhen`.

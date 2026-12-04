@@ -27,6 +27,7 @@ import {
 } from './lint-autonumber-formats.js';
 import { SORT_FIELD_UNPROVISIONED, validateSortableFields } from './validate-sortable-fields.js';
 import { SEARCHABLE_FIELD_UNPROVISIONED, validateSearchableFields } from './validate-searchable-fields.js';
+import { validateReactPageProps } from './validate-react-page-props.js';
 import {
   OBJECT_REFERENCE_UNREGISTERED_PLATFORM,
   validateObjectReferences,
@@ -305,5 +306,92 @@ describe('data-model advisories user text · from the runtime gate to the wire f
 
     const issue = issueOf(advisory!, ['ja-JP']);
     expect(issue.userMessage).toContain('データセット「acme_customer_metrics」はオブジェクト「sys_customer_score」');
+  });
+});
+
+// The names these sentences show are the ones the admin's screen shows: each
+// object's, field's and dataset's stored label, falling back to the API name
+// where there is none, and the API name for a column the platform injects or
+// an object nothing provides, which have no label (ruling of record on
+// analysis 7397883558, option B). `where` and `message` keep the API names.
+describe('data-model advisories user text · names by stored label, falling back to the API name', () => {
+  const one = <F extends { rule: string; userTextParams?: Record<string, string> }>(found: readonly F[], rule: string): F => {
+    const hits = found.filter((f) => f.rule === rule);
+    expect(hits, rule).toHaveLength(1);
+    return hits[0]!;
+  };
+  const LABELLED_EXT = { ...EXT, label: '外部客户' };
+
+  it('an Auto Number sentence names the object, the field and the field it interpolates by their labels', () => {
+    const stack = {
+      objects: [{
+        name: 'acme_invoice', label: '发票',
+        fields: {
+          plan_no: { type: 'text', label: '计划编号' },
+          invoice_no: { type: 'autonumber', label: '发票编号', autonumberFormat: '{plan_no}-{0000}' },
+        },
+      }],
+    };
+    const finding = one(lintAutonumberFormats(stack), AUTONUMBER_OPTIONAL_FIELD);
+    expect(finding.userTextParams).toEqual({ object: '发票', field: '发票编号', ref: '计划编号' });
+    expect(findingUserMessage(finding, ['zh-CN'])).toContain('发票');
+    expect(finding.where).toContain("object 'acme_invoice' · field 'invoice_no'");
+  });
+
+  it('an Auto Number sentence on fields with no label keeps their API names', () => {
+    expect(one(lintAutonumberFormats(autonumberStack('INV-{0000}-{00}')), AUTONUMBER_LITERAL_TOKEN).userTextParams)
+      .toEqual({ object: 'acme_invoice', field: 'invoice_no', token: '{00}', kind: 'second-counter' });
+  });
+
+  it('the sort and search sentences name the external object by its label; the injected column keeps its name', () => {
+    const sort = one(
+      validateSortableFields({ objects: [{ ...LABELLED_EXT, listViews: { recent: { type: 'grid', sort: [{ field: 'created_at', order: 'desc' }] } } }] }),
+      SORT_FIELD_UNPROVISIONED,
+    );
+    expect(sort.userTextParams).toEqual({ object: '外部客户', field: 'created_at' });
+    const search = one(
+      validateSearchableFields({ objects: [{ ...LABELLED_EXT, searchableFields: ['name', 'created_at'] }] }),
+      SEARCHABLE_FIELD_UNPROVISIONED,
+    );
+    expect(search.userTextParams).toEqual({ object: '外部客户', field: 'created_at', role: 'canonical' });
+  });
+
+  it('a dataset sentence names the dataset by its label; the unprovided object keeps its name', () => {
+    const stack = {
+      objects: [EXT],
+      datasets: [{ name: 'acme_customer_metrics', label: '客户指标', object: 'sys_customer_score', dimensions: [], measures: [] }],
+    };
+    expect(one(validateObjectReferences(stack), OBJECT_REFERENCE_UNREGISTERED_PLATFORM).userTextParams)
+      .toEqual({ dataset: '客户指标', object: 'sys_customer_score' });
+  });
+
+  // The react page surface runs the same search core on `<ListView
+  // searchableFields>`, so its sentence names the object the same way as the
+  // metadata rule's; `where` and `message` keep the API name.
+  // `ReactPropFinding` does not declare the `userTextParams` the shared core
+  // sets on the finding it returns, so the pins read it through this view.
+  type WithParams = { rule: string; message: string; userTextParams?: Record<string, string> };
+  const reactFindings = (stack: AnyRec) => validateReactPageProps(stack) as readonly WithParams[];
+  const reactListPage = (object: AnyRec): AnyRec => ({
+    objects: [object],
+    pages: [{
+      name: 'p',
+      kind: 'react',
+      source: `function Page(){ return <ListView data={{ provider: 'object', object: '${EXT.name}' }} searchableFields={['name', 'created_at']} />; }`,
+    }],
+  });
+
+  it('a react page <ListView> search sentence names the object by its label', () => {
+    const search = one(reactFindings(reactListPage(LABELLED_EXT)), SEARCHABLE_FIELD_UNPROVISIONED);
+    expect(search.userTextParams).toEqual({ object: '外部客户', field: 'created_at', role: 'narrowing' });
+    expect(findingUserMessage(search, ['zh-CN'])).toContain('外部客户');
+    expect(search.message).toContain(`'${EXT.name}'`);
+  });
+
+  it('a react page <ListView> search sentence on an object with no usable label keeps its API name', () => {
+    for (const label of [undefined, '  ', { 'zh-CN': '外部客户' }]) {
+      const search = one(reactFindings(reactListPage({ ...EXT, label })), SEARCHABLE_FIELD_UNPROVISIONED);
+      expect(search.userTextParams, String(label)).toEqual({ object: EXT.name, field: 'created_at', role: 'narrowing' });
+    }
   });
 });

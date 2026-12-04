@@ -135,6 +135,9 @@ async function boot() {
     engine.registry.registerObject(SysMetadata as any, TEST_PACKAGE_ID);
     engine.registry.registerObject(SysMetadataHistoryObject as any, TEST_PACKAGE_ID);
     engine.registry.registerObject(SysMetadataAuditObject as any, TEST_PACKAGE_ID);
+    // [#38174] The fixtures are saved into an installed, writable package: a
+    // package-less create is refused (ADR-0070 D1).
+    engine.registry.installPackage({ id: TEST_PACKAGE_ID, name: TEST_PACKAGE_ID, version: '1.0.0' } as any, 'code');
     await engine.syncSchemas();
 
     const protocol = new ObjectStackProtocolImplementation(engine as any);
@@ -164,7 +167,7 @@ async function boot() {
         ['system', PAYROLL, {}],
         ['system', { ...PAYROLL, label: 'Payroll (draft)' }, { mode: 'draft' }],
     ] as const) {
-        const res = await call(who, 'PUT', '', item.name, query, item);
+        const res = await call(who, 'PUT', '', item.name, { ...query, package: TEST_PACKAGE_ID }, item);
         if (res.statusCode !== 200) throw new Error(`seeding ${item.name} failed: ${JSON.stringify(res.body)}`);
     }
     return { engine, call };

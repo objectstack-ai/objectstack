@@ -124,6 +124,7 @@ function makeMemoryDriver(stores: Stores) {
 const ALICE = 'usr_alice';
 const BOB = 'usr_bob';
 const NAME = 'case_grid';
+const PKG = 'test_pkg';
 
 // [#21470] `name` is the row's: a body `name` that is not its row's is refused by the write doors.
 // [#24668] Bound to `sys_metadata`, an object this harness registers: the overlay save door refuses a list view bound to an object that exists nowhere (it read `case`).
@@ -144,6 +145,9 @@ describe('#23033 — the sys_metadata row records who created it and who last ch
         await kernel.use(new ObjectQLPlugin({ ql: engine }));
         await kernel.bootstrap();
         protocol = kernel.getService('protocol');
+        // [#38174] A package-less create is refused (ADR-0070 D1): the view is
+        // saved into this writable, installed package.
+        engine.registry.installPackage({ id: PKG, name: PKG, version: '1.0.0' } as any, 'authored');
     });
     afterEach(async () => {
         if (kernel.getState() === 'running') await kernel.shutdown();
@@ -166,7 +170,7 @@ describe('#23033 — the sys_metadata row records who created it and who last ch
             .map((h) => h.recorded_by ?? null);
 
     it('a first write with actor A stores created_by A and updated_by A', async () => {
-        await protocol.saveMetaItem({ type: 'view', name: NAME, item: viewBody('A'), actor: ALICE });
+        await protocol.saveMetaItem({ type: 'view', name: NAME, packageId: PKG, item: viewBody('A'), actor: ALICE });
 
         const row = parentRow();
         expect(row.created_by).toBe(ALICE);
@@ -175,8 +179,8 @@ describe('#23033 — the sys_metadata row records who created it and who last ch
     });
 
     it('a second write with actor B keeps created_by A and moves updated_by to B', async () => {
-        await protocol.saveMetaItem({ type: 'view', name: NAME, item: viewBody('A'), actor: ALICE });
-        await protocol.saveMetaItem({ type: 'view', name: NAME, item: viewBody('B'), actor: BOB });
+        await protocol.saveMetaItem({ type: 'view', name: NAME, packageId: PKG, item: viewBody('A'), actor: ALICE });
+        await protocol.saveMetaItem({ type: 'view', name: NAME, packageId: PKG, item: viewBody('B'), actor: BOB });
 
         const row = parentRow();
         expect(row.created_by, 'created_by never changes after the insert').toBe(ALICE);
@@ -186,7 +190,7 @@ describe('#23033 — the sys_metadata row records who created it and who last ch
     });
 
     it('CONTROL: a write with no actor stores both columns null — no placeholder user', async () => {
-        await protocol.saveMetaItem({ type: 'view', name: NAME, item: viewBody('A') });
+        await protocol.saveMetaItem({ type: 'view', name: NAME, packageId: PKG, item: viewBody('A') });
 
         const row = parentRow();
         expect(row.created_by ?? null).toBeNull();
@@ -195,8 +199,8 @@ describe('#23033 — the sys_metadata row records who created it and who last ch
     });
 
     it('the door reads the row back: listDrafts answers updatedBy from the draft row', async () => {
-        await protocol.saveMetaItem({ type: 'view', name: NAME, item: viewBody('A'), actor: ALICE, mode: 'draft' });
-        await protocol.saveMetaItem({ type: 'view', name: NAME, item: viewBody('B'), actor: BOB, mode: 'draft' });
+        await protocol.saveMetaItem({ type: 'view', name: NAME, packageId: PKG, item: viewBody('A'), actor: ALICE, mode: 'draft' });
+        await protocol.saveMetaItem({ type: 'view', name: NAME, packageId: PKG, item: viewBody('B'), actor: BOB, mode: 'draft' });
 
         const row = parentRow('draft');
         expect(row.created_by).toBe(ALICE);

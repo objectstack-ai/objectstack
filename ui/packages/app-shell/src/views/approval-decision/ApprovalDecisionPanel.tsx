@@ -84,9 +84,13 @@
  * groups stay two chips) over `approverDisplay`. A reference the server left
  * unnamed (`position:<name>`, `team:<id>`, …) is looked up once per slate by
  * `useApproverDirectory`, whose module cache the decision buttons on the same
- * request share; a slate the server named whole asks nothing. An id nothing
- * can name keeps the identity formatter's face, the one the inbox's sheet
- * draws for it, and every raw slot stays in the chip's `title`.
+ * request share; a slate the server named whole asks nothing. A person slot
+ * (a bare `sys_user` id) is drawn as that panel draws it, through the `lookup`
+ * cell renderer on a `sys_user` reference (objectstack#39559): the name links
+ * to the user with its hover card, an id the server left unnamed is named by
+ * the renderer's own lookup, and only an id nothing names shows raw, inside
+ * the `unresolved-reference` mark. Every other slot nothing can name keeps the
+ * identity formatter's face, and every raw slot stays in the chip's `title`.
  *
  * Why not inside `DecisionProgressIndicator`: the indicator draws a tally, and
  * a `first_response` node carries none, so the indicator is not drawn there at
@@ -183,6 +187,8 @@ import {
   useRecordContext,
 } from '@object-ui/react';
 import { cn, Badge } from '@object-ui/components';
+import { getCellRenderer } from '@object-ui/fields';
+import type { FieldMetadata } from '@object-ui/types';
 import { usePermissions } from '@object-ui/permissions';
 import { History, Stamp, Workflow } from 'lucide-react';
 import { ApprovalActionTimeline } from '../approval-progress/ApprovalActionTimeline.js';
@@ -218,6 +224,32 @@ export interface ApprovalDecisionPanelProps {
    */
   request: ApprovalRequestLite & { viewer?: unknown } & Pick<ApprovalRequestRow, 'payload' | 'payload_display'>;
   className?: string;
+}
+
+/**
+ * The `user`-reference field a pending person is drawn as: a lookup to
+ * `sys_user`, the shape of the record page's owner field, as the business
+ * record's approvals panel draws the same chip.
+ */
+const PERSON_REFERENCE_FIELD = {
+  name: 'pending_approver',
+  type: 'lookup',
+  reference: 'sys_user',
+} as unknown as FieldMetadata;
+
+/**
+ * One pending person ({@link ApproverChip}'s `person`), drawn by the cell
+ * renderer the record page draws its owner field with, so the approver reads,
+ * links and hovers like every other user reference (objectstack#39559). With
+ * the server's name the renderer gets the expanded `{ id, name }` and reads
+ * nothing; without one it gets the bare id, and its own lookup names it, says
+ * the read was refused, or marks the id as unresolved.
+ */
+function PendingPersonReference({ person }: { person: { id: string; name?: string } }) {
+  const Cell = getCellRenderer('lookup');
+  const value = person.name ? { id: person.id, name: person.name } : person.id;
+  // eslint-disable-next-line react-hooks/static-components -- getCellRenderer returns the registry's module-level renderer for the type, not a component created during render
+  return <Cell value={value} field={PERSON_REFERENCE_FIELD} />;
 }
 
 /**
@@ -259,7 +291,7 @@ function PendingApprovers({ request }: { request: ApprovalRequestLite }) {
             data-testid="approver-chip"
             data-unstaffed={chip.unstaffed ? 'true' : undefined}
           >
-            {chip.label}
+            {chip.person ? <PendingPersonReference person={chip.person} /> : chip.label}
             {chip.detail && <span className="ml-1 text-muted-foreground">· {chip.detail}</span>}
             {chip.group && <span className="ml-1 text-muted-foreground">· {chip.group}</span>}
             {chip.count > 1 && (

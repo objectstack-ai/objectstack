@@ -2720,6 +2720,153 @@ describe('ListView.exportCsvGate-35619', () => {
   });
 });
 
+// ── ListView.exportDefaultOn-39475 ──────────────────────────────────────────────
+
+/**
+ * objectstack#39475 — a list view that declares no `exportOptions` offers
+ * export. The undeclared block is the default block: the default formats
+ * (`csv` and `json`; `xlsx` only when a view names it), every other member at
+ * its own default. Who may export is unchanged: the caller's export grant,
+ * which the server folds into the object's effective `export` operation
+ * (`/me/permissions` `apiOperations`), so a caller whose permission sets
+ * withhold `allowExport` still sees no export on such a list. The off switches
+ * are the view's `exportOptions: { formats: [] }` and the object's
+ * `userActions.exportCsv: false`.
+ */
+describe('ListView.exportDefaultOn-39475', () => {
+  restoreAfterBlock();
+
+  const OBJECT = 'account';
+
+  function makeDataSource(userActions?: Record<string, unknown>) {
+    return {
+      find: vi.fn().mockResolvedValue({ data: [{ id: '1', name: 'Acme' }], total: 1 }),
+      findOne: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      delete: vi.fn(),
+      // The server stream is wired, so `xlsx` would be deliverable: the
+      // default list leaving it out is the default formats, not the path.
+      exportDownload: vi.fn().mockResolvedValue(new Blob(['x'], { type: 'text/csv' })),
+      getObjectSchema: vi.fn().mockResolvedValue({
+        name: OBJECT,
+        fields: { name: { type: 'text', label: 'Name' } },
+        ...(userActions ? { userActions } : {}),
+      }),
+    } as any;
+  }
+
+  /**
+   * The `/me/permissions` envelope for a reader of the object. `apiOperations`
+   * is the server's effective set: for a caller whose sets withhold
+   * `allowExport` the server annotates the entry without `export`; for one
+   * holding the grant on an unrestricted object it leaves the entry
+   * unannotated.
+   */
+  const session = (apiOperations?: string[]): MePermissionsAuthenticatedResponse => ({
+    authenticated: true,
+    userId: 'u1',
+    tenantId: null,
+    hasAnyQueue: false,
+    objectsUsingQueues: [],
+    positions: ['member'],
+    permissionSets: ['member'],
+    objects: { [OBJECT]: { allowRead: true, ...(apiOperations ? { apiOperations } : {}) } as never },
+    fields: {},
+  });
+
+  async function renderList(opts: {
+    compactToolbar: boolean;
+    exportOptions?: ListViewSchema['exportOptions'];
+    userActions?: Record<string, unknown>;
+    apiOperations?: string[] | 'no-provider';
+  }) {
+    const ds = makeDataSource(opts.userActions);
+    let tree = (
+      <SchemaRendererProvider dataSource={ds}>
+        <ListView
+          schema={{
+            type: 'list-view',
+            objectName: OBJECT,
+            viewType: 'grid',
+            fields: ['name'],
+            compactToolbar: opts.compactToolbar,
+            ...(opts.exportOptions !== undefined ? { exportOptions: opts.exportOptions } : {}),
+          } as ListViewSchema}
+          dataSource={ds}
+        />
+      </SchemaRendererProvider>
+    );
+    if (opts.apiOperations !== undefined && opts.apiOperations !== 'no-provider') {
+      tree = <MePermissionsProvider initialPermissions={session(opts.apiOperations)}>{tree}</MePermissionsProvider>;
+    }
+    render(tree);
+    await waitFor(() => expect(ds.getObjectSchema).toHaveBeenCalledWith(OBJECT));
+    // The row read waits for the definition, so once it runs the verdict is the settled one.
+    await waitFor(() => expect(ds.find).toHaveBeenCalled());
+  }
+
+  const wideExport = () => screen.queryByRole('button', { name: /^export$/i });
+
+  function displayExportEntries() {
+    fireEvent.click(screen.getByTestId('toolbar-display-trigger'));
+    const panel = screen.getByTestId('view-settings-content');
+    return within(panel).queryAllByTestId(/^display-export-(csv|xlsx|json)$/).map((el) => el.getAttribute('data-testid'));
+  }
+
+  it('THE CHANGE — wide toolbar: no exportOptions declared, the Export button is drawn', async () => {
+    await renderList({ compactToolbar: false });
+    expect(wideExport()).toBeInTheDocument();
+  });
+
+  it('THE CHANGE — Display panel: no exportOptions declared, the default formats are offered, csv and json', async () => {
+    await renderList({ compactToolbar: true });
+    expect(displayExportEntries()).toEqual(['display-export-csv', 'display-export-json']);
+  });
+
+  it('a caller the server serves no `export` operation (no `allowExport` grant) sees no export on an undeclared list', async () => {
+    await renderList({ compactToolbar: false, apiOperations: ['get', 'list', 'aggregate', 'search'] });
+    expect(wideExport()).toBeNull();
+  });
+
+  it('the same caller sees no export entry in the Display panel either', async () => {
+    await renderList({ compactToolbar: true, apiOperations: ['get', 'list', 'aggregate', 'search'] });
+    expect(displayExportEntries()).toEqual([]);
+  });
+
+  it('CONTROL — a caller the server serves `export` sees the Export button on an undeclared list', async () => {
+    await renderList({ compactToolbar: false, apiOperations: ['get', 'list', 'aggregate', 'search', 'export'] });
+    expect(wideExport()).toBeInTheDocument();
+  });
+
+  it('`exportOptions: { formats: [] }` turns the export off', async () => {
+    await renderList({ compactToolbar: false, exportOptions: { formats: [] } });
+    expect(wideExport()).toBeNull();
+  });
+
+  it('the object\'s `userActions.exportCsv: false` turns it off on an undeclared list', async () => {
+    await renderList({ compactToolbar: false, userActions: { exportCsv: false } });
+    expect(wideExport()).toBeNull();
+  });
+
+  it('CONTROL — a declared block keeps its own formats', async () => {
+    await renderList({ compactToolbar: true, exportOptions: { formats: ['xlsx'] } });
+    expect(displayExportEntries()).toEqual(['display-export-xlsx']);
+  });
+
+  // The grid half (`plugin-grid`, ObjectGrid.exportDefaultOn-39475): a grid
+  // over an object offers Export unasked, so the list page's grid child is
+  // handed `exportOptions: { formats: [] }` — the list's own toolbar, Display
+  // panel and page bar stay the one export door. With the compact toolbar the
+  // list draws no Export button of its own, so a drawn one is the grid's.
+  it('the grid child draws no Export of its own: the list keeps the one export door', async () => {
+    await renderList({ compactToolbar: true });
+    await waitFor(() => expect(screen.getByText('Acme')).toBeInTheDocument());
+    expect(wideExport()).toBeNull();
+    expect(displayExportEntries()).toEqual(['display-export-csv', 'display-export-json']);
+  });
+});
+
 // ── ListView.toolbarTrailingExportDoor-36113 ────────────────────────────────────
 
 /**
@@ -3996,7 +4143,11 @@ describe('ListView.groupPickerUnstored-32631', () => {
 describe('ListView.refreshOnlyDisplay-36002', () => {
   restoreAfterBlock();
 
-  /** Every Display control off; `refresh` is left at its default, on. */
+  /**
+   * Every Display control off; `refresh` is left at its default, on. The
+   * export entries the Display panel's footer carries are off too
+   * (`formats: []`): an undeclared block offers export (objectstack#39475).
+   */
   const REFRESH_ONLY: ListViewSchema = {
     type: 'list-view',
     objectName: 'opportunity',
@@ -4004,6 +4155,7 @@ describe('ListView.refreshOnlyDisplay-36002', () => {
     fields: ['name', 'stage'],
     kanban: { groupByField: 'stage' },
     userActions: { group: false, rowHeight: false, hideFields: false },
+    exportOptions: { formats: [] },
   } as ListViewSchema;
 
   let previousKanban: ReturnType<typeof ComponentRegistry.get>;

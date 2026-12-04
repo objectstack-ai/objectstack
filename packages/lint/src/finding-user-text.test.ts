@@ -169,7 +169,7 @@ const reopenStack = (hidingRow: Record<string, unknown>, otherDeal: Record<strin
   ],
 });
 const reopenParams = () => ({
-  permissionSet: 'consultant', otherSet: 'deal_lead', field: 'deal.margin', object: 'deal',
+  permissionSet: 'consultant', otherSet: 'deal_lead', field: 'Deal.Margin', object: 'Deal',
 });
 
 const omdStack = (detail: Record<string, unknown>, using: string) => ({
@@ -209,7 +209,7 @@ const CASES: ReadonlyArray<{ label: string; rule: string; stack: Record<string, 
       ],
       permissions: [{ name: 'field_tech', objects: { work_order: { allowRead: true, readScope: 'org' } } }],
     },
-    params: { object: 'work_order_item', master: 'work_order' },
+    params: { object: 'Work Order Item', master: 'Work Order' },
   },
   {
     label: 'book gated on an undeclared set',
@@ -237,7 +237,7 @@ const CASES: ReadonlyArray<{ label: string; rule: string; stack: Record<string, 
         fields: { 'line_item.invoice': { readable: false, editable: true } },
       })],
     },
-    params: { permissionSet: 'clerk', field: 'line_item.invoice' },
+    params: { permissionSet: 'clerk', field: 'X.Invoice' },
   },
   {
     label: 'update policy with no check',
@@ -255,7 +255,7 @@ const CASES: ReadonlyArray<{ label: string; rule: string; stack: Record<string, 
     label: 'owner_id policy on a detail that has not opted in',
     rule: SECURITY_CBP_OWNER_POLICY_WITHOUT_OPT_IN,
     stack: omdStack(omdDetail(), 'owner_id == current_user.id'),
-    params: { permissionSet: 'omd_requester', policy: 'omd_obligation_updates', object: 'omd_obligation', remedy: 'allow-owner-edit' },
+    params: { permissionSet: 'Requester', policy: 'omd_obligation_updates', object: 'Obligation', remedy: 'allow-owner-edit' },
   },
   {
     label: 'policy keyed on another user field',
@@ -264,13 +264,13 @@ const CASES: ReadonlyArray<{ label: string; rule: string; stack: Record<string, 
       omdDetail({ fields: { ...OMD_DETAIL_FIELDS, owner: { name: 'owner', type: 'user', reference: 'sys_user', label: 'Owner' } } }),
       'owner == current_user.id',
     ),
-    params: { permissionSet: 'omd_requester', policy: 'omd_obligation_updates', object: 'omd_obligation', remedy: 'key-owner-id' },
+    params: { permissionSet: 'Requester', policy: 'omd_obligation_updates', object: 'Obligation', remedy: 'key-owner-id' },
   },
   {
     label: 'owner_id policy on a detail with no owner column',
     rule: SECURITY_CBP_OWNER_POLICY_WITHOUT_OPT_IN,
     stack: omdStack(omdDetail({ ownership: 'org' }), 'owner_id == current_user.id'),
-    params: { permissionSet: 'omd_requester', policy: 'omd_obligation_updates', object: 'omd_obligation', remedy: 'add-owner-id' },
+    params: { permissionSet: 'Requester', policy: 'omd_obligation_updates', object: 'Obligation', remedy: 'add-owner-id' },
   },
   {
     label: 'a hidden field another set\'s View All Fields re-opens',
@@ -367,10 +367,10 @@ describe('security-posture user text · rendered from the rule\'s real findings'
   it('the owner-policy sentence prescribes the opt-in only where it admits, as the rule\'s hint does', () => {
     const [optIn, keyOwner, addOwner] = CASES.filter((c) => c.rule === SECURITY_CBP_OWNER_POLICY_WITHOUT_OPT_IN)
       .map((c) => findingUserMessage(findingOf(c), ['en'])!);
-    expect(optIn).toContain('Allow record owners to edit "omd_obligation" in its sharing settings');
+    expect(optIn).toContain('Allow record owners to edit "Obligation" in its sharing settings');
     for (const text of [keyOwner!, addOwner!]) expect(text).not.toContain('sharing settings');
     expect(keyOwner).toContain('Key the policy on the record owner (owner_id)');
-    expect(addOwner).toContain('Give "omd_obligation" a record owner (owner_id)');
+    expect(addOwner).toContain('Give "Obligation" a record owner (owner_id)');
   });
 
   it('[v19 #36055] names only View All Fields as the re-opening bit, by its console label, in every locale', () => {
@@ -381,6 +381,70 @@ describe('security-posture user text · rendered from the rule\'s real findings'
     expect(text).not.toContain('View All Records');
     expect(text).not.toContain('Modify All Records');
     expect(text).not.toMatch(/viewAll|modifyAll/);
+  });
+});
+
+// The admin reads each thing by the label they typed in Studio; the API name
+// (generated pinyin, for a Chinese label) is the fallback, and it stays in the
+// developer channel: `where`, `message`, `hint` (ruling of record on analysis
+// 7397883558, option B).
+describe('security-posture user text · names by stored label, falling back to the API name', () => {
+  const labelled = {
+    objects: [
+      { name: 'shebei_bao_xiu_bao_xiu_dan', label: '报修单', sharingModel: 'private', fields: TEXT },
+    ],
+    permissions: [{
+      name: 'fuwu_gongcheng_shi', label: '服务工程师',
+      objects: { shebei_bao_xiu_bao_xiu_dan: { allowRead: true } },
+      rowLevelSecurity: [{
+        name: 'own_tickets', label: '自己的报修单', object: 'shebei_bao_xiu_bao_xiu_dan', operation: 'update',
+        using: 'owner_id == current_user.id',
+      }],
+    }],
+    books: [{ name: 'service_guide', label: '服务手册', audience: { permissionSet: 'fuwu_admin' }, groups: [] }],
+  };
+  const one = (stack: Record<string, unknown>, rule: string): SecurityFinding => {
+    const found = validateSecurityPosture(stack).filter((f) => f.rule === rule);
+    expect(found, rule).toHaveLength(1);
+    return found[0]!;
+  };
+
+  it('the save warning of the card names the permission set and the object by their labels; message keeps the API names', () => {
+    const finding = one(labelled, SECURITY_PRIVATE_NO_READSCOPE);
+    expect(finding.userTextParams).toEqual({ permissionSet: '服务工程师', object: '报修单' });
+    const zh = findingUserMessage(finding, ['zh-CN'])!;
+    expect(zh).toContain('权限集“服务工程师”');
+    expect(zh).toContain('“报修单”');
+    expect(zh).not.toMatch(/fuwu_gongcheng_shi|shebei_bao_xiu_bao_xiu_dan/);
+    expect(finding.where).toBe('permission set "fuwu_gongcheng_shi"');
+    expect(finding.message).toContain('"shebei_bao_xiu_bao_xiu_dan"');
+  });
+
+  it('a policy and a book are named by their labels; a set the stack does not declare keeps its API name', () => {
+    expect(one(labelled, SECURITY_UPDATE_POLICY_NO_CHECK).userTextParams).toEqual({
+      permissionSet: '服务工程师', policy: '自己的报修单',
+    });
+    expect(one(labelled, SECURITY_BOOK_AUDIENCE_UNKNOWN_SET).userTextParams).toEqual({
+      book: '服务手册', permissionSet: 'fuwu_admin',
+    });
+  });
+
+  it('no label, a blank label or a label that is not a plain string shows the API name', () => {
+    for (const label of [undefined, '', '   ', { key: 'tickets.label' }]) {
+      const stack = {
+        objects: [{ name: 'shebei_bao_xiu_bao_xiu_dan', label, sharingModel: 'private' }],
+        permissions: [{ name: 'fuwu_gongcheng_shi', label, objects: { shebei_bao_xiu_bao_xiu_dan: { allowRead: true } } }],
+      };
+      expect(one(stack, SECURITY_PRIVATE_NO_READSCOPE).userTextParams, String(label)).toEqual({
+        permissionSet: 'fuwu_gongcheng_shi', object: 'shebei_bao_xiu_bao_xiu_dan',
+      });
+    }
+  });
+
+  it('a qualified field reads OBJECT.FIELD by labels, each half falling back on its own', () => {
+    const labelled = reopenStack({ readable: false }, { allowRead: true, viewAllFields: true });
+    const stack = { ...labelled, objects: [{ ...labelled.objects[0]!, fields: { margin: { type: 'number' } } }] };
+    expect(one(stack, SECURITY_CROSS_SET_FIELD_REOPEN).userTextParams).toMatchObject({ field: 'Deal.margin', object: 'Deal' });
   });
 });
 
@@ -733,9 +797,10 @@ const FLOW_TRIGGER_CASES: readonly AdvisoryCase[] = [
         config: { objectName: 'app_candidate', filter: { id: { $in: { dialect: 'cel', source: 'candidateIds' } } } },
       }],
     ),
+    // CANDIDATE is labelled, so both objects show its label.
     params: {
-      flow: 'review_candidates', input: 'candidateIds', object: 'app_candidate', node: 'Load candidates',
-      listObject: 'app_candidate',
+      flow: 'review_candidates', input: 'candidateIds', object: 'Candidate', node: 'Load candidates',
+      listObject: 'Candidate',
     },
   },
   {
@@ -762,6 +827,60 @@ pinCatalog('flow trigger readiness', FLOW_TRIGGER_READINESS_USER_TEXT, [
   FLOW_DRAFT_STATUS_AMBIGUOUS,
 ]);
 pinCases('flow trigger readiness', (stack) => validateFlowTriggerReadiness(stack), FLOW_TRIGGER_CASES);
+
+// The flow and the objects these sentences name are the ones the admin's
+// screen shows: each one's stored label, falling back to the API name where
+// there is none or it is not a plain string; an object the app does not define
+// keeps the name the sentence asks the reader to check (ruling of record on
+// analysis 7397883558, option B). `where` and `message` keep the API names.
+describe('flow trigger readiness user text · names by stored label, falling back to the API name', () => {
+  const only = (stack: Record<string, unknown>, rule: string) => {
+    const hits = validateFlowTriggerReadiness(stack).filter((f) => f.rule === rule);
+    expect(hits, rule).toHaveLength(1);
+    return hits[0]!;
+  };
+  const labelled = (c: AdvisoryCase, label: unknown) => {
+    const stack = c.stack as { flows: Record<string, unknown>[] };
+    return { ...stack, flows: [{ ...stack.flows[0], label }] };
+  };
+
+  it('every sentence names the flow by its label', () => {
+    for (const c of FLOW_TRIGGER_CASES) {
+      const finding = only(labelled(c, '候选人复核'), c.rule);
+      expect(finding.userTextParams?.flow, c.label).toBe('候选人复核');
+      expect(findingUserMessage(finding, ['zh-CN']), c.label).toContain('候选人复核');
+      expect(finding.where, c.label).toContain(`flow "${(c.stack as { flows: { name: string }[] }).flows[0]!.name}"`);
+    }
+  });
+
+  it('a blank or locale-map label falls back to the flow\'s API name', () => {
+    for (const label of ['  ', { 'zh-CN': '候选人复核' }]) {
+      const c = FLOW_TRIGGER_CASES.find((x) => x.rule === FLOW_DRAFT_STATUS_AMBIGUOUS)!;
+      expect(only(labelled(c, label), c.rule).userTextParams?.flow, String(label)).toBe('welcome_candidate');
+    }
+  });
+
+  it('one record id read as a list names both objects by their labels, an unlabelled one by its API name', () => {
+    const stack = inputFlowStack(
+      [{ name: 'candidateIds', type: 'text', isInput: true, objectName: 'app_candidate' }],
+      [{
+        id: 'load',
+        type: 'get_record',
+        label: 'Load candidates',
+        config: { objectName: 'app_position', filter: { id: { $in: { dialect: 'cel', source: 'candidateIds' } } } },
+      }],
+      [{ ...CANDIDATE, label: '候选人' }, { name: 'app_position', fields: { name: { type: 'text' } } }],
+    );
+    const finding = only(stack, FLOW_INPUT_RECORD_READ_AS_LIST);
+    expect(finding.userTextParams).toMatchObject({ object: '候选人', listObject: 'app_position' });
+    expect(finding.message).toContain("'app_candidate'");
+  });
+
+  it('an object the app does not define keeps the API name the sentence asks the reader to check', () => {
+    const c = FLOW_TRIGGER_CASES[0]!;
+    expect(only(labelled(c, '录用通知'), c.rule).userTextParams).toEqual({ flow: '录用通知', object: 'candidate', trigger: 'record' });
+  });
+});
 
 describe('flow trigger readiness user text · a refusal under a package closure renders no advisory sentence', () => {
   it('the closure\'s unknown-object refusal carries no params', () => {
@@ -947,6 +1066,40 @@ const FLOW_CREDENTIAL_CASES: readonly AdvisoryCase[] = [
 
 pinCatalog('flow node writes', FLOW_NODE_WRITES_USER_TEXT, [FLOW_NODE_WRITE_UNPROVISIONED_ANCHOR]);
 pinCases('flow node writes', validateFlowNodeWrites, FLOW_NODE_WRITE_CASES);
+
+// As the trigger-readiness sentences: the flow and the external object by
+// their stored labels, falling back to the API name; the injected column has
+// no label and keeps its name (ruling of record on analysis 7397883558,
+// option B). `where` and `message` keep the API names.
+describe('flow node writes user text · names by stored label, falling back to the API name', () => {
+  const anchorStack = (flowLabel: unknown, objectLabel: unknown) => {
+    const stack = FLOW_NODE_WRITE_CASES[0]!.stack as { objects: Record<string, unknown>[]; flows: Record<string, unknown>[] };
+    return {
+      objects: [{ ...stack.objects[0], label: objectLabel }],
+      flows: [{ ...stack.flows[0], label: flowLabel }],
+    };
+  };
+  const only = (stack: Record<string, unknown>) => {
+    const hits = validateFlowNodeWrites(stack).filter((f) => f.rule === FLOW_NODE_WRITE_UNPROVISIONED_ANCHOR);
+    expect(hits).toHaveLength(1);
+    return hits[0]!;
+  };
+
+  it('names the flow and the object by their labels; the injected column keeps its name', () => {
+    const finding = only(anchorStack('盖章负责人', '仓库订单'));
+    expect(finding.userTextParams).toEqual({ flow: '盖章负责人', node: 'Stamp', field: 'owner_id', object: '仓库订单' });
+    expect(findingUserMessage(finding, ['zh-CN'])).toContain('仓库订单');
+    expect(finding.where).toContain('flow "stamp_owner"');
+    expect(finding.message).toContain("'wh_order'");
+  });
+
+  it('a blank or locale-map label falls back to the API name', () => {
+    for (const label of ['  ', { 'zh-CN': '仓库订单' }]) {
+      expect(only(anchorStack(label, label)).userTextParams, String(label))
+        .toEqual({ flow: 'stamp_owner', node: 'Stamp', field: 'owner_id', object: 'wh_order' });
+    }
+  });
+});
 pinCatalog('readonly flow writes', READONLY_FLOW_WRITES_USER_TEXT, [FLOW_UPDATE_READONLY_WHEN_FIELD]);
 pinCases('readonly flow writes', validateReadonlyFlowWrites, READONLY_FLOW_WRITE_CASES);
 pinCatalog('flow credential literals', FLOW_CREDENTIAL_LITERALS_USER_TEXT, [FLOW_CREDENTIAL_LITERAL]);

@@ -45,10 +45,11 @@ export function addNavigationItem(
  * With no author label it carries NO `label` key (objectui#9868): an absent
  * label is `@objectstack/spec` 17.5.0's "resolve at render time", so nothing is
  * frozen into the app's metadata the way `label || pageName` used to freeze the
- * machine name. (The ruling names label inheritance for views, objects and
- * dashboards; a label-less page entry renders its `pageName` —
- * `resolveNavItemLabel` in `@object-ui/layout`.) An author label is still
- * written, and renders verbatim. ⛔ Never `''` — that is a present label.
+ * machine name: a label-less page entry shows the page's CURRENT label at
+ * render time, its `pageName` only when the page carries none
+ * (objectstack#39426 — `resolveNavItemLabel` in `@object-ui/layout`). An
+ * author label is still written, and renders verbatim. ⛔ Never `''` — that
+ * is a present label.
  */
 export function newPageNavigationItem(pageName: string, label?: string): NavigationItem {
   return {

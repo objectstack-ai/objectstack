@@ -390,8 +390,9 @@ import {
 } from './marketplace-install-rename-planner.js';
 import type {
     AudienceBindingSuggestion, AuthSessionApi, ConnectorCredentialRef, IAuthService, IAutomationService, IHttpServer,
-    IMetadataService, IObjectQLEngine, ISecurityService,
+    IFieldFileService, IMetadataService, IObjectQLEngine, ISecurityService,
 } from '@objectstack/spec/contracts';
+import { FIELD_FILE_SERVICE } from '@objectstack/spec/contracts';
 import { EVERYONE_POSITION } from '@objectstack/spec/identity';
 import type {
     DeletePackageRequest,
@@ -7919,7 +7920,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         ctx: PluginContext,
         manifest: any,
         opts: { seedNow: boolean; c?: any; door?: Exclude<SampleDataDoor, 'purge'>; userId?: string },
-    ): Promise<{ translationsLoaded: number; seeded: { mode: 'inline' | 'replayer' | 'skipped' | 'refused'; inserted?: number; updated?: number; skipped?: number; errors?: number; reason?: string; errorSample?: string } }> => {
+    ): Promise<{ translationsLoaded: number; seeded: { mode: 'inline' | 'replayer' | 'skipped' | 'refused'; inserted?: number; updated?: number; skipped?: number; errors?: number; reason?: string; errorSample?: string; errorList?: any[]; droppedRefs?: number } }> => {
         const appId = String(manifest?.id ?? 'unknown');
         let translationsLoaded = 0;
         let seedSummary: any = { mode: 'skipped', reason: 'no-datasets' };
@@ -8075,6 +8076,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                             door: opts.door ?? 'install',
                             none: 'the request names no person',
                         });
+                        // The whole run, failures included: the console's install
+                        // result lists `errorList` (each record or link that did
+                        // not load) beside the `errors` and `droppedRefs` counts.
                         seedSummary = { mode: 'inline', ...s };
                         ctx.logger?.info?.(`[MarketplaceInstallLocal] inline seed for ${appId}${organizationId ? ` (org=${organizationId})` : ''}: inserted=${s.inserted} updated=${s.updated} skipped=${s.skipped} errors=${s.errors}`);
                     }
@@ -8212,7 +8216,20 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             appDefaultLocale: appDefaultSeedLocale(localeFrom.app),
         });
         ctx.logger?.info?.(`[MarketplaceInstallLocal] seed locale${organizationId ? ` for org ${organizationId}` : ''}: ${describeSeedLocale(seedLocale)}`);
-        const seedLoader = new (SeedLoaderService as any)(ql, metadata, ctx.logger, { landedKeys });
+        // A seed file (`seedFile(path)` in a file field) is stored through the
+        // kernel's `field-files` service, resolved when a dataset loads, as the
+        // runtime's boot seed resolves it (`AppPlugin`). Built without it, the
+        // loader refuses every row naming a seed file, and every reference to
+        // that row stays empty, on a server that composes the storage service.
+        // A kernel without one answers none, and the loader refuses the row by name.
+        const getFieldFiles = (): IFieldFileService | undefined => {
+            try {
+                return ctx.getService<IFieldFileService>(FIELD_FILE_SERVICE);
+            } catch {
+                return undefined;
+            }
+        };
+        const seedLoader = new (SeedLoaderService as any)(ql, metadata, ctx.logger, { landedKeys, getFieldFiles });
         // [#34613] `loadStored`: a stored dataset declaring a retired `mode`
         // is refused alone, as an error of the result; the rest load.
         const result = await seedLoader.loadStored({

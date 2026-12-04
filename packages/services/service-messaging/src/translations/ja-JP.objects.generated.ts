@@ -278,11 +278,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       subject: {
         label: "Subject / Title",
-        help: "メールの件名です。SMS は本文が空の場合にのみこれを送信します。{{ payload.x }} を使用できます。"
+        help: "メールの件名です。SMS は本文が空の場合にのみこれを送信します。変数: {{ title }} と {{ body }}（通知自体のタイトルと本文）、{{ topic }}、およびトピックが送るその他の値には {{ payload.<key> }}。"
       },
       body: {
         label: "Body",
-        help: "Template body. Supports {{ payload.x }}. Interpreted per `format`."
+        help: "テンプレート本文です。`format` に従って解釈されます。変数: {{ title }} と {{ body }}（通知自体のタイトルと本文）、{{ topic }}、およびトピックが送るその他の値には {{ payload.<key> }}。"
       },
       format: {
         label: "Body Format",
@@ -375,7 +375,14 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "Status",
-        help: "pending | in_flight | success | failed | dead"
+        help: "この配信の現在の状態。「送信待ち」には失敗後の再試行待ちも含まれます。「断念」はこれ以上試行しないことを意味し、理由はエラーに表示されます。",
+        options: {
+          pending: "送信待ち",
+          in_flight: "送信中",
+          success: "配信済み",
+          failed: "失敗",
+          dead: "断念"
+        }
       },
       attempts: {
         label: "Attempts",

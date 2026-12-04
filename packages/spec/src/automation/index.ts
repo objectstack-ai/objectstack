@@ -112,6 +112,7 @@ export * from './flow-screen-option-key';
 // predicate: the flow parse judges the always-pausing types, and the engine's
 // arming gate the same traversal with a `subflow` / `map` whose child suspends.
 export * from './flow-concurrent-pause';
+export * from './at-rest-tolerance';
 // [#35928] The record-change trigger's token grammar — the one reading of a
 // `triggerType` the trigger binds by and the record-update preview asks.
 export * from './record-change-trigger-events';

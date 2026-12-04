@@ -85,13 +85,14 @@ export interface ReadFilterHost {
   computeDelegatedReadFilter: SecurityPlugin['computeDelegatedReadFilter'];
   computeRlsFilter: SecurityPlugin['computeRlsFilter'];
   getObjectSecurityMeta: SecurityPlugin['getObjectSecurityMeta'];
+  pendingApproverReadAdmission: SecurityPlugin['pendingApproverReadAdmission'];
   resolvePermissionSetsForContext: SecurityPlugin['resolvePermissionSetsForContext'];
   resolveSharingReadFilter: SecurityPlugin['resolveSharingReadFilter'];
 }
 
 /** The body of `SecurityPlugin#getReadFilter`; the method's docblock there is its contract. */
 export async function getReadFilter(
-  this: Pick<ReadFilterHost, 'computeControlledByParentFilter' | 'computeDelegatedReadFilter' | 'computeRlsFilter' | 'delegatedAdminGate' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'resolvePermissionSetsForContext' | 'resolveSharingReadFilter'>,
+  this: Pick<ReadFilterHost, 'computeControlledByParentFilter' | 'computeDelegatedReadFilter' | 'computeRlsFilter' | 'delegatedAdminGate' | 'getObjectSecurityMeta' | 'logger' | 'pendingApproverReadAdmission' | 'permissionEvaluator' | 'resolvePermissionSetsForContext' | 'resolveSharingReadFilter'>,
   object: string,
   context?: any,
 ): Promise<Record<string, unknown> | undefined> {
@@ -167,12 +168,20 @@ export async function getReadFilter(
     // answers a bypassing door asks agree with the door: the delegate's units,
     // and no other. A delegated (on-behalf-of) context never reaches here, and
     // the judgment admits none.
+    //
+    // [#39485 · ruling 7402324742] The same for the second admission of that
+    // shape: where no set grants the read, the pending approver's is confined
+    // to `id IN <the ids the approvals service vouches for>`. ⛔ Without this
+    // AND, `canReadObject` admitting that read would hand every bypassing
+    // door (the attachment and comment list gates, analytics) the object's
+    // ordinary sharing answer, which on a `public_read` object is every row.
     let unitScope: Record<string, unknown> | null = null;
-    if (this.delegatedAdminGate) {
-      const { isPrivate } = await this.getObjectSecurityMeta(object);
-      if (!this.permissionEvaluator.checkObjectPermission('find', object, permissionSets, { isPrivate })) {
+    const { isPrivate } = await this.getObjectSecurityMeta(object);
+    if (!this.permissionEvaluator.checkObjectPermission('find', object, permissionSets, { isPrivate })) {
+      if (this.delegatedAdminGate) {
         unitScope = await delegatedUnitReadAdmission(this.delegatedAdminGate, object, 'find', context, permissionSets, null);
       }
+      unitScope ??= (await this.pendingApproverReadAdmission(object, 'find', context, null))?.scope ?? null;
     }
     // [#4467] RLS AND controlled-by-parent AND sharing — the same
     // AND-composition the middlewares achieve by all writing into `ast.where`.

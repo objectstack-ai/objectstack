@@ -93,6 +93,24 @@ function makeEngine(registry: SchemaRegistry) {
     return engine;
 }
 
+/**
+ * [#38174] A package-less CREATE is refused (ADR-0070 D1), and every case here
+ * is about the runtime-created, package-less item (the "overlay"): the loose
+ * row a brand-new name is saved into is laid straight into the store first, as
+ * the save door wrote it before that refusal, so the save under test runs in
+ * place. A name the store already holds, or a shipped name, is not laid.
+ */
+async function layLooseRow(engine: any, registry: SchemaRegistry, type: string, item: { name: string }, mode?: 'draft' | 'publish') {
+    const held = (await engine.find('sys_metadata', { where: { type, name: item.name } }))
+        .some((r: any) => r.type === type && r.name === item.name && 'metadata' in r);
+    if (held || registry.getItem(type, item.name) !== undefined) return;
+    await engine.insert('sys_metadata', {
+        type, name: item.name, organization_id: null, package_id: null,
+        state: mode === 'draft' ? 'draft' : 'active',
+        metadata: JSON.stringify(item), checksum: 'sha256:seeded', version: 1,
+    });
+}
+
 /** The routed object the showcase repro dispatched against. */
 const OBJECT_DEF = { name: 'showcase_task', label: 'Task', fields: {}, actions: [] };
 
@@ -125,13 +143,15 @@ describe('#4521 — read-your-writes between saveMeta and the dispatch path', ()
         requestContext = { request: {} } as any;
     });
 
-    const saveAction = (item: any, mode?: 'draft' | 'publish') =>
-        protocol.saveMetaItem({
+    const saveAction = async (item: any, mode?: 'draft' | 'publish') => {
+        await layLooseRow(engine, registry, 'action', item, mode);
+        return protocol.saveMetaItem({
             type: 'action',
             name: item.name,
             item,
             ...(mode ? { mode } : {}),
         });
+    };
 
     const resolve = (actionName: string) =>
         resolveRouteActionDeclaration(deps, requestContext, {
@@ -275,13 +295,15 @@ describe('#5079 — list / get / dispatch agree immediately after deleteMeta', (
         requestContext = { request: {} } as any;
     });
 
-    const saveAction = (item: any, mode?: 'draft' | 'publish') =>
-        protocol.saveMetaItem({
+    const saveAction = async (item: any, mode?: 'draft' | 'publish') => {
+        await layLooseRow(engine, registry, 'action', item, mode);
+        return protocol.saveMetaItem({
             type: 'action',
             name: item.name,
             item,
             ...(mode ? { mode } : {}),
         });
+    };
 
     /** The three surfaces #4432 requires to agree, read in one go. */
     const surfaces = async (actionName: string) => {
@@ -426,10 +448,12 @@ describe('#5079 — list / get / dispatch agree immediately after deleteMeta', (
         // `removeOverlayEntry` is addressed by (type, name); a `flow` named
         // `twin` must survive the delete of the `action` named `twin`.
         await saveAction({ name: 'twin', label: 'Action Twin', objectName: 'showcase_task', type: 'script', target: 'showcase.probe' });
+        const flowTwin = { name: 'twin', label: 'Flow Twin', type: 'autolaunched', nodes: [{ id: 'start', type: 'start', label: 'Start' }], edges: [] };
+        await layLooseRow(engine, registry, 'flow', flowTwin);
         await protocol.saveMetaItem({
             type: 'flow',
             name: 'twin',
-            item: { name: 'twin', label: 'Flow Twin', type: 'autolaunched', nodes: [{ id: 'start', type: 'start', label: 'Start' }], edges: [] },
+            item: flowTwin,
         });
 
         await protocol.deleteMetaItem({ type: 'action', name: 'twin' });

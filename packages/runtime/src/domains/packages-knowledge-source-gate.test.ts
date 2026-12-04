@@ -154,7 +154,7 @@ describe('/packages — a package that holds a knowledge source is written by a 
 
         it(`${door.name}: a holder of both capabilities goes on, and the capability gate reads no draft listing for it`, async () => {
             // A host that mounts a knowledge service admitting each source: the duplicate copies them as the caller,
-            // and on a host with none a duplicate that copies one is refused (ruled D, pinned below).
+            // on a host with none a duplicate copies them unserved, which is pinned below.
             const s = make({ items: [SOURCE_ITEM], drafts: [SOURCE_DRAFT] }, { admitAuthoredSource: async () => ({ admitted: true }) });
             const r = await call(s, door, authed(BOTH, door.tenantId));
             expect(r.response?.status).not.toBe(403);
@@ -316,25 +316,44 @@ describe('/packages — duplicate admits each knowledge source it copies for the
     });
 
     /**
-     * The duplicate saves each source again, for the caller, through the
-     * predicate the `/meta` save asks: on a deployment with no knowledge
-     * service the copy of a source would be kept and never served, so the
-     * duplicate is refused as the save is, naming the remedy.
+     * [ADR-0161 K8, the dated note of 2026-12-03] On a deployment with no
+     * knowledge service the duplicate is not refused for that reason: each
+     * source is copied unserved, as the source it copies is there. Nothing on
+     * that host can judge whether the caller may search what a source indexes,
+     * so that is not asked; the capability gate still is. An author's save of
+     * a source there is still refused, at the `/meta` save and at the package
+     * move-in.
      */
-    it('a host with no knowledge service refuses a duplicate that copies a source 503, naming the remedy, and nothing is copied', async () => {
+    it('a host with no knowledge service copies a package that holds a source: the duplicate is not refused, the capability gate is still asked, and an author\'s save is still refused 503', async () => {
         const noService = make({ items: [SOURCE_ITEM] });
         const r = await call(noService, DUPLICATE, authed(BOTH));
-        expect(r.response?.status).toBe(503);
-        expect(r.response?.body?.error?.code).toBe('SERVICE_UNAVAILABLE');
-        const message: string = r.response?.body?.error?.message;
-        expect(message).toMatch(
-            /^Duplicating package "pkg-a" is refused, and nothing was copied\. The knowledge source 'faq' cannot be copied: this deployment runs no knowledge service/,
-        );
-        expect(message).toMatch(/requires: \['knowledge'\].*restart the server, then duplicate the package again: /);
-        // The caller duplicates a package: never told to save a source, and told once that nothing was copied.
-        expect(message).not.toMatch(/save the source|Nothing was written/);
-        expect(message.match(/nothing was copied/gi)).toHaveLength(1);
-        expect(noService.protocol.duplicatePackage).not.toHaveBeenCalled();
+        expect(r.response?.status, JSON.stringify(r.response?.body)).toBe(200);
+        expect(r.response?.body?.error).toBeUndefined();
+        expect(noService.protocol.duplicatePackage).toHaveBeenCalledTimes(1);
+        expect(noService.protocol.duplicatePackage.mock.calls[0][0]).toMatchObject({ sourcePackageId: 'pkg-a', targetPackageId: 'pkg-b' });
+
+        // Guard one needs no knowledge service: a caller without `manage_knowledge_sources` is refused as on any host.
+        const gated = make({ items: [SOURCE_ITEM] });
+        const refused = await call(gated, DUPLICATE, authed(METADATA_ONLY));
+        expect(refused.response?.status).toBe(403);
+        expect(refused.response?.body?.error?.message).toContain('`manage_knowledge_sources`');
+        expect(gated.protocol.duplicatePackage).not.toHaveBeenCalled();
+
+        // CONTROL — the save doors on the same host: ruling D stands.
+        const saving = make({ items: [SOURCE_ITEM] });
+        const saveMetaItem = vi.fn(async ({ name }: any) => ({ success: true, name }));
+        const getMetaItem = vi.fn(async () => ({ item: JSON.parse(JSON.stringify(SOURCE_ITEM)) }));
+        Object.assign(saving.protocol, { saveMetaItem, getMetaItem });
+        const save = await saving.dispatcher.handleMetadata('/knowledge_source/faq', authed(BOTH), 'PUT', JSON.parse(JSON.stringify(SOURCE_ITEM)));
+        expect(save.response?.status).toBe(503);
+        expect(save.response?.body?.error?.code).toBe('SERVICE_UNAVAILABLE');
+        expect(save.response?.body?.error?.message).toMatch(/^The knowledge source 'faq' was not saved: this deployment runs no knowledge service/);
+        expect(saveMetaItem).not.toHaveBeenCalled();
+        const moveIn = await saving.dispatcher.handlePackages('/pkg-a/move-in', 'POST', { items: [{ type: 'knowledge_source', name: 'faq' }] }, {}, authed(BOTH));
+        expect(moveIn.response?.status).toBe(503);
+        expect(moveIn.response?.body?.error?.code).toBe('SERVICE_UNAVAILABLE');
+        expect(moveIn.response?.body?.error?.message).toContain('this deployment runs no knowledge service');
+        expect(saving.protocol.moveIntoPackage).not.toHaveBeenCalled();
 
         // A package with no source, and the engine's own call, copy as before.
         const none = make({ items: [] });

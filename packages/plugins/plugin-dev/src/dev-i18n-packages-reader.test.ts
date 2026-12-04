@@ -404,15 +404,15 @@ describe('#15232 — DevPlugin i18n auto-detect over a multi-package stack', () 
     const manifest = { id: CORE_ID, name: 'x', version: '1.0.0', type: 'app' };
 
     const nullStack = { manifest, packages: null };
-    const fromResolver = envelopeOf(() => resolveArtifactPackageOrder(nullStack));
+    const fromResolver = envelopeOf(() => resolveArtifactPackageOrder(nullStack, { posture: 'strict' }));
     const fromGuard = envelopeOf(() => stackDeclaresTranslations(nullStack));
     expect(fromResolver).toEqual({ code: 'INVALID_ARTIFACT_PACKAGES', status: 422 });
     expect(fromGuard).toEqual(fromResolver);
 
     // Control: an absent key is absent to both, and neither throws.
     for (const absent of [{ manifest }, { manifest, packages: undefined }]) {
-      expect(envelopeOf(() => resolveArtifactPackageOrder(absent))).toBeUndefined();
-      expect(resolveArtifactPackageOrder(absent)).toEqual([absent]);
+      expect(envelopeOf(() => resolveArtifactPackageOrder(absent, { posture: 'strict' }))).toBeUndefined();
+      expect(resolveArtifactPackageOrder(absent, { posture: 'strict' })).toEqual([absent]);
       expect(envelopeOf(() => stackDeclaresTranslations(absent))).toBeUndefined();
       expect(stackDeclaresTranslations(absent)).toBe(false);
     }

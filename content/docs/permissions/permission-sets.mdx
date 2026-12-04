@@ -495,18 +495,20 @@ the source never reach the copy.
   package `<X>.custom`, the package that holds everything you changed about X.
   The pair is created on the first copy, by the same ensure door as
   `POST /api/v1/packages/:id/ensure-customization` (its only creation path),
-  and reused after. A copy of a set the platform itself ships (a kernel
-  package of scope `system` or `cloud`, such as `member_default`) is saved
-  environment-wide, in no package: a kernel package has no paired
-  customization package in this version, and the notice says so
-  (`noticeCode` `PERMISSION_SET_CLONE_ENVIRONMENT_WIDE_KERNEL_SOURCE`). A copy of a set already in a writable package is
-  saved in that package, and a copy of a set authored in this system stays
-  environment-wide, in no package. With `package`, the copy is saved there: it
+  and reused after. A copy of a set already in a writable package is saved in
+  that package. A copy is a new set, and a new set is saved into a writable
+  package (ADR-0070), so a copy with nowhere to land is refused `422`
+  `WRITABLE_PACKAGE_REQUIRED`, nothing saved: a set the platform itself ships
+  (a kernel package of scope `system` or `cloud`, such as `member_default`,
+  which has no paired customization package in this version) or a set
+  authored in this system in no package. The refusal names the writable
+  packages here; name one with `package`. In the Console, "New similar" shows
+  that refusal with one button per package you can write, and the copy is
+  sent again into the one you choose. With `package`, the copy is saved there: it
   must be an installed, writable package (else `422`
   `WRITABLE_PACKAGE_REQUIRED`) whose declared dependencies reach the source's
   package and every object the set grants on (else `409` `RESOURCE_CONFLICT`).
-  The response's `package` names where the copy went (`null` for
-  environment-wide), and the copy is assigned by its bare name like any set.
+  The response's `package` names where the copy went, and the copy is assigned by its bare name like any set.
 - **The body is `{ name, label, package? }`, `name` and `label` required, and nothing else.** `name` is
   a new snake_case machine name: a name failing that rule answers `400`, and a
   name any permission set already uses (the source's own included) answers `409`

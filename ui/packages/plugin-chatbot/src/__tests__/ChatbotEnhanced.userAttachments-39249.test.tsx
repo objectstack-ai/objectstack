@@ -197,8 +197,8 @@ describe('only a stored chat attachment with a drawable address is drawn (object
   it('CONTROL: a same-origin path and an https url, each with its file id, are drawn', () => {
     const path = '/api/v1/storage/files/file-receipt';
     expect(attachmentsOf([withUrl(path), withUrl(IMAGE_URL)])).toEqual([
-      { url: path, mediaType: 'image/png', filename: 'receipt.png' },
-      { url: IMAGE_URL, mediaType: 'image/png', filename: 'receipt.png' },
+      { url: path, mediaType: 'image/png', filename: 'receipt.png', fileId: 'file-receipt' },
+      { url: IMAGE_URL, mediaType: 'image/png', filename: 'receipt.png', fileId: 'file-receipt' },
     ]);
     const bubble = drawBubble('Look', [withUrl(path)]);
     expect(within(bubble).getByTestId('user-attachment-image')).toHaveAttribute('href', path);

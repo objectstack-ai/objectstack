@@ -362,10 +362,6 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "分配规则",
     description: "将每条符合条件的新记录发送到一个队列或一个人。",
     fields: {
-      organization_id: {
-        label: "组织",
-        help: "该规则所属的组织。"
-      },
       name: {
         label: "名称",
         help: "标识该规则。只能使用小写字母、数字和下划线，且不能与已安装应用提供的规则同名。"

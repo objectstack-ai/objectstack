@@ -113,10 +113,10 @@ function useCopy() {
     () =>
       zh
         ? {
-            title: '岗位持有人',
-            add: '添加持有人',
+            title: '岗位成员',
+            add: '添加成员',
             remove: '移除',
-            empty: '还没有人持有此岗位。',
+            empty: '此岗位还没有成员。',
             loading: '加载中…',
             pickTitle: '选择要分配此岗位的组织成员',
             nameColumn: '姓名',
@@ -125,11 +125,11 @@ function useCopy() {
             membersFailed: '无法读取本组织的成员。',
             removeTitle: (who: string) => `将 ${who} 从此岗位移除？`,
             removeBody: (who: string) =>
-              `${who} 将不再持有此岗位，也不再获得它分配的权限集。之后可以重新添加。`,
+              `${who} 将不再是此岗位的成员，也不再获得它分配的权限集。之后可以重新添加。`,
             cancel: '取消',
             addFailed: '分配失败，请重试。',
             removeFailed: '移除失败，请重试。',
-            loadFailed: '无法读取岗位持有人。',
+            loadFailed: '无法读取岗位成员。',
           }
         : {
             title: 'Position holders',

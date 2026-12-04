@@ -160,7 +160,7 @@ describe('the permission-set clone door, on a booted showcase', () => {
 
         // The copy is a real set: a holder resolves it. Distributed through a
         // position saved by name, so the leg needs no catalog row id.
-        const saved = await stack.apiAs(token, 'PUT', `/meta/position/${COPY_POSITION}`, {
+        const saved = await stack.apiAs(token, 'PUT', `/meta/position/${COPY_POSITION}?package=${SHOWCASE_PAIR}`, {
             name: COPY_POSITION, label: 'Holds the clone', permissionSets: [DEFAULT_COPY],
         });
         expect(saved.status, await saved.clone().text()).toBe(200);
@@ -229,39 +229,70 @@ describe('the permission-set clone door, on a booted showcase', () => {
     });
 
     // [#29594, ruling record 6691217245] A kernel package has no paired
-    // customization package, so a platform set's copy is saved where an
-    // environment-authored set's copy is: environment-wide, the notice naming
-    // the kernel package and `package`.
-    it('a platform set (the lock-and-clone rule\'s commonest source) copies environment-wide: the kernel has no pair', async () => {
+    // customization package, so a platform set's copy has no package to land
+    // in by default.
+    // [#38174] a package-less create is refused (ADR-0070 D1)
+    it('a platform set (the lock-and-clone rule\'s commonest source) with no `package` is refused: the kernel has no pair, and nothing is stored', async () => {
         const reader = securityCatalogReaderOf(ql)!;
         const source = await reader.resolve('permission', 'member_default');
         expect(source?.packageId, 'member_default is not packaged on this boot').toBeTruthy();
 
         const res = await clone(token, 'member_default', { name: 'my_member_baseline', label: 'My Member Baseline' });
         const text = await res.clone().text();
-        expect(res.status, text).toBe(200);
-        const data = ((await res.json()) as any).data;
-        expect(data.package).toBeNull();
-        expect(data.noticeCode).toBe('PERMISSION_SET_CLONE_ENVIRONMENT_WIDE_KERNEL_SOURCE');
-        expect(data.notice).toContain(`kernel package '${source!.packageId}'`);
-        expect((await reader.resolve('permission', 'my_member_baseline'))?.packageId).toBeUndefined();
+        expect(res.status, text).toBe(422);
+        const error = ((await res.json()) as any).error;
+        expect(error?.code).toBe('WRITABLE_PACKAGE_REQUIRED');
+        expect(error?.message).toContain("Cannot clone permission set 'member_default' as 'my_member_baseline' with no package");
+        expect(error?.message).toContain('Nothing was saved.');
+        expect(await reader.resolve('permission', 'my_member_baseline')).toBeUndefined();
+        const rows = await ql.find('sys_metadata', { where: { type: 'permission', name: 'my_member_baseline' }, context: SYSTEM_CTX });
+        expect(rows).toEqual([]);
         expect((await stack.apiAs(token, 'GET', `/packages/${source!.packageId}.custom`)).status).toBe(404);
     });
 
-    it('CONTROL — an environment-authored source still copies environment-wide, with no package', async () => {
-        const saved = await stack.apiAs(token, 'PUT', '/meta/permission/env_authored_source', {
-            name: 'env_authored_source', label: 'Env Authored', objects: { showcase_task: { allowRead: true } },
-        });
+    // [#38174, ruling A] The Console's landing pick re-sends a platform set's
+    // clone with a writable package. That package declares no dependency on
+    // the kernel package (no Studio package does), and a kernel package is in
+    // every resolution closure (ADR-0150 D3), so the door asks no
+    // source-package question of it: the copy lands.
+    it('a platform set copies into a named writable package that declares no dependency on the kernel', async () => {
+        const reader = securityCatalogReaderOf(ql)!;
+        const source = await reader.resolve('permission', 'member_default');
+        expect(source?.packageId, 'member_default is not packaged on this boot').toBeTruthy();
+
+        const res = await clone(token, 'member_default', { name: 'my_member_landed', label: 'My Member Landed', package: OUT_OF_CLOSURE });
+        expect(res.status, await res.clone().text()).toBe(200);
+        expect(((await res.json()) as any).data.package).toBe(OUT_OF_CLOSURE);
+        expect((await reader.resolve('permission', 'my_member_landed'))?.packageId).toBe(OUT_OF_CLOSURE);
+    });
+
+    // [#38174] a package-less create is refused (ADR-0070 D1)
+    it('CONTROL — an environment-authored source with no `package` is refused alike, and copies into a named package', async () => {
+        // [#38174] The environment-authored (loose) source is seeded as the
+        // store writes it, then saved in place through the door.
+        const now = new Date().toISOString();
+        const body = { name: 'env_authored_source', label: 'Env Authored', objects: { showcase_task: { allowRead: true } } };
+        await ql.insert('sys_metadata', {
+            type: 'permission', name: 'env_authored_source', package_id: null, scope: 'platform', state: 'active',
+            version: 1, checksum: null, created_at: now, updated_at: now, metadata: JSON.stringify(body),
+        }, { context: SYSTEM_CTX });
+        const saved = await stack.apiAs(token, 'PUT', '/meta/permission/env_authored_source', body);
         expect(saved.status, await saved.clone().text()).toBe(200);
         const source = await securityCatalogReaderOf(ql)!.resolve('permission', 'env_authored_source');
+        expect(source?.name, 'the control source does not resolve').toBe('env_authored_source');
         expect(source?.packageId, 'the control source is packaged').toBeUndefined();
 
         const res = await clone(token, 'env_authored_source', { name: 'env_authored_copy', label: 'Env Authored Copy' });
-        expect(res.status, await res.clone().text()).toBe(200);
-        expect(((await res.json()) as any).data.package).toBeNull();
-        expect((await securityCatalogReaderOf(ql)!.resolve('permission', 'env_authored_copy'))?.packageId).toBeUndefined();
+        expect(res.status, await res.clone().text()).toBe(422);
+        expect(((await res.json()) as any).error?.code).toBe('WRITABLE_PACKAGE_REQUIRED');
+        expect(await securityCatalogReaderOf(ql)!.resolve('permission', 'env_authored_copy')).toBeUndefined();
         const rows = await ql.find('sys_metadata', { where: { type: 'permission', name: 'env_authored_copy' }, context: SYSTEM_CTX });
-        expect(rows.map((r) => r.package_id ?? null)).toEqual([null]);
+        expect(rows).toEqual([]);
+
+        const landed = await clone(token, 'env_authored_source', { name: 'env_authored_copy', label: 'Env Authored Copy', package: SHOWCASE_PAIR });
+        expect(landed.status, await landed.clone().text()).toBe(200);
+        expect(((await landed.json()) as any).data.package).toBe(SHOWCASE_PAIR);
+        expect((await securityCatalogReaderOf(ql)!.resolve('permission', 'env_authored_copy'))?.packageId).toBe(SHOWCASE_PAIR);
     });
 
     it('a taken name is 409, an unknown source 404, a bad name 400', async () => {

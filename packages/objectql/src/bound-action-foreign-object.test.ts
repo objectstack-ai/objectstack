@@ -180,6 +180,10 @@ const CONTROL = {
 const actionNames = (body: any): string[] => (Array.isArray(body?.actions) ? body.actions.map((a: any) => a?.name) : []);
 
 async function hostWith(packages: any[]) {
+    return hostWithPackages(packages);
+}
+
+async function hostWithPackages(packages: any[]) {
     const engine = new ObjectQL();
     engine.registerDriver(makeStubDriver().driver, true);
     await engine.init();
@@ -438,8 +442,17 @@ describe('a bound action saved at runtime through the metadata door reaches its 
         name: 'rt_action', label: 'Runtime', objectName: 'ba_org', type: 'url',
         target: 'https://example.com/rt', locations: ['record_page'],
     };
+    // [#38174] a package-less create is refused (ADR-0070 D1): the runtime
+    // action is authored into a writable, installed package that depends on
+    // the owner of its object.
+    const PKG = 'test_pkg';
+    const hostWith = async (packages: any[]) => {
+        const host = await hostWithPackages(packages);
+        host.engine.registry.installPackage({ id: PKG, name: PKG, version: '1.0.0', dependencies: { [OWNER.id]: '^1.0.0' } } as any, 'authored');
+        return host;
+    };
     const save = (protocol: ObjectStackProtocolImplementation, item: any, extra: Record<string, unknown> = {}) =>
-        protocol.saveMetaItem({ type: 'action', name: item.name, item: structuredClone(item), ...extra } as any);
+        protocol.saveMetaItem({ type: 'action', name: item.name, item: structuredClone(item), packageId: PKG, ...extra } as any);
     const listedActions = async (protocol: ObjectStackProtocolImplementation, name: string): Promise<string[]> => {
         const listed: any = await protocol.getMetaItems({ type: 'object' } as any);
         const items: any[] = Array.isArray(listed) ? listed : listed?.items ?? [];
@@ -476,7 +489,7 @@ describe('a bound action saved at runtime through the metadata door reaches its 
         const resaved: any = engine.registry.getObject('ba_org')?.actions?.find((a: any) => a.name === 'rt_action');
         expect(resaved?.label).toBe('Runtime v2');
 
-        const deleted: any = await protocol.deleteMetaItem({ type: 'action', name: 'rt_action' } as any);
+        const deleted: any = await protocol.deleteMetaItem({ type: 'action', name: 'rt_action', packageId: PKG } as any);
         expect(deleted).toMatchObject({ success: true });
         expect(engine.registry.getItem('action', 'rt_action')).toBeUndefined();
         expect(actionNames(engine.registry.getObject('ba_org'))).toEqual(['own_action']);

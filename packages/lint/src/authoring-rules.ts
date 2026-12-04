@@ -165,6 +165,7 @@ import { validateActionLocations } from './validate-action-locations.js';
 import { validateObjectActionLayout } from './validate-object-action-layout.js';
 import { validateActionObjectBinding } from './validate-action-object-binding.js';
 import { validateFlowNodeExecutors } from './validate-flow-node-executors.js';
+import { validateFlowNotifyChannels } from './validate-flow-notify-channels.js';
 import { validateInertObjectDeclarations } from './validate-inert-object-declarations.js';
 import { lintFlowPatterns } from './lint-flow-patterns.js';
 import { lintFlowCredentialLiterals } from './lint-flow-credential-literals.js';
@@ -521,6 +522,14 @@ export interface AuthoringRuleContext {
    * contradict (AGENTS.md "Startup registry reads").
    */
   flowNodeTypeVocabulary?: ReadonlySet<string>;
+  /**
+   * [#38174] The channels the deployment's messaging service knows
+   * (`getKnownChannels()`), handed in only once the host's boot has SETTLED.
+   * Set only by the runtime publish gate; ABSENT on the three CLI commands,
+   * whose stack does not say which plugins the deployment loads. Read by
+   * `validateFlowNotifyChannels` only, which judges nothing without it.
+   */
+  notifyChannelRoster?: ReadonlySet<string>;
   /**
    * The names of every flow the deployment holds: every installed package's
    * flows (a disabled package's included), the stored flow rows in every
@@ -2460,6 +2469,22 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['flow'],
     run: (stack, ctx) => validateFlowNodeExecutors(stack, ctx.flowNodeTypeVocabulary),
+  },
+  // [#38174, ruling 6810493176 B] A `notify` node naming a channel no plugin
+  // registers fails every delivery on it. Judged only against the SETTLED
+  // roster the runtime gate hands in (`AuthoringRuleContext.notifyChannelRoster`);
+  // the CLI commands have none, so there the entry runs and judges nothing.
+  // The `/automation` definition doors ask the same predicate
+  // (`unregisteredNotifyChannels`).
+  {
+    name: 'validateFlowNotifyChannels',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-flow-notify-channels.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['flow'],
+    run: (stack, ctx) => validateFlowNotifyChannels(stack, ctx.notifyChannelRoster),
   },
   // A credential typed as a LITERAL into a flow position every flow reader is
   // served — an `http` node's `headers` or `url` query, a node's

@@ -11,13 +11,23 @@
 // moved/removed object's keys were left behind — remove them from the bundles
 // (or migrate them to the owning package), then keep this list in sync.
 //
-// NB: this package defines more approval objects (sys_approval_approver,
-// sys_approval_token) that the extract config deliberately does NOT translate —
-// they are absent from both the config and the bundles, so they are correctly
-// out of scope here.
+// Every approval object this package registers is owned here, the two
+// engine-owned index tables (sys_approval_approver, sys_approval_token)
+// included: their labels reach Setup (the audit log names the object a write
+// touched), so leaving them out of the extract showed English in every locale.
 
 import { describe, it, expect } from 'vitest';
 import { enObjects } from './en.objects.generated.js';
+import { zhCNObjects } from './zh-CN.objects.generated.js';
+import { jaJPObjects } from './ja-JP.objects.generated.js';
+import { esESObjects } from './es-ES.objects.generated.js';
+import { zhHantObjects } from './zh-Hant.objects.generated.js';
+import { arObjects } from './ar.objects.generated.js';
+import { frObjects } from './fr.objects.generated.js';
+import { ptBRObjects } from './pt-BR.objects.generated.js';
+import { ruObjects } from './ru.objects.generated.js';
+import { deObjects } from './de.objects.generated.js';
+import { koObjects } from './ko.objects.generated.js';
 
 // Objects the extract config (scripts/i18n-extract.config.ts) imports —
 // keep the two lists in sync when adding/moving objects.
@@ -25,6 +35,8 @@ const OWNED_OBJECTS = new Set([
   'sys_approval_request',
   'sys_approval_action',
   'sys_approval_delegation',
+  'sys_approval_approver',
+  'sys_approval_token',
 ]);
 
 describe('objects translation bundle ownership (ADR-0029 D8)', () => {
@@ -44,5 +56,25 @@ describe('objects translation bundle ownership (ADR-0029 D8)', () => {
       missing,
       `objects the extract config should emit are missing from the bundle: ${missing.join(', ')} — was an import dropped from scripts/i18n-extract.config.ts?`,
     ).toEqual([]);
+  });
+});
+
+// The two engine-owned index objects reach Setup by label (the audit log names
+// the object a write touched), so every locale carries its own words for them,
+// never the English source copied in.
+const TRANSLATED_LOCALES: ReadonlyArray<[string, Record<string, any>]> = [
+  ['zh-CN', zhCNObjects], ['zh-Hant', zhHantObjects], ['ja-JP', jaJPObjects], ['ko', koObjects],
+  ['es-ES', esESObjects], ['fr', frObjects], ['pt-BR', ptBRObjects], ['de', deObjects],
+  ['ru', ruObjects], ['ar', arObjects],
+];
+
+describe('approval index objects are translated in every locale', () => {
+  it.each(TRANSLATED_LOCALES)('%s labels sys_approval_approver and sys_approval_token in its own words', (_locale, objects) => {
+    const en = enObjects as Record<string, any>;
+    for (const name of ['sys_approval_approver', 'sys_approval_token']) {
+      expect(typeof objects[name]?.label).toBe('string');
+      expect(objects[name].label).not.toBe(en[name].label);
+      expect(objects[name].pluralLabel).not.toBe(en[name].pluralLabel);
+    }
   });
 });

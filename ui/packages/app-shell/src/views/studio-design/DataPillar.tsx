@@ -162,6 +162,7 @@ import { fieldLayoutSourcesOf } from './fieldLayoutSources.js';
 import { isStudioHiddenSystemField } from './studioHiddenSystemField.js';
 import { ObjectGroupInspector } from './ObjectGroupInspector.js';
 import { ObjectValidationsPanel } from './ObjectValidationsPanel.js';
+import { ruleNamesOf, usePairRules } from './pairValidations.js';
 import { ObjectSettingsPanel } from './ObjectSettingsPanel.js';
 import { ObjectApiPanel } from './ObjectApiPanel.js';
 import { ObjectHooksPanel } from './ObjectHooksPanel.js';
@@ -188,6 +189,10 @@ import {
   BaseFieldDisplayPatchContext,
 } from './StudioCustomizeControls.js';
 import { SavedToCustomizationNote } from '../../preview/savedToCustomization.js';
+import {
+  FieldDisplayTranslationContext,
+  useFieldDisplayTranslationBuffer,
+} from '../metadata-admin/inspectors/fieldDisplayTranslation.js';
 import { toast } from 'sonner';
 
 /**
@@ -348,6 +353,8 @@ export function DataPillar({
     for: string;
     body: ObjectExtensionBody;
     published: ReadonlySet<string>;
+    /** objectstack#39471 — the rule names the published extension declares. */
+    publishedRules: ReadonlySet<string>;
   } | null>(null);
   const [extDirty, setExtDirty] = React.useState(false);
   const [extHasDraft, setExtHasDraft] = React.useState(false);
@@ -368,6 +375,16 @@ export function DataPillar({
     () => (extOpen ? foldObjectExtension(objDraft, extOpen.body, extOpen.published) : objDraft),
     [objDraft, extOpen],
   );
+  // objectstack#39471 — an installed object's Validations: the package's rules
+  // read-only, the customer's written into this extension buffer.
+  const pairRules = usePairRules({
+    open: extOpen,
+    writable: extWritable,
+    served: objDraft,
+    shown: shownDraft,
+    setBuffer: setExt,
+    setDirty: setExtDirty,
+  });
   // The served object's own fields: the ones a base-field patch addresses.
   const baseOwnedFields = React.useMemo(
     () => (extOpen ? baseOwnedFieldNames(objDraft, extOpen.body, extOpen.published) : null),
@@ -919,7 +936,12 @@ export function DataPillar({
         }
         if (refreshOnly) refreshInstalledRef.current = true;
         extReadAtRef.current = { name, pair };
-        setExt({ for: name, body: draft ?? published ?? { extend: name }, published: new Set(extensionFieldNames(published)) });
+        setExt({
+          for: name,
+          body: draft ?? published ?? { extend: name },
+          published: new Set(extensionFieldNames(published)),
+          publishedRules: new Set(ruleNamesOf(published?.validations)),
+        });
         setExtHasDraft(draft !== null);
       } catch (e) {
         if (!cancelled) setError(plainRefusal(e));
@@ -1557,6 +1579,17 @@ export function DataPillar({
         }
       : null,
   );
+  // objectstack#39470 — a base field's label typed outside the source
+  // language, staged as that language's translation in the pair and written
+  // by the same Save, after the extension.
+  const fieldTranslations = useFieldDisplayTranslationBuffer({
+    active: !!current && extendsBase && extWritable,
+    label: current ? current.label || current.name : '',
+    order: 2,
+    pairFor: () => (customization ? extPairFor(customization) : Promise.reject(new Error('no customization pair'))),
+    client,
+    locale,
+  });
   // objectstack#36511 — the Hooks tab's buffer lives here, not in its panel,
   // so an edit outlives a tab switch and the top bar's Save still sends it.
   const hooksBuffer = useObjectHooksBuffer({
@@ -1732,12 +1765,20 @@ export function DataPillar({
   // machine name is not in the header: it is the inspector's 开发者信息.
   const [fieldHeaderSlot, setFieldHeaderSlot] = React.useState<HTMLElement | null>(null);
   const fieldRailHosted = fieldSel?.kind === 'field' && Boolean(inspector);
+  // The group rail draws one header the same way: the aside names the group by
+  // its label, and `ObjectGroupInspector` below draws no header of its own. The
+  // group's key is not a title: a label with no ASCII letters keys as `group`.
+  const groupRail = fieldSel?.kind === 'group';
   const fieldRailTitle = React.useMemo(() => {
+    if (fieldSel?.kind === 'group') {
+      const group = readGroups(shownDraft.fieldGroups).find((g) => g.key === fieldSel.id);
+      return group?.label || String(fieldSel.id);
+    }
     if (fieldSel?.kind !== 'field') return undefined;
     const entry = readFields(shownDraft.fields).entries.find((e) => e.name === fieldSel.id);
     const label = entry?.def.label;
     return typeof label === 'string' && label ? label : String(fieldSel.id);
-  }, [fieldSel, shownDraft.fields]);
+  }, [fieldSel, shownDraft.fields, shownDraft.fieldGroups]);
 
   // objectui#12725 — the field rail is up exactly when the render below draws
   // it; that is when the pillar holds the slot's properties half. A selection
@@ -1767,7 +1808,7 @@ export function DataPillar({
   // underline tabs in the item header. objectui#5813 — the 90% path is
   // Records / Field layout (fields ARE the grid's columns). objectui#12450 —
   // the five power panels are flat tabs beside them when the content column
-  // has room, and fold into "Advanced" when it does not, Hooks and API first
+  // has room, and fold into "More" when it does not, Hooks and API first
   // (the rule lives in `dataTabsFold.ts`).
   const dataTabs = OBJECT_DESIGNER_VIEWS.map((v) => ({ key: v.view, label: t(v.label, locale) }));
   const advancedDataTabs = dataTabs.filter((tab) => !OBJECT_DESIGNER_ALWAYS_FLAT.includes(tab.key));
@@ -1867,7 +1908,7 @@ export function DataPillar({
 
   // objectui#12459 — the object's tab row lives in the item header.
   // objectui#12450 — every view flat at a wide content column; narrower,
-  // Hooks and API fold into "Advanced", then the other three panels too. Every
+  // Hooks and API fold into "More", then the other three panels too. Every
   // form is rendered and a container query on the content column displays
   // exactly one of each (see `dataTabsFold.ts`); each trigger's menu holds what
   // is folded at its width. Folded, the trigger keeps its own name whichever
@@ -1883,7 +1924,7 @@ export function DataPillar({
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <StudioTab data-testid={testId} active={Boolean(open)} className={className}>
-            {t('engine.studio.data.tab.advanced', locale)}
+            {t('engine.studio.data.tab.more', locale)}
             <ChevronDown className="h-3 w-3" />
           </StudioTab>
         </DropdownMenuTrigger>
@@ -2205,12 +2246,15 @@ export function DataPillar({
                   <span className="font-mono text-xs">{current.name}</span>
                 </div>
               ) : viewMode === 'rules' ? (
-                <DraftVerdictContext.Provider value={objVerdict}>
-                  <DraftVerdictBodyContext.Provider value={objVerdictBody}>
+                // objectstack#39471 — the object's served verdict indexes its
+                // served rules, not the extension's, so none is handed down there.
+                <DraftVerdictContext.Provider value={pairRules ? undefined : objVerdict}>
+                  <DraftVerdictBodyContext.Provider value={pairRules ? undefined : objVerdictBody}>
                     <ObjectValidationsPanel
-                      draft={objDraft}
-                      onPatch={onPatch}
-                      disabled={readOnly}
+                      draft={pairRules ? pairRules.draft : objDraft}
+                      onPatch={pairRules ? pairRules.onPatch : onPatch}
+                      disabled={pairRules ? pairRules.disabled : readOnly}
+                      packageRules={pairRules?.packageRules}
                       focus={ruleFocus}
                       onCelVerdictsChange={reportPanelVerdicts}
                     />
@@ -2561,8 +2605,8 @@ export function DataPillar({
             className={inSlot ? 'w-full flex-1 border-l-0' : undefined}
             eyebrow={t(fieldSel.kind === 'group' ? 'engine.studio.data.groupProps' : 'engine.studio.data.fieldProps', locale)}
             eyebrowId={fieldRailTitleId}
-            title={fieldRailHosted ? fieldRailTitle : undefined}
-            id={fieldRailHosted ? undefined : fieldSel.id}
+            title={fieldRailHosted || groupRail ? fieldRailTitle : undefined}
+            id={fieldRailHosted || groupRail ? undefined : fieldSel.id}
             onClose={() => setFieldSel(null)}
             closeLabel={t('engine.studio.close', locale)}
             // objectui#12725 — the copilot's 草稿 chip on a field it changed.
@@ -2583,6 +2627,7 @@ export function DataPillar({
             <div ref={fieldInspectorBodyRef} className="contents">
               {(() => {
                 const fieldRailContent = fieldSel.kind === 'group' ? (
+                  <InspectorShellHostProvider value={{ onSelectionChange: setFieldSel }}>
                   <ObjectGroupInspector
                     draft={shownDraft}
                     objectName={current.name}
@@ -2592,11 +2637,13 @@ export function DataPillar({
                     readOnly={readOnly && !layoutWritable}
                     locale={locale}
                   />
+                  </InspectorShellHostProvider>
                 ) : inspector ? (
                   // objectstack#28575 — on a base object the inspector edits
                   // the pair's extension: its own fields whole, a base field
                   // within the display-property whitelist only.
                   <BaseFieldDisplayPatchContext.Provider value={selectedBaseField}>
+                    <FieldDisplayTranslationContext.Provider value={fieldTranslations.sink}>
                     <InspectorShellHostProvider value={{ onSelectionChange: setFieldSel, headerActionsTarget: fieldHeaderSlot }}>
                     {React.createElement(inspector, {
                       type: 'object',
@@ -2612,6 +2659,7 @@ export function DataPillar({
                       locale,
                     })}
                     </InspectorShellHostProvider>
+                    </FieldDisplayTranslationContext.Provider>
                   </BaseFieldDisplayPatchContext.Provider>
                 ) : (
                   /* No field inspector registered. ⛔ Not "loading…": the read

@@ -278,11 +278,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       subject: {
         label: "Subject / Title",
-        help: "El asunto del correo electrónico; un SMS lo envía solo cuando el cuerpo está vacío. Admite {{ payload.x }}."
+        help: "El asunto del correo electrónico; un SMS lo envía solo cuando el cuerpo está vacío. Variables: {{ title }} y {{ body }} (el título y el texto de la propia notificación), {{ topic }} y {{ payload.<key> }} para cualquier otro valor que envíe su tema."
       },
       body: {
         label: "Body",
-        help: "Template body. Supports {{ payload.x }}. Interpreted per `format`."
+        help: "Cuerpo de la plantilla, interpretado según `format`. Variables: {{ title }} y {{ body }} (el título y el texto de la propia notificación), {{ topic }} y {{ payload.<key> }} para cualquier otro valor que envíe su tema."
       },
       format: {
         label: "Body Format",
@@ -375,7 +375,14 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "Status",
-        help: "pending | in_flight | success | failed | dead"
+        help: "En qué punto está esta entrega. Pendiente de envío incluye también un reintento tras un intento fallido; Abandonada significa que no se harán más intentos, y el error indica por qué.",
+        options: {
+          pending: "Pendiente de envío",
+          in_flight: "Enviando",
+          success: "Entregada",
+          failed: "Fallida",
+          dead: "Abandonada"
+        }
       },
       attempts: {
         label: "Attempts",

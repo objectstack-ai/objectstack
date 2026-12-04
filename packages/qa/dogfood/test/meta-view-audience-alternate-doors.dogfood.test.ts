@@ -29,6 +29,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
+import { ensurePair } from './customization-pair.js';
 
 const SYS = { isSystem: true } as const;
 const VIEW = 'showcase_task.qa_gated_view';
@@ -68,9 +69,11 @@ describe('a gated view on every alternate /meta door (#22639)', () => {
     stack = await bootShowcase();
     admin = await stack.signIn();
     ql = await stack.kernel.getServiceAsync('objectql');
+    // [#38174] New items are created into a writable package (ADR-0070 D1): the showcase's `.custom` pair.
+    const pkg = await ensurePair(stack, admin, 'com.example.showcase');
 
     for (const [name, caps] of [[SETUP_SET, ['setup.access']], [STUDIO_SET, ['studio.access']]] as const) {
-      const saved = await stack.apiAs(admin, 'PUT', `/meta/permission/${name}`, { name, label: name, objects: {}, systemPermissions: [...caps] });
+      const saved = await stack.apiAs(admin, 'PUT', `/meta/permission/${name}?package=${pkg}`, { name, label: name, objects: {}, systemPermissions: [...caps] });
       expect(saved.status, await saved.clone().text()).toBe(200);
     }
     setupOnly = await grant('audience-setup@verify.test', SETUP_SET);
@@ -80,9 +83,9 @@ describe('a gated view on every alternate /meta door (#22639)', () => {
       name: VIEW, object: 'showcase_task', viewKind: 'list', type: 'grid',
       label: 'QA gated view', columns: ['title'], requiredPermissions: [GATE],
     };
-    const published = await stack.apiAs(admin, 'PUT', ITEM, body);
+    const published = await stack.apiAs(admin, 'PUT', `${ITEM}?package=${pkg}`, body);
     expect(published.status, await published.clone().text()).toBe(200);
-    const draft = await stack.apiAs(admin, 'PUT', `${ITEM}?mode=draft`, { ...body, label: 'QA gated view (draft)' });
+    const draft = await stack.apiAs(admin, 'PUT', `${ITEM}?mode=draft&package=${pkg}`, { ...body, label: 'QA gated view (draft)' });
     expect(draft.status, await draft.clone().text()).toBe(200);
   }, 120_000);
 

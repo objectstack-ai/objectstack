@@ -52,6 +52,8 @@ import '@objectstack/rest';
 import '@objectstack/plugin-security';
 import '@objectstack/service-datasource';
 import '@objectstack/driver-turso';
+// …and the protocol-gap reading `doctor` reaches through `schema-migrate` (check:test-source-alias).
+import '@objectstack/spec/migrations';
 // The switch's marker writer loads during collection, not in a case's clocked window.
 import '@objectstack/platform-objects/system';
 
@@ -283,7 +285,8 @@ describe('os migrate protocol --to 19', () => {
     expect(applied.payload.holds).toEqual([expect.objectContaining({
       cause: 'unreadable',
       row: expect.objectContaining({ name: BROKEN }),
-      action: expect.stringContaining('Save the view again'),
+      // A `viewKind: 'form'` item with no `config`: the remedy that clears it is delete and re-create (#39393 K4).
+      action: expect.stringContaining(`DELETE /api/v1/meta/view/${BROKEN}`),
     })]);
     expect(applied.payload.refusal).toContain('before the upgrade');
     expect(applied.payload.refusal).toContain('Nothing was written');

@@ -234,7 +234,8 @@ describe("an installed object's tabs in the design mode (objectstack#36737)", ()
         },
         { mode: 'draft', packageId: PAIR, ifNoneMatch: '*' },
       ],
-      ['publish', 'object_extension', 'lead', { packageId: PAIR }],
+      // objectstack#39372: the pair held no extension row when the object was first staged.
+      ['publish', 'object_extension', 'lead', { packageId: PAIR, ifNoneMatch: '*' }],
     ]);
     expect(screen.queryByTestId('design-mode-bar')).toBeNull();
     expect(screen.queryByTestId('record-tabs-editor')).toBeNull();

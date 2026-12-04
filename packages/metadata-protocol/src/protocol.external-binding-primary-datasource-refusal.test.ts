@@ -22,6 +22,11 @@
 import { describe, expect, it } from 'vitest';
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, assertEngineFindOnePredicate, type EngineFindOneQueryInput } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from './protocol.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/lint';
+
+/** The writable package the control saves name. */
+const TEST_PKG = 'test_pkg';
 
 /** The engine surface the repository write path touches (as the select-shorthand harness). */
 function makeProtocol() {
@@ -46,7 +51,12 @@ function makeProtocol() {
         },
         // [#25211] `getItem` for the save door's read of a named datasource:
         // this harness holds none.
-        registry: { registerItem: () => {}, registerObject: () => {}, getItem: () => undefined },
+        // [#38174] `getPackage` installs {@link TEST_PKG}: a new item is saved
+        // into a writable package (ADR-0070 D1).
+        registry: {
+            registerItem: () => {}, registerObject: () => {}, getItem: () => undefined,
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
+        },
     };
     const protocol: any = new ObjectStackProtocolImplementation(engine, () => new Map());
     return { protocol, rows };
@@ -93,7 +103,7 @@ describe('#25168 the object save door refuses an `external` binding on the prima
     ])('control — %s saves', async (_label, extra) => {
         const { protocol, rows } = makeProtocol();
 
-        const result = await protocol.saveMetaItem({ type: 'object', name: 'wh_order', item: order(extra) });
+        const result = await protocol.saveMetaItem({ type: 'object', name: 'wh_order', item: order(extra), packageId: TEST_PKG });
 
         expect(result.success).toBe(true);
         expect(rows.size).toBe(1);

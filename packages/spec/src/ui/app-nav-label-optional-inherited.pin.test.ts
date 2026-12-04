@@ -9,8 +9,9 @@
  * The maintainer's ruling (cloud#2021, executed as objectui#9868 letter A)
  * bought exactly one thing: an `app.navigation` entry may omit `label`, and the
  * shell then renders the CURRENT label of whatever the entry opens — the view's
- * label when it names a labelled view, else the object's / dashboard's label.
- * Nothing is stored for that case: no `inherited` flag, no materialised copy.
+ * label when it names a labelled view, else the object's / dashboard's label,
+ * and — by the objectstack#39426 ruling, which extended the same rule — the
+ * report's / page's label. Nothing is stored for that case: no `inherited` flag, no materialised copy.
  * That is what makes a renamed target show its new name on the next render
  * instead of a snapshot taken when the entry was authored.
  *

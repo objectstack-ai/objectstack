@@ -17,6 +17,30 @@ import type {
 } from '@objectstack/spec/system';
 import type { MetadataLoader } from './loader-interface.js';
 
+/**
+ * One request path segment for `value`, or `null` when `value` cannot be one.
+ *
+ * THE RULE: `type` and `name` each travel as exactly one encoded path segment
+ * under the configured base URL, so an item name can only address its own item
+ * on the configured server. Every character a segment cannot carry literally is
+ * percent-encoded. A value that encoding cannot make a segment of its own — an
+ * empty value, or a whole `.` / `..`, which no encoding turns into a plain
+ * segment — is refused before any request, as is a value that cannot be
+ * encoded at all (a lone surrogate).
+ *
+ * A `null` answer is a miss for a read and a refusal for a write, the same
+ * split the filesystem loader's root confinement answers (`contained-path.ts`);
+ * it never reaches the wire.
+ */
+function pathSegment(value: string): string | null {
+  if (typeof value !== 'string' || value === '' || value === '.' || value === '..') return null;
+  try {
+    return encodeURIComponent(value);
+  } catch {
+    return null;
+  }
+}
+
 export class RemoteLoader implements MetadataLoader {
   readonly contract: MetadataLoaderContract = {
     name: 'remote',
@@ -31,6 +55,23 @@ export class RemoteLoader implements MetadataLoader {
 
   constructor(private baseUrl: string, private authToken?: string) {}
 
+  /** The collection URL of `type`, or `null` when `type` cannot be one path segment ({@link pathSegment}). */
+  private typeUrl(type: string): string | null {
+    const typeSegment = pathSegment(type);
+    return typeSegment === null ? null : `${this.baseUrl}/${typeSegment}`;
+  }
+
+  /**
+   * The URL of the item `type`/`name`, or `null` when either cannot be one
+   * path segment ({@link pathSegment}). Every by-name request and the `path`
+   * a save reports are spelled from this one place.
+   */
+  private itemUrl(type: string, name: string): string | null {
+    const collection = this.typeUrl(type);
+    const nameSegment = pathSegment(name);
+    return collection === null || nameSegment === null ? null : `${collection}/${nameSegment}`;
+  }
+
   private get headers() {
     return {
       'Content-Type': 'application/json',
@@ -43,8 +84,11 @@ export class RemoteLoader implements MetadataLoader {
     name: string,
     _options?: MetadataLoadOptions
   ): Promise<MetadataLoadResult> {
+    const url = this.itemUrl(type, name);
+    if (url === null) return { data: null };
+
     try {
-      const response = await fetch(`${this.baseUrl}/${type}/${name}`, {
+      const response = await fetch(url, {
         method: 'GET',
         headers: this.headers,
       });
@@ -74,7 +118,10 @@ export class RemoteLoader implements MetadataLoader {
     type: string,
     _options?: MetadataLoadOptions
   ): Promise<T[]> {
-    const response = await fetch(`${this.baseUrl}/${type}`, {
+    const url = this.typeUrl(type);
+    if (url === null) return [];
+
+    const response = await fetch(url, {
       method: 'GET',
       headers: this.headers,
     });
@@ -87,7 +134,10 @@ export class RemoteLoader implements MetadataLoader {
   }
 
   async exists(type: string, name: string): Promise<boolean> {
-    const response = await fetch(`${this.baseUrl}/${type}/${name}`, {
+    const url = this.itemUrl(type, name);
+    if (url === null) return false;
+
+    const response = await fetch(url, {
       method: 'HEAD',
       headers: this.headers,
     });
@@ -96,7 +146,10 @@ export class RemoteLoader implements MetadataLoader {
 
   async stat(type: string, name: string): Promise<MetadataStats | null> {
     // Basic implementation using HEAD
-    const response = await fetch(`${this.baseUrl}/${type}/${name}`, {
+    const url = this.itemUrl(type, name);
+    if (url === null) return null;
+
+    const response = await fetch(url, {
       method: 'HEAD',
       headers: this.headers,
     });
@@ -157,7 +210,12 @@ export class RemoteLoader implements MetadataLoader {
     data: any,
     _options?: MetadataSaveOptions
   ): Promise<MetadataSaveResult> {
-    const response = await fetch(`${this.baseUrl}/${type}/${name}`, {
+    const url = this.itemUrl(type, name);
+    if (url === null) {
+      throw new Error(`Metadata name cannot be sent as one path segment: ${JSON.stringify(type)}/${JSON.stringify(name)}`);
+    }
+
+    const response = await fetch(url, {
       method: 'PUT',
       headers: this.headers,
       body: JSON.stringify(data),
@@ -169,7 +227,7 @@ export class RemoteLoader implements MetadataLoader {
 
     return {
       success: true,
-      path: `${this.baseUrl}/${type}/${name}`,
+      path: url,
       saveTime: 0,
     };
   }

@@ -138,6 +138,12 @@ describe('os migrate meta --from 18 — the own field rows beside Modify All pro
     expect(text).toContain('protocol 19: hidden, no read and no edit');
     expect(text).toMatch(/choice: to keep the protocol-18 read and edit, .*otherwise accept the narrowing\./);
     expect(text).not.toContain('so their field reads are kept');
+    // The protocol-18 answer names the releases it describes, and the step-19 manual change
+    // carries the note for a source last run on an earlier 18.x (`--from` names a major only).
+    expect(text).toContain('the protocol-18 answer is 18.3.0 to 18.6.0\'s');
+    expect(text).toContain('protocol 18: read and edit on 18.3.0 to 18.6.0');
+    expect(text).toContain('from 18.3.0 to 18.5.0 View All also read a field over the set\'s own `readable: false` row');
+    expect(text).toContain('before 18.3.0 neither bit cast a field vote');
     // The control set rides in the same stack and is not named.
     expect(text).not.toContain("permission set 'auditor'");
   }, 60_000);

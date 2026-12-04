@@ -2127,17 +2127,20 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "snake_case, único"
       },
       label: {
-        label: "Rótulo"
+        label: "Rótulo",
+        helpText: "O nome que as pessoas veem para este app no seletor de apps e na barra lateral"
       },
       description: {
-        label: "Descrição"
+        label: "Descrição",
+        helpText: "Uma frase sobre para que serve este app"
       },
       icon: {
         label: "Ícone",
         helpText: "Nome do ícone Lucide (por exemplo \"users\", \"briefcase\")"
       },
       active: {
-        label: "Ativo"
+        label: "Ativo",
+        helpText: "Desative para tirar este app do seletor de apps, da barra lateral e do inicializador. Apenas navegação: um app inativo continua abrindo por uma URL direta, e é mantido, não excluído."
       },
       isDefault: {
         label: "É padrão",
@@ -3140,7 +3143,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       name: {
         label: "Nome",
-        helpText: "Preenchido a partir das letras latinas e dígitos do rótulo quando você cria o conjunto; se o rótulo não tiver nenhum, digite-o você mesmo. snake_case"
+        helpText: "Preenchido a partir do rótulo quando você cria o conjunto: letras latinas e dígitos são mantidos e o chinês é escrito em pinyin. Se nada puder ser preenchido, por exemplo com um rótulo que contém kana japoneses, digite-o você mesmo. snake_case"
       },
       description: {
         label: "Descrição",

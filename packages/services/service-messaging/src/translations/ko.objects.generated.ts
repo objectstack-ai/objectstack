@@ -278,11 +278,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       subject: {
         label: "제목 / 타이틀",
-        help: "이메일 제목이며, SMS는 본문이 비어 있을 때만 보냅니다. {{ payload.x }}를 지원합니다."
+        help: "이메일 제목이며, SMS는 본문이 비어 있을 때만 보냅니다. 변수: {{ title }}와 {{ body }}(알림 자체의 제목과 본문), {{ topic }}, 그리고 토픽이 보내는 그 밖의 값에는 {{ payload.<key> }}."
       },
       body: {
         label: "본문",
-        help: "템플릿 본문입니다. {{ payload.x }}를 지원하며 `format`에 따라 해석됩니다."
+        help: "템플릿 본문이며 `format`에 따라 해석됩니다. 변수: {{ title }}와 {{ body }}(알림 자체의 제목과 본문), {{ topic }}, 그리고 토픽이 보내는 그 밖의 값에는 {{ payload.<key> }}."
       },
       format: {
         label: "본문 형식",
@@ -375,7 +375,14 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "상태",
-        help: "pending | in_flight | success | failed | dead"
+        help: "이 전송의 현재 상태입니다. '전송 대기'에는 실패 후 재시도 대기도 포함됩니다. '포기'는 더 이상 시도하지 않는다는 뜻이며, 이유는 오류에 표시됩니다.",
+        options: {
+          pending: "전송 대기",
+          in_flight: "전송 중",
+          success: "전송 완료",
+          failed: "실패",
+          dead: "포기"
+        }
       },
       attempts: {
         label: "시도 횟수",

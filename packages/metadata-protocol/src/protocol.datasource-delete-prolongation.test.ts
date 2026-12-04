@@ -604,6 +604,19 @@ async function measureProlongationMs(
 }
 
 /**
+ * [#38174] A package-less create is refused (ADR-0070 D1), and the datasource
+ * this file measures is a package-less (runtime-authored) row. It is seeded
+ * directly through the writer's engine, as the store writes an active row.
+ */
+async function seedLooseDatasource(replica: { engine: any }, name: string): Promise<void> {
+    const res = await replica.engine.insert('sys_metadata', {
+        type: 'datasource', name, organization_id: null, package_id: null, state: 'active',
+        metadata: JSON.stringify(datasourceBody(name)), checksum: `sha256:seed_${name}`, version: 1,
+    });
+    expect(res.id).toBeTruthy();
+}
+
+/**
  * Bring both replicas to the QA-observed pre-condition: runtime-authored
  * datasources that BOTH replicas are serving on their own read door.
  *
@@ -624,12 +637,7 @@ async function seedServedDatasources(
     cluster: ReturnType<typeof makeCluster>,
     names: string[],
 ): Promise<void> {
-    for (const name of names) {
-        const res = await cluster.writer.protocol.saveMetaItem({
-            type: 'datasource', name, item: datasourceBody(name), mode: 'publish',
-        });
-        expect(res.success).toBe(true);
-    }
+    for (const name of names) await seedLooseDatasource(cluster.writer, name);
     await settle();
     for (const name of names) {
         expect(await serves(cluster.writer, name)).toBe(true);
@@ -640,9 +648,7 @@ async function seedServedDatasources(
 describe('[#13609] the read door under measurement', () => {
     it('`datasource` takes the EMITTING repository delete exit — the premise this card rests on', async () => {
         const { writer, published } = makeCluster({ attach: true });
-        await writer.protocol.saveMetaItem({
-            type: 'datasource', name: 'billing_db', item: datasourceBody('billing_db'), mode: 'publish',
-        });
+        await seedLooseDatasource(writer, 'billing_db');
         await settle();
         published.length = 0;
 

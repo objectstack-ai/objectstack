@@ -4,11 +4,21 @@
  * objectstack#36860 — the cell renderers and the path/default readers behind
  * the served list columns, pinned without the page around them.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render } from '@testing-library/react';
 import * as React from 'react';
+import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 
 import { renderListCell, schemaDefaultAt, servedListColumns, valueAtPath, withExtraColumns } from './servedListColumns';
+
+// The named-badge cases switch the reader's locale; every other case reads no locale.
+let readerLocale = 'en-US';
+vi.mock('./i18n', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useMetadataLocale: () => readerLocale,
+}));
+await loadStudioCatalogue('en');
+await loadStudioCatalogue('zh');
 
 function text(node: React.ReactNode): string {
   const { container } = render(<>{node}</>);
@@ -90,5 +100,44 @@ describe('servedListColumns / withExtraColumns', () => {
     const merged = withExtraColumns(base, [{ key: 'name', label: 'dup' }, { key: '_packageId', label: 'Package' }]);
     expect(merged.map((c) => c.key)).toEqual(['name', '_packageId']);
     expect(withExtraColumns(base, undefined)).toBe(base);
+  });
+});
+
+/**
+ * A type badge names its value the way the type's own designer does: the
+ * report list read `summary` / `matrix` / `joined`, the action list `script`,
+ * the flow list `record_change`, under a zh-CN console. The raw value stays on
+ * the tooltip; an identifier badge (an HTTP method) is untouched.
+ */
+describe('a type badge shows the value by name', () => {
+  const listOf = (schemaId: string, field = 'type') => ({
+    data: { provider: 'schema', schemaId },
+    columns: [{ field, label: 'Type', type: 'badge' }],
+  }) as never;
+  const cell = (schemaId: string, value: string, field = 'type') => {
+    const [col] = servedListColumns(listOf(schemaId, field), undefined)!;
+    return render(<>{col.render!(value, { [field]: value })}</>).container;
+  };
+
+  it('zh-CN: report, action and flow types read in Chinese, the raw value on the tooltip', () => {
+    readerLocale = 'zh-CN';
+    expect(cell('report', 'summary').textContent).toBe('汇总');
+    expect(cell('report', 'matrix').textContent).toBe('矩阵');
+    expect(cell('report', 'summary').querySelector('[title]')?.getAttribute('title')).toBe('summary');
+    expect(cell('action', 'script').textContent).toBe('脚本');
+    expect(cell('flow', 'record_change').textContent).toBe('记录变更');
+  });
+
+  it('en-US: a report and an action type read by their English name', () => {
+    readerLocale = 'en-US';
+    expect(cell('report', 'joined').textContent).toBe('Joined');
+    expect(cell('action', 'script').textContent).toBe('Script');
+  });
+
+  it('CONTROL: a value the console has no name for, and an identifier badge, show as written', () => {
+    readerLocale = 'zh-CN';
+    expect(cell('report', 'pivot_x').textContent).toBe('pivot_x');
+    expect(cell('endpoint', 'GET', 'method').textContent).toBe('GET');
+    expect(cell('flow', 'custom_kind').textContent).toBe('custom_kind');
   });
 });

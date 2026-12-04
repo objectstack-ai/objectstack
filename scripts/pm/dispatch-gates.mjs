@@ -25,29 +25,29 @@
  * `--repo <owner>/<name>` naming THIS checkout to derive as a not-yet-written
  * path, or name the other repo and be refused with both repos named (exit 2).
  *
- * ## Run --self-test DETACHED on an agent container (#14281)
+ * ## Run --self-test in the FOREGROUND, or record it NOT-MEASURED
  *
  * The battery re-spawns this tool's own CLI as a child process many times —
  * deliberate (see `check-dispatch-gates.mjs`'s header for why a self-test this
- * size is not fixture-only) — and on an agent container it now runs
- * cap-SIZED, not cap-exceeding: since #18201 made discovery run once per tree
- * per process instead of many times over, it fits inside a quiet container's
- * foreground command cap with room to spare — but the cap is a property of
- * the CALLER's container and the margin a property of how contended it is,
- * neither of which this file can see, and an agent box runs several agents at
- * once. Do not run `--self-test` (or `pnpm check:pm-dispatch-gates`, which is
- * exactly that flag) in the foreground there. Detach it and poll the log
- * instead:
+ * size is not fixture-only) — and on an agent container it runs cap-SIZED:
+ * discovery runs once per tree per process, and the fast tier (what
+ * `pnpm check:pm-dispatch-gates` runs on a dev box with no flag) fits a quiet
+ * container's foreground command cap. The cap and the margin are properties
+ * of the CALLER's container, which this file cannot see, so the rule is the
+ * one the dispatched dev's instructions (`.claude/agents/os-dev.md`) state for
+ * every gate, quoted here rather than paraphrased:
  *
- *   nohup pnpm check:pm-dispatch-gates > /tmp/pm-dispatch-gates.log 2>&1 &
+ *   前台上限内跑不完者 ⛔ 不转后台(任何拼法):`--ran` 记 `NOT-MEASURED <command> :: <实测原因>`,归 CI。
  *
- * then tail the log file until it stops growing. Each case's `✓`/`✗` line
- * prints the moment that case is decided, so a run killed mid-battery — by
- * this cap, or by anything else — still leaves every case decided before the
- * kill in the log, readable as a partial result rather than a silent zero. The
- * measured runtime and case count are not repeated here — they move with the
- * tree and belong to a named commit, not to this header (see #14281 for the
- * reading that motivated this section).
+ * Run it in the foreground; if the cap kills it, record `NOT-MEASURED pnpm
+ * check:pm-dispatch-gates :: <the measured reason>` in the `--ran` record and
+ * leave the run to CI. ⛔ Never detach it, in any spelling: a dev session's
+ * command classifier refuses the background form. Each case's `✓`/`✗` line
+ * prints the moment that case is decided, so a run killed mid-battery still
+ * leaves every case decided before the kill on its output — a partial result
+ * to read, never a run to record. The measured runtime and case count are not
+ * repeated here — they move with the tree and belong to a named commit, not
+ * to this header.
  *
  * ## Harvest the machine-readable modes, never this prose (#13462)
  *
@@ -2946,7 +2946,8 @@ export function alwaysRunSteps(entries) {
  * alone; no match sets `fullBatteryOnly` too. ⛔ Never `triggerListCovers`'
  * directory reach here: a directory surface such as `packages/runtime` reaches
  * into a one-file glob under it, which says CI MAY run the leg, not that it
- * will. A surface that only reaches, or a queue list `queueUncertain` marks,
+ * will — unless the glob is that directory's whole subtree (`D/**` for the
+ * surface `D`), which every file under it matches. A surface that only reaches, or a queue list `queueUncertain` marks,
  * carries `queueHedged` and a sentence that says it depends on the files.
  * Both renderings print the fact on the row's own line, so
  * "scheduled BY YOUR PATHS" cannot be read as "this PR runs it".
@@ -3040,7 +3041,11 @@ export function jobFilteredSteps(entries, paths) {
       let queue = {};
       let queueMiss = false;
       if (queueOutput !== null) {
-        const exact = paths.map((p) => ({ path: p, glob: triggerListMatches(job.queuePaths, p) })).find((h) => h.glob);
+        // A bare directory whose whole subtree one glob names (`D` beside `D/**`) is
+        // matched too: every file under it hits. Negations already set queueUncertain.
+        const exact = paths
+          .map((p) => ({ path: p, glob: triggerListMatches(job.queuePaths, p) ?? (job.queuePaths ?? []).find((g) => g === `${p.replace(/\/+$/, '')}/**`) ?? null }))
+          .find((h) => h.glob);
         const reach = paths.find((p) => triggerListCovers(job.queuePaths, p));
         if (job.queueUncertain === true || (!exact && reach)) {
           queue = { queueOutput, queueHedged: true, ...(reach ? { queuePath: reach } : {}) };
@@ -11392,6 +11397,98 @@ export function breaksAnAdrAnchor(path, targets = adrAnchorTargets, onDisk = (p)
 }
 
 /**
+ * Is this path named by a row of the spec liveness ledger? This is the trigger
+ * for `check:liveness` from the OTHER end, read from the ledger itself rather
+ * than from a copied path list.
+ *
+ * ## Why the trigger list does not cover it
+ *
+ * The path-filtered workflow (`spec-liveness-check.yml`) is the only CI
+ * trigger the derivation reads (the section on CI's trigger above), and its
+ * globs name no consumer file outside them; other workflows run the gate on
+ * every pull request, which is why the red lands in CI at all. But a
+ * ledger row cites its consumer by path — `evidence`, `producer`, `proof` —
+ * anywhere in the repository, and the gate reds when a cited file is deleted,
+ * stops naming the key, or loses a cited symbol or line. A diff that turns a
+ * cited renderer file into a re-export touches no spec path, derives no
+ * `check:liveness`, and meets the red first in CI.
+ *
+ * ## What it reads, and why wider than the gate
+ *
+ * Every path-shaped token in every STRING of each parsed ledger file, keys and
+ * values alike — never the raw file text, where a JSON whitespace escape
+ * (`\n`, `\t`, `\r`) is a backslash and a path letter and would glue itself to
+ * the next path (`npackages/…`), while the gate parses the string and splits on
+ * the whitespace. A token is a run of path characters holding a slash, not
+ * preceded by a path character (so
+ * `packages/x.ts` is not read inside `ui/packages/x.ts`), with a sentence's
+ * trailing dot dropped. The gate's own citation grammar lives in TypeScript
+ * under the spec package (`scanEvidence`), which this tool cannot import
+ * without an install, and copying it would be a second home for that grammar.
+ * The token read is a SUPERSET of it: a path named only in a row's `note`, or
+ * attributed to another repo, counts too. That direction costs one gate run;
+ * the other costs a CI round trip.
+ *
+ * Any change to a named path counts — an edit, a move, a delete — because
+ * deciding whether the edit removed the key or the symbol needs the gate.
+ */
+export const LIVENESS_LEDGER_DIR = 'packages/spec/liveness';
+const LEDGER_PATH_TOKEN = /(?<![\w.@/-])[\w.@-]+(?:\/[\w.@-]+)+/g;
+
+export function livenessLedgerPathTokens(text) {
+  const out = new Set();
+  for (const m of String(text).matchAll(LEDGER_PATH_TOKEN)) out.add(m[0].replace(/\.+$/, ''));
+  return out;
+}
+
+let livenessCited = null;
+export function livenessCitedPaths(root = ROOT, dir = LIVENESS_LEDGER_DIR) {
+  if (root === ROOT && dir === LIVENESS_LEDGER_DIR && livenessCited) return livenessCited;
+  let ledgers = [];
+  try {
+    ledgers = readdirSync(nodePath.join(root, dir)).filter((name) => name.endsWith('.json'));
+  } catch {
+    ledgers = [];
+  }
+  if (ledgers.length === 0) {
+    throw new Error(
+      `dispatch-gates: the liveness ledger (${dir}) yielded no JSON file, so the files its rows cite cannot be read. ` +
+        'The ledger moved: re-point this reader with it',
+    );
+  }
+  const paths = new Set();
+  const walk = (value) => {
+    if (typeof value === 'string') {
+      for (const p of livenessLedgerPathTokens(value)) paths.add(p);
+    } else if (Array.isArray(value)) {
+      value.forEach(walk);
+    } else if (value && typeof value === 'object') {
+      for (const [key, inner] of Object.entries(value)) {
+        walk(key);
+        walk(inner);
+      }
+    }
+  };
+  for (const name of ledgers) {
+    const file = nodePath.join(dir, name);
+    let parsed;
+    try {
+      parsed = JSON.parse(readFileSync(nodePath.join(root, file), 'utf8'));
+    } catch (error) {
+      throw new Error(`dispatch-gates: the liveness ledger file ${file} does not parse as JSON (${error.message}), so the files it cites cannot be read`);
+    }
+    walk(parsed);
+  }
+  const cited = { paths, ledgers: ledgers.length };
+  if (root === ROOT && dir === LIVENESS_LEDGER_DIR) livenessCited = cited;
+  return cited;
+}
+
+export function citedByALivenessRow(path, cited = livenessCitedPaths) {
+  return cited().paths.has(path.replace(/^\.\//, ''));
+}
+
+/**
  * The POPULATION NETS (#31257): for fifteen lint gates that walk a whole root,
  * the gate's own population and the gate's own first filter, so a diff that can
  * move the gate derives it and a diff that cannot does not.
@@ -12880,6 +12977,7 @@ const CHANGE_KIND_PREDICATES = Object.freeze({
   'durability-seam': guardsADurabilityCriticalCall,
   'cli-command-literal': (path) => carriesACliCommandLiteral(path),
   'adr-anchored-file': (path) => breaksAnAdrAnchor(path),
+  'liveness-cited-file': (path) => citedByALivenessRow(path),
   'ui-scripts-suite-input': (path) => readByUiScriptsSuite(path),
   'spec-migration-entry': (path) => readBySpecMigrationEntryConsumers(path),
   'os-regen-merge-input': (path) => changesOsRegenRouting(path),

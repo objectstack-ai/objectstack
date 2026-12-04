@@ -31,6 +31,8 @@ import { describe, expect, it } from 'vitest';
 import { assertEngineFindOnePredicate, assertEngineUpdateDispatch, hashSpec } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 import type { MetadataWriteFace } from './protocol.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/lint';
 
 interface Row {
     id: string;
@@ -55,6 +57,8 @@ const matches = (r: Row, where: Record<string, unknown>): boolean =>
 
 const keyOf = (w: Record<string, unknown>) =>
     `${w.type}|${w.name}|${w.organization_id ?? '__env__'}|${w.state ?? 'active'}|${w.package_id ?? '__nopkg__'}`;
+
+const TEST_PKG = 'test_pkg';
 
 /** A stub engine over one `sys_metadata` map, logging every write it is asked for. */
 function makeStubEngine() {
@@ -102,7 +106,8 @@ function makeStubEngine() {
             getItem: () => undefined,
             registerItem: () => {},
             registerObject: () => {},
-            getPackage: () => undefined,
+            // [#38174] a new item is saved into an installed writable package (ADR-0070 D1).
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
         },
     };
     return { engine, rows, writes };
@@ -257,7 +262,7 @@ describe('[#27762] datasource `external.credentialsRef`: a non-system save may o
 
         it('a body that names no reference saves as before', async () => {
             const s = session();
-            await s.protocol.saveMetaItem({ type: 'datasource', name: 'fresh', item: datasourceBody('fresh', 'Fresh') });
+            await s.protocol.saveMetaItem({ type: 'datasource', name: 'fresh', packageId: TEST_PKG, item: datasourceBody('fresh', 'Fresh') });
             expect(rowOf(s.rows, 'fresh')).toBeDefined();
             expect(storedRefOf(s.rows, 'fresh')).toBeUndefined();
         });

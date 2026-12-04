@@ -26,6 +26,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { registerMetadataTypeRedactor } from '@objectstack/spec/kernel';
 
 import { HttpDispatcher } from '../http-dispatcher.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/metadata';
 
 const SECRET = 'stored-hook-secret-20552';
 const ROTATED = 'rotated-hook-secret-20552';
@@ -102,10 +104,11 @@ describe('#20552 — a served definition withholds the hook secret', () => {
         expect(served.edges).toEqual(inboundFlow().edges);
     });
 
-    it('POST / — the create answer withholds it; the engine is handed the body as written', async () => {
+    // [#38174] `POST /` is retired: the first write of a name goes through `PUT /:name`.
+    it('PUT /:name of a name the engine does not hold — the write answer withholds it; the engine is handed the body as written', async () => {
         const { dispatcher, spies } = makeDispatcher([]);
         const body = inboundFlow('fresh_hook');
-        const result = await dispatcher.handleAutomation('', 'POST', body, AUTHOR);
+        const result = await dispatcher.handleAutomation('/fresh_hook', 'PUT', body, AUTHOR);
         expect(result.response?.status).toBe(200);
         expect(JSON.stringify(result.response?.body)).not.toContain(SECRET);
         expect(startOf(spies.registerFlow.mock.calls[0]![1]).config.secret).toBe(SECRET);
@@ -142,10 +145,12 @@ describe('#20552 — the round trip keeps the stored secret; only an explicit va
         expect(JSON.stringify(result.response?.body)).not.toContain(SECRET);
     });
 
-    it('POST / onto an existing name with the served body is the same overwrite, the same rule', async () => {
+    // [#38174] `POST /` is retired; `PUT /:name` is the one overwrite door left,
+    // driven here with the served body unchanged but for its label.
+    it('PUT /:name onto an existing name with the served body is the same overwrite, the same rule', async () => {
         const { dispatcher, spies } = makeDispatcher();
         const served = dataOf(await dispatcher.handleAutomation('/inbound_hook', 'GET', undefined, MEMBER));
-        await dispatcher.handleAutomation('', 'POST', { ...served, label: 'Recreated' }, AUTHOR);
+        await dispatcher.handleAutomation('/inbound_hook', 'PUT', { ...served, label: 'Recreated' }, AUTHOR);
         expect(startOf(spies.registerFlow.mock.calls.at(-1)![1]).config.secret).toBe(SECRET);
     });
 

@@ -231,9 +231,12 @@ describe('[ADR-0130 D4, ADR-0131 D6] a residual top-level security rule is seale
     });
 
     it('CONTROL: a position the stack does not declare still saves (the allowRuntimeCreate tier)', async () => {
-        const { protocol, storedRows } = await boot(['position']);
+        const { engine, protocol, storedRows } = await boot(['position']);
+        // [#38174] a package-less create is refused (ADR-0070 D1): the new
+        // position is saved into a writable, installed package.
+        engine.registry.installPackage({ id: 'env_pkg', name: 'env_pkg', version: '1.0.0' } as any, 'authored');
         const result: any = await protocol.saveMetaItem({
-            type: 'position', name: 'env_only_position', item: { name: 'env_only_position', label: 'Env only' },
+            type: 'position', name: 'env_only_position', packageId: 'env_pkg', item: { name: 'env_only_position', label: 'Env only' },
         });
         expect(result?.success).toBe(true);
         expect(storedRows().map((r: any) => `${r.type}/${r.name}`)).toEqual(['position/env_only_position']);

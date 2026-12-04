@@ -146,24 +146,42 @@ describe('dogfood: a stored connector entry refused its package-relative ref doe
     const first = await bootShowcase({ databaseFile });
     try {
       const token = await first.signIn();
-      saves[ENV_FILE] = await json(await first.apiAs(token, 'PUT', `/meta/connector/${ENV_FILE}`, openapi(ENV_FILE, FILE_REF)));
-      saves[ENV_CWD] = await json(await first.apiAs(token, 'PUT', `/meta/connector/${ENV_CWD}`, {
+      // [#38174] An environment-wide (package-less) entry is a legacy loose row:
+      // no door creates one any more (ADR-0070 D1). Each is seeded directly, then
+      // saved in place through the metadata door, which stays open.
+      const ql = (await first.kernel.getServiceAsync('objectql')) as unknown as {
+        insert(object: string, data: Record<string, unknown>, options?: unknown): Promise<unknown>;
+      };
+      const seedLoose = async (name: string, body: Record<string, unknown>) => {
+        const now = new Date().toISOString();
+        await ql.insert('sys_metadata', {
+          type: 'connector', name, package_id: null, scope: 'platform',
+          state: 'active', version: 1, checksum: null, created_at: now, updated_at: now,
+          metadata: JSON.stringify(body),
+        }, { context: { isSystem: true, positions: [], permissions: [] } });
+      };
+      const envCwd = {
         name: ENV_CWD,
         label: 'Stored stdio',
         type: 'api',
         provider: 'mcp',
         providerConfig: { transport: { kind: 'stdio', command: 'node', args: ['./scripts/mcp-fixture.mjs'] } },
-      }));
+      };
+      const unknownProvider = { ...openapi(UNKNOWN_PROVIDER, DOCUMENT), provider: 'no_such_provider' };
+      await seedLoose(ENV_FILE, openapi(ENV_FILE, FILE_REF));
+      await seedLoose(ENV_CWD, envCwd);
+      await seedLoose(UNKNOWN_PROVIDER, unknownProvider);
+      await seedLoose(PLUGIN_NAME, openapi(PLUGIN_NAME, DOCUMENT));
+      await seedLoose(INLINE, openapi(INLINE, DOCUMENT));
+      saves[ENV_FILE] = await json(await first.apiAs(token, 'PUT', `/meta/connector/${ENV_FILE}`, openapi(ENV_FILE, FILE_REF)));
+      saves[ENV_CWD] = await json(await first.apiAs(token, 'PUT', `/meta/connector/${ENV_CWD}`, envCwd));
       saves.package = await json(await first.apiAs(token, 'POST', '/packages', {
         id: AUTHORED_PACKAGE_ID, name: 'Stored connector restart', version: '1.0.0', type: 'app',
       }));
       saves[AUTHORED_FILE] = await json(await first.apiAs(
         token, 'PUT', `/meta/connector/${AUTHORED_FILE}?package=${AUTHORED_PACKAGE_ID}`, openapi(AUTHORED_FILE, FILE_REF),
       ));
-      saves[UNKNOWN_PROVIDER] = await json(await first.apiAs(token, 'PUT', `/meta/connector/${UNKNOWN_PROVIDER}`, {
-        ...openapi(UNKNOWN_PROVIDER, DOCUMENT),
-        provider: 'no_such_provider',
-      }));
+      saves[UNKNOWN_PROVIDER] = await json(await first.apiAs(token, 'PUT', `/meta/connector/${UNKNOWN_PROVIDER}`, unknownProvider));
       saves[PLUGIN_NAME] = await json(await first.apiAs(token, 'PUT', `/meta/connector/${PLUGIN_NAME}`, openapi(PLUGIN_NAME, DOCUMENT)));
       saves[INLINE] = await json(await first.apiAs(token, 'PUT', `/meta/connector/${INLINE}`, openapi(INLINE, DOCUMENT)));
       before = await settle(first, token, [INLINE]);
