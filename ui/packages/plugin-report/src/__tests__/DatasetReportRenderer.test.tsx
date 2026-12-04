@@ -102,6 +102,12 @@ function makeSource(byDataset: Record<string, MockRows | MockResult>) {
  * ──────────────────────────────────────────────────────────────────────────── */
 
 const META_OBJECT_ROUTE = /^\/api\/v1\/meta\/object\/(.+)$/;
+/**
+ * The dataset definition an unlabelled column reads to find its source field
+ * (objectstack#39427). Answered "not found", so every header stays as the
+ * answer named it; it is a known route, not an escape.
+ */
+const META_DATASET_ROUTE = /^\/api\/v1\/meta\/dataset\/[^?]+(\?.*)?$/;
 
 type MetaFieldDoc = { type?: string; options?: Array<{ value: string; label?: string }> };
 type MetaObjectDoc = { name: string; fields?: Record<string, MetaFieldDoc> };
@@ -140,7 +146,7 @@ beforeEach(() => {
 afterEach(() => {
   // The double is a router, not a sink: an escape to any OTHER endpoint fails
   // here instead of vanishing into the hook's best-effort `catch`.
-  expect(metaCalls.filter((c) => !META_OBJECT_ROUTE.test(c.url)).map((c) => c.url)).toEqual([]);
+  expect(metaCalls.filter((c) => !META_OBJECT_ROUTE.test(c.url) && !META_DATASET_ROUTE.test(c.url)).map((c) => c.url)).toEqual([]);
   // Unmount BEFORE restoring the real `fetch`. Vitest runs `afterEach` hooks in
   // reverse registration order, so the setup file's RTL cleanup runs after this
   // one: unstubbing first leaves the tree mounted with the real global back in

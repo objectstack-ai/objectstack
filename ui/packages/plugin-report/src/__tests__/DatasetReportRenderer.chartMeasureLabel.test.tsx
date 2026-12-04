@@ -85,6 +85,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 /** The label the chart component is asked to paint for the plotted measure. */
@@ -130,6 +131,10 @@ describe('report chart measure label — three levels (objectui#4020)', () => {
   });
 
   it('③ with neither, the measure name is the last resort', async () => {
+    // An unlabelled column asks for the dataset definition, to head it with its
+    // source field (objectstack#39427); a definition that cannot be read leaves
+    // the name as the last resort.
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404, json: async () => ({}) })));
     const label = await chartSeriesLabel(
       { ...BASE, chart: { type: 'horizontal-bar', xAxis: 'account_name', yAxis: 'potential_upside_tons' } },
       UNLABELLED,
