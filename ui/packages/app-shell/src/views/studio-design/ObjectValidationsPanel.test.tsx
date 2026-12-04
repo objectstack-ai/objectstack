@@ -198,3 +198,64 @@ describe('an installed object: the package rules read-only beside the customer r
     expect(screen.getByDisplayValue('金额不能为负')).toBeEnabled();
   });
 });
+
+/**
+ * objectstack#39661 (ruling 7411414171, B) — on an installed object every name
+ * the panel derives for a customer rule ends in `__c`, the customer suffix the
+ * extension door requires, so a package's next version can never take it.
+ * The minted name and the name read off the message both carry it.
+ */
+describe('an installed object: a customer rule’s derived name ends in __c (objectstack#39661)', () => {
+  const packageRule = {
+    type: 'script',
+    name: 'validation_2',
+    message: 'Package says no',
+    condition: 'record.amount > 100',
+  };
+  const customer = {
+    fields: draft.fields,
+    validations: [{ type: 'script', name: 'no_negative__c', message: '金额不能为负', condition: 'record.amount < 0' }],
+  };
+
+  function PairHarness({ onPatch }: { onPatch: (p: Record<string, unknown>) => void }) {
+    const [d, setD] = React.useState<Record<string, unknown>>(customer);
+    return (
+      <ObjectValidationsPanel
+        draft={d}
+        onPatch={(p) => {
+          onPatch(p);
+          setD((prev) => ({ ...prev, ...p }));
+        }}
+        packageRules={[packageRule]}
+      />
+    );
+  }
+  const addCondition = () => {
+    fireEvent.click(screen.getByText('New'));
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Condition — reject the save when it is true' }));
+  };
+  const nameBox = () => screen.getByRole('textbox', { name: /API name/ }) as HTMLInputElement;
+  const messageBox = () => screen.getByRole('textbox', { name: /Error message/ }) as HTMLInputElement;
+
+  it('the minted name of a new rule ends in __c', () => {
+    render(<PairHarness onPatch={() => {}} />);
+    addCondition();
+    expect(nameBox().value).toBe('validation_3__c');
+  });
+
+  it('the name read off the message ends in __c, and follows the message', () => {
+    render(<PairHarness onPatch={() => {}} />);
+    addCondition();
+    fireEvent.change(messageBox(), { target: { value: 'Too big' } });
+    expect(nameBox().value).toBe('too_big__c');
+    fireEvent.change(messageBox(), { target: { value: 'Way too big' } });
+    expect(nameBox().value).toBe('way_too_big__c');
+  });
+
+  it('CONTROL: on an object of the customer’s own, a minted name carries no suffix', () => {
+    render(<ObjectValidationsPanel draft={draft} onPatch={() => {}} />);
+    addCondition();
+    expect(nameBox().value).toBe('validation_3');
+  });
+});
