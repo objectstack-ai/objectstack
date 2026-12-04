@@ -128,6 +128,22 @@ export interface PermissionContextValue {
    * hidden on it).
    */
   objectsUsingQueues?: readonly string[];
+  /**
+   * The caller's merged app tab values, keyed by app name — the
+   * `tabPermissions` map of the `/auth/me/permissions` response, handed on
+   * VERBATIM. The server merges every held set by rank, highest wins
+   * (`hidden` < `default_off` < `visible` < `default_on`); an app a held set
+   * marks `default_on` is the caller's first-landing app (ADR-0049), which the
+   * console's desktop landing and its Home affordances read from here.
+   *
+   * `undefined` means no answer, and is NOT the same as `{}` ("reported, no
+   * app named") — the absent-vs-empty rule `systemPermissions` follows:
+   * `MePermissionsProvider` before its first answer, for an anonymous session
+   * or on a server that omits the key, the role-based `PermissionProvider`, or
+   * no provider at all. A reader with no answer skips the `default_on` step;
+   * it never invents one.
+   */
+  tabPermissions?: Readonly<Record<string, 'visible' | 'hidden' | 'default_on' | 'default_off'>>;
   /** Whether permissions are loaded */
   isLoaded: boolean;
 }

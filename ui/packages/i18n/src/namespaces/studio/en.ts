@@ -178,7 +178,7 @@ const STUDIO_EN: Record<string, string> = {
   'perm.tabs.remove': 'Remove tab',
   'perm.tabs.vis.visible': 'Visible',
   'perm.tabs.vis.hidden': 'Hidden',
-  'perm.tabs.vis.default_on': 'Default on',
+  'perm.tabs.vis.default_on': 'Opens by default',
   'perm.tabs.vis.default_off': 'Default off',
   'perm.admin.title': 'Delegated Admin Scope',
   'perm.admin.help':

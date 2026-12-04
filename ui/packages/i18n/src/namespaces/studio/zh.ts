@@ -161,7 +161,7 @@ const STUDIO_ZH: Record<string, string> = {
   'perm.tabs.remove': '移除标签页',
   'perm.tabs.vis.visible': '可见',
   'perm.tabs.vis.hidden': '隐藏',
-  'perm.tabs.vis.default_on': '默认开启',
+  'perm.tabs.vis.default_on': '默认进入',
   'perm.tabs.vis.default_off': '默认关闭',
   'perm.admin.title': '委派管理范围',
   'perm.admin.help': '允许持有者管理某业务单元子树(分配用户),无需完全管理员权限。',

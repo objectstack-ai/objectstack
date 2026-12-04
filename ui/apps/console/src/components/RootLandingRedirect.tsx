@@ -54,6 +54,7 @@ import {
   useServedApps,
 } from '@object-ui/app-shell';
 import type { MetadataTypeStatus } from '@object-ui/app-shell';
+import { usePermissions } from '@object-ui/permissions';
 
 /** Minimal shape this resolver needs off each App metadata record. */
 // A type alias, not an interface: `useServedApps` takes records indexable by
@@ -318,6 +319,11 @@ export function RootLandingRedirect({ home }: RootLandingRedirectProps = {}) {
   const servedApps = useServedApps((apps ?? []) as LandingApp[]);
   const { pending: servedPending } = useLauncherApps(apps as LandingApp[] | undefined);
   const { lastApp, settled: lastAppSettled } = useLastApp();
+  // ADR-0049 — the caller's merged tab map, whose `default_on` app is their
+  // first landing on a desktop. The desktop resolver runs under `/home`,
+  // inside `ConsolePermissionsScope`, which renders nothing below it until the
+  // `/auth/me/permissions` answer is in; `undefined` (no answer) skips the step.
+  const { tabPermissions } = usePermissions();
   const [lastAppWaitOver, setLastAppWaitOver] = useState(false);
   useEffect(() => {
     if (lastAppSettled) return;
@@ -367,7 +373,7 @@ export function RootLandingRedirect({ home }: RootLandingRedirectProps = {}) {
   // app root it lands on carries them on to the app's own landing in turn.
   const landing = phone
     ? resolvePhoneLandingPath(apps as LandingApp[] | undefined, lastApp)
-    : resolveDesktopLandingPath(servedApps, lastApp);
+    : resolveDesktopLandingPath(servedApps, lastApp, tabPermissions);
   if (home !== undefined && landing === '/home') return <>{home}</>;
   return <RedirectWithSplash to={`${landing}${location.search}${location.hash}`} replace state={location.state} />;
 }

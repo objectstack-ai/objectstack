@@ -1393,6 +1393,12 @@ export const PermissionSetSchema = lazySchema(() => strictObject(
   /**
    * Tab/App Visibility Permissions (Salesforce Pattern)
    * Controls which app tabs are visible, hidden, or set as default for this permission set.
+   *
+   * `default_on` is the holders' first-landing app (ADR-0049): a holder with no
+   * last-used app opens it on a desktop sign-in, ahead of the app declaring
+   * `isDefault`. A user's held sets merge one app's values by rank, highest
+   * wins: `hidden` < `default_off` < `visible` < `default_on`. `default_off`
+   * behaves like `visible`.
    * 
    * @example
    * ```typescript
@@ -1404,7 +1410,7 @@ export const PermissionSetSchema = lazySchema(() => strictObject(
    * ```
    */
   tabPermissions: z.record(z.string(), z.enum(['visible', 'hidden', 'default_on', 'default_off'])).optional()
-    .describe('App/tab visibility: visible, hidden, default_on (shown by default), default_off (available but hidden initially)'),
+    .describe('App/tab visibility: visible (shown), hidden (removed from the holder\'s app list), default_on (shown, and the holder\'s first-landing app when they have no last-used app), default_off (shown, like visible). Held sets merge by rank, highest wins: hidden < default_off < visible < default_on'),
   
   /** 
    * Row-Level Security Rules
