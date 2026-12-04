@@ -360,7 +360,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_assignment_rule: {
     label: "指派規則",
     pluralLabel: "指派規則",
-    description: "將每筆符合條件的新記錄傳送到一個佇列或一個人。",
+    description: "將每筆符合條件的新記錄傳送到一個佇列或一個人。只會指派建立時沒有擁有者的記錄，例如來自對外表單或整合的記錄；使用者自己建立的記錄仍歸該使用者所有。",
     fields: {
       name: {
         label: "名稱",
@@ -374,7 +374,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "物件",
-        help: "此規則會將其新記錄傳送出去的物件。只有記錄具有擁有者的物件才能被指派。"
+        help: "此規則會將其新記錄傳送出去的物件。只有記錄具有擁有者的物件才能被指派。此規則只會指派建立時沒有擁有者的記錄，例如來自對外表單或整合的記錄；使用者自己建立的記錄仍歸該使用者所有。"
       },
       criteria: {
         label: "條件",

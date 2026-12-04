@@ -360,7 +360,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
   sys_assignment_rule: {
     label: "Zuweisungsregel",
     pluralLabel: "Zuweisungsregeln",
-    description: "Sendet jeden neuen Datensatz, der eine Bedingung erfüllt, an eine Warteschlange oder an eine Person.",
+    description: "Sendet jeden neuen Datensatz, der eine Bedingung erfüllt, an eine Warteschlange oder an eine Person. Zugewiesen werden nur Datensätze, die ohne Besitzer angelegt werden, zum Beispiel über ein öffentliches Formular oder eine Integration; ein Datensatz, den ein Benutzer anlegt, bleibt bei diesem Benutzer.",
     fields: {
       name: {
         label: "Name",
@@ -374,7 +374,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "Objekt",
-        help: "Das Objekt, dessen neue Datensätze diese Regel weiterleitet. Zuweisen lassen sich nur Objekte, deren Datensätze einen Besitzer haben."
+        help: "Das Objekt, dessen neue Datensätze diese Regel weiterleitet. Zuweisen lassen sich nur Objekte, deren Datensätze einen Besitzer haben. Zugewiesen werden nur Datensätze, die ohne Besitzer angelegt werden, zum Beispiel über ein öffentliches Formular oder eine Integration; ein Datensatz, den ein Benutzer anlegt, bleibt bei diesem Benutzer."
       },
       criteria: {
         label: "Bedingung",

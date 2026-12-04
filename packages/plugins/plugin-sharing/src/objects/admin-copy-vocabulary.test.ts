@@ -126,29 +126,47 @@ describe('sharing objects: admin-facing copy carries no design-record vocabulary
  * creating a record themselves sees nothing happen, so the scope is stated in
  * the sentence under the Assignment Rules page title (the object's
  * `description`) and in the help under the rule form's Object input
- * (`object_name`).
+ * (`object_name`), in every locale the package serves.
  *
- * What is held is the named subject, a record created without an owner; the
- * rest of each sentence is free to change. The translated bundles still carry
- * the sentence from before the scope was stated, so they are not judged here
- * yet.
+ * What is held is the named subject, a record created without an owner, in
+ * each locale's own words, read from the bundle the package serves (a
+ * translation left on the former sentence fails here); the rest of each
+ * sentence is free to change.
  */
-const OWNERLESS_EN = 'without an owner';
+const OWNERLESS: Readonly<Record<string, string>> = {
+  'en': 'without an owner',
+  'zh-CN': '没有所有者',
+  'zh-Hant': '沒有擁有者',
+  'ja-JP': '所有者なし',
+  'ko': '소유자 없이',
+  'es-ES': 'sin propietario',
+  'fr': 'sans propriétaire',
+  'pt-BR': 'sem proprietário',
+  'ru': 'без владельца',
+  'de': 'ohne Besitzer',
+  'ar': 'بلا مالك',
+};
 
 describe('sys_assignment_rule: the rule list and form say which records a rule routes', () => {
   type RuleCopy = { description?: string; fields?: { object_name?: { help?: string } } };
+  const served = (locale: string): RuleCopy =>
+    ((SharingTranslations[locale] as { objects?: Record<string, RuleCopy> } | undefined)?.objects ?? {}).sys_assignment_rule ?? {};
+
+  it('every served locale is in the table, and only those', () => {
+    expect(Object.keys(OWNERLESS).sort()).toEqual(Object.keys(SharingTranslations).sort());
+  });
 
   it('the source object states it on the page and on the Object input', () => {
     const def = (SharingObjects as Record<string, unknown>).SysAssignmentRule as {
       description?: string; fields: { object_name: { description?: string } };
     };
-    expect(def.description ?? '').toContain(OWNERLESS_EN);
-    expect(def.fields.object_name.description ?? '').toContain(OWNERLESS_EN);
+    expect(def.description ?? '').toContain(OWNERLESS.en);
+    expect(def.fields.object_name.description ?? '').toContain(OWNERLESS.en);
   });
 
-  it('the served en bundle carries it to the page sentence and the Object help', () => {
-    const copy = ((SharingTranslations.en as { objects?: Record<string, RuleCopy> }).objects ?? {}).sys_assignment_rule ?? {};
-    expect(copy.description ?? '').toContain(OWNERLESS_EN);
-    expect(copy.fields?.object_name?.help ?? '').toContain(OWNERLESS_EN);
+  it.each(Object.keys(OWNERLESS))('%s: the served page sentence and Object help state it', (locale) => {
+    const copy = served(locale);
+    expect({ locale, description: copy.description?.includes(OWNERLESS[locale]!) }).toEqual({ locale, description: true });
+    expect({ locale, help: copy.fields?.object_name?.help?.includes(OWNERLESS[locale]!) }).toEqual({ locale, help: true });
   });
 });

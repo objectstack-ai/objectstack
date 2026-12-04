@@ -360,7 +360,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
   sys_assignment_rule: {
     label: "Regra de atribuição",
     pluralLabel: "Regras de atribuição",
-    description: "Envia cada novo registro que atende a uma condição para uma fila ou para uma pessoa.",
+    description: "Envia cada novo registro que atende a uma condição para uma fila ou para uma pessoa. Só são atribuídos registros criados sem proprietário, por exemplo de um formulário público ou de uma integração; um registro criado por um usuário continua com esse usuário.",
     fields: {
       name: {
         label: "Nome",
@@ -374,7 +374,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "Objeto",
-        help: "O objeto cujos novos registros esta regra envia. Só podem ser atribuídos objetos cujos registros têm proprietário."
+        help: "O objeto cujos novos registros esta regra envia. Só podem ser atribuídos objetos cujos registros têm proprietário. Só são atribuídos registros criados sem proprietário, por exemplo de um formulário público ou de uma integração; um registro criado por um usuário continua com esse usuário."
       },
       criteria: {
         label: "Condição",
