@@ -52,7 +52,7 @@ import {
   ChartContainerConfig
 } from './ChartContainerImpl';
 import { mapScatterClick, mapTreemapClick, mapSankeyClick } from './chartDrillEvents';
-import { formatterFor, compactTickFormatter, measureTickFormatter, sharedMeasureFormat, valueTickExponent, domainFor, ticksFor, plotsWholeNumbers, wholeNumberTickCount, RENDERABLE, SINGLE_VALUE_CHART_TYPES, TABULAR_CHART_TYPES, effectiveChartFamily, comboBaseFamily, placeYAxes, type DeclaredChartFamily, type NormalizedAxis, type NormalizedSeries, type ValueAxisSlot, type YAxisPlacement } from './normalizeChartSchema';
+import { formatterFor, compactTickFormatter, measureTickFormatter, sharedMeasureFormat, valueTickExponent, valueAxisTickCandidates, domainFor, ticksFor, plotsWholeNumbers, wholeNumberTickCount, RENDERABLE, SINGLE_VALUE_CHART_TYPES, TABULAR_CHART_TYPES, effectiveChartFamily, comboBaseFamily, placeYAxes, type DeclaredChartFamily, type NormalizedAxis, type NormalizedSeries, type ValueAxisSlot, type YAxisPlacement } from './normalizeChartSchema';
 import { buildCategoryRank, chartRowBucketId, formatMonthBucketLabel, isRealCalendarDate, toDateInputValue, toDisplayDate, type ChartSegmentClickEvent } from '@object-ui/core';
 import { createSafeTranslation, useDisplayLocale, useSafeTranslate } from '@object-ui/i18n';
 
@@ -422,8 +422,11 @@ const CATEGORY_AXIS_CHART_TYPES: ReadonlySet<string> = new Set([
  * Where the bound comes from, so it is a derivation and not a taste:
  *
  *   plot width at the narrowest shipped widget
- *     = 200 (widget) − 48 (the `YAxis width` this file sets) − 5 − 5 (recharts'
- *       default left/right chart margin) = 142px
+ *     = 200 (widget) − 48 (`VALUE_AXIS_MIN_WIDTH_PX`, the value axis' width
+ *       when its labels are short) − 5 − 5 (recharts' default left/right
+ *       chart margin) = 142px; an axis sized up for a wide label
+ *       (objectstack#39531) takes at most a third of the surface, which
+ *       leaves ≈ 123px and still ≥ 5 buckets (`VALUE_AXES_MAX_SURFACE_SHARE`)
  *   rotated tick labels are PARALLEL lines, so two adjacent ones collide only
  *   once their PERPENDICULAR separation drops below one line box:
  *     separation = bandWidth · sin(35°) = 0.574 · (142 / buckets)
@@ -675,8 +678,63 @@ const POINT_X_AXIS_PADDING = {
   right: POINT_X_AXIS_EDGE_PADDING_PX,
 } as const;
 
-/** The width every value axis of the vertical cartesian families draws (`YAxis width={48}`). */
-const VALUE_AXIS_WIDTH_PX = 48;
+/**
+ * The narrowest a value axis of the vertical cartesian families is drawn: the
+ * fixed width every one of them drew before it was sized from its labels
+ * (objectstack#39531). A short label keeps exactly the old layout.
+ */
+const VALUE_AXIS_MIN_WIDTH_PX = 48;
+
+/** The widest a value axis is drawn, whatever its labels — about 14 narrow glyphs. */
+const VALUE_AXIS_MAX_WIDTH_PX = 120;
+
+/**
+ * The share of the measured chart surface the value axes drawn up its sides
+ * may take together (objectstack#39531), split evenly between them.
+ *
+ * A third keeps `X_AXIS_ALL_LABELS_MAX_BUCKETS`' derivation true for a chart
+ * with one value axis: at the narrowest shipped widget (200px) the plot is
+ * then at least 200 · ⅔ − 10 ≈ 123px, and 0.574 · 123 / 14 ≈ 5.05 buckets
+ * still hold every rotated label. It never takes an axis below
+ * {@link VALUE_AXIS_MIN_WIDTH_PX}: a narrow chart with two value axes keeps
+ * the two 48px axes it always drew.
+ */
+const VALUE_AXES_MAX_SURFACE_SHARE = 1 / 3;
+
+/**
+ * How far inside its axis box a value tick label ENDS: recharts' default
+ * `tickSize` (6px), which it keeps as an offset even with `tickLine={false}`,
+ * plus its default `tickMargin` (2px). The label is anchored there and runs
+ * away from the plot, so the axis box must hold this plus the label.
+ */
+const VALUE_TICK_INSET_PX = 8;
+
+/**
+ * The width a value axis is drawn at (objectstack#39531): its widest tick
+ * label, by the same upper estimate the category axes are sized from
+ * ({@link estimateLabelWidthPx}), plus {@link VALUE_TICK_INSET_PX}, bounded
+ * below by {@link VALUE_AXIS_MIN_WIDTH_PX} and above by
+ * {@link VALUE_AXIS_MAX_WIDTH_PX} and by this axis' share of the measured
+ * surface ({@link VALUE_AXES_MAX_SURFACE_SHARE} over `axisCount`; unmeasured,
+ * the fixed ceiling alone).
+ *
+ * A fixed 48px cut the leading glyph off a currency-prefixed compact tick:
+ * `US$1.2万` drew as `JS$1.2万`. Above the ceiling a label can still be cut,
+ * at its leading glyph, on a chart too narrow to give it more room; nothing
+ * shorter than about fourteen narrow glyphs reaches the fixed ceiling.
+ *
+ * `labels` are the tick labels the axis may draw: its formatter over
+ * `valueAxisTickCandidates`, a superset of the ticks recharts lays.
+ */
+function valueAxisWidthPx(labels: readonly string[], axisCount: number, surfaceWidthPx: number | undefined): number {
+  const widest = labels.reduce((max, label) => Math.max(max, estimateLabelWidthPx(label)), 0);
+  const wanted = Math.ceil(widest) + VALUE_TICK_INSET_PX;
+  const share = surfaceWidthPx === undefined
+    ? VALUE_AXIS_MAX_WIDTH_PX
+    : Math.floor((surfaceWidthPx * VALUE_AXES_MAX_SURFACE_SHARE) / Math.max(1, axisCount));
+  const ceiling = Math.max(VALUE_AXIS_MIN_WIDTH_PX, Math.min(VALUE_AXIS_MAX_WIDTH_PX, share));
+  return Math.min(ceiling, Math.max(VALUE_AXIS_MIN_WIDTH_PX, wanted));
+}
 
 /**
  * Clear space a horizontal x-axis label keeps inside its band, so two
@@ -2510,66 +2568,6 @@ function AdvancedChartImplInner({
     [xAxisSpec?.format, displayLocale, formatCategoryLabel],
   );
 
-  // objectui#13241 — whether the drawn labels fit their bands unrotated, read
-  // only once the surface width is measured (`undefined` before). The plot is
-  // the surface less recharts' side margins and the value axes drawn beside
-  // it: two for a combo or a dual-axis chart, one otherwise.
-  const xLabelsFitBand = measuredChartWidth === undefined
-    ? undefined
-    : categoryLabelsFitBand(
-      data.map((d) => String(xTickFormatter(d?.[xAxisKey]) ?? '')),
-      measuredChartWidth - CHART_MARGIN_X_PX
-        - (chartType === 'combo' || hasDualAxis ? 2 : 1) * VALUE_AXIS_WIDTH_PX,
-    );
-
-  // Rotation is what BUYS the complete axis, so in the forced branch it applies
-  // on mobile too: drawing every label without rotating is the horizontal
-  // overlap the old thinning avoided. Above the bound the trigger is unchanged.
-  // A long label rotates only when the measured band cannot hold it
-  // (objectui#13241); before a width is measured, its length alone decides.
-  const labelsWantRotation = hasLongLabels && xLabelsFitBand !== true;
-  const rotateXLabels = labelEveryBucket ? labelsWantRotation : (!isMobile && labelsWantRotation);
-
-  /**
-   * The x-axis formatter, plus the ellipsis step a rotated label owes
-   * (objectui#7247, every rotated label since objectui#11796): the axis band
-   * is sized from the longest label drawn, so the cap is what keeps that band
-   * bounded. See `ROTATED_X_LABEL_MAX_CHARS`.
-   *
-   * An unrotated label on a phone keeps the eight-character cut, unless the
-   * axis declares a `format`: there the rotated band is what holds a long
-   * label, so a phone rotates its few labels and draws "In Progress" whole
-   * where the cut drew "In Progr…" (objectstack#27520). Either cut leaves the
-   * full label in the tick's tooltip (`TitledCategoryTick`).
-   *
-   * Kept separate from `xTickFormatter` on purpose — that one is the full
-   * label, which the fit and rotation decisions above measure, and which the
-   * tooltip of a cut label carries.
-   */
-  const xAxisTickFormatter = React.useMemo(() => {
-    if (rotateXLabels) {
-      return (value: any): string => {
-        const label = String(xTickFormatter(value) ?? '');
-        return label.length > ROTATED_X_LABEL_MAX_CHARS
-          ? `${label.slice(0, ROTATED_X_LABEL_MAX_CHARS - 1)}…`
-          : label;
-      };
-    }
-    if (isMobile && !xAxisSpec?.format) {
-      return (value: any): string => {
-        const label = String(xTickFormatter(value) ?? '');
-        return label.length > PHONE_X_LABEL_MAX_CHARS ? `${label.slice(0, PHONE_X_LABEL_MAX_CHARS)}…` : label;
-      };
-    }
-    return xTickFormatter;
-  }, [rotateXLabels, isMobile, xAxisSpec?.format, xTickFormatter]);
-
-  // objectui#11796 — the band a rotated x axis reserves, from the longest
-  // label it draws (see `rotatedXAxisHeight`). A number, so the axis props
-  // below key on the value rather than on this render's formatter.
-  const rotatedXAxisBand = rotateXLabels
-    ? rotatedXAxisHeight(data.map((d) => String(xAxisTickFormatter(d?.[xAxisKey]) ?? '')))
-    : undefined;
   /**
    * Every number plotted in one slot of a dual axis (or on the only axis,
    * whichever slot it sits in) — the range `stepSize` lays its ticks over.
@@ -2633,6 +2631,111 @@ function AdvancedChartImplInner({
    */
   const valueTickFormatterOf = (s: { yAxis?: string }): typeof yTickFormatter =>
     hasDualAxis ? (s.yAxis === 'right' ? rightYTickFormatter : leftYTickFormatter) : yTickFormatter;
+
+  // objectstack#39531 — each value axis drawn up a side of the plot is as
+  // wide as its widest tick label, within `valueAxisWidthPx`' bounds. The
+  // labels are the axis' own formatter over a superset of the ticks recharts
+  // will lay (`valueAxisTickCandidates`), over the extent the slot plots: its
+  // values, and each row's stack totals where its series stack (recharts
+  // sizes the domain of a stacked axis by the sum, not by one series).
+  const valueAxisExtent = (side: ValueAxisSlot): number[] => {
+    const values = axisValues(side);
+    const stacks = new Map<string, string[]>();
+    for (const s of slotSeries(side)) {
+      if (!s.stack) continue;
+      stacks.set(s.stack, [...(stacks.get(s.stack) ?? []), s.dataKey]);
+    }
+    for (const keys of stacks.values()) {
+      if (keys.length < 2) continue;
+      for (const row of data) {
+        let above = 0;
+        let below = 0;
+        for (const k of keys) {
+          const n = Number(row?.[k]);
+          if (!Number.isFinite(n)) continue;
+          if (n >= 0) above += n;
+          else below += n;
+        }
+        values.push(above, below);
+      }
+    }
+    return values;
+  };
+  const valueAxisLabels = (axis: NormalizedAxis | undefined, side: ValueAxisSlot, format: (v: any) => string): string[] => {
+    const values = valueAxisExtent(side);
+    const whole = plotsWholeNumbers(slotSeries(side));
+    const tickCount = whole ? wholeNumberTickCount(axis, axisValues(side)) : undefined;
+    return valueAxisTickCandidates(axis, values, tickCount, whole).map((v) => String(format(v) ?? ''));
+  };
+  // A combo always draws both value axes; the other vertical families draw
+  // two exactly when two entries are placed.
+  const sideValueAxisCount = chartType === 'combo' || hasDualAxis ? 2 : 1;
+  const leftYAxisWidth = valueAxisWidthPx(valueAxisLabels(leftY, 'left', leftYTickFormatter), sideValueAxisCount, measuredChartWidth);
+  const rightYAxisWidth = valueAxisWidthPx(valueAxisLabels(rightY, 'right', rightYTickFormatter), sideValueAxisCount, measuredChartWidth);
+  const soleYAxisWidth = valueAxisWidthPx(valueAxisLabels(primaryY, soleYSlot, yTickFormatter), 1, measuredChartWidth);
+
+
+  // objectui#13241 — whether the drawn labels fit their bands unrotated, read
+  // only once the surface width is measured (`undefined` before). The plot is
+  // the surface less recharts' side margins and the value axes drawn beside
+  // it, at the widths they are drawn: two for a combo or a dual-axis chart,
+  // one otherwise.
+  const xLabelsFitBand = measuredChartWidth === undefined
+    ? undefined
+    : categoryLabelsFitBand(
+      data.map((d) => String(xTickFormatter(d?.[xAxisKey]) ?? '')),
+      measuredChartWidth - CHART_MARGIN_X_PX
+        - (sideValueAxisCount === 2 ? leftYAxisWidth + rightYAxisWidth : soleYAxisWidth),
+    );
+
+  // Rotation is what BUYS the complete axis, so in the forced branch it applies
+  // on mobile too: drawing every label without rotating is the horizontal
+  // overlap the old thinning avoided. Above the bound the trigger is unchanged.
+  // A long label rotates only when the measured band cannot hold it
+  // (objectui#13241); before a width is measured, its length alone decides.
+  const labelsWantRotation = hasLongLabels && xLabelsFitBand !== true;
+  const rotateXLabels = labelEveryBucket ? labelsWantRotation : (!isMobile && labelsWantRotation);
+
+  /**
+   * The x-axis formatter, plus the ellipsis step a rotated label owes
+   * (objectui#7247, every rotated label since objectui#11796): the axis band
+   * is sized from the longest label drawn, so the cap is what keeps that band
+   * bounded. See `ROTATED_X_LABEL_MAX_CHARS`.
+   *
+   * An unrotated label on a phone keeps the eight-character cut, unless the
+   * axis declares a `format`: there the rotated band is what holds a long
+   * label, so a phone rotates its few labels and draws "In Progress" whole
+   * where the cut drew "In Progr…" (objectstack#27520). Either cut leaves the
+   * full label in the tick's tooltip (`TitledCategoryTick`).
+   *
+   * Kept separate from `xTickFormatter` on purpose — that one is the full
+   * label, which the fit and rotation decisions above measure, and which the
+   * tooltip of a cut label carries.
+   */
+  const xAxisTickFormatter = React.useMemo(() => {
+    if (rotateXLabels) {
+      return (value: any): string => {
+        const label = String(xTickFormatter(value) ?? '');
+        return label.length > ROTATED_X_LABEL_MAX_CHARS
+          ? `${label.slice(0, ROTATED_X_LABEL_MAX_CHARS - 1)}…`
+          : label;
+      };
+    }
+    if (isMobile && !xAxisSpec?.format) {
+      return (value: any): string => {
+        const label = String(xTickFormatter(value) ?? '');
+        return label.length > PHONE_X_LABEL_MAX_CHARS ? `${label.slice(0, PHONE_X_LABEL_MAX_CHARS)}…` : label;
+      };
+    }
+    return xTickFormatter;
+  }, [rotateXLabels, isMobile, xAxisSpec?.format, xTickFormatter]);
+
+  // objectui#11796 — the band a rotated x axis reserves, from the longest
+  // label it draws (see `rotatedXAxisHeight`). A number, so the axis props
+  // below key on the value rather than on this render's formatter.
+  const rotatedXAxisBand = rotateXLabels
+    ? rotatedXAxisHeight(data.map((d) => String(xAxisTickFormatter(d?.[xAxisKey]) ?? '')))
+    : undefined;
 
   /**
    * Recharts props derived from one spec y-axis (domain / scale / ticks /
@@ -3468,7 +3571,7 @@ function AdvancedChartImplInner({
             tickLine={false}
             axisLine={false}
             tickFormatter={yTickFormatter}
-            width={48}
+            width={soleYAxisWidth}
             padding={SCATTER_Y_AXIS_PADDING}
             // objectui#10654 — the primary entry's `position`: `right` draws the
             // y axis on the right (see `placeYAxes`).
@@ -3567,8 +3670,8 @@ function AdvancedChartImplInner({
               `placeYAxes` drew in its slot, or no spec config when none was —
               so a lone entry at `position: 'right'` configures the right axis
               only, and its title is not drawn on both sides (objectui#10654). */}
-          <YAxis yAxisId="left" tick={AXIS_TICK_STYLE} tickLine={false} axisLine={false} tickFormatter={leftYTickFormatter} width={48} {...yAxisSpecProps(leftY, 'left')} />
-          <YAxis yAxisId="right" orientation="right" tick={AXIS_TICK_STYLE} tickLine={false} axisLine={false} tickFormatter={rightYTickFormatter} width={48} {...yAxisSpecProps(rightY, 'right')} />
+          <YAxis yAxisId="left" tick={AXIS_TICK_STYLE} tickLine={false} axisLine={false} tickFormatter={leftYTickFormatter} width={leftYAxisWidth} {...yAxisSpecProps(leftY, 'left')} />
+          <YAxis yAxisId="right" orientation="right" tick={AXIS_TICK_STYLE} tickLine={false} axisLine={false} tickFormatter={rightYTickFormatter} width={rightYAxisWidth} {...yAxisSpecProps(rightY, 'right')} />
           {tooltipsEnabled ? <ChartTooltip content={<ChartTooltipContent />} /> : null}
           {legendVisible ? (
             <ChartLegend
@@ -3769,7 +3872,7 @@ function AdvancedChartImplInner({
                   tickLine={false}
                   axisLine={false}
                   tickFormatter={leftYTickFormatter}
-                  width={48}
+                  width={leftYAxisWidth}
                   {...yAxisSpecProps(leftY, 'left')}
                 />
                 <YAxis
@@ -3779,7 +3882,7 @@ function AdvancedChartImplInner({
                   tickLine={false}
                   axisLine={false}
                   tickFormatter={rightYTickFormatter}
-                  width={48}
+                  width={rightYAxisWidth}
                   {...yAxisSpecProps(rightY, 'right')}
                 />
               </>
@@ -3789,7 +3892,7 @@ function AdvancedChartImplInner({
                 tickLine={false}
                 axisLine={false}
                 tickFormatter={yTickFormatter}
-                width={48}
+                width={soleYAxisWidth}
                 {...(soleYSlot === 'right' ? { orientation: 'right' as const } : {})}
                 {...yAxisSpecProps(primaryY, soleYSlot)}
               />

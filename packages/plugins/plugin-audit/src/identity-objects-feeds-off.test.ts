@@ -184,6 +184,8 @@ async function boot() {
   } as any, 'test.fixture');
 
   installAuditWriters(engine as any, 'test.audit');
+  // The organization the CONTROL's non-system comment names: a supplied organization is checked as a reference.
+  storeFor('sys_organization').set('org_fixture', { id: 'org_fixture', name: 'Fixture' });
   return { engine, driver, storeFor };
 }
 
