@@ -4125,6 +4125,11 @@ const ja = {
     bulkDeletePartial: "{{succeeded}} 件削除、{{failed}} 件失敗",
     bulkDeleteRefusedNamed: "{{names}}：{{reason}}",
     bulkDeleteMoreReasons: "ほか {{more}} 件の理由",
+    // ADR-0148 D4 — the one-record delete toast when the delete's answer
+    // carries a recycle-bin entry: the record was kept. No entry keeps
+    // `deletedNamed` / `deleteSuccess` above.
+    movedToRecycleBinNamed: "{{label}}「{{name}}」をごみ箱に移動しました",
+    movedToRecycleBin: "{{label}} をごみ箱に移動しました",
   },
   objectViewActions: {
     renameFailed: "ビューの名前変更に失敗しました",

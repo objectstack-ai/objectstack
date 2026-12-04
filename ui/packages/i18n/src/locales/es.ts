@@ -4213,6 +4213,11 @@ const es = {
     bulkDeletePartial: "{{succeeded}} eliminados, {{failed}} fallidos",
     bulkDeleteRefusedNamed: "{{names}}: {{reason}}",
     bulkDeleteMoreReasons: "Y {{more}} más",
+    // ADR-0148 D4 — the one-record delete toast when the delete's answer
+    // carries a recycle-bin entry: the record was kept. No entry keeps
+    // `deletedNamed` / `deleteSuccess` above.
+    movedToRecycleBinNamed: '{{label}} "{{name}}" movido a la papelera',
+    movedToRecycleBin: '{{label}} movido a la papelera',
   },
   objectViewActions: {
     renameFailed: "No se pudo renombrar la vista",

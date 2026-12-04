@@ -56,12 +56,20 @@
  *
  * The success toast names the deleted record by the same resolver
  * ({@link recordDelete}.successText), the counterpart of the record-save
- * toasts; a record with nothing nameable keeps the object-label toast. When
- * the delete wrote an entry AND the host passed `restore` (it does only for a
- * caller holding `allowRestoreOwnDeleted` on the object, the spec's
- * `objectPermissionGrants`), the toast carries an Undo action that restores
- * that entry: a restore, never a re-create. Without either, the toast is
- * today's, byte for byte. A batch keeps its summary toast with no Undo.
+ * toasts; a record with nothing nameable keeps the object-label toast.
+ *
+ * The toast is where a person learns the record was kept (ADR-0148 D4): a
+ * one-record delete always asks for the entry id, and when the answer carries
+ * one the toast says the record went to the recycle bin
+ * ({@link recordDelete}.recycledText), for every caller. An answer with none
+ * (a platform object, a composition with no recycle bin, an adapter whose
+ * backend has none) keeps the plain toast, byte for byte: absent means nothing
+ * was kept. The toast names no restore-until date, which the answer does not
+ * carry. When the delete wrote an entry AND the host passed `restore` (it does
+ * only for a caller holding `allowRestoreOwnDeleted` on the object, the spec's
+ * `objectPermissionGrants`), the toast also carries an Undo action that
+ * restores that entry: a restore, never a re-create. A batch keeps its summary
+ * toast with no Undo.
  *
  * ## The confirmation names what the delete cascades into (objectstack#28472)
  *
@@ -129,7 +137,8 @@ interface RecordDeleteDeps {
    * `dataSource.restoreRecycleBinEntry` bound to the object. Pass it ONLY when
    * the caller may restore its own deletes on the object
    * (`objectPermissionGrants(perm, 'allowRestoreOwnDeleted')`): without it no
-   * Undo is offered, and the delete is asked for no entry id.
+   * Undo is offered. The entry id is asked for either way; the toast says the
+   * record went to the recycle bin whenever one arrives.
    */
   restore?: (entryId: string) => Promise<unknown>;
   /** Labels for a refused restore's sentence; each falls back to the machine name. */
@@ -365,11 +374,32 @@ export const recordDelete = Object.freeze({
   },
 
   /**
-   * The success toast for ONE deleted record: {@link recordDelete}.successText,
-   * plus an Undo action when the delete wrote a recycle-bin entry and the host
-   * passed `restore`. Without both it is exactly today's toast — one argument,
-   * no action. `onRestored` runs after a successful undo (the record page
-   * navigates back to the record).
+   * The success toast for ONE deleted record whose delete wrote a recycle-bin
+   * entry: it says the record went to the recycle bin, named as
+   * {@link recordDelete}.successText names it. It names no restore-until date:
+   * the delete's answer carries none.
+   */
+  recycledText(
+    deps: Pick<RecordDeleteDeps, 't' | 'label' | 'objectDef'>,
+    record: Row | null | undefined,
+  ): string {
+    const { t, label } = deps;
+    const name = nameOf(deps.objectDef, record);
+    return name
+      ? t('objectActions.movedToRecycleBinNamed', {
+          label,
+          name,
+          defaultValue: '{{label}} "{{name}}" moved to the recycle bin',
+        })
+      : t('objectActions.movedToRecycleBin', { label, defaultValue: '{{label}} moved to the recycle bin' });
+  },
+
+  /**
+   * The success toast for ONE deleted record. With no recycle-bin entry it is
+   * exactly {@link recordDelete}.successText — one argument, no action. With
+   * one it is {@link recordDelete}.recycledText, plus an Undo action when the
+   * host passed `restore`. `onRestored` runs after a successful undo (the
+   * record page navigates back to the record).
    */
   successToast(
     deps: Pick<RecordDeleteDeps, 't' | 'label' | 'objectDef' | 'toast' | 'onRefresh' | 'restore' | 'refusalLabels'>,
@@ -377,9 +407,13 @@ export const recordDelete = Object.freeze({
     entryId: string | undefined,
     onRestored?: () => void,
   ): void {
-    const message = recordDelete.successText(deps, record);
+    if (!entryId) {
+      deps.toast.success(recordDelete.successText(deps, record));
+      return;
+    }
+    const message = recordDelete.recycledText(deps, record);
     const restore = deps.restore;
-    if (!entryId || !restore) {
+    if (!restore) {
       deps.toast.success(message);
       return;
     }
@@ -484,18 +518,15 @@ export const recordDelete = Object.freeze({
     if (!recordId) return { success: false, error: t('objectActions.noRecordId') };
 
     try {
-      // The entry id is asked for only when an Undo can be offered, so a
-      // host that cannot restore deletes exactly as before.
+      // The entry id is asked for on every one-record delete: whether the
+      // record was kept is the answer's fact, and the toast says so for every
+      // caller. The callback changes nothing the adapter sends.
       let entryId: string | undefined;
-      if (deps.restore) {
-        await dataSource.delete(objectName, recordId as string, {
-          onRecycleBinEntry: (id) => {
-            entryId = id;
-          },
-        });
-      } else {
-        await dataSource.delete(objectName, recordId as string);
-      }
+      await dataSource.delete(objectName, recordId as string, {
+        onRecycleBinEntry: (id) => {
+          entryId = id;
+        },
+      });
       onRefresh?.();
       recordDelete.successToast(deps, record, entryId);
       return { success: true, reload: true, silent: true };
