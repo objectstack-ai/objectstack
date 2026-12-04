@@ -523,13 +523,16 @@ describe('the one-record delete toast says the record went to the recycle bin (o
     expect(toast.success.mock.calls).toEqual([['objectActions.bulkDeleteSuccess {"count":2,"label":"Lead"}']]);
   });
 
-  it('a host with no translation still reads an English sentence (the inline default)', () => {
+  it('a host with no translation still reads an English sentence (the inline default)', async () => {
     const bare = (key: string, o?: Record<string, unknown>) =>
       typeof o?.defaultValue === 'string'
         ? o.defaultValue.replace(/\{\{(\w+)\}\}/g, (_m, k: string) => String(o[k]))
         : key;
-    expect(recordDelete.recycledText({ t: bare, label: 'Lead' }, { id: 'l1', name: 'Ada' }))
-      .toBe('Lead "Ada" moved to the recycle bin');
-    expect(recordDelete.recycledText({ t: bare, label: 'Lead' }, { id: 'l1' })).toBe('Lead moved to the recycle bin');
+    const named = deps39439({ entryId: 'rb1', withRestore: false });
+    await recordDelete.run({ ...named.deps, t: bare }, NAMED);
+    expect(named.toast.success.mock.calls).toEqual([['Lead "Ada" moved to the recycle bin']]);
+    const nameless = deps39439({ entryId: 'rb1', withRestore: false });
+    await recordDelete.run({ ...nameless.deps, t: bare }, { params: { recordId: 'l1' } });
+    expect(nameless.toast.success.mock.calls).toEqual([['Lead moved to the recycle bin']]);
   });
 });

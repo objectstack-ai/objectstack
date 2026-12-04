@@ -61,7 +61,7 @@
  * The toast is where a person learns the record was kept (ADR-0148 D4): a
  * one-record delete always asks for the entry id, and when the answer carries
  * one the toast says the record went to the recycle bin
- * ({@link recordDelete}.recycledText), for every caller. An answer with none
+ * ({@link recycledText}), for every caller. An answer with none
  * (a platform object, a composition with no recycle bin, an adapter whose
  * backend has none) keeps the plain toast, byte for byte: absent means nothing
  * was kept. The toast names no restore-until date, which the answer does not
@@ -190,6 +190,27 @@ function nameOf(objectDef: unknown, record: Row | null | undefined): string {
   const resolved = record ? getRecordDisplayName(objectDef, record, { fallback: '' }) : '';
   const id = record?.id ?? record?._id;
   return resolved && !(id !== null && id !== undefined && resolved === `Record #${id}`) ? resolved : '';
+}
+
+/**
+ * The success toast for ONE deleted record whose delete wrote a recycle-bin
+ * entry: it says the record went to the recycle bin, named as
+ * {@link recordDelete}.successText names it. It names no restore-until date:
+ * the delete's answer carries none.
+ */
+function recycledText(
+  deps: Pick<RecordDeleteDeps, 't' | 'label' | 'objectDef'>,
+  record: Row | null | undefined,
+): string {
+  const { t, label } = deps;
+  const name = nameOf(deps.objectDef, record);
+  return name
+    ? t('objectActions.movedToRecycleBinNamed', {
+        label,
+        name,
+        defaultValue: '{{label}} "{{name}}" moved to the recycle bin',
+      })
+    : t('objectActions.movedToRecycleBin', { label, defaultValue: '{{label}} moved to the recycle bin' });
 }
 
 /**
@@ -374,30 +395,9 @@ export const recordDelete = Object.freeze({
   },
 
   /**
-   * The success toast for ONE deleted record whose delete wrote a recycle-bin
-   * entry: it says the record went to the recycle bin, named as
-   * {@link recordDelete}.successText names it. It names no restore-until date:
-   * the delete's answer carries none.
-   */
-  recycledText(
-    deps: Pick<RecordDeleteDeps, 't' | 'label' | 'objectDef'>,
-    record: Row | null | undefined,
-  ): string {
-    const { t, label } = deps;
-    const name = nameOf(deps.objectDef, record);
-    return name
-      ? t('objectActions.movedToRecycleBinNamed', {
-          label,
-          name,
-          defaultValue: '{{label}} "{{name}}" moved to the recycle bin',
-        })
-      : t('objectActions.movedToRecycleBin', { label, defaultValue: '{{label}} moved to the recycle bin' });
-  },
-
-  /**
    * The success toast for ONE deleted record. With no recycle-bin entry it is
    * exactly {@link recordDelete}.successText — one argument, no action. With
-   * one it is {@link recordDelete}.recycledText, plus an Undo action when the
+   * one it is {@link recycledText}, plus an Undo action when the
    * host passed `restore`. `onRestored` runs after a successful undo (the
    * record page navigates back to the record).
    */
@@ -411,7 +411,7 @@ export const recordDelete = Object.freeze({
       deps.toast.success(recordDelete.successText(deps, record));
       return;
     }
-    const message = recordDelete.recycledText(deps, record);
+    const message = recycledText(deps, record);
     const restore = deps.restore;
     if (!restore) {
       deps.toast.success(message);
