@@ -649,3 +649,73 @@ describe('the Field layout tab arranges an installed object into its pair (objec
     expect(mockClient.save).not.toHaveBeenCalled();
   });
 });
+
+describe('the Validations tab of an installed object writes the customer’s rules into its pair (objectstack#39471)', () => {
+  const VALIDATIONS = t('engine.studio.data.tab.rules', 'en');
+  const units = { type: 'number', label: 'Units' };
+  const PACKAGE_RULE = { name: 'name_present', type: 'script', condition: "record.name == ''", message: 'Name is required' };
+  const CUSTOMER_RULE = { name: 'tier_set', type: 'script', condition: 'record.units__c == 0', message: 'Units must be set' };
+
+  beforeEach(() => {
+    // The pair's published extension adds `units__c`; the base serves it merged, beside its own rule.
+    srv.publishedExt = { extend: OBJECT, fields: { units__c: units }, _packageId: PAIR };
+    srv.served = { ...baseServed(), fields: { ...baseServed().fields, units__c: units }, validations: [PACKAGE_RULE] };
+  });
+
+  async function openValidations() {
+    await userEvent.click(screen.getByTestId('data-tabs-advanced'));
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: VALIDATIONS }));
+    await screen.findByText('name_present', undefined, { timeout: 8000 });
+  }
+
+  it('lists the package’s rule read-only, and a new rule over the customer’s field is saved into the pair’s extension, never the base', async () => {
+    await renderBase();
+    await openValidations();
+    expect(screen.getByTestId('rule-from-package').closest('button')).toHaveTextContent('name_present');
+    expect(screen.getByDisplayValue('Name is required')).toBeDisabled();
+
+    await userEvent.click(screen.getByRole('button', { name: /New/ }));
+    await userEvent.click(await screen.findByTestId('rule-preset-not_negative'));
+    await pressStudioSave();
+
+    await waitFor(() => expect(extensionSaves()).toHaveLength(1), { timeout: 8000 });
+    const [, name, body, opts] = extensionSaves()[0];
+    expect([name, opts.packageId, opts.mode]).toEqual([OBJECT, PAIR, 'draft']);
+    // The extension keeps its field and gains the rule; the package's rule is not sent.
+    expect(body.fields).toEqual({ units__c: units });
+    const rules = body.validations as Array<Record<string, unknown>>;
+    expect(rules).toHaveLength(1);
+    expect(rules[0]).toMatchObject({ type: 'script', condition: 'record.units__c != null && record.units__c < 0' });
+    expect(rules[0].name).not.toBe('name_present');
+    const parsed = ObjectExtensionSchema.safeParse(body);
+    expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
+    expect(saves().some(([type]) => type === 'object')).toBe(false);
+    expect(mockClient.publish).toHaveBeenCalledWith('object_extension', OBJECT, expect.objectContaining({ packageId: PAIR }));
+  });
+
+  it('a published customer rule shows once, as the customer’s, and its edit replaces it in the extension', async () => {
+    srv.publishedExt = { extend: OBJECT, fields: { units__c: units }, validations: [CUSTOMER_RULE], _packageId: PAIR };
+    srv.served = { ...(srv.served as Record<string, unknown>), validations: [PACKAGE_RULE, CUSTOMER_RULE] };
+    await renderBase();
+    await openValidations();
+    expect(screen.getAllByText('tier_set')).toHaveLength(1);
+    expect(screen.getAllByTestId('rule-from-package')).toHaveLength(1);
+
+    await userEvent.click(screen.getByText('tier_set'));
+    const message = screen.getByDisplayValue('Units must be set');
+    expect(message).toBeEnabled();
+    await userEvent.type(message, '!');
+    await pressStudioSave();
+    await waitFor(() => expect(extensionSaves()).toHaveLength(1), { timeout: 8000 });
+    expect(extensionSaves()[0][2].validations).toEqual([{ ...CUSTOMER_RULE, message: 'Units must be set!' }]);
+  });
+
+  it('CONTROL: walled, every rule is read-only, no New is offered, and nothing is written', async () => {
+    await renderBase({ walled: true });
+    await openValidations();
+    expect(screen.queryByRole('button', { name: /New/ })).toBeNull();
+    expect(screen.getByDisplayValue('Name is required')).toBeDisabled();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(mockClient.save).not.toHaveBeenCalled();
+  });
+});
