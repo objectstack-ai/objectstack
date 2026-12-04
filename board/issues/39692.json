@@ -1,0 +1,35 @@
+{
+  "number": 39692,
+  "kind": "pull_request",
+  "title": "fix(rest): the form list refuses an empty or bracketed object filter, as the view list does",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T13:30:56Z",
+  "updated_at": "2026-12-04T14:04:37Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39692",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao57ZbVqsFAWkNUv6EQqWtSB)_\n\nFixes #39612\n\nClause-②: no (narrowing)\nMetadata-protocol: none\nSkills-docs: none — no skill or docs page teaches the metadata list door's `?object=` filter on form (or view); the refusal sentence itself names the one spelling the filter takes\n\n**Contract review owed:** this is a narrowing (a new `400` on a public read door), so one CONTRACT_REVIEW_TIER review is owed on this head before the queue, besides L1. Not requested here.\n\n## 维护者速读\n\n- 用户能看到什么变化:按对象列表单时,如果对象名为空或用了数组写法,接口不再返回全部表单,而是报错说明要填一个对象名,与视图列表一致。\n- 为什么做:补上元数据列表接口的一致性,防止客户端在对象编号缺失时误拿到所有对象的表单。\n- 出错会怎样:只影响传空对象名的请求,它们从拿到全部表单变成收到报错;可直接撤回这次改动恢复原样。\n- 要你做什么:无。\n\n## What changes\n\n`GET /api/v1/meta/form?object=` (empty value) was read as no filter and answered `200` with every form in the environment, while the view list refuses it. Step 4a of `createMetaListAnswer` (`packages/rest/src/meta-item-read-gate.ts`), shared by the REST server and the runtime dispatcher, now asks the existing helpers before it filters:\n\n- `refuseEmptyListFilter('object', 'object', 'form')`: an empty `?object=` answers `400 VALIDATION_ERROR` naming the parameter. The sentence ends \"leave the parameter out to list every form you can see\", so it names forms, not views.\n- `refuseBracketedListFilter(query, 'object', 'object', 'form')`, and `bracketedKeyJudgedByList` now leaves `object[` on `form` to it.\n\nCall sites only, no new helper. The helpers' `lists` parameter (and `throwListFilterRefusal`'s) is widened from `'app' | 'view'` to `'app' | 'view' | 'form'`, because the sentence's last clause is per list.\n\n**Premise correction (bracketed half).** On main, `?object[]=NAME` and `?object[0]=NAME` on `form` were **already** refused with `400 VALIDATION_ERROR`, by the list's unknown-parameter check (nested `{ error: { code, message } }`, \"The \"object[]\" query parameter is not supported by this endpoint…\"). They were never read as no filter, so the triage's `String(query.object)` reading of that half did not hold. They now get the view list's own refusal: the same flat envelope as view, and the sentence that says the filter takes one object name spelled `?object=NAME`. The status and code are unchanged; the envelope and wording change.\n\nOther list types that take `?object=`: in the `/meta/:type` list chain, only `view` (step 4) and `form` (step 4a) read it. `object` is in the list's closed parameter set for every type, so on any other type the parameter is accepted and not read. That is noted under Acceptance notes and not changed here.\n\n## Tests\n\n`packages/rest/src/meta-form-object-filter-39004.test.ts` (the #39597 harness: real `ObjectQL` engine, SQL store, `RestServer` route) gets a second describe block:\n\n- an empty `?object=` on form answers `400 VALIDATION_ERROR` with no list, as view does; the sentence starts with `Query parameter 'object' names no object; got \"\".` and ends with `list every form you can see.`;\n- `?object[]=` and `?object[0]=` on form answer `400 VALIDATION_ERROR` in view's envelope, naming the key as sent; a bracketed key beside a plain one is refused too;\n- control: `?object=mfo_alpha` still lists that object's two forms, and the view list still switches.\n\nRed first on main `a92f1ed9`: the empty case got `[200, undefined, false, …]` and the bracketed case got `[400, undefined, …]` (the nested envelope), so 2 failed and 5 passed. Green at `faf560d1`.\n\n<details><summary>Readings at faf560d1</summary>\n\n- `pnpm --filter @objectstack/rest exec vitest run --maxWorkers=2 src/meta-form-object-filter-39004.test.ts src/meta-app-publish-gate.test.ts`: 2 files, 42 tests passed.\n- `pnpm --filter @objectstack/rest test`: 452 files passed, 9379 tests passed, 351 skipped.\n- `pnpm --filter @objectstack/rest typecheck`: exit 0.\n- Consumer (`@objectstack/runtime`, after rebuilding rest): `src/domains/meta-list-projection-parity.test.ts` and `src/domains/dispatcher-query-arity.test.ts`, 2 files, 1497 tests passed.\n- Derived gates (`dispatch-gates.mjs --commands`, 72 families): 68 exit 0, 4 NOT MEASURED. `check-plugin-teardown-shape --self-test` needs a deeper clone than this shallow checkout. `check:dual-build-cjs-loads` needs every package's dist. `check:query-options-erasure` and `check:type-check-debt` hit my local time cap. All four are left to CI.\n\n</details>\n\n## Acceptance notes\n\n- `?object=` on list types other than `view` and `form` (for example `/meta/page?object=lead`) is accepted by the closed parameter set and not read, so it answers the whole list. This comes from reading the code and was not measured through HTTP, so it is not filed.\n- `?id=` on types other than `app` is in the same position.\n\n## Verification\n\nFiles to read first, by risk:\n1. `packages/rest/src/meta-item-read-gate.ts`, step 4a in `createMetaListAnswer` (the two new refusal calls) and `bracketedKeyJudgedByList`.\n2. `packages/rest/src/meta-form-object-filter-39004.test.ts`, the #39612 describe block.\n3. `.changeset/39612-form-list-empty-object-filter.md`.\n\nTwo-minute check: `pnpm --filter @objectstack/rest exec vitest run --maxWorkers=2 src/meta-form-object-filter-39004.test.ts`. Expect 7 tests passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibygFKTtFbkC7xCBSUX\n\n<!-- signed: repo:objectstack@os-tesla · os-tesla · session_01L9qibygFKTtFbkC7xCBSUX -->\n"
+}

@@ -1,0 +1,36 @@
+{
+  "number": 39593,
+  "kind": "pull_request",
+  "title": "fix(console): ?form=new opens no form when generic create is closed",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T09:15:27Z",
+  "updated_at": "2026-12-04T10:09:23Z",
+  "closed_at": "2026-12-04T10:09:20Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T10:09:20Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39593",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao8cPyHwJj9nyfYCdWTpPVtb)_\n\nFixes #39555\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员在控制台打开带「新建表单」参数的链接时,若该对象不允许通用新建(如团队表),不再弹出只读的「无权限」表单;其他对象照旧弹出新建表单。\n- 属于团队管理体验修复的遗留项,替点链接新建团队的管理员解决一个误导性的只读弹窗。\n- 若判断有误,最坏是某个本可新建的对象点链接时不弹表单(列表上的新建按钮不受影响),可直接撤回本改动。\n- 无\n\n## What changes\n\nSafe floor of the card only. In the Console's object routes, `AppContent` now asks the create form's own lock before opening the URL-driven record-form overlay for `?form=new`: `resolveAffordance('createFormFields', ...)` from `@object-ui/core`, the same predicate `managedModeLocked` / `closedFormAffordance` in `@object-ui/plugin-form` lock every field on and `ClosedAffordanceNotice` explains. When it reads closed (managed-object policy, the effective API operation set from `/me/permissions`, or the caller's create grant), the overlay is not shown, and once the permissions answer is loaded the `form` / `formObject` / `formLink` params are dropped with `replace`. Objects whose create is open behave exactly as before. Edit links (`?form=ID`) are untouched.\n\nOut of scope, as the card says: which action is an object's \"create action\" (the open contract point), and `closedAffordanceNotice.tsx`.\n\n## Tests\n\nNew `ui/packages/app-shell/src/console/__tests__/AppContent.formNewClosedCreate-39555.test.tsx`, two cases with a loaded permissions answer that grants every verb:\n\n- `sys_team` serving get/list only: no modal is drawn and the location search is empty.\n- `showcase_task` with no operation set (control): the modal opens on `showcase_task` and `?form=new` stays.\n\n<details><summary>Readings (head 858a0ec8)</summary>\n\n- New file: 1 file, 2 passed.\n- Ablation: `AppContent.tsx` restored from base `0f5da90d` on disk (zero `39555` hits), the closed case went red (`opens no record form and drops the param` failed, control passed); restored from HEAD, `git status --porcelain` empty.\n- `pnpm --dir ui exec vitest run --maxWorkers=2 packages/app-shell/src/console/__tests__/AppContent.`: 56 files, 570 passed.\n- `pnpm --filter @object-ui/app-shell run type-check` (src and `tsconfig.test.json`): exit 0.\n\n</details>\n\n## Acceptance notes\n\n- The predicate is imported from `@object-ui/core`, not `closedFormAffordance` from `@object-ui/plugin-form`: a static import of the form package into `AppContent` would put the form chunk back on every list's first screen, which the record form's mount-on-open change removed. Both read the same `createFormFields` row through `resolveAffordance`.\n- The verdict reads the overlay's object (`formObject` when present), so a child create task on a closed child object is covered the same way.\n- The param is stripped only once `isLoaded`: before `/me/permissions` lands, grants read fail-closed, and an open object's link must survive that window (the overlay is simply not shown meanwhile).\n- Not a surface an AI client reads, so no live AI check is owed.\n\n## Verification\n\nRead first: `ui/packages/app-shell/src/console/AppContent.tsx` (the `genericCreateClosed` block next to `recordFormShown`), then the new test file.\n\nTwo-minute check: in a showcase Console, open the `sys_team` list route of an app that lists teams with `?form=new` appended: the team list shows with no read-only form and the address loses `?form=new`; open `?form=new` on an ordinary object and the create form opens as before.\n\n<details><summary>Derived gates (dispatch-gates --commands, 3 paths vs merge base 0f5da90d3, head 858a0ec8)</summary>\n\n36 of 38 run, each exit 0: adr-0087-registration (base and self-test), changeset-no-major, closing-keyword-parity (and self-test), comment-mask-corpus, empty-changeset (and self-test), sdui-manifest (and self-test), snapshot-next self-test, governed-queue-guard self-test, release-rehearsal-clone self-test, release-pending-publish self-test, spec duration-unit-keys, adr-anchors, changeset-gate-self-tests, closed-ceremony-text, cross-package-test-inputs, dispatcher-error-vocabulary, driver-memory-census, engine-double-contract, gitlink-declared, nul-bytes, published-files, refd-timer-probe, registry-log-declared, rest-log-spy-declared, skill-identifier-liveness, test-source-alias, tier-file-adoption, type-check-coverage, type-check-debt, undeclared-dep-imports, watch-hint-literal, where-matcher.\n\nNOT MEASURED (left to CI): `pnpm --dir ui exec vitest run scripts/` and `pnpm check:query-options-erasure` (its self-test passed): both killed by a 280 s foreground timeout, exit 124, no verdict. `--ran` reconciliation: 38 derived, 36 run, 2 NOT-MEASURED, 0 UNRUN.\n\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01L9qibxRrrjrsQAWAcsbV46)_\n"
+}

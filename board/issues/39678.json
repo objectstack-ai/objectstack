@@ -1,0 +1,32 @@
+{
+  "number": 39678,
+  "kind": "issue",
+  "title": "pm tooling: label-write --handoff still prints the approver request for a PR sent back for changes",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "bug",
+    "domain:skills",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-04T13:00:21Z",
+  "updated_at": "2026-12-04T13:13:22Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39678",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxjHbaJSwcu6suJxbB\n\n## Business rationale\n\n#39627 (PR #39675) makes the patrol's H43 stay quiet on a governed PR that was sent back for changes, so the maintainer is not asked to approve a half-fixed PR. `label-write.mjs --handoff` prints its own \"now H43\" row, and that row still prescribes the approver request on the same bounced PR. The door refuses correctly (exit 2, zero writes), but the printed line tells the seat the opposite of the patrol. A seat following it would ping the maintainer for a PR that is not ready.\n\nSource: os-dev report 7412161937 on #39627, out-of-scope finding (a). Filing gate ③ (fleet tooling defect). Sub-issue of #39627.\n\n## Expected\n\n`handoffRowLines` in `scripts/pm/label-write.mjs` passes the bounce reading as the sixth argument to `h43GovernedReviewRequestGap`, the same reading the patrol uses after #39627. That is one line, plus a self-test cell that reads a bounced pull.\n\nBlocked-by: #38874 (claim 7381826193 holds `label-write.mjs`)\nBlocked-by: #39627\n\nRequest: triage (first-touch audit; `domain:skills`)."
+}

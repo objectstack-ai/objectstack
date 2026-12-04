@@ -2,8 +2,8 @@
   "number": 39422,
   "kind": "issue",
   "title": "public forms: the editor offers and previews a user-lookup field that publishing silently drops, and the preview does not match the live form",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:build",
     "domain:ui",
     "enhancement",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-03T23:03:15Z",
-  "updated_at": "2026-12-04T08:01:17Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T10:05:44Z",
+  "closed_at": "2026-12-04T10:04:20Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 5,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39422",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFrom a new-company walkthrough (zh-CN, origin/main f32b7d6d8f). The admin builds a 「在线报修」 public form on the Studio object 报修单 (Studio → 设备报修 → 表单 → 新建), so customers can submit repairs without signing in.\n\n## What works\n\nThe end-to-end path is good. A visitor submits `/_console/f/baoxiu`. The record is created ownerless, an authored assignment rule routes it to the 维修组 queue, and round-robin hands it to the 服务工程师 holder, all in one step.\n\n## 1. A field the author added disappears on publish\n\n- The 添加字段 dropdown offers every field, including **处理人** (a `user` lookup).\n- After adding it, the field list and the right-hand 预览 show 处理人 with a user picker.\n- After 发布, the live form and `GET /api/v1/forms/baoxiu` have no 处理人: the section lists `shebei_xinghao`, `name`, `guzhang_miaoshu` and `jinji_chengdu`. The editor still shows it, and nothing tells the author it was dropped.\n\nDropping a user lookup from an anonymous form is right, since a visitor must not browse the user directory. The author should be told, though. Either do not offer such fields in 添加字段 for a public form, or mark them 「对外表单不显示」 in the list and the preview.\n\n## 2. The preview does not match the live form\n\nThe preview's buttons are 取消 / **创建**. The live form shows only **提交**. The preview should render what a visitor sees.\n\n## 3. Small authoring gaps\n\n- **地址 (slug)** is not derived from the title, although Studio derives API names everywhere else.\n- After submit, the visitor sees only a 「已提交」 toast over an empty card when 「提交之后」 is left blank. A default thank-you title, or a hint in the editor that this is what a visitor will see, would help.\n\n## 4. The engineer who gets the record is not told\n\nThe routed record lands on 李工 with `queue = weixiu_zu`, but no notification reaches him: the only `sys_notification` rows are the approval ones. A \"new record assigned to you\" notice on assignment, inbox at least, is the step that makes queue routing usable. Whether it is on by default is a product call.\n\n## Expected\n\n1. Fields a public form cannot render are not offered, or are clearly flagged.\n2. The preview matches the live form.\n3. The slug is derived from the title.\n4. A sensible default after-submit message.\n5. The assignee is notified when an assignment rule gives them a record."

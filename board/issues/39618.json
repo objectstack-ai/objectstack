@@ -1,0 +1,37 @@
+{
+  "number": 39618,
+  "kind": "pull_request",
+  "title": "fix(plugin-approvals): delegation form dates say local time; Delegator locked by hand",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T10:08:52Z",
+  "updated_at": "2026-12-04T11:58:59Z",
+  "closed_at": "2026-12-04T11:58:56Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T11:58:56Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39618",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibvMXrDPhCt3pGziYWE\n\n<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao6b3sg9unxpwCQHMkkc6XxT)_\nFixes #39578\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 填写外出委派的人（审批 → 委派）以及在设置里查看委派表格的管理员：两个日期的说明改为都写「按你的本地时间填写」，委派人不再显示为可清除、可浏览的选人框，保存时自动是本人。\n- 属于外出委派自助化那一组的小问题拆单，替在上海等非 UTC 时区填表、被「按 UTC 计」误导的人解决换算困扰。\n- 若出错，影响的是新建委派时委派人是否被自动填为本人；服务端写入守卫不变，仍会拒绝他人作委派人，改动可直接回滚。\n- 无\n\n## What changes\n\n`packages/plugins/plugin-approvals/src/sys-approval-delegation.object.ts` only, plus its translation bundles:\n\n- **Time-zone wording.** `valid_until`'s help said the time was UTC; `valid_from`'s said nothing. The console's date-time control reads and writes the browser's local clock and stores an instant (`ui/packages/core/src/utils/native-date-value.ts`), so \"UTC\" was wrong for anyone filling the form outside UTC. Both fields now say the same thing: entered in your local time, saved as an exact moment. Translated in all ten shipped locales (es-ES and ja-JP were serving the English `valid_until` text; both are now translated and their stale source-hash entries dropped by the regenerator). The object docstring now says the window is compared as instants instead of \"in UTC\".\n- **Delegator picker.** `delegator_id` gains `uiReadonly: true` (the hand lock of the two-tier field-lock model). The create and edit dialogs draw the field disabled and pre-filled with the caller (`ObjectForm.tsx:1010`, `:1233-1239`), so no ✕ and no browse button; grid inline edit and the record page do not offer to edit it. A console create strips it from the write (`formWritePayload`, `:1322-1335`) and the server fills it with the acting user (`defaultValue: 'current_user'`, and `bindDelegationWriteGuard` stamps an omitted delegator). Deliberately not `readonly: true`: the server lock strips the field from every non-system write, which would turn the guard's `403 FORBIDDEN` on a foreign delegator into a silent drop. The engine never reads `uiReadonly`, so REST, import, system writes and the write guard behave exactly as before. The help sentence now says the field is set to you on save and cannot be changed.\n\nNo form or UI file changed: the console already honours `uiReadonly` everywhere.\n\n## Tests\n\n`src/translations/delegation-window-wording.test.ts` extended:\n- both window fields' English source names local time and not UTC; in every translated locale the SERVED help of both fields differs from the English source (a stale leaf would serve English) and carries no UTC; zh-CN names 本地时间;\n- `delegator_id` is hand-locked (`uiReadonly === true`, and `fieldStaticallyReadOnlyByHand` from `@objectstack/formula`, the console's one verdict, answers true), is not `readonly`, stays `required` with `defaultValue: 'current_user'`, and the field parses with the full `FieldSchema`.\n\nRed on `main` before the change: 14 failed / 27 passed (both source wordings, all ten locales' `valid_until`, the zh-CN local-time pin, the hand lock). Green after.\n\n<details><summary>Readings</summary>\n\n- `pnpm --filter @objectstack/plugin-approvals typecheck` + full package `vitest run`: VERDICT command-exit 0, Test Files 149 passed, Tests 2436 passed.\n- `node scripts/check-i18n-bundles.mjs --filter=approvals --write`: regenerated `en.objects.generated.ts` and dropped the `valid_until.help` entry from the es-ES and ja-JP source-hash companions.\n- Local gate subset from `node scripts/pm/dispatch-gates.mjs --commands`: see the report comment on the card.\n\n</details>\n\n## Acceptance notes\n\n- `content/docs/automation/approvals.mdx` still describes the window as `[valid_from, valid_until)` (UTC). That sentence is about a raw API write, where an ISO instant is supplied, and is not wrong there; left alone (outside this card's surface).\n\n## Verification\n\nRead first: `sys-approval-delegation.object.ts` (the `delegator_id` hunk: `uiReadonly`, not `readonly`), then `zh-CN.objects.generated.ts` (the three help leaves).\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-approvals exec vitest run --maxWorkers=2 src/translations/delegation-window-wording.test.ts` — expect 41 passed. In the console, the New dialog of Approval Delegations shows the Delegator locked and filled with you, with no clear or browse control; the saved row's Delegator is you.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibvMXrDPhCt3pGziYWE\n\nBody refreshed 2026-12-04T10:48Z after L1-b REWORK 7409150715 (dialog wording corrected).\n"
+}

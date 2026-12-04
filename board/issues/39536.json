@@ -13,18 +13,20 @@
   "labels": [
     "area:build",
     "enhancement",
-    "needs-user-decision",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": null,
   "created_at": "2026-12-04T07:13:19Z",
-  "updated_at": "2026-12-04T07:28:54Z",
+  "updated_at": "2026-12-04T13:45:23Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 11,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39536",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibvqcHrQpENbRP7eLfU\n\nFiling gate: ② (a fleet `Feature` whose route is a maintainer call) · Source: fleet (split from #39471 by the claiming zone `ot-build` after its dev's measurement).\nCarries item 1 of #39471 (adding a picklist value to an installed package's picklist); #39471 keeps item 2 (adding a validation rule through the `.custom` object extension), which is in flight.\nGrading: area:build · Feature · p2 · reach: every customer of an installed package who needs one more picklist value (new-company walkthrough on #39471, HotCRM 7.1.0 lead source) · evidence: measured by the #39471 dev at e43597b1 (report comment 7404354844 on #39471, probe branch `claude/issue-39471-custom-picklist-validation-wip@1191f826`).\nDedupe: `picklistExtensions custom` → 5 hits, 1 open (#39471 itself, the parent); no card carries this door.\n\n## 维护者速读\n\n- 需要您决定：客户想给已装包的选项列表加一个值，平台目前没有任何入口能把它存进客户自己的定制包（.custom）。要不要新开这个入口？\n- 为什么要您定：要做就得新增一种存储的元数据类型（契约变化），属于能力扩张。\n- 选项：(A) 新增 `picklist_extension` 条目类型，和对象扩展一样走草稿、发布、历史、导出；(B) 让包的 PATCH 接受这个键（权宜做法）；(C) 这一版不做，只把只读提示改成告诉客户能做什么。\n- 建议：A（开发的推荐，依据 ADR-0146 D2「代码和 Studio 用同一机制」）；若现阶段不扩能力则 C。\n\n## Measured (the #39471 dev, e43597b1)\n\n- `PATCH /packages/<pair>` with the key alone: 400 VALIDATION_ERROR \"nothing to update\"; with `name` beside it: 200 and the key is silently dropped.\n- a `picklist` item in the pair: 403 NOT_OVERRIDABLE; a `picklist_extension` type: 400 INVALID_REQUEST (no such type); `fieldPatches` options: 422 INVALID_METADATA (ADR-0146 D6).\n- a pair manifest carrying the key is refused at install: \"Unrecognized key(s) on this package manifest: picklistExtensions\".\n- The runtime already resolves `picklistExtensions` from code packages (objectql `registry-picklists.ts`, `picklist-resolution.ts`); a code `.custom` package can declare it, Studio cannot.\n\n## Options (from the dev's report; four-axis reasoning in comment 7404354844 on #39471)\n\n- A — new stored type `picklist_extension`, the twin of `object_extension` (one item per target list, body `PicklistExtensionSchema`, registered on publish and boot, withdrawn on delete or uninstall, exported as `picklistExtensions`; `ManifestSchema` admits the key so the pair's export re-installs). Cost L; contract face (spec metadata-type registry), owes L2.\n- B — widen `PATCH /packages/:id` to accept the key. Cost M; no draft, publish, history or revert; not recommended.\n- C — do not offer it now; the read-only notices on the picklist page and the field inspector say what the customer can do instead (ask the vendor, or add their own `__c` choice field). Cost S.\n\nNo suffix rule and no new gate in any option.\n\nWho acts: the decision goes to the maintainer through the seat's decision thread; the `ot-build` zone builds the chosen route.\n\nRelated: the PATCH door's silent drop of an unknown key (probe P1b) is noted in the #39471 report as an out-of-scope finding."

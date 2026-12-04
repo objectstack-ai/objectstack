@@ -1,0 +1,37 @@
+{
+  "number": 39603,
+  "kind": "pull_request",
+  "title": "test(dogfood), docs(automation): the person an assignment rule picks is told by a record-change flow",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T09:51:51Z",
+  "updated_at": "2026-12-04T11:27:36Z",
+  "closed_at": "2026-12-04T11:27:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T11:27:33Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39603",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibvMXrDPhCt3pGziYWE\n\nPart of #39527 (ruled terms 1 and 2; term 3, the automation skill recipe and eval, lands as its own PR on the governed surface, and the card is done once both are merged)\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:用户无感;分配规则指南新增\"把记录分给人后提醒他\"一节,管理员照着配一个流程即可。\n- 为什么做:分配规则分单后被分到的同事收不到提醒,按您的裁决由流程来提醒,这里补上做法和一条真实启动验证。\n- 出错会怎样:只加测试和文档,不改平台行为,撤回无影响。\n- 要你做什么:无。\n\n## What changes\n\n- **New dogfood test** `packages/qa/dogfood/test/assignment-rule-flow-notifies-owner-39527.dogfood.test.ts`. A booted stack with an object, a public intake form and one record-change flow (`record-after-create`, start condition `!isBlank(record.owner_id) && record.owner_id != record.created_by`, one `notify` step to `record.owner_id` on the inbox). The administrator authors the organization's own queue (`sys_queue` + two `sys_queue_member` users) and a round-robin `sys_assignment_rule` through the data door Setup uses.\n  - Public-form submission: the rule routes each submission to a queue member. Two submissions go to the two members in turn, and each member gets **exactly one** inbox message for their record. The other member gets none. This also runs analysis premise 3 (an after-create flow sees the owner the rule wrote before the insert), which until now had only been read from the code.\n  - Signed-in writer: see Acceptance notes. A data-door create is stamped to the writer, the rule does not run and the round-robin cursor does not move. The flow's condition then skips the record, so nobody is told, the writer included. A control submission afterwards proves the flow is still live.\n- **Guide** `content/docs/automation/queues-and-assignment-rules.mdx`: a new section, \"Tell the person who received it\", with the flow as an `os:check` example (it compiles under `check:skill-examples`). It says a parked record tells nobody and that a signed-in person's own record is not routed, explains both halves of the condition, and adds a checklist line.\n\nNo runtime, spec or platform change, no `skills/**` edit, no changeset: the dogfood package is private and `content/docs` is not in any package's `files[]` (`skip-changeset`).\n\n## Tests\n\n<details><summary>New dogfood file, at head 9644767fa3</summary>\n\n`pnpm --filter @objectstack/dogfood exec vitest run --maxWorkers=2 test/assignment-rule-flow-notifies-owner-39527.dogfood.test.ts`, run after rebuilding the packages the `origin/main` merge touched (plugin-sharing, platform-objects, plugin-approvals, service-settings): `Test Files 1 passed (1)`, `Tests 3 passed (3)`.\n\nA check that the condition's second half matters: with the start condition cut to `!isBlank(record.owner_id)`, the signed-in case goes red (`nobody is told about a record its owner filed: expected [ { … } ] to deeply equal []`). The file was restored from HEAD afterwards and the tree was clean.\n</details>\n\n<details><summary>Typecheck</summary>\n\n`pnpm --filter @objectstack/dogfood typecheck`: exit 2, with 8 errors, all `TS7016` on other files (`@objectstack/plugin-email`, `plugin-sharing` and `service-knowledge` built without `.d.ts` in this box's cache). The new file is under `include` (`test/**/*`) and has 0 errors. CI's typecheck lane is the authority.\n</details>\n\n## Acceptance notes\n\n- **Ruled term 1, the signed-in-writer arm, as measured — accepted by the maintainer (amended ruling 7408557936, option A).** The ruling asks for \"exactly one inbox message for the picked member … for a signed-in writer\". On this platform a signed-in writer's create is never routed. The owner-anchor stamp makes the writer the owner before the assignment seam runs. The seam evaluates only rows whose owner and queue are both empty, and ADR-0142 D5 says so: \"a middleware-stamped owner is the acting user's own record … A writer cannot opt an owned insert into assignment in this record (merge question 4)\". The public form always submits anonymously, whoever is signed in. So the test pins what happens: the writer owns the record, no member is picked, and nobody is told. The guide states the same. This is decided behaviour, not a defect. The guide also narrows \"an import\" to an import the system runs: a person's own REST or CSV import is stamped to them (gap-2 clause of 7408557936). A signed-in path that does get routed (a flow running as the system creates the record) exists but is not exercised here.\n- The first run refused the authored rule with `VALIDATION_FAILED organization_id required`, while `sys_queue` and `sys_queue_member` were accepted without it. The `origin/main` merged into this branch already carries the organization stamp for `sys_assignment_rule`. The test still names the organization explicitly on all three rows. Not filed.\n\n## Verification\n\nRead first (by risk):\n1. The guide's new section, the bullet \"nobody is told about their own record\": the claim about which writers a rule routes.\n2. The test's signed-in `describe`: the measured arm that differs from the ruling's literal wording.\n\nTwo-minute check: run the vitest command above; expect `3 passed`.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01L9qibvMXrDPhCt3pGziYWE)_\n\nBody refreshed 2026-12-04T10:51Z after the maintainer's amended ruling on term 1.\n"
+}

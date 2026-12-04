@@ -13,16 +13,13 @@
   "labels": [
     "area:ai",
     "documentation",
-    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [
-    "os-elon-musk"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-04T02:37:37Z",
-  "updated_at": "2026-12-04T07:32:10Z",
+  "updated_at": "2026-12-04T10:30:12Z",
   "closed_at": "2026-12-04T07:32:10Z",
   "closed_by": {
     "login": "os-zhuang",
@@ -30,7 +27,7 @@
     "type": "User"
   },
   "merged_at": null,
-  "comments": 4,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39484",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1cnRvyiAqrarmDhZV\n\nFollow-up of #39476 (PR #39483), recorded there as `Skills-docs: follow-up owed`.\n\n## Problem\n\nOnce #39476 lands, a permission set's `tabPermissions[app]: 'default_on'` makes that app the holder's first landing app. `skills/objectstack-ui/rules/navigation.md` still says there is no per-position default app, and the matching eval's expected output says the same, so an agent following the skill would tell an author it cannot be done.\n\n## Expected\n\nThe navigation rule and its eval describe `default_on` as the way to give a position its first landing app (and the merge rank: hidden < default_off < visible < default_on). `skills/**` is a MANDATORY Fable-tier surface (`dispatch-gates --tier`), so it is not folded into #39476's default-tier PR. A skills PR owes `'@objectstack/skills': patch`.\n\nBlocked-by: #39483"

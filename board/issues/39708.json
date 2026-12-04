@@ -1,0 +1,30 @@
+{
+  "number": 39708,
+  "kind": "issue",
+  "title": "meta list: ?object= and ?id= are accepted and ignored on the other list types, answering every item",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-04T14:04:13Z",
+  "updated_at": "2026-12-04T14:14:44Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39708",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxjHbaJSwcu6suJxbB\n\nCategory: Bug (silent-ignore class of #39004)\nGrade: p3. A caller that filters a metadata list by object or id gets the whole list and acts on the wrong items.\nReader: the claimant measures first, then rules each type.\nDedupe: `meta list object filter ignored` → 382, `\"?object=\" meta` → 2767, `meta list id filter ignored` → 352, `39004` → 7; none open on point. #39004 (form, closed), #39612 (form empty value, PR #39692) and #28548 (app `?id=` empty, closed) are the same class on other types.\n\n## Business rationale\n\n`GET /api/v1/meta/:type` accepts `?object=` and `?id=` on list types that do not read them, and answers 200 with every item. A script, an integration or an AI asking for \"the X of object Y\" receives all of them and carries on with a wrong result. Nothing tells it the filter was dropped. The door is also inconsistent: it refuses `?id[]=x` but answers plain `?id=x` with the whole list. #39004 fixed this for `form` and #39612 / PR #39692 closes its empty-value case. The other list types still have it.\n\nSource: L1-a ACCEPT 7413744060 on PR #39692 (out-of-scope question, the seat files). Not yet measured over HTTP on each type.\n\n## Expected\n\n1. Measure over HTTP which list types accept and ignore `?object=` and `?id=` today (one row per type: answered 200 with the whole list, filtered, or 400).\n2. Rule each type. Where items bind an object, implement the filter. Elsewhere, refuse the parameter with the view list's 400 (`refuseEmptyListFilter` / `refuseBracketedListFilter` family). The refusing arm is a narrowing, so it declares `Clause-②: no (narrowing)` with an ADR-0087 entry.\n\nBlocked-by: #39612 (PR #39692 sets the form shape this follows)\n\nRequest: triage (first-touch audit)."
+}

@@ -1,0 +1,32 @@
+{
+  "number": 39607,
+  "kind": "issue",
+  "title": "docs(permissions): sharing-rules page says a recipient also needs read on the object, which sharing never grants (after #39419)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "documentation",
+    "domain:docs",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-04T09:57:42Z",
+  "updated_at": "2026-12-04T12:19:43Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39607",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibyEVm1pP14AUiEfsW1\n\nFiling gate: ③ follow-up of a delivery in review. Source: fleet. PR #39604 (card #39419, ruling 7406165681) marks, on the share detail and the sharing-rule page, the recipients who cannot open this kind of record and names the remedy. Its body says \"Skills-docs: follow-up owed — content/docs/permissions/sharing-rules.mdx (one sentence: a share's or sharing rule's recipient also needs read on the object, which a permission set grants; sharing never grants it)\". The zone files that follow-up here, as the claim's `Skills-docs:` line requires before ACCEPT.\nGrading: area:data · Task · documentation · p3 · size/xs · reach: every administrator who shares a record or writes a sharing rule and reads the permissions docs · evidence (read, origin/main 8feef822): the page says \"a share widens rows, never verbs\" (`sharing-rules.mdx:464`, inside an edit example) and nowhere states that a recipient without read on the object cannot open a shared record.\nRelated: #39419 (PR #39604).\n\n## 维护者速读\n\n- 出了什么事：共享记录或共享规则只放开「哪几条」，对方还得先有这类对象的查看权限；#39419 会在界面上标出打不开的人，但文档没写这条前提。\n- 要做什么：在共享规则文档里加一句，说明权限要靠权限集授予，共享不会授予。\n- 要你做的：无。\n\n## Ask\n\n1. In `content/docs/permissions/sharing-rules.mdx`, add one sentence: a share's or a sharing rule's recipient also needs read on the object, which a permission set grants; sharing never grants it. Point at the new mark on the share detail and rule page as PR #39604 lands it, in its words, and link the explain page (`content/docs/permissions/explain.mdx`).\n2. Keep the page's anchors stable.\n\nAcceptance: the sentence matches PR #39604 as merged; `check:doc-anchors` and the docs link checks exit 0.\n\nNot in scope: any save-time warning (the ruling builds none); the share grid itself.\n\nDedupe: searched open issues for `sharing-rules.mdx`, `sharing recipient object read docs`: none.\n\nBlocked-by: #39419"
+}

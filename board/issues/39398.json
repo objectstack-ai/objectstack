@@ -14,18 +14,20 @@
     "area:package",
     "bug",
     "domain:server",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-03T19:59:08Z",
-  "updated_at": "2026-12-04T03:18:52Z",
+  "updated_at": "2026-12-04T13:54:15Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 3,
+  "comments": 17,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39398",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CaQsbKBMQtm6Tpsamd\n\nPart of #38174 · found by contract review 7390508171 (M1) on ADR PR #39397.\nRuling-ref: 7184753035 (Question 2, A: when the kernel closes package-less creates, only the named writers keep an exemption) and 7380917604 (the fifth, the ceremony). The maintainer's 2026-12-03 19:12Z ruling A on the permission-set clone (claim amendment 7389333883 on #38174) sets the pattern for a Console door that names no package: the Console offers a landing-package choice, and no new exemption is added.\nGoverning text: ADR-0070 D1 (every create names a writable package), as #39386 closes it.\nFiling gate: ① a defect the work surfaced. Grading: area:package · domain:server · Bug · p2.\n\n## Evidence (read at #39386 head `c913c4a1`)\n\nSetup's `POST /api/v1/datasources` (`admin-routes.ts`:962) runs `createDatasource` → `putDatasourceRecord` → `persistDatasourceRow` (`datasource-admin-plugin.ts`:158–183). That path inserts a new `datasource` row (`allowRuntimeCreate: true`) straight into `sys_metadata` with no package. It never passes `saveMetaItem`, so the create judgment never sees it, and it is not among the exemptions. The writer census behind #38174 (`/mnt/project-files/card-38174/writer-census.md`) does not list it.\n\n## What is owed\n\nClose the door the way the clone was closed. The create names a writable package: route the write through the kernel save with the package, refuse it with 422 `WRITABLE_PACKAGE_REQUIRED` when none is named, and give the Setup datasource form the same landing-package choice. Pin the refusal and the landing, and drop the direct insert. Once this merges, ADR-0070 D1 can be marked complete.\n\nResponsibility: platform code in this repo; no existing path covers it; any Setup admin who creates a datasource reaches it.\n\nRe-check: `grep -n \"persistDatasourceRow\\|allowRuntimeCreate\" -r packages --include=*.ts | grep -v test | head`\n\nBlocked-by: #39386\n"

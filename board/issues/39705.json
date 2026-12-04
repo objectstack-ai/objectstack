@@ -1,0 +1,33 @@
+{
+  "number": 39705,
+  "kind": "issue",
+  "title": "marketplace: the HotCRM listing reads English in a zh-CN console though its publish ships translations (cloud upsert or browse door)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:cloud",
+    "bug",
+    "domain:cloud",
+    "pm:queue",
+    "priority:p2",
+    "repo:cloud"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-04T13:55:28Z",
+  "updated_at": "2026-12-04T14:14:39Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39705",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxjHbaJSwcu6suJxbB\n\nCategory: Bug (cross-repo hand-off, filing gate ④; the cloud half of #39439 item 13)\nGrade: p2. A Chinese-speaking customer browsing the marketplace reads the HotCRM listing (description and README) in English, although the publisher ships Chinese copy.\nReader: the `repo:cloud` seat, first step below.\nDedupe: `marketplace translations zh-CN` → 66 hits, `marketplace listing English Chinese` → 15 hits, `repo:cloud translations` → 1090 hits; none on point. #30284 (closed) is the listing-languages precedent, and #35318 (closed) covers release notes only.\n\n## Business rationale\n\nA zh-CN console shows the HotCRM marketplace listing in English. 简体中文 99.7% on the same page is the version's in-app label coverage (#30284). The listing's description and README come from a separate map, the listing's `translations`. Every link on the open-edition side was read and holds:\n- Contract: `translations` is a locale-keyed map (`packages/spec/src/marketplace/package.zod.ts:74`, `:305`; `marketplace.zod.ts:341`).\n- Publisher: `packages/cli/src/commands/package/publish.ts:925-953` posts it. HotCRM's manifest carries `translations[\"zh-CN\"]` since hotcrm PR #2407. The production publish of 2026-12-03T11:33Z logged `translations.zh-CN: … readme 6985 chars` then `✓ patched sys_package` (hotcrm run 47096942159).\n- Console: `usePackageL10n.ts:41-63` picks exact locale → language → regional variant → `en` (`MarketplacePackagePage.tsx:1588`, `:1867`, `:1932`).\n- Proxy: `packages/cloud-connection/src/marketplace-proxy-plugin.ts:372-380` passes it through.\n\nSo the break lies between the cloud's package upsert and what its browse door (or its R2 snapshot) returns. Both live in the cloud repository (`marketplaceApi.ts:11-13` names the files). Not measured from this repo: the cloud code, and the live catalog (egress refused here).\n\nSource: decision-thread reading 7413481800 on #39439, item 13 (SKILL.md: a card that touches cloud belongs whole to the cloud PM).\n\n## Expected\n\nFirst step, one reading: does `GET /api/v1/marketplace/packages/app.objectstack.hotcrm` (and the snapshot) return `translations[\"zh-CN\"].description` and `.readme` as an object map?\n- No: fix the cloud upsert or browse door so the listing's `translations` survive to the browse answer. A zh-CN console then shows the Chinese description and README.\n- Yes: write that fact here. The console half comes back to this repo as a `domain:ui` card.\n\nSide note: `content/docs/deployment/marketplace-handbook.mdx:68` says \"HotCRM carries no `translations`\", which has been false since hotcrm PR #2407.\n\nRequest: triage, then transfer to the cloud repository if the account can; otherwise this card carries the cloud work."
+}

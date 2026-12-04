@@ -1,0 +1,37 @@
+{
+  "number": 39597,
+  "kind": "pull_request",
+  "title": "fix(rest): apply the object filter to the form list",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T09:34:37Z",
+  "updated_at": "2026-12-04T10:35:16Z",
+  "closed_at": "2026-12-04T10:35:13Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T10:35:13Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39597",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxRh6Sbfo2Xm49JPx6\n<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DJ7npdJXwxZoLMseExo4xN7)_\nFixes #39004\n\nOut-of-scope filed: #39612 (an empty or bracketed `?object=` on the form list answers every form, while view refuses both; a narrowing, kept out of this `Clause-②: no` PR).\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:按对象读取表单列表的客户端(协议 19 之后),改动前拿到所有对象的表单,改动后只拿到所问对象的表单;不带对象条件的表单列表不变。\n- 为什么做:元数据读取接口的表单列表忽略了对象条件,这张卡把它补齐,和视图列表的对象条件一致。\n- 出错会怎样:最坏情况是某个客户端按对象读表单时列表变少或变空;改动只在一个列表步骤里,可以直接撤回。\n- 要你做什么:无。\n\n## What changes\n\n`GET /api/v1/meta/form?object=X` applied no `object` filter: step 4 of the shared list chain (`createMetaListAnswer` in `packages/rest/src/meta-item-read-gate.ts`) narrowed `view` only, so the form list answered every form with `200`. A new step 4a keeps the forms whose `object` (the ADR-0159 D2 binding of a `form` item) equals the filter, sorted by name; an object no form names answers the empty list, as the view list does. Both transports (`RestServer` and the runtime dispatcher's `/meta` domain) share this chain, so one edit covers both. No query parameter is added (`object` is already in the list's closed set), and nothing else in the chain moves.\n\n## Tests\n\nNew `packages/rest/src/meta-form-object-filter-39004.test.ts`, at the door over the real protocol (real `ObjectQL`, SQLite store, `RestServer` route handler), two objects each with forms and a list view:\n\n- another object's forms are absent from `?object=A` (and `?object=B` lists only B's);\n- an unknown object answers `200` with an empty list, for `form` and for `view` alike;\n- control: `/meta/form` with no filter lists every form;\n- control: `?object=` on `view` is unchanged.\n\n<details><summary>Red first, at the base (commit 06a2c8aa8, test only)</summary>\n\n```\n× answers only the named object's forms; another object's are absent\n  expected [ 'mfo_alpha.contact', …(2) ] to deeply equal [ 'mfo_alpha.contact', …(1) ]\n× an object no form names answers an empty list, as the view list does\n✓ control: the form list with no filter still lists every form\n✓ control: `?object=` on the view list is unchanged\nTests  2 failed | 2 passed (4)\n```\n</details>\n\n<details><summary>Green, and the package (head 420b9c7bc)</summary>\n\n```\nmeta-form-object-filter-39004.test.ts: Tests  4 passed (4)\npnpm --filter @objectstack/rest typecheck && pnpm --filter @objectstack/rest test\n Test Files  452 passed (452)\n      Tests  9376 passed | 351 skipped (9727)\nVERDICT command-exit 0\n```\n</details>\n\n## Acceptance notes\n\n- Empty `?object=` on the form list still lists every form (`200`, measured at head 420b9c7bc), while the view list refuses it with `400 VALIDATION_ERROR`. Refusing it on `form` adds a new refusal to the door, outside this card's declared change; reported to the seat as a finding rather than folded in.\n- The `META_LIST_QUERY_PARAMS` doc comment still calls `object` \"the view switcher\"; prose only, left as is.\n- `?object[]=` on the form list was already refused (`400`, as a name the list does not read); unchanged.\n\n## Verification\n\nRead first:\n1. `packages/rest/src/meta-item-read-gate.ts`, the new step 4a after step 4 in `createMetaListAnswer` (the only runtime hunk).\n2. `packages/rest/src/meta-form-object-filter-39004.test.ts`, the boot and the four pins.\n\nTwo-minute check: `pnpm --filter @objectstack/rest exec vitest run src/meta-form-object-filter-39004.test.ts` prints `Tests 4 passed (4)`; revert step 4a and the first two pins go red with `mfo_beta.contact` in A's list.\n\n<details><summary>Local gates (head 420b9c7bc)</summary>\n\n`dispatch-gates --commands` derived 71 families for this change set; `--ran` reconciliation: 71 derived, 68 run (all exit 0), 3 NOT MEASURED, 0 unrun. NOT MEASURED, left to CI: `pnpm check:dual-build-cjs-loads` (PREREQUISITE NOT MET, needs a full `pnpm build`), `pnpm check:query-options-erasure` and `pnpm check:type-check-debt` (each over a 280 s foreground cap on the shared box). `overlap-check`: `VERDICT clean exit 0`, merges cleanly with origin/main, no open PR shares a file.\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cxRh6Sbfo2Xm49JPx6\n\n"
+}

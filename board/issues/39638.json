@@ -1,0 +1,36 @@
+{
+  "number": 39638,
+  "kind": "pull_request",
+  "title": "fix(studio): the All-metadata area provides New dataset to the widget inspector again",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T11:00:36Z",
+  "updated_at": "2026-12-04T12:04:30Z",
+  "closed_at": "2026-12-04T12:04:27Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T12:04:27Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39638",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoQrY2zfNaJnUJ81RXS1KEXr)_\nFixes #39620\n\nrepo:objectstack@os-tesla · os-tesla · session_01L9qibyEVm1pP14AUiEfsW1\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- Studio「全部元数据」里可写包的仪表盘条目页上,选中一个部件后,数据集选择器旁重新出现「新建数据集」,新数据集作为草稿存进这个包;之前这个入口完全不显示。\n- 这是一次能力修复:当年让应用搭建者给自己的对象做图表的「新建数据集」,在 Studio 去掉「界面」栏目时被连带弄丢了。\n- 只影响 Studio 里可写包的条目页;出错的话最多是入口不出现或多出现,撤回这个改动即可恢复原状,不碰数据。\n- 无。\n\n## What changes\n\n- `StudioMetadataArea` (Studio's All-metadata area) wraps its routes in `StudioDatasetAuthoringContext.Provider`, valued `{ packageId, onDraftSaved }` when a package is open and it is writable, `null` otherwise (a read-only package, the cross-package leg). This is the value the Interfaces column's removal took away (3f568c1a40), now provided by the host that actually draws the widget inspector.\n- On those pages this restores three things that read the context: the dashboard widget inspector's **New dataset** entry (objectstack#27518), the draft-overlaid dataset catalog in `ReportDefaultInspector`, and the draft preview in `canvasDataSource.ts`.\n- `datasetCreate.tsx`: doc comments only, naming the new provider instead of the retired pillar and the retired New report dialog.\n- One `@object-ui/app-shell` patch changeset.\n\nRoute: option A of the round-1 report, ruled by the zone in the claim amendment on the card.\n\n## Tests\n\nNew file `StudioMetadataArea.newDataset-39620.test.tsx` (real area, real widget inspector; the item page is a stub drawing the inspector on a widget selection):\n\n- writable package, dashboard item page (`?review=1`): New dataset is offered; the dialog saves a `dataset` draft with `packageId` = the package, and the area's `onDraftSaved` hears it;\n- read-only package: the inspector draws, no entry, no draft-overlaid catalog;\n- Setup-side host (the same page with no area): no entry.\n\nAblations (on committed code, restored by `git restore --source=HEAD`, hash re-checked):\n\n- provider valued `null` -> the writable case goes red (`Unable to find ... widget-new-dataset-open`), 1 failed / 2 passed; restored -> 3/3 green;\n- writable gate dropped (`!readOnly`) -> the read-only case goes red, 1 failed / 2 passed; restored -> green.\n\n## Acceptance notes\n\n- **Door a is NOT covered**: the app's design mode (`DashboardInPageEditor.tsx`), the main path for a published dashboard opened from Studio and for Studio's dashboard New, still draws the widget inspector with no provider, so no New dataset there. That file is another zone's lease, its Save publishes while New dataset writes a draft, and offering it there widens #27518's Studio-only rule. It is card #39630 (zone dm-39368, ruling 7408596103).\n- A read-only base's dashboard offers no entry: its datasets would need the `.custom` pair, which is a further choice.\n- `StudioMetadataArea` now imports `datasetCreate.tsx` statically, so its imports join the area's chunk, as they joined the Interfaces pillar's before 3f568c1a40. Not measured.\n\n## Verification\n\nReading order: `StudioMetadataArea.tsx` (the memoised value and the provider around the routes), then the new test file.\n\nTwo-minute check: `pnpm --dir ui exec vitest run packages/app-shell/src/views/studio-design/StudioMetadataArea.newDataset-39620.test.tsx` -> 3 passed.\n\nBrowser check in zh-CN: NOT MEASURED (see the report comment for the reason).\n\n---\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibyEVm1pP14AUiEfsW1\n\n<!-- signed: repo:objectstack@os-tesla · os-tesla · session_01L9qibyEVm1pP14AUiEfsW1 -->\n"
+}

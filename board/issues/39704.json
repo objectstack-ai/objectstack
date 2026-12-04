@@ -1,0 +1,32 @@
+{
+  "number": 39704,
+  "kind": "issue",
+  "title": "AGENTS.md slimming: section-by-section analysis of what stays, moves, or goes (analysis only, decision card to the maintainer)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-mickey"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-04T13:52:24Z",
+  "updated_at": "2026-12-04T14:19:21Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39704",
+  "body": "repo:objectstack@os-mickey · os-mickey · session_01ASNY8VYEJsv7qCYaPgM6nB\n\nFiling gate: ③ maintainer-directed · Source: maintainer. The maintainer, in seat `repo:objectstack@os-mickey`'s session `session_01ASNY8VYEJsv7qCYaPgM6nB`, 2026-12-04, verbatim: 「AGENTS.md 这么长，是否建议用 fable 分析一下如何优化」, then, after the seat recommended an analysis-only card: 「立 AGENTS.md 精简分析卡，并派发」.\n\n## 维护者速读\n- 是什么：AGENTS.md 1054 行、78,710 字节，字节上限只剩 2 字节，每个 agent 会话都整份加载。本卡只做分析，逐节判断哪些留、哪些移走、哪些删。\n- 产出：一份分析，选项、推荐与四轴评估齐全，交你裁决。本卡不改任何文件。\n- 要你做什么：分析回来后裁定移走或删除哪些。之后分小批落地，每个 PR 把上限同步调低。\n\n## Business rationale\n\nEvery agent session in this repo loads AGENTS.md whole: 1,054 lines and 78,710 bytes on `origin/main` fcdb79d4. Its `check:pm-skill-ratchet` ceiling is 78,712 bytes, so the next rule any card needs cannot land without a ruling. #39307 measured this today: one 340-byte PD12 sentence needed ruling 7413403390 to raise the ceiling. Text that only some tasks need still costs every session context and attention, and a rule buried in a long file is a rule an agent misses.\n\n## Ask (analysis only, no edits)\n\nRead AGENTS.md on `origin/main` section by section (18 `##` sections; the largest by heading span are *Multi-agent working discipline* (~240 lines), *Degradation log levels* (~90), *Route & surface ownership* (~70) and *Startup registry reads* (~47); these are line spans, not yet judged). Place every rule (a bullet, a numbered directive or a paragraph) in exactly one class:\n\n1. **stays**: every session needs it, whatever the task;\n2. **moves**: needed only for a named kind of task, so it moves to a named existing home (a `skills/**` skill, a `.claude/skills/**` playbook, a `references/**` file, a package README), leaving one pointer line;\n3. **duplicate**: the same rule already lives in a named file; give the path and line;\n4. **stale**: contradicts `origin/main` today; give the evidence (file:line or a grep).\n\nFor each item give: the AGENTS.md line range, the class, the destination or evidence, the byte saving, and who reads it today (a hook, a gate or script that parses AGENTS.md text, the os-dev agent, a skill). A rule that a gate or test reads by text (grep the repo for AGENTS.md anchors and quoted phrases) is marked, and moving it names the reader to update.\n\nDeliver the analysis as one comment on this card in the decision-analysis shape (`.claude/skills/pm-dispatch/references/decision-analysis.md`): options (for example: move only the class-2 and class-3 items; also delete the class-4 items; a deeper restructure), the recommendation, the four-axis assessment, and a workload column. Add a proposed batch plan of small PRs, each lowering the AGENTS.md ceiling by the bytes it frees.\n\n## Out of scope\n\nAny edit to AGENTS.md or another file; rewording rules that stay; `CLAUDE.md` (a pointer file).\n\nGoverning text: AGENTS.md (header: how rules are written and cite rulings); `scripts/pm/check-skill-line-ratchet.mjs` (the ceiling and its raise and lower rules)."
+}

@@ -1,0 +1,32 @@
+{
+  "number": 39690,
+  "kind": "issue",
+  "title": "docs(plugin-report): README says ReportBuilder was removed, but the package exports it again (incl. the new emptySource slot)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "documentation",
+    "domain:docs",
+    "pm:queue"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-04T13:25:33Z",
+  "updated_at": "2026-12-04T14:16:41Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39690",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibyEVm1pP14AUiEfsW1\n\nFiling gate: ③ follow-up of a delivery in review. Source: fleet. PR #39665 (card #39413, ruling 7408596103) adds an `emptySource` slot to `ReportBuilder`. The dev reported ui/AGENTS.md #2 (package README and `content/docs/frontend` page) as outside its claimed surface. Reading the package for it shows the README is already wrong.\nGrading: area:data · Task · documentation · p3 · size/xs · reach: anyone embedding `@object-ui/plugin-report`'s builder who reads the README · evidence (read, PR #39665 head 1a9c26c748 and origin/main): `ui/packages/plugin-report/src/index.tsx:43` exports `ReportBuilder` and its types (objectstack#36374), while `ui/packages/plugin-report/README.md:426` (\"Legacy presentation layer\") says `ReportBuilder` was **removed** in the 9.0 cutover with no replacement export.\nRelated: #39413 (PR #39665), #36374.\n\n## 维护者速读\n\n- 出了什么事：报表插件包重新导出了「报表搭建器」，但包说明还写着它在 9.0 已移除；#39413 又给它加了一个「没有数据集时显示什么」的插槽，说明里也没写。\n- 要做什么：改正包说明，补上搭建器及新插槽的用法，并在前端文档里补一段。\n- 要你做的：无。\n\n## Ask\n\n1. In `ui/packages/plugin-report/README.md`, stop saying `ReportBuilder` was removed. Document the exported `ReportBuilder` (props from `ReportBuilderProps`), including `emptySource` as PR #39665 merges it. Keep the removal note for the authoring parts that really are gone (`ScheduleConfig`, `ChartConfig`, the column and grouping editors), after checking each against `src/index.tsx`.\n2. Add the matching short section on the `content/docs/frontend/` page that covers plugin packages, per ui/AGENTS.md #2.\n\nAcceptance: every symbol the README names as exported is exported by `src/index.tsx`, and every one it names as removed is not; `check:readme-exports` and the docs link checks exit 0.\n\nNot in scope: builder behaviour.\n\nDedupe: searched open issues for `plugin-report README ReportBuilder` and `ReportBuilder removed README`: none.\n\nBlocked-by: #39413"
+}

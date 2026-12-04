@@ -1,0 +1,36 @@
+{
+  "number": 39625,
+  "kind": "pull_request",
+  "title": "fix(app-shell): the decision page's \"Waiting on\" row draws a pending person as a user reference",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T10:22:41Z",
+  "updated_at": "2026-12-04T12:04:30Z",
+  "closed_at": "2026-12-04T12:04:27Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T12:04:27Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39625",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\nFixes #39559\nClause-②: no\nMetadata-protocol: none\n\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoVuggfcXYH4ua42FigSEPWH)_\n\n## 维护者速读\n\n- 打开审批单决策页的人:「等待以下审批人」里的人以前只是一段文字(没名字时是截断的编号),现在和记录「审批」页签一样显示姓名、可点开该用户、悬停有名片;实在查不到的人才显示完整编号并带「未解析」标记。\n- 审批进度可见性:让提交人和审批人在决策页上也看清「在等谁」,与记录页的审批面板一致。\n- 只改这一行的显示,不改数据和审批逻辑;出问题最多是名字显示不对,可直接撤回。\n- 无\n\n## What changes\n\n`ApprovalDecisionPanel`'s \"Waiting on\" row draws each chip that carries `chip.person` (a pending person slot, a bare `sys_user` id) through the `lookup` cell renderer on a `sys_user` reference, the same renderer `RecordApprovalsPanel` uses since PR #39549:\n\n- when the server named the slot, the renderer gets `{ id, name }` and draws the name as a link to the user, with its hover card, and reads nothing;\n- when it did not, the renderer gets the bare id: its own lookup names the person, draws the restricted face on a refused read, or as a last resort draws the full id inside the `unresolved-reference` mark.\n\nPosition, team and other literal slots keep their labels and are not links. The chip's `title` (the raw slot on hover) is unchanged.\n\n## Acceptance notes\n\n- **Copied helper (deviation).** `PendingPersonReference` and its `sys_user` field constant (about ten lines) copy `RecordApprovalsPanel`'s `ApproverPersonReference`. That component is not exported, and `RecordApprovalsPanel.tsx` was outside this claim's file surface (sibling #39558 works there). If the two should share one helper, the follow-up is to export it from `RecordApprovalsPanel.tsx` and delete the copy here.\n- **Two CONTROL pins flipped (fixture triage: replaced).** `ApprovalDecisionPanel.test.tsx` and the console's `approvalRequestsDataSource.servedPageApprovers-12482.test.tsx` pinned an unnamed person id as shortened (`zzUnre…z123`), with the full id only on hover. That is the face this card removes. Each pin now checks the new face: the full id inside the `unresolved-reference` mark, never shortened, raw slot still in the chip's `title`. Their names still say what they control. The surface was widened by the claim amendment on #39559.\n- The approvals inbox's request sheet still shows an unnamed person id shortened, with no link. That is an observation, not filed.\n\n## Tests\n\n<details><summary>red first, then green</summary>\n\n- New `ApprovalDecisionPanel.waitingOnPerson-39559.test.tsx`, four pins: a server-named person is a link to `sys_user` (href, `openRecord` on click, no raw id); an unnamed person is named by the renderer's own `findOne('sys_user', id)`; with nothing to name it, the full id sits in the `unresolved-reference` mark inside the user link; a position seat keeps its label and is no link.\n- On `main` (f61773ff, fix absent): `Tests 3 failed | 1 passed (4)`. The three person pins were red and the position control green.\n- After the fix, at 115fec19: `pnpm --dir ui exec vitest run --maxWorkers=2 packages/app-shell/src/views/approval-decision/ packages/app-shell/src/views/RecordApprovalsPanel.test.tsx apps/console/src/services/approvalRequestsDataSource.servedPageApprovers-12482.test.tsx apps/console/src/services/approvalRequestsDataSource.recordPagePayload-28546.test.tsx` gave `Test Files 14 passed (14) · Tests 146 passed (146)`.\n- `pnpm turbo run type-check --filter=@object-ui/app-shell`: 73/73 tasks. Measured at 27a5e86d. Later commits changed only test files and the changeset; this package's `typecheck` is not claimed to cover its tests.\n- `pnpm --dir ui exec vitest run --maxWorkers=2 scripts/`: `Tests 5161 passed | 2 skipped`.\n</details>\n\n<details><summary>gates</summary>\n\n- `node scripts/pm/dispatch-gates.mjs --commands` (5 paths, merge base 8feef8225): 38 families derived. All 38 were run locally and all exited 0; `--ran` reconciliation: `38 run, 0 NOT-MEASURED, 0 UNRUN`.\n- `check:test-source-alias` first failed on the two edited decision-panel tests (lazy `@object-ui/plugin-detail` load inside a clocked case). Fixed with the module-top `import '@object-ui/plugin-detail'` that the gate prescribes; then OK.\n- eslint on the four changed ui files: 0 errors, 0 warnings. `pnpm check:nul-bytes`: OK. `overlap-check.mjs`: clean against origin/main 8d081ed65c, 0 PR heads.\n</details>\n\n## Verification\n\nRead first: `PendingPersonReference` in `ApprovalDecisionPanel.tsx` and its call in `PendingApprovers`.\n\nTwo-minute check: open a pending approval request's decision page, where the request waits on a user. Expected: under \"Waiting on\", the approver's name is a link. Hovering shows the user card and clicking opens the user. No id is shown.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibzVCaQPuEu6rGmqH8J\n"
+}

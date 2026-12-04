@@ -1,0 +1,31 @@
+{
+  "number": 39621,
+  "kind": "issue",
+  "title": "skills eval: two cases for the action-body capability and identity-assignment refusals taught in #39602",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:skills",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-04T10:13:54Z",
+  "updated_at": "2026-12-04T11:15:33Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39621",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxjHbaJSwcu6suJxbB\n\n## Business rationale\n\nPR #39602 (#38655, ruling C) teaches an AI writing action bodies two save-time refusals: a gated call missing its capability token, and an identity-assignment write from an action body. Without an eval case, nothing shows the AI actually follows the new sentences, and a later trim of the page could drop them unnoticed. A customer's AI would then keep writing bodies the platform refuses at save.\n\nSource: contract-review record 7408230078 on PR #39602, item ③ (follow-up suggested). Filing gate ③ (fleet).\n\n## What to add\n\nTwo eval cases against `skills/objectstack-ui/rules/actions.md` after #39602 merges:\n- an action body that calls a gated API without its token: the AI adds the token the refusal names;\n- an action body asked to assign a position or permission set: the AI routes to the identity-assignment path instead of writing it from the body.\n\nRequest: triage (first-touch audit; `domain:skills`)."
+}

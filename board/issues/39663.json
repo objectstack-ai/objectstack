@@ -1,0 +1,35 @@
+{
+  "number": 39663,
+  "kind": "pull_request",
+  "title": "test(app-shell): the discussion-fallback test waits for the activity answer before reading the stream",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T11:51:15Z",
+  "updated_at": "2026-12-04T13:13:41Z",
+  "closed_at": "2026-12-04T13:13:39Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T13:13:39Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39663",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\nFixes #39639\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoVuggfcXYH4ua42FigSEPWH)_\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户无感:只改了记录详情页讨论区的一份界面测试,产品行为不变。\n- 为什么做:这份测试偶发误报红,拖慢车队合并,本次让它等到动态数据真正返回再读结果。\n- 出错会怎样:最坏是这份测试重新偶发变红或变慢,不影响任何用户,可直接撤回。\n- 要你做什么:无。\n\n## What changes\n`RecordDetailView.discussionFallbackPipeline-8983.test.tsx` only (test-only; nothing in `@object-ui/app-shell`'s `files[]` moves, hence `skip-changeset`).\n\n- **Mechanism, measured.** `settled()` waited only for `activity-loading` to be absent. That marker is absent *before the feed block mounts at all*, so the wait passed on its first check; a probe that logged the DOM right after `settled()` (with the stub's `sys_activity` answer delayed 60 ms) saw `activity-loading` **present** on every synthesized-route read: the stream was read mid-load and came back `[]`.\n- **`settled()` now waits on positive signals:** (1) the route has asked its `sys_activity` read (the stub records every feed read, reset per render so a case's first route cannot stand in for its second); (2) every feed read it asked has answered, awaited inside `act` so the state those answers set is rendered (repeated until no new read was asked meanwhile); (3) only then the loading marker's absence.\n- **`streamDrawn()`** on the synthesized route: the `record:activity` stream has drawn its answer, its `[data-stream-list]` or its empty state. Neither is drawn while loading (the loader takes that slot), so the `[]` readings in the paging and neutral cases are answers, not timeouts or races.\n- **The late answer is now permanent:** the stub answers `sys_activity` 60 ms late on every run (`ACTIVITY_ANSWER_DELAY_MS`), so every run exercises the ordering CI met rather than only my probe. No skip, retry or timeout change; every assertion in the file is unchanged.\n\n## Tests\nRun at the final tree (6b6816b6; amended from 6d1f6cfe for the trailer only, same tree):\n\n<details><summary>File runs: fixed x3 green; red-first ablation</summary>\n\n- fixed file, 3 runs: `Tests  4 passed (4)` each, VERDICT command-exit 0.\n- ablation A (old `settled()`, no `streamDrawn()`, delay kept = origin/main + the card's 60 ms probe): `AssertionError: expected [] to deeply equal [ 'Completed task row' ]`, `Tests  1 failed | 3 passed (4)`, command-exit 1. Reproduces the card's CI failure.\n- ablation B (new `settled()` alone): 4 passed. Ablation C (old `settled()` + `streamDrawn()`): 4 passed. Either half closes the synthesized-route read; both are kept, since `settled()` also makes the authored route's absent completed row an answer, and `streamDrawn()` is the drawn marker the card names.\n</details>\n\n<details><summary>Type check</summary>\n\nNOT MEASURED: `tsc -p tsconfig.test.json` locally, reason: the `@object-ui/*` workspace deps are unbuilt here, so every file (this one included) reports only TS2307 module-not-found; the edited file reports nothing else. CI `Type Check UI` owns it.\n</details>\n\n<details><summary>Derived gates (dispatch-gates --commands, 27 commands)</summary>\n\nAll 27 exit 0 on tree 6d1f6cfe (= 6b6816b6's tree), `--ran` reconciled; the type-check lanes and whole-root families are CI's.\n</details>\n\n## Acceptance notes\n- Choice on the delay probe (PM left it to the dev): made permanent, as the cleaner pin; it costs about 60 ms per render of the synthesized/authored routes.\n\n## Verification\nRead first: the `settled()` / `streamDrawn()` hunk (the only logic), then the stub's `feedReads` hunk.\nTwo minutes: from `ui/packages/app-shell`, `pnpm exec vitest run --root ../.. --maxWorkers=2 packages/app-shell/src/views/RecordDetailView.discussionFallbackPipeline-8983.test.tsx`; expect `4 passed`. Replace the body of `settled()` with the old single `waitFor` and drop the `streamDrawn()` call; expect `expected [] to deeply equal [ 'Completed task row' ]`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibzVCaQPuEu6rGmqH8J\n"
+}

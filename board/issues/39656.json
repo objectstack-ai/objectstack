@@ -1,0 +1,37 @@
+{
+  "number": 39656,
+  "kind": "pull_request",
+  "title": "docs(spec): entry 19 and the export-options header say page object grids offer export by default",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:ui",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T11:22:31Z",
+  "updated_at": "2026-12-04T13:20:05Z",
+  "closed_at": "2026-12-04T13:20:03Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T13:20:03Z",
+  "comments": 10,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39656",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D6q8dUDEiRaQSo6oAsacVv3)_\nFixes #39582\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户看到的变化:管理员读升级说明里“列表默认可导出”这一条时,现在会读到页面上的对象表格也默认可导出;界面行为本身不变。\n- 为什么做:属于“列表默认开启导出”这项改动的收尾,修正两处还写着旧说法的说明文字。\n- 出错会怎样:只影响说明文字,写错的话管理员会误判页面表格是否默认可导出;合并后可直接撤回。\n- 要你做什么:无。\n\n## What changes\n\nTwo unreleased texts written with the list half of the export-on-by-default change still said an `object-grid` page component offers export only when it declares `exportOptions`. The grid half (PR #39553, merged) made that false. Both texts now say what shipped, worded after the corrected paragraph in `.changeset/39475-list-view-export-on-by-default.md`:\n\n- `packages/spec/src/ui/list-view-export-options.ts`: the module header. Its opening sentence now says an absent block means the same on both carriers, except on an `object-grid` that names no object. An `object-grid` page component that names an object reads an absent block the same way as a list view: `csv` and `json` by default, `xlsx` only where `formats` lists it; `exportOptions: { formats: [] }` turns it off. A grid that names no object offers export only when it declares the block. Who may export is still the object's export verdict (the `allowExport` grant).\n- `packages/spec/src/migrations/entries/semantic/19.list-view-export-on-by-default.ts`: `surface`, `replacement`, `reason` and `acceptanceCriteria` now name an `object-grid` page component that names an object next to the list view. The `verify:` line covers that grid with the same two off switches (`exportOptions: { formats: [] }`, or the object's `userActions.exportCsv: false`) and the same per-permission-set `allowExport` check (L2 S1, record 7410947499). `id` and `relevantWhen` are unchanged and no new semantic entry is added, so one behaviour change keeps one upgrade note.\n- `.changeset/39582-object-grid-export-upgrade-note.md`: a `patch` note for `@objectstack/spec`, because the entry's `reason` ships in `dist/migrations` (measured below). The pending `39475-list-view-export-on-by-default.md` note is not edited.\n\nNo behaviour change. No generated file is derived from either text: `check:generated` reads all 14 artifacts up to date after the edit.\n\nRead first (by risk):\n1. `packages/spec/src/migrations/entries/semantic/19.list-view-export-on-by-default.ts`, the last sentence of `reason`: this is the text admins read in the upgrade guide.\n2. `packages/spec/src/ui/list-view-export-options.ts`, the `[#39475]` paragraph of the header.\n\nTwo-minute check: `git grep -n \"still offers export only when it declares\" packages/spec/src` should print nothing.\n\n## Tests\n\n<details><summary>spec migration tests (the tests that name entry 19)</summary>\n\n`pnpm --filter @objectstack/spec exec vitest run --maxWorkers=2 src/migrations` (includes `semantic-relevance.test.ts` and `semantic-relevance-coverage-38929.test.ts`): `Test Files 6 passed (6)`, `Tests 255 passed | 3 todo (258)`. No test pins either text: they name the entry by id only.\n\n</details>\n\n## Acceptance notes\n\n- `reason` text is published: after `pnpm --filter @objectstack/spec build`, the new sentence is found in `dist/migrations/index.js` and `index.mjs` (control: the unchanged sentence \"a view that never thought about export\" is found in the same two files). So the diff publishes and takes a changeset.\n- Local runs that measured nothing (exit 3, prerequisite not met; CI owns them): `check:dual-build-cjs-loads` and `check:lean-entry-closure` (the whole workspace is not built here), `@objectstack/lint check:doc-formula-expressions` (formula and lint are not built), `check-plugin-teardown-shape.mjs --self-test` (shallow clone), and `@objectstack/cli` `test/migrate-meta-engine-guidance.test.ts` (MODULE_NOT_FOUND on the unbuilt `@objectstack/lint` dist).\n\n## Verification\n\nReadings at head `432df28c2d` (dev report 7411753818):\n\n- `pnpm --filter @objectstack/spec build`, then `vitest run src/migrations`: 6 files passed, 255 tests passed, 3 todo. This run includes `migrations.test.ts`, the spec-side check that no tracker number is printed.\n- `pnpm --filter @objectstack/spec typecheck`: exit 0.\n- `check:generated`: all 14 generated artifacts are up to date.\n- Re-ran the 32 text-bearing commands of the gate subset: all exit 0. The CLI tracker-number test is NOT MEASURED locally and runs in Test Core.\n- CI on this head: 61 success, 13 skipped, 0 failed.\n\nThe 87-command reading below was taken at the earlier head `d040807380`.\n\n<details><summary>Local gate subset: 87 derived commands, 82 exit 0, 5 NOT MEASURED</summary>\n\n- `node scripts/pm/dispatch-gates.mjs --commands` derived 87 commands for the three changed paths; each was run and its exit code captured before any pipe. 82 exit 0.\n- `node scripts/pm/dispatch-gates.mjs --ran`: \"87 derived famil(ies) accounted for — 82 run, 5 NOT-MEASURED\".\n- NOT MEASURED (prerequisite not met, CI owns them): `pnpm check:dual-build-cjs-loads`, `pnpm check:lean-entry-closure`, `pnpm --filter @objectstack/lint run check:doc-formula-expressions`, `node scripts/check-plugin-teardown-shape.mjs --self-test`, and the CLI test `test/migrate-meta-engine-guidance.test.ts`.\n- `pnpm --filter @objectstack/spec build`: exit 0. `pnpm --filter @objectstack/spec check:generated`: \"All 14 generated artifacts are up to date\".\n- `pnpm --filter @objectstack/spec typecheck`: exit 0, 0 `error TS`.\n- Control-byte self-scan of the three changed files: no hits.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4d1cnRvyiAqrarmDhZV\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1cnRvyiAqrarmDhZV -->"
+}

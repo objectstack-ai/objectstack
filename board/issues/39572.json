@@ -1,0 +1,32 @@
+{
+  "number": 39572,
+  "kind": "issue",
+  "title": "Package-unbound row beside two row-holder packages: after a reboot the _env refusal names only one holder, by registration order",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-04T08:29:03Z",
+  "updated_at": "2026-12-04T09:17:11Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39572",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxjHbaJSwcu6suJxbB\n\n## Business rationale\n\nA refusal's text that names one of two candidate packages tells the administrator a wrong fix. Filed as a finding by the seat under ruling 7405866869 on #34348 (flavor 2 = A, term ④); it moves no status there.\n\n## Reading (unverified here, from the analysis)\n\nAnalysis 7404667136 on #34348, section 5: \"after a reboot, `_env` names one of the two holders, by registration order\" for a package-unbound row beside two enabled row-holder packages. ADR-0150 D5 (`:379`, `:383`) asks a 409 to list \"the candidate qualified addresses\", \"the loud answer, never a silent pick\". Not re-measured by the seat; the first step is a reproduction on main.\n\nRequest: triage (grade, `domain:*`; first-touch)."
+}

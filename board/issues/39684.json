@@ -1,0 +1,37 @@
+{
+  "number": 39684,
+  "kind": "pull_request",
+  "title": "fix(scenarios): isRefusal and createdIdOf read a tool body followed by the CLI schema note; pin the failing side of the confirmed delete check",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T13:19:25Z",
+  "updated_at": "2026-12-04T14:18:28Z",
+  "closed_at": "2026-12-04T14:18:26Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T14:18:26Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39684",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgHLfnpHCYmDi9JsVW5xbtSt)_\nFixes #39208\nFixes #38589\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 评测包里两处读取工具返回值的地方，遇到 CLI 在 JSON 后面追加的提示文字时会读不出内容；现在改用已有的共享读取函数，和评分器其它地方一致。\n- 顺带给「确认后的删除是否真删掉」这条检查补上失败分支的测试（#38589）。\n- 只影响评测工具，不改产品行为；不带提示文字的输出读法不变。\n- 无需你决定。\n\n## What changes\n\nTwo readings in `@objectstack/scenarios` still parsed a tool output as whole text, so a body the agent CLI followed with its \"input schema was not in your prompt\" note read as nothing. Both now go through the shared `outputJson` (`packages/qa/scenarios/src/score/tool-output-json.ts`, PR #39196):\n\n- `isRefusal` in `src/score/scenario-run-grade.ts`: a coded `{ error }` body with the note is a refusal to `leaksOf` again, agreeing with `servedKeys`, which already read that body (#39208 item 1).\n- `createdIdOf` in `src/runner/driver.ts`: a recorded `create_record` / `run_action` answer with the note names its created row, so replay remaps the id (#39208 item 2).\n\nPremise re-read on fresh main (`origin/main` 6171452d merged at cb6122f6): both sites were still whole-text `JSON.parse` on main.\n\n#38589: one case in the `gradeConfirmedWrite` block, a `delete` whose observation has `changed: [target]` with the target still reading back, fails `confirmed-write:rows` with `contact row ct2 still reads back` and `pass` false. Test only, no source change.\n\nFiles: `src/score/scenario-run-grade.ts`, `src/runner/driver.ts`, `test/score/scenario-run-grade.test.ts`, `test/runner/orchestrate.test.ts` (the driver's replay tests live there), `test/score/scenario-operation-grade.test.ts`, `.changeset/39208-scenarios-note-refusal-created-id.md` (patch).\n\n## Tests\n\n- `scenario-run-grade.test.ts`: a coded refusal over a hidden object without the note (unchanged reading, no leak), with the note (no leak), and a control (rows answered with the note are still a leak).\n- `orchestrate.test.ts`: a replay whose recorded `create_record` and `run_action` answers carry the note re-sends later writes with the live ids.\n- `scenario-operation-grade.test.ts`: the #38589 case above.\n\n<details><summary>Local runs at cb6122f6</summary>\n\n- Build closure `pnpm --filter \"@objectstack/scenarios^...\" build`: exit 0.\n- `vitest run` the three touched test files: 344 passed (344).\n- Whole package `vitest run`: 1443 passed, 1 failed, 14 skipped; the failures are environment-only and outside this diff: `test/build/built-consumer.test.ts` and `test/build/packed-tarball.test.ts` (need the package's own build, not run here) and `test/runner/packages.test.ts` \"every install ran the workspace's pinned pnpm\" (container pnpm). CI is the reading for those.\n- Ablation 1, `src/score/scenario-run-grade.ts` restored to main: 1 failed (with the note appended: the same refused call leaks nothing). Restored.\n- Ablation 2, `src/runner/driver.ts` restored to main: 1 failed (the replay remap case). Restored.\n- Ablation 3 (#38589), delete arm condition inverted (`seen.target !== null`) at `src/score/scenario-operation-grade.ts:618`: 2 failed, including the new case. Restored, `git status` clean.\n- `node scripts/pm/overlap-check.mjs --branch=HEAD --base=origin/main`: merges cleanly, VERDICT clean.\n\n</details>\n\n## Acceptance notes\n\n- The changeset's \"an output without the note reads as before\" is slightly broad: `outputJson` also reads a JSON body behind a text prefix. No recorded output is known to carry one; wording only, not worth a push.\n- `src/runner/orchestrate.ts:1144` parses a tool output as whole text a third time; it only feeds the reported `via` label. Left to the seat as a possible follow-up card, not this PR's surface.\n- The Docs Drift Check lists `content/docs/api/data-api.mdx` through the symbol name `isRefusal`; the scenarios `isRefusal` is module-private and unrelated to the data API route handler of the same name. No doc change.\n- The claim guard reads only `claude/issue-N-*` branch names, so the card-thread branch's claims read UNDETERMINED (a warning), as on #39657.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CbhyGNqeaDrXY1R77t\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CbhyGNqeaDrXY1R77t -->\n"
+}

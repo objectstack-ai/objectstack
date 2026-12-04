@@ -2,9 +2,9 @@
   "number": 39513,
   "kind": "pull_request",
   "title": "docs(pm-dispatch): a PR sent back for changes takes pm:awaiting-merge off",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "os-bill",
     "id": 324100929,
@@ -12,7 +12,6 @@
   },
   "labels": [
     "documentation",
-    "pm:awaiting-merge",
     "size/xs",
     "skip-changeset"
   ],
@@ -22,10 +21,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-04T06:16:30Z",
-  "updated_at": "2026-12-04T06:48:20Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-04T08:52:48Z",
+  "closed_at": "2026-12-04T08:48:40Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-04T08:48:40Z",
   "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/39513",

@@ -2,8 +2,8 @@
   "number": 39498,
   "kind": "issue",
   "title": "Lint flow sentences still name flows, objects and fields by API name instead of label",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,24 @@
   "labels": [
     "area:ux",
     "enhancement",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-04T04:42:31Z",
-  "updated_at": "2026-12-04T05:13:58Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T12:04:27Z",
+  "closed_at": "2026-12-04T12:04:27Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39498",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1cnRvyiAqrarmDhZV\n\nFollow-up of #39473 (ruled option B, analysis 7397883558), from PR #39489's acceptance notes.\n\n## Defect\n\nPR #39489 makes ten lint user-text catalogues name things by stored label, falling back to the API name. Two flow catalogues were not among the ten and still pass API names into the customer-facing sentence: `packages/lint/src/validate-flow-node-writes.ts` and `packages/lint/src/validate-flow-trigger-readiness.ts` (flows, objects and fields). An admin whose objects are labelled in Chinese reads pinyin API names in those sentences, the same symptom #39473 fixed elsewhere.\n\nAlso: the `UserTextParams` docblock in `packages/lint/src/finding-user-text.ts` still says names are passed \"as the rule saw them\"; after #39489 the contract is \"stored label, falling back to the API name\". Re-word it in the same change.\n\n## Expected\n\nBoth flow catalogues name flows, objects and fields by stored label with the API-name fallback, matching the ten; `where`, `message`, rule ids and `os validate` output unchanged. Pins per catalogue, with ablation. The docblock states the label-first contract.\n\nParent: #39473"

@@ -1,0 +1,37 @@
+{
+  "number": 39679,
+  "kind": "pull_request",
+  "title": "fix(lint): flow readonly, placeholder and credential warnings and the retired permission key warning name things by label, falling back to the API name",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T13:08:56Z",
+  "updated_at": "2026-12-04T14:15:29Z",
+  "closed_at": "2026-12-04T14:15:27Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T14:15:27Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39679",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoGFuPC9EuPYrCiGqPcnPbxn)_\n\nFixes #39640\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：管理员保存流程或权限集时，流程只读字段写入、流程占位符、流程里写死的凭据、权限集残留旧设置这四类保存提示，里面的流程、节点、对象、字段和权限集从系统代号变成他自己起的显示名称；没有显示名称时仍显示代号。\n- 为什么做：把“保存提示统一用显示名称”这条已裁决的规则补到最后四类提示，上一轮修改把它们留到了这张单子。\n- 出错会怎样：最坏情况是某处提示仍显示代号；只影响提示文字，不影响保存结果、规则编号和开发者看到的英文信息，可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nThe last four catalogues whose admin-facing sentence (`userMessage`, rendered from a finding's `userTextParams`) still passed API names now pass the stored label, falling back to the API name, per the ruling on analysis 7397883558 (option B). Same shape as PR #39633 / PR #39489: a per-file `userTextName` (non-blank string label, else the API name; a blank label or an inline locale map falls back), object labels read over `objectsAsServed`. Rule ids, `where`, `message`, `hint`, `os explain` entries, `os validate` output and every sentence's wording are unchanged.\n\n| catalogue | names now by label | keeps its name, on purpose |\n|---|---|---|\n| `validate-readonly-flow-writes.user-text.ts` (`flow-update-readonly-when-field`) | flow, field, object | node (already its label, as `where` shows it) |\n| `validate-flow-template-paths.user-text.ts` (all three ids) | flow, object; the relationship field of `flow-template-lookup-traversal` | the unknown head (the sentence asks the reader to check that name), the injected anchor (the fix asks them to add that name), the placeholder as written |\n| `lint-flow-credential-literals.user-text.ts` (`flow-credential-literal`) | flow; node by its label, else its id | header / query / input name |\n| `validate-retired-permission-residue.user-text.ts` (`permission-retired-lifecycle-residue`) | permission set, object (an object the stack does not carry keeps its name) | the retired key (the line to delete) |\n\nEach catalogue header now states what is labelled and what keeps its name.\n\nRead first, by risk:\n1. `packages/lint/src/validate-flow-template-paths.ts`: `shownObject` / `shownField` and the three push sites. A field is looked up only on the traversal arm.\n2. `packages/lint/src/validate-retired-permission-residue.ts`: the object label index, built on the first finding over `objectsAsServed`; a permission save reaches it through the snapshot `objects` the gate already carries.\n3. `packages/lint/src/validate-readonly-flow-writes.ts`: the `readonlyWhen` push site.\n\nTwo-minute check: `pnpm --filter @objectstack/lint exec vitest run --maxWorkers=2 src/finding-user-text.test.ts src/finding-user-text.connector-permission-form.test.ts` should pass. The `names by stored label` blocks show labels such as 通知负责人, 商机, 同步发票 and 客服工单 in the zh-CN sentence, while `where` and `message` keep `notify_owner`, `crm_deal`, `sync_invoices` and `acme_ticket`.\n\n## Tests\n\n- New pins, one `names by stored label, falling back to the API name` block per catalogue, in the shared harness files where these catalogues' pins already live: `finding-user-text.test.ts` (template paths, readonly flow writes, credential literals) and `finding-user-text.connector-permission-form.test.ts` (retired permission key, including one runtime-gate case where a permission save names the object by the label the snapshot carries). Each block checks the label, the blank / locale-map fallback, and that `where`, `message` and `hint` equal the unlabelled finding's.\n- Existing pins that move: the retired-key fixture permission set is labelled `Support Agent`, so its expected `permissionSet` (catalogue render, zh-CN text, runtime-gate ja-JP text) is now `Support Agent`.\n- No sibling-package test pins these sentences: a repo-wide grep for the four rule ids in test files outside `packages/lint/src` that also read `userTextParams` / `userMessage` found none.\n\n<details><summary>Red on main, ablation, test and typecheck readings</summary>\n\n- Red on main: the new pins were run against the base sources a92f1ed9 (tests added, sources unchanged): `9 failed | 140 passed (149)`. The failures are the four labelled cases plus the residue runtime-gate case and the four moved residue pins; every fallback case passed on main, as it should.\n- Ablation via `node scripts/ablation-replace.mjs` on committed 2de154b9, ten legs, one per behaviour; each restored to blob equal to HEAD with `git diff HEAD` empty, and each red over the two pin files:\n  - readonly `flow`, `field`, `object` to the API name: 1 failed each.\n  - template paths `flowShown = flowName`, `shownObject` returning the name, traversal `field: head`: 1 failed each.\n  - credential `flow` to its name, `node` to its id: 1 failed each.\n  - residue `permissionSet` to its name: 6 failed; residue object to its name: 2 failed. The first try of the last leg was refused by the tool (the replacement text already occurred), nothing mutated; re-run with a distinct replacement.\n- Targeted files on 2de154b9 (the two pin files plus the four rules' own tests and `runtime-gate.permission-residue.test.ts`): `Tests 331 passed (331)`.\n- Whole package on 2de154b9: `pnpm --filter @objectstack/lint typecheck` exit 0; `pnpm --filter @objectstack/lint test`: `Test Files 262 passed (262)`, `Tests 10400 passed | 5 skipped (10405)`.\n\n</details>\n\n## Acceptance notes\n\n- `lint-flow-credential-literals.ts`: the spec makes a node `label` required, so in practice the node is named by its label; the id fallback covers pre-parse input. The existing fixtures carry no node label and keep `push_invoice`.\n- The template-paths traversal remedy for a trigger root reads \"Expand FIELD on the start node\"; it now names the field by its label too, as the first half of the sentence does. The hint keeps the API name an author types into `config.expand`.\n\n## Verification\n\nLocal gate subset: `node scripts/pm/dispatch-gates.mjs --commands` on 2de154b9 (65 families): 62 exit 0, 3 NOT MEASURED (`check-plugin-teardown-shape --self-test`: shallow clone cannot reach its pinned fixture; `check:dual-build-cjs-loads` and `check:lean-entry-closure`: need the whole monorepo built). `--ran` reconciliation: `65 derived famil(ies) accounted for — 62 run, 3 NOT-MEASURED`. CI carries the full farm.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01L9qibzritMp7uAmfyZvjE5)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibzritMp7uAmfyZvjE5\n"
+}

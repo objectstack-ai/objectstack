@@ -1,0 +1,37 @@
+{
+  "number": 39665,
+  "kind": "pull_request",
+  "title": "feat(report-builder): New dataset on the app's objects in a new report's data source",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T12:03:12Z",
+  "updated_at": "2026-12-04T13:53:00Z",
+  "closed_at": "2026-12-04T13:52:58Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T13:52:57Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39665",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoQrY2zfNaJnUJ81RXS1KEXr)_\nFixes #39413\nRuling-ref: 7408596103\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员新建报表时，「数据来源」先列本应用的数据集；本应用的业务表还没有数据集时，会用两句话说明，并给每张表一个「新建数据集」按钮，建完立即对所有人生效并自动选中。\n- 解决新搭应用做不出第一张报表的问题，属于「报表与数据集自助搭建」，按你裁定的「搭建页就地新建，建完即生效」实现。\n- 只影响有新建报表权限的管理员；发布被拒时不留任何东西并显示服务器原因；可直接撤回本改动，已建的数据集照常保留。\n- 无\n\n## What changes\n\nThe new-report builder (Studio, the app, Reports, New, which opens the app's own new-report page) now handles an app whose objects no dataset reads yet, as ruled in 7408596103 (option A):\n\n- **The app's datasets lead the data source**: datasets held by the app's package and datasets that read one of its objects come first, the rest after, each group in served order.\n- **While no dataset reads one of the app's objects**, the data source shows one plain explanation (a report reads a dataset; none reads this app's objects yet) and a **New dataset on OBJECT** button per app object (system objects excluded). The source picker no longer opens by itself over that explanation.\n- **New dataset** opens the existing `NewDatasetDialog` on that object in a new **save-and-publish mode** (the draft mode used by the dashboard-widget entry is unchanged). Nothing is written until the author names the dataset and presses Create. Create then asks the report page's package pick, saves the dataset as a draft in that package with the first-write pin, publishes it pinned to that draft's version, and picks it for the report. A refused publish takes the draft back (pinned) and shows the server's reason in the dialog.\n- **One package pick per page**: `ReportNewPage` keeps a successful `pickRuntimeCreatePackage` answer and reuses it for the report's Save, so the dataset and the report land in the same package and the author is asked at most once. A cancelled or refused pick is not kept.\n\nFiles: `ReportBuilder.tsx` (plugin-report: the `emptySource` slot), `ReportBuilderHost.tsx` plus the new sibling module `reportSourceNewDataset.tsx` (ordering, the condition, the block), `ReportNewPage.tsx` (the shared pick and the door), `studio-design/datasetCreate.tsx` (the publish mode and `saveAndPublishDataset`), the `studio` namespace `en`/`zh` strings, two new test files and one changeset.\n\n## Tests\n\nNew: `ReportBuilderHost.newDataset-39413.test.tsx` (9 cases: app datasets lead, pure and in the builder; the explanation only while no dataset reads an app object, and the picker stays shut under it; CONTROL with an app dataset shows none; New dataset opens on its object and writes nothing until named; Create saves and publishes in the picked package and picks the dataset, and the report saves bound to it; a refused publish takes the draft back and shows the reason; a cancelled or refused package pick writes nothing) and `ReportNewPage.newDataset-39413.test.tsx` (2 cases: one pick shared by the dataset and the report; a refused pick is said in the report's words and not kept).\n\n<details><summary>Ablations (each mutation verified on disk by ablation-replace, restored to HEAD, git diff HEAD empty)</summary>\n\n- A1 picker not kept shut under the explanation: 1 red (the explanation case)\n- A2 ordering returns the catalog as served: 2 red\n- A3 explanation always on: 3 red (incl. the CONTROL)\n- A4 publish call removed: 2 red\n- A5 refused-publish take-back removed: 1 red (a first spelling of this mutation did not compile and ran no tests; it was redone with a valid one)\n- A6 the slot's pick does nothing: 1 red\n- A7 package pick not shared: 1 red\n\n</details>\n\n<details><summary>Regression and type-check (at 20abf4ad6f)</summary>\n\n- `pnpm --dir ui exec vitest run packages/plugin-report/` plus the ReportBuilderHost, ReportNewPage, ReportView (designMode, authoredEditBuffer, shippedReportSave), datasetCreate, canvasDataSource-27585 and i18n studio-namespace files: 52 files, 523 passed, 7 skipped.\n- `type-check` of `@object-ui/app-shell`, `@object-ui/plugin-report`, `@object-ui/i18n`: exit 0.\n\n</details>\n\n## Acceptance notes\n\n- **This PR closes the card**: every other item of the card is closed or moved: items 2 and 3 merged in #39556; items 4, 5 and 6 moved to #39529, #39530 and #39531; item 1's offer-the-objects-directly half was dropped under ADR-0084. This PR delivers the last half.\n- **Premise (ruled, verified first)**: a dataset is saved and published in one act through the existing client doors (draft save with package and first-write pin, single-item publish with package and draft pin, pinned discard). No server or spec change. The console's shared `saveAndPublishInPackage` was not reused because its type union does not list `dataset` and that file is outside the claimed surface; the dialog uses the same pinned sequence the menu and field-translation saves use (`draftReceiptVersion`, `takeBackOwnDraft`).\n- **Serial with #39638**: that PR (open, not merged at push time) edits only the header and context doc comments of `datasetCreate.tsx`; this diff stays clear of them and `overlap-check` merges cleanly with it.\n- **Known residue (ruled, not addressed)**: a report abandoned after New dataset leaves the published dataset behind.\n- **The app's objects** are the published objects whose package is the app's package; a draft-only object gets no button (the dialog can still pick one, and the server judges the publish).\n- **Docs**: no package README or `content/docs/frontend/` page was changed (outside the claimed surface).\n- **Browser verification in zh-CN: NOT MEASURED**, reason: needs a fully built backend and Console plus an app with an object and no dataset authored in the run; covered here at component level with the real builder, host and dialog.\n\n## Verification\n\nRead first: `reportSourceNewDataset.tsx` (the condition `unread` and the block), `datasetCreate.tsx` (`saveAndPublishDataset`), `ReportNewPage.tsx` (the shared pick).\n\nTwo minutes: `pnpm --dir ui exec vitest run packages/app-shell/src/views/ReportBuilderHost.newDataset-39413.test.tsx` prints 9 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibyEVm1pP14AUiEfsW1\n"
+}

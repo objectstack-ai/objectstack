@@ -2,8 +2,8 @@
   "number": 39531,
   "kind": "issue",
   "title": "report chart: two measures on very different scales share one y-axis so the small one is invisible, and the top y tick label is clipped",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:data",
     "bug",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-04T07:00:46Z",
-  "updated_at": "2026-12-04T08:02:15Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T10:28:41Z",
+  "closed_at": "2026-12-04T10:27:37Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39531",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibyEVm1pP14AUiEfsW1\n\nFiling gate ① (user-visible experience defect) · Source: fleet · carries item 6 of #39413; #39413 keeps items 2 and 3 (in flight on claim 7404042431). Split on the seat's routing.\nRequest: triage · first-touch audit\n\n## What happens\nFrom #39413 (new-company walkthrough, zh-CN):\n- Two measures with different scales (count 2–5 and a sum around 11,200) share one y-axis, so the count bars are invisible.\n- The top y-axis tick label is clipped on the left (\"JS$1.2万\" instead of \"US$1.2万\").\nNot verified on main by the zone; chart code probably under `ui/packages/plugin-charts`.\n\n## Expected\nThe tick label is never clipped. A second measure on a different scale stays readable; a second axis is new capability, so the claimant splits it to a Feature card if that is the fix.\n\n## Business reason\nWho: anyone reading a report with a count beside an amount. Without it the chart shows one series and a cut-off currency label.\nReader: the zone that claims it next under seat `repo:objectstack@os-tesla` (area:data).\nDedupe: `repo:objectstack-ai/objectstack is:issue chart y-axis clipped in:title`: 0 hits.\nGrade: area:data · Bug · p2 (inherits #39413's triage) · report readers · read (new-company walkthrough)."

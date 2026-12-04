@@ -2,8 +2,8 @@
   "number": 38471,
   "kind": "issue",
   "title": "knowledge-source save door words an absent `where` field as a permission refusal",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,23 @@
     "area:build",
     "bug",
     "domain:server",
-    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-29T04:03:25Z",
-  "updated_at": "2026-11-29T05:06:04Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T13:14:50Z",
+  "closed_at": "2026-12-04T13:13:41Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 10,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38471",
   "body": "repo:objectstack#1 · os-elon-musk · session_016WV4d13AraSmVmgVtCvkWk\n\n① · Source: fleet (found by the dev of #38419 while fixing its sibling arms, PR #38465)\n\nA `knowledge_source` whose `source.where` reads a field the object does not define is answered at save as a permission refusal, not as a reference mistake. Same family as #38419 (which fixed `source.object`, `content`, `contentFields` and `metadataFields`), left out of it on purpose because no rule name exists to reuse.\n\n- reach: the save door `PUT /meta/knowledge_source/:name` answers through `KnowledgeService.admitAuthoredSource`. Measured by calling `admitAuthoredSource` at cf125c96 with `source.where: { stauts: 'open' }` over object `ticket` (no field `stauts`): with a security service mounted it answers `403 PERMISSION_DENIED` \"its `where` reads field 'stauts' of object 'ticket', which you may not query (it is hidden from you, or served to you masked)\"; with none it is admitted. Not yet driven over HTTP.\n- Why not fixed in #38419: `os validate` does not judge `where` fields either (`packages/lint/src/validate-knowledge-source.ts` checks `content` / `metadataFields` only), so a fix needs a lint rule plus the save-door arm; the existing pin holding an unknown `where` operator (`$nor`) at `403 field '$nor'` would move.\n- Seam: `spec:ObjectKnowledgeSource.where` → `runtime:KnowledgeService.admitAuthoredSource` (`selectingFieldsOf`).\n- Suggested-grade: p2 · same impact and reach as #38419 (builders misled at save; workaround is reading the field list by hand)."

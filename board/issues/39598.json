@@ -1,0 +1,32 @@
+{
+  "number": 39598,
+  "kind": "issue",
+  "title": "Follow-up: flow-condition date verdicts — inert node reach, Timestamp masking, wording and skill listing (#39585 nits)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "domain:server",
+    "enhancement",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-04T09:35:15Z",
+  "updated_at": "2026-12-04T10:15:22Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39598",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxiJF5PkqquFk98Bh7\n\n## Problem\nThe contract review of PR #39585 (Fixes #39099, record 7407501025, PASS) left four nits outside that PR's claim, on the flow-condition date-verdict family:\n\n- N1: every date code (the new `date-number-ordering-run-*` and the existing ones) also reaches a non-start node's `config.condition`, which the engine never reads (`flow-inert-node-condition`). The lint walk hands that key the same hint with no fault outcome, so `due_date > 5` there becomes an error on a predicate nothing runs.\n- N2: an ordering hidden behind a mismatch only the Timestamp typing sees (`due_date > '2026-01-01' && due_date > 5`) looks to stay unflagged: the unmasking pass runs only over a `type-mismatch`. Read from the code, not run; fails open as before #39585.\n- N3: wording. With no field named (`today() > 5`) the sentence still says \"a date field\"; the ADR-0087 entry's reason gives `run-fails` to every record-triggered flow, while a bare name under unproven bare names takes `-run-may-fail`.\n- N4: `skills/objectstack-formula/SKILL.md` rule 5 lists what the build refuses for dates and does not name the new refusal; the lint ledger docblock lists the date verdicts without the new family.\n\n## Ask\n1. N2: measure first (a failing pin on `main` after #39585 lands); fix only if it reproduces.\n2. N1: scope the date family out of a non-start node's `config.condition` in the lint walk, or grade it apart; one change for the whole family.\n3. N3 and N4: correct the sentence and entry reason, and name the new refusal in SKILL.md rule 5 and the ledger docblock.\n\nDepends on: #39585 merged.\nArea: formula\nFile surface: packages/formula/src/validate.ts, packages/formula/src/cel-engine.ts, flow lint walk, skills/objectstack-formula/SKILL.md, packages/spec/src/migrations/entries/semantic/19.flow-condition-date-number-ordering-refused.ts"
+}

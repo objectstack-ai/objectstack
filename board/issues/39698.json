@@ -1,0 +1,32 @@
+{
+  "number": 39698,
+  "kind": "issue",
+  "title": "metadata: rollback of an object_extension name can write one holder's version into another holder's row",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-04T13:45:46Z",
+  "updated_at": "2026-12-04T14:19:21Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39698",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxjHbaJSwcu6suJxbB\n\n## Business rationale\n\nAn installed package's object can be extended by more than one writer: the customer's pair package, and any partner package whose dependency closure holds the object. Each stores an `object_extension` row under the object's name. The type is not in `PACKAGE_SLOTTED_METADATA_TYPES`, so history and rollback cannot address one holder's row. When an administrator rolls back an extension, one holder's version can be written into the other holder's row. The customer's own fields or rules could disappear, or a partner's could be overwritten, and nothing refuses it unless the contents happen to collide. This is customer metadata on the restore path, the path a person uses when something has already gone wrong.\n\nIts twin `picklist_extension` had the same shape. PR #39668 closes it there by refusing a rollback while two packages hold the name (amendment 7413327925). This card brings `object_extension` to the same standard.\n\nSource: L2 contract review PASS 7413270616 on PR #39668, finding S2 (read, not run). Filing gate ③.\n\n## Expected\n\nFor `object_extension`, do one of the following:\n- slot the type, so the `package` selector works on its history and rollback doors and `historySlotOf` applies (the #32905 guard); or\n- refuse a rollback of the name while more than one package holds a row of it, as #39668 does for its twin.\n\nEither way, pin the two-writer case for history and rollback.\n\nBlocked-by: #39668 (PR)\n\nRequest: triage (first-touch audit).\n"
+}

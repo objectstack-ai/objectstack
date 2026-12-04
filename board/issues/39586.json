@@ -1,0 +1,36 @@
+{
+  "number": 39586,
+  "kind": "pull_request",
+  "title": "docs(identity): Create Key says how to connect an outside system without a person's key",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T09:04:25Z",
+  "updated_at": "2026-12-04T10:14:25Z",
+  "closed_at": "2026-12-04T10:14:23Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T10:14:23Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39586",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoEHJ2mHpLLSBvEHmi6kWGJF)_\n\nPart of #39428 (item 6 only; items 1 and 5 landed in #39554, items 2, 3b and 4 stay open on the card)\nrepo:objectstack@os-tesla · os-tesla · session_01L9qibvoucV4saD2W3LytCd\n\nClause-②: no\nMetadata-protocol: none\nRuling-ref: 7406195553 (item 6 = A: no integration account now; the key screen and docs say how to integrate today)\n\n## 维护者速读\n- 管理员在设置或个人账户里创建 API 密钥时，说明里多了一句：外部系统要在你不在时也能持续运行，就给它单独建一个只带所需权限集的用户，再以该用户登录创建密钥；11 种语言都改了。权限文档新增一节「接入外部系统」，写清这几步。\n- 解决走查里提的问题：管理员接第一个外部系统（比如 ERP 同步）时只看到「以你的身份、带你的权限」，页面没告诉他还有别的做法。\n- 只改说明文字和文档，不改密钥的任何行为；写错最多是提示不准确，随时可改。\n- 无\n\n## What changes\n- `packages/platform-objects/src/identity/sys-api-key.object.ts`: the `create_api_key` description keeps its first two sentences and adds one: \"For a system that must keep working without you, create a user for it holding only the permission sets it needs, and create the key while signed in as that user.\" This is the text the Create Key dialog shows, in Setup and in the Account app.\n- `packages/platform-objects/src/apps/translations/*.objects.generated.ts`: the same leaf (`sys_api_key.actions.create_api_key.description`) in all 11 shipped locales (en, zh-CN, zh-Hant, ja-JP, ko, de, es-ES, fr, pt-BR, ru, ar). No source-hash entry exists for this path in any locale, so nothing is marked stale.\n- `content/docs/permissions/index.mdx`: new section \"Connecting an outside system\", beside \"AI service accounts\". It says what a key is (its owner's credential, created by the owner for themselves, acting as the owner in one organization, ending with the owner's ban or departure), the three steps for an integration (a dedicated user with only the sets it needs, kept out of the administrator role; create the key signed in as that user; revoke or rotate it from the API Keys list), that the user is an ordinary account (it has a sign-in and is created and counted like any user where users are licensed or provisioned), points unattended AI agents to the AI service account, and says a key cannot be narrowed below its owner.\n- `.changeset/39428-api-key-integration-copy.md`: patch for `@objectstack/platform-objects`.\n\nThe integration account stays the declared direction (ADR-0090 D10), reopened by a named requirement, as the ruling records. Nothing here builds it, and nothing narrows a key.\n\n## Tests\nNo behaviour changes, so no new test and no ablation (copy only; no pin reads this description: `git grep -n \"in the organization you are working in now\" -- '*.test.ts'` gives 0).\n\nRead first: the new docs section (claims about key lifecycle), then the zh-CN and en leaves.\n\n## Acceptance notes\n- The route accepts only `name` and `expires_at` and creates a key for the caller (`packages/runtime/src/domains/keys.ts:37-41`), which is why the copy says \"while signed in as that user\" rather than \"create a key for that user\".\n- The analysis noted that on a directory-only deployment creating a user may need a directory identity and a paid seat; the docs say so without promising the user is free.\n\n## Verification\nTwo minutes: open Setup → API Keys → Create Key in zh-CN; the dialog description ends with 「…再以该用户登录创建密钥。」\n"
+}

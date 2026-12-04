@@ -1,0 +1,36 @@
+{
+  "number": 39563,
+  "kind": "pull_request",
+  "title": "feat(console): name the default calendar time zone on Language & Region when it differs from the org",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T08:23:29Z",
+  "updated_at": "2026-12-04T09:41:44Z",
+  "closed_at": "2026-12-04T09:41:42Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T09:41:42Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39563",
+  "body": "Fixes #39429\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：组织管理员打开「语言与区域」时，若默认工作日历的时区与组织时区不同，时区一栏下方会出现一行提示，写明日历名和两个时区；相同时什么都不显示。\n- 为什么做：新公司开通走查中发现，默认工作日历与组织时区不一致时没有任何提醒，工作时间与 SLA 计算会按另一个时钟走。\n- 出错会怎样：最坏是提示该出没出或文字不准，只是一行说明，不拒绝、不改任何设置，可直接撤回。\n- 要你做什么：无。\n\nThe card's other half, logo upload on 品牌, was split to #39547 by the claim's scope review and is not in this PR.\n\n## What changes\n\n- **Language & Region** (`localization` settings page): when the organization's default working calendar (`sys_work_calendar`, `is_default`) has a different time zone from the organization's saved `timezone`, the Time zone row's note names the calendar and both zones, and says that business hours and SLA due dates that name no calendar run on the calendar's zone.\n- Informational only, per ADR-0157 D7 (a calendar may keep its own zone): no refusal, no forced change, no auto-fix.\n- The calendar is read once per visit through the console's existing data adapter (`useAdapter().find`, the same read the first-run checklist makes). No new server route, no spec change. A failed read (e.g. a viewer who may not read the object), no default calendar, or equal zone names draw no note.\n- The comparison is on the stored org zone (not the unsaved draft), and on IANA zone names: two different names are named even when they share an offset today, which is the case the card describes.\n- New module `ui/apps/console/src/pages/settings/defaultCalendarZone.ts` (read, compare, hook); `SettingsView.tsx` only gains the call and the note branch (the file sits at the 1,000-line line, so the new concern lives beside it).\n- New key `console.settingsView.calendarZoneDiffers` in all 11 packs; zh-Hant regenerated with `gen:zh-hant`.\n\n## Tests\n\n- `SettingsView.calendarZone-39429.test.tsx`: zones differ shows the note on the Time zone row naming the calendar and both zones; zones match shows none; no default calendar shows none; a failed read shows none; another namespace never reads the calendar; helper cases for the read and the comparison.\n- Ablation: with the note branch disabled on disk, the \"zones differ\" case goes red (1 failed, 6 passed); restored from HEAD.\n\n## Acceptance notes\n\n- The note is on the localization page only, not on the calendar record (the card allows either).\n\n## Verification\n\n<details><summary>Local runs on 864ea271</summary>\n\n- `pnpm --filter @object-ui/console type-check && pnpm --filter @object-ui/i18n type-check && pnpm --dir ui exec vitest run apps/console/src/pages/settings/ packages/i18n/`: exit 0, Test Files 157 passed, Tests 2395 passed, 13 skipped.\n- `dispatch-gates --commands` families: 41 derived, 41 run, all exit 0; `--ran` reconciles 41 of 41.\n\n</details>\n\nRead first:\n1. `ui/apps/console/src/pages/settings/defaultCalendarZone.ts`: the read and the comparison.\n2. `ui/apps/console/src/pages/settings/SettingsView.tsx`: the note branch on the `timezone` row.\n\nTwo-minute check: on a showcase dev server, set Setup → Language & Region time zone to `Asia/Singapore` with the seeded default calendar on `Asia/Shanghai`; the Time zone row shows the note naming both. Set it to `Asia/Shanghai`; the note goes away.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibvMXrDPhCt3pGziYWE\n"
+}

@@ -2,8 +2,8 @@
   "number": 39532,
   "kind": "issue",
   "title": "dashboard authoring: a new card is stored with an English title (\"New metric (kpi)\", \"New bar chart\")",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "not_planned",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,21 @@
   "labels": [
     "area:data",
     "bug",
-    "pm:blocked",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-04T07:01:46Z",
-  "updated_at": "2026-12-04T07:58:48Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T12:19:46Z",
+  "closed_at": "2026-12-04T12:19:46Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39532",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibyEVm1pP14AUiEfsW1\n\nFiling gate ① (user-visible experience defect) · Source: fleet · carries item 2 of #39427; #39427 keeps items 1 and 4 (in flight on claim 7404054792). Split on the seat's routing.\nRequest: triage · first-touch audit\nBlocked-by: #39519\nBlocked-by: #39515\n\n## What happens\nFrom #39427 (zh-CN console). 添加卡片 → 指标 creates a card titled `New metric (kpi)`, → 柱状图 creates `New bar chart`, and the title is stored unless the admin retypes it. Read on origin/main e43597b1, three places build `New ${meta.label.toLowerCase()}` or `'New widget'`:\n- `ui/packages/app-shell/src/views/DashboardInPageEditor.tsx:187` (`withAddedWidget`)\n- `ui/packages/app-shell/src/views/metadata-admin/inspectors/DashboardDefaultInspector.tsx:148`\n- `ui/packages/app-shell/src/views/metadata-admin/previews/DashboardPreview.tsx:96`\n\n## Why blocked\n`DashboardInPageEditor.tsx` is inside zone dm-39368's lease (#39410), and open PRs #39519 (#39459) and #39515 (#39494) touch it. The fix also needs locale-pack strings, which other claims hold now. Unblocks when both PRs close.\n\n## Expected\nA new card's default title is in the console language, or empty with a localized placeholder.\n\n## Business reason\nWho: admins building a dashboard in a non-English console. Without it English titles ship to every viewer unless retyped.\nReader: the zone that claims it next under seat `repo:objectstack@os-tesla` (area:data).\nDedupe: `repo:objectstack-ai/objectstack is:issue dashboard \"New metric\" title in:body`: 2 hits, #39427 (the parent) and closed QA run #37022.\nGrade: area:data · Bug · p2 (inherits #39427's triage) · admins building a dashboard · read (new-company walkthrough)."

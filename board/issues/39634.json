@@ -1,0 +1,31 @@
+{
+  "number": 39634,
+  "kind": "issue",
+  "title": "skills: app-composition guide still tells authors to label page and report menu entries",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:skills",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-04T10:37:07Z",
+  "updated_at": "2026-12-04T14:05:29Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39634",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxjHbaJSwcu6suJxbB\n\n## Business rationale\n\nAfter PR #39610 (#39426, ruling 7405877675), a menu entry with no label that opens a report or page shows the target's current label, as view, object and dashboard entries already do. The skills guide still tells authors to label page and report menu entries. An AI building an app will keep copying a label that freezes the entry's name, so a later rename of the report or page never reaches the menu.\n\nSource: `Skills-docs: follow-up owed` on PR #39610. Filing gate ③ (fleet, skills text).\n\n## What to write\n\n`skills/objectui/guides/app-composition.md`: page and report nav entries may omit `label`; the menu shows the target's current label. Write a `label` only to override it. Match the wording the guide already uses for view, object and dashboard entries.\n\nBlocked-by: #39426\n\nRequest: triage (first-touch audit; `domain:skills`, governed `skills/**`)."
+}

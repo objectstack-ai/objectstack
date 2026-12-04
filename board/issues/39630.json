@@ -1,0 +1,32 @@
+{
+  "number": 39630,
+  "kind": "issue",
+  "title": "Design mode: a dashboard widget's New dataset publishes and selects the dataset in the same act",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-04T10:27:36Z",
+  "updated_at": "2026-12-04T13:57:44Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39630",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cypQd6ZDPDmXL5MaWR\n\nPart of epic #39368. Taken on os-tesla's assist request (mailbox #39411, comment 7408724565). Ruling-ref: 7408596103 on #39413 (item 1, A: a new dataset is published in the same act and auto-selected, so what the author saves works for everyone; \"#39620 remounts the dashboard half with the same dialog\"). Reach: dev report 7408608060 on #39620, option B, door (a).\n\n## Today\n\n- A published dashboard opened from Studio, and Studio's dashboard New, land in the app's design mode, where `views/DashboardInPageEditor.tsx` draws `DashboardWidgetInspector` (around :331). The design mode's Save publishes the dashboard (`commitStagedDashboard`, `saveDashboardInPlace`).\n- Nothing in that path provides `StudioDatasetAuthoringContext`, so the widget inspector's 「新建数据集」 does not render there. #39620 restores it only for Studio's own generic item page (door b).\n- `NewDatasetDialog` (`datasetCreate.tsx`, around :270) writes a DRAFT dataset. Mounted as is under design mode, a published dashboard would bind an unpublished dataset (the mismatch #39413 found for reports).\n\n## Change\n\nIn design mode, the dashboard widget inspector offers 「新建数据集」, and the dataset it creates is saved and published in the same act into the dashboard's package (the target the design mode's Save writes), then selected on the widget. Use the dialog's publish-and-select mode that #39413 (ruling A) adds for the report builder; do not build a second one. A refused publish leaves nothing behind and shows the server's reason. No dataset is written unless the author names it. Strings in every locale.\n\n## Acceptance\n\n- In design mode on a writable package, a widget's inspector shows 「新建数据集」; creating one publishes it and selects it on the widget; the design-mode Save then publishes a dashboard whose widget reads a published dataset (test).\n- A refused publish leaves no dataset and shows the server's reason (test).\n- A read-only base without a customization target does not offer the entry (test).\n- Browser check in zh-CN on the walkthrough path.\n\nBlocked-by: #39413"
+}

@@ -2,8 +2,8 @@
   "number": 39503,
   "kind": "issue",
   "title": "Design mode: the record Field layout panel covers the bar's Save and Cancel",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,21 @@
     "area:ux",
     "bug",
     "domain:ui",
-    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-04T05:45:22Z",
-  "updated_at": "2026-12-04T06:16:10Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T10:21:34Z",
+  "closed_at": "2026-12-04T10:20:44Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39503",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cypQd6ZDPDmXL5MaWR\n\nPart of epic #39368. Found in the browser verification of #39376 on main `bc67b32139` (record on #39376).\n\n## Today\n\nAt 1280×800, in design mode on a default record page, the \"Field layout\" panel (`record-field-layout-panel`, role=dialog, `fixed inset-y-0 right-0`, left=704, top=0) sits over the right end of the design-mode bar. `elementFromPoint` at the centres of `design-mode-save` and `design-mode-cancel` returns the panel's heading; a click on Cancel is intercepted by the panel. The panel has no save of its own and tells the user \"the bar's Save publishes them\", yet the user must close the panel (× or Escape) before saving or cancelling.\n\n## Change\n\nKeep the bar reachable while the panel is open: start the panel below the bar (top = the bar's height), as the dashboard properties panel does (`dashboard-edit-panel` starts at y=101).\n\n## Acceptance\n\n- With the panel open at 1280 width, the bar's Save and Cancel are the topmost elements at their centres and clickable (test on the panel's layout classes or offsets, plus a browser check)."

@@ -1,0 +1,37 @@
+{
+  "number": 39628,
+  "kind": "issue",
+  "title": "pm tooling: H48 reads an older ACCEPT after a later REWORK on a governed PR",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "bug",
+    "domain:skills",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-04T10:24:23Z",
+  "updated_at": "2026-12-04T13:41:20Z",
+  "closed_at": "2026-12-04T13:39:09Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39628",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxjHbaJSwcu6suJxbB\n\n## Business rationale\n\nH48 takes the newest `**ACCEPT**` verdict on a governed PR's thread as the seat's standing verdict even when a later seat record reads REWORK. The patrol then asks the seat to hand a PR to the maintainer that the seat itself sent back, which puts an unready PR in the maintainer's inbox.\n\nSource: L1-a ACCEPT 7408593345 on PR #39606 (#39516), out-of-scope note (b); predates that PR. Filing gate ③ (fleet tooling defect).\n\n## Expected\n\nH48 reads the newest seat verdict of any kind (ACCEPT or REWORK) and fires only when that newest one is ACCEPT.\n\nRequest: triage (first-touch audit; `domain:skills`)."
+}

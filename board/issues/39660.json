@@ -1,0 +1,32 @@
+{
+  "number": 39660,
+  "kind": "issue",
+  "title": "Notification template form: pick the channel from a dropdown and the language from a pick-or-type list",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-04T11:40:12Z",
+  "updated_at": "2026-12-04T12:18:16Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39660",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibyrf8y7cWLVu7DMgBN\n\n## Business rationale\n\nWhen an administrator writes a notification template for a new company, the channel and language are bare text boxes. They have to know that only `email` / `sms` work, and they have to type a BCP-47 tag from memory. Walkthroughs report this every time (#39412 items 3b, 3c). Analysis 7408971705 settles both controls, but each needs a console widget that PR #39608 could not carry.\n\nBlocked-by: #39659\nOrder: after #39560 releases `ui/packages/fields/src/widgets/RegistryRefField.tsx` (or build a new widget registered in `ui/packages/fields/src/index.tsx` and the widget lists).\n\n## Expected\n\n- **Channel (analysis 7408971705, 2; ruling 6670386759 E):**\n  - A `widget` hint on `notification_template.channel` draws a dropdown of the values #39659 serves. The field stays `text`, and the refusal and the 64-character bound are unchanged.\n  - A stored row that names another channel still shows its stored value.\n- **Locale (analysis 7408971705, 3):**\n  - A pick-or-type input suggests the shipped locales and lists the organization's locale first, but still accepts any tag the field accepts today (≤ 16 characters).\n  - No closed select. The console does not prefill the organization locale. The declared default `en` stands.\n  - Precedent for the suggestion list: `packages/services/service-settings/src/manifests/localization.manifest.ts:84-92`.\n- `Clause-②: no` (ui only, no spec key; `widget` is an open string that degrades when unregistered). `Metadata-protocol: none`.\n\n## Not in this card\n\nChanging the declared default `en` is a contract change with a real fork. Analysis 7408971705 (3) \"Residual\" records it: in a `zh-CN` organization, a row left at `en` is outranked by built-in templates. It goes on its own card if the seat files it.\n\nGoverning text: ruling 6670386759 (E), analysis 7408971705 (2) and (3).\n\nRequest: triage (first-touch audit)."
+}

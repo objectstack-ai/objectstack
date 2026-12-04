@@ -2,16 +2,15 @@
   "number": 39500,
   "kind": "pull_request",
   "title": "fix(pm): dispatch-gates prescribes foreground/NOT-MEASURED and derives check:liveness for ledger-cited files",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "os-bill",
     "id": 324100929,
     "type": "User"
   },
   "labels": [
-    "pm:awaiting-merge",
     "size/m",
     "skip-changeset"
   ],
@@ -21,10 +20,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-04T04:58:22Z",
-  "updated_at": "2026-12-04T05:38:30Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-04T08:51:26Z",
+  "closed_at": "2026-12-04T08:48:40Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-04T08:48:40Z",
   "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/39500",

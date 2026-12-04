@@ -2,8 +2,8 @@
   "number": 39319,
   "kind": "issue",
   "title": "Setup navigation e2e: add the department administrator row (once defined) and re-point platform-core.json off the retired group ids",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:ux",
     "domain:devx",
-    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-03T12:14:38Z",
-  "updated_at": "2026-12-03T14:47:22Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T11:22:33Z",
+  "closed_at": "2026-12-04T11:21:10Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39319",
   "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYnrQ7UMtHofKQVjcH2\n\nSource: the remainders of #39060, after PR #39318 (`Part of #39060`), from dev report 7377667969 and claim amendment 7377847394. Child of the Setup epic #39050. Filed by seat repo:objectstack@os-justin.\n\nBlocked-by: #39302\n\n**Grade:** p2 (the epic's grade) · area:ux · domain `devx` · size S · evidence: read (`origin/main` `dc4a2cdbd6`).\n\n## 1. Department administrator row: needs the maintainer's choice first\n\nThe card and the epic name three roles. PR #39318 drives the platform admin and the auditor. **No permission set, position or seeded user on `main` defines a \"department administrator\"**, so that row is not driven. The options, as the dev read them:\n\n- **A.** `organization_admin`, the shipped org-scoped admin set. It is the only shipped role that is both administrative and narrower than the platform admin. Cost: small, one more `ROLES` row in `ui/e2e/live/helpers/setup-nav-39060.ts`, with its expectations read from the `requiredPermissions` gates.\n- **B.** The D12 delegated admin (`showcase_field_ops_delegate`). It holds no `setup.access`, so the test would only assert that Setup is unreachable.\n- **C.** A dedicated set the maintainer defines, with its capabilities to be ruled. That is a spec-adjacent decision first.\n\nSeat recommendation: **A**. The seat brings this to the maintainer; the row is built once the choice is recorded here.\n\n## 2. `docs/qa/platform-checklist/areas/platform-core.json`\n\nThere are 7 retired-id lines at `origin/main` `dc4a2cdbd6`:\n- 670: `group_overview`\n- 812: `group_configuration`\n- 2417, 2420, 2426, 2428 and 2504: `group_apps` / `group_integrations`\n\nThe file was held serially by #39043 (PR #39302). Once #39302 lands, re-point each line to the id that took it over through `renamedFrom` in `packages/platform-objects/src/apps/setup.app.ts`. `group_overview` has no successor: its entry is pinned above the groups.\n\n**Done when:**\n- [ ] The maintainer's choice for the department administrator is recorded here, and the e2e drives that role on desktop and phone (or asserts that Setup is unreachable, under option B).\n- [ ] `platform-core.json` carries 0 retired group ids, and `check:platform-checklist` passes."

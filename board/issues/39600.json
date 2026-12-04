@@ -1,0 +1,37 @@
+{
+  "number": 39600,
+  "kind": "pull_request",
+  "title": "docs(os-dev): backup branch is claude/issue-N-wip, one per card",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/xs",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T09:47:56Z",
+  "updated_at": "2026-12-04T10:37:29Z",
+  "closed_at": "2026-12-04T10:37:27Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-04T10:37:27Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39600",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao57ZbVqsFAWkNUv6EQqWtSB)_\n\nFixes #39462\n\nClause-②: no\nMetadata-protocol: none\nRule-change: yes\n\n## 维护者速读\n\n- 用户能看到什么变化:用户无感;开发 agent 存放「暂时进不了合并请求的已完成工作」的备份分支,从此只有一个不带描述词的固定名字,每张卡一条。\n- 为什么做:属于车队规则维护;有一个账号只被允许推这一种名字的分支,原规则写的名字它推不上去,规则与许可对不上。\n- 出错会怎样:开发 agent 会把同一张卡的两批备份合进同一条分支,或在本该开合并请求时改为停下上报;撤回本次合并即恢复原文。\n- 要你做什么:审这两行规则并亲手合并(受管文件,只能由你落地)。\n\n## What changes\n\n`.claude/agents/os-dev.md`, resource discipline item 5, two lines (+2 / -2):\n\n- The no-PR backup branch is spelled `claude/issue-N-wip` (N = the card number). The slug segment is gone, so the name the dev definition orders is the one name every account's standing push allowance covers.\n- The illustrative example line is replaced by one operative line carrying both answers the card asks for:\n  - exactly one backup name per card: later overflow is merged into that branch and pushed without force; a second name is never started;\n  - a dev that can push only that branch while the card needs a PR still pushes there and reports `blocked` with the sha. The standing ban on opening a PR from the backup branch is unchanged, so no fork is reported: the answer is the existing ban plus the existing `blocked` exit.\n\n`Rule-change: yes` because the diff changes what a dev does (branch name, one-per-card, the `blocked` exit), within the standing allowance; it adds no new permission.\n\nRead first: the two changed lines at `.claude/agents/os-dev.md:103` and `:105`. The riskier hunk is `:105`, where an example was traded for the two new clauses.\n\n## Tests\n\nNo code path changes; nothing to ablate (documentation of agent procedure only). Local readings on head `4bf521a5`:\n\n<details><summary>Derived gate families (dispatch-gates --commands, 25 derived)</summary>\n\n- 24 run, each exit 0 (exit code captured before any pipe): `check-closing-keyword-parity` (scan and self-test), `check-comment-mask-corpus`, `check-governed-queue-guard --self-test`, `check-harness-current --self-test`, `check:adr-anchors`, `check:agent-model-declared`, `check:agent-test-spelling`, `check:commit-card-trailers`, `check:cross-package-test-inputs`, `check:doc-authoring`, `check:driver-memory-census`, `check:gitlink-declared`, `check:nul-bytes`, `check:pm-expected-skips`, `check:pm-governed-merges`, `check:pm-label-write`, `check:pm-record-recognisers`, `check:pm-settings-deny-roster`, `check:pm-skill-id-lint`, `check:pm-skill-ratchet`, `check:refd-timer-probe`, `check:skill-frame-sync`, `check:watch-hint-literal`.\n- NOT MEASURED: `check:doc-formula-expressions` in the lint package, reason: exit 3, PREREQUISITE NOT MET (the formula package is not built in this worktree; a diff outside every package owes no build). Left to CI.\n- Reconciliation line: `dispatch-gates --ran: 25 derived famil(ies) accounted for — 24 run, 1 NOT-MEASURED`.\n- Verdict lines: `check-skill-id-lint: 135 file(s) clean`; `check-skill-line-ratchet: .claude/agents/os-dev.md is 33483 bytes (ceiling 33484; headroom 1)`.\n- Outside the derived list, also run: `check-governed-prose` scan, exit 0.\n\n</details>\n\n<details><summary>Byte ratchet reading</summary>\n\n`.claude/agents/os-dev.md`: 33484 bytes before, 33483 after. The two new clauses are paid for by deleting the example line and the slug segment; the ceiling row is not touched.\n\n</details>\n\n## Acceptance notes\n\n- Readers of the old spelling, re-verified over `.claude/**`, `scripts/pm/**`, `AGENTS.md` and `docs/agents/**` at `8feef822`: zero hits for the slug-bearing backup spelling after the edit (positive control: the new spelling hits once, in the edited file). The only other mention is `dispatch-runbook.md:134`, which says a generic \"-wip backup branch\" and points back at this item, so it needs no edit. No script under `scripts/pm/` recognises backup branches by shape.\n- The deleted example restated the line above it (its \"half left for later\" case) and the \"no asking\" clause of the next line; no rule was removed with it.\n- The ratchet row for this file now has 1 byte of headroom. Lowering the pin lives in the ratchet script, outside this card's file surface; noted, not done.\n- What the seat does with a `blocked` report naming a backup sha (which branch then carries the PR) is not written on the seat side; this PR states only the dev half the card asks for. Noted, not filed.\n- The claim names a self-built branch alias; the PR head is the thread's platform branch.\n\n## Verification\n\nOne command: `git diff origin/main...HEAD -- .claude/agents/os-dev.md` shows exactly two changed lines under item 5; then `pnpm check:pm-skill-ratchet` prints the 33483-byte line above.\n"
+}

@@ -22,11 +22,11 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-04T01:18:52Z",
-  "updated_at": "2026-12-04T06:36:10Z",
+  "updated_at": "2026-12-04T09:07:10Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 5,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39464",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxiJF5PkqquFk98Bh7\n\n## Problem\nFollow-up from PR #39448 (Fixes #39339), L1-b record https://github.com/objectstack-ai/objectstack/pull/39448#issuecomment-7397640060, follow-up 1.\n\nAfter #39448, beside an authored delete policy a plain owner deletes a row they own but did not create (ruling C, #38517 comment 7288570890). A user who holds Modify All on the object and owns the same row (not its creator) is refused: ADR-0066 ① keeps the Modify All bypass out of the composition, and that exclusion also drops the owner term for them. Holding more permission now yields less. Before #39448 both were refused.\n\n## Choice\n- A: ownership admits delete for any owner, whether or not they hold Modify All (the bypass stays excluded; only the owner term is restored).\n- B: keep as is, and document that Modify All holders get the policy's rows plus the rows they created, not the rows they own.\n\nThis is a composition of ADR-0066 ① with ruling C, so it needs the maintainer's ruling; the four-axis analysis is owed on this card.\n\nArea: data\nFile surface: packages/plugins/plugin-security/src/security-plugin-rls-filter.ts"

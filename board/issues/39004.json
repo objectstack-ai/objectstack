@@ -2,8 +2,8 @@
   "number": 39004,
   "kind": "issue",
   "title": "Metadata read: GET /api/v1/meta/form?object=X ignores the object filter and answers every form",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,23 @@
     "area:data",
     "bug",
     "domain:server",
-    "pm:queue",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-01T21:05:45Z",
-  "updated_at": "2026-12-01T22:06:16Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T10:36:17Z",
+  "closed_at": "2026-12-04T10:35:15Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39004",
   "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhPdWmTd47Fi2bKYZS\n\nFiling gate: ② seat-filed from a reading in slice G of #37112 PR 2 (PR #38957). Grading: area:data · Bug · p3 · domain:server · reach: any client listing an object's forms through the metadata read; pre-existing, made visible at protocol 19 where forms are `form` items. Read from code, not measured at a door. Not claimed.\n\n## What\n\n`GET /api/v1/meta/form?object=X` ignores `object`: `meta-item-read-gate.ts` applies the `object` filter for type `view` only, so the form list answers 200 with every form, not the object's. At 19 an object's forms are `form` items named `OBJECT.KEY`, so a client that used to read an object's form views through `?object=` now gets the whole list.\n\n## Done when\n\nThe `object` filter applies to `form` the way it does to `view` (by the item's object), pinned at the door: forms of another object are absent, an unknown object answers an empty list as `view` does.\n\n## Dedupe\n\n`meta form object filter`, `meta-item-read-gate object`: no open card on the form arm."

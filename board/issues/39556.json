@@ -2,9 +2,9 @@
   "number": 39556,
   "kind": "pull_request",
   "title": "fix(app-shell,plugin-report): dataset pickers rank a real match first; unlabelled members read as their source field",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -21,11 +21,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-04T08:02:28Z",
-  "updated_at": "2026-12-04T08:03:30Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 0,
+  "updated_at": "2026-12-04T09:17:00Z",
+  "closed_at": "2026-12-04T09:16:58Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T09:16:58Z",
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/39556",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoQrY2zfNaJnUJ81RXS1KEXr)_\n\nRefs #39413 (items 2, 3)\nRefs #39427 (items 1, 4)\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：Studio 作者在数据集、报表、仪表盘卡片里搜字段或数据源时，真实匹配项排在第一位，「使用\"输入文字\"」放到最后；没有自定义显示名的维度和度量改为显示来源字段的中文名（如「紧急程度」），保存后的报表表头也一样。\n- 为什么做：解决新公司自建报修应用时，按回车误绑不存在的名称、报表和仪表盘里满屏英文机器名的问题（报表自助搭建）。\n- 出错会怎样：最坏情况是某个表头或选项仍显示机器名，或搜索排序不如预期；不写入任何元数据，可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n- **A — real match before the typed text** (`InspectorComboField`): matches are ranked (label or value equal to the text, then starts-with, then contains, then group-heading only) and the \"Use «text»\" row renders last, so Enter commits a declared option whenever one matches. With no match the row is still the only one and Enter commits the typed text. Covers every designer combo, including the dataset designer's base-object and field pickers and the dashboard card's data-source picker.\n- **B — the member name follows the picked field** (`DatasetDefaultInspector`, new exported `followFieldName`): a dimension or measure name follows a field pick while it is blank or still the leaf of the row's previous field; any other name is the author's and is kept. Read off the row as it stands, not component state, so a remounted panel judges the same way.\n- **C — an unlabelled member reads as its source field** (display only, nothing written into the dataset):\n  - `useDatasetSemantics` fills each member without a `label` from the base object's field catalog (`relationship.field` paths resolve through the dataset's `include`); serves the report and dashboard-widget member pickers and the report builder. `toCatalogEntry` now keeps a measure's `field` and the dataset's `include`.\n  - The dataset designer's per-member Label box shows the source field's label as its placeholder.\n  - Saved report (`plugin-report`, new `sourceFieldHeaders.ts`): table, matrix and chart headers of a column the answer leaves unlabelled read the source field's label (through the field-label bundle convention). The two reads (dataset definition, then base object via the data source's `getObjectSchema` when it has one) happen only when a drawn column arrives without a label.\n  - Authored labels win everywhere; a row `count` keeps its built-in caption.\n\n## Tests\n\n- New: `ui/packages/app-shell/src/views/metadata-admin/inspectors/datasetPickerLabels-39413.test.tsx` (12) and `ui/packages/plugin-report/src/__tests__/DatasetReportRenderer.sourceFieldHeaders-39427.test.tsx` (4), each with controls.\n- Two fixtures taught the new dataset-definition read: `DatasetReportRenderer.test.tsx` (its fetch router now knows the dataset route) and `DatasetReportRenderer.chartMeasureLabel.test.tsx` (case ③ stubs a definition that cannot be read).\n\n<details><summary>Readings</summary>\n\nSee the os-dev report on the card for the commands, counts, ablations and gate list.\n\n</details>\n\n## Acceptance notes\n\n- Boundary: the saved report's headers resolve base-object fields only; a member over `relationship.field` keeps its name there (the editor pickers do resolve paths).\n- Boundary: the saved report reads the published dataset definition; a draft-only dataset in a Studio preview keeps the machine-name headers.\n- Boundary: the dashboard's own `DatasetWidget` headers (plugin-dashboard) are not changed by this PR.\n- Same family, not fixed here: `ui/packages/fields/src/widgets/RegistryRefField.tsx` renders its typed-text row above the listed options too.\n\n## Verification\n\nRead first: `InspectorComboField.tsx` (ranking and row order), `useDatasetCatalog.ts` (`withSourceFieldLabels` and the catalog read inside `useDatasetSemantics`), `sourceFieldHeaders.ts` (read gating).\n\nTwo-minute check: in Studio, open a dataset on an object with a labelled field, add a dimension, type part of the field's label in Field and press Enter — the field is picked and the name becomes its API name; then bind a report to it — the group-by list and the saved table header show the field label.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01L9qibyEVm1pP14AUiEfsW1)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibyEVm1pP14AUiEfsW1\n"

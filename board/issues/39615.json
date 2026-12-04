@@ -1,0 +1,37 @@
+{
+  "number": 39615,
+  "kind": "pull_request",
+  "title": "fix(fields): notification topic and channel pickers rank a real match first and the free-text row last",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T10:08:16Z",
+  "updated_at": "2026-12-04T12:04:26Z",
+  "closed_at": "2026-12-04T12:04:23Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T12:04:23Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39615",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\nFixes #39560\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:管理员在通知偏好和通知模板里选主题、渠道时,输入一部分名字后回车,选中的是列表里真实存在的那一项,而不是把输入的半截文字存进去。\n- 为什么做:属于“选择器把真实匹配排在自由输入前面”这一组修复;设计器里的同类选择器由另一个在途 PR 处理,这里收掉通知选择器这一处。\n- 出错会怎样:最坏是排序不合预期、回车选到另一个列表项;自由输入那一行仍在列表末尾可选,改动可直接回滚。\n- 要你做什么:无\n\n## What changes\n\n`ui/packages/fields/src/widgets/RegistryRefField.tsx`, the fillable arm (`PreferenceOptionField`) behind `notification-topic` and `notification-channel`:\n\n- Once the person types, the listed options are ranked against the text: value or label IS the text (any case) first, then starts with it, then only contains it; options of one rank keep the door's order. An empty search keeps the door's order whole.\n- The \"Use «text»\" row is drawn LAST, after every listed option, so the row cmdk highlights, the one Enter commits, is a listed value whenever one matches. With no match it is the only row and Enter still commits the typed text verbatim.\n- Unchanged: when the row is offered (the typed text is not itself a listed value), and what any pick writes: the listed option's value or the typed text, never a label (the file header's binding line \"No arm writes anything but a name the person picked or typed: no label, no id, no first-item default.\").\n\nWhich pickers draw RegistryRefField, measured on this branch's tree:\n\n- With a free-text row (the arm fixed here): `sys_notification_preference.topic` and `sys_notification_template.topic` (`notification-topic`), `sys_notification_preference.channel` (`notification-channel`), all in service-messaging.\n- Without one (the registry arm, options only, untouched): `position-ref` on `sys_user_position.position` and on a `sys_user` action param; `permission-ref` on `sys_user_permission_set.permission_set`, on the `sys_user` create-user and grant params, and on the two `sys_idp_group_mapping` permission-set fields.\n\nNew census pin, `ui/packages/fields/src/__tests__/free-text-combobox-census-39560.test.ts`: reads every non-test `.tsx` under `ui/packages/PKG/src` and `ui/apps/APP/src` (through `import.meta.glob`, since this package's test program carries no Node typings by design), finds each combobox row that commits or shows the search text, and holds the set of such files equal to its table, both ways. A site listed `last` must keep the row after every other row of its list. Current table:\n\n| Site | Disposition |\n|---|---|\n| fields `RegistryRefField.tsx` | `last` (this PR) |\n| app-shell `CommandPalette.tsx` (\"Create «text» as OBJECT\") | below every result; exactly one fixed action row (full search) follows it, pinned as `trailing: 1` |\n| app-shell `InspectorComboField.tsx` | `open`: free-text-first on main; PR #39556 moves it last. Its order is not asserted either way, so that PR lands without touching this file. |\n| fields `InCellOptionList.tsx` (\"Add «text»\") | `open`: leads by its own documented choice; see Acceptance notes |\n\n## Tests\n\n<details><summary>Red on main, green with the fix: RegistryRefField.freeTextLast-39560.test.tsx</summary>\n\nOn the unfixed widget (commit fc436dfd, test only): `Tests 5 failed | 1 passed (6)`; the CONTROL (no match, Enter commits the typed text) was the one passing. With the fix, together with the existing `RegistryRefField.preferenceOptions-31062.test.tsx`: `Test Files 2 passed (2)`, `Tests 20 passed (20)`.\n\n</details>\n\n<details><summary>Census pin and its ablation</summary>\n\n`free-text-combobox-census-39560.test.ts`: `Tests 9 passed (9)`. Ablation: with `RegistryRefField.tsx` restored from the base commit (worktree only, restored after), the census goes red on exactly the RegistryRefField row-order case: `Tests 1 failed | 8 passed (9)`. The detector's own cases pin a first row, a last row, a commented-out row, a `.map` parameter that rebinds the search name, and an `input role=combobox` list with a leading \"Add\" option.\n\n</details>\n\n<details><summary>Package suite and type-check</summary>\n\n`@object-ui/fields` whole suite (before the census moved to `import.meta.glob` and the changeset; neither touches a non-test file): `Test Files 338 passed | 1 skipped (339)`, `Tests 5117 passed | 7 skipped (5124)`. `pnpm --filter @object-ui/fields type-check` (both `tsc --noEmit` and `tsc -p tsconfig.test.json`): exit 0 at 2c8f904d; `--listFiles` on the test project lists both new test files. ESLint on the three changed source files: 0 errors, 0 warnings.\n\n</details>\n\n<details><summary>Derived gates (dispatch-gates --commands at 2c8f904d)</summary>\n\n38 derived: 36 run locally, all exit 0, including `pnpm --dir ui exec vitest run scripts/` (`Test Files 172 passed | 2 skipped (174)`). NOT MEASURED: `pnpm check:query-options-erasure` and `pnpm check:type-check-debt`, both timed out on the shared box (150 s and 200 s); CI's Lint & Repo Gates runs them.\n\n</details>\n\n## Acceptance notes\n\n- The census found a third free-text-first site the card did not name: `InCellOptionList.tsx` (the in-cell option list's \"Add «text»\" row). It leads by an explicit choice in its own comment (\"so Enter after typing a new tag adds it rather than toggling a longer tag that contains the text\"), and it is offered only when no option's LABEL equals the typed text, case-sensitively. Whether tags follow the \"real match first\" rule is a product decision this PR does not take; the row is listed `open` in the census and reported to the seat.\n- `InspectorComboField`'s `open` entry should be turned into `last` once PR #39556 lands (owner: the same seat).\n- The census reads source, not behaviour: a free-text row drawn by a shape it does not know (a list of plain elements with no option role) is outside it, as its header says.\n\n## Verification\n\nRead first, by risk: `RegistryRefField.tsx` (the `rankedMatches` helper and the moved \"Use «text»\" group at the end of `CommandList`), then the census pin's detector (`freeTextRows`).\n\nTwo-minute check: in a running console, open Setup, a notification preference record, the Topic field; type `approval` and press Enter. Expected: `approval.requested` (or whatever topic starts with the text) is stored, not `approval`. Type a topic that does not exist and press Enter: the typed text is stored.\n\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoVuggfcXYH4ua42FigSEPWH)_\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01L9qibzVCaQPuEu6rGmqH8J)_\n"
+}

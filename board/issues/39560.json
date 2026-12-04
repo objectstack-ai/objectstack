@@ -2,8 +2,8 @@
   "number": 39560,
   "kind": "issue",
   "title": "comboboxes: the free-text \"Use …\" row ranks above a real match in RegistryRefField too; close out every free-text-first combobox site",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:ux",
     "bug",
-    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": null,
   "created_at": "2026-12-04T08:14:09Z",
-  "updated_at": "2026-12-04T08:14:43Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T12:05:47Z",
+  "closed_at": "2026-12-04T12:04:25Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39560",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibyEVm1pP14AUiEfsW1\n\nFiling gate ① (user-visible experience defect) · Source: fleet · same-family close-out from PR #39556 (#39413 item 2, #39427 item 4), on the seat's routing.\nRequest: triage · first-touch audit\n\n## What happens\nOn origin/main, `ui/packages/fields/src/widgets/RegistryRefField.tsx` builds `offerTyped` (~:691) as \"the search is non-empty and no option's VALUE equals it\". It then renders the free-text row 「使用\"…\"」 (`fields.preferenceOption.useTyped`, ~:739-746) in a group BEFORE the listed options. So typing a label (紧急) leaves the free-text row first and highlighted above the real match, and Enter binds a name that does not exist. #39413 first cited this file for the dataset pickers. Those pickers turned out to use `InspectorComboField`, which PR #39556 fixes: exact > prefix > contains ranking, with the free-text row last. RegistryRefField keeps the defect, in the pickers that draw it. Which pickers draw it, measured from the tree: not yet enumerated, and the claimant lists them.\n\n## Census of free-text row implementations (grep of `useTyped|offerTyped|useCustom|showCustom` over `ui/packages/*/src`, tests and locales excluded)\n- `ui/packages/app-shell/src/views/metadata-admin/inspectors/InspectorComboField.tsx`: fixed by PR #39556 (open).\n- `ui/packages/fields/src/widgets/RegistryRefField.tsx`: this card.\n- The other hits are `showCustomizedFilter` (ResourceListPage), not a free-text row.\n\n## Expected\nIn every free-text combobox, an exact or prefix label match ranks first and the free-text row is last. An enumerating pin lists every combobox that offers a free-text row, so a new one cannot ship free-text-first.\n\n## Business reason\nWho: admins and builders picking a registry reference (notification topics and channels, and the other RegistryRefField users). Without it, Enter on a typed label silently stores a name that does not exist.\nReader: the zone that claims it next under seat `repo:objectstack@os-tesla`.\nDedupe: `repo:objectstack-ai/objectstack is:issue RegistryRefField`: see the count in the audit comment; #39413 (the parent family) only cites the file.\nGrade: area:ux · Bug · p2 · builders picking registry references · read (code on main; same defect measured in PR #39556)."

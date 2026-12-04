@@ -1,0 +1,36 @@
+{
+  "number": 39616,
+  "kind": "pull_request",
+  "title": "test(setup-nav): drive organization_admin as the department administrator; re-point platform-core.json off the retired group ids",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T10:08:50Z",
+  "updated_at": "2026-12-04T11:21:10Z",
+  "closed_at": "2026-12-04T11:21:08Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T11:21:07Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39616",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao4zDCm6gnxBbwFyWVh7jk1W)_\n\nFixes #39319\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:只改夜间端到端测试与平台测试清单的文字,产品行为不变。\n- 属于「设置导航重组」史诗的收尾,按维护者选定的方案 A 补上部门管理员这一角色的检查。\n- 出错只会让夜间测试变红或清单步骤指错分组,不影响用户,可直接撤回。\n- 无。\n\n## What changes\n\n**Item 1, the department administrator row (ruling A, comment 7382034587).** `ui/e2e/live/helpers/setup-nav-39060.ts` gains a third `ROLES` row, `deptAdmin`, driving the shipped `organization_admin` set. The member is created holding the set through the same admin create-user door the auditor uses (`member.ts` `signInMember`); nothing is authored or seeded, since the set ships. Its expectations are read from the gates on `main`:\n\n- `organization_admin` carries `setup.access`, `setup.write`, `manage_org_users`, `manage_mailboxes`, `manage_connector_connections` and read on every object (`default-permission-sets.ts`).\n- It does not carry `manage_platform_settings`, so the System Overview entry, every entry gated on it, and the three groups gated on it (Apps & AI, Routing & Approvals, Integrations & Developer) are not shown.\n- It does not carry `studio.access`, so Positions and Permissions is not shown.\n- It does not carry `view_all_audit_log`, so the Audit Log entry (`plugin-audit`'s gate) is not shown, and Audit & Data lists exactly Recycle Bin.\n- Object entries with no capability gate are shown (Invitations, Teams, Business Units, Working Calendars, Holidays & Workday Swaps, the three Currency & Units entries, Notification Templates, Notification Preferences), because the set reads every object.\n\nThe row runs on desktop and phone through the existing `defineSetupNavSuite`. `openSetupAs` now picks the member by role. The desktop spec's header comment named the two roles and said the department administrator was not driven, so it is updated. The phone spec names no role and is unchanged.\n\n**Item 2, retired group ids in `docs/qa/platform-checklist/areas/platform-core.json`.** These are the dispositions of the 7 lines at `91d5e9b3`:\n\n| Line at base | Kind | Disposition |\n|:--|:--|:--|\n| 670 (`group_overview` and 8 others in one list) | live `steps[0]` of `builtin-apps-nav-render` | re-pointed to the ten groups `setup.app.ts` declares; `group_overview` has no successor, so the step names `nav_system_overview` pinned above the groups |\n| 2423, 2426 (`group_apps`, `group_integrations`) | live `steps[0]`, `steps[3]` of `marketplace-console-honesty` | re-pointed to `group_apps_ai` / `group_integrations_dev` (`renamedFrom` in `setup.app.ts`) |\n| 2432, 2434 | live `acceptance[0].clause` / `.verify` of the same item | re-pointed the same way; the clause's substance is unchanged |\n| 812 (`group_configuration`) | `history[13].change` (revision 14) | kept as written: a dated record of what the step said then |\n| 2510 (`group_apps`, `group_integrations`) | `history[5].change` (revision 6) | kept as written, for the same reason |\n\nBoth items bump `revision` and append a `history` row, per the README's Change step. The new rows describe the re-point without spelling the retired ids.\n\n## Tests\n\n- `pnpm --dir ui run type-check:e2e` (`tsc -p tsconfig.e2e.json`, which compiles the helper and both specs): exit 0.\n- The live suite itself was not run here (NOT MEASURED): it needs a running showcase backend and Console, and `setup-nav-39060*.spec.ts` sits in `test:e2e:live:nightly`, not the required `:ci` allowlist. The nightly live tier is the first run that drives the new row.\n\n## Acceptance notes\n\n- **One done-when fork, raised rather than settled here.** The card's done-when reads \"`platform-core.json` carries 0 retired group ids\". After this PR the live text carries 0. The two `history[*].change` rows still quote the ids, because the ledger is append-only and a history row records what an item said at the time. If the done-when is meant literally, those two rows would have to be rewritten, which this PR does not do.\n- **Not measured live:** whether the dev server's admin create-user door grants `organization_admin` to a new member. Read from source, `admin-user-endpoints.ts` inserts the `sys_user_permission_set` row under the platform administrator's context, and the organization-boundary denylist in `delegated-admin-gate.ts` binds organization administrators, not the platform administrator. The nightly run is the first measurement.\n- `marketplace-console-honesty` still names `nav_marketplace_installed`, which `@objectstack/cloud-connection` retired (its CHANGELOG: \"Installed Apps retires\"; Installed Apps is now `nav_packages`). That is outside this card's surface (retired group ids only), so it is noted here and not changed.\n\n## Verification\n\nRead first, by risk:\n1. `ui/e2e/live/helpers/setup-nav-39060.ts`, the `deptAdmin` row. Check each expectation against its gate.\n2. `docs/qa/platform-checklist/areas/platform-core.json`, the `builtin-apps-nav-render` `steps[0]` re-point.\n\nTwo-minute check: `pnpm check:platform-checklist` should print `check-platform-checklist: OK`. A word-bounded grep for the retired ids in `platform-core.json` should return only the two history rows (812 and 2516 at head).\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01L9qibzbZZbDRcKrdCMMS2i)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibzbZZbDRcKrdCMMS2i\n"
+}

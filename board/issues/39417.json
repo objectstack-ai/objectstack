@@ -14,19 +14,19 @@
     "area:workflow",
     "domain:ui",
     "enhancement",
-    "needs-user-decision",
+    "pm:blocked",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-03T22:52:15Z",
-  "updated_at": "2026-12-04T07:03:28Z",
+  "updated_at": "2026-12-04T08:43:25Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39417",
-  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## What happens\n\nOut-of-office delegation is self-managed by design. `packages/plugins/plugin-approvals/src/lifecycle-hooks.ts` (the delegation write guard, #4839) forces `delegator_id` to the acting user and has no admin exemption. The form says so too: 「你只能委派自己的审批，所以这里始终是你」.\n\nBut the only way to reach it is **Setup → 分派与审批 → 审批委派（外出）** (`approvals-plugin.ts:210`, app `setup`, behind the group's `manage_platform_settings` gate). In the walkthrough:\n\n- **The admin** can open the form, but can only delegate their own approvals. They cannot set one up for a manager who is going on leave, which is the usual ask.\n- **The manager (张经理), the person who approves,** has no Setup access. A read of the object answers `403 PERMISSION_DENIED` (「您没有执行此操作的权限…」), and the account menu, profile and inbox have no out-of-office entry.\n\nSo the people the feature is for cannot use it, and the person who can reach it cannot use it for them.\n\n## Smaller items on the same form\n\n- 委派人 renders as a removable lookup with a ✕ and a browse button, although it can only ever be the caller.\n- 生效时间 says nothing about the time zone, while 失效时间 says 「按 UTC 计」. A Chinese company working in Asia/Shanghai has to convert by hand. Both should use the organization or user time zone, or at least the same rule.\n\n## Expected\n\n- A personal entry, such as the account menu or the approvals inbox (\"I'm out of office…\"), that any user who can be an approver can open.\n- Read and create on their own `sys_approval_delegation` rows for every member, which the write guard already makes safe.\n- Whether an administrator may declare a delegation for someone else is a product decision. #4839 ruled it out, so if it stays out, Setup should say where users set their own.\n\n(origin/main f32b7d6d8f.)"
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibvMXrDPhCt3pGziYWE\n\nBlocked-by: #39577\n\nBody refreshed 2026-12-04T08:42Z by zone ot-flow: ruling A (7406107455) makes this card card 2 (the personal-area entry); it waits for card 1, #39577 (member grant and own-row rule). The time-zone wording and delegator picker items moved to #39578.\n\n---\n\nrepo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## What happens\n\nOut-of-office delegation is self-managed by design. `packages/plugins/plugin-approvals/src/lifecycle-hooks.ts` (the delegation write guard, #4839) forces `delegator_id` to the acting user and has no admin exemption. The form says so too: 「你只能委派自己的审批，所以这里始终是你」.\n\nBut the only way to reach it is **Setup → 分派与审批 → 审批委派（外出）** (`approvals-plugin.ts:210`, app `setup`, behind the group's `manage_platform_settings` gate). In the walkthrough:\n\n- **The admin** can open the form, but can only delegate their own approvals. They cannot set one up for a manager who is going on leave, which is the usual ask.\n- **The manager (张经理), the person who approves,** has no Setup access. A read of the object answers `403 PERMISSION_DENIED` (「您没有执行此操作的权限…」), and the account menu, profile and inbox have no out-of-office entry.\n\nSo the people the feature is for cannot use it, and the person who can reach it cannot use it for them.\n\n## Smaller items on the same form\n\n- 委派人 renders as a removable lookup with a ✕ and a browse button, although it can only ever be the caller.\n- 生效时间 says nothing about the time zone, while 失效时间 says 「按 UTC 计」. A Chinese company working in Asia/Shanghai has to convert by hand. Both should use the organization or user time zone, or at least the same rule.\n\n## Expected\n\n- A personal entry, such as the account menu or the approvals inbox (\"I'm out of office…\"), that any user who can be an approver can open.\n- Read and create on their own `sys_approval_delegation` rows for every member, which the write guard already makes safe.\n- Whether an administrator may declare a delegation for someone else is a product decision. #4839 ruled it out, so if it stays out, Setup should say where users set their own.\n\n(origin/main f32b7d6d8f.)\n"
 }

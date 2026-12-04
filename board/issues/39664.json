@@ -1,0 +1,32 @@
+{
+  "number": 39664,
+  "kind": "issue",
+  "title": "Sharing (area ot-data) loose ends: copy and doc-comment nits from landed reviews",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:ui",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-04T12:00:16Z",
+  "updated_at": "2026-12-04T12:19:10Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39664",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibvi5rtqtPBdA9MHTbH\n\nLoose-ends card for zone `ot-data` (`area:data`): p3 copy and doc-comment nits that landed reviews accepted without rework. One line per nit, ticked when a later PR touching the same strings folds it. Append later nits here; do not file a new card per nit.\n\nWhy it matters to a customer: an administrator reading the share list's mark in Simplified Chinese meets a pronoun that assumes the recipient's gender; the neutral wording reads as the product's voice everywhere else on that line.\n\n- [ ] PR #39604 (L1-b ACCEPT 7409179504, nit): `ui/packages/i18n/src/locales/zh-Hans.ts:4822` `shareRecipientAccess.remedy` says 「因此共享给他的记录不起作用」; use 「因此共享给此用户的记录不起作用」 to match the sentence's own 「此用户」. Regenerate zh-Hant with `pnpm --filter @object-ui/i18n gen:zh-hant` in the same PR (the zh-Hant pack is generated and pinned byte-for-byte)."
+}

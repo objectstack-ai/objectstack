@@ -1,0 +1,37 @@
+{
+  "number": 39617,
+  "kind": "pull_request",
+  "title": "feat(examples): the Starter and blank template help articles as a knowledge source, served only where retrieval is enabled",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T10:08:52Z",
+  "updated_at": "2026-12-04T11:58:59Z",
+  "closed_at": "2026-12-04T11:58:56Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T11:58:56Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39617",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao8cPyHwJj9nyfYCdWTpPVtb)_\nFixes #38374\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：基础模板和空白模板里的帮助文章多了一个知识源；配了嵌入参数并重启的私有部署可以按语义检索已发布文章，没配时安静地不生效、不列出检索工具，复制应用包照常成功。\n- 为什么做：替自托管用户把模板自带的帮助文章接上知识检索；接替另一个席位搁置的草稿（它当时被两处平台缺陷挡住，现已修好）。\n- 出错会怎样：只影响新建项目和基础模板里的这一个知识源，可直接撤回。\n- 要你做的：无。\n\nSupersedes draft PR #39340 (seat os-bill, head ca114a34): its three commits are cherry-picked onto current main unchanged, plus one new test case.\n\n## What changes\n\n- `examples/app-starter/src/knowledge/articles.knowledge-source.ts` (new) and its blank-template mirror: `biz_articles` / `blank_articles` over the article object. `source.content: ['body']` (not `title`), no `adapter`, `source.where: { status: 'published' }`, `source.metadataFields: ['category']`, `source.split: { strategy: 'markdown' }` (#38351 was ruled A and landed in PR #38439, so the plain markdown split, no `maxChars`/`minChars` pair).\n- Both configs list it in `knowledgeSources`; neither adds `requires: ['knowledge']`.\n- The parity test holds the two sources equal (modulo the namespace), with a one-value control, and checks both configs list it.\n- The template's `starter.test.ts`: a no-embedder case (no `WARN`/`ERROR` line mentioning knowledge during the boot; MCP lists record tools but no `search_knowledge`) and an embedder case (a small word-hash embedder through `extraPlugins`; every published `##` section is found under `[article title, section title]`; the draft's sections never answer).\n- The Starter's `boot.test.ts`, two new boots: a host that asks for knowledge with no embedder (the installed copy duplicates, its source copied and held, no tool listed), and, new in this PR, a host with no knowledge service at all (no `requires`): the duplicate answers 200 with `success: true`, `failed: []`, and the source among `copied`, per ruling A (7380897321).\n- Both READMEs: how to enable search on a self-hosted deployment (save the embedder provider under Settings, AI, Embedder; restart) and that the article bodies are then sent to that provider.\n- One changeset (`create-objectstack`, patch), kept from #39340 and re-read against the final diff.\n\n## Tests\n\n<details><summary>Local runs at 30cab796</summary>\n\n- Step 0 on current main with the work applied: the two cases that held #39340 are green.\n  - Template `starter.test.ts`, run from a copy of the template against this checkout's packages: 6 passed, including \"with no embedder: the boot is quiet about it, and AI clients are offered no search_knowledge\" (was red on #39340 with the record-sync WARN; fixed by PR #39414) and the embedder case.\n  - `pnpm --filter @objectstack/example-starter test`: Test Files 3 passed, Tests 21 passed, including \"on a host with no knowledge service: duplicating the installed starter succeeds, the source copied unserved and no seed refused\" (PR #39383 for the door, #39341 for the seeds).\n- `pnpm --filter create-objectstack exec vitest run --maxWorkers=2 src/blank-template-starter-parity.test.ts`: exit 0.\n- `pnpm --filter create-objectstack typecheck`, `pnpm --filter @objectstack/example-starter typecheck`: exit 0.\n\n</details>\n\n## Acceptance notes\n\n- The record-sync worker on main now waits for the boot's enablement reading before it resolves a message (`enablementSettled` in `knowledge-service-record-sync.ts`, #38479), so the seed's article writes on a held deployment reach no store; the dispatch's wording \"skips while enablement is pending\" reads as \"waits, then finds the source held\".\n- No case here counts adapter calls directly; the template's no-embedder case reads the absence of the WARN that a store call produced on #39340.\n\n## Verification\n\n- `objectstack validate` on the Starter and on a copy of the blank template: \"Validation passed\", exit 0 each.\n- `node scripts/ci/publish-starter-marketplace.mjs --dry-run` after building the Starter: exit 0, bundle `knowledgeSources 1`.\n- Derived local gates (dispatch-gates --commands at 30cab796): 68 derived, 64 exit 0, 4 NOT MEASURED: `check:dual-build-cjs-loads` and `check:i18n-coverage` (exit 3, dist outside the Starter closure), `check:query-options-erasure` and `check:type-check-debt` (stopped by a 280 s local timeout). CI runs all four. `--ran` reconciliation: 0 UNRUN.\n- Scaffold E2E is CI's home for the template's `starter.test.ts`.\n\nRead first: `examples/app-starter/test/boot.test.ts` (the last describe, new here), `packages/create-objectstack/src/templates/blank/starter.test.ts` (the two knowledge cases), `packages/create-objectstack/src/blank-template-starter-parity.test.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/example-starter test`. Expected: 21 passed, including \"duplicating the installed starter succeeds, the source copied unserved and no seed refused\".\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibxcR6c7HbmBNjEvJHy\n"
+}

@@ -1,0 +1,36 @@
+{
+  "number": 39589,
+  "kind": "pull_request",
+  "title": "fix(app-shell): Field layout panel starts below the design-mode bar",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T09:06:37Z",
+  "updated_at": "2026-12-04T10:20:43Z",
+  "closed_at": "2026-12-04T10:20:41Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T10:20:41Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39589",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DJPZJdVxMBrVNMrGc7QSDRP)_\n\nFixes #39503\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员在记录页的设计模式里打开「字段布局」时,面板不再盖住顶部设计模式栏的保存和取消按钮。\n- 属于设计模式(记录页字段布局)这一块,为了让管理员打开面板后仍能直接保存或取消。\n- 只影响这一个面板的位置,出问题时可以直接撤回这次改动。\n- 无。\n\n## What changes\n\nThe `record-field-layout-panel` sheet was `inset-y-0`, so it started at the top of the window and covered the design-mode bar (the shell's `h-12` top slot), hiding its Save and Cancel while the panel was open. It now carries `top-12 bottom-0 h-auto`, so it starts below the bar. The dashboard properties panel is an in-flow aside and needed no such offset, so there was no shared variable to reuse; the bar height is the shell header's `h-12`.\n\n## Tests\n\n`RecordDetailView.designModeFieldLayout-39376.test.tsx` (acceptance case) now pins `top-12` and `h-auto` on the panel. `pnpm exec vitest run packages/app-shell/src/views/RecordDetailView.designModeFieldLayout-39376.test.tsx` from `ui/`: 3 passed (verdict command-exit 0).\n\n## Acceptance notes\n\n- NOT MEASURED: browser check. The test pins the classes, not the rendered geometry.\n- The sheet's base `inset-y-0` class remains in the class string (tailwind-merge keeps both); `top-12` is generated after `inset-y-0` in Tailwind's utility order, so it takes effect.\n\n## Verification\n\nOpen design mode on a record page, click Field layout: the bar's Cancel and Save stay visible and clickable above the panel.\n\n🤖 Generated with [Claude Code](https://claude.ai/code)\n\nhttps://claude.ai/code/session_016WV4cypQd6ZDPDmXL5MaWR\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cypQd6ZDPDmXL5MaWR -->\n"
+}

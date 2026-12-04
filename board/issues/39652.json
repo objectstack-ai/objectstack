@@ -1,0 +1,32 @@
+{
+  "number": 39652,
+  "kind": "issue",
+  "title": "boot census: a sealed-type leftover row with no override channel (hook) is told to delete the row, which the door refuses 403",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-04T11:17:55Z",
+  "updated_at": "2026-12-04T12:14:16Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39652",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxRh6Sbfo2Xm49JPx6\n\nSource: dev report 7409876686 on #39345 (PR #39648), out-of-scope finding class b.\nFiling gate: ① a defect the work surfaced.\n\n## What happens\n\nThe boot census line `metadata_sealed_overlay_unserved` still tells the author \"then delete the stored row; otherwise delete the stored row\" for a package-less stored row of a sealed type that has no override channel. That covers `hook` and the other (2b) types except `skill`. The delete door refuses that delete with 403 `NOT_OVERRIDABLE`, as the step-18 entry `package-less-row-exact-address-by-type-class` declares. So the remedy prescribes an act the server refuses.\n\nMeasured for `doc` on #39345; inferred for `hook` from the shared `refusePackagedBaseRemoval` predicate. #39648 fixes the cell where an overridable type sits beside one enabled holder with a resolvable pair (it names `ID.custom`). This card is the remaining rows.\n\n## Expected\n\nFor a sealed type with no override channel, the census remedy says what the author can actually do: the row stays at rest and is never served. It does not prescribe a delete that answers 403. This is a log-text change in `packages/metadata-protocol/src/protocol-sealed-overlay-report.ts`. Pin it with a `hook` row.\n\nBlocked-by: #39648\n\nDedupe words: sealed overlay census delete refused hook; metadata_sealed_overlay_unserved no override channel; census remedy 403 NOT_OVERRIDABLE"
+}

@@ -1,0 +1,34 @@
+{
+  "number": 39641,
+  "kind": "issue",
+  "title": "messaging: a topic registry that sending features fill, served to the template form (label, description, variables)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:server",
+    "enhancement",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-04T11:13:00Z",
+  "updated_at": "2026-12-04T13:43:54Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39641",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxjHbaJSwcu6suJxbB\n\n## Business rationale\n\nAn administrator writing a notification template picks a topic from a list that shows bare ids, with no description of when it fires and no list of the values it can use. Three approval topics (approved, rejected, abandoned) are missing from the list entirely, so no template can be written for them. The ruling below makes each sending feature register its own topics; this card builds the registry they register into.\n\nRuling-ref: 7409753977 on #39412 (items 3+4, question (1) = **D**, Tesla tapped 2026-12-04 「发通知的功能自己登记」), analysis 7408971705 \"Post-ruling execution · If D\".\n\n## What to build\n\n- A topic registration member on the messaging service: a sending feature registers each topic it sends with label, description and declared variables.\n- The preference-options door serves label, description and variables from the registry; the held topic list is deleted and the platform source reads the registry.\n- Red first on a fresh boot: `approval.approved`, `approval.rejected`, `approval.abandoned` are offered.\n- `Clause-②: yes (widening)`, `Metadata-protocol: none`; contract review at the higher tier.\n- Fork, never a silent fallback to a side table: a sender that cannot reach the member without a spec contract edit is reported.\n\nRequest: triage (first-touch audit)."
+}

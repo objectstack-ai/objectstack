@@ -1,0 +1,37 @@
+{
+  "number": 39669,
+  "kind": "pull_request",
+  "title": "docs(pm-dispatch): the seat turns a blocked dev report naming a backup sha into a PR",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/m",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T12:34:36Z",
+  "updated_at": "2026-12-04T13:57:38Z",
+  "closed_at": "2026-12-04T13:57:36Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-04T13:57:36Z",
+  "comments": 9,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39669",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao57ZbVqsFAWkNUv6EQqWtSB)_\n\nFixes #39611\n\nClause-②: no\nMetadata-protocol: none\nRule-change: yes\n\n## 维护者速读\n\n- 用户能看到什么变化:用户无感;改的是派发席位读的内部流程文字,多了一条「开发报告卡住、只留下备份分支时席位怎么接手」的做法。\n- 为什么做:开发写完的代码只能存进备份分支时,席位没有成文的下一步,已写好的修复会一直落不了地(替等修复的客户解决)。\n- 出错会怎样:席位照错的流程开 PR 或删分支,最坏是备份分支被提前删掉;这只是一行文字改动,可以直接撤回。\n- 要你做什么:这是改车队规则的文字,需要你看一眼并批准合并。\n\n## What changes\n\nOne intake line in `.claude/skills/pm-dispatch/references/execution-duties.md` (section 收集, right after the line on a report that names a PR). A `blocked` dev report that names a backup-branch sha is turned into a PR by the claiming seat's card thread or a new dev, from a PR head branch built on that sha; never opened from the backup branch and never by pushing a second backup name. The claim is restated by re-posting a `Claim:` whose `Branch:` names the PR head (the shape the closing-target gate reads; contract review S1). The backup branch is deleted once ALL of its work has landed (the reading the contract review's N1 nit asked to make explicit), or reported for a person where the account cannot delete (`readings-session.md`).\n\nThe line added, verbatim:\n\n```\n- `blocked` 报告带备份 sha ⇒ 认领席卡线程或新 dev 从该 sha 建 PR 头开 PR,⛔ 不从备份分支开、不推第二名;认领重发 `Claim:`,`Branch:` 为 PR 头;备份分支全部工作落地即删,删不掉(`readings-session.md`)⇒ 报人待删。\n```\n\nPayment: the file sat at its byte ceiling (23016). The new line (279 bytes with its newline) is paid by 69 wording tightenings in the same file, each removing a filler character or a synonym of an operator already present (for example 「永不」 after ⛔ becomes 「不」, 「不是」 becomes 「非」, 「那一刻就」 becomes 「即」, the `Writes:` row's two-numbers definition moves from the next line into the row that requires it). No rule, list item, path, id or number was dropped. Size 23016 to 23004 bytes; the pin in `scripts/pm/check-skill-line-ratchet.mjs` is lowered to the landed 23004, never raised.\n\n## Tests\n\nNo executable behaviour changes; the edit is seat text plus one lowered pin.\n\n## Acceptance notes\n\n- The line names who opens the PR, from which sha, how `Branch:` is restated, and the delete-or-report rule, as the card's Expected asks. No issue number in the operative text.\n- Read first: the new intake line (section 收集), then the `Writes:` row and the line under it in section 派发 (the only tightening that moved words between two lines), then the ratchet pin row.\n\n## Verification\n\nTwo-minute check: `node scripts/pm/check-skill-line-ratchet.mjs` prints `execution-duties.md is 23004 bytes (ceiling 23004; headroom 0)` and exits 0.\n\n<details><summary>Local gate readings at 17e21dee</summary>\n\n- `node scripts/pm/check-skill-line-ratchet.mjs`: exit 0, execution-duties.md 23004 bytes, ceiling 23004 (re-run on head 7c2a76bd after the S1 fix; `pnpm check:pm-skill-id-lint` exit 0 too).\n- `pnpm check:pm-skill-id-lint`: exit 0, `135 file(s) clean`.\n- Derived list (`dispatch-gates.mjs --commands`, 41 commands): 29 exit 0. Not measured locally, because the checkout had no installed workspace (each printed PREREQUISITE NOT MET or install the workspace first): closing-keyword-parity (both), comment-mask-corpus, declaration-mirrors, doc-formula-expressions, ci-filter-parity, cli-command-ids, doc-authoring, driver-memory-census, pm-governed-merges (exit 3); self-test-workflow-commands (both, exit 1: a missing package in another script's self-test); pm-dispatch-gates (exit 1: 6 of 2926 cases, all of them exit 3 install the workspace first). CI owns these.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibzi2W42M3FqfeVGRs1\n\n<!-- signed: repo:objectstack@os-tesla · os-tesla · session_01L9qibzi2W42M3FqfeVGRs1 -->"
+}

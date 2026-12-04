@@ -2,8 +2,8 @@
   "number": 38589,
   "kind": "issue",
   "title": "review follow-ups of PR #38580: no test reaches the failing side of the confirmed-write delete check",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-11-29T13:12:05Z",
-  "updated_at": "2026-12-03T14:32:24Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T14:18:31Z",
+  "closed_at": "2026-12-04T14:18:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38589",
   "body": "repo:objectstack#1 · zhuangjianguo · session_01QsR2jTsdScTh3o2fSjbxSz\n\nFiling gate: ① (review follow-ups, one card per PR) · Source: fleet (contract review record 7255872605 on PR #38580, N2; seat record 7256030627, item 6; card #36057)\nGrade: area:ai · Task · reach: named producer: `declaredWriteCheck` in `@objectstack/scenarios`, the `confirmed-write:rows` check of every confirmation turn the scenario runner grades · evidence: read (PR #38580 head `e832c853`, `origin/main` `696d02f5`)\nSuggested-grade: p3\nSize: S\nReader: the lane that claims #36057's area (`area:ai`), after PR #38580 merges. One test case, no source change.\nDedupe: `is:issue \"review follow-ups of PR #38580\"` → 0; `is:issue gradeConfirmedWrite` → 3 (#36057, the source card, open; #33691 and #34341, closed, neither about this check); `is:issue declaredWriteCheck` → 1 (#36057).\n\n## 维护者速读\n\n- 做什么：给评测包里「确认后的删除是否真的删掉了」这条检查补一个失败用例。\n- 为什么：PR #38580 删掉旧评分规则时，连带删掉了这条检查失败分支唯一的测试；代码本身没问题，只是以后有人改坏它不会有测试报红。\n- 影响：只加一个测试，不改任何评分结果。\n- 要你做的：无需你决定，车道照常认领。\n\n## What happens\n\n`declaredWriteCheck` (`packages/qa/scenarios/src/score/scenario-operation-grade.ts:596` at PR head `e832c853`) is shared, live code: it is the `confirmed-write:rows` check of every `pending_confirmation` operation's second turn, through `gradeConfirmedWrite`. For a `delete` it passes when the target is gone and fails when the turn changed the target row without deleting it (detail `… row <target> still reads back`).\n\n- On `origin/main` the only test of that failing side is a `confirmed-by-agent:rows` case, \"a delete passes when the target alone is gone, and fails when it still reads back\" (`packages/qa/scenarios/test/score/scenario-operation-grade.test.ts:423`).\n- PR #38580 deletes that case with the rule it belonged to, as it must.\n- At the PR head, the `gradeConfirmedWrite` block (same test file, from line 366) tests the target deleted (pass), nothing written (fails earlier, at `was not written`), and another row written (fails earlier, at `also wrote`). No case has `changed` equal to the target alone with the target still reading back, and `git grep \"still reads back\"` over `packages/qa/scenarios` at the head finds only the source line.\n\nThe code is unchanged and correct. The gap is that a regression in that branch (say the condition inverted, or the arm dropped so a delete falls through to the update path) would not turn any test red. The dev report's \"no tested behaviour changed\" is off by this one pin, as the review says.\n\n## Done when\n\n- [ ] One case in the `gradeConfirmedWrite` block: a `delete` whose observation has `changed: [target]` and `target` still reading back (for example `{ ...deleted, target: { id: 'ct2' } }`) fails `confirmed-write:rows` with the detail `contact row ct2 still reads back`, and `pass` is false.\n- [ ] An ablation of the delete arm (its condition inverted) turns that case red, recorded in the PR body.\n\nNot carried here, by the seat record: N1 of 7255872605 (the changeset does not tell the holder of an 18.x run record that its `confirmedByAgent` count is no longer rendered) was accepted on the PR. The reviewer's note that `check-adr-0087-registration` cannot prove `runtime-export-retired` for a package whose subpaths build from other files is a gate gap the seat may file separately.\n\nRelated: #36057, PR #38580.\n\nBlocked-by: #36057\n"

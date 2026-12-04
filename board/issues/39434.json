@@ -2,8 +2,8 @@
   "number": 39434,
   "kind": "issue",
   "title": "sharing rules: saving a condition whose literal is not one of a choice field's option values is warned about or refused (save-time half of #39418)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:data",
     "bug",
-    "pm:dispatched",
     "priority:p1"
   ],
   "assignees": [
@@ -22,9 +21,13 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-03T23:47:18Z",
-  "updated_at": "2026-12-04T07:33:13Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T09:38:33Z",
+  "closed_at": "2026-12-04T09:34:03Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
   "comments": 9,
   "locked": false,

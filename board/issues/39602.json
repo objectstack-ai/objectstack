@@ -1,0 +1,37 @@
+{
+  "number": 39602,
+  "kind": "pull_request",
+  "title": "docs(skills): the actions page teaches the body capability refusal and points at identity assignment",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T09:51:31Z",
+  "updated_at": "2026-12-04T10:37:29Z",
+  "closed_at": "2026-12-04T10:37:27Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-04T10:37:27Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39602",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao57ZbVqsFAWkNUv6EQqWtSB)_\n\nFixes #38655\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：按技能写动作按钮脚本的 AI 作者，现在会在动作页读到「脚本调用了没授权的能力，保存时会被拒」以及怎么改；写身份分配对象被拒这一条，页面用一句话指向自动化技能里已有的说明。平台行为没有变。\n- 为什么做：这是「技能要教会平台已经在拒收的东西」这张卡剩下的最后两条，照已裁决的方案 C（上限不动，删旧内容付账）执行。\n- 出错会怎样：只是技能文字；写错的话 AI 作者会被这页误导，撤回本次合并即可恢复原文。\n- 要你做什么：这是对外发布的技能包，按人合流程，等席位审核后请你过目并合并。\n\n## What changes\n\nOne published skill page, `skills/objectstack-ui/rules/actions.md`, under ruling C on the card (comment 7382216385, analysis 7382152660). The ruling, verbatim: 「C 只教第一条,第二条指向」, option text 「上限不动；能力未授权拒收写进页面（删掉 19 前旧位置名一行付账），身份分配写入改为一行指向自动化技能已有条目」.\n\n- **Taught inline** (opening paragraph, right after the write refusal): \"So is any other gated call missing its token (`action-body-capability-undeclared`): add the token the message names.\" Rule id, refusal (at save, as the sentence before it) and fix are read from the merged `packages/lint/src/rule-explanations/record-writes.ts` entry and the finding's hint in `packages/lint/src/validate-action-body-capabilities.ts`, not from the card.\n- **Pointer** (section \"Action body context\"): \"an identity-assignment write is refused (objectstack-automation → Elevation stops at identity assignment)\". That bullet in `skills/objectstack-automation/SKILL.md` names the four objects and the fix. The pointer uses the page's existing cross-skill spelling.\n- **Paid by deletion, same file**: the \"Until protocol 19\" legacy location-names line (164 bytes, the cut the ruling names) and one more small cut the ruling allows, the closing note \"Set `refreshAfter: true` when the action mutates the record\" (64 bytes; the page's two examples that set `refreshAfter: true` stay).\n- **Ceiling flat**: `scripts/check-skills-token-ratchet.mjs` is not edited. The row stays 4071.\n- A `patch` changeset for `@objectstack/skills`: the changeset check requires one for any `skills/**` change and that path never takes the skip label.\n\nSkills readings, before → after:\n\n| What | Lines | Bytes | Priced tokens |\n|:--|--:|--:|--:|\n| `skills/objectstack-ui/rules/actions.md` | 270 → 269 | 16284 → 16282 | 4071 → 4071 (ceiling 4071, headroom 0) |\n| Whole package, every `skills/*/SKILL.md` summed | 2120 → 2120 | 119495 → 119495 | untouched |\n| Bundle total the ratchet prints | | | 294927 → 294927 |\n\n## Tests\n\nNo package source changes, so no package test or typecheck is owed and nothing is ablated (text only). Run on head `ebdc3300` unless a line says otherwise; exit codes captured before any pipe.\n\n- `node scripts/check-skills-token-ratchet.mjs`: exit 0, \"61 authored bundle file(s) within their ceilings\"; `skills/objectstack-ui/rules/actions.md is 4071 tokens (ceiling 4071; headroom 0)`.\n- `pnpm check:pm-skill-ratchet` (line ratchet): exit 0.\n- Skill evals test, `pnpm --filter ./packages/qa/scenarios exec vitest run --maxWorkers=2 test/skill-evals/skill-evals.test.ts` under the verify lock, at `564a7c0f` (the page is byte-identical on the head): VERDICT command-exit 0, 40 tests passed.\n- `pnpm check:skill-links`, `check:skill-identifier-liveness`, `check:skill-compatibility`, `check:skill-frame-sync`, `check:skill-top-level-keys`, spec `check:skill-refs`, `check:skill-served-sections`, `check:skill-docs`: all exit 0.\n- `node scripts/pm/dispatch-gates.mjs --ran`: \"49 derived famil(ies) accounted for — 45 run, 4 NOT-MEASURED\". The four read every package's built output and belong to CI: `check:dts-closure`, `check:dual-build-cjs-loads`, `check:lean-entry-closure`, `check:sourcemap-no-sources-content`. Of the 45, the ones the changeset commit could not move were run at `564a7c0f`; the changeset families and the ratchet, links, liveness, id-lint, role-word, doc-authoring and control-byte gates were run again at `ebdc3300`.\n\n## Live check\n\n`pnpm --filter @objectstack/scenarios skill-evals --skills objectstack-ui --case` with cases 3, 14 and 18 of `views-apps-actions-pages` (the Convert action and its placements; a button whose body writes; a body that reads and writes), the smallest model tier (the live-check default; the name is in the report), effort `medium`, 1 repeat, both arms.\n\n| Tree | With skill | Without skill | Notional cost |\n|:--|:--|:--|:--|\n| Base `7039fd68` | 3/3 | 0/3 | 0.03 USD |\n| This PR `ebdc3300` | 3/3 | 0/3 | 0.03 USD |\n\nThe three cases that read the edited passages answer the same before and after. No existing case asks about a non-write gated call or an identity-assignment write, so the new sentence itself is not exercised by a case; none is added here (eval fixtures are outside the claim's file surface).\n\n## Acceptance notes\n\n- With this PR the card's five items are all on main's pages (three landed earlier).\n- The inline sentence does not list the gated calls and their tokens: the ceiling left 2 bytes. The refusal message names the token, and `skills/objectstack-data/references/data-hooks.md` carries the list for hook bodies.\n- The pointer's target bullet is worded for a flow's system elevation. It names the objects and the fix an action author needs, and says nothing about an action body by name.\n\n## Verification\n\n- Read first: the three hunks of `skills/objectstack-ui/rules/actions.md` (the opening paragraph is the risk hunk: a rule id an AI author will quote), then the changeset.\n- Two-minute check: `node scripts/check-skills-token-ratchet.mjs` prints the actions row at `4071 / 4071 (+0)`, and `git diff origin/main...HEAD --stat` lists two files, neither of them the ratchet script.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01L9qibxPQWXpAfNCdKiaxKx)_\n"
+}

@@ -1,0 +1,36 @@
+{
+  "number": 39601,
+  "kind": "pull_request",
+  "title": "fix(pm): temporal-conformance skip reason names its queue path filter; dispatch-gates bare-directory match + queueUncertain row pin",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "pm:awaiting-merge",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T09:50:40Z",
+  "updated_at": "2026-12-04T10:40:56Z",
+  "closed_at": "2026-12-04T10:40:54Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-04T10:40:53Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39601",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao57ZbVqsFAWkNUv6EQqWtSB)_\nFixes #38087\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:这是派单工具和合并队列检查的内部说明文字,改的是工具对「真库测试为什么被跳过」的解释。\n- 为真库测试(PG 加 MySQL)设为合并必过之后收尾,补上卡里留下的几处措辞和一个固定测试。\n- 出错时只会让派单说明写得过强或过弱,不影响哪些检查必过,可以直接撤回。\n- 需要你批准这个 PR(派单工具属于受管文件)。\n\n## What changes\n\n1. `scripts/pm/check-expected-skips.mjs`: the recogniser reads ci.yml's queue-path clause `(github.event_name != 'merge_group' || needs.filter.outputs.OUTPUT != 'false')` as a new `queue-filter` term (one exact spelling; reversed or on another event it is not read). The derived reason for `Temporal Conformance (live PG + MySQL)` now says the merge-queue build runs it only when the entry's diff hits `filter` output `temporal_live` (that output's paths filter) and skips it on every other entry, instead of \"answered by the merge-queue build\". The term's output goes through the same filter-contract check as a `filter-output` term (needs filter, declared, widened). Unread conjuncts drop from 2 to 1 (`!cancelled()`).\n   - The frozen `FULL_BATTERY_IF` fixture at the `temporal-conformance` entry of `FIXTURE_TREE` is LEFT: it is a deliberate historical fixture, the tree the measured head b671f83b was built from (its docblock: \"frozen here so the measured heads judge the DERIVATION\"). The new shape is pinned on a mutated copy of that tree instead.\n2. N4 `scripts/pm/dispatch-gates.mjs` (`jobFilteredSteps`): a bare directory surface `D` whose whole subtree one queue glob names (`D/**`) counts as a match, so `packages/drivers/driver-sql` gets the queue-build-first sentence naming `packages/drivers/driver-sql/**`, not the hedge. A list carrying a negation is still hedged first (`queueUncertain`).\n3. N5 `scripts/pm/dispatch-gates.self-test.mjs`: `queueUncertain` is pinned on the ROW. The live ci.yml with one plain negation added to `temporal_live` makes the exactly-matched `sql-driver.ts` row `queueHedged` with no `queueGlob`, and it says the hedge, not queue build first.\n4. N1 `scripts/check-required-contexts.mjs`: \"a rename in ANY of the twelve\" drops its count word. N2 (header \"agree in both directions today\") is TRUE at this head and is left: `--verify-required-set` reads the ruleset and prints \"the live required set and this registry agree in both directions\", with `Temporal Conformance (live PG + MySQL)` required.\n\nN3 (`AGENTS.md` two-speeds line) is out of scope, as ordered. No workflow, `if:`, ruleset or required set changes.\n\n## Tests\n\n- `node scripts/pm/check-expected-skips.mjs --self-test`: 215 cases pass. New: the queue-path shape reads as `filter core + pr-event pull_request + queue-filter temporal_live` with `other: 1`; two near-miss spellings refused; on a fixture-tree copy with a queue-path job, the reason names `temporal_live` and never says the queue build answers it unconditionally; an undeclared queue-filter output is refused.\n- `pnpm check:pm-dispatch-gates` (under os-verify-lock): \"dispatch-gates self-test (fast tier): 2926 cases pass\", VERDICT command-exit 0. New cases: LIVE bare directory row (queueGlob `packages/drivers/driver-sql/**`, queuePath the directory, no hedge); the negation fixture really edits the list; LIVE plus a negation hedges the exact match.\n- Ablations (on-disk mutation, restored with git checkout after commit):\n  - removing the `queue-filter` return in `gateTerm`: check-expected-skips self-test 5 of 215 red.\n  - removing the whole-subtree fallback in `jobFilteredSteps`: the bare-directory row reads `queueHedged: true` with no `queueGlob` (the N4 case asserts the opposite).\n  - removing `job.queueUncertain === true ||`: the negated-list row reads `queueGlob` with no `queueHedged` (the N5 case asserts the opposite).\n- `node scripts/check-required-contexts.mjs --self-test`: 192 assertions.\n\n## Acceptance notes\n\n- Item 3 of the card (the ruleset entry) was found done: ruleset 12119582 on main lists `Temporal Conformance (live PG + MySQL)`; the live sweep agrees in both directions. So this PR closes the card.\n- Live roster reason at this head: \"the merge-queue build runs it only when the entry's diff hits ci.yml's `filter` output `temporal_live` (that output's paths filter) and skips it on every other entry (plus 1 further condition(s) the recogniser does not read)\".\n\n## Verification\n\nRead first: `gateTerm` and `gatedReason` in `scripts/pm/check-expected-skips.mjs`; the `exact` line in `jobFilteredSteps` (`scripts/pm/dispatch-gates.mjs`).\n\nTwo-minute check: `node scripts/pm/check-expected-skips.mjs --roster | grep -A1 Temporal` shows the queue-filter term and the sentence above.\n\n<details><summary>Local gates at 46970704</summary>\n\n`node scripts/pm/dispatch-gates.mjs --repo objectstack-ai/objectstack --commands` derived 70 families; each run with its exit captured by redirect before any pipe. `--ran`: \"70 derived famil(ies) accounted for — 69 run, 1 NOT-MEASURED (1 DERIVED from a recorded exit 3)\". NOT MEASURED: `pnpm check:i18n-coverage` exit 3, PREREQUISITE NOT MET (the workspace CLI is not built; this diff touches no CLI or example; CI's Lint & Repo Gates runs it).\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibxcwMgAW8q6zGBPNEt\n"
+}

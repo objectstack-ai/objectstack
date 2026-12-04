@@ -1,0 +1,37 @@
+{
+  "number": 39581,
+  "kind": "pull_request",
+  "title": "feat(studio): a customer adds validation rules to an installed object, saved in its .custom extension",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T08:48:25Z",
+  "updated_at": "2026-12-04T12:04:30Z",
+  "closed_at": "2026-12-04T12:04:27Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T12:04:27Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39581",
+  "body": "Fixes #39471\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：在工作室打开已安装软件包里的对象，进入「验证」页，可以新建自己的验证规则。软件包自带的规则仍然可见，但只读。\n- 为什么做：新公司试用时发现，客户装好 CRM 软件包后，无法给软件包里的对象加校验，比如「设备台数不能小于 0」。这是客户最常做的第一批定制之一。\n- 出错会怎样：受影响的是给已安装对象加规则的管理员。最坏的情况是规则没保存上，或保存时被拒；软件包自带的规则不会被改动，自定义规则在定制包里删掉即可撤回。\n- 要你做什么：无。\n\n## What changes\n\nStudio → an installed object → **Validations** now offers **New validation rule**. Before, the tab showed the package's rules read-only and offered nothing.\n\n- The package's own rules are listed first, marked \"From the package\", and open read-only, with a reason on hover and focus.\n- A rule the customer creates or edits goes into the Data pillar's existing extension buffer: the object's `object_extension` in the App's paired `.custom` package. The top bar's Save writes it through the ensure door and publishes it, which is the same path that already carries `__c` fields, field patches and the field layout. **No server change.**\n- A customer rule never takes a package rule's name. A new rule's derived name skips it, and typing it is refused with a message. This matters because the registry merges extension rules by name: a same-named rule would replace the package's rule whole, and `active: false` would turn it off. The claim rules out override and disable.\n- Files: a new module, `studio-design/pairValidations.ts`, splits the served rules into the package's and the pair's and routes edits into the buffer. `ObjectValidationsPanel.tsx` gets one prop (`packageRules`). `DataPillar.tsx` adds call sites only: the published rule names on the buffer, one hook call, and the panel mount. The served-verdict context is not handed down in pair mode, because its paths index the served rules, not the extension's. Copy is in the `studio` namespace, `en` and `zh`.\n\nScope: item 2 of the card only. Item 1 (adding a picklist value) is split out to its own card for a maintainer route decision, because no door stores a `picklistExtensions` entry in a pair today.\n\nRead first (by risk):\n1. `ui/packages/app-shell/src/views/studio-design/pairValidations.ts`: `packageRulesOf` decides which served rules are the package's (by the names the buffer and the published extension declare).\n2. `ui/packages/app-shell/src/views/studio-design/DataPillar.tsx`: the Validations mount, which switches `draft` / `onPatch` / `disabled` and drops the verdict context when `pairRules` is set.\n3. `ui/packages/app-shell/src/views/studio-design/ObjectValidationsPanel.tsx`: `editorDisabled` and the name-input refusal.\n\n## Tests\n\n- `DataPillar.baseObjectExtension-28575.test.tsx` gets a new top-level describe (the shared base-object harness). The package rule is read-only. The \"not negative\" preset over the customer's `units__c` saves `{ extend, fields, validations }` into the pair, sends no `object` save and publishes `object_extension` at the pair; the body parses against `ObjectExtensionSchema`. A published customer rule shows once, and its edit replaces it in the extension. CONTROL: walled, nothing is offered or written.\n- `ObjectValidationsPanel.test.tsx` gets a new top-level describe. Package rules are listed first and read-only. A new rule is named past a package rule's name. Typing a package rule's name is refused and nothing is written. CONTROL: with no package rules the panel is unchanged.\n- `packages/runtime/src/domains/meta-object-extension-item.test.ts` gets a new top-level describe over the real SQL store and protocol. A rule in the pair's extension refuses a matching insert (`VALIDATION_FAILED`) and lets another through. It keeps refusing after the base registers again (a reinstall) and after a restart reads the stored row back. This pins behaviour the platform already had; no runtime source changed.\n\n<details><summary>Readings (head cfb48d3786 unless marked)</summary>\n\n- `pnpm --dir ui exec vitest run` on the two studio-design files: `Test Files 2 passed (2) · Tests 35 passed (35)`.\n- `pnpm --filter @objectstack/runtime exec vitest run --maxWorkers=2 src/domains/meta-object-extension-item.test.ts`: `Test Files 1 passed (1) · Tests 53 passed (53)` (at ea28e05371; the file is unchanged since).\n- `pnpm --filter @object-ui/app-shell run type-check` (both tsc programs, tests included): exit 0 (at ea28e05371; the last commit only adds two side-effect imports to one test file and the changeset).\n- `pnpm --filter @object-ui/i18n run type-check && pnpm --dir ui exec vitest run packages/i18n/`: exit 0, `Tests 1874 passed | 13 skipped`.\n- `pnpm --dir ui exec vitest run scripts/`: `Test Files 172 passed | 2 skipped`.\n- Derived gate families (`dispatch-gates.mjs --commands` at cfb48d3786, 68): 65 ran with exit 0. 3 are NOT MEASURED locally: `check-comment-mask-corpus` and `check:query-options-erasure` were killed at 300s on the shared box, and `check:dual-build-cjs-loads` answered PREREQUISITE NOT MET (dist absent for packages this diff does not read). These three are left to CI. `dispatch-gates --ran`: `68 derived famil(ies) accounted for — 65 run, 3 NOT-MEASURED`.\n- Ablations, each reverted (`git status` clean after):\n  - name refusal off: `typing a package rule's name … is refused` went red (`1 failed | 12 passed`);\n  - the pillar routing panel edits to the object buffer instead of the extension: both write cases went red (`2 failed | 20 passed`).\n\n</details>\n\n## Acceptance notes\n\n- The card's third acceptance line (\"survives reinstalling the package\") is pinned at the runtime layer: the base's manifest is registered again, and a restart re-reads the stored row. The pair is a separate package, so a base reinstall never touches it.\n- Measured, not changed: at the HTTP door, a pair extension rule that bears a package rule's name replaces that rule (merge by name, ADR-0029 D9.2a), and `active: false` turns it off. Only this UI refuses the name. A platform-side refusal would be a new gate, and none is proposed.\n- The field inspector's picklist notice is held by another card and is not touched here.\n\n## Verification\n\nTwo minutes: `OS_PORT=3000 pnpm dev:crm`, open Studio → an installed object → Validations. Expected: the package's rules show \"From the package\" and are greyed out. **New validation rule** → \"Value must not be negative\" (on an object with a number field) → Save. The rule appears as the customer's, and a record save with a negative value is refused with its message.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibvqcHrQpENbRP7eLfU\n"
+}

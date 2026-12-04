@@ -1,0 +1,31 @@
+{
+  "number": 39709,
+  "kind": "issue",
+  "title": "Approvals: an approver who may read the record only through the pending approval still sees an empty request page and an empty record page (follow-up of #39406)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:ui",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-04T14:04:20Z",
+  "updated_at": "2026-12-04T14:14:47Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39709",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## Context\n\nRe-verification of the closed walkthrough cards on `main` at `f7c60e5b86` (console rebuilt with `pnpm console:build`), zh-CN, showcase app plus a Studio-built repair app (设备报修). The approver 张经理 holds a permission set that grants no read on the repair-order object (`shebei_bao_xiu_bao_xiu_dan`). He is the pending approver of three requests on that object.\n\n#39406 was closed by #39479 (ruling option E: draw the snapshot as served when the definition is withheld; show a notice only when no field was served). #39485 since then lets a pending approver read the record on the server.\n\n## What happens\n\n1. **The approval request page is empty.** 张经理 opens 审批中心 → 待我审批 → the 审批事项 cell of 「传送带跑偏」 (`/apps/<app>/sys_approval_request/record/areq_…`). The header (流程, 状态, 提交人) and the right-hand 审批进度 / 审批动态 cards render. The left pane, where the submitted record belongs, is blank: no fields and no notice.\n2. **The record page is empty too.** Clicking the record cell of the same row opens `/apps/<app>/shebei_bao_xiu_bao_xiu_dan/record/<id>`. The title reads 「报修单 FyNoRooU」 (object label plus id, not the record name), and the details pane shows only a collapsed 系统信息 section.\n3. **The server does serve the data.** For the same session:\n   - `GET /api/v1/approvals/requests/<id>` returns `payload` with every field (`name`, `shebei_xinghao`, `guzhang_miaoshu`, `jinji_chengdu`, `yu_gu_feiyong`, …), `payload_labels` in Chinese, and `viewer.can_act: true`.\n   - `GET /api/v1/data/shebei_bao_xiu_bao_xiu_dan/<id>` returns the full row (the #39485 read through the pending approval).\n   - `GET /api/v1/meta/object/shebei_bao_xiu_bao_xiu_dan` returns the definition with its 17 fields.\n   - `GET /api/v1/auth/me/permissions` gives him no `allowRead` on the object.\n\nSo he still approves 2600 元 of repair cost without seeing what he approves, which is the situation #39406 set out to end.\n\n## Cause (read from source)\n\n`ui/packages/app-shell/src/views/approval-decision/SubmittedRecord.tsx` around lines 335–352:\n\n- Option E's served-snapshot branch runs only when `objectDef === null`, that is, when the definition is withheld.\n- Here the definition is served, so the declared branch runs. `withoutDeniedFields(payload, perms, target)` then drops every key, because the client permission set says no read on the object.\n- `noFieldAccess` is computed from the payload, which has keys, so it is `false`. The section plan is empty and the card returns `null` (line ~573): no fields, no notice.\n\nThe record page has the same shape. The record loads, but the client-side permission gate hides every field.\n\n## A related wording mismatch\n\nThe access explanation behind the sharing rule's 共享明细 (#39419) gives 张经理 an `object_crud` verdict of \"grants\" on the two records he is pending approver for, which comes from the approval read filter. The detail text of the same verdict says no permission set grants read. The verdict is right, but the sentence explaining it is not. It should name the approval read path, for example \"may read: pending approver on request …\".\n\n## Expected\n\n- The approval request page shows the submitted fields to a pending approver whose read comes from the approval. That means the payload the server already redacted per reader, under the labels the server sent. It should not filter the payload again by the client's object-read flag.\n- If a field set really is empty for the reader, the notice from #39479 appears instead of a blank pane.\n- Decide whether the record page should honour the same approval read (the server already returns the row), or say why it shows nothing.\n- The explain text names the approval read path when that is what grants read.\n\n## Repro\n\n1. Showcase on `main`. Create an object and an approval flow whose approver is the submitter's manager (上级). Give the manager a permission set without read on the object.\n2. Submit a record as an engineer. Sign in as the manager and open the request from 审批中心.\n\nRelated: #39406, #39479, #39485."
+}

@@ -2,8 +2,8 @@
   "number": 33648,
   "kind": "issue",
   "title": "GET /api/v1/me/apps still lists a disabled package's app (HotCRM crm_o2c) while /meta/app/<name> answers 404 and the console launcher drops it",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:package",
     "domain:server",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -22,9 +21,13 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-15T04:17:50Z",
-  "updated_at": "2026-12-04T08:03:51Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T08:29:46Z",
+  "closed_at": "2026-12-04T08:28:54Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
   "comments": 3,
   "locked": false,

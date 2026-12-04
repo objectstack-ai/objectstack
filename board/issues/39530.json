@@ -13,18 +13,18 @@
   "labels": [
     "area:data",
     "bug",
-    "pm:blocked",
+    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-04T07:00:22Z",
-  "updated_at": "2026-12-04T08:12:58Z",
+  "updated_at": "2026-12-04T12:20:48Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39530",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibyEVm1pP14AUiEfsW1\n\nFiling gate ① (user-visible experience defect) · Source: fleet · carries item 5 of #39413; #39413 keeps items 2 and 3 (in flight on claim 7404042431). Split on the seat's routing.\nRequest: triage · first-touch audit\n\n## What happens\nFrom #39413 (new-company walkthrough, zh-CN). After the first save, the report lives at `/apps/<app>/report/<name>`, but the app's navigation still lists only the object (报修单). Nothing offers \"add to the app menu\", so a business user cannot find the report. Not verified on main by the zone (no app-nav code located yet).\n\n## Expected\nA prompt after the first save, or a default 报表 entry. Which one is a product choice; the claiming zone brings options if it is not obvious.\n\n## Business reason\nWho: business users of an app whose admin built a report. Without it the report exists but nobody outside Studio reaches it.\nReader: the zone that claims it next under seat `repo:objectstack@os-tesla` (area:data).\nDedupe: `repo:objectstack-ai/objectstack is:issue report \"app menu\" in:title`: 1 hit, #39426 (open: a menu item that already opens a report shows the machine name). Different defect, same surface family.\nGrade: area:data · Bug · p2 (inherits #39413's triage) · business users of a new report · read (new-company walkthrough)."

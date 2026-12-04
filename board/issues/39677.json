@@ -1,0 +1,34 @@
+{
+  "number": 39677,
+  "kind": "issue",
+  "title": "pm tooling: live L1 verdict comments don't carry the canonical verdict line, so H48 misses them",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "bug",
+    "domain:skills",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-mickey"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-04T12:59:58Z",
+  "updated_at": "2026-12-04T14:19:40Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39677",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxjHbaJSwcu6suJxbB\n\n## Business rationale\n\nH48 is the patrol check that catches a reviewed PR left unlanded, and since #39628 it also stands down when a newer REWORK withdraws an ACCEPT. It finds verdicts only through `ACCEPT_VERDICT_MARKER` and `REWORK_VERDICT_MARKER`. Live L1 verdict comments are written in other spellings, for example `L1-a verdict: **REWORK** at head`, `**Verdict: REWORK.**`, `## 席位核对 — L1 REWORK @`, and the ACCEPT in 7408593345 on PR #39606. As a result H48 misses most real verdicts: accepted PRs go unflagged and stall, and withdrawn ones are not stood down. Customer fixes then wait longer than they need to.\n\nSource: os-dev report 7412161937 on #39627, out-of-scope finding (b). The spellings were measured on PRs 39509, 39525, 37837, 39624, 38179, 38370 and 39662. This predates #39628. Filing gate ③ (fleet tooling defect).\n\n## Expected\n\nThe repair is on the write side, as the marker's header says. The L1 and seat verdict templates (the skill's review records, plus any helper that writes them) emit the one canonical bold verdict line for ACCEPT, REWORK and REJECT. A self-test pins that every template's output matches the marker. Reading old free-form spellings is out of scope. Whether H48 should also treat REJECT as withdrawing is a question for the claim to settle.\n\nRequest: triage (first-touch audit; `domain:skills`)."
+}

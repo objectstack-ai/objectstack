@@ -1,0 +1,32 @@
+{
+  "number": 39653,
+  "kind": "issue",
+  "title": "ADR-0030: amend topics to the registration model (sending features register their own)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "documentation",
+    "domain:docs",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-04T11:18:10Z",
+  "updated_at": "2026-12-04T11:39:09Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39653",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxjHbaJSwcu6suJxbB\n\n## Business rationale\n\nADR-0030 still describes topics as a held list. The ruling below makes each sending feature register its own topics, so the ADR must say so, or the next author builds against the old model.\n\nRuling-ref: 7409753977 on #39412 (items 3+4, question (1) = **D**, Tesla tapped 2026-12-04 「发通知的功能自己登记」), analysis 7408971705 \"Post-ruling execution · If D\". Term ④.\n\n## What to write\n\n- ADR-0030: amend the status line and `:125-126` to the registration model, as a draft for the maintainer (governed `docs/adr/**`, Tier H, lands by the maintainer's hand).\n\nRequest: triage (first-touch audit)."
+}

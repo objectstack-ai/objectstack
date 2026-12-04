@@ -2,8 +2,8 @@
   "number": 39516,
   "kind": "issue",
   "title": "pm tooling: H48 and `--handoff --dry-run` re-add `pm:awaiting-merge` to a PR the seat sent back for rework",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,19 +13,24 @@
   "labels": [
     "area:fleet",
     "domain:skills",
-    "pm:queue",
     "priority:p2",
     "tooling"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-04T06:32:16Z",
-  "updated_at": "2026-12-04T07:17:07Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T10:44:18Z",
+  "closed_at": "2026-12-04T10:42:03Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39516",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CaQsbKBMQtm6Tpsamd\n\nPart of #39512 · found by contract review 7403521157 (S1) on PR #39513, routed here by that review.\nFiling gate: ① a defect the work surfaced. Grading: area:fleet · domain:skills · tooling · Bug · p2.\n\n## What happens\n\nThe maintainer's rule (2026-12-04 06:11Z, #39512): a PR sent back for rework loses `pm:awaiting-merge` and gets it back only after its re-review passes. PR #39513 writes that rule into `landing-operations.md:39` («其间不补四件»). Two readers it leaves unchanged still prescribe the opposite on a bounced PR whose head has not moved and whose ACCEPT and same-head PASS are still on the thread:\n\n- H48 in `scripts/pm/check-half-states.mjs` (`h48GovernedVerdictWithoutBrief`) reads an ACCEPT without the label as a finding whose remedy is to add `pm:awaiting-merge`.\n- `label-write.mjs --handoff --dry-run` answers exit 7 (a piece is missing), which `execution-duties.md:14-15` tells the seat to fill in the same round.\n\nSo the next patrol puts the label back on a PR the maintainer cannot merge yet.\n\n## What is owed\n\nH48 and `--handoff --dry-run` treat a PR as bounced, with no finding and no re-add, from any of these until a newer re-review PASS on the current head:\n- a red merge-queue removal on the same head;\n- a FAIL, or an open must-fix or should-fix, in the newest review record;\n- a CHANGES_REQUESTED review.\n\nPin each trigger, and pin the exit from it.\n\nResponsibility: PM tooling in this repo; no reader covers it today; every seat that patrols governed PRs reaches it.\n\nRe-check: `grep -n \"h48GovernedVerdictWithoutBrief\" scripts/pm/check-half-states.mjs`"

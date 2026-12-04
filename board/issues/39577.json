@@ -1,0 +1,30 @@
+{
+  "number": 39577,
+  "kind": "issue",
+  "title": "Approval delegation: members read, create and edit their own sys_approval_delegation rows (grant + own-row rule)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "priority:p2",
+    "security"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T08:40:19Z",
+  "updated_at": "2026-12-04T08:40:19Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39577",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxjHbaJSwcu6suJxbB\n\n## Business rationale\n\nAn approver going on leave cannot set their own out-of-office delegation: a stock member gets 403, so approvals stall or an administrator has to do it. Card 1 of 2 under the ruling below; #39417 (the personal-area entry) is card 2 and waits on this one.\n\nRuling-ref: 7406107455 (#39417 = **A**, Tesla tapped 2026-12-04T08:33:19Z 「开放本人自助」), 5173240116 (#4839, no administrator declares for another person), 6973785798. Analysis 7404195991 (Served-tier: CONTRACT_REVIEW_TIER), \"Post-ruling execution · If A\".\nClause-②: yes · Metadata-protocol: none · reviewed at the contract-review tier.\n\n## What to build\n\n1. Red test first, on a real boot: a stock member's create of their own delegation answers 403 on main. Green ⇒ report a fork, build nothing.\n2. The member baseline line for `sys_approval_delegation` (`packages/plugins/plugin-security/src/objects/default-permission-sets.ts`, member_default ~:656): read, create, edit; **no delete** (ending early is an edit).\n3. An own-row rule in the `sys_notification_preference_self` shape keyed on the delegator, with a write check; an organization owner/admin widener in the `sys_notification_preference_org_admin` shape.\n4. No change to the write guard (`packages/plugins/plugin-approvals/src/lifecycle-hooks.ts` ~:1510). The backup does not read the rule. Administrators unchanged.\n5. HTTP-level pins as listed in the analysis. No fallback to option B if a pin cannot be met: fork.\n\nRequest: triage (first-touch audit; `domain:server` per the ruling)."
+}

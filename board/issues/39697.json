@@ -1,0 +1,32 @@
+{
+  "number": 39697,
+  "kind": "pull_request",
+  "title": "docs(agents): PD12 names the load posture for bodies already published or stored",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xs",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-mickey"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T13:42:54Z",
+  "updated_at": "2026-12-04T14:14:56Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39697",
+  "body": "Fixes #39307\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:这是写给开发智能体的内部规则,只改总规则文件里\"契约优先\"一条,补一句\"已发布内容在加载时怎么处理\"。\n- 为什么做:落实你在 HotCRM 预发环境应用消失事件上的裁决(收紧的流程规则对已发布内容只警告不拒绝),否则智能体照旧规则读会把这条裁决改回去。\n- 出错会怎样:只是规则文字,不改任何运行行为;不对可以直接撤回这一句。\n- 要你做什么:无;你已同意把规则文件的字节上限按实测抬高 338 字节,本单同步改了上限。\n\n## What changes\n\nPrime Directive 12 gains one sentence, inserted before its closing \"Strengthens #5.\"; every existing word of PD12, the refuse-at-authoring/publish clause included, is unchanged:\n\n> A load of a body already published or stored goes through `parseAtRest`: only the rules of `AT_REST_TOLERATED_RULES` (joined by ruling alone) pass, each with a finding; every other error refuses, structural ones included, as every save, publish and `os validate` does (ruling record 7372216489; ADR-0087's 2026-07-31 addendum).\n\n- Writes (save, publish, `os validate`) refuse: the strict posture, which every parse outside `parseAtRest` already is.\n- Reads of a body already published or stored pass only the rules of the named set, each with a finding, and still refuse structural errors.\n- The sentence points at the set by its exported name instead of restating its members. On `origin/main` 5e900d3b it lives in `packages/spec/src/automation/at-rest-tolerance.ts` (`AT_REST_TOLERATED_RULES`, exported from `@objectstack/spec/automation`, holding the sequential and the concurrent durable-pause rule ids). The module header says \"nothing joins without a ruling\", which the parenthetical carries.\n- Mechanism names confirmed on main: `parseAtRest` and `parseWithPosture` (same module); the required `{ posture }` argument on `resolveArtifactPackageEntries` / `resolveArtifactPackageOrder` (`packages/core/src/artifact-packages.ts`); `canonicalizeFlow(name, body, { posture: 'at-rest' })` at the engine's arming and resume (`packages/services/service-automation`).\n- The sentence is scoped to the doors that read through `parseAtRest`, so it does not contradict ADR-0087's 2026-07-31 addendum, whose generic stored-row read registers a row that still fails the schema under `[metadata_spec_invalid]` (\"Writes stay gated; reads diagnose, never drop\"). PD12 cites that addendum and does not restate it.\n\nThe ruling, verbatim (comment 7372216489 on the HotCRM staging-outage card, posted by the maintainer's account):\n\n> **Maintainer decision (Jack, 2026-12-03 08:23Z, project thread on the HotCRM staging outage):** do it. Rules that tighten flow/metadata shape (#38970, #38871 and their kind) **warn, not refuse**, when reading an already-published package body on load, so a host pin move never drops an installed app. New saves/publishes keep refusing. This also has to cover tenant-authored metadata stored in the database (AI-authored drafts and published items), not just marketplace packages.\n\nAGENTS.md's own header bars a ruling date or quotation inside a rule, so the rule text cites the ruling record id and the quotation lives here.\n\n## Byte ceiling: raised by ruling record 7413403390\n\n`check:pm-skill-ratchet` held AGENTS.md at 78712 bytes; `origin/main` is 78710, unchanged at 1802815490. This PR makes it 79050 bytes, measured with `wc -c`: +340 against main and **+338 B over the old ceiling**. The maintainer chose route A, recorded as **ruling record 7413403390** (「A: raise limit +338 (Rec.)」). The `AGENTS.md` row of `CEILINGS` in `scripts/pm/check-skill-line-ratchet.mjs` moves **78712 → 79050 (+338 B)** in this PR, by exactly that delta. Its row comment cites the ruling id and the delta. No other row moved.\n\n## Tests\n\nNo code changes. Local gates for the diff, derived by `node scripts/pm/dispatch-gates.mjs --commands` at 4d5fa8dd4a (37 families; the ratchet script's edit adds 21 to the 16 the AGENTS.md diff derives), each exit code captured before any pipe:\n\n<details><summary>Local gate readings at 4d5fa8dd4a</summary>\n\n- All 37 exit 0, including `pnpm check:pm-skill-ratchet` (`✓ check-skill-line-ratchet: AGENTS.md is 79050 bytes (ceiling 79050; headroom 0).`, plus the script's own `--self-test`), `check:pm-dispatch-gates`, `check:ratchet-remedy-authority`, `check:scripts-symbol-anchors`, `check:pm-governed-prose` and `check:pm-skill-id-lint`.\n- `dispatch-gates --ran`: 37 derived, 37 run, 0 NOT-MEASURED, 0 UNRUN (a derived zero, every row carrying an exit code).\n- At e691e641, outside the derivation: `pnpm check:doc-authoring` exit 0, `pnpm check:corpus-claim-drift` exit 0.\n\n</details>\n\n## Acceptance notes\n\n- The `decision-analysis.md` row of the same `CEILINGS` map belongs to another in-flight card and is untouched here.\n\n## Verification\n\nFiles to read first: `AGENTS.md` PD12 (the inserted sentence, last four lines of item 12); `scripts/pm/check-skill-line-ratchet.mjs`, the `AGENTS.md` row of `CEILINGS` (78712 → 79050, the row comment citing ruling record 7413403390); `packages/spec/src/automation/at-rest-tolerance.ts` (the set and its \"joins only by ruling\" header).\n\nTwo-minute check: `pnpm check:pm-skill-ratchet` on this head. Expected: green, with `AGENTS.md is 79050 bytes (ceiling 79050; headroom 0)`.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ASNY8VYEJsv7qCYaPgM6nB)_\n\n<!-- signed: repo:objectstack@os-mickey · os-mickey · session_01ASNY8VYEJsv7qCYaPgM6nB -->\n"
+}

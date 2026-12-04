@@ -2,9 +2,9 @@
   "number": 39554,
   "kind": "pull_request",
   "title": "fix(identity): revoke session and API key reachable from the record; one zh-CN wording for shared session settings",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-04T07:55:01Z",
-  "updated_at": "2026-12-04T07:56:46Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 1,
+  "updated_at": "2026-12-04T08:59:01Z",
+  "closed_at": "2026-12-04T08:58:59Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T08:58:59Z",
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/39554",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoQrY2zfNaJnUJ81RXS1KEXr)_\n\nRefs #39428 (items 1, 5)\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员在设置的「在线会话」和「API 密钥」里，现在能在侧边面板和记录页直接看到撤销会话、撤销或恢复 API 密钥，以前只能在行上右键才找得到；简体中文的「访问策略」页对三项会话设置和允许的 IP 范围的叫法，也改得和「登录方式」页一样。\n- 属于登录与安全管理的易用性问题：安全管理员要紧急让某台设备下线时，得先找得到撤销按钮。\n- 出错的话，按钮会多出现在记录页上，或者中文标签显示不对；只改了元数据和翻译文字，直接撤回这个改动就能恢复原样。\n- 无\n\n## What changes\n\n- **Item 1.** `revoke_session` (`sys_session`), `revoke_api_key` and `restore_api_key` (`sys_api_key`) move from `locations: ['record_row']` to `['record']`. `record` covers the record page (header, side preview, phone bar) and each list row (`actionRendersAt`, `placedHeaderActions` in `@object-ui/types`).\n  - Why the row showed no visible ⋮: a list-page grid sets `drawRowControls: false` (`ui/packages/plugin-grid/src/ObjectGrid.tsx:2520`, `objectGridActionsColumn.tsx:156`). On a list page, a `record_row` action is reached only by right-click or by ticking exactly that one row (the selection bar's `singleRowMenu`). The grid-wide default is **unchanged**.\n  - `restore_api_key` moves with its pair, so a revoked key's record page offers Restore, as `sys_oauth_application`'s Disable / Enable do.\n- **Item 5.** zh-CN `access_policy` labels for the settings it shares with `auth` now match the `auth` page: 空闲超时（分钟）, 会话绝对有效期（小时）, 每用户最大并发会话数, with full-width parentheses. The org help prose follows. The new parity sweep also caught `allowed_ip_ranges` (允许的 IP 段 vs 允许的 IP 范围). Both pages now read 允许的 IP 范围, which zh-CN uses twice against once and which matches en \"ranges\".\n\n## Tests\n\n- New `packages/platform-objects/src/identity/revoke-actions-record-reach.test.ts`: each of the three actions renders at `record_page` and `record_row`, and parses as a spec action.\n- New `packages/services/service-settings/src/translations/access-policy-label-parity.test.ts`: every key shared by the two manifests has one label on both pages. English is read from the manifests and zh-CN from the bundle.\n- The existing pin `platform-objects.test.ts` (`revoke_session` locations) now reads `['record']`, because that is the behaviour changed.\n\n<details><summary>Readings (head 5d95e63b)</summary>\n\n- `@objectstack/platform-objects` test: 136 files, 2420 tests passed. `@objectstack/service-settings` test: 80 files, 1559 tests passed. Both packages' `typecheck`: exit 0.\n- Ablation (`scripts/ablation-replace.mjs`, restored blob == HEAD each leg):\n  - `revoke_session` back to `record_row` turns \"is drawn on the record page and the side preview\" red.\n  - `revoke_api_key` back to `record_row` turns the same test red.\n  - The zh-CN org max-concurrent label put back turns `zh-CN: max_concurrent_sessions_per_user has one label on both pages` red.\n- dispatch-gates: 69 derived, 64 ran with exit 0. 5 were NOT MEASURED and left to CI: `check:query-options-erasure` and `check:type-check-debt` hit timeouts; `check:i18n` and `check:dual-build-cjs-loads` lacked a full build (prerequisite); the `plugin-teardown-shape --self-test` needs history a shallow clone lacks.\n\n</details>\n\n## Acceptance notes\n\n- Not filed, carrier #39428:\n  - zh-Hant and ja-JP still label the shared session keys differently on the two pages. The parity test pins en and zh-CN only.\n  - `revoke_session` has no `visible` predicate, so it is offered on a revoked tombstone. That happens on the Revoked view's rows (as before) and now also on that tombstone's record page.\n- Out of scope, left on the card: items 2, 3a (already fixed on main), 3b, 4 and 6.\n\n## Verification\n\n- Read first, by risk:\n  1. `sys-session.object.ts` `revoke_session` locations.\n  2. `sys-api-key.object.ts` revoke / restore locations.\n  3. `zh-CN.ts` `access_policy.keys`.\n- Two-minute check: `pnpm --filter @objectstack/platform-objects exec vitest run src/identity/revoke-actions-record-reach.test.ts` → 9 passed. In the console, Setup → 在线会话 → open a session in the side panel → 撤销会话 is in its actions.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01L9qibyEVm1pP14AUiEfsW1)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibyEVm1pP14AUiEfsW1\n"

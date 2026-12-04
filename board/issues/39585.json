@@ -1,0 +1,39 @@
+{
+  "number": 39585,
+  "kind": "pull_request",
+  "title": "fix(formula)!: a flow condition that orders a date against a number is refused, in every spelling",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T08:56:30Z",
+  "updated_at": "2026-12-04T10:09:22Z",
+  "closed_at": "2026-12-04T10:09:20Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-04T10:09:20Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39585",
+  "body": "Fixes #39099\n\nClause-②: no (narrowing)\nMetadata-protocol: narrowed\nSkills-docs: none — `skills/objectstack-formula/SKILL.md` already teaches a date field as its ISO text and prescribes `daysBetween(today(), record.due)` for days remaining and `daysFromNow(n)` for a date ahead; no skill teaches ordering a date against a number\n\n## 维护者速读\n\n- 用户能看到什么变化：流程作者在流程条件里拿日期字段和数字比大小时，校验和发布会直接报错并给出正确写法；以前发布成功，运行到这一步才失败。\n- 为什么做：流程条件日期写法校验这一组修复的一张，替写流程的作者解决“条件每次运行都失败”的问题。\n- 出错会怎样：若判错，作者会被拦下一个本可运行的条件；已保存的流程照常加载、只记日志，回退本改动即可撤回。\n- 要你做什么：无\n\n## What changes\n\nA flow condition that orders a `date` or `datetime` field against a number (`due_date > 5`) faults on every run: the run holds the field as its text and no overload orders that text against a number. The type check matched the fault and dropped it, so the condition passed `os validate` and the publish door in all four spellings.\n\n- **Engine** (`cel-engine.ts`): `firstTypeMismatch` answers `category: 'date-ordering'` behind `options.dateOrdering` (default off), for the bare name, `record.FIELD` / `previous.FIELD`, the index read and a macro variable over the field.\n- **Vocabulary** (`expression-refusal.ts`): two new codes, `date-number-ordering-run-fails` and `date-number-ordering-run-may-fail` (params `operands`, `operator`, `reference?`), one sentence that says what the run does and prescribes `daysBetween(a, b)` or a date-to-date comparison with `daysFromNow(n)` / `addDays(d, n)`.\n- **Serving** (`validate.ts`): the flow-condition pass asks for the category and grades it as date arithmetic is, an error at every flow condition, under the arm `dateArm` gives (a record read keeps the row's arm where bare names are unproven; a bare name a flow variable holds is not judged). A text mismatch graded a warning no longer masks it; a date-text verdict in the same source answers first (`due_date - borrow_date GT 3` keeps `date-text-arithmetic`). Record-scoped sites are unchanged.\n- **Where it bites**: `os validate` / `os build` report an error and the publish door refuses with `INVALID_METADATA` (422); `registerFlow` logs it in its advisory pass and still registers the flow (the option-B shape ruled on #39107).\n- **ADR-0087**: semantic entry `flow-condition-date-number-ordering-refused` (`packages/spec/src/migrations/entries/semantic/19.flow-condition-date-number-ordering-refused.ts`), with its rows in `semantic-relevance.test.ts` and the `flows[]` site of `semantic-relevance-coverage-38929.test.ts` (`STAYS_LISTED` untouched). Changeset: `@objectstack/formula` and `@objectstack/spec` minor, with a FROM → TO table.\n\nRead first, by risk:\n1. `packages/formula/src/validate.ts`, the `date-ordering` branch of `typeSoundnessIssue` and the masking pass above it: the grade and arm choice, and the date-text precedence.\n2. `packages/formula/src/cel-engine.ts`, `isDateNumberOrdering` and the record-root index arm: what the category matches.\n3. `packages/spec/src/migrations/entries/semantic/19.flow-condition-date-number-ordering-refused.ts`: the upgrade-guide text an upgrading author reads.\n\n## Tests\n\n<details><summary>Suites and typecheck at 14699e6c</summary>\n\n- `pnpm --filter @objectstack/formula test`: Test Files 74 passed (74), Tests 2327 passed (2327).\n- `pnpm --filter @objectstack/spec test`: Test Files 933 passed (933), Tests 29359 passed, 4 todo.\n- `pnpm --filter @objectstack/formula typecheck` and `pnpm --filter @objectstack/spec typecheck`: exit 0 (check:test-typecheck OK for both).\n- `pnpm --filter @objectstack/cli exec vitest run test/migrate-meta-engine-guidance.test.ts`: 3 passed (after building the cli closure).\n\n</details>\n\n<details><summary>Per-spelling pins and reverse verification</summary>\n\n- `cel-date-number-ordering.test.ts`: engine pins per spelling, then a `validateExpression` describe: the four spellings under both arms (code, params, first sentence), a datetime, a number on the left, a double, the unproven-bare-names arm, flow-variable shadowing, masking, the date-text precedence, seven comparisons the evaluator answers that stay clean (the changeset's TO rows included), and a record-scoped site that keeps its answer.\n- `expression-refusal-codes.test.ts`: one pin per new code (exact message) and the sweep's reach.\n- Ablation at c63cea95: `dateOrdering` forced false in `validate.ts` (anchor 1 to 0, blob 6472c72f to 407fa12c) gave Tests 11 failed, 77 passed (88): the four spellings, both code pins and the sweep reach. Restored blob equals HEAD, `git diff HEAD` empty. The engine pins were ablated the same way at c2a1fc48 (8 failed).\n\n</details>\n\n## Acceptance notes\n\n- Record-scoped sites (formula fields, validation rules, `visibleWhen` / `requiredWhen`) fault on `record.due_date GT 5` too and are not judged here; the claim keeps them out, and the seat files that card after a public-door measurement.\n- A Duration ordered against a number is answered by the existing verdicts: computed from the field's text it is `date-text-arithmetic`, computed from parsed dates it does not compile (`invalid-cel`).\n- `check-adr-0087-registration --base origin/main`: green, `registered flow-condition-date-number-ordering-refused (new here)`.\n\n## Verification\n\n<details><summary>Derived gates at 14699e6c</summary>\n\n`dispatch-gates --ran`: 95 derived, 91 run, 4 NOT-MEASURED, 0 UNRUN; every run family exit 0. NOT MEASURED: `check:query-options-erasure`, `check:slot-lookup`, `check:type-check-debt` (120s cap on a shared box, no verdict printed); `check:dual-build-cjs-loads` (exit 3, built dist absent). CI runs them on this PR. `check:generated` for `@objectstack/spec`: all 14 generated artifacts up to date.\n\n</details>\n\nTwo-minute check: `pnpm --filter @objectstack/formula exec vitest run --maxWorkers=2 src/cel-date-number-ordering.test.ts` — expect 36 passed, including four `is refused wherever the flow binds the field` rows.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4cwiNRyb9B38wT2fjYj)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cwiNRyb9B38wT2fjYj\n"
+}

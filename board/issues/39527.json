@@ -2,8 +2,8 @@
   "number": 39527,
   "kind": "issue",
   "title": "assignment rules: the user an assignment rule hands a record to gets no notification (item 4 of #39422)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:workflow",
     "enhancement",
-    "needs-user-decision",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-04T06:56:24Z",
-  "updated_at": "2026-12-04T07:10:40Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T14:01:44Z",
+  "closed_at": "2026-12-04T14:01:41Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39527",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibvqcHrQpENbRP7eLfU\n\nFiling gate: ② (a fleet `Feature` whose open point is a product call) · Source: fleet (split from #39422 by the claiming zone `ot-build`, on the seat's routing).\nCarries item 4 of #39422 (its section \"4. The engineer who gets the record is not told\", Expected 5); #39422 keeps items 1–3 (Expected 1–4).\nGrading: area:workflow · Feature · p2 · reach: an assignment rule routes a public-form record to a queue member, who is never told (new-company walkthrough on #39422, zh-CN, origin/main f32b7d6d8f: only approval `sys_notification` rows exist after routing) · evidence: read from #39422, not re-measured here.\nDedupe: `\"assignment rule\" notification` → 30 hits, 0 open cards on this point (only #39422 itself); `assigned notify assignee queue` → 144 hits, none on this point.\n\n## 维护者速读\n\n- 需要您决定：分配规则把记录分给某个人后，要不要通知这个人？如果要，默认打开还是由管理员按规则勾选？\n- 为什么要您定：通知是新能力，开不开、默认开不开是产品取舍，车队不能替您定。\n- 选项：(a) 默认在站内通知；(b) 分配规则上加开关，默认关；(c) 暂不做。\n- 建议：先由分诊和流程区读现有通知通道再给推荐；本卡只登记问题。\n\n## What happens\n\nA public form submission is created ownerless; an authored assignment rule routes it to the 维修组 queue and round-robin hands it to the 服务工程师 holder in one step. The holder receives no notification: after routing, the only `sys_notification` rows are approval ones. Queue routing is not usable if the person never learns a record is theirs.\n\n## Open product point\n\nWhether a \"new record assigned to you\" notice (inbox at least) exists, and whether it is on by default or opt-in per assignment rule. ⛔ Not built before the maintainer answers.\n\n## Business reason\n\nWho benefits: teams that route incoming records (repairs, leads, tickets) through assignment rules and queues. Without it, routed records sit unseen until someone opens the queue.\n\nWho acts: triage routes and grades (`Request: triage` on the triage mailbox); the `area:workflow` lane builds once the product point is answered."

@@ -1,0 +1,30 @@
+{
+  "number": 39701,
+  "kind": "issue",
+  "title": "ADR-0084: item 6 and the dated note catch up with the picklist_extension row",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "documentation",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-04T13:47:13Z",
+  "updated_at": "2026-12-04T14:14:33Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39701",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxjHbaJSwcu6suJxbB\n\n## Business rationale\n\nADR-0084 is the reference for where each metadata type appears in Studio's menu, and the menu-placement code and its tests are checked against it. PR #39668 adds a `picklist_extension` row that points at item 6. Item 6's heading and text still name only `ai_context` and `knowledge_source`, and the 2026-11-27 note still counts 34 rows with 8 under 数据 Data. The next person placing a type reads stale counts and an item that doesn't mention the type it governs. The `knowledge_source` precedent (#37740) caught these notes up on a later card. This is that card for `picklist_extension`.\n\nSource: L2 contract review 7413270616 (nit) and L1-a REWORK 7413307790 on PR #39668. Filing gate ③.\n\n## Expected\n\nADR-0084 item 6's heading and text cover every type it now places, including `picklist_extension`. The dated note's row and group counts match the table on main after #39668, as a dated amendment line with no rule change.\n\nBlocked-by: #39668 (PR)\n\nRequest: triage (first-touch audit)."
+}

@@ -1,0 +1,32 @@
+{
+  "number": 39693,
+  "kind": "issue",
+  "title": "skills: teach the picklist_extension pair item and the PATCH /packages/:id unread-key refusal",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "documentation",
+    "domain:skills",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-04T13:33:54Z",
+  "updated_at": "2026-12-04T14:18:02Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39693",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxjHbaJSwcu6suJxbB\n\n## Business rationale\n\nPR #39668 (#39536 step 2, ruling 7406020670) adds a stored `picklist_extension` customization-pair item. A customer extends an installed package's shared option list with their own values, and each customer value must end in the dedicated suffix `__c`. The same PR (folding #39576) makes `PATCH /packages/:id` refuse a body key it does not read. The skills that AI builders and app authors read teach neither. An AI asked to \"add a value to the vendor's status list\" will try to edit the package's list in place, or write an unsuffixed value. Either gets refused at save, and the AI keeps retrying until it gives up.\n\nSource: `Skills-docs: follow-up owed` on PR #39668. Filing gate ③ (skills text).\n\n## What to write\n\n- `skills/objectstack-data/references/examples-objects.md`: one example of a `picklist_extension` pair item extending an installed package's shared option list, with values ending in `__c`, and the refusal for a value that lacks it.\n- `skills/objectstack-platform/SKILL.md` and `skills/objectstack-platform/references/bootstrap.md`: `PATCH /packages/:id` refuses a body key it does not read (#39576), so write only the keys the door reads.\n\nMatch the spellings PR #39668 lands with: the item type, the suffix constant and the refusal codes.\n\nBlocked-by: #39668 (PR)\n\nRequest: triage (first-touch audit; `domain:skills`, governed `skills/**`)."
+}

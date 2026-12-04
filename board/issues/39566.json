@@ -1,0 +1,36 @@
+{
+  "number": 39566,
+  "kind": "issue",
+  "title": "Email templates: a render-only door that previews the pending draft when one exists, otherwise the published template, against sample values",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-04T08:27:04Z",
+  "updated_at": "2026-12-04T14:11:10Z",
+  "closed_at": "2026-12-04T14:11:10Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 13,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39566",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxjHbaJSwcu6suJxbB\n\n## Business rationale\n\nStudio's email-template preview is computed on the page and disagrees with the real mail (formatter holes left raw, triple-brace links broken, values not escaped, From/To always a dash; analysis premise 2). Card 3 of 4 from the ruling below: the server door Studio's pane (card 4) will call instead.\n\nRuling: #39412 item 2 = **B** (record 7405856818; Tesla tapped 2026-12-04T08:21:28Z 「真实渲染加示例值预览」), analysis 7404430158 (Served-tier: CONTRACT_REVIEW_TIER), section \"Post-ruling execution · If B\". No fallback to option A if a pin cannot be met: report a fork.\nRequest: triage (first-touch audit and `domain:*`; filed by the lane seat as one of four execution cards of that ruling).\n\n## Read rule (amended by ruling 7407899642)\n\nThe door renders **the pending draft when one exists, otherwise the published template**, and the answer names which version it rendered. Step 0 (os-dev report 7407564084) measured that the render path reads no draft today; ruling 7407899642 (2026-12-04T09:50Z, option A) adds an optional, gated draft-read member to the render input only. A send never reads a draft. Build on `renderTemplate` (contract `packages/spec/src/contracts/email-service.ts`, 「Strictly render-only: no delivery, no queueing, no `sys_email` row」; implementation `packages/plugins/plugin-email/src/email-service.ts`, sharing `resolveAndRenderTemplate` with `sendTemplate`). Red first on a real boot: published + pending draft renders the draft; draft-only renders; a draft of one language member renders with its publish verdict. No inline-body door (ruling 6335348115 on #25082).\n\n## Pins\n\n- Riders (7407899642): send never reads a draft (shared resolver input); gate = mail capability plus existing draft admission; the answer names the rendered version.\n- Renders exactly what `sendTemplate` would, including the `MISSING_VARIABLES` refusal (`template-engine.ts:226-233`) and HTML escaping (`:216`).\n- No delivery, no `sys_email` row; gated by the mail surface's existing capability (`EMAIL_SEND_CAPABILITY`, `packages/rest/src/email-routes.ts:112`) unless the claim argues otherwise.\n- A ledger row for the new route and its conformance test.\n\nNearest precedent: PR #9248.\n"
+}

@@ -2,8 +2,8 @@
   "number": 39473,
   "kind": "issue",
   "title": "Admin-facing lint warnings use labels instead of API names (all ten catalogues)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,24 @@
     "area:ux",
     "domain:ui",
     "enhancement",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": null,
   "created_at": "2026-12-04T01:31:44Z",
-  "updated_at": "2026-12-04T06:31:56Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T12:04:25Z",
+  "closed_at": "2026-12-04T12:04:25Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 5,
+  "comments": 10,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39473",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxiJF5PkqquFk98Bh7\n\n## Problem\nRuled on #39407 item 1 (maintainer, 2026-12-04T01:30Z, option B of the analysis in https://github.com/objectstack-ai/objectstack/issues/39407#issuecomment-7397883558): admin-facing save warnings show API names.\n\n## Ask\nOne family change: admin-facing lint sentences use the stored label, falling back to the API name, across all ten lint user-text catalogues. Do the security-posture catalogue first, then the other nine.\n\nParent: #39407"

@@ -1,0 +1,35 @@
+{
+  "number": 39573,
+  "kind": "issue",
+  "title": "Design mode: a report opened from a Studio list opens in its app's design mode, selected",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T08:34:03Z",
+  "updated_at": "2026-12-04T10:05:42Z",
+  "closed_at": "2026-12-04T10:04:20Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39573",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cypQd6ZDPDmXL5MaWR\n\nPart of epic #39368. Follow-up of #39374 (PR #39535, merged as `6aa7b9fe84`).\n\n## Today (main `6aa7b9fe84`)\n\n- A report page now takes design mode's selection (`views/reportInPageEdit.ts:306`, `useDesignModeSelected('report', …)`), so a report is designed in place inside the mode.\n- A report clicked in a Studio list still opens in its own builder edit state: `STUDIO_DESIGN_MODE_TYPES` lists only `'dashboard'` (`views/studio-design/studioAppEdit.ts:59`). Its doc says a kind joins by being listed once its page takes the selection, which reports now do.\n\n## Change\n\nAdd `'report'` to `STUDIO_DESIGN_MODE_TYPES`, so a Studio click on a report opens its app in design mode with that report selected, as a dashboard does (#39375). Check the Studio arrival path (`StudioAreaAppOpen.tsx`, `designModeSelectArrival`) and the new-report page (`/apps/<app>/reports/new`, decision 13), which is not an existing item and keeps its own route unless the code shows otherwise.\n\n## Acceptance\n\n- `studioAppEdit.test.ts` pins `studioItemOpensInDesignMode('report') === true`.\n- A test drives a Studio report click to the app in design mode with that report selected, and the builder's own edit state is not opened."
+}

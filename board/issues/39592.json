@@ -1,0 +1,32 @@
+{
+  "number": 39592,
+  "kind": "issue",
+  "title": "report chart: plot a second dataset measure on its own value axis (count beside sum)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:ui",
+    "enhancement",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-04T09:13:15Z",
+  "updated_at": "2026-12-04T10:14:22Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39592",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibyEVm1pP14AUiEfsW1\n\nFiling gate ② (fleet `Feature`) · Source: fleet · split from item 2 of #39531 (itself item 6 of #39413), on #39531's own Expected line: \"a second axis is new capability, so the claimant splits it to a Feature card\". #39531 keeps item 1 (clipped tick label, PR #39590).\nRequest: triage · first-touch audit\n\n## 维护者速读\n- 新建公司走查里,一张报表想把「数量」和「金额」画在同一张图上,数量太小看不见。\n- 现在的报表图只能画一个数据集指标,所以这不是修缺陷,而是要新增「第二个指标、右侧坐标轴」的能力。\n- 先要确认走查用的是报表还是仪表盘组件:仪表盘组件可能已经能画双坐标轴。\n- 建议按新功能排 p3,确认画面后再定做不做。\n\n## What was measured\nBy the #39531 dev at `14fada86` (report 7406941727 on #39531):\n- The chart side already draws a second value axis: two `yAxis` entries via `placeYAxes` plus `series[].yAxis: 'right'`; a combo always draws both.\n- A report chart cannot ask for one. `ReportChartSchema` redeclares `yAxis` as ONE dataset measure name, and `DatasetReportChart` queries exactly `[yAxis]` (`seriesBy` splits that measure, `compareTo` adds its earlier window). A count beside a sum cannot reach one report chart through the dataset path.\n\n## Open point (answer before building)\nWhich surface drew the two-measure chart in #39413: report preview, dashboard widget, or other? A dashboard widget may already reach a dual axis through its `chartConfig` `yAxis` entries; if so, this card may close as not needed.\n\n## Shape if built\nA `ReportChartSchema` key for a second dataset measure (contract review, `Metadata-protocol: added`, `Skills-docs:` owed), a second query measure in `DatasetReportChart`, and a second `yAxis` entry plus `series[].yAxis: 'right'` handed to the chart. Spec + plugin-report + docs, about M.\n\n## Four facets (English, brief)\n- Business need: one walkthrough instance (#39413); no second report or customer measured yet.\n- Long-term fit: reuses the chart's existing dual-axis path; adds one authorable key, so it is a protocol addition.\n- AI-error resistance: one declared measure name, validated at publish like `yAxis`; no consumer-side fallback.\n- Startup focus: new capability with one pull; p3 per the fleet-Feature grade rule until the open point is answered.\n\n## Business reason\nWho: anyone reading a report that compares a count with an amount. Without it they need two charts or miss the small series.\nReader: triage, then the zone that claims it under seat `repo:objectstack@os-tesla` (area:data).\nDedupe: `repo:objectstack-ai/objectstack is:issue report chart second measure dual axis`: 61 hits; open only #39531 (the parent); closed #27974 and #28206 split ONE measure by a second dimension, not a second measure.\nGrade: area:data · Feature · p3 (fleet `Feature`) · report readers · read (new-company walkthrough)."
+}

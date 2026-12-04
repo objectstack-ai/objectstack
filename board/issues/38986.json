@@ -15,6 +15,7 @@
     "bug",
     "domain:skills",
     "pm:dispatched",
+    "pm:retriage",
     "priority:p3"
   ],
   "assignees": [
@@ -23,11 +24,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-01T17:01:09Z",
-  "updated_at": "2026-12-03T14:34:58Z",
+  "updated_at": "2026-12-04T14:00:05Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38986",
   "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzeatqKfTRUzTJVa9jQ\n\n## 现象\n\n`skills/objectstack-i18n/SKILL.md` 的翻译键清单里,`flows.{flow}:` 一行只列了 `approvals.{node_id}.label`、`screens.{node_id}.title`、`nodes.{node_id}.label` 和 `records.{node_id}.fields.{field}`。\n\n流程翻译 schema(`packages/spec/src/system/translation.zod.ts` 的 flow 组)还有两组键,清单里都没有:\n\n- `notices.{node_id}.message`:保存提示(`save_notice`)的译文,`i18n-resolver.ts` 的 `flowNoticeMessageKey` 正好返回这个路径;\n- `refusals.{node_id}.message`:拒绝型结束节点的译文,对应 `flowRefusalMessageKey`。\n\n只装 i18n 技能的作者和 AI 照着清单补译文时,会漏掉这两类句子,保存提示和流程拒绝信息只剩源语言。\n\n## 期望\n\n- 在 `flows.{flow}:` 一行补上这两组键,写法与清单里其他 flow 键一致(花括号占位符)。\n- 改动只涉及 `skills/objectstack-i18n/SKILL.md` 的这一行;入口文件在 token 棘轮上 headroom 为 0 时,按 6513306068 B 先削同文件重复,余额按实测提高。\n- 若有评测题依赖这一行,接卡时一并读一遍(本卡未测)。\n\n## 来源\n\nPR #38971(#38940,自动化技能入口补保存提示译文位置)开发时读到;那张卡的范围不含 i18n 技能文件。座位在 #38971 的审核中要求立卡,p3,不认领。"

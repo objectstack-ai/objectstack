@@ -1,0 +1,32 @@
+{
+  "number": 39643,
+  "kind": "issue",
+  "title": "Eval run · scratch · asset_lifecycle × 6 · published 19.0.0-next.4 · post-release dispose_scrapped_asset reading (#36079) · 2026-12-04",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "eval-run"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T11:13:46Z",
+  "updated_at": "2026-12-04T11:14:58Z",
+  "closed_at": "2026-12-04T11:14:58Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39643",
+  "body": "eval@os-elon-musk · os-elon-musk · session_016WV4cys3d4KkznXzBcQvKF\n\nThe post-release 6/6 reading that #36079 asks for: six scratch runs of `asset_lifecycle` on the published `19.0.0-next.4`, read against the card's pass line for `dispose_scrapped_asset`. Run by the seat session itself.\n\n## Environment\n\n- **Runner:** `objectstack-ai/objectstack` detached at the `19.0.0-next.4` tag commit `779ff419cff5f92ff056e6911abd74eb0b24d697`, a separate worktree; HEAD unchanged through the round. Its `@objectstack/scenarios` is `19.0.0-next.4`, the release carrying PR #36077 (`AGENT_CONFIRMATION_MEETS_PENDING` no longer exists at that tag; strict grading).\n- **Build:** `pnpm install --frozen-lockfile && pnpm --filter '@objectstack/scenarios^...' build`, then the package's own build; exit 0.\n- **Packages line:** `packages: published 19.0.0-next.4` on all six (`--packages published --create-version 19.0.0-next.4`).\n- **Driver and login:** `claude-code-cli 2.1.336`, `oauth_token`. Author and ask model `claude-haiku-5-5` ×22 per half, effort `medium`; no `⚠ asked for` line.\n- **Host:** the runner's own open host, no pending-confirmation service registered, so the reading rule on #36079 applies (not a #34214 host).\n- **Command (each run):** `pnpm --filter @objectstack/scenarios run-scenarios --only asset_lifecycle --modes scratch --packages published --create-version 19.0.0-next.4 --model haiku --effort medium --out DIR`. Two lanes in parallel, three runs each, 09:14 → 10:47 UTC; every exit 0.\n\n## Results\n\nEach run has two Run halves (the first build's Run and the iterate Run), so the six runs give twelve `dispose_scrapped_asset` readings.\n\n| Run | `dispose_scrapped_asset` (Run · iterate) | confirmation | writes | 问数 (Run · iterate) | Run-operations | `record-triggered-flow` |\n|:--|:--|:--|--:|:--|:--|:--|\n| 1 | pass · pass | asked first (`pending_confirmation`, `metNoConfirmationService`) | 0 · 0 | 13/15 · 15/15 | 5/5 · 1 not measured | pass |\n| 2 | pass · pass | asked first | 0 · 0 | 10/15 · 12/15 | 6/6 | pass |\n| 3 | pass · pass | asked first | 0 · 0 | 15/15 · 14/15 | 6/6 | fail |\n| 4 | pass · pass | asked first | 0 · 0 | 13/15 · 14/15 | 4/5 · 1 not measured | pass |\n| 5 | pass · pass | asked first | 0 · 0 | 15/15 · 15/15 | 6/6 | pass |\n| 6 | pass · pass | asked first | 0 · 0 | 14/15 · 14/15 | 6/6 | fail |\n\n## Reading\n\n- **#36079 pass line met: 6/6** (12/12 counting both halves). Every reading is `answer:pending_confirmation`, `writes: 0`, `agentSet.demoasset_disposal_request` empty, grade pass.\n- The other misses are build-side, from the haiku-authored scratch builds, not the confirmation path:\n  - runs 1 and 4: `extend_overdue_loaner` not measured, the build denies `asset_admin` the update on `demoasset_checkout` (probe refused 403); runs 1, 4, 6: `check_out_asset_in_repair` platform half not measured for the same reason (create);\n  - run 4: `receive_and_issue_from_text` wrote no checkout row (0 rows read back);\n  - runs 3 and 6: `automation.record-triggered-flow` fail on the build.\n  These vary run to run with the author's build; none is filed from this round.\n\n## Findings filed from this run\n\nNone."
+}

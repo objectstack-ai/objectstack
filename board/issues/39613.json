@@ -1,0 +1,37 @@
+{
+  "number": 39613,
+  "kind": "pull_request",
+  "title": "fix(app-shell): naming a new dashboard in the design mode no longer toasts that it is empty",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T10:05:55Z",
+  "updated_at": "2026-12-04T12:04:26Z",
+  "closed_at": "2026-12-04T12:04:23Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T12:04:23Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39613",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DJPZJdVxMBrVNMrGc7QSDRP)_\n\nRefs #39427 (item 3)\nRuling-ref: 7406157162\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员在应用设计模式里「添加菜单项 → 新建仪表盘」填完名称后，不再弹出「已发布，编辑校验提出了 1 条建议」和整段英文的「仪表盘是空的」提醒，直接进入空白画布开始编辑；之后若一张卡片都没加就保存，仍会提醒。\n- 属于设计模式「新建仪表盘」这项体验，落实维护者对新公司走查第 3 条的裁决（新建不提醒，空着保存才提醒）。\n- 若出错，最坏情况是新建时同一次发布的其他提醒被吞掉或仍弹出空仪表盘提醒，只影响提示不影响数据，可直接撤回此改动。\n- 无。\n\n## What changes\n\nThe design mode's create of a dashboard (`saveAppMenuWithNewItem`) publishes an empty dashboard and opens it in edit. Its publish answers the gate's `dashboard-without-widgets` advisory, which the console toasted at once as raw developer text. Under ruling record 7406157162 (item 3 = B):\n\n- `ui/packages/app-shell/src/layout/designModeMenuCreate.ts`: the create declares the one finding its empty body causes (`NEW_ITEM_SEED_FINDING`, the gate's `dashboard-without-widgets`) for its own publish, by wrapping the `saveDashboardInPlace` call in `withExpectedAdvisory`.\n- `ui/packages/app-shell/src/providers/saveAdvisoryToast.ts` (the renderer both advisory listeners call, `emitSaveAdvisories`): `withExpectedAdvisory(expectation, write)` registers the expectation while `write` runs; the first advisory event on that door for that item spends it and loses exactly one finding with that rule. If nothing else remains, no toast; otherwise the toast shows the rest, counted without it. The expectation ends with its write, settled or thrown.\n\nUnchanged: the lint package, the publish gate, the spec, every request the create sends, the door's response and the advisory event (both still carry the finding). There is no server-side exemption.\n\n## Tests\n\n- `ui/packages/app-shell/src/layout/__tests__/designModeMenuCreate-36364.test.ts`, new top-level describe, over the real `MetadataClient` wired to the console's listener (`emitSaveAdvisories`), with only the server faked:\n  - the declared rule is `@objectstack/lint`'s `DASHBOARD_WITHOUT_WIDGETS` (a rename upstream reds this);\n  - naming a dashboard toasts nothing (the red test: on main it toasted, see Verification);\n  - the publish response and the advisory event still carry the finding, and the two publish requests are unchanged;\n  - another finding on the same write still toasts, alone, counted as 1;\n  - the menu's own findings still toast;\n  - the on-page editor's Save (`commitStagedDashboard`) of the still-empty dashboard toasts the reminder;\n  - a create the menu refuses leaves nothing behind: a later publish of the dashboard toasts it.\n- `ui/packages/app-shell/src/providers/saveAdvisoryToast.test.ts`, new top-level describe for `withExpectedAdvisory`: drops one finding and keeps the others; another door, item, type or a bundle member still toasts; one write only (a second event in the same window toasts); ends with its write, settled or thrown; returns the write's value.\n\n## Acceptance notes\n\n- The finding's localized user sentence is not in this PR. It is owed under ruling record 6819749037 and tracked by #32835 (a separate lint-package card). Until it lands, the reminder that a later Save of a still-empty dashboard raises is still the developer text.\n- The console names the rule id as a string literal rather than importing `@objectstack/lint` at runtime (no app-shell runtime module imports a value from that package). The test pins the literal to the lint export.\n- The expectation is module state, like `preview/publishChecksShown.ts`, because the toast is raised from the metadata client's listener, which knows the item and the door but not the surface that wrote it.\n\n## Verification\n\nRead first, by risk:\n\n1. `ui/packages/app-shell/src/providers/saveAdvisoryToast.ts`: `withoutExpected` and `withExpectedAdvisory` (the only place a finding can be dropped).\n2. `ui/packages/app-shell/src/layout/designModeMenuCreate.ts`: the `withExpectedAdvisory` wrap around `saveDashboardInPlace`.\n3. The new describe in `designModeMenuCreate-36364.test.ts`.\n\nTwo-minute check: in a zh-CN console, open an app's design mode, choose 添加菜单项 → 仪表盘 → 新建仪表盘 and type a name. Expected: the dashboard opens in edit with no 「已发布 — 编辑校验提出了 1 条建议」 toast. Then rename it and press Save without adding a card. Expected: the reminder toast appears.\n\nBrowser verification in zh-CN on the walkthrough's path was NOT run by the dev (see the report): the PM runs it.\n\n<details><summary>Red on main (base 8b1560bcd8, test commit 45b4b901cd, source untouched)</summary>\n\n```\n× naming a dashboard creates it, empty, with no toast about its empty canvas\nAssertionError: expected [ { …(2) } ] to deeply equal []\n+     \"description\": \"[dashboard-without-widgets] dashboard \\\"hui_kuan_fen_xi\\\" — dashboard \\\"hui_kuan_fen_xi\\\" declares no widgets, so it opens on its header over an empty canvas add a widget to the dashboard\",\n+     \"title\": \"Published — the authoring check raised 1 advisory finding(s)\",\n```\n\nThe premise holds: on main the create toasts the finding's developer text, as the walkthrough saw.\n</details>\n\n<details><summary>Green at head 7f339c1442</summary>\n\n```\npnpm exec vitest run (from ui/) designModeMenuCreate-36364, saveAdvisoryToast, AdapterProvider.advisorySink,\n  useMetadataClient.advisorySink, DesignModeMenu-36363, DashboardView.inPageEdit-36372, DashboardInPageEditor\nTest Files  7 passed (7)\n     Tests  180 passed (180)\nui/packages/app-shell: pnpm run type-check (tsc --noEmit, then tsc -p tsconfig.test.json, which compiles the tests) -> exit 0\n```\n</details>\n\n<details><summary>Ablations (each restored, blob == HEAD, git diff HEAD empty)</summary>\n\n- The one-shot spend in `withoutExpected` removed: `covers one write: a second event for the item in the same window toasts the finding` goes red (1 failed, 30 passed).\n- The window end (`finally` delete) removed: 4 red, among them the on-page editor Save pin and the refused-create pin.\n- The fix as a whole absent: the red run above.\n</details>\n\n<details><summary>Local gates (derived by dispatch-gates --commands at 7f339c1442)</summary>\n\n38 derived families, 38 run, each exit 0 (`--ran`: a derived zero NOT-MEASURED). Includes `pnpm --dir ui exec vitest run scripts/` (172 files passed, 2 skipped). Every other family is CI's.\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4cypQd6ZDPDmXL5MaWR)_\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cypQd6ZDPDmXL5MaWR -->\n"
+}

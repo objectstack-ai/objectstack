@@ -2,8 +2,8 @@
   "number": 39469,
   "kind": "issue",
   "title": "Marketplace install: the sample-data count does not match what loaded, and seed rows that failed are never reported in the UI",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -15,18 +15,24 @@
     "bug",
     "domain:server",
     "domain:ui",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-04T01:30:30Z",
-  "updated_at": "2026-12-04T02:17:56Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T11:37:33Z",
+  "closed_at": "2026-12-04T11:27:35Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39469",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## Context\n\nNew-company walkthrough: installing HotCRM 7.1.0 from 浏览应用市场 on the showcase dev server (latest `main`, console in 简体中文), then reinstalling it.\n\n## What happens\n\n1. **The preview count is wrong.** The install confirmation lists 「示例记录 0」. The install then reports 「本次安装载入了 482 条示例记录」.\n2. **Failed seed rows are hidden.** The server log shows the seed load dropping rows and links. The result panel only reports the 482 count. From the log, on both the first install and the reinstall:\n   - `crm_contract` #0 and `crm_quote` #1 were NOT seeded. Their `signed_copy` uses `seedFile(...)` and the install load \"has no file service to store it with\".\n   - Because those two rows are missing, deferred references stay NULL:\n     - `crm_sales_order.crm_contract` and `.crm_quote` on 「艾克美 2025 年度续约订单」\n     - `crm_quote_line_item.crm_quote` on rows #3–5\n   - Confirmed through the API: the flagship sample order has `crm_quote` and `crm_contract` = null.\n   - The sample product-sale walkthrough the listing advertises (lead → quote → order → contract) is therefore broken at the quote/contract step, and the admin is told nothing.\n3. **The reinstall count is stale.** Reinstalling the same version again says 「本次安装载入了 482 条示例记录」. But no new rows were written: record counts are unchanged and `updated_at` on the sample rows is untouched. The message also says 「再次安装会重新载入示例数据」, which the run did not do for existing rows.\n\n## Expected\n\n- The preview shows the sample row count the install will load, or says it is unknown.\n- The result panel reports rows that failed or links that stayed unresolved (count plus a \"details\" disclosure), not only the success count.\n- A marketplace install composes the file service, or a seedFile field degrades to an empty file field instead of dropping the whole row.\n- The count reflects rows actually written by this run.\n\n## Where to look\n\n- `ui/packages/app-shell/src/console/marketplace/MarketplacePackagePage.tsx`: result panel, `rememberSampleData`.\n- `installPreview.ts`: sample count.\n- SeedLoader `seedFile` handling in the install path.\n\nRelated: #39437 (same preview, false \"modifies existing objects\").\n\n## Acceptance\n\n- [ ] The preview count matches the loaded count, or says it is unknown.\n- [ ] Seed failures and unresolved references surface in the install result UI.\n- [ ] HotCRM's contract and quote sample rows load on a marketplace install, or degrade without dropping the row."

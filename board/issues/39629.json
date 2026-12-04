@@ -1,0 +1,32 @@
+{
+  "number": 39629,
+  "kind": "issue",
+  "title": "Setup Invite User: offer business unit and positions, narrowed to the issuer's delegable scope",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-04T10:25:12Z",
+  "updated_at": "2026-12-04T11:17:11Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39629",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxjHbaJSwcu6suJxbB\n\nSource: fleet · Filing gate ② (maintainer-ruled Feature) · part of topic #36239 (sign-in and invitation).\nRuling-ref: 7408624617 on #39439 (item 6 = A, Tesla tapped 2026-12-04 「按推荐逐项处理」), analysis 7408188458.\n\n## Business rationale\n\nAn administrator inviting a new colleague from Setup cannot say which business unit and positions they join. The colleague arrives with no position, so records, approvals and sharing that hang on positions do not reach them until someone fixes it by hand. The invitation is the natural place to set it.\n\n## Expected\n\n- Setup's Invite User, on its four mirrors, offers business unit and positions, both or neither.\n- The choices are narrowed to the issuer's delegable scope and the fields are hidden when the issuer has none.\n- Server unchanged.\n- Acceptance: a person who accepts a Setup invitation holds the chosen position rows.\n- Out of scope (ruled out): a permission set on the invitation; a copy-invite-link pointer (removed on purpose by #34889 / PR #35274).\n\nRequest: triage (first-touch audit; p3 per the ruling)."
+}

@@ -1,0 +1,37 @@
+{
+  "number": 39584,
+  "kind": "pull_request",
+  "title": "fix(lint): the dataset save advisory for a member with no vocabulary speaks the user's language and points at Advanced",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T08:55:37Z",
+  "updated_at": "2026-12-04T09:55:34Z",
+  "closed_at": "2026-12-04T09:55:31Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T09:55:31Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39584",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoQrY2zfNaJnUJ81RXS1KEXr)_\n\nFixes #39529\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 在 Studio 保存数据集时，提示框不再是三段英文长文，而是用当前界面语言逐个点名缺少同义词和描述的维度或度量，并告诉作者去该成员的“高级”里填写。\n- 为什么做：属于“保存提示按用户语言说话”这一批工作，替第一次搭数据集的管理员解决看不懂、无从下手的问题。\n- 出错会怎样：最坏是提示句措辞不准，数据集照常保存、不会被拒；改动只在提示文字，可直接撤回。\n- 要你做什么：无。\n\n## What changes\n- `packages/lint/src/validate-dataset-member-vocabulary.ts`: the `dataset-member-no-vocabulary` push site now sets `userTextParams` (`dataset` and `member`, each by stored string label else API name, and `kind` = `dimension` or `measure`). `DatasetMemberVocabularyFinding` gains the optional `userTextParams` field. Rule id, `where`, `message` and `hint` are unchanged.\n- New `packages/lint/src/validate-dataset-member-vocabulary.user-text.ts`: one short sentence per platform locale (all 11 `PLATFORM_LOCALE_TAGS`), with a dimension arm and a measure arm. It names the member and its dataset, says the AI cannot match questions to it, and points at the member's Advanced section, using the console's own words for Advanced, Synonyms and Description.\n- `packages/lint/src/finding-user-text.ts`: the catalog is merged into `FINDING_USER_TEXT_CATALOG`.\n- No consumer change: `runtime-authoring-gate.ts` already composes `userMessage` through `findingUserMessage`, and the console save toast already renders `userMessage` when it is present (both read on origin/main 0f5da90d).\n- Follows ruling C on #32440 (ruling record 6819749037) and the catalog pattern of #32835 (all five of its sub-cards are closed; none owned this rule).\n\n## Tests\n- New describe block `dataset member vocabulary · the user sentence` in `validate-dataset-member-vocabulary.test.ts`. It checks that the catalog holds exactly this id in every platform locale and is merged into the door catalog. It checks params by label and the API-name fallback (absent, blank, or locale-map label), and that both kinds render in every locale with no `undefined`, naming the member and the dataset, as a real translation. It pins the exact zh-CN and en sentences, and checks that the publish-door advisory parses through `RuntimeAuthoringIssueSchema` with a `userMessage`.\n- Ablation: with the `DATASET_MEMBER_VOCABULARY_USER_TEXT` registration dropped from `finding-user-text.ts`, 5 of the new pins went red. Restoring it from HEAD left a clean status.\n\n## Acceptance notes\n- Only the first half of the card's expectation is in scope: the localized hint. Showing the inputs outside Advanced is not in scope.\n- A member or dataset whose `label` is an inline locale map is named by its API name. The rule never sees the request locale, and the sibling catalogs use the same stored-label convention.\n\n## Verification\n<details><summary>Local runs on 3f7961ff</summary>\n\n- `pnpm --filter @objectstack/lint test`: 262 files passed, 10383 tests passed, 5 skipped (lock VERDICT command-exit 0).\n- `pnpm --filter @objectstack/lint typecheck`: exit 0.\n- Derived gates (`dispatch-gates --commands`): 64 derived. 61 ran with exit 0. 3 are NOT MEASURED because they exited 3 with the prerequisite unmet (`check:docs-transcript-drift` and `check:dual-build-cjs-loads` need unbuilt dist; the `check-plugin-teardown-shape --self-test` also exits 3 on origin/main). These are left to CI. `--ran` reconciliation: 64 accounted for, 0 UNRUN.\n- `node scripts/check-cli-command-ids.mjs`: passed.\n</details>\n\nRead first: `validate-dataset-member-vocabulary.user-text.ts` (the wording across 11 locales is the risk), then the push site in `validate-dataset-member-vocabulary.ts`.\nTwo-minute check: `pnpm --filter @objectstack/lint exec vitest run src/validate-dataset-member-vocabulary.test.ts`. Expect every test to pass, including the 7 under \"the user sentence\".\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibyEVm1pP14AUiEfsW1\n"
+}

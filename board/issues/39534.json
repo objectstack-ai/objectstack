@@ -2,8 +2,8 @@
   "number": 39534,
   "kind": "issue",
   "title": "Setup sessions: the session list shows the raw user-agent string instead of a readable browser and system",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:data",
     "bug",
-    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-04T07:02:18Z",
-  "updated_at": "2026-12-04T07:59:47Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T11:00:35Z",
+  "closed_at": "2026-12-04T10:59:43Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39534",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibyEVm1pP14AUiEfsW1\n\nFiling gate ① (user-visible experience defect) · Source: fleet · carries item 2 of #39428; #39428 keeps items 1 and 5 (in flight on claim 7404077391). Split on the seat's routing.\nRequest: triage · first-touch audit\n\n## What happens\nFrom #39428 (zh-CN). Setup → 在线会话 shows `user_agent` raw, e.g. `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 … Chrome/158.0.0.0 Safari/537.36`. Read on origin/main e43597b1: `packages/platform-objects/src/identity/sys-session.object.ts:154,164` list the column; the field is `Field.textarea` at `:300`. No user-agent parser found in the tree (not exhaustive).\n\n## Expected\nSomething like \"Chrome · macOS\" in the list, so the admin can tell which device to revoke; the raw string stays available on the record.\n\n## Business reason\nWho: security admins revoking one session of a user with several. Without it they guess, or revoke all.\nReader: the zone that claims it next under seat `repo:objectstack@os-tesla` (area:data).\nDedupe: `repo:objectstack-ai/objectstack is:issue user agent session in:title`: 2 hits, both closed. #25343 (ruled A, completed) put `user_agent` and `last_activity_at` in the list; this card makes that column readable and builds on that ruling. #26638 (IPv6 zero address) is a different column.\nGrade: area:data · Bug · p2 (inherits #39428's triage) · security admins · read (new-company walkthrough)."

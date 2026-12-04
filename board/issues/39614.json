@@ -1,0 +1,37 @@
+{
+  "number": 39614,
+  "kind": "pull_request",
+  "title": "refactor(plugin-approvals): move the approval service's collaborator surfaces and options to their own module",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T10:07:02Z",
+  "updated_at": "2026-12-04T11:27:37Z",
+  "closed_at": "2026-12-04T11:27:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-04T11:27:33Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39614",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao6b3sg9unxpwCQHMkkc6XxT)_\n\nPart of #38665 (PR 0a-1 of the series ordered by ruling 7310432861 and the step-1 map 7310940257: the first slice of the shared prelude; no class member moves, the class is untouched. The rest of the prelude and the modules follow, one PR each, after this merges.)\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户无感：审批功能的行为、接口和发布出去的 JavaScript 完全不变，只是把审批服务大文件开头约 560 行的类型声明搬进同目录下的新子模块。\n- 为什么做：拆分审批服务大文件专题的第一步（共约 16 个小 PR），让这个 1.5 万行的文件逐步变成按职责分开的模块，减少审批相关的卡互相排队。\n- 出错会怎样：最坏是编译不过，CI 会直接拦下；运行行为不受影响，撤回本 PR 即还原。\n- 要你做的：无。\n\n## What changes\n\nMove-only. 14 top-level declarations move verbatim from `approval-service.ts` (lines 197–631, 2861–2980 and 3068–3074 at 7039fd68) to `src/approval-service/options.ts`, a leaf module that imports nothing from `approval-service.ts`. The new file sits in a subdirectory, `src/approval-service/`, which is where every module of this series will live (the claim's file surface, amendment 7407330587).\n\n| Moved declaration | New file |\n|---|---|\n| `ApprovalEngine` (with the file-overview docblock it carries) | `approval-service/options.ts` |\n| `ObjectReadAdmission`, `ObjectReadAdmissionSource` | same |\n| `ApprovalClock` | same |\n| `ApprovalResumeSurface` and its helper types `SubflowParentStrandReport`, `BatchParent`, `BatchLookup`, `ConsumedSuspensionVerdict`, `ResumeRefusal` | same |\n| `ApprovalMessagingSurface`, `ApprovalBuiltinTemplate` | same |\n| `ApprovalServiceOptions`, `ApproverQueueSource` | same |\n\n`approval-service.ts` imports these types back and re-exports, with `export type`, the nine it exported before, so every importer (`index.ts`, `approvals-plugin.ts`, `approval-node.ts`, `approval-email-templates.ts`, the tests) is unchanged. Imports the moved code no longer needs in `approval-service.ts` were dropped (`ISecurityService`, `IOwnershipQueueService`, `StrandedDecisionDetails`).\n\nNet growth past a pure move (1,188 changed lines: +623 / −565):\n- `approval-service/options.ts` +17 over the 565 moved lines: a 5-line header comment, the 12 import lines the moved types need, and `export` added on the 4 helper types that were file-local (`SubflowParentStrandReport`, `BatchLookup`, `ConsumedSuspensionVerdict`, `ResumeRefusal`) so `approval-service.ts` can import them.\n- `approval-service.ts` +28: the 14-line type import, the 13-line re-export block with a 2-line comment, minus the dropped import specifiers.\n- `text-field-html-outlets.pin.test.ts` +3: the HTML-outlet census lists the new file as a non-outlet (it declares the `'html'` member of `ApprovalBuiltinTemplate.format`; renders nothing). The census walks the whole `src/` tree, so a new file that touches the word must be classified.\n- `.changeset/38665-approval-service-options-module.md` +10, patch on `@objectstack/plugin-approvals`.\n\n`approval-service.ts`: 15,546 → 15,009 lines.\n\n## Tests\n- `pnpm --filter @objectstack/plugin-approvals exec vitest run --maxWorkers=2` at head 160f87e2: 148 of 149 files passed, 2,396 of 2,397 tests; the one failure was the HTML census naming the new file (above). Fixed at f42255c9 and that file re-run: 5 of 5 pass. No test asserts behaviour that moved: only types moved.\n- `pnpm --filter @objectstack/plugin-approvals typecheck` exit 0 (includes `check:test-typecheck` OK).\n\n## Acceptance notes\n- Published output, built from base 7039fd68 and from this head: `dist/index.js` and `dist/index.mjs` byte-identical. `dist/index.d.ts` differs only in ORDER: sorted line by line, the two files differ by one blank line and by the order of names inside one `import { … } from '@objectstack/spec/contracts'` line (the bundler now meets the moved types first). Same declarations, same docblocks, same `export { … }` list. Ruling 7310432861 item 2 does not require byte-identity of the `.d.ts`; this PR keeps it to a reorder anyway.\n- The \"Node-era approval runtime (ADR-0019)\" docblock is the doc comment of `ApprovalEngine` in the published declaration, so it moves with it unchanged, although its prose describes the service. A later PR in this series may move it to the class when the class is reshaped.\n- Source-keyed pins and anchors checked for the moved names: none of `docs/qa/platform-checklist/areas/approvals.json`, `packages/spec/liveness/*.json`, `scripts/adr-anchors/**` or `approver-address-readers.test.ts` names a moved declaration.\n\n## Verification\n<details><summary>Local gates at f42255c9 (dispatch-gates --commands, 76 derived)</summary>\n\n`node scripts/pm/dispatch-gates.mjs --ran FILE --repo objectstack-ai/objectstack` exit 0: 76 derived, 73 run, 3 NOT-MEASURED. All 73 exit 0. NOT MEASURED, each exit 3 PREREQUISITE NOT MET because only the plugin-approvals dependency closure is built here: `pnpm check:dual-build-cjs-loads`, `pnpm check:i18n`, `pnpm check:published-readme-exports` (CI Lint & Repo Gates runs them). `node scripts/check-plugin-teardown-shape.mjs --self-test` first exited 3 (pinned fixture commit missing from the shallow clone); after fetching that commit it exited 0. `npx eslint --no-inline-config` over the three touched source files: exit 0. Dependency closure `pnpm turbo run build --filter='@objectstack/plugin-approvals^...' --concurrency=2`: 40/40, exit 0.\n</details>\n\nTwo-minute check: `git diff --color-moved=dimmed-zebra origin/main...HEAD -- packages/plugins/plugin-approvals/src` shows the 565 lines as moved blocks; what is not dimmed is the imports, the re-export block and the census row.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01L9qibwUJvVPPjkmMrE42t7)_\n"
+}

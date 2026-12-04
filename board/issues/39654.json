@@ -1,0 +1,32 @@
+{
+  "number": 39654,
+  "kind": "issue",
+  "title": "metadata reads: after a reboot the _env refusal names only one of two row holders",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-04T11:20:21Z",
+  "updated_at": "2026-12-04T12:15:55Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39654",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxjHbaJSwcu6suJxbB\n\n## Business rationale\n\nWhen two enabled packages each hold a stored copy of the same metadata name, a read naming no package is refused and the refusal should name both candidates so the administrator can pick one. After a reboot, the `_env` read's refusal text names only one of the two holders, chosen by registration order. An administrator then reads it as \"one package holds this\" and addresses the wrong one.\n\nSource: the seat's side reading in decision analysis 7404667136 (#34348, §5), ruled to be filed as a finding by ruling 7405866869 term ④. Filing gate ① (a refusal's text misleads). Reach: measured by the seat's probe on `198301bd`, `dashboard` type; other types not measured.\n\n## What happens\n\nTwo enabled packages, each with a stored row at one name; reboot; `GET …/_env` for that name refuses, naming one holder (the first registered).\n\n## Expected\n\nThe refusal names every holder, in a stable order, the same way the bare read's refusal does.\n\nRequest: triage (first-touch audit)."
+}

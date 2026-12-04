@@ -2,8 +2,8 @@
   "number": 39490,
   "kind": "issue",
   "title": "Design mode: decide whether Restore factory on a shared list view goes through design mode",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "not_planned",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,21 @@
     "area:ux",
     "domain:ui",
     "enhancement",
-    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-04T03:23:00Z",
-  "updated_at": "2026-12-04T08:07:15Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T08:23:34Z",
+  "closed_at": "2026-12-04T08:22:57Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39490",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cypQd6ZDPDmXL5MaWR\n\nPart of epic #39368. Follow-up noted by the #39377 developer (branch `claude/issue-39377-wip`): it was outside #39377's boundary.\n\n## Today (after #39377)\n\n- A shared list view's structure (columns, filters, sort, grouping) is edited only through design mode.\n- \"Restore factory version\" on a shared view still rewrites that view's structure for every user at once, outside design mode. It does ask first: one confirm says every user of the view is affected (`ObjectView.restoreFactoryView-36011.test.tsx`), then calls `restoreFactoryView`.\n\n## Question\n\nShould Restore factory on a shared view become a staged design-mode change (listed with the other pending changes, published with Save, dropped by Discard), or stay an immediate, confirmed action?\n\n- Staged: one rule for every change to shared structure; the reader can review it beside other edits before anyone sees it.\n- Immediate: it is already an explicit, confirmed, all-users action, and nothing else is changed in the same step.\n\n## Acceptance (if staged)\n\n- In design mode, Restore factory on a shared view stages a change; Save applies it, Discard drops it; outside design mode the action is not offered for shared views, or opens design mode first.\n- A reader's own views keep the current immediate behaviour.\n\nBlocked-by: #39377"

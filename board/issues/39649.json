@@ -1,0 +1,31 @@
+{
+  "number": 39649,
+  "kind": "issue",
+  "title": "notification topics: the messaging Slack link package registers the topics it sends",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:server",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-04T11:16:14Z",
+  "updated_at": "2026-12-04T11:33:58Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39649",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxjHbaJSwcu6suJxbB\n\n## Business rationale\n\nOnce the messaging service holds a topic registry (the server card this one is Blocked-by), a topic shows its name, description and variables to an administrator only if the feature that sends it registers it. Until then, the Slack link topic stay bare ids on the template form.\n\nRuling-ref: 7409753977 on #39412 (items 3+4, question (1) = **D**, Tesla tapped 2026-12-04 「发通知的功能自己登记」), analysis 7408971705 \"Post-ruling execution · If D\". Term ② (one card per sending package).\n\n## What to build\n\n- In the messaging Slack link package: register the Slack link topic with the messaging service, with label and description in the package's own 11-language catalog and the declared variables.\n- A test renders each declared variable against the payload the package really sends.\n\nBlocked-by: #39641\n\nRequest: triage (first-touch audit)."
+}

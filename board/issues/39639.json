@@ -1,0 +1,37 @@
+{
+  "number": 39639,
+  "kind": "issue",
+  "title": "Test UI flake: RecordDetailView discussion-fallback test reads the activity stream before its sys_activity answer arrives",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "bug",
+    "priority:p2",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T11:09:29Z",
+  "updated_at": "2026-12-04T13:16:15Z",
+  "closed_at": "2026-12-04T13:13:41Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39639",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibzVCaQPuEu6rGmqH8J\n\nFiling gate ① (reproducible defect: a test that goes red on correct source, slowing fleet landings) · Source: fleet · found on PR #39615, routed by the seat.\n\n## What happens\n`ui/packages/app-shell/src/views/RecordDetailView.discussionFallbackPipeline-8983.test.tsx`, test \"a COMPLETED activity is hidden on both — and the pre-fix fallback shape shows it\", fails intermittently with `AssertionError: expected [] to deeply equal [ 'Completed task row' ]` at :392 (`expect(synthesized.stream.rows).toEqual([TASK_MARKER])`).\n\n`viaSynthesizedBlock` reads the stream rows right after `settled()` (:312), which only waits for `data-testid=\"activity-loading\"` to be absent. That marker is not drawn while the `sys_activity` read is pending on the synthesized route, so `settled()` returns before the activity answer arrives, and a late answer leaves the rows empty.\n\n## Reach\n- CI: PR #39615 head 192617425b, run 47318616288, job 144994042794 (`Test UI (8/16)`); the PR touches only `@object-ui/fields`.\n- Reproduced on origin/main dee265e8 with no PR diff: delaying only the test stub's `sys_activity` find by 60 ms gives the identical failure (1 failed | 3 passed); delaying `findOne` by 60 ms stays green. Unmodified, the file passes 3/3 on main.\n\n## Expected\nThe test waits on a positive signal (the expected stream row, or a settled marker the route actually draws) before reading rows, so a late `sys_activity` answer cannot read as an empty stream. ⛔ Not a skip, retry or longer timeout.\n\n## Business reason\nWho: every PR whose Test UI shard runs this file — a false red costs a rerun and blocks landing. Reader: zone ot-ux of seat `repo:objectstack@os-tesla` (claims it next).\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open discussionFallbackPipeline` 0 hits; `is:issue is:open flaky RecordDetailView` 1 hit (#6015, a seat post, unrelated).\nGrade: area:fleet · Bug · p2 · fleet landings · read (CI run above + local repro on main)."
+}

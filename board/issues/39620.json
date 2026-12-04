@@ -1,0 +1,36 @@
+{
+  "number": 39620,
+  "kind": "issue",
+  "title": "Studio: the dashboard widget's \"New dataset\" no longer renders, because no host provides the dataset authoring context since the Interfaces column was retired",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:reports",
+    "bug",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T10:13:16Z",
+  "updated_at": "2026-12-04T12:05:20Z",
+  "closed_at": "2026-12-04T12:04:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39620",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibyEVm1pP14AUiEfsW1\n\nFiling gate ① (product defect with a named location: a delivered capability that silently stopped rendering) · Source: fleet · found by the #39413 dev's premise read (report 7408300210), filed on the seat's routing.\nRequest: triage · first-touch audit\n\n## What happens\nRead on origin/main 3d6d4419de (code reading; not reproduced in a browser):\n- `ui/packages/app-shell/src/views/studio-design/datasetCreate.tsx:60` defines `StudioDatasetAuthoringContext`; `useStudioDatasetAuthoring()` (`:62`) reads it. No production file renders its `Provider`: `grep -rn StudioDatasetAuthoringContext ui` outside tests lists only the definition and two doc comments. The last provider was removed by 3f568c1a40 (#36884, \"retire Studio's Interfaces column\").\n- So `useStudioDatasetAuthoring()` is always `null`:\n  - `DashboardWidgetInspector.tsx:163,459` never renders `DatasetCreateEntry`, the \"New dataset\" beside the widget's data source picker that #27518 delivered so Studio can chart the package's own objects.\n  - `ReportDefaultInspector.tsx:430` (`inStudio`) is always false, and `metadata-admin/previews/canvasDataSource.ts` never previews drafts.\n\n## Expected\nInside Studio, the dashboard widget inspector offers \"New dataset\" again (scoped to the package being edited), as #27518 delivered; or, if that entry is meant to be gone, the dead context, entry and branches are removed and #27518's need is met elsewhere.\n\n## Business reason\nWho: an app builder in Studio putting a chart of their own object on a dashboard. Without it they meet a dataset picker that lists only unrelated platform datasets and no way to make one there; the same wall the #39413 walkthrough hit on reports.\nReader: triage, then the zone that claims it under seat `repo:objectstack@os-tesla`.\nReach: NOT MEASURED at a served door; whether another Studio path still creates a dataset for a widget is unread. The claimant measures it first.\nDedupe: `repo:objectstack-ai/objectstack is:issue StudioDatasetAuthoringContext` and `\"New dataset\" dashboard widget Studio`: only #27518 (closed, the delivery) and #39413 (open, the report-side sibling, now in the decision box).\nGrade: area:reports · Bug · p1 (regression of #27518's p1 delivery; triage regrades) · Studio app builders · read (code, #39413 premise)."
+}
