@@ -104,7 +104,7 @@ describe('[ADR-0160 D9] anchors', () => {
     expect(await surviving(policyApp(), [cite('Call us.', { anchor: 'exclusions' })])).toEqual([]);
   });
 
-  it('for a body that came back as an outline, refuses a quote cited without an anchor', async () => {
+  it('for a body that came back as an outline, matches a quote cited without an anchor against the whole body', async () => {
     const app = policyApp();
     app.records.policy[0].content = [
       '# Scope',
@@ -114,7 +114,8 @@ describe('[ADR-0160 D9] anchors', () => {
     ].join('\n');
     const answer = await executeGetRecordContext({ objectName: 'policy', recordId: 'p1' }, fakeDoor(app));
     expect(answer.data.body?.outline?.map((h) => h.anchor)).toEqual(['scope', 'claims']);
-    expect(await surviving(app, [cite('Call us within thirty days.')])).toEqual([]);
+    expect(await surviving(app, [cite('Call us within thirty days.')])).toEqual(['Call us within thirty days.']);
+    expect(await surviving(app, [cite('Not in this policy at all.')])).toEqual([]);
     expect(await surviving(app, [cite('Call us within thirty days.', { anchor: 'claims' })])).toEqual(['Call us within thirty days.']);
   });
 });

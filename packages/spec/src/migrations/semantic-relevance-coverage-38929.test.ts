@@ -437,7 +437,11 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   {
     site: 'knowledgeSources[]',
     stack: { knowledgeSources: [{ name: 'k' }] },
-    entries: ['knowledge-service-held-without-embedder-or-store', 'knowledge-source-publish-refuses-missing-references-and-gated-objects'],
+    entries: [
+      'knowledge-service-held-without-embedder-or-store',
+      'knowledge-source-publish-refuses-missing-references-and-gated-objects',
+      'knowledge-source-where-field-unknown-refused',
+    ],
   },
   { site: 'agents[]', stack: { agents: [{ name: 'a' }] }, entries: ['agent-model-provider-retired'] },
   { site: 'skills[]', stack: { skills: [{ name: 's', label: 'S', tools: [] }] }, entries: ['app-skill-text-over-cap-refused'] },

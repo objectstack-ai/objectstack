@@ -3543,6 +3543,13 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.interfaces.newDataset.taken': '已有标识为「{name}」的数据集,请换一个标识。',
   'engine.studio.interfaces.newDataset.noPackageDatasets':
     '还没有读取本包对象的数据集。报表与图表展示的是数据集的度量:请用「新建数据集」创建一个。',
+  // objectstack#39413 — the report builder's data source, while no dataset reads one of the app's objects.
+  'engine.studio.interfaces.newDataset.reportSourceHint':
+    '报表的数据来自数据集，本应用的对象还没有数据集。为要统计的对象新建一个，建好后会自动选为这张报表的数据来源。',
+  'engine.studio.interfaces.newDataset.openOn': '为「{object}」新建数据集',
+  'engine.studio.interfaces.newDataset.publishDescription':
+    '保存到本应用，保存后所有人立即可用。数据集统计所读对象的记录数；报表展示它的度量，并按你勾选的字段分组。',
+  'engine.studio.interfaces.newDataset.publishTitle': '新建数据集',
   'engine.studio.interfaces.create.page': '新建页面',
   'engine.studio.interfaces.create.pageNameLabel': '页面名称',
   'engine.studio.interfaces.create.pageNamePlaceholder': '页面名称(如:团队手册)',
