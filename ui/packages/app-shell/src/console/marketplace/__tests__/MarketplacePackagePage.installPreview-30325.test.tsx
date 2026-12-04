@@ -102,6 +102,8 @@ async function boot(manifest: { status: number; body?: unknown }, catalog: unkno
     if (path === INSTALL_PATH && method === 'GET') return answer(200, { success: true, data: { items: [], total: 0 } });
     if (path === INSTALL_PATH && method === 'POST') return answer(200, { success: true, data: MANAGED });
     if (path === MANIFEST_PATH) {
+      // `status: 0`: the manifest read never answers, so the page stays "reading".
+      if (manifest.status === 0) return new Promise<never>(() => {});
       return manifest.status === 200
         ? answer(200, { success: true, data: { manifest: manifest.body, version: '6.0.0', version_id: 'ver_6' } })
         : answer(manifest.status, { success: false, error: { code: 'NOT_FOUND', message: 'no manifest' } });
@@ -300,6 +302,26 @@ describe('the local confirm says which existing objects the install changes (obj
 
     expect(within(dialog).queryByTestId('object-extensions')).not.toBeInTheDocument();
     expect(within(dialog).queryByTestId('object-extensions-unknown')).not.toBeInTheDocument();
+    expect(within(dialog).getByTestId('install-preview-confirm')).toBeEnabled();
+  });
+
+  it('the manifest read still pending and a catalog platform target: Install is held, never sent unacknowledged', async () => {
+    await boot({ status: 0 }, catalogWith(EXTENSIONS));
+    const dialog = await openConfirm();
+
+    expect(within(dialog).getByTestId('object-extensions-reading')).toBeInTheDocument();
+    const confirm = within(dialog).getByTestId('install-preview-confirm');
+    expect(confirm).toBeDisabled();
+    fireEvent.click(confirm);
+    await act(async () => {});
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('CONTROL: the manifest read still pending and only a business target: Install is not held', async () => {
+    await boot({ status: 0 }, catalogWith([EXTENSIONS[1]]));
+    const dialog = await openConfirm();
+
+    expect(within(dialog).getByTestId('object-extensions-reading')).toBeInTheDocument();
     expect(within(dialog).getByTestId('install-preview-confirm')).toBeEnabled();
   });
 

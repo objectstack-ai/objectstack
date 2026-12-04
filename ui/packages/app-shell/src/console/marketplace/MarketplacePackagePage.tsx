@@ -1617,7 +1617,13 @@ function MarketplacePackagePageBody() {
       : !localPreviewRead
         ? undefined
         : localPreviewRead.preview?.objectExtensions ?? null;
-  const extensionsUnacknowledged = needsPlatformAcknowledgment(objectExtensions) && !extensionsAcknowledged;
+  // While the manifest is read, the catalog's list as served decides the
+  // acknowledgment: a platform (`sys_*`) target is never one the package
+  // defines, so the filter above cannot remove it, and Install stays held
+  // until the list is drawn and its acknowledgment given.
+  const extensionsUnacknowledged = needsPlatformAcknowledgment(
+    objectExtensions === undefined && catalogExtensions ? catalogExtensions : objectExtensions,
+  ) && !extensionsAcknowledged;
   const primaryAction = supportsLocal
     ? {
       label: installingLocal
