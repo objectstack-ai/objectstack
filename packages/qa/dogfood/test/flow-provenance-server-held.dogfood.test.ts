@@ -33,10 +33,19 @@
 //     package, and nothing is written, served or registered. Its controls are
 //     the cases above: a customer flow naming no package saves, one naming the
 //     tenant's installed base saves, and a shipped flow is a locked base.
+//
+// [#38174] `POST /automation`, the create door, is retired, and a package-less
+// create is refused on every door (ADR-0070 D1). The create door's case now
+// pins that the retired door is not served and that the assertion is refused
+// on the door that creates (`/meta`, into a writable package); the customer
+// flows are created into the showcase's writable `.custom` pair; and the
+// package-less customer flow the `/meta` round trip edits is a legacy loose
+// row, seeded directly, whose in-place save stays open.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
+import { ensurePair } from './customization-pair.js';
 import { isCodeArtifactBody } from '@objectstack/metadata-core';
 import { ConnectorRestPlugin } from '@objectstack/connector-rest';
 import { ConnectorOpenApiPlugin } from '@objectstack/connector-openapi';
@@ -140,6 +149,8 @@ describe('a flow\'s package provenance is the server\'s fact at every door (show
         dbFile = join(dir, 'showcase.db');
         stack = await boot(dbFile);
         token = await stack.signIn();
+        // [#38174] The writable package new flows are created in.
+        await ensurePair(stack, token, 'com.example.showcase');
     }, 180_000);
 
     afterAll(async () => {
@@ -149,16 +160,19 @@ describe('a flow\'s package provenance is the server\'s fact at every door (show
     });
 
     it('the create door refuses a definition asserting a package for a name no package ships, and registers nothing', async () => {
-        const created = await call('POST', '/automation', { ...definition(ASSERTED), ...ASSERTION });
+        // [#38174] The retired create door is not served …
+        expect((await call('POST', '/automation', { ...definition(ASSERTED), ...ASSERTION })).status).toBe(404);
+        // … and the door that creates, naming a writable package, refuses the assertion.
+        const created = await call('PUT', `/meta/flow/${ASSERTED}?package=${PAIR_PACKAGE}`, { ...definition(ASSERTED), ...ASSERTION });
 
         expect(created.status, JSON.stringify(created.json)).toBe(422);
-        expect(dispatcherCode(created.json)).toBe('INVALID_METADATA');
+        expect(restCode(created.json)).toBe('INVALID_METADATA');
         expect((await call('GET', `/automation/${ASSERTED}`)).status).toBe(404);
         expect(await ledgerRows(ASSERTED)).toEqual([]);
     });
 
     it('the update door refuses the same assertion on a customer flow, and the flow is unchanged', async () => {
-        const created = await call('POST', '/automation', definition(CUSTOMER));
+        const created = await call('PUT', `/meta/flow/${CUSTOMER}?package=${PAIR_PACKAGE}`, definition(CUSTOMER));
         expect(created.status, JSON.stringify(created.json)).toBe(200);
         const before = dataOf((await call('GET', `/automation/${CUSTOMER}`)).json);
 
@@ -171,7 +185,11 @@ describe('a flow\'s package provenance is the server\'s fact at every door (show
 
     it('a customer flow\'s own round trip through the automation door is accepted unchanged', async () => {
         const served = dataOf((await call('GET', `/automation/${CUSTOMER}`)).json)!;
-        expect(isCodeArtifactBody(served)).toBe(false);
+        // [#38174] MEASURED, as for META_BOUND below: created into a writable
+        // package, the served body surfaces the row's binding as a package
+        // stamp, which reads as code-shipped on its own — the edge the round
+        // trip must not break.
+        expect(isCodeArtifactBody(served)).toBe(true);
 
         const put = await call('PUT', `/automation/${CUSTOMER}`, served);
 
@@ -206,8 +224,17 @@ describe('a flow\'s package provenance is the server\'s fact at every door (show
     });
 
     it('a customer flow\'s own round trip through the metadata door is accepted', async () => {
-        const created = await call('PUT', `/meta/flow/${META_CUSTOMER}`, definition(META_CUSTOMER));
-        expect(created.status, JSON.stringify(created.json)).toBe(200);
+        // [#38174] A package-less customer flow is a legacy loose row (no door
+        // creates one any more, ADR-0070 D1): seeded directly; its in-place save stays open.
+        const ql = (await stack.kernel.getServiceAsync('objectql')) as unknown as {
+            insert(object: string, data: Record<string, unknown>, options?: unknown): Promise<unknown>;
+        };
+        const now = new Date().toISOString();
+        await ql.insert('sys_metadata', {
+            type: 'flow', name: META_CUSTOMER, package_id: null, scope: 'platform',
+            state: 'active', version: 1, checksum: null, created_at: now, updated_at: now,
+            metadata: JSON.stringify(definition(META_CUSTOMER)),
+        }, { context: SYSTEM_CTX });
         const served = await metaRead(META_CUSTOMER);
         expect(served.status).toBe(200);
         expect(isCodeArtifactBody(served.doc)).toBe(false);
@@ -263,7 +290,7 @@ describe('a flow\'s package provenance is the server\'s fact at every door (show
 
     it('control: the metadata door keeps its old handling of the same assertion on another type', async () => {
         const name = 'dogfood_control_20761';
-        const put = await call('PUT', `/meta/dashboard/${name}`, {
+        const put = await call('PUT', `/meta/dashboard/${name}?package=${PAIR_PACKAGE}`, {
             name,
             label: 'Control',
             widgets: [],

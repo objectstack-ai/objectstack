@@ -20,6 +20,7 @@ import {
 import { PermissionEvaluator, crudBucketForOperation, type CatalogSetLoader } from './permission-evaluator.js';
 import { composeHumanBaselinePermissionSets, PLATFORM_BASELINE_PERMISSION_SET } from './app-default-permission-set.js';
 import { DelegatedAdminGate } from './delegated-admin-gate.js';
+import { pendingApproverReadAdmission, type PendingApproverReadAdmission } from './pending-approver-read-admission.js';
 import {
   INVITATION_PLACEMENT_SERVICE,
   createInvitationPlacementService,
@@ -3163,13 +3164,14 @@ export class SecurityPlugin implements Plugin {
     const readDelegatedAdminGate = () => this.delegatedAdminGate;
     const readLogger = () => this.logger;
     const readPermissionEvaluator = () => this.permissionEvaluator;
-    const host: Pick<ReadFilterHost, 'computeControlledByParentFilter' | 'computeDelegatedReadFilter' | 'computeRlsFilter' | 'delegatedAdminGate' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'resolvePermissionSetsForContext' | 'resolveSharingReadFilter'> = {
+    const host: Pick<ReadFilterHost, 'computeControlledByParentFilter' | 'computeDelegatedReadFilter' | 'computeRlsFilter' | 'delegatedAdminGate' | 'getObjectSecurityMeta' | 'logger' | 'pendingApproverReadAdmission' | 'permissionEvaluator' | 'resolvePermissionSetsForContext' | 'resolveSharingReadFilter'> = {
       computeControlledByParentFilter: (...a) => this.computeControlledByParentFilter(...a),
       computeDelegatedReadFilter: (...a) => this.computeDelegatedReadFilter(...a),
       computeRlsFilter: (...a) => this.computeRlsFilter(...a),
       get delegatedAdminGate() { return readDelegatedAdminGate(); },
       getObjectSecurityMeta: (...a) => this.getObjectSecurityMeta(...a),
       get logger() { return readLogger(); },
+      pendingApproverReadAdmission: (...a) => this.pendingApproverReadAdmission(...a),
       get permissionEvaluator() { return readPermissionEvaluator(); },
       resolvePermissionSetsForContext: (...a) => this.resolvePermissionSetsForContext(...a),
       resolveSharingReadFilter: (...a) => this.resolveSharingReadFilter(...a),
@@ -3659,7 +3661,9 @@ export class SecurityPlugin implements Plugin {
    *      cover (`delegatedUnitReadAdmission`, the middleware's own judgment).
    *      That read is of SOME units, so `true` here comes with
    *      {@link getReadFilter} confining it to them, as every row-restricted
-   *      read does;
+   *      read does. [#39485] And the second, of the same shape: the pending
+   *      approver reads the records a pending step waits on them for
+   *      ({@link pendingApproverReadAdmission}), confined the same way;
    *   6. ADR-0090 D10 — the delegator must independently hold the same grant;
    *      a dangling delegator denies.
    *
@@ -3681,10 +3685,11 @@ export class SecurityPlugin implements Plugin {
     const readLogger = () => this.logger;
     const readQl = () => this.ql;
     const readTenancyPosture = () => this.tenancyPosture;
-    const host: Pick<ObjectAdmissionHost, 'delegatedAdminGate' | 'logger' | 'objectReadAdmission' | 'ql' | 'resolveDelegatorForContext' | 'resolvePermissionSetsForContext' | 'tenancyPosture'> = {
+    const host: Pick<ObjectAdmissionHost, 'delegatedAdminGate' | 'logger' | 'objectReadAdmission' | 'pendingApproverReadAdmission' | 'ql' | 'resolveDelegatorForContext' | 'resolvePermissionSetsForContext' | 'tenancyPosture'> = {
       get delegatedAdminGate() { return readDelegatedAdminGate(); },
       get logger() { return readLogger(); },
       objectReadAdmission: (...a) => this.objectReadAdmission(...a),
+      pendingApproverReadAdmission: (...a) => this.pendingApproverReadAdmission(...a),
       get ql() { return readQl(); },
       resolveDelegatorForContext: (...a) => this.resolveDelegatorForContext(...a),
       resolvePermissionSetsForContext: (...a) => this.resolvePermissionSetsForContext(...a),
@@ -3730,6 +3735,23 @@ export class SecurityPlugin implements Plugin {
    * ⛔ Object-level ONLY, like {@link canReadObject}: `true` never means
    * "unrestricted". A throw propagates; each asker fails closed on it.
    */
+  /**
+   * [#39485 · ruling 7402324742] The pending approver's read admission beside
+   * the object grant: the one judgment (`pending-approver-read-admission.ts`,
+   * where every condition is), asked of the `approvals` service this plugin
+   * resolves late, as it resolves `sharing`. The read door, {@link canReadObject},
+   * {@link getReadFilter} and `security/explain` all ask it, so they agree.
+   * Null admits nothing; asked only for an operation no set grants.
+   */
+  private pendingApproverReadAdmission(
+    object: string,
+    operation: string,
+    context: any,
+    delegatorSets: PermissionSet[] | null,
+  ): Promise<PendingApproverReadAdmission | null> {
+    return pendingApproverReadAdmission(this.resolveKernelService, object, operation, context, delegatorSets);
+  }
+
   private objectReadAdmission(
     objectName: string,
     permissionSets: PermissionSet[],

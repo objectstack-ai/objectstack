@@ -1,31 +1,37 @@
 /**
- * objectstack#36372 — editing a dashboard on its own page, for the people who
- * may design its package.
+ * objectstack#36372 — designing a dashboard on its own page, for the people
+ * who may design its package; since objectstack#39371, inside the shell's
+ * design mode (epic objectstack#39368).
  *
- * The page's Edit button opens an edit state over the dashboard as it is
- * stored (never the served, translated copy): the cards draw dashed and can be
- * dragged, corner-resized and clicked; the panel at the right is Studio's own
+ * While the mode is on, a dashboard on screen is the item selected, and its
+ * page draws it editable over the dashboard as it is stored (never the
+ * served, translated copy): the cards draw dashed and can be dragged,
+ * corner-resized and clicked; the panel at the right is Studio's own
  * dashboard panels, as they stand (`DashboardWidgetInspector` for a selected
- * card, `DashboardDefaultInspector` for the page and its filters). Save writes
- * where Studio's would, and publishes that one item in the same act, so the
- * change applies to everyone at once without the app's package being
- * published; Discard drops every change.
+ * card, `DashboardDefaultInspector` for the page and its filters). Outside the
+ * mode, the page header's Edit enters the mode with this dashboard selected.
+ *
+ * The edit has no Save or Discard of its own: the mode's bar is the one
+ * Save/Cancel on screen. The document as edited is staged under the
+ * dashboard's key ({@link dashboardChangeKey}), not held by the page, so it
+ * survives a move to another page and back; the bar's 「Save」 commits it
+ * ({@link commitStagedDashboard}: written where Studio's would, and published
+ * in the same act, so it applies to everyone at once without the app's package
+ * being published), and its 「Cancel」 drops it, which leaves the page
+ * read-only. The menu's entries that open the dashboard reference that key,
+ * so a save publishes the dashboard before the menu that points at it.
  *
  * Where a save lands is {@link resolveDashboardEditTarget}'s answer: the
  * owning package when it is writable, else the app's customization package
  * `<base>.custom` (ADR-0146), so an installed app is edited too. Opening
  * writes nothing: the pair is read from the package list, and asked of the
- * ensure door (which creates it on first use) only at Save. The edit state is
- * not entered where Studio's Customize is refused up front (the ensure door
- * walled for this caller, or the base listing no version to declare the
- * override at), nor over a draft already pending there (a Studio edit not yet
- * published): that draft is its saver's, and is never published on their
- * behalf.
- *
- * The edit state and the shell's design mode exclude each other
- * (objectstack#36692): while the mode is on the Edit button is not offered,
- * and while the edit state is open (or opening) it holds the mode out, so
- * entering the mode refuses. The screen shows one Save/Cancel set at a time.
+ * ensure door (which creates it on first use) only at the commit. A
+ * dashboard that cannot be saved is refused when it is selected, and drawn
+ * read-only with the reason (`useDesignModeRefusal`): where Studio's
+ * Customize is refused up front (the ensure door walled for this caller, or
+ * the base listing no version to declare the override at), and over a draft
+ * already pending there (a Studio edit not yet published): that draft is its
+ * saver's, and is never published on their behalf. The commit judges again.
  *
  * Out of scope here: undo, a business user's own copy, a new dashboard, chart
  * drawing and drill-down.
@@ -35,7 +41,7 @@ import * as React from 'react';
 import { Badge, Button } from '@object-ui/components';
 import { Pencil } from 'lucide-react';
 import { completeWidgetLayout, defaultWidgetPlacement, type DashboardWidgetSchema } from '@object-ui/types';
-import { useSafeTranslate } from '@object-ui/i18n';
+import { useObjectTranslation, useSafeTranslate } from '@object-ui/i18n';
 import {
   dashboardSaveBody,
   ensureDashboardSaveTarget,
@@ -44,10 +50,15 @@ import {
   unwrapDraftBody,
   type DashboardEditTarget,
   type DashboardSaveTargetDoors,
-  type SaveAndPublishOutcome,
 } from './runtime-metadata-persistence.js';
 import { useStudioEntryGate } from '../hooks/useStudioDesignGate.js';
-import { useDesignModeActive, useHoldDesignModeOut } from '../layout/designMode.js';
+import {
+  designModeItemKey,
+  useDesignMode,
+  useDesignModeChange,
+  useDesignModeRefusal,
+  useDesignModeSelected,
+} from '../layout/designMode.js';
 import { DashboardWidgetInspector } from './metadata-admin/inspectors/DashboardWidgetInspector.js';
 import { DashboardDefaultInspector } from './metadata-admin/inspectors/DashboardDefaultInspector.js';
 import { AddWidgetPicker } from './metadata-admin/previews/AddWidgetPicker.js';
@@ -206,72 +217,21 @@ export function filtersSectionLabel(locale: SupportedLocale): string | null {
   return typeof section?.label === 'string' ? section.label : null;
 }
 
-/**
- * The narrowest window the edit state is offered in: Tailwind's `sm`, from
- * which the page draws the side panel the edit state needs.
- */
-export const DASHBOARD_EDIT_MIN_WIDTH = 640;
-
-/** Is the window at least {@link DASHBOARD_EDIT_MIN_WIDTH} wide right now? */
-function dashboardEditFitsNow(): boolean {
-  return typeof window === 'undefined' || window.innerWidth >= DASHBOARD_EDIT_MIN_WIDTH;
-}
-
-/**
- * Whether the window is wide enough for the edit state (objectstack#36906).
- * Read synchronously on the first render, as `usePhoneViewport` reads its
- * answer, so a landing that asks for the edit state never sees a phone as wide.
- */
-export function useDashboardEditFits(): boolean {
-  const [fits, setFits] = React.useState<boolean>(dashboardEditFitsNow);
-  React.useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const mql = window.matchMedia(`(min-width: ${DASHBOARD_EDIT_MIN_WIDTH}px)`);
-    const onChange = () => setFits(dashboardEditFitsNow());
-    mql.addEventListener('change', onChange);
-    // A width that moved between the first render and this effect.
-    onChange();
-    return () => mql.removeEventListener('change', onChange);
-  }, []);
-  return fits;
-}
-
-/**
- * Whether this principal is offered the Edit button for a dashboard
- * `ownerPackageId` owns: the gate of the app → Studio entries
- * (`useStudioEntryGate`: a workspace admin who may author metadata, on a
- * package Studio lists, writable or not; never a kernel package). A
- * read-only package's dashboard is edited through its customization package.
- * Not while the shell's design mode is on (objectstack#36692): the two are
- * separate entries, never open together. Not on a phone either
- * (objectstack#36906): the edit state needs its side panel, so a window
- * narrower than {@link DASHBOARD_EDIT_MIN_WIDTH} is offered no edit, and a
- * landing that asks for one (from Studio, from the design mode) opens none.
- */
-export function useDashboardEditOffered(ownerPackageId: string | null | undefined): boolean {
-  const path = ownerPackageId ? studioPackagePath(ownerPackageId) : null;
-  const gated = useStudioEntryGate(path) !== null;
-  const designing = useDesignModeActive();
-  const fits = useDashboardEditFits();
-  return gated && !designing && fits;
-}
-
-/** The page header's Edit button. */
-export function DashboardEditButton({ onClick, busy }: { onClick: () => void; busy?: boolean }) {
+/** The page header's Edit button: it enters the design mode with this dashboard selected. */
+export function DashboardEditButton({ onClick }: { onClick: () => void }) {
   const tt = useSafeTranslate();
   return (
     <Button
       variant="outline"
       size="sm"
-      // The edit state needs the side panel: offered from `sm` up.
-      className="hidden sm:inline-flex"
+      // The mode is never on a phone: offered from `md` up, where it is.
+      className="hidden md:inline-flex"
       onClick={onClick}
-      disabled={busy}
       aria-label={tt('dashboard.inPageEdit.editLabel', 'Edit this dashboard')}
       data-testid="dashboard-edit"
     >
       <Pencil className="mr-2 h-4 w-4" />
-      {busy ? tt('dashboard.inPageEdit.loading', 'Opening the dashboard for editing…') : tt('dashboard.inPageEdit.edit', 'Edit')}
+      {tt('dashboard.inPageEdit.edit', 'Edit')}
     </Button>
   );
 }
@@ -286,30 +246,15 @@ export function DashboardEditingBadge() {
   );
 }
 
-/** The page header's actions while editing: Add card, Discard, Save. */
-export function DashboardEditActions({
-  onAddCard,
-  onDiscard,
-  onSave,
-  saving,
-  dirty,
-}: {
-  onAddCard: (type: string) => void;
-  onDiscard: () => void;
-  onSave: () => void;
-  saving: boolean;
-  dirty: boolean;
-}) {
+/**
+ * The page header's actions while designing: Add card, and nothing that saves
+ * or discards. The mode's bar is the one Save/Cancel (objectstack#39371).
+ */
+export function DashboardEditActions({ onAddCard }: { onAddCard: (type: string) => void }) {
   const tt = useSafeTranslate();
   return (
     <div className="flex items-center gap-2" data-testid="dashboard-edit-actions">
       <AddWidgetPicker onAdd={onAddCard} label={tt('dashboard.inPageEdit.addCard', 'Add card')} />
-      <Button variant="outline" size="sm" onClick={onDiscard} disabled={saving} data-testid="dashboard-edit-discard">
-        {tt('dashboard.inPageEdit.discard', 'Discard')}
-      </Button>
-      <Button size="sm" onClick={onSave} disabled={saving || !dirty} data-testid="dashboard-edit-save">
-        {saving ? tt('dashboard.inPageEdit.saving', 'Saving…') : tt('dashboard.inPageEdit.save', 'Save')}
-      </Button>
     </div>
   );
 }
@@ -415,24 +360,108 @@ export type DashboardEditClient = DashboardEditReader & {
   reset: (...args: any[]) => Promise<unknown>;
 };
 
-/** The edit state of one dashboard page. */
+/** What the design mode stages for a dashboard: the document as edited, and what it was opened from. */
+export interface StagedDashboard {
+  /** Where the commit writes, as read at the selection (nothing was written to read it). */
+  readonly target: WritableDashboardEditTarget;
+  /** The document as edited. */
+  readonly draft: Record<string, unknown>;
+  /** The stored document as it was opened, before any change. */
+  readonly published: Record<string, unknown>;
+  /** The dashboard as its package ships it, `null` when none ships. */
+  readonly shipped: Record<string, unknown> | null;
+}
+
+/**
+ * The key the design mode stages a dashboard's change under: the mode's item
+ * key, the one a menu entry that opens the dashboard references
+ * (`menuReferences`), so a save commits the dashboard before that menu.
+ */
+export function dashboardChangeKey(name: string): string {
+  return designModeItemKey('dashboard', name);
+}
+
+/** What the commit says when it cannot write, in the viewer's language. */
+export interface DashboardCommitTexts {
+  readonly pendingDraft: string;
+  readonly saveFailed: string;
+}
+
+/**
+ * The write the bar's 「Save」 makes for a staged dashboard: the customization
+ * pair asked for (and made) when the target is one, then the body written
+ * there and published in the same act. Throws the reason it did not land,
+ * which the mode's result list shows: a draft that came to be pending since
+ * the selection, a body with no version to declare the override at.
+ */
+export async function commitStagedDashboard(
+  name: string,
+  staged: StagedDashboard,
+  ctx: { client: DashboardEditClient; dataSource?: object | null; doors?: DashboardSaveTargetDoors; texts: DashboardCommitTexts },
+): Promise<void> {
+  const body = dashboardSaveBody(staged.draft, staged.target);
+  if (!body) throw new Error(ctx.texts.saveFailed);
+  const target = await ensureDashboardSaveTarget(staged.target, ctx.doors);
+  const outcome = await saveDashboardInPlace(name, body, target, {
+    metadataClient: ctx.client,
+    dataSource: (ctx.dataSource ?? null) as any,
+  });
+  if (outcome === 'pending-draft') throw new Error(ctx.texts.pendingDraft);
+}
+
+/** Why a dashboard cannot be designed here, in the viewer's language. */
+export function dashboardRefusalText(
+  refused: Extract<DashboardEditOpening, { kind: 'refused' }>,
+  tt: (key: string, fallback: string) => string,
+): string {
+  switch (refused.reason) {
+    case 'pending-draft':
+      return tt('dashboard.inPageEdit.pendingDraft', 'This dashboard has unpublished changes in App Studio. Publish or discard them there, then edit it here.');
+    case 'walled':
+      return tt('dashboard.inPageEdit.walled', "On this deployment, only the platform operator can customize an installed app's dashboard.");
+    case 'no-version':
+      return tt('dashboard.inPageEdit.noVersion', 'The package list does not say which version of this app is installed, so its dashboard cannot be customized here.');
+    case 'no-package':
+      return tt('dashboard.inPageEdit.noPackage', 'This dashboard cannot be saved here: its app has no package this account can customize.');
+    default:
+      return tt('dashboard.inPageEdit.loadFailed', 'The dashboard could not be opened for editing');
+  }
+}
+
+/**
+ * What a refusal adds under its line, when it has something to say: the
+ * reason the package could not be resolved, or the error the read failed
+ * with. `no-version` carries a package id, not a message: nothing is drawn.
+ */
+export function dashboardRefusalDetail(
+  refused: Extract<DashboardEditOpening, { kind: 'refused' }>,
+): string | null {
+  if (refused.reason !== 'no-package' && refused.reason !== 'load-failed') return null;
+  return refused.detail?.trim() || null;
+}
+
+/** One dashboard page under the design mode. */
 export interface DashboardInPageEdit {
-  /** The document being edited, `null` outside the edit state. */
+  /** Outside the mode, the header's Edit is offered: the gate lets this principal in, and the mode can be on here. */
+  offered: boolean;
+  /** Under the mode, the dashboard is drawn editable: selected, checked, and not refused. */
+  editing: boolean;
+  /** Under the mode, why the dashboard cannot be changed here, or `null`; drawn read-only with it. */
+  refusal: string | null;
+  /** More under {@link DashboardInPageEdit.refusal}: what the refusal's check found, or `null`. */
+  refusalDetail: string | null;
+  /** The document as edited (staged, else as opened), `null` unless {@link DashboardInPageEdit.editing}. */
   draft: Record<string, unknown> | null;
-  /** The stored document as the edit state opened it, before any change; `null` outside it. */
+  /** The stored document as opened, before any change; `null` unless editing. */
   published: Record<string, unknown> | null;
-  /** The dashboard as its package ships it, `null` when none ships or outside the edit state. */
+  /** The dashboard as its package ships it, `null` when none ships or unless editing. */
   shipped: Record<string, unknown> | null;
-  opening: boolean;
-  saving: boolean;
+  /** A change to this dashboard is staged. */
   dirty: boolean;
   selection: MetadataSelection | null;
   revealFilters: boolean;
-  /** Enter the edit state; resolves the refusal when it is not entered. */
-  open: () => Promise<Extract<DashboardEditOpening, { kind: 'refused' }> | null>;
-  discard: () => void;
-  /** Save and publish; resolves what the save did, or throws its refusal. */
-  save: () => Promise<SaveAndPublishOutcome | 'invalid-body'>;
+  /** Enter the mode with this dashboard selected; `false` when the mode refuses (it says why). */
+  open: () => boolean;
   patch: (patch: Record<string, unknown>) => void;
   select: (next: MetadataSelection | null) => void;
   addCard: (type: string) => void;
@@ -442,9 +471,17 @@ export interface DashboardInPageEdit {
   filtersRevealed: () => void;
 }
 
-/** The edit state's buffer, selection and save. */
+type ReadyOpening = Extract<DashboardEditOpening, { kind: 'ready' }>;
+
+/**
+ * The design of one dashboard page under the shell's design mode
+ * (objectstack#39371): the selection-time check, the document as edited
+ * (staged with the mode under {@link dashboardChangeKey}), and the card
+ * selection. `label` is what the save's result list calls the dashboard.
+ */
 export function useDashboardInPageEdit({
   name,
+  label,
   ownerPackageId,
   client,
   dataSource,
@@ -452,6 +489,7 @@ export function useDashboardInPageEdit({
   walled = false,
 }: {
   name: string;
+  label: string;
   ownerPackageId: string | null | undefined;
   client: DashboardEditClient;
   dataSource?: object | null;
@@ -459,96 +497,128 @@ export function useDashboardInPageEdit({
   /** `useCustomizeDoorWalled()` for this session: see {@link DashboardEditOpenOptions.walled}. */
   walled?: boolean;
 }): DashboardInPageEdit {
-  const [session, setSession] = React.useState<{
-    target: WritableDashboardEditTarget;
-    draft: Record<string, unknown>;
-    published: Record<string, unknown>;
-    shipped: Record<string, unknown> | null;
-    dirty: boolean;
-  } | null>(null);
-  const [opening, setOpening] = React.useState(false);
-  const [saving, setSaving] = React.useState(false);
+  const tt = useSafeTranslate();
+  const { t } = useObjectTranslation();
+  const mode = useDesignMode();
+  const gated = useStudioEntryGate(ownerPackageId ? studioPackagePath(ownerPackageId) : null) !== null;
+  const selected = useDesignModeSelected('dashboard', name || null);
+  const change = useDesignModeChange<StagedDashboard>(dashboardChangeKey(name));
+
+  // A commit re-reads the document: if the mode stays on (another item
+  // failed), the page draws what was published, not what it opened.
+  const [generation, setGeneration] = React.useState(0);
+  const item = gated && name ? `${name}#${generation}` : null;
+  const [opened, setOpened] = React.useState<{ item: string; ready: ReadyOpening } | null>(null);
+  const [detailOf, setDetailOf] = React.useState<{ item: string; detail: string | null } | null>(null);
+  const refusal = useDesignModeRefusal(item, async () => {
+    let answer: DashboardEditOpening;
+    try {
+      answer = await openDashboardForEdit(name, ownerPackageId, client, { doors, walled });
+    } catch (err) {
+      // A check that throws would leave the page read-only with no reason:
+      // say that it could not be checked, and what the error said.
+      const message = err instanceof Error ? err.message.trim() : '';
+      if (item) setDetailOf({ item, detail: message || null });
+      return tt('dashboard.inPageEdit.notChecked', 'Could not check whether this dashboard can be edited.');
+    }
+    if (answer.kind === 'refused') {
+      if (item) setDetailOf({ item, detail: dashboardRefusalDetail(answer) });
+      return dashboardRefusalText(answer, tt);
+    }
+    if (item) setOpened({ item, ready: answer });
+    return null;
+  });
+
+  const fromOpened: StagedDashboard | null =
+    opened && opened.item === item
+      ? { target: opened.ready.target, draft: opened.ready.doc, published: opened.ready.doc, shipped: opened.ready.shipped }
+      : null;
+  const current = change.value ?? fromOpened;
+  const editing = selected && item !== null && !refusal.checking && refusal.reason === null && current !== null;
+
+  // Card selection is the page's own, for the dashboard on screen only.
   const [selection, setSelection] = React.useState<MetadataSelection | null>(null);
   const [revealFilters, setRevealFilters] = React.useState(false);
-  // Open, or opening: the design mode is held out (objectstack#36692).
-  useHoldDesignModeOut(session !== null || opening);
-
-  // Another dashboard on the same route drops the edit state.
-  React.useEffect(() => {
-    setSession(null);
-    setSelection(null);
-  }, [name]);
-
-  const update = React.useCallback((fn: (doc: Record<string, unknown>) => Record<string, unknown>) => {
-    setSession((s) => (s ? { ...s, draft: fn(s.draft), dirty: true } : s));
-  }, []);
-
-  const open = React.useCallback(async () => {
-    setOpening(true);
-    try {
-      const opened = await openDashboardForEdit(name, ownerPackageId, client, { doors, walled });
-      if (opened.kind === 'refused') return opened;
-      setSession({ target: opened.target, draft: opened.doc, published: opened.doc, shipped: opened.shipped, dirty: false });
-      setSelection(null);
-      return null;
-    } finally {
-      setOpening(false);
-    }
-  }, [name, ownerPackageId, client, doors, walled]);
-
-  const discard = React.useCallback(() => {
-    setSession(null);
+  const [selectionOf, setSelectionOf] = React.useState<string | null>(editing ? name : null);
+  const selectionFor = editing ? name : null;
+  if (selectionOf !== selectionFor) {
+    setSelectionOf(selectionFor);
     setSelection(null);
     setRevealFilters(false);
-  }, []);
+  }
 
-  const save = React.useCallback(async (): Promise<SaveAndPublishOutcome | 'invalid-body'> => {
-    if (!session) return 'published';
-    const body = dashboardSaveBody(session.draft, session.target);
-    if (!body) return 'invalid-body';
-    setSaving(true);
-    try {
-      // The first write of the edit: an installed app's pair is asked for (and made) here.
-      const target = await ensureDashboardSaveTarget(session.target, doors);
-      const outcome = await saveDashboardInPlace(name, body, target, {
-        metadataClient: client,
-        dataSource: (dataSource ?? null) as any,
-      });
-      if (outcome === 'published') {
-        setSession(null);
-        setSelection(null);
-      }
-      return outcome;
-    } finally {
-      setSaving(false);
-    }
-  }, [session, name, client, dataSource, doors]);
-
-  const addCard = React.useCallback(
-    (type: string) => {
-      if (!session) return;
-      const added = withAddedWidget(session.draft, type);
-      setSession({ ...session, draft: added.doc, dirty: true });
-      setSelection({ kind: 'widget', id: added.id, label: added.label });
+  const texts = React.useMemo<DashboardCommitTexts>(
+    () => ({
+      pendingDraft: t('dashboard.inPageEdit.pendingDraft', {
+        defaultValue: 'This dashboard has unpublished changes in App Studio. Publish or discard them there, then edit it here.',
+      }),
+      saveFailed: t('dashboard.inPageEdit.saveFailed', { defaultValue: 'The dashboard could not be saved' }),
+    }),
+    [t],
+  );
+  const commit = React.useCallback(
+    async (staged: StagedDashboard) => {
+      await commitStagedDashboard(name, staged, { client, dataSource, doors, texts });
+      setGeneration((g) => g + 1);
     },
-    [session],
+    [name, client, dataSource, doors, texts],
+  );
+  const resultLabel = t('designMode.results.dashboard', { name: label, defaultValue: 'Dashboard: {{name}}' });
+
+  // Several edits in one event build on each other: the latest is read here,
+  // and set again from the staging area on every render.
+  const latest = React.useRef<StagedDashboard | null>(current);
+  React.useLayoutEffect(() => {
+    latest.current = editing ? current : null;
+  });
+  const stage = change.stage;
+  const stageDraft = React.useCallback(
+    (draft: Record<string, unknown>) => {
+      const base = latest.current;
+      if (!base) return;
+      const next = { ...base, draft };
+      latest.current = next;
+      stage(next, commit, { label: resultLabel });
+    },
+    [stage, commit, resultLabel],
+  );
+  const update = React.useCallback(
+    (fn: (doc: Record<string, unknown>) => Record<string, unknown>) => {
+      if (latest.current) stageDraft(fn(latest.current.draft));
+    },
+    [stageDraft],
+  );
+
+  const enterOpening = mode?.enterOpening;
+  const open = React.useCallback(
+    () => (enterOpening && name ? enterOpening({ select: { type: 'dashboard', name } }) : false),
+    [enterOpening, name],
   );
 
   return {
-    draft: session?.draft ?? null,
-    published: session?.published ?? null,
-    shipped: session?.shipped ?? null,
-    opening,
-    saving,
-    dirty: session?.dirty ?? false,
-    selection,
+    offered: gated && !!mode && mode.available && !mode.active,
+    editing,
+    refusal: selected && item !== null ? refusal.reason : null,
+    refusalDetail: selected && item !== null && refusal.reason !== null && detailOf?.item === item ? detailOf.detail : null,
+    draft: editing ? current!.draft : null,
+    published: editing ? current!.published : null,
+    shipped: editing ? current!.shipped : null,
+    dirty: change.value !== undefined,
+    selection: editing ? selection : null,
     revealFilters,
     open,
-    discard,
-    save,
     patch: React.useCallback((p: Record<string, unknown>) => update((doc) => ({ ...doc, ...p })), [update]),
     select: setSelection,
-    addCard,
+    addCard: React.useCallback(
+      (type: string) => {
+        const base = latest.current;
+        if (!base) return;
+        const added = withAddedWidget(base.draft, type);
+        stageDraft(added.doc);
+        setSelection({ kind: 'widget', id: added.id, label: added.label });
+      },
+      [stageDraft],
+    ),
     resize: React.useCallback(
       (widgetId: string, span: { w: number; h: number }) => update((doc) => withResizedWidget(doc, widgetId, span)),
       [update],

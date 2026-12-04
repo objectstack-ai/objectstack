@@ -110,9 +110,10 @@ export function uninstalledNamedBaseRefusal(
     const type = PLURAL_TO_SINGULAR[request.type] ?? request.type;
     // Kept under the REST door's client-message bound (`truncateClientMessage`)
     // for ordinary names, so the last sentence reaches the caller.
+    // [#38174] Never "with no package": a new item names a writable package
+    // (ADR-0070 D1), and the kernel refuses a package-less create.
     const storedWayOut = `Create a package with that id first, or remove the rows bound to it (a delete naming `
-        + `that package; discard-drafts for drafts) and save again, into an installed writable package or with `
-        + `no package.`;
+        + `that package; discard-drafts for drafts) and save again, into an installed writable package.`;
     const err = new Error(
         how.verb === 'rollback'
             ? `Cannot roll back ${type} '${request.name}' into package '${namedBase}': no row of it is stored `
@@ -129,8 +130,8 @@ export function uninstalledNamedBaseRefusal(
                     + `extend that binding. ${storedWayOut} Nothing was written.`
                 : `Cannot save ${type} '${request.name}' into package '${namedBase}': no package with that id is `
                     + `installed in this deployment, so the ${type} would be stored bound to a package that does not `
-                    + `exist. Name an installed writable package as the ${type}'s base (or create one first), or save `
-                    + `the ${type} without naming a package. Nothing was written.`,
+                    + `exist. Name an installed writable package as the ${type}'s base, or create one first. `
+                    + `Nothing was written.`,
     );
     (err as any).code = 'WRITABLE_PACKAGE_REQUIRED';
     (err as any).status = 422;

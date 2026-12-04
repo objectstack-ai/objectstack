@@ -236,10 +236,20 @@ describe('#23645 — a runtime object hydrated at boot, then deleted', () => {
     /** The object saved under `binding` (or none), two records in its table, then a second boot. */
     async function bootHydrated(stores: Stores, drops: string[], binding: string | undefined): Promise<Booted> {
         const k1 = await boot(stores, drops);
-        expect((await save(k1, binding, 'Gadget')).success).toBe(true);
+        // [#38174] A package-less create is refused (ADR-0070 D1): the
+        // package-less row is written into P through the real path and, with
+        // the kernel down, unbound in the store, so the boot hydrates a loose row.
+        expect((await save(k1, binding ?? P, 'Gadget')).success).toBe(true);
         await k1.engine.insert(NAME, { name: 'rec-1' }, SYSTEM);
         await k1.engine.insert(NAME, { name: 'rec-2' }, SYSTEM);
         await k1.kernel.shutdown();
+        if (binding === undefined) {
+            for (const table of ['sys_metadata', 'sys_metadata_history']) {
+                for (const row of stores.get(table)?.values() ?? []) {
+                    if (row.type === 'object' && row.name === NAME) row.package_id = null;
+                }
+            }
+        }
 
         const k2 = await boot(stores, drops);
         expect(await served(k2)).toEqual({

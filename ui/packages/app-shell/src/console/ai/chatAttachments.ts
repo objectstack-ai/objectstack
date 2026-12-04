@@ -6,12 +6,15 @@
  *
  * - Spreadsheets are parsed in the page and briefed as text; that path stays
  *   in `AiChatPage` and this module only names which files take it.
- * - Images (PNG, JPEG, GIF, WebP) and PDFs up to {@link CHAT_ATTACHMENT_MAX_BYTES}
+ * - Images (PNG, JPEG, GIF, WebP) up to {@link CHAT_ATTACHMENT_MAX_BYTES}
  *   are uploaded to storage as the signed-in user, through the console's
  *   ambient upload adapter, and completed without binding them to any record.
  *   Each upload becomes one AI SDK file part on the user turn: the stored
  *   file's address as `url` (never an inline data URL) and its `sys_file` id
  *   under `providerMetadata.objectstack.fileId`, where the agent reads it.
+ * - A PDF is not uploaded (cloud#4821 read it as a file part, which failed the
+ *   whole turn on OpenAI-compatible providers that refuse an inline PDF): the
+ *   chat takes images only.
  * - Every other attached file — over the cap, of another type, or whose upload
  *   failed — is not sent. The model note names it and says why, so the model
  *   knows its content was not read; the user's bubble shows it as a file not
@@ -31,9 +34,8 @@ const SPREADSHEET_NAME = /\.(xlsx|xlsm|csv|tsv|txt)$/i;
 
 /** The image media types the chat uploads: the ones vision models read. */
 export const CHAT_IMAGE_MEDIA_TYPES: readonly string[] = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
-export const CHAT_PDF_MEDIA_TYPE = 'application/pdf';
 
-/** The size cap for an uploaded image or PDF: 10 MiB each. */
+/** The size cap for an uploaded image: 10 MiB each. */
 export const CHAT_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
 
 /** The media type a file is sent under when the browser named none. */
@@ -43,7 +45,6 @@ const MEDIA_TYPE_BY_EXTENSION: Record<string, string> = {
   jpeg: 'image/jpeg',
   gif: 'image/gif',
   webp: 'image/webp',
-  pdf: CHAT_PDF_MEDIA_TYPE,
 };
 
 export function isSpreadsheetAttachment(file: File): boolean {
@@ -54,7 +55,7 @@ export function isSpreadsheetAttachment(file: File): boolean {
 export function uploadableMediaType(file: File): string | undefined {
   const declared = (file.type ?? '').toLowerCase();
   const mediaType = declared || MEDIA_TYPE_BY_EXTENSION[file.name.split('.').pop()?.toLowerCase() ?? ''] || '';
-  return CHAT_IMAGE_MEDIA_TYPES.includes(mediaType) || mediaType === CHAT_PDF_MEDIA_TYPE ? mediaType : undefined;
+  return CHAT_IMAGE_MEDIA_TYPES.includes(mediaType) ? mediaType : undefined;
 }
 
 /** The outcome for a turn's non-spreadsheet files. */
@@ -69,7 +70,7 @@ export interface ChatAttachmentOutcome {
 }
 
 /**
- * Uploads the turn's images and PDFs and answers the parts to send. Never
+ * Uploads the turn's images and answers the parts to send. Never
  * throws: a failed upload is reported in `failed`, and the turn still sends.
  */
 export async function uploadChatAttachments(

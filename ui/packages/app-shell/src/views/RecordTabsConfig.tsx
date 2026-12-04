@@ -23,11 +23,13 @@
  *   object with the draft's `relatedLists` (`previewRecordTabsObject`), in
  *   the administrator's default order (their own arrangement is set aside
  *   while the mode is on).
- * - The draft is staged with the mode's other changes, under the object's key
- *   ({@link recordTabsChangeKey}), so it survives a move to another page of
- *   the app. The mode's 「Cancel」 drops it and writes nothing; the mode's
- *   「Save」 writes it with the rest (`saveRecordTabs`): the object's
- *   `relatedLists`, published, the order everyone sees by default. On an
+ * - The draft is the `tabs` part of the object's one change
+ *   (`designModeObjectChange.ts`, objectstack#39376), staged with the mode's
+ *   other changes, so it survives a move to another page of the app. The
+ *   mode's 「Cancel」 drops it and writes nothing; the mode's 「Save」 writes it
+ *   with the object's header buttons, field groups and highlight fields as
+ *   one document, published once (`saveObjectChange`): the object's
+ *   `relatedLists`, the order everyone sees by default. On an
  *   installed object it writes the `relatedLists` of the object extension of
  *   the base's paired `.custom` package instead (`recordTabsInstalled.ts`),
  *   where every tab can be moved, a related one hidden, and each is marked
@@ -35,8 +37,13 @@
  *   environment). A reader's own arrangement is a diff laid over that default
  *   (`relatedArrangement.ts`), and 「Restore default order」 returns them to
  *   it.
- * - The field area is not changed here: 「Adjust field groups」 opens the
- *   object in Studio.
+ * - The field area is arranged in place too (objectstack#39376): 「Field
+ *   layout」 at the end of the tab row opens the object's field groups and
+ *   highlight fields beside the record (`RecordFieldLayoutPanel.tsx`, Studio's
+ *   own editors), staged as parts of the same change; the record previews the
+ *   staged groups. Only on the default page and a slotted one: a page its
+ *   author composed draws no editor at all (the epic's ruling, 「记录页 ，不考虑
+ *   ① 自定义的 full 记录页」).
  *
  * A tab's name changes only in the app's source language, the design-mode
  * menu's rename precedent (objectstack#36363, ruling (4)): the name field is
@@ -47,7 +54,6 @@
  */
 
 import * as React from 'react';
-import { Link } from 'react-router-dom';
 import {
   DndContext,
   KeyboardSensor,
@@ -59,11 +65,13 @@ import {
 } from '@dnd-kit/core';
 import { SortableContext, horizontalListSortingStrategy, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { Eye, EyeOff, GripVertical, Lock, Pencil } from 'lucide-react';
-import { Button, Input, cn } from '@object-ui/components';
+import { Eye, EyeOff, GripVertical, LayoutPanelTop, Lock, Pencil } from 'lucide-react';
+import { Button, Input, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, cn } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { isRecordPageBuiltinTab, readRelatedListsArrangement, relatedListEntryName } from '@objectstack/spec/data';
-import { useDesignMode, useDesignModeActive, useDesignModeChange } from '../layout/designMode.js';
+import { useDesignMode, useDesignModeActive } from '../layout/designMode.js';
+import { useDesignModeObjectChange, withoutGroupMarks, type ObjectChangeSaveDoors } from '../layout/designModeObjectSave.js';
+import type { ObjectChange } from '../layout/designModeObjectChange.js';
 import { useStudioDesignGate, useStudioEntryGate } from '../hooks/useStudioDesignGate.js';
 import { useCustomizeDoorWalled } from './studio-design/customizeOverride.js';
 import { relatedListEntryNames, type DerivedRelatedList } from '../utils/deriveRelatedLists.js';
@@ -80,7 +88,6 @@ import {
   type RecordTabsDraft,
   type RecordTabsEdit,
 } from './recordTabsConfigModel.js';
-import { consoleRecordTabsDoors, saveRecordTabs, type RecordTabsSaveTexts } from './recordTabsConfigSave.js';
 import {
   initialInstalledTabsDraft,
   previewInstalledTabsObject,
@@ -95,11 +102,6 @@ type RecordTabsObjectDef = Record<string, unknown> & { name?: string };
 /** The metadata client, the stored list and the default language: loaded with the editor (`recordTabsConfigIo.tsx`). */
 const RecordTabsConfigIo = React.lazy(() => import('./recordTabsConfigIo.js'));
 
-/** The design mode's key for the record-page tabs of `objectName`: one staged change per object. */
-export function recordTabsChangeKey(objectName: string): string {
-  return `record-tabs:${objectName}`;
-}
-
 /** The package an object is kept in, as served (`_packageId`), or `null`. */
 export function objectPackageId(objectDef: RecordTabsObjectDef | null | undefined): string | null {
   return recordTabsPackageOf(objectDef);
@@ -111,7 +113,7 @@ export function objectPackageId(objectDef: RecordTabsObjectDef | null | undefine
  */
 export type RecordTabsMode = 'own' | 'pair';
 
-/** Where 「Adjust field groups」 goes: the object's designer in Studio. */
+/** The object's designer in Studio: where the record page's editors are gated (`useStudioDesignGate`). */
 export function recordTabsStudioPath(objectDef: RecordTabsObjectDef | null | undefined): string | null {
   const packageId = objectPackageId(objectDef);
   const name = objectDef?.name;
@@ -154,7 +156,7 @@ export interface RecordTabsConfig {
 
 /** The record page's tab configuration for the object on screen, under the design mode. */
 export function useRecordTabsConfig({ objectDef, objects, enabled, canRead, titleOf }: RecordTabsConfigInput): RecordTabsConfig {
-  const { t, language } = useObjectTranslation();
+  const { language } = useObjectTranslation();
   const designing = useDesignModeActive();
   const saving = useDesignMode()?.saving ?? false;
   const objectName = typeof objectDef?.name === 'string' ? objectDef.name : '';
@@ -168,8 +170,9 @@ export function useRecordTabsConfig({ objectDef, objects, enabled, canRead, titl
   const mode: RecordTabsMode | null = !gated || !packageId ? null : own ? 'own' : entry?.posture === 'view' && !walled ? 'pair' : null;
   const active = mode !== null && !!objectDef && !!objectName;
 
-  const change = useDesignModeChange<RecordTabsChange>(recordTabsChangeKey(objectName));
-  const staged = change.value && change.value.mode === mode ? change.value : undefined;
+  const change = useDesignModeObjectChange(objectName);
+  const stagedTabs = change.value?.tabs as RecordTabsChange | undefined;
+  const staged = stagedTabs && stagedTabs.mode === mode ? stagedTabs : undefined;
 
   const catalog = React.useMemo<RecordTabsCatalog | null>(
     () => (active && objectDef ? recordTabsCatalog(objectDef, objects, { canRead }) : null),
@@ -196,62 +199,34 @@ export function useRecordTabsConfig({ objectDef, objects, enabled, canRead, titl
   }, [active]);
   const client = io?.client ?? null;
 
-  const texts = React.useMemo<RecordTabsSaveTexts>(
-    () => ({
-      notListed: t('designMode.recordTabs.notListed', {
-        defaultValue: "This object's package is not listed, so its tabs cannot be saved.",
-      }),
-      pendingDraft: t('designMode.recordTabs.pendingDraft', {
-        defaultValue: 'This object has unpublished changes in App Studio. Publish or discard them there, then save again.',
-      }),
-      notWritable: t('designMode.recordTabs.notWritable', {
-        defaultValue: "This object's package cannot be written, so its tabs cannot be saved here.",
-      }),
-      pairNotWritable: t('designMode.recordTabs.pairNotWritable', {
-        defaultValue: "This app's customization package cannot be written, so its tabs cannot be saved.",
-      }),
-    }),
-    [t],
-  );
-
   // An edit stages the draft with the mode's other changes; an edit back to
   // where the editor opened takes it off, so 「Save」 has nothing of it to write.
-  const { stage, unstage } = change;
+  // The object's other staged parts (its header buttons, its field layout)
+  // are kept as staged: one change per object, written once.
+  const { stagePart } = change;
   const edit = React.useCallback(
     (step: RecordTabsEdit) => {
       if (!session || !client) return;
       const draft = editRecordTabsDraft(session.draft, step);
-      if (sameRecordTabsDraft(draft, session.initial)) {
-        unstage();
-        return;
-      }
-      const doors = consoleRecordTabsDoors(client);
-      stage({ ...session, draft }, (value) =>
-        saveRecordTabs(
-          {
-            objectName: value.objectName,
-            packageId: value.packageId,
-            draft: value.draft,
-            catalog: value.catalog,
-            initial: value.initial,
-          },
-          texts,
-          doors,
-        ),
+      stagePart(
+        session.packageId,
+        'tabs',
+        sameRecordTabsDraft(draft, session.initial) ? undefined : { ...session, draft },
+        client as ObjectChangeSaveDoors['client'],
       );
     },
-    [session, client, stage, unstage, texts],
+    [session, client, stagePart],
   );
 
-  const previewObject = React.useMemo(
-    () =>
-      session && objectDef
-        ? session.mode === 'pair'
-          ? previewInstalledTabsObject(objectDef, session.draft, session.catalog)
-          : previewRecordTabsObject(objectDef, session.draft, session.catalog)
-        : undefined,
-    [session, objectDef],
-  );
+  const fieldLayout = change.value;
+  const previewObject = React.useMemo(() => {
+    if (!session || !objectDef) return undefined;
+    const tabsPreview =
+      session.mode === 'pair'
+        ? previewInstalledTabsObject(objectDef, session.draft, session.catalog)
+        : previewRecordTabsObject(objectDef, session.draft, session.catalog);
+    return previewFieldLayoutObject(tabsPreview, fieldLayout);
+  }, [session, objectDef, fieldLayout]);
   const pairId = (objectDef && readRelatedListsArrangement(objectDef)?.packageId) ?? null;
   const packageNames = io?.packageNames;
   const sourceOf = React.useCallback(
@@ -272,10 +247,21 @@ export function useRecordTabsConfig({ objectDef, objects, enabled, canRead, titl
         titleOf={titleOf}
         storedLists={storedLists}
         sourceLanguage={sourceLanguage}
-        studioPath={studioPath}
         // Until what a save writes through has loaded, and while the mode saves.
         disabled={saving || !client}
         onEdit={edit}
+        fieldLayout={
+          objectDef && client ? (
+            <RecordFieldLayoutControl
+              objectDef={objectDef}
+              objectName={objectName}
+              packageId={session.packageId}
+              mode={session.mode}
+              client={client as ObjectChangeSaveDoors['client']}
+              disabled={saving}
+            />
+          ) : null
+        }
         {...(session.mode === 'pair' ? { installed: { sourceOf, packageName } } : {})}
       />
       <React.Suspense fallback={null}>
@@ -291,6 +277,95 @@ export function useRecordTabsConfig({ objectDef, objects, enabled, canRead, titl
   ) : null;
 
   return { active: session !== null, previewObject, editor };
+}
+
+/**
+ * `objectDef` as the record page draws it while the object's field layout is
+ * staged (objectstack#39376): its staged field groups, each listing its
+ * members (a field's older `group` taken off where a group now lists it, as
+ * the write does), and its staged highlight fields. `objectDef` itself when
+ * neither is staged.
+ */
+export function previewFieldLayoutObject(
+  objectDef: RecordTabsObjectDef,
+  change: Pick<ObjectChange, 'fieldGroups' | 'highlights'> | undefined,
+): RecordTabsObjectDef {
+  if (!change?.fieldGroups && !change?.highlights) return objectDef;
+  let out: RecordTabsObjectDef = { ...objectDef };
+  if (change.fieldGroups) {
+    const groups = change.fieldGroups.fieldGroups.map((group) => ({ ...group }));
+    const keys = new Set(groups.map((group) => group.key).filter((key): key is string => typeof key === 'string'));
+    out = { ...out, fieldGroups: groups, fields: withoutGroupMarks(out.fields, keys) };
+  }
+  if (change.highlights) {
+    const { highlightFields: _served, ...rest } = out;
+    out = change.highlights.highlightFields ? { ...rest, highlightFields: [...change.highlights.highlightFields] } : rest;
+  }
+  return out;
+}
+
+/** The field layout's editors, loaded when it is first opened (Studio's designer comes with them). */
+const RecordFieldLayoutPanel = React.lazy(() => import('../layout/RecordFieldLayoutPanel.js'));
+
+/**
+ * 「Field layout」 at the end of the tab row (objectstack#39376): opens the
+ * object's field groups and highlight fields in a panel beside the record,
+ * which stays on screen as the preview. The panel's edits are staged as
+ * parts of the object's change; the panel has no save of its own.
+ */
+function RecordFieldLayoutControl(props: {
+  objectDef: RecordTabsObjectDef;
+  objectName: string;
+  packageId: string;
+  mode: RecordTabsMode;
+  client: ObjectChangeSaveDoors['client'];
+  disabled: boolean;
+}) {
+  const { t } = useObjectTranslation();
+  const [open, setOpen] = React.useState(false);
+  const title = t('designMode.fieldLayout.title', { defaultValue: 'Field layout' });
+  return (
+    <>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        className="h-7 gap-1 border-dashed px-2 text-sm font-normal shadow-none"
+        aria-expanded={open}
+        onClick={() => setOpen(true)}
+        data-testid="record-field-layout"
+      >
+        <LayoutPanelTop className="h-3.5 w-3.5" />
+        <span>{t('designMode.fieldLayout.button', { defaultValue: 'Field layout' })}</span>
+      </Button>
+      {/* Not modal: the record beside it is the preview of what is staged,
+          read and scrolled while the panel stays open; its close button and
+          Escape put it away. */}
+      <Sheet open={open} onOpenChange={setOpen} modal={false}>
+        <SheetContent
+          side="right"
+          hideOverlay
+          className="w-full overflow-y-auto sm:max-w-xl"
+          onInteractOutside={(event) => event.preventDefault()}
+          data-testid="record-field-layout-panel"
+        >
+          <SheetHeader>
+            <SheetTitle>{title}</SheetTitle>
+            <SheetDescription>
+              {t('designMode.fieldLayout.description', {
+                defaultValue: "Arrange this object's field groups and highlight fields. The record shows each change; the bar's Save publishes them.",
+              })}
+            </SheetDescription>
+          </SheetHeader>
+          {open && (
+            <React.Suspense fallback={null}>
+              <RecordFieldLayoutPanel {...props} />
+            </React.Suspense>
+          )}
+        </SheetContent>
+      </Sheet>
+    </>
+  );
 }
 
 const CHIP = 'inline-flex h-8 max-w-full shrink-0 items-center gap-1 rounded-md border px-1.5 text-sm';
@@ -424,7 +499,7 @@ function SortableTabChip(props: ChipProps & { sortable: boolean }) {
  * The tab row in design mode: the shown tabs in order, each with a drag
  * handle, a rename and a hide; then 附件 (hide only), 审批 and 动态 (fixed,
  * where the page draws them last); then the 「Hidden」 area, from which a tab
- * is shown again; and 「Adjust field groups」.
+ * is shown again; and 「Field layout」, which opens the field area's editor.
  *
  * On an installed object (`installed`), every tab is in the draft's order and
  * moves: another package's list and the built-in tabs too; a related tab
@@ -438,10 +513,10 @@ export function RecordTabsEditor({
   titleOf,
   storedLists,
   sourceLanguage,
-  studioPath,
   disabled = false,
   onEdit,
   installed,
+  fieldLayout,
 }: {
   catalog: RecordTabsCatalog;
   draft: RecordTabsDraft;
@@ -451,7 +526,6 @@ export function RecordTabsEditor({
   storedLists: readonly unknown[] | null;
   /** The session language is the deployment's default. */
   sourceLanguage: boolean;
-  studioPath: string | null;
   disabled?: boolean;
   onEdit: (edit: RecordTabsEdit) => void;
   /** The object is an installed one: every tab arranges, each related tab with its source. */
@@ -459,6 +533,8 @@ export function RecordTabsEditor({
     sourceOf: (list: DerivedRelatedList) => RecordTabSource | undefined;
     packageName: (packageId: string) => string;
   };
+  /** The control that opens the field layout beside the record, drawn at the row's end (objectstack#39376). */
+  fieldLayout?: React.ReactNode;
 }) {
   const { t } = useObjectTranslation();
   const byId = React.useMemo(() => new Map(catalog.candidates.map((c) => [c.id, c] as const)), [catalog]);
@@ -647,15 +723,7 @@ export function RecordTabsEditor({
             </span>
           ))
         )}
-        {studioPath && (
-          <Link
-            to={studioPath}
-            className="ml-auto text-xs font-medium text-primary underline-offset-4 hover:underline"
-            data-testid="record-tabs-field-groups"
-          >
-            {t('designMode.recordTabs.adjustFieldGroups', { defaultValue: 'Adjust field groups' })}
-          </Link>
-        )}
+        {fieldLayout && <div className="ml-auto">{fieldLayout}</div>}
       </div>
     </div>
   );

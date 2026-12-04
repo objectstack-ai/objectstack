@@ -19,6 +19,10 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
+import { ensurePair } from './customization-pair.js';
+
+/** [#38174] The writable package this file's new items are created in. */
+const PAIR_PKG = 'com.example.showcase.custom';
 
 // Designer-shaped: each widget binds a dataset + dimensions/values but carries
 // NO `layout` — exactly what the Studio designer writes. `columns` is set, as
@@ -44,6 +48,8 @@ describe('dogfood: a Studio-designer-shaped (layout-less) dashboard saves + publ
   beforeAll(async () => {
     stack = await bootShowcase();
     token = await stack.signIn();
+    // [#38174] New items are created into a writable package (ADR-0070 D1): the showcase's `.custom` pair.
+    await ensurePair(stack, token, 'com.example.showcase');
   }, 90_000);
 
   afterAll(async () => {
@@ -51,14 +57,14 @@ describe('dogfood: a Studio-designer-shaped (layout-less) dashboard saves + publ
   });
 
   it('saves the layout-less draft (was 422 before DashboardWidget.layout became optional)', async () => {
-    const res = await stack.apiAs(token, 'PUT', `/meta/dashboard/${DASH}?mode=draft`, designerDashboard);
+    const res = await stack.apiAs(token, 'PUT', `/meta/dashboard/${DASH}?mode=draft&package=${PAIR_PKG}`, designerDashboard);
     // The regression: a widget with no `layout` made this 422
     // ("widgets: Invalid type: expected object, received undefined").
     expect(res.status).toBe(200);
   });
 
   it('publishes the saved draft to live (Publish was disabled while the draft could not save)', async () => {
-    const res = await stack.apiAs(token, 'POST', `/meta/dashboard/${DASH}/publish`, {});
+    const res = await stack.apiAs(token, 'POST', `/meta/dashboard/${DASH}/publish?package=${PAIR_PKG}`, {});
     expect(res.status).toBe(200);
   });
 

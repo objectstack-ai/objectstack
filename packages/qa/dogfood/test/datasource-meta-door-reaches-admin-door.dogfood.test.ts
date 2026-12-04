@@ -45,6 +45,10 @@ import { bootShowcase } from './showcase-boot.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { ensurePair } from './customization-pair.js';
+
+/** [#38174] The writable package this file's new items are created in. */
+const PAIR_PKG = 'com.example.showcase.custom';
 
 /** The showcase's code-defined datasource. */
 const EXTERNAL = 'showcase_external';
@@ -96,6 +100,8 @@ describe('[#21923] the metadata door and the admin door agree on a runtime datas
   const boot = async () => {
     stack = await bootShowcase({ databaseFile: join(dir, 'showcase.db'), extraPlugins: [routes()] });
     token = await stack.signIn();
+    // [#38174] New items are created into a writable package (ADR-0070 D1): the showcase's `.custom` pair.
+    await ensurePair(stack, token, 'com.example.showcase');
   };
   const restart = async () => {
     await stack.stop();
@@ -163,9 +169,9 @@ describe('[#21923] the metadata door and the admin door agree on a runtime datas
   });
 
   it('a datasource the metadata door creates is listed and editable through the admin door in the same boot, with a live pool', async () => {
-    const none = await call('PUT', `/meta/datasource/${META_NONE}`, sqliteBody(META_NONE, 'Meta None 21923'));
+    const none = await call('PUT', `/meta/datasource/${META_NONE}?package=${PAIR_PKG}`, sqliteBody(META_NONE, 'Meta None 21923'));
     expect(none.status, JSON.stringify(none.json)).toBe(200);
-    const code = await call('PUT', `/meta/datasource/${META_CODE}`, sqliteBody(META_CODE, 'Meta Code 21923', { origin: 'code' }));
+    const code = await call('PUT', `/meta/datasource/${META_CODE}?package=${PAIR_PKG}`, sqliteBody(META_CODE, 'Meta Code 21923', { origin: 'code' }));
     expect(code.status, JSON.stringify(code.json)).toBe(200);
     expect(await storedRows(META_NONE)).toHaveLength(1);
     // The stored body really asserts `origin: 'code'` — the record's own claim.
@@ -218,7 +224,7 @@ describe('[#21923] the metadata door and the admin door agree on a runtime datas
   }, 180_000);
 
   it('the metadata door edits and removes an admin-edited datasource, and the admin door follows in the same boot', async () => {
-    const put = await call('PUT', `/meta/datasource/${META_NONE}`, { ...(await servedBody(META_NONE)), label: 'Meta None 21923 (meta edit)' });
+    const put = await call('PUT', `/meta/datasource/${META_NONE}?package=${PAIR_PKG}`, { ...(await servedBody(META_NONE)), label: 'Meta None 21923 (meta edit)' });
     expect(put.status, JSON.stringify(put.json)).toBe(200);
     expect(await adminEntry(META_NONE)).toMatchObject({ origin: 'runtime', label: 'Meta None 21923 (meta edit)' });
 

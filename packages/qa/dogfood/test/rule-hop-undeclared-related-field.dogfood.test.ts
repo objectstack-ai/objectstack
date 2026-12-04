@@ -21,6 +21,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
+import { ensurePair } from './customization-pair.js';
 import { defineStack } from '@objectstack/spec';
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 
@@ -110,7 +111,10 @@ describe('[#24468] a validation rule reading a field its lookup target does not 
   });
 
   it('control: the same object with only the rule reading a declared field saves', async () => {
-    const saved = await call('PUT', '/meta/object/rrh_order_ok', saveBody('rrh_order_ok', [validRule]));
+    // [#38174] A new object is created into a writable package (ADR-0070 D1):
+    // the fixture's `.custom` pair, whose namespace prefix (`rrh_custom_`) it carries.
+    const pair = await ensurePair(stack, token, 'com.dogfood.rule-hop-undeclared');
+    const saved = await call('PUT', `/meta/object/rrh_custom_order_ok?package=${pair}`, saveBody('rrh_custom_order_ok', [validRule]));
     expect(saved.status, JSON.stringify(saved.json)).toBe(200);
   });
 

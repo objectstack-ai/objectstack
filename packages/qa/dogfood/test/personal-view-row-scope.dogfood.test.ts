@@ -52,6 +52,10 @@ import { bootShowcase } from './showcase-boot.js';
 import { showcaseAppDefaultSecurity } from './showcase-security.js';
 import { catalogPermissionSet } from './catalog-permission-set.js';
 import { hostedDispatcherDoor, type HostedDoorCall } from './hosted-dispatcher.testkit.js';
+import { ensurePair } from './customization-pair.js';
+
+/** [#38174] The writable package this file's new items are created in. */
+const PAIR_PKG = 'com.example.showcase.custom';
 
 const OBJ = 'sys_personal_view';
 const TARGET = 'showcase_project';
@@ -104,6 +108,8 @@ describe('sys_personal_view over REST: a reader\'s own named list views (ruling 
   beforeAll(async () => {
     stack = await bootShowcase({ security: showcaseAppDefaultSecurity() });
     adminTok = await stack.signIn();
+    // [#38174] New items are created into a writable package (ADR-0070 D1): the showcase's `.custom` pair.
+    await ensurePair(stack, adminTok, 'com.example.showcase');
     aliceTok = await stack.signUp(ALICE);
     bobTok = await stack.signUp(BOB);
     carolTok = await stack.signUp(CAROL);
@@ -117,7 +123,7 @@ describe('sys_personal_view over REST: a reader\'s own named list views (ruling 
     // BOB is the predicate persona: a scratch set hides `showcase_project.budget`
     // from him, authored through the metadata door like
     // `showcase-fls-read-mask-strip.dogfood.test.ts`'s.
-    const authored = await stack.apiAs(adminTok, 'PUT', `/meta/permission/${SCRATCH_SET}`, {
+    const authored = await stack.apiAs(adminTok, 'PUT', `/meta/permission/${SCRATCH_SET}?package=${PAIR_PKG}`, {
       name: SCRATCH_SET,
       label: 'Scratch: FLS read deny on showcase_project.budget (personal views)',
       description: 'Test-authored: a field the predicate persona cannot read.',

@@ -424,5 +424,73 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         message: "Delegate must be someone other than the Delegator. A delegation hands your approvals to another user while you are away, so naming yourself as the delegate never reroutes an approval."
       }
     }
+  },
+  sys_approval_approver: {
+    label: "معتمد معلّق",
+    pluralLabel: "المعتمدون المعلّقون",
+    description: "صفوف موحّدة للمعتمدين المعلّقين للاستعلام عن صندوق الوارد عبر الفهرس",
+    fields: {
+      id: {
+        label: "معرّف الصف"
+      },
+      display_title: {
+        label: "العنوان",
+        help: "عنوان السجل: هوية المعتمد وطلبه (يُحسب عند القراءة)"
+      },
+      organization_id: {
+        label: "المؤسسة",
+        help: "المستأجر الذي يملك هذا الصف (مثل الطلب الأصلي)"
+      },
+      request_id: {
+        label: "الطلب"
+      },
+      approver: {
+        label: "المعتمد",
+        help: "هوية معتمد معلّق واحدة: معرّف مستخدم أو بريد إلكتروني أو قيمة حرفية position:/team:"
+      },
+      created_at: {
+        label: "تاريخ الإنشاء"
+      }
+    }
+  },
+  sys_approval_token: {
+    label: "رمز إجراء الموافقة",
+    pluralLabel: "رموز إجراء الموافقة",
+    description: "رموز تُستخدم مرة واحدة خلف روابط الموافقة المباشرة",
+    fields: {
+      id: {
+        label: "معرّف الرمز"
+      },
+      organization_id: {
+        label: "المؤسسة"
+      },
+      token_hash: {
+        label: "تجزئة الرمز",
+        help: "قيمة SHA-256 الست عشرية للرمز الخام؛ لا تُخزَّن القيمة الخام أبدًا"
+      },
+      request_id: {
+        label: "الطلب"
+      },
+      action: {
+        label: "الإجراء",
+        options: {
+          approve: "موافقة",
+          reject: "رفض"
+        }
+      },
+      approver_id: {
+        label: "المعتمد",
+        help: "الهوية المرتبط بها الرمز؛ يُسجَّل القرار في التدقيق باسم هذا المعتمد"
+      },
+      expires_at: {
+        label: "تاريخ الانتهاء"
+      },
+      consumed_at: {
+        label: "تاريخ الاستخدام"
+      },
+      created_at: {
+        label: "تاريخ الإنشاء"
+      }
+    }
   }
 };

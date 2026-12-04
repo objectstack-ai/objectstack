@@ -27,6 +27,10 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 import { cel, defineStack } from '@objectstack/spec';
+import { ensurePair } from './customization-pair.js';
+
+/** [#38174] The writable package this file's new items are created in. */
+const PAIR_PKG = 'com.dogfood.stored-expression-fill.custom';
 
 const stackDef = defineStack({
   manifest: {
@@ -92,7 +96,7 @@ describe('dogfood: a formula turned into a stored number on a populated object i
 
   /** A live object whose `days` is a formula, holding the three requests. */
   const populated = async (object: string) => {
-    const saved = await call('PUT', `/meta/object/${object}`, definition(object, FORMULA));
+    const saved = await call('PUT', `/meta/object/${object}?package=${PAIR_PKG}`, definition(object, FORMULA));
     expect(saved.status, JSON.stringify(saved.json)).toBe(200);
     for (const [start_day, end_day] of REQUESTS) {
       const created = await call('POST', `/data/${object}`, { title: `from ${start_day}`, start_day, end_day });
@@ -106,6 +110,9 @@ describe('dogfood: a formula turned into a stored number on a populated object i
   beforeAll(async () => {
     stack = await bootStack(stackDef);
     token = await stack.signIn();
+    // [#38174] New items are created into a writable package (ADR-0070 D1): the fixture's `.custom` pair,
+    // whose namespace prefix (`dfsx_custom_`) each object carries.
+    await ensurePair(stack, token, 'com.dogfood.stored-expression-fill');
   }, 300_000);
 
   afterAll(async () => {
@@ -113,14 +120,14 @@ describe('dogfood: a formula turned into a stored number on a populated object i
   });
 
   it('PUT /meta/object: the save fills the rows, says how many, and the dataset sum reads 6', async () => {
-    const object = 'dfsx_leave';
+    const object = 'dfsx_custom_leave';
     await populated(object);
     // CONTROL: the formula reads each row's days, and there is no column to total.
     const read = await call('GET', `/data/${object}?limit=10`);
     expect(read.status, JSON.stringify(read.json)).toBe(200);
     expect((read.json?.records ?? []).map((r: any) => r.days).sort()).toEqual([1, 2, 3]);
 
-    const saved = await call('PUT', `/meta/object/${object}`, definition(object, STORED));
+    const saved = await call('PUT', `/meta/object/${object}?package=${PAIR_PKG}`, definition(object, STORED));
 
     expect(saved.status, JSON.stringify(saved.json)).toBe(200);
     const [notice] = filledNotice(saved.json);
@@ -133,10 +140,10 @@ describe('dogfood: a formula turned into a stored number on a populated object i
   });
 
   it('draft, then POST /meta/object/:name/publish: the publish fills the rows and the dataset sum reads 6', async () => {
-    const object = 'dfsx_leave_draft';
+    const object = 'dfsx_custom_leave_draft';
     await populated(object);
 
-    const draft = await call('PUT', `/meta/object/${object}?mode=draft`, definition(object, STORED));
+    const draft = await call('PUT', `/meta/object/${object}?mode=draft&package=${PAIR_PKG}`, definition(object, STORED));
     expect(draft.status, JSON.stringify(draft.json)).toBe(200);
     // A draft is not live: nothing is filled yet.
     expect(filledNotice(draft.json)).toEqual([]);
@@ -145,7 +152,7 @@ describe('dogfood: a formula turned into a stored number on a populated object i
     expect(beforePublish.status, JSON.stringify(beforePublish.json)).toBe(400);
     expect(beforePublish.json?.code, JSON.stringify(beforePublish.json)).toBe('DATASET_INVALID');
 
-    const published = await call('POST', `/meta/object/${object}/publish`, {});
+    const published = await call('POST', `/meta/object/${object}/publish?package=${PAIR_PKG}`, {});
 
     expect(published.status, JSON.stringify(published.json)).toBe(200);
     const [notice] = filledNotice(published.json);

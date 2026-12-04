@@ -104,6 +104,16 @@ function makeProtocol() {
 /** Store one dashboard row per package named (`null`: the package-unbound row). */
 async function store(protocol: ObjectStackProtocolImplementation, name: string, packages: Array<string | null>) {
     for (const pkg of packages) {
+        if (pkg === null) {
+            // [#38174] a package-less create is refused (ADR-0070 D1): the
+            // package-unbound row is seeded directly through the engine.
+            const item = { name, label: 'local copy', widgets: [] };
+            await (protocol as any).engine.insert('sys_metadata', {
+                type: 'dashboard', name, organization_id: null, package_id: null, state: 'active',
+                metadata: JSON.stringify(item), checksum: 'sha256:seed', version: 1,
+            });
+            continue;
+        }
         await protocol.saveMetaItem({
             type: 'dashboard', name, item: { name, label: `${pkg ?? 'local'} copy`, widgets: [] },
             ...(pkg ? { packageId: pkg } : {}),

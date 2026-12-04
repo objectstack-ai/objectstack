@@ -87,7 +87,15 @@ describe('a position created into a writable package binds sets from outside it'
     expect(live.status, `publish ${type}/${name}: ${live.text}`).toBe(200);
   };
   /** The environment scope's create: a set written live, naming no package. */
+  // [#38174] A loose (package-less) set is a legacy row: no door creates one any
+  // more (ADR-0070 D1). It is seeded directly, then saved in place, which stays open.
   const createLoose = async (name: string) => {
+    const now = new Date().toISOString();
+    await ql.insert('sys_metadata', {
+      type: 'permission', name, package_id: null, scope: 'platform',
+      state: 'active', version: 1, checksum: null, created_at: now, updated_at: now,
+      metadata: JSON.stringify({ name, label: name, objects: {} }),
+    }, { context: { isSystem: true, positions: [], permissions: [] } });
     const saved = await call('PUT', `/meta/permission/${name}`, { name, label: name, objects: {} });
     expect(saved.status, `loose permission/${name}: ${saved.text}`).toBe(200);
   };

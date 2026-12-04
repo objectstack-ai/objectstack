@@ -293,9 +293,12 @@ describe('platform-store calls carry the explicit system opt-in (#21911)', () =>
         const { engine, calls } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
 
-        await protocol.saveMetaItem({
-            type: 'view', name: 'orphan_grid', item: viewBody('orphan_grid'), mode: 'publish',
-        });
+        // [#38174] a package-less CREATE is refused (ADR-0070 D1): the loose
+        // row the move door judges is seeded directly through the engine.
+        await engine.insert('sys_metadata', {
+            type: 'view', name: 'orphan_grid', organization_id: null, package_id: null, state: 'active',
+            metadata: JSON.stringify(viewBody('orphan_grid')),
+        }, { context: { isSystem: true } });
         await protocol.saveMetaItem({
             type: 'view', name: 'pin_grid', item: viewBody('pin_grid'), packageId: 'app.pin', mode: 'publish',
         });
@@ -326,7 +329,7 @@ describe('[#21908] row 23 — the repository reads the engine-lane slice left ca
         const { engine, calls, historyRows } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
         await protocol.saveMetaItem({
-            type: 'view', name: 'proj_task_grid', item: viewBody('proj_task_grid'), mode: 'publish',
+            type: 'view', name: 'proj_task_grid', item: viewBody('proj_task_grid'), packageId: 'app.pin', mode: 'publish',
         });
         // The population the reads below must find, written by the save above.
         expect(historyRows.length).toBeGreaterThan(0);
@@ -365,7 +368,7 @@ describe('[#21908] the deny round — the platform-store calls still reaching th
     it('the publish path: the promotion draft read', async () => {
         const { engine, calls } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine) as any;
-        await protocol.saveMetaItem({ type: 'view', name: 'proj_task_grid', item: viewBody('proj_task_grid'), mode: 'draft' });
+        await protocol.saveMetaItem({ type: 'view', name: 'proj_task_grid', item: viewBody('proj_task_grid'), packageId: 'app.pin', mode: 'draft' });
 
         // No package stated: the promotion reads the draft row's own binding.
         await expectSystemOptIn(calls, 'publishMetaItem', async () => {
@@ -378,7 +381,7 @@ describe('[#21908] the deny round — the platform-store calls still reaching th
     it('the readers behind the history, audit, diff and commit doors', async () => {
         const { engine, calls } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine) as any;
-        await protocol.saveMetaItem({ type: 'view', name: 'proj_task_grid', item: viewBody('proj_task_grid'), mode: 'publish' });
+        await protocol.saveMetaItem({ type: 'view', name: 'proj_task_grid', item: viewBody('proj_task_grid'), packageId: 'app.pin', mode: 'publish' });
 
         await expectSystemOptIn(calls, 'auditMetaItem', () =>
             protocol.auditMetaItem({ type: 'view', name: 'proj_task_grid' }));
@@ -395,7 +398,7 @@ describe('[#21908] the deny round — the platform-store calls still reaching th
     it('the namespace probe, the migration scan and the legacy (code-only) delete', async () => {
         const { engine, calls } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine) as any;
-        await protocol.saveMetaItem({ type: 'view', name: 'proj_task_grid', item: viewBody('proj_task_grid'), mode: 'publish' });
+        await protocol.saveMetaItem({ type: 'view', name: 'proj_task_grid', item: viewBody('proj_task_grid'), packageId: 'app.pin', mode: 'publish' });
 
         await expectSystemOptIn(calls, 'metaTypeNamespaceExists', () => protocol.metaTypeNamespaceExists('view'));
         await expectSystemOptIn(calls, 'migrateStoredMetadata', () => protocol.migrateStoredMetadata({}));

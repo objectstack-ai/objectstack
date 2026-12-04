@@ -129,12 +129,14 @@ describe('dogfood: a flow with a malformed region is refused at publish, and its
   }, 30_000);
 
   it('the per-item publish and a live save refuse it too, before any write', async () => {
-    const drafted = await call('PUT', '/meta/flow/rgnprobe_item?mode=draft', closedLoopFlow('rgnprobe_item', 'i'));
+    // [#38174] A new item is created into a writable package (ADR-0070 D1),
+    // so each save reaches the region rule it pins.
+    const drafted = await call('PUT', `/meta/flow/rgnprobe_item?mode=draft&package=${PKG_BAD}`, closedLoopFlow('rgnprobe_item', 'i'));
     expect(drafted.status, JSON.stringify(drafted.json)).toBe(200);
-    expectRegionRefusal(await call('POST', '/meta/flow/rgnprobe_item/publish', {}));
+    expectRegionRefusal(await call('POST', `/meta/flow/rgnprobe_item/publish?package=${PKG_BAD}`, {}));
     await expectNoActiveRow('rgnprobe_item');
 
-    expectRegionRefusal(await call('PUT', '/meta/flow/rgnprobe_live', closedLoopFlow('rgnprobe_live', 'v')));
+    expectRegionRefusal(await call('PUT', `/meta/flow/rgnprobe_live?package=${PKG_BAD}`, closedLoopFlow('rgnprobe_live', 'v')));
     await expectNoActiveRow('rgnprobe_live');
   }, 30_000);
 

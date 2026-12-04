@@ -27,6 +27,10 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
+import { ensurePair } from './customization-pair.js';
+
+/** [#38174] The writable package this file's new items are created in. */
+const PAIR_PKG = 'com.example.showcase.custom';
 
 const SYSTEM = { isSystem: true, positions: [], permissions: [] };
 
@@ -121,7 +125,7 @@ describe('connector metadata doors: undeclared entry keys refused; URL credentia
 
   /** A clean save makes the row; the system context then writes `body` over it. */
   const seed = async (name: string, body: Record<string, unknown>) => {
-    const put = await stack.apiAs(admin, 'PUT', `/meta/connector/${name}`, instance(name));
+    const put = await stack.apiAs(admin, 'PUT', `/meta/connector/${name}?package=${PAIR_PKG}`, instance(name));
     expect(put.status, await put.clone().text()).toBe(200);
     const [row] = await stored(name);
     await ql.update('sys_metadata', { id: row.id, metadata: JSON.stringify(body) }, { context: SYSTEM });
@@ -143,6 +147,8 @@ describe('connector metadata doors: undeclared entry keys refused; URL credentia
     ql = await stack.kernel.getServiceAsync<any>('objectql');
     automation = await stack.kernel.getServiceAsync<any>('automation');
     admin = await stack.signIn();
+    // [#38174] New items are created into a writable package (ADR-0070 D1): the showcase's `.custom` pair.
+    await ensurePair(stack, admin, 'com.example.showcase');
     member = await stack.signUp('ceu-member@connector-entry.test');
   }, 180_000);
 
@@ -159,7 +165,7 @@ describe('connector metadata doors: undeclared entry keys refused; URL credentia
       ['a nested container', 'ceu_refused_nested', { extraConfig: { secret: PLACEHOLDERS.nested } }, 'extraConfig', 'Unrecognized'],
       ['a misplaced provider setting', 'ceu_refused_provider', { baseUrl: 'http://127.0.0.1:9/v1' }, 'baseUrl', 'providerConfig'],
     ] as const)('%s: 422 INVALID_METADATA naming the key, and nothing is stored', async (_label, name, extra, key, prescription) => {
-      const res = await stack.apiAs(admin, 'PUT', `/meta/connector/${name}`, { ...instance(name), ...extra });
+      const res = await stack.apiAs(admin, 'PUT', `/meta/connector/${name}?package=${PAIR_PKG}`, { ...instance(name), ...extra });
       const json = (await res.json()) as any;
       expect(res.status, JSON.stringify(json).slice(0, 400)).toBe(422);
       expect(json.code, JSON.stringify(json).slice(0, 400)).toBe('INVALID_METADATA');
@@ -177,7 +183,7 @@ describe('connector metadata doors: undeclared entry keys refused; URL credentia
 
   describe('CONTROL: a declared-keys-only instance saves and works', () => {
     it('saves, materializes ready, and dispatches with the reference resolved', async () => {
-      const put = await stack.apiAs(admin, 'PUT', `/meta/connector/${CONTROL}`, instance(CONTROL, {
+      const put = await stack.apiAs(admin, 'PUT', `/meta/connector/${CONTROL}?package=${PAIR_PKG}`, instance(CONTROL, {
         providerConfig: { baseUrl: `${upstreamUrl}/v1` },
       }));
       expect(put.status, await put.clone().text()).toBe(200);
@@ -253,7 +259,7 @@ describe('connector metadata doors: undeclared entry keys refused; URL credentia
       // A row stored before the save door refused a credential part in a URL:
       // saved disabled, so nothing materializes before the seeded form is the
       // row, then the system context writes that form over it.
-      const put = await stack.apiAs(admin, 'PUT', `/meta/connector/${CARRIED}`, instance(CARRIED, { enabled: false }));
+      const put = await stack.apiAs(admin, 'PUT', `/meta/connector/${CARRIED}?package=${PAIR_PKG}`, instance(CARRIED, { enabled: false }));
       expect(put.status, await put.clone().text()).toBe(200);
       const [row] = await stored(CARRIED);
       await ql.update('sys_metadata', {
@@ -267,7 +273,7 @@ describe('connector metadata doors: undeclared entry keys refused; URL credentia
       expect(holdsAPlaceholder(served)).toBe(false);
 
       const body = Object.fromEntries(Object.entries(served).filter(([k]) => !k.startsWith('_')));
-      const resave = await stack.apiAs(admin, 'PUT', `/meta/connector/${CARRIED}`, { ...body, label: 'CEU carried (edited)' });
+      const resave = await stack.apiAs(admin, 'PUT', `/meta/connector/${CARRIED}?package=${PAIR_PKG}`, { ...body, label: 'CEU carried (edited)' });
       expect(resave.status, await resave.clone().text()).toBe(200);
       const atRest = bodyOf((await stored(CARRIED))[0]);
       expect(atRest.label).toBe('CEU carried (edited)');

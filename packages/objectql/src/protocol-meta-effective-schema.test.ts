@@ -78,8 +78,15 @@ function keyOf(w: Record<string, unknown>) {
  * A `sys_metadata` store over a real {@link SchemaRegistry} — the two layers
  * whose disagreement is the subject.
  */
+/**
+ * [#38174] A package-less create is refused (ADR-0070 D1): a NEW object these
+ * tests author is saved into this writable package, installed on every host.
+ */
+const PKG = 'test_pkg';
+
 function makeHost(multiTenant: boolean) {
     const registry = new SchemaRegistry({ multiTenant });
+    registry.installPackage({ id: PKG, name: PKG, version: '1.0.0' } as any, 'authored');
     const rows = new Map<string, Row>();
     let nextId = 0;
     const findRow = (w: Record<string, unknown>) => {
@@ -383,7 +390,7 @@ describe('[#29673] a zh-CN read echoed back is stored as its source, and publish
 
     it('the echo stores no injected column, the new field registers, and an en read is English again', async () => {
         const host = makeHost(false);
-        await host.protocol.saveMetaItem({ type: 'object', name: 'crm_invoice', item: { ...authored(), sharingModel: 'private' }, mode: 'publish' } as any);
+        await host.protocol.saveMetaItem({ type: 'object', name: 'crm_invoice', item: { ...authored(), sharingModel: 'private' }, mode: 'publish', packageId: PKG } as any);
 
         const echo = await zhRead(host, 'crm_invoice');
         // The precondition: the read really translated the injected columns.
@@ -443,7 +450,7 @@ describe('[#29673] a zh-CN read echoed back is stored as its source, and publish
         const host = makeHost(false);
         const bundle = { 'zh-CN': { objects: { crm_invoice: { fields: { amount: { label: '金额' } } } } } };
         const protocol = withServices(host, bundle);
-        await protocol.saveMetaItem({ type: 'object', name: 'crm_invoice', item: { ...authored(), sharingModel: 'private' }, mode: 'publish' } as any);
+        await protocol.saveMetaItem({ type: 'object', name: 'crm_invoice', item: { ...authored(), sharingModel: 'private' }, mode: 'publish', packageId: PKG } as any);
 
         const echo: any = translateMetadataDocument('object', (await protocol.getMetaItem({ type: 'object', name: 'crm_invoice' })).item as any, bundle as any, { locale: 'zh-CN' });
         expect(echo.fields.amount.label).toBe('金额');
@@ -500,7 +507,7 @@ describe('[#29673] a zh-CN read echoed back is stored as its source, and publish
             getDiagnosed: async () => ({ data: undefined, degraded: true, errors: ['metadata store unreachable'] }),
         };
         const protocol = withServices(host, {}, degraded);
-        const saved: any = await protocol.saveMetaItem({ type: 'object', name: 'crm_fresh', item: { ...authored(), name: 'crm_fresh', sharingModel: 'private' }, mode: 'draft' } as any);
+        const saved: any = await protocol.saveMetaItem({ type: 'object', name: 'crm_fresh', item: { ...authored(), name: 'crm_fresh', sharingModel: 'private' }, mode: 'draft', packageId: PKG } as any);
         expect(saved.success).toBe(true);
         expect(storedBody(host, 'crm_fresh', 'draft').fields.amount.label).toBe('Amount');
     });
@@ -608,7 +615,7 @@ describe('a zh-CN read of a field a code dependent adds, echoed back, is stored 
                 ['i18n', { getLocales: () => Object.keys(bundle), getTranslations: (locale: string) => (bundle as any)[locale] }],
             ]));
             protocol.getPackagedObjectBase = (name: string) => (name === 'crm_account' ? packagedBase() : undefined);
-            const saved: any = await protocol.saveMetaItem({ type: 'object', name: 'crm_account', item: echo, mode: 'publish' } as any);
+            const saved: any = await protocol.saveMetaItem({ type: 'object', name: 'crm_account', item: echo, mode: 'publish', ...(withStoredRow ? {} : { packageId: PKG }) } as any);
 
             const stored = storedOf(host);
             expect(stored.fields.cb_market.label).toBe('Market');
@@ -702,7 +709,7 @@ describe('[#33952] a zh-CN read of a patched field label, echoed back, is stored
             // The precondition: the read serves the patched label in the dependent's zh-CN.
             expect(echo.fields.registration_number.label).toBe('税号');
 
-            await protocol.saveMetaItem({ type: 'object', name: 'crm_account', item: echo, mode: 'publish' } as any);
+            await protocol.saveMetaItem({ type: 'object', name: 'crm_account', item: echo, mode: 'publish', ...(withStoredRow ? {} : { packageId: PKG }) } as any);
 
             const stored = storedOf(host);
             expect(stored.fields.registration_number.label).toBe('Tax ID');
@@ -770,7 +777,7 @@ describe('[#35707] an object save or migration over translations that cannot be 
     const saveOver = async (i18n: unknown) => {
         const host = makeHost(false);
         const protocol: any = new ObjectStackProtocolImplementation(host.engine, () => new Map<string, any>([['i18n', i18n]]));
-        const outcome = await protocol.saveMetaItem({ type: 'object', name: 'crm_note', item: body(), mode: 'publish' } as any)
+        const outcome = await protocol.saveMetaItem({ type: 'object', name: 'crm_note', item: body(), mode: 'publish', packageId: PKG } as any)
             .then(() => null, (e: unknown) => e);
         return { outcome, stored: Array.from(host.rows.values()).some((r) => r.name === 'crm_note') };
     };

@@ -37,6 +37,10 @@ import type { IDataEngine } from '@objectstack/spec/contracts';
 import { bootShowcase } from './showcase-boot.js';
 import { showcaseAppDefaultSecurity } from './showcase-security.js';
 import { catalogPermissionSet } from './catalog-permission-set.js';
+import { ensurePair } from './customization-pair.js';
+
+/** [#38174] The writable package this file's new items are created in. */
+const PAIR_PKG = 'com.example.showcase.custom';
 
 const SYS = { isSystem: true } as const;
 const OBJECT = 'showcase_project';
@@ -172,7 +176,7 @@ describe('showcase: MCP describe_object answers the field-masked object schema t
 
   /** Author a scratch permission set through the metadata door and grant it to `email`. */
   async function grantScratchSet(name: string, fields: Record<string, { readable: boolean; editable: boolean }>, email: string) {
-    const authored = await stack.apiAs(tokens.admin!, 'PUT', `/meta/permission/${name}`, {
+    const authored = await stack.apiAs(tokens.admin!, 'PUT', `/meta/permission/${name}?package=${PAIR_PKG}`, {
       name,
       label: `Scratch: ${name}`,
       description: 'Test-authored: an object-schema field deny for the MCP describe_object parity pin.',
@@ -204,6 +208,8 @@ describe('showcase: MCP describe_object answers the field-masked object schema t
       security: showcaseAppDefaultSecurity(),
     });
     tokens.admin = await stack.signIn();
+    // [#38174] New items are created into a writable package (ADR-0070 D1): the showcase's `.custom` pair.
+    await ensurePair(stack, tokens.admin, 'com.example.showcase');
     tokens.member = await stack.signUp(MEMBER);
     tokens.peer = await stack.signUp(PEER);
     tokens.walled = await stack.signUp(WALLED);

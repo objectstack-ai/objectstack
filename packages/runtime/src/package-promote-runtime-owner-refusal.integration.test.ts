@@ -75,6 +75,8 @@ import {
 } from '@objectstack/metadata-core';
 import { PackageServicePlugin } from '@objectstack/service-package';
 import { HttpDispatcher } from './http-dispatcher.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/metadata';
 
 const P = 'com.probe.p';
 const Q = 'com.probe.q';
@@ -196,11 +198,11 @@ async function boot() {
      * refuses a draft of a code-packaged object today, so such a row is one
      * stored before the code package shipped the object.
      */
-    async seedStoredDraft(packageId: string) {
-      const body = objectBody(packageId);
+    async seedStoredDraft(packageId: string | null) {
+      const body = objectBody(packageId ?? 'unbound');
       const now = new Date().toISOString();
       await engine.insert('sys_metadata', {
-        id: `seed_draft_${packageId}_${X}`, type: 'object', name: X,
+        id: `seed_draft_${packageId ?? 'unbound'}_${X}`, type: 'object', name: X,
         package_id: packageId, state: 'draft', metadata: JSON.stringify(body), checksum: hashSpec(body, 'object'),
         version: 1, created_at: now, updated_at: now,
       }, { context: { isSystem: true } } as any);
@@ -379,7 +381,9 @@ describe('[#23630] ADR-0029 D9.9 at the promote doors — a draft promoted after
   it('CONTROL: publishMetaItem naming no package promotes a package-unbound draft INTO the owner\'s package', async () => {
     const h = await boot();
     await h.install(P);
-    await h.saveDraft(undefined);
+    // [#38174] A package-less CREATE is refused (ADR-0070 D1): the
+    // package-unbound draft is laid straight into the store.
+    await h.seedStoredDraft(null);
     expect((await h.saveActive(P)).success).toBe(true);
     expect(await h.draftBindings(), 'precondition: the unbound draft').toEqual([null]);
 

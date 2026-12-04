@@ -54,6 +54,7 @@ import {
   useServedApps,
 } from '@object-ui/app-shell';
 import type { MetadataTypeStatus } from '@object-ui/app-shell';
+import { usePermissions } from '@object-ui/permissions';
 
 /** Minimal shape this resolver needs off each App metadata record. */
 // A type alias, not an interface: `useServedApps` takes records indexable by
@@ -205,14 +206,21 @@ function isProductApp(app: LandingApp): boolean {
  *
  *   1. the app this person last had open, while it is still an active,
  *      visible app (the order of the #35881 ruling, 「上次用的优先」);
- *   2. else the App the product declares `isDefault`;
- *   3. else the first visible PRODUCT app of the list — never a platform
+ *   2. else the first visible app a permission set they hold marks
+ *      `default_on` in `tabPermissions`, in the list's order — the
+ *      maintainer's ruling on #39408 item 2, option D: the value is that set's
+ *      holders' first-landing app,
+ *      read off the caller's merged map (`tabPermissions`, served by
+ *      `/auth/me/permissions`); absent, the step is skipped;
+ *   3. else the App the product declares `isDefault`;
+ *   4. else the first visible PRODUCT app of the list — never a platform
  *      built-in: a viewer whose only apps are Setup or Studio has no product
  *      app yet (objectui#4048);
- *   4. else `/home`, which on a desktop draws only the no-apps empty state.
+ *   5. else `/home`, which on a desktop draws only the no-apps empty state.
  *
- * Rule 3 is where a desktop parts from the phone: a phone with several apps
- * and no record still opens its app list (`resolveLandingPath` rule 3).
+ * Rule 4 is where a desktop parts from the phone: a phone with several apps
+ * and no record still opens its app list (`resolveLandingPath` rule 3); a
+ * phone does not read `default_on`.
  *
  * The console chrome asks the same question for its Home affordances
  * (app-shell's `resolveDesktopHomePath`, read by `useHomePath`), and
@@ -221,10 +229,15 @@ function isProductApp(app: LandingApp): boolean {
 export function resolveDesktopLandingPath(
   apps: readonly LandingApp[] | null | undefined,
   lastApp: string | null | undefined,
+  tabPermissions?: Readonly<Record<string, string>> | null,
 ): string {
   const last = lastAppLandingPath(apps, lastApp);
   if (last) return last;
   const list = (apps ?? []).filter((a): a is LandingApp & { name: string } => Boolean(a?.name));
+  const defaultOn = tabPermissions
+    ? list.find((a) => a.active !== false && a.hidden !== true && tabPermissions[a.name] === 'default_on')
+    : undefined;
+  if (defaultOn) return `/apps/${landingSegment(apps ?? [], defaultOn)}`;
   const defaultApp = list.find((a) => a.isDefault === true);
   if (defaultApp) return `/apps/${landingSegment(apps ?? [], defaultApp)}`;
   const first = list.find((a) => a.active !== false && a.hidden !== true && isProductApp(a));
@@ -307,6 +320,11 @@ export function RootLandingRedirect({ home }: RootLandingRedirectProps = {}) {
   const servedApps = useServedApps((apps ?? []) as LandingApp[]);
   const { pending: servedPending } = useLauncherApps(apps as LandingApp[] | undefined);
   const { lastApp, settled: lastAppSettled } = useLastApp();
+  // #39408 item 2 (option D) — the caller's merged tab map, whose `default_on` app is their
+  // first landing on a desktop. The desktop resolver runs under `/home`,
+  // inside `ConsolePermissionsScope`, which renders nothing below it until the
+  // `/auth/me/permissions` answer is in; `undefined` (no answer) skips the step.
+  const { tabPermissions } = usePermissions();
   const [lastAppWaitOver, setLastAppWaitOver] = useState(false);
   useEffect(() => {
     if (lastAppSettled) return;
@@ -356,7 +374,7 @@ export function RootLandingRedirect({ home }: RootLandingRedirectProps = {}) {
   // app root it lands on carries them on to the app's own landing in turn.
   const landing = phone
     ? resolvePhoneLandingPath(apps as LandingApp[] | undefined, lastApp)
-    : resolveDesktopLandingPath(servedApps, lastApp);
+    : resolveDesktopLandingPath(servedApps, lastApp, tabPermissions);
   if (home !== undefined && landing === '/home') return <>{home}</>;
   return <RedirectWithSplash to={`${landing}${location.search}${location.hash}`} replace state={location.state} />;
 }

@@ -198,7 +198,8 @@ describe('「Configure tabs」 (objectstack#36499)', () => {
     const shown = Array.from(editor.querySelectorAll('[data-record-tabs-tab]')).map((el) => el.getAttribute('data-record-tabs-tab'));
     expect(shown).toEqual(['contact.account', 'task.account', 'sys_approval_request', 'sys_activity']);
     expect(screen.getByTestId('record-tabs-hidden').querySelector('[data-record-tabs-hidden-tab="case.account"]')).not.toBeNull();
-    expect(screen.getByTestId('record-tabs-field-groups')).toHaveAttribute('href', expect.stringContaining('/studio/app.crm/metadata/object/'));
+    // objectstack#39376 — the field area is arranged in place, no longer in Studio.
+    expect(within(editor).getByTestId('record-field-layout')).toHaveTextContent('Field layout');
   });
 
   it("another package's list is drawn fixed after the object's own tabs: no move, hide or rename", async () => {
@@ -231,7 +232,7 @@ describe('「Configure tabs」 (objectstack#36499)', () => {
     expect(go).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'Hide Tasks' }));
     confirmUnsavedLeave(go);
-    expect(confirm).toHaveBeenCalledWith('Leave Design layout? Your unsaved changes will be lost.');
+    expect(confirm).toHaveBeenCalledWith('Leave Design mode? Your unsaved changes will be lost.');
     expect(go).toHaveBeenCalledTimes(1);
   });
 
@@ -273,7 +274,7 @@ function OtherChange({ commit }: { commit: () => Promise<void> }) {
 describe('the tabs are part of the design mode (objectstack#36737)', () => {
   it('the tab row is the editor under the one bar: no bar of its own, and 「Save」 is off until a change', async () => {
     await open();
-    expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual(['Design layout', 'Configure tabs']);
+    expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual(['Design mode', 'Configure tabs']);
     expect(screen.queryByTestId('record-tabs-config-bar')).toBeNull();
     expect(save()).toBeDisabled();
   });

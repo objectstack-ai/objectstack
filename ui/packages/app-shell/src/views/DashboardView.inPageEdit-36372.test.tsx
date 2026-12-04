@@ -8,27 +8,29 @@
 
 /**
  * objectstack#36372 — a dashboard is edited on its own page by the people who
- * may design its package.
+ * may design its package; since objectstack#39371, inside the shell's design
+ * mode, whose bar is the one Save/Cancel.
  *
- * Through the real `DashboardView`, the real `DashboardRenderer` and the real
- * save seam (`saveDashboardInPlace` over a recording metadata client), this
- * file pins:
+ * Through the real `DashboardView`, the real `DashboardRenderer`, the real
+ * design mode and its bar, and the real save seam (`saveDashboardInPlace` over
+ * a recording metadata client), this file pins:
  *   - the Edit button is drawn only when the app → Studio gate lets the
  *     principal in;
- *   - Edit opens the stored document (the layered read's `effective`, never
- *     the served copy), with the Editing badge, the panel and the cards in
- *     design mode; Save is off until something changes;
- *   - a corner resize, then Save, stages the body in the owning package under
- *     the first-write pin and publishes that one item, and the page leaves
- *     the edit state;
+ *   - Edit enters the mode with the dashboard drawn over its stored document
+ *     (the layered read's `effective`, never the served copy), with the
+ *     Editing badge, the panel and the cards in design mode; the bar's Save is
+ *     off until something changes;
+ *   - a corner resize, then the bar's Save, stages the body in the owning
+ *     package under the first-write pin and publishes that one item, and the
+ *     mode is left;
  *   - an installed (read-only) package saves into its customization pair,
  *     declaring the override of its base, and the pair is asked of the
- *     ensure door (which creates it) at Save only: Edit then Discard there
- *     creates no pair and writes nothing;
- *   - where Studio's Customize is walled for the caller, an installed app's
- *     dashboard is not opened;
- *   - a draft already pending there refuses the edit state and writes nothing;
- *   - Discard drops every change and writes nothing.
+ *     ensure door (which creates it) at Save only: an edit then the bar's
+ *     Cancel there creates no pair and writes nothing;
+ *   - where Studio's Customize is walled for the caller, or a draft is
+ *     already pending, the dashboard is refused when it is selected: drawn
+ *     read-only with the reason, and nothing is written;
+ *   - the bar's Cancel drops every change and writes nothing.
  *
  * Studio's two dashboard panels and the add-card picker are stubbed to the
  * props this view hands them: their own behaviour is pinned beside them.
@@ -49,14 +51,23 @@ const packages = vi.hoisted(() => ({
   listed: new Map<string, any>(),
   ensure: null as null | ((base: string) => Promise<{ packageId: string; writable: boolean }>),
   ensured: [] as string[],
+  /** objectstack#39494 — the package list read fails with this. */
+  listError: null as null | Error,
+  /** objectstack#39494 — resolving where the dashboard would save throws with this. */
+  resolveError: null as null | Error,
 }));
 /** objectstack#36364 — the navigation state the page is reached with, and its replaces. */
-const route = vi.hoisted(() => ({ state: null as unknown, search: '', navigate: null as null | ((...a: unknown[]) => void) }));
+const route = vi.hoisted(() => ({
+  name: 'ops_board',
+  state: null as unknown,
+  search: '',
+  navigate: null as null | ((...a: unknown[]) => void),
+}));
 const toasts = vi.hoisted(() => ({ success: [] as unknown[], error: [] as unknown[] }));
 
 vi.mock('../providers/MetadataProvider', () => ({ useMetadata: () => meta.value }));
 vi.mock('react-router-dom', () => ({
-  useParams: () => ({ dashboardName: 'ops_board' }),
+  useParams: () => ({ dashboardName: route.name }),
   useNavigate: () => route.navigate ?? (() => {}),
   useLocation: () => ({ pathname: '/apps/crm/dashboard/ops_board', search: route.search, hash: '', key: 'landing', state: route.state }),
 }));
@@ -73,12 +84,25 @@ vi.mock('../hooks/useStudioDesignGate', () => ({ useStudioEntryGate: () => gate.
 vi.mock('./metadata-admin/useMetadata', () => ({ useMetadataClient: () => client.value }));
 vi.mock('./studio-design/packages-io', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  fetchListedPackageManifests: async () => packages.listed,
+  fetchListedPackageManifests: async () => {
+    if (packages.listError) throw packages.listError;
+    return packages.listed;
+  },
   ensureCustomizationPackage: (base: string) => {
     packages.ensured.push(base);
     return packages.ensure!(base);
   },
 }));
+vi.mock('./runtime-metadata-persistence', async (importOriginal) => {
+  const original = await importOriginal<Record<string, any>>();
+  return {
+    ...original,
+    resolveDashboardEditTarget: (...a: unknown[]) => {
+      if (packages.resolveError) throw packages.resolveError;
+      return original.resolveDashboardEditTarget(...a);
+    },
+  };
+});
 vi.mock('./studio-design/customizeOverride', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useCustomizeDoorWalled: () => gate.walled,
@@ -109,6 +133,7 @@ vi.mock('./metadata-admin/inspectors/DashboardWidgetInspector', async () => {
 vi.mock('./metadata-admin/inspectors/DashboardDefaultInspector', () => ({
   DashboardDefaultInspector: (p: any) => (
     <div data-testid="stub-default-inspector">
+      <span data-testid="stub-draft-label">{p.draft.label}</span>
       <button type="button" onClick={() => p.onPatch({ label: 'Renamed (36372)' })}>stub-rename</button>
     </div>
   ),
@@ -120,8 +145,16 @@ vi.mock('./metadata-admin/previews/AddWidgetPicker', () => ({
 }));
 
 import { DashboardView } from './DashboardView';
-import { DesignModeProvider, useDesignModeController } from '../layout/designMode';
+import {
+  DesignModeProvider,
+  designModeItemKey,
+  useDesignModeChange,
+  useDesignModeController,
+  useDesignModeOpening,
+  type DesignModeOpening,
+} from '../layout/designMode';
 import { DesignModeBar } from '../layout/DesignModeBar';
+import { useDesignModeArrival } from '../layout/useDesignModeArrival';
 
 /** The served dashboard: translated for the session, with its read's decorations. */
 const served = {
@@ -138,7 +171,7 @@ const stored = {
   widgets: [{ id: 'widget_total', type: 'kpi', title: 'Total (stored)', options: { value: 42 } }],
 };
 
-function makeClient(over: Partial<Record<'getDraft' | 'layered', any>> = {}) {
+function makeClient(over: Partial<Record<'getDraft' | 'layered' | 'save' | 'publish', any>> = {}) {
   return {
     getDraft: vi.fn(async () => null),
     layered: vi.fn(async () => ({ code: null, overlay: null, effective: stored })),
@@ -149,7 +182,40 @@ function makeClient(over: Partial<Record<'getDraft' | 'layered', any>> = {}) {
   };
 }
 
-function mount(dashboard: Record<string, unknown> = served, dataSource?: object) {
+/**
+ * The app shell's hold on the mode, as `ConsoleLayout` holds it: never on a
+ * phone (below 768 px), the bar drawn while it is on.
+ */
+function Shell({ children }: { children: React.ReactNode }) {
+  const mode = useDesignModeController({ appName: 'crm', appBasePath: '/apps/crm', enabled: window.innerWidth >= 768 });
+  return (
+    <DesignModeProvider value={mode}>
+      {mode.active && <DesignModeBar mode={mode} />}
+      <button type="button" data-testid="enter-design-mode" onClick={() => mode.enter()}>
+        enter
+      </button>
+      {children}
+    </DesignModeProvider>
+  );
+}
+
+/**
+ * objectstack#39375 — the shell as `ConsoleLayout` holds it, with the reader
+ * of the arrivals that enter the mode.
+ */
+function ArrivingShell({ children }: { children: React.ReactNode }) {
+  const enabled = window.innerWidth >= 768;
+  const mode = useDesignModeController({ appName: 'crm', appBasePath: '/apps/crm', enabled });
+  useDesignModeArrival(mode, enabled);
+  return (
+    <DesignModeProvider value={mode}>
+      {mode.active && <DesignModeBar mode={mode} />}
+      {children}
+    </DesignModeProvider>
+  );
+}
+
+function mount(dashboard: Record<string, unknown> = served, dataSource?: object, TheShell: React.ComponentType<{ children: React.ReactNode }> = Shell) {
   meta.value = {
     apps: [],
     objects: [],
@@ -167,7 +233,9 @@ function mount(dashboard: Record<string, unknown> = served, dataSource?: object)
   };
   return render(
     <MetadataCtx.Provider value={meta.value as React.ContextType<typeof MetadataCtx>}>
-      <DashboardView dataSource={dataSource} />
+      <TheShell>
+        <DashboardView dataSource={dataSource} />
+      </TheShell>
     </MetadataCtx.Provider>,
   );
 }
@@ -175,7 +243,11 @@ function mount(dashboard: Record<string, unknown> = served, dataSource?: object)
 async function openEdit() {
   fireEvent.click(await screen.findByTestId('dashboard-edit'));
   await screen.findByTestId('dashboard-editing-badge');
+  expect(screen.getByTestId('design-mode-bar')).toBeInTheDocument();
 }
+
+const barSave = () => screen.getByTestId('design-mode-save');
+const barCancel = () => screen.getByTestId('design-mode-cancel');
 
 beforeEach(() => {
   gate.entry = { path: '/studio/crm', posture: 'edit' };
@@ -184,8 +256,11 @@ beforeEach(() => {
   packages.listed = new Map([['crm', { id: 'crm', writable: true, manifest: { id: 'crm', version: '1.4.0' } }]]);
   packages.ensure = async (base) => ({ packageId: `${base}.custom`, writable: true });
   packages.ensured = [];
+  packages.listError = null;
+  packages.resolveError = null;
   toasts.success = [];
   toasts.error = [];
+  route.name = 'ops_board';
   route.state = null;
   route.search = '';
   route.navigate = null;
@@ -203,7 +278,7 @@ describe('DashboardView in-page edit (objectstack#36372)', () => {
     expect(screen.queryByTestId('dashboard-edit')).not.toBeInTheDocument();
   });
 
-  it('Edit opens the stored document in design mode, with the badge and the panel; Save waits for a change', async () => {
+  it('Edit enters the mode over the stored document, with the badge and the panel; the bar\'s Save waits for a change', async () => {
     mount();
     await openEdit();
     expect(client.value.layered).toHaveBeenCalledWith('dashboard', 'ops_board', { packageId: 'crm' });
@@ -212,18 +287,18 @@ describe('DashboardView in-page edit (objectstack#36372)', () => {
     expect(screen.queryAllByText('Total (served)')).toHaveLength(0);
     expect(screen.getByTestId('dashboard-preview-widget-widget_total')).toBeInTheDocument();
     expect(screen.getByTestId('stub-default-inspector')).toBeInTheDocument();
-    expect(screen.getByTestId('dashboard-edit-save')).toBeDisabled();
+    expect(barSave()).toBeDisabled();
 
     // A click on a card selects it, and the panel swaps to the card's.
     fireEvent.click(screen.getByTestId('dashboard-preview-widget-widget_total'));
     expect(screen.getByTestId('stub-widget-inspector')).toHaveTextContent('widget_total');
   });
 
-  it('a corner resize then Save stages and publishes the one item in its package, and leaves the edit state', async () => {
+  it('a corner resize then the bar\'s Save stages and publishes the one item in its package, and leaves the mode', async () => {
     mount();
     await openEdit();
     fireEvent.keyDown(screen.getByTestId('dashboard-widget-resize-handle'), { key: 'ArrowRight' });
-    const save = screen.getByTestId('dashboard-edit-save');
+    const save = barSave();
     expect(save).not.toBeDisabled();
     await act(async () => {
       fireEvent.click(save);
@@ -237,7 +312,8 @@ describe('DashboardView in-page edit (objectstack#36372)', () => {
     expect(body.widgets[0].layout).toMatchObject({ w: 2, h: 1 });
     expect(client.value.publish).toHaveBeenCalledWith('dashboard', 'ops_board', { packageId: 'crm' });
     await waitFor(() => expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument());
-    expect(toasts.success).toHaveLength(1);
+    expect(screen.queryByTestId('design-mode-bar')).not.toBeInTheDocument();
+    expect(toasts.error).toEqual([]);
   });
 
   it('in the edit state, a dataset card still queries as the dashboard\'s package', async () => {
@@ -305,7 +381,7 @@ describe('DashboardView in-page edit (objectstack#36372)', () => {
     expect(packages.ensured).toEqual([]);
     fireEvent.click(screen.getByText('stub-rename'));
     await act(async () => {
-      fireEvent.click(screen.getByTestId('dashboard-edit-save'));
+      fireEvent.click(barSave());
     });
 
     expect(packages.ensured).toEqual(['crm']);
@@ -315,13 +391,13 @@ describe('DashboardView in-page edit (objectstack#36372)', () => {
     expect(client.value.publish).toHaveBeenCalledWith('dashboard', 'ops_board', { packageId: 'crm.custom' });
   });
 
-  it('Edit then Discard on an installed app creates no customization package and writes nothing', async () => {
+  it('an edit then the bar\'s Cancel on an installed app creates no customization package and writes nothing', async () => {
     packages.listed = new Map([['crm', { id: 'crm', writable: false, manifest: { id: 'crm', version: '1.4.0' } }]]);
     gate.entry = { path: '/studio/crm', posture: 'view' };
     mount();
     await openEdit();
     fireEvent.click(screen.getByText('stub-rename'));
-    fireEvent.click(screen.getByTestId('dashboard-edit-discard'));
+    fireEvent.click(barCancel());
     expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
     expect(packages.ensured).toEqual([]);
     expect(client.value.save).not.toHaveBeenCalled();
@@ -329,7 +405,7 @@ describe('DashboardView in-page edit (objectstack#36372)', () => {
     expect(client.value.reset).not.toHaveBeenCalled();
   });
 
-  it('where the customization door is walled for this caller, an installed app\'s dashboard is not opened', async () => {
+  it('where the customization door is walled for this caller, an installed app\'s dashboard is refused at selection, read-only with why', async () => {
     packages.listed = new Map([['crm', { id: 'crm', writable: false, manifest: { id: 'crm', version: '1.4.0' } }]]);
     gate.entry = { path: '/studio/crm', posture: 'view' };
     gate.walled = true;
@@ -338,32 +414,35 @@ describe('DashboardView in-page edit (objectstack#36372)', () => {
     await act(async () => {
       fireEvent.click(edit);
     });
-    await waitFor(() => expect(toasts.error).toHaveLength(1));
-    expect(String((toasts.error[0] as unknown[])[0])).toContain('only the platform operator');
+    expect(await screen.findByTestId('dashboard-design-refused')).toHaveTextContent('only the platform operator');
+    expect(screen.getByTestId('design-mode-bar')).toBeInTheDocument();
+    expect(toasts.error).toEqual([]);
     expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dashboard-edit-panel')).not.toBeInTheDocument();
     expect(packages.ensured).toEqual([]);
     expect(client.value.layered).not.toHaveBeenCalled();
   });
 
-  it('a draft already pending in the package refuses the edit state and writes nothing', async () => {
+  it('a draft already pending in the package refuses the dashboard at selection: read-only with why, nothing staged or written', async () => {
     client.value = makeClient({ getDraft: vi.fn(async () => ({ item: { name: 'ops_board', label: 'Studio draft' } })) });
     mount();
     const edit = await screen.findByTestId('dashboard-edit');
     await act(async () => {
       fireEvent.click(edit);
     });
-    await waitFor(() => expect(toasts.error).toHaveLength(1));
+    expect(await screen.findByTestId('dashboard-design-refused')).toHaveTextContent('unpublished changes in App Studio');
     expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
-    expect(toasts.error).toHaveLength(1);
-    expect(String((toasts.error[0] as unknown[])[0])).toContain('unpublished changes in App Studio');
+    expect(screen.queryByTestId('dashboard-widget-resize-handle')).not.toBeInTheDocument();
+    expect(barSave()).toBeDisabled();
+    expect(client.value.layered).not.toHaveBeenCalled();
     expect(client.value.save).not.toHaveBeenCalled();
   });
 
-  it('Discard drops every change and writes nothing', async () => {
+  it('the bar\'s Cancel drops every change and writes nothing', async () => {
     mount();
     await openEdit();
     fireEvent.click(screen.getByText('stub-rename'));
-    fireEvent.click(screen.getByTestId('dashboard-edit-discard'));
+    fireEvent.click(barCancel());
     expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
     expect((await screen.findAllByText('Total (served)')).length).toBeGreaterThan(0);
     expect(client.value.save).not.toHaveBeenCalled();
@@ -371,13 +450,71 @@ describe('DashboardView in-page edit (objectstack#36372)', () => {
   });
 });
 
+describe('DashboardView refusal says why (objectstack#39494)', () => {
+  async function selectRefused() {
+    const edit = await screen.findByTestId('dashboard-edit');
+    await act(async () => {
+      fireEvent.click(edit);
+    });
+    return screen.findByTestId('dashboard-design-refused');
+  }
+
+  it('a load failure shows the error under the refusal line; nothing is staged', async () => {
+    client.value = makeClient({ layered: vi.fn(async () => { throw new Error('metadata read exploded (39494)'); }) });
+    mount();
+    expect(await selectRefused()).toHaveTextContent('could not be opened for editing');
+    expect(screen.getByTestId('dashboard-design-refused-detail')).toHaveTextContent('metadata read exploded (39494)');
+    expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
+    expect(barSave()).toBeDisabled();
+    expect(client.value.save).not.toHaveBeenCalled();
+  });
+
+  it('a no-package refusal shows its detail under the refusal line; nothing is staged', async () => {
+    packages.listed = new Map();
+    gate.entry = { path: '/studio/crm', posture: 'view' };
+    mount();
+    expect(await selectRefused()).toHaveTextContent('has no package this account can customize');
+    expect(screen.getByTestId('dashboard-design-refused-detail').textContent?.trim()).not.toBe('');
+    expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
+    expect(barSave()).toBeDisabled();
+    expect(client.value.save).not.toHaveBeenCalled();
+  });
+
+  it('a refusal with nothing to add draws no detail line', async () => {
+    client.value = makeClient({ getDraft: vi.fn(async () => ({ item: { name: 'ops_board' } })) });
+    mount();
+    await selectRefused();
+    expect(screen.queryByTestId('dashboard-design-refused-detail')).not.toBeInTheDocument();
+  });
+
+  it('a package list that fails to read refuses as no-package, with the error under the line', async () => {
+    packages.listError = new Error('package list unreachable (39494)');
+    mount();
+    expect(await selectRefused()).toHaveTextContent('has no package this account can customize');
+    expect(screen.getByTestId('dashboard-design-refused-detail')).toHaveTextContent('package list unreachable (39494)');
+    expect(client.value.save).not.toHaveBeenCalled();
+  });
+
+  it('a check that throws shows a reason line with the error\'s message; nothing is staged', async () => {
+    packages.resolveError = new Error('package list unreachable (39494)');
+    mount();
+    expect(await selectRefused()).toHaveTextContent('Could not check whether this dashboard can be edited');
+    expect(screen.getByTestId('dashboard-design-refused-detail')).toHaveTextContent('package list unreachable (39494)');
+    expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
+    expect(barSave()).toBeDisabled();
+    expect(client.value.save).not.toHaveBeenCalled();
+    expect(client.value.publish).not.toHaveBeenCalled();
+  });
+});
+
 describe('DashboardView arrival from the design mode (objectstack#36364)', () => {
-  it('a dashboard the design mode just created opens its edit state on arrival, and the landing is cleared', async () => {
+  it('a dashboard the design mode just created enters the mode on arrival with it selected, and the landing is cleared', async () => {
     const navigate = vi.fn();
     route.navigate = navigate;
     route.state = { designModeNewDashboard: 'ops_board' };
     mount();
     expect(await screen.findByTestId('dashboard-editing-badge')).toBeInTheDocument();
+    expect(screen.getByTestId('design-mode-bar')).toBeInTheDocument();
     expect(client.value.layered).toHaveBeenCalledTimes(1);
     expect(navigate).toHaveBeenCalledWith('/apps/crm/dashboard/ops_board', { replace: true, state: null });
   });
@@ -414,7 +551,7 @@ describe('DashboardView opened from a Studio list (objectstack#36906)', () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: widthBefore });
   });
 
-  it('lands in the edit state, and x goes back to the Studio list', async () => {
+  it('lands in the mode with the dashboard selected, and x goes back to the Studio list', async () => {
     const navigate = vi.fn();
     route.navigate = navigate;
     route.state = { designModeNewDashboard: 'ops_board' };
@@ -437,7 +574,7 @@ describe('DashboardView opened from a Studio list (objectstack#36906)', () => {
     expect(screen.getByTestId('studio-return')).toHaveAttribute('data-target', studioList);
   });
 
-  it('x over unsaved edits asks first, and staying keeps the edit state', async () => {
+  it('x over changes the mode holds asks first, and staying keeps them', async () => {
     const navigate = vi.fn();
     route.navigate = navigate;
     route.search = fromStudio;
@@ -461,7 +598,7 @@ describe('DashboardView opened from a Studio list (objectstack#36906)', () => {
     }
   });
 
-  it('on a phone, the landing opens no edit state: it is cleared and the page stays a viewer', async () => {
+  it('on a phone, where the mode is never on, the landing enters nothing: it is cleared and the page stays a viewer', async () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 390 });
     const navigate = vi.fn();
     route.navigate = navigate;
@@ -496,7 +633,7 @@ describe('DashboardView with no cards yet (objectstack#36364)', () => {
     expect(screen.queryByTestId('dashboard-no-cards')).not.toBeInTheDocument();
   });
 
-  it('the edit state draws no such notice: the editor is the place to add cards', async () => {
+  it('designed under the mode, it draws no such notice: the editor is the place to add cards', async () => {
     route.state = { designModeNewDashboard: 'ops_board' };
     route.navigate = vi.fn();
     client.value = makeClient({ layered: vi.fn(async () => ({ code: null, overlay: null, effective: { name: 'ops_board', label: 'P', widgets: [] } })) });
@@ -507,34 +644,100 @@ describe('DashboardView with no cards yet (objectstack#36364)', () => {
 });
 
 /**
- * objectstack#36692 — the dashboard's own edit state and the shell's design
- * mode are two entries that exclude each other, both ways (the maintainer's
- * 「照 Twenty 分开」): no Edit while the mode is on, and the mode's door
- * refuses, saying why, while the edit state is open. So the screen never
- * shows two Save/Cancel sets, and the bar's Cancel can never end the mode
- * under a dashboard left in edit.
- *
- * Real subjects added: the shell's design-mode controller and its bar.
+ * objectstack#39371 — the dashboard no longer excludes the shell's design mode
+ * (it superseded objectstack#36692 for dashboards): the mode on, the dashboard
+ * on screen is designed in place, its Edit not drawn and its change staged
+ * with the bar; the mode left, it is a viewer with its Edit again.
  */
-describe('DashboardView and the design mode exclude each other (objectstack#36692)', () => {
-  function Shell({ children }: { children: React.ReactNode }) {
-    const mode = useDesignModeController({ appName: 'crm', appBasePath: '/apps/crm', enabled: true });
+describe('DashboardView inside the design mode (objectstack#39371)', () => {
+  it('entered from its door, the mode draws the dashboard editable in place; Cancel returns it read-only with Edit again', async () => {
+    mount();
+    await screen.findByTestId('dashboard-edit');
+    fireEvent.click(screen.getByTestId('enter-design-mode'));
+    expect(await screen.findByTestId('dashboard-editing-badge')).toBeInTheDocument();
+    expect(screen.queryByTestId('dashboard-edit')).not.toBeInTheDocument();
+    expect(screen.getByTestId('dashboard-edit-panel')).toBeInTheDocument();
+    expect(toasts.error).toEqual([]);
+    fireEvent.click(barCancel());
+    expect(await screen.findByTestId('dashboard-edit')).toBeInTheDocument();
+    expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dashboard-edit-panel')).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * objectstack#39371 — the card's acceptance, through the real mode, its bar
+ * and two dashboards of the app: one Save/Cancel on screen; a change staged
+ * under the dashboard's item key survives a move to another dashboard and
+ * back, and one bar Save publishes both; the bar's Cancel drops both and
+ * leaves no editor open; the header's Edit lands in the mode with the
+ * dashboard selected; the menu that opens a dashboard commits after it.
+ */
+describe('dashboards designed in place under the design mode (objectstack#39371)', () => {
+  const sales = {
+    name: 'sales_board',
+    label: 'Sales (served)',
+    _packageId: 'crm',
+    widgets: [{ id: 'widget_won', type: 'kpi', title: 'Won (served)', options: { value: 7 } }],
+  };
+  const salesStored = {
+    name: 'sales_board',
+    label: 'Sales (stored)',
+    widgets: [{ id: 'widget_won', type: 'kpi', title: 'Won (stored)', options: { value: 7 } }],
+  };
+  const storedOf: Record<string, unknown> = { ops_board: stored, sales_board: salesStored };
+
+  /** The writes, in the order they reached the server: `save NAME` and `publish NAME`. */
+  let writes: string[] = [];
+
+  /** A menu staged with the mode, pointing at `ops_board` the way `menuReferences` names it. */
+  function MenuStager() {
+    const change = useDesignModeChange<string>('app-menu');
     return (
-      <DesignModeProvider value={mode}>
-        {mode.active && <DesignModeBar mode={mode} />}
-        <button type="button" data-testid="enter-design-mode" onClick={() => mode.enter()}>
-          enter
-        </button>
-        {children}
-      </DesignModeProvider>
+      <button
+        type="button"
+        onClick={() =>
+          change.stage('menu', async () => void writes.push('save app'), {
+            label: 'App menu',
+            references: [designModeItemKey('dashboard', 'ops_board')],
+          })
+        }
+      >
+        stage menu
+      </button>
     );
   }
 
-  function mountInShell() {
+  /** Whatever opening the mode still holds, not taken. */
+  function HeldOpening() {
+    const { opening } = useDesignModeOpening((o: DesignModeOpening | null): o is DesignModeOpening => o !== null);
+    return <output data-testid="held-opening">{opening ? JSON.stringify(opening) : 'none'}</output>;
+  }
+
+  function tree() {
+    return (
+      <MetadataCtx.Provider value={meta.value as React.ContextType<typeof MetadataCtx>}>
+        <Shell>
+          <MenuStager />
+          <HeldOpening />
+          <DashboardView />
+        </Shell>
+      </MetadataCtx.Provider>
+    );
+  }
+
+  /** Both dashboards served; `ops_board` on screen. `goTo` moves to the other page of the app. */
+  function mountApp() {
+    writes = [];
+    client.value = makeClient({
+      layered: vi.fn(async (_t: string, name: string) => ({ code: null, overlay: null, effective: storedOf[name] })),
+      save: vi.fn(async (_t: string, name: string) => void writes.push(`save ${name}`)),
+      publish: vi.fn(async (_t: string, name: string) => void writes.push(`publish ${name}`)),
+    });
     meta.value = {
       apps: [],
       objects: [],
-      dashboards: [served],
+      dashboards: [served, sales],
       reports: [],
       pages: [],
       loading: false,
@@ -546,39 +749,245 @@ describe('DashboardView and the design mode exclude each other (objectstack#3669
       getItemsByType: () => [],
       getTypeStatus: () => 'ready',
     };
-    render(
-      <MetadataCtx.Provider value={meta.value as React.ContextType<typeof MetadataCtx>}>
-        <Shell>
-          <DashboardView />
-        </Shell>
-      </MetadataCtx.Provider>,
-    );
+    const result = render(tree());
+    return {
+      goTo: async (name: string) => {
+        route.name = name;
+        result.rerender(tree());
+        await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+      },
+    };
   }
 
-  it('while the mode is on, Edit is not offered; the mode left, it is again', async () => {
-    mountInShell();
-    await screen.findByTestId('dashboard-edit');
-    fireEvent.click(screen.getByTestId('enter-design-mode'));
-    expect(await screen.findByTestId('design-mode-bar')).toBeInTheDocument();
-    expect(screen.queryByTestId('dashboard-edit')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('design-mode-cancel'));
-    expect(await screen.findByTestId('dashboard-edit')).toBeInTheDocument();
+  const draftLabel = async (label: string) =>
+    waitFor(() => expect(screen.getByTestId('stub-draft-label')).toHaveTextContent(label));
+
+  /** Edit A, open B and edit it, return to A. */
+  async function editBoth(app: ReturnType<typeof mountApp>) {
+    await openEdit();
+    await draftLabel('Operations (stored)');
+    fireEvent.click(screen.getByText('stub-rename'));
+    await app.goTo('sales_board');
+    await draftLabel('Sales (stored)');
+    fireEvent.keyDown(screen.getByTestId('dashboard-widget-resize-handle'), { key: 'ArrowRight' });
+    await app.goTo('ops_board');
+  }
+
+  it('in the mode, exactly one Save and one Cancel are on screen: the bar\'s', async () => {
+    mountApp();
+    await openEdit();
+    fireEvent.click(screen.getByText('stub-rename'));
+    expect(screen.getAllByRole('button', { name: 'Save' })).toEqual([barSave()]);
+    expect(screen.getAllByRole('button', { name: 'Cancel' })).toEqual([barCancel()]);
+    expect(screen.queryByRole('button', { name: 'Discard' })).toBeNull();
+    // The editor's only header action is Add card.
+    expect(screen.getByTestId('dashboard-edit-actions')).toHaveTextContent(/^Add card$/);
   });
 
-  it('while the edit state is open, entering the mode is refused with the prompt: one Save/Cancel set, and no bar Cancel to strand the edit', async () => {
-    mountInShell();
-    await openEdit();
-    fireEvent.click(screen.getByTestId('enter-design-mode'));
-    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  it('A edited, B opened and edited, back to A: A\'s edits are there, and one bar Save publishes both', async () => {
+    const app = mountApp();
+    await editBoth(app);
+    await draftLabel('Renamed (36372)');
+    expect(writes).toEqual([]);
+
+    await act(async () => {
+      fireEvent.click(barSave());
+    });
+    await waitFor(() => expect(screen.queryByTestId('design-mode-bar')).not.toBeInTheDocument());
+    expect([...writes].sort()).toEqual(['publish ops_board', 'publish sales_board', 'save ops_board', 'save sales_board']);
+    const bodies = Object.fromEntries(client.value.save.mock.calls.map((c: unknown[]) => [c[1], c[2]]));
+    expect(bodies.ops_board).toMatchObject({ label: 'Renamed (36372)' });
+    expect(bodies.sales_board.widgets[0].layout).toMatchObject({ w: 2, h: 1 });
+    expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
+  });
+
+  it('the bar\'s Cancel discards both, writes nothing, and leaves no editor open; entering again starts from the stored documents', async () => {
+    const app = mountApp();
+    await editBoth(app);
+    await draftLabel('Renamed (36372)');
+    fireEvent.click(barCancel());
     expect(screen.queryByTestId('design-mode-bar')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('design-mode-cancel')).not.toBeInTheDocument();
-    expect(toasts.error).toEqual([['Save or cancel your dashboard or report changes before designing the layout.']]);
-    expect(screen.getByTestId('dashboard-editing-badge')).toBeInTheDocument();
-    expect(screen.getByTestId('dashboard-edit-save')).toBeInTheDocument();
-    // The edit state closed, the door opens.
-    fireEvent.click(screen.getByTestId('dashboard-edit-discard'));
+    expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dashboard-edit-panel')).not.toBeInTheDocument();
+    expect(screen.getByTestId('dashboard-edit')).toBeInTheDocument();
+    expect(writes).toEqual([]);
+
     fireEvent.click(screen.getByTestId('enter-design-mode'));
-    expect(await screen.findByTestId('design-mode-bar')).toBeInTheDocument();
-    expect(toasts.error).toHaveLength(1);
+    await draftLabel('Operations (stored)');
+    await app.goTo('sales_board');
+    await screen.findByTestId('dashboard-widget-resize-handle');
+    expect(screen.getByTestId('design-mode-save')).toBeDisabled();
+  });
+
+  it('the header\'s Edit, outside the mode, lands in the mode with this dashboard selected, and the page takes that opening', async () => {
+    mountApp();
+    expect(screen.queryByTestId('design-mode-bar')).not.toBeInTheDocument();
+    await openEdit();
+    expect(screen.getByTestId('dashboard-edit-panel')).toBeInTheDocument();
+    expect(screen.queryByTestId('dashboard-edit')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('held-opening')).toHaveTextContent('none'));
+  });
+
+  it('a menu staged first that opens the dashboard commits after it; when the dashboard fails, the menu is not sent and both stay staged', async () => {
+    mountApp();
+    await openEdit();
+    fireEvent.click(screen.getByText('stage menu'));
+    fireEvent.click(screen.getByText('stub-rename'));
+    await act(async () => {
+      fireEvent.click(barSave());
+    });
+    await waitFor(() => expect(screen.queryByTestId('design-mode-bar')).not.toBeInTheDocument());
+    expect(writes).toEqual(['save ops_board', 'publish ops_board', 'save app']);
+
+    // Again, with the dashboard's write refused.
+    cleanup();
+    mountApp();
+    client.value.save.mockImplementation(async () => {
+      throw new Error('boom (39371)');
+    });
+    await openEdit();
+    fireEvent.click(screen.getByText('stage menu'));
+    fireEvent.click(screen.getByText('stub-rename'));
+    await act(async () => {
+      fireEvent.click(barSave());
+    });
+    const results = await screen.findByTestId('design-mode-results');
+    expect(writes).toEqual([]);
+    const dashboardLine = screen.getByTestId(`design-mode-result-${designModeItemKey('dashboard', 'ops_board')}`);
+    expect(dashboardLine).toHaveAttribute('data-outcome', 'failed');
+    expect(dashboardLine).toHaveTextContent('Dashboard: Operations (served)');
+    expect(screen.getByTestId('design-mode-result-app-menu')).toHaveAttribute('data-outcome', 'not-sent');
+    expect(results).toBeInTheDocument();
+    // Still in the mode, still editing, the edit still staged.
+    expect(screen.getByTestId('design-mode-bar')).toBeInTheDocument();
+    await draftLabel('Renamed (36372)');
+  });
+});
+
+/**
+ * objectstack#39375 — a Studio list's click on a dashboard opens its page in
+ * the app with the select arrival (`designModeSelectArrival`) and the list in
+ * the address (`?studio=`): the shell enters the mode with the dashboard
+ * selected and editable, and the bar's × goes back to the list, asking first
+ * while anything is staged. The page's own × is not drawn while the bar draws
+ * one, and is back once the mode is off; after a reload it still returns.
+ */
+describe('a Studio list click lands in the design mode with the dashboard selected (objectstack#39375)', () => {
+  const studioList = '/studio/crm/metadata/dashboard?q=ops';
+  const fromStudio = `?studio=${encodeURIComponent(studioList)}`;
+  const arrival = { designModeSelect: { type: 'dashboard', name: 'ops_board' } };
+  const barX = () => screen.queryByTestId('design-mode-studio-return');
+  const pageX = () => screen.queryByTestId('studio-return');
+
+  let widthBefore = 0;
+  let confirmBefore: typeof window.confirm;
+  const confirm = vi.fn((_message?: string) => false);
+  beforeEach(() => {
+    widthBefore = window.innerWidth;
+    // This DOM ships no window.confirm: install one, and put back what was there.
+    confirmBefore = window.confirm;
+    confirm.mockReset();
+    confirm.mockReturnValue(false);
+    window.confirm = confirm as unknown as typeof window.confirm;
+  });
+  afterEach(() => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: widthBefore });
+    window.confirm = confirmBefore;
+  });
+
+  it('the dashboard is selected and editable, the arrival is cleared, and the bar alone draws × back to the list', async () => {
+    const navigate = vi.fn();
+    route.navigate = navigate;
+    route.state = arrival;
+    route.search = fromStudio;
+    mount(served, undefined, ArrivingShell);
+    expect(await screen.findByTestId('dashboard-editing-badge')).toBeInTheDocument();
+    expect(screen.getByTestId('design-mode-bar')).toBeInTheDocument();
+    expect(client.value.layered).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith(`/apps/crm/dashboard/ops_board${fromStudio}`, { replace: true, state: null });
+    expect(barX()).toHaveAttribute('data-target', studioList);
+    expect(pageX()).not.toBeInTheDocument();
+  });
+
+  it('× with nothing staged leaves the mode and goes back to the list, asking nothing', async () => {
+    const navigate = vi.fn();
+    route.navigate = navigate;
+    route.state = arrival;
+    route.search = fromStudio;
+    mount(served, undefined, ArrivingShell);
+    await screen.findByTestId('dashboard-editing-badge');
+    fireEvent.click(barX()!);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenLastCalledWith(studioList);
+    expect(screen.queryByTestId('design-mode-bar')).not.toBeInTheDocument();
+  });
+
+  it('× over a staged change asks first: staying keeps it, going goes back to the list and writes nothing', async () => {
+    const navigate = vi.fn();
+    route.navigate = navigate;
+    route.state = arrival;
+    route.search = fromStudio;
+    mount(served, undefined, ArrivingShell);
+    await screen.findByTestId('dashboard-editing-badge');
+    fireEvent.keyDown(screen.getByTestId('dashboard-widget-resize-handle'), { key: 'ArrowRight' });
+    expect(barSave()).not.toBeDisabled();
+    fireEvent.click(barX()!);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(navigate).not.toHaveBeenCalledWith(studioList);
+    expect(screen.getByTestId('dashboard-editing-badge')).toBeInTheDocument();
+    expect(barSave()).not.toBeDisabled();
+
+    confirm.mockReturnValue(true);
+    fireEvent.click(barX()!);
+    expect(navigate).toHaveBeenLastCalledWith(studioList);
+    expect(screen.queryByTestId('design-mode-bar')).not.toBeInTheDocument();
+    expect(client.value.save).not.toHaveBeenCalled();
+    expect(client.value.publish).not.toHaveBeenCalled();
+  });
+
+  it("the bar's Cancel leaves the mode, and the page's × is back, still going to the list", async () => {
+    const navigate = vi.fn();
+    route.navigate = navigate;
+    route.state = arrival;
+    route.search = fromStudio;
+    mount(served, undefined, ArrivingShell);
+    await screen.findByTestId('dashboard-editing-badge');
+    fireEvent.click(barCancel());
+    expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
+    expect(barX()).not.toBeInTheDocument();
+    expect(pageX()).toHaveAttribute('data-target', studioList);
+    fireEvent.click(pageX()!);
+    expect(navigate).toHaveBeenLastCalledWith(studioList);
+  });
+
+  it("after a reload (no arrival), the page's × returns to the list, and Edit enters the mode with it kept", async () => {
+    const navigate = vi.fn();
+    route.navigate = navigate;
+    route.search = fromStudio;
+    mount(served, undefined, ArrivingShell);
+    await screen.findByTestId('dashboard-edit');
+    expect(screen.queryByTestId('design-mode-bar')).not.toBeInTheDocument();
+    expect(pageX()).toHaveAttribute('data-target', studioList);
+    // An entry that names no Studio list: the bar draws no ×, so the page keeps its own.
+    await openEdit();
+    expect(barX()).not.toBeInTheDocument();
+    fireEvent.click(pageX()!);
+    expect(navigate).toHaveBeenLastCalledWith(studioList);
+  });
+
+  it('on a phone, where the mode is never on, the arrival is cleared and the page stays a viewer with its ×', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 390 });
+    const navigate = vi.fn();
+    route.navigate = navigate;
+    route.state = arrival;
+    route.search = fromStudio;
+    mount(served, undefined, ArrivingShell);
+    await screen.findAllByText('Total (served)');
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(navigate).toHaveBeenCalledWith(`/apps/crm/dashboard/ops_board${fromStudio}`, { replace: true, state: null });
+    expect(screen.queryByTestId('design-mode-bar')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
+    expect(client.value.layered).not.toHaveBeenCalled();
+    expect(pageX()).toBeInTheDocument();
   });
 });
