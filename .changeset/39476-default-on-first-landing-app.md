@@ -3,11 +3,14 @@
 '@objectstack/plugin-hono-server': minor
 '@object-ui/app-shell': minor
 '@object-ui/console': minor
+'@object-ui/permissions': minor
+'@objectstack/spec': patch
+'@object-ui/i18n': patch
 ---
 
 feat(security, console): a permission set's `default_on` app is where its holders land on their first sign-in
 
-Clause-②: yes (widening) — one new optional third argument, `tabPermissions`, on `@object-ui/app-shell`'s exported `resolveDesktopHomePath(apps, lastApp, tabPermissions?)`; no response field, no key and no accepted value is added; nothing is removed or narrowed
+Clause-②: yes (widening) — one new optional member, `tabPermissions?`, on `@object-ui/permissions`' published `PermissionContextValue` (the caller's merged app tab map from `/auth/me/permissions`, handed on verbatim; absent means no answer); beside it, one new optional third argument on `resolveDesktopHomePath(apps, lastApp, tabPermissions?)` in `@object-ui/app-shell`, a private package; no response field, no key and no accepted value is added; nothing is removed or narrowed
 Metadata-protocol: semantic
 
 `tabPermissions: { APP: 'default_on' }` on a permission set now means something: the holders of that set land in APP when they sign in with no last-used app. Before, the value was accepted, merged and served, and changed nothing.
