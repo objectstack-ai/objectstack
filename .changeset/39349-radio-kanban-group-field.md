@@ -1,13 +1,13 @@
 ---
 '@object-ui/plugin-view': patch
 '@object-ui/app-shell': patch
-'@object-ui/types': patch
+'@object-ui/types': minor
 ---
 
-fix(plugin-view, types): a single-choice (radio) field can group a kanban, and a filter or sharing-rule condition on it picks its value from the options
+feat(ui-types, plugin-view): a single-choice (radio) field can group a kanban, and a filter or sharing-rule condition on it picks its value from the options
 
 Clause-②: yes (widening)
-Metadata-protocol: none
+Metadata-protocol: added
 
 Who sees it: a builder adding a kanban view in the console (Add view, then Kanban) on an object whose status-like field was made in Studio as a single-choice field.
 
