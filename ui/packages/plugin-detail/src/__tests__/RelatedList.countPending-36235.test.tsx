@@ -56,7 +56,7 @@ async function flush() {
 
 /** The list header's count badge (the only `N records` label in the head). */
 const headBadge = () =>
-  document.querySelector('[data-related-list-head] [aria-label$=" records"]')?.textContent ?? null;
+  document.querySelector('[data-related-list-head] [aria-label$=" records"], [data-related-list-head] [aria-label$=" record"]')?.textContent ?? null;
 const cardCount = () => document.querySelector('[data-related-card-count]')?.textContent ?? null;
 
 function renderList(find: ReturnType<typeof vi.fn>) {

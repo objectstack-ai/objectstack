@@ -1343,6 +1343,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       }
     }
   },
+  picklist_extension: {
+    label: "امتداد قائمة الاختيار",
+    description: "قيم تضيفها حزمة إلى قائمة اختيار تملكها حزمة أخرى"
+  },
   mapping: {
     label: "تعيين الاستيراد",
     description: "تعيين حقول قابل لإعادة الاستخدام للاستيراد/التصدير (إعادة تسمية + تحويلات)، يُشار إليه بالاسم عند الاستيراد",

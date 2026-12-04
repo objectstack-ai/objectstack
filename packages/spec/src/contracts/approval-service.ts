@@ -301,6 +301,38 @@ export interface ApprovalRequestRow {
    */
   pending_approver_groups?: Record<string, string[]>;
   /**
+   * The approver each STILL-PENDING slot was expanded from, for a slot a
+   * `queue` or `position` approver opened when the step opened. Maps an id in
+   * `pending_approvers` to the approver reference(s) it came from — e.g.
+   * `{ "u7": ["queue:billing"], "u9": ["position:sales_manager"] }` — so a
+   * client can say which queue or position each listed person stands for.
+   * Resolved from the open-time snapshot, the membership at node entry. Absent
+   * when no pending slot has an origin: a person named outright, a literal
+   * `position:<name>` slot (it names itself), a slot reassigned to someone the
+   * step never expanded to, and a request opened before the snapshot existed.
+   * Keyed by the slot's address, which for an expanded slot is the person's
+   * id: a person holding two slots (named outright and also a queue member)
+   * reads the queue on both, and a slot reassigned to a person the step did
+   * expand to reads that person's open-time origin. A `queue` reference
+   * carries the bare name the step wrote, read from the step's flow package
+   * (ADR-0150 D3); its label is {@link ApprovalRequestRow.pending_approver_origin_labels}.
+   * Display-only.
+   */
+  pending_approver_origins?: Record<string, string[]>;
+  /**
+   * The label of each `queue` reference in
+   * {@link ApprovalRequestRow.pending_approver_origins}, as the queue service
+   * resolved the name for the step when it opened — at the step's flow
+   * package and directory organization (ADR-0150 D3), so a queue name two
+   * packages ship labels as the queue the members came from. Maps a reference
+   * to its label — e.g. `{ "queue:billing": "Billing Desk" }`. A reference
+   * with no entry has no resolved label (no resolver, a failed read, or one
+   * bare name resolving to two queues on one step); a client then reads the
+   * name, never another queue's label. Absent when no served reference has
+   * one. Display-only.
+   */
+  pending_approver_origin_labels?: Record<string, string>;
+  /**
    * Display values for lookup fields in `payload` (field key → referenced
    * record's display name), so inbox summaries never show foreign-key ids.
    */

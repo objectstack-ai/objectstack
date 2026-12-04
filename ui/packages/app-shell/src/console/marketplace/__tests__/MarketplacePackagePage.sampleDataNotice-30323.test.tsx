@@ -147,9 +147,15 @@ function Shell({ page }: { page: boolean }) {
 
 async function install(withProvider = false) {
   const view = render(withProvider ? <Shell page /> : <MarketplacePackagePage />);
-  const button = await screen.findByRole('button', { name: /«marketplace\.action\.(install|reinstall)»/ });
+  const control = await screen.findByText(/«marketplace\.(action\.install|detail\.upToDate)»/);
   await act(async () => {});
-  fireEvent.click(button);
+  if (control.closest('[data-testid="marketplace-up-to-date"]')) {
+    // objectstack#39472 — an install at the latest version offers Reinstall from the local menu.
+    fireEvent.keyDown(screen.getByRole('button', { name: '«marketplace.detail.moreOptions»' }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: '«marketplace.action.reinstall»' }));
+  } else {
+    fireEvent.click(screen.getByRole('button', { name: '«marketplace.action.install»' }));
+  }
   // objectstack#30325 — Install opens the confirm; its Install installs.
   fireEvent.click(await screen.findByTestId('install-preview-confirm'));
   return view;

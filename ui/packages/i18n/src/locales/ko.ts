@@ -403,6 +403,20 @@ const ko = {
       replace: "시간 범위 설정",
       zoneNotInList: "{{zone}} (목록에 없음)",
     },
+    notificationTemplatePreview: {
+      title: "미리 보기",
+      intro: "저장된 템플릿을 발송하는 서버가 렌더링한 결과입니다. 템플릿을 저장하면 새로 고쳐집니다.",
+      samples: "샘플 값",
+      noPlaceholders: "이 템플릿에는 자리 표시자가 없습니다.",
+      render: "이 값으로 미리 보기",
+      loading: "렌더링 중…",
+      subject: "제목",
+      body: "본문",
+      refused: "렌더링되지 않음: {{message}} ({{code}})",
+      failed: "렌더링되지 않음: {{message}}",
+      unsaved: "템플릿을 저장하면 미리 볼 수 있습니다.",
+      unavailable: "여기서는 미리 보기를 사용할 수 없습니다.",
+    },
     recipient: {
       selectTypeFirst: "먼저 수신자 유형을 선택하세요.",
       loading: "로딩 중…",
@@ -4122,6 +4136,11 @@ const ko = {
     bulkDeletePartial: "{{succeeded}}개 삭제됨, {{failed}}개 실패",
     bulkDeleteRefusedNamed: "{{names}}: {{reason}}",
     bulkDeleteMoreReasons: "외 {{more}}개 이유",
+    // ADR-0148 D4 — the one-record delete toast when the delete's answer
+    // carries a recycle-bin entry: the record was kept. No entry keeps
+    // `deletedNamed` / `deleteSuccess` above.
+    movedToRecycleBinNamed: '{{label}} "{{name}}"을(를) 휴지통으로 이동됨',
+    movedToRecycleBin: '{{label}}을(를) 휴지통으로 이동됨',
   },
   objectViewActions: {
     renameFailed: "보기 이름 변경 실패",
@@ -5352,6 +5371,9 @@ const ko = {
         object_extension: '객체 확장 {{count}}',
         object_extension_one: '객체 확장 {{count}}',
         object_extension_other: '객체 확장 {{count}}',
+        picklist_extension: '선택 목록 확장 {{count}}',
+        picklist_extension_one: '선택 목록 확장 {{count}}',
+        picklist_extension_other: '선택 목록 확장 {{count}}',
         dataset: '데이터 세트 {{count}}',
         dataset_one: '데이터 세트 {{count}}',
         dataset_other: '데이터 세트 {{count}}',

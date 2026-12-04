@@ -20,6 +20,11 @@
  * Modify All stays out of that OR (ADR-0066 ①: it does not lift an authored
  * write policy on a business object).
  *
+ * Ruling of record 7403225870 (route A): the owner term admits delete for
+ * every owner, Modify All holders included, and the Modify All bypass stays
+ * excluded. A Modify All holder therefore deletes the rows they own beside the
+ * authored policy, and still no row they neither own nor created.
+ *
  * One real stack, as `public-read-write-owner-delete.test.ts` builds it: an
  * `ObjectKernel` with `ObjectQLPlugin` over better-sqlite3, the real
  * `SecurityPlugin` (the real `member_default` floor) and the real
@@ -163,7 +168,7 @@ function fixturePlugin(): Plugin {
   };
 }
 
-describe('an authored delete policy on an owned object: ownership admits the row beside it, Modify All does not', () => {
+describe('an authored delete policy on an owned object: ownership admits the row beside it, the Modify All bypass does not', () => {
   let kernel: ObjectKernel;
   let ql: ObjectQL;
   let security: Required<Pick<ISecurityService, 'explain'>>;
@@ -220,14 +225,17 @@ describe('an authored delete policy on an owned object: ownership admits the row
   });
 
   describe('by id, on a row the authored policy does not admit: ownership deletes it', () => {
-    for (const [what, context] of [
-      ['the owner (not the creator)', member(OWNER, REP.name)],
-      ['the manager above the owner (own_and_reports)', member(MANAGER, LEAD.name)],
-      ['a holder of write depth org, without Modify All', member(ORG_DEPTH, WIDE.name)],
+    for (const [what, context, owner] of [
+      ['the owner (not the creator)', member(OWNER, REP.name), OWNER],
+      ['the manager above the owner (own_and_reports)', member(MANAGER, LEAD.name), OWNER],
+      ['a holder of write depth org, without Modify All', member(ORG_DEPTH, WIDE.name), OWNER],
+      // [ruling of record 7403225870] Holding Modify All takes nothing away
+      // from what owning the row gives.
+      ['a Modify All holder who owns the row (not the creator)', member(MODIFY_ALL, ADMIN.name), MODIFY_ALL],
     ] as const) {
       for (const object of [DEAL, SECRET]) {
         it(`${object}: ${what} deletes the row, and security/explain says so first`, async () => {
-          const id = await seed(object, OWNER, CREATOR);
+          const id = await seed(object, owner, CREATOR);
           expect(await explainDelete(object, id, context), 'explain agrees with the door').toBe(true);
           expect(await deleteById(object, id, context)).toEqual({ kind: 'landed' });
           expect(await exists(object, id), 'the row is gone').toBe(false);
@@ -256,6 +264,28 @@ describe('an authored delete policy on an owned object: ownership admits the row
     }
   });
 
+  describe('by id: the Modify All bypass stays out of the OR beside the authored policy (ADR-0066 ①)', () => {
+    for (const object of [DEAL, SECRET]) {
+      it(`${object}: a Modify All holder who owns other rows is refused a row someone else owns`, async () => {
+        const mine = await seed(object, MODIFY_ALL, CREATOR);
+        const theirs = await seed(object, OWNER, CREATOR);
+        const context = member(MODIFY_ALL, ADMIN.name);
+        expect(await explainDelete(object, theirs, context), 'explain agrees with the door').toBe(false);
+        expect(await deleteById(object, theirs, context)).toMatchObject({ kind: 'refused', status: 403 });
+        expect(await exists(object, theirs), 'the row stays').toBe(true);
+        expect(await exists(object, mine), 'nothing else moved').toBe(true);
+      });
+
+      it(`${object}: a Modify All holder is refused a row that has no owner, which only the bypass would admit`, async () => {
+        const id = await seed(object, null, CREATOR);
+        const context = member(MODIFY_ALL, ADMIN.name);
+        expect(await explainDelete(object, id, context), 'explain agrees with the door').toBe(false);
+        expect(await deleteById(object, id, context)).toMatchObject({ kind: 'refused', status: 403 });
+        expect(await exists(object, id), 'the row stays').toBe(true);
+      });
+    }
+  });
+
   it('unchanged: a Modify All holder who created a row it no longer owns deletes it through the creator term', async () => {
     const id = await seed(DEAL, OWNER, MODIFY_ALL);
     expect(await explainDelete(DEAL, id, member(MODIFY_ALL, ADMIN.name))).toBe(true);
@@ -269,6 +299,14 @@ describe('an authored delete policy on an owned object: ownership admits the row
     expect(await deleteById(MEMO, open, member(CREATOR, REP.name))).toEqual({ kind: 'landed' });
     const closed = await seed(MEMO, null, CREATOR, 'closed');
     expect(await deleteById(MEMO, closed, member(STRANGER, REP.name))).toEqual({ kind: 'landed' });
+  });
+
+  it('an object with no owner column: a Modify All holder keeps the creator rule beside the authored policy', async () => {
+    const theirs = await seed(MEMO, null, CREATOR);
+    expect(await deleteById(MEMO, theirs, member(MODIFY_ALL, ADMIN.name))).toMatchObject({ kind: 'refused', status: 403 });
+    expect(await exists(MEMO, theirs)).toBe(true);
+    const mine = await seed(MEMO, null, MODIFY_ALL);
+    expect(await deleteById(MEMO, mine, member(MODIFY_ALL, ADMIN.name))).toEqual({ kind: 'landed' });
   });
 
   describe('a predicate delete matches exactly the rows the by-id delete admits (ruling A)', () => {
@@ -300,18 +338,24 @@ describe('an authored delete policy on an owned object: ownership admits the row
       expect(await exists(DEAL, other)).toBe(true);
     });
 
-    it(`${DEAL}: a Modify All holder's predicate delete removes the closed row and the one it created, and no other`, async () => {
-      const closed = await seed(DEAL, OWNER, CREATOR, 'closed');
-      const created = await seed(DEAL, OWNER, MODIFY_ALL, 'bulk');
-      const other = await seed(DEAL, OWNER, CREATOR, 'bulk');
-      const out = await outcomeOf(ql.delete(DEAL, {
-        where: { id: { $in: [closed, created, other] } }, multi: true, context: member(MODIFY_ALL, ADMIN.name),
-      } as never));
-      expect(out).toEqual({ kind: 'landed' });
-      expect(await exists(DEAL, closed)).toBe(false);
-      expect(await exists(DEAL, created)).toBe(false);
-      expect(await exists(DEAL, other), 'Modify All does not lift the authored policy').toBe(true);
-    });
+    for (const object of [DEAL, SECRET]) {
+      it(`${object}: a Modify All holder's predicate delete removes the closed row, the one it created and the one it owns, and no other`, async () => {
+        const closed = await seed(object, OWNER, CREATOR, 'closed');
+        const created = await seed(object, OWNER, MODIFY_ALL, 'bulk');
+        const owned = await seed(object, MODIFY_ALL, CREATOR, 'bulk');
+        const other = await seed(object, OWNER, CREATOR, 'bulk');
+        const ownerless = await seed(object, null, CREATOR, 'bulk');
+        const out = await outcomeOf(ql.delete(object, {
+          where: { id: { $in: [closed, created, owned, other, ownerless] } }, multi: true, context: member(MODIFY_ALL, ADMIN.name),
+        } as never));
+        expect(out).toEqual({ kind: 'landed' });
+        expect(await exists(object, closed)).toBe(false);
+        expect(await exists(object, created)).toBe(false);
+        expect(await exists(object, owned), 'the row it owns is gone, as by id').toBe(false);
+        expect(await exists(object, other), 'Modify All does not lift the authored policy').toBe(true);
+        expect(await exists(object, ownerless), 'nor admit a row that has no owner').toBe(true);
+      });
+    }
   });
 
   it('edit is untouched by this composition: the authored policy is delete-only, and every member edits the deal', async () => {

@@ -81,6 +81,7 @@ const ko = {
     detail: {
       homepage: "홈페이지",
       installedV: "설치됨 · v{{version}}",
+      upToDate: "최신 버전입니다",
       about: "정보",
       noReadme: "사용 가능한 README 없음.",
       versions: "버전",
@@ -105,6 +106,12 @@ const ko = {
       sampleDataKept: '샘플 레코드 {{count}}개는 쓰지 않았습니다. 이미 있었거나 이전에 불러온 뒤 삭제되었습니다.',
       sampleDataKept_one: '샘플 레코드 {{count}}개는 쓰지 않았습니다. 이미 있었거나 이전에 불러온 뒤 삭제되었습니다.',
       sampleDataKept_other: '샘플 레코드 {{count}}개는 쓰지 않았습니다. 이미 있었거나 이전에 불러온 뒤 삭제되었습니다.',
+      sampleDataOutside: '이 밖에 이 앱이 정의하지 않은 개체에 {{count}}개의 다른 레코드가 기록되었습니다: {{objects}}. 이는 앱의 샘플 레코드가 아니며, 샘플 데이터를 지워도 남습니다.',
+      sampleDataOutside_one: '이 밖에 이 앱이 정의하지 않은 개체에 {{count}}개의 다른 레코드가 기록되었습니다: {{objects}}. 이는 앱의 샘플 레코드가 아니며, 샘플 데이터를 지워도 남습니다.',
+      sampleDataOutside_other: '이 밖에 이 앱이 정의하지 않은 개체에 {{count}}개의 다른 레코드가 기록되었습니다: {{objects}}. 이는 앱의 샘플 레코드가 아니며, 샘플 데이터를 지워도 남습니다.',
+      sampleDataNoRowToUpdate: '{{count}}개의 샘플 변경은 변경할 레코드를 찾지 못해 기록되지 않았습니다: {{objects}}.',
+      sampleDataNoRowToUpdate_one: '{{count}}개의 샘플 변경은 변경할 레코드를 찾지 못해 기록되지 않았습니다: {{objects}}.',
+      sampleDataNoRowToUpdate_other: '{{count}}개의 샘플 변경은 변경할 레코드를 찾지 못해 기록되지 않았습니다: {{objects}}.',
       sampleDataReinstall: '다시 설치해도 삭제하거나 지운 샘플 레코드는 돌아오지 않습니다. 되돌리려면 "샘플 데이터 다시 적재"를 사용하세요.',
       sampleDataProblems: '샘플 레코드 또는 레코드 간 연결 {{count}}개를 불러오지 못했습니다.',
       sampleDataProblems_one: '샘플 레코드 또는 레코드 간 연결 {{count}}개를 불러오지 못했습니다.',
@@ -220,6 +227,7 @@ const ko = {
       preview: {
         title: "{{name}}을(를) 설치하시겠습니까?",
         reinstallTitle: "{{name}}을(를) 다시 설치하시겠습니까?",
+        keepsCustomizations: "이 환경에서 {{name}}에 적용한 사용자 지정은 유지됩니다. 재설치는 패키지 자체의 메타데이터만 교체하며, 사용자 지정 패키지에 저장된 변경 사항은 그대로 남습니다.",
         intro: "설치하면 이 런타임에 다음이 추가됩니다.",
         reading: "이 패키지가 추가하는 내용을 읽는 중…",
         unreadable: "설치 전에 이 패키지가 추가하는 내용을 읽을 수 없습니다. 설치 결과에 로드된 내용이 표시됩니다.",
@@ -230,6 +238,13 @@ const ko = {
         byLanguage: "설치에 쓰이는 언어에 따라 다름",
         sampleNote: "샘플 레코드는 앱과 함께 로드됩니다. 설치 후 이 페이지에서 지울 수 있습니다.",
         suggestsEveryone: "설치 후 로그인한 모든 사용자(Everyone 위치)에게 \"{{set}}\"을(를) 부여할 것을 제안합니다. 수락하기 전에는 아무것도 부여되지 않습니다.",
+        // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
+        reinstallIntro: '다시 설치하면 이 패키지가 다음 내용으로 다시 등록됩니다:',
+        sampleLanguage: '샘플 데이터 언어',
+        sampleLanguageReading: '읽는 중…',
+        sampleLanguageAll: '앱에 포함된 모든 언어',
+        languageMismatch: '샘플 데이터는 현재 사용 중인 {{console}}가 아니라 {{seed}}로 로드됩니다. 사용 중인 언어로 로드하려면 먼저 조직 언어를 설정한 뒤 설치하세요.',
+        languageSettings: '언어 및 지역 열기',
       },
     },
     // objectui#12146 — the install dialog opened as an UPDATE of the copy

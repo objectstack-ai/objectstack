@@ -403,6 +403,20 @@ const de = {
       replace: "Zeitraum festlegen",
       zoneNotInList: "{{zone}} (nicht in der Liste)",
     },
+    notificationTemplatePreview: {
+      title: "Vorschau",
+      intro: "Die gespeicherte Vorlage, gerendert vom Server, der sie versendet. Speichern Sie die Vorlage, um die Vorschau zu aktualisieren.",
+      samples: "Beispielwerte",
+      noPlaceholders: "Diese Vorlage enthält keine Platzhalter.",
+      render: "Mit diesen Werten anzeigen",
+      loading: "Wird gerendert…",
+      subject: "Betreff",
+      body: "Text",
+      refused: "Nicht gerendert: {{message}} ({{code}})",
+      failed: "Nicht gerendert: {{message}}",
+      unsaved: "Speichern Sie die Vorlage, um eine Vorschau zu sehen.",
+      unavailable: "Die Vorschau ist hier nicht verfügbar.",
+    },
     recipient: {
       selectTypeFirst: "Wählen Sie zuerst einen Empfängertyp.",
       loading: "Wird geladen…",
@@ -4123,6 +4137,11 @@ const de = {
     bulkDeletePartial: "{{succeeded}} gelöscht, {{failed}} fehlgeschlagen",
     bulkDeleteRefusedNamed: "{{names}}: {{reason}}",
     bulkDeleteMoreReasons: "Und {{more}} weitere",
+    // ADR-0148 D4 — the one-record delete toast when the delete's answer
+    // carries a recycle-bin entry: the record was kept. No entry keeps
+    // `deletedNamed` / `deleteSuccess` above.
+    movedToRecycleBinNamed: "{{label}} „{{name}}“ in den Papierkorb verschoben",
+    movedToRecycleBin: "{{label}} in den Papierkorb verschoben",
   },
   objectViewActions: {
     renameFailed: "Ansicht konnte nicht umbenannt werden",
@@ -5353,6 +5372,9 @@ const de = {
         object_extension: '{{count}} Objekterweiterungen',
         object_extension_one: '{{count}} Objekterweiterung',
         object_extension_other: '{{count}} Objekterweiterungen',
+        picklist_extension: '{{count}} Auswahllisten-Erweiterungen',
+        picklist_extension_one: '{{count}} Auswahllisten-Erweiterung',
+        picklist_extension_other: '{{count}} Auswahllisten-Erweiterungen',
         dataset: '{{count}} Datensätze',
         dataset_one: '{{count}} Datensatz',
         dataset_other: '{{count}} Datensätze',

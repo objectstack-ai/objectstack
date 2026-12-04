@@ -855,8 +855,14 @@ export function planNamespaceRename(input: NamespaceRenameInput): NamespaceRenam
     // An `object_extension` row is named by its target (`listSlotNameOf`), so
     // its copy name is its target's copy name, read off the same map
     // `rewrite` maps `extend` through: the row and its `extend` never part.
+    // [#39536] A `picklist_extension` row is named by its target LIST, which is
+    // always another package's (a stored package holds no `picklist`: the type
+    // is not runtime-creatable), so the copy extends the same list under the
+    // same name: the row and its `extend` never part.
     const copyName = (type: string, name: string): string =>
-        type === 'object' || (PLURAL_TO_SINGULAR[String(type)] ?? String(type)) === 'object_extension'
+        (PLURAL_TO_SINGULAR[String(type)] ?? String(type)) === 'picklist_extension'
+            ? name
+            : type === 'object' || (PLURAL_TO_SINGULAR[String(type)] ?? String(type)) === 'object_extension'
             ? (renameMap.get(name) ?? name)
             : isCapabilityType(type)
                 ? (capabilityRenames.get(name) ?? name)
@@ -944,7 +950,10 @@ export function planNamespaceRename(input: NamespaceRenameInput): NamespaceRenam
                 // `protocol-object-extension-item.ts` reads the row's identity
                 // off `extend`). Setting it here refused every copied
                 // extension at the save door, for a key nobody wrote.
-                if (singular !== 'object_extension') rewritten.name = copyName(type, name);
+                // [#39536] …and so is its twin, a `picklist_extension` body
+                // (`PicklistExtensionSchema` is strict; `name` is a refused
+                // alias of `extend` there).
+                if (singular !== 'object_extension' && singular !== 'picklist_extension') rewritten.name = copyName(type, name);
                 // ⭐ A COPIED EXTENSION FOLLOWS THE COPIED OBJECT. `extend` names
                 // the object the extension merges into; when that object is one
                 // this copy renames, the copy's extension extends the copy's

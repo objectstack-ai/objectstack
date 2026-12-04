@@ -199,7 +199,10 @@
  * `advisory_severity`, below) are
  * `repository-advisories: write`, and the two that read (`advisory_read` and
  * `advisory_list`, below) spend the same grant at `read` alone (each row's
- * `grant`), the ten rows spending it; the
+ * `grant`), the ten rows spending it; the Dependabot alerts listing
+ * (`dependabot_list`, below) is `vulnerability-alerts: read`, the ONE row
+ * spending it, read from that ledger (`list-dependabot-alerts-for-a-repository`,
+ * read, server-to-server, no additional permission); the
  * front-of-queue enqueue (`pr_enqueue_front`, below) and the dequeue
  * (`pr_dequeue`, below) are `merge-queues: write`, the two rows spending it —
  * GitHub's GraphQL mutations are outside that ledger,
@@ -208,7 +211,7 @@
  * `GET /repos/{o}/{r}/collaborators/{login}/permission` is `metadata: read`.
  * `PERMISSIONS` is that set and nothing wider. The workflow declares the five
  * grants every stroke gets as literal `permission-*` inputs on
- * `actions/create-github-app-token`, and the three grants a stroke gets only
+ * `actions/create-github-app-token`, and the four grants a stroke gets only
  * when it spends one (`STROKE_SCOPED_PERMISSIONS`) as inputs read from the
  * validator's output; `validate.mjs --self-test` pins both spellings equal to
  * this table.
@@ -1037,6 +1040,27 @@
  * is a FAILED action carrying `ADVISORY_LIST_ACCESS_REMEDY`, ⛔ never a retry
  * under a wider token.
  *
+ * ## The one row that LISTS Dependabot alerts — `dependabot_list`, sealed the same way
+ *
+ * The repository's Dependabot alerts name unfixed weaknesses in a public repository, and a seat's session token is
+ * refused them (403), so the relay reads them and they get the advisory listing's treatment. The maintainer's word,
+ * verbatim as the body of issue 39686 records it: 「立卡派发处理 长期办法：让车队中继能读。」
+ *
+ *   row               request                                                                   the payload carries
+ *   `dependabot_list` `GET …/dependabot/alerts?state=open&per_page=100[&after=C]`, and at most one `GET /repos/{repo}`  `public_key` alone
+ *
+ * The table holds the one page path the row reaches (`DEPENDABOT_LIST_PAGE_PATH_SHAPE`: the open state, the page
+ * size, at most one cursor) and the family refusing every other `dependabot` path (`REFUSED_PATH_FAMILIES`); the walk,
+ * the cursor, the fences, the projection, the pad and every sentence are `dependabot.mjs`'s, whose header is the
+ * authority on them. Sealed and emitted exactly as `advisory_list`'s listing, under `advisorySealAad`'s own spelling
+ * for this op, so neither listing opens as the other; `--reveal` alone prints it at the seat.
+ *
+ * The grant is its OWN: `vulnerability-alerts` (the App permission "Dependabot alerts") at `read`, stroke-scoped, so
+ * the validator writes `permission_vulnerability_alerts=read` for its stroke and an EMPTY value for every other, and the
+ * workflow's one new input reads that output — every other stroke's token is exactly what it was. It travels `alone`,
+ * and its `senderGate` is `target-write` (`ADVISORY_READ_SENDER_GATES`), the gate of the advisory read rows by the
+ * maintainer's ruling quoted in the section above.
+ *
  * ## The one row that APPENDS to an advisory — `advisory_note`, sealed to the relay's own key
  *
  * A security seat records a ruling at rule level on its public seat post, because no mechanism of an unfixed
@@ -1222,16 +1246,20 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, createPrivate
 import { GOVERNED_REPOS, HUMAN_MERGE_LINE_THRESHOLD } from '../check-governed-merges.mjs';
 
 /**
- * The relay's four files, repo-relative — the population a card touching any
+ * The relay's five files, repo-relative — the population a card touching any
  * of them implicates (the dispatch derivation reads these literals as path
  * leads, so a bare `fleet-write/…` spelling would name nothing from the repo
- * root). `validate.mjs --self-test` checks each one is on disk.
+ * root). `validate.mjs --self-test` checks each one is on disk. The fifth,
+ * `dependabot.mjs`, is the Dependabot alerts listing's own module (header:
+ * "The one row that LISTS Dependabot alerts"), imported by the executor and
+ * the seat and tested by their self-tests and the validator's.
  */
 export const RELAY_FILES = Object.freeze([
   'scripts/pm/fleet-write/ops.mjs',
   'scripts/pm/fleet-write/validate.mjs',
   'scripts/pm/fleet-write/execute.mjs',
   'scripts/pm/fleet-write/dispatch.mjs',
+  'scripts/pm/fleet-write/dependabot.mjs',
 ]);
 
 /** The board repository every relay lands on; `payload.repo` names the TARGET. */
@@ -3077,8 +3105,11 @@ export function advisoryListNextCursor(link, { api, repo, state, repoId = null }
   return String(repoId) === numeric[1] ? { after: afters[0] } : { fail: ADVISORY_LIST_CURSOR_REFUSED };
 }
 
-/** The targets of a `Link` header's `rel="next"` links — `[]` for none or an empty header, `null` for one that is no string. */
-function advisoryListNextLinks(link) {
+/**
+ * The targets of a `Link` header's `rel="next"` links — `[]` for none or an empty header, `null` for one that is no string.
+ * Exported for the Dependabot alerts listing's walk (`dependabot.mjs`), which reads its next links the same way.
+ */
+export function advisoryListNextLinks(link) {
   if (link === null || link === undefined || link === '') return [];
   if (typeof link !== 'string') return null;
   const nexts = [];
@@ -3220,9 +3251,10 @@ export function advisoryListDisplay(plaintext) {
 }
 
 /**
- * The associated data a sealed answer is bound to, for either row that seals one — the ONE spelling the executor
+ * The associated data a sealed answer is bound to, for each row that seals one — the ONE spelling the executor
  * seals under and the seat opens under: `advisory_read`'s is `advisoryReadAad`, byte for byte (the request id, the
- * action's index and the advisory's id); `advisory_list`'s binds the request id, the action's index and the op.
+ * action's index and the advisory's id); `advisory_list`'s and `dependabot_list`'s bind the request id, the action's
+ * index and the op.
  * `advisory_note`'s runs the other way — the seat seals, the executor opens — under the note's own label, binding the
  * request id, the action's index, the op and the advisory's id. Throws for any other op, with a message naming no
  * value. Pure.
@@ -3230,6 +3262,9 @@ export function advisoryListDisplay(plaintext) {
 export function advisorySealAad({ requestId, action, op, ghsaId }) {
   if (op === 'advisory_read') return advisoryReadAad({ requestId, action, ghsaId });
   if (op === 'advisory_list') return Buffer.from(`${ADVISORY_READ_INFO} request=${requestId} action=${action} op=advisory_list`, 'utf8');
+  // The Dependabot alerts listing (header: "The one row that LISTS Dependabot alerts"): the listing's spelling under its
+  // own op, so neither listing ever opens as the other.
+  if (op === 'dependabot_list') return Buffer.from(`${ADVISORY_READ_INFO} request=${requestId} action=${action} op=dependabot_list`, 'utf8');
   // The one INBOUND seal (header: "The one row that APPENDS"): the note's own label, the op and the advisory's id.
   if (op === 'advisory_note') return Buffer.from(`fleet-write:advisory_note:v1 request=${requestId} action=${action} op=advisory_note ghsa_id=${ghsaId}`, 'utf8');
   // The same seal, the rewrite's (header: "The one row that REPLACES"): its own prefix and op, so a note never opens as
@@ -3272,6 +3307,20 @@ export const ADVISORY_LIST_OVER_CAP =
 /** The row a landed listing prints — ⛔ no id, no count, no state, no byte or part count. */
 export const ADVISORY_LIST_LANDED =
   "sealed the listing to the seat's one-time key, padded to the run's full notice size so its length says nothing — only that seat's process opens it";
+
+// ---------------------------------------------------------------------------
+// `dependabot_list` (header: "The one row that LISTS Dependabot alerts") — the one page path the table reaches. The
+// walk, the cursor, the fences, the projection and the sentences are `dependabot.mjs`'s.
+// ---------------------------------------------------------------------------
+
+/** The one alert state `dependabot_list` lists — the open alerts; the caller names no state. */
+export const DEPENDABOT_LIST_STATE = 'open';
+/** The page size its walk asks for — the endpoint's maximum `per_page`. A page shorter than this ends the walk. */
+export const DEPENDABOT_LIST_PAGE_SIZE = 100;
+/** The query of a Dependabot alerts page, as a regex source: the one state, the page size and optionally one encoded cursor. */
+export const DEPENDABOT_LIST_QUERY_SOURCE = `\\?state=${DEPENDABOT_LIST_STATE}&per_page=${DEPENDABOT_LIST_PAGE_SIZE}(?:&after=(?:[A-Za-z0-9_-]|%2B|%2F|%3D){1,${ADVISORY_LIST_CURSOR_MAX_CHARS}})?`;
+/** A Dependabot alerts page's path — the collection, then exactly that query. The one `dependabot` query any row reaches. */
+export const DEPENDABOT_LIST_PAGE_PATH_SHAPE = new RegExp(`^/repos/[^/?]+/[^/?]+/dependabot/alerts${DEPENDABOT_LIST_QUERY_SOURCE}$`);
 
 // ---------------------------------------------------------------------------
 // `advisory_note` (header: "The one row that APPENDS to an advisory") — the relay's key, the seal, the digest, the
@@ -3813,19 +3862,23 @@ export const FIELDS = Object.freeze({
  * write alone, and minted only for a stroke carrying one of them, the same
  * way; `advisory_read` and `advisory_list` spend that grant at `read` (each
  * row's `grant`), so a read's stroke is minted the lower level and never write.
+ * `vulnerability-alerts: read` is spent by the `dependabot_list` row alone, and
+ * minted only for a stroke carrying it, the same way (header: "The one row that
+ * LISTS Dependabot alerts") — read is the level the table holds, and its grant.
  * `merge-queues: write` is spent by the `pr_enqueue_front` and `pr_dequeue`
  * rows alone, and minted only for a stroke carrying one of them, the same way
  * (header: "The one row that reorders the merge queue", "The one row that
  * takes a pull OUT of the merge queue").
  */
-export const PERMISSIONS = Object.freeze({ issues: 'write', 'pull-requests': 'write', contents: 'write', workflows: 'write', metadata: 'read', actions: 'write', 'repository-advisories': 'write', 'merge-queues': 'write' });
+export const PERMISSIONS = Object.freeze({ issues: 'write', 'pull-requests': 'write', contents: 'write', workflows: 'write', metadata: 'read', actions: 'write', 'repository-advisories': 'write', 'merge-queues': 'write', 'vulnerability-alerts': 'read' });
 
 /**
  * The permissions minted ONLY for a stroke carrying an op that spends them —
  * `actions: write`, the `workflow_dispatch` and `run_rerun_failed` rows'
- * alone, `repository-advisories`, the eight advisory rows' alone, and
- * `merge-queues`, the `pr_enqueue_front` and `pr_dequeue` rows' alone — at
- * write, or at the row's `grant` (`advisory_read`'s and `advisory_list`'s `read`); each of those
+ * alone, `repository-advisories`, the eight advisory rows' alone,
+ * `merge-queues`, the `pr_enqueue_front` and `pr_dequeue` rows' alone, and
+ * `vulnerability-alerts`, the `dependabot_list` row's alone — at
+ * write, or at the row's `grant` (`advisory_read`'s, `advisory_list`'s and `dependabot_list`'s `read`); each of those
  * rows travels alone in its stroke. `validate.mjs`
  * computes a stroke's permission set (`tokenPermissionsOf`) and writes each of
  * these to `$GITHUB_OUTPUT` as `permission_<name>=<level>` or empty (a hyphen
@@ -3835,7 +3888,7 @@ export const PERMISSIONS = Object.freeze({ issues: 'write', 'pull-requests': 'wr
  * returns the set unchanged), so every other stroke's token carries the
  * literal grants alone.
  */
-export const STROKE_SCOPED_PERMISSIONS = Object.freeze(['actions', 'repository-advisories', 'merge-queues']);
+export const STROKE_SCOPED_PERMISSIONS = Object.freeze(['actions', 'repository-advisories', 'merge-queues', 'vulnerability-alerts']);
 
 const issues = (repo, n) => `/repos/${repo}/issues/${n}`;
 const pulls = (repo, n) => `/repos/${repo}/pulls/${n}`;
@@ -4369,6 +4422,21 @@ export const OPS = Object.freeze({
     alone: true,
     requests: (a, repo) => [{ verb: 'GET', path: `/repos/${repo}/security-advisories`, advisoryList: { publicKey: a.public_key } }],
   }),
+  // The one row that LISTS Dependabot alerts — see the header and `dependabot.mjs`. The collection's GET for the open
+  // alerts, walked by the executor page by page on the platform's own cursor, nothing written; each alert projected to
+  // DEPENDABOT_LIST_FIELDS, the listing padded to the channel's full size and sealed to the seat's one-time key, and
+  // nothing of it printed, not even a count. The caller names no state and no query: `public_key` alone. Its grant is
+  // its own permission at READ — `vulnerability-alerts`, minted for its stroke alone — and its gate advisory_list's,
+  // by the same ruling: `target-write`, any other gate refused before the first GET.
+  dependabot_list: Object.freeze({
+    permission: 'vulnerability-alerts',
+    grant: 'read',
+    senderGate: 'target-write',
+    required: Object.freeze(['public_key']),
+    optional: Object.freeze([]),
+    alone: true,
+    requests: (a, repo) => [{ verb: 'GET', path: `/repos/${repo}/dependabot/alerts`, dependabotList: { publicKey: a.public_key } }],
+  }),
   // The one row that APPENDS to an advisory — see the header. The id and the note SEALED to the relay's committed key,
   // and no plaintext: the executor opens it inside its own step, reads the advisory twice (the fences, then the
   // description just before the write), sends ONE PATCH `{ description }` — the text already there unchanged, then the
@@ -4466,6 +4534,10 @@ export const REFUSED_PATH_FAMILIES = Object.freeze([
   // fork stay out of reach of any row. The GETs a row sends are `advisory_read`'s, of one advisory's path, and
   // `advisory_list`'s, of the collection's listing pages (the self-test pins the verbs).
   new RegExp(`/security-advisories(?!/(?:GHSA(-[0-9a-z]{4}){3}|reports)$|$|${ADVISORY_LIST_QUERY_SOURCE}$)`),
+  // Every `dependabot` path but the alerts collection (`dependabot_list`'s spelled request) and its listing page
+  // (`DEPENDABOT_LIST_PAGE_PATH_SHAPE`: the open state, the page size, at most one cursor): one alert's GET or PATCH,
+  // any other query on the collection, the secrets and every other Dependabot endpoint stay out of reach of any row.
+  new RegExp(`/dependabot(?!/alerts(?:${DEPENDABOT_LIST_QUERY_SOURCE})?$)`),
   /^\/orgs\//,
   /^\/admin\//,
   /\/collaborators\//,

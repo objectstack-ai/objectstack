@@ -13,7 +13,10 @@
  * it. It says who can read the credential and where it belongs instead.
  *
  * Params, set at the push site in `lint-flow-credential-literals.ts`: `flow`,
- * `node`, `name` (the header, query parameter or connector input the value
+ * `node` (the flow by its stored label, the node by its label, each falling
+ * back to its API name, the node's id, where there is none or it is not a plain
+ * string, as `finding-user-text.ts` (`UserTextParams`) states for every
+ * catalogue), `name` (the header, query parameter or connector input the value
  * sits under) and `position` (`header` · `query` · `input`). ⛔ Never the value
  * itself, for the rule's module-note reason: the sentence travels into the
  * save response too.

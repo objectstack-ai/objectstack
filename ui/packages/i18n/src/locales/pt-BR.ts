@@ -407,6 +407,20 @@ const pt = {
       replace: "Definir um intervalo de horário",
       zoneNotInList: "{{zone}} (fora da lista)",
     },
+    notificationTemplatePreview: {
+      title: "Pré-visualização",
+      intro: "O modelo salvo, renderizado pelo servidor que o envia. Salve o modelo para atualizar a pré-visualização.",
+      samples: "Valores de exemplo",
+      noPlaceholders: "Este modelo não tem marcadores.",
+      render: "Pré-visualizar com estes valores",
+      loading: "Renderizando…",
+      subject: "Assunto",
+      body: "Corpo",
+      refused: "Não renderizado: {{message}} ({{code}})",
+      failed: "Não renderizado: {{message}}",
+      unsaved: "Salve o modelo para pré-visualizá-lo.",
+      unavailable: "A pré-visualização não está disponível aqui.",
+    },
     recipient: {
       selectTypeFirst: "Selecione primeiro um tipo de destinatário.",
       loading: "Carregando…",
@@ -4208,6 +4222,11 @@ const pt = {
     bulkDeletePartial: "{{succeeded}} excluídos, {{failed}} com falha",
     bulkDeleteRefusedNamed: "{{names}}: {{reason}}",
     bulkDeleteMoreReasons: "E mais {{more}}",
+    // ADR-0148 D4 — the one-record delete toast when the delete's answer
+    // carries a recycle-bin entry: the record was kept. No entry keeps
+    // `deletedNamed` / `deleteSuccess` above.
+    movedToRecycleBinNamed: '{{label}} "{{name}}" movido para a lixeira',
+    movedToRecycleBin: '{{label}} movido para a lixeira',
   },
   objectViewActions: {
     renameFailed: "Não foi possível renomear a exibição",
@@ -5477,6 +5496,10 @@ const pt = {
         object_extension_one: '{{count}} extensão de objeto',
         object_extension_many: '{{count}} de extensões de objeto',
         object_extension_other: '{{count}} extensões de objeto',
+        picklist_extension: '{{count}} extensões de lista de opções',
+        picklist_extension_one: '{{count}} extensão de lista de opções',
+        picklist_extension_many: '{{count}} de extensões de lista de opções',
+        picklist_extension_other: '{{count}} extensões de lista de opções',
         dataset: '{{count}} conjuntos de dados',
         dataset_one: '{{count}} conjunto de dados',
         dataset_many: '{{count}} de conjuntos de dados',

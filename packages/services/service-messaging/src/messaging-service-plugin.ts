@@ -2,15 +2,16 @@
 
 import { randomUUID } from 'node:crypto';
 import type { Plugin, PluginContext, RequestAuthService, TenancyPostureSource } from '@objectstack/core';
-import { resolveLocalizationContext, wakeAfterOpenUnitsCommit } from '@objectstack/core';
+import { CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR, resolveLocalizationContext, wakeAfterOpenUnitsCommit } from '@objectstack/core';
 import { installEgressGuard, type EgressGuard, type EgressPolicy } from '@objectstack/core/egress';
 import type { IDataEngine, IHttpServer } from '@objectstack/spec/contracts';
 import { PREFERENCE_OPTIONS_ROUTE, registerPreferenceOptionsRoutes } from './preference-options-routes.js';
-import { IN_APP_MESSAGE_ROUTE, registerInAppMessageRoutes } from './in-app-message-routes.js';
+import { IN_APP_MESSAGE_ROUTE, IN_APP_MESSAGE_TOPIC_DESCRIPTOR, registerInAppMessageRoutes } from './in-app-message-routes.js';
 import { MY_PREFERENCES_ROUTE, registerMyPreferencesRoutes } from './my-preferences-routes.js';
 import { NOTIFICATION_TEMPLATE_PREVIEW_ROUTE, registerNotificationTemplatePreviewRoutes } from './notification-template-preview-routes.js';
 import { resolveMessagingCaller, type MessagingCallerSources } from './messaging-request-caller.js';
 import type { PreferenceOptionsEngine } from './preference-options.js';
+import type { NotificationTopicI18n } from './notification-topic-registry.js';
 import { MessagingService } from './messaging-service.js';
 import type { MessagingChannel } from './channel.js';
 import { createInboxChannel } from './inbox-channel.js';
@@ -23,6 +24,7 @@ import { createSmsChannel } from './sms-channel.js';
 import { createPushChannel } from './push-channel.js';
 import { mountSlackChannel } from './slack-channel.js';
 import {
+    SLACK_LINK_REMOVED_TOPIC_DESCRIPTOR,
     SlackLinkStore,
     bindSlackLinkRemovalTriggers,
     unbindSlackLinkRemovalTriggers,
@@ -387,6 +389,14 @@ export class MessagingServicePlugin implements Plugin {
         }
 
         ctx.registerService('messaging', service);
+        // [ruling 7409753977 on #39412] The topics this package sends, and core's
+        // Change Owner notice (core cannot reach this package), described for the
+        // preference options door (`notification-topic-registry.ts`).
+        service.registerNotificationTopics([
+            SLACK_LINK_REMOVED_TOPIC_DESCRIPTOR,
+            IN_APP_MESSAGE_TOPIC_DESCRIPTOR,
+            CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR,
+        ]);
 
         // [#34730 step 2] The Slack link store: the organization's install
         // (`sys_channel_account`) and each person's link to their own Slack
@@ -871,6 +881,8 @@ export class MessagingServicePlugin implements Plugin {
                 const raw = await protocol.getMetaItems({ type: 'flow' });
                 return Array.isArray(raw) ? raw : ((raw as { items?: unknown[] } | null)?.items ?? []);
             },
+            registeredTopics: (locale: string | undefined) =>
+                service.notificationTopics.render(optional<NotificationTopicI18n>('i18n'), locale),
         };
         registerPreferenceOptionsRoutes(http, { ...callerSources, ...optionSources });
         ctx.logger.info(`[messaging] preference options list mounted at GET ${PREFERENCE_OPTIONS_ROUTE}`);

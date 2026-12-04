@@ -158,7 +158,9 @@ Datasources** (stamped `origin: code`, read-only in the UI) and via
 run the "Sync objects" wizard.
 
 A datasource created in Setup (`POST /api/v1/datasources`) is a `datasource`
-item of the environment's metadata. Under the `group` and `isolated` tenancy
+item saved into the writable package the request names (`package` in the body);
+a create naming none is refused `422 WRITABLE_PACKAGE_REQUIRED`, listing the
+writable packages. Under the `group` and `isolated` tenancy
 postures only the platform operator creates, changes or removes one, or migrates
 its credential; any other caller is refused `403`, naming the posture, whatever
 it holds, as at the `/meta` doors ([tenancy modes](/docs/deployment/tenancy-modes)).

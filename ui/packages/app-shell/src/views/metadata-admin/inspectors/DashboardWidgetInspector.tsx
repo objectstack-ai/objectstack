@@ -56,7 +56,11 @@ import { useDatasetCatalog, useDatasetSemantics, type DatasetDimensionInfo } fro
 import { datasetLabelOptions, packageDatasetsFirst } from './dataset-picker-options.js';
 import { shownLabel, writtenLabel, servedLabelNote, useLabelLanguage } from './servedLabel.js';
 import { useServedWidgetText } from '../../studio-design/servedDashboardText.js';
-import { DatasetCreateEntry, useStudioDatasetAuthoring } from '../../studio-design/datasetCreate.js';
+import {
+  DatasetCreateEntry,
+  useDatasetPublishAuthoring,
+  useStudioDatasetAuthoring,
+} from '../../studio-design/datasetCreate.js';
 import type { ObjectFieldInfo } from '../previews/useObjectFields.js';
 import { widgetMissingInputs } from '../../studio-design/metadataError.js';
 import { WIDGET_TYPE_IDS, WIDGET_TYPE_META } from '../previews/widget-types.js';
@@ -160,7 +164,11 @@ export function DashboardWidgetInspector({
   // objectstack#27518 — in the Studio (its authoring context is present) the
   // catalog is the draft-overlaid one, this package's datasets first, and the
   // New dataset entry sits under the picker.
+  // objectstack#39630 — in the app's design mode the entry publishes at once
+  // into the dashboard's save target; the catalog stays the published one.
   const datasetAuthoring = useStudioDatasetAuthoring();
+  const datasetPublish = useDatasetPublishAuthoring();
+  const leadPackageId = datasetAuthoring?.packageId ?? datasetPublish?.packageId;
   const catalog = useDatasetCatalog(undefined, { previewDrafts: datasetAuthoring !== null });
   const semantics = useDatasetSemantics(datasetName || undefined, catalog);
 
@@ -173,13 +181,13 @@ export function DashboardWidgetInspector({
   // on hover (`nameOnHover` on each combo below).
   const datasetComboOptions: InspectorComboOption[] = React.useMemo(() => {
     const opts: InspectorComboOption[] = datasetLabelOptions(
-      packageDatasetsFirst(catalog.datasets, datasetAuthoring?.packageId),
+      packageDatasetsFirst(catalog.datasets, leadPackageId),
     );
     if (datasetName && !opts.some((o) => o.value === datasetName)) {
       opts.push({ value: datasetName, label: datasetName });
     }
     return opts;
-  }, [catalog.datasets, datasetName, datasetAuthoring?.packageId]);
+  }, [catalog.datasets, datasetName, leadPackageId]);
   const measureOptions: ObjectFieldInfo[] = React.useMemo(
     () => datasetMeasureOptions(semantics.measures, locale),
     [semantics.measures, locale],
@@ -455,9 +463,9 @@ export function DashboardWidgetInspector({
           <p className="text-[10px] leading-snug text-muted-foreground">
             {t('engine.inspector.widget.datasetHint', locale)}
           </p>
-          {datasetAuthoring && !readOnly && (
+          {!readOnly && (datasetAuthoring || datasetPublish) && (
             <DatasetCreateEntry
-              authoring={datasetAuthoring}
+              {...(datasetAuthoring ? { authoring: datasetAuthoring } : { publishTo: datasetPublish! })}
               catalog={catalog}
               onCreated={(name) => patchWidget({ dataset: name } as Partial<DashboardWidgetSchema>)}
               locale={locale}

@@ -91,6 +91,10 @@ export function listSlotNameOf(canonicalType: string, item: unknown): unknown {
     if (!isRecord(item)) return undefined;
     if ('name' in item) return item.name;
     if (canonicalType === OBJECT_EXTENSION_TYPE && typeof item.extend === 'string') return item.extend;
+    // [#39536] …and its twin, a `picklist_extension` body, slotted under the
+    // list it extends (`PICKLIST_EXTENSION_TYPE`, spelled here to keep this
+    // module free of an import cycle with `protocol-picklist-extension-item.ts`).
+    if (canonicalType === 'picklist_extension' && typeof item.extend === 'string') return item.extend;
     return undefined;
 }
 

@@ -407,6 +407,20 @@ const fr = {
       replace: "Définir une plage horaire",
       zoneNotInList: "{{zone}} (absent de la liste)",
     },
+    notificationTemplatePreview: {
+      title: "Aperçu",
+      intro: "Le modèle enregistré, rendu par le serveur qui l’envoie. Enregistrez le modèle pour actualiser l’aperçu.",
+      samples: "Valeurs d’exemple",
+      noPlaceholders: "Ce modèle ne contient aucun espace réservé.",
+      render: "Aperçu avec ces valeurs",
+      loading: "Rendu en cours…",
+      subject: "Objet",
+      body: "Corps",
+      refused: "Non rendu : {{message}} ({{code}})",
+      failed: "Non rendu : {{message}}",
+      unsaved: "Enregistrez le modèle pour en voir l’aperçu.",
+      unavailable: "L’aperçu n’est pas disponible ici.",
+    },
     recipient: {
       selectTypeFirst: "Sélectionnez d'abord un type de destinataire.",
       loading: "Chargement…",
@@ -4209,6 +4223,11 @@ const fr = {
     bulkDeletePartial: "{{succeeded}} supprimé(s), {{failed}} échoué(s)",
     bulkDeleteRefusedNamed: "{{names}} : {{reason}}",
     bulkDeleteMoreReasons: "Et {{more}} de plus",
+    // ADR-0148 D4 — the one-record delete toast when the delete's answer
+    // carries a recycle-bin entry: the record was kept. No entry keeps
+    // `deletedNamed` / `deleteSuccess` above.
+    movedToRecycleBinNamed: '{{label}} "{{name}}" déplacé dans la corbeille',
+    movedToRecycleBin: '{{label}} déplacé dans la corbeille',
   },
   objectViewActions: {
     renameFailed: "Impossible de renommer la vue",
@@ -5478,6 +5497,10 @@ const fr = {
         object_extension_one: '{{count}} extension d’objet',
         object_extension_many: '{{count}} d’extensions d’objet',
         object_extension_other: '{{count}} extensions d’objet',
+        picklist_extension: '{{count}} extensions de liste de sélection',
+        picklist_extension_one: '{{count}} extension de liste de sélection',
+        picklist_extension_many: '{{count}} d’extensions de liste de sélection',
+        picklist_extension_other: '{{count}} extensions de liste de sélection',
         dataset: '{{count}} jeux de données',
         dataset_one: '{{count}} jeu de données',
         dataset_many: '{{count}} de jeux de données',

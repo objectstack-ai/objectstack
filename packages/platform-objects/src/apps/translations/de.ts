@@ -123,6 +123,7 @@ export const de: TranslationData = {
         nav_sessions: { label: 'Aktive Sitzungen', keywords: ['Sitzungen'] },
         nav_audit_logs: { label: 'Audit-Protokoll' },
         nav_notifications: { label: 'Versandprotokoll', keywords: ['Benachrichtigungen'] },
+        nav_notification_events: { label: 'Benachrichtigungsereignisse' },
 
         // Integrations — contributed at RUNTIME by the owning capability
         // plugins (ADR-0029 K2), so no static walk of SETUP_APP can see them.

@@ -1343,6 +1343,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       }
     }
   },
+  picklist_extension: {
+    label: "Extensión de Lista de selección",
+    description: "Valores que un paquete añade a una lista de selección que posee otro paquete"
+  },
   mapping: {
     label: "Mapeo de importación",
     description: "Mapeo de campos de importación/exportación reutilizable (renombrado + transformaciones), referenciado por nombre al importar",

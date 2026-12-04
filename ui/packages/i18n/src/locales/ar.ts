@@ -425,6 +425,20 @@ const ar = {
       replace: "تعيين نطاق زمني",
       zoneNotInList: "{{zone}} (ليست في القائمة)",
     },
+    notificationTemplatePreview: {
+      title: "معاينة",
+      intro: "القالب المحفوظ كما يعرضه الخادم الذي يرسله. احفظ القالب لتحديث المعاينة.",
+      samples: "قيم نموذجية",
+      noPlaceholders: "لا يحتوي هذا القالب على عناصر نائبة.",
+      render: "معاينة بهذه القيم",
+      loading: "جارٍ العرض…",
+      subject: "الموضوع",
+      body: "النص",
+      refused: "لم يتم العرض: {{message}} ({{code}})",
+      failed: "لم يتم العرض: {{message}}",
+      unsaved: "احفظ القالب لمعاينته.",
+      unavailable: "المعاينة غير متاحة هنا.",
+    },
     recipient: {
       selectTypeFirst: "اختر نوع المستلم أولاً.",
       loading: "جارٍ التحميل…",
@@ -4481,6 +4495,11 @@ const ar = {
     bulkDeletePartial: "تم حذف {{succeeded}}، فشل {{failed}}",
     bulkDeleteRefusedNamed: "{{names}}: {{reason}}",
     bulkDeleteMoreReasons: "و{{more}} أخرى",
+    // ADR-0148 D4 — the one-record delete toast when the delete's answer
+    // carries a recycle-bin entry: the record was kept. No entry keeps
+    // `deletedNamed` / `deleteSuccess` above.
+    movedToRecycleBinNamed: 'تم نقل {{label}} "{{name}}" إلى سلة المحذوفات',
+    movedToRecycleBin: 'تم نقل {{label}} إلى سلة المحذوفات',
   },
   objectViewActions: {
     renameFailed: "تعذر إعادة تسمية العرض",
@@ -5867,6 +5886,13 @@ const ar = {
         object_extension_few: 'امتدادات كائنات {{count}}',
         object_extension_many: 'امتدادات كائنات {{count}}',
         object_extension_other: 'امتدادات كائنات {{count}}',
+        picklist_extension: 'امتدادات قوائم الاختيار {{count}}',
+        picklist_extension_zero: 'امتدادات قوائم الاختيار {{count}}',
+        picklist_extension_one: 'امتداد قائمة الاختيار {{count}}',
+        picklist_extension_two: 'امتدادات قوائم الاختيار {{count}}',
+        picklist_extension_few: 'امتدادات قوائم الاختيار {{count}}',
+        picklist_extension_many: 'امتدادات قوائم الاختيار {{count}}',
+        picklist_extension_other: 'امتدادات قوائم الاختيار {{count}}',
         dataset: 'مجموعات بيانات {{count}}',
         dataset_zero: 'مجموعات بيانات {{count}}',
         dataset_one: 'مجموعة بيانات {{count}}',

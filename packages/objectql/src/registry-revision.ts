@@ -155,6 +155,8 @@ export const SCHEMA_REGISTRY_METHOD_KINDS: Readonly<Record<SchemaRegistryMethodN
   getAllKinds: 'read',
   // Picklists
   registerPicklistExtension: 'write',
+  // [#39536] One door for a stored row's four requests, two of which write.
+  storedPicklistExtension: 'write',
   resolvePicklistOptions: 'read',
   picklistReferenceVerdict: 'read',
   findUnresolvedPicklistReferences: 'read',

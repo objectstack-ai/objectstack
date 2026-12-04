@@ -403,6 +403,20 @@ const ja = {
       replace: "時間帯を設定",
       zoneNotInList: "{{zone}}（一覧にありません）",
     },
+    notificationTemplatePreview: {
+      title: "プレビュー",
+      intro: "保存済みのテンプレートを、送信するサーバーがレンダリングしたものです。テンプレートを保存すると更新されます。",
+      samples: "サンプル値",
+      noPlaceholders: "このテンプレートにはプレースホルダーがありません。",
+      render: "この値でプレビュー",
+      loading: "レンダリング中…",
+      subject: "件名",
+      body: "本文",
+      refused: "レンダリングできませんでした: {{message}}（{{code}}）",
+      failed: "レンダリングできませんでした: {{message}}",
+      unsaved: "テンプレートを保存するとプレビューできます。",
+      unavailable: "ここではプレビューを利用できません。",
+    },
     recipient: {
       selectTypeFirst: "先に受信者タイプを選択してください。",
       loading: "読み込み中…",
@@ -4125,6 +4139,11 @@ const ja = {
     bulkDeletePartial: "{{succeeded}} 件削除、{{failed}} 件失敗",
     bulkDeleteRefusedNamed: "{{names}}：{{reason}}",
     bulkDeleteMoreReasons: "ほか {{more}} 件の理由",
+    // ADR-0148 D4 — the one-record delete toast when the delete's answer
+    // carries a recycle-bin entry: the record was kept. No entry keeps
+    // `deletedNamed` / `deleteSuccess` above.
+    movedToRecycleBinNamed: "{{label}}「{{name}}」をごみ箱に移動しました",
+    movedToRecycleBin: "{{label}} をごみ箱に移動しました",
   },
   objectViewActions: {
     renameFailed: "ビューの名前変更に失敗しました",
@@ -5355,6 +5374,9 @@ const ja = {
         object_extension: 'オブジェクト拡張 {{count}}',
         object_extension_one: 'オブジェクト拡張 {{count}}',
         object_extension_other: 'オブジェクト拡張 {{count}}',
+        picklist_extension: '選択リスト拡張 {{count}}',
+        picklist_extension_one: '選択リスト拡張 {{count}}',
+        picklist_extension_other: '選択リスト拡張 {{count}}',
         dataset: 'データセット {{count}}',
         dataset_one: 'データセット {{count}}',
         dataset_other: 'データセット {{count}}',

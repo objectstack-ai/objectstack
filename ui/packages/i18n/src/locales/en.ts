@@ -585,6 +585,20 @@ const en = {
       replace: 'Set a time range',
       zoneNotInList: '{{zone}} (not in the list)',
     },
+    notificationTemplatePreview: {
+      title: 'Preview',
+      intro: 'The saved template, rendered by the server that sends it. Save the template to refresh it.',
+      samples: 'Sample values',
+      noPlaceholders: 'This template has no placeholders.',
+      render: 'Preview with these values',
+      loading: 'Rendering…',
+      subject: 'Subject',
+      body: 'Body',
+      refused: 'Not rendered: {{message}} ({{code}})',
+      failed: 'Not rendered: {{message}}',
+      unsaved: 'Save the template to preview it.',
+      unavailable: 'The preview is not available here.',
+    },
     recipient: {
       selectTypeFirst: 'Select a recipient type first.',
       loading: 'Loading…',
@@ -4879,6 +4893,9 @@ const en = {
         object_extension: '{{count}} object extensions',
         object_extension_one: '{{count}} object extension',
         object_extension_other: '{{count}} object extensions',
+        picklist_extension: '{{count}} picklist extensions',
+        picklist_extension_one: '{{count}} picklist extension',
+        picklist_extension_other: '{{count}} picklist extensions',
         dataset: '{{count}} datasets',
         dataset_one: '{{count}} dataset',
         dataset_other: '{{count}} datasets',
@@ -5109,6 +5126,11 @@ const en = {
     bulkDeletePartial: '{{succeeded}} deleted, {{failed}} failed',
     bulkDeleteRefusedNamed: '{{names}}: {{reason}}',
     bulkDeleteMoreReasons: 'And {{more}} more',
+    // ADR-0148 D4 — the one-record delete toast when the delete's answer
+    // carries a recycle-bin entry: the record was kept. No entry keeps
+    // `deletedNamed` / `deleteSuccess` above.
+    movedToRecycleBinNamed: '{{label}} "{{name}}" moved to the recycle bin',
+    movedToRecycleBin: '{{label}} moved to the recycle bin',
   },
   objectViewActions: {
     renameFailed: 'Failed to rename view',

@@ -166,6 +166,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'a read of an action beside installed packages and a stored package-less row',
   },
+  '19:package-patch-unread-body-key-refused': {
+    class: 'deployment',
+    why: 'a request body sent to a deployment\'s package edit door, never stored in a stack',
+  },
   '19:packages-adopt-orphans-door-retired': { class: 'code', why: 'a REST door and the client method that calls it' },
   '19:pair-validation-rule-suffix': {
     class: 'deployment',
@@ -318,6 +322,7 @@ const ARRANGEMENT = [
   'object-extension-place-and-cross-package-lists',
 ];
 const VALIDATION = [
+  'validation-condition-option-label-refused',
   'validation-rule-message-template-holes',
   'cel-list-equality-refused',
   'publish-refuses-metadata-the-runtime-ignores',

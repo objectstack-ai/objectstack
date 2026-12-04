@@ -413,6 +413,20 @@ const zh = {
       replace: '设置时间段',
       zoneNotInList: '{{zone}}（不在列表中）',
     },
+    notificationTemplatePreview: {
+      title: '预览',
+      intro: '已保存的模板，由发送它的服务器渲染。保存模板即可刷新预览。',
+      samples: '示例值',
+      noPlaceholders: '此模板没有占位符。',
+      render: '用这些值预览',
+      loading: '正在渲染…',
+      subject: '主题',
+      body: '正文',
+      refused: '未能渲染：{{message}}（{{code}}）',
+      failed: '未能渲染：{{message}}',
+      unsaved: '保存模板后即可预览。',
+      unavailable: '此处无法预览。',
+    },
     recipient: {
       selectTypeFirst: '请先选择接收方类型。',
       loading: '加载中…',
@@ -4263,6 +4277,9 @@ const zh = {
         object_extension: '对象扩展 {{count}}',
         object_extension_one: '对象扩展 {{count}}',
         object_extension_other: '对象扩展 {{count}}',
+        picklist_extension: '共享选项集扩展 {{count}}',
+        picklist_extension_one: '共享选项集扩展 {{count}}',
+        picklist_extension_other: '共享选项集扩展 {{count}}',
         dataset: '数据集 {{count}}',
         dataset_one: '数据集 {{count}}',
         dataset_other: '数据集 {{count}}',
@@ -4470,6 +4487,11 @@ const zh = {
     bulkDeletePartial: '成功 {{succeeded}} 条，失败 {{failed}} 条',
     bulkDeleteRefusedNamed: '{{names}}：{{reason}}',
     bulkDeleteMoreReasons: '另有 {{more}} 个原因',
+    // ADR-0148 D4 — the one-record delete toast when the delete's answer
+    // carries a recycle-bin entry: the record was kept. No entry keeps
+    // `deletedNamed` / `deleteSuccess` above.
+    movedToRecycleBinNamed: '{{label}}“{{name}}”已移入回收站',
+    movedToRecycleBin: '{{label}} 已移入回收站',
   },
   objectViewActions: {
     renameFailed: '重命名视图失败',

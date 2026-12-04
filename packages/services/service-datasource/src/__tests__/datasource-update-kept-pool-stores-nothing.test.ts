@@ -40,6 +40,7 @@ import { ENTITLED_CREDENTIAL, createSessionAuthService, createGrantsEngine } fro
 // Pay the first transform of the dist-resolved driver at module load, not
 // inside a clocked `it()` (see `scripts/check-test-source-alias.mjs`).
 import '@objectstack/driver-sql';
+import { kernelSaveFixture, TEST_PACKAGE } from './kernel-save.fixture.js';
 // This suite hands the admin plugin its own driver factory, so the default
 // factory's `memory` arm is never called. The mock answers its static reach
 // without loading the in-memory driver (scripts/driver-memory-census.ledger.json).
@@ -191,6 +192,8 @@ async function boot(store: Store, options: { tenancy?: 'single' | 'group' | 'iso
   const services = new Map<string, unknown>([
     ['data', data],
     ['metadata', metadata],
+    // [ADR-0070 D1] The kernel save every datasource write goes through.
+    ['protocol', kernelSaveFixture(data as never)],
     ['auth', createSessionAuthService()],
     // The routes resolve the caller's grants from `objectql` first.
     ['objectql', createGrantsEngine()],
@@ -253,7 +256,7 @@ function atRest(store: Store) {
 
 async function created(store: Store) {
   const first = await boot(store);
-  const res = await first.send('POST', '/datasources', { ...CREATE, secret: REAL_PASSWORD });
+  const res = await first.send('POST', '/datasources', { ...CREATE, secret: REAL_PASSWORD, package: TEST_PACKAGE });
   expect({ status: res.status, dsStatus: res.body.data?.datasource?.status }).toEqual({ status: 201, dsStatus: 'ok' });
   return first;
 }

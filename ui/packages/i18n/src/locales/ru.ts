@@ -414,6 +414,20 @@ const ru = {
       replace: "Задать диапазон времени",
       zoneNotInList: "{{zone}} (нет в списке)",
     },
+    notificationTemplatePreview: {
+      title: "Предпросмотр",
+      intro: "Сохранённый шаблон в том виде, в каком его отображает сервер, который его отправляет. Сохраните шаблон, чтобы обновить предпросмотр.",
+      samples: "Примеры значений",
+      noPlaceholders: "В этом шаблоне нет заполнителей.",
+      render: "Просмотреть с этими значениями",
+      loading: "Отображение…",
+      subject: "Тема",
+      body: "Текст",
+      refused: "Не отображено: {{message}} ({{code}})",
+      failed: "Не отображено: {{message}}",
+      unsaved: "Сохраните шаблон, чтобы увидеть предпросмотр.",
+      unavailable: "Предпросмотр здесь недоступен.",
+    },
     recipient: {
       selectTypeFirst: "Сначала выберите тип получателя.",
       loading: "Загрузка…",
@@ -4312,6 +4326,11 @@ const ru = {
     bulkDeletePartial: "{{succeeded}} удалено, {{failed}} не удалось",
     bulkDeleteRefusedNamed: "{{names}}: {{reason}}",
     bulkDeleteMoreReasons: "И ещё {{more}}",
+    // ADR-0148 D4 — the one-record delete toast when the delete's answer
+    // carries a recycle-bin entry: the record was kept. No entry keeps
+    // `deletedNamed` / `deleteSuccess` above.
+    movedToRecycleBinNamed: '{{label}} "{{name}}" перемещён в корзину',
+    movedToRecycleBin: '{{label}} перемещён в корзину',
   },
   objectViewActions: {
     renameFailed: "Не удалось переименовать представление",
@@ -5620,6 +5639,11 @@ const ru = {
         object_extension_few: 'Расширения объектов: {{count}}',
         object_extension_many: 'Расширения объектов: {{count}}',
         object_extension_other: 'Расширения объектов: {{count}}',
+        picklist_extension: 'Расширения списков вариантов: {{count}}',
+        picklist_extension_one: 'Расширение списка вариантов: {{count}}',
+        picklist_extension_few: 'Расширения списков вариантов: {{count}}',
+        picklist_extension_many: 'Расширения списков вариантов: {{count}}',
+        picklist_extension_other: 'Расширения списков вариантов: {{count}}',
         dataset: 'Наборы данных: {{count}}',
         dataset_one: 'Набор данных: {{count}}',
         dataset_few: 'Наборы данных: {{count}}',

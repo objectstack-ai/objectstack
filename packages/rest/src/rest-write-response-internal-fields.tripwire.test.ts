@@ -390,6 +390,10 @@ const DISPOSITIONS: Record<string, Disposition> = {
   // longer exists as a defect, which is exactly the right reading.
 
   'POST /api/v1/email/send': { kind: 'no-record-echo', why: 'Send receipt (message id / status), no object row.' },
+  'POST /api/v1/email/render': {
+    kind: 'no-record-echo',
+    why: 'Rendered email template faces (subject, html, text) over the caller\'s own sample values, plus the version and draft verdict; reads no record and writes nothing.',
+  },
 
   // Sharing: the bodies are SHARE GRANTS on the sharing surface, not rows of
   // the `:object` in the path — `svc.grant(...)`'s return, 201'd verbatim.

@@ -240,7 +240,7 @@ describe('objectui#10383 — row Delete on the registered object-view path', () 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
 
     await waitFor(() => expect(ds.delete).toHaveBeenCalledTimes(1));
-    expect(ds.delete).toHaveBeenCalledWith(OBJECT, 'r1');
+    expect(ds.delete).toHaveBeenCalledWith(OBJECT, 'r1', { onRecycleBinEntry: expect.any(Function) });
     await waitFor(() => expect(screen.queryByText('Alice')).not.toBeInTheDocument());
     expect(screen.getByText('Bob')).toBeInTheDocument();
     expect(successSpy).toHaveBeenCalledWith('Test object "Alice" deleted');
@@ -271,7 +271,7 @@ describe('objectui#10383 — row Delete on the registered object-view path', () 
     await userEvent.click(within(await confirmDialog()).getByRole('button', { name: 'Delete' }));
 
     await waitFor(() => expect(errorSpy).toHaveBeenCalledTimes(1));
-    expect(ds.delete).toHaveBeenCalledWith(OBJECT, 'r1');
+    expect(ds.delete).toHaveBeenCalledWith(OBJECT, 'r1', { onRecycleBinEntry: expect.any(Function) });
     expect(errorSpy).toHaveBeenCalledWith('Failed to delete Test object', { description: 'refused r1' });
     expect(successSpy).not.toHaveBeenCalled();
     expect(screen.getByText('Alice')).toBeInTheDocument();
@@ -401,6 +401,6 @@ describe('objectui#11695 — the row Delete names the row in zh', () => {
     expect(confirm.className).toContain('bg-destructive');
 
     await userEvent.click(confirm);
-    await waitFor(() => expect(ds.delete).toHaveBeenCalledWith(OBJECT, 'r1'));
+    await waitFor(() => expect(ds.delete).toHaveBeenCalledWith(OBJECT, 'r1', { onRecycleBinEntry: expect.any(Function) }));
   });
 });

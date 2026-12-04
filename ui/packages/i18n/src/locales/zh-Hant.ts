@@ -413,6 +413,20 @@ const zhHant = {
       replace: '設定時間段',
       zoneNotInList: '{{zone}}（不在列表中）',
     },
+    notificationTemplatePreview: {
+      title: '預覽',
+      intro: '已儲存的模板，由傳送它的伺服器渲染。儲存模板即可重新整理預覽。',
+      samples: '示例值',
+      noPlaceholders: '此模板沒有佔位符。',
+      render: '用這些值預覽',
+      loading: '正在渲染…',
+      subject: '主題',
+      body: '正文',
+      refused: '未能渲染：{{message}}（{{code}}）',
+      failed: '未能渲染：{{message}}',
+      unsaved: '儲存模板後即可預覽。',
+      unavailable: '此處無法預覽。',
+    },
     recipient: {
       selectTypeFirst: '請先選擇接收方型別。',
       loading: '載入中…',
@@ -4263,6 +4277,9 @@ const zhHant = {
         object_extension: '物件擴充 {{count}}',
         object_extension_one: '物件擴充 {{count}}',
         object_extension_other: '物件擴充 {{count}}',
+        picklist_extension: '共享選項集擴充 {{count}}',
+        picklist_extension_one: '共享選項集擴充 {{count}}',
+        picklist_extension_other: '共享選項集擴充 {{count}}',
         dataset: '資料集 {{count}}',
         dataset_one: '資料集 {{count}}',
         dataset_other: '資料集 {{count}}',
@@ -4470,6 +4487,11 @@ const zhHant = {
     bulkDeletePartial: '成功 {{succeeded}} 條，失敗 {{failed}} 條',
     bulkDeleteRefusedNamed: '{{names}}：{{reason}}',
     bulkDeleteMoreReasons: '另有 {{more}} 個原因',
+    // ADR-0148 D4 — the one-record delete toast when the delete's answer
+    // carries a recycle-bin entry: the record was kept. No entry keeps
+    // `deletedNamed` / `deleteSuccess` above.
+    movedToRecycleBinNamed: '{{label}}“{{name}}”已移入回收站',
+    movedToRecycleBin: '{{label}} 已移入回收站',
   },
   objectViewActions: {
     renameFailed: '重新命名檢視失敗',

@@ -1,6 +1,10 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect } from 'vitest';
+import ts from 'typescript';
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type {
   EmailDeliveryStatus,
   IEmailService,
@@ -186,5 +190,90 @@ describe('Email Service Contract — the logged status', () => {
     // @ts-expect-error a real delivery answers no outcome; `sent` is not one
     const sent: TransportSendResult = { messageId: '<m@x>', outcome: 'sent' };
     expect(sent.messageId).toBe('<m@x>');
+  });
+});
+
+/**
+ * [#39566, L2 review S1] `RenderTemplateInput.previewDrafts` is the preview
+ * door's alone: a consumer that DELIVERS what a render returns (the messaging
+ * inbox and email channels, the auth mail's currency probe) never sets it, so
+ * no mail and no notification is ever made from a pending draft. Read from
+ * the source, not assumed from a type: messaging's structural mirror of the
+ * input declares no such member today, and that is an accident of a second
+ * type, not a pin.
+ *
+ * The census walks every non-test `.ts` / `.mts` source under `packages/`
+ * (the extensions this package's declared radius covers), finds each file
+ * that reaches `renderTemplate` through a member access, and asserts (1) the
+ * roster of those files, so a new caller is seen, and (2) that the preview
+ * door is the one of them that sets `previewDrafts` anywhere — an object
+ * literal key (`previewDrafts: …`, the shorthand) or an assignment to it.
+ */
+describe('Email Service Contract — RenderTemplateInput.previewDrafts is set by the preview door alone (#39566)', () => {
+  const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
+  const THE_DOOR = 'packages/rest/src/email-routes.ts';
+  /** Every non-test source that reaches `renderTemplate`; the door aside, each delivers what it renders or probes a send. */
+  const CALLERS = [
+    'packages/plugins/plugin-auth/src/mail-tenant-currency.ts',
+    THE_DOOR,
+    'packages/services/service-messaging/src/email-channel.ts',
+    'packages/services/service-messaging/src/inbox-channel.ts',
+  ];
+  const SKIPPED_DIRS = new Set(['node_modules', 'dist', '.turbo', 'coverage', '__tests__']);
+  const isSource = (name: string) => /\.m?ts$/.test(name) && !/\.(test|spec|d)\.m?ts$/.test(name) && !name.endsWith('.testkit.ts');
+
+  function sourcesUnder(dir: string): string[] {
+    const out: string[] = [];
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        if (!SKIPPED_DIRS.has(entry.name)) out.push(...sourcesUnder(join(dir, entry.name)));
+      } else if (entry.isFile() && isSource(entry.name)) {
+        out.push(join(dir, entry.name));
+      }
+    }
+    return out;
+  }
+
+  /** What one file does with the render: whether it reaches `renderTemplate` by member access, and whether it sets `previewDrafts`. */
+  function judge(fileName: string, text: string): { calls: boolean; sets: boolean } {
+    const source = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true);
+    let calls = false;
+    let sets = false;
+    const named = (n: ts.Node | undefined) => !!n && (
+      (ts.isIdentifier(n) && n.text === 'previewDrafts')
+      || (ts.isStringLiteral(n) && n.text === 'previewDrafts')
+    );
+    const visit = (node: ts.Node): void => {
+      if (ts.isPropertyAccessExpression(node) && node.name.text === 'renderTemplate') calls = true;
+      if ((ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) && named(node.name)) sets = true;
+      if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+        const target = node.left;
+        if ((ts.isPropertyAccessExpression(target) && target.name.text === 'previewDrafts')
+          || (ts.isElementAccessExpression(target) && named(target.argumentExpression))) sets = true;
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+    return { calls, sets };
+  }
+
+  it('CONTROL: the judge sees a key, a shorthand and an assignment, and a read is no setting', () => {
+    expect(judge('a.ts', 'svc.renderTemplate({ template: "t", previewDrafts: true });')).toEqual({ calls: true, sets: true });
+    expect(judge('b.ts', 'const previewDrafts = true; email.renderTemplate({ template: "t", previewDrafts });')).toEqual({ calls: true, sets: true });
+    expect(judge('c.ts', 'input.previewDrafts = true; input["previewDrafts"] = true; e.renderTemplate(input);')).toEqual({ calls: true, sets: true });
+    expect(judge('d.ts', 'if (body.previewDrafts === true) e.renderTemplate?.bind(e);')).toEqual({ calls: true, sets: false });
+    expect(judge('e.ts', 'renderTemplate(html, data); // formula\'s renderer, not the service')).toEqual({ calls: false, sets: false });
+  });
+
+  it('every non-test source that reaches renderTemplate is on the roster, and only the preview door sets previewDrafts', () => {
+    const judged = sourcesUnder(join(ROOT, 'packages'))
+      .map((file) => ({ file: relative(ROOT, file).split(sep).join('/'), text: readFileSync(file, 'utf8') }))
+      .filter(({ text }) => text.includes('renderTemplate'))
+      .map(({ file, text }) => ({ file, ...judge(file, text) }))
+      .filter(({ calls }) => calls);
+    // A new caller lands here first: add it to CALLERS only if it never sets
+    // the switch — a consumer that delivers the rendering must never set it.
+    expect(judged.map(({ file }) => file).sort()).toEqual([...CALLERS].sort());
+    expect(judged.filter(({ sets }) => sets).map(({ file }) => file)).toEqual([THE_DOOR]);
   });
 });

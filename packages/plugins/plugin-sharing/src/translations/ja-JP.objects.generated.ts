@@ -296,8 +296,8 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_queue: {
-    label: "Queue",
-    pluralLabel: "Queues",
+    label: "作業キュー",
+    pluralLabel: "作業キュー",
     description: "A named group of people that unassigned records can wait in until one of them takes the record.",
     fields: {
       label: {
@@ -360,7 +360,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
   sys_assignment_rule: {
     label: "割り当てルール",
     pluralLabel: "割り当てルール",
-    description: "条件に一致する新しいレコードを、キューまたは特定の人に送ります。",
+    description: "条件に一致する新しいレコードを、キューまたは特定の人に送ります。送られるのは所有者なしで作成されたレコード（公開フォームや連携から作成されたものなど）だけで、ユーザーが作成したレコードはそのユーザーのものになります。",
     fields: {
       name: {
         label: "名前",
@@ -374,7 +374,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "オブジェクト",
-        help: "このルールが新しいレコードを送る対象のオブジェクト。所有者を持つレコードのオブジェクトだけが割り当ての対象になります。"
+        help: "このルールが新しいレコードを送る対象のオブジェクト。所有者を持つレコードのオブジェクトだけが割り当ての対象になります。送られるのは所有者なしで作成されたレコード（公開フォームや連携から作成されたものなど）だけで、ユーザーが作成したレコードはそのユーザーのものになります。"
       },
       criteria: {
         label: "条件",

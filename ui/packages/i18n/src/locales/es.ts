@@ -412,6 +412,20 @@ const es = {
       replace: "Definir un intervalo horario",
       zoneNotInList: "{{zone}} (no está en la lista)",
     },
+    notificationTemplatePreview: {
+      title: "Vista previa",
+      intro: "La plantilla guardada, generada por el servidor que la envía. Guarda la plantilla para actualizarla.",
+      samples: "Valores de ejemplo",
+      noPlaceholders: "Esta plantilla no tiene marcadores de posición.",
+      render: "Vista previa con estos valores",
+      loading: "Generando…",
+      subject: "Asunto",
+      body: "Cuerpo",
+      refused: "No se generó: {{message}} ({{code}})",
+      failed: "No se generó: {{message}}",
+      unsaved: "Guarda la plantilla para ver la vista previa.",
+      unavailable: "La vista previa no está disponible aquí.",
+    },
     recipient: {
       selectTypeFirst: "Selecciona primero un tipo de destinatario.",
       loading: "Cargando…",
@@ -4213,6 +4227,11 @@ const es = {
     bulkDeletePartial: "{{succeeded}} eliminados, {{failed}} fallidos",
     bulkDeleteRefusedNamed: "{{names}}: {{reason}}",
     bulkDeleteMoreReasons: "Y {{more}} más",
+    // ADR-0148 D4 — the one-record delete toast when the delete's answer
+    // carries a recycle-bin entry: the record was kept. No entry keeps
+    // `deletedNamed` / `deleteSuccess` above.
+    movedToRecycleBinNamed: '{{label}} "{{name}}" movido a la papelera',
+    movedToRecycleBin: '{{label}} movido a la papelera',
   },
   objectViewActions: {
     renameFailed: "No se pudo renombrar la vista",
@@ -5482,6 +5501,10 @@ const es = {
         object_extension_one: '{{count}} extensión de objeto',
         object_extension_many: '{{count}} de extensiones de objeto',
         object_extension_other: '{{count}} extensiones de objeto',
+        picklist_extension: '{{count}} extensiones de lista de selección',
+        picklist_extension_one: '{{count}} extensión de lista de selección',
+        picklist_extension_many: '{{count}} de extensiones de lista de selección',
+        picklist_extension_other: '{{count}} extensiones de lista de selección',
         dataset: '{{count}} conjuntos de datos',
         dataset_one: '{{count}} conjunto de datos',
         dataset_many: '{{count}} de conjuntos de datos',

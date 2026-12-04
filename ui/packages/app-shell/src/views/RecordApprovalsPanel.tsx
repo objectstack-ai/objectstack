@@ -23,6 +23,8 @@ import {
 import {
   approverCopyFrom,
   approverDisplay,
+  approverOriginRefs,
+  approverOriginText,
   formatIdentity,
   prettifyMachineName,
   unresolvedApproverRefs,
@@ -118,6 +120,12 @@ export interface ApproverChip {
   label: string;
   group?: string;
   /**
+   * The queue or position the person was expanded from when the step opened
+   * (`pending_approver_origins`), already labelled for display. Absent when the
+   * slot has none — a person named outright, or a seat that names itself.
+   */
+  origin?: string;
+  /**
    * How many of the step's slots this chip stands for. Above one, both panels
    * draw it in words (`approvalsInbox.approverSlots`, "holds 3 approver
    * slots"), so it reads with the eligible-approver count beside the tally,
@@ -173,9 +181,12 @@ export function approverChips(
     const label = shown.label;
     const gs = r.pending_approver_groups?.[a];
     const group = gs && gs.length ? gs.join(' / ') : undefined;
+    const origin = approverOriginText(r.pending_approver_origins?.[a], {
+      directory, copy, servedLabels: r.pending_approver_origin_labels,
+    }) || undefined;
     // The seat's people are part of its identity: two positions can share a
     // label, and collapsing them would merge two different slates into one chip.
-    const key = [label, shown.detail, group].filter(Boolean).join(' ');
+    const key = [label, shown.detail, origin, group].filter(Boolean).join(' ');
     const personId = personSlotId(a);
     const seen = byKey.get(key);
     if (seen) {
@@ -188,6 +199,7 @@ export function approverChips(
       byKey.set(key, {
         label,
         group,
+        ...(origin ? { origin } : {}),
         count: 1,
         title: a || label,
         ...(shown.detail ? { detail: shown.detail } : {}),
@@ -285,10 +297,12 @@ export const RecordApprovalsPanel: React.FC<RecordApprovalsPanelProps> = ({
    * engine reference, middle-truncated to fit its chip. The gate below keeps
    * this free on a backend that resolves its own slate: a request whose
    * `pending_approver_names` covers every id yields an empty list, and the
-   * hook never touches the adapter.
+   * hook never touches the adapter. The queue / position references the
+   * pending slots were expanded from (`pending_approver_origins`) load with
+   * them, so each person's chip can name where they came from.
    */
   const approverRefs = React.useMemo(
-    () => unresolvedApproverRefs(pendingRequest),
+    () => [...unresolvedApproverRefs(pendingRequest), ...approverOriginRefs(pendingRequest)],
     [pendingRequest],
   );
   const approverDirectory = useApproverDirectory(approverRefs);
@@ -456,6 +470,9 @@ export const RecordApprovalsPanel: React.FC<RecordApprovalsPanelProps> = ({
                 >
                   {chip.person ? <ApproverPersonReference person={chip.person} /> : chip.label}
                   {chip.detail && <span className="ml-1 text-muted-foreground">· {chip.detail}</span>}
+                  {chip.origin && (
+                    <span className="ml-1 text-muted-foreground" data-testid="approver-origin">· {chip.origin}</span>
+                  )}
                   {chip.group && <span className="ml-1 text-muted-foreground">· {chip.group}</span>}
                   {chip.count > 1 && (
                     <span className="ml-1 text-muted-foreground">

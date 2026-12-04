@@ -43,6 +43,7 @@ const zhHant = {
       detail: {
         homepage: '主頁',
         installedV: '已安裝 · v{{version}}',
+        upToDate: '已是最新版本',
         about: '簡介',
         noReadme: '未提供 README。',
         versions: '版本',
@@ -67,6 +68,12 @@ const zhHant = {
         sampleDataKept: '{{count}} 條示例記錄沒有寫入：它們已經存在，或在之前載入後已被刪除。',
         sampleDataKept_one: '{{count}} 條示例記錄沒有寫入：它們已經存在，或在之前載入後已被刪除。',
         sampleDataKept_other: '{{count}} 條示例記錄沒有寫入：它們已經存在，或在之前載入後已被刪除。',
+        sampleDataOutside: '另外寫入了 {{count}} 條其他記錄，屬於本應用未定義的物件：{{objects}}。它們不是本應用的示例記錄，清除示例資料時不會刪除。',
+        sampleDataOutside_one: '另外寫入了 {{count}} 條其他記錄，屬於本應用未定義的物件：{{objects}}。它們不是本應用的示例記錄，清除示例資料時不會刪除。',
+        sampleDataOutside_other: '另外寫入了 {{count}} 條其他記錄，屬於本應用未定義的物件：{{objects}}。它們不是本應用的示例記錄，清除示例資料時不會刪除。',
+        sampleDataNoRowToUpdate: '{{count}} 條示例更改沒有找到要修改的記錄，因此沒有寫入：{{objects}}。',
+        sampleDataNoRowToUpdate_one: '{{count}} 條示例更改沒有找到要修改的記錄，因此沒有寫入：{{objects}}。',
+        sampleDataNoRowToUpdate_other: '{{count}} 條示例更改沒有找到要修改的記錄，因此沒有寫入：{{objects}}。',
         sampleDataReinstall: '再次安裝不會恢復已刪除或已清除的示例記錄；要恢復它們，請使用“重新載入示例資料”。',
         sampleDataProblems: '有 {{count}} 條示例記錄或記錄之間的關聯沒有載入。',
         sampleDataProblems_one: '有 {{count}} 條示例記錄或記錄之間的關聯沒有載入。',
@@ -182,6 +189,7 @@ const zhHant = {
         preview: {
           title: "安裝 {{name}}？",
           reinstallTitle: "重新安裝 {{name}}？",
+          keepsCustomizations: "此環境對 {{name}} 的定製會保留：重新安裝只替換軟體包自身的中繼資料，儲存在其定製包中的更改保持不變。",
           intro: "安裝會向此執行環境加入以下內容：",
           reading: "正在讀取此軟體包將加入的內容…",
           unreadable: "安裝前無法讀取此軟體包將加入的內容。安裝結果會說明載入了什麼。",
@@ -192,6 +200,13 @@ const zhHant = {
           byLanguage: "取決於安裝時使用的語言",
           sampleNote: "示例記錄隨應用一起載入，安裝後可在本頁清除。",
           suggestsEveryone: "安裝後會建議將「{{set}}」授予所有已登入使用者（Everyone 崗位）。在你接受之前不會授予任何權限。",
+          // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
+          reinstallIntro: '重新安裝會再次註冊此軟體包，包含以下內容：',
+          sampleLanguage: '示例資料語言',
+          sampleLanguageReading: '正在讀取…',
+          sampleLanguageAll: '應用自帶的所有語言',
+          languageMismatch: '示例資料將以{{seed}}載入，而不是你當前使用的{{console}}。如需按你的語言載入，請先設定組織語言，再安裝。',
+          languageSettings: '開啟「語言與區域」',
         },
       },
       // objectui#12146 — the install dialog opened as an UPDATE of the copy

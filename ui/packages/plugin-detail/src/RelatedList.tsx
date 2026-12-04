@@ -4758,7 +4758,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
                   'text-xs font-normal h-5 px-1.5',
                   recordCount === 0 && 'bg-muted text-muted-foreground'
                 )}
-                aria-label={`${recordCount} records`}
+                aria-label={tabRecordCountLead(recordCount)}
               >
                 {recordCount}
               </Badge>
