@@ -28,7 +28,7 @@ import type { IDataEngine, IObjectQLEngine } from '@objectstack/spec/contracts';
 import { CONNECTOR_CREDENTIAL_SOURCE_SERVICE, type IConnectorCredentialSource } from '@objectstack/types';
 import { borrowConnectorCredential, borrowedConnectorOf } from './datasource-connector-credential.js';
 import { resolveDatasourceEnvCredentialsSwitch } from './datasource-env-credential.js';
-import { saveDatasourceRecord, type MetadataSaveDoorLike } from './datasource-record-save.js';
+import { saveDatasourceRecord, withoutPositions, type MetadataSaveDoorLike } from './datasource-record-save.js';
 
 /**
  * Minimal metadata-service surface used for datasource persistence + the
@@ -473,8 +473,9 @@ export class DatasourceAdminServicePlugin implements Plugin {
           throw new Error('Metadata service is unavailable; cannot persist datasource.');
         }
         this.doorWritesInFlight.add(record.name);
+        let saved: Awaited<ReturnType<typeof saveDatasourceRecord>>;
         try {
-          await saveDatasourceRecord({
+          saved = await saveDatasourceRecord({
             protocol: safeGetService<Partial<MetadataSaveDoorLike>>(ctx, 'protocol'),
             storedPackageOf: async (name) => {
               const [row] = await findEnvironmentRows(engineOf(), name);
@@ -487,7 +488,10 @@ export class DatasourceAdminServicePlugin implements Plugin {
         } finally {
           this.doorWritesInFlight.delete(record.name);
         }
-        await metadata.register('datasource', record.name, record);
+        // The slot holds what the row holds: a position the save dropped is
+        // not registered back from the record in hand.
+        await metadata.register('datasource', record.name, withoutPositions(record, saved.droppedWithheldKeys));
+        return saved;
       },
 
       deleteDatasourceRecord: async (name) => {

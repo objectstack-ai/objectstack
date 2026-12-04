@@ -5257,6 +5257,16 @@
       "pinned": 1
     },
     {
+      "file": "packages/qa/dogfood/test/datasource-meta-door-reaches-admin-door.dogfood.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/qa/dogfood/test/datasource-meta-door-reaches-admin-door.dogfood.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/qa/dogfood/test/flow-hook-per-slot.dogfood.test.ts",
       "verb": "delete",
       "pinned": 1

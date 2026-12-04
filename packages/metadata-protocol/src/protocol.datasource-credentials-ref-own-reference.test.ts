@@ -426,3 +426,90 @@ describe('[#39398 M1] the admin door\'s edit of a legacy row: the served form, s
         });
     }
 });
+
+/** Seeds one package-less runtime row under `name` with exactly `body`. */
+function seedBody(rows: Map<string, Row>, name: string, body: Record<string, unknown>) {
+    const where = { type: 'datasource', name, organization_id: null, package_id: null, state: 'active' };
+    rows.set(keyOf(where), { id: `r_seed_${name}`, ...where, metadata: JSON.stringify(body), checksum: hashSpec(body), version: 1 });
+}
+
+/** The positions an answer names as dropped (`withheld-key-dropped`), in the advisory's own path spelling. */
+const droppedOn = (answer: unknown) =>
+    (((answer as { advisories?: Array<{ rule?: string; path?: string }> })?.advisories) ?? [])
+        .filter((a) => a.rule === 'withheld-key-dropped')
+        .map((a) => a.path);
+
+const servedFormOf = (body: Record<string, unknown>) => getMetadataTypeRedactor('datasource')!(body).item;
+
+describe('[ruling record 7416154891, F1 A] a body that binds a credentials reference does not get the inline credential slot carried forward', () => {
+    const bothBody = () => ({ ...legacyBody(), name: 'both', external: { credentialsRef: OWN_REF } });
+
+    it('/meta GET → edit → PUT of a row holding a reference and an inline copy: the copy is dropped and named; the aliases and the URL password are carried', async () => {
+        const s = session();
+        seedBody(s.rows, 'both', bothBody());
+        const served: any = (await s.protocol.getMetaItem({ type: 'datasource', name: 'both' })).item;
+        const { _diagnostics, ...item } = served;
+
+        const answer = await s.protocol.saveMetaItem({ type: 'datasource', name: 'both', item: { ...item, label: 'Both (edited)' } });
+
+        const stored = storedBodyOf(s.rows, 'both');
+        const { password: _dropped, ...kept } = LEGACY_CONFIG;
+        expect(stored.config).toEqual(kept);
+        expect(stored.external).toEqual({ credentialsRef: OWN_REF });
+        expect(rowOf(s.rows, 'both')!.metadata).not.toContain('hunter2');
+        expect(droppedOn(answer)).toEqual(['datasources[0].config.password']);
+    });
+
+    it('the credential migration\'s body (served form, the minted reference bound and stated): the stored row holds the reference and no inline password', async () => {
+        const s = legacySession();
+        const { password: _bound, ...rest } = LEGACY_CONFIG;
+        const migrated = { ...legacyBody(), config: rest, external: { credentialsRef: MINTED_REF } };
+
+        const answer = await s.protocol.saveMetaItem({
+            type: 'datasource', name: 'legacy', item: servedFormOf(migrated), mintedCredentialsRef: MINTED_REF,
+        });
+
+        const stored = storedBodyOf(s.rows, 'legacy');
+        expect(stored.config).toEqual(rest);
+        expect(stored.external).toEqual({ credentialsRef: MINTED_REF });
+        expect(rowOf(s.rows, 'legacy')!.metadata).not.toContain('hunter2');
+        expect(droppedOn(answer)).toEqual(['datasources[0].config.password']);
+
+        // A restart reads the row at rest: a fresh save door serves it clean.
+        const restarted = new ObjectStackProtocolImplementation(s.engine);
+        const { _diagnostics, ...reread }: any = (await restarted.getMetaItem({ type: 'datasource', name: 'legacy' })).item;
+        expect(reread).toEqual(servedFormOf(stored));
+        expect(reread.external).toEqual({ credentialsRef: MINTED_REF });
+    });
+
+    it('control: the same body with no reference bound keeps the inline credential, and names no drop', async () => {
+        const s = legacySession();
+        const answer = await s.protocol.saveMetaItem({ type: 'datasource', name: 'legacy', item: { ...servedFormOf(legacyBody()), label: 'Legacy (edited)' } });
+        expect(storedBodyOf(s.rows, 'legacy').config).toEqual(LEGACY_CONFIG);
+        expect(droppedOn(answer)).toEqual([]);
+    });
+});
+
+describe('[ruling record 7416154891, F2 A] a row the schema refuses for a non-credential key saves once the edit sends the config corrected', () => {
+    const residueBody = () => ({ ...legacyBody(), name: 'residue', config: { ...LEGACY_CONFIG, legacyOption: 'x' } });
+
+    it('`active: false` alone is refused; with the config sent without the refused key it saves, and the credentials are carried forward', async () => {
+        const s = session();
+        seedBody(s.rows, 'residue', residueBody());
+        const served = servedFormOf(residueBody()) as { config: Record<string, unknown> };
+
+        const before = snapshot(s.rows);
+        const caught: any = await s.protocol.saveMetaItem({ type: 'datasource', name: 'residue', item: { ...served, active: false } })
+            .then(() => undefined, (err: unknown) => err);
+        expect([caught?.code, caught?.status], String(caught?.message)).toEqual(['INVALID_METADATA', 422]);
+        expect(String(caught.message)).toContain('legacyOption');
+        expect(snapshot(s.rows)).toBe(before);
+
+        const { legacyOption: _refused, ...corrected } = served.config;
+        await s.protocol.saveMetaItem({ type: 'datasource', name: 'residue', item: { ...served, config: corrected, active: false } });
+
+        const stored = storedBodyOf(s.rows, 'residue');
+        expect(stored.active).toBe(false);
+        expect(stored.config).toEqual(LEGACY_CONFIG);
+    });
+});

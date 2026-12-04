@@ -111,6 +111,13 @@ export interface DatasourceSummary {
   definedIn?: string;
   /** True when a runtime row is shadowed by a code definition of the same name. */
   conflictsWithCode?: boolean;
+  /**
+   * [ruling record 7416154891] On an update's answer only: the withheld
+   * positions the save did not carry forward and so removed from the stored
+   * row, dotted (`config.password`): the driver's inline credential slot once
+   * the record binds a credentials reference. Absent when it removed none.
+   */
+  droppedWithheldKeys?: string[];
 }
 
 /**

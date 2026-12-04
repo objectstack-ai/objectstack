@@ -46,6 +46,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ensurePair } from './customization-pair.js';
+import { DatasourceAdminServicePlugin } from '@objectstack/service-datasource';
+import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
+import { assertEngineFindOnePredicate, assertEngineUpdateDispatch, hashSpec } from '@objectstack/metadata-core';
 
 /** [#38174] The writable package this file's new items are created in. */
 const PAIR_PKG = 'com.example.showcase.custom';
@@ -241,5 +244,225 @@ describe('[#21923] the metadata door and the admin door agree on a runtime datas
     expect({ status: patch.status, code: patch.code }).toEqual({ status: 400, code: 'DATASOURCE_ADMIN_ERROR' });
     expect(patch.message.startsWith(`Datasource '${EXTERNAL}' is code-defined and cannot be edited at runtime`), patch.message).toBe(true);
     expect(await adminEntry(EXTERNAL)).toMatchObject({ origin: 'code' });
+  });
+});
+
+// [#39398, ruling record 7416154891 (F1 A, F2 A)] The admin door's credential
+// migration and edits over the REAL kernel save (`ObjectStackProtocolImplementation`),
+// read at the STORED ROW and again after a restart. The showcase composition
+// wires no secret binder, so these cases compose the door in-process: the real
+// save over one `sys_metadata` table, the admin plugin with a readable binder.
+describe('[#39398, ruling 7416154891] the admin door over the real kernel save: the row at rest', () => {
+  type Row = Record<string, unknown>;
+  const keyOf = (r: Row) => `${r.type}|${r.name}|${r.state ?? 'active'}|${r.package_id ?? ''}`;
+  const matches = (r: Row, where: Row = {}) => Object.entries(where).every(([k, v]) => {
+    if (k.startsWith('$')) throw new Error(`stub engine: no '${k}' combinator`);
+    return v === undefined || (v !== null && typeof v === 'object' && Array.isArray((v as { $in?: unknown }).$in)
+      ? (v as { $in: unknown[] }).$in.includes(r[k])
+      : r[k] === v);
+  });
+
+  /** One `sys_metadata` table both the save and the door read, kept across restarts. */
+  function table() {
+    const rows = new Map<string, Row>();
+    const drivers = new Map<string, unknown>();
+    let nextId = 0;
+    const findRow = (where: Row) => [...rows.entries()].find(([, r]) => matches(r, where));
+    const engine: any = {
+      async findOne(object: string, opts: { where: Row }) {
+        assertEngineFindOnePredicate(object, opts);
+        return object === 'sys_metadata' ? (findRow(opts.where)?.[1] ?? null) : null;
+      },
+      async find(object: string, opts: { where?: Row; limit?: number }) {
+        if (object !== 'sys_metadata') return [];
+        const hits = [...rows.values()].filter((r) => matches(r, opts?.where));
+        return typeof opts?.limit === 'number' ? hits.slice(0, opts.limit) : hits;
+      },
+      async insert(object: string, data: Row) {
+        if (object !== 'sys_metadata') return { id: 'side_table' };
+        const row = { id: `r_${++nextId}`, ...data };
+        rows.set(keyOf(row), row);
+        return { id: row.id };
+      },
+      async update(object: string, data: Row, opts: { where: Row }) {
+        assertEngineUpdateDispatch(data, opts);
+        if (object !== 'sys_metadata') return { id: null };
+        const found = findRow(opts.where);
+        if (!found) return { id: null };
+        const merged = { ...found[1], ...data };
+        rows.delete(found[0]);
+        rows.set(keyOf(merged), merged);
+        return { id: found[1].id };
+      },
+      async transaction<T>(cb: (ctx: unknown, info: { owned: boolean }) => Promise<T>): Promise<T> {
+        return cb(undefined, { owned: true });
+      },
+      async syncObjectSchema() { /* no DDL */ },
+      registerDriver: (driver: { name: string }) => void drivers.set(driver.name, driver),
+      unregisterDriver: (name: string) => drivers.delete(name),
+      getDriverByName: (name: string) => drivers.get(name),
+      registerDatasourceDef() {},
+      markDatasourceUnavailable() {},
+      clearDatasourceUnavailable() {},
+      registry: {
+        listItems: () => [],
+        isPackageDisabled: () => false,
+        getItem: () => undefined,
+        registerItem: () => {},
+        registerObject: () => {},
+        getPackage: () => undefined,
+      },
+    };
+    return { rows, engine };
+  }
+
+  /** A binder whose sealed values outlive a restart, so a second run can read the reference back. */
+  function binder() {
+    const live = new Map<string, string>();
+    let seq = 0;
+    return {
+      live,
+      bind: async (input: { value: string }, hint: { name: string }) => {
+        const ref = `sys_secret:${hint.name}_${++seq}`;
+        live.set(ref, input.value);
+        return ref;
+      },
+      unbind: async (ref: string) => void live.delete(ref),
+      resolve: async (ref: string) => live.get(ref),
+    };
+  }
+
+  /** A factory that builds an inert driver for every datasource, so a boot's pools open. */
+  const factory = {
+    supports: () => true,
+    create: async (spec: { name: string }) => ({ driver: { name: spec.name } as never, connect: async () => {}, disconnect: async () => {} }),
+  };
+
+  interface AdminDoor {
+    migrateCredential(name: string): Promise<Record<string, unknown>>;
+    updateDatasource(name: string, patch: Row, secret?: { value: string }): Promise<Record<string, unknown>>;
+    getDatasource(name: string): Promise<Record<string, unknown> | undefined>;
+  }
+
+  /** One boot (and a restart is another): the real save and the admin plugin over `store`. */
+  async function boot(store: ReturnType<typeof table>, secrets: ReturnType<typeof binder>) {
+    const registry = new Map<string, unknown>();
+    const metadata = {
+      get: async (_t: string, n: string) => registry.get(n),
+      list: async () => [...registry.values()],
+      register: async (_t: string, n: string, d: unknown) => void registry.set(n, d),
+      unregister: async (_t: string, n: string) => void registry.delete(n),
+    };
+    const services: Record<string, unknown> = {
+      metadata,
+      data: store.engine,
+      protocol: new ObjectStackProtocolImplementation(store.engine),
+    };
+    const ctx: any = {
+      getService: (name: string) => {
+        if (name in services) return services[name];
+        throw new Error(`no service ${name}`);
+      },
+      registerService: (name: string, svc: unknown) => void (services[name] = svc),
+      trigger: async () => {},
+      logger: { warn() {}, info() {}, error() {}, debug() {} },
+    };
+    const plugin = new DatasourceAdminServicePlugin({ driverFactory: factory as never, secrets });
+    await plugin.init(ctx);
+    await plugin.start(ctx);
+    return { door: services['datasource-admin'] as AdminDoor, registry };
+  }
+
+  /** A row stored before inline credentials were refused: cleartext under the slot and under a former alias. */
+  const legacy = (name: string, extra: Row = {}) => ({
+    name, label: name, origin: 'runtime', driver: 'postgres',
+    config: { host: 'db.internal', database: name, username: 'app', password: 'hunter2', passwd: 'alias-secret', ...extra },
+  });
+  function seed(store: ReturnType<typeof table>, body: Row) {
+    const row = { id: `seed_${body.name}`, type: 'datasource', name: body.name, organization_id: null, package_id: null, state: 'active', version: 1, metadata: JSON.stringify(body), checksum: hashSpec(body) };
+    store.rows.set(keyOf(row), row);
+  }
+  const atRest = (store: ReturnType<typeof table>, name: string) => {
+    const row = [...store.rows.values()].find((r) => r.type === 'datasource' && r.name === name && r.state === 'active');
+    return { text: String(row?.metadata), body: JSON.parse(String(row?.metadata)) };
+  };
+
+  it('a credential migration leaves the reference and no inline password at rest; a restart serves the clean row; a second run answers already-bound', async () => {
+    const store = table();
+    const secrets = binder();
+    const { passwd: _alias, ...config } = legacy('legacy_ds').config;
+    seed(store, { ...legacy('legacy_ds'), config });
+    const first = await boot(store, secrets);
+
+    const result = await first.door.migrateCredential('legacy_ds');
+
+    expect(result).toMatchObject({ status: 'migrated', migratedKey: 'password', reusedExistingSecret: false });
+    const row = atRest(store, 'legacy_ds');
+    expect(row.text).not.toContain('hunter2');
+    expect(row.body.config).toEqual({ host: 'db.internal', database: 'legacy_ds', username: 'app' });
+    expect(secrets.live.get(row.body.external.credentialsRef)).toBe('hunter2');
+
+    const second = await boot(store, secrets);
+    expect(await second.door.getDatasource('legacy_ds')).toMatchObject({ hasSecret: true, redactedConfigKeys: [] });
+    expect((second.registry.get('legacy_ds') as { config: Row }).config).not.toHaveProperty('password');
+    expect(await second.door.migrateCredential('legacy_ds')).toMatchObject({ status: 'already-bound' });
+    expect(atRest(store, 'legacy_ds').text).toBe(row.text);
+  });
+
+  it('a migration of a row that also holds a former alias: the alias is carried forward at rest and reported remaining', async () => {
+    const store = table();
+    seed(store, legacy('alias_ds'));
+    const { door } = await boot(store, binder());
+
+    expect(await door.migrateCredential('alias_ds')).toMatchObject({ status: 'migrated', migratedKey: 'password', remaining: ['passwd'] });
+    const row = atRest(store, 'alias_ds');
+    expect(row.body.config).toEqual({ host: 'db.internal', database: 'alias_ds', username: 'app', passwd: 'alias-secret' });
+    expect(row.text).not.toContain('hunter2');
+  });
+
+  it('a label edit of a row holding a reference and an inline copy drops the copy at rest and names it on its answer', async () => {
+    const store = table();
+    const secrets = binder();
+    const ref = await secrets.bind({ value: 'bound-secret' }, { name: 'edited_ds' });
+    seed(store, { ...legacy('edited_ds'), external: { credentialsRef: ref } });
+    const { door, registry } = await boot(store, secrets);
+
+    const summary = await door.updateDatasource('edited_ds', { label: 'Edited' });
+
+    expect(summary).toMatchObject({ label: 'Edited', droppedWithheldKeys: ['config.password'] });
+    const row = atRest(store, 'edited_ds');
+    expect(row.text).not.toContain('hunter2');
+    expect(row.body.config).toHaveProperty('passwd', 'alias-secret');
+    expect(row.body.external).toEqual({ credentialsRef: ref });
+    expect((registry.get('edited_ds') as { config: Row }).config).not.toHaveProperty('password');
+  });
+
+  it('control: a label edit on a row with no reference keeps the inline credential at rest and names no drop', async () => {
+    const store = table();
+    seed(store, legacy('kept_ds'));
+    const { door } = await boot(store, binder());
+
+    const summary = await door.updateDatasource('kept_ds', { label: 'Kept' });
+
+    expect(summary).not.toHaveProperty('droppedWithheldKeys');
+    expect(atRest(store, 'kept_ds').body).toMatchObject({ label: 'Kept', config: { password: 'hunter2', passwd: 'alias-secret' } });
+  });
+
+  it('(F2) `active: false` on a row whose config holds a key the schema refuses is refused; sent with the config corrected, it saves', async () => {
+    const store = table();
+    seed(store, legacy('residue_ds', { legacyOption: 'x' }));
+    const { door } = await boot(store, binder());
+
+    const refused = await door.updateDatasource('residue_ds', { active: false }).then(() => undefined, (err: unknown) => err as { code?: string; message?: string });
+    expect(refused?.code, refused?.message).toBe('INVALID_METADATA');
+    expect(String(refused?.message)).toContain('legacyOption');
+    expect(atRest(store, 'residue_ds').body.active).toBeUndefined();
+
+    const corrected = { host: 'db.internal', database: 'residue_ds', username: 'app' };
+    await door.updateDatasource('residue_ds', { active: false, config: corrected });
+
+    const row = atRest(store, 'residue_ds').body;
+    expect(row.active).toBe(false);
+    expect(row.config).toEqual({ ...corrected, password: 'hunter2', passwd: 'alias-secret' });
   });
 });

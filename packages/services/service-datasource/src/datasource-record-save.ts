@@ -21,12 +21,16 @@
  *    added for this door (ruling 7184753035, question 2 A).
  *  - **update** (an edit, a credential migration): saved where its row is
  *    stored, the row's own package stated, so the save never moves it.
- *  - **an edit** sends the body a read serves ({@link servedFormOf}), never
+ *  - **an edit and a credential migration** send the body a read serves ({@link servedFormOf}), never
  *    the record at rest: the kernel's schema judges what the author wrote,
  *    and its credential carry-forward (#8154) puts back what the read
  *    withheld, after every gate, exactly as on the `/meta` door's GET → edit
  *    → PUT. A row stored before #8078 with cleartext in `config` therefore
  *    keeps its `label` and `active: false` edits, and keeps the credential.
+ *  - **what the save dropped**: a withheld position the save did not carry
+ *    forward (ruling record 7416154891: a datasource's inline credential slot
+ *    once the body binds `external.credentialsRef`) is read off the answer's
+ *    notices and handed back, so the door names it too.
  *  - **a reference this write minted**: stated as `mintedCredentialsRef`,
  *    server-side only, so the own-reference judge lets exactly that reference
  *    through, when no other stored datasource row holds it (ruling record
@@ -37,7 +41,7 @@
  */
 
 import { getMetadataTypeRedactor } from '@objectstack/spec/kernel';
-import type { DatasourceRecordWrite, StoredDatasource } from './datasource-admin-service.js';
+import type { DatasourceRecordSaved, DatasourceRecordWrite, StoredDatasource } from './datasource-admin-service.js';
 
 /** The metadata type a datasource record is saved as. */
 const DATASOURCE_TYPE = 'datasource';
@@ -67,6 +71,43 @@ export interface MetadataSaveDoorLike {
 function servedFormOf(record: StoredDatasource): StoredDatasource {
   const redactor = getMetadataTypeRedactor(DATASOURCE_TYPE);
   return redactor ? (redactor(record as unknown as Record<string, unknown>).item as unknown as StoredDatasource) : record;
+}
+
+/**
+ * [ruling record 7416154891] The rule id of the save's notice for a withheld
+ * position it did not carry forward (`withheld-key-dropped` on the answer's
+ * `advisories`), read structurally like the rest of this answer.
+ */
+const WITHHELD_KEY_DROPPED_RULE = 'withheld-key-dropped';
+
+/**
+ * The positions the save's answer names as dropped, in the redactor's dotted
+ * spelling (`config.password`): the advisory path is the item's position in
+ * its collection (`datasources[0].config.password`), so that root comes off.
+ * A path that does not carry the root is kept as written, never left out.
+ */
+function droppedPositionsOf(answer: unknown): string[] {
+  const advisories = (answer as { advisories?: unknown } | null | undefined)?.advisories;
+  if (!Array.isArray(advisories)) return [];
+  return advisories
+    .filter((a): a is { rule: string; path: string } => a?.rule === WITHHELD_KEY_DROPPED_RULE && typeof a?.path === 'string')
+    .map((a) => a.path.replace(/^datasources\[0\]\./, ''))
+    .sort();
+}
+
+/** Remove each dotted position (`config.password`) from a copy of `record`. */
+export function withoutPositions(record: StoredDatasource, positions: readonly string[]): StoredDatasource {
+  if (positions.length === 0) return record;
+  const copy: Record<string, unknown> = structuredClone(record as unknown as Record<string, unknown>);
+  for (const position of positions) {
+    const segments = position.split('.');
+    let node: unknown = copy;
+    for (const segment of segments.slice(0, -1)) {
+      node = node && typeof node === 'object' ? (node as Record<string, unknown>)[segment] : undefined;
+    }
+    if (node && typeof node === 'object') delete (node as Record<string, unknown>)[segments[segments.length - 1]];
+  }
+  return copy as unknown as StoredDatasource;
 }
 
 /** How many writable packages this door's refusal names before it counts the rest. */
@@ -123,12 +164,12 @@ export async function saveDatasourceRecord(args: {
   storedPackageOf: (name: string) => Promise<string | undefined>;
   record: StoredDatasource;
   write?: DatasourceRecordWrite;
-}): Promise<void> {
+}): Promise<DatasourceRecordSaved> {
   const { protocol, record, write } = args;
   if (typeof protocol?.saveMetaItem !== 'function') throw noSaveDoorError(record.name);
   const packageId = write?.create ? write.packageId : await args.storedPackageOf(record.name);
   try {
-    await protocol.saveMetaItem({
+    const answer = await protocol.saveMetaItem({
       type: DATASOURCE_TYPE,
       name: record.name,
       item: write?.servedForm ? servedFormOf(record) : record,
@@ -136,6 +177,7 @@ export async function saveDatasourceRecord(args: {
       ...(packageId !== undefined ? { packageId } : {}),
       ...(write?.mintedCredentialsRef !== undefined ? { mintedCredentialsRef: write.mintedCredentialsRef } : {}),
     });
+    return { droppedWithheldKeys: droppedPositionsOf(answer) };
   } catch (err) {
     if (write?.create && isPackagelessCreateRefusal(err)) {
       throw inThisDoorsWords(err, record.name);

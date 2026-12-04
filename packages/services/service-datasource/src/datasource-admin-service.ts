@@ -104,7 +104,9 @@ const PROBE_DRAFT_NAME = 'connection_test_draft';
  * stored through judges the body a read serves (`servedForm`), so the
  * credential material a read withholds never reaches its schema and is carried
  * forward after it (#8154); any OTHER at-rest content that schema refuses is
- * refused there, whatever the patch touches.
+ * refused there, whatever the patch touches — the narrowing's second arm
+ * (ruling record 7416154891, F2 A): the refusal names the key, and the same
+ * edit sending the corrected block saves.
  */
 const RECORD_JUDGE_EXEMPT_PATCH_KEYS: ReadonlySet<string> = new Set(['label', 'active']);
 
@@ -335,9 +337,20 @@ export interface DatasourceRecordWrite {
    * Send the kernel save the body a READ serves, not the record at rest: the
    * kernel's credential carry-forward (#8154) restores the withheld material
    * after its gates. Stated by an edit, so a row holding cleartext stored
-   * before #8078 is judged on what the author wrote and keeps its credential.
+   * before #8078 is judged on what the author wrote and keeps its credential,
+   * and by the credential migration, whose bound reference retires the inline
+   * slot at the save instead (ruling record 7416154891).
    */
   servedForm?: boolean;
+}
+
+/**
+ * [ruling record 7416154891] What one record save reports back: the withheld
+ * positions the kernel save did not carry forward, dotted (`config.password`),
+ * sorted; `[]` when it dropped none.
+ */
+export interface DatasourceRecordSaved {
+  droppedWithheldKeys: string[];
 }
 
 /**
@@ -369,7 +382,7 @@ export interface DatasourceAdminServiceConfig {
    * the door states beside the record: the package a CREATE lands in, and the
    * credentials reference this very write has just minted.
    */
-  putDatasourceRecord: (record: StoredDatasource, write?: DatasourceRecordWrite) => Promise<void>;
+  putDatasourceRecord: (record: StoredDatasource, write?: DatasourceRecordWrite) => Promise<DatasourceRecordSaved | void>;
   /** Remove a runtime datasource record from the runtime metadata store. */
   deleteDatasourceRecord: (name: string) => Promise<void>;
   /** Encrypt + store a secret, returning an opaque `credentialsRef`. */
@@ -1258,15 +1271,19 @@ export class DatasourceAdminService implements IDatasourceAdminService {
       rebuilt = true;
     }
 
+    let dropped: string[] = [];
     try {
       // The body a read serves, so the kernel save judges what the author
       // wrote and carries the withheld credential material forward after its
       // gates (#8154); `merged`, credential included, is what the pool above
-      // was built from and what the slot registers.
-      await this.config.putDatasourceRecord(merged, {
+      // was built from. [ruling record 7416154891] A body binding a credentials
+      // reference has the driver's inline credential slot dropped instead, and
+      // the save names it, so this answer does too.
+      const saved = await this.config.putDatasourceRecord(merged, {
         servedForm: true,
         ...(newRef !== undefined ? { mintedCredentialsRef: newRef } : {}),
       });
+      dropped = saved?.droppedWithheldKeys ?? [];
     } catch (err) {
       // [#29879] The stored record is still `existing`, so the pool serves it
       // again: a pool left on the configuration the save refused would serve
@@ -1288,7 +1305,8 @@ export class DatasourceAdminService implements IDatasourceAdminService {
     // signal, decides whether anything connectivity-bearing changed, by the
     // same `datasourceConnectivityChanged` reading this door just applied.
     this.publishDatasourceMutation(name);
-    return this.toSummary(merged);
+    const summary = this.toSummary(merged);
+    return dropped.length > 0 ? { ...summary, droppedWithheldKeys: dropped } : summary;
   }
 
   /**
@@ -1484,7 +1502,10 @@ export class DatasourceAdminService implements IDatasourceAdminService {
             + 'replaces the unresolvable reference; the inline copy can then be removed.',
         );
       }
-      await this.config.putDatasourceRecord(withoutConfigKey(existing, plan.key));
+      // [ruling record 7416154891] The served form: the bound reference
+      // retires the inline slot at the kernel save, and every other withheld
+      // key (the `remaining` aliases) is carried forward after its gates.
+      await this.config.putDatasourceRecord(withoutConfigKey(existing, plan.key), { servedForm: true });
       this.logger?.info?.(
         `datasource '${name}': dropped inline 'config.${plan.key}' — the credential is already bound`,
       );
@@ -1519,7 +1540,7 @@ export class DatasourceAdminService implements IDatasourceAdminService {
       external: { ...(existing.external ?? {}), credentialsRef },
     };
     try {
-      await this.config.putDatasourceRecord(migrated, { mintedCredentialsRef: credentialsRef });
+      await this.config.putDatasourceRecord(migrated, { servedForm: true, mintedCredentialsRef: credentialsRef });
     } catch (err) {
       // The record still holds the cleartext and still works; the secret we
       // just minted has no referrer, so remove it rather than orphan it.
