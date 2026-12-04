@@ -267,8 +267,7 @@ function mergeObjectDefinitions(
   tenantAuthored?: ReadonlySet<ObjectFoldScalarKey>,
   tenantRules?: ReadonlyMap<string, TenantRuleSettings>,
   tenantPatched?: ReadonlySet<string>,
-  ownFields?: ReadonlySet<string>,
-  packagedRuleNames?: ReadonlySet<string>,
+  ownFields?: ReadonlySet<string>, packagedRuleNames?: ReadonlySet<string>,
 ): ServiceObject {
   const merged = { ...base };
 
