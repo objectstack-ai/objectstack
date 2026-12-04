@@ -78,9 +78,15 @@ import { PREDICATE_PATH_REFS_USER_TEXT } from './validate-predicate-path-refs.us
 import { DATASET_MEMBER_VOCABULARY_USER_TEXT } from './validate-dataset-member-vocabulary.user-text.js';
 
 /**
- * The names a finding's user sentence interpolates — object, field and
- * permission-set names, as the rule saw them. Strings only, so a finding stays
- * plain data a door can carry, serialize and render later.
+ * The names a finding's user sentence interpolates — the objects, fields,
+ * permission sets, flows and other things the rule names. Each is named by the
+ * label stored in the stack, falling back to the API name where the thing has
+ * no label, its label is blank or not a plain string (an inline locale map),
+ * or it is not in the stack being checked (ruling of record on analysis
+ * 7397883558, option B); a name the sentence asks the reader to check or
+ * correct stays as written. `where`, `message` and `hint` keep the API names.
+ * Strings only, so a finding stays plain data a door can carry, serialize and
+ * render later.
  */
 export type UserTextParams = Readonly<Record<string, string>>;
 

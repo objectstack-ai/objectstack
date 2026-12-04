@@ -32,10 +32,10 @@
  * `message` names a different consequence, so the sentence has one arm per
  * value. The object is named by its stored label, falling back to its API
  * name, as `validate-security-posture.user-text.ts` states for every catalogue;
- * the label is applied by `validateSearchableFields` over its own findings, so
- * a caller of the exported core that renders the sentence itself (the
- * page-component one) still passes the API name. The field is a column the
- * platform injects, with no label of its own, so it shows its API name.
+ * the name travels on the object's search target (`ObjectSearchTarget.shownName`),
+ * so every caller of the core, the page-component one included, shows the
+ * label. The field is a column the platform injects, with no label of its own,
+ * so it shows its API name.
  *
  * `finding-user-text.data-model.test.ts` renders the entry from the rule's
  * real findings in every platform locale.

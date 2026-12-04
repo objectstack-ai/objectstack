@@ -27,6 +27,7 @@ import {
 } from './lint-autonumber-formats.js';
 import { SORT_FIELD_UNPROVISIONED, validateSortableFields } from './validate-sortable-fields.js';
 import { SEARCHABLE_FIELD_UNPROVISIONED, validateSearchableFields } from './validate-searchable-fields.js';
+import { validateReactPageProps } from './validate-react-page-props.js';
 import {
   OBJECT_REFERENCE_UNREGISTERED_PLATFORM,
   validateObjectReferences,
@@ -362,5 +363,35 @@ describe('data-model advisories user text · names by stored label, falling back
     };
     expect(one(validateObjectReferences(stack), OBJECT_REFERENCE_UNREGISTERED_PLATFORM).userTextParams)
       .toEqual({ dataset: '客户指标', object: 'sys_customer_score' });
+  });
+
+  // The react page surface runs the same search core on `<ListView
+  // searchableFields>`, so its sentence names the object the same way as the
+  // metadata rule's; `where` and `message` keep the API name.
+  // `ReactPropFinding` does not declare the `userTextParams` the shared core
+  // sets on the finding it returns, so the pins read it through this view.
+  type WithParams = { rule: string; message: string; userTextParams?: Record<string, string> };
+  const reactFindings = (stack: AnyRec) => validateReactPageProps(stack) as readonly WithParams[];
+  const reactListPage = (object: AnyRec): AnyRec => ({
+    objects: [object],
+    pages: [{
+      name: 'p',
+      kind: 'react',
+      source: `function Page(){ return <ListView data={{ provider: 'object', object: '${EXT.name}' }} searchableFields={['name', 'created_at']} />; }`,
+    }],
+  });
+
+  it('a react page <ListView> search sentence names the object by its label', () => {
+    const search = one(reactFindings(reactListPage(LABELLED_EXT)), SEARCHABLE_FIELD_UNPROVISIONED);
+    expect(search.userTextParams).toEqual({ object: '外部客户', field: 'created_at', role: 'narrowing' });
+    expect(findingUserMessage(search, ['zh-CN'])).toContain('外部客户');
+    expect(search.message).toContain(`'${EXT.name}'`);
+  });
+
+  it('a react page <ListView> search sentence on an object with no usable label keeps its API name', () => {
+    for (const label of [undefined, '  ', { 'zh-CN': '外部客户' }]) {
+      const search = one(reactFindings(reactListPage({ ...EXT, label })), SEARCHABLE_FIELD_UNPROVISIONED);
+      expect(search.userTextParams, String(label)).toEqual({ object: EXT.name, field: 'created_at', role: 'narrowing' });
+    }
   });
 });

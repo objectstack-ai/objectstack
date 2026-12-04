@@ -23,7 +23,7 @@
  *     pair leg.
  *  3. It replaces the Studio address with the app's. A dashboard or a report
  *     carries its arrival in the navigation state
- *     (`designModeSelectArrival`, any kind in `STUDIO_DESIGN_MODE_TYPES`):
+ *     (`designModeSelectArrival`, every `STUDIO_APP_EDIT_TYPES` kind):
  *     it enters the app's design mode with it selected, and the bar's × goes
  *     back to the list. The
  *     address carries the Studio list (`?studio=`, decision 15), so the
@@ -57,7 +57,6 @@ import { readAppReturnPage, type AppReturnPage } from '../../utils/appReturnPage
 import { usePhoneViewport } from '../../hooks/usePhoneViewport.js';
 import { designModeAddDashboardArrival } from '../../layout/designModeArrival.js';
 import { designModeSelectArrival } from '../../layout/designModeSelectArrival.js';
-import { reportBuilderArrival } from '../reportBuilderArrival.js';
 import { useMetadataClient } from '../metadata-admin/useMetadata.js';
 import { ITEM_ONLY_PARAMS, detailListHref } from '../metadata-admin/ResourceDetailHeader.js';
 import { useMetadataAreaHost } from '../metadata-admin/metadataAreaHost.js';
@@ -72,7 +71,6 @@ import {
   rememberedPackageApp,
   studioAppCreateSegment,
   studioAppEditSegment,
-  studioItemOpensInDesignMode,
   type StudioAppEditType,
   type StudioAppTarget,
 } from './studioAppEdit.js';
@@ -250,7 +248,7 @@ export function StudioAreaAppOpen({
       if (target.kind === 'item') {
         setAnswer({
           to: withStudioReturn(appItemPath(segment, type, name), list),
-          state: studioItemOpensInDesignMode(type) ? designModeSelectArrival({ type, name }) : reportBuilderArrival(name),
+          state: designModeSelectArrival({ type, name }),
         });
       } else {
         setAnswer({ to: withStudioReturn(appNewReportPath(segment), list), state: null });

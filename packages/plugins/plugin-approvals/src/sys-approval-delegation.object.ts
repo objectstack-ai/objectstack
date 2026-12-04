@@ -18,7 +18,11 @@ import { F, P } from '@objectstack/spec';
  * `sys_user`), mirroring the `sys_user_position` delegation precedent
  * (ADR-0091): the validity window is enforced at RESOLUTION time via the
  * shared `isGrantActive` predicate — never by a background job (ADR-0049).
- * The window is half-open `[valid_from, valid_until)` in UTC.
+ * The window is half-open `[valid_from, valid_until)`, compared as instants:
+ * each bound is stored as an absolute point in time, so no time zone enters
+ * the comparison. The console's date-time control reads and writes those
+ * bounds on the browser's local clock (`@object-ui/core`
+ * `native-date-value.ts`), which is why the two fields' help says "local time".
  *
  * `organization_id` is the organization the delegation belongs to: it
  * reroutes only the approvals opened in that organization, and an
@@ -105,15 +109,28 @@ export const SysApprovalDelegation = ObjectSchema.create({
     // runtime token for a `sys_user` lookup (`DEFAULT_VALUE_TOKENS`), so a new
     // delegation opens with the Delegator already filled instead of at an
     // empty picker. Pinned in `sys-approval-delegation-delegator-picker.test.ts`.
+    //
+    // And since nobody can ever choose a value here, the field is locked BY
+    // HAND (`uiReadonly`, the two-tier field-lock model): no console surface
+    // draws an editable picker for it — no clear button, no browse button —
+    // and a console create leaves it out, so the server fills it with the
+    // acting user (the default above, and the write guard's stamp of an
+    // omitted delegator). Deliberately NOT `readonly`: the server lock strips
+    // the field from every non-system write, which would turn the guard's
+    // FORBIDDEN on a foreign delegator into a silent drop. REST, import and
+    // system writes keep the field, judged by the guard as before. Pinned in
+    // `translations/delegation-window-wording.test.ts`.
     delegator_id: Field.lookup('sys_user', {
       label: 'Delegator',
       required: true,
       defaultValue: 'current_user',
+      uiReadonly: true,
       lookupFilters: [{ field: 'id', operator: 'eq', value: '{current_user_id}' }],
       group: 'Delegation',
       description:
         'The user going out of office. You can delegate only your own approvals, so this is always you: '
-        + 'it starts as you and offers no one else. Their individually-routed approver slots are rerouted while active.',
+        + 'it is set to you when the delegation is saved and cannot be changed. '
+        + 'Their individually-routed approver slots are rerouted while active.',
     }),
 
     delegate_id: Field.lookup('sys_user', {
@@ -123,14 +140,18 @@ export const SysApprovalDelegation = ObjectSchema.create({
       description: 'The backup who receives the delegator\'s approvals while this rule is active. Acts under their own identity.',
     }),
 
-    // [ADR-0091 D2] `isGrantActive` is the shared validity predicate.
+    // [ADR-0091 D2] `isGrantActive` is the shared validity predicate. Both
+    // bounds say the same thing about time zones, and the true thing: the form
+    // takes them in the person's local time and stores an instant (see the
+    // object's docstring above).
     valid_from: Field.datetime({
       label: 'Valid From',
       required: false,
       group: 'Delegation',
       description:
-        'Rule is inactive before this instant. Null = active immediately. ' +
-        'Checked each time an approval is routed, so the rule starts on time without any scheduled job.',
+        'The rule starts applying at this time, entered in your local time and saved as an exact moment. '
+        + 'Leave empty to start right away. Checked each time an approval is routed, so the rule starts on time '
+        + 'without any scheduled job.',
     }),
 
     valid_until: Field.datetime({
@@ -138,7 +159,8 @@ export const SysApprovalDelegation = ObjectSchema.create({
       required: false,
       group: 'Delegation',
       description:
-        'The rule stops applying at this time (UTC). Leave empty for no end date.',
+        'The rule stops applying at this time, entered in your local time and saved as an exact moment. '
+        + 'Leave empty for no end date.',
     }),
 
     reason: Field.text({

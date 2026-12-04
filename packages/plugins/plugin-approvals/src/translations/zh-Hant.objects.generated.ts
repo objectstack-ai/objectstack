@@ -378,7 +378,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       delegator_id: {
         label: "委派人",
-        help: "即將不在的使用者。你只能委派自己的核准，所以這裡永遠是你：預設為你本人，不提供其他人選。規則生效期間，指派給其個人的核准人槽位會改派。"
+        help: "即將不在的使用者。你只能委派自己的核准，所以這裡永遠是你：儲存委派時自動設為你本人，無法變更。規則生效期間，指派給其個人的核准人槽位會改派。"
       },
       delegate_id: {
         label: "代理人",
@@ -386,11 +386,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       valid_from: {
         label: "生效時間",
-        help: "此時間之前規則不生效。留空即立即生效。每次分派核准時都會檢查，因此規則會準時生效，不需任何排程工作。"
+        help: "規則從此時間起生效，以你的當地時間填寫，並儲存為確切的時間點。留空即立即生效。每次分派核准時都會檢查，因此規則會準時生效，不需任何排程工作。"
       },
       valid_until: {
         label: "失效時間",
-        help: "規則在此時間（UTC）停止適用。留空則沒有結束日期。"
+        help: "規則在此時間停止適用，以你的當地時間填寫，並儲存為確切的時間點。留空則沒有結束日期。"
       },
       reason: {
         label: "原因",

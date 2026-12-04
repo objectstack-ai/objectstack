@@ -227,6 +227,7 @@ import { collectFlowVariableNames, collectScreenFieldNames } from './flow-variab
 import {
   closureDependencyRemedy,
   indexServedObjectGraph,
+  objectsAsServed,
   packagesOf,
   recordsOf,
   suggestName,
@@ -704,6 +705,18 @@ function dependencyClosureObjectNames(stack: AnyRec): string[] {
   return names;
 }
 
+/**
+ * The name a USER sentence (`validate-flow-trigger-readiness.user-text.ts`)
+ * shows for a flow or an object: its stored `label` when that is a non-blank
+ * string, else `fallback`, the API name (a blank label or an inline locale map
+ * falls back). Only `userTextParams` read it; `where`, `message` and `hint`
+ * keep the API names (ruling of record on analysis 7397883558, option B).
+ */
+function userTextName(doc: unknown, fallback: string): string {
+  const label = doc && typeof doc === 'object' ? (doc as AnyRec).label : undefined;
+  return typeof label === 'string' && label.trim() !== '' ? label : fallback;
+}
+
 function nonEmptyString(value: unknown): string | undefined {
   return typeof value === 'string' && value !== '' ? value : undefined;
 }
@@ -981,6 +994,21 @@ export function validateFlowTriggerReadiness(
   // closure holds it. Under a stated closure `stack.objects` already IS the
   // closure, so nothing is added there.
   if (!closure) for (const name of dependencyClosureObjectNames(stack)) objectNames.add(name);
+  // The user sentence's object names ({@link userTextName}), over the objects
+  // as served, built on first use. An object the stack does not carry keeps
+  // its API name.
+  let shownObjects: Map<string, string> | null = null;
+  const shownObject = (name: string): string => {
+    if (!shownObjects) {
+      shownObjects = new Map();
+      for (const obj of objectsAsServed(stack).objects) {
+        if (typeof obj.name === 'string' && !shownObjects.has(obj.name)) {
+          shownObjects.set(obj.name, userTextName(obj, obj.name));
+        }
+      }
+    }
+    return shownObjects.get(name) ?? name;
+  };
 
   /**
    * [#24669] `flow-trigger-unknown-object` at one of its two positions, for a
@@ -1030,6 +1058,10 @@ export function validateFlowTriggerReadiness(
 
   flows.forEach((flow, flowIndex) => {
     const flowName = typeof flow.name === 'string' ? flow.name : `#${flowIndex}`;
+    // The flow as its user sentences name it: the stored label, else the name.
+    // An unknown object below keeps its API name: it is not in the stack, and
+    // its sentence asks the reader to check that exact name.
+    const flowShown = userTextName(flow, flowName);
     const start = startNodeOf(flow);
     const config = (start?.node.config ?? {}) as AnyRec;
     const triggerType = typeof config.triggerType === 'string' ? config.triggerType : undefined;
@@ -1071,7 +1103,7 @@ export function validateFlowTriggerReadiness(
               hint:
                 `Set config.objectName to the object's exact registered name (e.g. 'app_candidate', not ` +
                 `'candidate'), or ignore this if another installed package declares it`,
-              userTextParams: { flow: flowName, object: objectName, trigger: 'record' },
+              userTextParams: { flow: flowShown, object: objectName, trigger: 'record' },
             },
           ),
         );
@@ -1171,7 +1203,7 @@ export function validateFlowTriggerReadiness(
               hint:
                 `Set config.timeRelative.object to the object's exact registered name, or ignore this if ` +
                 `another installed package declares it`,
-              userTextParams: { flow: flowName, object: objectName, trigger: 'schedule' },
+              userTextParams: { flow: flowShown, object: objectName, trigger: 'schedule' },
             },
           ),
         );
@@ -1656,7 +1688,7 @@ export function validateFlowTriggerReadiness(
             hint:
               `Set the input's objectName to the object's exact registered name, or ignore this if another ` +
               `installed package declares it`,
-            userTextParams: { flow: flowName, input: variableName, object: objectName },
+            userTextParams: { flow: flowShown, input: variableName, object: objectName },
           },
           { rule: FLOW_INPUT_UNKNOWN_OBJECT, where: `input "${variableName}"` },
         ),
@@ -1697,7 +1729,7 @@ export function validateFlowTriggerReadiness(
           hint:
             `Set the input's objectName to the object whose record id the input carries, or remove ` +
             `objectName if the input is not a record id`,
-          userTextParams: { flow: flowName, input: shown },
+          userTextParams: { flow: flowShown, input: shown },
         });
       }
       if (variable.isInput === true && variableName && !declaredInputs.has(variableName)) {
@@ -1738,7 +1770,11 @@ export function validateFlowTriggerReadiness(
             `Remove the input's objectName if it carries a list of ids, or read it as one id with filter.id ` +
             `or filter.id.$eq`,
           userTextParams: {
-            flow: flowName, input: listed, object: declaredObject ?? '', node: nodeLabel, listObject: readObject,
+            flow: flowShown,
+            input: listed,
+            object: shownObject(declaredObject ?? ''),
+            node: nodeLabel,
+            listObject: shownObject(readObject),
           },
         });
       }
@@ -1756,7 +1792,7 @@ export function validateFlowTriggerReadiness(
           `has status 'draft' (the default when none is authored). Draft flows DO still fire their ` +
           `triggers (only 'obsolete'/'invalid' disable), so the intent is ambiguous.`,
         hint: `Declare status: 'active' to arm it deliberately, or status: 'obsolete' to disable it.`,
-        userTextParams: { flow: flowName },
+        userTextParams: { flow: flowShown },
       });
     }
   });

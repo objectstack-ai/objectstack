@@ -13,7 +13,9 @@
  *
  * The ladder is the spec's own sentence, walked in its order: the view's label
  * when the entry names a labelled view, else the object's / dashboard's label,
- * else the target's machine name. This layer holds no metadata — the host
+ * else the target's machine name. The report and page rungs the describe gained
+ * later (objectstack#39426) are pinned beside these, in
+ * `NavigationRenderer.reportPageLabel-39426.test.tsx`. This layer holds no metadata — the host
  * answers each rung through `resolveTargetLabel` — so these pins drive the
  * resolver directly and assert what the renderer does with each answer.
  *
@@ -107,8 +109,6 @@ describe('objectui#9868 — resolveNavItemLabel: an absent label inherits its ta
   });
 
   it.each<[string, NavigationItem, string]>([
-    ['page', { id: 'nav_page', type: 'page', pageName: 'home' }, 'home'],
-    ['report', { id: 'nav_rep', type: 'report', reportName: 'win_rate' }, 'win_rate'],
     ['url', { id: 'nav_url', type: 'url', url: 'https://example.com/handbook' }, 'https://example.com/handbook'],
     ['component', { id: 'nav_cmp', type: 'component', componentRef: 'metadata:directory' }, 'metadata:directory'],
     ['action', { id: 'nav_act', type: 'action', actionDef: { actionName: 'sync_now' } }, 'sync_now'],
