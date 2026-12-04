@@ -35,18 +35,18 @@ import * as React from 'react';
 import { Lock } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
-import { useDesignModeRefusal } from '../layout/designMode.js';
-import { objectChangeKey } from '../layout/designModeObjectChange.js';
-import { objectPinsSelectionRefusal, type ObjectPinsSelectionDoors } from '../layout/designModeHeaderPinsSave.js';
-import { useDesignModeObjectChange, withoutGroupMarks, type ObjectChangeSaveDoors } from '../layout/designModeObjectSave.js';
-import { authoredPublished, type AuthoredLayers } from './metadata-admin/authoredObjectBuffer.js';
-import { groupArrangement, readFields, readGroups } from './metadata-admin/previews/object-fields-io.js';
-import { useMetadataLocale } from './metadata-admin/i18n.js';
-import { fetchListedPackageManifests } from './studio-design/packages-io.js';
-import { useCustomizeDoorWalled } from './studio-design/customizeOverride.js';
-import { STUDIO_SYSTEM_FIELD_NAMES } from './studio-design/DataPillarHelpers.js';
-import { ObjectFormDesigner } from './studio-design/ObjectFormDesigner.js';
-import { HighlightFieldsEditor } from './studio-design/HighlightFieldsEditor.js';
+import { useDesignModeRefusal } from './designMode.js';
+import { objectChangeKey } from './designModeObjectChange.js';
+import { objectPinsSelectionRefusal, type ObjectPinsSelectionDoors } from './designModeHeaderPinsSave.js';
+import { useDesignModeObjectChange, withoutGroupMarks, type ObjectChangeSaveDoors } from './designModeObjectSave.js';
+import { authoredPublished, type AuthoredLayers } from '../views/metadata-admin/authoredObjectBuffer.js';
+import { groupArrangement, readFields, readGroups } from '../views/metadata-admin/previews/object-fields-io.js';
+import { useMetadataLocale } from '../views/metadata-admin/i18n.js';
+import { fetchListedPackageManifests } from '../views/studio-design/packages-io.js';
+import { useCustomizeDoorWalled } from '../views/studio-design/customizeOverride.js';
+import { STUDIO_SYSTEM_FIELD_NAMES } from '../views/studio-design/DataPillarHelpers.js';
+import { ObjectFormDesigner } from '../views/studio-design/ObjectFormDesigner.js';
+import { HighlightFieldsEditor } from '../views/studio-design/HighlightFieldsEditor.js';
 
 export interface RecordFieldLayoutPanelProps {
   /** The object as served. */

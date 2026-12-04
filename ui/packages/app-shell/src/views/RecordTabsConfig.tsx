@@ -305,7 +305,7 @@ export function previewFieldLayoutObject(
 }
 
 /** The field layout's editors, loaded when it is first opened (Studio's designer comes with them). */
-const RecordFieldLayoutPanel = React.lazy(() => import('./RecordFieldLayoutPanel.js'));
+const RecordFieldLayoutPanel = React.lazy(() => import('../layout/RecordFieldLayoutPanel.js'));
 
 /**
  * 「Field layout」 at the end of the tab row (objectstack#39376): opens the
