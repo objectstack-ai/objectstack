@@ -1969,7 +1969,7 @@ export class ProtocolSaveFacet {
             const repo = host.getOverlayRepo();
             const credentialsRefRefusal = await datasourceCredentialsRefSaveRefusal({
                 headAt: (...a) => repo.headAt(...a), type: singularType, name: request.name, item: request.item,
-                mode, packageId: request.packageId, source: request.source,
+                mode, packageId: request.packageId, source: request.source, mintedCredentialsRef: request.mintedCredentialsRef, engine: host.engine,
             });
             if (credentialsRefRefusal) throw credentialsRefRefusal;
         }

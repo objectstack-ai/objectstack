@@ -213,8 +213,10 @@ describe('[#21922 / #21944] a stored datasource row never displaces a code datas
 
   it('after a restart over a stored row under each code name: the admin door serves code, refuses the edit, and no pool opens from a row', async () => {
     // A runtime datasource with no code twin, created before the restart.
+    // [#39398, ADR-0070 D1] A create names the package it is saved in.
     const created = await call('POST', '/datasources', {
       name: RUNTIME, label: 'Runtime 21922', driver: 'sqlite', config: { filename: join(dir, 'rt.db') },
+      package: await ensurePair(stack, token, 'com.example.showcase'),
     });
     expect(created.status, JSON.stringify(created.json)).toBe(201);
 
