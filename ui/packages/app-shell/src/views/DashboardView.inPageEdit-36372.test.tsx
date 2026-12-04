@@ -578,6 +578,53 @@ describe('DashboardView inside the design mode (objectstack#39371)', () => {
 });
 
 /**
+ * objectstack#39459 (epic objectstack#39368 invariant 3) — a menu entry can
+ * open a dashboard served from another package than the app's: under the
+ * mode, the dashboard's own gate is read for that package, and a gate that
+ * answers no refuses it at selection, with the reason, instead of drawing it
+ * read-only unsaid.
+ */
+describe('DashboardView of another package, selected inside the design mode (objectstack#39459)', () => {
+  const otherPackage = { ...served, _packageId: 'com.acme.ops' };
+
+  it("refuses the dashboard when its own package's gate answers no: read-only with why, nothing read, staged or written", async () => {
+    gate.entry = null;
+    mount(otherPackage);
+    await screen.findAllByText('Total (served)');
+    fireEvent.click(screen.getByTestId('enter-design-mode'));
+    expect(await screen.findByTestId('dashboard-design-refused')).toHaveTextContent(
+      'This dashboard cannot be saved here: its app has no package this account can customize.',
+    );
+    expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dashboard-edit-panel')).not.toBeInTheDocument();
+    expect(barSave()).toBeDisabled();
+    expect(client.value.getDraft).not.toHaveBeenCalled();
+    expect(client.value.layered).not.toHaveBeenCalled();
+    expect(client.value.save).not.toHaveBeenCalled();
+  });
+
+  it('control: while the gate is still reading, nothing is said', async () => {
+    gate.reading = true;
+    mount(otherPackage);
+    await screen.findAllByText('Total (served)');
+    fireEvent.click(screen.getByTestId('enter-design-mode'));
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(screen.queryByTestId('dashboard-design-refused')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
+  });
+
+  it('control: a gate that lets the principal in opens the dashboard for editing in place', async () => {
+    gate.entry = { path: '/studio/com.acme.ops', posture: 'edit' };
+    packages.listed = new Map([['com.acme.ops', { id: 'com.acme.ops', writable: true, manifest: { id: 'com.acme.ops', version: '1.0.0' } }]]);
+    mount(otherPackage);
+    await screen.findByTestId('dashboard-edit');
+    fireEvent.click(screen.getByTestId('enter-design-mode'));
+    expect(await screen.findByTestId('dashboard-editing-badge')).toBeInTheDocument();
+    expect(screen.queryByTestId('dashboard-design-refused')).not.toBeInTheDocument();
+  });
+});
+
+/**
  * objectstack#39371 — the card's acceptance, through the real mode, its bar
  * and two dashboards of the app: one Save/Cancel on screen; a change staged
  * under the dashboard's item key survives a move to another dashboard and
@@ -773,52 +820,5 @@ describe('dashboards designed in place under the design mode (objectstack#39371)
     // Still in the mode, still editing, the edit still staged.
     expect(screen.getByTestId('design-mode-bar')).toBeInTheDocument();
     await draftLabel('Renamed (36372)');
-  });
-});
-
-/**
- * objectstack#39459 (epic objectstack#39368 invariant 3) — a menu entry can
- * open a dashboard served from another package than the app's: under the
- * mode, the dashboard's own gate is read for that package, and a gate that
- * answers no refuses it at selection, with the reason, instead of drawing it
- * read-only unsaid.
- */
-describe('DashboardView of another package, selected inside the design mode (objectstack#39459)', () => {
-  const otherPackage = { ...served, _packageId: 'com.acme.ops' };
-
-  it("refuses the dashboard when its own package's gate answers no: read-only with why, nothing read, staged or written", async () => {
-    gate.entry = null;
-    mount(otherPackage);
-    await screen.findAllByText('Total (served)');
-    fireEvent.click(screen.getByTestId('enter-design-mode'));
-    expect(await screen.findByTestId('dashboard-design-refused')).toHaveTextContent(
-      'This dashboard cannot be saved here: its app has no package this account can customize.',
-    );
-    expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('dashboard-edit-panel')).not.toBeInTheDocument();
-    expect(barSave()).toBeDisabled();
-    expect(client.value.getDraft).not.toHaveBeenCalled();
-    expect(client.value.layered).not.toHaveBeenCalled();
-    expect(client.value.save).not.toHaveBeenCalled();
-  });
-
-  it('control: while the gate is still reading, nothing is said', async () => {
-    gate.reading = true;
-    mount(otherPackage);
-    await screen.findAllByText('Total (served)');
-    fireEvent.click(screen.getByTestId('enter-design-mode'));
-    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-    expect(screen.queryByTestId('dashboard-design-refused')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
-  });
-
-  it('control: a gate that lets the principal in opens the dashboard for editing in place', async () => {
-    gate.entry = { path: '/studio/com.acme.ops', posture: 'edit' };
-    packages.listed = new Map([['com.acme.ops', { id: 'com.acme.ops', writable: true, manifest: { id: 'com.acme.ops', version: '1.0.0' } }]]);
-    mount(otherPackage);
-    await screen.findByTestId('dashboard-edit');
-    fireEvent.click(screen.getByTestId('enter-design-mode'));
-    expect(await screen.findByTestId('dashboard-editing-badge')).toBeInTheDocument();
-    expect(screen.queryByTestId('dashboard-design-refused')).not.toBeInTheDocument();
   });
 });
