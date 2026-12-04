@@ -1375,7 +1375,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     _actions: {
       create_api_key: {
         label: "Create Key",
-        description: "Create a key for a script or integration. The key acts as you, with your access, in the organization you are working in now.",
+        description: "Create a key for a script or integration. The key acts as you, with your access, in the organization you are working in now. For a system that must keep working without you, create a user for it holding only the permission sets it needs, and create the key while signed in as that user.",
         params: {
           expires_at: {
             helpText: "Leave empty for the default lifetime set under Setup → Login & Security → Sign-in Methods → API keys (Default key lifetime, 90 days unless changed). A date later than the Maximum key lifetime there is refused."

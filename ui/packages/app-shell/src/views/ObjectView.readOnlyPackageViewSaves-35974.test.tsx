@@ -22,6 +22,13 @@
  * "View config" entry is clicked through to the panel. The view panel is a
  * stand-in recording the props it is handed: its own read-only face is pinned
  * in `ViewConfigPanel.test.tsx`.
+ *
+ * objectstack#39377 — a shared view's structure is changed under the design
+ * mode only: outside it the panel on every shared view is read-only and says
+ * where it is changed; under it the panel is savable (it stages for the
+ * bar) once the view's package is known to take saves, and waits read-only
+ * while that is still being read (the selection-time check). The savable
+ * cases below mount under the mode.
  */
 
 import * as React from 'react';
@@ -115,6 +122,17 @@ vi.mock('./studio-design/packages-io', async (importOriginal) => ({
 import { ObjectView } from './ObjectView';
 import { ExpressionProvider } from '../providers/ExpressionProvider';
 import { usePackagesRefusingSaves } from '../hooks/useStudioDesignGate';
+import { DesignModeProvider, useDesignModeController } from '../layout/designMode';
+
+/** The shell's design mode, entered for the app on mount. */
+function DesignModeOn({ children }: { children: React.ReactNode }) {
+  const mode = useDesignModeController({ appName: 'demo', appBasePath: '/apps/demo', enabled: true });
+  const { enter } = mode;
+  React.useEffect(() => {
+    enter();
+  }, [enter]);
+  return <DesignModeProvider value={mode}>{children}</DesignModeProvider>;
+}
 
 const OBJECT = 'showcase_task';
 const SHIPPED_PACKAGE = 'com.example.showcase';
@@ -142,7 +160,8 @@ const PACKAGES = [
   { id: CUSTOM_PACKAGE, name: 'Showcase (custom)', writable: true, namespace: 'showcase' },
 ];
 
-function mount(viewId: string) {
+function mount(viewId: string, { designMode = false } = {}) {
+  const Shell = designMode ? DesignModeOn : React.Fragment;
   const dataSource = {
     find: vi.fn(async (resource: string) =>
       resource === 'sys_personal_view' ? { data: [PERSONAL], total: 1 } : { data: [], total: 0 }),
@@ -157,6 +176,7 @@ function mount(viewId: string) {
   render(
     <ExpressionProvider user={{ id: 'u1', name: 'Ada', profile: 'admin' }}>
       <MemoryRouter initialEntries={[`/apps/demo/${OBJECT}/view/${encodeURIComponent(viewId)}`]}>
+        <Shell>
         <Routes>
           <Route
             path="/apps/:appName/:objectName/view/:viewId"
@@ -173,6 +193,7 @@ function mount(viewId: string) {
             }
           />
         </Routes>
+        </Shell>
       </MemoryRouter>
     </ExpressionProvider>,
   );
@@ -264,13 +285,25 @@ describe('objectstack#35974 — a read-only package\'s view: no Delete, a read-o
     expect(opened.map((props) => props.readOnly)).toEqual(opened.map(() => true));
   });
 
-  it('the custom row\'s "Edit view config" opens the panel savable', async () => {
+  it('the custom row\'s "Edit view config" opens the panel savable under the design mode (objectstack#39377)', async () => {
+    mount(SHIPPED.name, { designMode: true });
+    await settle();
+    await clickConfig(CUSTOM.name);
+    await waitFor(() => expect(panelProps.current?.activeView?.id).toBe(CUSTOM.name));
+    await waitFor(() => expect(panelProps.current?.open).toBe(true));
+    await waitFor(() => expect(panelProps.current?.readOnly).toBe(false));
+    expect(typeof panelProps.current?.staged?.stage).toBe('function');
+  });
+
+  it('outside the design mode the custom row\'s panel is read-only and says where the view is changed (objectstack#39377)', async () => {
     mount(SHIPPED.name);
     await settle();
     await clickConfig(CUSTOM.name);
     await waitFor(() => expect(panelProps.current?.activeView?.id).toBe(CUSTOM.name));
     await waitFor(() => expect(panelProps.current?.open).toBe(true));
-    expect(panelProps.current?.readOnly).toBe(false);
+    expect(panelProps.current?.readOnly).toBe(true);
+    expect(panelProps.current?.staged).toBeUndefined();
+    expect(panelProps.current?.notice).toBe('console.objectView.designMode.outsideMode');
   });
 
   // objectstack#37444: the panel mounts the first time it is opened, so the
@@ -284,12 +317,12 @@ describe('objectstack#35974 — a read-only package\'s view: no Delete, a read-o
     await waitFor(() => expect(panelProps.current?.readOnly).toBe(true));
   });
 
-  it('the panel on a shared view saved into the customization package is not read-only', async () => {
-    mount(CUSTOM.name);
+  it('the panel on a shared view saved into the customization package is not read-only under the design mode', async () => {
+    mount(CUSTOM.name, { designMode: true });
     await settle();
     await clickConfig(CUSTOM.name);
     await waitFor(() => expect(panelProps.current?.activeView?.id).toBe(CUSTOM.name));
-    expect(panelProps.current?.readOnly).toBe(false);
+    await waitFor(() => expect(panelProps.current?.readOnly).toBe(false));
   });
 
   it('on the reader\'s own view the closed panel is not mounted and Manage views is unchanged', async () => {
@@ -305,26 +338,28 @@ describe('objectstack#35974 — a read-only package\'s view: no Delete, a read-o
     expect(await rowOffers(CUSTOM.name)).toEqual(OFFERED);
   });
 
-  it('while the package list is unread, the shipped view keeps every offer (the server still refuses)', async () => {
+  it('while the package list is unread, the shipped view keeps every row offer; under the mode its panel waits read-only (objectstack#39377: checked when selected)', async () => {
     packageList.answer = () => new Promise<any[]>(() => {});
-    mount(SHIPPED.name);
+    mount(SHIPPED.name, { designMode: true });
     await settle();
     await waitFor(() => expect(screen.getByTestId(`manage-views-row-${SHIPPED.name}`)).toBeTruthy());
     expect(await rowOffers(SHIPPED.name)).toEqual(OFFERED);
     await clickConfig(SHIPPED.name);
     await waitFor(() => expect(panelProps.current?.open).toBe(true));
-    expect(panelProps.current?.readOnly).toBe(false);
+    await settle();
+    expect(panelProps.current?.readOnly).toBe(true);
+    expect(panelProps.current?.staged).toBeUndefined();
   });
 
   it('a failed package-list read keeps every offer', async () => {
     packageList.answer = () => Promise.reject(new Error('offline'));
-    mount(SHIPPED.name);
+    mount(SHIPPED.name, { designMode: true });
     await settle();
     await waitFor(() => expect(screen.getByTestId(`manage-views-row-${SHIPPED.name}`)).toBeTruthy());
     expect(await rowOffers(SHIPPED.name)).toEqual(OFFERED);
     await clickConfig(SHIPPED.name);
     await waitFor(() => expect(panelProps.current?.open).toBe(true));
-    expect(panelProps.current?.readOnly).toBe(false);
+    await waitFor(() => expect(panelProps.current?.readOnly).toBe(false));
   });
 });
 

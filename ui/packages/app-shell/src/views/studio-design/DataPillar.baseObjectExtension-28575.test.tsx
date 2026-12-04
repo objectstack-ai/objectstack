@@ -32,7 +32,10 @@
  *    ("Saved to HotCRM’s customizations"); before that, and on a writable
  *    package, it says nothing of the kind;
  *  - objectstack#32610: an extension draft the in-tab copilot writes is
- *    re-read on the assistant bus's pulse, and its field shows in the Form.
+ *    re-read on the assistant bus's pulse, and its field shows in the Form;
+ *  - objectstack#39470: in a zh-CN console a base field's label is staged as
+ *    the pair's zh-CN translation, written by the page's Save and dropped by
+ *    its Cancel, and the extension's patch is left alone.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -57,6 +60,8 @@ const srv = vi.hoisted(() => ({
   draftExt: null as Record<string, unknown> | null,
   /** The save door's refusal for an extension write, when set. */
   refuse: null as Error | null,
+  /** The deployment's languages (`GET /i18n/locales`); `null`, as when the read fails. */
+  locales: null as { codes: string[]; defaultLocale: string | null; sourceLocale: string | null } | null,
 }));
 
 const baseServed = () => ({
@@ -85,7 +90,9 @@ const mockClient = {
     opts?.packageId === PAIR ? [] : [{ name: OBJECT, label: 'Account' }],
   ),
   listDrafts: vi.fn(async () => []),
-  layered: vi.fn(async () => ({ effective: srv.served, code: srv.served })),
+  layered: vi.fn(async (type?: string) =>
+    type === 'translation' ? { effective: null, code: null, overlay: null } : { effective: srv.served, code: srv.served },
+  ),
   getDraft: vi.fn(async (type: string, name: string, opts?: { packageId?: string }) =>
     type === 'object_extension' && name === OBJECT && opts?.packageId === PAIR && srv.draftExt
       ? { type, name, item: srv.draftExt }
@@ -115,6 +122,11 @@ const mockClient = {
 vi.mock('../metadata-admin/useMetadata', async (importOriginal) => {
   const mod = await importOriginal<typeof import('../metadata-admin/useMetadata')>();
   return { ...mod, useMetadataClient: () => mockClient, useMetadataTypes: () => ({ entries: [] }) };
+});
+
+vi.mock('../../layout/designModeMenuSave', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('../../layout/designModeMenuSave')>();
+  return { ...mod, fetchDeploymentLocales: vi.fn(async () => srv.locales) };
 });
 
 vi.mock('./packages-io', async (importOriginal) => {
@@ -151,7 +163,10 @@ import '@objectstack/lint';
 import '@object-ui/plugin-detail';
 import { DataPillar, type StudioBaseCustomization } from './StudioDesignSurface';
 import { ObjectExtensionSchema } from '@objectstack/spec/data';
-import { StudioSaveHarness, pressStudioSave } from './__tests__/studioSaveHarness';
+import { StudioSaveHarness, pressStudioCancel, pressStudioSave } from './__tests__/studioSaveHarness';
+import { I18nProvider, createI18n } from '@object-ui/i18n';
+import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
+await loadStudioCatalogue('zh');
 import { t, tFormat } from '../metadata-admin/i18n';
 import { emitMetadataRefresh } from '../../assistant/assistantBus';
 import { registerMetadataInspector } from '../metadata-admin/inspector-registry';
@@ -203,6 +218,7 @@ beforeEach(() => {
   srv.publishedExt = null;
   srv.draftExt = null;
   srv.refuse = null;
+  srv.locales = null;
   ensure.mockImplementation(async () => PAIR);
 });
 
@@ -717,5 +733,73 @@ describe('the Validations tab of an installed object writes the customer’s rul
     expect(screen.getByDisplayValue('Name is required')).toBeDisabled();
     await new Promise((r) => setTimeout(r, 300));
     expect(mockClient.save).not.toHaveBeenCalled();
+  });
+});
+
+describe('a base field renamed in a translated console is the pair translation, saved by the page Save (objectstack#39470)', () => {
+  /** The base ships a zh-CN translation of `name`; the console reads zh-CN; the deployment authors in en. */
+  async function renderZh() {
+    srv.locales = { codes: ['en', 'zh-CN'], defaultLocale: 'en', sourceLocale: 'en' };
+    const instance = createI18n({
+      defaultLanguage: 'zh-CN',
+      detectBrowserLanguage: false,
+      resources: { 'zh-CN': { hotcrm: { fields: { [OBJECT]: { name: '客户名称' } } } } },
+    });
+    render(
+      <I18nProvider instance={instance}>
+        <StudioSaveHarness><MemoryRouter initialEntries={[`/studio/${BASE}/data`]}>
+          <DataPillar objectName={OBJECT} packageId={BASE} readOnly customization={customizationOf()} />
+        </MemoryRouter></StudioSaveHarness>
+      </I18nProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('records-panel')).toBeInTheDocument(), { timeout: 8000 });
+    // A zh-CN console draws the designer in its zh table.
+    await userEvent.click(screen.getAllByRole('button', { name: t('engine.studio.data.tab.form', 'zh-CN') })[0]);
+    await screen.findByRole('button', { name: t('engine.studio.data.form.layout', 'zh-CN'), pressed: true });
+    const cards = [
+      ...screen.queryAllByLabelText(tFormat('engine.studio.designer.fieldAria', 'zh-CN', { label: '客户名称' })),
+      ...screen.queryAllByLabelText(tFormat('engine.studio.designer.fieldAria', 'zh-CN', { label: 'Account Name' })),
+    ];
+    await userEvent.click(cards[0]!);
+    const inspector = await screen.findByTestId('data-field-inspector');
+    const label = within(inspector).getByTestId('field-label-input');
+    await waitFor(() => expect(label).toHaveValue('客户名称'), { timeout: 8000 });
+    return label;
+  }
+
+  const translationSaves = () => saves().filter(([type]) => type === 'translation');
+
+  it('Save writes the rename as the zh-CN translation in the pair, and publishes it there', async () => {
+    const label = await renderZh();
+    await userEvent.clear(label);
+    await userEvent.type(label, '公司名称');
+    expect(screen.getByTestId('field-label-translated-in')).toBeInTheDocument();
+    await pressStudioSave();
+    await waitFor(() => expect(translationSaves()).toHaveLength(1), { timeout: 8000 });
+    const [, name, body, opts] = translationSaves()[0]!;
+    expect(name).toBe(`${OBJECT}_fields_zh_cn`);
+    expect(body).toStrictEqual({
+      name: `${OBJECT}_fields_zh_cn`,
+      locale: 'zh-CN',
+      objects: { [OBJECT]: { fields: { name: { label: '公司名称' } } } },
+    });
+    expect(opts).toMatchObject({ mode: 'draft', packageId: PAIR, ifNoneMatch: '*' });
+    await waitFor(
+      () => expect(mockClient.publish).toHaveBeenCalledWith('translation', `${OBJECT}_fields_zh_cn`, expect.objectContaining({ packageId: PAIR })),
+      { timeout: 8000 },
+    );
+    // The field's own label, which every other language reads, is not patched, and the base is never written.
+    expect(extensionSaves()).toEqual([]);
+    expect(saves().filter(([t]) => t === 'object')).toEqual([]);
+  });
+
+  it('Cancel drops the staged rename: nothing is written', async () => {
+    const label = await renderZh();
+    await userEvent.clear(label);
+    await userEvent.type(label, '公司名称');
+    await pressStudioCancel();
+    await waitFor(() => expect(screen.queryByTestId('studio-save')).toBeNull(), { timeout: 8000 });
+    expect(translationSaves()).toEqual([]);
+    expect(extensionSaves()).toEqual([]);
   });
 });

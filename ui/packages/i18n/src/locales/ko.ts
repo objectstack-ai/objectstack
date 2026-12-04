@@ -1893,6 +1893,7 @@ const ko = {
       noPackage: "이 대시보드는 여기서 저장할 수 없습니다. 앱에 이 계정이 사용자 지정할 수 있는 패키지가 없습니다.",
       walled: "이 배포에서는 플랫폼 운영자만 설치된 앱의 대시보드를 사용자 지정할 수 있습니다.",
       noVersion: "패키지 목록에 이 앱의 설치된 버전이 나와 있지 않아 여기서는 대시보드를 사용자 지정할 수 없습니다.",
+      notChecked: '이 대시보드를 편집할 수 있는지 확인하지 못했습니다.',
       resizeCard: "카드 크기 조정",
       panelTitle: "속성",
     },
@@ -2565,6 +2566,7 @@ const ko = {
       invalidPhone: "숫자, 공백, + ( ) - . 만 사용하여 전화번호를 입력해주세요",
       invalidColor: "#1a2b3c 와 같은 16진수 색상을 입력해주세요",
       jsonStoredAsText: "이 값은 JSON 객체가 아닌 텍스트로 저장되어 있습니다. 저장하면 객체로 저장됩니다. 페이지에서 저장하지 않은 변경 사항으로 표시했습니다.",
+      calendarZoneDiffers: "기본 근무 달력 \"{{calendar}}\"은(는) {{calendarZone}}을(를) 사용하지만 조직 시간대는 {{orgZone}}입니다. 달력을 지정하지 않은 근무 시간과 SLA 기한은 {{calendarZone}} 기준으로 계산됩니다.",
       clientAddressDirect: "서버가 판단한 사용자 주소: {{address}}. 이 주소가 포함되지 않은 목록은 여기에서 저장할 수 없습니다. 이 서버는 프록시 헤더를 신뢰하지 않으므로, 프록시 뒤에서는 프록시의 주소가 표시됩니다.",
       clientAddressViaProxy: "서버가 판단한 사용자 주소: {{address}} (이 서버가 신뢰하는 프록시의 전달 헤더에서 읽음). 이 주소가 포함되지 않은 목록은 여기에서 저장할 수 없습니다.",
       clientAddressUnknown: "서버가 사용자 주소를 확인할 수 없으므로, 비어 있지 않은 목록은 여기에서 저장할 수 없습니다.",
@@ -2857,11 +2859,15 @@ const ko = {
         saveAsMyView: "내 보기로 저장",
         copyName: "{{name}} 사본",
         saved: "저장했습니다",
-        saveToViewConfirmTitle: "이 보기에 저장할까요?",
-        saveToViewConfirm: "“{{name}}” 보기를 사용하는 모든 사람에게 이 변경 사항이 표시됩니다.",
-        saveToViewConfirmButton: "모두에게 저장",
-        savedForEveryone: "저장했습니다. 모두에게 표시됩니다",
-        pendingDraft: "이 보기에 게시되지 않은 변경 사항이 있습니다. 먼저 보기 설정에서 게시하거나 취소하세요.",
+        // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
+        stageToView: "이 보기에 적용",
+      },
+      // objectstack#39377 — a shared view's structure is changed under the design mode.
+      designMode: {
+        viewItem: "보기: {{name}}",
+        outsideMode: "공유 보기는 {{mode}}에서 변경합니다. 앱 메뉴에서 켠 뒤 이 보기를 변경하세요.",
+        viewPendingDraft: "이 보기에는 App Studio에 게시되지 않은 변경 사항이 있습니다. 그곳에서 게시하거나 취소한 뒤 여기에서 변경하세요.",
+        viewNotWritable: "이 보기는 읽기 전용 패키지에서 제공되므로 여기에서 변경할 수 없습니다. 대신 목록을 내 보기로 저장하세요.",
       },
       linkFilterRefused: '이 링크의 필터가 적용되지 않았습니다. 여기서 필터링할 수 없는 필드가 포함되어 있어 뷰를 그대로 표시합니다.',
       personalizedParts: {
@@ -3591,6 +3597,10 @@ const ko = {
   designMode: {
     title: '디자인 모드',
     leaveUnsaved: '디자인 모드를 종료할까요? 저장하지 않은 변경 사항은 사라집니다.',
+    pageInStudio: {
+      hint: '이 사용자 지정 페이지는 App Studio에서 디자인합니다.',
+      open: 'Studio에서 이 페이지 디자인',
+    },
     saveFailed: '일부 변경 사항이 저장되지 않았습니다: {{reason}}',
     editorOpen: '디자인 모드로 들어가기 전에 대시보드나 보고서의 변경 사항을 저장하거나 취소하세요.',
     menu: {
@@ -3635,6 +3645,10 @@ const ko = {
       storedUnread: '이 앱의 저장된 메뉴를 읽을 수 없어 아무것도 저장하지 않았습니다.',
       publishedMoved: '저장하는 동안 다른 사용자가 이 앱의 메뉴를 게시하여 아무것도 저장하지 않았습니다. 다시 저장하면 그 변경 위에 내 변경이 적용됩니다.',
       translationPendingDraft: '이 앱의 이 언어 메뉴 이름에 App Studio에 게시되지 않은 변경 사항이 있습니다. 그곳에서 게시하거나 취소한 뒤 다시 저장하세요.',
+      refusedNotListed: '이 앱의 패키지가 목록에 없어 여기서 메뉴를 변경할 수 없습니다.',
+      refusedPendingDraft: '이 앱에 App Studio에 게시되지 않은 변경 사항이 있습니다. 여기서 메뉴를 변경하려면 그곳에서 게시하거나 취소하세요.',
+      refusedWalled: '이 앱은 설치된 앱이며 패키지를 사용자 지정할 수 없어 여기서 메뉴를 변경할 수 없습니다.',
+      refusedNotWritable: '이 앱의 사용자 지정 패키지에 쓸 수 없어 여기서 메뉴를 변경할 수 없습니다.',
       keyboardHint: '항목을 끌어서 옮기거나, 포커스한 뒤 스페이스 키를 누르고 화살표 키로 옮기세요. Enter 키를 누르면 열립니다.',
       newDashboard: '새 대시보드…',
       newDashboardTitle: '새 대시보드',
@@ -3668,6 +3682,7 @@ const ko = {
       pins: '헤더 버튼: {{name}}',
       tabs: '탭: {{name}}',
       dashboard: '대시보드: {{name}}',
+      report: '보고서: {{name}}',
       other: '기타 변경 사항',
       object: '레이아웃: {{name}}',
       fields: '필드 레이아웃: {{name}}',
@@ -3682,9 +3697,6 @@ const ko = {
       unpin: '{{name}}을(를) "더 보기"로 이동',
       drag: '{{name}}을(를) 끌어서 순서 변경',
       full: '헤더에는 버튼을 최대 {{cap}}개까지 고정할 수 있습니다. 먼저 하나의 고정을 해제하세요.',
-      notListed: '이 개체의 패키지가 목록에 없어 헤더 버튼을 저장할 수 없습니다.',
-      pendingDraft: '이 개체에는 App Studio에 게시되지 않은 변경 사항이 있습니다. 그곳에서 게시하거나 취소한 뒤 다시 저장하세요.',
-      pairNotWritable: '이 앱의 사용자 지정 패키지에 쓸 수 없어 헤더 버튼을 저장할 수 없습니다.',
       unknown: '"{{name}}"은(는) 더 이상 이 개체의 작업이 아닙니다. 고정을 해제한 뒤 다시 저장하세요.',
       notPlaced: '"{{name}}"은(는) 더 이상 이 페이지에 없습니다. 고정을 해제한 뒤 다시 저장하세요.',
       stale: '이 페이지에 더 이상 없으며, 저장할 때 제외됩니다: {{names}}',
@@ -3694,13 +3706,7 @@ const ko = {
       refusedNotWritable: '이 앱의 사용자 지정 패키지에 쓸 수 없어 여기서 헤더 버튼을 변경할 수 없습니다.',
     },
     recordTabs: {
-      entry: '탭 구성',
       title: '탭 구성',
-      leaveUnsaved: '저장하지 않고 나가시겠습니까? 탭 변경 사항이 사라집니다.',
-      saveFailed: '탭이 저장되지 않았습니다: {{reason}}',
-      notListed: '이 개체의 패키지가 목록에 없어 탭을 저장할 수 없습니다.',
-      pendingDraft: '이 개체에 App Studio에서 게시되지 않은 변경 사항이 있습니다. 그곳에서 게시하거나 취소한 후 다시 저장하세요.',
-      notWritable: '이 개체의 패키지에 쓸 수 없어 여기서 탭을 저장할 수 없습니다.',
       name: '탭 이름',
       rename: '{{name}} 이름 바꾸기',
       drag: '{{name}} 이동',
@@ -3712,8 +3718,6 @@ const ko = {
       contributed: '다른 패키지가 이 탭을 추가합니다. 배치는 그곳에서 합니다.',
       renameSourceOnly: '탭 이름은 앱의 원본 언어에서만 변경할 수 있습니다',
       builtinFixed: '이 탭은 플랫폼이 고유한 이름으로 마지막에 표시합니다.',
-      adjustFieldGroups: '필드 그룹 조정',
-      pairNotWritable: '이 앱의 사용자 지정 패키지에 쓸 수 없어 탭을 저장할 수 없습니다.',
       builtinMoves: '기본 제공 탭은 이동할 수 있지만 숨기거나 이름을 바꿀 수 없습니다.',
       sourceBase: '원본 패키지',
       sourcePackage: '{{name}}에서',
@@ -3728,6 +3732,10 @@ const ko = {
       refusedPendingDraft: '이 개체에는 App Studio에 게시되지 않은 변경 사항이 있습니다. 여기서 필드 레이아웃을 변경하려면 먼저 그곳에서 게시하거나 취소하세요.',
       refusedWalled: '이 개체는 설치된 것이며 해당 패키지를 사용자 지정할 권한이 없어 여기서 필드 레이아웃을 변경할 수 없습니다.',
       refusedNotWritable: '이 앱의 사용자 지정 패키지에 쓸 수 없어 여기서 필드 레이아웃을 변경할 수 없습니다.',
+      tabsRefusedNotListed: '이 개체의 패키지가 목록에 없어 여기서 탭을 변경할 수 없습니다.',
+      tabsRefusedPendingDraft: '이 개체에 App Studio에 게시되지 않은 변경 사항이 있습니다. 여기서 탭을 변경하려면 그곳에서 게시하거나 취소하세요.',
+      tabsRefusedWalled: '이 개체는 설치된 개체이며 패키지를 사용자 지정할 수 없어 여기서 탭을 변경할 수 없습니다.',
+      tabsRefusedNotWritable: '이 앱의 사용자 지정 패키지에 쓸 수 없어 여기서 이 개체의 탭을 변경할 수 없습니다.',
     },
     fieldLayout: {
       button: '필드 레이아웃',
@@ -4159,6 +4167,10 @@ const ko = {
     },
     editor: {
       panelTitle: "보고서 편집",
+    },
+    // objectstack#39374 — a report designed in place under the design mode.
+    inPageEdit: {
+      pendingDraft: '이 보고서에는 App Studio에 게시되지 않은 변경 사항이 있습니다. 그곳에서 게시하거나 취소한 뒤 여기서 편집하세요.',
     },
     // objectstack#36374 — the report builder's 「Computed values」 fold under the chart.
     computedValues: "계산 값",

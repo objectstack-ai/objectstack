@@ -313,6 +313,10 @@ import {
   SERVED_KEY_SET_PINS,
   adrAnchorTargets,
   breaksAnAdrAnchor,
+  LIVENESS_LEDGER_DIR,
+  livenessLedgerPathTokens,
+  livenessCitedPaths,
+  citedByALivenessRow,
   carriesACliCommandLiteral,
   cliBinaryNames,
   cliCommandSurfaces,
@@ -389,9 +393,9 @@ export function selfTest({ tier = 'full' } = {}) {
   // the line below is not a preview of the tail loop's output — it prints the
   // SAME verdict, just however many calls earlier than a buffered run did. A
   // run that dies mid-battery (the container's foreground cap SIGTERMs a run
-  // past ~10 minutes; see check-dispatch-gates.mjs's header for the detached
-  // workaround) used to leave zero case lines; now the log already carries
-  // every case decided before the kill. `cases` still collects every entry —
+  // past ~10 minutes; check-dispatch-gates.mjs's header says what to record
+  // then: NOT-MEASURED, left to CI) used to leave zero case lines; now the
+  // output already carries every case decided before the kill. `cases` still collects every entry —
   // the tail's `failed`/`length` summary reads it unchanged.
   const t = (name, cond, detail = null) => {
     cases.push([name, cond]);
@@ -5225,6 +5229,75 @@ export function selfTest({ tier = 'full' } = {}) {
     commandsFor({ kindGroups: changeKindGates([ADR_SPECIMEN], resolved) }).includes('pnpm check:adr-symbol-anchors'));
   t('an undiscoverable ADR anchor gate renders STALE for this entry',
     changeKindLines([ADR_SPECIMEN], () => null, adrEntry).filter((l) => l.includes('⚠ check:adr-symbol-anchors: STALE')).length === 1);
+
+  // ── The liveness-cited-file kind ─────────────────────────────────────────
+  //
+  // Read from the spec liveness ledger, not from the diff's own paths: the
+  // path-filtered CI trigger names no consumer file, and a ledger row cites its
+  // consumer anywhere. The pin is a diff shaped like round 1 of PR #39260 — a
+  // cited renderer file turned into a re-export, plus the package it moved to,
+  // and no spec path at all — against a scratch ledger, then the live tree.
+  const LIVE_FX_CITED = 'ui/packages/core/src/evaluator/handLock.ts';
+  const LIVE_FX_SIBLING = 'ui/packages/core/src/evaluator/fieldRules.ts';
+  const LIVE_FX_ESCAPED_LEAD = 'packages/a/src/lead.ts';
+  const LIVE_FX_ESCAPED = 'packages/b/src/after-newline.ts';
+  const LIVE_FX_KEYED = 'packages/c/src/named-by-a-key.ts';
+  const ROUND_ONE_DIFF = [LIVE_FX_CITED, 'packages/formula/src/field-hand-lock.ts', 'packages/formula/src/index.ts'];
+  t('livenessLedgerPathTokens: a cited path is read whole, its #symbol and :line left off',
+    livenessLedgerPathTokens(`"evidence": "${LIVE_FX_CITED}#fieldReadOnlyByHand; packages/a/src/b.ts:150 (prose)"`).has(LIVE_FX_CITED)
+      && livenessLedgerPathTokens('packages/a/src/b.ts:150').has('packages/a/src/b.ts'));
+  t('…a sentence\'s trailing dot is dropped, and a path is never read out of the middle of a longer one',
+    livenessLedgerPathTokens('moved from packages/a/src/b.ts.').has('packages/a/src/b.ts')
+      && !livenessLedgerPathTokens(`see ${LIVE_FX_CITED} only`).has('packages/core/src/evaluator/handLock.ts'));
+  const liveFx = mkdtempSync(nodePath.join(tmpdir(), 'dispatch-gates-liveness-'));
+  try {
+    mkdirSync(nodePath.join(liveFx, LIVENESS_LEDGER_DIR), { recursive: true });
+    writeFileSync(nodePath.join(liveFx, LIVENESS_LEDGER_DIR, 'field.json'), JSON.stringify({
+      uiReadonlyWhen: { status: 'live', evidence: `${LIVE_FX_CITED}#fieldReadOnlyByHand (the one hand-lock verdict)` },
+      readonlyWhen: { status: 'live', evidence: 'packages/objectql/src/validation/rule-validator.ts' },
+      // A real newline, which JSON.stringify writes as the two-character escape `\n`.
+      escapedWhen: { status: 'live', evidence: `${LIVE_FX_ESCAPED_LEAD}:1\n${LIVE_FX_ESCAPED}`, [LIVE_FX_KEYED]: 'key' },
+    }, null, 2));
+    writeFileSync(nodePath.join(liveFx, LIVENESS_LEDGER_DIR, 'README.md'), `not a ledger: ${LIVE_FX_SIBLING}`);
+    const fxCited = () => livenessCitedPaths(liveFx);
+    t('livenessCitedPaths: the scratch ledger is read, its JSON only', fxCited().ledgers === 1 && fxCited().paths.has(LIVE_FX_CITED) && !fxCited().paths.has(LIVE_FX_SIBLING));
+    t('⭐ a round-one diff (a cited renderer file made a re-export, no spec path) hits the cited file',
+      ROUND_ONE_DIFF.filter((p) => citedByALivenessRow(p, fxCited)).join() === LIVE_FX_CITED);
+    t('…and so does deleting it: the read is the ledger\'s, never the disk\'s', !existsSync(nodePath.join(liveFx, LIVE_FX_CITED)) && citedByALivenessRow(LIVE_FX_CITED, fxCited));
+    t('CONTROL: an uncited sibling in the same directory is not a hit', !citedByALivenessRow(LIVE_FX_SIBLING, fxCited));
+    t('a leading ./ is tolerated', citedByALivenessRow(`./${LIVE_FX_CITED}`, fxCited));
+    t('⛔ REGRESSION PIN: a path after an escaped newline is read from the PARSED string, never glued to the escape\'s letter',
+      readFileSync(nodePath.join(liveFx, LIVENESS_LEDGER_DIR, 'field.json'), 'utf8').includes(`\\n${LIVE_FX_ESCAPED}`)
+        && citedByALivenessRow(LIVE_FX_ESCAPED, fxCited) && citedByALivenessRow(LIVE_FX_ESCAPED_LEAD, fxCited)
+        && ![...fxCited().paths].some((p) => p.startsWith('n') && p.endsWith(LIVE_FX_ESCAPED)));
+    t('…and a path that is a KEY is read too', citedByALivenessRow(LIVE_FX_KEYED, fxCited));
+    writeFileSync(nodePath.join(liveFx, LIVENESS_LEDGER_DIR, 'broken.json'), '{ not json');
+    t('livenessCitedPaths: a ledger file that does not parse THROWS naming it', throwsNaming(() => livenessCitedPaths(liveFx), 'broken.json'));
+    t('livenessCitedPaths: a ledger directory with no JSON THROWS rather than reading as nothing cited',
+      throwsNaming(() => livenessCitedPaths(liveFx, 'nowhere'), 'yielded no JSON file'));
+  } finally {
+    rmSync(liveFx, { recursive: true, force: true });
+  }
+
+  // The live tree: the ledger is read, and the file today's rows cite for the
+  // hand-lock verdict (where round two of that PR moved it) is reached.
+  const liveCited = livenessCitedPaths();
+  const LIVENESS_SPECIMEN = 'packages/formula/src/field-hand-lock.ts';
+  const LIVENESS_CONTROL = 'packages/formula/src/index.ts';
+  t(`the live liveness ledger is read: ${liveCited.ledgers} files, ${liveCited.paths.size} path tokens`,
+    liveCited.ledgers > 20 && liveCited.paths.has(LIVENESS_SPECIMEN));
+  t('…and a second ask is the memoised read', livenessCitedPaths() === liveCited);
+  t('a live source no row names is not reached', !citedByALivenessRow(LIVENESS_CONTROL) && !liveCited.paths.has(LIVENESS_CONTROL));
+  const livenessKindEntry = CHANGE_KIND_GATES.filter((k) => k.gates.some((g) => g.name === 'check:liveness'));
+  t('exactly one entry in the table names the liveness gate', livenessKindEntry.length === 1 && livenessKindEntry[0].gates.length === 1);
+  const throughTableLiveness = (p) => changeKindLines([p], resolved).some((l) => l.includes('- pnpm check:liveness   —'));
+  t('⭐ through the whole table, the cited non-spec file derives check:liveness', throughTableLiveness(LIVENESS_SPECIMEN));
+  t('…and its uncited sibling does not', !throughTableLiveness(LIVENESS_CONTROL));
+  t('the runnable union carries check:liveness for the cited file, and not for the sibling alone',
+    commandsFor({ kindGroups: changeKindGates([LIVENESS_SPECIMEN, LIVENESS_CONTROL], resolved) }).includes('pnpm check:liveness')
+      && !commandsFor({ kindGroups: changeKindGates([LIVENESS_CONTROL], resolved) }).includes('pnpm check:liveness'));
+  t('an undiscoverable liveness gate renders STALE for this entry',
+    changeKindLines([LIVENESS_SPECIMEN], () => null, livenessKindEntry).filter((l) => l.includes('⚠ check:liveness: STALE')).length === 1);
 
   // ── The population nets (#31257) ─────────────────────────────────────────
   //
@@ -14466,6 +14539,26 @@ export function selfTest({ tier = 'full' } = {}) {
   t(
     '...and the driver-sql file row names the glob that matched it, so the claim can be checked',
     driverRow?.queueGlob === 'packages/drivers/driver-sql/**' && driverRow?.queuePath === 'packages/drivers/driver-sql/src/sql-driver.ts',
+  );
+  // N4 (#38087): the bare directory a whole-subtree glob names is a match, not a reach.
+  const bareDirRow = jobFilteredSteps(liveWorkflows, ['packages/drivers/driver-sql']).rows.find((r) => r.job.startsWith('Temporal Conformance')) ?? null;
+  t(
+    "LIVE: the bare directory 'packages/drivers/driver-sql' gets the queue-build-first sentence, naming the whole-subtree glob, and NOT the hedge",
+    bareDirRow?.queueGlob === 'packages/drivers/driver-sql/**' && bareDirRow?.queuePath === 'packages/drivers/driver-sql'
+      && bareDirRow?.queueHedged === undefined && bareDirRow?.fullBatteryOnly === false
+      && jobFilteredNotMeasuredLine(bareDirRow).includes(QUEUE_FIRST) && !jobFilteredNotMeasuredLine(bareDirRow).includes(QUEUE_HEDGE),
+  );
+  // N5 (#38087): queueUncertain reaches the ROW — a plain negation in temporal_live hedges
+  // even a file the list matches exactly (the list cannot back the queue-build-first claim).
+  const negatedWorkflows = liveWorkflows.map((w) => (w.file === 'ci.yml'
+    ? { ...w, text: w.text.replace("              - 'packages/drivers/driver-sql/**'\n", "              - 'packages/drivers/driver-sql/**'\n              - '!packages/drivers/driver-sql/README.md'\n") }
+    : w));
+  t('the negation fixture really edits the live temporal_live list', negatedWorkflows.find((w) => w.file === 'ci.yml')?.text.includes("- '!packages/drivers/driver-sql/README.md'"));
+  const uncertainRow = jobFilteredSteps(negatedWorkflows, ['packages/drivers/driver-sql/src/sql-driver.ts']).rows.find((r) => r.job.startsWith('Temporal Conformance')) ?? null;
+  t(
+    'LIVE + a plain negation: the exactly-matched driver-sql file row is queueHedged with no queueGlob, and says the hedge, not queue build first',
+    uncertainRow?.queueHedged === true && uncertainRow?.queueGlob === undefined && uncertainRow?.fullBatteryOnly === false
+      && jobFilteredNotMeasuredLine(uncertainRow).includes(QUEUE_HEDGE) && !jobFilteredNotMeasuredLine(uncertainRow).includes(QUEUE_FIRST),
   );
   const prJobRow = ledgerRow('Build Core');
   t(

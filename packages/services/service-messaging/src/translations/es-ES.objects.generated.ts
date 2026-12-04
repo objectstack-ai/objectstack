@@ -375,7 +375,14 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "Status",
-        help: "pending | in_flight | success | failed | dead"
+        help: "En qué punto está esta entrega. Pendiente de envío incluye también un reintento tras un intento fallido; Abandonada significa que no se harán más intentos, y el error indica por qué.",
+        options: {
+          pending: "Pendiente de envío",
+          in_flight: "Enviando",
+          success: "Entregada",
+          failed: "Fallida",
+          dead: "Abandonada"
+        }
       },
       attempts: {
         label: "Attempts",

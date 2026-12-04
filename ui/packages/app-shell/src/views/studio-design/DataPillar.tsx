@@ -189,6 +189,10 @@ import {
   BaseFieldDisplayPatchContext,
 } from './StudioCustomizeControls.js';
 import { SavedToCustomizationNote } from '../../preview/savedToCustomization.js';
+import {
+  FieldDisplayTranslationContext,
+  useFieldDisplayTranslationBuffer,
+} from '../metadata-admin/inspectors/fieldDisplayTranslation.js';
 import { toast } from 'sonner';
 
 /**
@@ -1575,6 +1579,17 @@ export function DataPillar({
         }
       : null,
   );
+  // objectstack#39470 — a base field's label typed outside the source
+  // language, staged as that language's translation in the pair and written
+  // by the same Save, after the extension.
+  const fieldTranslations = useFieldDisplayTranslationBuffer({
+    active: !!current && extendsBase && extWritable,
+    label: current ? current.label || current.name : '',
+    order: 2,
+    pairFor: () => (customization ? extPairFor(customization) : Promise.reject(new Error('no customization pair'))),
+    client,
+    locale,
+  });
   // objectstack#36511 — the Hooks tab's buffer lives here, not in its panel,
   // so an edit outlives a tab switch and the top bar's Save still sends it.
   const hooksBuffer = useObjectHooksBuffer({
@@ -2628,6 +2643,7 @@ export function DataPillar({
                   // the pair's extension: its own fields whole, a base field
                   // within the display-property whitelist only.
                   <BaseFieldDisplayPatchContext.Provider value={selectedBaseField}>
+                    <FieldDisplayTranslationContext.Provider value={fieldTranslations.sink}>
                     <InspectorShellHostProvider value={{ onSelectionChange: setFieldSel, headerActionsTarget: fieldHeaderSlot }}>
                     {React.createElement(inspector, {
                       type: 'object',
@@ -2643,6 +2659,7 @@ export function DataPillar({
                       locale,
                     })}
                     </InspectorShellHostProvider>
+                    </FieldDisplayTranslationContext.Provider>
                   </BaseFieldDisplayPatchContext.Provider>
                 ) : (
                   /* No field inspector registered. ⛔ Not "loading…": the read

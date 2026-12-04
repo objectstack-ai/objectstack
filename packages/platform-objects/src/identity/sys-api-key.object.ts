@@ -107,7 +107,7 @@ export const SysApiKey = ObjectSchema.create({
       type: 'api',
       method: 'POST',
       target: '/api/v1/keys',
-      description: 'Create a key for a script or integration. The key acts as you, with your access, in the organization you are working in now.',
+      description: 'Create a key for a script or integration. The key acts as you, with your access, in the organization you are working in now. For a system that must keep working without you, create a user for it holding only the permission sets it needs, and create the key while signed in as that user.',
       refreshAfter: true,
       // The route reads `name` (and an optional `expires_at`) and nothing else;
       // a key named nothing is stored as "API Key", so the name is required
@@ -145,7 +145,11 @@ export const SysApiKey = ObjectSchema.create({
       icon: 'shield-off',
       variant: 'danger',
       mode: 'custom',
-      locations: ['record_row'],
+      // `record`, not `record_row`: a list page draws no control on its rows,
+      // so a row-only action is reached by right-click or a one-row selection
+      // alone. `record` also puts Revoke and Restore on the record page and
+      // the side preview, as `sys_oauth_application`'s Disable / Enable are.
+      locations: ['record'],
       type: 'api',
       method: 'PATCH',
       target: '/api/v1/data/sys_api_key/{id}',
@@ -175,7 +179,7 @@ export const SysApiKey = ObjectSchema.create({
       icon: 'shield-check',
       variant: 'secondary',
       mode: 'custom',
-      locations: ['record_row'],
+      locations: ['record'],
       type: 'api',
       method: 'PATCH',
       target: '/api/v1/data/sys_api_key/{id}',

@@ -4973,6 +4973,21 @@ export function createMetaListAnswer(
             }
         }
 
+        // 4a. `?object=<object>` on `form` — [ADR-0159 D2] a form item is bound
+        // to one object by `object` (named `OBJECT.KEY`), so the filter keeps
+        // the forms of that object, as step 4 keeps a view's: an object no form
+        // names answers the empty list. Without it the form list answered every
+        // form with `200`, which a caller cannot tell from a filter that matched.
+        if (metaType === 'form' && query?.object) {
+            const obj = String(query.object);
+            const list = listItemsOf(visible);
+            if (list) {
+                visible = withItems(visible, list
+                    .filter((f: any) => f && typeof f === 'object' && f.object === obj)
+                    .sort((a: any, b: any) => String(a.name).localeCompare(String(b.name))));
+            }
+        }
+
         // 5. ADR-0046 i18n: collapse each doc to the request locale.
         if (metaType === 'doc') {
             const locale = sources.requestLocale();

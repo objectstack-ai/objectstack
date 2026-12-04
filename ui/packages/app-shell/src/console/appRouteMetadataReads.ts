@@ -82,7 +82,6 @@ export const APP_ROUTE_METADATA_READS: ReadonlyArray<{ path: string; reads: read
   { path: 'component/automation/packaged-actions', reads: NONE },
   { path: 'component/metadata/directory', reads: NONE },
   { path: 'component/metadata/resource/*', reads: NONE },
-  { path: 'design/dashboard/:dashboardName', reads: ['dashboard'] },
   // SearchResultsPage: record-search targets, and nav labels for dashboards.
   { path: 'search', reads: ['object', 'dashboard'] },
   // InboxPage (objectstack#36741): the right pane embeds RecordDetailView, and
