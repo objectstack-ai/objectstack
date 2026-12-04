@@ -1493,6 +1493,14 @@ export function evaluateRuntimeAuthoringGate(args: {
      */
     flowNodeTypeVocabulary?: readonly string[];
     /**
+     * [#38174] On a `flow` write: the channels the host's messaging service
+     * knows, stated only once the boot has settled. A fact only the host
+     * holds, of the #6285 kind: handed to the shared rules, where
+     * `validateFlowNotifyChannels` refuses a `notify` node naming any other
+     * channel. Absent, channels are not judged.
+     */
+    notifyChannelRoster?: readonly string[];
+    /**
      * On a `flow` write: the names of every flow the deployment holds, as the
      * impure caller read them (every installed package's flows, the stored
      * flow rows in every state, the automation engine's flows). A fact only
@@ -1592,6 +1600,9 @@ export function evaluateRuntimeAuthoringGate(args: {
             : {}),
         ...(args.flowNodeTypeVocabulary !== undefined
             ? { flowNodeTypeVocabulary: args.flowNodeTypeVocabulary }
+            : {}),
+        ...(args.type === 'flow' && args.notifyChannelRoster !== undefined
+            ? { notifyChannelRoster: args.notifyChannelRoster }
             : {}),
         ...(args.type === 'flow' && args.deploymentFlowNames !== undefined
             ? { deploymentFlowNames: withPendingFlowNames(args.deploymentFlowNames, args.pending?.flows) }

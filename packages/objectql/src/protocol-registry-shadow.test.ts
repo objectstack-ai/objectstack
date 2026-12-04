@@ -243,7 +243,12 @@ describe('registry shadow — control-plane PUT → GET → DELETE keeps the art
      * protection declaration, ADR-0010 §3.3).
      */
     async function overlayRowThenLockedArtifact(lock: 'full' | 'no-overlay'): Promise<void> {
-        await protocol.saveMetaItem({ type: 'app', name: 'setup', item: { ...overlayBody } });
+        // [#38174] A package-less CREATE is refused (ADR-0070 D1): the
+        // package-less overlay row is laid down through the engine.
+        await engine.insert('sys_metadata', {
+            type: 'app', name: 'setup', organization_id: null, package_id: null, state: 'active', version: 1,
+            metadata: JSON.stringify({ ...overlayBody }),
+        }, { context: { isSystem: true } } as any);
         engine.registry.registerItem('app', artifactApp(lock), 'name', PKG);
     }
 

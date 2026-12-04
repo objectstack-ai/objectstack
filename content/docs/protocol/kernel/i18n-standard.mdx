@@ -1141,7 +1141,8 @@ Output:
 The unit is one **key** per locale, and for a key authored as an
 [inline locale map](#form-2-is-several-locales-text-at-once) the locales that
 count are **the map's own**. `os i18n check` and `os lint` compute the same
-report, so this holds for both:
+report, so this holds for both (default `os lint` lists only the source-locale
+gaps and counts the rest in one summary line; `--i18n-strict` lists them all):
 
 | What the metadata carries at a key | The default locale | A locale the map carries | A locale the map omits |
 |:---|:---|:---|:---|
@@ -1239,10 +1240,10 @@ options: { 'direct-mail': '直邮' }  // ❌ a variant spelling of the value
 `packages` keys are held to the manifest id grammar at parse and are not
 resolved against the artifact's manifests here. Their coverage is a separate
 report: `os i18n extract` scaffolds `packages.{id}.name` / `.description` for
-the stack's manifest and every composed package. `os lint` reports a missing
-one as the warning `i18n/missing-package`, and `os i18n check` lists the same
-gap by its key; adding the row to that package's own bundle for the locale
-clears both.
+the stack's manifest and every composed package. `os i18n check` lists a
+missing one by its key, and `os lint --i18n-strict` as `i18n/missing-package`
+(default `os lint` counts non-source-locale gaps in one summary line instead);
+adding the row to that package's own bundle for the locale clears both.
 
 `messages`, `settingsCommon` and `metadataForms` are **not** checked: their
 keys are owned by application code, plugins, and the platform's own

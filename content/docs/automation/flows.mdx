@@ -389,16 +389,19 @@ organization's flows notify its own.
 **A `notify` node's `channels` must name channels the deployment registers.**
 A channel is code: the messaging service registers `inbox`, and `email`, `sms`
 and `push` (each sends once its transport service is configured), and a plugin
-can register more. The `/automation` write doors (`POST /`, `PUT /:name` and the
-copy door `POST /:name/clone`) refuse a flow whose `notify` node, at any depth,
-names any other channel: `400 VALIDATION_FAILED`, naming the node and the channel
-at `nodes.N.config.channels`, with a did-you-mean, and listing the channels the
-deployment registers. Nothing is registered or stored. A channel whose transport
+can register more. Every flow write door refuses a flow whose `notify` node, at
+any depth, names any other channel, naming the node and the channel at
+`nodes.N.config.channels`, with a did-you-mean, and listing the channels the
+deployment registers: the metadata door (`PUT /api/v1/meta/flow/:name`, publish)
+answers `422 INVALID_METADATA` (rule `flow-notify-channel-unregistered`), and the
+`/automation` doors (`PUT /:name` and the copy door `POST /:name/clone`) answer
+`400 VALIDATION_FAILED`. Nothing is registered or stored. A channel whose transport
 is not configured yet is listed and accepted, because it starts sending once
 the transport is configured, with no flow edit. With no messaging service
 installed, a `notify` node delivers nothing whatever it names, and its channels
-are not judged. The check is the save's: a flow a package ships, and a flow
-stored through the metadata door, register as before, and a delivery on a
+are not judged. The check is the save's, judged on the channels the deployment knows once its
+boot has settled: a flow a package ships, and a stored flow re-saved with a
+channel it already named, register as before, and a delivery on a
 channel nothing registers fails at run time with `channel 'NAME' not
 registered` and a step warning. **Positions and queues are not checked when a
 flow is saved.** An approval node's `position` or `queue` names runtime data
@@ -3007,7 +3010,7 @@ door's own admission check, made before anything is dispatched:
 | `403` | `PERMISSION_DENIED` | The flow declares `requiredPermissions` and the caller, not the system principal, does not hold every capability it names. Checked after the two rows above, at the same doors; the message names the declared and the missing capabilities | Grant the capability through a permission set's `systemPermissions`, or start the flow as someone who holds it |
 | `404` | `RECORD_NOT_FOUND` | The start names a record (`recordId`, or the object's id alias such as `crmLeadId`) that the caller, not the system principal, cannot read in its own scope, or that does not exist: the two get one answer, the one the action door gives. Checked after the three rows above, at the same doors. A record key that is not one id, or a record named with no `objectName` for a flow declared `runAs: 'system'`, is refused `400` `VALIDATION_FAILED` naming the key. Where the flow's own definition reads a start input as the id of a record of a fixed object (a `get_record`, `update_record` or `delete_record` node with a literal `objectName` whose `filter.id` or `filter.id.$eq` is the input, or whose `filter.id.$in` is; a `screen` node with a literal `objectName` whose `recordId` is the input; a `subflow` or `map` node that hands the input to a callee input the callee reads so), that input is also loaded in the caller's own scope from THAT object, whatever object the start names, or none, and whatever the flow runs as: a value the caller cannot read there gets this `404`, and a value that is not one id (or a list of ids, where the definition reads a list) is refused `400` `VALIDATION_FAILED` naming the input. An input the flow declares a record id (`objectName` on the variable, [above](#a-start-input-that-is-a-record-id)) is loaded from the declared object the same way, whether or not the definition reads it | Start the flow on a record the caller can read, and name the record's object (`objectName`) beside `recordId`. Hand an input the flow reads as a record id the id of a record the caller can read in the object the flow reads it from, in the shape the flow reads (one id, or a list of ids) |
 | `409` | `FLOW_DISABLED` | The flow exists but is switched off | Enable it — the identical request then succeeds |
-| `422` | `FLOW_NO_START_NODE` | A defensive exit of the engine that no door reaches today. A flow with no `start` node is refused at registration (`POST` / `PUT /api/v1/automation` answer `400` `VALIDATION_FAILED`), and a stored one is not armed, so its trigger answers `404` above, not `422` | Add a `start` node to the flow; its metadata read shows `registration: refused` until then |
+| `422` | `FLOW_NO_START_NODE` | A defensive exit of the engine that no door reaches today. A flow with no `start` node is refused at registration (`PUT /api/v1/automation/:name` answers `400` `VALIDATION_FAILED`, the metadata door `422` `INVALID_METADATA`), and a stored one is not armed, so its trigger answers `404` above, not `422` | Add a `start` node to the flow; its metadata read shows `registration: refused` until then |
 | `422` | `FLOW_INPUT_SCHEMA_INVALID` | A node's `config` violates the `inputSchema` its own definition declares | Fix the flow; the refusal is non-retryable — even under `errorHandling.strategy: 'retry'` the engine refuses once and never enters the retry loop |
 | `400` | `FLOW_FAILED` | The flow **ran** and was rejected | Read `error.details.summary` for the failing node |
 

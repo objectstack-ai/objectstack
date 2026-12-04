@@ -220,14 +220,15 @@ describe('[#26724] the object save door — a `datasource` that names nothing', 
 
     it('a draft save does not count a datasource draft that is gone by its publish: the per-item publish is refused', async () => {
         const { protocol, rows } = makeSession();
-        await protocol.saveMetaItem({ type: 'datasource', name: 'lake', item: datasource('lake'), mode: 'draft' });
-        await protocol.saveMetaItem({ type: 'object', name: 'lake_item', item: object('lake_item', 'lake'), mode: 'draft' });
+        // [#38174] a new item is saved into a writable package (ADR-0070 D1).
+        await protocol.saveMetaItem({ type: 'datasource', name: 'lake', item: datasource('lake'), mode: 'draft', packageId: PKG });
+        await protocol.saveMetaItem({ type: 'object', name: 'lake_item', item: object('lake_item', 'lake'), mode: 'draft', packageId: PKG });
 
         // The object alone goes live; its datasource stays a draft.
         const err = await refusalOf(protocol.publishMetaItem({ type: 'object', name: 'lake_item' }));
 
         expectRefusal(err, 'lake_item', 'lake');
-        expect(stored(rows, 'object', 'lake_item')).toEqual(['draft|-|lake']);
+        expect(stored(rows, 'object', 'lake_item')).toEqual([`draft|${PKG}|lake`]);
     });
 });
 
@@ -267,7 +268,7 @@ describe('[#26724] controls — a datasource that exists is not refused', () => 
         const { protocol, rows } = makeSession();
         await protocol.saveMetaItem({ type: 'object', name: 'gapdata_ok', item: object('gapdata_ok', ds), mode: 'draft', packageId: PKG });
         expect((await protocol.publishPackageDrafts({ packageId: PKG })).outcome).toBe('published');
-        expect((await protocol.saveMetaItem({ type: 'object', name: 'gapdata_ok2', item: object('gapdata_ok2', ds) })).success).toBe(true);
+        expect((await protocol.saveMetaItem({ type: 'object', name: 'gapdata_ok2', item: object('gapdata_ok2', ds), packageId: PKG })).success).toBe(true);
         expect(stored(rows, 'object', 'gapdata_ok')).toEqual([`active|${PKG}|${ds ?? '-'}`]);
     });
 
@@ -275,7 +276,7 @@ describe('[#26724] controls — a datasource that exists is not refused', () => 
         const { protocol, rows } = makeSession({ drivers: ['rt_store'] });
         await protocol.saveMetaItem({ type: 'object', name: 'rt_item', item: object('rt_item', 'rt_store'), mode: 'draft', packageId: PKG });
         expect((await protocol.publishPackageDrafts({ packageId: PKG })).outcome).toBe('published');
-        expect((await protocol.saveMetaItem({ type: 'object', name: 'rt_item2', item: object('rt_item2', 'rt_store') })).success).toBe(true);
+        expect((await protocol.saveMetaItem({ type: 'object', name: 'rt_item2', item: object('rt_item2', 'rt_store'), packageId: PKG })).success).toBe(true);
         expect(stored(rows, 'object', 'rt_item')).toEqual([`active|${PKG}|rt_store`]);
     });
 
@@ -288,8 +289,14 @@ describe('[#26724] controls — a datasource that exists is not refused', () => 
 
     it('a datasource stored in this environment', async () => {
         const { protocol, rows } = makeSession();
-        await protocol.saveMetaItem({ type: 'datasource', name: 'lake', item: datasource('lake') });
-        await protocol.saveMetaItem({ type: 'object', name: 'lake_item', item: object('lake_item', 'lake'), mode: 'draft' });
+        // [#38174] a package-less CREATE is refused (ADR-0070 D1): the loose
+        // datasource row and the loose object draft are seeded directly.
+        const ds = {
+            type: 'datasource', name: 'lake', organization_id: null, package_id: null,
+            state: 'active', metadata: JSON.stringify(datasource('lake')),
+        };
+        rows.set(keyOf(ds), { ...ds, id: 'planted_lake' });
+        plantDraft(rows, object('lake_item', 'lake'), null);
         expect((await protocol.publishMetaItem({ type: 'object', name: 'lake_item' })).success).toBe(true);
         expect(stored(rows, 'object', 'lake_item')).toEqual(['active|-|lake']);
     });
@@ -328,7 +335,8 @@ describe('[#26724] controls — a datasource that exists is not refused', () => 
 
     it('an engine that cannot name its registered drivers refuses nothing', async () => {
         const { protocol, rows } = makeSession({ namesDrivers: false });
-        expect((await protocol.saveMetaItem({ type: 'object', name: 'gapdata_badds', item: object('gapdata_badds', 'gapdata_nosuch') })).success).toBe(true);
-        expect(stored(rows, 'object', 'gapdata_badds')).toEqual(['active|-|gapdata_nosuch']);
+        // [#38174] a new item is saved into a writable package (ADR-0070 D1).
+        expect((await protocol.saveMetaItem({ type: 'object', name: 'gapdata_badds', item: object('gapdata_badds', 'gapdata_nosuch'), packageId: PKG })).success).toBe(true);
+        expect(stored(rows, 'object', 'gapdata_badds')).toEqual([`active|${PKG}|gapdata_nosuch`]);
     });
 });

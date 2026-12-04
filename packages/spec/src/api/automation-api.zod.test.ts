@@ -4,8 +4,6 @@ import {
   AutomationRunPathParamsSchema,
   GetFlowRequestSchema,
   GetFlowResponseSchema,
-  CreateFlowRequestSchema,
-  CreateFlowResponseSchema,
   UpdateFlowRequestSchema,
   UpdateFlowResponseSchema,
   DeleteFlowRequestSchema,
@@ -119,7 +117,7 @@ describe('the GET /api/v1/automation flow-list door is retired', () => {
 
   it('the module still exports its surviving request schemas (the absence above is not a dead import)', () => {
     expect(Object.keys(AutomationApiModule)).toEqual(
-      expect.arrayContaining(['GetFlowRequestSchema', 'CreateFlowRequestSchema', 'ListRunsRequestSchema']),
+      expect.arrayContaining(['GetFlowRequestSchema', 'UpdateFlowRequestSchema', 'ListRunsRequestSchema']),
     );
   });
 });
@@ -159,50 +157,18 @@ describe('GetFlowResponseSchema', () => {
 // Create Flow
 // ==========================================
 
-describe('CreateFlowRequestSchema', () => {
-  it('should accept a valid flow definition', () => {
-    const result = CreateFlowRequestSchema.parse({
-      name: 'new_flow',
-      label: 'New Flow',
-      type: 'api',
-      nodes: [
-        { id: 'start', type: 'start', label: 'Start' },
-        { id: 'end', type: 'end', label: 'End' },
-      ],
-      edges: [{ id: 'e1', source: 'start', target: 'end' }],
-    });
-    expect(result.name).toBe('new_flow');
-    expect(result.status).toBe('draft'); // default
+// #38174 (Q-g C, ruling 7234518908): the create door `POST /api/v1/automation`
+// is retired with its two schemas; a flow is created on the metadata door
+// naming its package. The absence is pinned so the door cannot drift back.
+describe('the retired flow create door', () => {
+  it.each(['CreateFlowRequestSchema', 'CreateFlowResponseSchema'])('%s is no longer exported', (name) => {
+    expect(Object.keys(AutomationApiModule)).not.toContain(name);
   });
 
-  it('should reject invalid flow name', () => {
-    expect(() => CreateFlowRequestSchema.parse({
-      name: 'InvalidName',
-      label: 'Bad',
-      type: 'api',
-      nodes: [],
-      edges: [],
-    })).toThrow();
-  });
-});
-
-describe('CreateFlowResponseSchema', () => {
-  it('should accept a response wrapping a FlowSchema', () => {
-    const result = CreateFlowResponseSchema.parse({
-      success: true,
-      data: {
-        name: 'new_flow',
-        label: 'New Flow',
-        type: 'api',
-        nodes: [
-          { id: 'start', type: 'start', label: 'Start' },
-          { id: 'end', type: 'end', label: 'End' },
-        ],
-        edges: [{ id: 'e1', source: 'start', target: 'end' }],
-      },
-    });
-    expect(result.success).toBe(true);
-    expect(result.data.name).toBe('new_flow');
+  it('declares no createFlow contract and no POST at the bare /api/v1/automation path', () => {
+    expect(Object.keys(AutomationApiContracts)).not.toContain('createFlow');
+    const routes = Object.values(AutomationApiContracts).map((c) => `${c.method} ${c.path}`);
+    expect(routes).not.toContain('POST /api/v1/automation');
   });
 });
 
@@ -962,14 +928,16 @@ describe('AutomationApiErrorCode', () => {
 // ==========================================
 
 describe('AutomationApiContracts', () => {
-  it('should define all 10 contract endpoints', () => {
+  it('should define all 9 contract endpoints', () => {
     // 9 -> 8: `listFlows` (`GET /api/v1/automation`) retired with its route
     // (#19543) — flows are listed through `GET /api/v1/meta/flow`.
     // 8 -> 9: `cloneFlow` (`POST /api/v1/automation/:name/clone`) gained its
     // request/response schemas (#28149, ADR-0146 D4 "new similar").
     // 9 -> 10: `listRecordUpdateStarts` (`POST /api/v1/automation/_record-starts`),
     // the record-update preview the stage-change confirms read (#35928).
-    expect(Object.keys(AutomationApiContracts)).toHaveLength(10);
+    // 10 -> 9: `createFlow` (`POST /api/v1/automation`) retired with its route
+    // (#38174, Q-g C) — a flow is created on the metadata door, in a package.
+    expect(Object.keys(AutomationApiContracts)).toHaveLength(9);
     expect(AutomationApiContracts).toHaveProperty('cloneFlow');
     expect(AutomationApiContracts).toHaveProperty('listRecordUpdateStarts');
   });
@@ -978,14 +946,10 @@ describe('AutomationApiContracts', () => {
     expect(Object.keys(AutomationApiContracts)).not.toContain('listFlows');
     const routes = Object.values(AutomationApiContracts).map((c) => `${c.method} ${c.path}`);
     expect(routes).not.toContain('GET /api/v1/automation');
-    // …while the create door at the same path survives, so the absence is the
-    // one verb and not the whole path.
-    expect(routes).toContain('POST /api/v1/automation');
   });
 
   it('should define correct HTTP methods', () => {
     expect(AutomationApiContracts.getFlow.method).toBe('GET');
-    expect(AutomationApiContracts.createFlow.method).toBe('POST');
     expect(AutomationApiContracts.updateFlow.method).toBe('PUT');
     expect(AutomationApiContracts.deleteFlow.method).toBe('DELETE');
     expect(AutomationApiContracts.triggerFlow.method).toBe('POST');
@@ -996,7 +960,6 @@ describe('AutomationApiContracts', () => {
 
   it('should define correct paths', () => {
     expect(AutomationApiContracts.getFlow.path).toBe('/api/v1/automation/:name');
-    expect(AutomationApiContracts.createFlow.path).toBe('/api/v1/automation');
     expect(AutomationApiContracts.updateFlow.path).toBe('/api/v1/automation/:name');
     expect(AutomationApiContracts.deleteFlow.path).toBe('/api/v1/automation/:name');
     expect(AutomationApiContracts.triggerFlow.path).toBe('/api/v1/automation/:name/trigger');

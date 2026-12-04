@@ -1,5 +1,265 @@
 # @objectstack/lint
 
+## 19.0.0-next.4
+
+### Minor Changes
+
+- f42afe7: feat!: protocol 19 — a `view` holds lists only, and a form is its own `form` item (ADR-0159 D7)
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: `skills/objectstack-i18n/SKILL.md` sends a form's heading and thank-you panel to the `forms` group and drops `title` / `submitBehavior` from the `_views` row; `skills/objectstack-ui/rules/list-views.md` already teaches `forms:` and refuses a form inside a view
+  
+  **BREAKING — read this first: record New and Edit dialogs no longer read a form.** On protocol 19 a record's New and Edit dialogs lay out by the object's `fieldGroups` (and each field's `showOnCreate`), never by a form. A create or edit form that a view declared (the container's default `form`, `formViews.default`, `formViews.create`, an item marked `isDefault` or named `OBJECT.create`) stops applying: its sections, tabs, wizard steps, create defaults and form-level required rules no longer shape those dialogs, and nothing converts them into field groups. If your app relied on one, declare the object's `fieldGroups` (and `showOnCreate: false` on the fields a create should not ask for) before you upgrade. `os migrate meta --from 18` deletes such a form from your sources, and the upgrade command removes stored ones of that kind; its report carries each removed form's body and says, per object, whether the object declares field groups. A form that declares a public link (`sharing.publicLink`, switched on or off), one a `type: 'form'` action opens, and one that declares `overrides` is never deleted: it moves.
+  
+  **BREAKING — the three old form shapes are refused.** FROM a form authored inside a view TO a `form` item in the stack's `forms:`:
+  
+  | Old shape (protocol 18) | Protocol 19 |
+  |---|---|
+  | `defineView({ object, form: { … } })` | `defineForm({ name: 'OBJECT.form', object, … })` in `forms:` |
+  | `defineView({ object, formViews: { KEY: { … } } })` | `defineForm({ name: 'OBJECT.KEY', object, … })` in `forms:` |
+  | `defineViewItem({ name: 'OBJECT.KEY', viewKind: 'form', config: { … } })` | `defineForm({ name: 'OBJECT.KEY', object, … })`, the `config` body at the top level |
+  | `translation.objects.OBJECT._views.KEY.title` / `.submitBehavior` | `translation.forms['OBJECT.KEY'].title` / `.submitBehavior` |
+  
+  The one-line fix: run `os migrate meta --from 18 --write` and apply by hand the edits it lists but cannot prove. The form keeps the name it is served under, so a `type: 'form'` action and a public link keep reaching it. Each old shape is refused with that prescription at `os validate`, at `defineStack` and at the metadata save door: a `view` save that carries `form`, `formViews` or `viewKind: 'form'` answers `422 INVALID_METADATA`, located at that key, and writes nothing. For API callers this changes one error code: a `view` save that carried a form at a public link another form already holds used to answer `FORM_ADDRESS_TAKEN`; it now answers `422 INVALID_METADATA` for the shape, and `FORM_ADDRESS_TAKEN` is answered by `form` saves. `GetUiViewResponse` loses its `form` and `formViews` members the same way; `getUiView` for `type: 'form'` answers the form scaffold `{ object, form }`, typed `GetUiViewFormScaffold`.
+  
+  **What a `view` read serves.** A `view` list serves lists only: it drops the form members of a stored old-shape container, a stored `viewKind: 'form'` row answers no item by name, and a `form` read serves no form out of a stored old-shape row. The stored rows are neither refused nor rewritten by a read: a stored old-shape container is served by name as stored, and saving that body back through the `view` door is refused (`422`), so no stored state is lost. The Console follows: the list switcher, the Studio view editor and the view preview handle lists only (a view created in Studio is a list), and a form is edited as a `form` item.
+  
+  **Stored forms: convert, then switch.** A deployment's stored forms in an old shape move only through `os migrate protocol --to 19 --apply --yes`, all or nothing, after `os migrate protocol --to 19` (and `os migrate stored-forms`) previewed what moves and whether the deployment can switch (see *Check stored forms before the next major* in the deployment docs). On protocol 19, `os serve` (and so `os dev` and `os start`) refuses to start, with `FORM_TYPE_SWITCH_REQUIRED`, on a database an earlier release created until that command has recorded the switch; its refusal names the command. A database with no stored form runs it once too and finds nothing to move. A database the server creates from empty is recorded as switched at its first start. No variable or flag skips the refusal. A row that holds the switch is listed with the action for its cause, taken on the release you are running.
+  
+  **Withdrawn public forms stay closed.** A public form an administrator switched off before the upgrade stays switched off after it, and so does a form that one package ships over another package's object when its withdrawal is stored for that package. `os migrate organization-ownership --apply` carries an organization's public-form withdrawal onto the `form` item a package ships at protocol 19, saved into that package's writable pair when the package itself is not writable; a withdrawal it cannot carry blocks the step and nothing is opened.
+  
+  **Until the switch, a stored old-shape form is not served.** On protocol 19 a form held only in a stored old-shape row (a container's `form` / `formViews` member, or a `viewKind: 'form'` row) answers `404` on the `form` and `view` doors, whoever asks, until `os migrate protocol --to 19 --apply --yes` has moved it; once moved, it is served as a `form` item under the same name and link. This includes a pre-19 stored copy of a package's form saved open, which protocol 18 served at its link: on protocol 19 it opens nothing until the ceremony moves it, including on a host that assembles its own kernel without the boot guard. A withdrawal stored in such a row keeps its form closed before and after the move.
+  
+  **Fixes.** A form save into a package's writable pair no longer hangs on SQLite when legacy organization rows exist: the read of those rows joins the save's own transaction instead of waiting for a second connection. `os migrate packageless-overlays` now says that a view container it cannot move is deleted only after `os migrate protocol --to 19 --apply` has moved its form members.
+  
+  **Validators follow the `form` type.** The form rules now judge `form` saves and `forms:` items, not `view`: `validateFormLayout`, `validatePublicFormFileFields`, `validateThankYouRecordFields`, `validateVisibilityPredicates` and `validatePredicatePathRefs` list `form` where they listed `view`. A `form` save is now refused for a public form's file field (`public-form-file-field`), a thank-you panel's record field (`thank-you-record-field`) and the visibility-predicate family, and a `form` save and read carry the advisories `form-field-unknown` and `form-section-group-unknown`. A `view` save keeps `validateStackExpressions`, `validatePresetComparands` and `validateReferenceIntegrity`; `view-key-collision` judges list views only. `GET /api/v1/meta/form/NAME` serves a package's declared `.custom` override of a form, as the `form` list does.
+  
+  **Removed exports** (FROM → TO):
+  
+  - `@objectstack/spec` (`@objectstack/spec/ui`): the `formOverlay` member of `VIEW_METADATA_MEMBERS`, the `'formOverlay'` entry of `VIEW_METADATA_BRANCHES` and that value of the type `ViewMetadataBranch` → none; a flat `viewKind: 'form'` body is read by `VIEW_METADATA_MEMBERS.listOverlay`, whose `viewKind` answers the prescription above, and `selectViewMetadataBranch` names `'listOverlay'` for it.
+  - `@objectstack/lint`: `validateInternalFormViews`, `FORM_VIEW_INTERNAL_NOT_LOADED` and `InternalFormViewFinding` → none; the rule `form-view-internal-not-loaded` is retired, so the author-time rule count `os validate` prints drops by one. Its successor, the advisory `form-consumer-less`, reports a `form` item with no public link that no `type: 'form'` action opens.
+  
+  **New exports:** `@objectstack/spec` `ServedViewItem`, `expandServedViewContainer` and `isServedViewItem` (a container expanded to the list items a `view` read serves), `GetUiViewFormScaffold`, and the error code `FORM_TYPE_SWITCH_REQUIRED`; `@objectstack/runtime` `FormTypeSwitchBootGuardPlugin`, `FormTypeSwitchBirthMarkerPlugin`, `FORM_TYPE_SWITCH_BOOT_REFUSAL_CODE`, `isFormTypeSwitchBootRefusal` and their companions.
+  
+  <!-- adr-0087: not-required (already-registered view-forms-move-to-form-type, translation-form-tails-move-to-forms) the source conversions and their semantic entries shipped with the move; this change tombstones the shapes they convert, and the four tombstones are filed as 19.* retired-key entries -->
+- 724b369: feat(spec): `notices` on an action, warnings its dialog draws before submit, in `record:alert`'s vocabulary
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  An action that opens a dialog before it runs (a param dialog, or the confirm dialog of `confirmText`) can now declare `notices`: a map from a snake_case notice name to a notice the dialog draws above its description, each while its condition holds.
+  
+  ```yaml
+  notices:
+    mail_not_delivered:
+      severity: warning
+      title: No email will be sent
+      body: This deployment does not deliver mail.
+      visible: features.emailDelivery != true
+  ```
+  
+  - **`record:alert`'s vocabulary.** A notice takes the record page banner's names: `severity`, `title`, `body`, and `visible` for its condition. `severity` is the banner's own closed set (`info`, `warning`, `error`, `success`), one schema mounted by both: `RecordAlertProps.severity` now mounts it too, with the same values. The banner's `icon`, `action`, `dismissible` and `dismissKey` are refused on a notice, each with a sentence saying why; `label` renames to `title`, as it does in a translation bundle.
+  - **Plain text.** `title` and `body` are `I18nLabel`s: a non-blank string or an inline locale map, with no markup, link, button or template. A notice declares at least one of them. An unknown severity, a non-string label, a blank one, or a notice with neither is refused at parse.
+  - **Named, so each notice has a stable translation key.** The text is translated at `objects.<object>._actions.<action>.notices.<notice>.title` / `.body` (`globalActions.<action>.notices.<notice>.*` for an action with no object). `translateAction` overlays it leaf by leaf, only for the leaves a declared notice authors. `os validate` reports a translated notice the action does not declare, or a translated leaf the notice does not author (`translation-target-unknown`), and the translation extractor lists each declared leaf.
+  - **The action's own condition.** `visible` takes the shape of the action's `visible` and reads the same scope (the record the surface holds, the signed-in user, `features`), with no new root. `os validate` checks it as it checks the action's `visible`. Omitted, the notice is drawn whenever the dialog opens.
+  - **Only on a dialog host.** `notices` on an action with neither `confirmText` nor a non-empty `params` is refused at parse: no dialog opens to draw it.
+  - **Display only.** Nothing gates on a notice. The action's endpoint, its outcome and its outcome copy are unchanged by it. The served object schema's field mask reads only a notice's `visible`: a notice whose `title` or `body` mentions a field the caller cannot read does not remove the action from what that caller is served, and a notice whose `visible` reads such a field removes the action, as any other condition on it does.
+  - `alerts` and `warnings` on an action are refused with a rename to `notices`.
+  
+  The key is `planned` in the liveness ledger: it parses, translates and is checked, and the console's dialogs do not draw it yet. `@object-ui/core` lists `notices` among the spec's action keys, so the console stops treating it as an unknown key.
+
+### Patch Changes
+
+- c7478b3: feat(spec, lint): the AI action tool name lives in spec, and `ai-skill-tool-unresolved` resolves the qualified spelling
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An object-bound action's AI tool is named `action_<object>__<action>` (for example `action_crm_lead__convert_lead`); a top-level action's tool stays `action_<action>`. A qualified name longer than 64 characters keeps its first 48 characters after `action_`, then `_`, then 8 lowercase hex characters of FNV-1a 32 over `<object>:<action>`.
+  
+  - `@objectstack/spec/ai` exports that spelling: `actionToolName({ name, objectName? })`, `legacyActionToolName({ name })` (the old `action_<action>` spelling, which the cloud AI runtime still resolves to every action of that name), and the constants `ACTION_TOOL_PREFIX`, `ACTION_TOOL_OBJECT_SEPARATOR` and `AI_TOOL_NAME_MAX_LENGTH`. `actionToolName` is the cloud AI runtime's function unchanged, pinned to the same test vectors.
+  - `os validate` / `os lint`: a skill's `tools` entry naming the qualified tool of an AI-exposed, object-bound action now resolves; before, it was reported as `ai-skill-tool-unresolved`. The old `action_<action>` spelling still resolves. A qualified name that puts the action on the wrong object is still reported, and the "names action …, which does not become an AI tool" verdict now fires for an unexposed action in either spelling.
+  
+  No migration: nothing an author wrote before is refused.
+- 3c617a2: feat: forms leave `view` — the protocol-19 form move and its switch command (ADR-0159 card ⑤b, part 1)
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  **Sources.** `os migrate meta --from 18` moves each form a stack authors in `views[]` — a container's `form`, a `formViews` entry, a `viewKind: 'form'` item — to `forms[]`, under the name it is served as today, its binding lifted to `object` and its body at the top level, with its `sharing` block, switch and `overrides` declaration as written (conversion `view-forms-to-form-items`). An internal record form (a record-form slot, no public link, no `type: 'form'` action that opens it, no `overrides`) is deleted: New and Edit lay a record out by the object's field groups. A form that declares a public link, switched on or off, is never deleted, and an item that declares `overrides` always moves. A container left with no member is removed. A translation bundle's `objects.OBJECT._views.KEY.title` and `.submitBehavior` move to `forms['OBJECT.KEY']` for each form that is a `forms[]` item after the move (conversion `translation-view-form-tails-to-forms`); `label` and `description` stay. What the move cannot decide — a form whose `data.object` disagrees with its container, a non-object `data` binding, a key a `form` item does not carry, a name `forms[]` already holds, an unreadable body, two forms on one public address, a moved override for `os validate`, the translation tails of a form left in `views[]` or named by no `forms[]` item, a translation tail `forms` already holds, a `_views` label of a moved form — is left in place or moved as written and listed per site by `os migrate meta`. The two semantic entries are `view-forms-move-to-form-type` and `translation-form-tails-move-to-forms`.
+  
+  **Stored rows are not rewritten by the conversions.** `view-forms-to-form-items` and `translation-view-form-tails-to-forms` are on the stored seam's `STORED_ROWS_NOT_REWRITTEN`: a stored `view` row keeps its forms, read through the projection, and a stored translation row keeps the `_views` tails those forms are read through. The artifact forward door (`@objectstack/metadata-core`) refuses both by id too, so an installed package keeps its forms in `views[]`, read through the projection, until the deployment switches.
+  
+  **`os migrate protocol --to 19`** is the deployment's switch. It previews by default (the stored-form census, and whether the deployment can switch; exit 1 when a row holds it, each row with the action for its cause). `--apply` runs the stored-form ceremony all or nothing, runs the census again, and only when nothing is left to move or remove records a verified `sys_migration` row, `adr-0159-form-type-switch` (`FORM_TYPE_SWITCH_MIGRATION_ID` in `@objectstack/spec/system`). A held run writes nothing, the marker included; a database whose driver cannot roll back is refused first.
+  
+  `form-view-modal-size-removed` now applies after the move (its result over sources is unchanged; its notice names the form's address on 19). `@objectstack/lint` adds `shippedFormNames` (what a package ships as `form`, in either type, through the projection) and D7-b's rule `form-override-base-ships-no-form` with its remedy, which `os validate` prints for an override of a form its base does not ship: remove the item, or correct the name.
+- 440574f: **Shipped in 19.0.0-next.3**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  feat(lint): an approval that cannot show itself in progress on a field its object closes on is refused where it is authored (ADR-0162 D5)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Widened: `@objectstack/lint` exports `validateApprovalClosedStates`, `approvalRootObjectsOf`, `APPROVAL_CLOSED_STATE_GAP` and the type `ApprovalClosedStateFinding`; the rule's sentences are registered in all 11 platform locales.
+  
+  A new member of the reference-integrity suite, `validateApprovalClosedStates` (finding `approval-closed-state-gap`, at error), judges each flow of a stack as the root of an approval, on each object it can start on a record of, through the one judge the approvals plugin's first request asks (`judgeApprovalOpeningSync`, `@objectstack/metadata-core`). `os validate`, `os build` and `os lint` refuse the gap on a project's stack, and the runtime publish door (Studio, REST `/meta`, MCP) refuses it with `INVALID_METADATA` (422) on a `flow` or an `object` write: an active save, a draft's promotion, a restore and a package publish (a draft save is not refused). An `object` write judges the written package's live flows and is charged only with a gap it adds. In a package publish each draft is judged against the batch's objects, and a flow the batch redrafts is judged as its draft, so a package that declares `closedStates` and repairs its flow in the same publish passes. The rule refuses only what it has in view: a call to a flow the stack does not hold, a node type the spec does not ship and a host with no `job` service are not refused here, and are judged at the approval's first request, which stays the rule. An object that declares no `closedStates` is judged nowhere.
+  
+  Why the protocol line reads none: the rule reads only `closedStates`, which this release adds. No object a released version accepts declares it, so nothing that could be published before is refused now.
+- 2595004: fix(lint): `os validate` and the publish gate refuse a knowledge source `affinity` entry whose field does not point at the object its caller fact names
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Each `source.affinity` entry of a knowledge source compares its `field` with a fact about the person asking, so the field must hold that kind of id: for `caller: 'user'` a `user` field or a lookup to `sys_user`, for `caller: 'business_unit'` a lookup to `sys_business_unit`. Any other field holds a value that is never the caller's, so the entry matches no hit and the source is ordered as if it had no `affinity`. The metadata API's save door already refused such an entry. New rule `knowledge-source-affinity-field-not-caller-target` (`error`) now refuses it in `os validate`, `os build` and `os lint`, and at the runtime publish gate, which is what judges a source a package ships or code registers, with the save door's words: the message names the entry, the field and what it points at; the fix names a field of the right kind, or the `caller` that matches the field (for a `nearest` entry on a field that points at `sys_user`, a `boost` entry with `caller: 'user'` and `places`).
+  
+  Only a field that `metadataFields` lists and the object declares is judged: an unlisted field is still refused by the schema, a field the object does not have is still reported once as `knowledge-source-field-unknown`, and a system column the platform adds is not judged. `os explain knowledge-source-affinity-field-not-caller-target` describes the rule.
+- 1aa9c57: refactor(lint): the long-form rule explanations live in one source file per rule family
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The table `os explain RULE_ID` prints moved, entry by entry and word for word, from one source file into one file per rule family. Nothing an author or a caller reads changes: `os explain` prints the same bytes for every rule id, `RULE_EXPLANATIONS` holds the same entries in the same key order, `explainRule` answers the same, and the published declaration files are byte-identical. The bundled `@objectstack/lint/rule-explanations` entry still imports nothing; only its bytes moved (module order and source-path comments).
+- 197e3ff: fix(cli, lint): `os build` and the body-capability rule count "declared once" the same way
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An inline hook or action handler can reach a gated `ctx` member through a local: a context root (`const c = ctx`, or a renamed handler parameter) or a member alias (`const l = c.log`, `const { log } = c`). Both `os build`, which infers the body's capabilities, and the `hook-body-capability-undeclared` / `action-body-capability-undeclared` / `action-body-write-capability-undeclared` publish check read such a local only when it is declared once and never assigned again, but they counted differently. So the build could lower a handler with no grant that the check then refused, such as `async (e) => { const { log } = e; try { … } catch (e) { log.error('x') } }`, or the check could miss a call the build granted.
+  
+  Both sides now count the same way:
+  
+  - A declaration is every declarator of a `const`, `let` or `var` list: a name, or an object or array pattern at any depth, in any position of the list. The check now reads `const c = ctx, l = c.log` and `const a = 1, { log } = ctx`. It no longer reads a name that an array pattern declares a second time.
+  - A `catch` binding is not a declaration, like a nested function's parameter. The build now infers `log` for the body above and for `const log = ctx.log; … catch (log) {} log.info('x')`, so the lowered body runs. A read of the catch binding inside its own block is taken as the outer local. That can grant a token the call never uses, which never causes a refusal.
+  - A destructuring assignment (`[c] = …`, `({ c } = …)`) and a `for (c of …)` / `for (c in …)` head assign the name again, as `c = …` does.
+  - A member alias or a destructure counts only when its value is the member or the context itself, as a root already did. `const l = ctx.log || null` is no alias on either side.
+  
+  The check also reads a semicolon-free body the way JavaScript does. A root ends at a line break when the next line opens with `++`, `--`, `!`, `~`, a string or number literal, `{` or a non-ASCII identifier, and a lone `\r`, U+2028 or U+2029 is a line break. `i++` at the end of a line steps `i`, not the name that opens the next line.
+  
+  What changes for authors: a new finding falls on a body whose gated call the sandbox already refuses (403 at the call), so no body that runs today is newly refused. The one exception is a case that already exists: the count does not follow scopes, so a nested function whose parameter has the same name as a root is read as that root. That case now also applies to a root declared later in a list. A freshly built body is granted the same capability, so only a hand-written body with no grant can see that finding. A finding the check drops is on a shape `os build` grants nothing for either (a name declared twice, assigned again, or bound to an expression on the member). A hand-written body of that shape with no grant is refused by the sandbox at the call, as before, and no longer also by the check.
+- 913d30d: fix(lint): a form action targeting a `forms:` item resolves, and a field only a form item collects is consumed
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Two author-time advisories read form content out of `views:` only, so a stack that authors its forms as `form` items (ADR-0159) got false warnings from `os validate`, `os build` and `os dev`:
+  
+  - `view-ref-form-target-missing` checked a `type: 'form'` action's `target` against the expanded views alone. A target equal to the `name` of an authored `forms:` item now resolves, as the console's form page does (it reads the form by that exact name). Neither that warning nor `view-ref-form-target-kind` fires on it. A target that names neither a form view nor a form item still warns.
+  - `field-no-consumers` did not scan `forms:`. `forms` is now a consumer root: a field a form item's sections collect (as a string or `{ field }`, bound by the form's `object`) is consumed. A field nothing reads is still reported.
+- 0c6f679: fix(formula): a date ordered against a text field gets its own refusal code, `date-text-ordering`, with a sentence that says what the run does (#38959 item 4)
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  **What changed.** `validateExpression` keeps refusing a date or datetime field ordered (`<`, `<=`, `>`, `>=`) against a text counterpart that is not a literal — a text field read directly or through a ternary, or text computed by `+`, `upper(…)`, `string(…)` or `isoDate(…)` (the #32595 verdict, unchanged) — at the same grade at every site: an error where the site declares its fault outcome (a fail-closed rule, an advisory rule, a record-triggered flow, a time-relative sweep of the typed object), a warning elsewhere (a formula field, a flow condition with no declared outcome, an unproven bare name). Until now it was served under the `type-mismatch*` code of the site, whose sentence says the field is "used against a number" and that "the expression faults". Neither is true: the runtime holds a date field as its text, so the comparison evaluates as a text comparison and does not fault. It is now served under one new code in the closed `EXPRESSION_REFUSAL_CODES` set, `date-text-ordering`, with params `operands`, `operator` and, when the counterpart is a field read, `reference`. Its sentence says that the comparison is answered by spelling, not by date, and prescribes `date(…)` to compare dates or `string(…)` on the date side to compare text on purpose.
+  
+  **The code move, for a consumer that matches the old code on this shape.** Where you matched `type-mismatch`, `type-mismatch-fail-closed`, `type-mismatch-fail-open`, `type-mismatch-run-fails`, `type-mismatch-sweep-run-fails` or `type-mismatch-run-may-fail` and the source orders a date field against text, the refusal now carries `date-text-ordering`; it arrives in `errors[]` or `warnings[]` exactly as the old one did. Add a catalogue row for `date-text-ordering`: its params carry no `held`. A real type mismatch (text or a boolean against a number, text against `today()`) keeps its `type-mismatch*` code. Where the same source also holds a date-text fault (`record.due_date > record.title && record.due_date - record.borrow_date > duration('1h')`), that fault's `date-text-arithmetic*` / `date-text-call*` error is the finding at every site, as it already was where the ordering was a warning; where the ordering was an error this moves the code from `type-mismatch*` to the date-text one, at the same grade.
+  
+  **`@objectstack/lint`.** A time-relative flow that sweeps another object than the one its conditions are typed against still gets its note saying why a condition's verdict is a warning there, when that warning is `date-text-ordering`, as it did when the same verdict was served as `type-mismatch-run-may-fail`.
+- ff491c4: fix(lint): the `flow-decision-unconditional-branch` advice and the automation skill say when an unconditional out-edge beside guarded ones runs
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Words only: the rule's id, verdict (a warning) and trigger are unchanged.
+  
+  Both texts said an out-edge with no `condition` runs "in parallel" with the guarded branch beside it. The engine takes a node's out-edges in a fixed order, each one finished before the next: its conditioned edges in the order they are declared (a `decision` takes only the first whose condition holds, unless it declares `mode: 'inclusive'`), then its `isDefault` edge when no condition held, then its unconditional edges, and only those run together. So an unconditional sibling runs after the guarded branch, on every pass; and when the guarded branch parks the run (an `approval`, a `screen`, a `wait`), the run resumes from the step it parked at and the unconditional edge is never taken, a shape the flow schema refuses at save (`flow-sequential-branch-durable-pause-refused`).
+  
+  - `flow-decision-unconditional-branch`, the message for a decision with guarded and unconditional out-edges: "traversed on EVERY pass, in parallel with whichever guarded branch matched" becomes "traversed on EVERY pass, after whichever guarded branch matched has run", followed by one sentence on the branch that parks the run. The hint is unchanged, and so is the message for a decision that gates no out-edge at all (there every out-edge is unconditional, and they do run together).
+  - `skills/objectstack-automation/references/state-machines-and-approvals.md`, the approvals example: "the engine evaluates each out-edge's `condition` and follows every match — and an out-edge with NO condition ALWAYS runs (all such edges execute in PARALLEL)" becomes "a `decision` takes the FIRST out-edge whose `condition` holds. One with none runs AFTER it, every pass, or never if that branch parks the run (refused at save)". The old sentence was also wrong about "every match": a `decision` is exclusive unless it declares `mode: 'inclusive'`. The file's size is unchanged (23708 bytes before and after).
+  - The plain-language text of `flow-decision-unconditional-branch` for that same shape, in all eleven locales it is written in (en, zh-Hans, zh-Hant, es, ar, fr, pt-BR, ru, de, ja, ko): "runs every time, alongside whichever path matched" becomes "runs every time, after whichever path matched", and each locale's "together with" or "at the same time as" wording becomes its "after".
+  - `flow-multiple-default-edges`, message and docblock: several `isDefault` edges were said to be "traversed together … a parallel fan-out". The engine takes them one after another in declaration order, and the message now says so. The rule's id, verdict (a warning), trigger and hint are unchanged.
+  - `skills/objectstack-automation/evals/flows-triggers-approvals.json`, the expected answer of the onboarding-wizard case: "an unguarded out-edge always runs, in parallel" becomes "an unguarded out-edge is no otherwise-branch: it runs after the guarded one, or never once that one parks at its `screen`, a shape the flow schema refuses".
+- 75a2d57: fix(lint): the liveness lint walks a stack's `forms`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The `form` metadata type has a liveness ledger (`form.json`, seven `dead` rows), but the stack walk behind `liveness-dead-property` and its sibling rules never read `stack.forms`, so a `defineForm` item that sets one of those keys drew no warning. The walk now reads `forms` the way it reads `reports` and `dashboards`: a form item's ledger keys are its top-level keys, because a form view's body sits at the item's top level. All seven rows are retired keys today, so a parsed stack never carries one and nothing changes for a stack that passes `defineForm`; a stack handed to the lint unparsed now gets the same `dead` finding every other listed type gives, naming the form (`form 'OBJECT.KEY'`). The repository's own example forms (one in the CRM example, seven in the showcase) draw no finding.
+- 6810b2c: Three more author-facing sentences name the authoring surface App Studio, as their `@objectstack/spec` twins already do
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The `view-container-shape` finding's hint and its `os explain` text now say the metadata door is "App Studio / `PUT /api/v1/meta/view`", matching the `viewItems` refusal in `@objectstack/spec`. The `/api/v1/meta` save refusals for `?surface=` now say "a person editing in App Studio" and "a save that is not made in App Studio". The notify node's Template help now says email templates can be "authored in App Studio". Only display text changes: the `?surface=studio` value, the `/studio` address and every identifier stay as they were.
+- ad4984f: fix: runtime messages and help text name the Setup path Setup shows
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an author reading a refusal or a lint finding, and an administrator reading a boot banner, a sign-in error or a field's help text. Setup was regrouped, and these messages still sent the reader to paths that no longer exist. Each now names the group and entry Setup shows:
+  
+  - **File storage** (`@objectstack/spec` stack-key guidance for a top-level `storage` key, the `os serve` local-driver warning): Setup → Audit & Data → File Storage, was Setup → Settings → Storage.
+  - **SMS provider** (`@objectstack/spec` `sms` description, the phone-code refusal in `@objectstack/plugin-auth`): Setup → Notifications → SMS Channel, was Setup → Settings → SMS Delivery.
+  - **Default currency** (`@objectstack/formula` template refusal, `@objectstack/objectql` validation-message warning): Setup → Company Settings → Language & Region, was Setup → Localization.
+  - **API key lifetime** (help text on the API key and user expiry fields in `@objectstack/platform-objects`): Setup → Login & Security → Sign-in Methods → API keys, was Setup → Authentication → API keys.
+  - **Membership policy** (the `@objectstack/organizations` boot refusal): Setup → Login & Security → Sign-in Methods → Membership, was Setup → Authentication → Membership.
+  - **Connector credentials** (the `@objectstack/lint` stdio-credential finding, the `@objectstack/driver-odata` README): Setup → Integrations & Developer → Connector Credentials, was Setup → Connector credentials.
+  
+  Only message text changes; no accepted value, code or status moves.
+- Updated dependencies [c7478b3]
+- Updated dependencies [be2df75]
+- Updated dependencies [3c617a2]
+- Updated dependencies [f42afe7]
+- Updated dependencies [1de73c0]
+- Updated dependencies [6f82fd0]
+- Updated dependencies [7d6742a]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [7b68db9]
+- Updated dependencies [9da8804]
+- Updated dependencies [babd67f]
+- Updated dependencies [e542b7b]
+- Updated dependencies [f13adae]
+- Updated dependencies [8338d07]
+- Updated dependencies [58695bb]
+- Updated dependencies [5704d13]
+- Updated dependencies [3872243]
+- Updated dependencies [d7d4605]
+- Updated dependencies [44d0f88]
+- Updated dependencies [1095535]
+- Updated dependencies [dbf6d27]
+- Updated dependencies [7f72b49]
+- Updated dependencies [a294369]
+- Updated dependencies [0c6f679]
+- Updated dependencies [4374517]
+- Updated dependencies [fb32a1c]
+- Updated dependencies [84d209d]
+- Updated dependencies [fc7534a]
+- Updated dependencies [77d1564]
+- Updated dependencies [1fe9c62]
+- Updated dependencies [93e0354]
+- Updated dependencies [3dfffef]
+- Updated dependencies [cef9a80]
+- Updated dependencies [f7c791f]
+- Updated dependencies [0c45d66]
+- Updated dependencies [b706ec6]
+- Updated dependencies [b706ec6]
+- Updated dependencies [1f95c61]
+- Updated dependencies [1536c07]
+- Updated dependencies [08255e0]
+- Updated dependencies [93a189f]
+- Updated dependencies [69061e8]
+- Updated dependencies [1a66d75]
+- Updated dependencies [2b06762]
+- Updated dependencies [724b369]
+- Updated dependencies [8c023b2]
+- Updated dependencies [cf90b4b]
+- Updated dependencies [c99c8a5]
+- Updated dependencies [ad4984f]
+- Updated dependencies [a5e49ac]
+- Updated dependencies [398a798]
+- Updated dependencies [dabe860]
+- Updated dependencies [5a0bb8d]
+  - @objectstack/spec@19.0.0-next.4
+  - @objectstack/formula@19.0.0-next.4
+  - @objectstack/metadata-core@19.0.0-next.4
+  - @objectstack/sdui-parser@19.0.0-next.4
+
 ## 19.0.0-next.3
 
 ### Minor Changes

@@ -75,6 +75,7 @@ import { RECORD_PAGE_HEADER_USER_TEXT } from './validate-record-page-header.user
 import { CONNECTOR_CREDENTIAL_LITERALS_USER_TEXT } from './lint-connector-credential-literals.user-text.js';
 import { RETIRED_PERMISSION_RESIDUE_USER_TEXT } from './validate-retired-permission-residue.user-text.js';
 import { PREDICATE_PATH_REFS_USER_TEXT } from './validate-predicate-path-refs.user-text.js';
+import { DATASET_MEMBER_VOCABULARY_USER_TEXT } from './validate-dataset-member-vocabulary.user-text.js';
 
 /**
  * The names a finding's user sentence interpolates — object, field and
@@ -201,6 +202,8 @@ export const FINDING_USER_TEXT_CATALOG: UserTextCatalog = mergeUserTextCatalogs(
   CONNECTOR_CREDENTIAL_LITERALS_USER_TEXT,
   RETIRED_PERMISSION_RESIDUE_USER_TEXT,
   PREDICATE_PATH_REFS_USER_TEXT,
+  // The dataset writes: the member-vocabulary advisory.
+  DATASET_MEMBER_VOCABULARY_USER_TEXT,
 );
 
 /**

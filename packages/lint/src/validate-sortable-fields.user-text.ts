@@ -29,8 +29,11 @@
  * |---|---|
  * | `sort-field-unprovisioned` | `object` (the external object), `field` (the injected column the sort names) |
  *
- * Names are the API names the rule saw, not labels, for the reason
- * `validate-security-posture.user-text.ts` gives.
+ * The object is named by its stored label, falling back to its API name, as
+ * `validate-security-posture.user-text.ts` states for every catalogue. The
+ * field is a column the platform injects, which the object does not author and
+ * so has no label: the sentence shows its API name, the name the reader adds
+ * to the object's fields.
  *
  * `finding-user-text.data-model.test.ts` renders the entry from the rule's
  * real findings in every platform locale.

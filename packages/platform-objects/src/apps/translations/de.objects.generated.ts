@@ -374,7 +374,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           },
           expires_at: {
             label: "Läuft ab am",
-            helpText: "Leer lassen für die Standardlaufzeit unter „Setup → Authentifizierung → API-Schlüssel“ (Standardlaufzeit für Schlüssel, 90 Tage, sofern nicht geändert). Ein Datum nach der dort festgelegten maximalen Schlüssellaufzeit wird abgelehnt."
+            helpText: "Leer lassen für die Standardlaufzeit unter „Setup → Anmeldung & Sicherheit → Anmeldemethoden → API-Schlüssel“ (Standardlaufzeit für Schlüssel, 90 Tage, sofern nicht geändert). Ein Datum nach der dort festgelegten maximalen Schlüssellaufzeit wird abgelehnt."
           }
         },
         resultDialog: {
@@ -518,6 +518,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       user_agent: {
         label: "User-Agent"
+      },
+      device: {
+        label: "Gerät",
+        help: "Browser und System, mit denen die Sitzung angemeldet wurde, beim Lesen aus dem User-Agent ermittelt; der unveränderte User-Agent, wenn eines von beiden nicht erkannt wird."
       },
       impersonated_by: {
         label: "Identität übernommen von",
@@ -678,7 +682,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       name: {
         label: "Name",
-        help: "Der eigene Name der Organisation. Ändern Sie ihn mit „Organisation umbenennen“ oben in diesem Datensatz. Der Produktname, den die Konsole anzeigt, ist eine andere Einstellung unter „Einstellungen → Branding“."
+        help: "Der eigene Name der Organisation. Ändern Sie ihn mit „Organisation umbenennen“ oben in diesem Datensatz. Der Produktname, den die Konsole anzeigt, ist eine andere Einstellung unter „Setup → Unternehmenseinstellungen → Branding“."
       },
       slug: {
         label: "Slug",
@@ -693,11 +697,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       require_mfa: {
         label: "Mehrfaktor-Authentifizierung verlangen (eingestellt)",
-        help: "Eingestellt. Legen Sie die Mehrfaktor-Anforderung dieser Organisation unter „Einstellungen → Zugriffsrichtlinie“ fest. Ein hier aktivierter Wert wurde dorthin als „alle“ übertragen und gelöscht."
+        help: "Eingestellt. Legen Sie die Mehrfaktor-Anforderung dieser Organisation unter „Setup → Anmeldung & Sicherheit → Zugriffsrichtlinie“ fest. Ein hier aktivierter Wert wurde dorthin als „alle“ übertragen und gelöscht."
       },
       timezone: {
         label: "Zeitzone",
-        help: "IANA-Zeitzone (z. B. UTC, Asia/Shanghai), gespeichert als oberster Standard für Geschäftseinheiten ohne eigene Zeitzone. Sie ändert derzeit keine Datumsberechnung: Formeln, Berichte und angezeigte Daten verwenden „Einstellungen → Lokalisierung → Standardzeitzone“."
+        help: "IANA-Zeitzone (z. B. UTC, Asia/Shanghai), gespeichert als oberster Standard für Geschäftseinheiten ohne eigene Zeitzone. Sie ändert derzeit keine Datumsberechnung: Formeln, Berichte und angezeigte Daten verwenden „Setup → Unternehmenseinstellungen → Sprache und Region → Standardzeitzone“."
       },
       parent_organization_id: {
         label: "Übergeordnete Organisation",
@@ -1184,7 +1188,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       timezone: {
         label: "Zeitzone",
-        help: "IANA-Zeitzone (z. B. Asia/Shanghai) für diese Einheit; leer lassen, um die der übergeordneten Einheit und danach die der Organisation zu übernehmen. Sie ändert derzeit keine Datumsberechnung: Formeln, Berichte und angezeigte Daten verwenden „Einstellungen → Lokalisierung → Standardzeitzone“."
+        help: "IANA-Zeitzone (z. B. Asia/Shanghai) für diese Einheit; leer lassen, um die der übergeordneten Einheit und danach die der Organisation zu übernehmen. Sie ändert derzeit keine Datumsberechnung: Formeln, Berichte und angezeigte Daten verwenden „Setup → Unternehmenseinstellungen → Sprache und Region → Standardzeitzone“."
       },
       organization_id: {
         label: "Organisation",
@@ -1375,10 +1379,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     _actions: {
       create_api_key: {
         label: "Schlüssel anlegen",
-        description: "Legen Sie einen Schlüssel für ein Skript oder eine Integration an. Der Schlüssel handelt als Sie, mit Ihrem Zugriff, in der Organisation, in der Sie gerade arbeiten.",
+        description: "Legen Sie einen Schlüssel für ein Skript oder eine Integration an. Der Schlüssel handelt als Sie, mit Ihrem Zugriff, in der Organisation, in der Sie gerade arbeiten. Für ein System, das auch ohne Sie weiterlaufen muss, legen Sie einen eigenen Benutzer an, der nur die nötigen Berechtigungssätze erhält, und erstellen den Schlüssel, während Sie als dieser Benutzer angemeldet sind.",
         params: {
           expires_at: {
-            helpText: "Leer lassen für die Standardlaufzeit unter „Setup → Authentifizierung → API-Schlüssel“ (Standardlaufzeit für Schlüssel, 90 Tage, sofern nicht geändert). Ein Datum nach der dort festgelegten maximalen Schlüssellaufzeit wird abgelehnt."
+            helpText: "Leer lassen für die Standardlaufzeit unter „Setup → Anmeldung & Sicherheit → Anmeldemethoden → API-Schlüssel“ (Standardlaufzeit für Schlüssel, 90 Tage, sofern nicht geändert). Ein Datum nach der dort festgelegten maximalen Schlüssellaufzeit wird abgelehnt."
           }
         },
         resultDialog: {
@@ -4589,7 +4593,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       timezone: {
         label: "Zeitzone",
-        help: "IANA-Zeitzone, in der die Arbeitszeiten gelten, z. B. Asia/Shanghai. Das Formular zum Anlegen öffnet sich mit der Zeitzone der Organisation (Einstellungen → Lokalisierung), und ein Anlegen ohne Angabe erhält dieselbe Zeitzone."
+        help: "IANA-Zeitzone, in der die Arbeitszeiten gelten, z. B. Asia/Shanghai. Das Formular zum Anlegen öffnet sich mit der Zeitzone der Organisation (Setup → Unternehmenseinstellungen → Sprache und Region), und ein Anlegen ohne Angabe erhält dieselbe Zeitzone."
       },
       is_default: {
         label: "Standard",

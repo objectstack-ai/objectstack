@@ -68,6 +68,9 @@ function lossyBus() {
     return { bus, state };
 }
 
+/** The writable package each replica installs and every save below names. */
+const TEST_PKG = 'test_pkg';
+
 const METADATA_OBJECTS = [SysMetadataObject, SysMetadataHistoryObject, SysMetadataAuditObject] as never[];
 
 /** One replica: a kernel with its own engine and protocol over `file`, a cluster on `bus`, and the real bridge. */
@@ -78,6 +81,8 @@ async function replica(file: string, nodeId: string, bus: IPubSub, driverName = 
     engine.registerDriver(driver as never, true);
     await engine.init();
     for (const o of METADATA_OBJECTS) engine.registry.registerObject(o, '@objectstack/platform-objects');
+    // [#38174] A new item is saved into an installed, writable package (ADR-0070 D1).
+    engine.registry.installPackage({ id: TEST_PKG, name: TEST_PKG, version: '1.0.0', type: 'app' } as never, 'authored');
     const protocol = new ObjectStackProtocolImplementation(engine as never, () => new Map(), 'env_prod');
 
     const liveness = new ClusterDriverLiveness({ driver: driverName, nodeId, logger: { warn() {}, info() {} } });
@@ -143,7 +148,7 @@ describe('[#31722] lane 2 on cluster.resync — two kernels, one database', () =
         const { a, b, outage } = await twoReplicas();
 
         outage.down = true;
-        const saved = await a.protocol.saveMetaItem({ type: 'object', name: 'gadget', item: gadget, mode: 'publish' });
+        const saved = await a.protocol.saveMetaItem({ type: 'object', name: 'gadget', item: gadget, mode: 'publish', packageId: TEST_PKG });
         expect(saved.success).toBe(true);
         await a.engine.insert('gadget', { title: 'first', organization_id: 'org_1' }, { context: { isSystem: true } } as never);
         outage.down = false;
@@ -160,14 +165,14 @@ describe('[#31722] lane 2 on cluster.resync — two kernels, one database', () =
 
     it('CONTROL — a delivered hint still converges B per item, with no resync', async () => {
         const { a, b } = await twoReplicas();
-        await a.protocol.saveMetaItem({ type: 'object', name: 'gadget', item: gadget, mode: 'publish' });
+        await a.protocol.saveMetaItem({ type: 'object', name: 'gadget', item: gadget, mode: 'publish', packageId: TEST_PKG });
         await vi.waitFor(() => expect(b.engine.registry.getObject('gadget')).toBeDefined());
     });
 
     it('CONTROL — on the in-process memory driver no lane attaches and no resync runs', async () => {
         const { a, b } = await twoReplicas('memory');
         const seam = vi.spyOn(b.protocol, 'resyncMetadataMutationPubSub');
-        await a.protocol.saveMetaItem({ type: 'object', name: 'gadget', item: gadget, mode: 'publish' });
+        await a.protocol.saveMetaItem({ type: 'object', name: 'gadget', item: gadget, mode: 'publish', packageId: TEST_PKG });
         b.outageEnds();
         await new Promise((r) => setTimeout(r, 20));
         expect(seam).not.toHaveBeenCalled();
@@ -203,7 +208,7 @@ const memberCtx = { context: { userId: 'usr_1', tenantId: 'org_1', roles: [], pe
 describe('[#32145] a delivered lane-2 hint prepares the object on the peer — two kernels, one database', () => {
     it('⭐ B numbers the autonumber of an object authored on A', async () => {
         const { a, b } = await twoReplicas();
-        const saved = await a.protocol.saveMetaItem({ type: 'object', name: 'ticket', item: ticket, mode: 'publish' });
+        const saved = await a.protocol.saveMetaItem({ type: 'object', name: 'ticket', item: ticket, mode: 'publish', packageId: TEST_PKG });
         expect(saved.success).toBe(true);
         await vi.waitFor(() => expect(b.engine.registry.getObject('ticket')).toBeDefined());
 
@@ -213,7 +218,7 @@ describe('[#32145] a delivered lane-2 hint prepares the object on the peer — t
 
     it('⭐ B stamps the organization of a member write to an object authored on A', async () => {
         const { a, b } = await twoReplicas();
-        await a.protocol.saveMetaItem({ type: 'object', name: 'ticket', item: ticket, mode: 'publish' });
+        await a.protocol.saveMetaItem({ type: 'object', name: 'ticket', item: ticket, mode: 'publish', packageId: TEST_PKG });
         await vi.waitFor(() => expect(b.engine.registry.getObject('ticket')).toBeDefined());
 
         const row = await b.engine.insert('ticket', { title: 'on b' }, memberCtx);
@@ -222,7 +227,7 @@ describe('[#32145] a delivered lane-2 hint prepares the object on the peer — t
 
     it('CONTROL — the authoring replica numbers and stamps the same writes', async () => {
         const { a } = await twoReplicas();
-        await a.protocol.saveMetaItem({ type: 'object', name: 'ticket', item: ticket, mode: 'publish' });
+        await a.protocol.saveMetaItem({ type: 'object', name: 'ticket', item: ticket, mode: 'publish', packageId: TEST_PKG });
 
         const row = await a.engine.insert('ticket', { title: 'on a' }, memberCtx);
         expect(row).toMatchObject({ ticket_number: 'TK-0001', organization_id: 'org_1' });

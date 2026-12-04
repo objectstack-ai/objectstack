@@ -201,14 +201,26 @@ describe('an import over a code-defined datasource is held to its package\'s nam
     // An object imported before the placement changed: package-less, under the
     // base-namespace name, bound to the same remote table. It is not moved or
     // renamed, and importing the table again makes the new object beside it.
-    const legacy = await call('PUT', `/meta/object/${LEGACY}`, {
+    // [#38174] No door creates a package-less object any more (ADR-0070 D1):
+    // the legacy row is seeded directly, then saved in place, which stays open.
+    const legacyBody = {
       name: LEGACY,
       label: 'Legacy Customers',
       datasource: DATASOURCE,
       external: { remoteName: 'customers' },
       fields: { name: { type: 'text', label: 'Name' } },
       sharingModel: 'public_read',
-    });
+    };
+    const ql = (await stack.kernel.getServiceAsync('objectql')) as unknown as {
+      insert(object: string, data: Record<string, unknown>, options?: unknown): Promise<unknown>;
+    };
+    const now = new Date().toISOString();
+    await ql.insert('sys_metadata', {
+      type: 'object', name: LEGACY, package_id: null, scope: 'platform',
+      state: 'active', version: 1, checksum: null, created_at: now, updated_at: now,
+      metadata: JSON.stringify(legacyBody),
+    }, { context: { isSystem: true, positions: [], permissions: [] } });
+    const legacy = await call('PUT', `/meta/object/${LEGACY}`, legacyBody);
     expect(legacy.status, JSON.stringify(legacy.json)).toBe(200);
 
     const imported = await call('POST', `${ext}/tables/customers/import`, {});

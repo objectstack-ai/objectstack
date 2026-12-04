@@ -19,6 +19,7 @@ import {
   saveDashboardInPlace,
   type DashboardSaveTargetDoors,
 } from './runtime-metadata-persistence';
+import { draftPublishDoor } from './__tests__/draftPublishDoor-37440';
 
 /**
  * ADR-0034 seam tests.
@@ -542,5 +543,60 @@ describe('dashboard in-page save (objectstack#36372)', () => {
     metadataClient.publish.mockRejectedValue(refused);
     await expect(saveDashboardInPlace('exec', {}, { kind: 'package', packageId: 'crm' }, { metadataClient })).rejects.toBe(refused);
     expect(metadataClient.reset).toHaveBeenCalledWith('dashboard', 'exec', { state: 'draft', packageId: 'crm' });
+  });
+});
+
+/**
+ * objectstack#39372 — the confirmed save pinned to the published row the body
+ * was composed over (`ctx.publishPin`): a publish somebody else landed since
+ * refuses it, nothing goes live, and the draft it wrote is taken back
+ * (`'published-moved'`); a draft another writer moved is still the draft
+ * pin's refusal (`'pending-draft'`), left pending; a pin that holds publishes.
+ */
+describe('saveAndPublishRuntimeMetadata with a published-row pin (objectstack#39372)', () => {
+  it('another publish since the pin was read: published-moved, theirs kept, our draft taken back', async () => {
+    const door = draftPublishDoor();
+    const read = door.seedLive('dashboard', 'ops', null, { label: 'Read' });
+    door.seedLive('dashboard', 'ops', null, { label: 'Theirs' });
+    const outcome = await saveAndPublishRuntimeMetadata('dashboard', 'ops', { label: 'Mine' }, {
+      metadataClient: door.metadataClient,
+      publishPin: { ifMatch: read },
+    });
+    expect(outcome).toBe('published-moved');
+    expect(door.liveOf('dashboard', 'ops')).toEqual({ label: 'Theirs' });
+    expect(door.draftOf('dashboard', 'ops')).toBeUndefined();
+    const reset = door.calls.find(([c]) => c === 'reset');
+    expect(reset?.[3]).toEqual({ state: 'draft', ifMatch: expect.stringMatching(/^draft-/) });
+  });
+
+  it('another writer moved the draft before the publish: pending-draft, their draft left pending', async () => {
+    const door = draftPublishDoor();
+    const read = door.seedLive('dashboard', 'ops', null, { label: 'Read' });
+    door.interleave('dashboard', 'ops', null, { label: 'Their draft' });
+    const outcome = await saveAndPublishRuntimeMetadata('dashboard', 'ops', { label: 'Mine' }, {
+      metadataClient: door.metadataClient,
+      publishPin: { ifMatch: read },
+    });
+    expect(outcome).toBe('pending-draft');
+    expect(door.liveOf('dashboard', 'ops')).toEqual({ label: 'Read' });
+    expect(door.draftOf('dashboard', 'ops')).toEqual({ label: 'Their draft' });
+  });
+
+  it('CONTROL: the pin holds, the body goes live; with no row read, If-None-Match: * holds where none is', async () => {
+    const door = draftPublishDoor();
+    const read = door.seedLive('dashboard', 'ops', null, { label: 'Read' });
+    await expect(
+      saveAndPublishRuntimeMetadata('dashboard', 'ops', { label: 'Mine' }, { metadataClient: door.metadataClient, publishPin: { ifMatch: read } }),
+    ).resolves.toBe('published');
+    expect(door.liveOf('dashboard', 'ops')).toEqual({ label: 'Mine' });
+    await expect(
+      saveAndPublishRuntimeMetadata('dashboard', 'fresh', { label: 'New' }, { metadataClient: door.metadataClient, publishPin: { ifNoneMatch: '*' } }),
+    ).resolves.toBe('published');
+    // …and refuses once somebody published one there meanwhile.
+    door.seedLive('dashboard', 'other', null, { label: 'Theirs' });
+    await expect(
+      saveAndPublishRuntimeMetadata('dashboard', 'other', { label: 'Mine' }, { metadataClient: door.metadataClient, publishPin: { ifNoneMatch: '*' } }),
+    ).resolves.toBe('published-moved');
+    expect(door.liveOf('dashboard', 'other')).toEqual({ label: 'Theirs' });
   });
 });

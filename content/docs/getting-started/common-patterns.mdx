@@ -404,7 +404,7 @@ export const supportAgent = defineAgent({
     You can search for customer records, look up order status, 
     and create support tickets. Always be polite and professional.`,
   // Capability lives in skills, never inline on the agent (ADR-0064): a
-  // skill names the platform data tools plus the `action_<name>` tools
+  // skill names the platform data tools plus the `action_<object>__<action>` tools
   // materialised from your own AI-exposed Actions.
   skills: ['customer_lookup', 'order_status', 'ticket_intake']
 });

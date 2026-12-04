@@ -375,7 +375,14 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "Status",
-        help: "pending | in_flight | success | failed | dead"
+        help: "Wo diese Zustellung steht. Wartet auf Versand umfasst auch eine Wiederholung nach einem fehlgeschlagenen Versuch; Aufgegeben bedeutet, dass keine weiteren Versuche folgen, und der Fehler nennt den Grund.",
+        options: {
+          pending: "Wartet auf Versand",
+          in_flight: "Wird gesendet",
+          success: "Zugestellt",
+          failed: "Fehlgeschlagen",
+          dead: "Aufgegeben"
+        }
       },
       attempts: {
         label: "Versuche",

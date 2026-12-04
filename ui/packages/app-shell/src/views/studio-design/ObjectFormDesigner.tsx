@@ -47,6 +47,7 @@ import { cn } from '@object-ui/components';
 import { inferColumns, containerGridColsFor, resolveColSpan } from '@object-ui/plugin-form/core';
 import { toFormFieldType } from './formFieldType.js';
 import { resolveBooleanControl } from '@object-ui/fields';
+import { optionDisplayLabel, type OptionLike } from '@object-ui/core';
 import {
   readFields,
   writeFields,
@@ -428,15 +429,35 @@ export function FormToolbar({
 
 /**
  * A skeleton of a field's control (by type): a 32 px box, 56 px for the
- * multi-line widgets, and a select box with a chevron for the pickers
- * (objectui#12451).
+ * multi-line widgets, a select box with a chevron for the pickers
+ * (objectui#12451), and a list of the field's choices for the two types the
+ * runtime form draws as one (`radio`, `checkboxes`).
  */
-function FieldControlPreview({ type }: { type: string }): React.ReactElement {
+function FieldControlPreview({ type, options = [] }: { type: string; options?: readonly string[] }): React.ReactElement {
   const locale = useMetadataLocale();
   const box = 'flex items-center rounded-md border bg-sidebar px-2.5 text-xs text-muted-foreground';
   switch (type) {
-    case 'select':
+    // The record form draws these as a vertical list with every choice
+    // visible (`RadioField`, `CheckboxesField`), never as a dropdown, so the
+    // canvas draws that list too: a round mark per choice for `radio`, a square
+    // one for `checkboxes`. With no choices declared there is nothing to list.
     case 'radio':
+    case 'checkboxes':
+      if (options.length === 0) return <div className={`${box} h-8`} />;
+      return (
+        <div className="grid gap-2 py-1" data-choice-control={type === 'radio' ? 'radio' : 'checkbox'}>
+          {options.map((label, i) => (
+            <div key={i} className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+              <span
+                aria-hidden="true"
+                className={cn('h-4 w-4 shrink-0 border border-muted-foreground/40', type === 'radio' ? 'rounded-full' : 'rounded-sm')}
+              />
+              <span className="truncate">{label}</span>
+            </div>
+          ))}
+        </div>
+      );
+    case 'select':
     case 'lookup':
     case 'reference':
     case 'user':
@@ -487,6 +508,7 @@ function FieldControlPreview({ type }: { type: string }): React.ReactElement {
 function SortableField({
   entry,
   label,
+  optionLabels,
   columns,
   selected,
   onSelect,
@@ -495,6 +517,8 @@ function SortableField({
   entry: FieldEntry;
   /** Already resolved through the project's field translations. */
   label: string;
+  /** The field's choice labels, resolved the same way (`radio` / `checkboxes` list them). */
+  optionLabels: readonly string[];
   columns: number;
   selected: boolean;
   onSelect: () => void;
@@ -603,7 +627,7 @@ function SortableField({
           {typeName}
         </span>
       </div>
-      <FieldControlPreview type={type} />
+      <FieldControlPreview type={type} options={optionLabels} />
     </div>
   );
 }
@@ -619,6 +643,7 @@ function Section({
   canMoveDown,
   entryByName,
   fieldLabelOf,
+  optionLabelsOf,
   selectedField,
   onSelectField,
   selected = false,
@@ -639,6 +664,8 @@ function Section({
   entryByName: Map<string, FieldEntry>;
   /** Resolves a field entry to its translated display label. */
   fieldLabelOf: (entry: FieldEntry) => string;
+  /** Resolves a field entry's choices to their translated labels. */
+  optionLabelsOf: (entry: FieldEntry) => string[];
   selectedField?: string | null;
   onSelectField: (name: string) => void;
   selected?: boolean;
@@ -656,6 +683,8 @@ function Section({
 }): React.ReactElement {
   const locale = useMetadataLocale();
   const { setNodeRef, isOver } = useDroppable({ id: containerId, disabled: !!relatedTable });
+  // Set by a mousedown that focuses the title input, until that click's mouseup.
+  const titleFocusClick = React.useRef(false);
   // `@container` scopes the field grid's container queries to THIS section's
   // width, so a wide screen spreads fields to the same column count the real
   // form uses — while a narrow panel collapses to one column.
@@ -677,7 +706,24 @@ function Section({
             // itself with the group inspector's own name-field label.
             aria-label={t('engine.studio.designer.group.nameLabel', locale)}
             defaultValue={title}
-            onBlur={(e) => e.target.value.trim() && e.target.value !== title && onRename(e.target.value)}
+            // Entering the title selects the whole name, so typing replaces it
+            // rather than inserting at the click point. The mouseup of the
+            // click that focused the input would collapse that selection back
+            // to a caret, so that one mouseup is swallowed; a click on an
+            // input already being edited places the caret as usual.
+            onMouseDown={(e) => {
+              titleFocusClick.current = e.currentTarget.ownerDocument.activeElement !== e.currentTarget;
+            }}
+            onFocus={(e) => e.currentTarget.select()}
+            onMouseUp={(e) => {
+              if (!titleFocusClick.current) return;
+              titleFocusClick.current = false;
+              e.preventDefault();
+            }}
+            onBlur={(e) => {
+              titleFocusClick.current = false;
+              if (e.target.value.trim() && e.target.value !== title) onRename(e.target.value);
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
             }}
@@ -787,6 +833,7 @@ function Section({
                 key={id}
                 entry={entry}
                 label={fieldLabelOf(entry)}
+                optionLabels={optionLabelsOf(entry)}
                 columns={columns}
                 selected={selectedField === name}
                 onSelect={() => onSelectField(name)}
@@ -853,7 +900,7 @@ export function ObjectFormDesigner({
   // `useSafeFieldLabel` is the provider-safe wrapper — the designer is also
   // mounted in tests/previews with no I18nProvider, where it degrades to the
   // identity fallback.
-  const { fieldLabel, sectionLabel } = useSafeFieldLabel();
+  const { fieldLabel, fieldOptionLabel, sectionLabel } = useSafeFieldLabel();
   const objectName = objectNameProp || (typeof draft.name === 'string' ? draft.name : '');
   const fieldLabelOf = React.useCallback(
     (entry: FieldEntry) => {
@@ -861,6 +908,21 @@ export function ObjectFormDesigner({
       return objectName ? fieldLabel(objectName, entry.name, fallback) : fallback;
     },
     [objectName, fieldLabel],
+  );
+  // A choice reads as the record form shows it: its translated label, else its
+  // own label, else its value (`optionDisplayLabel`).
+  const optionLabelsOf = React.useCallback(
+    (entry: FieldEntry): string[] => {
+      const raw = entry.def.options;
+      if (!Array.isArray(raw)) return [];
+      return raw
+        .filter((o): o is OptionLike => !!o && typeof o === 'object' && 'value' in o)
+        .map((o) => {
+          const fallback = optionDisplayLabel(o);
+          return objectName ? fieldOptionLabel(objectName, entry.name, String(o.value), fallback) : fallback;
+        });
+    },
+    [objectName, fieldOptionLabel],
   );
 
   // Column count mirrors the real form (objectui#2578): derived ONCE from the
@@ -1170,6 +1232,7 @@ export function ObjectFormDesigner({
                   canMoveDown={declaredIdx >= 0 && declaredIdx < groups.length - 1}
                   entryByName={entryByName}
                   fieldLabelOf={fieldLabelOf}
+                  optionLabelsOf={optionLabelsOf}
                   selectedField={selectedField}
                   onSelectField={onSelectField}
                   selected={!isUngrouped && selectedGroup === unCid(c)}

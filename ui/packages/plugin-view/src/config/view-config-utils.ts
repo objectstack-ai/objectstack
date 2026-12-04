@@ -129,7 +129,11 @@ export function normalizeFieldType(rawType?: string): 'text' | 'number' | 'boole
     if (['integer', 'int', 'float', 'double', 'number', 'currency', 'money', 'percent', 'rating'].includes(t)) return 'number';
     if (['date', 'datetime', 'datetime_tz', 'timestamp', 'time'].includes(t)) return 'date';
     if (['boolean', 'bool', 'checkbox', 'switch'].includes(t)) return 'boolean';
-    if (['select', 'picklist', 'single_select', 'multi_select', 'enum', 'status', 'lookup', 'master_detail', 'user'].includes(t)) return 'select';
+    // `radio`, `multiselect` and `checkboxes` are the spec's own choice types
+    // (`packages/spec/src/data/field.zod.ts`): option-bearing like `select`.
+    // Whether a choice field may be a kanban lane is a separate verdict (the
+    // kanban pick in the create-view dialog), because a multi-valued one may not.
+    if (['select', 'radio', 'multiselect', 'checkboxes', 'picklist', 'single_select', 'multi_select', 'enum', 'status', 'lookup', 'master_detail', 'user'].includes(t)) return 'select';
     return 'text';
 }
 
@@ -275,6 +279,8 @@ export interface FieldOption {
      *  so future callers can carry through display-name heuristics without
      *  affecting persistence keys). */
     rawName?: string;
+    /** The field's declared `multiple` flag (a multi-valued select or reference). */
+    multiple?: boolean;
 }
 
 /** Derive field options from an objectDef for FilterBuilder/SortBuilder/Selects */
@@ -293,6 +299,7 @@ export function deriveFieldOptions(objectDef: { fields?: Record<string, any> }):
             options: field.options,
             rawType: field.type,
             rawName: key,
+            ...(field.multiple === true ? { multiple: true } : {}),
         }));
 }
 

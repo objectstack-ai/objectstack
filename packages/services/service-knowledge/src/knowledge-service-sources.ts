@@ -79,6 +79,7 @@ export interface KnowledgeSourcesHost {
   readonly cancelPendingReconcile: KnowledgeService['cancelPendingReconcile'];
   readonly describeSources: KnowledgeService['describeSources'];
   enablementPending: KnowledgeService['enablementPending'];
+  readonly enablementWaiters: KnowledgeService['enablementWaiters'];
   readonly forget: KnowledgeService['forget'];
   held: KnowledgeService['held'];
   readonly label: KnowledgeService['label'];
@@ -97,11 +98,17 @@ export interface KnowledgeSourcesHost {
 
 /** The body of {@link KnowledgeService.settleEnablement}; the member's docblock there is its contract. */
 export function settleEnablement(
-  this: Pick<KnowledgeSourcesHost, 'cancelPendingReconcile' | 'enablementPending' | 'held' | 'pendingReconciles'>,
+  this: Pick<
+    KnowledgeSourcesHost,
+    'cancelPendingReconcile' | 'enablementPending' | 'enablementWaiters' | 'held' | 'pendingReconciles'
+  >,
   held: KnowledgeHeldReading | undefined,
 ): void {
   this.enablementPending = false;
   this.held = held;
+  // [#38479] The record syncs that waited for this reading go on now: held,
+  // each completes without a sync; enabled, each runs.
+  for (const wake of this.enablementWaiters.splice(0)) wake(true);
   if (!held) return;
   for (const key of [...this.pendingReconciles.keys()]) this.cancelPendingReconcile(key);
 }

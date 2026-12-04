@@ -16,8 +16,9 @@
  * | `record-page-header-title-differs` | `page`, `object`, `field` |
  * | `record-page-header-actions-differ` | `page`, `object` |
  *
- * Names are the API names the rule saw, not labels, for the reason
- * `validate-security-posture.user-text.ts` gives.
+ * The page, the object and the field are named by their stored labels,
+ * falling back to the API name, as `validate-security-posture.user-text.ts`
+ * states for every catalogue.
  *
  * `validate-record-page-header.test.ts` renders every entry from the rule's
  * real findings in every platform locale.

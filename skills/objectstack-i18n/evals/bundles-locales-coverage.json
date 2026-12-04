@@ -185,6 +185,19 @@
         "must_contain_any": [["title:", "\"title\":", ".title"], ["body:", "\"body\":", ".body"]],
         "must_not_contain": ["notices.0", "notices[0]"]
       }
+    },
+    {
+      "id": 19,
+      "prompt": "Our `crm` app has a navigation entry whose `id` is `nav_accounts`. Its zh-CN label is not decided yet, so this change must not write one, but zh-CN users should already find the entry in search by typing 客户 or 公司. What goes in the zh-CN translation bundle, and does `os validate` accept a navigation node that has no `label`?",
+      "expected_output": "In the zh-CN `TranslationData`: `apps: { crm: { navigation: { nav_accounts: { keywords: ['客户', '公司'] } } } }`, that is `apps.crm.navigation.nav_accounts.keywords`. A navigation node carries `label`, `keywords`, or both, at least one of the two, so a node with `keywords` alone is accepted and no placeholder `label` is written. `keywords` is a list of strings, one per word a person types, not one string. A node with neither key is refused.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["apps", "crm", "navigation", "nav_accounts", "keywords", "客户", "公司"],
+        "must_contain_any": [
+          ["keywords: [", "\"keywords\": [", "keywords`: ["]
+        ],
+        "must_not_contain": ["searchKeywords", "synonyms: ["]
+      }
     }
   ]
 }

@@ -1653,7 +1653,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       showRecordCount: {
         label: "Show Record Count",
-        helpText: "Show record count at the bottom of the list"
+        helpText: "Show the record count (default true). `false` hides it. On an ungrouped grid view that declares no `pagination` (it loads as it scrolls), `false` also stops the list asking for the total: no count query runs, so a large table opens at the speed of one window of rows. Everywhere else the list still asks for the total: a view that keeps a numbered pager (the pager needs it), a grouped grid, and a list shown in a page region's compact or capped form."
       },
       navigation: {
         label: "Navigation",
@@ -2127,17 +2127,20 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case, unique"
       },
       label: {
-        label: "Label"
+        label: "Label",
+        helpText: "The name people see for this app in the App Switcher and the sidebar"
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "One sentence on what this app is for"
       },
       icon: {
         label: "Icon",
         helpText: "Lucide icon name (e.g. \"users\", \"briefcase\")"
       },
       active: {
-        label: "Active"
+        label: "Active",
+        helpText: "Turn off to take this app out of the App Switcher, the sidebar and the launcher. Navigation only: an inactive app still opens from a direct URL, and it is kept, not deleted."
       },
       isDefault: {
         label: "Is Default",
@@ -3140,7 +3143,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       name: {
         label: "Name",
-        helpText: "Filled in from the label's Latin letters and digits when you create the set; if the label has none, type it yourself. snake_case"
+        helpText: "Filled in from the label when you create the set: Latin letters and digits are kept and Chinese is spelled in pinyin. If nothing can be filled in, for example from a label that contains Japanese kana, type it yourself. snake_case"
       },
       description: {
         label: "Description",

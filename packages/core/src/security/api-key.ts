@@ -303,7 +303,8 @@ export function signApiKeyExpiry(
       latest,
       message:
         `expires_at ${new Date(requestedMs).toISOString()} is further away than this deployment allows: the `
-        + `Authentication API key policy's Maximum key lifetime is ${policy.maxExpiryDays} days, so the `
+        + `Maximum key lifetime is ${policy.maxExpiryDays} days `
+        + '(Setup → Login & Security → Sign-in Methods → API keys), so the '
         + `latest expiry a key signed now may have is ${latest}. Ask for that date or an earlier one, and `
         + 'rotate the key before it expires.',
     };

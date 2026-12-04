@@ -13,8 +13,14 @@ import {
   menuOpensItem,
   studioAppCreateSegment,
   studioAppEditSegment,
+  studioItemOpensInDesignMode,
   type StudioAppTarget,
 } from './studioAppEdit.js';
+import {
+  designModeSelectArrival,
+  readDesignModeSelectArrival,
+  withoutDesignModeSelectArrival,
+} from '../../layout/designModeSelectArrival.js';
 import { studioBackTarget } from './StudioBackToApp.js';
 
 const one: StudioAppTarget[] = [{ name: 'crm_app', label: 'CRM' }];
@@ -93,5 +99,28 @@ describe('the app addresses', () => {
     expect(appItemPath('crm', 'dashboard', 'ops_board')).toBe('/apps/crm/dashboard/ops_board');
     expect(appItemPath('com.acme.crm', 'report', 'a b')).toBe('/apps/com.acme.crm/report/a%20b');
     expect(appNewReportPath('crm')).toBe('/apps/crm/reports/new');
+  });
+});
+
+/**
+ * objectstack#39375 — which kinds a Studio list click opens in the app's
+ * design mode, selected, and the arrival that carries the selection: an item
+ * named by its type and name alone, so a kind joins by being listed once its
+ * page takes the selection.
+ */
+describe('the design mode select arrival (objectstack#39375)', () => {
+  it('a dashboard and a report open in the design mode, selected (objectstack#39573)', () => {
+    expect(studioItemOpensInDesignMode('dashboard')).toBe(true);
+    expect(studioItemOpensInDesignMode('report')).toBe(true);
+  });
+
+  it('carries the item by type and name, reads back only a well-formed one, and clears itself alone', () => {
+    const state = designModeSelectArrival({ type: 'report', name: 'pipeline' });
+    expect(readDesignModeSelectArrival(state)).toEqual({ type: 'report', name: 'pipeline' });
+    for (const malformed of [null, 'designModeSelect', {}, { designModeSelect: 'ops' }, { designModeSelect: { type: 'dashboard', name: '' } }, { designModeSelect: { type: '', name: 'ops' } }]) {
+      expect(readDesignModeSelectArrival(malformed)).toBeNull();
+    }
+    expect(withoutDesignModeSelectArrival({ ...state, usr: 1 })).toEqual({ usr: 1 });
+    expect(withoutDesignModeSelectArrival(state)).toBeNull();
   });
 });

@@ -25,6 +25,10 @@ import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
+import { ensurePair } from './customization-pair.js';
+
+/** [#38174] The writable package this file's new items are created in. */
+const PAIR_PKG = 'com.example.showcase.custom';
 
 const SYSTEM = { isSystem: true, positions: [], permissions: [] };
 
@@ -131,6 +135,8 @@ describe('connector metadata doors: inline credentials are refused on write and 
     protocol = await stack.kernel.getServiceAsync<any>('protocol');
     automation = await stack.kernel.getServiceAsync<any>('automation');
     admin = await stack.signIn();
+    // [#38174] New items are created into a writable package (ADR-0070 D1): the showcase's `.custom` pair.
+    await ensurePair(stack, admin, 'com.example.showcase');
     member = await stack.signUp('cch-member@connector-credentials.test');
   }, 180_000);
 
@@ -149,7 +155,7 @@ describe('connector metadata doors: inline credentials are refused on write and 
       ['none', { type: 'none', token: PLACEHOLDERS.inlineToken }, 'token'],
     ] as const)('%s: 422 INVALID_METADATA located at `auth`, naming the key, and nothing is stored', async (kind, auth, key) => {
       const name = refusedName(kind);
-      const res = await stack.apiAs(admin, 'PUT', `/meta/connector/${name}`, instance(name, { auth }));
+      const res = await stack.apiAs(admin, 'PUT', `/meta/connector/${name}?package=${PAIR_PKG}`, instance(name, { auth }));
       const json = (await res.json()) as any;
       expect(res.status, JSON.stringify(json).slice(0, 400)).toBe(422);
       expect(json.code, JSON.stringify(json).slice(0, 400)).toBe('INVALID_METADATA');
@@ -164,7 +170,7 @@ describe('connector metadata doors: inline credentials are refused on write and 
 
   describe('CONTROL: a credentialRef-only instance saves and works', () => {
     it('saves, materializes ready, and dispatches with the reference resolved and its default headers sent', async () => {
-      const put = await stack.apiAs(admin, 'PUT', `/meta/connector/${CONTROL}`, instance(CONTROL, {
+      const put = await stack.apiAs(admin, 'PUT', `/meta/connector/${CONTROL}?package=${PAIR_PKG}`, instance(CONTROL, {
         providerConfig: { baseUrl: upstreamUrl, defaultHeaders: { 'X-Placeholder-Header': PLACEHOLDERS.defaultHeaderValue } },
       }));
       expect(put.status, await put.clone().text()).toBe(200);
@@ -183,7 +189,7 @@ describe('connector metadata doors: inline credentials are refused on write and 
       expect(served.auth).toEqual({ type: 'bearer', credentialRef: CONTROL_REF });
 
       const body = Object.fromEntries(Object.entries(served).filter(([k]) => !k.startsWith('_')));
-      const put = await stack.apiAs(admin, 'PUT', `/meta/connector/${CONTROL}`, { ...body, label: 'CCH control (edited)' });
+      const put = await stack.apiAs(admin, 'PUT', `/meta/connector/${CONTROL}?package=${PAIR_PKG}`, { ...body, label: 'CCH control (edited)' });
       expect(put.status, await put.clone().text()).toBe(200);
       const [row] = await stored(CONTROL);
       expect(bodyOf(row).label).toBe('CCH control (edited)');
@@ -209,7 +215,7 @@ describe('connector metadata doors: inline credentials are refused on write and 
     beforeAll(async () => {
       // A clean save makes the row; the system context then writes the body a
       // row stored before the write refusal can hold.
-      const put = await stack.apiAs(admin, 'PUT', `/meta/connector/${STORED}`, instance(STORED, {
+      const put = await stack.apiAs(admin, 'PUT', `/meta/connector/${STORED}?package=${PAIR_PKG}`, instance(STORED, {
         auth: { type: 'bearer', credentialRef: 'CCH_STORED_REF' },
       }));
       expect(put.status, await put.clone().text()).toBe(200);

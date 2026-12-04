@@ -195,8 +195,18 @@ describe('dogfood: a bare-list container on another package\'s object leaves its
   });
 
   it('step 8: the same with no package — a package-less container leaves the packaged default alone', async () => {
+    // [#38174] A package-less CREATE is refused (ADR-0070 D1), so the loose
+    // container is seeded as the store writes it, and the door's save runs in place.
+    const ql = (await stack.kernel.getServiceAsync('objectql')) as unknown as {
+      insert(object: string, data: Record<string, unknown>, options?: unknown): Promise<unknown>;
+    };
+    const now = new Date().toISOString();
+    await ql.insert('sys_metadata', {
+      type: 'view', name: 'os_qa_shadow_probe2', package_id: null, scope: 'platform', state: 'active',
+      version: 1, checksum: null, created_at: now, updated_at: now, metadata: JSON.stringify(probe('os_qa_shadow_probe2')),
+    }, { context: { isSystem: true, positions: [], permissions: [] } });
     const saved = await stack.apiAs(token, 'PUT', '/meta/view/os_qa_shadow_probe2', probe('os_qa_shadow_probe2'));
-    expect(saved.status).toBe(200);
+    expect(saved.status, await saved.clone().text()).toBe(200);
 
     await expectDefaultUnchangedOnBothDoors();
     const own = named(await objectDoor(), `${OBJECT}.os_qa_shadow_probe2`);

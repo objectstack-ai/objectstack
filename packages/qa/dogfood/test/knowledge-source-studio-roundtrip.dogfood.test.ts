@@ -35,8 +35,18 @@ import { type VerifyStack } from '@objectstack/verify';
 import { KnowledgeSourceSchema } from '@objectstack/spec/ai';
 import { stripReadDecorations } from '@objectstack/spec/kernel';
 import { bootShowcase } from './showcase-boot.js';
+import { ensurePair } from './customization-pair.js';
+
+/** [#38174] The writable package this file's new items are created in. */
+const PAIR_PKG = 'com.example.showcase.custom';
 
 const SOURCE = 'ks_studio_open_tasks';
+/**
+ * [#38174] The id the knowledge service serves the source under: a packaged
+ * source is named `NS-NAME` (ADR-0150 addendum, `knowledge_source`), and the
+ * source is created in {@link PAIR_PKG}, whose namespace is `showcase_custom`.
+ */
+const SOURCE_ID = `showcase_custom-${SOURCE}`;
 /** A word no seeded task carries, so a hit on it is the record this file wrote. */
 const MARKER = 'zephyrquartz';
 
@@ -85,6 +95,8 @@ describe('[ADR-0161 K4] a knowledge source authored through Studio\'s wire is se
   beforeAll(async () => {
     stack = await bootShowcase({ extraPlugins: [new MCPServerPlugin()] });
     admin = await stack.signIn();
+    // [#38174] New items are created into a writable package (ADR-0070 D1): the showcase's `.custom` pair.
+    await ensurePair(stack, admin, 'com.example.showcase');
     const projects = await stack.apiAs(admin, 'GET', '/data/showcase_project?limit=1');
     expect(projects.status, await projects.clone().text()).toBe(200);
     const project = rowsOf(await projects.json())[0];
@@ -108,13 +120,15 @@ describe('[ADR-0161 K4] a knowledge source authored through Studio\'s wire is se
   it('CONTROL: before the publish, search_knowledge lists no such source', async () => {
     const answer = await tool('search_knowledge', { query: MARKER });
     expect(answer.isError, answer.text).toBe(false);
-    expect((answer.payload.sources as Array<{ id: string }>).map((s) => s.id)).not.toContain(SOURCE);
+    const ids = (answer.payload.sources as Array<{ id: string }>).map((s) => s.id);
+    expect(ids).not.toContain(SOURCE);
+    expect(ids).not.toContain(SOURCE_ID);
   });
 
   it('Studio\'s Save — the draft PUT, then the item\'s publish — saves the source', async () => {
-    const draft = await stack.apiAs(admin, 'PUT', `/meta/knowledge_source/${SOURCE}?mode=draft`, FORM_BODY);
+    const draft = await stack.apiAs(admin, 'PUT', `/meta/knowledge_source/${SOURCE}?mode=draft&package=${PAIR_PKG}`, FORM_BODY);
     expect(draft.status, await draft.clone().text()).toBe(200);
-    const published = await stack.apiAs(admin, 'POST', `/meta/knowledge_source/${SOURCE}/publish`, {});
+    const published = await stack.apiAs(admin, 'POST', `/meta/knowledge_source/${SOURCE}/publish?package=${PAIR_PKG}`, {});
     expect(published.status, await published.clone().text()).toBe(200);
   });
 
@@ -131,10 +145,10 @@ describe('[ADR-0161 K4] a knowledge source authored through Studio\'s wire is se
       await new Promise((r) => setTimeout(r, 250));
     }
     expect(hit, last?.text).toBeDefined();
-    expect(hit).toMatchObject({ sourceId: SOURCE, record: { object: 'showcase_task', id: taskId } });
+    expect(hit).toMatchObject({ sourceId: SOURCE_ID, record: { object: 'showcase_task', id: taskId } });
     expect(String(hit.snippet)).toContain(MARKER);
     expect((last!.payload.sources as Array<{ id: string; label: string }>)).toContainEqual(
-      expect.objectContaining({ id: SOURCE, label: FORM_BODY.label }),
+      expect.objectContaining({ id: SOURCE_ID, label: FORM_BODY.label }),
     );
   });
 
@@ -163,9 +177,9 @@ describe('[ADR-0161 K4] a knowledge source authored through Studio\'s wire is se
       label: 'Open tasks (edited in Studio)',
       source: { ...stored.source, content: ['notes', 'title'], split: { strategy: 'recursive', maxChars: 400, minChars: 100 } },
     };
-    const draft = await stack.apiAs(admin, 'PUT', `/meta/knowledge_source/${SOURCE}?mode=draft`, edited);
+    const draft = await stack.apiAs(admin, 'PUT', `/meta/knowledge_source/${SOURCE}?mode=draft&package=${PAIR_PKG}`, edited);
     expect(draft.status, await draft.clone().text()).toBe(200);
-    const published = await stack.apiAs(admin, 'POST', `/meta/knowledge_source/${SOURCE}/publish`, {});
+    const published = await stack.apiAs(admin, 'POST', `/meta/knowledge_source/${SOURCE}/publish?package=${PAIR_PKG}`, {});
     expect(published.status, await published.clone().text()).toBe(200);
 
     const after = await stack.apiAs(admin, 'GET', `/meta/knowledge_source/${SOURCE}`);
@@ -186,7 +200,7 @@ describe('[ADR-0161 K4] a knowledge source authored through Studio\'s wire is se
     let listed = false;
     while (Date.now() < deadline) {
       last = await tool('search_knowledge', { query: MARKER, sourceIds: [SOURCE] });
-      listed = !last.isError && (last.payload.sources as Array<{ id: string; label: string }>).some((s) => s.id === SOURCE && s.label === edited.label);
+      listed = !last.isError && (last.payload.sources as Array<{ id: string; label: string }>).some((s) => s.id === SOURCE_ID && s.label === edited.label);
       const hit = !last.isError && (last.payload.hits as any[]).some((h) => h.record?.id === taskId);
       if (listed && hit) break;
       await new Promise((r) => setTimeout(r, 250));

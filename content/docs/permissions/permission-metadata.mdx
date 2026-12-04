@@ -49,7 +49,7 @@ const salesUserPermission = {
   tabPermissions: {
     crm: 'visible',
     admin: 'hidden',
-    reports: 'default_on',
+    reports: 'default_on', // holders land here on their first sign-in
   },
 };
 ```
@@ -147,13 +147,13 @@ fields: {
 
 ## Tab Permissions
 
-Control which apps/tabs are visible to users:
+Control which apps/tabs are visible to users, and which app a holder lands in first:
 
 ```typescript
 tabPermissions: {
   crm: 'visible',           // Shown
   admin: 'hidden',          // Hidden — removed from nav
-  reports: 'default_on',    // Shown today (per-user toggle default not yet implemented)
+  reports: 'default_on',    // Shown, and the holder's first-landing app
   analytics: 'default_off', // Shown today (per-user toggle default not yet implemented)
 }
 ```
@@ -162,10 +162,14 @@ tabPermissions: {
 | :--- | :--- |
 | `visible` | Shown (also the effective behavior when a tab is left unset) |
 | `hidden` | Hidden — the app is removed from the user's navigation |
-| `default_on` | Shown today; reserved for a future per-user toggle default |
+| `default_on` | Shown, and opened when the holder signs in with no last-used app |
 | `default_off` | Shown today; reserved for a future per-user toggle default |
 
-**Note:** Only `hidden` currently affects runtime behavior — the app-visibility gate hides an app when its tab is set to `hidden` and treats every other value (including `default_off`) as visible. The per-user toggle / default-off semantics implied by `default_on`/`default_off` are not yet implemented.
+When a user holds several permission sets (through positions, direct grants and the baseline), their values for one app merge by rank, highest wins: `hidden` < `default_off` < `visible` < `default_on`. A set that marks an app `default_on` is therefore not overridden by a baseline set that only shows it. The merged map is served on `GET /api/v1/auth/me/permissions` as `tabPermissions`.
+
+**First-landing app.** On a desktop, the Console opens, in order: the app the user last had open; else the first app (in the order the user's app list serves them) whose merged value is `default_on`; else the app that declares `isDefault: true`; else the user's first product app. So to send every new holder of a position to its work app, set that app to `default_on` in a permission set the position distributes. The phone layout keeps its own order and does not read `default_on`.
+
+**Note:** `hidden` removes the app from the user's app list (`GET /api/v1/me/apps`); `default_on` picks the first-landing app as above. `default_off` behaves like `visible`: the per-user toggle default it implies is not implemented.
 
 ## System Permissions
 

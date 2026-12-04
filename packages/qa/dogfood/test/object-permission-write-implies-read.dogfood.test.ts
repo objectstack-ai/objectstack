@@ -25,6 +25,10 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
+import { ensurePair } from './customization-pair.js';
+
+/** [#38174] The writable package this file's new items are created in. */
+const PAIR_PKG = 'com.example.showcase.custom';
 
 const SYS = { isSystem: true } as const;
 const PASS = 'Write-Implies-Read-0001';
@@ -80,6 +84,8 @@ describe('an object permission that edits or deletes a record also reads it (sto
   beforeAll(async () => {
     stack = await bootShowcase();
     adminTok = await stack.signIn();
+    // [#38174] New items are created into a writable package (ADR-0070 D1): the showcase's `.custom` pair.
+    await ensurePair(stack, adminTok, 'com.example.showcase');
     ql = await stack.kernel.getServiceAsync('objectql');
     writerTok = await storedSetPrincipal('qa_wir_stored_writer', { allowEdit: true, allowDelete: true }, 'wir-writer@verify.test');
     readerWriterTok = await storedSetPrincipal(
@@ -100,7 +106,7 @@ describe('an object permission that edits or deletes a record also reads it (sto
   for (const bit of ['allowEdit', 'allowDelete'] as const) {
     it(`the save door refuses ${bit} without read, at the bit's path, and stores nothing`, async () => {
       const name = `qa_wir_${bit.toLowerCase()}_unread`;
-      const saved = await call(adminTok, 'PUT', `/meta/permission/${name}`, {
+      const saved = await call(adminTok, 'PUT', `/meta/permission/${name}?package=${PAIR_PKG}`, {
         name, label: name, objects: { [OBJECT]: { [bit]: true } },
       });
       expect(saved.status, JSON.stringify(saved.body)).toBe(422);
@@ -112,7 +118,7 @@ describe('an object permission that edits or deletes a record also reads it (sto
 
     it(`the save door accepts ${bit} beside allowRead: true`, async () => {
       const name = `qa_wir_${bit.toLowerCase()}_read`;
-      const saved = await call(adminTok, 'PUT', `/meta/permission/${name}`, {
+      const saved = await call(adminTok, 'PUT', `/meta/permission/${name}?package=${PAIR_PKG}`, {
         name, label: name, objects: { [OBJECT]: { allowRead: true, [bit]: true } },
       });
       expect(saved.status, JSON.stringify(saved.body)).toBe(200);

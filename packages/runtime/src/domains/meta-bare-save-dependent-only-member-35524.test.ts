@@ -263,8 +263,9 @@ describe('[#35524] the bare save at a member only the dependent holds writes the
             // the package-unbound draft; the dependent's fr-FR row is stored after it.
             const lay = async (name: string) => {
                 await layRow(b.engine, 'email_template', name, WA, template('en-US', 'base en'));
-                const drafted = await saveFr(b, name, 'unbound fr', { mode: 'draft' });
-                expect(drafted.ok, JSON.stringify(drafted)).toBe(true);
+                // [#38174] A package-less CREATE is refused (ADR-0070 D1): the
+                // package-unbound draft is laid straight into the store.
+                await layRow(b.engine, 'email_template', name, null, template('fr-FR', 'unbound fr'), 'draft');
                 await layRow(b.engine, 'email_template', name, WD, template('fr-FR', 'addon fr'));
                 expect(await rowsOf(b.engine, name)).toEqual([`active:${WD}:fr-FR:addon fr`, `active:${WA}:-:base en`, 'draft:null:fr-FR:unbound fr']);
             };

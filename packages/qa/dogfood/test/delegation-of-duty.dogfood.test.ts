@@ -20,6 +20,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
+import { ensurePair } from './customization-pair.js';
 import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
 import { PermissionSetSchema } from '@objectstack/spec/security';
 import { resolveAuthzContext } from '@objectstack/core';
@@ -66,6 +67,8 @@ describe('delegation of duty (ADR-0091 D3) — end to end', () => {
       }),
     });
     const adminToken = await stack.signIn();
+    // [#38174] A new item is created into a writable package (ADR-0070 D1): the showcase's `.custom` pair.
+    const pkg = await ensurePair(stack, adminToken, 'com.example.showcase');
     delegatorToken = await stack.signUp(DELEGATOR);
     await stack.signUp(DELEGATE);
     ql = await stack.kernel.getServiceAsync('objectql');
@@ -88,7 +91,7 @@ describe('delegation of duty (ADR-0091 D3) — end to end', () => {
       ['vacation_approver', 'Vacation Approver', true],
       ['locked_duty', 'Locked Duty', false],
     ] as const) {
-      const saved = await stack.apiAs(adminToken, 'PUT', `/meta/position/${name}`, { name, label, delegatable });
+      const saved = await stack.apiAs(adminToken, 'PUT', `/meta/position/${name}?package=${pkg}`, { name, label, delegatable });
       expect(saved.status, await saved.clone().text().catch(() => '')).toBe(200);
     }
     await ql.insert('sys_user_position', { id: 'hold_boss', user_id: delegatorId, position: 'vacation_approver', organization_id: orgId }, SYS);

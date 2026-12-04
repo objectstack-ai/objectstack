@@ -169,7 +169,7 @@ describe('[ADR-0015 D7] the plugin lends a declared instance\'s credential', () 
         const missing = await handle.get().catch((e: Error) => e);
         expect(missing).toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
         expect((missing as Error).message).toContain(`credential '${REF}' is not set`);
-        expect((missing as Error).message).toContain('Setup → Connector credentials');
+        expect((missing as Error).message).toContain('Setup → Integrations & Developer → Connector Credentials');
 
         await engine.setConnectorCredential({ ref: REF, value: DUMMY_VALUE, context: { userId: 'usr_admin' } as never });
         await expect(handle.get()).resolves.toEqual({ auth: { type: 'bearer', token: DUMMY_VALUE } });

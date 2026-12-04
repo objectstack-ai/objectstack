@@ -44,6 +44,8 @@ describe('openDashboardForEdit', () => {
       target: { kind: 'package', packageId: 'crm' },
       doc: stored,
       shipped: { name: 'exec' },
+      // objectstack#39372: a read serving no `overlayVersion` pins nothing.
+      publishPin: null,
     });
     expect(client.getDraft).toHaveBeenCalledWith('dashboard', 'exec', { packageId: 'crm' });
   });
@@ -60,6 +62,8 @@ describe('openDashboardForEdit', () => {
       target: { kind: 'customization', base: 'crm', basedOn: '3.0.0', pair: null },
       doc: stored,
       shipped: stored,
+      // objectstack#39372: no pair holds it yet, so its publish pins no row there.
+      publishPin: { ifNoneMatch: '*' },
     });
     expect(client.getDraft).not.toHaveBeenCalled();
     expect(client.layered).toHaveBeenCalledTimes(1);

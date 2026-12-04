@@ -28,6 +28,12 @@ import { SysMetadataAuditObject, SysMetadataCommitObject, SysMetadataHistoryObje
 import { ObjectQL } from './engine.js';
 
 const PKG = 'com.acme.auth';
+/**
+ * [#38174] A package-less create is refused (ADR-0070 D1): a NEW page a control
+ * saves is authored into this writable, installed package; a page the
+ * environment "already stored" (no package) is laid in the store directly.
+ */
+const ENV_PKG = 'env_pkg';
 
 /** A record page; `object` and `isDefault` are what a case varies. */
 const recordPage = (name: string, object: string, isDefault = true, extra: Record<string, unknown> = {}) => ({
@@ -159,6 +165,7 @@ async function boot(topology: Topology) {
         engine.registry.registerObject(o as any, 'test-package');
     }
     engine.registerApp({ id: PKG, name: 'auth', pages: [recordPage('acme_org_detail', 'acme_org')] });
+    engine.registry.installPackage({ id: ENV_PKG, name: ENV_PKG, version: '1.0.0' } as any, 'authored');
     const protocol = new ObjectStackProtocolImplementation(
         engine,
         () => new Map(),
@@ -169,8 +176,8 @@ async function boot(topology: Topology) {
             .filter((r: any) => r.type === 'page')
             .map((r: any) => r.name)
             .sort();
-    const save = (name: string, item: Record<string, unknown>) =>
-        protocol.saveMetaItem({ type: 'page', name, item }).then(
+    const save = (name: string, item: Record<string, unknown>, packageId?: string) =>
+        protocol.saveMetaItem({ type: 'page', name, item, ...(packageId ? { packageId } : {}) }).then(
             (result: any) => ({ ok: true as const, result }),
             (error: any) => ({ ok: false as const, error }),
         );
@@ -208,8 +215,8 @@ describe.each(TOPOLOGIES)('%s kernel — a page saved as a second default record
     });
 
     it('is refused over a page the environment already stored, naming it', async () => {
-        const { save, storedPages } = await boot(topology);
-        expect((await save('env_task_a', recordPage('env_task_a', 'acme_task'))).ok).toBe(true);
+        const { save, storedPages, storeRow } = await boot(topology);
+        await storeRow('env_task_a', recordPage('env_task_a', 'acme_task'));
         const outcome = await save('env_task_b', recordPage('env_task_b', 'acme_task'));
         expectRefusal(outcome, 'env_task_b', 'acme_task', "page 'env_task_a', authored in this system");
         expect(String((outcome as { error?: any }).error?.message)).toContain(
@@ -220,13 +227,13 @@ describe.each(TOPOLOGIES)('%s kernel — a page saved as a second default record
     });
 
     it('a draft is judged again when it is published: another page took the default in between', async () => {
-        const { protocol, save } = await boot(topology);
+        const { protocol, storeRow } = await boot(topology);
         const draft = await protocol
-            .saveMetaItem({ type: 'page', name: 'env_task_a', item: recordPage('env_task_a', 'acme_task'), mode: 'draft' })
+            .saveMetaItem({ type: 'page', name: 'env_task_a', item: recordPage('env_task_a', 'acme_task'), mode: 'draft', packageId: ENV_PKG })
             .then(() => true, (e: any) => e);
         expect(draft, String(draft?.message)).toBe(true);
-        expect((await save('env_task_b', recordPage('env_task_b', 'acme_task'))).ok).toBe(true);
-        const published = await protocol.publishMetaItem({ type: 'page', name: 'env_task_a' }).then(
+        await storeRow('env_task_b', recordPage('env_task_b', 'acme_task'));
+        const published = await protocol.publishMetaItem({ type: 'page', name: 'env_task_a', packageId: ENV_PKG }).then(
             (result: any) => ({ ok: true as const, result }),
             (error: any) => ({ ok: false as const, error }),
         );
@@ -248,8 +255,8 @@ describe.each(TOPOLOGIES)('%s kernel — a page saved as a second default record
     // ── controls ─────────────────────────────────────────────────────────
 
     it('control: a save under the existing default\'s own name (an overlay by name) stays accepted', async () => {
-        const { save, storedPages } = await boot(topology);
-        expect((await save('env_task_a', recordPage('env_task_a', 'acme_task'))).ok).toBe(true);
+        const { save, storedPages, storeRow } = await boot(topology);
+        await storeRow('env_task_a', recordPage('env_task_a', 'acme_task'));
         const again = await save('env_task_a', recordPage('env_task_a', 'acme_task', true, { label: 'Renamed' }));
         expect(again.ok, String((again as any).error?.message)).toBe(true);
         expect(storedPages()).toEqual(['env_task_a']);
@@ -264,14 +271,14 @@ describe.each(TOPOLOGIES)('%s kernel — a page saved as a second default record
 
     it('control: a non-default record page for the object saves', async () => {
         const { save, storedPages } = await boot(topology);
-        const outcome = await save('env_org_detail', recordPage('env_org_detail', 'acme_org', false));
+        const outcome = await save('env_org_detail', recordPage('env_org_detail', 'acme_org', false), ENV_PKG);
         expect(outcome.ok, String((outcome as any).error?.message)).toBe(true);
         expect(storedPages()).toEqual(['env_org_detail']);
     });
 
     it('control: a default record page for another object saves', async () => {
         const { save } = await boot(topology);
-        const outcome = await save('env_env_detail', recordPage('env_env_detail', 'acme_env'));
+        const outcome = await save('env_env_detail', recordPage('env_env_detail', 'acme_env'), ENV_PKG);
         expect(outcome.ok, String((outcome as any).error?.message)).toBe(true);
     });
 
@@ -287,15 +294,15 @@ describe.each(TOPOLOGIES)('%s kernel — a page saved as a second default record
 
     it('control: the same home page without the flag saves', async () => {
         const { save } = await boot(topology);
-        const outcome = await save('env_home', { name: 'env_home', label: 'Home', type: 'home', regions: [] });
+        const outcome = await save('env_home', { name: 'env_home', label: 'Home', type: 'home', regions: [] }, ENV_PKG);
         expect(outcome.ok, String((outcome as any).error?.message)).toBe(true);
     });
 
     it('control: demote the stored default, then the new page may be the default', async () => {
-        const { save, storedPages } = await boot(topology);
-        expect((await save('env_task_a', recordPage('env_task_a', 'acme_task'))).ok).toBe(true);
+        const { save, storedPages, storeRow } = await boot(topology);
+        await storeRow('env_task_a', recordPage('env_task_a', 'acme_task'));
         expect((await save('env_task_a', recordPage('env_task_a', 'acme_task', false))).ok).toBe(true);
-        const promoted = await save('env_task_b', recordPage('env_task_b', 'acme_task'));
+        const promoted = await save('env_task_b', recordPage('env_task_b', 'acme_task'), ENV_PKG);
         expect(promoted.ok, String((promoted as any).error?.message)).toBe(true);
         expect(storedPages()).toEqual(['env_task_a', 'env_task_b']);
     });
@@ -381,8 +388,8 @@ describe.each(TOPOLOGIES)('%s kernel — a page saved as a second record page of
     });
 
     it('is refused over a page the environment already stored for that app, naming it', async () => {
-        const { save, storedPages } = await boot(topology);
-        expect((await save('env_member_a', scopedPage('env_member_a', 'acme_task', ['duly']))).ok).toBe(true);
+        const { save, storedPages, storeRow } = await boot(topology);
+        await storeRow('env_member_a', scopedPage('env_member_a', 'acme_task', ['duly']));
         const outcome = await save('env_member_b', scopedPage('env_member_b', 'acme_task', ['crm', 'duly']));
         expectAppRefusal(outcome, 'env_member_b', 'acme_task', 'duly', "page 'env_member_a', authored in this system");
         expect(storedPages()).toEqual(['env_member_a']);
@@ -391,20 +398,20 @@ describe.each(TOPOLOGIES)('%s kernel — a page saved as a second record page of
     it('control: the same page scoped to another app is accepted', async () => {
         const { engine, save, storedPages } = await boot(topology);
         engine.registerApp({ id: DULY, name: 'duly', pages: [scopedPage('duly_member', 'sys_user', ['duly'])] });
-        const outcome = await save('env_member', scopedPage('env_member', 'sys_user', ['crm']));
+        const outcome = await save('env_member', scopedPage('env_member', 'sys_user', ['crm']), ENV_PKG);
         expect(outcome.ok, String((outcome as any).error?.message)).toBe(true);
         expect(storedPages()).toEqual(['env_member']);
     });
 
     it('control: an app\'s page is saved beside the package\'s default for the same object — two slots', async () => {
         const { save } = await boot(topology);
-        const outcome = await save('env_org_member', scopedPage('env_org_member', 'acme_org', ['duly']));
+        const outcome = await save('env_org_member', scopedPage('env_org_member', 'acme_org', ['duly']), ENV_PKG);
         expect(outcome.ok, String((outcome as any).error?.message)).toBe(true);
     });
 
     it('control: a save under the app page\'s own name (an overlay by name) stays accepted', async () => {
-        const { save } = await boot(topology);
-        expect((await save('env_member_a', scopedPage('env_member_a', 'acme_task', ['duly']))).ok).toBe(true);
+        const { save, storeRow } = await boot(topology);
+        await storeRow('env_member_a', scopedPage('env_member_a', 'acme_task', ['duly']));
         const again = await save('env_member_a', scopedPage('env_member_a', 'acme_task', ['duly'], { label: 'Renamed' }));
         expect(again.ok, String((again as any).error?.message)).toBe(true);
     });
