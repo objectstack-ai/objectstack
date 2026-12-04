@@ -27,12 +27,15 @@ import type {
 
 /**
  * The passages of `quotes` that the records `records` hold, each as a
- * citation of the first record holding it (ADR-0160 D9's shape). A quote no
- * record holds, or a record that cannot be read, gives nothing.
+ * citation of the record holding it (ADR-0160 D9's shape). `lines[i]` is the
+ * answer's line `quotes[i]` was quoted in: where several records hold a quote,
+ * the one that line names, or that holds more of the line's quotes, is cited.
+ * A quote no record holds, or a record that cannot be read, gives nothing.
  */
 export type LocateQuotes = (
   records: ReadonlyArray<{ object: string; id: string }>,
   quotes: readonly string[],
+  lines?: readonly string[],
 ) => Promise<RecordCitationParsed[]>;
 
 /**

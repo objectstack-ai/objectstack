@@ -34,7 +34,13 @@ const adapter = {
   getObjectSchema: vi.fn(async () => ({ fields: { name: { type: 'text' }, content: { type: 'html' }, note: { type: 'textarea' } } })),
   find: vi.fn(async (object: string, params: { $filter?: Record<string, unknown> }) =>
     object === 'policy_attachment' && params.$filter?.policy === 'pol_7'
-      ? { data: [{ id: 'att_3', title: 'Table 3', body_md: '11、禁止利用起重机吊具运送或起升人员。' }] }
+      ? {
+          data: [
+            { id: 'att_3', title: 'Table 3', body_md: '11、禁止利用起重机吊具运送或起升人员。' },
+            { id: 'att_reward', label: '附件3', title: '职工奖励申请表', body_md: '| 申请奖励事由 |\n| 基层工会审核意见 |\n| 集团工会办公室审查意见 |' },
+            { id: 'att_relief', label: '附件2', title: '职工慰问申请表', body_md: '| 慰问事由 |\n| 基层工会审核意见 |\n| 集团工会办公室审查意见 |' },
+          ],
+        }
       : { data: [] },
   ),
   getClient: () => ({
@@ -115,6 +121,33 @@ describe('objectstack#39507 — RecordReaderApi.locateQuotes reads the rows the 
       { object: 'policy', id: 'pol_7', quote: '不得提供鱼翅、燕窝等高档菜肴' },
     ]);
     expect(adapter.find).toHaveBeenCalledWith('policy_attachment', { $filter: { policy: 'pol_7' }, $top: 20 });
+  });
+});
+
+describe('objectstack#39507 — two places hold the same words', () => {
+  it('the place the answer line names is cited; CONTROL: with no line, the first that holds it', async () => {
+    const api = readerApi();
+    const line = '- 附件2《职工慰问申请表》设有“基层工会审核意见”“集团工会办公室审查意见”栏。';
+    expect(
+      await api.locateQuotes([{ object: 'policy', id: 'pol_7' }], ['基层工会审核意见', '集团工会办公室审查意见'], [line, line]),
+    ).toEqual([
+      { object: 'policy_attachment', id: 'att_relief', quote: '基层工会审核意见' },
+      { object: 'policy_attachment', id: 'att_relief', quote: '集团工会办公室审查意见' },
+    ]);
+    expect(await api.locateQuotes([{ object: 'policy', id: 'pol_7' }], ['基层工会审核意见'])).toEqual([
+      { object: 'policy_attachment', id: 'att_reward', quote: '基层工会审核意见' },
+    ]);
+  });
+
+  it('with no name in the line, the place holding more of the line\'s quotes is cited', async () => {
+    const api = readerApi();
+    const line = '- 表内有“慰问事由”“基层工会审核意见”两栏。';
+    expect(
+      await api.locateQuotes([{ object: 'policy', id: 'pol_7' }], ['基层工会审核意见', '慰问事由'], [line, line]),
+    ).toEqual([
+      { object: 'policy_attachment', id: 'att_relief', quote: '基层工会审核意见' },
+      { object: 'policy_attachment', id: 'att_relief', quote: '慰问事由' },
+    ]);
   });
 });
 

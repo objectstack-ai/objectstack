@@ -32,13 +32,16 @@ export interface RecordReaderApi {
   /** Open the record in the reader; `openFull` opens it as its full page (a new tab). */
   open(target: RecordReaderTarget, openFull: () => void): void;
   /**
-   * The passages of `quotes` the bodies of `records` hold, read as the
-   * signed-in user: each as a citation of the first record holding it. A
-   * record that cannot be read holds nothing.
+   * The passages of `quotes` the records `records` hold (their bodies, then
+   * the rows their packs read with them), read as the signed-in user. Where
+   * several hold a quote, the one its answer line (`lines[i]`) names, or that
+   * holds more of that line's quotes, is cited. A record that cannot be read
+   * holds nothing.
    */
   locateQuotes(
     records: ReadonlyArray<{ object: string; id: string }>,
     quotes: readonly string[],
+    lines?: readonly string[],
   ): Promise<LocatedQuote[]>;
 }
 

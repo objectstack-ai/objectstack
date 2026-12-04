@@ -199,7 +199,11 @@ describe('objectstack#39507 — quoted passages the turn did not cite are found 
     );
     const onOpenRecord = renderAnswer(text, [], locateQuotes);
     await vi.waitFor(() => expect(marked()).toHaveLength(1));
-    expect(locateQuotes).toHaveBeenCalledWith([{ object: 'policy', id: 'pol_7' }], ['No ladder may stand on a pallet.']);
+    expect(locateQuotes).toHaveBeenCalledWith(
+      [{ object: 'policy', id: 'pol_7' }],
+      ['No ladder may stand on a pallet.'],
+      ['- 第十条："No ladder may stand on a pallet."'],
+    );
     fireEvent.click(marked()[0]);
     expect(onOpenRecord).toHaveBeenCalledWith(
       expect.objectContaining({ objectName: 'policy', recordId: 'pol_7', quote: 'No ladder may stand on a pallet.' }),
@@ -213,7 +217,11 @@ describe('objectstack#39507 — quoted passages the turn did not cite are found 
     );
     const onOpenRecord = renderAnswer(text, [citationsPart([SECTION_CITATION])], locateQuotes);
     await vi.waitFor(() => expect(marked()).toHaveLength(2));
-    expect(locateQuotes).toHaveBeenCalledWith([{ object: 'policy', id: 'pol_7' }], ['No ladder may stand on a pallet.']);
+    expect(locateQuotes).toHaveBeenCalledWith(
+      [{ object: 'policy', id: 'pol_7' }],
+      ['No ladder may stand on a pallet.'],
+      ['- "No ladder may stand on a pallet."'],
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Site safety policy' }));
     expect(onOpenRecord).toHaveBeenCalledWith(
       expect.objectContaining({ siblingQuotes: [SECTION_CITATION.quote, 'No ladder may stand on a pallet.'] }),

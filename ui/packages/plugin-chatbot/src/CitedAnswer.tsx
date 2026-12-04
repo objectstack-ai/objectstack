@@ -134,13 +134,17 @@ function useLocatedQuotes(
     const covered = given.map((c) => quoteReading(c.quote));
     const seen = new Set<string>();
     const quotes: string[] = [];
-    for (const piece of quotedPiecesOf(proseOf(text))) {
-      const r = readingOf(piece);
-      if (seen.has(r) || covered.some((c) => c.includes(r))) continue;
-      seen.add(r);
-      quotes.push(piece);
+    const lines: string[] = [];
+    for (const line of proseOf(text).split('\n')) {
+      for (const piece of quotedPiecesOf(line)) {
+        const r = readingOf(piece);
+        if (seen.has(r) || covered.some((c) => c.includes(r))) continue;
+        seen.add(r);
+        quotes.push(piece);
+        lines.push(line);
+      }
     }
-    return quotes.length > 0 ? { records, quotes, key: JSON.stringify([records, quotes]) } : undefined;
+    return quotes.length > 0 ? { records, quotes, lines, key: JSON.stringify([records, quotes, lines]) } : undefined;
   }, [active, locate, text, given]);
   const [located, setLocated] = React.useState<{ key: string; list: readonly RecordCitationParsed[] }>();
   React.useEffect(() => {
@@ -154,7 +158,7 @@ function useLocatedQuotes(
     let found = byKey.get(request.key);
     if (!found) {
       const cache = byKey;
-      found = locate(request.records, request.quotes).catch(() => {
+      found = locate(request.records, request.quotes, request.lines).catch(() => {
         // A failed read is not remembered: the answer drawn again looks again.
         cache.delete(request.key);
         return [];

@@ -172,6 +172,19 @@ interface HeldText {
   id: string;
   own: boolean;
   readings: string[];
+  /** The readings of its name fields (an attachment's label and title): how an answer line names it. */
+  names: string[];
+}
+
+/** The fields a record is named by, as far as an answer line names one. */
+const NAME_FIELDS = ['display_name', 'title', 'label', 'name'];
+
+/** The readings of `row`'s name fields, two letters or digits or more. */
+function namesOf(row: Record<string, unknown> | null | undefined): string[] {
+  return NAME_FIELDS.map((f) => row?.[f])
+    .filter((v): v is string => typeof v === 'string')
+    .map((v) => readingOf(v))
+    .filter((r) => r.length >= 2);
 }
 
 /** At most this many rows of one related list are read for a record. */
@@ -197,7 +210,13 @@ async function readHeldTexts(
     readPacks(adapter),
   ]);
   const held: HeldText[] = [
-    { object, id, own: true, readings: bodyReadingsOf(schema, (record ?? {}) as Record<string, unknown>, declaredBodyFields(packs, object)) },
+    {
+      object,
+      id,
+      own: true,
+      readings: bodyReadingsOf(schema, (record ?? {}) as Record<string, unknown>, declaredBodyFields(packs, object)),
+      names: namesOf(record as Record<string, unknown> | null),
+    },
   ];
   if (!adapter.find) return held;
   const lists = await Promise.all(
@@ -215,7 +234,7 @@ async function readHeldTexts(
             .map((n) => row[n])
             .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
             .map((v) => readingOf(v.replace(/<[^>]*>/g, ' ')));
-          return readings.length > 0 ? [{ object: rel.object, id: String(row.id), own: false, readings }] : [];
+          return readings.length > 0 ? [{ object: rel.object, id: String(row.id), own: false, readings, names: namesOf(row) }] : [];
         });
       } catch {
         // A list the user cannot read holds nothing.
@@ -284,7 +303,7 @@ export function RecordReaderHost({
         seqRef.current += 1;
         setTarget({ ...next, openFull, seq: seqRef.current });
       },
-      async locateQuotes(records, quotes) {
+      async locateQuotes(records, quotes, lines) {
         const current = adapterRef.current;
         if (!current?.findOne || records.length === 0 || quotes.length === 0) return [];
         let byRecord = textsRead.current.get(current);
@@ -308,13 +327,25 @@ export function RecordReaderHost({
         const texts = await Promise.all(records.map((r) => textsOf(r.object, r.id)));
         // A linked record's own body first, then the rows read with it.
         const ordered = [...texts.map((t) => t.filter((h) => h.own)), ...texts.map((t) => t.filter((h) => !h.own))].flat();
+        const holds = (h: HeldText, reading: string) => h.readings.some((body) => body.includes(reading));
         const found: LocatedQuote[] = [];
-        for (const quote of quotes) {
+        quotes.forEach((quote, i) => {
           const reading = readingOf(quote);
-          if (!reading) continue;
-          const holder = ordered.find((h) => h.readings.some((body) => body.includes(reading)));
-          if (holder) found.push({ object: holder.object, id: holder.id, quote });
-        }
+          if (!reading) return;
+          const holders = ordered.filter((h) => holds(h, reading));
+          if (holders.length === 0) return;
+          // Two attachments can share a phrase (a form's field labels): the one
+          // the answer's line names wins, then the one holding more of the
+          // line's quotes, then the first (the linked record's own body first).
+          const line = lines?.[i] ?? '';
+          const lineReading = readingOf(line);
+          const lineQuotes = quotes.filter((_q, j) => (lines?.[j] ?? '') === line && line !== '').map(readingOf);
+          const score = (h: HeldText) =>
+            (h.names.some((n) => lineReading.includes(n)) ? 1000 : 0) + lineQuotes.filter((q) => holds(h, q)).length;
+          let best = holders[0];
+          for (const h of holders) if (score(h) > score(best)) best = h;
+          found.push({ object: best.object, id: best.id, quote });
+        });
         return found;
       },
     }),
