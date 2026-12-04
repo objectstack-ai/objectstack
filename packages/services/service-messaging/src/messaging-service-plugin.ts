@@ -8,6 +8,7 @@ import type { IDataEngine, IHttpServer } from '@objectstack/spec/contracts';
 import { PREFERENCE_OPTIONS_ROUTE, registerPreferenceOptionsRoutes } from './preference-options-routes.js';
 import { IN_APP_MESSAGE_ROUTE, registerInAppMessageRoutes } from './in-app-message-routes.js';
 import { MY_PREFERENCES_ROUTE, registerMyPreferencesRoutes } from './my-preferences-routes.js';
+import { NOTIFICATION_TEMPLATE_PREVIEW_ROUTE, registerNotificationTemplatePreviewRoutes } from './notification-template-preview-routes.js';
 import { resolveMessagingCaller, type MessagingCallerSources } from './messaging-request-caller.js';
 import type { PreferenceOptionsEngine } from './preference-options.js';
 import { MessagingService } from './messaging-service.js';
@@ -842,10 +843,12 @@ export class MessagingServicePlugin implements Plugin {
         if (!http) {
             ctx.logger.warn(
                 `[messaging] no HTTP server is registered, so neither the preference options list (GET ${PREFERENCE_OPTIONS_ROUTE}), ` +
-                    `the caller's own preferences (GET ${MY_PREFERENCES_ROUTE}), the in-app message door (POST ${IN_APP_MESSAGE_ROUTE}) ` +
-                    `nor the Slack link doors (${SLACK_LINK_ROUTE}, ${SLACK_ACCOUNT_ROUTE}) is mounted: the console draws notification ` +
+                    `the caller's own preferences (GET ${MY_PREFERENCES_ROUTE}), the in-app message door (POST ${IN_APP_MESSAGE_ROUTE}), ` +
+                    `the Slack link doors (${SLACK_LINK_ROUTE}, ${SLACK_ACCOUNT_ROUTE}) nor the notification template preview ` +
+                    `(POST ${NOTIFICATION_TEMPLATE_PREVIEW_ROUTE}) is mounted: the console draws notification ` +
                     'topic and channel as plain text boxes, the Account page Notification Settings has nothing to read, the Setup ' +
-                    'action "Send in-app message" has nothing to call, and nobody can install Slack or connect to it.',
+                    'action "Send in-app message" has nothing to call, nobody can install Slack or connect to it, and no ' +
+                    'notification template can be previewed.',
             );
             return;
         }
@@ -891,6 +894,14 @@ export class MessagingServicePlugin implements Plugin {
             getStore: () => slackLinks,
         });
         ctx.logger.info(`[messaging] Slack link doors mounted at ${SLACK_LINK_ROUTE} and ${SLACK_ACCOUNT_ROUTE}`);
+        // [ruling 7405856818 on #39412, item 2 = B] A saved notification
+        // template rendered against the caller's sample values, the row read
+        // as the caller; nothing is delivered.
+        registerNotificationTemplatePreviewRoutes(http, {
+            resolveCaller: (req) => resolveMessagingCaller(req, callerSources),
+            getData,
+        });
+        ctx.logger.info(`[messaging] notification template preview mounted at POST ${NOTIFICATION_TEMPLATE_PREVIEW_ROUTE}`);
     }
 
     /**

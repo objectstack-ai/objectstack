@@ -29,6 +29,13 @@
  * no params, so a refusal never renders these sentences. Status values are the
  * API values (`active`, `obsolete`), as the flow's settings store them.
  *
+ * The flow and the objects of `flow-input-record-read-as-list` are named by
+ * their stored labels, falling back to the API name where there is no label
+ * or it is not a plain string, as `validate-security-posture.user-text.ts`
+ * states for every catalogue. The object of the two unknown-object ids is not
+ * in the app, so it has no label and keeps the name the sentence asks the
+ * reader to check; an input keeps its variable name.
+ *
  * `finding-user-text.test.ts` renders every entry from
  * the rule's real findings in every platform locale.
  */

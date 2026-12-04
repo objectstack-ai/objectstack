@@ -62,9 +62,9 @@ export interface NavEntryLike {
  * {@link NavTargetLabelResolver}; the designer passes the same resolver
  * (`useNavTargetLabel`), so a label-less entry reads here exactly as the
  * console's sidebar draws it. The ladder and its fallbacks are the runtime's:
- * a view / object / dashboard target's metadata label, else its machine name;
- * any other target's machine name (`pageName`, `reportName`, `url`,
- * `componentRef`, `actionDef.actionName`); else the entry's `id`. A target the
+ * a view / object / dashboard / report / page target's metadata label, else
+ * its machine name; any other target's machine name (`url`, `componentRef`,
+ * `actionDef.actionName`); else the entry's `id`. A target the
  * resolver cannot read (a draft app, an unsaved page, no metadata loaded) falls
  * to the machine name, as it does in the console before its metadata loads.
  *

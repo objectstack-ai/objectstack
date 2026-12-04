@@ -401,3 +401,22 @@ describe('a parent the data door does not serve: the thread probe serves no comm
     expect(said).toHaveLength(1);
   });
 });
+
+describe('a reaction read that names its comments', () => {
+  it('a numeric-spelled id: the filter emits the stored id string the readability read returned, and keeps exactly that comment’s reactions', async () => {
+    // Only comment '7001' exists for the readability read; 7002 is not found.
+    const { mw } = install({ comments: [{ id: '7001', thread_id: 'rx_board:b1' }], visible: {} });
+    const named = { comment_id: { $in: [7001, 7002] } };
+    const { where, ran } = await runRead(mw, {
+      object: 'sys_comment_reaction',
+      ast: { object: 'sys_comment_reaction', where: named },
+    });
+    expect(ran).toBe(true);
+    expect(where).toEqual({ $and: [named, { comment_id: { $in: ['7001'] } }] });
+    const reactions = [
+      { id: 'r1', comment_id: '7001' },
+      { id: 'r2', comment_id: '7002' },
+    ];
+    expect(reactions.filter((r) => matchWhere(r, where)).map((r) => r.id)).toEqual(['r1']);
+  });
+});

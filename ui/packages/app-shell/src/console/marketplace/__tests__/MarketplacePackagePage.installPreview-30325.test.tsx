@@ -171,11 +171,35 @@ describe('the local Install confirms what it adds first (objectstack#30325)', ()
     expect(posts()).toHaveLength(0);
   });
 
-  it('a scoped sample dataset reads as an upper bound', async () => {
-    await boot({ status: 200, body: { ...BUNDLE, data: [{ object: 'crm_account', locale: ['zh-CN'], records: records(6) }] } });
+  it('a sample dataset scoped by environment reads as an upper bound', async () => {
+    await boot({ status: 200, body: { ...BUNDLE, data: [{ object: 'crm_account', env: ['dev'], records: records(6) }] } });
     const dialog = await openConfirm();
 
     expect(within(dialog).getByTestId('install-preview-sample-records')).toHaveTextContent('«marketplace.install.preview.atMost|count=6»');
+  });
+
+  it('sample datasets scoped by locale: the count depends on the language, and no number is drawn', async () => {
+    await boot({ status: 200, body: { ...BUNDLE, data: [
+      { object: 'crm_account', locale: ['en'], records: records(6) },
+      { object: 'crm_account', locale: ['zh-CN'], records: records(6) },
+    ] } });
+    const dialog = await openConfirm();
+
+    expect(within(dialog).getByTestId('install-preview-sample-records')).toHaveTextContent('«marketplace.install.preview.byLanguage»');
+    expect(within(dialog).getByText('«marketplace.install.preview.sampleNote»')).toBeInTheDocument();
+  });
+
+  it('a multi-package artifact: the datasets in its package bodies are counted', async () => {
+    await boot({ status: 200, body: {
+      manifest: BUNDLE.manifest,
+      packages: [
+        { manifest: { id: PKG, type: 'app', objects: BUNDLE.objects, data: [{ object: 'crm_account', records: records(4) }] } },
+        { manifest: { id: `${PKG}.extra`, type: 'module', data: [{ object: 'crm_contact', records: records(3) }] } },
+      ],
+    } });
+    const dialog = await openConfirm();
+
+    expect(within(dialog).getByTestId('install-preview-sample-records')).toHaveTextContent('7');
   });
 
   it('no sample records and no default set: no sample note and no suggestion line', async () => {

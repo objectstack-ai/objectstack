@@ -62,6 +62,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/cloud-connection/src/marketplace-install-local-seed-files.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/cloud-connection/src/marketplace-install-local-seed-owner.test.ts",
       "verb": "update",
       "pinned": 1

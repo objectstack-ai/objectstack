@@ -6,9 +6,8 @@
  *
  * A report and a dashboard widget are dataset-bound (ADR-0021), and Studio's
  * pickers offered only the datasets that already existed, the platform's own
- * included, with no way to make one. The entry here sits beside both pickers
- * (the New report dialog's `ReportCreateFields` and the widget inspector's
- * dataset combo) and creates a `dataset` the way every other Studio item is
+ * included, with no way to make one. The entry here sits beside the widget
+ * inspector's dataset combo and creates a `dataset` the way every other Studio item is
  * created: a draft of the existing metadata type, saved in this package
  * through the draft door, published with the package. The picker then binds
  * the new dataset. No second report data source, and nothing is derived
@@ -21,8 +20,9 @@
  * the author's name, label and object, one dimension per picked group-by
  * field and one `sum` measure per picked number field.
  *
- * Studio only: the pillar provides {@link StudioDatasetAuthoringContext}, and
- * a picker outside the Studio (Setup's editors) has no entry.
+ * Studio only: Studio's All-metadata area (`StudioMetadataArea`) provides
+ * {@link StudioDatasetAuthoringContext} on a writable package, and a picker
+ * outside it (Setup's editors, a read-only package) has no entry.
  *
  * Internal to app-shell: not exported from the package root.
  */
@@ -56,7 +56,8 @@ export interface StudioDatasetAuthoring {
 }
 
 /**
- * Provided by the Interfaces pillar. Its presence is also what makes a dataset
+ * Provided by Studio's All-metadata area (`StudioMetadataArea`) on a writable
+ * package. Its presence is also what makes a dataset
  * picker read the draft-overlaid catalog: an item created in the Studio is a
  * draft until the package publishes.
  */

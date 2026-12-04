@@ -378,7 +378,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       delegator_id: {
         label: "Délégant",
-        help: "L’utilisateur qui s’absente. Vous ne pouvez déléguer que vos propres approbations, c’est donc toujours vous : le champ commence par vous et ne propose personne d’autre. Ses emplacements d’approbateur attribués nominativement sont redirigés tant que la règle est active."
+        help: "L’utilisateur qui s’absente. Vous ne pouvez déléguer que vos propres approbations, c’est donc toujours vous : le champ est renseigné avec vous à l’enregistrement de la délégation et ne peut pas être modifié. Ses emplacements d’approbateur attribués nominativement sont redirigés tant que la règle est active."
       },
       delegate_id: {
         label: "Délégué",
@@ -386,11 +386,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       valid_from: {
         label: "Valide à partir du",
-        help: "La règle est inactive avant cet instant. Vide = active immédiatement. Vérifiée à chaque acheminement d’une approbation, la règle démarre donc à l’heure sans tâche planifiée."
+        help: "La règle commence à s’appliquer à ce moment, saisi dans votre heure locale et enregistré comme un instant précis. Laissez vide pour qu’elle s’applique immédiatement. Vérifiée à chaque acheminement d’une approbation, la règle démarre donc à l’heure sans tâche planifiée."
       },
       valid_until: {
         label: "Valide jusqu’au",
-        help: "La règle cesse de s’appliquer à ce moment (UTC). Laissez vide pour aucune date de fin."
+        help: "La règle cesse de s’appliquer à ce moment, saisi dans votre heure locale et enregistré comme un instant précis. Laissez vide pour aucune date de fin."
       },
       reason: {
         label: "Motif",
