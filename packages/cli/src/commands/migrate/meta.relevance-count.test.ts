@@ -8,10 +8,12 @@
  * The input is the scaffold's own blank template, loaded the way the command
  * loads it (`loadConfig(…, { authoredSource: true })`, then the map → array
  * pass only) and replayed through the command's own chain
- * (`applyMetaMigrationsToPackages`). That template lists no `plugins:`, so
- * the chain proves `agents` and `knowledgeSources` absent from it and their
- * two protocol-19 notices leave ③. The same stack with a plugin listed — the
- * shape the 18.6.0 template had, three connector plugins — proves nothing
+ * (`applyMetaMigrationsToPackages`). That template lists no `plugins:` and
+ * no `agents`, so the chain proves `agents` absent and its protocol-19 notice
+ * leaves ③. It declares one knowledge source (its help articles), so the
+ * knowledge notice stays listed; the same template with that source removed
+ * proves `knowledgeSources` absent too. The same stack with a plugin listed —
+ * the shape the 18.6.0 template had, three connector plugins — proves nothing
  * absent, and ④ prints the zero count and the reason instead.
  */
 
@@ -103,12 +105,20 @@ function report(
 
 const ids = (todos: MigrationChainResult['todos']) => todos.map((t) => `${t.toMajor}:${t.id}`);
 
-describe('the blank template proves agents and knowledge sources absent (ACCEPTANCE)', () => {
-  it('lists no `plugins:`, so both notices leave ③ and ④ counts them', async () => {
+/** The blank template without its help-article knowledge source. */
+async function blankStackWithoutKnowledge(): Promise<Record<string, unknown>> {
+  const { knowledgeSources: _declared, ...rest } = await blankStack();
+  return rest;
+}
+
+describe('the blank template proves agents absent and keeps its knowledge source listed (ACCEPTANCE)', () => {
+  it('lists no `plugins:` and no agents: the agent notice leaves ③ and ④ counts it; the knowledge notice stays', async () => {
     const stack = await blankStack();
     expect(stack.plugins).toBeUndefined();
+    expect((stack.knowledgeSources as unknown[] | undefined)?.length).toBe(1);
     const { result, lines } = report(stack);
-    expect(ids(result.absentTodos)).toEqual(expect.arrayContaining([AGENT_ENTRY, KNOWLEDGE_ENTRY]));
+    expect(ids(result.absentTodos)).toContain(AGENT_ENTRY);
+    expect(ids(result.absentTodos)).not.toContain(KNOWLEDGE_ENTRY);
     expect(result.unanswered).toBeUndefined();
 
     const count = lines.find((l) => ABSENT_COUNT_RE.test(l));
@@ -120,22 +130,33 @@ describe('the blank template proves agents and knowledge sources absent (ACCEPTA
     expect(scope).toHaveLength(1);
     expect(scope[0]).toContain('metadata a deployment stores');
     expect(scope[0]).toContain('`onEnable`');
-    for (const t of result.absentTodos.filter((u) => [AGENT_ENTRY, KNOWLEDGE_ENTRY].includes(`${u.toMajor}:${u.id}`))) {
+    for (const t of result.absentTodos.filter((u) => `${u.toMajor}:${u.id}` === AGENT_ENTRY)) {
       expect(lines, `${t.id} is counted, not listed`).not.toContain(`    ⚠ [protocol ${t.toMajor}] ${t.surface} → ${t.replacement}`);
     }
+    const knowledge = result.todos.filter((u) => `${u.toMajor}:${u.id}` === KNOWLEDGE_ENTRY);
+    expect(knowledge).toHaveLength(1);
+    expect(lines, 'the knowledge notice is listed').toContain(
+      `    ⚠ [protocol ${knowledge[0]!.toMajor}] ${knowledge[0]!.surface} → ${knowledge[0]!.replacement}`,
+    );
+  });
+
+  it('the template without its knowledge source proves both absent (control)', async () => {
+    const { result } = report(await blankStackWithoutKnowledge());
+    expect(ids(result.absentTodos)).toEqual(expect.arrayContaining([AGENT_ENTRY, KNOWLEDGE_ENTRY]));
+    expect(result.unanswered).toBeUndefined();
   });
 
   it('a template that declares an agent keeps its notice listed (control)', async () => {
     const stack = { ...(await blankStack()), agents: [{ name: 'helper', label: 'Helper' }] };
     const { result } = report(stack);
     expect(ids(result.absentTodos)).not.toContain(AGENT_ENTRY);
-    expect(ids(result.absentTodos)).toContain(KNOWLEDGE_ENTRY);
+    expect(ids(result.absentTodos)).not.toContain(KNOWLEDGE_ENTRY);
   });
 });
 
 describe('④ prints the zero count, and why a question stayed open (PRINTER)', () => {
   it('the template with a plugin listed proves nothing absent: zero, the count of open questions, and why', async () => {
-    const stack = { ...(await blankStack()), plugins: [new ConnectorLikePlugin(), new ConnectorLikePlugin()] };
+    const stack = { ...(await blankStackWithoutKnowledge()), plugins: [new ConnectorLikePlugin(), new ConnectorLikePlugin()] };
     const { result, lines } = report(stack);
     expect(result.absentTodos).toEqual([]);
     expect(ids(result.unanswered!.todos)).toEqual(expect.arrayContaining([AGENT_ENTRY, KNOWLEDGE_ENTRY]));

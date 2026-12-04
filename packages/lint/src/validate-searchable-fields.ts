@@ -256,13 +256,33 @@ export interface ObjectSearchTarget {
   searchableFields?: string[];
   /** `nameField` / `displayNameField` — ordering only, passed for parity. */
   displayField?: string;
+  /**
+   * The name a USER sentence shows for the object
+   * (`validate-searchable-fields.user-text.ts`): its stored `label` when that
+   * is a non-blank string, else its API name ({@link userTextName}). Only
+   * `userTextParams` read it; `where`, `message` and `hint` keep the API name
+   * (ruling of record on analysis 7397883558, option B). Carried on the target
+   * so every surface that runs {@link checkSearchableFieldList} (the metadata
+   * rule and a react page's `<ListView>`) names the object the same way.
+   */
+  shownName: string;
+}
+
+/**
+ * The name a USER sentence shows for an object: its stored `label` when that
+ * is a non-blank string, else `fallback`, the API name. A blank label or an
+ * inline locale map (not a plain string) falls back.
+ */
+function userTextName(doc: unknown, fallback: string): string {
+  const label = doc && typeof doc === 'object' ? (doc as AnyRec).label : undefined;
+  return typeof label === 'string' && label.trim() !== '' ? label : fallback;
 }
 
 /**
  * Read both field-map shapes (name-keyed map, legacy array of `{ name }`) into
  * the target slice, or `null` when the object declares no readable field map.
  */
-function declaredFieldTarget(obj: AnyRec): ObjectSearchTarget | null {
+function declaredFieldTarget(obj: AnyRec, name: string): ObjectSearchTarget | null {
   const fields = obj.fields;
   if (!fields || typeof fields !== 'object') return null;
   const names = new Set<string>();
@@ -289,6 +309,7 @@ function declaredFieldTarget(obj: AnyRec): ObjectSearchTarget | null {
     fields: metas,
     searchableFields,
     displayField: strName(obj.nameField) ?? strName(obj.displayNameField),
+    shownName: userTextName(obj, name),
   };
 }
 
@@ -352,7 +373,7 @@ export function indexObjectSearchTargets(
   if (!isRec(stack)) return fieldsByObject;
   for (const obj of recordsOf(stack.objects)) {
     const name = strName(obj.name);
-    if (name) fieldsByObject.set(name, declaredFieldTarget(obj));
+    if (name) fieldsByObject.set(name, declaredFieldTarget(obj, name));
   }
   return fieldsByObject;
 }
@@ -492,7 +513,7 @@ export function checkSearchableFieldList(
         rule: SEARCHABLE_FIELD_UNPROVISIONED,
         where,
         path: `${path}[${i}]`,
-        userTextParams: { object: objectName, field: name, role },
+        userTextParams: { object: target.shownName, field: name, role },
         // [#22161] One verdict sentence: the shared short anchor clause and
         // the role's consequence. Why a narrowing reaches the runtime at all
         // (the `$searchFields` echo) is the id's `os explain` entry.
@@ -790,40 +811,7 @@ export function validateSearchableFields(stack: AnyRec): SearchableFieldFinding[
     }
   }
 
-  return withShownObjectNames(findings, stack);
-}
-
-/**
- * The name a USER sentence shows for an object
- * (`validate-searchable-fields.user-text.ts`): its stored `label` when that is
- * a non-blank string, else `fallback`, the API name. Only `userTextParams`
- * read it; `where`, `message` and `hint` keep the API names (ruling of record
- * on analysis 7397883558, option B).
- */
-function userTextName(doc: unknown, fallback: string): string {
-  const label = doc && typeof doc === 'object' ? (doc as AnyRec).label : undefined;
-  return typeof label === 'string' && label.trim() !== '' ? label : fallback;
-}
-
-/**
- * The findings with each user sentence's `object` param named by the object's
- * label as served ({@link userTextName}), else left as its API name. Done once
- * here rather than in {@link checkSearchableFieldList}, whose exported
- * signature and target type stay as published. The `field` param is a
- * registry-injected column the object does not author, so it has no label and
- * keeps its name.
- */
-function withShownObjectNames(findings: SearchableFieldFinding[], stack: AnyRec): SearchableFieldFinding[] {
-  if (!findings.some((f) => f.userTextParams?.object !== undefined)) return findings;
-  const shown = new Map<string, string>();
-  for (const obj of objectsAsServed(stack).objects) {
-    if (typeof obj.name === 'string' && !shown.has(obj.name)) shown.set(obj.name, userTextName(obj, obj.name));
-  }
-  return findings.map((f) => {
-    const object = f.userTextParams?.object;
-    if (object === undefined) return f;
-    return { ...f, userTextParams: { ...f.userTextParams, object: shown.get(object) ?? object } };
-  });
+  return findings;
 }
 
 /** A list view's own object binding: `data: { provider: 'object', object }`. */

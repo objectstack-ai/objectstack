@@ -62,6 +62,9 @@ vi.mock('../../providers/MetadataProvider', () => ({
           { id: 'nav_home', type: 'page', pageName: 'home', label: 'Team Home' },
           // objectui#11299: a present label written as an inline locale map.
           { id: 'nav_contacts', type: 'object', objectName: 'contact', label: { en: 'Contacts', 'zh-CN': '联系人' } },
+          // objectstack#39426: a label-less report and page whose targets carry a label.
+          { id: 'nav_item_1', type: 'report', reportName: 'ge_jinji_chengdu_yu_gu_feiyong' },
+          { id: 'nav_item_2', type: 'page', pageName: 'repair_home' },
         ],
       },
     ],
@@ -73,6 +76,8 @@ vi.mock('../../providers/MetadataProvider', () => ({
       },
     ],
     dashboards: [{ name: 'sales_overview', label: 'Sales Overview' }],
+    reports: [{ name: 'ge_jinji_chengdu_yu_gu_feiyong', label: '各紧急程度预估费用' }],
+    pages: [{ name: 'my_page' }, { name: 'repair_home', label: 'Repair home' }],
   }),
 }));
 
@@ -113,6 +118,25 @@ describe('objectui#9868 — search lists and matches a label-less nav entry by t
     url.search = 'q=overview';
     render(<SearchResultsPage />);
     expect(screen.getByText('Sales Overview')).toBeTruthy();
+  });
+});
+
+describe('objectstack#39426 — search lists and matches a label-less report and page entry by its target’s label', () => {
+  beforeEach(() => {
+    url.search = '';
+  });
+
+  it('browse: the report’s and the page’s label, not their machine names', () => {
+    render(<SearchResultsPage />);
+    expect(titles()).toEqual(expect.arrayContaining(['各紧急程度预估费用', 'Repair home']));
+    expect(titles()).not.toContain('ge_jinji_chengdu_yu_gu_feiyong');
+    expect(titles()).not.toContain('repair_home');
+  });
+
+  it('query: the inherited report label finds the entry', () => {
+    url.search = 'q=紧急';
+    render(<SearchResultsPage />);
+    expect(titles()).toEqual(['各紧急程度预估费用']);
   });
 });
 

@@ -347,3 +347,89 @@ describe('useRecentItemLabel / useNavTargetLabel — a served object or list vie
     expect(plain.result.current(viewEntry)).toBe('Open tasks');
   });
 });
+
+/**
+ * objectstack#39426 — an unlabelled `report` or `page` navigation entry
+ * inherits its target's label (the September navigation-label ruling, widened
+ * to report and page), and the recent list names the same target by the same
+ * resolver: one rule for the two surfaces.
+ *
+ * `useNavTargetLabel` answers the `report` and `page` kinds with the
+ * composition the recent list used for its rows (the served label as given,
+ * the bundle lookup only when the read carries none); the recent rows now ask
+ * it. Its per-resolver memo keys a report and a page by NAME: keyed by the kind
+ * alone, every report one resolver is asked about would be given the first's
+ * label.
+ */
+describe('useRecentItemLabel / useNavTargetLabel — a report and a page are named by one rule (objectstack#39426)', () => {
+  const recentRow = (type: 'report' | 'page', name: string): RecentItem => ({
+    id: `${type}:${name}`,
+    type,
+    name,
+    href: `/${type}/${name}`,
+    visitedAt: at,
+  });
+  const target = (type: 'report' | 'page', name: string) =>
+    type === 'report' ? ({ kind: 'report', reportName: name } as const) : ({ kind: 'page', pageName: name } as const);
+
+  const SERVED: Served = {
+    reports: [{ name: 'q3_results', label: 'Quarter Review' }],
+    pages: [{ name: 'welcome_tour', label: 'Getting Started' }],
+  };
+
+  it.each([
+    ['en', SERVED, 'report', 'q3_results', 'Quarter Review'],
+    ['en', SERVED, 'page', 'welcome_tour', 'Getting Started'],
+    // Served with no label: the packaged bundle names it, in both places.
+    ['zh-CN', { reports: [{ name: 'q3_results' }], pages: [] }, 'report', 'q3_results', '第三季度结果'],
+    ['zh-CN', { reports: [], pages: [] }, 'page', 'welcome_tour', '欢迎'],
+  ] as const)('%s: the menu entry and the recent row name the %s alike', (language, served, type, name, want) => {
+    const nav = renderHook(() => useNavTargetLabel({ byName: true }), { wrapper: wrapper(language, served as Served) });
+    expect(nav.result.current(target(type, name))).toBe(want);
+    const recent = renderHook(() => useRecentItemLabel(), { wrapper: wrapper(language, served as Served) });
+    expect(recent.result.current(recentRow(type, name))).toBe(want);
+  });
+
+  it('control: no label anywhere — the resolver answers nothing, and both fall to the machine name', () => {
+    const empty: Served = { reports: [], pages: [] };
+    const nav = renderHook(() => useNavTargetLabel(), { wrapper: wrapper('en', empty) });
+    expect(nav.result.current({ kind: 'report', reportName: 'q3_results' })).toBeUndefined();
+    expect(nav.result.current({ kind: 'page', pageName: 'welcome_tour' })).toBeUndefined();
+    const recent = renderHook(() => useRecentItemLabel(), { wrapper: wrapper('en', empty) });
+    expect(recent.result.current(recentRow('report', 'q3_results'))).toBe('q3_results');
+    expect(recent.result.current(recentRow('page', 'welcome_tour'))).toBe('welcome_tour');
+  });
+
+  it('one resolver keys each report and each page by name: two targets of one kind get two labels', () => {
+    const served: Served = {
+      reports: [
+        { name: 'q3_results', label: 'Quarter Review' },
+        { name: 'cost_by_urgency', label: '各紧急程度预估费用' },
+      ],
+      pages: [
+        { name: 'welcome_tour', label: 'Getting Started' },
+        { name: 'home', label: 'Home' },
+      ],
+    };
+    const { result } = renderHook(() => useNavTargetLabel({ byName: true }), { wrapper: wrapper('en', served) });
+    const resolve = result.current;
+    expect(resolve({ kind: 'report', reportName: 'q3_results' })).toBe('Quarter Review');
+    expect(resolve({ kind: 'report', reportName: 'cost_by_urgency' })).toBe('各紧急程度预估费用');
+    expect(resolve({ kind: 'page', pageName: 'welcome_tour' })).toBe('Getting Started');
+    expect(resolve({ kind: 'page', pageName: 'home' })).toBe('Home');
+    // The report index keeps its own wording beside a named report.
+    expect(resolve({ kind: 'reportIndex' })).toBe('All reports');
+  });
+
+  it('a pending draft report or page is named by its draft label, last: a published label still wins', () => {
+    const drafts = [
+      { type: 'report', name: 'draft_report', label: 'Draft report' },
+      { type: 'page', name: 'draft_page', label: 'Draft page' },
+      { type: 'report', name: 'q3_results', label: 'Unpublished rename' },
+    ];
+    const { result } = renderHook(() => useNavTargetLabel(), { wrapper: wrapper('en', SERVED, drafts) });
+    expect(result.current({ kind: 'report', reportName: 'draft_report' })).toBe('Draft report');
+    expect(result.current({ kind: 'page', pageName: 'draft_page' })).toBe('Draft page');
+    expect(result.current({ kind: 'report', reportName: 'q3_results' })).toBe('Quarter Review');
+  });
+});

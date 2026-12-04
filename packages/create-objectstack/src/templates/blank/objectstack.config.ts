@@ -10,6 +10,7 @@ import * as picklists from './src/picklists';
 import * as permissions from './src/security';
 import * as datasets from './src/datasets';
 import { articles } from './src/data';
+import { ArticlesKnowledge } from './src/knowledge/articles.knowledge-source';
 
 // Every value a barrel exports, as the list a stack key takes: typed by what
 // the barrel exports, and an empty list while it exports nothing yet.
@@ -90,4 +91,11 @@ export default defineStack({
   // Sample rows (src/data/): each boot inserts a row that is missing and
   // leaves one that exists as it is.
   data: [articles],
+
+  // The help articles as a knowledge source (src/knowledge/), listed by name
+  // like the sample rows. It needs no entry in `requires`: the source itself
+  // brings the knowledge service, which serves it only once an embedder
+  // provider is saved in Settings and the server restarted. Until then the
+  // source is held, and nothing is indexed or sent anywhere.
+  knowledgeSources: [ArticlesKnowledge],
 });

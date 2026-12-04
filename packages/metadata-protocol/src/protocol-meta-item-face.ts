@@ -51,6 +51,7 @@ import { boundObjectOf } from '@objectstack/metadata/stored-item-package';
 import { RELATED_LISTS_ARRANGEMENT_DECORATION, type RelatedListsArrangement } from '@objectstack/spec/data';
 import { overlayMemberValue, overlayMemberWhere } from './migrations/overlay-index.js';
 import { isServedOverrideRowOf } from './served-override.js';
+import { servesEnvironmentRowBesideShippers } from './protocol-environment-row-beside-shippers.js';
 import {
     isActionWithheldByDisabledPackage,
     isItemOfDisabledPackage,
@@ -963,14 +964,20 @@ export async function readMetaItemFace(
     // [#33210 (c)] …and a member only a dependent's addition holds, over a
     // base holding the name only as stored rows, is read at that base
     // ({@link rowHeldBaseAddressOf}), as it is when the base ships the name.
-    const servedAddress = request.packageId
+    // [#34348, ruling 6942981052 (b)] …and the environment's own
+    // package-unbound row of a name two or more enabled packages ship is
+    // what the read naming no package serves, as the bare save edits it
+    // ({@link servesEnvironmentRowBesideShippers}): no holder's address.
+    const environmentRow = !request.packageId && request.state !== 'draft'
+        && await servesEnvironmentRowBesideShippers(judgeHost, request.type, request.name, member);
+    const servedAddress = request.packageId || environmentRow
         ? undefined
         : await servedAddressOf(judgeHost, request.type, request.name, member, { refuseWithoutDisabled: true })
             ?? (request.state === 'draft'
                 ? undefined
                 : await declaredMemberOverrideAddressOf(judgeHost, request.type, request.name, member)
                     ?? await rowHeldBaseAddressOf(judgeHost, request.type, request.name, member));
-    const answer = await this.readMetaItem(servedAddress === undefined ? request : { ...request, packageId: servedAddress }, { face, ...(activeRows !== undefined ? { activeRows } : {}) });
+    const answer = await this.readMetaItem(servedAddress === undefined ? request : { ...request, packageId: servedAddress }, { face, ...(activeRows !== undefined ? { activeRows } : {}), ...(environmentRow ? { environmentRow: true } : {}) });
     // [#28877] The served read of an `action` also withholds one that launches
     // into a disabled package, as the served list does.
     const withheldAction = request.type === 'action' && face === 'served'
