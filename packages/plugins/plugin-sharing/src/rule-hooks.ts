@@ -4,7 +4,7 @@ import type { SharingRuleService } from './sharing-rule-service.js';
 import type { SharingRuleRow } from '@objectstack/spec/contracts';
 import { isMatchAllCriteria, SharingCriteriaValidationError, SharingRuleObjectNotEnforcedError } from './rule-criteria.js';
 import type { SharingService } from './sharing-service.js';
-import { validationFailure } from '@objectstack/types';
+import { isSummaryRecomputeRefusal, validationFailure } from '@objectstack/types';
 import {
   RULE_RECOMPUTE_ROW_CAP,
   RuleRegrantQueue,
@@ -77,6 +77,12 @@ interface MinimalEngine {
   }): void;
   unregisterHooksByPackage(packageId: string): number;
   /**
+   * How a recycle-bin restore is heard ({@link bindRuleRestoreRecompute}).
+   * Optional: an engine without it leaves a restored record's grants to the
+   * next edit or the boot backfill.
+   */
+  registerMiddleware?(fn: (opCtx: any, next: () => Promise<void>) => Promise<void>): void;
+  /**
    * [#4779] Needed to resolve a predicate write's row set in the `before`
    * hook. Optional so a caller holding only the hook-registry surface still
    * type-checks; absent, every predicate write is treated as unbounded — the
@@ -113,6 +119,91 @@ interface MinimalLogger {
  * rebinds. Exported for tests to await; production code never does.
  */
 export const ruleRegrantQueue = new RuleRegrantQueue();
+
+/**
+ * The objects the rule hooks are bound on now, per engine: what
+ * {@link bindRuleHooks} last bound, emptied by {@link unbindAllRuleHooks}.
+ * The restore middleware reads it, so a restore re-evaluates exactly the
+ * objects an insert would.
+ */
+const boundRuleObjects = new WeakMap<object, ReadonlySet<string>>();
+
+/** The engines {@link bindRuleRestoreRecompute} has registered its middleware on. */
+const restoreWatchedEngines = new WeakSet<object>();
+
+/** The engine operation a recycle-bin restore is dispatched as (`OperationContext.operation`). */
+const RESTORE_OPERATION = 'restore';
+
+/** The rows a restore wrote back, read off `RecycleBinRestoreResult.rows`; `[]` for anything else. */
+function restoredRowsOf(result: unknown): Array<{ object: string; id: string }> {
+  const rows = (result as { rows?: unknown } | null | undefined)?.rows;
+  if (!Array.isArray(rows)) return [];
+  const out: Array<{ object: string; id: string }> = [];
+  for (const row of rows) {
+    const object = (row as { object?: unknown } | null)?.object;
+    const id = (row as { id?: unknown } | null)?.id;
+    if (typeof object !== 'string' || object === '') continue;
+    if ((typeof id === 'string' && id !== '') || (typeof id === 'number' && Number.isFinite(id))) {
+      out.push({ object, id: String(id) });
+    }
+  }
+  return out;
+}
+
+/**
+ * Re-evaluate the sharing rules of every row a recycle-bin restore writes
+ * back, before the restore returns.
+ *
+ * A restore writes its rows back through the driver and runs no hook (a
+ * restore is never a create, ADR-0148 D2), and the `data.record.restored`
+ * events it publishes reach only a composed `realtime` service. The delete
+ * had already taken the record's grants (`record-share-cascade.ts`), so
+ * without this a restored record came back with none of the grants its rules
+ * imply until somebody edited it. The restore is heard as the engine
+ * operation it is dispatched as: one middleware for every object, which
+ * passes every other operation straight through and, once a `restore` has
+ * answered, runs each restored row on a rule-bound object through the same
+ * `evaluateAllForRecord` an insert runs. A restore that refuses or fails
+ * re-evaluates nothing; one that landed with a stale roll-up
+ * (`ERR_SUMMARY_RECOMPUTE`, its rows written) re-evaluates them and rethrows.
+ * A failed evaluation logs and never fails the restore, as a hook's does.
+ *
+ * Registered once per engine: the engine has no per-middleware unregister, so
+ * the object set it acts on is read live from the last {@link bindRuleHooks}.
+ */
+export function bindRuleRestoreRecompute(
+  engine: MinimalEngine,
+  service: Pick<SharingRuleService, 'evaluateAllForRecord'>,
+  logger?: MinimalLogger,
+): boolean {
+  if (typeof engine.registerMiddleware !== 'function') return false;
+  if (restoreWatchedEngines.has(engine)) return true;
+  const regrant = async (result: unknown): Promise<void> => {
+    const bound = boundRuleObjects.get(engine);
+    if (!bound || bound.size === 0) return;
+    for (const row of restoredRowsOf(result)) {
+      if (!bound.has(row.object)) continue;
+      try {
+        await service.evaluateAllForRecord(row.object, row.id, SYSTEM_CTX as any);
+      } catch (err: any) {
+        logger?.warn?.('[sharing-rule] restore re-evaluation failed — the restored record\'s rule grants land on its ' +
+          'next edit or the next restart', { object: row.object, recordId: row.id, error: err?.message });
+      }
+    }
+  };
+  engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
+    if (opCtx?.operation !== RESTORE_OPERATION) return next();
+    try {
+      await next();
+    } catch (err) {
+      if (isSummaryRecomputeRefusal(err)) await regrant(err.written);
+      throw err;
+    }
+    await regrant(opCtx.result);
+  });
+  restoreWatchedEngines.add(engine);
+  return true;
+}
 
 /**
  * Bind the sharing-rule recompute hooks for every distinct object_name in
@@ -180,6 +271,7 @@ export function bindRuleHooks(
     if (!r.object_name) continue;
     objects.add(r.object_name);
   }
+  boundRuleObjects.set(engine, new Set(objects));
 
   for (const objectName of objects) {
     const opts = { object: objectName, packageId: SHARING_RULE_HOOK_PACKAGE, priority: 180 };
@@ -344,6 +436,7 @@ export async function rebindRuleHooks(
 }
 
 export function unbindAllRuleHooks(engine: MinimalEngine): number {
+  boundRuleObjects.delete(engine);
   return engine.unregisterHooksByPackage(SHARING_RULE_HOOK_PACKAGE);
 }
 
