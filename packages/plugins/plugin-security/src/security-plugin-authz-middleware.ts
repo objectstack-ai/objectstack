@@ -122,6 +122,7 @@ import {
 } from './flow-system-identity-write-refusal.js';
 import { applyAppAutomationOrganizationWall, RunCallerFactsMemo } from './app-automation-organization-wall.js';
 import { delegatedUnitReadScope, isUnreadableAddressedRowRefusal } from './delegated-admin-gate.js';
+import { pendingApproverReadAdmission } from './pending-approver-read-admission.js';
 import { isRowWriteProbe, logGateRefusal, type AuthzMiddlewareFn } from './record-row-write-probe.js';
 import {
   intersectDelegatedScope,
@@ -1316,7 +1317,13 @@ export function registerAuthzMiddleware(
     // answers the `id IN <covered units>` scope step 3 ANDs into the read, or
     // null — and null keeps the refusal below. Every condition and why it is
     // no wider is on that function.
+    //
+    // [#39485 · ruling 7402324742] And a second, of the same shape: the
+    // pending approver reads the records a pending step waits on them for,
+    // confined to `id IN <the ids the approvals service vouches for>`
+    // (`pendingApproverReadAdmission`, where every condition is).
     let delegatedUnitScope: Record<string, unknown> | null = null;
+    let pendingApproverScope: Record<string, unknown> | null = null;
     if (!referentialFieldClearWrite) {
       const allowed = this.permissionEvaluator.checkObjectPermission(
         opCtx.operation,
@@ -1326,9 +1333,15 @@ export function registerAuthzMiddleware(
       );
       if (!allowed) {
         delegatedUnitScope = await delegatedUnitReadScope(this.delegatedAdminGate, opCtx, permissionSets, delegatorSets);
+        // Step 3 ANDs the scope into the query, so a read carrying none is not admitted.
+        if (!delegatedUnitScope && opCtx.ast) {
+          pendingApproverScope = (await pendingApproverReadAdmission(
+            this.resolveKernelService, opCtx.object, opCtx.operation, opCtx.context, delegatorSets,
+          ))?.scope ?? null;
+        }
       }
 
-      if (!allowed && !delegatedUnitScope) {
+      if (!allowed && !delegatedUnitScope && !pendingApproverScope) {
         // [#7414] TWO messages, two audiences — the split #7307 made for
         // `DELETE_RESTRICTED`, reached from the authorization side and through
         // the SAME catalog.
@@ -2951,6 +2964,9 @@ export function registerAuthzMiddleware(
       // [ADR-0090 D12] The delegated unit read admitted at step 2 sees the
       // units its scopes cover, and only those.
       if (delegatedUnitScope) extra.push(delegatedUnitScope);
+      // [#39485] The pending approver's read admitted at step 2 sees the
+      // records the approvals service vouches for, and only those.
+      if (pendingApproverScope) extra.push(pendingApproverScope);
       let tenantLayer0Verdict = layered.tenantLayer0Verdict;
       // ADR-0055: a controlled_by_parent object derives its read scope from the
       // master record — `masterFK IN (<the master ids this caller may read>)`,

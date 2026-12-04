@@ -3160,6 +3160,15 @@ const ar = {
         saveToViewConfirmButton: "حفظ للجميع",
         savedForEveryone: "تم الحفظ، مرئي للجميع",
         pendingDraft: "يحتوي هذا العرض على تغييرات غير منشورة. انشرها أو تجاهلها أولاً في إعدادات العرض.",
+        // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
+        stageToView: "تطبيق على هذا العرض",
+      },
+      // objectstack#39377 — a shared view's structure is changed under the design mode.
+      designMode: {
+        viewItem: "العرض: {{name}}",
+        outsideMode: "تُغيَّر العروض المشتركة في {{mode}}. شغّله من قائمة التطبيق لتغيير هذا العرض.",
+        viewPendingDraft: "لهذا العرض تغييرات غير منشورة في App Studio. انشرها أو تجاهلها هناك، ثم غيّره هنا.",
+        viewNotWritable: "يأتي هذا العرض من حزمة للقراءة فقط، لذا لا يمكن تغييره هنا. احفظ القائمة كعرض خاص بك بدلاً من ذلك.",
       },
       linkFilterRefused: 'لم يُطبَّق عامل التصفية في هذا الرابط، لأنه يذكر حقلًا لا يمكنك التصفية حسبه هنا، لذا تعرض القائمة طريقة العرض دونه.',
       personalizedParts: {
@@ -3964,6 +3973,10 @@ const ar = {
       storedUnread: 'تعذّرت قراءة القائمة المحفوظة لهذا التطبيق، لذا لم يُحفظ شيء.',
       publishedMoved: 'نشر شخص آخر قائمة هذا التطبيق أثناء الحفظ، لذا لم يُحفظ شيء. احفظ مرة أخرى لتطبيق تغييراتك فوق تغييراته.',
       translationPendingDraft: 'لأسماء قائمة هذا التطبيق بهذه اللغة تغييرات غير منشورة في App Studio. انشرها أو تجاهلها هناك، ثم احفظ مرة أخرى.',
+      refusedNotListed: 'حزمة هذا التطبيق غير مدرجة، لذا لا يمكن تغيير قائمته هنا.',
+      refusedPendingDraft: 'لهذا التطبيق تغييرات غير منشورة في App Studio. انشرها أو تجاهلها هناك لتغيير قائمته هنا.',
+      refusedWalled: 'هذا التطبيق مثبّت ولا يمكنك تخصيص حزمته، لذا لا يمكن تغيير قائمته هنا.',
+      refusedNotWritable: 'لا يمكن الكتابة في حزمة التخصيص لهذا التطبيق، لذا لا يمكن تغيير قائمته هنا.',
       keyboardHint: 'اسحب عنصرًا لنقله، أو ركّز عليه واضغط مفتاح المسافة ثم مفاتيح الأسهم. يفتحه مفتاح Enter.',
       newDashboard: 'لوحة معلومات جديدة…',
       newDashboardTitle: 'لوحة معلومات جديدة',
@@ -3997,6 +4010,7 @@ const ar = {
       pins: 'أزرار الرأس: {{name}}',
       tabs: 'علامات التبويب: {{name}}',
       dashboard: 'لوحة القيادة: {{name}}',
+      report: 'التقرير: {{name}}',
       other: 'تغيير آخر',
       object: 'التخطيط: {{name}}',
       fields: 'تخطيط الحقول: {{name}}',
@@ -4046,6 +4060,10 @@ const ar = {
       refusedPendingDraft: 'لهذا الكائن تغييرات غير منشورة في App Studio. انشرها أو تجاهلها هناك لتغيير تخطيط حقوله هنا.',
       refusedWalled: 'هذا الكائن مثبت ولا يُسمح لك بتخصيص حزمته، لذا لا يمكن تغيير تخطيط حقوله هنا.',
       refusedNotWritable: 'لا يمكن الكتابة في حزمة التخصيص لهذا التطبيق، لذا لا يمكن تغيير تخطيط حقوله هنا.',
+      tabsRefusedNotListed: 'حزمة هذا الكائن غير مدرجة، لذا لا يمكن تغيير علامات تبويبه هنا.',
+      tabsRefusedPendingDraft: 'لهذا الكائن تغييرات غير منشورة في App Studio. انشرها أو تجاهلها هناك لتغيير علامات تبويبه هنا.',
+      tabsRefusedWalled: 'هذا الكائن مثبّت ولا يمكنك تخصيص حزمته، لذا لا يمكن تغيير علامات تبويبه هنا.',
+      tabsRefusedNotWritable: 'لا يمكن الكتابة في حزمة التخصيص لهذا التطبيق، لذا لا يمكن تغيير علامات التبويب لهذا الكائن هنا.',
     },
     fieldLayout: {
       button: 'تخطيط الحقول',
@@ -4513,6 +4531,10 @@ const ar = {
     },
     editor: {
       panelTitle: "تعديل التقرير",
+    },
+    // objectstack#39374 — a report designed in place under the design mode.
+    inPageEdit: {
+      pendingDraft: 'لهذا التقرير تغييرات غير منشورة في App Studio. انشرها أو تجاهلها هناك، ثم حرّره هنا.',
     },
     // objectstack#36374 — the report builder's 「Computed values」 fold under the chart.
     computedValues: "القيم المحسوبة",

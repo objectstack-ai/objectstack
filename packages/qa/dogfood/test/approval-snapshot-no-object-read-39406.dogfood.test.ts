@@ -29,8 +29,9 @@
 // ## What is asserted
 //
 // - The scene is real first: the stored snapshot carries every field, and the
-//   approver is refused the record on the data plane and the object's
-//   definition on the metadata plane (the reason the page has no definition).
+//   approver holds no grant on the object: their read of the record is
+//   admitted only as the pending approver's, by the approval request
+//   (#39485, ruling 7402324742), which `explain` names.
 // - The approver's inbox item and inbox list row carry every snapshot key with
 //   its stored value, and a label for every key (`payload_labels`).
 //
@@ -151,7 +152,7 @@ async function readInboxAs(stack: VerifyStack, token: string): Promise<Reads> {
 
 describe('[#39406] an approver whose sets do not mention the object is served the snapshot whole', () => {
   it(
-    'serves every submitted key, value and label to that approver, who is refused the record and the definition',
+    'serves every submitted key, value and label to that approver, whose sets grant nothing on the object',
     async () => {
       const stack = await bootStack(noreadStack as unknown as Parameters<typeof bootStack>[0], {
         automation: true,
@@ -197,12 +198,16 @@ describe('[#39406] an approver whose sets do not mention the object is served th
         expect(atRest, 'the flow opened an approval request').toBeTruthy();
         expect(JSON.parse(String(atRest.payload_json))).toMatchObject(SUBMITTED);
 
-        // The approver may not read the object: the record is refused on the
-        // data plane, and the definition is withheld on the metadata plane.
-        const dataRes = await stack.apiAs(approverToken, 'GET', `/data/${OBJECT}/${recordId}`);
-        expect(dataRes.status, 'the approver is refused the record').toBeGreaterThanOrEqual(400);
-        const metaRes = await stack.apiAs(approverToken, 'GET', `/meta/object/${OBJECT}`);
-        expect(metaRes.status, "the approver is refused the object's definition").toBe(404);
+        // The approver's sets grant nothing on the object: the only read they
+        // have of it is the pending approver's (#39485, ruling 7402324742),
+        // admitted by the approval request, as `explain` says.
+        const explained = await stack.apiAs(approverToken, 'POST', '/security/explain', { object: OBJECT, operation: 'read' });
+        const explainText = await explained.text();
+        expect(explained.status, explainText).toBe(200);
+        const crud = ((JSON.parse(explainText)?.data ?? JSON.parse(explainText)).layers ?? [])
+          .find((l: { layer?: string }) => l.layer === 'object_crud');
+        expect(crud?.detail, 'no set grants the object; the approval request admits the read').toContain('No resolved permission set grants');
+        expect(crud?.detail).toContain(`approval request ${String(atRest.id)}`);
         // Control: the submitter, who may read the object, is served both.
         expect((await stack.apiAs(submitterToken, 'GET', `/data/${OBJECT}/${recordId}`)).status).toBe(200);
         expect((await stack.apiAs(submitterToken, 'GET', `/meta/object/${OBJECT}`)).status).toBe(200);

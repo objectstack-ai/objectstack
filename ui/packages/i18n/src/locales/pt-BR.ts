@@ -2935,6 +2935,15 @@ const pt = {
         saveToViewConfirmButton: "Salvar para todos",
         savedForEveryone: "Salvo, visível para todos",
         pendingDraft: "Esta exibição tem alterações não publicadas. Publique ou descarte-as primeiro nas configurações da exibição.",
+        // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
+        stageToView: "Aplicar a esta exibição",
+      },
+      // objectstack#39377 — a shared view's structure is changed under the design mode.
+      designMode: {
+        viewItem: "Exibição: {{name}}",
+        outsideMode: "Exibições compartilhadas são alteradas em {{mode}}. Ative-o no menu do aplicativo para alterar esta exibição.",
+        viewPendingDraft: "Esta exibição tem alterações não publicadas no App Studio. Publique ou descarte-as lá e depois altere-a aqui.",
+        viewNotWritable: "Esta exibição vem de um pacote somente leitura, então não pode ser alterada aqui. Salve a lista como sua própria exibição.",
       },
       linkFilterRefused: 'O filtro deste link não foi aplicado. Ele cita um campo pelo qual você não pode filtrar aqui, então a lista mostra a visualização sem ele.',
       personalizedParts: {
@@ -3718,6 +3727,10 @@ const pt = {
       storedUnread: 'Não foi possível ler o menu salvo deste aplicativo, então nada foi salvo.',
       publishedMoved: 'Alguém publicou o menu deste aplicativo enquanto você salvava, então nada foi salvo. Salve novamente para aplicar suas alterações sobre as dele.',
       translationPendingDraft: 'Os nomes do menu deste aplicativo neste idioma têm alterações não publicadas no App Studio. Publique ou descarte-as lá e salve novamente.',
+      refusedNotListed: 'O pacote deste aplicativo não está listado, então o menu não pode ser alterado aqui.',
+      refusedPendingDraft: 'Este aplicativo tem alterações não publicadas no App Studio. Publique ou descarte-as lá para alterar o menu aqui.',
+      refusedWalled: 'Este aplicativo está instalado e você não pode personalizar o pacote dele, então o menu não pode ser alterado aqui.',
+      refusedNotWritable: 'O pacote de personalização deste aplicativo não pode ser gravado, então o menu não pode ser alterado aqui.',
       keyboardHint: 'Arraste um item para movê-lo, ou foque-o e pressione Espaço e depois as setas. Enter o abre.',
       newDashboard: 'Novo painel…',
       newDashboardTitle: 'Novo painel',
@@ -3751,6 +3764,7 @@ const pt = {
       pins: 'Botões do cabeçalho: {{name}}',
       tabs: 'Abas: {{name}}',
       dashboard: 'Painel: {{name}}',
+      report: 'Relatório: {{name}}',
       other: 'Outra alteração',
       object: 'Layout: {{name}}',
       fields: 'Layout de campos: {{name}}',
@@ -3800,6 +3814,10 @@ const pt = {
       refusedPendingDraft: 'Este objeto tem alterações não publicadas no App Studio. Publique-as ou descarte-as lá para alterar aqui o layout de campos.',
       refusedWalled: 'Este objeto está instalado e você não pode personalizar o pacote dele, então o layout de campos não pode ser alterado aqui.',
       refusedNotWritable: 'O pacote de personalização deste aplicativo não pode ser gravado, então o layout de campos não pode ser alterado aqui.',
+      tabsRefusedNotListed: 'O pacote deste objeto não está listado, então as abas não podem ser alteradas aqui.',
+      tabsRefusedPendingDraft: 'Este objeto tem alterações não publicadas no App Studio. Publique ou descarte-as lá para alterar as abas aqui.',
+      tabsRefusedWalled: 'Este objeto está instalado e você não pode personalizar o pacote dele, então as abas não podem ser alteradas aqui.',
+      tabsRefusedNotWritable: 'O pacote de personalização deste aplicativo não pode ser gravado, então as abas deste objeto não podem ser alteradas aqui.',
     },
     fieldLayout: {
       button: 'Layout de campos',
@@ -4240,6 +4258,10 @@ const pt = {
     },
     editor: {
       panelTitle: "Editar relatório",
+    },
+    // objectstack#39374 — a report designed in place under the design mode.
+    inPageEdit: {
+      pendingDraft: 'Este relatório tem alterações não publicadas no App Studio. Publique ou descarte-as lá e depois edite-o aqui.',
     },
     // objectstack#36374 — the report builder's 「Computed values」 fold under the chart.
     computedValues: "Valores calculados",
