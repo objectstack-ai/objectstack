@@ -40,6 +40,12 @@
  * a menu entry may name apart from the app's (objectstack#39459): a gate
  * that answers no refuses it at selection too, with the reason.
  *
+ * objectstack#39630 — a card's dataset picker offers New dataset here too
+ * (ruling record 7408596103, A): the dataset is saved and published at once
+ * into the package this dashboard's Save writes ({@link datasetPublishFor}),
+ * then picked for the card, so the dashboard the bar's Save publishes reads a
+ * published dataset. A dashboard with no package to name offers none.
+ *
  * Out of scope here: undo, a business user's own copy, a new dashboard, chart
  * drawing and drill-down.
  */
@@ -78,6 +84,7 @@ import { getDashboardForm } from './metadata-admin/dashboard-schema.js';
 import { useMetadataLocale, type SupportedLocale } from './metadata-admin/i18n.js';
 import type { MetadataSelection } from './metadata-admin/preview-registry.js';
 import { ServedWidgetTextContext, servedWidgetTextOf } from './studio-design/servedDashboardText.js';
+import { DatasetPublishAuthoringContext, type DatasetPublishAuthoring } from './studio-design/datasetCreate.js';
 import { studioPackagePath } from './studio-design/studioAddress.js';
 
 /** Where the editor would save, as read at open (nothing is written to open). */
@@ -226,6 +233,35 @@ export function withResizedWidget(
   return { ...doc, widgets: next };
 }
 
+/**
+ * objectstack#39630 — where a card's New dataset writes in the design mode:
+ * the package the bar's Save writes this dashboard to, so the dataset and the
+ * dashboard that reads it land together. The owning package when writable;
+ * for an installed (read-only) base, its customization pair, asked of the
+ * ensure door (which creates it on first use) only when the author presses
+ * Create, as the dashboard's own Save asks it; the door's refusal is the
+ * dialog's error and nothing is written. `null` where there is no package to
+ * name (a dashboard bound to none, or nothing open): no entry is offered.
+ */
+export function datasetPublishFor(
+  target: WritableDashboardEditTarget | null | undefined,
+  doors?: Pick<DashboardSaveTargetDoors, 'ensureCustomization'>,
+): DatasetPublishAuthoring | null {
+  if (!target || target.kind === 'unbound') return null;
+  if (target.kind === 'package') {
+    const packageId = target.packageId;
+    return { packageId, pickPackage: async () => packageId };
+  }
+  return {
+    // The app's objects are its base's: the pair holds only what was customized.
+    packageId: target.base,
+    pickPackage: async () => {
+      const saveTarget = await ensureDashboardSaveTarget(target, doors);
+      return saveTarget.kind === 'unbound' ? null : saveTarget.packageId;
+    },
+  };
+}
+
 /** The label of the panel section that edits the page filters (`globalFilters`). */
 export function filtersSectionLabel(locale: SupportedLocale): string | null {
   const form = getDashboardForm(locale);
@@ -287,6 +323,9 @@ export function DashboardEditActions({ onAddCard }: { onAddCard: (type: string) 
  * served dashboard, `published` the stored document the edit opened, paired
  * widget by widget ({@link servedWidgetTextOf}). Without the pair the title box
  * shows the stored source and an edit there replaces it.
+ *
+ * objectstack#39630: `datasetPublish` ({@link DashboardInPageEdit.datasetPublish})
+ * is handed to the card panel's New dataset; absent, the panel offers none.
  */
 export function DashboardEditPanel({
   name,
@@ -299,9 +338,12 @@ export function DashboardEditPanel({
   served,
   published,
   shipped = null,
+  datasetPublish = null,
 }: {
   name: string;
   draft: Record<string, unknown>;
+  /** Where a card's New dataset publishes, `null` for no entry. */
+  datasetPublish?: DatasetPublishAuthoring | null;
   /** The dashboard as the page serves it, in the session's language. */
   served?: Record<string, unknown> | null;
   /** The stored document the edit state opened, before any change. */
@@ -342,6 +384,7 @@ export function DashboardEditPanel({
       data-testid="dashboard-edit-panel"
     >
       <ServedWidgetTextContext.Provider value={servedWidgets}>
+      <DatasetPublishAuthoringContext.Provider value={datasetPublish}>
       {selection?.kind === 'widget' ? (
         <DashboardWidgetInspector
           type="dashboard"
@@ -366,6 +409,7 @@ export function DashboardEditPanel({
           locale={locale}
         />
       )}
+      </DatasetPublishAuthoringContext.Provider>
       </ServedWidgetTextContext.Provider>
     </aside>
   );
@@ -488,6 +532,12 @@ export interface DashboardInPageEdit {
   shipped: Record<string, unknown> | null;
   /** A change to this dashboard is staged. */
   dirty: boolean;
+  /**
+   * objectstack#39630 — where a card's New dataset publishes
+   * ({@link datasetPublishFor} of the save target), `null` unless editing or
+   * when there is no package to name.
+   */
+  datasetPublish: DatasetPublishAuthoring | null;
   selection: MetadataSelection | null;
   revealFilters: boolean;
   /** Enter the mode with this dashboard selected; `false` when the mode refuses (it says why). */
@@ -635,6 +685,9 @@ export function useDashboardInPageEdit({
     [stageDraft],
   );
 
+  const editTarget = editing ? current!.target : null;
+  const datasetPublish = React.useMemo(() => datasetPublishFor(editTarget, doors), [editTarget, doors]);
+
   const enterOpening = mode?.enterOpening;
   const open = React.useCallback(
     () => (enterOpening && name ? enterOpening({ select: { type: 'dashboard', name } }) : false),
@@ -650,6 +703,7 @@ export function useDashboardInPageEdit({
     published: editing ? current!.published : null,
     shipped: editing ? current!.shipped : null,
     dirty: change.value !== undefined,
+    datasetPublish,
     selection: editing ? selection : null,
     revealFilters,
     open,

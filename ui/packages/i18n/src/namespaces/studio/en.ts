@@ -4014,6 +4014,11 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.interfaces.newDataset.publishDescription':
     'Saved in this app and available to everyone at once. It counts the records of the object it reads; the report shows its measures, grouped by the fields you pick.',
   'engine.studio.interfaces.newDataset.publishTitle': 'New dataset',
+  // objectstack#39630 — the dashboard widget's New dataset in the app's design mode.
+  'engine.studio.interfaces.newDataset.publishWidgetDescription':
+    'Saved in this app and available to everyone at once. It counts the records of the object it reads; the chart shows its measures, grouped by the fields you pick.',
+  'engine.studio.interfaces.newDataset.noAppDatasets':
+    'No dataset reads this app’s objects yet. Charts show the measures of a dataset: create one with New dataset.',
   'engine.studio.interfaces.create.page': 'New page',
   'engine.studio.interfaces.create.pageNameLabel': 'Page name',
   'engine.studio.interfaces.create.pageNamePlaceholder': 'Page name (e.g. Team handbook)',
