@@ -40,6 +40,9 @@ import { render, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { MetadataCtx } from '@object-ui/react';
 import { createI18n, I18nProvider } from '@object-ui/i18n';
+// Module scope: the palette's preview pane reaches this through a dynamic
+// import; its first load is paid at collection, never in a clocked case.
+import '@object-ui/plugin-detail';
 
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
