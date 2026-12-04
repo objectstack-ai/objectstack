@@ -33,10 +33,10 @@ function action(objectActions: unknown, name: string): { locations?: string[] } 
 }
 
 describe.each([
-  ['sys_session', SysSession, 'revoke_session'],
-  ['sys_api_key', SysApiKey, 'revoke_api_key'],
-  ['sys_api_key', SysApiKey, 'restore_api_key'],
-])('%s.%s', (_object, object, name) => {
+  ['sys_session', 'revoke_session', SysSession],
+  ['sys_api_key', 'revoke_api_key', SysApiKey],
+  ['sys_api_key', 'restore_api_key', SysApiKey],
+] as const)('%s.%s', (_object, name, object) => {
   const declared = action(object.actions, name);
 
   it('is drawn on the record page and the side preview', () => {
