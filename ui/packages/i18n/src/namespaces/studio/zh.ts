@@ -2112,7 +2112,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.externalDatasource.import.source': '生成的源码',
   'engine.externalDatasource.import.importing': '正在导入…',
   'engine.externalDatasource.import.writable': '允许写入此对象（否则只读）',
-  'engine.studio.data.tab.advanced': '高级',
+  'engine.studio.data.tab.more': '更多',
   'engine.studio.data.nameLabel': '对象名称',
   'engine.studio.data.idLabel': '标识',
   'engine.studio.auto.nameLabel': '自动化名称',
