@@ -7503,4 +7503,67 @@ describe('ApprovalService — pending_approver_origins names the queue or positi
     stored.node_config_json = JSON.stringify(cfg);
     expect(((await svc.getRequest(req.id, SYS)) as any).pending_approver_origins).toBeUndefined();
   });
+
+  // [ADR-0150 D3] A queue is addressed by (package, name): two packages may
+  // each ship a queue named `support`. The step reads the name from its flow's
+  // package, so the label served beside the origin is that queue's, resolved
+  // at open by the same service the members came from, never left for a
+  // reader to guess by the bare name.
+  describe('two packages ship a queue of the same name', () => {
+    const D = 'com.acme.d';
+    const U = 'com.acme.u';
+    const QUEUES: Record<string, { label: string; members: string[] }> = {
+      [D]: { label: 'Support Desk (D)', members: ['u_d'] },
+      [U]: { label: 'Support Line (U)', members: ['u_u'] },
+    };
+    const setup = (flowPackage: string, resolveQueue = true) => {
+      const engine = makeFakeEngine();
+      let n = 0;
+      const pick = (options?: { callerPackageId?: string | null }) => QUEUES[String(options?.callerPackageId)];
+      const svc = new ApprovalService({
+        engine,
+        clock: { now: () => new Date(1757000000000 + (n++) * 1000) },
+        ownershipQueues: () => ({
+          expandMembers: async (name: string, _org: string | null, options?: { callerPackageId?: string | null }) =>
+            (name === 'support' ? pick(options)?.members ?? [] : []),
+          ...(resolveQueue
+            ? {
+              resolveQueue: async (name: string, org: string | null, options?: { callerPackageId?: string | null }) => {
+                const q = name === 'support' ? pick(options) : undefined;
+                return q
+                  ? { name, label: q.label, source: 'declared', organizationId: null, members: [], packageId: options?.callerPackageId ?? undefined }
+                  : null;
+              },
+            }
+            : {}),
+        }) as any,
+      });
+      svc.attachAutomation({
+        packagedFlowOwner: (flow: string) => (flow === 'deal_approval' ? flowPackage : undefined),
+        armedFlowPackage: (flow: string) => (flow === 'deal_approval' ? flowPackage : undefined),
+      } as any);
+      return { engine, svc };
+    };
+
+    it('serves the label of the queue the step\'s package resolved, one per package', async () => {
+      for (const [pkg, member, label] of [[D, 'u_d', 'Support Desk (D)'], [U, 'u_u', 'Support Line (U)']]) {
+        const { svc } = setup(pkg);
+        const req = await svc.openNodeRequest(open([{ type: 'queue', value: 'support' }]), CTX) as any;
+        expect(req.pending_approvers).toEqual([member]);
+        const row: any = await svc.getRequest(req.id, SYS);
+        expect(row.pending_approver_origins).toEqual({ [member]: ['queue:support'] });
+        expect(row.pending_approver_origin_labels).toEqual({ 'queue:support': label });
+        const [listed]: any[] = await svc.listRequests({ object: 'opportunity', recordId: 'opp1' }, SYS);
+        expect(listed.pending_approver_origin_labels).toEqual({ 'queue:support': label });
+      }
+    });
+
+    it('a queue service that cannot resolve the name serves the origin with no label, never a guess', async () => {
+      const { svc } = setup(D, false);
+      const req = await svc.openNodeRequest(open([{ type: 'queue', value: 'support' }]), CTX) as any;
+      const row: any = await svc.getRequest(req.id, SYS);
+      expect(row.pending_approver_origins).toEqual({ u_d: ['queue:support'] });
+      expect(row.pending_approver_origin_labels).toBeUndefined();
+    });
+  });
 });
