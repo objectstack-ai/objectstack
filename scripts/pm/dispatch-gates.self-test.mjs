@@ -5822,6 +5822,29 @@ export function selfTest({ tier = 'full' } = {}) {
     'marketplace-taxonomy-value-set': 'pnpm --dir ui exec vitest run packages/i18n/src/__tests__/marketplace-taxonomy-labels-31011.test.ts',
     'explain-door-parity-value-set': 'pnpm --filter @objectstack/dogfood exec vitest run test/explain-write-door-parity.dogfood.test.ts',
     'explain-master-write-value-set': 'pnpm --filter @objectstack/dogfood exec vitest run test/cbp-explain-master-write.dogfood.test.ts',
+    // The ui zod mirror parity's spec-only direction and the enum census (both measured by run).
+    'zod-mirror-spec-only-key-set': 'pnpm --dir ui exec vitest run packages/types/src/__tests__/zod-mirror-parity.test.ts',
+    'invitation-status-client-value-set': 'pnpm --filter @objectstack/client exec vitest run src/invitation-status-vocabulary.test.ts',
+    'invitation-status-screens-value-set': 'pnpm --filter @objectstack/platform-objects exec vitest run src/identity/invitation-screens-copy.test.ts',
+    'data-event-type-value-set': 'pnpm --filter @objectstack/client exec vitest run src/realtime-api-data-event-types.test.ts',
+    'date-granularity-memory-value-set': 'pnpm --filter @objectstack/driver-memory exec vitest run src/memory-analytics-time-granularity.test.ts',
+    'date-granularity-echo-value-set': 'pnpm --filter @objectstack/service-analytics exec vitest run src/__tests__/objectql-echo-bucket-enumeration.test.ts',
+    'hook-capability-token-value-set': 'pnpm --filter @objectstack/lint exec vitest run src/validate-action-body-capabilities.hook-and-tokens-37815.test.ts',
+    'metric-type-lint-value-set': 'pnpm --filter @objectstack/lint exec vitest run src/validate-dataset-measure-aggregates.test.ts',
+    'metric-type-coverage-value-set': 'pnpm --filter @objectstack/service-analytics exec vitest run src/metric-type-coverage.test.ts',
+    'share-recipient-partition-value-set': 'pnpm --filter @objectstack/lint exec vitest run src/validate-org-axis-red-lines.test.ts',
+    'share-recipient-field-value-set': 'pnpm --filter @objectstack/plugin-sharing exec vitest run src/field-recipient.test.ts',
+    'metadata-lock-value-set': 'pnpm --filter @objectstack/metadata-protocol exec vitest run src/protocol.lock-one-resolution.test.ts',
+    'metadata-type-package-read-value-set': 'pnpm --filter @objectstack/objectql exec vitest run src/package-scoped-exact-qualifier.test.ts',
+    'specifier-scope-unique-value-set': 'pnpm --filter @objectstack/platform-objects exec vitest run src/system/sys-setting.organization-unique.test.ts',
+    'specifier-scope-options-value-set': 'pnpm --filter @objectstack/platform-objects exec vitest run src/system/sys-setting.scope-options.test.ts',
+    'execution-status-liveness-value-set': 'pnpm --filter @objectstack/plugin-approvals exec vitest run src/run-status-liveness.test.ts',
+    'email-provider-value-set': 'pnpm --filter @objectstack/plugin-email exec vitest run src/transports/spec-provider-parity.contract.test.ts',
+    'value-domain-settings-value-set': 'pnpm --filter @objectstack/service-settings exec vitest run src/value-domains.test.ts',
+    'upload-scope-value-set': 'pnpm --filter @objectstack/service-storage exec vitest run src/upload-scope-vocabulary.test.ts',
+    'plugin-runtime-tier-value-set': 'pnpm --dir ui exec vitest run packages/app-shell/src/console/marketplace/__tests__/plugin-runtime-tier-3846.test.tsx',
+    'value-domain-inspector-value-set': 'pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/inspectors/ObjectFieldInspector.valueDomain-7597.test.tsx',
+    'action-type-presets-value-set': 'pnpm --dir ui exec vitest run packages/app-shell/src/views/studio-design/ObjectActionsPanel.presets-11861.test.tsx',
   });
   // The pins outside the metadata types' nesting, and the enum value sets, by the package their test runs in.
   const KS_CORE_PKG = Object.freeze({
@@ -5830,12 +5853,19 @@ export function selfTest({ tier = 'full' } = {}) {
     'field-type-measure-value-set': 'service-analytics', 'field-type-vocabulary-value-set': 'cli',
     'field-type-string-width-value-set': 'cli', 'chart-aggregate-lint-value-set': 'lint', 'field-type-blank-arm-value-set': 'objectql',
     'field-type-audit-chain-value-set': 'plugin-audit', 'field-type-audit-rules-value-set': 'plugin-audit', 'field-type-aggregate-refusal-value-set': 'service-analytics',
+    'invitation-status-client-value-set': 'client', 'invitation-status-screens-value-set': 'platform-objects', 'data-event-type-value-set': 'client',
+    'date-granularity-memory-value-set': 'driver-memory', 'date-granularity-echo-value-set': 'service-analytics', 'hook-capability-token-value-set': 'lint',
+    'metric-type-lint-value-set': 'lint', 'metric-type-coverage-value-set': 'service-analytics', 'share-recipient-partition-value-set': 'lint',
+    'share-recipient-field-value-set': 'plugin-sharing', 'metadata-lock-value-set': 'metadata-protocol', 'metadata-type-package-read-value-set': 'objectql',
+    'specifier-scope-unique-value-set': 'platform-objects', 'specifier-scope-options-value-set': 'platform-objects', 'execution-status-liveness-value-set': 'plugin-approvals',
+    'email-provider-value-set': 'plugin-email', 'value-domain-settings-value-set': 'service-settings', 'upload-scope-value-set': 'service-storage',
   });
   const KS_NEW_UI = Object.freeze(['registry-inputs-key-set', 'nav-doc-arm-key-set', 'nav-target-key-set', 'translation-groups-key-set', 'bulk-operation-value-set', 'column-summary-value-set',
     'column-summary-symbol-value-set', 'field-type-value-set', 'chart-type-dispatch-value-set', 'chart-type-renderer-value-set', 'chart-type-families-value-set',
     'report-chart-value-set', 'chart-aggregate-value-set', 'notification-position-value-set', 'notification-hook-value-set',
     'chart-type-declared-families-value-set', 'chart-type-routing-value-set', 'field-type-inline-edit-value-set', 'notification-surfaces-value-set',
-    'chart-type-widget-picker-value-set', 'script-body-key-set', 'end-message-key-set', 'end-output-variable-key-set', 'approval-config-zh-key-set', 'package-source-value-set', 'access-scope-value-set', 'color-variant-swatch-value-set', 'color-variant-accent-value-set', 'filter-operator-key-set', 'page-block-type-value-set', 'page-kind-value-set', 'aggregation-function-value-set', 'list-gantt-block-key-set', 'view-gantt-timeline-key-set', 'object-tree-props-key-set', 'chart-axis-config-key-set', 'object-chart-axis-config-key-set', 'chart-aggregate-legacy-value-set', 'list-view-protocol-key-set', 'record-approvals-row-key-set', 'select-option-key-set', 'user-filter-field-key-set', 'tree-config-key-set', 'marketplace-taxonomy-value-set']);
+    'chart-type-widget-picker-value-set', 'script-body-key-set', 'end-message-key-set', 'end-output-variable-key-set', 'approval-config-zh-key-set', 'package-source-value-set', 'access-scope-value-set', 'color-variant-swatch-value-set', 'color-variant-accent-value-set', 'filter-operator-key-set', 'page-block-type-value-set', 'page-kind-value-set', 'aggregation-function-value-set', 'list-gantt-block-key-set', 'view-gantt-timeline-key-set', 'object-tree-props-key-set', 'chart-axis-config-key-set', 'object-chart-axis-config-key-set', 'chart-aggregate-legacy-value-set', 'list-view-protocol-key-set', 'record-approvals-row-key-set', 'select-option-key-set', 'user-filter-field-key-set', 'tree-config-key-set', 'marketplace-taxonomy-value-set',
+    'zod-mirror-spec-only-key-set', 'plugin-runtime-tier-value-set', 'value-domain-inspector-value-set', 'action-type-presets-value-set']);
   // The dogfood holders: one package (the dogfood suite), one job (the queue's Dogfood Regression Gate shards).
   const KS_DOGFOOD = Object.freeze(['explain-door-parity-value-set', 'explain-master-write-value-set']);
   const KS_JOB = Object.freeze({
@@ -5851,7 +5881,7 @@ export function selfTest({ tier = 'full' } = {}) {
   const ksRows = CHANGE_KIND_ROWS.filter((r) => r.gates.some((g) => KS_NAMES.includes(g.name)));
   t('⭐ the pins table and the rows agree: one row per pin, named by the pin\'s key, each carrying exactly its one test, bound to its CI job',
     JSON.stringify(Object.keys(SERVED_KEY_SET_PINS)) === JSON.stringify(Object.keys(KS_GATES))
-      && ksRows.length === 71 && ksEntry.length === 71
+      && ksRows.length === 93 && ksEntry.length === 93
       && ksRows.every((r) => r.gates.length === 1 && KS_GATES[r.matches] === r.gates[0].name && KS_JOB[r.matches] === r.gates[0].ciJob));
   t('…and no pin names a type or a nested schema the reader has no row for (the load-time refusal\'s input is empty)', servedKeySetPinGaps().length === 0);
   t('CONTROL: a pin naming an undeclared type IS a gap, by pin and type',
@@ -5884,7 +5914,7 @@ export function selfTest({ tier = 'full' } = {}) {
       && SERVED_KEY_SET_PINS['registry-inputs-key-set'].schemas.slice(0, 3).join() === 'ListViewPageProps,ElementRecordPickerPropsSchema,ElementTextInputPropsSchema'
       && SERVED_KEY_SET_PINS['registry-inputs-key-set'].schemas.slice(-4).join() === 'RecordApprovalsProps,ElementFormPropsSchema,emptyProps,ComponentPropsMap'
       && SERVED_KEY_SET_PINS['approval-config-zh-key-set'].schemas.join() === 'ApprovalNodeConfigSchema,DecisionConfigSchema'
-      && SERVED_KEY_SET_PINS['page-block-type-value-set'].schemas.join() === 'PageComponentType,RecordDetailsProps.sections'
+      && SERVED_KEY_SET_PINS['page-block-type-value-set'].schemas.join() === 'PageComponentType,RecordDetailsProps.sections,ActionLocationSchema,RecordQuickActionsLocationSchema'
       && SERVED_KEY_SET_PINS['registry-inputs-key-set'].schemas.every((n) => SERVED_KEY_SET_DECLARATIONS.find((d) => d.schema === n)?.path === 'packages/spec/src/ui/component.zod.ts')
       && SERVED_KEY_SET_PINS['nav-doc-arm-key-set'].schemas.join() === 'DocNavItemSchema,NavigationItemSchema'
       && SERVED_KEY_SET_PINS['nav-target-key-set'].schemas.join() === 'DocNavItemSchema,NavigationItemSchema,SeparatorNavItemSchema'
@@ -6042,8 +6072,20 @@ export function selfTest({ tier = 'full' } = {}) {
   const ksChainRows = (row) => SERVED_KEY_SET_DECLARATIONS.filter((d) => d.schema !== undefined && d.path === row.path && d.declares === row.declares && (d.call === 'omit' || d.call === 'extend'));
   // A union's arm list renders each `  name: …,` line as an arm named `name` (a describe() on a line moves no arm).
   const ksArmShape = (shape) => shape.split('\n').map((line) => line.replace(/^(\s*)([A-Za-z_$][\w$]*)\s*:.*$/, '$1$2,')).join('\n');
+  // A `within` step into a `z.literal(…)` reads one string (a union arm's discriminator): the shape's member names,
+  // joined, are that string, so a member added renames it and a describe() leaves it alone.
+  const ksLiteralShape = (shape) => shape.split('\n').map((line) => /^\s*([A-Za-z_$][\w$]*)\s*:/.exec(line)?.[1]).filter(Boolean).join('_');
+  const ksStep = (st, shape) => (st.call === 'z.literal' ? `  ${st.member}: z.literal('${ksLiteralShape(shape)}'),` : `  ${st.member}: ${st.call}({ surface: 'inner' }, {\n${shape}\n  }),`);
+  // The rows whose literal is an array after the `=` (an enum's const value list), not an object.
+  const KS_ARRAY_ROWS = Object.freeze(['ActionType', 'ActionLocationSchema']);
+  // The value-list calls besides z.enum: each takes the array as its first argument.
+  const KS_LIST_CALLS = Object.freeze({ enumWithRetiredValues: 'enumWithRetiredValues', enum: 'z\n  .enum', exclude: 'ActionLocationSchema.exclude' });
   const ksSchemaSrc = (row, shape = '  a: z.string(),') => (row.call === 'z.enum'
     ? `export const ${row.declares} = lazySchema(() => z.enum([\n${ksEnumShape(shape)}\n]));\n`
+    : KS_LIST_CALLS[row.call] !== undefined
+    ? `export const ${row.declares} = ${KS_LIST_CALLS[row.call]}([\n${ksEnumShape(shape)}\n]);\n`
+    : row.call === null && KS_ARRAY_ROWS.includes(row.schema)
+    ? `export const ${row.declares} = [\n${ksEnumShape(shape)}\n] as const;\n`
     : row.call === '=> '
     ? `const ${row.declares} = () => ({\n${shape}\n});\n`
     : row.call === 'z.discriminatedUnion'
@@ -6053,12 +6095,12 @@ export function selfTest({ tier = 'full' } = {}) {
       : row.call === 'extend' || row.call === 'omit'
         ? `export const ${row.declares} = lazySchema(() => Base.${row.call}({\n${shape}\n}));\n`
         : row.within !== undefined
-    ? `export const ${row.declares} = lazySchema(() => strictObject({ surface: 'outer' }, {\n${row.within.map((st) => `  ${st.member}: ${st.call}({ surface: 'inner' }, {\n${shape}\n  }),`).join('\n')}\n}));\n`
+    ? `export const ${row.declares} = lazySchema(() => strictObject({ surface: 'outer' }, {\n${row.within.map((st) => ksStep(st, shape)).join('\n')}\n}));\n`
     : row.call === null
       ? `export const ${row.declares} = {\n${shape}\n} as const;\n`
       : row.call === 'z.object'
         ? `export const ${row.declares} = lazySchema(() => z.object({\n${shape}\n}));\n`
-        : `export const ${row.declares} = lazySchema(() => strictObject({ surface: 'this ${row.schema}' }, {\n${shape}${ksWithinOf(row).map((w) => `\n${w.within.map((st) => `  ${st.member}: ${st.call}({ surface: 'inner' }, {\n  a: z.string(),\n  }),`).join('\n')}`).join('')}\n}));\n`);
+        : `export const ${row.declares} = lazySchema(() => strictObject({ surface: 'this ${row.schema}' }, {\n${shape}${ksWithinOf(row).map((w) => `\n${w.within.map((st) => ksStep(st, '  a: z.string(),')).join('\n')}`).join('')}\n}));\n`);
   // The within rows that read into a plain schema row's own declaration (one record:details section entry, inside
   // RecordDetailsProps): the plain row renders their member, and the two render as ONE declaration.
   function ksWithinOf(row) {
@@ -6106,6 +6148,9 @@ export function selfTest({ tier = 'full' } = {}) {
   // the pins that hold it, and a describe() inside it derives none. A declaration a spread row also reads (the list view
   // shape) is a spread member too: who spreads it lives in another file this one-file world cannot read, so the engine
   // fires every pin held there; its own cases below give it the whole world (the list view entry spreading it or not).
+  // A row declared in the protection fields' own file (the lock enum) is read beside the spread object, unchanged on
+  // both sides, as on the live tree: without it the spread row reads a lost place and fires every pin reading through it.
+  const ksProtBeside = (path) => (path === FK_PROT.path ? 'export const MetadataProtectionFields = {\n  _lock: x,\n};\n' : '');
   const ksSpreadShared = (d) => SERVED_KEY_SET_DECLARATIONS.some((o) => o.spread !== undefined && o.path === d.path && o.declares === d.declares);
   t('…exactly one nested row is also a spread row\'s declaration, and it is the list view shape',
     SERVED_KEY_SET_DECLARATIONS.filter((d) => d.schema !== undefined && ksSpreadShared(d)).map((d) => d.schema).join() === 'ListViewShapeSchema');
@@ -6114,7 +6159,7 @@ export function selfTest({ tier = 'full' } = {}) {
     const typeShape = (pair) => (row.within !== undefined && typeRow?.declares === row.declares
       ? KS_SHAPE.replace(FK_PAIR_MEMBER, pair) : KS_SHAPE);
     const own = (shape) => (row.within !== undefined && typeRow?.declares === row.declares ? '' : ksSchemaSrc(row, shape));
-    const file = (shape, pair) => `${typeRow ? ksTypeSrc(typeRow, typeShape(pair)) : ''}${ksSiblings(row.path, row)}${own(shape)}`;
+    const file = (shape, pair) => `${ksProtBeside(row.path)}${typeRow ? ksTypeSrc(typeRow, typeShape(pair)) : ''}${ksSiblings(row.path, row)}${own(shape)}`;
     const PAIR_ADDED = FK_PAIR_MEMBER.replace('      source: z.string(),', '      source: z.string(),\n      overwrite: z.boolean().optional(),');
     const PAIR_DESCRIBED = FK_PAIR_MEMBER.replace('      target: z.string(),', "      target: z.string().describe('t'),");
     const before = file('  a: z.string(),', FK_PAIR_MEMBER);
@@ -6138,7 +6183,8 @@ export function selfTest({ tier = 'full' } = {}) {
       const typeRow = SERVED_KEY_SET_DECLARATIONS.find((d) => d.type !== undefined && d.path === path);
       const shape = typeRow ? ['  name: z.string(),', FK_PAIR_MEMBER, ...(spreadsOf[typeRow.type] ?? []).map((s) => `  ...${s},`)].join('\n') : '';
       const text = `${typeRow ? ksTypeSrc(typeRow, shape) : ''}${ksSiblings(path)}`;
-      byPath[path] = [text, text];
+      // The spread object's own file keeps its fixture, with the rows declared beside it appended unchanged.
+      byPath[path] = byPath[path] ? byPath[path].map((side) => `${side}\n${text}`) : [text, text];
     }
     return ksIoOf(byPath);
   };
@@ -6220,7 +6266,7 @@ export function selfTest({ tier = 'full' } = {}) {
       .map((d) => (ksChainRows(d).length > 1
         ? ksChained(ksChainRows(d), Object.fromEntries(ksChainRows(d).filter((r) => bumped.includes(r.schema)).map((r) => [r.schema, KS_BUMP])))
         : ksSchemaSrc(d, bumped.includes(d.schema) ? KS_BUMP : undefined)));
-    return `${typeRow ? ksTypeSrc(typeRow, typeShape) : ''}${parts.join('')}`;
+    return `${ksProtBeside(path)}${typeRow ? ksTypeSrc(typeRow, typeShape) : ''}${parts.join('')}`;
   };
   const ksBumped = (schemas, typeShape = KS_SHAPE) => {
     const path = ksRow(schemas[0]).path;
@@ -6229,11 +6275,15 @@ export function selfTest({ tier = 'full' } = {}) {
   // field's file grows its type list and its select option's keys by one; every other declaring file grows the named
   // rows of it by one, whole-file (several rows of one file move in one edit).
   const KS_BUMPS = [['ReportType'], ['PageComponentSchema', 'PageComponentType', 'PageTypeSchema'], ['DashboardWidgetOptionsSchema', 'WidgetColorVariantSchema'],
-    ['ChartAxisSchema', 'ChartTypeSchema', 'ChartAggregateFunctionSchema'], ['TemplateManifestSchema'], ['EmailServiceConfigSchema'], ['CloneFlowRequestSchema'],
-    ['BaseEngineOptionsSchema'], ['ExplainOperationSchema'], ['ColumnSummarySchema', 'ObjectListViewSchema', 'GanttConfigSchema', 'TimelineConfigSchema', 'TreeConfigSchema', 'UserFilterFieldSchema'],
+    ['ChartAxisSchema', 'ChartTypeSchema', 'ChartAggregateFunctionSchema'], ['TemplateManifestSchema'], ['EmailServiceConfigSchema', 'EmailProviderSchema'], ['CloneFlowRequestSchema'],
+    ['BaseEngineOptionsSchema'], ['ExplainOperationSchema'], ['ColumnSummarySchema', 'ObjectListViewSchema', 'GanttConfigSchema', 'TimelineConfigSchema', 'TreeConfigSchema', 'UserFilterFieldSchema', 'FormFieldBaseSchema',
+      'FormFieldSchema'],
     ['ListViewPageProps', 'RecordApprovalsProps', 'ObjectTreePropsSchema'], ['DocNavItemSchema', 'NavigationItemSchema'], ['BulkActionOperationSchema'],
-    ['NotificationPositionSchema', 'NotificationTypeSchema'], ['appTranslationDataShape'], ['ScriptBodySchema'], ['EndConfigSchema'], ['ApprovalNodeConfigSchema'],
-    ['InstalledPackageSourceSchema'], ['ObjectAccessScopeSchema'], ['FieldOperatorsSchema'], ['AggregationFunction'], ['MarketplaceBusinessFunctionSchema']];
+    ['NotificationPositionSchema', 'NotificationTypeSchema'], ['appTranslationDataShape'], ['ScriptBodySchema', 'HookBodyCapability'], ['EndConfigSchema'], ['ApprovalNodeConfigSchema'],
+    ['InstalledPackageSourceSchema'], ['ObjectAccessScopeSchema'], ['FieldOperatorsSchema'], ['AggregationFunction', 'DateGranularity'], ['MarketplaceBusinessFunctionSchema'],
+    ['InvitationStatus'], ['DataEventType', 'BulkDataEventType'], ['AggregationMetricType'], ['ShareRecipientType'], ['MetadataLockSchema'],
+    ['MetadataTypeSchema'], ['SpecifierScopeSchema'], ['ExecutionStatus'], ['ValueDomainSchema'], ['UploadScopeSchema'], ['PluginRuntimeSchema'],
+    ['ActionType', 'ActionLocationSchema', 'RecordQuickActionsLocationSchema']];
   const ksByPath = Object.fromEntries([
     [FK_PATH, [FK_EDITS['a key added'][0].replace("  'number',", "  'number',\n  'email',").replace('  value: z.string(),\n}));', '  value: z.string(),\n  color: z.string(),\n}));'), FK_BASE]],
     [REPORT.path, [ksRender(REPORT.path, ['ReportType'], KS_SHAPE_ADDED), ksRender(REPORT.path)]],
@@ -6248,7 +6298,7 @@ export function selfTest({ tier = 'full' } = {}) {
   const ksBound = ksEntry.map((k) => ({ ...k, matches: (p) => changesServedKeySet(p, PIN[ksRows.find((r) => r.kind === k.kind).matches], ksBothIo) }));
   const ksPaths = Object.keys(ksByPath);
   const ksLines = changeKindLines(ksPaths, ksResolved, ksBound);
-  t('a key or value added in each declaring file renders all seventy-one pins runnably, anchored on the delimiter', KS_NAMES.every((n) => ksLines.some((l) => l.includes(`- ${n}   —`))));
+  t('a key or value added in each declaring file renders every pin runnably, anchored on the delimiter', KS_NAMES.every((n) => ksLines.some((l) => l.includes(`- ${n}   —`))));
   t('…each line states its build prerequisite as measured: none for driver-sql, the closure build for the four that read the spec dist, the job\'s seven-package build for the five ui tests',
     ksLines.some((l) => l.includes(KS_GATES['field-schema-key-set']) && /needs NO build/.test(l))
       && ksLines.some((l) => l.includes(KS_GATES['object-reference-key-set']) && l.includes("pnpm --filter '@objectstack/metadata-core^...' build"))
@@ -6256,20 +6306,20 @@ export function selfTest({ tier = 'full' } = {}) {
       && ksLines.some((l) => l.includes(KS_GATES['served-row-key-set']) && l.includes("pnpm --filter '@objectstack/metadata-protocol^...' build"))
       && ksLines.some((l) => l.includes(KS_GATES['datasource-pool-key-set']) && l.includes("pnpm --filter '@objectstack/service-datasource^...' build"))
       && ['report-inspector-key-set', 'dashboard-widget-options-key-set', 'chart-axis-key-set', 'chart-axis-presentation-key-set', 'index-console-key-set'].every((k) => ksLines.some((l) => l.includes(KS_GATES[k]) && /seven @objectstack packages/.test(l) && l.includes('--filter=@objectstack/sdui-parser...'))));
-  t('…and the new pins state theirs: the package closure build for the fifteen package tests, the job\'s seven-package build for the forty-four ui tests, the dogfood closure build for the two dogfood tests',
+  t('…and the new pins state theirs: the package closure build for each package test, the job\'s seven-package build for each ui test, the dogfood closure build for the two dogfood tests',
     Object.entries(KS_CORE_PKG).every(([k, pkg]) => ksLines.some((l) => l.includes(KS_GATES[k]) && l.includes(`pnpm --filter '@objectstack/${pkg}^...' build`)))
       && KS_NEW_UI.every((k) => ksLines.some((l) => l.includes(KS_GATES[k]) && /seven @objectstack packages/.test(l) && l.includes('--filter=@objectstack/sdui-parser...')))
       && KS_DOGFOOD.every((k) => ksLines.some((l) => l.includes(KS_GATES[k]) && l.includes("pnpm --filter '@objectstack/dogfood^...' build"))));
-  t('…and carries no tracker number in the text a dev is shown', ksLines.length === 142 && ksLines.every((l) => !/#\d{4,5}\b/.test(l)));
+  t('…and carries no tracker number in the text a dev is shown', ksLines.length === 186 && ksLines.every((l) => !/#\d{4,5}\b/.test(l)));
   const ksDerived = commandsFor({ kindGroups: changeKindGates(ksPaths, ksResolved, ksBound) });
-  t('the runnable union carries all seventy-one', KS_NAMES.every((n) => ksDerived.includes(n)));
+  t('the runnable union carries every pin', KS_NAMES.every((n) => ksDerived.includes(n)));
   t('CONTROL: a describe-only edit renders none of them',
     changeKindLines([FK_PATH], ksResolved, ksEntry.map((k) => ({ ...k, matches: (p) => changesServedKeySet(p, PIN[ksRows.find((r) => r.kind === k.kind).matches], fkIo(FK_EDITS['a describe() reworded'][0], FK_BASE)) }))).length === 0);
   for (const gate of KS_NAMES) {
     const without = runReconciliation({ derived: ksDerived, record: parseRunRecord(ksDerived.filter((c) => c !== gate).map((c) => `${c} :: exit 0`).join('\n')) });
     t(`⭐ a run record carrying every derived command BUT ${gate.split(' ').at(-1)}'s pin is NOT ok, and names it unrun`, !without.ok && without.unrun.some((u) => u.command === gate));
   }
-  t('CONTROL: the same record WITH all seventy-one is ok', runReconciliation({ derived: ksDerived, record: parseRunRecord(ksDerived.map((c) => `${c} :: exit 0`).join('\n')) }).ok);
+  t('CONTROL: the same record WITH every pin is ok', runReconciliation({ derived: ksDerived, record: parseRunRecord(ksDerived.map((c) => `${c} :: exit 0`).join('\n')) }).ok);
   const ksStale = changeKindLines(ksPaths, () => null, ksBound);
   t('an unresolvable binding renders each pin STALE, naming the job and what it lost (the file for a Test Core subset, the runner for the ui one)',
     ksEntry.every((k) => k.gates.every((g) => ksStale.filter((l) => l.includes(`⚠ ${g.name}: STALE`) && l.includes(`job named '${g.ciJob}…'`)
@@ -6490,7 +6540,7 @@ export function selfTest({ tier = 'full' } = {}) {
   'color-variant-swatch-value-set': /const specVariants: string\[\] = enumOptions\(WidgetColorVariantSchema\)[\s\S]*\.map\(\(c\) => c\.value\)\)\.toEqual\(specVariants\)/,
   'color-variant-accent-value-set': /const specVariants: string\[\] = enumOptions\(WidgetColorVariantSchema\)[\s\S]*expect\(Object\.keys\(VARIANT_TEXT_CLASSES\)\.sort\(\)\)\.toEqual\(\[\.\.\.specVariants\]\.sort\(\)\)/,
   'filter-operator-key-set': /Object\.keys\(\(FieldOperatorsSchema as unknown as \{ shape\?: Record<string, unknown> \}\)\.shape \?\? \{\}\)[\s\S]*'FieldOperatorsSchema accepts these but no builder operator can author them',\s*\)\.toEqual\(\[\]\)/,
-  'page-block-type-value-set': /const specNames: string\[\] = enumOptions\(PageComponentType\)[\s\S]*!\(t in \(BLOCK_TYPE_META as Record<string, unknown>\)\) && !\(t in PALETTE_EXCLUSIONS\)[\s\S]*expect\(undecided\)\.toEqual\(\[\]\)|listedShapeKeys\(\s*arrayElementSchema\(resolvePropsShape\(RecordDetailsProps\)\?\.sections\)/,
+  'page-block-type-value-set': /const specNames: string\[\] = enumOptions\(PageComponentType\)[\s\S]*!\(t in \(BLOCK_TYPE_META as Record<string, unknown>\)\) && !\(t in PALETTE_EXCLUSIONS\)[\s\S]*expect\(undecided\)\.toEqual\(\[\]\)|listedShapeKeys\(\s*arrayElementSchema\(resolvePropsShape\(RecordDetailsProps\)\?\.sections\)|expect\(\[\.\.\.offered\]\.sort\(\)\)\.toEqual\(\[\.\.\.RecordQuickActionsLocationSchema\.options\]\.sort\(\)\)/,
   'page-kind-value-set': /\[\.\.\.\(PageTypeSchema as unknown as \{ options: readonly string\[\] \}\)\.options\]/,
   'aggregation-function-value-set': /expect\(Object\.keys\(CARRIES_FIELD_UNIT\)\.sort\(\)\)\.toEqual\(\[\.\.\.AggregationFunction\.options\]\.sort\(\)\)/,
   'list-gantt-block-key-set': /const declared = Object\.keys\(SpecListViewSchema\.shape\.gantt\.unwrap\(\)\.shape\)[\s\S]*for \(const k of declared\) expect\(node\.gantt\?\.\[k\], k\)\.toBe\(`BLOCK_\$\{k\}`\)/,
@@ -6507,6 +6557,28 @@ export function selfTest({ tier = 'full' } = {}) {
   'marketplace-taxonomy-value-set': /values: MarketplaceBusinessFunctionSchema\.options \}[\s\S]*values: MarketplaceIndustrySchema\.options \}[\s\S]*values: MarketplaceSolutionTypeSchema\.options \}/,
   'explain-door-parity-value-set': /expect\(\[\.\.\.ExplainOperationSchema\.options\]\.sort\(\)\)\.toEqual\(Object\.keys\(DOORS\)\.sort\(\)\)/,
   'explain-master-write-value-set': /expect\(\[\.\.\.ExplainOperationSchema\.options\]\.sort\(\)\)\.toEqual\(Object\.keys\(DOORS\)\.sort\(\)\)/,
+  'zod-mirror-spec-only-key-set': /if \(literal !== undefined && literal in rows\) sides\.push[\s\S]*const missing = measureSpecOnlyKeys\(\)\.specOnly\.filter\(\(key\) => !\(key in SPEC_ONLY_KEY_ROWS\)\)/,
+  'invitation-status-client-value-set': /expect\(\[\.\.\.InvitationStatusSchema\.options\]\)\.toEqual\(\[/,
+  'invitation-status-screens-value-set': /expect\(options\.map\(\(o\) => o\.value\)\)\.toEqual\(\[\.\.\.InvitationStatus\.options\]\)/,
+  'data-event-type-value-set': /expect\(seen\)\.toEqual\(\[\.\.\.DataEventType\.options\]\)[\s\S]*expect\(seen\)\.toEqual\(\[\.\.\.BulkDataEventType\.options\]\)/,
+  'date-granularity-memory-value-set': /expect\(\[\.\.\.TimeUpdateInterval\.options\]\)\.toEqual\(\[\.\.\.BUCKET_GRANULARITIES\]\)/,
+  'date-granularity-echo-value-set': /const GRANULARITIES = TimeUpdateInterval\.options[\s\S]*for \(const granularity of GRANULARITIES\)/,
+  'hook-capability-token-value-set': /expect\(\[\.\.\.HookBodyCapability\.options\]\.sort\(\)\)\.toEqual\(\[\.\.\.tokens\]\.sort\(\)\)/,
+  'metric-type-lint-value-set': /const metricTypes: readonly string\[\] = AggregationMetricType\.options[\s\S]*for \(const type of types\)/,
+  'metric-type-coverage-value-set': /expect\(\[\.\.\.SUPPORTED_AGGREGATE_SQL_KEYS\]\.sort\(\)\)\.toEqual\(\[\.\.\.AggregationMetricType\.options\]\.sort\(\)\)/,
+  'share-recipient-partition-value-set': /const declared = \[\.\.\.ShareRecipientType\.options\]\.sort\(\)[\s\S]*expect\(accounted\)\.toEqual\(declared\)/,
+  'share-recipient-field-value-set': /for \(const member of ShareRecipientType\.options\) \{\s*expect\(selectValues\(\)/,
+  'metadata-lock-value-set': /expect\(MetadataLockSchema\.options\)\.toEqual\(\['none', 'no-overlay', 'no-delete', 'full'\]\)/,
+  'metadata-type-package-read-value-set': /const NOT_READ_BY_PACKAGE = MetadataTypeSchema\.options\.filter\(/,
+  'specifier-scope-unique-value-set': /const layers = SpecifierScopeSchema\.options as readonly string\[\];\s*expect\(\[\.\.\.layers\]\.sort\(\)\)\.toEqual\(/,
+  'specifier-scope-options-value-set': /\.toEqual\(\s*SpecifierScopeSchema\.options\.filter\(\(s\) => s !== 'global'\)\.sort\(\)/,
+  'execution-status-liveness-value-set': /expect\(Object\.keys\(RUN_STATUS_LIVENESS\)\.sort\(\)\)\.toEqual\(\[\.\.\.ExecutionStatus\.options\]\.sort\(\)\)/,
+  'email-provider-value-set': /expect\(new Set\(EmailProviderSchema\.options\)\)\.toEqual\(new Set\(EMAIL_TRANSPORT_PROVIDERS\)\)/,
+  'value-domain-settings-value-set': /for \(const member of ValueDomainSchema\.options\) \{\s*expect\(knownValueDomain\(member\)/,
+  'upload-scope-value-set': /expect\(\[\.\.\.UploadScopeSchema\.options\]\)\.toEqual\(\[\.\.\.UPLOAD_SCOPES\]\)/,
+  'plugin-runtime-tier-value-set': /const declared = \[\.\.\.PluginRuntimeSchema\.options\]\.sort\(\)[\s\S]*expect\(Object\.keys\(RUNTIME_FALLBACK\)\.sort\(\)\)\.toEqual\(declared\)/,
+  'value-domain-inspector-value-set': /const MEMBERS = ValueDomainSchema\.options[\s\S]*\)\.toEqual\(\[\.\.\.MEMBERS\]\)/,
+  'action-type-presets-value-set': /it\.each\(ActionType\.options\.map\(\(type\) => \[type\] as const\)\)/,
   });
   t('the live-spelling table covers exactly the pins outside the metadata types\' nesting', JSON.stringify(Object.keys(KS_LIVE_SPELLINGS).sort()) === JSON.stringify([...Object.keys(KS_CORE_PKG), ...KS_NEW_UI, ...KS_DOGFOOD].sort()));
   for (const [k, spelling] of Object.entries(KS_LIVE_SPELLINGS)) {
@@ -6525,6 +6597,36 @@ export function selfTest({ tier = 'full' } = {}) {
     liveSet('RecordDetailsProps.sections').includes('name') && !liveSet('RecordDetailsProps').includes('name') && liveSet('RecordDetailsProps').includes('sections'));
   t('⭐ LIVE: the retired element:form row reads its tombstoned names (a key retired in place keeps its name)',
     JSON.stringify(liveSet('ElementFormPropsSchema')) === JSON.stringify(['aria', 'fields', 'mode', 'object', 'onSubmit', 'submitLabel']));
+  // The zod mirror parity's form-view field entry: the row reads the FIRST 'const shape' binding in view.zod.ts, so a
+  // binding of that name declared above it would move the row to another literal. Held here: the row's keys carry every
+  // key the parity test records as spec-only on that entry (its SPEC_ONLY_KEY_ROWS), and its extension adds 'fields'.
+  const ZOD_MIRROR_PIN = maskComments(readFileSync(nodePath.join(ROOT, 'ui/packages/types/src/__tests__/zod-mirror-parity.test.ts'), 'utf8'));
+  const formFieldRecorded = [...ZOD_MIRROR_PIN.matchAll(/'FormFieldSchema\.([A-Za-z_$][\w$]*)': \{/g)].map((m) => m[1]);
+  t(`⭐ LIVE census: the form-view field entry's base shape (${liveSet('FormFieldBaseSchema').length}) carries every key the zod mirror parity records as spec-only on it (${formFieldRecorded.length}), and its extension reads 'fields'`,
+    formFieldRecorded.length > 3 && formFieldRecorded.every((k) => liveSet('FormFieldBaseSchema').includes(k)) && liveSet('FormFieldBaseSchema').includes('field')
+      && JSON.stringify(liveSet('FormFieldSchema')) === JSON.stringify(['fields']));
+  t('CONTROL: the base-shape census reads null for a key the base does not declare (it can fail)',
+    !liveSet('FormFieldBaseSchema').includes('fields') && !liveSet('FormFieldBaseSchema').includes('inventedKey38362'));
+  // The hook body union's discriminators read through a within step into z.literal: one string, its content.
+  t('⭐ LIVE: each hook body arm\'s language literal reads as its one value, the expression arm\'s and the script arm\'s',
+    JSON.stringify(liveSet('ExpressionBodySchema.language')) === JSON.stringify(['expression']) && JSON.stringify(liveSet('ScriptBodySchema.language')) === JSON.stringify(['js']));
+  t('⭐ a language literal renamed derives the script-body census, and a describe() beside it does not',
+    (() => {
+      const row = ksRow('ScriptBodySchema.language');
+      const src = (lit, tail = '') => `export const ScriptBodySchema = strictObject({ surface: 'outer' }, {\n  language: z.literal(${lit}, { error: 'x' })${tail},\n  source: z.string(),\n});\n`;
+      // The other rows of hook-body.zod.ts (the union, the expression arm, the capability enum) unchanged on both sides.
+      const sib = ksSiblings(row.path, row);
+      const fired = ksFired(row.path, fkIo(sib + src("'ts'"), sib + src("'js'")));
+      const quiet = ksFired(row.path, fkIo(sib + src("'js'", ".describe('lang')"), sib + src("'js'")));
+      return fired.join() === 'script-body-key-set' && quiet.length === 0;
+    })());
+  t('CONTROL: a quoted string reads as one value, a template with a substitution reads null (wide), a missing literal reads null',
+    JSON.stringify(declaredKeySet("const A = z.object({ language: z.literal('js') });", { declares: 'A', call: 'z.object', argument: 0, within: [{ member: 'language', call: 'z.literal', argument: 0 }] })) === JSON.stringify(['js'])
+      && declaredKeySet('const A = z.object({ language: z.literal(`j${s}`) });', { declares: 'A', call: 'z.object', argument: 0, within: [{ member: 'language', call: 'z.literal', argument: 0 }] }) === null
+      && declaredKeySet('const A = z.object({ language: z.string() });', { declares: 'A', call: 'z.object', argument: 0, within: [{ member: 'language', call: 'z.literal', argument: 0 }] }) === null);
+  t('⭐ LIVE: the quick-actions location enum reads its exclude list, its chain rooted on the location enum, and the location list reads its values',
+    JSON.stringify(liveSet('RecordQuickActionsLocationSchema')) === JSON.stringify(['record', 'selection'])
+      && ['record', 'selection', 'record_page'].every((v) => liveSet('ActionLocationSchema').includes(v)) && liveSet('ActionType').includes('script'));
   t('CONTROL: the section entry and its host render as ONE declaration in a fixture, the entry\'s member inside the host',
     (ksSiblings(ksRow('RecordDetailsProps').path).match(/const RecordDetailsProps\b/g) ?? []).length === 1
       && /sections: strictObject\(\{ surface: 'inner' \}/.test(ksSchemaSrc(ksRow('RecordDetailsProps'))));
@@ -6614,8 +6716,13 @@ export function selfTest({ tier = 'full' } = {}) {
   t('CONTROL: …and only the protocol pin while the entry does not spread it', ksFired(LV_SHAPE.path, lvWorld(false)).join() === 'list-view-protocol-key-set');
   t('⭐ the shape is ONE declaration read by two rows, and a fixture renders it once', (ksSiblings(LV_SHAPE.path).match(/const ListViewShapeSchema\b/g) ?? []).length === 1
     && ksRow('ListViewShapeSchema').declares === LV_SHAPE.declares && ksRow('ListViewShapeSchema').path === LV_SHAPE.path);
-  t('⭐ a key added to ListViewPageProps\' own literal (beside the spread) derives the registry-inputs pin',
-    ksFired(LV_PAGE.path, lvWorld(true, { shapeHead: '  type: z.string(),', pageHead: '  ...ListViewSchema.shape,\n  columns: z.array(z.string()),\n  options: z.object({}),' })).join() === 'registry-inputs-key-set');
+  t('⭐ a key added to ListViewPageProps\' own literal (beside the spread) derives the registry-inputs pin and the zod mirror parity',
+    ksFired(LV_PAGE.path, lvWorld(true, { shapeHead: '  type: z.string(),', pageHead: '  ...ListViewSchema.shape,\n  columns: z.array(z.string()),\n  options: z.object({}),' })).join() === 'registry-inputs-key-set,zod-mirror-spec-only-key-set');
+  t('the zod mirror pin holds the spec sides its probes reddened (the form-view field entry, the block list, the restated props rows), not through spreads; the script-body pin both language literals',
+    PIN['zod-mirror-spec-only-key-set'].throughSpreads === false
+      && ['FormFieldBaseSchema', 'FormFieldSchema', 'ComponentPropsMap', 'emptyProps', 'ListViewPageProps', 'ObjectGridPropsSchema', 'RecordApprovalsProps'].every((n) => PIN['zod-mirror-spec-only-key-set'].schemas.includes(n))
+      && !PIN['zod-mirror-spec-only-key-set'].schemas.includes('ListViewShapeSchema')
+      && ['ExpressionBodySchema.language', 'ScriptBodySchema.language'].every((n) => PIN['script-body-key-set'].schemas.includes(n)));
   t('⭐ LIVE: the list view entry spreads ListViewSchema\'s shape through the spread row, and ListViewSchema is ListViewShapeSchema with refinements alone chained',
     liveSet('ListViewPageProps').includes('...ListViewSchema.shape') && (liveKs.get(LV_SHAPE) ?? []).length > 10
       && /export const ListViewSchema = lazySchema\(\(\) =>\s*ListViewShapeSchema(\s*\.superRefine\(\w+\))+\);/.test(maskComments(readFileSync(nodePath.join(ROOT, LV_SHAPE.path), 'utf8'))));

@@ -1927,14 +1927,14 @@ export const CHANGE_KIND_ROWS = [
     ],
   },
   {
-    kind: "changes the ARM LIST of HookBodySchema (an arm added, removed or respelled) or the KEY SET of one of its two arms, ExpressionBodySchema or ScriptBodySchema, as the action inspector's script-body census holds them (a key added, removed or renamed, read from the DIFF against the merge base)",
+    kind: "changes the ARM LIST of HookBodySchema (an arm added, removed or respelled), the KEY SET of one of its two arms, ExpressionBodySchema or ScriptBodySchema, or an arm's `language` literal, as the action inspector's script-body census holds them (a key added, removed or renamed, or a language renamed, read from the DIFF against the merge base)",
     matches: 'script-body-key-set',
     gates: [
       {
         name: 'pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/inspectors/ActionDefaultInspector.scriptBodyLanguage-11921.test.tsx',
         ciJob: 'Test UI',
         ciRunner: 'pnpm --dir ui exec vitest run',
-        why: "it holds the inspector's BODY_KEYS_BY_LANGUAGE equal to the hook body union's arms, by language and by each arm's keys, both ways, so an arm or an arm key added, removed or renamed reds it until the inspector's table moves with it. Measured: one key added to each arm reds it. A language literal renamed inside an arm (its `language` value, not a key) moves no set this row reads and derives nothing; it is a miss, not a quiet green, because the census reds on it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by moving BODY_KEYS_BY_LANGUAGE (the language's entry, and the keys the inspector writes for it)",
+        why: "it holds the inspector's BODY_KEYS_BY_LANGUAGE equal to the hook body union's arms, by language and by each arm's keys, both ways, so an arm or an arm key added, removed or renamed reds it until the inspector's table moves with it. Measured: one key added to each arm reds it, and so does one language literal renamed inside an arm (each arm's `language` value is read as a one-value set through a `within` step into its `z.literal`). It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by moving BODY_KEYS_BY_LANGUAGE (the language's entry, and the keys the inspector writes for it)",
       },
     ],
   },
@@ -2035,14 +2035,14 @@ export const CHANGE_KIND_ROWS = [
     ],
   },
   {
-    kind: "changes PageComponentType's VALUE SET as the page designer's block palette holds it (a value added, removed or renamed), or the KEY SET of one record:details section entry (RecordDetailsProps.sections[], a key added, removed or renamed) as the block inspector's section editor holds it, read from the DIFF against the merge base",
+    kind: "changes PageComponentType's VALUE SET as the page designer's block palette holds it (a value added, removed or renamed), the KEY SET of one record:details section entry (RecordDetailsProps.sections[], a key added, removed or renamed) as the block inspector's section editor holds it, or the quick-actions bar's location VALUE SET (ACTION_LOCATIONS less RecordQuickActionsLocationSchema's exclude list) as its location field holds it, read from the DIFF against the merge base",
     matches: 'page-block-type-value-set',
     gates: [
       {
         name: 'pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/previews/__tests__/block-config.test.ts',
         ciJob: 'Test UI',
         ciRunner: 'pnpm --dir ui exec vitest run',
-        why: "it requires every spec page block type to be offered in BLOCK_TYPE_META or excluded in PALETTE_EXCLUSIONS, so a block type added to the enum reds it until the palette decides it; and it requires an item editor in the record:details inspector for every key one sections[] entry declares, bar its deferred nine, so a key added to the section entry reds it until the inspector authors it. Measured: one value added to the enum reds it, and one key added to the section entry does. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by offering the type in BLOCK_TYPE_META (it needs a renderer) or excluding it in PALETTE_EXCLUSIONS with the reason; for a section key, by adding its item editor (or deferring it in the test with the reason)",
+        why: "it requires every spec page block type to be offered in BLOCK_TYPE_META or excluded in PALETTE_EXCLUSIONS, so a block type added to the enum reds it until the palette decides it; and it requires an item editor in the record:details inspector for every key one sections[] entry declares, bar its deferred nine, so a key added to the section entry reds it until the inspector authors it; and it holds the record:quick_actions location field's options equal to RecordQuickActionsLocationSchema's options, so a location added to ACTION_LOCATIONS (or dropped from the exclude list) reds it until the field offers it. Measured: one value added to the enum reds it, one key added to the section entry does, and one value added to ACTION_LOCATIONS does. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by offering the type in BLOCK_TYPE_META (it needs a renderer) or excluding it in PALETTE_EXCLUSIONS with the reason; for a section key, by adding its item editor (or deferring it in the test with the reason); for a location, by offering it in the bar's location field",
       },
     ],
   },
@@ -2879,8 +2879,8 @@ export const SERVED_KEY_SET_DECLARATIONS = Object.freeze([
  * authorable keys, under `object.indexes[]`; a live census in the self-test holds that fallback list equal to the
  * IndexSchema row's keys less the retired ones). The action inspector's script-body census
  * (`ActionDefaultInspector.scriptBodyLanguage-11921.test.tsx`) is rowed under the next paragraphs: its two arm key
- * sets and the hook body union's arm list. ⚠ Its language literals are not a key set: a language renamed inside an
- * arm's `z.literal(…)` moves no row here and derives nothing (a miss, documented, not a quiet green). NOT in this
+ * sets, the hook body union's arm list, and each arm's language literal (a `within` step into the arm's `z.literal(…)`,
+ * read as a one-value set, so a language renamed moves its row). NOT in this
  * table: the TOMBSTONE sets the unauthorable-columns test holds whole. A key retired in place keeps its name in the
  * literal and changes only its VALUE (a `retiredKey(…)` call), so no key set moves; deriving it needs a member-value
  * reader, which no row here has; follow-up card #38757 carries that reader. The ui spec-parity battery and the whole-set pins over schemas no metadata type nests are outside
@@ -2926,9 +2926,39 @@ export const SERVED_KEY_SET_DECLARATIONS = Object.freeze([
  * the code handles by default passes them). ⚠ What that green means is narrow: green FOR THE VALUE PROBED; a value of
  * another shape (one the code's default does not cover) can still red a file this census left unrowed. ⚠ Both
  * searches (this one and the key-enumeration one above) started from the enums and schemas that HAVE a row: a test
- * that holds whole the options of an enum no row reads was searched by neither, so it is unmeasured, not absent. One
- * read example: the metadata-protocol lock-resolution test holds `MetadataLockSchema.options` whole
- * (`packages/metadata-protocol/src/protocol.lock-one-resolution.test.ts`), and no row here reads that enum.
+ * that holds whole the options of an enum no row reads was searched by neither. The ENUM CENSUS closes that, measured at
+ * a92f1ed9: the tracked tests outside `packages/spec` that import the spec (4404 files) were searched for an
+ * enumeration of a spec export (`.options`, `enumOptions(…)`, `.enum`, under any import alias or namespace), which
+ * names 50 enums; the 31 no row read are held by 58 files. All 58 were run green on the clean tree, then again with one
+ * value added to each of the 31 but one (InstalledPackageAtEitherStageSchema is a union, its one holder already rowed
+ * on the package source pin), through a value list's own literal: a `z.enum`, the first argument of `enumWithRetiredValues`,
+ * the const array an enum reads (TimeUpdateInterval through DateGranularity's, the quick-actions locations through
+ * ACTION_LOCATIONS); where the spec or a platform object keys a typed table by the enum, the probe gave it its entry
+ * too, as a real edit must, or the module refuses at load and masks every importer) and the spec dist
+ * rebuilt. 22 went red, attributed by the probe value each failure names: 21 rowed here, one pin each (the client's
+ * invitation vocabulary and realtime event delivery, the invitation screens' copy, the memory driver's and the
+ * analytics echo's granularities, lint's capability tokens, dataset metric types and org-axis recipient partition,
+ * analytics' metric type coverage, plugin-sharing's recipient select, the lock resolution, objectql's package-scoped
+ * qualifier, the settings object's two scope pins, the approvals dead-run sweep, the email provider parity, the
+ * settings service's and the field inspector's value domains, the upload scope vocabulary, the plugin runtime tier
+ * labels and the studio action presets), and the page block config (already rowed) now also holds the quick-actions
+ * locations. The other 36 stayed green (the metadata serializer's tsc case failed on the probe run only because the
+ * JS-only rebuild had no declarations; its type-list case passed). ⚠ Green FOR THE VALUE PROBED, as above.
+ * ⚠ TimeUpdateInterval is read through DateGranularity's row: its declaration reads that enum's options, no literal,
+ * so a TimeUpdateInterval respelled to a list of its own moves no row. A holder that enumerates an enum some other way
+ * (a hand-copied list, a type-level `Record`) was not searched.
+ *
+ * The ui ZOD MIRROR PARITY (`zod-mirror-parity`), measured at a92f1ed9 by run: its spec-only direction pairs every
+ * objectui zod mirror with the spec export of the same name (ten pairs) and with the ComponentPropsMap row its `type`
+ * literal names (forty-seven), and requires every spec-side key the mirror neither declares nor refuses to carry a
+ * SPEC_ONLY_KEY_ROWS row. One key added to each of the 48 spec schemas those pairs name, in one batch (the assertion
+ * lists every missing key by mirror and key, so a batch hides nothing there), reddened it for 11 of them: the form-view
+ * field entry's base shape, the props rows of the flat object-* mirrors (calendar, form, gantt, grid, kanban, map,
+ * tree), the list view entry, the approvals props and the literal every emptyProps block shares; one key added to the
+ * entry's `.extend()` reddened it too, and so did a block added to the map for a type a mirror already owns. All of them
+ * are rowed on its pin, not through spreads (a key added to the list view's shape, which the entry spreads, stayed
+ * green). The rest stayed green: their mirrors read the row by reference. ⚠ A pair FORMED by a new spec export named
+ * like a mirror is not a key set and derives nothing.
  *
  * The ui RE-MEASURE, at cb8d8539, by run: one key (or value) added to each of 110 spec declarations (every schema or
  * enum a tracked `ui/` test enumerates whole by the key-enumeration search, and the props schemas of ComponentPropsMap),
@@ -2946,8 +2976,10 @@ export const SERVED_KEY_SET_DECLARATIONS = Object.freeze([
  * select option convergence and the user filter field symbol parity. 3 are NOT rowed: `flat-props-refusal-10872` went
  * red only because the probe spelled one name into the page component node AND a props schema (its cases need a key
  * in both, a collision a real edit seldom makes, not a whole set); `object-gantt-properties-bag-10859-b6` went red by
- * the same collision, by its failures, and was not re-probed one schema at a time; `zod-mirror-parity` pairs eight
- * spec-only keys dynamically over ComponentPropsMap, which no row here attributes to one schema. ⚠ Green there means
+ * the same collision; re-probed at a92f1ed9 one schema at a time (a key added to ObjectGanttPropsSchema, to
+ * GanttConfigSchema, to PageComponentSchema, each with the spec dist rebuilt) it stayed green each time: it derives
+ * its per-key cases from the spec row by construction, so it is not a whole-set pin and is not rowed;
+ * `zod-mirror-parity` is rowed, by run (the paragraph below). ⚠ Green there means
  * green FOR THE KEY PROBED. ⚠ A red file was attributed to the schema whose probe reddened it, and what ELSE it holds
  * whole was not read in that pass; a batch probe can also hide a red behind an earlier one in the same loop (the
  * registry parity's ledger case stops at its first failing block). The L2 review of this measure read two files that
