@@ -346,7 +346,9 @@ describe('pending person approvers as user references (objectstack#39438)', () =
     expect(mark).not.toBeNull();
     expect(mark!.textContent).toBe(id);
     expect(mark!.getAttribute('title')).toContain(id);
-    expect(chip.querySelector('a')).toBeNull();
+    // As on the owner field, the mark stays inside the link to the user: an id
+    // this screen did not name is still one a reader may open.
+    expect(chip.querySelector('a[data-record-link]')?.getAttribute('href')).toBe(`/apps/x/sys_user/record/${id}`);
   });
 
   it('keeps a position seat on its label: only a person slot is a user reference', async () => {
