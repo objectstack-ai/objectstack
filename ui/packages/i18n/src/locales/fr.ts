@@ -2931,11 +2931,6 @@ const fr = {
         saveAsMyView: "Enregistrer comme ma vue",
         copyName: "{{name}} (copie)",
         saved: "Enregistré",
-        saveToViewConfirmTitle: "Enregistrer dans cette vue ?",
-        saveToViewConfirm: "Toutes les personnes qui utilisent « {{name}} » verront ces modifications.",
-        saveToViewConfirmButton: "Enregistrer pour tous",
-        savedForEveryone: "Enregistré, visible par tous",
-        pendingDraft: "Cette vue contient des modifications non publiées. Publiez-les ou abandonnez-les d’abord dans les paramètres de la vue.",
         // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
         stageToView: "Appliquer à cette vue",
       },

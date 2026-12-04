@@ -1452,7 +1452,7 @@ export class InsertFacet {
             // (`referencesCheckedBeforeRules`).
             const referencesFirst = referencesCheckedBeforeRules(opCtx.context);
             const checkReferences = () => this.assertReferencesResolve(
-              schemaForValidation, rows[i], suppliedPerRow[i], opCtx.context, msgCtx,
+              schemaForValidation, rows[i], suppliedPerRow[i], opCtx.context, msgCtx, undefined, wallJudgesOrganization,
             );
             if (referencesFirst) await checkReferences();
             emitValidationAdvisories(options?.onValidationAdvisory, evaluateValidationRules(schemaForValidation as any, rows[i], 'insert', { logger: this.logger, currentUser: this.buildEvalUser(opCtx.context), skipStateMachine: shouldSkipStateMachine(opCtx.context), messages: msgCtx, parent: insertParentOf(rows[i]), related: batchSummaries ? batchSummaries.overlay(insertRelatedForRow(rows[i])) : insertRelatedForRow(rows[i]), permissions: insertPermissionsFor(rows[i]), formulaValues: formulaValuesFor(schemaForValidation, opCtx.context, insertPermissionsFor(rows[i])) }), this.logger, object);

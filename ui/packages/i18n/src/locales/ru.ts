@@ -3013,11 +3013,6 @@ const ru = {
         saveAsMyView: "Сохранить как моё представление",
         copyName: "{{name}} (копия)",
         saved: "Сохранено",
-        saveToViewConfirmTitle: "Сохранить в это представление?",
-        saveToViewConfirm: "Все, кто пользуется «{{name}}», увидят эти изменения.",
-        saveToViewConfirmButton: "Сохранить для всех",
-        savedForEveryone: "Сохранено, видно всем",
-        pendingDraft: "В этом представлении есть неопубликованные изменения. Сначала опубликуйте или отмените их в настройках представления.",
         // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
         stageToView: "Применить к этому представлению",
       },

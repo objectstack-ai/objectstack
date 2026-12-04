@@ -149,3 +149,18 @@ describe('objectui#8674 · the system field draws no delete action', () => {
     expect(await rowKebab(CUSTOM.name)).toEqual({ edit: false, delete: false, trigger: false });
   });
 });
+
+/**
+ * objectstack#39475 — a grid over an object offers Export unasked; the field
+ * designer is a platform screen, so its grid node declares
+ * `exportOptions: { formats: [] }` and the real grid draws no Export. The rows
+ * are read first, so the absence is of a drawn grid.
+ */
+describe('FieldDesigner.gridExportOff-39475', () => {
+  it('the field designer grid draws no Export entry', async () => {
+    renderDesigner();
+    await settle();
+    expect(screen.getByText(CUSTOM.name)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^export$/i })).toBeNull();
+  });
+});

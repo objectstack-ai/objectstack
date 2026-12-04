@@ -2859,11 +2859,6 @@ const ko = {
         saveAsMyView: "내 보기로 저장",
         copyName: "{{name}} 사본",
         saved: "저장했습니다",
-        saveToViewConfirmTitle: "이 보기에 저장할까요?",
-        saveToViewConfirm: "“{{name}}” 보기를 사용하는 모든 사람에게 이 변경 사항이 표시됩니다.",
-        saveToViewConfirmButton: "모두에게 저장",
-        savedForEveryone: "저장했습니다. 모두에게 표시됩니다",
-        pendingDraft: "이 보기에 게시되지 않은 변경 사항이 있습니다. 먼저 보기 설정에서 게시하거나 취소하세요.",
         // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
         stageToView: "이 보기에 적용",
       },
