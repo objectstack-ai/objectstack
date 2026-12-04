@@ -283,7 +283,8 @@ describe('os migrate protocol --to 19', () => {
     expect(applied.payload.holds).toEqual([expect.objectContaining({
       cause: 'unreadable',
       row: expect.objectContaining({ name: BROKEN }),
-      action: expect.stringContaining('Save the view again'),
+      // A `viewKind: 'form'` item with no `config`: the remedy that clears it is delete and re-create (#39393 K4).
+      action: expect.stringContaining(`DELETE /api/v1/meta/view/${BROKEN}`),
     })]);
     expect(applied.payload.refusal).toContain('before the upgrade');
     expect(applied.payload.refusal).toContain('Nothing was written');

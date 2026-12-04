@@ -627,13 +627,14 @@ export function flattenedFormItemRemedy(row: { readonly name: string; readonly p
     if (!body || typeof body !== 'object' || Array.isArray(body) || isAggregatedViewContainer(body)) return undefined;
     const v = body as Record<string, unknown>;
     if (v.viewKind !== 'form' || (v.config !== null && typeof v.config === 'object' && !Array.isArray(v.config))) return undefined;
-    const object = typeof v.object === 'string' && v.object !== '' ? v.object : 'OBJECT';
+    const named = typeof v.object === 'string' && v.object !== '' ? v.object : undefined;
+    const object = named ?? 'OBJECT';
     const query = row.packageId !== undefined ? `?package=${row.packageId}` : '';
     const own = row.name.startsWith(`${object}.`) && row.name.length > object.length + 1;
     const target = own ? row.name : `${object}.KEY`;
     return `On the 18.x release you are running, delete the row (DELETE /api/v1/meta/view/${row.name}${query}); `
         + `re-create its form as a form item named '${target}' whose \`config\` carries the form body (its \`type\`, \`sections\` and \`sharing\`), `
-        + `in Studio a new form on '${object}', or PUT /api/v1/meta/view/${target} with \`viewKind: 'form'\` and that \`config\`; `
+        + `in Studio a new form on ${named !== undefined ? `'${named}'` : 'its object'}, or PUT /api/v1/meta/view/${target} with \`viewKind: 'form'\` and that \`config\`; `
         + (own ? '' : `point anything that opened '${row.name}' at the new name; `)
         + 'then run the upgrade command again: the new item moves. Saving this row again keeps the shape that cannot be read.';
 }
