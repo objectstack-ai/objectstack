@@ -4,7 +4,7 @@
 
 Remove the five shared-view draft locale keys no code reads any more.
 
-Clause-②: yes (narrowing) — five released translation keys are removed from every locale pack (listed below)
+Clause-②: no (narrowing) — five released translation keys are removed from every locale pack (listed below)
 Metadata-protocol: none
 
 <!-- adr-0087: not-required (no-migration-prescription) The removed operands are translation keys in the published i18n catalogues: no packages/spec schema, registered metadata type or ADR-0087 conversion surface names them, and no stored item stops parsing, so there is nothing for objectstack migrate meta to rewrite -->
