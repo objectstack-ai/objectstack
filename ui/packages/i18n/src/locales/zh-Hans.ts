@@ -2996,11 +2996,6 @@ const zh = {
         saveAsMyView: '另存为我的视图',
         copyName: '{{name}} 副本',
         saved: '已保存',
-        saveToViewConfirmTitle: '保存到这个视图？',
-        saveToViewConfirm: '所有用「{{name}}」的人都会看到这些改动。',
-        saveToViewConfirmButton: '保存，所有人可见',
-        savedForEveryone: '已保存，所有人可见',
-        pendingDraft: '这个视图有未发布的修改，请先在视图设置里发布或放弃。',
         // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
         stageToView: '应用到此视图',
       },

@@ -3154,11 +3154,6 @@ const ar = {
         saveAsMyView: "حفظ كعرض خاص بي",
         copyName: "نسخة من {{name}}",
         saved: "تم الحفظ",
-        saveToViewConfirmTitle: "حفظ في هذا العرض؟",
-        saveToViewConfirm: "سيرى كل من يستخدم \"{{name}}\" هذه التغييرات.",
-        saveToViewConfirmButton: "حفظ للجميع",
-        savedForEveryone: "تم الحفظ، مرئي للجميع",
-        pendingDraft: "يحتوي هذا العرض على تغييرات غير منشورة. انشرها أو تجاهلها أولاً في إعدادات العرض.",
         // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
         stageToView: "تطبيق على هذا العرض",
       },
