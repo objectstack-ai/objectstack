@@ -18,6 +18,9 @@
 import { SETUP_APP, SETUP_NAV_CONTRIBUTIONS } from '@objectstack/platform-objects/apps';
 
 import { SETUP_OVERVIEW_DOC } from './setup-overview.doc.js';
+import { SETUP_GO_LIVE_DOC } from './setup-go-live.doc.js';
+import { SETUP_ACCESS_DOC } from './setup-access.doc.js';
+import { SETUP_INSTALL_UPGRADE_DOC } from './setup-install-upgrade.doc.js';
 import { SETUP_MANUAL_BOOK } from './setup-manual.book.js';
 
 export const SETUP_APP_PACKAGE_ID = 'com.objectstack.setup';
@@ -59,8 +62,10 @@ export class SetupAppPlugin {
       ...setupAppManifestHeader,
       apps: [SETUP_APP],
       navigationContributions: SETUP_NAV_CONTRIBUTIONS,
-      // ADR-0046 package docs — grouped under "Setup" at /_console/docs.
-      docs: [SETUP_OVERVIEW_DOC],
+      // ADR-0046 package docs — grouped under "Setup" at /_console/docs: the
+      // overview, then the three administrator pages it links to. Each name
+      // carries the `setup_` prefix `SETUP_MANUAL_BOOK` claims its pages by.
+      docs: [SETUP_OVERVIEW_DOC, SETUP_GO_LIVE_DOC, SETUP_ACCESS_DOC, SETUP_INSTALL_UPGRADE_DOC],
       // ADR-0046 §6.7 — the manual claiming those docs, read only by the
       // callers who may open the Setup app (its `audience`).
       books: [SETUP_MANUAL_BOOK],
@@ -74,5 +79,5 @@ export function createSetupAppPlugin(): SetupAppPlugin {
 }
 
 export { SETUP_APP, SETUP_NAV_CONTRIBUTIONS };
-export { SETUP_OVERVIEW_DOC };
+export { SETUP_OVERVIEW_DOC, SETUP_GO_LIVE_DOC, SETUP_ACCESS_DOC, SETUP_INSTALL_UPGRADE_DOC };
 export { SETUP_MANUAL_BOOK };
