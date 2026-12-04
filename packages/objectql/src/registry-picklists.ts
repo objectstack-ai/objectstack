@@ -492,21 +492,37 @@ export class PicklistsFacet {
    *    aside, the new one registered through that body (every judge it asks,
    *    unchanged), and the set-aside one put back when it throws, so a refused
    *    replacement leaves the list as it was. The entry is marked stored.
-   *  - `refusal` — what `replace` would refuse for these values (a value
-   *    repeated inside them, or one the list or another package's extension
-   *    already carries: `INVALID_METADATA`, the additive rule's sentence),
-   *    registering nothing; `undefined` = admitted. The doors ask it before a
-   *    row is stored.
+   *  - `refusal` — what `replace` would refuse for these values, registering
+   *    nothing; `undefined` = admitted. First the target judged caller-less,
+   *    as the registration judges it (ADR-0150 D3): a list name two installed
+   *    packages each hold is refused with the registry's arrival sentence,
+   *    sealed or not, since such an item could never be served. Then the
+   *    additive rule: a value repeated inside them, or one the list or
+   *    another package's extension already carries (`INVALID_METADATA`, the
+   *    additive rule's sentence). The doors ask it before a row is stored.
    *  - `withdraw` — the deletion of the row: drop the package's contribution;
    *    `true` when there was one.
    *  - `extenders` — the packages whose contribution to the list is a stored
    *    row, never a manifest's `picklistExtensions` entry.
    */
-  static storedPicklistExtension(this: Pick<PicklistsHost, 'invalidateAll' | 'log' | 'notePicklistExtension' | 'picklistContributions' | 'picklistExtensionContributions' | 'refusePicklistItemArrival'>, request: StoredPicklistExtensionRequest): void | Error | undefined | boolean | string[] {
+  static storedPicklistExtension(this: Pick<PicklistsHost, 'invalidateAll' | 'log' | 'notePicklistExtension' | 'picklistArrivalRefusal' | 'picklistContributions' | 'picklistExtensionContributions' | 'refusePicklistItemArrival'>, request: StoredPicklistExtensionRequest): void | Error | undefined | boolean | string[] {
     const byPackageOf = (name: string) => this.picklistExtensionContributions.get(name);
     switch (request.op) {
       case 'refusal': {
         const { extension, packageId } = request;
+        // [#39536, L2 S1] The question the registration asks first
+        // ({@link registerPicklistExtension}): the target, judged caller-less
+        // (ADR-0150 D3), must be one list. Asked here whether or not the
+        // vocabulary is sealed: unsealed, an ambiguous target would register
+        // and then be left out of every field's list, so the item would never
+        // be served. The registry's own sentence is the answer.
+        const ambiguous = this.picklistArrivalRefusal([{ id: packageId, picklistExtensions: [extension] }], {
+          replaces: false,
+          ownRefusals: 'ambiguous',
+          act: 'register',
+          subject: `a \`picklist_extension\` item of package '${packageId}' extending picklist '${extension.extend}'`,
+        });
+        if (ambiguous) return ambiguous;
         const candidate: PicklistContribution = { packageId, kind: 'extension', options: [...(extension.options ?? [])] };
         const others = this.picklistContributions(extension.extend).filter(
           (c) => !(c.kind === 'extension' && (c.packageId ?? '') === packageId),

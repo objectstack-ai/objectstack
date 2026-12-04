@@ -62,6 +62,8 @@ const PAIR = 'com.acme.crm.custom';
 const OTHER = 'com.acme.other';
 /** A writable package that depends on the base: a second writer the list is reachable from. */
 const PARTNER = 'com.acme.partner';
+/** A second code package holding a list of the base's list name: two holders environment-wide. */
+const RIVAL = 'com.acme.rival';
 const LIST = 'lead_source';
 const TYPE = 'picklist_extension';
 
@@ -211,6 +213,29 @@ describe('[#39536] a writable pair saves and publishes an extension of the base\
         // so the door refuses one; the rollback restores the row the read serves.
         await rig.protocol.rollbackMetaItem({ type: TYPE, name: LIST, toVersion: Math.min(...versions) });
         expect((await rig.values()).registry).toEqual([...VENDOR, 'trade_show__c']);
+    }, 60_000);
+
+    // [#39536, L2 S2] Two writers of one list: the type is not slotted, so a
+    // version number does not say whose row it belongs to. Refused while two
+    // packages hold a row, never written into either.
+    it('with two packages each holding a row of the list, a rollback is refused naming both, and neither row moves', async () => {
+        const rig = await boot();
+        await rig.saveAndPublish(PAIR, tradeShow(['trade_show__c']));
+        await rig.saveAndPublish(PAIR, tradeShow(['webinar__c']));
+        await rig.saveAndPublish(PARTNER, { extend: LIST, options: [{ label: 'Partner', value: 'partner__c' }] });
+        const before = await rig.values();
+        const versions = ((await rig.engine.find('sys_metadata_history', { where: { type: TYPE, name: LIST }, context: { isSystem: true } })) as any[])
+            .filter((row) => JSON.stringify(JSON.parse(String(row.metadata)).options).includes('trade_show__c'))
+            .map((row) => Number(row.version));
+        expect(versions.length, 'one stored version carrying trade_show__c').toBeGreaterThanOrEqual(1);
+
+        const caught = await rig.refusalOf(() => rig.protocol.rollbackMetaItem({ type: TYPE, name: LIST, toVersion: Math.min(...versions) }));
+        expect(caught, 'the rollback was admitted').toBeDefined();
+        expect({ code: caught.code, status: caught.status }).toEqual({ code: 'RESOURCE_CONFLICT', status: 409 });
+        expect(caught.message).toContain(`'${PAIR}'`);
+        expect(caught.message).toContain(`'${PARTNER}'`);
+        expect(await rig.values()).toEqual(before);
+        expect(before.registry).toEqual([...VENDOR, 'webinar__c', 'partner__c']);
     }, 60_000);
 
     it('a boot re-reads the stored row and registers it the same way', async () => {
@@ -366,6 +391,35 @@ describe('[#39536] refused at the door, leaving no row and registering nothing',
         expect({ code: caught.code, status: caught.status }).toEqual({ code: 'WRITABLE_PACKAGE_REQUIRED', status: 422 });
         expect(await rig.rows()).toEqual([]);
     }, 60_000);
+
+    // [#39536, L2 S1] Two installed packages each hold a list of the name.
+    // The pair reaches one of them through its closure, but the registry
+    // resolves an extension's target caller-less (ADR-0150 D3), where the name
+    // is ambiguous: the item could never be served. The door asks the
+    // registry's own arrival judgement before storing anything, sealed or not.
+    it.each([['as booted', false], ['after the vocabulary is sealed', true]] as const)(
+        'a list two installed packages each hold, %s: refused with the registry\'s sentence, nothing stored or registered',
+        async (_label, seal) => {
+            const rig = await boot();
+            rig.engine.registerApp({
+                id: RIVAL, name: 'rival', version: '1.0.0', type: 'app', namespace: 'rival',
+                picklists: [{ name: LIST, label: 'Rival Source', options: [{ label: 'Fair', value: 'fair' }] }],
+            } as any);
+            if (seal) (rig.engine.registry as any).sealPicklistVocabulary();
+            const caught = await rig.refusalOf(() => rig.protocol.saveMetaItem({ type: TYPE, name: LIST, item: tradeShow(), mode: 'draft', packageId: PAIR }));
+            expect(caught, 'the save was admitted').toBeDefined();
+            expect({ code: caught.code, status: caught.status }).toEqual({ code: 'VALIDATION_ERROR', status: 400 });
+            const registrySentence = (rig.engine.registry as any).picklistArrivalRefusal(
+                [{ id: PAIR, picklistExtensions: [tradeShow()] }],
+                { replaces: false, ownRefusals: 'ambiguous', act: 'register', subject: `a \`picklist_extension\` item of package '${PAIR}' extending picklist '${LIST}'` },
+            )?.message;
+            expect(registrySentence, 'the registry itself judges the target ambiguous').toBeTruthy();
+            expect(caught.message).toBe(registrySentence);
+            expect(await rig.rows()).toEqual([]);
+            expect((rig.engine.registry as any).storedPicklistExtension({ op: 'extenders', name: LIST })).toEqual([]);
+        },
+        60_000,
+    );
 
     it('a draft whose value another package took before it was published is refused at publish', async () => {
         const rig = await boot();

@@ -967,6 +967,14 @@ export const DEFAULT_METADATA_TYPE_REGISTRY: MetadataTypeRegistryEntryParsed[] =
   // metadata-protocol doors, and every value it adds ends in `__c`. Never
   // overlaid: a package changes its own item. `loadOrder: 9` — after
   // `picklist` (8), before `object` (10), whose fields resolve the list.
+  //
+  // `filePatterns`: the `*.picklist-extension.ts` file name a code package
+  // may give a `PicklistExtensionSchema` body, by the twin's `*.extension.ts`
+  // convention. Nothing in the tree writes one yet, and a file of that name
+  // registers nothing: the metadata file loader globs it and skips a body
+  // with no `name`, as an extension body has none. A code package declares
+  // its extensions in `picklistExtensions`, which `registerApp` registers;
+  // this type's items are the stored rows the `/api/v1/meta` doors write.
   { type: 'picklist_extension', label: 'Picklist Extension', description: 'Values a package adds to a picklist another package owns', filePatterns: ['**/*.picklist-extension.ts'], supportsOverlay: false, allowEnvironmentOverlay: false, allowRuntimeCreate: true, supportsVersioning: true, executionPinned: false, loadOrder: 9, domain: 'data' },
   { type: 'mapping', label: 'Import Mapping', description: 'Reusable import/export field mapping (rename + transforms), referenced by name at import', filePatterns: ['**/*.mapping.ts', '**/*.mapping.yml', '**/*.mapping.json'], supportsOverlay: false, allowEnvironmentOverlay: false, allowRuntimeCreate: true, supportsVersioning: true, executionPinned: false, loadOrder: 96, domain: 'data' },
 

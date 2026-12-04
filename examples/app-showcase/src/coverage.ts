@@ -96,7 +96,7 @@ export const KIND_COVERAGE: Record<MetadataType, KindCoverage> = {
     status: 'waived',
     reason:
       'An item of this kind adds values to a picklist another package owns, and the showcase ships no picklist and depends on no package that does (`picklist` and `picklistExtensions` are waived above), so there is no list to extend. Its code half is `picklistExtensions`; the item itself is written at runtime through `/api/v1/meta/picklist_extension/<list>?package=<pkg>`. Demonstrate it with the picklist kind.',
-    issue: 'https://github.com/objectstack-ai/objectstack/issues/39536',
+    issue: 'https://github.com/objectstack-ai/objectstack/issues/39699',
   },
 
   // ── ui ──

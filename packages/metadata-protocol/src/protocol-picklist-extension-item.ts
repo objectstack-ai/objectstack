@@ -33,7 +33,10 @@
  *  - {@link picklistExtensionItemRefusal} — the save / publish / restore gate;
  *  - {@link registrablePicklistExtension} — the parsed body every sync
  *    registers as the package's contribution
- *    (`SchemaRegistry.storedPicklistExtension`, `replace`).
+ *    (`SchemaRegistry.storedPicklistExtension`, `replace`);
+ *  - {@link refuseAmbiguousPicklistExtensionRollback} — the rollback door's
+ *    refusal of a name two packages each hold a row of (the type is not
+ *    package-slotted, so a version number does not say whose row it is).
  *
  * The body's SHAPE is judged by the doors' own schema gate
  * (`resolveOverlaySchema` → {@link PICKLIST_EXTENSION_ITEM_SCHEMA}). What the
@@ -44,8 +47,13 @@
 
 import { z } from 'zod';
 import { PicklistExtensionSchema, EXTENSION_FIELD_SUFFIX, isExtensionFieldName } from '@objectstack/spec/data';
+import {
+    PackageScopedNameRefusedError,
+    type PackageScopedResolvableType,
+} from '@objectstack/core';
 import { withoutProtectionEnvelope } from './protocol-object-extension-item.js';
 import type { MetadataIssueEntry } from './protocol.js';
+import type { ProtocolHost } from './protocol-host.js';
 
 /** The metadata type of a picklist extension item. */
 export const PICKLIST_EXTENSION_TYPE = 'picklist_extension' as const;
@@ -125,10 +133,15 @@ export interface PicklistExtensionItemSubject {
  *     the one holder in its declared dependency closure
  *     (`resolvePicklistOptions` from the package, the resolver every field's
  *     reference takes), refused naming the dependency to declare.
- *  5. Additive only: no value repeats inside the item, and none is a value the
- *     list or another package's extension already carries — the registry's own
- *     refusal (`storedPicklistExtension` `refusal`, the sentence a sync
- *     would otherwise throw at registration), asked before anything is stored.
+ *  5. The registry's own refusal (`storedPicklistExtension` `refusal`, the
+ *     sentence a sync would otherwise throw at registration), asked before
+ *     anything is stored. First the target judged caller-less, as the
+ *     registration judges an extension's target (ADR-0150 D3): a list name
+ *     two installed packages each hold is refused, even when step 4 found
+ *     one of them in the package's closure, because the registry would never
+ *     serve the item. Then additive only: no value repeats inside the item,
+ *     and none is a value the list or another package's extension already
+ *     carries.
  *
  * Whether the package is writable is the door's own refusal
  * (`WRITABLE_PACKAGE_REQUIRED`), asked before any of this.
@@ -288,4 +301,47 @@ export async function resyncStoredPicklistExtensions(
             );
         }
     }
+}
+
+/**
+ * [#39536, L2 S2] The rollback door's question of this type. Its rows are
+ * stored one per writing package under the list's name, but the type is not
+ * package-slotted (`PACKAGE_SLOTTED_STORE_TYPES`), so the history and
+ * rollback doors take no `package` selector for it and its versions are
+ * numbered across every writer's row: a version number alone does not say
+ * whose row it may be restored into. While more than one package holds an
+ * active row of the name, a rollback is refused before anything is read or
+ * written, with the envelope the door answers for a two-holder name of a
+ * slotted type (`409 RESOURCE_CONFLICT`, `ambiguous-in-environment`), naming
+ * every holder and the remedy. One holder, or none, rolls back as before.
+ *
+ * @throws {PackageScopedNameRefusedError} for a name two or more packages hold.
+ */
+export async function refuseAmbiguousPicklistExtensionRollback(
+    host: Pick<ProtocolHost, 'readItemActiveRows'>,
+    type: string,
+    name: string,
+): Promise<void> {
+    if (type !== PICKLIST_EXTENSION_TYPE) return;
+    const holders = [...new Set(
+        (await host.readItemActiveRows(type, name))
+            .map((row) => (row as { package_id?: unknown }).package_id)
+            .filter((pkg): pkg is string => typeof pkg === 'string' && pkg !== ''),
+    )].sort();
+    if (holders.length < 2) return;
+    const named = holders.map((pkg) => `'${pkg}'`).join(', ');
+    const message = `Picklist extension '${name}' cannot be rolled back: ${holders.length} packages each hold a row of it `
+        + `(${named}), its versions are numbered across all of them, and this type takes no \`package\` selector on `
+        + 'history or rollback, so nothing says whose row a version belongs to. Nothing was changed. To return one '
+        + "package's values to an earlier version, save those values as a draft of that package's item (naming the "
+        + 'package) and publish it.';
+    throw new PackageScopedNameRefusedError({
+        status: 'refused',
+        reason: 'ambiguous-in-environment',
+        type: type as PackageScopedResolvableType,
+        name,
+        callerPackageId: null,
+        candidates: holders.map((packageId) => ({ kind: 'package' as const, packageId })),
+        message,
+    });
 }
