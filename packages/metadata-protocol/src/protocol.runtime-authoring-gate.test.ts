@@ -6039,4 +6039,57 @@ describe('runtime authoring gate on OBJECT writes — a validation rule comparin
         expect(result.success).toBe(true);
         expect(ticketRows(rows).map((r) => r.state)).toEqual(['active']);
     });
+
+    /**
+     * A stored object already carrying the label rule (written before the
+     * check, by hand or by MCP). The door's standing mode (`runtime-gate.ts`,
+     * "Re-saving a row is writing it"): its next publish is judged even when
+     * the edit is unrelated; `active: false` on the rule is the exit that
+     * needs no value written; a draft is never judged (#4463 D1).
+     */
+    describe('a stored object the door already holds with the label rule', () => {
+        const LABEL_RULE = "record.priority == 'Urgent' && record.name == null";
+        const hostWith = (objects: unknown[]) => {
+            const { engine, rows } = makeStubEngine();
+            engine.registry.listItems = (type: string) => (type === 'object' ? objects : []);
+            const protocol = new ObjectStackProtocolImplementation(engine, () => new Map(), 'env_test') as any;
+            return { protocol, rows };
+        };
+        const relabelled = (rule: Record<string, unknown> = {}) => {
+            const item = fxTicket(LABEL_RULE);
+            return { ...item, label: 'Support Ticket', validations: [{ ...item.validations[0], ...rule }] };
+        };
+        const saveTicket = (protocol: any, item: unknown, extra: Record<string, unknown> = {}) =>
+            protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_ticket', item, ...extra });
+
+        it('an unrelated publish (a relabel) is REFUSED on the unchanged rule, and nothing lands', async () => {
+            const { protocol, rows } = hostWith([fxTicket(LABEL_RULE)]);
+
+            const err = await saveTicket(protocol, relabelled()).catch((e: any) => e);
+
+            expect({ code: err?.code, status: err?.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
+            const issue = err.issues.find((i: any) => i.rule === RULE_ID);
+            expect(issue, `issues: ${JSON.stringify(err.issues)}`).toBeDefined();
+            expect(issue.path).toBe('objects.fx_ticket.validations.urgent_needs_name.condition');
+            expect(ticketRows(rows)).toEqual([]);
+        });
+
+        it('the same publish with `active: false` on the rule lands, without the value written', async () => {
+            const { protocol, rows } = hostWith([fxTicket(LABEL_RULE)]);
+
+            const result = await saveTicket(protocol, relabelled({ active: false }));
+
+            expect(result.success).toBe(true);
+            expect(ticketRows(rows).map((r) => r.state)).toEqual(['active']);
+        });
+
+        it('a DRAFT save of the unchanged rule is not judged', async () => {
+            const { protocol, rows } = hostWith([fxTicket(LABEL_RULE)]);
+
+            const result = await saveTicket(protocol, relabelled(), { mode: 'draft' });
+
+            expect(result.success).toBe(true);
+            expect(ticketRows(rows).map((r) => r.state)).toEqual(['draft']);
+        });
+    });
 });
