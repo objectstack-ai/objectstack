@@ -50,10 +50,12 @@
  * stays on the class, the contract, and its function keeps the placeholder.
  */
 
-import { referenceTargetOf, type EngineQueryOptions } from '@objectstack/spec/data';
+import { referenceTargetOf, resolveInjectedColumnProvenance, type EngineQueryOptions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
+import { SystemFieldName } from '@objectstack/spec/system';
 import { isUserBanInForce, isVouchedReference, keepsFlowWriteReferenceCheck, USER_BAN_FIELDS } from '@objectstack/core';
 import { ValidationError, buildFieldError } from './validation/record-validator.js';
+import { staticReadonlyInsertSubject } from './validation/rule-validator.js';
 import { servedAsStored } from './engine-top-level.js';
 import type { ObjectQL } from './engine.js';
 
@@ -136,6 +138,11 @@ export function referencesCheckedBeforeRules(context: unknown): boolean {
  *   `organization_id`, `created_by`/`updated_by`) are lookups too; they are
  *   written by hooks and middleware, not by the request, and re-validating
  *   them here would turn a platform stamp into a caller-facing rejection.
+ *   The one platform column a caller's value can still reach the row in is
+ *   the tenant column on a create the readonly strip does not judge (a
+ *   `sys_` object, a platform-internal `managedBy` bucket): that value is the
+ *   caller's, and it is checked like any lookup the caller names
+ *   ({@link suppliedTenantColumnKeptOnCreate}).
  * - **Non-system writes only**, like every other write-path guard in this
  *   engine (`stripReadonlyFields` — which since #14147 runs on the create
  *   path as well as the update one — and `stripRuntimeOwnedFields`). Seed
@@ -286,7 +293,14 @@ export async function assertReferencesResolve(
     // `sys_position_permission_set.permission_set_id` and
     // `showcase_task.project` — are ordinary author-facing lookups with no
     // `readonly`, and both stay enforced (pinned in the unit suite).
-    if (fields[name]?.readonly === true) continue;
+    //
+    // The one readonly value the strip does NOT remove from a non-system
+    // caller is the platform tenant column on a create of an object the
+    // create-side strip does not judge (`staticReadonlyInsertSubject`): a
+    // `sys_` object or a platform-internal `managedBy` bucket. There the
+    // value is the caller's and is stored as sent, so it is judged like any
+    // lookup the caller names ({@link suppliedTenantColumnKeptOnCreate}).
+    if (fields[name]?.readonly === true && !suppliedTenantColumnKeptOnCreate(schema, name, data, supplied, context)) continue;
     // Only a value the CALLER actually supplied is theirs to answer for.
     //
     // Key presence is not enough: a form serializes an unpicked control as
@@ -369,6 +383,63 @@ export async function assertReferencesResolve(
       msgCtx as any,
     ));
   if (failures.length > 0) throw new ValidationError(failures);
+}
+
+/**
+ * Whether `name` is the platform tenant column holding a value a non-system
+ * caller supplied that no readonly strip removed: the one `readonly` value
+ * {@link assertReferencesResolve} checks as the caller's reference.
+ *
+ * All five must hold:
+ *
+ *  1. `name` is `organization_id` and the object's column is the platform's
+ *     (`TENANT_SCOPE_FIELD_DEF`, injected), never an author's own declaration:
+ *     an authored `organization_id` keeps whatever its declaration says, and
+ *     an authored lookup without `readonly` is checked already.
+ *  2. The write is not a system write. A system write is exempt from this
+ *     check, and a flow run's elevated write, the one system write the check
+ *     judges, runs none of the readonly strips: its readonly values stay the
+ *     platform's to stamp, as for every object.
+ *  3. The create-side strip does not judge the column on this object
+ *     ({@link staticReadonlyInsertSubject} answers no subject holding it: the
+ *     reserved `sys_` namespace and the platform-internal `managedBy`
+ *     buckets, whose own field-write governance the strip does not
+ *     pre-empt). Where it does judge it (an app object), a caller's value was
+ *     taken, or spared for the organization wall's own verdict, and is not
+ *     this check's.
+ *  4. The value is on the row. The update-side strip judges every object,
+ *     `sys_` included, so a non-system update's supplied value is gone by
+ *     now; only a create leaves one.
+ *  5. The row holds the very value the caller supplied. A `beforeInsert`
+ *     hook that wrote over it stamped the platform's value, which is not the
+ *     caller's to answer for, as the readonly skip says.
+ *
+ * Checked as the lookup it is (`TENANT_SCOPE_FIELD_DEF` references
+ * `sys_organization`): the caller's read door first, then the elevated,
+ * tenant-kept existence probe, so an organization that does not exist and
+ * one the caller cannot read answer the same `reference_not_found`. An
+ * unregistered `sys_organization` fails open, as every target does. The
+ * create strip's exclusion is kept as it was: the value is judged, never
+ * taken and replaced by the active organization (ADR-0105 D5).
+ */
+function suppliedTenantColumnKeptOnCreate(
+  schema: any,
+  name: string,
+  data: Record<string, unknown>,
+  supplied: Record<string, unknown> | null | undefined,
+  context: any,
+): boolean {
+  if (name !== SystemFieldName.ORGANIZATION_ID) return false;
+  if (context?.isSystem) return false;
+  if (resolveInjectedColumnProvenance(schema, name) === 'author') return false;
+  const subject = staticReadonlyInsertSubject(schema);
+  if (subject && Object.prototype.hasOwnProperty.call(subject.fields, name)) return false;
+  if (!supplied || !Object.prototype.hasOwnProperty.call(data, name)) return false;
+  const kept = data[name];
+  const sent = supplied[name];
+  if (kept === null || kept === undefined || typeof kept === 'object') return false;
+  if (sent === null || sent === undefined || typeof sent === 'object') return false;
+  return String(kept) === String(sent);
 }
 
 /**
