@@ -708,7 +708,8 @@ function checkPageSortDeclaration(
   where: string,
   path: string,
   subject: string,
-  pageName: string,
+  /** The page's user-sentence name: its label, else its API name. */
+  pageShown: string,
 ): SortableFieldFinding[] {
   if (declared === undefined || declared === null || !objectName) return [];
   const projection = sortability.get(objectName);
@@ -731,7 +732,7 @@ function checkPageSortDeclaration(
             `${subject}: ${unprovisionedAnchorVerdict(objectName, name)}, so its ORDER BY is ` +
             'dropped and every fetch returns rows in an arbitrary order',
           hint: unprovisionedAnchorFix(objectName, name),
-          userTextParams: { page: pageName, object: objectName, field: name },
+          userTextParams: { page: pageShown, object: objectName, field: name },
         });
       }
       // An author-DECLARED field of a system name is the author's own column,
@@ -789,11 +790,11 @@ function validatePageSorts(
 ): SortableFieldFinding[] {
   const findings: SortableFieldFinding[] = [];
   const check = (
-    declared: unknown, objectName: string | undefined, where: string, path: string, subject: string, pageName: string,
+    declared: unknown, objectName: string | undefined, where: string, path: string, subject: string, pageShown: string,
   ) => {
     findings.push(
       ...checkPageSortDeclaration(
-        declared, objectName, fieldsByObject, sortability, unprovisionedAnchors, where, path, subject, pageName,
+        declared, objectName, fieldsByObject, sortability, unprovisionedAnchors, where, path, subject, pageShown,
       ),
     );
   };
@@ -802,6 +803,8 @@ function validatePageSorts(
   for (let pi = 0; pi < pages.length; pi++) {
     const page = pages[pi];
     const pageName = strName(page.name) ?? `#${pi}`;
+    // The page's user-sentence name, the only use the sort checks make of it.
+    const pageShown = userTextName(page, pageName);
 
     for (const { component, path } of walkPageComponents(page, `pages[${pi}]`)) {
       const type = strName(component.type) ?? 'component';
@@ -810,7 +813,7 @@ function validatePageSorts(
       const dataSource = isRec(component.dataSource) ? component.dataSource : undefined;
 
       if (dataSource) {
-        check(dataSource.sort, strName(dataSource.object), where, `${path}.dataSource.sort`, `${type} dataSource sort`, pageName);
+        check(dataSource.sort, strName(dataSource.object), where, `${path}.dataSource.sort`, `${type} dataSource sort`, pageShown);
       }
       if (!props) continue;
       const objectProp = PAGE_BLOCK_SORT_OBJECT_PROP[type];
@@ -821,7 +824,7 @@ function validatePageSorts(
           where,
           `${path}.properties.sort`,
           `${type} sort`,
-          pageName,
+          pageShown,
         );
       }
       // The PARENT binding is declared on `record:related_list` alone.
@@ -834,7 +837,7 @@ function validatePageSorts(
           where,
           `${path}.properties.parentDataSource.sort`,
           `${type} parentDataSource sort`,
-          pageName,
+          pageShown,
         );
       }
     }
@@ -847,7 +850,7 @@ function validatePageSorts(
         `page "${pageName}" · interfaceConfig`,
         `pages[${pi}].interfaceConfig.sort`,
         'list-page sort',
-        pageName,
+        pageShown,
       );
     }
 
@@ -859,7 +862,7 @@ function validatePageSorts(
         `page "${pageName}" · record`,
         `pages[${pi}].record.sort`,
         'page record sort',
-        pageName,
+        pageShown,
       );
     }
   }
@@ -1043,7 +1046,40 @@ export function validateSortableFields(stack: AnyRec): SortableFieldFinding[] {
   // ── [#32144, #32449, #32503] `object-grid` aggregations and column summaries the aggregate door refuses ──
   findings.push(...validateGridAggregations(stack));
 
-  return findings;
+  return withShownObjectNames(findings, stack);
+}
+
+/**
+ * The name a USER sentence shows for an object or a page
+ * (`validate-sortable-fields.user-text.ts`,
+ * `validate-page-field-bindings.user-text.ts`): its stored `label` when that
+ * is a non-blank string, else `fallback`, the API name. Only `userTextParams`
+ * read it; `where`, `message` and `hint` keep the API names (ruling of record
+ * on analysis 7397883558, option B).
+ */
+function userTextName(doc: unknown, fallback: string): string {
+  const label = doc && typeof doc === 'object' ? (doc as AnyRec).label : undefined;
+  return typeof label === 'string' && label.trim() !== '' ? label : fallback;
+}
+
+/**
+ * The findings with each user sentence's `object` param named by the object's
+ * label as served ({@link userTextName}), else left as its API name. Done once
+ * here rather than in {@link checkSortDeclaration}, whose exported signature
+ * stays as published. The `field` param is a registry-injected column the
+ * object does not author, so it has no label and keeps its name.
+ */
+function withShownObjectNames(findings: SortableFieldFinding[], stack: AnyRec): SortableFieldFinding[] {
+  if (!findings.some((f) => f.userTextParams?.object !== undefined)) return findings;
+  const shown = new Map<string, string>();
+  for (const obj of objectsAsServed(stack).objects) {
+    if (typeof obj.name === 'string' && !shown.has(obj.name)) shown.set(obj.name, userTextName(obj, obj.name));
+  }
+  return findings.map((f) => {
+    const object = f.userTextParams?.object;
+    if (object === undefined) return f;
+    return { ...f, userTextParams: { ...f.userTextParams, object: shown.get(object) ?? object } };
+  });
 }
 
 /**
