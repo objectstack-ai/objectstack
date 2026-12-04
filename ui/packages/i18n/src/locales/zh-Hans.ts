@@ -3724,6 +3724,10 @@ const zh = {
   designMode: {
     title: '设计模式',
     leaveUnsaved: '离开设计模式？未保存的改动将会丢失。',
+    pageInStudio: {
+      hint: '这个自定义页面在 App Studio 中设计。',
+      open: '在 Studio 中设计此页面',
+    },
     saveFailed: '部分改动没有保存：{{reason}}',
     editorOpen: '请先保存或取消仪表盘、报表的修改，再进入设计模式。',
     menu: {

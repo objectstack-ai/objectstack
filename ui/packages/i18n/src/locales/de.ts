@@ -3592,6 +3592,10 @@ const de = {
   designMode: {
     title: 'Designmodus',
     leaveUnsaved: 'Designmodus verlassen? Nicht gespeicherte Änderungen gehen verloren.',
+    pageInStudio: {
+      hint: 'Diese benutzerdefinierte Seite wird im App Studio gestaltet.',
+      open: 'Diese Seite im Studio gestalten',
+    },
     saveFailed: 'Einige Änderungen wurden nicht gespeichert: {{reason}}',
     editorOpen: 'Speichern oder verwerfen Sie zuerst Ihre Änderungen am Dashboard oder Bericht, dann wechseln Sie in den Designmodus.',
     menu: {

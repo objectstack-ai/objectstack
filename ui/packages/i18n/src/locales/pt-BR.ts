@@ -3669,6 +3669,10 @@ const pt = {
   designMode: {
     title: 'Modo de design',
     leaveUnsaved: 'Sair do modo de design? As alterações não salvas serão perdidas.',
+    pageInStudio: {
+      hint: 'Esta página personalizada é projetada no App Studio.',
+      open: 'Projetar esta página no Studio',
+    },
     saveFailed: 'Algumas alterações não foram salvas: {{reason}}',
     editorOpen: 'Salve ou descarte as alterações do painel ou do relatório antes de entrar no modo de design.',
     menu: {

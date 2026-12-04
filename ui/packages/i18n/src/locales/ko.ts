@@ -3592,6 +3592,10 @@ const ko = {
   designMode: {
     title: '디자인 모드',
     leaveUnsaved: '디자인 모드를 종료할까요? 저장하지 않은 변경 사항은 사라집니다.',
+    pageInStudio: {
+      hint: '이 사용자 지정 페이지는 App Studio에서 디자인합니다.',
+      open: 'Studio에서 이 페이지 디자인',
+    },
     saveFailed: '일부 변경 사항이 저장되지 않았습니다: {{reason}}',
     editorOpen: '디자인 모드로 들어가기 전에 대시보드나 보고서의 변경 사항을 저장하거나 취소하세요.',
     menu: {

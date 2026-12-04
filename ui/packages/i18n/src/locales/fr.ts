@@ -3670,6 +3670,10 @@ const fr = {
   designMode: {
     title: 'Mode conception',
     leaveUnsaved: 'Quitter le mode conception ? Les modifications non enregistrées seront perdues.',
+    pageInStudio: {
+      hint: 'Cette page personnalisée se conçoit dans App Studio.',
+      open: 'Concevoir cette page dans Studio',
+    },
     saveFailed: 'Certaines modifications n’ont pas été enregistrées : {{reason}}',
     editorOpen: 'Enregistrez ou abandonnez vos modifications du tableau de bord ou du rapport avant de passer en mode conception.',
     menu: {
