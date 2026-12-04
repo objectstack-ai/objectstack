@@ -99,7 +99,7 @@ import {
 import { useDependencyMissingText } from './dependencyMissing.js';
 import { useProtocolCheckSkippedText } from './protocolCheckSkipped.js';
 import { ProtocolCheckSkippedNote } from './ProtocolCheckSkippedNote.js';
-import { installPreviewOf, type InstallPreview } from './installPreview.js';
+import { extensionsBeyondPackage, installPreviewOf, type InstallPreview } from './installPreview.js';
 import {
   forgetSampleData,
   noteServedSampleCount,
@@ -1597,10 +1597,22 @@ function MarketplacePackagePageBody() {
   // `object_extensions` for the version installed (`latest`); on a catalog that
   // does not serve the key, the same reading of the manifest read above. No
   // manifest read on this runtime, or none readable: `null`, "could not read".
+  // objectstack#39437 — a target the package itself defines (one module
+  // extending another module's object) is not an existing object: the catalog's
+  // list is read without the objects the served manifest defines, so it waits
+  // for that read where one is made. A manifest that cannot be read leaves the
+  // catalog's list as served: what the package owns is then unknown.
   const catalogExtensions = pkg.latest_version?.object_extensions;
+  const manifestRead = !!getRuntimeConfig().features.installLocal || !!getCloudBase();
   const objectExtensions: ObjectExtensionsReading = catalogExtensions !== undefined
-    ? catalogExtensions
-    : !getRuntimeConfig().features.installLocal && !getCloudBase()
+    ? !catalogExtensions || !manifestRead
+      ? catalogExtensions
+      : !localPreviewRead
+        ? undefined
+        : localPreviewRead.preview
+          ? extensionsBeyondPackage(catalogExtensions, localPreviewRead.preview.definedObjects)
+          : catalogExtensions
+    : !manifestRead
       ? null
       : !localPreviewRead
         ? undefined

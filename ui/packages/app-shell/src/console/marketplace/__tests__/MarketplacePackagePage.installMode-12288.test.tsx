@@ -871,6 +871,17 @@ describe('the hosted install dialog says which existing objects the install chan
     expect(dialogInstall(dialog)).toBeEnabled();
   });
 
+  // objectstack#39437 — the served manifest defines `crm_lead`: extending it changes no existing object.
+  it('the catalog lists only an object the package defines: no extension section, and Install is not held', async () => {
+    const dialog = await openHostedDialog({ object_extensions: [
+      { object: 'crm_lead', platform: false, fields: ['score'], field_patches: [], validations: ['reconfirm'], indexes: 0, relabels: false },
+    ] });
+
+    expect(within(dialog).queryByTestId('object-extensions')).not.toBeInTheDocument();
+    expect(within(dialog).queryByTestId('object-extensions-unknown')).not.toBeInTheDocument();
+    expect(dialogInstall(dialog)).toBeEnabled();
+  });
+
   it('CONTROL: a catalog without the key reads the served manifest', async () => {
     serveManifest(flatBody({ objectExtensions: [{ extend: 'sys_user', fields: { name: {} } }] }));
     const dialog = await openHostedDialog({});

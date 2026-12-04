@@ -199,7 +199,8 @@ describe('the local Install confirms what it adds first (objectstack#30325)', ()
 describe('the local confirm says which existing objects the install changes (objectstack#31542)', () => {
   const EXTENSIONS = [
     { object: 'sys_user', platform: true, fields: ['name'], field_patches: [], validations: ['name_required'], indexes: 0, relabels: false },
-    { object: 'crm_account', platform: false, fields: ['ticket_count'], field_patches: ['industry'], validations: [], indexes: 2, relabels: true },
+    // Another package's object: the bundle below defines `crm_account`, never `hr_employee`.
+    { object: 'hr_employee', platform: false, fields: ['ticket_count'], field_patches: ['industry'], validations: [], indexes: 2, relabels: true },
   ];
   /** The catalog answer with `object_extensions` on the latest version; `undefined` serves no key. */
   const catalogWith = (objectExtensions: unknown) => ({
@@ -216,7 +217,7 @@ describe('the local confirm says which existing objects the install changes (obj
     await boot({ status: 200, body: BUNDLE }, catalogWith(EXTENSIONS));
     const dialog = await openConfirm();
 
-    expect(listed(dialog)).toEqual(['sys_user:true', 'crm_account:false']);
+    expect(listed(dialog)).toEqual(['sys_user:true', 'hr_employee:false']);
     expect(within(dialog).getByTestId('object-extensions-platform-warning')).toBeInTheDocument();
     expect(within(dialog).getAllByText('«marketplace.objectExtensions.platformBadge»')).toHaveLength(1);
     const [platformRow, businessRow] = within(dialog).getAllByTestId('object-extension');
@@ -260,12 +261,46 @@ describe('the local confirm says which existing objects the install changes (obj
   it('CONTROL: a catalog without the key reads the served manifest, and the same rule holds Install', async () => {
     await boot({
       status: 200,
-      body: { ...BUNDLE, objectExtensions: [{ extend: 'crm_account', fields: { ticket_count: {} } }, { extend: 'sys_session', validations: [{ name: 'deny' }] }] },
+      body: { ...BUNDLE, objectExtensions: [{ extend: 'hr_employee', fields: { ticket_count: {} } }, { extend: 'sys_session', validations: [{ name: 'deny' }] }] },
     }, catalogWith(undefined));
     const dialog = await openConfirm();
 
-    expect(listed(dialog)).toEqual(['sys_session:true', 'crm_account:false']);
+    expect(listed(dialog)).toEqual(['sys_session:true', 'hr_employee:false']);
     expect(within(dialog).getByTestId('install-preview-confirm')).toBeDisabled();
+  });
+
+  // objectstack#39437 — a target the package itself defines is not an existing object.
+  it('the catalog lists only objects the package defines: no extension section, and Install is not held', async () => {
+    await boot({ status: 200, body: BUNDLE }, catalogWith([
+      { object: 'crm_account', platform: false, fields: ['ticket_count'], field_patches: [], validations: ['reconfirm_total'], indexes: 0, relabels: false },
+      { object: 'crm_contact', platform: false, fields: ['score'], field_patches: [], validations: [], indexes: 0, relabels: false },
+    ]));
+    const dialog = await openConfirm();
+
+    expect(within(dialog).queryByTestId('object-extensions')).not.toBeInTheDocument();
+    expect(within(dialog).queryByTestId('object-extensions-unknown')).not.toBeInTheDocument();
+    expect(within(dialog).getByTestId('install-preview-confirm')).toBeEnabled();
+  });
+
+  it('CONTROL: beside an own object, a platform and another package\'s object are still listed and the platform one holds Install', async () => {
+    await boot({ status: 200, body: BUNDLE }, catalogWith([
+      EXTENSIONS[0],
+      { object: 'crm_account', platform: false, fields: ['ticket_count'], field_patches: [], validations: [], indexes: 0, relabels: false },
+      EXTENSIONS[1],
+    ]));
+    const dialog = await openConfirm();
+
+    expect(listed(dialog)).toEqual(['sys_user:true', 'hr_employee:false']);
+    expect(within(dialog).getByTestId('install-preview-confirm')).toBeDisabled();
+  });
+
+  it('a manifest whose only extension targets its own object: no extension section', async () => {
+    await boot({ status: 200, body: { ...BUNDLE, objectExtensions: [{ extend: 'crm_contact', fields: { score: {} } }] } }, catalogWith(undefined));
+    const dialog = await openConfirm();
+
+    expect(within(dialog).queryByTestId('object-extensions')).not.toBeInTheDocument();
+    expect(within(dialog).queryByTestId('object-extensions-unknown')).not.toBeInTheDocument();
+    expect(within(dialog).getByTestId('install-preview-confirm')).toBeEnabled();
   });
 
   it('CONTROL: a catalog without the key and a manifest that cannot be read: "could not read"', async () => {
