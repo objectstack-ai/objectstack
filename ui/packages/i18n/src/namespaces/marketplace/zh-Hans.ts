@@ -48,6 +48,7 @@ const zh = {
       detail: {
         homepage: '主页',
         installedV: '已安装 · v{{version}}',
+        upToDate: '已是最新版本',
         about: '简介',
         noReadme: '未提供 README。',
         versions: '版本',
@@ -187,6 +188,7 @@ const zh = {
         preview: {
           title: "安装 {{name}}？",
           reinstallTitle: "重新安装 {{name}}？",
+          keepsCustomizations: "此环境对 {{name}} 的定制会保留：重新安装只替换软件包自身的元数据，保存在其定制包中的更改保持不变。",
           intro: "安装会向此运行时加入以下内容：",
           reading: "正在读取此软件包将加入的内容…",
           unreadable: "安装前无法读取此软件包将加入的内容。安装结果会说明加载了什么。",
