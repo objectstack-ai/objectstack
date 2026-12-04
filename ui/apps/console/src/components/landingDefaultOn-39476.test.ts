@@ -3,7 +3,7 @@
  * Copyright (c) 2024-present ObjectStack Inc.
  *
  * A permission set's `tabPermissions[app] = 'default_on'` is its holders'
- * first-landing app (ADR-0049 enforce-or-remove, applied to the value). From
+ * first-landing app (the maintainer's ruling on #39408 item 2, option D). From
  * 768 px up the landing order is: the last app, then the first visible app the
  * caller's MERGED map marks `default_on` (in the list's order), then the app
  * declaring `isDefault`, then the first visible product app, then `/home`.

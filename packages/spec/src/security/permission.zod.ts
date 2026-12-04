@@ -1394,7 +1394,8 @@ export const PermissionSetSchema = lazySchema(() => strictObject(
    * Tab/App Visibility Permissions (Salesforce Pattern)
    * Controls which app tabs are visible, hidden, or set as default for this permission set.
    *
-   * `default_on` is the holders' first-landing app (ADR-0049): a holder with no
+   * `default_on` is the holders' first-landing app (the maintainer's ruling on
+   * #39408 item 2, option D): a holder with no
    * last-used app opens it on a desktop sign-in, ahead of the app declaring
    * `isDefault`. A user's held sets merge one app's values by rank, highest
    * wins: `hidden` < `default_off` < `visible` < `default_on`. `default_off`

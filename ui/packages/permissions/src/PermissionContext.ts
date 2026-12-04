@@ -133,7 +133,8 @@ export interface PermissionContextValue {
    * `tabPermissions` map of the `/auth/me/permissions` response, handed on
    * VERBATIM. The server merges every held set by rank, highest wins
    * (`hidden` < `default_off` < `visible` < `default_on`); an app a held set
-   * marks `default_on` is the caller's first-landing app (ADR-0049), which the
+   * marks `default_on` is the caller's first-landing app (the maintainer's
+   * ruling on #39408 item 2, option D), which the
    * console's desktop landing and its Home affordances read from here.
    *
    * `undefined` means no answer, and is NOT the same as `{}` ("reported, no

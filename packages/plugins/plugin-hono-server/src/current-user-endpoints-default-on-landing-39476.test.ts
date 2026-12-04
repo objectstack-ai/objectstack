@@ -1,8 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
 // A permission set that marks an app `default_on` in `tabPermissions` declares
-// it its holders' first-landing app (ADR-0049 enforce-or-remove, applied to the
-// value). `/auth/me/permissions` serves the caller's MERGED tab map, which the
+// it its holders' first-landing app (the maintainer's ruling on #39408 item 2,
+// option D). `/auth/me/permissions` serves the caller's MERGED tab map, which the
 // console's landing resolvers read; the merge used to rank `visible` above
 // `default_on`, so a baseline set that merely showed the app erased a position
 // set's declaration before it reached the wire.

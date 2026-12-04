@@ -42,7 +42,7 @@ import {
  * the platform home page is retired (objectstack#36732), so Home is where `/`
  * lands a desktop: the last-used app, the first app a held permission set
  * marks `default_on` (the merged `tabPermissions` of `/auth/me/permissions`,
- * ADR-0049), the declared default, the first product app
+ * the maintainer's ruling on #39408 item 2), the declared default, the first product app
  * (`resolveDesktopHomePath`), among the apps the member's permission sets
  * show — and `/home`, which resolves that order itself, until a `/me/apps`
  * answer is held. A phone keeps the declared landing, else its app list at

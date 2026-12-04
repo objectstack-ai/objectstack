@@ -122,7 +122,8 @@ export type MergedTabPermissions = Readonly<Record<string, string>>;
  * Where "home" is from 768 px up, now the platform home page is retired
  * (objectstack#36732): the app this person last had open while it is still an
  * active, visible app; else the first visible app a permission set they hold
- * marks `default_on` (ADR-0049: the value is their first-landing app), in the
+ * marks `default_on` (the maintainer's ruling on #39408 item 2: the value is
+ * their first-landing app), in the
  * list's order; else the App the product declares `isDefault`; else the first
  * visible product app; else {@link HOME_LAUNCHER_PATH}, which on a desktop
  * draws only the no-apps empty state.

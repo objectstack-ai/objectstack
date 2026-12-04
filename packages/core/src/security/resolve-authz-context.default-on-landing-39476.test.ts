@@ -1,8 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
 // A permission set that marks an app `default_on` in `tabPermissions` declares
-// it its holders' first-landing app (ADR-0049 enforce-or-remove, applied to the
-// value). The merge of the caller's held sets is where that declaration either
+// it its holders' first-landing app (the maintainer's ruling on #39408 item 2,
+// option D). The merge of the caller's held sets is where that declaration either
 // reaches the console or is erased: the tab rank used to put `visible` above
 // `default_on`, so a baseline set that merely showed the app overwrote the
 // position set's declaration and the landing resolvers never saw it.

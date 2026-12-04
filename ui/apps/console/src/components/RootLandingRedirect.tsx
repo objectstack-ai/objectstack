@@ -207,8 +207,9 @@ function isProductApp(app: LandingApp): boolean {
  *   1. the app this person last had open, while it is still an active,
  *      visible app (the order of the #35881 ruling, 「上次用的优先」);
  *   2. else the first visible app a permission set they hold marks
- *      `default_on` in `tabPermissions`, in the list's order — ADR-0049
- *      enforce-or-remove: the value is that set's holders' first-landing app,
+ *      `default_on` in `tabPermissions`, in the list's order — the
+ *      maintainer's ruling on #39408 item 2, option D: the value is that set's
+ *      holders' first-landing app,
  *      read off the caller's merged map (`tabPermissions`, served by
  *      `/auth/me/permissions`); absent, the step is skipped;
  *   3. else the App the product declares `isDefault`;
@@ -319,7 +320,7 @@ export function RootLandingRedirect({ home }: RootLandingRedirectProps = {}) {
   const servedApps = useServedApps((apps ?? []) as LandingApp[]);
   const { pending: servedPending } = useLauncherApps(apps as LandingApp[] | undefined);
   const { lastApp, settled: lastAppSettled } = useLastApp();
-  // ADR-0049 — the caller's merged tab map, whose `default_on` app is their
+  // #39408 item 2 (option D) — the caller's merged tab map, whose `default_on` app is their
   // first landing on a desktop. The desktop resolver runs under `/home`,
   // inside `ConsolePermissionsScope`, which renders nothing below it until the
   // `/auth/me/permissions` answer is in; `undefined` (no answer) skips the step.

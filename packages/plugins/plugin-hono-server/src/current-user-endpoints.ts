@@ -285,7 +285,7 @@ interface ResolvedPermissionSetLike {
  * The tab visibilities `/auth/me/permissions` and `/me/apps` merge across the
  * caller's sets. The highest rank wins: `hidden` < `default_off` < `visible` <
  * `default_on`, so a set that marks an app `default_on` (its holders'
- * first-landing app, ADR-0049) is not erased by a baseline set that only shows
+ * first-landing app, per the maintainer's ruling on #39408 item 2) is not erased by a baseline set that only shows
  * it. The same table as `foldCatalogSetBodies` in `@objectstack/core`.
  */
 type MePermissionsTabVisibility = 'visible' | 'hidden' | 'default_on' | 'default_off';

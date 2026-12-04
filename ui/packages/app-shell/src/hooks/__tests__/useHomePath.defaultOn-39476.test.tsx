@@ -2,7 +2,7 @@
 
 /**
  * A permission set's `tabPermissions[app] = 'default_on'` is its holders'
- * first-landing app (ADR-0049), and the desktop Home target follows it: the
+ * first-landing app (the maintainer's ruling on #39408 item 2, option D), and the desktop Home target follows it: the
  * last-used app, then the first served app the caller's MERGED map marks
  * `default_on`, then `isDefault`, then the first product app.
  *

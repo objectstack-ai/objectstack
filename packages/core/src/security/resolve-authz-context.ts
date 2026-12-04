@@ -2085,7 +2085,7 @@ type TabVisibility = 'visible' | 'hidden' | 'default_on' | 'default_off';
  * is never handed in.
  *
  * The tab rank is `hidden` < `default_off` < `visible` < `default_on`
- * (ADR-0049 enforce-or-remove, applied to `default_on`): a set that marks an
+ * (the maintainer's ruling on #39408 item 2, option D): a set that marks an
  * app `default_on` declares it its holders' first-landing app, and a baseline
  * set that merely shows the app (`visible`) must not erase that declaration.
  * `/auth/me/permissions` and `/me/apps` (plugin-hono-server) merge with the

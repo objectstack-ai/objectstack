@@ -112,8 +112,8 @@
  * envelope is byte-identical, and so is every other fixture's golden: each
  * already read the row.
  *
- * ⚠️ A seventh recorded move ([ADR-0049] enforce-or-remove, applied to the
- * `tabPermissions` value `default_on`): the tab merge rank puts `default_on`
+ * ⚠️ A seventh recorded move (the maintainer's ruling on #39408 item 2,
+ * option D, which gives the `tabPermissions` value `default_on` its meaning): the tab merge rank puts `default_on`
  * above `visible` (`hidden` < `default_off` < `visible` < `default_on`), so a
  * set that marks an app its holders' first-landing app is not erased by a
  * baseline set that only shows it. ONE golden moved,

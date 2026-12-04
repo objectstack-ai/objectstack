@@ -2,7 +2,7 @@
 
 /**
  * A permission set's `tabPermissions[app] = 'default_on'` is its holders'
- * first-landing app (ADR-0049). From 768 px up `/` hands off to `/home`, which
+ * first-landing app (the maintainer's ruling on #39408 item 2, option D). From 768 px up `/` hands off to `/home`, which
  * renders `RootLandingRedirect` inside `ConsolePermissionsScope`; the merged
  * map reaches the resolver through the permission context.
  *
