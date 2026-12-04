@@ -61,6 +61,9 @@ const APP = {
     { id: 'nav_home', type: 'page', pageName: 'home', label: 'Team Home' },
     // objectui#11299: a present label written as an inline locale map.
     { id: 'nav_contacts', type: 'object', objectName: 'contact', label: { en: 'Contacts', 'zh-CN': '联系人' } },
+    // objectstack#39426: a label-less report and page whose targets carry a label.
+    { id: 'nav_item_1', type: 'report', reportName: 'ge_jinji_chengdu_yu_gu_feiyong' },
+    { id: 'nav_item_2', type: 'page', pageName: 'repair_home' },
   ],
 };
 
@@ -75,8 +78,8 @@ function metadata(viewLabel: string, dashboardLabel: string) {
       },
     ],
     dashboards: [{ name: 'sales_overview', label: dashboardLabel }],
-    reports: [],
-    pages: [{ name: 'my_page' }, { name: 'home', label: 'Home' }],
+    reports: [{ name: 'ge_jinji_chengdu_yu_gu_feiyong', label: '各紧急程度预估费用' }],
+    pages: [{ name: 'my_page' }, { name: 'home', label: 'Home' }, { name: 'repair_home', label: 'Repair home' }],
     loading: false,
     error: null,
     refresh: async () => {},
@@ -141,6 +144,21 @@ describe('objectui#9868 — the ⌘K palette names a label-less nav entry like t
     const home = rows('page').find((r) => r.value.includes('home'));
     expect(home?.text).toBe('Team Home');
     expect(home?.value.toLowerCase()).toContain('team home');
+  });
+});
+
+describe('objectstack#39426 — the ⌘K palette names a label-less report and page entry by its target’s label', () => {
+  it('shows, and is searched by, the report’s and the page’s label — not their machine names', () => {
+    render(tree(metadata('Board', 'Sales Overview')));
+    if (!document.querySelector('[cmdk-input]')) throw new Error('the palette did not open');
+    const report = rows('report').find((r) => r.value.includes('ge_jinji_chengdu_yu_gu_feiyong'));
+    expect(report?.text).toBe('各紧急程度预估费用');
+    expect(report?.value).toContain('各紧急程度预估费用');
+    const page = rows('page').find((r) => r.value.includes('repair_home'));
+    expect(page?.text).toBe('Repair home');
+    expect(page?.value.toLowerCase()).toContain('repair home');
+    // Control: a page that carries no label still shows its pageName.
+    expect(rows('page').find((r) => r.value.includes('my_page'))?.text).toBe('my_page');
   });
 });
 
