@@ -18,6 +18,8 @@ import type { IHttpServer, IHttpRequest, IHttpResponse, RouteHandler } from '@ob
 import { assertEngineFindOnePredicate, assertEngineUpdateDispatch } from '@objectstack/objectql';
 import { SettingsService, mailSettingsManifest, registerSettingsRoutes } from '@objectstack/service-settings';
 import { EmailServicePlugin } from './email-plugin.js';
+import { MAIL_TEST_COPY } from './mail-test-copy.js';
+import { MAIL_DELIVERY_COPY } from './live-transport-status.js';
 
 const nm = vi.hoisted(() => ({ createTransport: vi.fn(), sendMail: vi.fn() }));
 vi.mock('nodemailer', () => ({
@@ -251,6 +253,7 @@ describe('served mail/test — the recipient refusals are admin copy', () => {
 // settings route, and the refusal is read where the console reads it.
 describe('served mail/test — the refusals before a send are in the reader\'s language', () => {
   const ZH = { 'accept-language': 'zh-CN' };
+  const zh = MAIL_TEST_COPY['zh-CN'];
 
   it('an SMTP form with no host answers in Chinese, and nothing is sent', async () => {
     const { pressSendTest } = await serve([{ id: ADMIN_ID, email: ADMIN_EMAIL }]);
@@ -260,7 +263,7 @@ describe('served mail/test — the refusals before a send are in the reader\'s l
     expect(answer.status).toBe(400);
     expect(answer.body?.error?.code).toBe('SETTINGS_ACTION_FAILED');
     expect(answer.body?.error?.details).toMatchObject({ ok: false, severity: 'error' });
-    expect(answer.body?.error?.details?.message).toBe('需要填写 SMTP 主机，未发送任何邮件。');
+    expect(answer.body?.error?.details?.message).toBe(zh.smtpHostRequired);
     expect(nm.sendMail).not.toHaveBeenCalled();
   });
 
@@ -270,7 +273,7 @@ describe('served mail/test — the refusals before a send are in the reader\'s l
     const answer = await pressSendTest({}, ZH);
 
     expect(answer.body?.error?.code).toBe('SETTINGS_ACTION_FAILED');
-    expect(answer.body?.error?.details?.message).toMatch(/^你的账号没有邮箱地址/);
+    expect(answer.body?.error?.details?.message).toBe(zh.recipientNoAddress);
     expect(nm.sendMail).not.toHaveBeenCalled();
   });
 
@@ -278,12 +281,12 @@ describe('served mail/test — the refusals before a send are in the reader\'s l
     const { pressSendTest } = await serve([{ id: ADMIN_ID, email: ADMIN_EMAIL }]);
 
     const retired = await pressSendTest({ values: { provider: 'sendgrid' } }, ZH);
-    expect(retired.body?.error?.details?.message).toMatch(/^服务商「sendgrid」不是本服务器能够投递的服务商/);
+    expect(retired.body?.error?.details?.message).toBe(zh.providerNotDeliverable('sendgrid', zh.providerFix('sendgrid', '')));
     // The SMTP route the fix names survives the translation.
     expect(retired.body?.error?.details?.message).toContain('smtp.sendgrid.net');
 
     const keyless = await pressSendTest({ values: { provider: 'resend', api_key: '' } }, ZH);
-    expect(keyless.body?.error?.details?.message).toBe('resend 需要填写 API 密钥（api_key），未发送任何邮件。');
+    expect(keyless.body?.error?.details?.message).toBe(zh.apiKeyRequired('resend'));
     expect(nm.sendMail).not.toHaveBeenCalled();
   });
 
@@ -293,7 +296,10 @@ describe('served mail/test — the refusals before a send are in the reader\'s l
     const answer = await pressSendTest({ values: { provider: 'log' } }, ZH);
 
     expect(answer.body?.error?.details).toMatchObject({ ok: false, severity: 'warning' });
-    expect(answer.body?.error?.details?.message).toMatch(/^没有投递任何邮件/);
+    // The zh-CN sentence, around whatever the live transport is called.
+    const [head, tail] = MAIL_DELIVERY_COPY['zh-CN'].testLoggedForm('LIVE').split('LIVE');
+    const message = String(answer.body?.error?.details?.message);
+    expect(message.startsWith(head) && message.endsWith(tail)).toBe(true);
   });
 
   it('CONTROL — with no language the same refusal keeps its English words', async () => {
@@ -301,6 +307,6 @@ describe('served mail/test — the refusals before a send are in the reader\'s l
 
     const answer = await pressSendTest({ values: { provider: 'smtp', smtp_host: '' } });
 
-    expect(answer.body?.error?.details?.message).toBe('SMTP host is required — nothing was sent.');
+    expect(answer.body?.error?.details?.message).toBe(MAIL_TEST_COPY.en.smtpHostRequired);
   });
 });
