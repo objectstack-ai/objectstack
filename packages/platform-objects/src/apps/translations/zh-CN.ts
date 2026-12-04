@@ -115,6 +115,7 @@ export const zhCN: TranslationData = {
         nav_sessions: { label: '在线会话', keywords: ['会话'] },
         nav_audit_logs: { label: '审计日志' },
         nav_notifications: { label: '发送记录', keywords: ['通知'] },
+        nav_notification_events: { label: '通知事件' },
 
         // Integrations — contributed at RUNTIME by the owning capability
         // plugins (ADR-0029 K2), so no static walk of SETUP_APP can see them.

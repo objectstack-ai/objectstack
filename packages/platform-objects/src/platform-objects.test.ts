@@ -673,7 +673,10 @@ describe('@objectstack/platform-objects', () => {
       // `sys_notification_delivery` is `@objectstack/service-messaging`'s (Setup's
       // Delivery Log, #39439); `service-messaging`'s
       // `notification-delivery-log-39439.test.ts` pins that it lists.
-      const FOREIGN_NAV_OBJECTS = new Set(['sys_notification_delivery']);
+      // `sys_notification` (Setup's Notification Events) is declared here but
+      // registered by `@objectstack/service-messaging` too, behind the same
+      // `requiresObject`.
+      const FOREIGN_NAV_OBJECTS = new Set(['sys_notification', 'sys_notification_delivery']);
 
       const objectEntries = (): Array<{ id: string; objectName: string }> => {
         const out: Array<{ id: string; objectName: string }> = [];
