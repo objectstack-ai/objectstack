@@ -624,13 +624,13 @@
       "title": "Outbound webhooks are read from the registry (spec object→object_name, no sys_webhook row) and switched through the activation ledger, fire per trigger variant through the sys_http_delivery outbox with HMAC + timeout honored, redeliver terminal rows tenant-scoped via POST /api/v1/webhooks/redeliver, and reject retired trigger kinds",
       "since": "v15",
       "status": "active",
-      "revision": 17,
+      "revision": 18,
       "priority": "P1",
       "surface": "mixed",
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "a reachable webhook receiver (local echo server on the run's own port range) and a SCRATCH webhook authored INSIDE the showcase organization that points at it — Setup → Integrations → Webhooks → New as the signed-in admin, or POST /api/v1/data/sys_webhook under that session, so the row carries the organization. ⚠ The shipped showcase_task_changed cannot carry the per-record or bulk delivery legs: it is a declared webhook, read-only, so its url stays the placeholder hooks.example and cannot be pointed at the receiver. Once switched on it DOES deliver under `single` — a declared webhook is deployment-wide there and each delivery is stamped with the event's organization (packages/plugins/plugin-webhooks/src/auto-enqueuer.ts, AutoEnqueuer.admitsOrganization, CachedSubscription.deploymentWide) — and the same holds under `isolated` and `group` (ADR-0131 D2/D9, ruling A: CachedSubscription.deploymentWide is set on every declared webhook). Switched on by the platform operator, since under a wall the activation door is operator-only, it delivers one sys_http_delivery row per event stamped with that event's organization, and each organization reads only its own rows: packages/qa/dogfood/test/wall-declared-webhook-deployment-wide.dogfood.test.ts pins it in its '[ruling A] isolated|group: a declared webhook is deployment-wide' describe, run under both postures, and QA run #24783 measured it live. Authoring the scratch webhook over POST /api/v1/data/sys_webhook needs `definition_json` (required: the serialised Webhook envelope of @objectstack/spec/automation/webhook) and a lower-case `method` such as `post`, because Field.select lower-cases the select's option values (packages/plugins/plugin-webhooks/src/sys-webhook.object.ts). In the same file: the row's on/off column is `active` (a boolean, default true; there is no `is_active`), and its credentials are columns of their own, never keys of definition_json — the HMAC key in `signing_secret` and the custom headers, as one JSON object, in `headers_secret`, both Field.secret, encrypted into sys_secret on write and read back as the mask",
+          "a reachable webhook receiver (local echo server on the run's own port range) and a SCRATCH webhook authored INSIDE the showcase organization that points at it — Setup → Integrations → Webhooks → New as the signed-in admin, or POST /api/v1/data/sys_webhook under that session, so the row carries the organization. ⚠ The shipped showcase_task_changed cannot carry the per-record or bulk delivery legs: it is a declared webhook, read-only, so its url stays the placeholder hooks.example and cannot be pointed at the receiver. Once switched on it DOES deliver under `single` — a declared webhook is deployment-wide there and each delivery is stamped with the event's organization (packages/plugins/plugin-webhooks/src/auto-enqueuer.ts, AutoEnqueuer.admitsOrganization, CachedSubscription.deploymentWide) — and the same holds under `isolated` and `group` (ADR-0131 D2/D9, ruling A: CachedSubscription.deploymentWide is set on every declared webhook). Switched on by the platform operator, since under a wall the activation door is operator-only, it delivers one sys_http_delivery row per event stamped with that event's organization, and each organization reads only its own rows: packages/qa/dogfood/test/wall-declared-webhook-deployment-wide.dogfood.test.ts pins it in its '[ruling A] isolated|group: a declared webhook is deployment-wide' describe, run under both postures, and QA run #24783 measured it live. Authoring the scratch webhook over POST /api/v1/data/sys_webhook needs a lower-case `method` such as `post`, because Field.select lower-cases the select's option values (packages/plugins/plugin-webhooks/src/sys-webhook.object.ts); `definition_json` (the serialised Webhook envelope of @objectstack/spec/automation/webhook, which carries the per-attempt timeoutMs) is optional, and an absent or empty value is read as {}. In the same file: the row's on/off column is `active` (a boolean, default true; there is no `is_active`), and its credentials are columns of their own, never keys of definition_json — the HMAC key in `signing_secret` and the custom headers, as one JSON object, in `headers_secret`, both Field.secret, encrypted into sys_secret on write and read back as the mask",
           "the shipped fixture: showcase_task_changed (object showcase_task, triggers create/update/delete, isActive:false ON PURPOSE — switching it on through the activation door is part of the test, examples/app-showcase/src/automation/webhooks/index.ts)",
           "a predicate multi-write path for the bulk variants (update/delete with multi:true on showcase_task) — NOT reachable over REST, see the knownGap below: author a flow with an `update_record` / `delete_record` node carrying multi:true and fire it through the api trigger"
         ],
@@ -824,6 +824,12 @@
           "date": "2026-11-15",
           "change": "step- and negative-text correction, no clause change. negative[1]: the data door refuses an unknown trigger value, so the drift guard is reachable only from a planted legacy row. steps[6]: hold the 409 probe's row non-terminal with a 503 receiver, since a retryable row can turn terminal between the read and the redeliver. Source records: QA record #33853 (comment 6894307378) on #33761. Batch D of the #33761 close-out, card #33966",
           "ref": "#33984"
+        },
+        {
+          "revision": 18,
+          "date": "2026-12-04",
+          "change": "fixtures.requires[0]'s scratch-webhook recipe follows sys_webhook.definition_json becoming optional: the create needs only the lower-case method, and an absent or empty definition is read as {}. Fixture-text correction, no clause change. Card #39423, PR #39546 (contract review S1)",
+          "ref": "#39423"
         }
       ],
       "enumSource": {
@@ -2566,7 +2572,7 @@
       "title": "Messaging and integration answers on v18: a notify from a system-context run stores the organization of the record it is about (never NULL), mark-read writes a receipt only for notifications delivered to the caller, redelivering for an inactive or deleted webhook subscription is 409 DELIVERY_NOT_ELIGIBLE, and a declarative MCP stdio connector with a relative command boots healthy from another directory",
       "since": "v18",
       "status": "active",
-      "revision": 6,
+      "revision": 7,
       "priority": "P2",
       "surface": "api",
       "personas": [
@@ -2578,7 +2584,7 @@
         "requires": [
           "a fresh boot of the showcase: `pnpm dev -- --fresh -p PORT --seed-admin` (ephemeral DB; the seeded admin is printed)",
           "a showcase notify flow (integration-system.notify-inbox-delivery names one)",
-          "a webhook delivery in a TERMINAL state for a webhook that is then switched off. The shipped showcase_task_changed (examples/app-showcase/src/automation/webhooks/index.ts#TaskChangedWebhook, isActive: false) can supply none: the dispatcher skips an inactive webhook, so it never has a delivery (packages/plugins/plugin-webhooks/src/redeliver-guard.ts — the guard asks the dispatcher's own `active === true` predicate). Recipe (QA run #24558): create an ACTIVE webhook pointing at a local sink the server can reach (POST /api/v1/data/sys_webhook; the body needs method in its lower-case option spelling, 'post', since sys_webhook.method is a select whose values are lower-case, and the required definition_json, e.g. '{\"timeoutMs\":5000}': without them the create is refused 400 VALIDATION_FAILED — packages/plugins/plugin-webhooks/src/sys-webhook.object.ts), let one delivery reach success, failed or dead, then deactivate or delete the webhook"
+          "a webhook delivery in a TERMINAL state for a webhook that is then switched off. The shipped showcase_task_changed (examples/app-showcase/src/automation/webhooks/index.ts#TaskChangedWebhook, isActive: false) can supply none: the dispatcher skips an inactive webhook, so it never has a delivery (packages/plugins/plugin-webhooks/src/redeliver-guard.ts — the guard asks the dispatcher's own `active === true` predicate). Recipe (QA run #24558): create an ACTIVE webhook pointing at a local sink the server can reach (POST /api/v1/data/sys_webhook; the body needs method in its lower-case option spelling, 'post', since sys_webhook.method is a select whose values are lower-case, or the create is refused 400 VALIDATION_FAILED — packages/plugins/plugin-webhooks/src/sys-webhook.object.ts; definition_json, e.g. '{\"timeoutMs\":5000}', is optional and may be left out), let one delivery reach success, failed or dead, then deactivate or delete the webhook"
         ]
       },
       "steps": [
@@ -2659,6 +2665,12 @@
           "date": "2026-11-15",
           "change": "acceptance[0].verify names `--reporter=tree`, the reporter that prints the one line per pin file this is scored on: in a runner's non-TTY shell vitest's default reporter prints the run's totals only (RUNNER.md's environment facts; QA run #33784's note 10, comment 6893243542). No clause or threshold changed. Card #33969",
           "ref": "#34068"
+        },
+        {
+          "revision": 7,
+          "date": "2026-12-04",
+          "change": "fixtures.requires[2]'s recipe follows sys_webhook.definition_json becoming optional: a create without it is no longer refused, so only the lower-case method is named as required. Fixture-text correction, no clause change. Card #39423, PR #39546 (contract review S1)",
+          "ref": "#39423"
         }
       ]
     },

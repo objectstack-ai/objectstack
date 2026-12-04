@@ -23,6 +23,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { resolveDisplayField } from '@objectstack/spec/data';
 import { HttpDelivery } from './http-delivery.object.js';
 import { installDefaultOrganization } from '../default-organization.testkit.js';
+import type { HttpDeliveryStatus } from '../http-outbox.js';
 
 /**
  * The `titleFormat` template each object declared before the ruling of record
@@ -128,4 +129,52 @@ describe('[#20015] sys_http_delivery resolves a real record title under ADR-0079
     expect(columns).toContain('url');
     expect(columns).not.toContain('display_title');
   });
+});
+
+// [#39423] Setup lists a delivery's status as a translated label. The field is
+// a select over exactly the values the outbox stores — `HttpDeliveryStatus`,
+// unchanged by the ruling that keeps the vocabulary closed — so a stored row,
+// a saved filter and the Failures view read the same values as before. And the
+// last error is a column on every list, not only on Failures: a delivery
+// waiting for its retry carries the previous attempt's error too.
+describe('sys_http_delivery status shows labels over the unchanged stored values (#39423)', () => {
+    const STORED: readonly HttpDeliveryStatus[] = ['pending', 'in_flight', 'success', 'failed', 'dead'];
+
+    it('status is a select whose option values are exactly the stored vocabulary, each with its own label', () => {
+        const status = HttpDelivery.fields.status as { type: string; options?: Array<{ value: string; label: string }>; defaultValue?: unknown };
+        expect(status.type).toBe('select');
+        expect((status.options ?? []).map((o) => o.value)).toEqual([...STORED]);
+        for (const option of status.options ?? []) expect(option.label).not.toBe(option.value);
+        expect(status.defaultValue).toBe('pending');
+    });
+
+    it('every list view shows the error column', () => {
+        const views = HttpDelivery.listViews as Record<string, { columns?: unknown[] }>;
+        expect(Object.keys(views).sort()).toEqual(['failures', 'pending', 'recent']);
+        for (const [name, view] of Object.entries(views)) expect(view.columns, name).toContain('error');
+    });
+
+    it('a row written with each stored value reads back with that value, through the real engine', async () => {
+        const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+        const engine = new ObjectQL();
+        engine.registerDriver(driver, true);
+        await engine.init();
+        engine.registry.registerObject(HttpDelivery as any, '@objectstack/service-messaging');
+        await engine.syncSchemas();
+        await installDefaultOrganization(engine);
+        try {
+            const now = new Date();
+            for (const status of STORED) {
+                await engine.insert('sys_http_delivery', {
+                    id: `d-${status}`, source: 'webhook', ref_id: 'w1', dedup_key: `k-${status}`,
+                    url: 'https://receiver.invalid/x', payload_json: '{}', partition_key: 0,
+                    status, attempts: 0, created_at: now, updated_at: now,
+                }, SYS);
+            }
+            const rows = (await engine.find('sys_http_delivery', { fields: ['id', 'status'] }, SYS)) as Array<{ id: string; status: string }>;
+            expect(rows.map((r) => [r.id, r.status]).sort()).toEqual(STORED.map((s) => [`d-${s}`, s]).sort());
+        } finally {
+            await driver.disconnect();
+        }
+    });
 });

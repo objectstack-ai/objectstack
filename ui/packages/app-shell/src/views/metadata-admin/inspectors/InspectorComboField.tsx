@@ -106,6 +106,17 @@ export interface InspectorComboOption {
  * the value in the body font and trail the label muted, so a field picker read
  * as a column of truncated api names. An option whose label IS its value (or
  * which has none) shows the value alone, in monospace, as before.
+ *
+ * ## A real match before the typed text (objectstack#39413, objectstack#39427)
+ *
+ * The list is ranked against what the author typed: an option whose label or
+ * value IS the text first, then one that starts with it, then one that only
+ * contains it (or matches through its group heading). The "Use «text»" row
+ * comes LAST, after every listed option, so the row the list highlights — the
+ * one Enter commits — is a declared option whenever one matches; typing a
+ * field's label (紧急) and pressing Enter binds that field, never a name
+ * nothing declares. With no match at all the row is the only one, and Enter
+ * still commits the typed text.
  */
 export type InspectorComboFieldNaming =
   | { label: string; ariaLabel?: never; id?: never }
@@ -152,6 +163,34 @@ function matches(option: InspectorComboOption, q: string): boolean {
     option.label.toLowerCase().includes(needle) ||
     (option.group?.toLowerCase().includes(needle) ?? false)
   );
+}
+
+/**
+ * How closely an option matches the typed text, lower first: 0 — its label or
+ * value is the text; 1 — one starts with it; 2 — one contains it; 3 — only its
+ * group heading does. Case-insensitive, as {@link matches} is.
+ */
+export function matchRank(option: InspectorComboOption, q: string): number {
+  const needle = q.trim().toLowerCase();
+  if (!needle) return 0;
+  const texts = [option.label.toLowerCase(), option.value.toLowerCase()];
+  if (texts.some((s) => s === needle)) return 0;
+  if (texts.some((s) => s.startsWith(needle))) return 1;
+  if (texts.some((s) => s.includes(needle))) return 2;
+  return 3;
+}
+
+/**
+ * The options that match `q`, closest first ({@link matchRank}); options of
+ * one rank keep the caller's order.
+ */
+export function rankOptions(options: readonly InspectorComboOption[], q: string): InspectorComboOption[] {
+  const hits = options.filter((o) => matches(o, q));
+  if (!q.trim()) return hits;
+  return hits
+    .map((o, i) => ({ o, i, r: matchRank(o, q) }))
+    .sort((a, b) => a.r - b.r || a.i - b.i)
+    .map((x) => x.o);
 }
 
 export function InspectorComboField({
@@ -201,7 +240,7 @@ export function InspectorComboField({
   // font; only a raw value takes the caller's `mono` (objectui#12303).
   const selectedLabelled = !!selected && !!selected.label && selected.label !== selected.value;
 
-  const filtered = React.useMemo(() => options.filter((o) => matches(o, search)), [options, search]);
+  const filtered = React.useMemo(() => rankOptions(options, search), [options, search]);
   const groups = React.useMemo(() => {
     const order: string[] = [];
     const byGroup = new Map<string, InspectorComboOption[]>();
@@ -269,15 +308,6 @@ export function InspectorComboField({
                 </CommandItem>
               </CommandGroup>
             )}
-            {showCustom && (
-              <CommandGroup>
-                <CommandItem value={`__custom__${trimmed}`} onSelect={() => commit(trimmed)}>
-                  <span className="truncate">
-                    {customLead}<span className="font-mono">“{trimmed}”</span>{customTail}
-                  </span>
-                </CommandItem>
-              </CommandGroup>
-            )}
             {groups.map((g, gi) => (
               <CommandGroup key={g.heading || `g${gi}`} heading={g.heading || undefined}>
                 {g.items.map((o) => (
@@ -298,6 +328,16 @@ export function InspectorComboField({
                 ))}
               </CommandGroup>
             ))}
+            {/* Last, after every listed option: see "A real match before the typed text" above. */}
+            {showCustom && (
+              <CommandGroup>
+                <CommandItem value={`__custom__${trimmed}`} onSelect={() => commit(trimmed)}>
+                  <span className="truncate">
+                    {customLead}<span className="font-mono">“{trimmed}”</span>{customTail}
+                  </span>
+                </CommandItem>
+              </CommandGroup>
+            )}
           </CommandList>
         </Command>
       </PopoverContent>

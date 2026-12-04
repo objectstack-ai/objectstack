@@ -50,7 +50,6 @@ export const esESGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "objects.sys_http_delivery.fields.signature.label": "0d5e395be13b9fd8",
   "objects.sys_http_delivery.fields.source.help": "c6046a29a9e8ef39",
   "objects.sys_http_delivery.fields.source.label": "8fe786e8e29c8cec",
-  "objects.sys_http_delivery.fields.status.help": "e437ecf81dfb4715",
   "objects.sys_http_delivery.fields.status.label": "64a420165247654b",
   "objects.sys_http_delivery.fields.timeout_ms.label": "8e99c9f77556e013",
   "objects.sys_http_delivery.fields.updated_at.label": "aba63dc2a9c79b8d",

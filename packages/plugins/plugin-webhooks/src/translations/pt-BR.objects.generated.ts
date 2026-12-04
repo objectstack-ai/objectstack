@@ -25,18 +25,18 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "Nome",
-        help: "Nome em snake_case, único por organização — referenciado nos logs e na auditoria"
+        help: "Nome único deste webhook na sua organização, com letras minúsculas, números e sublinhados. Ele identifica o webhook nos logs e na trilha de auditoria."
       },
       label: {
         label: "Rótulo de exibição"
       },
       object_name: {
         label: "Objeto",
-        help: "Nome curto do objeto cujos eventos de registro (create/update/delete) disparam este webhook"
+        help: "O objeto cujas alterações de registro enviam este webhook."
       },
       triggers: {
         label: "Gatilhos",
-        help: "Eventos de registro que disparam este webhook (os bulk_* entregam uma contagem, não um registro)",
+        help: "Quais alterações de registro enviam este webhook. As opções em massa disparam quando muitos registros são atualizados ou excluídos de uma vez e enviam quantos registros mudaram, em vez dos próprios registros.",
         options: {
           create: "criação",
           update: "atualização",
@@ -47,7 +47,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       url: {
         label: "URL de destino",
-        help: "Endpoint externo que recebe o POST"
+        help: "Endereço do sistema externo que recebe cada entrega."
       },
       method: {
         label: "Método HTTP",
@@ -64,23 +64,23 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Ativo",
-        help: "Webhooks inativos são ignorados pelo despachante"
+        help: "Um webhook inativo não envia nada."
       },
       definition_json: {
         label: "Definição",
-        help: "JSON serializado do webhook (veja @objectstack/spec/automation/webhook) — o tempo limite e o restante do envelope configurado. As credenciais NÃO ficam aqui: o segredo de assinatura fica no campo criptografado `signing_secret` e os cabeçalhos personalizados no campo criptografado `headers_secret`."
+        help: "Configurações avançadas opcionais, escritas em JSON, como o tempo limite da requisição. Deixe vazio para usar os padrões. Senhas, tokens e cabeçalhos personalizados não vão aqui: use Cabeçalhos personalizados e Segredo de assinatura."
       },
       headers_secret: {
         label: "Cabeçalhos personalizados",
-        help: "Cabeçalhos HTTP personalizados enviados em cada entrega, como objeto JSON ({\"Authorization\": \"Bearer …\"}). Criptografados em repouso em sys_secret; a leitura retorna uma máscara, nunca os cabeçalhos. Deixe a máscara como está para manter o valor atual."
+        help: "Cabeçalhos HTTP extras enviados em cada entrega, escritos em JSON, por exemplo {\"Authorization\": \"Bearer …\"}. Armazenados criptografados e nunca mais exibidos; deixe o valor mascarado inalterado para manter os cabeçalhos atuais."
       },
       signing_secret: {
         label: "Segredo de assinatura",
-        help: "Chave HMAC-SHA256 usada para assinar as entregas (X-Objectstack-Signature). Criptografada em repouso em sys_secret; a leitura retorna uma máscara, nunca a chave. Deixe a máscara como está para manter o valor atual."
+        help: "Segredo compartilhado usado para assinar cada entrega, para que o sistema de destino confirme que ela veio de você. Armazenado criptografado e nunca mais exibido; deixe o valor mascarado inalterado para manter o segredo atual."
       },
       managed_by: {
         label: "Gerenciado por",
-        help: "Origem do registro: admin = criado no Setup ou pela API / package = cópia de um webhook declarado em código, gravada pelo semeador de inicialização da 18.0, já aposentado (nada grava uma agora: um webhook declarado é lido do registro de metadados e não é uma linha) / platform = reservado.",
+        help: "De onde veio este webhook: administrador = criado no Setup ou pela API; pacote = cópia de um webhook incluído em um app, deixada por uma versão anterior (não são mais criadas); plataforma = reservado.",
         options: {
           platform: "plataforma",
           package: "pacote",
@@ -89,7 +89,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       customized: {
         label: "Personalizado",
-        help: "Definido quando um administrador edita uma linha package (uma cópia gravada pelo semeador de inicialização da 18.0, já aposentado). O processo de propriedade o lê: uma cópia editada sob um nome declarado é mantida como clone; uma intacta é excluída. Sem significado em linhas admin."
+        help: "Marcado quando alguém edita um webhook copiado de um app (Gerenciado por é pacote). Em uma atualização, a cópia editada é mantida como um webhook próprio e a não editada é removida. Não é usado nos outros webhooks."
       },
       created_at: {
         label: "Criado em"
