@@ -265,6 +265,11 @@ const TYPE_VALUE_TEMPLATES: Readonly<Record<string, { role: TemplateRole; why: s
     role: 'not-a-slot',
     why: 'a per_group group key (#3266), never written to a slate',
   },
+  'approver-origins.ts · recordApproverOrigin · `${type}:${String(value)}`': {
+    role: 'not-a-slot',
+    why: 'the reference a slot was expanded from, for display (`pending_approver_origins`), never written to a '
+      + 'slate; `type` is the caller\'s canonicalApproverType(a.type) and only `queue` / `position` pass the set',
+  },
 };
 
 /** Every string-like literal piece in `sf`: its cooked text and its node. */
