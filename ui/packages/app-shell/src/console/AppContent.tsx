@@ -80,6 +80,7 @@ import {
   setupMetadataStudioPath,
 } from '../views/studio-design/setupMetadataRedirect.js';
 import { usePermissions } from '@object-ui/permissions';
+import { resolveAffordance } from '@object-ui/core';
 import { holdsSetupAccess } from '../views/setup/accessDirectoryRef.js';
 import { NO_RECORD_DRAWERS_OPENING, NO_RECORD_PAGE_DRAWERS_OPEN, RecordDrawerOpeningProvider, RecordPageDrawerOpenProvider, useRecordFormOpensOverDrawers, type RecordDrawersOpening, type RecordPageDrawersOpen } from '../views/recordDrawerStack.js';
 import { SkeletonGrid } from '../skeletons/index.js';
@@ -1050,8 +1051,37 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
     ? allObjects.find((o: any) => o.name === formObjectParam)
     : currentObjectDef;
   const isChildFormTask = !!formObjectParam && formObjectParam !== currentObjectDef?.name;
+  // objectstack#39555 — `?form=new` on an object whose generic create is
+  // CLOSED (a better-auth table such as `sys_team`, whose served operations
+  // are get/list only) opens nothing. The verdict is the create form's own
+  // lock, `resolveAffordance('createFormFields', …)` (the one `gateFormFields`
+  // disables every field on and `ClosedAffordanceNotice` explains), so the
+  // console never opens a form that could only draw read-only with a "no
+  // permission" sentence. Which action is the object's create action is a
+  // separate contract question; until one is declared, the param is dropped.
+  const perms = usePermissions();
+  const genericCreateClosed =
+    recordFormParam === 'new' &&
+    !!formObjectDef &&
+    !resolveAffordance('createFormFields', {
+      objectSchema: formObjectDef,
+      objectName: formObjectDef.name,
+      perms,
+    }).allowed;
+  // Strip the param only on a settled answer: before `/me/permissions` lands
+  // the grant reads fail-closed, and an open object's link must survive that.
+  useEffect(() => {
+    if (!genericCreateClosed || !perms.isLoaded) return;
+    setSearchParams((prev) => {
+      const sp = new URLSearchParams(prev);
+      sp.delete(RECORD_FORM_PARAM);
+      sp.delete(RECORD_FORM_OBJECT_PARAM);
+      sp.delete(RECORD_FORM_LINK_PARAM);
+      return sp;
+    }, { replace: true });
+  }, [genericCreateClosed, perms.isLoaded, setSearchParams]);
   const recordFormShown = useRecordFormOpensOverDrawers(
-    isDialogOpen && !!formObjectDef && routeReadsSettled && routeSlotShown,
+    isDialogOpen && !!formObjectDef && !genericCreateClosed && routeReadsSettled && routeSlotShown,
     recordDrawersOpening,
   );
   // objectstack#37444: the record form mounts the first time it opens, not with

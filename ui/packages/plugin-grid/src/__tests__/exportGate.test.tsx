@@ -12,6 +12,7 @@ import React from 'react';
 import { ObjectGrid } from '../ObjectGrid';
 import { registerAllFields } from '@object-ui/fields';
 import { ActionProvider } from '@object-ui/react';
+import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 
 registerAllFields();
 
@@ -87,5 +88,89 @@ describe('ObjectGrid export dead formats', () => {
     // deliverable, so the toolbar offers no export at all.
     renderGrid({ exportOptions: { formats: ['pdf'] } });
     expect(screen.queryAllByRole('button', { name: /export/i }).length).toBe(0);
+  });
+});
+
+/**
+ * objectstack#39475 — the grid half of the list ruling (option A): a grid over
+ * an object that declares no `exportOptions` reads the absent block as the
+ * default one, as `plugin-list`'s list view does — the default formats, `csv`
+ * and `json`. The author-placed object table therefore offers Export unasked.
+ * Who may export does not move: the server folds the caller's `allowExport`
+ * grant into the object's effective `export` operation (`/me/permissions`
+ * `apiOperations`), so a caller served no `export` sees no Export entry. A
+ * platform screen that composes a grid turns it off with
+ * `exportOptions: { formats: [] }` on the node it builds; a grid that names no
+ * object stays explicit-only.
+ */
+describe('ObjectGrid.exportDefaultOn-39475', () => {
+  const OBJECT = 'test_object';
+
+  const session = (apiOperations: string[]): MePermissionsAuthenticatedResponse => ({
+    authenticated: true,
+    userId: 'u1',
+    tenantId: null,
+    hasAnyQueue: false,
+    objectsUsingQueues: [],
+    positions: ['member'],
+    permissionSets: ['member'],
+    objects: { [OBJECT]: { allowRead: true, apiOperations } as never },
+    fields: {},
+  });
+
+  /** An author-placed table: an object, inline rows, no `exportOptions`. */
+  function renderTable(opts: { schema?: Record<string, any>; apiOperations?: string[] } = {}) {
+    const schema: any = {
+      type: 'object-grid',
+      objectName: OBJECT,
+      columns: [{ field: 'name', label: 'Name' }],
+      data: { provider: 'value', items: data },
+      ...opts.schema,
+    };
+    let tree = (
+      <ActionProvider>
+        <ObjectGrid schema={schema} />
+      </ActionProvider>
+    );
+    if (opts.apiOperations) {
+      tree = <MePermissionsProvider initialPermissions={session(opts.apiOperations)}>{tree}</MePermissionsProvider>;
+    }
+    return render(tree);
+  }
+
+  const exportButton = () => screen.queryByRole('button', { name: /^export$/i });
+
+  it('THE CHANGE — an object table that declares no exportOptions draws Export and offers csv and json', async () => {
+    renderTable();
+    fireEvent.click(screen.getByRole('button', { name: /^export$/i }));
+    expect(await screen.findByRole('button', { name: /export as csv/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /export as json/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /export as xlsx/i })).toBeNull();
+  });
+
+  it('THE CHANGE — a caller the server serves `export` (the `allowExport` grant) sees Export on the undeclared table', () => {
+    renderTable({ apiOperations: ['get', 'list', 'aggregate', 'search', 'export'] });
+    expect(exportButton()).toBeInTheDocument();
+  });
+
+  it('a caller the server serves no `export` (no `allowExport` grant) sees no Export on the undeclared table', () => {
+    renderTable({ apiOperations: ['get', 'list', 'aggregate', 'search'] });
+    expect(exportButton()).toBeNull();
+  });
+
+  it('a platform host that writes `exportOptions: { formats: [] }` shows no Export', () => {
+    renderTable({ schema: { exportOptions: { formats: [] } } });
+    expect(exportButton()).toBeNull();
+  });
+
+  it('a grid that names no object stays explicit-only: no block, no Export', () => {
+    renderTable({ schema: { objectName: undefined } });
+    expect(screen.getByText('Alice')).toBeInTheDocument();
+    expect(exportButton()).toBeNull();
+  });
+
+  it('CONTROL — the same object-less grid declaring the block draws Export', () => {
+    renderTable({ schema: { objectName: undefined, exportOptions: { formats: ['csv'] } } });
+    expect(exportButton()).toBeInTheDocument();
   });
 });

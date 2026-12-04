@@ -37,7 +37,7 @@
     "better-sqlite3": "^13.0.3"
   },
   "peerDependencies": {
-    "mysql2": "^3.0.0",
+    "mysql2": "^3.25.0",
     "oracledb": ">=6.0.0",
     "pg": "^8.0.0",
     "tedious": "^18.0.0"
