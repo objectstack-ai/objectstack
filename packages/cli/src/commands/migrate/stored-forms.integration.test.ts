@@ -41,6 +41,8 @@ import '@objectstack/rest';
 import '@objectstack/plugin-security';
 import '@objectstack/service-datasource';
 import '@objectstack/driver-turso';
+// …and the protocol-gap reading `doctor` reaches through `schema-migrate` (check:test-source-alias).
+import '@objectstack/spec/migrations';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI_ROOT = resolve(HERE, '..', '..', '..');

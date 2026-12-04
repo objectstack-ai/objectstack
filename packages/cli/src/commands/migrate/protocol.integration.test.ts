@@ -52,6 +52,8 @@ import '@objectstack/rest';
 import '@objectstack/plugin-security';
 import '@objectstack/service-datasource';
 import '@objectstack/driver-turso';
+// …and the protocol-gap reading `doctor` reaches through `schema-migrate` (check:test-source-alias).
+import '@objectstack/spec/migrations';
 // The switch's marker writer loads during collection, not in a case's clocked window.
 import '@objectstack/platform-objects/system';
 
