@@ -66,9 +66,9 @@
  */
 
 import { APPROVER_VALUE_SOURCES } from '@objectstack/spec/automation';
-import { APPROVER_REGISTRY_TYPES } from './approverValueSources.js';
+import { APPROVER_REGISTRY_TYPES, APPROVER_TWO_SOURCE_BINDINGS } from './approverValueSources.js';
 
-export { APPROVER_REGISTRY_TYPES };
+export { APPROVER_REGISTRY_TYPES, APPROVER_TWO_SOURCE_BINDINGS };
 
 /** A parsed `<kind>:<value>` approver reference. */
 export interface ApproverRef {
@@ -151,18 +151,25 @@ const KNOWN_APPROVER_KINDS = new Set(Object.keys(APPROVER_VALUE_SOURCES));
  * `data` kind commits a name exactly when its `valueField` is `name`. The
  * installed spec binds `position` to the registry (objectstack#22710), so it
  * answers through the first arm; the second arm reads a `data` binding the same
- * way, so a kind the spec moves is followed with no edit here.
+ * way, so a kind the spec moves is followed with no edit here. A two-source
+ * kind (`queue`, ADR-0142 D6) names a declared item or a row by one machine
+ * name, read off its binding's `valueField` the same way.
  */
 export function approverValueIsName(kind: string): boolean {
-  return !!APPROVER_REGISTRY_TYPES[kind] || APPROVER_DIRECTORY_BINDINGS[kind]?.valueField === 'name';
+  return !!APPROVER_REGISTRY_TYPES[kind]
+    || APPROVER_DIRECTORY_BINDINGS[kind]?.valueField === 'name'
+    || APPROVER_TWO_SOURCE_BINDINGS[kind]?.valueField === 'name';
 }
 
 /**
  * Can this console look a `kind:` reference up itself — in a directory object
- * (`data`) or in the metadata registry (`registry`)?
+ * (`data`), in the metadata registry (`registry`), or in both
+ * (`registry-and-data`)?
  */
 export function approverKindIsResolvable(kind: string): boolean {
-  return !!APPROVER_DIRECTORY_BINDINGS[kind] || !!APPROVER_REGISTRY_TYPES[kind];
+  return !!APPROVER_DIRECTORY_BINDINGS[kind]
+    || !!APPROVER_REGISTRY_TYPES[kind]
+    || !!APPROVER_TWO_SOURCE_BINDINGS[kind];
 }
 
 /**
@@ -250,6 +257,56 @@ export function unresolvedApproverRefs(record: unknown): string[] {
     if (!out.includes(raw)) out.push(raw);
   }
   return out;
+}
+
+/**
+ * The approver references the pending slots on `record` were expanded from
+ * (`pending_approver_origins`, served for a slot a `queue` or `position`
+ * approver opened) that this console can look up itself, so their labels load
+ * with the slate's. Slots no longer pending are not asked about.
+ */
+export function approverOriginRefs(record: unknown): string[] {
+  if (!record || typeof record !== 'object') return [];
+  const row = record as { pending_approvers?: unknown; pending_approver_origins?: unknown };
+  const pending = Array.isArray(row.pending_approvers) ? row.pending_approvers : [];
+  const origins = row.pending_approver_origins && typeof row.pending_approver_origins === 'object'
+    ? (row.pending_approver_origins as Record<string, unknown>)
+    : {};
+  const out: string[] = [];
+  for (const slot of pending) {
+    if (typeof slot !== 'string') continue;
+    const refs = origins[slot];
+    if (!Array.isArray(refs)) continue;
+    for (const raw of refs) {
+      if (typeof raw !== 'string') continue;
+      const ref = parseApproverRef(raw);
+      if (!ref || !approverKindIsResolvable(ref.kind)) continue;
+      if (!out.includes(raw)) out.push(raw);
+    }
+  }
+  return out;
+}
+
+/**
+ * The text naming where a slot came from: each origin reference's label (the
+ * directory's, else the machine name prettified, else the surface's own
+ * formatting), joined with the locale's separator; `''` for no origin.
+ */
+export function approverOriginText(
+  refs: readonly string[] | null | undefined,
+  opts: { directory?: Record<string, ResolvedApprover>; copy: ApproverDisplayCopy },
+): string {
+  if (!Array.isArray(refs) || refs.length === 0) return '';
+  const labels: string[] = [];
+  for (const raw of refs) {
+    if (typeof raw !== 'string' || !raw) continue;
+    const ref = parseApproverRef(raw);
+    const label = opts.directory?.[raw]?.label?.trim()
+      || (ref && approverValueIsName(ref.kind) ? prettifyMachineName(ref.value) : '')
+      || opts.copy.fallback(raw);
+    if (!labels.includes(label)) labels.push(label);
+  }
+  return opts.copy.joinNames(labels);
 }
 
 /** What the directory could tell us about ONE approver reference. */

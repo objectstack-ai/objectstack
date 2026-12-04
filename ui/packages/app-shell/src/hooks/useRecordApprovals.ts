@@ -126,6 +126,14 @@ export interface ApprovalRequestLite {
    * lists pending approvers label each one; absent for other behaviors.
    */
   pending_approver_groups?: Record<string, string[]> | null;
+  /**
+   * The approver each still-pending slot was expanded from, when a `queue` or
+   * `position` approver opened it — slot → approver reference(s)
+   * (`queue:<name>` / `position:<name>`), as `ApprovalRequestRow` declares it.
+   * Lets a surface say which queue or position each listed person stands for;
+   * absent when no pending slot has one.
+   */
+  pending_approver_origins?: Record<string, string[]> | null;
   /** Display names for the ids in `pending_approvers` (id → name). */
   pending_approver_names?: Record<string, string> | null;
   /** Human label of the originating flow (e.g. "Project Budget Approval"). */

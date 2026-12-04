@@ -32,6 +32,11 @@
  *     the decision outputs already make — matched by the item's `name`. That is
  *     the label leg for a registry-bound kind; nothing is read from a mirror
  *     table for it;
+ *   - for a kind the spec binds to BOTH (`{ source: 'registry-and-data' }`,
+ *     ADR-0142 D6 — `queue`): the registry first, as above, then one `find`
+ *     on the binding's object for the names the registry left unlabelled —
+ *     the order the server resolves the name in (a declared queue, else the
+ *     organization's own `sys_queue` row);
  *   - for `position` refs only, `sys_user_position` -> `sys_user` — the staffing
  *     leg, which answers "who actually sits in this seat" and, when it comes
  *     back empty, the unstaffed state `77f846a8b` surfaces. The junction stores
@@ -62,6 +67,7 @@ import { MetadataCtx, useAdapter } from '@object-ui/react';
 import {
   APPROVER_DIRECTORY_BINDINGS,
   APPROVER_REGISTRY_TYPES,
+  APPROVER_TWO_SOURCE_BINDINGS,
   PERSON_DISPLAY_FIELDS,
   approverKindIsResolvable,
   parseApproverRef,
@@ -169,6 +175,47 @@ async function resolveRegistryLabels(
 }
 
 /**
+ * Resolve the label leg for every reference of one TWO-SOURCE kind (ADR-0142
+ * D6): the registry first, then the binding's directory object for the names
+ * the registry left unlabelled — the server's own resolution order. Each half
+ * fails on its own: a registry that cannot be read still leaves the rows to
+ * answer, and a row read that fails keeps what the registry labelled.
+ */
+async function resolveTwoSourceLabels(
+  adapter: any,
+  registry: ApproverRegistryReader | null,
+  kind: string,
+  values: string[],
+  into: Map<string, ResolvedApprover>,
+): Promise<void> {
+  const binding = APPROVER_TWO_SOURCE_BINDINGS[kind];
+  if (!binding) return;
+  if (registry) {
+    await resolveRegistryLabels(registry, kind, binding.type, values, into).catch(() => {
+      /* registry unavailable — the rows below may still answer */
+    });
+  }
+  const left = values.filter((v) => !into.get(`${kind}:${v}`)?.label);
+  if (!adapter || left.length === 0) return;
+  const displayFields = ['label', 'name'];
+  const rows = asArray(
+    await adapter.find(binding.object, {
+      $filter: { [binding.valueField]: { $in: left } },
+      $top: 200,
+    }),
+  );
+  for (const row of rows) {
+    const key = row?.[binding.valueField];
+    if (key == null) continue;
+    const label = rowLabel(row, displayFields);
+    if (!label) continue;
+    const ref = `${kind}:${String(key)}`;
+    if (into.get(ref)?.label) continue;
+    into.set(ref, { ...into.get(ref), label });
+  }
+}
+
+/**
  * Resolve the staffing leg for `position:` references — who sits in each seat.
  * A seat that the junction never mentions is recorded as `[]` (probed, empty),
  * which is what makes the unstaffed state sayable; a REJECTION leaves every
@@ -246,7 +293,9 @@ async function loadSlate(
   await Promise.all(
     [...valuesByKind].map(([kind, values]) => {
       const registryType = APPROVER_REGISTRY_TYPES[kind];
-      const leg = registryType
+      const leg = APPROVER_TWO_SOURCE_BINDINGS[kind]
+        ? resolveTwoSourceLabels(adapter, registry, kind, values, answers)
+        : registryType
         ? registry
           ? resolveRegistryLabels(registry, kind, registryType, values, answers)
           : Promise.resolve()
