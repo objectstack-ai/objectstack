@@ -21,7 +21,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import type { MetadataSaveAdvisoryEvent } from '@object-ui/data-objectstack';
-import { emitSaveAdvisories, type TranslateFn } from './saveAdvisoryToast';
+import { emitSaveAdvisories, withExpectedAdvisory, type TranslateFn } from './saveAdvisoryToast';
 import { clearPublishChecksShown, markPublishChecksShown } from '../preview/publishChecksShown';
 
 /** i18next-shaped `t` that renders the inline default with its holes filled. */
@@ -337,5 +337,64 @@ describe('emitSaveAdvisories — a publish whose checks were reviewed (objectsta
     const sink = makeSink();
     reviewed(() => emitSaveAdvisories(event({ door: 'publish', name: 'other_flow' }), t, sink));
     expect(sink.warning.mock.calls[0]![1]!.description).toContain(FINDING.message);
+  });
+});
+
+describe('emitSaveAdvisories — a finding its write declared (objectstack#39427)', () => {
+  const SEED = { door: 'publish' as const, type: 'flow', name: 'nightly_purge', rule: FINDING.rule };
+  const other = { ...FINDING, rule: 'flow/other-rule', message: 'another finding' };
+
+  it('the write that declared it toasts nothing when that finding is all it raised', async () => {
+    const sink = makeSink();
+    await withExpectedAdvisory(SEED, async () => emitSaveAdvisories(event({ door: 'publish' }), t, sink));
+    expect(sink.warning).not.toHaveBeenCalled();
+  });
+
+  it('drops that one finding, and toasts the others of the same write', async () => {
+    const sink = makeSink();
+    await withExpectedAdvisory(SEED, async () =>
+      emitSaveAdvisories(event({ door: 'publish', advisories: [FINDING, other] }), t, sink),
+    );
+    expect(sink.warning).toHaveBeenCalledTimes(1);
+    const [title, opts] = sink.warning.mock.calls[0];
+    expect(title).toBe('Published — the authoring check raised 1 advisory finding(s)');
+    expect(opts?.description).toBe('[flow/other-rule] flow "nightly_purge" · node "purge old rows" — another finding ' + FINDING.hint);
+  });
+
+  it.each([
+    ['another door', { door: 'save' as const }],
+    ['another item', { door: 'publish' as const, name: 'other_flow' }],
+    ['another type', { door: 'publish' as const, type: 'view' }],
+    ['a bundle member', { door: 'publish' as const, member: 'zh-CN' }],
+  ])('a write to %s still toasts the finding', async (_case, overrides) => {
+    const sink = makeSink();
+    await withExpectedAdvisory(SEED, async () => emitSaveAdvisories(event(overrides), t, sink));
+    expect(sink.warning).toHaveBeenCalledTimes(1);
+  });
+
+  it('covers one write: a second event for the item in the same window toasts the finding', async () => {
+    const sink = makeSink();
+    await withExpectedAdvisory(SEED, async () => {
+      emitSaveAdvisories(event({ door: 'publish', advisories: [other] }), t, sink);
+      emitSaveAdvisories(event({ door: 'publish' }), t, sink);
+    });
+    expect(sink.warning).toHaveBeenCalledTimes(2);
+    expect(sink.warning.mock.calls[1][1]?.description).toContain(`[${FINDING.rule}]`);
+  });
+
+  it('ends with its write, settled or thrown', async () => {
+    const sink = makeSink();
+    await withExpectedAdvisory(SEED, async () => undefined);
+    await expect(
+      withExpectedAdvisory(SEED, async () => {
+        throw new Error('refused');
+      }),
+    ).rejects.toThrow('refused');
+    emitSaveAdvisories(event({ door: 'publish' }), t, sink);
+    expect(sink.warning).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns what the write returns', async () => {
+    await expect(withExpectedAdvisory(SEED, async () => 'published')).resolves.toBe('published');
   });
 });
