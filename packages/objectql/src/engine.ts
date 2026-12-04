@@ -2697,8 +2697,7 @@ export class ObjectQL implements IObjectQLEngine {
     supplied: Record<string, unknown> | null | undefined,
     context: any,
     msgCtx?: { locale?: string; translate?: any; objectName?: string },
-    storedRows?: StoredReferenceRows,
-    wallJudgesOrganization?: boolean,
+    storedRows?: StoredReferenceRows, wallJudgesOrganization?: boolean,
   ): Promise<void> {
     // [#25522 cut 10] The body moved to `engine-referential-integrity.ts`, its docblock with it (see `ReferentialIntegrityHost`).
     // [#30205] `referenceRow` answers a referenced user's ban state from the existence probe's own read.
