@@ -163,8 +163,13 @@ async function makeProtocol() {
     // [#35143] The object the advisory flow's delete node is bound to: the flow
     // door refuses a CRUD node bound to an object the deployment does not serve.
     engine.registry.registerObject({ name: 'audit_logs', label: 'Audit logs', fields: { name: { type: 'text', label: 'Name' } } } as any, 'test-package');
+    // The package depends on the harness's own (`test-package`), which owns `audit_logs`.
+    engine.registry.installPackage({ id: PKG, name: PKG, version: '1.0.0', dependencies: { 'test-package': '^1.0.0' } } as any, 'authored');
     return new ObjectStackProtocolImplementation(engine);
 }
+
+/** [#38174] A package-less create is refused (ADR-0070 D1): new items are saved into this writable package. */
+const PKG = 'test_pkg';
 
 // [#24668] Bound to `sys_metadata`, an object this harness registers: the overlay save door refuses a list view bound to an object that exists nowhere (it read `case`).
 const viewBody = (label: string) => ({ name: 'cases', type: 'grid', label, columns: ['id'], object: 'sys_metadata', viewKind: 'list' }); // [#7741] the inline arm requires the object binding pair
@@ -196,8 +201,8 @@ async function stageAndPublish(
     // any type has.
     const scope = opts.org === undefined ? null : opts.org;
     const orgArg = scope === null ? {} : { organizationId: scope };
-    await (p as any).saveMetaItem({ type, name, ...orgArg, item, mode: 'draft' });
-    return (p as any).publishMetaItem({ type, name, ...orgArg });
+    await (p as any).saveMetaItem({ type, name, ...orgArg, item, mode: 'draft', packageId: PKG });
+    return (p as any).publishMetaItem({ type, name, ...orgArg, packageId: PKG });
 }
 
 /** Keys the producer emitted that the schema refused to carry through. */
@@ -522,12 +527,12 @@ describe('publishMetaItem carries the runtime authoring gate\'s advisories (#917
 
         // Staging the draft succeeds — a draft save is never gated (D1).
         await (p as any).saveMetaItem({
-            type: 'flow', name: 'leave_approval', item: brokenApproval, mode: 'draft',
+            type: 'flow', name: 'leave_approval', item: brokenApproval, mode: 'draft', packageId: PKG,
         });
         // Promoting it is where the gate runs, and it refuses with the same
         // envelope the save door's direct-active refusal carries.
         await expect(
-            (p as any).publishMetaItem({ type: 'flow', name: 'leave_approval' }),
+            (p as any).publishMetaItem({ type: 'flow', name: 'leave_approval', packageId: PKG }),
         ).rejects.toMatchObject({ code: 'INVALID_METADATA', status: 422 });
     });
 

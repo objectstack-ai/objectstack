@@ -29,6 +29,17 @@ type SaveMetaItemRequest = {
      */
     inheritedGrantObjects?: readonly string[],
     /**
+     * [#38174, ruling 7380917604 (A)] The fifth named exemption from the
+     * package-less create refusal: a create the organization-ownership
+     * ceremony (`os migrate organization-ownership --apply`) makes when it
+     * converts rows stored before the upgrade (an organization's authored
+     * positions and permission sets, and a promoted email template). Read by
+     * the create judgment alone ({@link packagelessCreateRefusal}); no other
+     * gate branches on it, and `source` stays unset, so every validation still
+     * judges the save. Set by server code only; no HTTP door forwards it.
+     */
+    packagelessCreateProvenance?: 'organization-ownership-ceremony',
+    /**
      * [#35143, #38595] The names of the flows the same package copy plans to
      * write, under the names it writes them as: the copy door's plan. Both
      * copy doors state it on each flow write: `importUnmanagedPackage`, whose

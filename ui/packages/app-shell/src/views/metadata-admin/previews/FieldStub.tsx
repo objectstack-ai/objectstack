@@ -73,10 +73,11 @@ export function FieldStub(props: FieldStubProps) {
         </div>
       );
     case 'select':
-    case 'radio':
       return <PicklistStub {...props} single />;
-    case 'multiselect':
+    case 'radio':
     case 'checkboxes':
+      return <ChoiceListStub {...props} round={type === 'radio'} />;
+    case 'multiselect':
     case 'tags':
       return <PicklistStub {...props} single={false} />;
     case 'lookup':
@@ -217,6 +218,30 @@ function PicklistStub({ options, placeholder, single, locale }: FieldStubProps &
       {renderable.length > visible.length && (
         <span className="text-[10px] text-muted-foreground">+{renderable.length - visible.length}</span>
       )}
+    </div>
+  );
+}
+
+/**
+ * The record form draws `radio` and `checkboxes` as a vertical list with every
+ * choice visible (`RadioField`, `CheckboxesField`), never as a dropdown or a
+ * chip box, so the stub lists them too: a round mark per choice for `radio`, a
+ * square one for `checkboxes`. With no choices declared there is nothing to list.
+ */
+function ChoiceListStub({ options, round }: FieldStubProps & { round: boolean }) {
+  const renderable = (options ?? []).filter((o) => o.value || o.label);
+  if (renderable.length === 0) return <div className="h-8 border rounded bg-background" />;
+  return (
+    <div className="grid gap-2 py-1" data-choice-control={round ? 'radio' : 'checkbox'}>
+      {renderable.map((o, i) => (
+        <div key={i} className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
+          <span
+            aria-hidden="true"
+            className={'h-4 w-4 shrink-0 border border-muted-foreground/40 ' + (round ? 'rounded-full' : 'rounded-sm')}
+          />
+          <span className="truncate">{o.label || o.value}</span>
+        </div>
+      ))}
     </div>
   );
 }

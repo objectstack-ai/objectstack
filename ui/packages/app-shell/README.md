@@ -651,7 +651,7 @@ words "Open {app} in Studio" (ADR-0146 D5) instead of the pencil.
 From 768 px up, where no top bar is drawn, the sidebar's app menu carries the
 same entry on the same target and posture (`useAppStudioEntry`): "Edit app"
 behind a pencil, or "View in Studio" behind an eye for a read-only package.
-Beside it, "Design layout" turns on the shell's design mode, which edits the
+Beside it, "Design mode" turns on the shell's design mode, which edits the
 app's layout (its menu, header pins and page arrangement) in place; the mode's
 bar carries the same name.
 

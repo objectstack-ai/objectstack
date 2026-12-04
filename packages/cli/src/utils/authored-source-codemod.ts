@@ -169,6 +169,12 @@ export interface WrittenSite {
   file: string;
   /** 1-based line of the site in the file as it was before the write. */
   line: number;
+  /**
+   * For an entry that moves content to another place of the stack
+   * ({@link moveDestination}): where the destination was written, as the file
+   * read before the write (the literal the new key went into).
+   */
+  movedTo?: { file: string; line: number };
 }
 
 /** A mechanical change left for the author, with the reason it was not written. */
@@ -476,13 +482,93 @@ const ATTRIBUTION_RULES: ReadonlyArray<(applied: readonly Segment[], change: rea
   (applied, change) => applied.length >= 3 && isPrefix(applied.slice(0, -2), change),
 ];
 
-/** The applied entries (by index) that explain a change at `change`, by {@link ATTRIBUTION_RULES}. */
-function explainingEntries(appliedPaths: readonly (readonly Segment[])[], change: readonly Segment[]): number[] {
+/**
+ * The applied entries (by index) that explain a change at `change`: those of
+ * the first of {@link ATTRIBUTION_RULES} that finds any, joined by every entry
+ * whose {@link moveDestination} the change is at, inside or around. The join
+ * is unconditional: a move's destination written apart from its source is the
+ * one way a write loses content, so it never yields to a looser rule.
+ */
+function explainingEntries(
+  appliedPaths: readonly (readonly Segment[])[],
+  change: readonly Segment[],
+  destinations: readonly (readonly Segment[] | null)[] = [],
+): number[] {
+  const moved = destinations.flatMap((d, i) => (d && (isPrefix(d, change) || isPrefix(change, d)) ? [i] : []));
   for (const rule of ATTRIBUTION_RULES) {
     const hits = appliedPaths.flatMap((p, i) => (rule(p, change) ? [i] : []));
-    if (hits.length > 0) return hits;
+    if (hits.length > 0) return [...new Set([...hits, ...moved])].sort((a, b) => a - b);
   }
-  return [];
+  return moved;
+}
+
+/**
+ * Where an entry that MOVES content to another place of the stack put it, read
+ * from its `to` — the concrete path in the migrated stack, or `null`.
+ *
+ * A move to another collection reports the site it took the content from and
+ * names where it went only in `to` (the protocol-19 form move:
+ * `views[1].formViews.intake` → `forms[name=OBJECT.KEY]`; the translation tail
+ * move: `….objects.OBJECT._views.KEY.title` → `….forms['OBJECT.KEY'].title`).
+ * No path rule ties the destination's change (a new `forms` collection, a new
+ * `forms` group in a bundle) to that entry, and a change no entry explains is
+ * never written — so the source's removal used to be written alone, deleting
+ * the content from the authored source and writing it nowhere.
+ *
+ * No conversion is known by name. `to` names a destination only when the whole
+ * of it parses as an ABSOLUTE path of at least two steps — keys, `[0]`,
+ * `['a.b']`, and `[name=X]` for the element of a collection named X — read from
+ * the body the entry belongs to (`packages[i].manifest` where its `path` starts
+ * there, else the stack), and reaches a value the chain changed. A display
+ * value (`mongodb`, `(removed)`, `{ kind: … }`), a single key, a path relative
+ * to the site, or one that does not resolve names none. A wrong reading can
+ * only join a source and a destination into one unit, written together or not
+ * at all: a site left by hand, never a site lost.
+ */
+export function moveDestination(
+  application: Pick<MigrationApplication, 'path' | 'to'>,
+  normalized: unknown,
+  migrated: unknown,
+): Segment[] | null {
+  const steps: Array<string | number | { name: string }> = [];
+  const token = /\[(\d+)\]|\['([^']*)'\]|\["([^"]*)"\]|\[name=([^\]]+)\]|(^|\.)([A-Za-z_$][\w$-]*)/y;
+  let at = 0;
+  while (at < application.to.length) {
+    token.lastIndex = at;
+    const m = token.exec(application.to);
+    if (!m) return null;
+    if (m[1] !== undefined) steps.push(Number(m[1]));
+    else if (m[2] !== undefined || m[3] !== undefined) steps.push((m[2] ?? m[3])!);
+    else if (m[4] !== undefined) steps.push({ name: m[4] });
+    else steps.push(m[6]!);
+    at = token.lastIndex;
+  }
+  if (steps.length < 2 || typeof steps[0] !== 'string') return null;
+  const body = /^packages\[(\d+)\]\.manifest(?:\.|$)/.exec(application.path);
+  const path: Segment[] = body ? ['packages', Number(body[1]), 'manifest'] : [];
+  let node = valueAtPath(migrated, path);
+  for (const step of steps) {
+    if (typeof step === 'object') {
+      const index = Array.isArray(node) ? node.findIndex((el) => isPlainObject(el) && el.name === step.name) : -1;
+      if (index < 0) return null;
+      path.push(index);
+    } else {
+      path.push(step);
+    }
+    node = valueAtPath(node, [path[path.length - 1]!]);
+    if (node === undefined) return null;
+  }
+  return deepEqual(valueAtPath(normalized, path), node) ? null : path;
+}
+
+function valueAtPath(root: unknown, path: readonly Segment[]): unknown {
+  let node = root;
+  for (const seg of path) {
+    if (typeof seg === 'number') node = Array.isArray(node) ? node[seg] : undefined;
+    else node = isPlainObject(node) ? node[seg] : undefined;
+    if (node === undefined) return undefined;
+  }
+  return node;
 }
 
 // ── the authored module graph, read statically ──────────────────────────────
@@ -1958,7 +2044,8 @@ export async function planAuthoredSourceWrite(input: AuthoredSourceWriteInput): 
   // Attribution: each change to the entries that explain it.
   const changes = diffStacks(input.normalized, migrated);
   const appliedPaths = applied.map((a) => parsePath(a.path));
-  const entriesOf = changes.map((c) => explainingEntries(appliedPaths, c.path));
+  const destinations = applied.map((a) => moveDestination(a, input.normalized, migrated));
+  const entriesOf = changes.map((c) => explainingEntries(appliedPaths, c.path, destinations));
 
   // Components: entries that share a change are written together or not at all.
   const parent = applied.map((_, i) => i);
@@ -2176,7 +2263,13 @@ export async function planAuthoredSourceWrite(input: AuthoredSourceWriteInput): 
       const found = finder.find(input.config, parsePath(application.path));
       manual.push({ application, refusal: site.refusal, ...(items.length > 0 ? { items } : {}), ...(found ? { found } : {}) });
     } else {
-      written.push({ application, file: site.file, line: site.line });
+      const dest = destinations[i];
+      const at = dest
+        ? (changesOf.get(componentOf(i)) ?? []).find((ci) => isPrefix(dest, changes[ci]!.path) || isPrefix(changes[ci]!.path, dest))
+        : undefined;
+      const r = at === undefined ? undefined : resolved.get(at);
+      const movedTo = r ? { file: graph.rel(r.container.node.file), line: r.line } : undefined;
+      written.push({ application, file: site.file, line: site.line, ...(movedTo ? { movedTo } : {}) });
     }
   }
 

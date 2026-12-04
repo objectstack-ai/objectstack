@@ -9,9 +9,10 @@
  * refused with a toast and changes nothing. A name the object's arrangement
  * sets that the scope no longer offers is listed as left out.
  *
- * The change is staged under the object's key (`pinsChangeKey`), both scopes
- * in one value, each arm written whole (`{ pinned, more }`), and the mode's
- * 「Save」 writes it (`designModeHeaderPinsSave.ts`); 「Cancel」 drops it.
+ * The change is the `pins` part of the object's one change (objectstack#39376,
+ * `designModeObjectChange.ts`), both scopes in one value, each arm written
+ * whole (`{ pinned, more }`); the mode's 「Save」 writes it with the object's
+ * other parts as one document (`designModeObjectSave.ts`); 「Cancel」 drops it.
  *
  * @module
  */
@@ -33,12 +34,10 @@ import { toast } from 'sonner';
 import { Button, Popover, PopoverContent, PopoverTrigger, cn } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useMetadataClient } from '../views/metadata-admin/useMetadata.js';
-import { useDesignModeChange } from './designMode.js';
 import {
   PIN_LIMIT,
   movePin,
   pinCandidates,
-  pinsChangeKey,
   servedPins,
   shownArrangement,
   staleNames,
@@ -46,7 +45,7 @@ import {
   type ObjectPins,
   type ShownArrangement,
 } from './designModeHeaderPinsModel.js';
-import { consoleObjectPinsDoors, saveObjectPins } from './designModeHeaderPinsSave.js';
+import { useDesignModeObjectChange, type ObjectChangeSaveDoors } from './designModeObjectSave.js';
 import type { DesignModeHeaderPinsProps } from './DesignModeHeaderPins.js';
 
 /** Both scopes of `pins` as one comparable string, whatever order its keys were set in. */
@@ -59,9 +58,11 @@ export default function HeaderPinsPanel({ objectDef, page, actions, builtins = [
   const client = useMetadataClient();
   const objectName = typeof objectDef.name === 'string' ? objectDef.name : '';
   const packageId = typeof objectDef._packageId === 'string' ? objectDef._packageId : '';
-  const change = useDesignModeChange<ObjectPins>(pinsChangeKey(objectName));
+  // objectstack#39376 — the header buttons are one part of the object's one
+  // change, staged with its tabs, field groups and highlight fields.
+  const change = useDesignModeObjectChange(objectName);
   const served = React.useMemo(() => servedPins(objectDef), [objectDef]);
-  const current = change.value ?? served;
+  const current = change.value?.pins?.pins ?? served;
   const candidates = React.useMemo(() => pinCandidates(actions as never, page, builtins), [actions, page, builtins]);
   const shown = shownArrangement(current, page, actions as never, candidates);
   const stale = staleNames(current, page, candidates);
@@ -71,26 +72,7 @@ export default function HeaderPinsPanel({ objectDef, page, actions, builtins = [
   );
   const { pinned, more } = shown;
 
-  const texts = React.useMemo(
-    () => ({
-      notListed: t('designMode.pins.notListed', {
-        defaultValue: "This object's package is not listed, so its header buttons cannot be saved.",
-      }),
-      pendingDraft: t('designMode.pins.pendingDraft', {
-        defaultValue: 'This object has unpublished changes in App Studio. Publish or discard them there, then save again.',
-      }),
-      pairNotWritable: t('designMode.pins.pairNotWritable', {
-        defaultValue: "This app's customization package cannot be written, so its header buttons cannot be saved.",
-      }),
-      unknown: (name: string) =>
-        t('designMode.pins.unknown', { name, defaultValue: '"{{name}}" is no longer an action of this object. Unpin it, then save again.' }),
-      notPlaced: (name: string) =>
-        t('designMode.pins.notPlaced', { name, defaultValue: '"{{name}}" is no longer offered on this page. Unpin it, then save again.' }),
-    }),
-    [t],
-  );
-  const stage = change.stage;
-  const unstage = change.unstage;
+  const { stagePart } = change;
   const update = React.useCallback(
     (nextShown: ShownArrangement) => {
       // An arrangement that draws as the served one does is the served arm
@@ -101,15 +83,14 @@ export default function HeaderPinsPanel({ objectDef, page, actions, builtins = [
       const next: ObjectPins = asServed
         ? { ...otherScope, ...(served[page] ? { [page]: served[page] } : {}) }
         : { ...current, [page]: { pinned: nextShown.pinned, more: nextShown.more } };
-      if (pinsKey(next) === pinsKey(served)) {
-        unstage();
-        return;
-      }
-      stage(next, (value) =>
-        saveObjectPins({ objectName, packageId, served: objectDef, pins: value }, texts, consoleObjectPinsDoors(client as never)),
+      stagePart(
+        packageId,
+        'pins',
+        pinsKey(next) === pinsKey(served) ? undefined : { pins: next, served: objectDef },
+        client as unknown as ObjectChangeSaveDoors['client'],
       );
     },
-    [current, page, served, actions, candidates, stage, unstage, objectName, packageId, objectDef, texts, client],
+    [current, page, served, actions, candidates, stagePart, packageId, objectDef, client],
   );
 
   const toggle = (id: string) => {

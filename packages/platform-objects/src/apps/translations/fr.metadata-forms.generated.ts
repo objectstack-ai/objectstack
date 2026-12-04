@@ -2127,17 +2127,20 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case, unique"
       },
       label: {
-        label: "Libellé"
+        label: "Libellé",
+        helpText: "Le nom que les utilisateurs voient pour cette application dans le sélecteur d’applications et la barre latérale"
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "Une phrase sur l’utilité de cette application"
       },
       icon: {
         label: "Icône",
         helpText: "Nom d’icône Lucide (par ex. « users », « briefcase »)"
       },
       active: {
-        label: "Active"
+        label: "Active",
+        helpText: "Désactivez pour retirer cette application du sélecteur d’applications, de la barre latérale et du lanceur. Navigation uniquement : une application inactive s’ouvre toujours depuis une URL directe, et elle est conservée, pas supprimée."
       },
       isDefault: {
         label: "Par défaut",

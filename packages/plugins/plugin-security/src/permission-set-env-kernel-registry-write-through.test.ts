@@ -280,8 +280,15 @@ describe('#23233 — controls: the owner is the binding, never invented', () => 
 
   it('a set saved into no package stays unowned and records no suggestion', async () => {
     const { stores, engine, protocol, catalog } = await boot('host');
+    // [#38174] A package-less CREATE is refused (ADR-0070 D1): the loose row is
+    // laid straight into the store, and the door's package-less save runs in place.
+    const looseBody = { ...newDefaultSet(), name: 'org_member_default' };
+    await engine.insert('sys_metadata', {
+      type: 'permission', name: 'org_member_default', namespace: 'default', package_id: null, scope: 'platform',
+      strategy: 'merge', state: 'active', version: 1, metadata: JSON.stringify(looseBody),
+    }, { context: { isSystem: true } } as never);
     expect(await protocol.saveMetaItem({
-      type: 'permission', name: 'org_member_default', item: { ...newDefaultSet(), name: 'org_member_default' },
+      type: 'permission', name: 'org_member_default', item: looseBody,
     })).toMatchObject({ success: true });
 
     const resolved = await catalog.resolve('permission', 'org_member_default');

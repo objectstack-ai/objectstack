@@ -98,11 +98,16 @@ function keyOf(w: Record<string, unknown>) {
 }
 
 /** A `sys_metadata` store over a REAL {@link SchemaRegistry}. */
+const SEED_PKG = 'seed_pkg';
+
 function makeHost(multiTenant: boolean) {
     // Companions OFF: this file is about the tenant index, and leaving the other
     // stamps' deployment gate out keeps a failure here unambiguous about which
     // half moved. The title designation still travels — it is not gated.
     const registry = new SchemaRegistry({ multiTenant, searchCompanion: false } as never);
+    // [#38174] A package-less create is refused (ADR-0070 D1): the seed saves into
+    // this writable package; the round-trip saves naming none address its row.
+    registry.installPackage({ id: SEED_PKG, name: SEED_PKG, version: '1.0.0' } as any, 'authored');
     const rows = new Map<string, Row>();
     let nextId = 0;
     const findRow = (w: Record<string, unknown>) => {
@@ -161,7 +166,7 @@ function makeHost(multiTenant: boolean) {
 
 async function seed(multiTenant: boolean, item: Record<string, unknown> = clone(AUTHORED)) {
     const host = makeHost(multiTenant);
-    await host.protocol.saveMetaItem({ type: 'object', name: AUTHORED.name, item } as never);
+    await host.protocol.saveMetaItem({ type: 'object', name: AUTHORED.name, item, packageId: SEED_PKG } as never);
     return host;
 }
 

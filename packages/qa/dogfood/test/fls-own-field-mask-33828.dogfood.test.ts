@@ -25,6 +25,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
+import { ensurePair } from './customization-pair.js';
 import { showcaseAppDefaultSecurity } from './showcase-security.js';
 import { catalogPermissionSet } from './catalog-permission-set.js';
 
@@ -59,6 +60,8 @@ describe('[ADR-0066 ⑧, v19 #36055] a set\'s own readable: false row binds its 
   beforeAll(async () => {
     stack = await bootShowcase({ security: showcaseAppDefaultSecurity() });
     const adminTok = await stack.signIn(); // the seeded platform admin first, so the sign-ups are plain members
+    // [#38174] New items are created into a writable package (ADR-0070 D1): the showcase's `.custom` pair.
+    const pkg = await ensurePair(stack, adminTok, 'com.example.showcase');
     holderTok = await stack.signUp(HOLDER);
     bothTok = await stack.signUp(BOTH);
     unconvertedTok = await stack.signUp(UNCONVERTED);
@@ -87,7 +90,7 @@ describe('[ADR-0066 ⑧, v19 #36055] a set\'s own readable: false row binds its 
       },
     ];
     for (const body of sets) {
-      const authored = await stack.apiAs(adminTok, 'PUT', `/meta/permission/${body.name}`, body);
+      const authored = await stack.apiAs(adminTok, 'PUT', `/meta/permission/${body.name}?package=${pkg}`, body);
       expect(authored.status, `${body.name} authored: ${await authored.clone().text()}`).toBeLessThan(300);
       expect(await catalogPermissionSet(ql, body.name), `the catalog serves ${body.name}`).toBeTruthy();
     }

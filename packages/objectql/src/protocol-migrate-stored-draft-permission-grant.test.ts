@@ -110,6 +110,7 @@ const object = {
     name: 'qa_widget', label: 'Widget', sharingModel: 'private',
     fields: { full_name: { name: 'full_name', type: 'text', label: 'Full name' } },
 };
+const PKG = 'test_pkg';
 const set = { name: 'qa_probe', label: 'Grant probe', objects: { qa_widget: { allowRead: true } } };
 
 describe('migrate-stored re-saves a draft-only permission set whose object draft is gone', () => {
@@ -127,6 +128,9 @@ describe('migrate-stored re-saves a draft-only permission set whose object draft
         await kernel.use(new ObjectQLPlugin({ ql: engine }));
         await kernel.bootstrap();
         protocol = kernel.getService('protocol');
+        // [#38174] A package-less create is refused (ADR-0070 D1): the drafts are
+        // saved into this writable, installed package.
+        engine.registry.installPackage({ id: PKG, name: PKG, version: '1.0.0' } as any, 'authored');
     });
     afterEach(async () => {
         if (kernel.getState() === 'running') await kernel.shutdown();
@@ -143,8 +147,8 @@ describe('migrate-stored re-saves a draft-only permission set whose object draft
      * at-rest shape of a set drafted before that key was retired.
      */
     async function seed(): Promise<void> {
-        expect((await protocol.saveMetaItem({ type: 'object', name: object.name, item: object, mode: 'draft' })).success).toBe(true);
-        expect((await protocol.saveMetaItem({ type: 'permission', name: set.name, item: set, mode: 'draft' })).success).toBe(true);
+        expect((await protocol.saveMetaItem({ type: 'object', name: object.name, item: object, mode: 'draft', packageId: PKG })).success).toBe(true);
+        expect((await protocol.saveMetaItem({ type: 'permission', name: set.name, item: set, mode: 'draft', packageId: PKG })).success).toBe(true);
         const [row] = rowsOf('permission', set.name);
         expect(row?.state).toBe('draft');
         const legacy = { ...bodyOf(row!), managedBy: 'user' };
@@ -187,7 +191,7 @@ describe('migrate-stored re-saves a draft-only permission set whose object draft
         dropObjectDraft();
         await protocol.migrateStoredMetadata({ apply: true, types: ['permission'] });
 
-        const err = await protocol.publishMetaItem({ type: 'permission', name: set.name }).then(() => null, (e: any) => e);
+        const err = await protocol.publishMetaItem({ type: 'permission', name: set.name, packageId: PKG }).then(() => null, (e: any) => e);
 
         expect({ code: err?.code, status: err?.status }, String(err?.message)).toEqual({ code: 'INVALID_METADATA', status: 422 });
         expect(err.issues.map((i: any) => i.path)).toEqual(['objects.qa_widget']);
@@ -207,7 +211,7 @@ describe('migrate-stored re-saves a draft-only permission set whose object draft
         await seed();
         dropObjectDraft();
 
-        const err = await protocol.saveMetaItem({ type: 'permission', name: set.name, item: set, mode: 'draft' })
+        const err = await protocol.saveMetaItem({ type: 'permission', name: set.name, item: set, mode: 'draft', packageId: PKG })
             .then(() => null, (e: any) => e);
 
         expect({ code: err?.code, status: err?.status }, String(err?.message)).toEqual({ code: 'INVALID_METADATA', status: 422 });

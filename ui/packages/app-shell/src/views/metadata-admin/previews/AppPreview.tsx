@@ -63,7 +63,7 @@ import type { NavigationItemType } from '@object-ui/types';
 import { resolveI18nLabel } from '@objectstack/spec/ui';
 import { useNavTargetLabel } from '../../../hooks/useNavTargetLabel.js';
 import type { MetadataPreviewProps } from '../preview-registry.js';
-import { t as tr } from '../i18n.js';
+import { t as tr, translateMetadataType } from '../i18n.js';
 import { PreviewShell, PreviewMessage, PreviewErrorBoundary } from './PreviewShell.js';
 import { AppNavCanvas } from './AppNavCanvas.js';
 import { withNodes } from './row-nodes.js';
@@ -84,6 +84,24 @@ const NAV_KIND_SET: Record<NavKind, true> = {
   action: true, component: true, doc: true, group: true, separator: true,
 };
 const NAV_KINDS: readonly string[] = Object.keys(NAV_KIND_SET);
+
+/** The kinds Studio also names as metadata types: one word for both. */
+const METADATA_NAMED_KINDS: ReadonlySet<string> = new Set<NavKind>(['object', 'dashboard', 'page', 'report']);
+
+/**
+ * objectstack#39351 — the word a navigation entry's kind badge shows, in the
+ * designer locale, never the raw `type` key (a zh-CN admin read a bare
+ * `object`). The four kinds Studio also names as metadata types read through
+ * `translateMetadataType`; the rest through the Interfaces kind vocabulary
+ * (`engine.studio.if.kind.*`). A value outside the spec's union answers `''`,
+ * which leaves the caller its raw text.
+ */
+function navKindLabel(kind: unknown, locale?: string): string {
+  if (typeof kind !== 'string' || !NAV_KINDS.includes(kind)) return '';
+  return METADATA_NAMED_KINDS.has(kind)
+    ? translateMetadataType(kind, locale)
+    : tr(`engine.studio.if.kind.${kind}`, locale);
+}
 
 interface NavItem {
   id?: string;
@@ -463,6 +481,7 @@ export function AppPreview({ name, draft, editing, selection, onSelectionChange,
               onPatch={canEdit ? onPatch : undefined}
               selection={selection ?? null}
               onSelectionChange={onSelectionChange}
+              kindLabel={(entry) => navKindLabel(entry.type, locale)}
             />
           ) : navItems.length === 0 ? (
             <PreviewMessage>
@@ -518,7 +537,9 @@ function NavRow({
         <Icon className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
         <span className="font-medium truncate">{item.label}</span>
         {item.kind ? (
-          <span className="text-[10px] uppercase tracking-wider opacity-60">{item.kind}</span>
+          <span className="text-[10px] uppercase tracking-wider opacity-60" data-testid="app-preview-nav-kind">
+            {navKindLabel(item.kind, locale) || item.kind}
+          </span>
         ) : (
           <span
             className="text-[10px] uppercase tracking-wider text-amber-700"

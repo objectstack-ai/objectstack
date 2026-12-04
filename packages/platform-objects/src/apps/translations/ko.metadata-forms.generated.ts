@@ -2127,17 +2127,20 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case, 고유"
       },
       label: {
-        label: "레이블"
+        label: "레이블",
+        helpText: "앱 전환기와 사이드바에 표시되는 이 앱의 이름"
       },
       description: {
-        label: "설명"
+        label: "설명",
+        helpText: "이 앱의 용도를 한 문장으로"
       },
       icon: {
         label: "아이콘",
         helpText: "Lucide 아이콘 이름(예: \"users\", \"briefcase\")"
       },
       active: {
-        label: "활성"
+        label: "활성",
+        helpText: "끄면 이 앱이 앱 전환기, 사이드바, 런처에서 빠집니다. 탐색에만 해당하며, 비활성 앱도 직접 URL로는 열립니다. 앱은 삭제되지 않고 유지됩니다."
       },
       isDefault: {
         label: "기본값 여부",

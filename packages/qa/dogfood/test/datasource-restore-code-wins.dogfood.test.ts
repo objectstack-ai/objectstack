@@ -52,6 +52,7 @@ import showcaseStack, { onEnable } from '@objectstack/example-showcase';
 import { registerDatasourceAdminRoutes } from '@objectstack/service-datasource';
 import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
+import { ensurePair } from './customization-pair.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -201,7 +202,9 @@ describe('[#21922 / #21944] a stored datasource row never displaces a code datas
   });
 
   it('control: a runtime datasource still saves through the /meta door', async () => {
-    const saved = await call('PUT', `/meta/datasource/${META_RUNTIME}`, {
+    // [#38174] A new item is created into a writable package (ADR-0070 D1): the showcase's `.custom` pair.
+    const pkg = await ensurePair(stack, token, 'com.example.showcase');
+    const saved = await call('PUT', `/meta/datasource/${META_RUNTIME}?package=${pkg}`, {
       name: META_RUNTIME, label: 'Meta Runtime 21944', driver: 'sqlite', config: { filename: join(dir, 'meta-rt.db') },
     });
     expect(saved.status, JSON.stringify(saved.json)).toBe(200);

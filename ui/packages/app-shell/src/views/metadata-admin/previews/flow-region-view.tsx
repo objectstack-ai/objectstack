@@ -30,7 +30,7 @@ import {
   type FlowDesignerNode,
   type LabeledRegion,
 } from './flow-canvas-layout.js';
-import { NodeTypeIcon, nodeTone } from './flow-canvas-parts.js';
+import { NodeTypeIcon, defaultNodeLabel, nodeTone } from './flow-canvas-parts.js';
 import { REGION_BLOCK_PAD, REGION_GAP, REGION_LABEL_H } from './flow-region-metrics.js';
 // The localized region header: `extractRegions` bakes English structural
 // fallbacks, and `displayRegionLabel` translates them at render, keyed off the
@@ -52,12 +52,14 @@ function RegionNode({
   y,
   selected,
   onSelect,
+  locale,
 }: {
   node: FlowDesignerNode;
   x: number;
   y: number;
   selected?: boolean;
   onSelect?: () => void;
+  locale?: string;
 }) {
   const tone = nodeTone(node.type);
   const interactive = !!onSelect;
@@ -102,7 +104,15 @@ function RegionNode({
         <div className="truncate text-[12px] font-semibold leading-tight text-foreground" title={labelTranslations?.stepLabel(node) ?? (node.label || node.id)}>
           {labelTranslations?.stepLabel(node) ?? (node.label || node.id)}
         </div>
-        <div className={cn('text-[10px] font-semibold uppercase tracking-[0.08em]', tone.label)}>{node.type}</div>
+        {/* The kind by its display name in the designer locale, as on a top-level
+            card (objectui#12488); the raw type id stays on the tooltip. */}
+        <div
+          data-testid="flow-region-node-kind"
+          title={node.type}
+          className={cn('text-[10px] font-semibold uppercase tracking-[0.08em]', tone.label)}
+        >
+          {defaultNodeLabel(node.type, locale)}
+        </div>
       </div>
     </div>
   );
@@ -114,11 +124,13 @@ function RegionCanvas({
   maxWidth,
   selectedNodeId,
   onSelectNode,
+  locale,
 }: {
   region: LabeledRegion;
   maxWidth: number;
   selectedNodeId?: string | null;
   onSelectNode?: (node: FlowDesignerNode) => void;
+  locale?: string;
 }) {
   const layout = React.useMemo(() => computeLayout(region.nodes, region.edges), [region.nodes, region.edges]);
   const { width, height } = React.useMemo(() => diagramSize(layout), [layout]);
@@ -165,6 +177,7 @@ function RegionCanvas({
               y={p.y}
               selected={selectedNodeId === n.id}
               onSelect={onSelectNode ? () => onSelectNode(n) : undefined}
+              locale={locale}
             />
           ) : null;
         })}
@@ -190,7 +203,7 @@ export function FlowRegionView({
   selected?: { regionKey: string; nodeId: string } | null;
   /** Selecting a nested node, tagged with its region key (for the container path). */
   onSelectNode?: (regionKey: string, node: FlowDesignerNode) => void;
-  /** UI locale for the region header labels. */
+  /** UI locale for the region header labels and the nested nodes' kind. */
   locale?: string;
 }) {
   // #2670: every dimension in this height stack is an explicit px from
@@ -219,6 +232,7 @@ export function FlowRegionView({
             maxWidth={maxWidth}
             selectedNodeId={selected && selected.regionKey === region.key ? selected.nodeId : null}
             onSelectNode={onSelectNode ? (node) => onSelectNode(region.key, node) : undefined}
+            locale={locale}
           />
         </div>
         );

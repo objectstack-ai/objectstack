@@ -50,6 +50,8 @@ import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, assertEngineFin
 import { DEFAULT_METADATA_TYPE_REGISTRY } from '@objectstack/spec/kernel';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 import { resetEnvWritableMetadataTypes } from './sys-metadata-repository.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/lint';
 
 interface Row {
     id: string;
@@ -59,6 +61,9 @@ interface Row {
     state: string;
     metadata: string;
 }
+
+/** The writable package a brand-new item is saved into. */
+const TEST_PKG = 'test_pkg';
 
 function makeStubEngine(artifacts: Array<{ type: string; name: string }> = []) {
     const rows = new Map<string, Row>();
@@ -96,8 +101,13 @@ function makeStubEngine(artifacts: Array<{ type: string; name: string }> = []) {
         registry: {
             registerItem: () => {},
             registerObject: () => {},
-            listItems: () => [],
+            // [#38174] `task`, held by {@link TEST_PKG}, so an item saved into
+            // that package names an object inside its closure.
+            listItems: (type: string) => (type === 'object' ? [{ name: 'task', label: 'Task', _packageId: TEST_PKG, fields: {} }] : []),
             getItem: () => undefined,
+            // [#38174] installs {@link TEST_PKG}: a new item is saved into a
+            // writable package (ADR-0070 D1).
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
             // `isArtifactBacked` prefers this lookup — a hit here means the
             // name is shipped by a code package (`_packageId` provenance).
             getArtifactItem: (type: string, name: string) =>
@@ -195,14 +205,15 @@ describe('#5265 — a save receipt names what was actually written', () => {
         it(`a brand-new ${type} is not reported as a customization overlay`, async () => {
             const { protocol } = makeProtocol();
 
-            const result = await protocol.saveMetaItem({ type, name: 'rc5_acct', item });
+            const result = await protocol.saveMetaItem({ type, name: 'rc5_acct', item, packageId: TEST_PKG });
 
             expect(result.success).toBe(true);
             expect(result.message).not.toContain('customization overlay');
             // Still carries every fact the overlay sentence carried: the type,
-            // the name, the org dimension, the state and the change-log cursor.
+            // the name, the org dimension, the package, the state and the
+            // change-log cursor.
             expect(result.message).toBe(
-                `Saved ${type} 'rc5_acct' (env-wide, state=active) [seq=${result.seq}]`,
+                `Saved ${type} 'rc5_acct' (env-wide, package=${TEST_PKG}, state=active) [seq=${result.seq}]`,
             );
         });
     }
@@ -211,12 +222,12 @@ describe('#5265 — a save receipt names what was actually written', () => {
         const { protocol } = makeProtocol();
 
         const result = await protocol.saveMetaItem({
-            type: 'flow', name: 'rc5_acct', item: OVERLAYLESS_PROBES.flow, mode: 'draft',
+            type: 'flow', name: 'rc5_acct', item: OVERLAYLESS_PROBES.flow, mode: 'draft', packageId: TEST_PKG,
         });
 
         expect(result.state).toBe('draft');
         expect(result.message).toBe(
-            `Saved flow 'rc5_acct' (env-wide, state=draft) [seq=${result.seq}]`,
+            `Saved flow 'rc5_acct' (env-wide, package=${TEST_PKG}, state=draft) [seq=${result.seq}]`,
         );
     });
 
@@ -227,17 +238,17 @@ describe('#5265 — a save receipt names what was actually written', () => {
         // artifact backing.
         const { protocol } = makeProtocol();
 
-        const result = await protocol.saveMetaItem({ type: 'view', name: 'rc5_probe_view', item: VIEW });
+        const result = await protocol.saveMetaItem({ type: 'view', name: 'rc5_probe_view', item: VIEW, packageId: TEST_PKG });
 
         expect(result.message).toBe(
-            `Saved view 'rc5_probe_view' (env-wide, state=active) [seq=${result.seq}]`,
+            `Saved view 'rc5_probe_view' (env-wide, package=${TEST_PKG}, state=active) [seq=${result.seq}]`,
         );
     });
 
     it('the phrase spells the canonical singular type, not the plural the caller sent', async () => {
         const { protocol } = makeProtocol();
 
-        const result = await protocol.saveMetaItem({ type: 'views', name: 'rc5_probe_view', item: VIEW });
+        const result = await protocol.saveMetaItem({ type: 'views', name: 'rc5_probe_view', item: VIEW, packageId: TEST_PKG });
 
         expect(result.message).toContain("Saved view 'rc5_probe_view'");
     });
@@ -308,7 +319,7 @@ describe('#5265 — a save receipt names what was actually written', () => {
         const { protocol: plain } = makeProtocol();
         const { protocol: overlaid } = makeProtocol([{ type: 'view', name: 'rc5_probe_view' }]);
 
-        const runtimeOnly = await plain.saveMetaItem({ type: 'view', name: 'rc5_probe_view', item: VIEW });
+        const runtimeOnly = await plain.saveMetaItem({ type: 'view', name: 'rc5_probe_view', item: VIEW, packageId: TEST_PKG });
         const override = await overlaid.saveMetaItem({ type: 'view', name: 'rc5_probe_view', item: VIEW });
 
         expect(runtimeOnly.message.length).toBeLessThan(200);

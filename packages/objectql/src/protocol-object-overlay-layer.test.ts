@@ -210,15 +210,21 @@ async function persistOverlayRow(name: string, packageId?: string): Promise<any[
     // [#26708] The package the row names is installed while it is written — an
     // authored base, before any code ships the name: a save naming a package
     // no installed package has is refused before it is written.
-    if (packageId) s.registry.installPackage({ id: packageId, name: packageId, version: '1.0.0' } as any, 'authored');
+    // [#38174] A package-less create is refused (ADR-0070 D1): a package-less
+    // row is written into a scratch authored package and then unbound, so every
+    // other column is still the repository's own spelling.
+    const writeInto = packageId ?? LOOSE_SCRATCH_PKG;
+    s.registry.installPackage({ id: writeInto, name: writeInto, version: '1.0.0' } as any, 'authored');
     await s.protocol.saveMetaItem({
         type: 'object',
         name,
-        ...(packageId ? { packageId } : {}),
+        packageId: writeInto,
         item: overlayBody(name),
     });
-    return Array.from(s.rows.values()).map((r) => ({ ...r }));
+    return Array.from(s.rows.values()).map((r) => ({ ...r, ...(packageId ? {} : { package_id: null }) }));
 }
+
+const LOOSE_SCRATCH_PKG = 'loose_scratch';
 
 /** The installed-package record `registerApp` writes before it registers the objects. */
 const installPackage = (registry: SchemaRegistry, id: string) =>

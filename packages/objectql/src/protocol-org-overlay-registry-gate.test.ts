@@ -250,6 +250,9 @@ describe('#6602 — WRITE seam: applyRegistryWriteThrough refuses org-scoped row
     });
 
     it('an ENV-WIDE write still writes through — #4521 read-your-writes is untouched', async () => {
+        // [#38174] A package-less CREATE is refused (ADR-0070 D1): the env-wide
+        // row is planted, and the package-less save runs in place.
+        engine.plant(metaRow('view', viewBody('env_grid', 'Seeded grid')));
         const saved = await protocol.saveMetaItem({
             type: 'view',
             name: 'env_grid',
@@ -264,6 +267,9 @@ describe('#6602 — WRITE seam: applyRegistryWriteThrough refuses org-scoped row
     });
 
     it('an env-wide entry survives a LATER org write of the same name', async () => {
+        // [#38174] A package-less CREATE is refused (ADR-0070 D1): the env-wide
+        // row is planted, and the package-less save runs in place.
+        engine.plant(metaRow('view', viewBody('shared_grid', 'Seeded grid')));
         await protocol.saveMetaItem({
             type: 'view',
             name: 'shared_grid',
@@ -319,6 +325,9 @@ describe('#6602 — the delete chain needs no re-keying under this fix', () => {
     });
 
     it('an env-wide delete still retires its plain-key entry (#5079 / #6687 intact)', async () => {
+        // [#38174] A package-less CREATE is refused (ADR-0070 D1): the env-wide
+        // row is planted, and the package-less save runs in place.
+        engine.plant(metaRow('view', viewBody('env_grid', 'Seeded grid')));
         await protocol.saveMetaItem({
             type: 'view',
             name: 'env_grid',
@@ -443,6 +452,9 @@ describe('#6780 — the registry heal is org-gated: an org DELETE never evicts t
         // ran the heal. Measured on `origin/main`:
         //   delete receipt   : {"success":true,"reset":false,"…nothing to delete."}
         //   after org DELETE : undefined
+        // [#38174] A package-less CREATE is refused (ADR-0070 D1): the env-wide
+        // row is planted, and the package-less save runs in place.
+        engine.plant(metaRow('view', viewBody('shared_grid', 'Seeded grid')));
         await protocol.saveMetaItem({ type: 'view', name: 'shared_grid', item: viewBody('shared_grid', 'Env grid') });
         expect((registry.getItem('view', 'shared_grid') as any)?.label).toBe('Env grid');
 
@@ -486,6 +498,9 @@ describe('#6780 — the registry heal is org-gated: an org DELETE never evicts t
     });
 
     it('an ENV-WIDE delete of a runtime-only item still RETIRES the entry — #5079 tier 3 not regressed', async () => {
+        // [#38174] A package-less CREATE is refused (ADR-0070 D1): the env-wide
+        // row is planted, and the package-less save runs in place.
+        engine.plant(metaRow('view', viewBody('env_grid', 'Seeded grid')));
         await protocol.saveMetaItem({ type: 'view', name: 'env_grid', item: viewBody('env_grid', 'Env grid') });
         expect(registry.getItem('view', 'env_grid')).toBeDefined();
 
