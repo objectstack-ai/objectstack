@@ -667,7 +667,7 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
     // naming the shippers, as before the judgment, never three empty layers.
     if (environmentRow && overlay == null) {
         host.engine.registry.resolveItem(request.type, request.name, null, member);
-        throw new Error(`[#34348] the environment's row of ${request.type} '${request.name}' was judged served and was not read`);
+        throw new Error(`the environment's row of ${request.type} '${request.name}' was judged served and was not read`);
     }
 
     // ── [ADR-0150 D4, #32407] The stored row at an exact address ──

@@ -1374,7 +1374,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     // naming the shippers, as it did before the judgment.
     if (opts.environmentRow === true && (item === undefined || storedItemPackageId(item) !== undefined)) {
         registry.resolveItem(request.type, request.name, null, member);
-        throw new Error(`[#34348] the environment's row of ${request.type} '${request.name}' was judged served and was not read`);
+        throw new Error(`the environment's row of ${request.type} '${request.name}' was judged served and was not read`);
     }
 
     // 1b. [#21442] A view name with no stored row of its own that a stored
