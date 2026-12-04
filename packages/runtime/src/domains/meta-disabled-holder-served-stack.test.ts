@@ -87,6 +87,27 @@ async function get(kernel: ObjectKernel, path: string, query: Record<string, str
     }
 }
 
+/** The dispatcher's save naming no package (`PUT /api/v1/meta/dashboard/NAME`). */
+async function putBare(kernel: ObjectKernel, name: string, label: string) {
+    const dispatcher = new HttpDispatcher(kernel as any, undefined, { enforceProjectMembership: false });
+    (dispatcher as any).timedResolveExecutionContext = async () => ({ ...CALLER });
+    const body = { name, label, widgets: [] };
+    const raw = new Request(`http://localhost/api/v1/meta/dashboard/${name}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    try {
+        const out: any = await dispatcher.dispatch('PUT', `/meta/dashboard/${name}`, body, {}, { request: raw } as any, '/api/v1');
+        return { status: out.response?.status as number | undefined, body: out.response?.body };
+    } catch (e) {
+        const thrown = resolveThrownHttpError(e);
+        return { status: thrown.status, body: { error: { code: thrown.code, message: String((e as Error)?.message ?? '') } } };
+    }
+}
+
+/** Every active stored row of the dashboard, as `binding:label`, sorted. */
+async function activeRowsOf(engine: ObjectQL, name: string): Promise<string[]> {
+    const rows = (await engine.find('sys_metadata', { where: { type: 'dashboard', name, state: 'active' }, context: { isSystem: true } } satisfies EngineQueryOptions)) as any[];
+    return rows.map((row) => `${row.package_id ?? null}:${JSON.parse(String(row.metadata)).label}`).sort();
+}
+
 // [type, name, plain read's label, code layer, overlay layer, /published label (undefined: 404)]
 const SPECIMENS = [
     ['agent', 'helper', 'enabled code', 'enabled code', undefined, undefined],
@@ -458,6 +479,16 @@ describe.each([
                 const answer = await get(b.kernel, `/meta/dashboard/three_rows_dash${door}`);
                 expect(JSON.stringify(answer.body ?? null), door).not.toContain('package-less row');
             }
+            // [#34348, ruling 7405866869 (flavor 2 = A)] CONTROL: the save
+            // naming no package refuses here too, naming both row holders, and
+            // writes nothing, so reads and writes give the same answer. The
+            // shipper shape (#34348's describe below) is the one that moved.
+            const before = await activeRowsOf(b.engine, 'three_rows_dash');
+            const saved = await putBare(b.kernel, 'three_rows_dash', 'edited bare');
+            expect([saved.status, codeOf(saved.body)], JSON.stringify(saved.body)).toEqual([409, 'RESOURCE_CONFLICT']);
+            for (const id of [ROW_E, ROW_F]) expect(JSON.stringify(saved.body), id).toContain(id);
+            expect(await activeRowsOf(b.engine, 'three_rows_dash')).toEqual(before);
+            expect(before).toHaveLength(3);
         };
         let booted = await bootRowKernel(registered, file);
         try {
