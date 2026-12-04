@@ -23,7 +23,7 @@
  *     pair leg.
  *  3. It replaces the Studio address with the app's. A dashboard or a report
  *     carries its arrival in the navigation state
- *     (`designModeSelectArrival`, any kind in `STUDIO_DESIGN_MODE_TYPES`):
+ *     (`designModeSelectArrival`, every `STUDIO_APP_EDIT_TYPES` kind):
  *     it enters the app's design mode with it selected, and the bar's × goes
  *     back to the list. The
  *     address carries the Studio list (`?studio=`, decision 15), so the
