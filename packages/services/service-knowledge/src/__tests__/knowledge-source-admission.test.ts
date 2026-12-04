@@ -941,10 +941,14 @@ describe('admitAuthoredSource — source admission at save, as the authoring pri
     expect(await svc.admitAuthoredSource(item('ticket', ['body'], { where: 'status = open' }), MEMBER)).toEqual({ admitted: true });
   });
 
-  it('a `where` key that is neither a logical key nor a field the author may query is refused: an unknown operator is not a pass', async () => {
+  it('a `where` key that is neither a logical key nor a field of the object is refused as a field it does not define: an unknown operator is not a pass', async () => {
     const { svc } = setup({ sources: [], security: salaryHiddenFromMembers });
-    expect(await svc.admitAuthoredSource(item('ticket', ['body'], { where: { $nor: [{ status: 'open' }] } }), MEMBER))
-      .toMatchObject({ admitted: false, code: 'PERMISSION_DENIED', status: 403, field: '$nor' });
+    const verdict = await svc.admitAuthoredSource(item('ticket', ['body'], { where: { $nor: [{ status: 'open' }] } }), MEMBER);
+    expect(verdict).toMatchObject({ admitted: false, code: 'VALIDATION_ERROR', status: 400, object: 'ticket', field: '$nor' });
+    expect((verdict as { message: string }).message).toContain('`knowledge-source-where-field-unknown`');
+    // CONTROL: not a pass for an author who may query every field the object declares either.
+    expect(await svc.admitAuthoredSource(item('ticket', ['body'], { where: { $nor: [{ status: 'open' }] } }), MANAGER))
+      .toMatchObject({ admitted: false, code: 'VALIDATION_ERROR', status: 400, field: '$nor' });
   });
 
   it("the object's display field is indexed as the title: an author who may not query it is refused though the source does not list it", async () => {

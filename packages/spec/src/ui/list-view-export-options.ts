@@ -25,7 +25,8 @@
  * {@link LIST_VIEW_EXPORT_OPTIONS_ARRAY_FORM}). The list view's published JSON
  * Schema did not move with it.
  *
- * [#39475] What an ABSENT block means differs by carrier. A list view that
+ * [#39475] What an ABSENT block means is the same on both carriers, except
+ * on an `object-grid` that names no object. A list view that
  * declares none offers its export anyway, read as the empty block — the
  * default formats, every other member at its default — as a report offers
  * its own unasked (maintainer ruling on #39409, option A of analysis
@@ -33,8 +34,12 @@
  * the server folds into the object's effective `export` operation;
  * `formats: []` turns a view's export off and the object's
  * `userActions.exportCsv: false` every view's.
- * An `object-grid` page component still offers export only when it declares
- * the block.
+ * An `object-grid` page component that names an object reads an absent block
+ * the same way: it offers `csv` and `json` by default, and `xlsx` only where
+ * it lists it in `formats`; `exportOptions: { formats: [] }` turns its export
+ * off. A grid that names no object offers export only when it declares the
+ * block. Who may export is still the object's export verdict (the
+ * `allowExport` grant).
  *
  * [#26548] A report's export block lives here too, at the end of the module:
  * {@link ReportExportOptionsSchema}, three of these five members under the
