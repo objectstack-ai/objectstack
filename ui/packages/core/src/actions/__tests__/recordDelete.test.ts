@@ -119,7 +119,7 @@ describe('recordDelete.run — one record', () => {
     const res = await recordDelete.run(deps, { params: { recordId: 'l1' } });
 
     expect(dataSource.delete).toHaveBeenCalledTimes(1);
-    expect(dataSource.delete).toHaveBeenCalledWith('crm_lead', 'l1');
+    expect(dataSource.delete).toHaveBeenCalledWith('crm_lead', 'l1', { onRecycleBinEntry: expect.any(Function) });
     expect(onRefresh).toHaveBeenCalledTimes(1);
     expect(toast.success).toHaveBeenCalledWith('objectActions.deleteSuccess {"label":"Lead"}');
     expect(toast.error).not.toHaveBeenCalled();
@@ -141,15 +141,15 @@ describe('recordDelete.run — one record', () => {
   it('reads the id off `params.record`, then a single `params.records` entry, then the legacy top-level `recordId`', async () => {
     const a = harness();
     await recordDelete.run(a.deps, { params: { record: { id: 'from-record' } } });
-    expect(a.dataSource.delete).toHaveBeenCalledWith('crm_lead', 'from-record');
+    expect(a.dataSource.delete).toHaveBeenCalledWith('crm_lead', 'from-record', { onRecycleBinEntry: expect.any(Function) });
 
     const b = harness();
     await recordDelete.run(b.deps, { params: { records: [{ id: 'only-one' }] } });
-    expect(b.dataSource.delete).toHaveBeenCalledWith('crm_lead', 'only-one');
+    expect(b.dataSource.delete).toHaveBeenCalledWith('crm_lead', 'only-one', { onRecycleBinEntry: expect.any(Function) });
 
     const c = harness();
     await recordDelete.run(c.deps, { recordId: 'legacy' });
-    expect(c.dataSource.delete).toHaveBeenCalledWith('crm_lead', 'legacy');
+    expect(c.dataSource.delete).toHaveBeenCalledWith('crm_lead', 'legacy', { onRecycleBinEntry: expect.any(Function) });
   });
 
   it('with no id at all, deletes nothing and returns the `error` for the runner to report', async () => {
@@ -399,7 +399,7 @@ describe('recordDelete and the recycle bin (objectstack#30239)', () => {
 
     expect(toast.success).toHaveBeenCalledTimes(1);
     const [message, data] = toast.success.mock.calls[0];
-    expect(message).toBe('objectActions.deletedNamed {"label":"Lead","name":"Ada"}');
+    expect(message).toBe('objectActions.movedToRecycleBinNamed {"label":"Lead","name":"Ada"}');
     expect(data.action.label).toBe('actions.undo');
     expect(restore).not.toHaveBeenCalled();
 
@@ -443,16 +443,93 @@ describe('recordDelete and the recycle bin (objectstack#30239)', () => {
     expect(toast.success.mock.calls).toEqual([['objectActions.deletedNamed {"label":"Lead","name":"Ada"}']]);
   });
 
-  it('control: a host with no restore deletes exactly as before and offers no Undo', async () => {
-    const { deps, dataSource, toast } = binHarness({ entryId: 'rb1', withRestore: false });
-    await recordDelete.run(deps, ROW);
-    expect(dataSource.delete.mock.calls).toEqual([['crm_lead', 'l1']]);
-    expect(toast.success.mock.calls).toEqual([['objectActions.deletedNamed {"label":"Lead","name":"Ada"}']]);
-  });
-
   it('control: a batch keeps its summary toast with no Undo', async () => {
     const { deps, toast } = binHarness({ entryId: 'rb1' });
     await recordDelete.run(deps, { params: { records: [{ id: 'a' }, { id: 'b' }] } });
     expect(toast.success.mock.calls).toEqual([['objectActions.bulkDeleteSuccess {"count":2,"label":"Lead"}']]);
+  });
+});
+
+/**
+ * objectstack#39439 item 11 — the toast is where a person learns the record was
+ * kept (ADR-0148 D4). Every one-record delete asks for the entry id; when the
+ * answer carries one the toast says the record went to the recycle bin, for
+ * every caller, and only a host that passed `restore` adds Undo. An answer with
+ * none keeps today's toast byte for byte: absent means nothing was kept.
+ */
+describe('the one-record delete toast says the record went to the recycle bin (objectstack#39439)', () => {
+  function deps39439(opts: { entryId?: string; withRestore: boolean; objectName?: string }) {
+    const dataSource = {
+      delete: vi.fn(async (_resource: string, _id: string, o?: { onRecycleBinEntry?: (id: string) => void }) => {
+        if (opts.entryId) o?.onRecycleBinEntry?.(opts.entryId);
+        return true;
+      }),
+    };
+    const toast = { success: vi.fn(), error: vi.fn() };
+    const restore = vi.fn(async () => ({}));
+    return {
+      dataSource,
+      toast,
+      restore,
+      deps: {
+        objectName: opts.objectName ?? 'crm_lead',
+        label: 'Lead',
+        t,
+        dataSource,
+        toast,
+        onRefresh: vi.fn(),
+        ...(opts.withRestore ? { restore } : {}),
+      },
+    };
+  }
+  const ASK = { onRecycleBinEntry: expect.any(Function) };
+  const NAMED = { params: { recordId: 'l1', record: { id: 'l1', name: 'Ada' } } };
+
+  it('a caller who may not restore is still asked for the entry, and told the record went to the recycle bin, with no Undo', async () => {
+    const { deps, dataSource, toast } = deps39439({ entryId: 'rb1', withRestore: false });
+    await recordDelete.run(deps, NAMED);
+    expect(dataSource.delete.mock.calls).toEqual([['crm_lead', 'l1', ASK]]);
+    expect(toast.success.mock.calls).toEqual([['objectActions.movedToRecycleBinNamed {"label":"Lead","name":"Ada"}']]);
+  });
+
+  it('a caller who may restore reads the same sentence, with Undo', async () => {
+    const { deps, toast } = deps39439({ entryId: 'rb1', withRestore: true });
+    await recordDelete.run(deps, NAMED);
+    expect(toast.success).toHaveBeenCalledTimes(1);
+    const [message, data] = toast.success.mock.calls[0];
+    expect(message).toBe('objectActions.movedToRecycleBinNamed {"label":"Lead","name":"Ada"}');
+    expect(data.action.label).toBe('actions.undo');
+  });
+
+  it('a record with nothing nameable reads by the object label', async () => {
+    const { deps, toast } = deps39439({ entryId: 'rb1', withRestore: false });
+    await recordDelete.run(deps, { params: { recordId: 'l1' } });
+    expect(toast.success.mock.calls).toEqual([['objectActions.movedToRecycleBin {"label":"Lead"}']]);
+  });
+
+  it('CONTROL: an answer with no entry keeps today\'s toast byte for byte, for either caller', async () => {
+    for (const withRestore of [false, true]) {
+      const { deps, dataSource, toast } = deps39439({ entryId: undefined, withRestore });
+      await recordDelete.run(deps, NAMED);
+      expect(dataSource.delete.mock.calls).toEqual([['crm_lead', 'l1', ASK]]);
+      expect(toast.success.mock.calls).toEqual([['objectActions.deletedNamed {"label":"Lead","name":"Ada"}']]);
+    }
+  });
+
+  it('CONTROL: a batch keeps its summary toast and asks for no entry', async () => {
+    const { deps, dataSource, toast } = deps39439({ entryId: 'rb1', withRestore: true });
+    await recordDelete.run(deps, { params: { records: [{ id: 'a' }, { id: 'b' }] } });
+    expect(dataSource.delete.mock.calls).toEqual([['crm_lead', 'a'], ['crm_lead', 'b']]);
+    expect(toast.success.mock.calls).toEqual([['objectActions.bulkDeleteSuccess {"count":2,"label":"Lead"}']]);
+  });
+
+  it('a host with no translation still reads an English sentence (the inline default)', () => {
+    const bare = (key: string, o?: Record<string, unknown>) =>
+      typeof o?.defaultValue === 'string'
+        ? o.defaultValue.replace(/\{\{(\w+)\}\}/g, (_m, k: string) => String(o[k]))
+        : key;
+    expect(recordDelete.recycledText({ t: bare, label: 'Lead' }, { id: 'l1', name: 'Ada' }))
+      .toBe('Lead "Ada" moved to the recycle bin');
+    expect(recordDelete.recycledText({ t: bare, label: 'Lead' }, { id: 'l1' })).toBe('Lead moved to the recycle bin');
   });
 });
