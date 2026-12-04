@@ -301,6 +301,28 @@ describe('the pair translation write (objectstack#39470)', () => {
     );
   });
 
+  it('a deployment whose languages cannot be read routes nothing', async () => {
+    const readLocales = vi.fn().mockResolvedValue(null);
+    const instance = i18nFor('zh-CN', ZH_BUNDLE);
+    const wrapper = ({ children }: { children: React.ReactNode }) => <I18nProvider instance={instance}>{children}</I18nProvider>;
+    const { result } = renderHook(
+      () =>
+        useFieldDisplayTranslationBuffer({
+          active: true,
+          label: 'Opportunity',
+          order: 2,
+          pairFor: vi.fn(),
+          client: clientDouble(),
+          locale: 'zh-CN',
+          readLocales,
+        }),
+      { wrapper },
+    );
+    await vi.waitFor(() => expect(readLocales).toHaveBeenCalled());
+    await act(async () => {});
+    expect(result.current.sink.language).toBeNull();
+  });
+
   it('the buffer stages by language, writes into the pair on Save, and Cancel drops it', async () => {
     const client = clientDouble();
     const pairFor = vi.fn().mockResolvedValue('com.hotcrm.custom');

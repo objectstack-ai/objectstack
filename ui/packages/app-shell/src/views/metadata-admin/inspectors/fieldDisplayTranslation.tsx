@@ -70,7 +70,7 @@ export type FieldTranslationEdits = Readonly<Record<string, Readonly<Record<stri
 
 /** What the field inspector reads from its host: the language edits are typed in, and the buffer. */
 export interface FieldDisplayTranslationSink {
-  /** `null` until the deployment's languages are read: edits then go to the field's own text. */
+  /** `null` until the deployment's languages are read, or when they cannot be: edits then go to the field's own text. */
   readonly language: FieldEditLanguage | null;
   readonly pending: FieldTranslationEdits;
   /** Merge `edit` into the field's pending translation. */
@@ -235,14 +235,19 @@ export function useFieldDisplayTranslationBuffer(options: {
   const { i18n } = useObjectTranslation();
   const session = typeof i18n?.language === 'string' ? i18n.language : '';
   // The language is read for the session language it was asked for: a switch
-  // reads none until its own answer is in.
+  // reads none until its own answer is in. Unlike the menu, a deployment
+  // whose languages cannot be read routes nothing: with no source language
+  // known, a label typed in it would otherwise become a translation of the
+  // source language itself.
   const [read, setRead] = React.useState<{ session: string; language: FieldEditLanguage } | null>(null);
   React.useEffect(() => {
     let live = true;
     if (!active || !session) return;
     void readLocales().then(
-      (locales) => live && setRead({ session, language: labelLanguageOf(session, locales) }),
-      () => live && setRead({ session, language: labelLanguageOf(session, null) }),
+      (locales) => {
+        if (live && locales) setRead({ session, language: labelLanguageOf(session, locales) });
+      },
+      () => undefined,
     );
     return () => {
       live = false;
