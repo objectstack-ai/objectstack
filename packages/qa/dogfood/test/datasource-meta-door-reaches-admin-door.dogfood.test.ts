@@ -192,7 +192,8 @@ describe('[#21923] the metadata door and the admin door agree on a runtime datas
   });
 
   it('a datasource the admin door creates is edited and removed through the metadata door, and the removal leaves the admin door', async () => {
-    const created = await call('POST', '/datasources', sqliteBody(ADMIN_RT, 'Admin Runtime 21923'));
+    // [#39398, ADR-0070 D1] A create names the package it is saved in.
+    const created = await call('POST', '/datasources', { ...sqliteBody(ADMIN_RT, 'Admin Runtime 21923'), package: PAIR_PKG });
     expect(created.status, JSON.stringify(created.json)).toBe(201);
     expect(connectVerdict(ADMIN_RT)).toBe('connected');
 
