@@ -35,6 +35,7 @@ import { MetadataPlugin } from '@objectstack/metadata';
 import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { RestServer } from '@objectstack/rest';
+import type { EngineQueryOptions } from '@objectstack/spec/data';
 import { AppPlugin } from '../app-plugin.js';
 import { loadArtifactBundle } from '../load-artifact-bundle.js';
 
@@ -91,7 +92,7 @@ async function restDelete(booted: Booted) {
 
 /** The stored rows of the name: package binding, state and body. */
 async function storedRows(booted: Booted) {
-    const rows = await booted.engine.find('sys_metadata', { where: { type: 'doc', name: NAME }, context: { isSystem: true } } as any) as any[];
+    const rows = await booted.engine.find('sys_metadata', { where: { type: 'doc', name: NAME }, context: { isSystem: true } } satisfies EngineQueryOptions) as any[];
     return rows.map((r) => ({
         packageId: r.package_id ?? null,
         state: r.state,

@@ -16,6 +16,8 @@
  *     and no holder each answer the bare row; a disabled second holder does
  *     not count.
  */
+// Pays the lint root's first load at collection, never inside a clocked case.
+import './lint-root-preload.testkit.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { reportSealedOverlayRows, sealedOverlayRowOf } from './protocol-sealed-overlay-report.js';
 
