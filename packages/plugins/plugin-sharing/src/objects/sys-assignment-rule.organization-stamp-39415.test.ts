@@ -21,7 +21,7 @@
  * and plugin-security's tenant wall are not composed here.
  */
 
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
@@ -62,11 +62,15 @@ const setupBody = (name: string) => ({
 const open: SqlDriver[] = [];
 afterEach(async () => {
   while (open.length) await open.pop()?.disconnect?.();
+  vi.unstubAllEnvs();
 });
 
 async function boot() {
   const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
   open.push(driver);
+  // A walled deployment, read by the registry at construction: it provisions
+  // the tenant column's index on that posture.
+  vi.stubEnv('OS_TENANCY_POSTURE', 'isolated');
   const ql = new ObjectQL();
   ql.registerDriver(driver as never, true);
   await ql.init();
@@ -115,6 +119,9 @@ describe('sys_assignment_rule — a rule created with no organization is stamped
     // One mechanism: the column `sys_queue` is stamped through, field for field.
     expect(registered('sys_assignment_rule').fields.organization_id).toEqual(registered('sys_queue').fields.organization_id);
     expect(registered('sys_assignment_rule').fields.organization_id).toMatchObject({ system: true, reference: 'sys_organization' });
+    // Its index is the platform's too, provisioned with the column.
+    const indexes = (registered('sys_assignment_rule') as { indexes?: Array<{ fields: string[] }> }).indexes ?? [];
+    expect(indexes.filter((i) => i.fields.length === 1 && i.fields[0] === 'organization_id')).toHaveLength(1);
   });
 
   it('a row that names its organization keeps it: the stamp fills only an absent one', async () => {

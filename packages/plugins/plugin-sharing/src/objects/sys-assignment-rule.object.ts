@@ -192,6 +192,7 @@ export const SysAssignmentRule = ObjectSchema.create({
   indexes: [
     { fields: ['object_name', 'active'] },
     { fields: ['name'], unique: 'organization' },
-    { fields: ['organization_id'] },
+    // No `organization_id` entry: the column is the platform's, and so is its
+    // index, provisioned with it on a multi-tenant deployment, as on `sys_queue`.
   ],
 });
