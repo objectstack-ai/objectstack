@@ -58,9 +58,12 @@ export default defineStack({
   // is held and nothing is indexed or offered to AI clients.
   knowledgeSources: [ArticlesKnowledge],
 
+  // Every platform locale (`PLATFORM_LOCALE_TAGS`), written out: the Console's
+  // language menu offers only the locales an app lists. `zh-Hans` is the write
+  // tag for Simplified Chinese; `zh-CN` is only read as an alias of it.
   i18n: {
     defaultLocale: 'en',
-    supportedLocales: ['en', 'zh-CN'],
+    supportedLocales: ['en', 'zh-Hans', 'zh-Hant', 'es', 'ar', 'fr', 'pt-BR', 'ru', 'de', 'ja', 'ko'],
     fallbackLocale: 'en',
   },
   translations: Object.values(translations),
