@@ -229,6 +229,9 @@ describe('objectstack#39376 — the record field layout in the design mode', () 
     // 3. A field group: renamed in the field layout, beside the record.
     fireEvent.click(within(editor).getByTestId('record-field-layout'));
     const panel = await screen.findByTestId('record-field-layout-panel');
+    // Starts below the design-mode bar's h-12 slot: the bar's Save and Cancel stay uncovered.
+    expect(panel.className).toMatch(/(^|\s)top-12(\s|$)/);
+    expect(panel.className).not.toMatch(/inset-y-0/);
     const name = await within(panel).findByDisplayValue('Main', {}, { timeout: 5000 });
     await waitFor(() => expect(within(panel).queryByTestId('record-field-layout-refused')).toBeNull());
     await waitFor(() => expect(name).not.toHaveAttribute('readonly'));
