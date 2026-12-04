@@ -375,7 +375,14 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "الحالة",
-        help: "pending | in_flight | success | failed | dead"
+        help: "حالة هذا التسليم. «بانتظار الإرسال» تشمل أيضًا إعادة المحاولة بعد محاولة فاشلة؛ و«متوقف» تعني أنه لن تكون هناك محاولات أخرى، ويوضّح الخطأ السبب.",
+        options: {
+          pending: "بانتظار الإرسال",
+          in_flight: "جارٍ الإرسال",
+          success: "تم التسليم",
+          failed: "فشل",
+          dead: "متوقف"
+        }
       },
       attempts: {
         label: "المحاولات",

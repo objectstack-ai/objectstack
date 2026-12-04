@@ -1908,6 +1908,10 @@ const zh = {
     editor: {
       panelTitle: '编辑报表',
     },
+    // objectstack#39374 — a report designed in place under the design mode.
+    inPageEdit: {
+      pendingDraft: '这个报表在应用搭建里有未发布的改动。请先在那里发布或放弃，再在这里编辑。',
+    },
     // objectstack#36374 — the report builder's 「Computed values」 fold under the chart.
     computedValues: '计算值',
     // objectstack#36374 — the report builder (`ReportBuilder`, `ReportNewPage`).
@@ -3001,6 +3005,15 @@ const zh = {
         saveToViewConfirmButton: '保存，所有人可见',
         savedForEveryone: '已保存，所有人可见',
         pendingDraft: '这个视图有未发布的修改，请先在视图设置里发布或放弃。',
+        // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
+        stageToView: '应用到此视图',
+      },
+      // objectstack#39377 — a shared view's structure is changed under the design mode.
+      designMode: {
+        viewItem: '视图：{{name}}',
+        outsideMode: '共享视图在「{{mode}}」中修改。请从应用菜单开启它，再修改此视图。',
+        viewPendingDraft: '这个视图在应用搭建里有未发布的改动。请先在那里发布或丢弃，再在这里修改。',
+        viewNotWritable: '这个视图来自只读的包，不能在这里修改。可以把列表另存为你自己的视图。',
       },
       linkFilterRefused: '此链接的筛选条件未应用：其中包含你在此处无法筛选的字段，因此列表按视图本身显示。',
       personalizedParts: {
@@ -3772,6 +3785,10 @@ const zh = {
       storedUnread: '无法读取这个应用已保存的菜单，所以没有保存任何内容。',
       publishedMoved: '保存期间有人发布了这个应用的菜单，所以没有保存任何内容。再次保存即可把你的修改应用在他们的修改之上。',
       translationPendingDraft: '这个应用在当前语言下的菜单名称在应用搭建里有未发布的改动。请先在那里发布或放弃，再保存。',
+      refusedNotListed: '这个应用的软件包未被列出，无法在这里修改它的菜单。',
+      refusedPendingDraft: '这个应用在应用搭建里有未发布的改动。请先在那里发布或放弃，才能在这里修改它的菜单。',
+      refusedWalled: '这个应用是已安装的，你无权定制它的软件包，无法在这里修改它的菜单。',
+      refusedNotWritable: '这个应用的定制软件包不可写入，无法在这里修改它的菜单。',
       keyboardHint: '拖动菜单项即可移动；也可以聚焦后按空格键，再用方向键移动。按回车键打开。',
       newDashboard: '新建仪表盘…',
       newDashboardTitle: '新建仪表盘',
@@ -3805,6 +3822,7 @@ const zh = {
       pins: '页头按钮：{{name}}',
       tabs: '标签页：{{name}}',
       dashboard: '仪表盘：{{name}}',
+      report: '报表：{{name}}',
       other: '其他改动',
       object: '布局：{{name}}',
       fields: '字段布局：{{name}}',
@@ -3854,6 +3872,10 @@ const zh = {
       refusedPendingDraft: '这个对象在应用工作室里有未发布的改动。请先在那里发布或丢弃，再在这里修改它的字段布局。',
       refusedWalled: '这个对象来自已安装的软件包，你无权定制该软件包，无法在这里修改它的字段布局。',
       refusedNotWritable: '这个应用的定制软件包不可写入，无法在这里修改它的字段布局。',
+      tabsRefusedNotListed: '这个对象的软件包未被列出，无法在这里修改它的标签页。',
+      tabsRefusedPendingDraft: '这个对象在应用搭建里有未发布的改动。请先在那里发布或放弃，才能在这里修改它的标签页。',
+      tabsRefusedWalled: '这个对象是已安装的，你无权定制它的软件包，无法在这里修改它的标签页。',
+      tabsRefusedNotWritable: '这个应用的定制软件包不可写入，无法在这里修改这个对象的标签页。',
     },
     fieldLayout: {
       button: '字段布局',

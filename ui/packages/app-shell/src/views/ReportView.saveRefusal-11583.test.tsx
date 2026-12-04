@@ -38,6 +38,14 @@
  * goes RED (no `toast.error`), and the control stays GREEN. The patch round's
  * assertions went RED on the first round's head for their own reason (the
  * panel closed), and its control stays GREEN.
+ *
+ * ## Under the design mode (objectstack#39374)
+ *
+ * Both editors are drawn inside the shell's design mode, and the mode's bar
+ * is their one Save/Cancel: the page is mounted in the mode's real
+ * controller and bar, Edit enters the mode, and Save is the bar's. A refused
+ * save is said once per press (the mode's toast and its result list) and
+ * keeps the edit staged, with the editor open and Save live for a retry.
  */
 
 import * as React from 'react';
@@ -57,14 +65,13 @@ vi.mock('@object-ui/plugin-report', async (importOriginal) => ({
   ReportRenderer: () => null,
   // objectstack#36374 — the report builder, reduced to one edit and its
   // buttons; the host around it (`ReportBuilderHost`) is the real one.
-  ReportBuilder: ({ report, onChange, onSave, onClose, banner }: any) => (
+  ReportBuilder: ({ report, onChange, onSave, onClose }: any) => (
     <div data-testid="report-builder" data-label={String(report?.label)}>
-      {banner}
       <button type="button" data-testid="stub-builder-edit" onClick={() => onChange({ ...report, label: 'Revenue EDITED' })}>
         edit
       </button>
-      <button type="button" data-testid="report-builder-save" onClick={() => onSave()}>save</button>
-      <button type="button" data-testid="report-builder-close" onClick={() => onClose()}>close</button>
+      {onSave && <button type="button" data-testid="report-builder-save" onClick={() => onSave()}>save</button>}
+      {onClose && <button type="button" data-testid="report-builder-close" onClick={() => onClose()}>close</button>}
     </div>
   ),
 }));
@@ -90,7 +97,6 @@ vi.mock('./metadata-admin/inspectors/ReportDefaultInspector', () => ({
     </button>
   ),
 }));
-vi.mock('./RuntimeDraftBar', () => ({ RuntimeDraftBar: () => null }));
 
 const meta = vi.hoisted(() => ({ value: null as any }));
 vi.mock('../providers/MetadataProvider', () => ({ useMetadata: () => meta.value }));
@@ -98,7 +104,7 @@ vi.mock('../providers/MetadataProvider', () => ({ useMetadata: () => meta.value 
 vi.mock('react-router-dom', () => ({
   useParams: () => ({ reportName: 'revenue_by_month' }),
   useNavigate: () => vi.fn(),
-  useLocation: () => ({ pathname: '/reports/revenue_by_month', search: '' }),
+  useLocation: () => ({ pathname: '/apps/crm/report/revenue_by_month', search: '', hash: '', key: 'k', state: null }),
 }));
 
 vi.mock('./useOpenRecordList', () => ({
@@ -112,17 +118,27 @@ const client = vi.hoisted(() => ({ value: null as any }));
 vi.mock('./metadata-admin/useMetadata', () => ({ useMetadataClient: () => client.value }));
 vi.mock('../providers/AdapterProvider', () => ({ useAdapter: () => ({}) }));
 vi.mock('../providers/ExpressionProvider', () => ({ useExpressionContext: () => ({ app: undefined }) }));
-vi.mock('@object-ui/auth', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  // The report editor is admin-only.
-  useWorkspaceAdminStatus: () => ({ isAdmin: true, isResolved: true }),
-}));
+// objectstack#39374 — the report is designed by whom the dashboard's gate lets in.
+vi.mock('../hooks/useStudioDesignGate', () => ({ useStudioEntryGate: () => ({ path: '/studio/crm', posture: 'edit' }) }));
 
 // `ReportView` reaches a dynamic `import('@objectstack/lint')` (through the panel's
 // inspector): pay its load at collection, never inside a case's clocked window
 // (`check:test-source-alias`).
 import '@objectstack/lint';
 import { ReportView, opensInBuilder } from './ReportView';
+import { DesignModeProvider, useDesignModeController } from '../layout/designMode';
+import { DesignModeBar } from '../layout/DesignModeBar';
+
+/** The app shell's hold on the design mode, with its bar. */
+function Shell({ children }: { children: React.ReactNode }) {
+  const mode = useDesignModeController({ appName: 'crm', appBasePath: '/apps/crm', enabled: true });
+  return (
+    <DesignModeProvider value={mode}>
+      {mode.active && <DesignModeBar mode={mode} />}
+      {children}
+    </DesignModeProvider>
+  );
+}
 
 const refresh = vi.fn(async () => {});
 
@@ -156,7 +172,11 @@ function mountReport(report: Record<string, unknown> = { name: 'revenue_by_month
     getItemsByType: () => [],
     getTypeStatus: () => 'ready',
   };
-  render(<ReportView dataSource={{ find: vi.fn(async () => ({ data: [] })) } as any} />);
+  render(
+    <Shell>
+      <ReportView dataSource={{ find: vi.fn(async () => ({ data: [] })) } as any} />
+    </Shell>,
+  );
 }
 
 /** Open the editor, make three edits, and press Save. */
@@ -167,7 +187,7 @@ async function editThriceAndSave() {
   // Edits drive the live preview only: nothing is written yet.
   expect(client.value.save).not.toHaveBeenCalled();
   await act(async () => {
-    fireEvent.click(screen.getByTestId('report-config-save'));
+    fireEvent.click(screen.getByTestId('design-mode-save'));
   });
   await waitFor(() => expect(client.value.save).toHaveBeenCalledTimes(1));
 }
@@ -198,8 +218,7 @@ describe('the report editor\'s Save says a refused save (objectui#11583, ReportV
     await editThriceAndSave();
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
-    const [, options] = vi.mocked(toast.error).mock.calls[0] as [unknown, { description?: unknown } | undefined];
-    expect(String(options?.description)).toContain('Saving reports requires the Manage Metadata permission');
+    expect(String(vi.mocked(toast.error).mock.calls[0][0])).toContain('Saving reports requires the Manage Metadata permission');
     const [type, name, body, opts] = client.value.save.mock.calls[0];
     // objectstack#36374 — Save stages the body and publishes it in the same press.
     expect([type, name, opts]).toEqual(['report', 'revenue_by_month', { mode: 'draft', ifNoneMatch: '*' }]);
@@ -210,7 +229,7 @@ describe('the report editor\'s Save says a refused save (objectui#11583, ReportV
     // reopen showed the stored report).
     expect(screen.getByTestId('report-config-panel')).toBeTruthy();
     expect(screen.getByTestId('stub-report-edit').getAttribute('data-label')).toBe('Revenue EDITED');
-    await waitFor(() => expect((screen.getByTestId('report-config-save') as HTMLButtonElement).disabled).toBe(false));
+    await waitFor(() => expect((screen.getByTestId('design-mode-save') as HTMLButtonElement).disabled).toBe(false));
   });
 
   it('a save that lands raises nothing and refreshes the read (control)', async () => {
@@ -226,7 +245,7 @@ describe('the report editor\'s Save says a refused save (objectui#11583, ReportV
 
     await waitFor(() => expect(refresh).toHaveBeenCalled());
     expect(toast.error).not.toHaveBeenCalled();
-    // A landed save closes the editor, as it always did.
+    // A landed save leaves the mode, and the editor with it.
     await waitFor(() => expect(screen.queryByTestId('report-config-panel')).toBeNull());
   });
 });
@@ -257,14 +276,17 @@ async function openBuilderEditAndSave() {
   await screen.findByTestId('report-builder');
   fireEvent.click(screen.getByTestId('stub-builder-edit'));
   expect(client.value.save).not.toHaveBeenCalled();
+  // objectstack#39374 — no Save or Close of the builder's own under the mode.
+  expect(screen.queryByTestId('report-builder-save')).toBeNull();
+  expect(screen.queryByTestId('report-builder-close')).toBeNull();
   await act(async () => {
-    fireEvent.click(screen.getByTestId('report-builder-save'));
+    fireEvent.click(screen.getByTestId('design-mode-save'));
   });
   await waitFor(() => expect(client.value.save).toHaveBeenCalledTimes(1));
 }
 
 describe('the report builder\'s Save (objectstack#36374, ReportView)', () => {
-  it('a dataset-bound report opens in the builder; Save writes and publishes it, then closes', async () => {
+  it('a dataset-bound report opens in the builder; the bar\'s Save writes and publishes it, then the builder closes', async () => {
     client.value = datasetClient(async () => ({}));
     mountReport(DATASET_REPORT);
     await openBuilderEditAndSave();
@@ -287,8 +309,7 @@ describe('the report builder\'s Save (objectstack#36374, ReportView)', () => {
     await openBuilderEditAndSave();
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
-    const [, options] = vi.mocked(toast.error).mock.calls[0] as [unknown, { description?: unknown } | undefined];
-    expect(String(options?.description)).toContain('Saving reports requires the Manage Metadata permission');
+    expect(String(vi.mocked(toast.error).mock.calls[0][0])).toContain('Saving reports requires the Manage Metadata permission');
     expect(client.value.publish).not.toHaveBeenCalled();
     expect(screen.getByTestId('report-builder')).toHaveAttribute('data-label', 'Revenue EDITED');
   });
@@ -305,12 +326,13 @@ describe('the report builder\'s Save (objectstack#36374, ReportView)', () => {
     expect(screen.getByTestId('report-builder')).toBeTruthy();
   });
 
-  it('Close leaves the builder and saves nothing', async () => {
+  it('the bar\'s Cancel leaves the builder and saves nothing', async () => {
     client.value = datasetClient(async () => ({}));
     mountReport(DATASET_REPORT);
     fireEvent.click(await screen.findByTestId('report-edit-button'));
     await screen.findByTestId('report-builder');
-    fireEvent.click(screen.getByTestId('report-builder-close'));
+    fireEvent.click(screen.getByTestId('stub-builder-edit'));
+    fireEvent.click(screen.getByTestId('design-mode-cancel'));
     await waitFor(() => expect(screen.queryByTestId('report-builder')).toBeNull());
     expect(client.value.save).not.toHaveBeenCalled();
   });

@@ -26,6 +26,12 @@
  * case goes RED (the save names no package and no override), and so does the
  * writable-owner control on its package naming alone (the old save named no
  * package); the unbound case stays GREEN on both trees.
+ *
+ * objectstack#39374 — the builder is drawn inside the shell's design mode,
+ * and the mode's bar saves: the page is mounted in the mode's real controller
+ * and bar, Edit enters the mode, and a report whose save could not land is
+ * refused when it is selected (drawn read-only with the reason) instead of a
+ * toast at open.
  */
 
 import * as React from 'react';
@@ -43,12 +49,11 @@ vi.mock('sonner', () => ({
 vi.mock('@object-ui/plugin-report', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   ReportRenderer: () => null,
-  ReportBuilder: ({ report, onChange, onSave }: any) => (
+  ReportBuilder: ({ report, onChange }: any) => (
     <div data-testid="report-builder" data-chart={String(report?.chart?.type)}>
       <button type="button" data-testid="stub-builder-edit" onClick={() => onChange({ ...report, chart: { type: 'pie' } })}>
         edit
       </button>
-      <button type="button" data-testid="report-builder-save" onClick={() => onSave()}>save</button>
     </div>
   ),
 }));
@@ -60,7 +65,6 @@ vi.mock('@object-ui/plugin-dashboard', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   DrillDownDrawer: () => null,
 }));
-vi.mock('./RuntimeDraftBar', () => ({ RuntimeDraftBar: () => null }));
 
 // The two package doors the target resolver asks: answered per case.
 const doors = vi.hoisted(() => ({
@@ -83,7 +87,7 @@ vi.mock('../providers/MetadataProvider', () => ({ useMetadata: () => meta.value 
 vi.mock('react-router-dom', () => ({
   useParams: () => ({ reportName: 'hours_by_status_chart' }),
   useNavigate: () => vi.fn(),
-  useLocation: () => ({ pathname: '/reports/hours_by_status_chart', search: '' }),
+  useLocation: () => ({ pathname: '/apps/showcase/report/hours_by_status_chart', search: '', hash: '', key: 'k', state: null }),
 }));
 vi.mock('./useOpenRecordList', () => ({
   useRecordListDrillNavigation: () => ({ openRecordList: vi.fn(), canOpenRecordList: () => true }),
@@ -96,10 +100,8 @@ const client = vi.hoisted(() => ({ value: null as any }));
 vi.mock('./metadata-admin/useMetadata', () => ({ useMetadataClient: () => client.value }));
 vi.mock('../providers/AdapterProvider', () => ({ useAdapter: () => ({}) }));
 vi.mock('../providers/ExpressionProvider', () => ({ useExpressionContext: () => ({ app: undefined }) }));
-vi.mock('@object-ui/auth', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  useWorkspaceAdminStatus: () => ({ isAdmin: true, isResolved: true }),
-}));
+// objectstack#39374 — the report is designed by whom the dashboard's gate lets in.
+vi.mock('../hooks/useStudioDesignGate', () => ({ useStudioEntryGate: () => ({ path: '/studio/showcase', posture: 'edit' }) }));
 
 // `ReportView` reaches a dynamic `import('@objectstack/lint')` (through the panel's
 // inspector): pay its load at collection, never inside a case's clocked window
@@ -107,6 +109,19 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
 import '@objectstack/lint';
 import { ReportView } from './ReportView';
 import { ensureCustomizationPackage, fetchListedPackageManifests } from './studio-design/packages-io';
+import { DesignModeProvider, useDesignModeController } from '../layout/designMode';
+import { DesignModeBar } from '../layout/DesignModeBar';
+
+/** The app shell's hold on the design mode, with its bar. */
+function Shell({ children }: { children: React.ReactNode }) {
+  const mode = useDesignModeController({ appName: 'showcase', appBasePath: '/apps/showcase', enabled: true });
+  return (
+    <DesignModeProvider value={mode}>
+      {mode.active && <DesignModeBar mode={mode} />}
+      {children}
+    </DesignModeProvider>
+  );
+}
 
 /** The stored report: a dataset-bound chart report, the shape the builder edits. */
 const STORED = {
@@ -149,7 +164,11 @@ function mount(served: Record<string, unknown>) {
     getItemsByType: () => [],
     getTypeStatus: () => 'ready',
   };
-  render(<ReportView dataSource={{ find: vi.fn(async () => ({ data: [] })) } as any} />);
+  render(
+    <Shell>
+      <ReportView dataSource={{ find: vi.fn(async () => ({ data: [] })) } as any} />
+    </Shell>,
+  );
 }
 
 async function openEditAndSave() {
@@ -157,7 +176,7 @@ async function openEditAndSave() {
   await screen.findByTestId('report-builder');
   fireEvent.click(screen.getByTestId('stub-builder-edit'));
   await act(async () => {
-    fireEvent.click(screen.getByTestId('report-builder-save'));
+    fireEvent.click(screen.getByTestId('design-mode-save'));
   });
   await waitFor(() => expect(client.value.save).toHaveBeenCalledTimes(1));
 }
@@ -194,6 +213,7 @@ describe('the report builder saves a package-shipped report into <base>.custom (
     ]);
     expect(body).toMatchObject({ chart: { type: 'pie' }, overrides: { package: 'showcase', basedOn: '3.2.0' } });
     expect(client.value.publish).toHaveBeenCalledWith('report', 'hours_by_status_chart', { packageId: 'showcase.custom' });
+    // A commit that landed leaves the mode, and the builder with it.
     await waitFor(() => expect(screen.queryByTestId('report-builder')).toBeNull());
     expect(toast.error).not.toHaveBeenCalled();
   });
@@ -220,54 +240,51 @@ describe('the report builder saves a package-shipped report into <base>.custom (
     expect(client.value.publish).toHaveBeenCalledWith('report', 'hours_by_status_chart');
   });
 
-  it('the builder does not open where its Save could not land, and says why', async () => {
+  it('a report whose save could not land is refused when it is selected, and says why', async () => {
     // The owner is not in the package list: no package to save into.
     listed({});
     mount({ ...STORED, _packageId: 'showcase' });
     fireEvent.click(await screen.findByTestId('report-edit-button'));
-    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
-    // Its own sentence, the doors' reason under it, never a failed load's.
-    expect(String(vi.mocked(toast.error).mock.calls[0][0])).toContain('cannot be saved here');
-    expect(String(vi.mocked(toast.error).mock.calls[0][0])).not.toContain('could not load');
-    expect(vi.mocked(toast.error).mock.calls[0][1]).toEqual({ description: "The package 'showcase' is not listed." });
+    let refused = await screen.findByTestId('report-design-refused');
+    // Its own sentence, never a failed load's.
+    expect(refused.textContent).toContain('cannot be saved here');
+    expect(refused.textContent).not.toContain('Failed to load');
     expect(client.value.layered).not.toHaveBeenCalled();
     expect(screen.queryByTestId('report-builder')).toBeNull();
     cleanup();
-    vi.mocked(toast.error).mockClear();
 
     // The ensure door is walled for this caller.
     walled.value = true;
     listed({ showcase: { writable: false, version: '3.2.0' } });
     mount({ ...STORED, _packageId: 'showcase' });
     fireEvent.click(await screen.findByTestId('report-edit-button'));
-    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
-    expect(String(vi.mocked(toast.error).mock.calls[0][0])).toContain('only the platform operator can customize');
+    refused = await screen.findByTestId('report-design-refused');
+    expect(refused.textContent).toContain('only the platform operator can customize');
     expect(screen.queryByTestId('report-builder')).toBeNull();
     cleanup();
-    vi.mocked(toast.error).mockClear();
 
     // No listed base version to declare the override at.
     walled.value = false;
     listed({ showcase: { writable: false } });
     mount({ ...STORED, _packageId: 'showcase' });
     fireEvent.click(await screen.findByTestId('report-edit-button'));
-    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
-    expect(String(vi.mocked(toast.error).mock.calls[0][0])).toContain('which version of showcase is installed');
+    refused = await screen.findByTestId('report-design-refused');
+    expect(refused.textContent).toContain('which version of showcase is installed');
     expect(screen.queryByTestId('report-builder')).toBeNull();
     expect(client.value.save).not.toHaveBeenCalled();
     expect(ensureCustomizationPackage).not.toHaveBeenCalled();
   });
 
-  it('a Studio draft pending in the listed pair is refused at open, as the dashboard editor refuses it', async () => {
+  it('a Studio draft pending in the listed pair is refused at selection, as the dashboard refuses it', async () => {
     listed({ showcase: { writable: false, version: '3.2.0' }, 'showcase.custom': { writable: true, version: '0.0.0' } });
     mount({ ...STORED, _packageId: 'showcase' });
     client.value.getDraft.mockImplementation(async (_t: string, _n: string, o?: { packageId?: string }) =>
       o?.packageId === 'showcase.custom' ? { item: { ...STORED, chart: { type: 'line' } } } : null,
     );
     fireEvent.click(await screen.findByTestId('report-edit-button'));
-    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    const refused = await screen.findByTestId('report-design-refused');
     expect(client.value.getDraft).toHaveBeenCalledWith('report', 'hours_by_status_chart', { packageId: 'showcase.custom' });
-    expect(String(vi.mocked(toast.error).mock.calls[0][0])).toContain('unpublished changes in showcase.custom');
+    expect(refused.textContent).toContain('unpublished changes in showcase.custom');
     expect(screen.queryByTestId('report-builder')).toBeNull();
     expect(client.value.save).not.toHaveBeenCalled();
     expect(ensureCustomizationPackage).not.toHaveBeenCalled();

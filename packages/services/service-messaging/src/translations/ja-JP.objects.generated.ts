@@ -375,7 +375,14 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "Status",
-        help: "pending | in_flight | success | failed | dead"
+        help: "この配信の現在の状態。「送信待ち」には失敗後の再試行待ちも含まれます。「断念」はこれ以上試行しないことを意味し、理由はエラーに表示されます。",
+        options: {
+          pending: "送信待ち",
+          in_flight: "送信中",
+          success: "配信済み",
+          failed: "失敗",
+          dead: "断念"
+        }
       },
       attempts: {
         label: "Attempts",

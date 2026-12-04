@@ -1257,6 +1257,7 @@ function FieldRow({
           referenceTo={referenceTo}
           formula={formula}
           locale={locale}
+          widget={def.widget}
         />
       </div>
       {dropZone === 'after' && (

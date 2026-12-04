@@ -375,7 +375,14 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "상태",
-        help: "pending | in_flight | success | failed | dead"
+        help: "이 전송의 현재 상태입니다. '전송 대기'에는 실패 후 재시도 대기도 포함됩니다. '포기'는 더 이상 시도하지 않는다는 뜻이며, 이유는 오류에 표시됩니다.",
+        options: {
+          pending: "전송 대기",
+          in_flight: "전송 중",
+          success: "전송 완료",
+          failed: "실패",
+          dead: "포기"
+        }
       },
       attempts: {
         label: "시도 횟수",

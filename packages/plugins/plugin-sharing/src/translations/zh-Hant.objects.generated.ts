@@ -362,10 +362,6 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "指派規則",
     description: "將每筆符合條件的新記錄傳送到一個佇列或一個人。",
     fields: {
-      organization_id: {
-        label: "組織",
-        help: "此規則所屬的組織。"
-      },
       name: {
         label: "名稱",
         help: "識別此規則。只能使用小寫字母、數字和底線，且不能與已安裝應用程式提供的規則同名。"

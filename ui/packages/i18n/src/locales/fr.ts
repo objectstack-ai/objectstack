@@ -2935,6 +2935,15 @@ const fr = {
         saveToViewConfirmButton: "Enregistrer pour tous",
         savedForEveryone: "Enregistré, visible par tous",
         pendingDraft: "Cette vue contient des modifications non publiées. Publiez-les ou abandonnez-les d’abord dans les paramètres de la vue.",
+        // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
+        stageToView: "Appliquer à cette vue",
+      },
+      // objectstack#39377 — a shared view's structure is changed under the design mode.
+      designMode: {
+        viewItem: "Vue : {{name}}",
+        outsideMode: "Les vues partagées se modifient dans {{mode}}. Activez-le depuis le menu de l’application pour modifier cette vue.",
+        viewPendingDraft: "Cette vue a des modifications non publiées dans App Studio. Publiez-les ou annulez-les là-bas, puis modifiez-la ici.",
+        viewNotWritable: "Cette vue provient d’un package en lecture seule et ne peut pas être modifiée ici. Enregistrez plutôt la liste comme votre propre vue.",
       },
       linkFilterRefused: 'Le filtre de ce lien n’a pas été appliqué. Il cite un champ sur lequel vous ne pouvez pas filtrer ici, la liste affiche donc la vue sans ce filtre.',
       personalizedParts: {
@@ -3718,6 +3727,10 @@ const fr = {
       storedUnread: 'Le menu enregistré de cette application n’a pas pu être lu : rien n’a été enregistré.',
       publishedMoved: 'Quelqu’un a publié le menu de cette application pendant l’enregistrement : rien n’a été enregistré. Enregistrez de nouveau pour appliquer vos modifications par-dessus les siennes.',
       translationPendingDraft: 'Les noms du menu de cette application dans cette langue ont des modifications non publiées dans App Studio. Publiez-les ou abandonnez-les là-bas, puis enregistrez de nouveau.',
+      refusedNotListed: 'Le package de cette application n’est pas répertorié, son menu ne peut donc pas être modifié ici.',
+      refusedPendingDraft: 'Cette application a des modifications non publiées dans App Studio. Publiez-les ou abandonnez-les là-bas pour modifier son menu ici.',
+      refusedWalled: 'Cette application est installée et vous ne pouvez pas personnaliser son package, son menu ne peut donc pas être modifié ici.',
+      refusedNotWritable: 'Le package de personnalisation de cette application ne peut pas être écrit, son menu ne peut donc pas être modifié ici.',
       keyboardHint: 'Faites glisser un élément pour le déplacer, ou placez le focus dessus et appuyez sur Espace, puis sur les flèches. Entrée l’ouvre.',
       newDashboard: 'Nouveau tableau de bord…',
       newDashboardTitle: 'Nouveau tableau de bord',
@@ -3751,6 +3764,7 @@ const fr = {
       pins: 'Boutons d’en-tête : {{name}}',
       tabs: 'Onglets : {{name}}',
       dashboard: 'Tableau de bord : {{name}}',
+      report: 'Rapport : {{name}}',
       other: 'Autre modification',
       object: 'Disposition : {{name}}',
       fields: 'Disposition des champs : {{name}}',
@@ -3800,6 +3814,10 @@ const fr = {
       refusedPendingDraft: 'Cet objet a des modifications non publiées dans App Studio. Publiez-les ou abandonnez-les là-bas pour modifier ici sa disposition des champs.',
       refusedWalled: 'Cet objet est installé et vous ne pouvez pas personnaliser son package, sa disposition des champs ne peut donc pas être modifiée ici.',
       refusedNotWritable: 'Le package de personnalisation de cette application ne peut pas être écrit, sa disposition des champs ne peut donc pas être modifiée ici.',
+      tabsRefusedNotListed: 'Le package de cet objet n’est pas répertorié, ses onglets ne peuvent donc pas être modifiés ici.',
+      tabsRefusedPendingDraft: 'Cet objet a des modifications non publiées dans App Studio. Publiez-les ou abandonnez-les là-bas pour modifier ses onglets ici.',
+      tabsRefusedWalled: 'Cet objet est installé et vous ne pouvez pas personnaliser son package, ses onglets ne peuvent donc pas être modifiés ici.',
+      tabsRefusedNotWritable: 'Le package de personnalisation de cette application ne peut pas être écrit, les onglets de cet objet ne peuvent donc pas être modifiés ici.',
     },
     fieldLayout: {
       button: 'Disposition des champs',
@@ -4240,6 +4258,10 @@ const fr = {
     },
     editor: {
       panelTitle: "Modifier le rapport",
+    },
+    // objectstack#39374 — a report designed in place under the design mode.
+    inPageEdit: {
+      pendingDraft: 'Ce rapport a des modifications non publiées dans App Studio. Publiez-les ou abandonnez-les là-bas, puis modifiez-le ici.',
     },
     // objectstack#36374 — the report builder's 「Computed values」 fold under the chart.
     computedValues: "Valeurs calculées",
