@@ -18,12 +18,15 @@
  *
  * The ruling's rider: every value such an item adds ends in `__c`
  * (`EXTENSION_FIELD_SUFFIX`, the suffix ADR-0146 D10 reserves for a customer's
- * extension fields), refused otherwise at the item's doors. The vendor's next
- * version can then never ship a value the customer already holds: the registry
- * refuses a list registered after an extension added one of its values
- * (`assertPicklistValuesDistinct`), so without the suffix the customer's value
- * would block the vendor's upgrade. The option `label` stays free text, so a
- * user never sees the suffix.
+ * extension fields), refused otherwise at the item's doors. So a customer's
+ * value is `trade_show__c`, and the vendor's next version may ship `trade_show`
+ * beside it: the registry refuses a list registered after an extension added
+ * one of its values (`assertPicklistValuesDistinct`), so without the suffix the
+ * customer's value would block the vendor's upgrade until it was deleted. The
+ * rule is asked of every `picklist_extension` item and of nothing else: a
+ * list's own values and a code package's `picklistExtensions` never pass these
+ * doors, and whether either is judged for the suffix is not ruled. The option
+ * `label` stays free text, so a user never sees the suffix.
  *
  * This module holds what the doors ask that is particular to the type:
  *
@@ -171,8 +174,8 @@ export function picklistExtensionItemRefusal(
         });
         const values = unsuffixed.map(({ option }) => `'${String((option as Record<string, unknown>).value)}'`).join(', ');
         return refusal(
-            `Picklist extension '${name}': a value a package adds to another package's list ends in `
-            + `\`${EXTENSION_FIELD_SUFFIX}\`, so the list's owner can never ship the same value in a later version — `
+            `Picklist extension '${name}': every value a picklist_extension item adds ends in `
+            + `\`${EXTENSION_FIELD_SUFFIX}\`, so the list's next version may ship the unsuffixed value beside it — `
             + `${values} ${unsuffixed.length === 1 ? 'does' : 'do'} not. Add the suffix to the value; the label stays `
             + 'as users should read it.',
             issues,
