@@ -1893,6 +1893,7 @@ const de = {
       noPackage: "Dieses Dashboard kann hier nicht gespeichert werden: Seine App hat kein Paket, das dieses Konto anpassen kann.",
       walled: "In dieser Bereitstellung kann nur der Plattformbetreiber das Dashboard einer installierten App anpassen.",
       noVersion: "Die Paketliste gibt nicht an, welche Version dieser App installiert ist, daher kann ihr Dashboard hier nicht angepasst werden.",
+      notChecked: 'Es konnte nicht geprüft werden, ob dieses Dashboard bearbeitet werden kann.',
       resizeCard: "Kartengröße ändern",
       panelTitle: "Eigenschaften",
     },
