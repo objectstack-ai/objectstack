@@ -2861,11 +2861,6 @@ const ja = {
         saveAsMyView: "マイビューとして保存",
         copyName: "{{name}} のコピー",
         saved: "保存しました",
-        saveToViewConfirmTitle: "このビューに保存しますか？",
-        saveToViewConfirm: "「{{name}}」を使うすべての人にこの変更が表示されます。",
-        saveToViewConfirmButton: "全員に保存",
-        savedForEveryone: "保存しました。全員に表示されます",
-        pendingDraft: "このビューには未公開の変更があります。先にビューの設定で公開するか破棄してください。",
         // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
         stageToView: "このビューに適用",
       },

@@ -3502,11 +3502,6 @@ const en = {
         saveAsMyView: 'Save as my view',
         copyName: '{{name}} copy',
         saved: 'Saved',
-        saveToViewConfirmTitle: 'Save to this view?',
-        saveToViewConfirm: 'Everyone who uses “{{name}}” will see these changes.',
-        saveToViewConfirmButton: 'Save for everyone',
-        savedForEveryone: 'Saved, visible to everyone',
-        pendingDraft: 'This view has unpublished changes. Publish or discard them in the view settings first.',
         // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
         stageToView: 'Apply to this view',
       },

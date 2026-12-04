@@ -1375,7 +1375,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     _actions: {
       create_api_key: {
         label: "创建密钥",
-        description: "为脚本或集成创建密钥。该密钥以你的身份、按你的访问权限，在你当前所在的组织中生效。",
+        description: "为脚本或集成创建密钥。该密钥以你的身份、按你的访问权限，在你当前所在的组织中生效。若外部系统需要在你不在时也持续运行，请为它单独创建一个用户，只授予它所需的权限集，再以该用户登录创建密钥。",
         params: {
           expires_at: {
             helpText: "留空则使用「系统设置 → 登录与安全 → 登录方式 → API 密钥」中的默认密钥有效期(未修改时为 90 天)。晚于该处密钥最长有效期的日期会被拒绝。"

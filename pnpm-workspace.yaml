@@ -362,7 +362,7 @@ overrides:
   '@microsoft/api-extractor>minimatch': '^11.0.9'
   'tar@>=2.0.0 <8.0.0': '^7.5.11'
   'form-data@<5.0.0': '>=4.0.6'
-  'undici@>=7.23.0 <8.0.0': '^7.30.1'
+  'undici@>=7.23.0 <8.0.0': '^7.30.2'
   'undici@>=8.1.0 <9.0.0': '^8.14.0'
   # better-auth family — kept on one line (see @better-auth/oauth-provider note).
   # Off the 1.7.0-rc.2 prerelease and onto the stable line (#3002). Bounds sit
@@ -864,3 +864,39 @@ overrides:
   'ws@>=8.0.0 <9.0.0': '^8.23.0'
   'cross-spawn@>=7.0.0 <8.0.0': '^7.1.0'
   'minimatch@>=11.0.0 <12.0.0': '^11.0.8'
+  # Snyk 2026-12-04 (#39524) — a customer's Snyk scan of 19.0.0-next.4 listed
+  # critical and high advisories our OSV gate had not reported. Every one
+  # names a fixed version, so this is the "take the fix" path
+  # osv-scanner.toml's header prescribes and NOT an exemption.
+  #   Target-only lift on the entry above: undici ^7.30.1 -> ^7.30.2 for five
+  #     high advisories (SNYK-JS-UNDICI-22291127, -22392401, -22370261,
+  #     -22290988, -22291066), fixed in 7.30.2. Two 7.x copies, both 7.30.1:
+  #     @ai-sdk/provider-utils (^7.29.0) and objectui's jsdom 29 (^7.25.0);
+  #     both ranges admit the fix, so a dedupe. @objectstack/core declares
+  #     undici in its published dependencies; its range moves to ^7.30.2 in
+  #     lockstep. jsdom 30's 8.x copy (8.14.0) is not affected.
+  #   Transitive or dev-only, so floored here; each selector sits at the major
+  #     boundary per this block's header rule, never at the fixed version:
+  #     mysql2 GHSA-f763-mv98-7rv9 (critical, fixed 3.25.0) — one copy,
+  #       3.24.6, under knex, better-auth (^3.0.0) and metadata-protocol's
+  #       devDependency (^3.24.6). driver-sql's published OPTIONAL PEER range
+  #       moves ^3.0.0 -> ^3.25.0, so a downstream install that pairs the
+  #       driver with mysql2 is told to take the fix.
+  #     vite GHSA-p4f5-76q4-ffq7 (critical, fixed 8.3.7) — one copy, 8.3.5,
+  #       declared ^8.2.1 by objectui's packages (devDependencies) and pulled
+  #       by vitest and the docs site; every range admits the fix.
+  #     parse5 SNYK-JS-PARSE5-22742152 (high) — fixed only in 8.1.1, so no 7.x
+  #       release carries the fix. Two copies: 8.0.1 under jsdom 29 and 30
+  #       (^8.0.1, a dedupe), and 7.3.0 under hast-util-raw 9.1.0 (^7.0.0),
+  #       reached through rehype-raw from streamdown (objectui's
+  #       plugin-chatbot) and fumadocs-ui (apps/docs). The 7.x copy is NOT
+  #       forced onto 8.x: hast-util-raw moved to parse5 8 in 9.2.0 (9.2.1: ^8.1.0),
+  #       and rehype-raw 7.0.0's ^9.0.0 admits it, so the hast-util-raw floor
+  #       below is a dedupe that takes parse5 8 with the consumer built for
+  #       it. No 7.x parse5 then resolves; the parse5 selector covers only
+  #       the 8.x line, so a future 7.x holder is flagged by the OSV gate
+  #       rather than silently pushed across a major.
+  'mysql2@>=3.0.0 <4.0.0': '^3.25.0'
+  'vite@>=8.0.0 <9.0.0': '^8.3.7'
+  'hast-util-raw@>=9.0.0 <10.0.0': '^9.2.1'
+  'parse5@>=8.0.0 <9.0.0': '^8.1.1'
