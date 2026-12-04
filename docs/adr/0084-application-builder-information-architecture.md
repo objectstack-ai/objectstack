@@ -179,6 +179,7 @@ Every type the spec registers, enumerated at `origin/main` `151e8123` from `pack
 | **数据 Data** | `data` | 5 | `mapping` 字段映射 | 高级 |
 | **数据 Data** | `data` | 6 | `object_extension` | 高级 |
 | **数据 Data** | `data` | 7 | `seed` | 高级 |
+| **数据 Data** | `data` | 8 | `picklist_extension` *(registered after the ruling — [item 6](#amendment-2026-11-25-silent))* | 高级 |
 | **数据 Data** | `data` | — | `field` | — |
 | **界面 UI** | `ui` | 1 | `app` 应用 | 常用 |
 | **界面 UI** | `ui` | 2 | `page` 页面 | 常用 |

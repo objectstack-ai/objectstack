@@ -4,7 +4,7 @@
 
 fix(runtime): `PATCH /api/v1/packages/:id` refuses a body key it does not read
 
-Clause-②: no (narrowing)
+Clause-②: yes (narrowing)
 Metadata-protocol: narrowed
 
 Who sees it: an administrator or an agent who edits a package through `PATCH /api/v1/packages/<id>` and sends a key the door does not read, such as `picklistExtensions`. Until now the door answered `200`, saved `name` / `description` / `version` / `dependencies` if present, and dropped the rest without a word, so the caller believed the extra key was stored.
