@@ -519,6 +519,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       user_agent: {
         label: "Agente do usuário"
       },
+      device: {
+        label: "Dispositivo",
+        help: "O navegador e o sistema usados para entrar nesta sessão, lidos do agente do usuário na leitura; o agente do usuário original quando algum deles não é reconhecido."
+      },
       impersonated_by: {
         label: "Personificado por",
         help: "ID do usuário administrador que iniciou esta sessão de personificação, se houver."
@@ -1375,7 +1379,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     _actions: {
       create_api_key: {
         label: "Criar chave",
-        description: "Crie uma chave para um script ou integração. A chave age como você, com o seu acesso, na organização em que você está trabalhando agora.",
+        description: "Crie uma chave para um script ou integração. A chave age como você, com o seu acesso, na organização em que você está trabalhando agora. Para um sistema que precisa continuar funcionando sem você, crie um usuário para ele com apenas os conjuntos de permissões necessários e crie a chave conectado como esse usuário.",
         params: {
           expires_at: {
             helpText: "Deixe em branco para usar a validade padrão definida em Configuração → Login e segurança → Métodos de login → Chaves de API (Validade padrão da chave, 90 dias se não for alterada). Uma data posterior à Validade máxima da chave definida lá é recusada."

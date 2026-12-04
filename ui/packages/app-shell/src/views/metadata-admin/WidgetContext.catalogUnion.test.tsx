@@ -57,6 +57,9 @@ import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, within } from '@testing-library/react';
 import { WIDGETS, type RegisteredWidgetKey, type WidgetProps } from './widgets';
+// The source under test reaches a dynamic `import('@objectstack/lint')`: pay its
+// load at collection, never inside a case's clocked window (`check:test-source-alias`).
+import '@objectstack/lint';
 import { t } from './i18n';
 import { loaded, failed, NOT_ASKED, offeredOptions, type LoadState } from './loadState';
 import type {
@@ -305,7 +308,9 @@ describe('view-ref — a failed view catalog is not an object without views', ()
 describe('field-multi — a failed field catalog is not an empty add-list', () => {
   it('a COMPLETED, empty catalog renders the add picker and no failure', () => {
     renderWidget('field-multi', { objectFields: loaded(EMPTY_FIELDS) }, { value: [] });
-    expect(screen.getByRole('combobox')).toBeInTheDocument();
+    // By name: the popover parts render inline here, so the add picker's own
+    // search box is a combobox too (objectstack#39439).
+    expect(screen.getByRole('combobox', { name: t('engine.form.addField', 'en-US') })).toBeInTheDocument();
     expect(screen.queryByTestId('field-multi-load-failed')).toBeNull();
   });
 

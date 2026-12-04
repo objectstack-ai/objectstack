@@ -2640,6 +2640,7 @@ const es = {
       invalidPhone: "Introduzca un número de teléfono solo con dígitos, espacios y + ( ) - .",
       invalidColor: "Introduzca un color hexadecimal, como #1a2b3c",
       jsonStoredAsText: "Este valor está guardado como texto, no como objeto JSON. Guarde para almacenarlo como objeto; la página lo ha marcado como cambio sin guardar.",
+      calendarZoneDiffers: "El calendario laboral predeterminado «{{calendar}}» usa {{calendarZone}}, mientras que la zona horaria de la organización es {{orgZone}}. El horario laboral y los vencimientos de SLA sin calendario propio se calculan en {{calendarZone}}.",
       clientAddressDirect: "Su dirección, tal como la juzga el servidor: {{address}}. Una lista que no la incluya no se puede guardar desde aquí. Este servidor no confía en los encabezados de proxy, así que detrás de un proxy esta es la dirección del proxy.",
       clientAddressViaProxy: "Su dirección, tal como la juzga el servidor: {{address}}, leída de los encabezados reenviados por el proxy en el que confía este servidor. Una lista que no la incluya no se puede guardar desde aquí.",
       clientAddressUnknown: "El servidor no puede determinar su dirección, así que desde aquí no se puede guardar una lista que no esté vacía.",
@@ -2934,11 +2935,6 @@ const es = {
         saveAsMyView: "Guardar como mi vista",
         copyName: "{{name}} (copia)",
         saved: "Guardado",
-        saveToViewConfirmTitle: "¿Guardar en esta vista?",
-        saveToViewConfirm: "Todas las personas que usan «{{name}}» verán estos cambios.",
-        saveToViewConfirmButton: "Guardar para todos",
-        savedForEveryone: "Guardado, visible para todos",
-        pendingDraft: "Esta vista tiene cambios sin publicar. Publícalos o descártalos primero en la configuración de la vista.",
         // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
         stageToView: "Aplicar a esta vista",
       },
@@ -3763,6 +3759,7 @@ const es = {
       saved: 'Guardado',
       failed: 'No guardado: {{reason}}',
       notSent: 'No enviado: sigue pendiente para el próximo guardado.',
+      changedElsewhere: 'Otra persona lo cambió desde que lo abriste, así que tus cambios no se guardaron encima de los suyos. Siguen pendientes.',
       waited: 'No enviado: apunta a {{name}}, que no se guardó.',
       dismiss: 'Cerrar',
       pins: 'Botones de encabezado: {{name}}',
@@ -4659,6 +4656,12 @@ const es = {
       derivedPlatformAdmin: 'Administrador de plataforma configurado',
       derivedAiAccess: 'Acceso a IA activado',
     },
+  },
+  // The mark beside a share recipient whose permission sets grant no read on the
+  // shared object (objectstack#39419). `{{object}}` is the object's label.
+  shareRecipientAccess: {
+    cannotOpen: 'No puede abrir {{object}}',
+    remedy: 'Este usuario no puede abrir ningún registro de {{object}}: ninguno de sus conjuntos de permisos concede lectura sobre {{object}}, así que compartir registros con él no tiene efecto. Asígnele un conjunto de permisos que conceda lectura sobre {{object}}.',
   },
   cloudWorkspaceTimezoneNotice: {
     seeded: "La zona horaria del entorno se configuró en {{zone}} a partir de su navegador al crearlo. Puede cambiarla en Configuración → Localización.",

@@ -305,6 +305,8 @@ const STUDIO_ZH: Record<string, string> = {
   'designer.field.label': '显示名',
   // objectui#11782.
   'designer.field.labelTranslated': '在 {language} 中显示为“{label}”：应用的翻译包覆盖了此显示名。',
+  'designer.field.translatedIn': '新名称只在{language}下显示，其他语言仍显示各自的名称。',
+  'designer.field.translationPendingDraft': '该字段的翻译已有一份待发布的草稿，请先发布或丢弃它。',
   'designer.field.type': '类型',
   'designer.field.required': '必填',
   'designer.field.requiredCbpMaster':
@@ -2481,6 +2483,10 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.publicForms.afterSubmit': '提交之后',
   'engine.studio.publicForms.thankYouTitle': '标题',
   'engine.studio.publicForms.thankYouMessage': '提示内容',
+  'engine.studio.publicForms.notServed': '对外表单不显示',
+  'engine.studio.publicForms.notServedHint': '表单的公开地址从不显示这个字段（查找字段、用户字段或由系统填写的字段），访客无法填写。',
+  'engine.studio.publicForms.requiredNotServed': '对象要求填写 {fields}，但对外表单不会显示这类字段，所以表单不要求放入。访客无法填写：除非由规则、触发器或默认值填上，否则每次提交都会被拒绝。',
+  'engine.studio.publicForms.thankYouDefault': '留空时，访客提交后会看到「{title}」和「{message}」。',
   'engine.studio.publicForms.deleteShipped': '此表单随已安装应用提供，无法删除。如需停止接收提交，请在 设置 › 对外表单 中关闭它。',
   'engine.studio.publicForms.deleteConfirm': '删除「{name}」？其地址将无法再打开，已提交的记录会保留。',
   'engine.studio.publicForms.delete': '删除表单',
@@ -3401,6 +3407,10 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.rules.none': '还没有验证规则。',
   'engine.studio.rules.newButton': '新建验证规则',
   'engine.studio.rules.noMessage': '(无消息)',
+  // objectstack#39471 — 已安装对象自带的规则，与客户自己的规则并列。
+  'engine.studio.rules.fromPackage': '来自软件包',
+  'engine.studio.rules.packageRuleReadOnly': '这条规则随软件包安装，只读。你在这里新建的规则会保存到你的定制包。',
+  'engine.studio.rules.nameTakenByPackage': '软件包已有名为 {name} 的规则，请换一个名称。',
   'engine.studio.rules.notSaved': '未保存 —— 需要条件',
   'engine.studio.rules.notSavedField': '未保存 —— 需要字段',
   'engine.studio.rules.notSavedMessage': '未保存 —— 需要消息',

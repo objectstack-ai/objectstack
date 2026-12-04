@@ -8,8 +8,11 @@
  * does. What this module serves is the way out, so the person who installed it
  * can start for real without hunting for it:
  *
- * - {@link sampleRecordsLoaded} reads the install answer's own count, so the
- *   install note says how many sample records the app now holds.
+ * - {@link sampleRecordsLoaded} reads the install answer's own count of the
+ *   sample records the app holds after it, kept below for the clear and the
+ *   banner; {@link sampleDataOutcome} reads what the run itself did, so the
+ *   install note says what it wrote, what it left as it was, and what did not
+ *   load.
  * - The session record below keeps that count, per installed package, for the
  *   rest of this console session. The package page's clear confirm reads it
  *   back, and the banner that follows the installer to the app's own pages
@@ -26,9 +29,11 @@
 import type { LocalInstallSeeded } from './marketplaceApi.js';
 
 /**
- * How many sample records an install left in place, from its answer's
- * `seeded`: `inserted + updated + skipped` of an `inline` run (its `skipped`
- * are records whose row was already there). `null` when the install ran no
+ * How many sample records an install left in place, at most, from its
+ * answer's `seeded`: `inserted + updated + skipped` of an `inline` run (its
+ * `skipped` are records whose row was already there, or was deleted after an
+ * earlier load and is kept out). It is what the clear and the banner count,
+ * not what the run wrote ({@link sampleDataOutcome}). `null` when the install ran no
  * seed now (`skipped`, `refused`, `replayer`), sent no report, or its run left
  * no record in place, so the note says nothing about sample data.
  */
@@ -37,6 +42,42 @@ export function sampleRecordsLoaded(answer: { seeded?: LocalInstallSeeded }): nu
   if (!seeded || seeded.mode !== 'inline') return null;
   const count = (seeded.inserted ?? 0) + (seeded.updated ?? 0) + (seeded.skipped ?? 0);
   return count > 0 ? count : null;
+}
+
+/**
+ * What an install's sample-data run did, as its answer says it: the records
+ * it wrote (`inserted + updated`), the records it did not write because their
+ * row was already there or was deleted after an earlier load (`skipped`), and
+ * its problems: `problems` counts them (`errors`), and `details` names each
+ * one the answer lists (`errorList`, or `errorSample` when it lists none).
+ */
+export interface SampleDataOutcome {
+  written: number;
+  kept: number;
+  problems: number;
+  details: string[];
+}
+
+/**
+ * {@link SampleDataOutcome} of an install answer. `null` when the install ran
+ * no seed now (`skipped`, `refused`, `replayer`), sent no report, or its run
+ * wrote, kept and failed nothing, so the note says nothing about sample data.
+ */
+export function sampleDataOutcome(answer: { seeded?: LocalInstallSeeded }): SampleDataOutcome | null {
+  const seeded = answer.seeded;
+  if (!seeded || seeded.mode !== 'inline') return null;
+  const written = (seeded.inserted ?? 0) + (seeded.updated ?? 0);
+  const kept = seeded.skipped ?? 0;
+  const listed = Array.isArray(seeded.errorList)
+    ? seeded.errorList
+      .map((e) => (e && typeof e.message === 'string' ? e.message.trim() : ''))
+      .filter((m) => m.length > 0)
+    : [];
+  const sample = typeof seeded.errorSample === 'string' ? seeded.errorSample.trim() : '';
+  const details = listed.length > 0 ? listed : sample.length > 0 ? [sample] : [];
+  const problems = Math.max(seeded.errors ?? 0, details.length);
+  if (written === 0 && kept === 0 && problems === 0) return null;
+  return { written, kept, problems, details };
 }
 
 /** One installed package's sample data, as this session learned it. */

@@ -378,7 +378,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       delegator_id: {
         label: "Delegator",
-        help: "The user going out of office. You can delegate only your own approvals, so this is always you: it starts as you and offers no one else. Their individually-routed approver slots are rerouted while active."
+        help: "The user going out of office. You can delegate only your own approvals, so this is always you: it is set to you when the delegation is saved and cannot be changed. Their individually-routed approver slots are rerouted while active."
       },
       delegate_id: {
         label: "Delegate",
@@ -386,11 +386,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       valid_from: {
         label: "Valid From",
-        help: "Rule is inactive before this instant. Null = active immediately. Checked each time an approval is routed, so the rule starts on time without any scheduled job."
+        help: "The rule starts applying at this time, entered in your local time and saved as an exact moment. Leave empty to start right away. Checked each time an approval is routed, so the rule starts on time without any scheduled job."
       },
       valid_until: {
         label: "Valid Until",
-        help: "The rule stops applying at this time (UTC). Leave empty for no end date."
+        help: "The rule stops applying at this time, entered in your local time and saved as an exact moment. Leave empty for no end date."
       },
       reason: {
         label: "Reason",

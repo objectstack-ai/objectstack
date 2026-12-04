@@ -4610,6 +4610,34 @@ export const AiMessageSchema = lazySchema(() => z.object({
 }).passthrough()); // adapters carry extra per-message fields (id, createdAt, …)
 
 /**
+ * The nested `options` bag of the hosted AI request doors (`/chat`, `/complete`).
+ *
+ * #38943: this was an open `z.record`, so the schema claimed any key while the
+ * hosted doors read only `model`, `temperature` and `maxTokens` (plus `tools` on
+ * `/chat`, for a caller with the build permission) and silently dropped the rest
+ * (cloud PR #5321). Declaration over implementation: the bag is closed to the
+ * keys the doors honour, so an unhonoured key is refused at the contract instead
+ * of accepted and ignored. The in-process `AIRequestOptions` service interface
+ * (`contracts/ai-service.ts`) is not the wire request and keeps its own keys.
+ */
+function aiRequestOptionsSchema<T extends z.ZodRawShape>(surface: string, extra: T) {
+  return strictObject(
+    {
+      surface,
+      history:
+        'Was an open record that accepted any key, while the hosted doors were recorded as dropping every key '
+        + 'outside this shape. The schema and its request type now refuse an unrecognized key.',
+    },
+    {
+      model: z.string().optional().describe('Model id override'),
+      temperature: z.number().optional().describe('Sampling temperature'),
+      maxTokens: z.number().int().positive().optional().describe('Maximum tokens to generate'),
+      ...extra,
+    },
+  );
+}
+
+/**
  * `POST /api/v1/ai/chat` — dual-mode. `stream: false` returns
  * {@link AiChatResponseSchema} as JSON; anything else streams the Vercel UI
  * Message Stream Protocol (SSE with JSON payloads).
@@ -4646,7 +4674,17 @@ export const AiChatRequestSchema = lazySchema(() => z.object({
     + '`start` chunk carries that id or none, because a `start` naming any other id makes the chat draw the rest as a '
     + 'second answer',
   ),
-  options: z.record(z.string(), z.unknown()).optional().describe('Legacy nested request options'),
+  options: aiRequestOptionsSchema('a chat request\'s nested `options`', {
+    tools: z.array(z.unknown()).optional().describe(
+      'Tool definitions (`AIToolDefinition`) offered to the model for this turn. Honoured only for a caller who '
+      + 'holds the build permission; for anyone else the hosted door drops it and the turn runs with the '
+      + 'server\'s own tool set',
+    ),
+  }).optional().describe(
+    'Legacy nested request options. Closed to the keys the hosted `/chat` door honours: `model`, `temperature`, '
+    + '`maxTokens` and (build permission only) `tools`. This schema and the `AiChatRequest` type refuse any other '
+    + 'key; the door itself drops one. A flat top-level key of the same name wins over its nested twin',
+  ),
 }));
 
 /** JSON body of a non-streaming chat/completion turn — the `AIResult` shape. */
@@ -4665,7 +4703,10 @@ export const AiChatResponseSchema = lazySchema(() => z.object({
 /** `POST /api/v1/ai/complete` — single-shot text completion. */
 export const AiCompleteRequestSchema = lazySchema(() => z.object({
   prompt: z.string().describe('Prompt text'),
-  options: z.record(z.string(), z.unknown()).optional().describe('Request options (model, temperature, maxTokens, …)'),
+  options: aiRequestOptionsSchema('a completion request\'s `options`', {}).optional().describe(
+    'Request options. Closed to the keys the hosted `/complete` door honours: `model`, `temperature` and '
+    + '`maxTokens`. This schema and the `AiCompleteRequest` type refuse any other key; the door itself drops one',
+  ),
 }));
 
 /** `GET /api/v1/ai/models` — the environment's plan-filtered picker list (cloud ADR-0028). */

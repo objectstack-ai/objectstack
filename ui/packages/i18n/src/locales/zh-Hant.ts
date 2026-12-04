@@ -2467,6 +2467,7 @@ const zhHant = {
       invalidPhone: '請輸入僅由數字、空格和 + ( ) - . 組成的電話號碼',
       invalidColor: '請輸入十六進位制顏色，例如 #1a2b3c',
       jsonStoredAsText: '該值以文本形式儲存，而不是 JSON 物件。儲存後將改存為物件；頁面已將其標記為未儲存的更改。',
+      calendarZoneDiffers: '預設工作日曆“{{calendar}}”使用 {{calendarZone}}，而組織時區為 {{orgZone}}。未指定日曆的工作時間與 SLA 到期時間按 {{calendarZone}} 計算。',
       clientAddressDirect: '伺服器判定的你的地址：{{address}}。不包含該地址的列表無法在此儲存。此伺服器不信任代理轉發頭，若部署在代理之後，這裡顯示的是代理的地址。',
       clientAddressViaProxy: '伺服器判定的你的地址：{{address}}，取自此伺服器所信任代理的轉發頭。不包含該地址的列表無法在此儲存。',
       clientAddressUnknown: '伺服器無法確定你的地址，因此無法在此儲存非空的列表。',
@@ -3000,11 +3001,6 @@ const zhHant = {
         saveAsMyView: '另存為我的檢視',
         copyName: '{{name}} 副本',
         saved: '已儲存',
-        saveToViewConfirmTitle: '儲存到這個檢視？',
-        saveToViewConfirm: '所有用「{{name}}」的人都會看到這些改動。',
-        saveToViewConfirmButton: '儲存，所有人可見',
-        savedForEveryone: '已儲存，所有人可見',
-        pendingDraft: '這個檢視有未釋出的修改，請先在檢視設定裡釋出或放棄。',
         // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
         stageToView: '應用到此檢視',
       },
@@ -3817,6 +3813,7 @@ const zhHant = {
       saved: '已儲存',
       failed: '沒有儲存：{{reason}}',
       notSent: '沒有傳送：仍保留，等下次儲存。',
+      changedElsewhere: '你開啟之後已被其他人修改，所以你的更改沒有覆蓋他們的更改，仍保留著。',
       waited: '沒有傳送：它指向的「{{name}}」沒有儲存。',
       dismiss: '關閉',
       pins: '頁頭按鈕：{{name}}',
@@ -4817,6 +4814,12 @@ const zhHant = {
       derivedPlatformAdmin: '配置的平台管理員',
       derivedAiAccess: '已開啟 AI 訪問',
     },
+  },
+  // The mark beside a share recipient whose permission sets grant no read on the
+  // shared object (objectstack#39419). `{{object}}` is the object's label.
+  shareRecipientAccess: {
+    cannotOpen: '無法開啟{{object}}',
+    remedy: '此使用者無法開啟任何{{object}}記錄：其權限集均未授予{{object}}的檢視權限，因此共享給他的記錄不起作用。請為其分配一個授予{{object}}檢視權限的權限集。',
   },
   cloudWorkspaceTimezoneNotice: {
     seeded: '環境時區在建立時已按你的瀏覽器設為 {{zone}}，可在「設定 → 本地化」中修改。',

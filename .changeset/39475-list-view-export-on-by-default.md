@@ -14,6 +14,6 @@ Who may export is unchanged. The permission set's `allowExport` grant reaches th
 
 To keep a view without export, declare `exportOptions: { formats: [] }` on it. To take export off every view of an object, set the object's `userActions.exportCsv: false`.
 
-An `object-grid` page component is not changed: it still offers export only when it declares `exportOptions`.
+An `object-grid` page component that names an object reads an absent `exportOptions` the same way: it offers `csv` and `json` by default, and `xlsx` only where it lists it in `formats`. Declare `exportOptions: { formats: [] }` on it to turn its export off.
 
 The upgrade guide carries the change as the semantic entry `list-view-export-on-by-default`.

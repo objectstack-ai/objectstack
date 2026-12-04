@@ -659,7 +659,7 @@ export async function validate(
       const previewReferences = mode === 'insert' && mayWrite;
       const referencesFirst = referencesCheckedBeforeRules(options?.context);
       if (previewReferences && referencesFirst) {
-        await this.assertReferencesResolve(schemaForValidation, row, rawRows[i], options?.context, messages);
+        await this.assertReferencesResolve(schemaForValidation, row, rawRows[i], options?.context, messages, undefined, wallJudgesOrganizationOf(i));
       }
       warnings.push(...evaluateValidationRules(schemaForValidation as any, row, mode, {
         // [#22445] The stored row, when this row named one: the by-id
@@ -677,7 +677,7 @@ export async function validate(
         formulaValues: formulaValuesFor(schemaForValidation, options?.context, previewPermissionsFor(row)),
       }));
       if (previewReferences && !referencesFirst) {
-        await this.assertReferencesResolve(schemaForValidation, row, rawRows[i], options?.context, messages);
+        await this.assertReferencesResolve(schemaForValidation, row, rawRows[i], options?.context, messages, undefined, wallJudgesOrganizationOf(i));
       }
     } catch (e) {
       if (e instanceof ValidationError) {

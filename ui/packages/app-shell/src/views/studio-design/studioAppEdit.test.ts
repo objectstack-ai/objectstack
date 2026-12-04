@@ -13,7 +13,6 @@ import {
   menuOpensItem,
   studioAppCreateSegment,
   studioAppEditSegment,
-  studioItemOpensInDesignMode,
   type StudioAppTarget,
 } from './studioAppEdit.js';
 import {
@@ -103,17 +102,11 @@ describe('the app addresses', () => {
 });
 
 /**
- * objectstack#39375 — which kinds a Studio list click opens in the app's
- * design mode, selected, and the arrival that carries the selection: an item
- * named by its type and name alone, so a kind joins by being listed once its
- * page takes the selection.
+ * objectstack#39375 — the arrival that carries a Studio list click's selection
+ * into the app's design mode: an item named by its type and name alone. Every
+ * `STUDIO_APP_EDIT_TYPES` kind opens this way (#39573, #39595).
  */
 describe('the design mode select arrival (objectstack#39375)', () => {
-  it('a dashboard opens in the design mode; a report keeps its builder until its page takes the selection', () => {
-    expect(studioItemOpensInDesignMode('dashboard')).toBe(true);
-    expect(studioItemOpensInDesignMode('report')).toBe(false);
-  });
-
   it('carries the item by type and name, reads back only a well-formed one, and clears itself alone', () => {
     const state = designModeSelectArrival({ type: 'report', name: 'pipeline' });
     expect(readDesignModeSelectArrival(state)).toEqual({ type: 'report', name: 'pipeline' });

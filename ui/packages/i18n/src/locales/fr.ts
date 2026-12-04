@@ -2636,6 +2636,7 @@ const fr = {
       invalidPhone: "Saisissez un numéro de téléphone composé uniquement de chiffres, d’espaces et de + ( ) - .",
       invalidColor: "Saisissez une couleur hexadécimale, par exemple #1a2b3c",
       jsonStoredAsText: "Cette valeur est enregistrée sous forme de texte, et non comme objet JSON. Enregistrez pour la stocker comme objet ; la page l'a marquée comme modification non enregistrée.",
+      calendarZoneDiffers: "Le calendrier de travail par défaut « {{calendar}} » utilise {{calendarZone}}, alors que le fuseau horaire de l'organisation est {{orgZone}}. Les heures ouvrées et les échéances SLA sans calendrier propre suivent {{calendarZone}}.",
       clientAddressDirect: "Votre adresse, telle que le serveur la juge : {{address}}. Une liste qui ne la contient pas ne peut pas être enregistrée d’ici. Ce serveur ne fait pas confiance aux en-têtes de proxy : derrière un proxy, c’est donc l’adresse du proxy.",
       clientAddressViaProxy: "Votre adresse, telle que le serveur la juge : {{address}}, lue dans les en-têtes transférés par le proxy auquel ce serveur fait confiance. Une liste qui ne la contient pas ne peut pas être enregistrée d’ici.",
       clientAddressUnknown: "Le serveur ne peut pas établir votre adresse : une liste non vide ne peut donc pas être enregistrée d’ici.",
@@ -2930,11 +2931,6 @@ const fr = {
         saveAsMyView: "Enregistrer comme ma vue",
         copyName: "{{name}} (copie)",
         saved: "Enregistré",
-        saveToViewConfirmTitle: "Enregistrer dans cette vue ?",
-        saveToViewConfirm: "Toutes les personnes qui utilisent « {{name}} » verront ces modifications.",
-        saveToViewConfirmButton: "Enregistrer pour tous",
-        savedForEveryone: "Enregistré, visible par tous",
-        pendingDraft: "Cette vue contient des modifications non publiées. Publiez-les ou abandonnez-les d’abord dans les paramètres de la vue.",
         // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
         stageToView: "Appliquer à cette vue",
       },
@@ -3759,6 +3755,7 @@ const fr = {
       saved: 'Enregistré',
       failed: 'Non enregistré : {{reason}}',
       notSent: 'Non envoyé : reste en attente pour le prochain enregistrement.',
+      changedElsewhere: 'Quelqu’un d’autre l’a modifié depuis que vous l’avez ouvert : vos modifications n’ont pas été enregistrées par-dessus les siennes. Elles restent en attente.',
       waited: 'Non envoyé : il pointe vers {{name}}, qui n’a pas été enregistré.',
       dismiss: 'Fermer',
       pins: 'Boutons d’en-tête : {{name}}',
@@ -4655,6 +4652,12 @@ const fr = {
       derivedPlatformAdmin: 'Administrateur de plateforme configuré',
       derivedAiAccess: 'Accès IA activé',
     },
+  },
+  // The mark beside a share recipient whose permission sets grant no read on the
+  // shared object (objectstack#39419). `{{object}}` is the object's label.
+  shareRecipientAccess: {
+    cannotOpen: 'Ne peut pas ouvrir {{object}}',
+    remedy: 'Cet utilisateur ne peut ouvrir aucun enregistrement {{object}} : aucun de ses ensembles d’autorisations n’accorde la lecture sur {{object}}, donc partager des enregistrements avec lui n’a aucun effet. Attribuez-lui un ensemble d’autorisations qui accorde la lecture sur {{object}}.',
   },
   cloudWorkspaceTimezoneNotice: {
     seeded: "Le fuseau horaire de l’environnement a été défini sur {{zone}} d’après votre navigateur lors de sa création. Vous pouvez le modifier dans Paramètres → Localisation.",

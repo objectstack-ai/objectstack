@@ -393,7 +393,9 @@ describe('DashboardView in-page edit (objectstack#36372)', () => {
     const [, , body, options] = client.value.save.mock.calls[0];
     expect(options).toEqual({ mode: 'draft', ifNoneMatch: '*', packageId: 'crm.custom' });
     expect(body).toMatchObject({ label: 'Renamed (36372)', overrides: { package: 'crm', basedOn: '1.4.0' } });
-    expect(client.value.publish).toHaveBeenCalledWith('dashboard', 'ops_board', { packageId: 'crm.custom' });
+    // objectstack#39372 — no pair was listed when the dashboard was opened, so nothing was published
+    // there: the publish lands only where that still holds.
+    expect(client.value.publish).toHaveBeenCalledWith('dashboard', 'ops_board', { packageId: 'crm.custom', ifNoneMatch: '*' });
   });
 
   it('an edit then the bar\'s Cancel on an installed app creates no customization package and writes nothing', async () => {
@@ -1041,5 +1043,57 @@ describe('a Studio list click lands in the design mode with the dashboard select
     expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
     expect(client.value.layered).not.toHaveBeenCalled();
     expect(pageX()).toBeInTheDocument();
+  });
+});
+
+/**
+ * objectstack#39372 — two admins editing the same dashboard: the commit's
+ * publish is pinned to the published row read when the dashboard was opened
+ * for the mode, so another admin's publish since refuses it. Nothing is
+ * written over theirs, the draft this save wrote is taken back, and the edit
+ * stays staged with the reason in the result list.
+ */
+describe('a dashboard published by someone else since it was opened is refused at Save, and stays staged (objectstack#39372)', () => {
+  it('change the published dashboard after staging, then save: refused, nothing overwritten, the edit still staged', async () => {
+    let live = 'live-1';
+    const conflict = (currentVersion: string) =>
+      Object.assign(new Error('the version token sent is not the current version'), {
+        status: 409,
+        code: 'METADATA_CONFLICT',
+        body: { error: 'conflict', code: 'METADATA_CONFLICT', currentVersion },
+      });
+    client.value = makeClient({
+      layered: vi.fn(async () => ({ code: null, overlay: stored, effective: stored, overlayVersion: live })),
+      save: vi.fn(async () => ({ version: 'draft-1' })),
+      publish: vi.fn(async (_t: string, _n: string, options: { ifMatch?: string }) => {
+        if (options.ifMatch !== live) throw conflict(live);
+        return { version: 'live-9' };
+      }),
+    });
+    mount();
+    await openEdit();
+    fireEvent.click(screen.getByText('stub-rename'));
+    // Another admin publishes the dashboard after this edit was staged.
+    live = 'live-2';
+    await act(async () => {
+      fireEvent.click(barSave());
+    });
+
+    const line = await screen.findByTestId(`design-mode-result-${designModeItemKey('dashboard', 'ops_board')}`);
+    expect(line).toHaveAttribute('data-outcome', 'failed');
+    expect(line).toHaveTextContent('Changed by someone else since you opened it');
+    // Pinned to the row read at the selection, beside the draft it wrote.
+    expect(client.value.publish).toHaveBeenCalledWith('dashboard', 'ops_board', {
+      packageId: 'crm',
+      ifMatch: 'live-1',
+      draftVersion: 'draft-1',
+    });
+    // Nothing went live over theirs, and the draft this save wrote is taken back, pinned to itself.
+    expect(client.value.publish).toHaveBeenCalledTimes(1);
+    expect(client.value.reset).toHaveBeenCalledWith('dashboard', 'ops_board', { state: 'draft', ifMatch: 'draft-1', packageId: 'crm' });
+    // Still in the mode, the edit still staged.
+    expect(screen.getByTestId('design-mode-bar')).toBeInTheDocument();
+    expect(barSave()).not.toBeDisabled();
+    expect(screen.getByTestId('stub-draft-label')).toHaveTextContent('Renamed (36372)');
   });
 });

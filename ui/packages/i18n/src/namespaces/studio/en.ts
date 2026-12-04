@@ -383,6 +383,8 @@ const STUDIO_EN: Record<string, string> = {
   'designer.field.label': 'Label',
   // objectui#11782 — under the Label input: the label a translation shows instead.
   'designer.field.labelTranslated': 'Shown as “{label}” in {language}: the app’s translation bundle overrides this label.',
+  'designer.field.translatedIn': 'Shown only in {language}. Other languages keep their own text.',
+  'designer.field.translationPendingDraft': 'A draft of this field’s translation is already pending. Publish or discard it first.',
   'designer.field.type': 'Type',
   'designer.field.required': 'Required',
   'designer.field.requiredCbpMaster':
@@ -2758,6 +2760,10 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.publicForms.afterSubmit': 'After submitting',
   'engine.studio.publicForms.thankYouTitle': 'Heading',
   'engine.studio.publicForms.thankYouMessage': 'Message',
+  'engine.studio.publicForms.notServed': 'Not on the public form',
+  'engine.studio.publicForms.notServedHint': "The form's public address never shows this field (a lookup, a user field or a field the system fills), so a visitor cannot fill it in.",
+  'engine.studio.publicForms.requiredNotServed': 'The object requires {fields}, which a public form never shows, so the form does not ask for it. A visitor cannot fill it in: unless a rule, hook or default sets it, every submission is refused.',
+  'engine.studio.publicForms.thankYouDefault': 'Left blank, a visitor sees “{title}” and “{message}” after submitting.',
   'engine.studio.publicForms.deleteShipped': 'This form comes with the installed app and cannot be deleted. To stop it taking submissions, switch it off in Setup → Public forms.',
   'engine.studio.publicForms.deleteConfirm': 'Delete “{name}”? Its address will stop working. Records already submitted are kept.',
   'engine.studio.publicForms.delete': 'Delete form',
@@ -3855,6 +3861,10 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.rules.none': 'No validation rules yet.',
   'engine.studio.rules.newButton': 'New validation rule',
   'engine.studio.rules.noMessage': '(no message)',
+  // objectstack#39471 — an installed object's own rules, beside the customer's.
+  'engine.studio.rules.fromPackage': 'From the package',
+  'engine.studio.rules.packageRuleReadOnly': 'This rule comes with the installed package and is read-only. A rule you create here is saved to your customizations.',
+  'engine.studio.rules.nameTakenByPackage': 'The package already has a rule named {name}. Choose another name.',
   'engine.studio.rules.notSaved': 'Not saved — needs a condition',
   'engine.studio.rules.notSavedField': 'Not saved — needs a field',
   'engine.studio.rules.notSavedMessage': 'Not saved — needs a message',

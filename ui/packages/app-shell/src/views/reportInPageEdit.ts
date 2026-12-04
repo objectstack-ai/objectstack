@@ -32,7 +32,9 @@
  * ensure door walled for this caller, no listed base version to declare the
  * override at, no package to save into), over a draft already pending where
  * the save would land, and when the authored document cannot be read. The
- * commit judges again.
+ * commit judges again, and its publish is pinned to the published row read
+ * when the report was opened (objectstack#39372): when another admin
+ * published it since, the commit is refused and the edit stays staged.
  *
  * Who may design a report is the dashboard's gate (epic decision 1): a
  * workspace admin holding metadata authoring, on a package Studio lists
@@ -52,8 +54,11 @@ import {
   type InPlaceEditTarget,
   type InPlaceSaveTargetDoors,
 } from './runtime-metadata-persistence.js';
+import { inPlacePinFor, inPlacePublishAddress, publishedPinAt } from './inPlacePublishPin.js';
+import type { DraftPin } from './metadata-admin/draftVersionGuard.js';
 import { useStudioEntryGate } from '../hooks/useStudioDesignGate.js';
 import {
+  designModeChangedElsewhere,
   designModeItemKey,
   useDesignMode,
   useDesignModeChange,
@@ -86,6 +91,11 @@ export type ReportEditOpening =
       body: Record<string, unknown>;
       /** The layered read's published document, paired with the served copy for its served text. */
       published: Record<string, unknown> | null;
+      /**
+       * objectstack#39372 — the published row at the address the commit
+       * publishes to, as read here: the pin its publish is sent with.
+       */
+      publishPin: DraftPin | null;
     }
   | ReportEditRefusal;
 
@@ -127,10 +137,12 @@ export async function openReportForEdit(
   const pairAt =
     target.kind === 'customization' && target.pair && target.pair !== packageId ? { packageId: target.pair } : null;
   try {
-    const [layers, servedDraft, pairDraft] = await Promise.all([
+    const [layers, servedDraft, pairDraft, pairLayers] = await Promise.all([
       client.layered('report', name, at),
       client.getDraft('report', name, at),
       pairAt ? client.getDraft('report', name, pairAt) : Promise.resolve(null),
+      // objectstack#39372 — the published row where the commit publishes, when that is the pair.
+      pairAt ? client.layered('report', name, pairAt) : Promise.resolve(null),
     ]);
     const pending = extractDraftBody(servedDraft);
     // A commit into the package the report is served from (or, naming none,
@@ -146,7 +158,12 @@ export async function openReportForEdit(
     }
     const lay = layers as { effective?: unknown; code?: unknown } | null;
     const published = (lay?.effective ?? lay?.code ?? null) as Record<string, unknown> | null;
-    return { kind: 'ready', target, body, published };
+    // objectstack#39372 — the published row the commit's publish is pinned
+    // to, read at the address it publishes to: the served package (or none),
+    // the pair the list names, nothing yet where no pair is listed.
+    const publishAt = inPlacePublishAddress(target);
+    const publishPin = !publishAt ? ({ ifNoneMatch: '*' } as const) : publishedPinAt(pairAt ? pairLayers : layers);
+    return { kind: 'ready', target, body, published, publishPin };
   } catch (err) {
     return { kind: 'refused', reason: 'load-failed', detail: formatMetadataError(err) };
   }
@@ -189,6 +206,11 @@ export interface StagedReport {
   readonly authored: Record<string, unknown>;
   /** The layered read's published document as opened. */
   readonly published: Record<string, unknown> | null;
+  /**
+   * objectstack#39372 — the published row the report was opened over, as the
+   * pin the commit's publish is sent with; absent or `null`, unpinned.
+   */
+  readonly publishPin?: DraftPin | null;
 }
 
 /**
@@ -211,6 +233,8 @@ export interface ReportCommitTexts {
   readonly pendingDraft: string;
   /** No version of `base` is listed to declare the override at. */
   readonly noVersion: (base: string) => string;
+  /** objectstack#39372 — somebody else published the report since it was opened. */
+  readonly changedElsewhere: string;
 }
 
 /**
@@ -220,7 +244,9 @@ export interface ReportCommitTexts {
  * override of its base; any other writes the report as edited. Throws the
  * reason it did not land, which the mode's result list shows: the door's own
  * message, a draft that came to be pending since the selection, a body with
- * no version to declare the override at.
+ * no version to declare the override at, a publish somebody else landed since
+ * the report was opened (the publish is pinned to the row read then,
+ * objectstack#39372: nothing is written over theirs).
  */
 export async function commitStagedReport(
   name: string,
@@ -235,12 +261,14 @@ export async function commitStagedReport(
     outcome = await saveInPlace('report', name, body, target, {
       metadataClient: ctx.client as any,
       dataSource: (ctx.dataSource ?? null) as any,
+      publishPin: inPlacePinFor(staged.target, target, staged.publishPin),
     });
   } catch (err) {
     // objectui#11583: a refused save is said with the door's message.
     throw Object.assign(new Error(formatMetadataError(err)), { cause: err });
   }
   if (outcome === 'pending-draft') throw new Error(ctx.texts.pendingDraft);
+  if (outcome === 'published-moved') throw new Error(ctx.texts.changedElsewhere);
 }
 
 /** One report page under the design mode. */
@@ -325,7 +353,13 @@ export function useReportInPageEdit({
 
   const fromOpened: StagedReport | null =
     opened && opened.item === item
-      ? { target: opened.ready.target, draft: opened.ready.body, authored: opened.ready.body, published: opened.ready.published }
+      ? {
+          target: opened.ready.target,
+          draft: opened.ready.body,
+          authored: opened.ready.body,
+          published: opened.ready.published,
+          publishPin: opened.ready.publishPin,
+        }
       : null;
   const current = change.value ?? fromOpened;
   const editing = selected && item !== null && !refusal.checking && refusal.reason === null && current !== null;
@@ -339,8 +373,9 @@ export function useReportInPageEdit({
     () => ({
       pendingDraft,
       noVersion: (base) => tFormat('engine.studio.customize.noVersion', locale, { package: base }),
+      changedElsewhere: designModeChangedElsewhere(t),
     }),
-    [pendingDraft, locale],
+    [pendingDraft, locale, t],
   );
   const onSavedRef = React.useRef(onSaved);
   React.useLayoutEffect(() => {

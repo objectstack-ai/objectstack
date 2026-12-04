@@ -391,7 +391,9 @@ function RecordFieldLayoutControl(props: {
         <SheetContent
           side="right"
           hideOverlay
-          className="w-full overflow-y-auto sm:max-w-xl"
+          // Starts below the design-mode bar (the shell's h-12 top slot) so the
+          // bar's Cancel and Save stay reachable while the panel is open.
+          className="top-12 bottom-0 h-auto w-full overflow-y-auto sm:max-w-xl"
           onInteractOutside={(event) => event.preventDefault()}
           data-testid="record-field-layout-panel"
         >

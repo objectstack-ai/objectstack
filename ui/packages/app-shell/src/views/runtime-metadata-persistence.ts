@@ -44,12 +44,14 @@ import { emitMetadataRefresh } from '../assistant/assistantBus.js';
 import { slugify } from './metadata-admin/createDerive.js';
 import {
   isDraftVersionConflict,
+  type DraftPin,
   type DraftSaveOutcome,
   type DraftVersionGuard,
 } from './metadata-admin/draftVersionGuard.js';
 import { ensureCustomizationPackage, fetchListedPackageManifests } from './studio-design/packages-io.js';
 import { listedCustomizationPairOf, listedPackageVersion, type ListedPackageManifest } from './studio-design/packages-io.js';
 import { overrideDraftBody } from './studio-design/customizeOverride.js';
+import { takeBackOwnDraft } from './inPlacePublishPin.js';
 
 /** The runtime-editable artifact types ADR-0034 unifies. `page` (a record
  *  `PageSchema`) joins the original three (#1541): a record page is edited in
@@ -158,6 +160,17 @@ export interface RuntimePersistCtx {
    * (an in-place save of an existing row), which names no package, as before.
    */
   app?: RuntimeCreateApp | null;
+  /**
+   * objectstack#39372 — the published row the body was composed over, as the
+   * pin {@link saveAndPublishRuntimeMetadata}'s publish is sent with
+   * (`If-Match` its version, `If-None-Match: *` for no row; read at the
+   * address the publish writes, `inPlacePublishPin.ts`). A design-mode item
+   * pins the row it read when it was first staged, so a publish somebody else
+   * landed since is refused and nothing is written over it
+   * (`'published-moved'`). Absent or `null`, the publish is not pinned, as
+   * before.
+   */
+  publishPin?: DraftPin | null;
 }
 
 /**
@@ -659,8 +672,13 @@ function isNothingPendingConflict(err: unknown): boolean {
   return body.success && body.data.currentVersion === null;
 }
 
-/** What {@link saveAndPublishRuntimeMetadata} did. */
-export type SaveAndPublishOutcome = 'published' | 'pending-draft';
+/**
+ * What {@link saveAndPublishRuntimeMetadata} did. `'published-moved'`
+ * (objectstack#39372): the publish was pinned ({@link RuntimePersistCtx.publishPin})
+ * and somebody else published the item since that pin was read, so nothing
+ * went live and the draft this call wrote was taken back.
+ */
+export type SaveAndPublishOutcome = 'published' | 'pending-draft' | 'published-moved';
 
 /**
  * objectstack#35955 — a confirmed save that everyone sees at once (ruling
@@ -680,6 +698,13 @@ export type SaveAndPublishOutcome = 'published' | 'pending-draft';
  * this resolves `'pending-draft'`. When the refusal says no draft is pending
  * any more (`currentVersion: null`: another writer published or discarded it),
  * there is nothing to review, and the refusal is rethrown.
+ *
+ * objectstack#39372 — given {@link RuntimePersistCtx.publishPin}, the
+ * publish is pinned to the published row the body was composed over too.
+ * When somebody else published the item since that row was read, the server
+ * refuses the publish `409 METADATA_CONFLICT` and promotes nothing; the draft
+ * this call wrote is taken back (pinned to its own version, which also tells
+ * this refusal from the draft pin's) and this resolves `'published-moved'`.
  *
  * Any other publish refusal leaves no draft of this call behind: the draft
  * it wrote is discarded (it was the only one, by the pin) and the refusal is
@@ -715,16 +740,29 @@ export async function saveAndPublishRuntimeMetadata(
     }
     throw err;
   }
+  const publishPin = ctx.publishPin ?? null;
   try {
     // objectstack#36350 — the publish is pinned to the draft this call wrote
     // (`draftVersion`, its receipt's version). Another writer's draft write
     // landing in between (a rename, pin or set-default on the same view) moves
     // the draft, and the server refuses the publish `409 METADATA_CONFLICT`
     // rather than publishing that writer's unreviewed change on their behalf.
-    if (draftVersion) await ctx.metadataClient.publish(type, name, { draftVersion });
-    else await ctx.metadataClient.publish(type, name);
+    // objectstack#39372 — and, given one, to the published row the body was
+    // composed over (`publishPin`), judged after the draft pin.
+    if (draftVersion || publishPin) {
+      await ctx.metadataClient.publish(type, name, { ...(publishPin ?? {}), ...(draftVersion ? { draftVersion } : {}) });
+    } else await ctx.metadataClient.publish(type, name);
   } catch (err) {
     if (isDraftVersionConflict(err)) {
+      // objectstack#39372 — which pin refused: the draft this call wrote is
+      // taken back pinned to its own version, which succeeds only when the
+      // draft pin held, so the published row moved: nothing went live, and
+      // nothing of the other writer's publish is written over.
+      if (publishPin && (await takeBackOwnDraft(ctx.metadataClient, type, name, draftVersion))) {
+        invalidateViewCaches(type, name, ctx);
+        announceDraftLedgerWrite();
+        return 'published-moved';
+      }
       invalidateViewCaches(type, name, ctx);
       announceDraftLedgerWrite();
       // `currentVersion: null`: no draft is pending any more — another writer

@@ -2854,6 +2854,7 @@ const ar = {
       invalidPhone: "أدخل رقم هاتف يتكون من الأرقام والمسافات و + ( ) - . فقط",
       invalidColor: "أدخل لونًا سداسيًا عشريًا، مثل #1a2b3c",
       jsonStoredAsText: "هذه القيمة محفوظة كنص وليس ككائن JSON. احفظ لتخزينها ككائن؛ وقد علّمتها الصفحة كتغيير غير محفوظ.",
+      calendarZoneDiffers: "يستخدم تقويم العمل الافتراضي \"{{calendar}}\" المنطقة الزمنية {{calendarZone}}، بينما المنطقة الزمنية للمؤسسة هي {{orgZone}}. تُحسب ساعات العمل ومواعيد SLA التي لا تحدد تقويمًا وفق {{calendarZone}}.",
       clientAddressDirect: "عنوانك كما يحدده الخادم: {{address}}. لا يمكن حفظ قائمة لا تتضمنه من هنا. لا يثق هذا الخادم بترويسات الوكيل، لذا خلف وكيل يكون هذا عنوان الوكيل.",
       clientAddressViaProxy: "عنوانك كما يحدده الخادم: {{address}}، مقروءًا من ترويسات التمرير للوكيل الذي يثق به هذا الخادم. لا يمكن حفظ قائمة لا تتضمنه من هنا.",
       clientAddressUnknown: "لا يستطيع الخادم تحديد عنوانك، لذا لا يمكن حفظ قائمة غير فارغة من هنا.",
@@ -3154,11 +3155,6 @@ const ar = {
         saveAsMyView: "حفظ كعرض خاص بي",
         copyName: "نسخة من {{name}}",
         saved: "تم الحفظ",
-        saveToViewConfirmTitle: "حفظ في هذا العرض؟",
-        saveToViewConfirm: "سيرى كل من يستخدم \"{{name}}\" هذه التغييرات.",
-        saveToViewConfirmButton: "حفظ للجميع",
-        savedForEveryone: "تم الحفظ، مرئي للجميع",
-        pendingDraft: "يحتوي هذا العرض على تغييرات غير منشورة. انشرها أو تجاهلها أولاً في إعدادات العرض.",
         // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
         stageToView: "تطبيق على هذا العرض",
       },
@@ -4004,6 +4000,7 @@ const ar = {
       saved: 'تم الحفظ',
       failed: 'لم يتم الحفظ: {{reason}}',
       notSent: 'لم يُرسل: يبقى معلقًا حتى الحفظ التالي.',
+      changedElsewhere: 'غيّره شخص آخر منذ أن فتحته، لذلك لم تُحفظ تغييراتك فوق تغييراته. ولا تزال معلّقة.',
       waited: 'لم يُرسل: يشير إلى {{name}} الذي لم يتم حفظه.',
       dismiss: 'إغلاق',
       pins: 'أزرار الرأس: {{name}}',
@@ -4945,6 +4942,12 @@ const ar = {
       derivedPlatformAdmin: 'مسؤول منصة مُكوَّن',
       derivedAiAccess: 'الوصول إلى الذكاء الاصطناعي مُفعَّل',
     },
+  },
+  // The mark beside a share recipient whose permission sets grant no read on the
+  // shared object (objectstack#39419). `{{object}}` is the object's label.
+  shareRecipientAccess: {
+    cannotOpen: 'لا يمكنه فتح {{object}}',
+    remedy: 'لا يمكن لهذا المستخدم فتح أي سجل من {{object}}: لا تمنح أي من مجموعات أذوناته صلاحية القراءة على {{object}}، لذا لا تأثير لمشاركة السجلات معه. عيّن له مجموعة أذونات تمنح القراءة على {{object}}.',
   },
   cloudWorkspaceTimezoneNotice: {
     seeded: "تم تعيين المنطقة الزمنية للبيئة إلى {{zone}} وفقًا لمتصفحك عند إنشائها. يمكنك تغييرها من الإعدادات → التوطين.",
