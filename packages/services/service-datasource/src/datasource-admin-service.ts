@@ -307,6 +307,34 @@ export interface ReregisterPoolOutcome {
 }
 
 /**
+ * [ADR-0070 D1] What a datasource write states beside the record it stores.
+ */
+export interface DatasourceRecordWrite {
+  /**
+   * The installed, writable package a CREATE is saved into: the request's
+   * `package`. Absent on a create, the kernel save refuses it
+   * (`422 WRITABLE_PACKAGE_REQUIRED`). Never stated on an update, which saves
+   * the row where it is stored.
+   */
+  packageId?: string;
+  /** True for a create: the save may write only where no row of the name exists. */
+  create?: boolean;
+  /**
+   * [ruling record 7408558495 (A2)] The `external.credentialsRef` this write
+   * has just minted by sealing a secret, stated to the kernel save so its
+   * own-reference judge lets exactly this reference through.
+   */
+  mintedCredentialsRef?: string;
+}
+
+/**
+ * [ADR-0070 D1] Where a create lands: the request's `package`.
+ */
+export interface DatasourceCreateLanding {
+  package?: string;
+}
+
+/**
  * Injected dependencies. The plugin supplies real implementations backed by the
  * driver registry, `IMetadataService` (runtime store), and the secret store;
  * tests supply fakes.
@@ -318,8 +346,17 @@ export interface DatasourceAdminServiceConfig {
   listDatasourceRecords: () => Promise<StoredDatasource[]>;
   /** Read one datasource record by name. */
   getDatasourceRecord: (name: string) => Promise<StoredDatasource | undefined>;
-  /** Persist a runtime datasource record into the runtime metadata store. */
-  putDatasourceRecord: (record: StoredDatasource) => Promise<void>;
+  /**
+   * Persist a runtime datasource record into the runtime metadata store.
+   *
+   * [ADR-0070 D1, ruling record 7408558495] The plugin's implementation saves
+   * through the kernel's metadata save (`saveMetaItem`), so every judge of that
+   * save answers this write: a create naming no writable package is refused
+   * `422 WRITABLE_PACKAGE_REQUIRED` with nothing stored. `write` carries what
+   * the door states beside the record: the package a CREATE lands in, and the
+   * credentials reference this very write has just minted.
+   */
+  putDatasourceRecord: (record: StoredDatasource, write?: DatasourceRecordWrite) => Promise<void>;
   /** Remove a runtime datasource record from the runtime metadata store. */
   deleteDatasourceRecord: (name: string) => Promise<void>;
   /** Encrypt + store a secret, returning an opaque `credentialsRef`. */
@@ -949,7 +986,11 @@ export class DatasourceAdminService implements IDatasourceAdminService {
     }
   }
 
-  async createDatasource(input: DatasourceDraft, secret?: SecretInput): Promise<DatasourceSummary> {
+  async createDatasource(
+    input: DatasourceDraft,
+    secret?: SecretInput,
+    landing?: DatasourceCreateLanding,
+  ): Promise<DatasourceSummary> {
     this.assertValidName(input?.name);
     assertSecretNotEmpty(`Invalid datasource '${input.name}'.`, secret);
     this.assertNoDraftCredentialsRef(input);
@@ -991,12 +1032,27 @@ export class DatasourceAdminService implements IDatasourceAdminService {
     // source can lend leaves nothing behind.
     await this.assertConnectorLendable(record);
 
+    let mintedRef: string | undefined;
     if (secret) {
-      const credentialsRef = await this.config.writeSecret(secret, { name: input.name });
-      record.external = { ...(record.external ?? {}), credentialsRef };
+      mintedRef = await this.config.writeSecret(secret, { name: input.name });
+      record.external = { ...(record.external ?? {}), credentialsRef: mintedRef };
     }
 
-    await this.config.putDatasourceRecord(record);
+    // [ADR-0070 D1, ruling record 7408558495] One write through the kernel
+    // save, in the package the request names, stating the reference just
+    // minted. A save it refuses (no package named, a package that is not
+    // writable, a name taken meanwhile) stores nothing, so the secret sealed
+    // for it has no referrer and is taken back out rather than orphaned.
+    try {
+      await this.config.putDatasourceRecord(record, {
+        create: true,
+        ...(landing?.package !== undefined ? { packageId: landing.package } : {}),
+        ...(mintedRef !== undefined ? { mintedCredentialsRef: mintedRef } : {}),
+      });
+    } catch (err) {
+      if (mintedRef !== undefined) await this.tryRemoveSecret(mintedRef);
+      throw err;
+    }
     // [#13804] A record born `active: false` gets no live pool. Every other
     // lifecycle path already reads the flag this way — `connectDeclared` skips
     // `active === false` at boot, and boot rehydration filters on
@@ -1182,7 +1238,7 @@ export class DatasourceAdminService implements IDatasourceAdminService {
     }
 
     try {
-      await this.config.putDatasourceRecord(merged);
+      await this.config.putDatasourceRecord(merged, newRef !== undefined ? { mintedCredentialsRef: newRef } : undefined);
     } catch (err) {
       // The stored record still names the working secret; the one sealed for
       // this write has no referrer, so take it back out rather than orphan it.
@@ -1431,7 +1487,7 @@ export class DatasourceAdminService implements IDatasourceAdminService {
       external: { ...(existing.external ?? {}), credentialsRef },
     };
     try {
-      await this.config.putDatasourceRecord(migrated);
+      await this.config.putDatasourceRecord(migrated, { mintedCredentialsRef: credentialsRef });
     } catch (err) {
       // The record still holds the cleartext and still works; the secret we
       // just minted has no referrer, so remove it rather than orphan it.
