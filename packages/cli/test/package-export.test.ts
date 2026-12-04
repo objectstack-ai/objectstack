@@ -18,7 +18,9 @@
  *    round-trips through the command that consumes it;
  *  - a refusal is printed with its status and code, exits 1, and writes nothing;
  *  - an `--out` directory that already holds files is refused before the read;
- *  - an empty bundle writes nothing and says why.
+ *  - an empty bundle writes nothing and says why;
+ *  - a package directory is one path segment directly inside `--out`: an
+ *    entry whose id is not a package id is refused before anything is written.
  */
 
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
@@ -26,7 +28,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { ObjectStackClient } from '@objectstack/client';
-import PackageExport, { EXPORTED_PACKAGE_FILE, exportedPackageDirectory } from '../src/commands/package/export.js';
+import PackageExport, { EXPORTED_PACKAGE_FILE, exportedPackageDirectory, exportedPackagePath } from '../src/commands/package/export.js';
 import PackageInstall from '../src/commands/package/install.js';
 
 const stub = vi.hoisted(() => ({ client: undefined as any, calls: [] as string[] }));
@@ -192,4 +194,42 @@ describe('os package export', () => {
     expect(r.out).toContain('Entry 2 of the export names no package id');
     expect(existsSync(out)).toBe(false);
   }, 60_000);
+
+  it.each([
+    ['com.acme/crm'],
+    ['com.acme\\crm'],
+    ['..'],
+    ['com.acme.crm\u0000'],
+  ])('a package id that is not one path segment is refused before anything is written (%j)', async (id) => {
+    stub.client = clientAnswering(200, { success: true, data: { packages: [BASE, { ...PAIR, id }] } });
+    const out = join(root, 'ontology');
+
+    const r = await run(PackageExport, ['--out', out]);
+
+    expect(r.exit, r.out).toBe(1);
+    expect(r.out).toContain('Entry 2 of the export carries the package id');
+    expect(r.out).toContain('Nothing was written.');
+    expect(readdirSync(root)).toEqual([]);
+  }, 60_000);
+
+  it('a package id that is one path segment is written as its own directory inside --out', async () => {
+    const id = 'org.example.help-desk';
+    stub.client = clientAnswering(200, { success: true, data: { packages: [{ ...BASE, id }] } });
+    const out = join(root, 'ontology');
+
+    const r = await run(PackageExport, ['--out', out]);
+
+    expect(r.exit, r.out).toBeUndefined();
+    expect(readdirSync(root)).toEqual(['ontology']);
+    expect(readdirSync(out)).toEqual([`01-${id}`]);
+    expect(JSON.parse(readFileSync(join(out, `01-${id}`, EXPORTED_PACKAGE_FILE), 'utf-8')).id).toBe(id);
+  }, 60_000);
+
+  it('the directory a package is written to is one segment directly inside the output directory', () => {
+    const out = join(root, 'ontology');
+    expect(exportedPackagePath(out, 0, 1, 'com.acme.crm')).toBe(join(out, '01-com.acme.crm'));
+    for (const id of ['com.acme/crm', 'com.acme\\crm', 'com.acme.crm\u0000']) {
+      expect(() => exportedPackagePath(out, 0, 1, id), id).toThrow(/does not name one directory inside/);
+    }
+  });
 });
