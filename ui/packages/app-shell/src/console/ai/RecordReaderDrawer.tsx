@@ -39,7 +39,7 @@ import { HtmlCellRenderer, MarkdownCellRenderer } from '@object-ui/fields';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useAdapter } from '@object-ui/react';
 import { useLocation } from 'react-router-dom';
-import { declaredBodyFields, locateQuote, pickBodyField, readPacks, RecordReaderContext, type BodyType, type ReaderPack, type RecordReaderApi, type RecordReaderTarget } from './recordReader.js';
+import { bodyReadingsOf, declaredBodyFields, locateQuote, pickBodyField, readingOf, readPacks, RecordReaderContext, type BodyType, type LocatedQuote, type ReaderPack, type RecordReaderApi, type RecordReaderTarget } from './recordReader.js';
 
 /** The record's title, as the console names a record: its display field, else a usual name field. */
 function titleOf(schema: unknown, record: Record<string, unknown>): string {
@@ -207,11 +207,58 @@ export function RecordReaderHost({
     setTarget(null);
   }, [pathname]);
 
+  // The answers' lookups read records through the adapter of the moment; the
+  // api itself stays the same object, so an answer drawn again keeps what it found.
+  const adapterRef = React.useRef(adapter);
+  React.useLayoutEffect(() => {
+    adapterRef.current = adapter;
+  }, [adapter]);
+  // The body readings of the records the answers link to, read once per adapter.
+  const bodiesRead = React.useRef(new WeakMap<object, Map<string, Promise<string[]>>>());
   const api = React.useMemo<RecordReaderApi>(
     () => ({
       open(next, openFull) {
         seqRef.current += 1;
         setTarget({ ...next, openFull, seq: seqRef.current });
+      },
+      async locateQuotes(records, quotes) {
+        const current = adapterRef.current;
+        if (!current?.findOne || records.length === 0 || quotes.length === 0) return [];
+        let byRecord = bodiesRead.current.get(current);
+        if (!byRecord) {
+          byRecord = new Map();
+          bodiesRead.current.set(current, byRecord);
+        }
+        const cache = byRecord;
+        const bodiesOf = (object: string, id: string): Promise<string[]> => {
+          const key = `${object}:${id}`;
+          let read = cache.get(key);
+          if (!read) {
+            read = Promise.all([
+              current.findOne!(object, id),
+              current.getObjectSchema ? current.getObjectSchema(object).catch(() => null) : Promise.resolve(null),
+              readPacks(current),
+            ]).then(
+              ([record, schema, packs]) =>
+                bodyReadingsOf(schema, (record ?? {}) as Record<string, unknown>, declaredBodyFields(packs, object)),
+              () => {
+                cache.delete(key);
+                return [];
+              },
+            );
+            cache.set(key, read);
+          }
+          return read;
+        };
+        const bodies = await Promise.all(records.map((r) => bodiesOf(r.object, r.id)));
+        const found: LocatedQuote[] = [];
+        for (const quote of quotes) {
+          const reading = readingOf(quote);
+          if (!reading) continue;
+          const at = bodies.findIndex((readings) => readings.some((body) => body.includes(reading)));
+          if (at >= 0) found.push({ object: records[at].object, id: records[at].id, quote });
+        }
+        return found;
       },
     }),
     [],

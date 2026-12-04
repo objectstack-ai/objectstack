@@ -1,0 +1,91 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * objectstack#39507 — the body reader finds an answer's quoted passages in the
+ * records the answer links to (`RecordReaderApi.locateQuotes`).
+ *
+ * - A passage is found in the body the record's context pack declares, read
+ *   by letters and digits only, and cited to the first record holding it.
+ * - A passage no linked record holds gives nothing; a record that cannot be
+ *   read holds nothing.
+ * - A record is read once for every answer that links it.
+ */
+import '@testing-library/jest-dom/vitest';
+import * as React from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { I18nProvider } from '@object-ui/i18n';
+import { RecordReaderHost } from '../RecordReaderDrawer';
+import { bodyReadingsOf, useRecordReader, type RecordReaderApi } from '../recordReader';
+
+const records: Record<string, Record<string, unknown>> = {
+  'policy:pol_7': { name: 'Site safety', content: '<p>第十条 不得提供鱼翅、燕窝等高档菜肴。</p>', note: 'unrelated' },
+  'policy:pol_8': { name: 'Travel', content: '第二十条 对未经批准出差的费用不予报销。' },
+};
+const adapter = {
+  findOne: vi.fn(async (object: string, id: string) => {
+    const r = records[`${object}:${id}`];
+    if (!r) throw new Error('not found');
+    return r;
+  }),
+  getObjectSchema: vi.fn(async () => ({ fields: { name: { type: 'text' }, content: { type: 'html' }, note: { type: 'textarea' } } })),
+  getClient: () => ({ meta: { getItems: async () => ({ items: [{ name: 'policy_document', object: 'policy', body: { field: 'content' } }] }) } }),
+};
+
+vi.mock('@object-ui/react', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useAdapter: () => adapter,
+}));
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+function readerApi(): RecordReaderApi {
+  let api: RecordReaderApi | null = null;
+  function Probe() {
+    api = useRecordReader();
+    return null;
+  }
+  render(
+    <MemoryRouter>
+      <I18nProvider>
+        <RecordReaderHost>
+          <Probe />
+        </RecordReaderHost>
+      </I18nProvider>
+    </MemoryRouter>,
+  );
+  return api!;
+}
+
+describe('objectstack#39507 — RecordReaderApi.locateQuotes', () => {
+  it('cites each passage to the linked record whose body holds it', async () => {
+    const api = readerApi();
+    const found = await api.locateQuotes(
+      [{ object: 'policy', id: 'pol_8' }, { object: 'policy', id: 'pol_7' }],
+      ['不得提供鱼翅、燕窝等高档菜肴', '对未经批准出差的费用不予报销。', '不在任何制度里的一句话'],
+    );
+    expect(found).toEqual([
+      { object: 'policy', id: 'pol_7', quote: '不得提供鱼翅、燕窝等高档菜肴' },
+      { object: 'policy', id: 'pol_8', quote: '对未经批准出差的费用不予报销。' },
+    ]);
+  });
+
+  it('a record that cannot be read holds nothing; a record is read once', async () => {
+    const api = readerApi();
+    expect(await api.locateQuotes([{ object: 'policy', id: 'gone' }], ['不得提供鱼翅、燕窝等高档菜肴'])).toEqual([]);
+    await api.locateQuotes([{ object: 'policy', id: 'pol_7' }], ['不得提供鱼翅、燕窝等高档菜肴']);
+    await api.locateQuotes([{ object: 'policy', id: 'pol_7' }], ['等高档菜肴不得提供']);
+    expect(adapter.findOne.mock.calls.filter(([, id]) => id === 'pol_7')).toHaveLength(1);
+  });
+});
+
+describe('objectstack#39507 — bodyReadingsOf', () => {
+  it('reads the declared body first, then the long-text fields, tags dropped', () => {
+    const schema = { fields: { content: { type: 'html' }, note: { type: 'textarea' }, name: { type: 'text' } } };
+    expect(bodyReadingsOf(schema, records['policy:pol_7'], ['content'])).toEqual(['第十条不得提供鱼翅燕窝等高档菜肴', 'unrelated']);
+  });
+});

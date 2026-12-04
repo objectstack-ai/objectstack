@@ -174,6 +174,85 @@ describe('objectstack#39507 — the cited passages are marked where the answer q
   });
 });
 
+describe('objectstack#39507 — quoted passages the turn did not cite are found in the records the answer links to', () => {
+  const marked = () => Array.from(document.querySelectorAll('[data-cited-passage]'));
+  const answerOf = (text: string, parts: unknown[] = []) =>
+    uiMessageToChatMessage({ id: 'a1', role: 'assistant', parts: [{ type: 'text', text }, ...parts] } as never);
+  const renderAnswer = (text: string, parts: unknown[], locateQuotes?: ReturnType<typeof vi.fn>) => {
+    const onOpenRecord = vi.fn();
+    render(
+      <ChatbotEnhanced
+        messages={[question, answerOf(text, parts)]}
+        citationList="none"
+        onOpenRecord={onOpenRecord}
+        {...(locateQuotes ? { locateQuotes: locateQuotes as never } : {})}
+      />,
+    );
+    return onOpenRecord;
+  };
+  const LINKED = '**出处**\n- [Site safety policy](/record/policy/pol_7)';
+
+  it('a quoted passage no citation covers is looked up in the linked records, and opens the record that holds it', async () => {
+    const text = `**依据**\n- 第十条："No ladder may stand on a pallet."\n\n${LINKED}`;
+    const locateQuotes = vi.fn(async (_records: unknown, quotes: string[]) =>
+      quotes.map((quote) => ({ object: 'policy', id: 'pol_7', quote })),
+    );
+    const onOpenRecord = renderAnswer(text, [], locateQuotes);
+    await vi.waitFor(() => expect(marked()).toHaveLength(1));
+    expect(locateQuotes).toHaveBeenCalledWith([{ object: 'policy', id: 'pol_7' }], ['No ladder may stand on a pallet.']);
+    fireEvent.click(marked()[0]);
+    expect(onOpenRecord).toHaveBeenCalledWith(
+      expect.objectContaining({ objectName: 'policy', recordId: 'pol_7', quote: 'No ladder may stand on a pallet.' }),
+    );
+  });
+
+  it('a passage a citation covers is not looked up again; the 出处 link opens the record with every passage found', async () => {
+    const text = `- "${SECTION_CITATION.quote}"\n- "No ladder may stand on a pallet."\n\n${LINKED}`;
+    const locateQuotes = vi.fn(async (_records: unknown, quotes: string[]) =>
+      quotes.map((quote) => ({ object: 'policy', id: 'pol_7', quote })),
+    );
+    const onOpenRecord = renderAnswer(text, [citationsPart([SECTION_CITATION])], locateQuotes);
+    await vi.waitFor(() => expect(marked()).toHaveLength(2));
+    expect(locateQuotes).toHaveBeenCalledWith([{ object: 'policy', id: 'pol_7' }], ['No ladder may stand on a pallet.']);
+    fireEvent.click(screen.getByRole('button', { name: 'Site safety policy' }));
+    expect(onOpenRecord).toHaveBeenCalledWith(
+      expect.objectContaining({ siblingQuotes: [SECTION_CITATION.quote, 'No ladder may stand on a pallet.'] }),
+    );
+  });
+
+  it('a passage no linked record holds marks nothing; CONTROL: an answer with no record link looks nothing up', async () => {
+    const locateQuotes = vi.fn(async () => []);
+    renderAnswer(`- "No ladder may stand on a pallet."\n\n${LINKED}`, [], locateQuotes);
+    await vi.waitFor(() => expect(locateQuotes).toHaveBeenCalledTimes(1));
+    expect(marked()).toHaveLength(0);
+    cleanup();
+    const unused = vi.fn(async () => []);
+    renderAnswer('- "No ladder may stand on a pallet."', [], unused);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(unused).not.toHaveBeenCalled();
+  });
+
+  it('a diagram\'s quoted labels are not looked up', async () => {
+    const locateQuotes = vi.fn(async () => []);
+    renderAnswer('```mermaid\nflowchart TD\nA["Supervisor signs the permit"] --> B["Work starts"]\n```\n\n' + LINKED, [], locateQuotes);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(locateQuotes).not.toHaveBeenCalled();
+  });
+
+  it('a table row the answer quotes with its cells joined by ｜ marks the cited row', async () => {
+    const row = { object: 'policy', id: 'pol_7', quote: '| 2 | Fixed asset purchase | land, buildings | 7 |' };
+    renderAnswer('- Annex 3 item 2: 「Fixed asset purchase｜land, buildings｜board chair 7」', [citationsPart([row])]);
+    await vi.waitFor(() => expect(marked()).toHaveLength(1));
+  });
+
+  it('the block that quotes the most of a passage is the one it marks', async () => {
+    const text = `- Ladders: "on a pallet" is not allowed.\n\n**依据**\n- "No ladder may stand on a pallet."`;
+    renderAnswer(text, [citationsPart([{ object: 'policy', id: 'pol_7', quote: 'No ladder may stand on a pallet.' }])]);
+    await vi.waitFor(() => expect(marked()).toHaveLength(1));
+    expect(marked()[0]).toHaveTextContent('No ladder may stand on a pallet.');
+  });
+});
+
 describe('objectstack#37365 — the record-link grammar is unchanged', () => {
   it('refuses a fragment; CONTROL: the bare record form is read', () => {
     expect(parseRecordLink('/record/policy/pol_7#scope')).toBeNull();

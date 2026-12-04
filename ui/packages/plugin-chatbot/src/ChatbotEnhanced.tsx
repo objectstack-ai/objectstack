@@ -76,6 +76,7 @@ import { detectPackageRemovedResult } from './mapMessages';
 import { AnswerSourceBlock, type AnswerSourceBlockProps } from './AnswerSource';
 import { RecordCitations } from './RecordCitations';
 import { CitedAnswer } from './CitedAnswer';
+import type { RecordCitationParsed } from '@objectstack/spec/ai';
 import { DraftReviewCard } from './chat/DraftReviewCard';
 import { ContinueTurnButton } from './chat/ContinueTurnButton';
 import { resumableTurnOf } from './chat/resumableTurn';
@@ -135,6 +136,9 @@ export { getToolState } from './chat/toolSummary';
  * (`@3xl`, 48rem) that the centred `max-w-2xl` (42rem) column already keeps
  * more than 16px of margin on each side — the full-page chat at full width.
  */
+/** An answer the host finds quoted passages for, before the turn cited any. */
+const NO_RECORD_CITATIONS: readonly RecordCitationParsed[] = [];
+
 const PLAIN_SURFACE_GUTTER = 'px-4 @3xl:px-0';
 
 /**
@@ -306,6 +310,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
         `The package was partly deleted: ${failed} ${failed === 1 ? 'item was' : 'items were'} not removed.`,
       onOpenRecord,
       citationList = 'leftover',
+      locateQuotes,
       onOpenList,
       onOpenReviewLink,
       reviewLinkHref,
@@ -563,6 +568,18 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
         if (!next || next.role === 'user') carried = undefined;
       });
       return hosts;
+    }, [messages]);
+    // A turn's answer: its last assistant message. Where the host looks up
+    // quoted passages (`locateQuotes`), the passages it quotes in the records
+    // it links to are found there too, even when the turn cited nothing.
+    const turnAnswers = React.useMemo(() => {
+      const ends = new Set<string>();
+      messages.forEach((m, i) => {
+        if (m.role !== 'assistant') return;
+        const next = messages.slice(i + 1).find((n) => n.role === 'assistant' || n.role === 'user');
+        if (!next || next.role === 'user') ends.add(m.id);
+      });
+      return ends;
     }, [messages]);
     const pendingQuestion = React.useMemo(
       () =>
@@ -1041,20 +1058,11 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                         // objectstack#31869 — a list link the same way,
                         // through the host's list opener.
                         (() => {
-                          // A record link in an answer that cites passages of that record (its
-                          // 出处) opens it with those passages, so the body reader marks them.
-                          const citedRecordLink =
-                            onOpenRecord && message.recordCitations && citationHosts.has(message.id)
-                              ? (target: { objectName: string; recordId: string }) =>
-                                  onOpenRecord({
-                                    ...target,
-                                    siblingQuotes: message.recordCitations!
-                                      .filter((c) => c.object === target.objectName && c.id === target.recordId)
-                                      .map((c) => c.quote),
-                                  })
-                              : undefined;
-                          const answer = (
-                          <RecordLinkContext.Provider value={citedRecordLink ?? onOpenRecord ?? null}>
+                          const citations = message.recordCitations && citationHosts.has(message.id) ? message.recordCitations : undefined;
+                          // ADR-0160 D9 — an answer with citations, or one whose quoted passages
+                          // the host can find in the records it links to (`locateQuotes`).
+                          const cited = hasVisibleProse && (citations || (locateQuotes && onOpenRecord && turnAnswers.has(message.id)));
+                          const body = (
                           <ListLinkContext.Provider value={onOpenList ?? null}>
                             {answerBlocks.map((block, i) =>
                               block.kind === 'charts' ? (
@@ -1074,11 +1082,23 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                               ) : null,
                             )}
                           </ListLinkContext.Provider>
-                          </RecordLinkContext.Provider>
                           );
-                          // ADR-0160 D9 — the cited passages the answer quotes open their record where they stand (`CitedAnswer`).
-                          return hasVisibleProse && message.recordCitations && citationHosts.has(message.id) ? (
-                            <CitedAnswer citations={message.recordCitations!} onOpenRecord={onOpenRecord} streaming={Boolean(message.streaming)} listLeftover={citationList !== 'none'}>
+                          // A cited answer's record links are opened by `CitedAnswer`, with the passages it cites.
+                          const answer = cited ? body : (
+                            <RecordLinkContext.Provider value={onOpenRecord ?? null}>{body}</RecordLinkContext.Provider>
+                          );
+                          // ADR-0160 D9 — the cited passages the answer quotes open their record where
+                          // they stand, and its record links (its 出处) open the record with every
+                          // passage of it the answer cites (`CitedAnswer`).
+                          return cited ? (
+                            <CitedAnswer
+                              citations={citations ?? NO_RECORD_CITATIONS}
+                              onOpenRecord={onOpenRecord}
+                              streaming={Boolean(message.streaming)}
+                              listLeftover={citationList !== 'none'}
+                              text={message.content}
+                              locateQuotes={locateQuotes}
+                            >
                               {answer}
                             </CitedAnswer>
                           ) : answer;

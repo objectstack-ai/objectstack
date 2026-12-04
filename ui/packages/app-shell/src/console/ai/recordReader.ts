@@ -20,10 +20,26 @@ export interface RecordReaderTarget {
   context?: string;
 }
 
+/** A passage found in a record's body (ADR-0160 D9's citation shape). */
+export interface LocatedQuote {
+  object: string;
+  id: string;
+  quote: string;
+}
+
 /** The reader a chat host offers its answers (`ChatPane`'s record opener reads it). */
 export interface RecordReaderApi {
   /** Open the record in the reader; `openFull` opens it as its full page (a new tab). */
   open(target: RecordReaderTarget, openFull: () => void): void;
+  /**
+   * The passages of `quotes` the bodies of `records` hold, read as the
+   * signed-in user: each as a citation of the first record holding it. A
+   * record that cannot be read holds nothing.
+   */
+  locateQuotes(
+    records: ReadonlyArray<{ object: string; id: string }>,
+    quotes: readonly string[],
+  ): Promise<LocatedQuote[]>;
 }
 
 export const RecordReaderContext = React.createContext<RecordReaderApi | null>(null);
@@ -95,6 +111,21 @@ export function pickBodyField(
     if (holding) return holding;
   }
   return candidates.find((f) => f.type !== 'textarea') ?? candidates[0];
+}
+
+/**
+ * The readings of the text the reader could draw for `record`: the bodies its
+ * packs declare, then its long-text fields (the fields {@link pickBodyField}
+ * picks from).
+ */
+export function bodyReadingsOf(schema: unknown, record: Record<string, unknown>, declared: readonly string[] = []): string[] {
+  const names = [...declared, ...bodyFieldsOf(schema).map((f) => f.name)];
+  const out: string[] = [];
+  for (const name of new Set(names)) {
+    const value = record[name];
+    if (typeof value === 'string' && value.trim()) out.push(readingOf(value.replace(/<[^>]*>/g, ' ')));
+  }
+  return out;
 }
 
 /** A context pack, as far as the reader reads it. */
