@@ -25,7 +25,8 @@
  * {@link LIST_VIEW_EXPORT_OPTIONS_ARRAY_FORM}). The list view's published JSON
  * Schema did not move with it.
  *
- * [#39475] What an ABSENT block means differs by carrier. A list view that
+ * [#39475] What an ABSENT block means is the same on both carriers, except
+ * on an `object-grid` that names no object. A list view that
  * declares none offers its export anyway, read as the empty block — the
  * default formats, every other member at its default — as a report offers
  * its own unasked (maintainer ruling on #39409, option A of analysis
