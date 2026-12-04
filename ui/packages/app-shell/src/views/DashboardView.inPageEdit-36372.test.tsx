@@ -153,7 +153,7 @@ const stored = {
   widgets: [{ id: 'widget_total', type: 'kpi', title: 'Total (stored)', options: { value: 42 } }],
 };
 
-function makeClient(over: Partial<Record<'getDraft' | 'layered', any>> = {}) {
+function makeClient(over: Partial<Record<'getDraft' | 'layered' | 'save' | 'publish', any>> = {}) {
   return {
     getDraft: vi.fn(async () => null),
     layered: vi.fn(async () => ({ code: null, overlay: null, effective: stored })),
