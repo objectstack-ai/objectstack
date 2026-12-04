@@ -206,7 +206,10 @@ describe('[#39536] a writable pair saves and publishes an extension of the base\
             .map((row) => Number(row.version));
         expect(versions.length, 'one stored version carrying trade_show__c').toBeGreaterThanOrEqual(1);
 
-        await rig.protocol.rollbackMetaItem({ type: TYPE, name: LIST, packageId: PAIR, toVersion: Math.min(...versions) });
+        // No `package` selector: like its twin `object_extension`, the type is
+        // not stored per (package, name) for history (`PACKAGE_SLOTTED_METADATA_TYPES`),
+        // so the door refuses one; the rollback restores the row the read serves.
+        await rig.protocol.rollbackMetaItem({ type: TYPE, name: LIST, toVersion: Math.min(...versions) });
         expect((await rig.values()).registry).toEqual([...VENDOR, 'trade_show__c']);
     }, 60_000);
 
@@ -339,21 +342,20 @@ describe('[#39536] refused at the door, leaving no row and registering nothing',
         expect(await rig.rows()).toEqual([]);
     }, 60_000);
 
-    it('a body the schema refuses (a `label` on the list): the shape gate\'s 422', async () => {
+    it('a body the schema refuses (a `label` on the list): the shape gate\'s INVALID_METADATA / 422', async () => {
         const rig = await boot();
         const caught = await rig.refusalOf(() => rig.protocol.saveMetaItem({ type: TYPE, name: LIST, item: { ...tradeShow(), label: 'Sources' }, mode: 'draft', packageId: PAIR }));
         expect(caught, 'the save was admitted').toBeDefined();
-        expect(caught.status).toBeGreaterThanOrEqual(400);
-        expect(caught.status).toBeLessThan(500);
+        expect({ code: caught.code, status: caught.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
+        expect(String(caught.message)).toContain('`label`');
         expect(await rig.rows()).toEqual([]);
     }, 60_000);
 
-    it('a read-only package: the base itself', async () => {
+    it('a read-only package: the base itself (WRITABLE_PACKAGE_REQUIRED / 422)', async () => {
         const rig = await boot();
         const caught = await rig.refusalOf(() => rig.protocol.saveMetaItem({ type: TYPE, name: LIST, item: tradeShow(), mode: 'draft', packageId: BASE }));
         expect(caught, 'the save was admitted').toBeDefined();
-        expect(caught.status).toBeGreaterThanOrEqual(400);
-        expect(caught.status).toBeLessThan(500);
+        expect({ code: caught.code, status: caught.status }).toEqual({ code: 'WRITABLE_PACKAGE_REQUIRED', status: 422 });
         expect(await rig.rows()).toEqual([]);
     }, 60_000);
 
