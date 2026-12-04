@@ -7,7 +7,7 @@
  * An administrator who reads both pages compares the two values, so a shared
  * setting carries ONE label on both pages, in its wording and its punctuation.
  *
- * English holds this already. zh-CN had drifted apart on every shared key
+ * English (the manifests) holds this already. zh-CN had drifted apart on every shared key
  * (闲置超时(分钟) beside 空闲超时（分钟）, with half-width parentheses on one page
  * only); this pins it to the English invariant.
  *
@@ -16,23 +16,33 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { en, zhCN } from './index.js';
+import type { SettingsManifest } from '@objectstack/spec/system';
+import { authSettingsManifest, accessPolicySettingsManifest } from '../manifests/index.js';
+import { zhCN } from './index.js';
 
-type Keys = Record<string, { label?: unknown }>;
+/** `key -> label` of a manifest's settings (its groups carry no key). */
+function manifestLabels(manifest: SettingsManifest): Map<string, string> {
+  const specifiers = (manifest as unknown as { specifiers: Array<{ key?: string; label?: string }> }).specifiers;
+  return new Map(
+    specifiers
+      .filter((s): s is { key: string; label: string } => typeof s.key === 'string' && typeof s.label === 'string')
+      .map((s) => [s.key, s.label]),
+  );
+}
 
-function sharedLabelPairs(bundle: unknown): Array<[string, unknown, unknown]> {
-  const settings = (bundle as { settings: Record<string, { keys: Keys }> }).settings;
-  const deployment = settings.auth.keys;
-  const organization = settings.access_policy.keys;
-  return Object.keys(organization)
-    .filter((key) => key in deployment)
-    .map((key) => [key, deployment[key].label, organization[key].label]);
+const deploymentEn = manifestLabels(authSettingsManifest);
+const organizationEn = manifestLabels(accessPolicySettingsManifest);
+const sharedKeys = [...organizationEn.keys()].filter((key) => deploymentEn.has(key));
+
+function bundleLabel(bundle: unknown, page: 'auth' | 'access_policy', key: string): unknown {
+  const settings = (bundle as { settings: Record<string, { keys: Record<string, { label?: unknown }> }> }).settings;
+  return settings[page].keys[key]?.label;
 }
 
 describe('access_policy labels its shared settings as auth does', () => {
   it('the overlay shares the session and network settings with the deployment page', () => {
-    // The sweep below is blind if the pages stop sharing keys; hold the set it reads.
-    expect(sharedLabelPairs(en).map(([key]) => key)).toEqual(
+    // The sweeps below are blind if the pages stop sharing keys; hold the set they read.
+    expect(sharedKeys).toEqual(
       expect.arrayContaining([
         'allowed_ip_ranges',
         'session_idle_timeout_minutes',
@@ -42,15 +52,13 @@ describe('access_policy labels its shared settings as auth does', () => {
     );
   });
 
-  it.each([
-    ['en', en],
-    ['zh-CN', zhCN],
-  ])('%s: each shared key has one label on both pages', (_locale, bundle) => {
-    const pairs = sharedLabelPairs(bundle);
-    expect(pairs.length).toBeGreaterThanOrEqual(4);
-    for (const [key, deployment, organization] of pairs) {
-      expect(typeof deployment, key).toBe('string');
-      expect(organization, key).toBe(deployment);
-    }
+  it.each(sharedKeys)('en (the manifests): %s has one label on both pages', (key) => {
+    expect(organizationEn.get(key)).toBe(deploymentEn.get(key));
+  });
+
+  it.each(sharedKeys)('zh-CN: %s has one label on both pages', (key) => {
+    const deployment = bundleLabel(zhCN, 'auth', key);
+    expect(typeof deployment).toBe('string');
+    expect(bundleLabel(zhCN, 'access_policy', key)).toBe(deployment);
   });
 });
