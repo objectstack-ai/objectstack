@@ -134,6 +134,12 @@ export interface ApprovalRequestLite {
    * absent when no pending slot has one.
    */
   pending_approver_origins?: Record<string, string[]> | null;
+  /**
+   * The label of each `queue:<name>` origin above, resolved by the server for
+   * the queue the step addressed in its own package (ADR-0150 D3). A reference
+   * with no entry has no label the server could vouch for; read the name.
+   */
+  pending_approver_origin_labels?: Record<string, string> | null;
   /** Display names for the ids in `pending_approvers` (id → name). */
   pending_approver_names?: Record<string, string> | null;
   /** Human label of the originating flow (e.g. "Project Budget Approval"). */

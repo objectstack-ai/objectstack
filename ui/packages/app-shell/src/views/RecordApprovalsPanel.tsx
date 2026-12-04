@@ -181,7 +181,9 @@ export function approverChips(
     const label = shown.label;
     const gs = r.pending_approver_groups?.[a];
     const group = gs && gs.length ? gs.join(' / ') : undefined;
-    const origin = approverOriginText(r.pending_approver_origins?.[a], { directory, copy }) || undefined;
+    const origin = approverOriginText(r.pending_approver_origins?.[a], {
+      directory, copy, servedLabels: r.pending_approver_origin_labels,
+    }) || undefined;
     // The seat's people are part of its identity: two positions can share a
     // label, and collapsing them would merge two different slates into one chip.
     const key = [label, shown.detail, origin, group].filter(Boolean).join(' ');

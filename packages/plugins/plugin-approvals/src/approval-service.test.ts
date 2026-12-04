@@ -7528,7 +7528,7 @@ describe('ApprovalService — pending_approver_origins names the queue or positi
             (name === 'support' ? pick(options)?.members ?? [] : []),
           ...(resolveQueue
             ? {
-              resolveQueue: async (name: string, org: string | null, options?: { callerPackageId?: string | null }) => {
+              resolveQueue: async (name: string, _org: string | null, options?: { callerPackageId?: string | null }) => {
                 const q = name === 'support' ? pick(options) : undefined;
                 return q
                   ? { name, label: q.label, source: 'declared', organizationId: null, members: [], packageId: options?.callerPackageId ?? undefined }

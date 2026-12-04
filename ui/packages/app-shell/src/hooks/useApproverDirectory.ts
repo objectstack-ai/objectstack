@@ -20,6 +20,15 @@
  * extra request. That gate is why a display fix can afford directory reads at
  * all.
  *
+ * Origins are the one exception to "not one extra request": a slot the server
+ * names but serves a `pending_approver_origins` entry for adds that ORIGIN
+ * reference (the queue or position the person came from) to the slate. A
+ * `queue:` origin the server labelled (`pending_approver_origin_labels`) is
+ * left off; an unlabelled one costs the label leg below, and a `position:`
+ * origin costs the label leg and the staffing leg, two reads whose `holders`
+ * the origin text never shows, accepted rather than give the cache a second,
+ * staffing-free answer for the same reference.
+ *
  * ## What it reads, and why the staffing leg is separate
  *
  *   - one `find` per distinct directory OBJECT a `data` binding names (a team,
@@ -161,13 +170,24 @@ async function resolveRegistryLabels(
   type: string,
   values: string[],
   into: Map<string, ResolvedApprover>,
+  ambiguous?: Set<string>,
 ): Promise<void> {
   const items = await reader.ensureType(type);
   const wanted = new Set(values);
-  for (const item of Array.isArray(items) ? items : []) {
+  const listed = Array.isArray(items) ? items : [];
+  if (ambiguous) {
+    const seen = new Set<string>();
+    for (const item of listed) {
+      const name = (item as { name?: unknown } | null)?.name;
+      if (typeof name !== 'string' || !wanted.has(name)) continue;
+      if (seen.has(name)) ambiguous.add(name);
+      seen.add(name);
+    }
+  }
+  for (const item of listed) {
     const name = (item as { name?: unknown } | null)?.name;
     const label = (item as { label?: unknown } | null)?.label;
-    if (typeof name !== 'string' || !wanted.has(name)) continue;
+    if (typeof name !== 'string' || !wanted.has(name) || ambiguous?.has(name)) continue;
     if (typeof label !== 'string' || !label.trim()) continue;
     const ref = `${kind}:${name}`;
     into.set(ref, { ...into.get(ref), label: label.trim() });
@@ -180,6 +200,14 @@ async function resolveRegistryLabels(
  * the registry left unlabelled — the server's own resolution order. Each half
  * fails on its own: a registry that cannot be read still leaves the rows to
  * answer, and a row read that fails keeps what the registry labelled.
+ *
+ * A name the registry lists more than once (two packages each shipping a
+ * queue of that name, which ADR-0150 D3 addresses by package and name) gets
+ * neither leg: the bare name cannot say which package's queue is meant, so
+ * neither registry label is the right one and the organization's row is not
+ * either. It reads as the prettified name; for an origin, the server's own
+ * label, resolved at the step's package (`pending_approver_origin_labels`),
+ * is the answer, and that reference never reaches this hook.
  */
 async function resolveTwoSourceLabels(
   adapter: any,
@@ -190,12 +218,13 @@ async function resolveTwoSourceLabels(
 ): Promise<void> {
   const binding = APPROVER_TWO_SOURCE_BINDINGS[kind];
   if (!binding) return;
+  const ambiguous = new Set<string>();
   if (registry) {
-    await resolveRegistryLabels(registry, kind, binding.type, values, into).catch(() => {
+    await resolveRegistryLabels(registry, kind, binding.type, values, into, ambiguous).catch(() => {
       /* registry unavailable — the rows below may still answer */
     });
   }
-  const left = values.filter((v) => !into.get(`${kind}:${v}`)?.label);
+  const left = values.filter((v) => !ambiguous.has(v) && !into.get(`${kind}:${v}`)?.label);
   if (!adapter || left.length === 0) return;
   const displayFields = ['label', 'name'];
   const rows = asArray(

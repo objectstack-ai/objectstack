@@ -263,22 +263,31 @@ export function unresolvedApproverRefs(record: unknown): string[] {
  * The approver references the pending slots on `record` were expanded from
  * (`pending_approver_origins`, served for a slot a `queue` or `position`
  * approver opened) that this console can look up itself, so their labels load
- * with the slate's. Slots no longer pending are not asked about.
+ * with the slate's. Slots no longer pending are not asked about, and neither is
+ * a reference the server already labelled (`pending_approver_origin_labels`):
+ * that label is the queue the step resolved in its own package (ADR-0150 D3),
+ * which a lookup by the bare name cannot tell apart from a same-named queue
+ * another package ships.
  */
 export function approverOriginRefs(record: unknown): string[] {
   if (!record || typeof record !== 'object') return [];
-  const row = record as { pending_approvers?: unknown; pending_approver_origins?: unknown };
+  const row = record as {
+    pending_approvers?: unknown;
+    pending_approver_origins?: unknown;
+    pending_approver_origin_labels?: unknown;
+  };
   const pending = Array.isArray(row.pending_approvers) ? row.pending_approvers : [];
   const origins = row.pending_approver_origins && typeof row.pending_approver_origins === 'object'
     ? (row.pending_approver_origins as Record<string, unknown>)
     : {};
+  const served = servedOriginLabels(row.pending_approver_origin_labels);
   const out: string[] = [];
   for (const slot of pending) {
     if (typeof slot !== 'string') continue;
     const refs = origins[slot];
     if (!Array.isArray(refs)) continue;
     for (const raw of refs) {
-      if (typeof raw !== 'string') continue;
+      if (typeof raw !== 'string' || served[raw]) continue;
       const ref = parseApproverRef(raw);
       if (!ref || !approverKindIsResolvable(ref.kind)) continue;
       if (!out.includes(raw)) out.push(raw);
@@ -287,21 +296,38 @@ export function approverOriginRefs(record: unknown): string[] {
   return out;
 }
 
+/** The non-blank labels in a served `pending_approver_origin_labels`. */
+function servedOriginLabels(value: unknown): Record<string, string> {
+  if (!value || typeof value !== 'object') return {};
+  const out: Record<string, string> = {};
+  for (const [ref, label] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof label === 'string' && label.trim()) out[ref] = label.trim();
+  }
+  return out;
+}
+
 /**
  * The text naming where a slot came from: each origin reference's label (the
- * directory's, else the machine name prettified, else the surface's own
- * formatting), joined with the locale's separator; `''` for no origin.
+ * server's, served for the queue the step resolved; else the directory's;
+ * else the machine name prettified; else the surface's own formatting),
+ * joined with the locale's separator; `''` for no origin.
  */
 export function approverOriginText(
   refs: readonly string[] | null | undefined,
-  opts: { directory?: Record<string, ResolvedApprover>; copy: ApproverDisplayCopy },
+  opts: {
+    directory?: Record<string, ResolvedApprover>;
+    copy: ApproverDisplayCopy;
+    /** The record's `pending_approver_origin_labels`. */
+    servedLabels?: Record<string, string> | null;
+  },
 ): string {
   if (!Array.isArray(refs) || refs.length === 0) return '';
   const labels: string[] = [];
   for (const raw of refs) {
     if (typeof raw !== 'string' || !raw) continue;
     const ref = parseApproverRef(raw);
-    const label = opts.directory?.[raw]?.label?.trim()
+    const label = servedOriginLabels(opts.servedLabels)[raw]
+      || opts.directory?.[raw]?.label?.trim()
       || (ref && approverValueIsName(ref.kind) ? prettifyMachineName(ref.value) : '')
       || opts.copy.fallback(raw);
     if (!labels.includes(label)) labels.push(label);
