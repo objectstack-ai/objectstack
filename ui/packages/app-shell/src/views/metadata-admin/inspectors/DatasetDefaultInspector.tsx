@@ -190,6 +190,27 @@ function writeMeasureFormat<T extends { format?: string; currency?: string }>(ro
   } as T;
 }
 
+/** The last segment of a `relationship[.relationship].field` path. */
+function leafName(path: string): string {
+  return path.includes('.') ? path.split('.').pop() ?? path : path;
+}
+
+/**
+ * The member name a field pick writes, or `undefined` to leave the name alone
+ * (objectstack#39413). The name FOLLOWS the field while it is one the pick
+ * wrote: blank, or the leaf of the field the row held before. So a name
+ * auto-filled from a bad pick (a typed `紧急`) moves to the real field picked
+ * next, and a name the author typed is never replaced. Read off the row as it
+ * stands, never off component state, so a remounted panel judges the same way
+ * (the objectui#12680 rule `nameFollowsLabel` keeps). A blank pick writes none.
+ */
+export function followFieldName(row: { name?: string; field?: string }, nextField: string): string | undefined {
+  if (isBlankField(nextField)) return undefined;
+  const name = row.name ?? '';
+  const follows = name.trim() === '' || (!isBlankField(row.field) && name === leafName(row.field as string));
+  return follows ? leafName(nextField) : undefined;
+}
+
 function SectionHeader({ title, count, onAdd, addLabel }: { title: string; count: number; onAdd?: () => void; addLabel: string }) {
   return (
     <div className="flex items-center justify-between">
@@ -478,19 +499,28 @@ export function DatasetDefaultInspector({
   // Picking a field auto-infers the dimension type from the field's framework
   // type (region:string, close_date:date, …) — the BI "pick field, type follows"
   // convention — while leaving the Type select free to override.
-  const leafName = (path: string) => (path.includes('.') ? path.split('.').pop() ?? path : path);
   // The field itself goes through `writeRowField`, so a blank pick removes the
-  // key instead of storing `''` (objectui#11402).
+  // key instead of storing `''` (objectui#11402). The name follows the field
+  // while the pick wrote it (`followFieldName`).
   const pickDimensionField = (i: number, v: string) => {
     const opt = fieldOptions.find((o) => o.value === v);
     const patch: Partial<Dimension> = opt?.type ? { type: fieldTypeToDimensionType(opt.type) } : {};
-    if (!isBlankField(v) && !dimensions[i]?.name) patch.name = leafName(v); // auto-name from field when unnamed
+    const name = followFieldName(dimensions[i] ?? {}, v);
+    if (name !== undefined) patch.name = name;
     onPatch({ dimensions: dimensions.map((d, idx) => (idx === i ? writeRowField({ ...d, ...patch }, v) : d)) });
   };
   const pickMeasureField = (i: number, v: string) => {
     const patch: Partial<Measure> = {};
-    if (!isBlankField(v) && !measures[i]?.name) patch.name = leafName(v); // auto-name from field when unnamed
+    const name = followFieldName(measures[i] ?? {}, v);
+    if (name !== undefined) patch.name = name;
     onPatch({ measures: measures.map((m, idx) => (idx === i ? writeRowField({ ...m, ...patch }, v) : m)) });
+  };
+  // The label a member with none of its own displays under: its source
+  // field's (objectstack#39427), shown as the Label box's placeholder.
+  const sourceFieldLabel = (field: string | undefined): string | undefined => {
+    if (isBlankField(field)) return undefined;
+    const opt = fieldOptions.find((o) => o.value === field);
+    return opt && opt.label && opt.label !== leafName(opt.value) ? opt.label : undefined;
   };
 
   /* ─── A field-less dimension → the host's Save gate (objectui#11402) ───
@@ -717,7 +747,7 @@ export function DatasetDefaultInspector({
             {(() => { const rel = missingRelationship(d.field, include); return rel ? <RelWarning rel={rel} disabled={readOnly} locale={locale} onAdd={() => onPatch({ include: appendArray(include, rel) })} /> : null; })()}
             <InspectorSelectField label={tr('engine.inspector.dataset.type')} value={d.type} options={localizeOptions(DIMENSION_TYPE_OPTIONS, locale)} onCommit={(v) => patchDimension(i, { type: v })} disabled={readOnly} />
             <Advanced locale={locale}>
-              <InspectorTextField label={tr('engine.inspector.dataset.labelOptional')} value={d.label ?? ''} onCommit={(v) => patchDimension(i, { label: v || undefined })} placeholder={d.name || tr('engine.inspector.dataset.displayLabel')} disabled={readOnly} />
+              <InspectorTextField label={tr('engine.inspector.dataset.labelOptional')} value={d.label ?? ''} onCommit={(v) => patchDimension(i, { label: v || undefined })} placeholder={sourceFieldLabel(d.field) || d.name || tr('engine.inspector.dataset.displayLabel')} disabled={readOnly} />
               {d.type === 'date' && (
                 <InspectorSelectField label={tr('engine.inspector.dataset.dateBucket')} value={d.dateGranularity ?? ''} options={localizeOptions(DATE_GRANULARITY_OPTIONS, locale)} onCommit={(v) => patchDimension(i, { dateGranularity: v || undefined })} disabled={readOnly} />
               )}
@@ -773,7 +803,7 @@ export function DatasetDefaultInspector({
               />
               {(() => { const rel = missingRelationship(m.field, include); return rel ? <RelWarning rel={rel} disabled={readOnly} locale={locale} onAdd={() => onPatch({ include: appendArray(include, rel) })} /> : null; })()}
               <Advanced locale={locale}>
-                <InspectorTextField label={tr('engine.inspector.dataset.labelOptional')} value={m.label ?? ''} onCommit={(v) => patchMeasure(i, { label: v || undefined })} placeholder={m.name || tr('engine.inspector.dataset.displayLabel')} disabled={readOnly} />
+                <InspectorTextField label={tr('engine.inspector.dataset.labelOptional')} value={m.label ?? ''} onCommit={(v) => patchMeasure(i, { label: v || undefined })} placeholder={sourceFieldLabel(m.field) || m.name || tr('engine.inspector.dataset.displayLabel')} disabled={readOnly} />
                 <DatasetMemberVocabulary kind="measures" member={m} locale={locale} disabled={readOnly} onWrite={(key, value) => writeMeasureVocabulary(i, key, value)} />
                 <MeasureFormatField
                   measure={m}
