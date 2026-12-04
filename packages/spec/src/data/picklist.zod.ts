@@ -23,10 +23,18 @@
  *   field: what a client reads from the object read exits once the reference
  *   is resolved.
  *
- * Package-owned: the registry entry (`kernel/metadata-plugin.zod.ts`) takes
- * no runtime create and no per-organization overlay. An organization-level
- * overlay that appends values is a later phase with its own admission, and
- * is not declared here.
+ * Package-owned, and extended, never replaced: the registry entry
+ * (`kernel/metadata-plugin.zod.ts`) takes no runtime create and no
+ * per-organization overlay, and no organization appends values. A customer
+ * adds values to an installed package's list as ADR-0146 D2 / D10 (amended
+ * 2026-12-04) rule it: through a stored `picklist_extension` item, the twin
+ * of the `object_extension` item, written into the base's paired `.custom`
+ * package or into any writable package whose dependency closure holds the
+ * list. One item per package per list, stored under the list's name; its
+ * body is {@link PicklistExtensionSchema}, unchanged. Every value such an
+ * item adds ends in `__c` (`trade_show__c`; the label stays free text) and
+ * is refused otherwise at the item's doors, so the owning package's next
+ * version can ship `trade_show` beside it.
  */
 
 import { z } from 'zod';

@@ -4762,6 +4762,12 @@ const ru = {
       derivedAiAccess: 'Доступ к ИИ включён',
     },
   },
+  // The mark beside a share recipient whose permission sets grant no read on the
+  // shared object (objectstack#39419). `{{object}}` is the object's label.
+  shareRecipientAccess: {
+    cannotOpen: 'Не может открыть {{object}}',
+    remedy: 'Этот пользователь не может открыть ни одной записи {{object}}: ни один из его наборов разрешений не даёт права чтения {{object}}, поэтому предоставление ему доступа к записям ничего не даёт. Назначьте ему набор разрешений с правом чтения {{object}}.',
+  },
   cloudWorkspaceTimezoneNotice: {
     seeded: "Часовой пояс окружения был задан по вашему браузеру при его создании: {{zone}}. Его можно изменить в разделе «Настройки → Локализация».",
   },

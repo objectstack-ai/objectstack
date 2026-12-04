@@ -943,10 +943,16 @@ export const DEFAULT_METADATA_TYPE_REGISTRY: MetadataTypeRegistryEntryParsed[] =
   // both runtime doors are closed: `allowRuntimeCreate: false` refuses a
   // runtime create with 403 `not_creatable` and reads the prescription back
   // from `filePatterns[0]`, and `allowEnvironmentOverlay: false` refuses an
-  // environment overlay of a packaged picklist — a deployment appending values
-  // is a later phase with its own admission (ADR-0005, additive only), not
-  // declared here. Another package
-  // adds values through `picklistExtensions`, on the artifact route.
+  // environment overlay of a packaged picklist. A list is EXTENDED, never
+  // replaced (ADR-0146 D2 / D10, as amended 2026-12-04): another package adds
+  // values to it, in one body shape (`PicklistExtensionSchema`), on one of
+  // two routes. A code package declares `picklistExtensions`, on the artifact
+  // route. A writable package (a base's paired `.custom`, or any writable
+  // package whose dependency closure holds the list) writes a stored
+  // `picklist_extension` item, the twin of `object_extension`: one item per
+  // package per list, stored under the list's name, every value it adds
+  // ending in `__c` (the label stays free text). No organization appends
+  // values: the per-organization axis stays ruled out (the note under D10).
   // `loadOrder: 8` — before `object` (10), whose fields reference it.
   { type: 'picklist', label: 'Picklist', description: 'Shared option list that select fields reference by name', filePatterns: ['**/*.picklist.ts', '**/*.picklist.yml', '**/*.picklist.json'], supportsOverlay: false, allowEnvironmentOverlay: false, allowRuntimeCreate: false, supportsVersioning: false, executionPinned: false, loadOrder: 8, domain: 'data' },
   // [#39536, ruling 7406020670] `picklist_extension`: values a package adds to

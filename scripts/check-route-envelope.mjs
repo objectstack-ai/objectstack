@@ -313,6 +313,14 @@ const MODULES = {
   // builds none itself. Declared in the same PR that created the module.
   'packages/services/service-messaging/src/slack-link-routes.ts': { responses: 0, ok: 0, err: 0 },
 
+  // [#39565] The notification template preview door
+  // (`POST /api/v1/messaging/notification-templates/:id/preview`), mounted by
+  // `MessagingServicePlugin` beside the preference options door. Every body it
+  // answers is written by the shared pair (`sendOk` / `sendError` /
+  // `sendServerFault`), so it builds none itself. Declared in the same PR that
+  // created the module.
+  'packages/services/service-messaging/src/notification-template-preview-routes.ts': { responses: 0, ok: 0, err: 0 },
+
   // [#30209] The shareable-objects door (`GET /api/v1/sharing/shareable-objects`),
   // mounted by `SharingServicePlugin` straight on `IHttpServer`. Every body it
   // answers is written by the shared pair (`sendOk` / `sendError` /

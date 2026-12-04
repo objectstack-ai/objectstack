@@ -378,7 +378,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       delegator_id: {
         label: "Delegante",
-        help: "O usuário que vai se ausentar. Você só pode delegar as próprias aprovações, então este é sempre você: começa com você e não oferece mais ninguém. As vagas de aprovador atribuídas a ele individualmente são redirecionadas enquanto a regra está ativa."
+        help: "O usuário que vai se ausentar. Você só pode delegar as próprias aprovações, então este é sempre você: é definido como você ao salvar a delegação e não pode ser alterado. As vagas de aprovador atribuídas a ele individualmente são redirecionadas enquanto a regra está ativa."
       },
       delegate_id: {
         label: "Delegado",
@@ -386,11 +386,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       valid_from: {
         label: "Válido a partir de",
-        help: "A regra fica inativa antes deste instante. Vazio = ativa imediatamente. É verificada a cada encaminhamento de aprovação, então a regra começa na hora sem tarefa agendada."
+        help: "A regra começa a valer neste momento, informado no seu horário local e salvo como um instante exato. Deixe em branco para começar imediatamente. É verificada a cada encaminhamento de aprovação, então a regra começa na hora sem tarefa agendada."
       },
       valid_until: {
         label: "Válido até",
-        help: "A regra deixa de valer neste momento (UTC). Deixe em branco para não ter data de término."
+        help: "A regra deixa de valer neste momento, informado no seu horário local e salvo como um instante exato. Deixe em branco para não ter data de término."
       },
       reason: {
         label: "Motivo",

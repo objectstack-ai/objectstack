@@ -20,10 +20,15 @@ vi.mock('../../assistant/assistantBus', async (importOriginal) => ({
   emitMetadataRefresh,
 }));
 
+import { DASHBOARD_WITHOUT_WIDGETS } from '@objectstack/lint';
+import { MetadataClient, type MetadataSaveAdvisoryEvent, type RuntimeAuthoringIssue } from '@object-ui/data-objectstack';
+import { emitSaveAdvisories, type TranslateFn } from '../../providers/saveAdvisoryToast';
+import { commitStagedDashboard } from '../../views/DashboardInPageEditor';
 import { loadHanRomanizer } from '../../views/metadata-admin/romanizeHan';
 import { inShownOrder, insertEntry, withEntryIds, type Menu } from '../designModeMenuModel';
 import type { AppMenuSaveDoors } from '../designModeMenuSave';
 import {
+  NEW_ITEM_SEED_FINDING,
   NEW_MENU_ITEM_KINDS,
   freeItemName,
   isNewMenuItemKind,
@@ -230,5 +235,171 @@ describe('no report is created from the design mode (objectstack#36692)', () => 
     expect(NEW_MENU_ITEM_KINDS).toEqual(['dashboard']);
     expect(isNewMenuItemKind('dashboard')).toBe(true);
     expect(isNewMenuItemKind('report')).toBe(false);
+  });
+});
+
+/**
+ * objectstack#39427 item 3, ruling record 7406157162 (B): naming a new
+ * dashboard raises no reminder that the dashboard is empty. The create writes
+ * that empty dashboard itself and opens it in edit, so the one finding its
+ * seed causes on its publish is not toasted back at the admin. Everything
+ * else stays loud: any other finding on that write, every finding on the
+ * menu's write, and the same reminder on any later publish of a dashboard that
+ * is still empty (the on-page editor's Save among them).
+ *
+ * Real subjects: `saveAppMenuWithNewItem` and `commitStagedDashboard` over the
+ * real `MetadataClient`, whose advisory listener is the console's
+ * (`emitSaveAdvisories`). Only the server is a fake: it answers each write as
+ * the publish door does, with the findings the case names.
+ */
+describe('a new dashboard is created without a reminder that it is empty (objectstack#39427)', () => {
+  /** The finding the runtime gate returns on the publish of a dashboard with no card. */
+  const EMPTY: RuntimeAuthoringIssue = {
+    severity: 'warning',
+    rule: DASHBOARD_WITHOUT_WIDGETS,
+    where: 'dashboard "hui_kuan_fen_xi"',
+    path: 'dashboards[0].widgets',
+    message: 'dashboard "hui_kuan_fen_xi" declares no widgets, so it opens on its header over an empty canvas',
+    hint: 'add a widget to the dashboard',
+  };
+  /** Another finding on the same dashboard's publish. */
+  const FILTER: RuntimeAuthoringIssue = {
+    severity: 'warning',
+    rule: 'dashboard-filter-field-unknown',
+    where: 'dashboard "hui_kuan_fen_xi" · filter "region"',
+    path: 'dashboards[0].globalFilters[0].field',
+    message: 'the filter names `region`, which the object does not declare',
+    hint: 'name a field of the object',
+  };
+  /** A finding on the menu's own publish. */
+  const MENU: RuntimeAuthoringIssue = {
+    severity: 'warning',
+    rule: 'app-navigation-empty',
+    where: 'app "crm"',
+    path: 'apps[0].navigation',
+    message: 'app "crm" has an empty group',
+    hint: 'add an entry to the group',
+  };
+  const VERSION = 'sha256:0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0';
+
+  /** i18next-shaped `t`: the inline default with its holes filled. */
+  const t: TranslateFn = (key, options) => {
+    let out = (options?.defaultValue as string) ?? key;
+    for (const [k, v] of Object.entries(options ?? {})) {
+      if (k !== 'defaultValue') out = out.split(`{{${k}}}`).join(String(v));
+    }
+    return out;
+  };
+
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+  /**
+   * The console's metadata client over a fake server. `advised` names the
+   * findings each item's publish returns (`type/name`); `refused` the writes
+   * the server refuses (`METHOD type/name[/publish]`).
+   */
+  function consoleClient(advised: Record<string, RuntimeAuthoringIssue[]>, refused: readonly string[] = []) {
+    const requests: string[] = [];
+    const events: MetadataSaveAdvisoryEvent[] = [];
+    const responses: Record<string, unknown> = {};
+    const toasts: Array<{ title: string; description?: string }> = [];
+    const sink = { warning: (title: string, options?: { description?: string }) => toasts.push({ title, description: options?.description }) };
+    const fetchStub = async (url: string | URL | Request, init?: RequestInit) => {
+      const u = new URL(String(url));
+      const method = init?.method ?? 'GET';
+      requests.push(`${method} ${u.pathname}${u.search}`);
+      const m = /\/meta\/([^/]+)\/([^/]+)(\/publish)?$/.exec(u.pathname);
+      const item = m ? `${m[1]}/${m[2]}` : u.pathname;
+      if (refused.includes(`${method} ${item}${m?.[3] ?? ''}`)) {
+        return json({ success: false, error: { code: 'VALIDATION_FAILED', message: 'refused' } }, 422);
+      }
+      if (method === 'POST' && m?.[3]) {
+        const body = { success: true, version: VERSION, seq: 1, message: 'Published', ...(advised[item] ? { advisories: advised[item] } : {}) };
+        responses[item] = body;
+        return json(body);
+      }
+      return json({ success: true, version: VERSION, seq: 1 });
+    };
+    const client = new MetadataClient({
+      baseUrl: 'http://test.local',
+      fetch: fetchStub as unknown as typeof fetch,
+      onSaveAdvisory: (ev) => {
+        events.push(ev);
+        emitSaveAdvisories(ev, t, sink);
+      },
+    });
+    const { d } = doors({ writable: true });
+    const consoleDoors: AppMenuSaveDoors = {
+      ...d,
+      client: {
+        layered: d.client.layered,
+        save: (...args) => client.save(...args),
+        publish: (...args) => client.publish(...args),
+        reset: (...args) => client.reset(...args),
+      },
+    };
+    return { client, consoleDoors, requests, events, responses, toasts };
+  }
+
+  it("the finding the create declares is the gate's rule for a dashboard with no card", () => {
+    expect(NEW_ITEM_SEED_FINDING).toBe(DASHBOARD_WITHOUT_WIDGETS);
+  });
+
+  it('naming a dashboard creates it, empty, with no toast about its empty canvas', async () => {
+    const c = consoleClient({ 'dashboard/hui_kuan_fen_xi': [EMPTY] });
+    await saveAppMenuWithNewItem(input, TEXTS, c.consoleDoors);
+    expect(c.requests.filter((r) => r.startsWith('POST'))).toEqual([
+      'POST /api/v1/meta/dashboard/hui_kuan_fen_xi/publish?package=com.acme.crm',
+      'POST /api/v1/meta/app/crm/publish?package=com.acme.crm',
+    ]);
+    expect(c.toasts).toEqual([]);
+  });
+
+  it('the door still answers the finding: the publish response and the advisory event carry it unchanged', async () => {
+    const c = consoleClient({ 'dashboard/hui_kuan_fen_xi': [EMPTY] });
+    await saveAppMenuWithNewItem(input, TEXTS, c.consoleDoors);
+    expect(c.responses['dashboard/hui_kuan_fen_xi']).toEqual(expect.objectContaining({ advisories: [EMPTY] }));
+    expect(c.events).toEqual([
+      { type: 'dashboard', name: 'hui_kuan_fen_xi', door: 'publish', mode: 'publish', advisories: [EMPTY] },
+    ]);
+  });
+
+  it('any other finding on the same write still toasts, alone', async () => {
+    const c = consoleClient({ 'dashboard/hui_kuan_fen_xi': [EMPTY, FILTER] });
+    await saveAppMenuWithNewItem(input, TEXTS, c.consoleDoors);
+    expect(c.toasts).toHaveLength(1);
+    expect(c.toasts[0].title).toBe('Published — the authoring check raised 1 advisory finding(s)');
+    expect(c.toasts[0].description).toContain(FILTER.message);
+    expect(c.toasts[0].description).not.toContain(EMPTY.rule);
+  });
+
+  it("the menu's own findings still toast", async () => {
+    const c = consoleClient({ 'dashboard/hui_kuan_fen_xi': [EMPTY], 'app/crm': [MENU] });
+    await saveAppMenuWithNewItem(input, TEXTS, c.consoleDoors);
+    expect(c.toasts).toHaveLength(1);
+    expect(c.toasts[0].description).toContain(MENU.message);
+  });
+
+  it("the on-page editor's Save of the dashboard, still empty, raises the reminder", async () => {
+    const c = consoleClient({ 'dashboard/hui_kuan_fen_xi': [EMPTY] });
+    await saveAppMenuWithNewItem(input, TEXTS, c.consoleDoors);
+    expect(c.toasts).toEqual([]);
+    await commitStagedDashboard(
+      ITEM.name,
+      { target: { kind: 'package', packageId: 'com.acme.crm' }, draft: { ...body, label: '回款看板' }, published: body, shipped: null },
+      { client: c.client as never, texts: { pendingDraft: 'pending draft', saveFailed: 'save failed', changedElsewhere: 'changed elsewhere' } },
+    );
+    expect(c.toasts).toHaveLength(1);
+    expect(c.toasts[0].description).toContain(`[${EMPTY.rule}]`);
+  });
+
+  it('a create the menu refuses leaves nothing behind that would silence a later publish', async () => {
+    const c = consoleClient({ 'dashboard/hui_kuan_fen_xi': [EMPTY] }, ['POST app/crm/publish']);
+    await expect(saveAppMenuWithNewItem(input, TEXTS, c.consoleDoors)).rejects.toThrow();
+    expect(c.toasts).toEqual([]);
+    await c.client.publish('dashboard', ITEM.name, { packageId: 'com.acme.crm' });
+    expect(c.toasts).toHaveLength(1);
+    expect(c.toasts[0].description).toContain(`[${EMPTY.rule}]`);
   });
 });

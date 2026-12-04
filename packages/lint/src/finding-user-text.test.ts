@@ -797,9 +797,10 @@ const FLOW_TRIGGER_CASES: readonly AdvisoryCase[] = [
         config: { objectName: 'app_candidate', filter: { id: { $in: { dialect: 'cel', source: 'candidateIds' } } } },
       }],
     ),
+    // CANDIDATE is labelled, so both objects show its label.
     params: {
-      flow: 'review_candidates', input: 'candidateIds', object: 'app_candidate', node: 'Load candidates',
-      listObject: 'app_candidate',
+      flow: 'review_candidates', input: 'candidateIds', object: 'Candidate', node: 'Load candidates',
+      listObject: 'Candidate',
     },
   },
   {
@@ -826,6 +827,60 @@ pinCatalog('flow trigger readiness', FLOW_TRIGGER_READINESS_USER_TEXT, [
   FLOW_DRAFT_STATUS_AMBIGUOUS,
 ]);
 pinCases('flow trigger readiness', (stack) => validateFlowTriggerReadiness(stack), FLOW_TRIGGER_CASES);
+
+// The flow and the objects these sentences name are the ones the admin's
+// screen shows: each one's stored label, falling back to the API name where
+// there is none or it is not a plain string; an object the app does not define
+// keeps the name the sentence asks the reader to check (ruling of record on
+// analysis 7397883558, option B). `where` and `message` keep the API names.
+describe('flow trigger readiness user text · names by stored label, falling back to the API name', () => {
+  const only = (stack: Record<string, unknown>, rule: string) => {
+    const hits = validateFlowTriggerReadiness(stack).filter((f) => f.rule === rule);
+    expect(hits, rule).toHaveLength(1);
+    return hits[0]!;
+  };
+  const labelled = (c: AdvisoryCase, label: unknown) => {
+    const stack = c.stack as { flows: Record<string, unknown>[] };
+    return { ...stack, flows: [{ ...stack.flows[0], label }] };
+  };
+
+  it('every sentence names the flow by its label', () => {
+    for (const c of FLOW_TRIGGER_CASES) {
+      const finding = only(labelled(c, '候选人复核'), c.rule);
+      expect(finding.userTextParams?.flow, c.label).toBe('候选人复核');
+      expect(findingUserMessage(finding, ['zh-CN']), c.label).toContain('候选人复核');
+      expect(finding.where, c.label).toContain(`flow "${(c.stack as { flows: { name: string }[] }).flows[0]!.name}"`);
+    }
+  });
+
+  it('a blank or locale-map label falls back to the flow\'s API name', () => {
+    for (const label of ['  ', { 'zh-CN': '候选人复核' }]) {
+      const c = FLOW_TRIGGER_CASES.find((x) => x.rule === FLOW_DRAFT_STATUS_AMBIGUOUS)!;
+      expect(only(labelled(c, label), c.rule).userTextParams?.flow, String(label)).toBe('welcome_candidate');
+    }
+  });
+
+  it('one record id read as a list names both objects by their labels, an unlabelled one by its API name', () => {
+    const stack = inputFlowStack(
+      [{ name: 'candidateIds', type: 'text', isInput: true, objectName: 'app_candidate' }],
+      [{
+        id: 'load',
+        type: 'get_record',
+        label: 'Load candidates',
+        config: { objectName: 'app_position', filter: { id: { $in: { dialect: 'cel', source: 'candidateIds' } } } },
+      }],
+      [{ ...CANDIDATE, label: '候选人' }, { name: 'app_position', fields: { name: { type: 'text' } } }],
+    );
+    const finding = only(stack, FLOW_INPUT_RECORD_READ_AS_LIST);
+    expect(finding.userTextParams).toMatchObject({ object: '候选人', listObject: 'app_position' });
+    expect(finding.message).toContain("'app_candidate'");
+  });
+
+  it('an object the app does not define keeps the API name the sentence asks the reader to check', () => {
+    const c = FLOW_TRIGGER_CASES[0]!;
+    expect(only(labelled(c, '录用通知'), c.rule).userTextParams).toEqual({ flow: '录用通知', object: 'candidate', trigger: 'record' });
+  });
+});
 
 describe('flow trigger readiness user text · a refusal under a package closure renders no advisory sentence', () => {
   it('the closure\'s unknown-object refusal carries no params', () => {
@@ -1011,6 +1066,40 @@ const FLOW_CREDENTIAL_CASES: readonly AdvisoryCase[] = [
 
 pinCatalog('flow node writes', FLOW_NODE_WRITES_USER_TEXT, [FLOW_NODE_WRITE_UNPROVISIONED_ANCHOR]);
 pinCases('flow node writes', validateFlowNodeWrites, FLOW_NODE_WRITE_CASES);
+
+// As the trigger-readiness sentences: the flow and the external object by
+// their stored labels, falling back to the API name; the injected column has
+// no label and keeps its name (ruling of record on analysis 7397883558,
+// option B). `where` and `message` keep the API names.
+describe('flow node writes user text · names by stored label, falling back to the API name', () => {
+  const anchorStack = (flowLabel: unknown, objectLabel: unknown) => {
+    const stack = FLOW_NODE_WRITE_CASES[0]!.stack as { objects: Record<string, unknown>[]; flows: Record<string, unknown>[] };
+    return {
+      objects: [{ ...stack.objects[0], label: objectLabel }],
+      flows: [{ ...stack.flows[0], label: flowLabel }],
+    };
+  };
+  const only = (stack: Record<string, unknown>) => {
+    const hits = validateFlowNodeWrites(stack).filter((f) => f.rule === FLOW_NODE_WRITE_UNPROVISIONED_ANCHOR);
+    expect(hits).toHaveLength(1);
+    return hits[0]!;
+  };
+
+  it('names the flow and the object by their labels; the injected column keeps its name', () => {
+    const finding = only(anchorStack('盖章负责人', '仓库订单'));
+    expect(finding.userTextParams).toEqual({ flow: '盖章负责人', node: 'Stamp', field: 'owner_id', object: '仓库订单' });
+    expect(findingUserMessage(finding, ['zh-CN'])).toContain('仓库订单');
+    expect(finding.where).toContain('flow "stamp_owner"');
+    expect(finding.message).toContain("'wh_order'");
+  });
+
+  it('a blank or locale-map label falls back to the API name', () => {
+    for (const label of ['  ', { 'zh-CN': '仓库订单' }]) {
+      expect(only(anchorStack(label, label)).userTextParams, String(label))
+        .toEqual({ flow: 'stamp_owner', node: 'Stamp', field: 'owner_id', object: 'wh_order' });
+    }
+  });
+});
 pinCatalog('readonly flow writes', READONLY_FLOW_WRITES_USER_TEXT, [FLOW_UPDATE_READONLY_WHEN_FIELD]);
 pinCases('readonly flow writes', validateReadonlyFlowWrites, READONLY_FLOW_WRITE_CASES);
 pinCatalog('flow credential literals', FLOW_CREDENTIAL_LITERALS_USER_TEXT, [FLOW_CREDENTIAL_LITERAL]);

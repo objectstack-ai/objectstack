@@ -5,10 +5,15 @@
  * This source code is licensed under the MIT license found in the
  * LICENSE file in the root directory of this source tree.
  */
+import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import React from 'react';
 import { ObjectValidationsPanel } from './ObjectValidationsPanel';
+// The rule editor's CEL authoring loads these lazily; paid here at collection,
+// never inside a clocked case.
+import '@objectstack/lint';
+import '@object-ui/core';
 
 const draft = {
   fields: {
@@ -132,5 +137,64 @@ describe('ObjectValidationsPanel', () => {
     render(<ObjectValidationsPanel draft={draft} onPatch={() => {}} disabled />);
     expect(screen.queryByText('New')).toBeNull();
     expect(screen.queryByTestId('rule-delete')).toBeNull();
+  });
+});
+
+describe('an installed object: the package rules read-only beside the customer rules (objectstack#39471)', () => {
+  const packageRule = {
+    type: 'script',
+    name: 'validation_2',
+    message: 'Package says no',
+    condition: 'record.amount > 100',
+  };
+  const customer = {
+    fields: draft.fields,
+    validations: [{ type: 'script', name: 'no_negative', message: '金额不能为负', condition: 'record.amount < 0' }],
+  };
+
+  it('lists the package rule first, marked as the package’s, and opens it read-only; the customer rule stays editable', () => {
+    render(<ObjectValidationsPanel draft={customer} onPatch={() => {}} packageRules={[packageRule]} />);
+    const marks = screen.getAllByTestId('rule-from-package');
+    expect(marks).toHaveLength(1);
+    expect(marks[0].closest('button')).toHaveTextContent('validation_2');
+    // Selected first: the package rule, every control disabled, no Delete.
+    expect(screen.getByDisplayValue('Package says no')).toBeDisabled();
+    expect(screen.queryByTestId('rule-delete')).toBeNull();
+    fireEvent.click(screen.getByText('no_negative'));
+    expect(screen.getByDisplayValue('金额不能为负')).toBeEnabled();
+    expect(screen.getByTestId('rule-delete')).toBeInTheDocument();
+  });
+
+  it('a new rule never takes a name a package rule holds', () => {
+    const onPatch = vi.fn();
+    render(<ObjectValidationsPanel draft={customer} onPatch={onPatch} packageRules={[packageRule]} />);
+    fireEvent.click(screen.getByText('New'));
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Condition — reject the save when it is true' }));
+    // `validation_2` is the package's: the new rule is named past it.
+    expect(screen.getAllByText('validation_2')).toHaveLength(1);
+    expect(screen.getByText('validation_3')).toBeInTheDocument();
+  });
+
+  it('typing a package rule’s name into a customer rule is refused, and nothing is written', () => {
+    const onPatch = vi.fn();
+    render(<ObjectValidationsPanel draft={customer} onPatch={onPatch} packageRules={[packageRule]} />);
+    fireEvent.click(screen.getByText('no_negative'));
+    const nameInput = screen.getByDisplayValue('no_negative');
+    fireEvent.change(nameInput, { target: { value: 'validation_2' } });
+    expect(screen.getByTestId('rule-name-taken')).toHaveTextContent('validation_2');
+    expect(onPatch).not.toHaveBeenCalled();
+    // CONTROL: a free name is written.
+    fireEvent.change(nameInput, { target: { value: 'no_negative_amount' } });
+    expect(screen.queryByTestId('rule-name-taken')).toBeNull();
+    expect(onPatch).toHaveBeenLastCalledWith({
+      validations: [expect.objectContaining({ name: 'no_negative_amount' })],
+    });
+  });
+
+  it('CONTROL: with no package rules, nothing is marked and every rule is editable', () => {
+    render(<ObjectValidationsPanel draft={draft} onPatch={() => {}} />);
+    expect(screen.queryByTestId('rule-from-package')).toBeNull();
+    expect(screen.getByDisplayValue('金额不能为负')).toBeEnabled();
   });
 });

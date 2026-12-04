@@ -10,6 +10,7 @@ import * as datasets from './src/datasets/index.js';
 import * as translations from './src/translations/index.js';
 import * as permissionSets from './src/security/index.js';
 import { StarterSeedData } from './src/data/index.js';
+import { ArticlesKnowledge } from './src/knowledge/articles.knowledge-source.js';
 
 /**
  * Starter app — companies and the people at them, and help articles, with the
@@ -50,6 +51,12 @@ export default defineStack({
   permissions: Object.values(permissionSets),
 
   data: StarterSeedData,
+
+  // The published help articles as a knowledge source. No `requires:
+  // ['knowledge']`: the source itself mounts the knowledge service, which
+  // serves it only once the deployment has an embedder; with none, the source
+  // is held and nothing is indexed or offered to AI clients.
+  knowledgeSources: [ArticlesKnowledge],
 
   i18n: {
     defaultLocale: 'en',
