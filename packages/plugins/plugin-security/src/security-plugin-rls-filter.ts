@@ -468,7 +468,9 @@ export async function computeLayeredRlsFilter(
     // [ruling of record 7403225870, route A] The Modify All holder keeps the
     // OWNER term, read off the row and nothing wider: the owner half the
     // `allow` cannot speak for them is added to the OR beside the floor
-    // (`modify-all-owner-delete-term.ts`), and the bypass stays out.
+    // (`modify-all-owner-delete-term.ts`), and the bypass stays out. The
+    // predicate write asks each matched row this composition admits for its
+    // by-id verdict (`predicateWriteFloorRelief`, step 4).
     const holdsModifyAllOnDelete =
       !!opts?.dropPlatformOwnershipFloor &&
       rlsOperation === 'delete' &&
