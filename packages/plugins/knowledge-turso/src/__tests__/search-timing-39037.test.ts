@@ -109,7 +109,7 @@ async function built(names: string[]) {
   // One untimed search per source first: the store's one-time readiness and keyword-index work are behind it.
   for (const name of names) await svc.searchWithRefusals('glacier', { sourceIds: [name], executionContext: SYSTEM });
   logger.debug.mockClear();
-  return { svc, logger, state };
+  return { svc, logger, state, adapter };
 }
 
 const lines = (fn: ReturnType<typeof vi.fn>): Line[] =>
@@ -139,16 +139,38 @@ describe('turso search timing, through the real knowledge service', () => {
     expect(line!.ms.queue_wait).toBe(0);
   });
 
-  it("a search queued behind another search's request waits for it: the time from enqueue to start is its queue wait", async () => {
+  it("a search queued behind a write's request waits for it: the time from enqueue to start is its queue wait", async () => {
+    const { svc, logger, state, adapter } = await built(['one', 'two']);
+    let open!: () => void;
+    const base = state.requests;
+    state.gate = new Promise<void>((resolve) => (open = resolve));
+    // A record sync's delete takes the client queue's exclusive side and holds it on its first request; the search enqueues behind it.
+    const write = adapter.delete(['one:gone'], { source: source('one'), reason: 'manual' });
+    await vi.waitFor(() => expect(state.requests).toBeGreaterThan(base));
+    const search = svc.searchWithRefusals('harbour', { topK: 3, sourceIds: ['two'], executionContext: SYSTEM });
+    await new Promise((resolve) => setImmediate(resolve));
+    clock += 100;
+    state.gate = undefined;
+    open();
+    await Promise.all([write, search]);
+
+    const [queued] = lines(logger.debug);
+    // The search waited those 100 behind the write, and its own requests cost what they cost.
+    expect(queued!.ms.queue_wait!).toBeGreaterThanOrEqual(100);
+    expect(queued!.ms.statements).toBe(REQUEST_MS * queued!.statements!);
+    expect(queued!.ms.total).toBeGreaterThanOrEqual(queued!.ms.queue_wait!);
+  });
+
+  it("a search beside another search's held request does not queue behind it (#39037 Part 2): the hold is the holder's statement time", async () => {
     const { svc, logger, state } = await built(['one', 'two']);
     let open!: () => void;
     const base = state.requests;
     state.gate = new Promise<void>((resolve) => (open = resolve));
-    // `first` takes the queue and holds it on its first request; `second` enqueues behind it.
+    // `first` holds its first request; `second` runs beside it on the shared side and waits on its own request.
     const first = svc.searchWithRefusals('glacier', { topK: 2, sourceIds: ['one'], executionContext: SYSTEM });
     await vi.waitFor(() => expect(state.requests).toBeGreaterThan(base));
     const second = svc.searchWithRefusals('harbour', { topK: 3, sourceIds: ['two'], executionContext: SYSTEM });
-    await new Promise((resolve) => setImmediate(resolve));
+    await vi.waitFor(() => expect(state.requests).toBeGreaterThan(base + 1));
     clock += 100;
     state.gate = undefined;
     open();
@@ -156,13 +178,12 @@ describe('turso search timing, through the real knowledge service', () => {
 
     const byTopK = new Map(lines(logger.debug).map((l) => [(l as unknown as { topK: number }).topK, l]));
     const held = byTopK.get(2)!;
-    const queued = byTopK.get(3)!;
-    // The held request's 100 is a request of `first`, never queue wait of its own.
-    expect(held.ms.statements).toBe(REQUEST_MS * held.statements! + 100);
+    const beside = byTopK.get(3)!;
+    // The held 100 is statement time of each search (their requests overlap on one clock, so each sum is at least
+    // its own requests plus the hold), never queue wait: under one serial queue `beside` would have waited it.
+    expect(held.ms.statements!).toBeGreaterThanOrEqual(REQUEST_MS * held.statements! + 100);
+    expect(beside.ms.statements!).toBeGreaterThanOrEqual(REQUEST_MS * beside.statements! + 100);
     expect(held.ms.queue_wait!).toBeLessThan(100);
-    // `second` waited those 100 behind it, and its own requests cost what they cost.
-    expect(queued.ms.queue_wait!).toBeGreaterThanOrEqual(100);
-    expect(queued.ms.statements).toBe(REQUEST_MS * queued.statements!);
-    expect(held.ms.total).toBeGreaterThanOrEqual(held.ms.statements!);
+    expect(beside.ms.queue_wait!).toBeLessThan(100);
   });
 });
