@@ -20,6 +20,7 @@ vi.mock('../../assistant/assistantBus', async (importOriginal) => ({
   emitMetadataRefresh,
 }));
 
+import { DASHBOARD_WITHOUT_WIDGETS } from '@objectstack/lint';
 import { MetadataClient, type MetadataSaveAdvisoryEvent, type RuntimeAuthoringIssue } from '@object-ui/data-objectstack';
 import { emitSaveAdvisories, type TranslateFn } from '../../providers/saveAdvisoryToast';
 import { commitStagedDashboard } from '../../views/DashboardInPageEditor';
@@ -27,6 +28,7 @@ import { loadHanRomanizer } from '../../views/metadata-admin/romanizeHan';
 import { inShownOrder, insertEntry, withEntryIds, type Menu } from '../designModeMenuModel';
 import type { AppMenuSaveDoors } from '../designModeMenuSave';
 import {
+  NEW_ITEM_SEED_FINDING,
   NEW_MENU_ITEM_KINDS,
   freeItemName,
   isNewMenuItemKind,
@@ -254,7 +256,7 @@ describe('a new dashboard is created without a reminder that it is empty (object
   /** The finding the runtime gate returns on the publish of a dashboard with no card. */
   const EMPTY: RuntimeAuthoringIssue = {
     severity: 'warning',
-    rule: 'dashboard-without-widgets',
+    rule: DASHBOARD_WITHOUT_WIDGETS,
     where: 'dashboard "hui_kuan_fen_xi"',
     path: 'dashboards[0].widgets',
     message: 'dashboard "hui_kuan_fen_xi" declares no widgets, so it opens on its header over an empty canvas',
@@ -300,7 +302,7 @@ describe('a new dashboard is created without a reminder that it is empty (object
   function consoleClient(advised: Record<string, RuntimeAuthoringIssue[]>, refused: readonly string[] = []) {
     const requests: string[] = [];
     const events: MetadataSaveAdvisoryEvent[] = [];
-    const responses: unknown[] = [];
+    const responses: Record<string, unknown> = {};
     const toasts: Array<{ title: string; description?: string }> = [];
     const sink = { warning: (title: string, options?: { description?: string }) => toasts.push({ title, description: options?.description }) };
     const fetchStub = async (url: string | URL | Request, init?: RequestInit) => {
@@ -314,7 +316,7 @@ describe('a new dashboard is created without a reminder that it is empty (object
       }
       if (method === 'POST' && m?.[3]) {
         const body = { success: true, version: VERSION, seq: 1, message: 'Published', ...(advised[item] ? { advisories: advised[item] } : {}) };
-        responses.push(body);
+        responses[item] = body;
         return json(body);
       }
       return json({ success: true, version: VERSION, seq: 1 });
@@ -340,6 +342,10 @@ describe('a new dashboard is created without a reminder that it is empty (object
     return { client, consoleDoors, requests, events, responses, toasts };
   }
 
+  it("the finding the create declares is the gate's rule for a dashboard with no card", () => {
+    expect(NEW_ITEM_SEED_FINDING).toBe(DASHBOARD_WITHOUT_WIDGETS);
+  });
+
   it('naming a dashboard creates it, empty, with no toast about its empty canvas', async () => {
     const c = consoleClient({ 'dashboard/hui_kuan_fen_xi': [EMPTY] });
     await saveAppMenuWithNewItem(input, TEXTS, c.consoleDoors);
@@ -353,7 +359,7 @@ describe('a new dashboard is created without a reminder that it is empty (object
   it('the door still answers the finding: the publish response and the advisory event carry it unchanged', async () => {
     const c = consoleClient({ 'dashboard/hui_kuan_fen_xi': [EMPTY] });
     await saveAppMenuWithNewItem(input, TEXTS, c.consoleDoors);
-    expect(c.responses).toEqual([expect.objectContaining({ advisories: [EMPTY] })]);
+    expect(c.responses['dashboard/hui_kuan_fen_xi']).toEqual(expect.objectContaining({ advisories: [EMPTY] }));
     expect(c.events).toEqual([
       { type: 'dashboard', name: 'hui_kuan_fen_xi', door: 'publish', mode: 'publish', advisories: [EMPTY] },
     ]);
