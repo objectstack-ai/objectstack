@@ -369,6 +369,58 @@ function labelHasRoleWord(label: unknown): boolean {
 }
 
 /**
+ * The name a USER sentence shows for one stack document
+ * (`validate-security-posture.user-text.ts`): its stored `label` when that is
+ * a non-blank string, else `fallback`, the API name the rule saw. The label is
+ * the one the stack holds (what the admin typed in Studio), so the rule stays a
+ * pure function of the stack, with no lookup in the request's language. Only
+ * `userTextParams` read it: `where`, `message` and `hint` keep the API names
+ * for `os validate`, logs and AI authors (ruling of record on analysis
+ * 7397883558, option B).
+ */
+function userTextName(doc: unknown, fallback: string): string {
+  const label = doc && typeof doc === 'object' ? (doc as AnyRec).label : undefined;
+  return typeof label === 'string' && label.trim() !== '' ? label : fallback;
+}
+
+/** The user-sentence names of the objects a stack serves, and of their fields. */
+interface UserTextNames {
+  /** An object's label, else its API name (an object this stack does not define keeps the name). */
+  object(name: string): string;
+  /**
+   * A qualified field key (`OBJECT.FIELD`, as a permission set's `fields` map
+   * writes it), shown as the object's name and the field's, each its label
+   * where it has one: `Deal.Margin` for `deal.margin`. A key with no object
+   * part comes back as written.
+   */
+  field(qualifiedKey: string): string;
+}
+
+/**
+ * {@link UserTextNames} over the objects as the registry serves them
+ * (`objectsAsServed`), so a field an extension adds is named by its own label.
+ */
+function userTextNamesOf(stack: AnyRec): UserTextNames {
+  const byName = new Map<string, AnyRec>();
+  for (const obj of objectsAsServed(stack).objects) {
+    if (typeof obj.name === 'string' && !byName.has(obj.name)) byName.set(obj.name, obj);
+  }
+  const object = (name: string): string => userTextName(byName.get(name), name);
+  return {
+    object,
+    field(qualifiedKey) {
+      const dot = qualifiedKey.indexOf('.');
+      if (dot <= 0) return qualifiedKey;
+      const objectName = qualifiedKey.slice(0, dot);
+      const fieldName = qualifiedKey.slice(dot + 1);
+      const obj = byName.get(objectName);
+      const field = obj ? recordsOf(obj.fields).find((f) => f.name === fieldName) : undefined;
+      return `${object(objectName)}.${userTextName(field, fieldName)}`;
+    },
+  };
+}
+
+/**
  * The `reference` target a relationship field points at.
  *
  * `reference` is the only spelling `FieldSchema` declares; `reference_to` (like
@@ -609,6 +661,17 @@ function carriesCbpOwnerColumn(obj: AnyRec): boolean {
 }
 
 /**
+ * The names the two owner-policy arms' user sentence shows: the set's, the
+ * policy's and the detail's labels, each falling back to its API name
+ * ({@link userTextName}).
+ */
+interface CbpPolicyShownNames {
+  readonly permissionSet: string;
+  readonly policy: string;
+  readonly object: string;
+}
+
+/**
  * `security-controlled-by-parent-owner-policy-without-opt-in` for one policy,
  * at `path` (the predicate that keys on the caller), when the predicate keys
  * `owner_id` on a detail that carries it and has not opted in: the one shape
@@ -621,6 +684,7 @@ function pushCbpOwnerPolicyWithoutOptIn(
   policyName: string,
   objName: string,
   fields: readonly string[],
+  shown: CbpPolicyShownNames,
 ): void {
   const keyed = fields.map((f) => `${f} == current_user.id`).join(', ');
   findings.push({
@@ -638,7 +702,7 @@ function pushCbpOwnerPolicyWithoutOptIn(
     hint:
       `Declare sharing: { controlledByParent: { ownerMayEdit: true } } on "${objName}" so its owner_id updates ` +
       `with read access to the master, or drop the policy`,
-    userTextParams: { permissionSet: psName, policy: policyName, object: objName, remedy: 'allow-owner-edit' },
+    userTextParams: { ...shown, remedy: 'allow-owner-edit' },
   });
 }
 
@@ -658,6 +722,7 @@ function pushCbpCallerPolicyOffOwnerColumn(
   objName: string,
   fields: readonly string[],
   detail: { readonly optedIn: boolean; readonly ownerColumn: boolean },
+  shown: CbpPolicyShownNames,
 ): void {
   const keyed = fields.map((f) => `${f} == current_user.id`).join(', ');
   const admitsOnly =
@@ -685,12 +750,7 @@ function pushCbpCallerPolicyOffOwnerColumn(
       : `Give "${objName}" an ${CBP_OWNER_COLUMN} column (ownership: 'user', the default) and key the accountable ` +
         `person on it, or drop the policy`,
     // The same remedy split as `hint`: ⛔ never the opt-in here.
-    userTextParams: {
-      permissionSet: psName,
-      policy: policyName,
-      object: objName,
-      remedy: detail.ownerColumn ? 'key-owner-id' : 'add-owner-id',
-    },
+    userTextParams: { ...shown, remedy: detail.ownerColumn ? 'key-owner-id' : 'add-owner-id' },
   });
 }
 
@@ -715,6 +775,7 @@ function pushUpdatePolicyNoCheck(
   policyName: string,
   operation: string,
   fields: readonly string[],
+  shown: { readonly permissionSet: string; readonly policy: string },
 ): void {
   const keyed = fields.map((f) => `${f} == current_user.id`).join(', ');
   findings.push({
@@ -728,7 +789,7 @@ function pushUpdatePolicyNoCheck(
     hint:
       'Declaring `check` on any applicable policy takes the USING-only siblings and the floor out of the check, ' +
       'so a creator who is not the owner loses update unless a `check` admits them.',
-    userTextParams: { permissionSet: psName, policy: policyName },
+    userTextParams: { permissionSet: shown.permissionSet, policy: shown.policy },
   });
 }
 
@@ -737,7 +798,13 @@ function pushUpdatePolicyNoCheck(
  * permission `flsKey`, at `path`: the set hides the master reference of a
  * controlled_by_parent detail.
  */
-function pushCbpMasterReferenceHidden(findings: SecurityFinding[], psName: string, path: string, flsKey: string): void {
+function pushCbpMasterReferenceHidden(
+  findings: SecurityFinding[],
+  psName: string,
+  path: string,
+  flsKey: string,
+  shown: { readonly permissionSet: string; readonly field: string },
+): void {
   findings.push({
     severity: 'warning',
     rule: SECURITY_CBP_MASTER_REFERENCE_HIDDEN,
@@ -752,7 +819,7 @@ function pushCbpMasterReferenceHidden(findings: SecurityFinding[], psName: strin
     hint:
       `Make '${flsKey}' readable (readable: true) so a refused holder is told which master the write needs, ` +
       `or keep it hidden if a generic refusal is meant`,
-    userTextParams: { permissionSet: psName, field: flsKey },
+    userTextParams: { permissionSet: shown.permissionSet, field: shown.field },
   });
 }
 
@@ -972,6 +1039,7 @@ function pushCrossSetFieldReopen(
   flsGraph: ObjectGraph,
 ): void {
   if (permissionSets.length < 2) return;
+  const names = userTextNamesOf(stack);
   // The fields gated by `requiredPermissions`, on the objects as the registry
   // serves them (an extension's field included), as the FieldMasker reads them.
   const capabilityGated = new Map<string, Set<string>>();
@@ -1024,10 +1092,10 @@ function pushCrossSetFieldReopen(
             `capability (salary, an ID number) declares requiredPermissions on the field (ADR-0066 D3), plus a ` +
             `maskingRule where a partial value is needed`,
           userTextParams: {
-            permissionSet: hidingName,
-            otherSet: otherName,
-            field: flsKey,
-            object: objectName,
+            permissionSet: userTextName(ps, hidingName),
+            otherSet: userTextName(set, otherName),
+            field: names.field(flsKey),
+            object: names.object(objectName),
           },
         });
       }
@@ -1048,6 +1116,7 @@ export function validateSecurityPosture(stack: AnyRec, opts?: { nowMs?: number }
 
   const objects = recordsOf(stack.objects);
   const permissionSets = recordsOf(stack.permissions);
+  const userNames = userTextNamesOf(stack);
   // [#18535, ADR-0090 D5 / ADR-0066 D1] The stack's own capability
   // declarations, handed to the anchor predicate as
   // `AnchorBindingContext.declaredCapabilities` — the authoring-time half of
@@ -1270,7 +1339,10 @@ export function validateSecurityPosture(stack: AnyRec, opts?: { nowMs?: number }
         const detailName = flsKey.slice(0, dot);
         const detail = cbpDetails.get(detailName);
         if (!detail || flsKey.slice(dot + 1) !== detail.masterField) continue;
-        pushCbpMasterReferenceHidden(findings, psName, `permissions[${i}].fields["${flsKey}"]`, flsKey);
+        pushCbpMasterReferenceHidden(findings, psName, `permissions[${i}].fields["${flsKey}"]`, flsKey, {
+          permissionSet: userTextName(ps, psName),
+          field: userNames.field(flsKey),
+        });
       }
       const policies = recordsOf(ps.rowLevelSecurity);
       for (let j = 0; j < policies.length; j++) {
@@ -1291,8 +1363,13 @@ export function validateSecurityPosture(stack: AnyRec, opts?: { nowMs?: number }
           // `owner_id`, on a detail that carries it.
           const admittable = detail.ownerColumn && fields.includes(CBP_OWNER_COLUMN);
           if (admittable && detail.optedIn) continue;
-          if (admittable) pushCbpOwnerPolicyWithoutOptIn(findings, psName, path, policyName, detailName, fields);
-          else pushCbpCallerPolicyOffOwnerColumn(findings, psName, path, policyName, detailName, fields, detail);
+          const shown: CbpPolicyShownNames = {
+            permissionSet: userTextName(ps, psName),
+            policy: userTextName(policy, policyName),
+            object: userNames.object(detailName),
+          };
+          if (admittable) pushCbpOwnerPolicyWithoutOptIn(findings, psName, path, policyName, detailName, fields, shown);
+          else pushCbpCallerPolicyOffOwnerColumn(findings, psName, path, policyName, detailName, fields, detail, shown);
         }
       }
     }
@@ -1338,6 +1415,7 @@ export function validateSecurityPosture(stack: AnyRec, opts?: { nowMs?: number }
         policyName,
         operation,
         fields,
+        { permissionSet: userTextName(ps, psName), policy: userTextName(policy, policyName) },
       );
     }
   }
@@ -1666,7 +1744,8 @@ export function validateSecurityPosture(stack: AnyRec, opts?: { nowMs?: number }
         hint:
           `Gate the book on one of this package's own permission sets (ADR-0090 D9, e.g. its admin set), ` +
           `or fix the typo. Ignore if the set is intentionally provided by another installed package.`,
-        userTextParams: { book: String(book.name ?? i), permissionSet: setName },
+        // The set is undeclared here, so it has no stored label: its API name.
+        userTextParams: { book: userTextName(book, String(book.name ?? i)), permissionSet: setName },
       });
     }
   }
@@ -1719,7 +1798,7 @@ export function validateSecurityPosture(stack: AnyRec, opts?: { nowMs?: number }
               : `If that is intended (personal data), ignore this. Otherwise add readScope: 'org', ` +
                 `or widen the object's sharingModel. Scopes 'own_and_reports', 'unit' and 'unit_and_below' ` +
                 `need requires: ['hierarchy-security'], which @objectstack/security-enterprise provides.`,
-            userTextParams: { permissionSet: psName, object: objName },
+            userTextParams: { permissionSet: userTextName(ps, psName), object: userNames.object(objName) },
           });
         }
       }
@@ -1783,7 +1862,7 @@ export function validateSecurityPosture(stack: AnyRec, opts?: { nowMs?: number }
           hint:
             `Grant it where its master${md.parent ? ` "${md.parent}"` : ''} is granted: ` +
             `permissions[i].objects.${objName} = { allowRead: true, allowCreate: true, allowEdit: true }`,
-          userTextParams: { object: objName, master: md.parent ?? '' },
+          userTextParams: { object: userNames.object(objName), master: md.parent ? userNames.object(md.parent) : '' },
         });
       }
     }

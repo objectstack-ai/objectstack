@@ -30,8 +30,9 @@
  *
  * `kind` is the rule's own split: its `message` tells a second `{0..0}` counter
  * apart from any other unrecognized group, so the sentence has one arm per
- * value. Names are the API names the rule saw, not labels, for the reason
- * `validate-security-posture.user-text.ts` gives.
+ * value. Objects and fields are named by their stored labels, falling back to
+ * the API name, as `validate-security-posture.user-text.ts` states for every
+ * catalogue; `token` is the group as written.
  *
  * `finding-user-text.data-model.test.ts` renders every entry from the rule's
  * real findings in every platform locale.
