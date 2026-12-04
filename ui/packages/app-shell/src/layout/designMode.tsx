@@ -97,10 +97,15 @@
  * - while it is open it holds the mode out ({@link useHoldDesignModeOut}),
  *   and entering refuses, saying to save or cancel those changes first.
  *
- * A list's view actions are neither the mode's nor excluded by it: a view
- * saves on its own, so its 「Reset / Update view」 stay live under the mode's
- * bar, and name the view, not the page (objectstack#36737, as Twenty's view
- * bar does).
+ * A list's shared view is the mode's (objectstack#39377, superseding
+ * objectstack#36737's live 「Update view」 for it): its structure, which is
+ * the view's type, its columns and their order, its grouping, a board's
+ * lanes and cards, and its default filter and sort, is staged under the
+ * view's item key by the view settings and the list's 「Update view」, and
+ * committed by 「Save」; outside the mode a shared view offers 「Reset」 and
+ * 「Save as my view」 alone. What is the reader's own is never staged: column
+ * widths, an ad-hoc filter or sort, what is collapsed, and the reader's own
+ * views, which save on their own as before.
  *
  * Who may enter is the header button's gate (`useAppStudioEntry`, a workspace
  * administrator holding `manage_metadata`), read where the button is drawn

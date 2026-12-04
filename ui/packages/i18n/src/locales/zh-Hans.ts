@@ -3001,6 +3001,15 @@ const zh = {
         saveToViewConfirmButton: '保存，所有人可见',
         savedForEveryone: '已保存，所有人可见',
         pendingDraft: '这个视图有未发布的修改，请先在视图设置里发布或放弃。',
+        // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
+        stageToView: '应用到此视图',
+      },
+      // objectstack#39377 — a shared view's structure is changed under the design mode.
+      designMode: {
+        viewItem: '视图：{{name}}',
+        outsideMode: '共享视图在「{{mode}}」中修改。请从应用菜单开启它，再修改此视图。',
+        viewPendingDraft: '这个视图在应用搭建里有未发布的改动。请先在那里发布或丢弃，再在这里修改。',
+        viewNotWritable: '这个视图来自只读的包，不能在这里修改。可以把列表另存为你自己的视图。',
       },
       linkFilterRefused: '此链接的筛选条件未应用：其中包含你在此处无法筛选的字段，因此列表按视图本身显示。',
       personalizedParts: {

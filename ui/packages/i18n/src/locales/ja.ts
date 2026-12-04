@@ -2865,6 +2865,15 @@ const ja = {
         saveToViewConfirmButton: "全員に保存",
         savedForEveryone: "保存しました。全員に表示されます",
         pendingDraft: "このビューには未公開の変更があります。先にビューの設定で公開するか破棄してください。",
+        // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
+        stageToView: "このビューに適用",
+      },
+      // objectstack#39377 — a shared view's structure is changed under the design mode.
+      designMode: {
+        viewItem: "ビュー: {{name}}",
+        outsideMode: "共有ビューは「{{mode}}」で変更します。アプリメニューからオンにして、このビューを変更してください。",
+        viewPendingDraft: "このビューには App Studio に未公開の変更があります。そちらで公開または破棄してから、ここで変更してください。",
+        viewNotWritable: "このビューは読み取り専用のパッケージに含まれるため、ここでは変更できません。代わりにリストを自分のビューとして保存してください。",
       },
       linkFilterRefused: 'このリンクのフィルターは適用されませんでした。ここでは絞り込めないフィールドが含まれているため、ビュー本来の内容を表示しています。',
       personalizedParts: {

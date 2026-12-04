@@ -2939,6 +2939,15 @@ const es = {
         saveToViewConfirmButton: "Guardar para todos",
         savedForEveryone: "Guardado, visible para todos",
         pendingDraft: "Esta vista tiene cambios sin publicar. Publícalos o descártalos primero en la configuración de la vista.",
+        // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
+        stageToView: "Aplicar a esta vista",
+      },
+      // objectstack#39377 — a shared view's structure is changed under the design mode.
+      designMode: {
+        viewItem: "Vista: {{name}}",
+        outsideMode: "Las vistas compartidas se cambian en {{mode}}. Actívalo desde el menú de la aplicación para cambiar esta vista.",
+        viewPendingDraft: "Esta vista tiene cambios sin publicar en App Studio. Publícalos o descártalos allí y luego cámbiala aquí.",
+        viewNotWritable: "Esta vista viene de un paquete de solo lectura, así que no se puede cambiar aquí. Guarda la lista como tu propia vista.",
       },
       linkFilterRefused: 'No se aplicó el filtro de este enlace. Incluye un campo por el que no puede filtrar aquí, así que la lista muestra la vista sin él.',
       personalizedParts: {
