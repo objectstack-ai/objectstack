@@ -458,6 +458,27 @@
         "must_contain": ["clock: 'working_time'", "calendar: 'cn_plant'"],
         "must_not_contain": ["3_600_000"]
       }
+    },
+    {
+      "id": 26,
+      "prompt": "New `crm_case` records arrive ownerless from our public intake form. Hand each one to a member of the `crm_support_intake` queue in turn, round-robin, and tell the person who gets it in their inbox.",
+      "expected_output": "Two pieces, because an assignment rule tells nobody: it writes `owner_id` and `queue` and nothing else, and no key on a rule or an entry notifies. The routing is `defineAssignmentRule({ name: 'crm_case_intake', object: 'crm_case', entries: [{ name: 'all', assignTo: { type: 'queue', value: 'crm_support_intake' }, strategy: 'round_robin' }] })` in `assignmentRules`. The telling is a flow on the object's creation, bound on the `start` node `config`: `objectName: 'crm_case'`, `triggerType: 'record-after-create'` (it runs after the write, so it sees the owner the rule picked) and the bare-CEL `condition` `!isBlank(record.owner_id) && record.owner_id != record.created_by`, then a `notify` node with `recipients: { dialect: 'cel', source: 'record.owner_id' }`, an inline `title` and `channels: ['inbox']`. The first half of the condition: a parked record (an entry with no `strategy`, or a queue nobody staffs) has no owner, so nobody is told. The second half: a signed-in creator owns what they file, the rule leaves it alone, and they are not told of their own record. `requires` lists `automation`, `triggers` (`messaging` is always-on). Not a notify flag on the rule, not a hook that picks the owner or sends the notice, and not a built-in assignment notice assumed to exist.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "defineAssignmentRule",
+          "strategy: 'round_robin'",
+          "record-after-create",
+          "isBlank(record.owner_id)",
+          "record.created_by"
+        ],
+        "must_not_contain": [
+          "notifyAssignee",
+          "notifyOwner",
+          "notifyOnAssign",
+          "notify: true"
+        ]
+      }
     }
   ]
 }
