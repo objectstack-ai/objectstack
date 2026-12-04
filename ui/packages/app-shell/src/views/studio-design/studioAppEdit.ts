@@ -2,8 +2,9 @@
 
 /**
  * Where a dashboard or a report that the author opens from a Studio list opens:
- * the app's own edit state (objectstack#36906, epic #36890), not Studio's
- * generic item page.
+ * the app (objectstack#36906, epic #36890), not Studio's generic item page. A
+ * dashboard opens in the app's design mode with it selected (objectstack#39375,
+ * epic #39368, {@link studioItemOpensInDesignMode}); a report, in its builder.
  *
  * The app it opens in (decision 6), first match wins ({@link studioAppEditSegment}):
  *
@@ -46,6 +47,20 @@ export type StudioAppEditType = (typeof STUDIO_APP_EDIT_TYPES)[number];
 /** Whether an item of `type` opens in an app's edit state. */
 export function isStudioAppEditType(type: string): type is StudioAppEditType {
   return (STUDIO_APP_EDIT_TYPES as readonly string[]).includes(type);
+}
+
+/**
+ * The types whose Studio list click opens the app in its design mode with the
+ * item selected (objectstack#39375), not in the item's own edit state: the
+ * kinds whose page takes the mode's selection (`useDesignModeSelected`). The
+ * arrival names the item by its type and name alone, so a kind joins by being
+ * listed here once its page takes it; until then it keeps its own edit state.
+ */
+export const STUDIO_DESIGN_MODE_TYPES: readonly StudioAppEditType[] = ['dashboard'];
+
+/** Whether an item of `type` opened from a Studio list opens in its app's design mode, selected. */
+export function studioItemOpensInDesignMode(type: StudioAppEditType): boolean {
+  return STUDIO_DESIGN_MODE_TYPES.includes(type);
 }
 
 /**

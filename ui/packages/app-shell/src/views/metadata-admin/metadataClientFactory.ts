@@ -36,9 +36,15 @@ import { createAuthenticatedFetch } from '@object-ui/auth';
  * `createAuthenticatedFetch()` returns a stateless wrapper — it reads the
  * Bearer token and active organization from storage *lazily on each call* — so
  * a single shared instance is both correct (always current) and cheaper than
- * re-allocating the closure per client.
+ * re-allocating the closure per client. It is made on first use, not at module
+ * load: importing this module (now reached from record-page modules through the
+ * object refusal, objectstack#39459) must not call into `@object-ui/auth`.
  */
-const consoleApiFetch = createAuthenticatedFetch();
+let sharedFetch: ReturnType<typeof createAuthenticatedFetch> | undefined;
+function consoleApiFetch(): ReturnType<typeof createAuthenticatedFetch> {
+  sharedFetch ??= createAuthenticatedFetch();
+  return sharedFetch;
+}
 
 /**
  * Resolve the metadata API base URL. `VITE_SERVER_URL` targets a split-origin
@@ -85,7 +91,7 @@ export function createConsoleMetadataClient(
   const client = new MetadataClient({
     baseUrl: resolveMetadataBaseUrl(),
     previewDrafts,
-    fetch: consoleApiFetch,
+    fetch: consoleApiFetch(),
     ...(onSaveAdvisory ? { onSaveAdvisory } : {}),
   });
   return environmentId ? client.withEnvironment(environmentId) : client;

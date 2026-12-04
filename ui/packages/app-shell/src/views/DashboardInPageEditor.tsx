@@ -32,6 +32,9 @@
  * the base listing no version to declare the override at), and over a draft
  * already pending there (a Studio edit not yet published): that draft is its
  * saver's, and is never published on their behalf. The commit judges again.
+ * The dashboard's own gate is read for the package it is served from, which
+ * a menu entry may name apart from the app's (objectstack#39459): a gate
+ * that answers no refuses it at selection too, with the reason.
  *
  * Out of scope here: undo, a business user's own copy, a new dashboard, chart
  * drawing and drill-down.
@@ -51,7 +54,7 @@ import {
   type DashboardEditTarget,
   type DashboardSaveTargetDoors,
 } from './runtime-metadata-persistence.js';
-import { useStudioEntryGate } from '../hooks/useStudioDesignGate.js';
+import { useStudioEntryGateRead } from '../hooks/useStudioDesignGate.js';
 import {
   designModeItemKey,
   useDesignMode,
@@ -428,6 +431,18 @@ export function dashboardRefusalText(
   }
 }
 
+/**
+ * What a refusal adds under its line, when it has something to say: the
+ * reason the package could not be resolved, or the error the read failed
+ * with. `no-version` carries a package id, not a message: nothing is drawn.
+ */
+export function dashboardRefusalDetail(
+  refused: Extract<DashboardEditOpening, { kind: 'refused' }>,
+): string | null {
+  if (refused.reason !== 'no-package' && refused.reason !== 'load-failed') return null;
+  return refused.detail?.trim() || null;
+}
+
 /** One dashboard page under the design mode. */
 export interface DashboardInPageEdit {
   /** Outside the mode, the header's Edit is offered: the gate lets this principal in, and the mode can be on here. */
@@ -436,6 +451,8 @@ export interface DashboardInPageEdit {
   editing: boolean;
   /** Under the mode, why the dashboard cannot be changed here, or `null`; drawn read-only with it. */
   refusal: string | null;
+  /** More under {@link DashboardInPageEdit.refusal}: what the refusal's check found, or `null`. */
+  refusalDetail: string | null;
   /** The document as edited (staged, else as opened), `null` unless {@link DashboardInPageEdit.editing}. */
   draft: Record<string, unknown> | null;
   /** The stored document as opened, before any change; `null` unless editing. */
@@ -486,18 +503,40 @@ export function useDashboardInPageEdit({
   const tt = useSafeTranslate();
   const { t } = useObjectTranslation();
   const mode = useDesignMode();
-  const gated = useStudioEntryGate(ownerPackageId ? studioPackagePath(ownerPackageId) : null) !== null;
+  // The dashboard's own gate, read for the package it is served from: a menu
+  // entry can open another package's dashboard than the app's (objectstack#39459).
+  const gate = useStudioEntryGateRead(ownerPackageId ? studioPackagePath(ownerPackageId) : null);
+  const gated = gate != null;
   const selected = useDesignModeSelected('dashboard', name || null);
   const change = useDesignModeChange<StagedDashboard>(dashboardChangeKey(name));
 
   // A commit re-reads the document: if the mode stays on (another item
   // failed), the page draws what was published, not what it opened.
   const [generation, setGeneration] = React.useState(0);
-  const item = gated && name ? `${name}#${generation}` : null;
+  // A gate that answered no is the item's refusal, said once it is selected; a
+  // gate still reading asks nothing yet.
+  const item = !name ? null : gated ? `${name}#${generation}` : gate === null ? `${name}#gate` : null;
   const [opened, setOpened] = React.useState<{ item: string; ready: ReadyOpening } | null>(null);
+  const [detailOf, setDetailOf] = React.useState<{ item: string; detail: string | null } | null>(null);
   const refusal = useDesignModeRefusal(item, async () => {
-    const answer = await openDashboardForEdit(name, ownerPackageId, client, { doors, walled });
-    if (answer.kind === 'refused') return dashboardRefusalText(answer, tt);
+    if (!gated) {
+      if (item) setDetailOf({ item, detail: null });
+      return dashboardRefusalText({ kind: 'refused', reason: 'no-package' }, tt);
+    }
+    let answer: DashboardEditOpening;
+    try {
+      answer = await openDashboardForEdit(name, ownerPackageId, client, { doors, walled });
+    } catch (err) {
+      // A check that throws would leave the page read-only with no reason:
+      // say that it could not be checked, and what the error said.
+      const message = err instanceof Error ? err.message.trim() : '';
+      if (item) setDetailOf({ item, detail: message || null });
+      return tt('dashboard.inPageEdit.notChecked', 'Could not check whether this dashboard can be edited.');
+    }
+    if (answer.kind === 'refused') {
+      if (item) setDetailOf({ item, detail: dashboardRefusalDetail(answer) });
+      return dashboardRefusalText(answer, tt);
+    }
     if (item) setOpened({ item, ready: answer });
     return null;
   });
@@ -572,6 +611,7 @@ export function useDashboardInPageEdit({
     offered: gated && !!mode && mode.available && !mode.active,
     editing,
     refusal: selected && item !== null ? refusal.reason : null,
+    refusalDetail: selected && item !== null && refusal.reason !== null && detailOf?.item === item ? detailOf.detail : null,
     draft: editing ? current!.draft : null,
     published: editing ? current!.published : null,
     shipped: editing ? current!.shipped : null,

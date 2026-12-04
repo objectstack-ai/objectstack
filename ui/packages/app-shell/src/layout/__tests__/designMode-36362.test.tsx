@@ -23,6 +23,7 @@ import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
 const toastError = vi.hoisted(() => vi.fn());
 vi.mock('sonner', async (importOriginal) => ({
@@ -580,5 +581,150 @@ describe('the select opening (objectstack#39371)', () => {
     cleanup();
     render(<Shell><Available /></Shell>);
     expect(screen.getByTestId('available')).toHaveTextContent('true');
+  });
+});
+
+/**
+ * objectstack#39375 — an entry from a Studio list (a click on a dashboard
+ * there) names the list it came from, and the mode holds it while it is on:
+ * the bar draws a × back to it, which asks first while anything is staged,
+ * and leaves the mode, then the app. An entry from the app itself names none.
+ */
+describe('the bar\'s × back to the Studio list the mode was entered from (objectstack#39375)', () => {
+  const LIST = '/studio/crm/metadata/dashboard?q=ops';
+
+  /** A door that enters with `opening`. */
+  function OpeningDoor({ label, opening }: { label: string; opening: DesignModeOpening }) {
+    const mode = useDesignMode();
+    return (
+      <button type="button" onClick={() => mode?.enterOpening(opening)}>
+        {label}
+      </button>
+    );
+  }
+
+  function HeldReturn() {
+    return <output data-testid="held-return">{String(useDesignMode()?.studioReturn)}</output>;
+  }
+
+  function Where() {
+    const { pathname, search } = useLocation();
+    return <output data-testid="where">{`${pathname}${search}`}</output>;
+  }
+
+  function mountApp(children: React.ReactNode) {
+    return render(
+      <MemoryRouter initialEntries={['/apps/crm/dashboard/ops']}>
+        <Routes>
+          <Route
+            path="/apps/crm/*"
+            element={
+              <Shell>
+                <Where />
+                <HeldReturn />
+                {children}
+              </Shell>
+            }
+          />
+          <Route path="/studio/*" element={<Where />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+  }
+
+  const fromStudio: DesignModeOpening = { select: { type: 'dashboard', name: 'ops' }, studioReturn: LIST };
+  const studioX = () => screen.queryByTestId('design-mode-studio-return');
+
+  it('an entry naming the list draws the × after 「Save」; one from the app itself draws none', () => {
+    mountApp(
+      <>
+        <OpeningDoor label="from studio" opening={fromStudio} />
+        <EnterButton />
+      </>,
+    );
+    fireEvent.click(screen.getByText('enter'));
+    expect(bar()).not.toBeNull();
+    expect(screen.getByTestId('held-return')).toHaveTextContent('null');
+    expect(studioX()).toBeNull();
+    fireEvent.click(screen.getByTestId('design-mode-cancel'));
+
+    fireEvent.click(screen.getByText('from studio'));
+    expect(screen.getByTestId('held-return')).toHaveTextContent(LIST);
+    expect(studioX()).toHaveAttribute('data-target', LIST);
+    // It sits after 「Save」, the bar's last control.
+    const controls = within(bar()!).getAllByRole('button');
+    expect(controls.at(-1)).toBe(studioX());
+    expect(controls.at(-2)).toBe(save());
+  });
+
+  it('it is held while the mode is on, an entry naming none keeps it, and 「Cancel」 forgets it', () => {
+    mountApp(
+      <>
+        <OpeningDoor label="from studio" opening={fromStudio} />
+        <OpeningDoor label="select only" opening={{ select: { type: 'dashboard', name: 'other' } }} />
+        <EnterButton />
+      </>,
+    );
+    fireEvent.click(screen.getByText('from studio'));
+    fireEvent.click(screen.getByText('select only'));
+    expect(screen.getByTestId('held-return')).toHaveTextContent(LIST);
+    fireEvent.click(screen.getByTestId('design-mode-cancel'));
+    expect(screen.getByTestId('held-return')).toHaveTextContent('null');
+    fireEvent.click(screen.getByText('enter'));
+    expect(studioX()).toBeNull();
+  });
+
+  it('the 「Add menu item」 entry from a Studio list names it too', () => {
+    mountApp(<OpeningDoor label="new" opening={{ column: 'dashboard', studioReturn: LIST }} />);
+    fireEvent.click(screen.getByText('new'));
+    expect(studioX()).toHaveAttribute('data-target', LIST);
+  });
+
+  it('a value that is not a Studio address draws no ×', () => {
+    mountApp(
+      <OpeningDoor
+        label="from elsewhere"
+        opening={{ select: { type: 'dashboard', name: 'ops' }, studioReturn: 'https://example.com/studio/crm' }}
+      />,
+    );
+    fireEvent.click(screen.getByText('from elsewhere'));
+    expect(bar()).not.toBeNull();
+    expect(studioX()).toBeNull();
+  });
+
+  it('with nothing staged, × asks nothing, leaves the mode and goes back to the list', () => {
+    const confirm = stubConfirm();
+    mountApp(<OpeningDoor label="from studio" opening={fromStudio} />);
+    fireEvent.click(screen.getByText('from studio'));
+    fireEvent.click(studioX()!);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.getByTestId('where')).toHaveTextContent(LIST);
+    expect(bar()).toBeNull();
+  });
+
+  it('with something staged, × asks first: staying keeps it all, going drops it and goes back to the list', () => {
+    const confirm = stubConfirm();
+    const commit = vi.fn(async () => {});
+    mountApp(
+      <>
+        <OpeningDoor label="from studio" opening={fromStudio} />
+        <Stager name="menu" commit={commit} />
+      </>,
+    );
+    fireEvent.click(screen.getByText('from studio'));
+    fireEvent.click(screen.getByText('stage menu'));
+    fireEvent.click(studioX()!);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(confirm.mock.calls[0][0]).toBe('Leave Design mode? Your unsaved changes will be lost.');
+    expect(screen.getByTestId('where')).toHaveTextContent('/apps/crm/dashboard/ops');
+    expect(screen.getByTestId('staged-menu')).toHaveTextContent('menu-value');
+    expect(bar()).not.toBeNull();
+
+    confirm.mockReturnValue(true);
+    fireEvent.click(studioX()!);
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('where')).toHaveTextContent(LIST);
+    expect(bar()).toBeNull();
+    expect(commit).not.toHaveBeenCalled();
   });
 });

@@ -9,7 +9,10 @@
  * objectui#11578 closed the two Create View doors. This card is that family's
  * closing card, and these are the object page's remaining write sites:
  *
- * - `handleViewConfigSave` (the view-config panel's edit Save) caught a refused
+ * - The view-config panel's edit save (since objectstack#39377 a shared
+ *   view's structure is changed under the design mode: the panel stages the
+ *   edit, and the bar's 「Save」 commits it through `handleViewCommit`; its
+ *   block below pins the refusal there). Before, `handleViewConfigSave` caught a refused
  *   `persistRuntimeMetadata` with `console.error` only. Measured by the
  *   objectui#11578 dev with a client whose save answers 403: no `toast.error`,
  *   no `toast.success`. And `ViewConfigPanel.handleSave` cleared `isDirty`
@@ -205,6 +208,12 @@ function wire() {
       puts.push(path);
       return putAnswer();
     }
+    // objectstack#39377 — the bar's 「Save」 publishes the draft it wrote; a
+    // refused save's draft is discarded (none was written, the server's 404).
+    if (init?.method === 'POST' && path.endsWith(`/meta/view/${SAVED_ID}/publish`)) {
+      publishes.push(path);
+      return json({ success: true }, 200);
+    }
     // objectstack#35054 — the panel edits the view as stored: its layered
     // read answers the saved row (no translation in play), with no draft.
     if (path.endsWith(`/meta/view/${SAVED_ID}/layers`)) {
@@ -225,6 +234,26 @@ vi.mock('./metadata-admin/useMetadata', async (importOriginal) => ({
 
 import { ObjectView, type ConsoleObjectViewProps } from './ObjectView';
 import { ExpressionProvider } from '../providers/ExpressionProvider';
+import { DesignModeProvider, useDesignModeController } from '../layout/designMode';
+import { DesignModeBar } from '../layout/DesignModeBar';
+
+/** Every `POST /meta/view/…/publish` the bar's 「Save」 sent. */
+const publishes: string[] = [];
+
+/** The shell's design mode, entered for the app on mount, with its bar drawn above the page. */
+function DesignModeOn({ children }: { children: React.ReactNode }) {
+  const mode = useDesignModeController({ appName: 'demo', appBasePath: '/apps/demo', enabled: true });
+  const { enter } = mode;
+  React.useEffect(() => {
+    enter();
+  }, [enter]);
+  return (
+    <DesignModeProvider value={mode}>
+      {mode.active && <DesignModeBar mode={mode} />}
+      {children}
+    </DesignModeProvider>
+  );
+}
 
 const FIELDS = {
   id: { type: 'text', label: 'Id' },
@@ -255,10 +284,12 @@ function makeDataSource(writes: Record<string, unknown> = {}) {
 const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 300)));
 
 /** Mount the object page on the saved view, and wait for its tab. */
-async function mountOnSavedView(dataSource: ConsoleObjectViewProps['dataSource']) {
+async function mountOnSavedView(dataSource: ConsoleObjectViewProps['dataSource'], { designMode = false } = {}) {
+  const Shell = designMode ? DesignModeOn : React.Fragment;
   render(
     <ExpressionProvider user={{ id: 'u1', name: 'Ada', profile: 'admin' }}>
       <MemoryRouter initialEntries={[`/apps/demo/${OBJECT_NAME}/view/${SAVED_ID}`]}>
+        <Shell>
         <Routes>
           <Route
             path="/apps/:appName/:objectName/view/:viewId"
@@ -276,6 +307,7 @@ async function mountOnSavedView(dataSource: ConsoleObjectViewProps['dataSource']
             }
           />
         </Routes>
+        </Shell>
       </MemoryRouter>
     </ExpressionProvider>,
   );
@@ -290,14 +322,15 @@ const errorDescription = (call = 0) => {
   return String(options?.description);
 };
 
-const saveButton = () => screen.getByTestId('view-config-save') as HTMLButtonElement;
+/** The design mode's bar's 「Save」 (objectstack#39377: the panel draws none of its own under the mode). */
+const saveButton = () => screen.getByTestId('design-mode-save') as HTMLButtonElement;
 
-/** Open the config panel on the saved view, edit it, and press Save. */
+/** Open the config panel on the saved view under the mode, edit it (staged), and press the bar's Save. */
 async function editAndSave() {
   fireEvent.click(screen.getByTestId('stub-config'));
-  await screen.findByTestId('stub-inspector-edit');
-  fireEvent.click(screen.getByTestId('stub-inspector-edit'));
+  fireEvent.click(await screen.findByTestId('stub-inspector-edit'));
   await waitFor(() => expect(saveButton().disabled).toBe(false));
+  expect(screen.queryByTestId('view-config-save')).toBeNull();
   await act(async () => {
     fireEvent.click(saveButton());
   });
@@ -307,6 +340,7 @@ async function editAndSave() {
 beforeEach(() => {
   cleanup();
   puts.length = 0;
+  publishes.length = 0;
   listSchema = null;
   client = new MetadataClient({ baseUrl: 'http://localhost', fetch: wire() as unknown as typeof fetch });
   vi.stubGlobal('fetch', vi.fn(async () => json({ data: [] }, 200)));
@@ -322,30 +356,32 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe('the view-config panel\'s edit Save says a refused save, and stays dirty (objectui#11583, handleViewConfigSave)', () => {
+describe('the design mode\'s 「Save」 of a staged view edit says a refused save, and keeps it staged (objectui#11583, objectstack#39377, handleViewCommit)', () => {
   it.each([
     { refusal: '403 permission', answer: PERMISSION_DENIED, says: ['Saving views requires the Manage Metadata permission'] },
     { refusal: '422 INVALID_METADATA', answer: INVALID_METADATA, says: ['columns', 'Column "ghost_field" is not a field of crm_deal'] },
-  ])('a $refusal refusal shows the door\'s message; Save stays enabled and no draft is announced', async ({ answer, says }) => {
+  ])('a $refusal refusal shows the door\'s message; the edit stays staged and nothing is published', async ({ answer, says }) => {
     putAnswer = answer;
-    await mountOnSavedView(makeDataSource());
+    await mountOnSavedView(makeDataSource(), { designMode: true });
     await editAndSave();
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
-    for (const text of says) expect(errorDescription()).toContain(text);
+    const [said] = vi.mocked(toast.error).mock.calls[0] as [unknown];
+    for (const text of says) expect(String(said)).toContain(text);
     expect(toast.success).not.toHaveBeenCalled();
-    // Still dirty: the refused edit can be retried with one click.
+    expect(publishes).toEqual([]);
+    // Still staged: the refused edit can be retried with one click, and the mode stays on.
     await waitFor(() => expect(saveButton().disabled).toBe(false));
-    expect(screen.queryByTestId('runtime-draft-indicator')).toBeNull();
+    expect(screen.queryByTestId('design-mode-bar')).not.toBeNull();
   });
 
-  it('a saved edit clears the panel and announces the draft (control)', async () => {
+  it('a saved edit is published and the mode is left (control)', async () => {
     putAnswer = () => json({ success: true }, 200);
-    await mountOnSavedView(makeDataSource());
+    await mountOnSavedView(makeDataSource(), { designMode: true });
     await editAndSave();
 
-    await screen.findByTestId('runtime-draft-indicator');
-    expect(saveButton().disabled).toBe(true);
+    await waitFor(() => expect(publishes).toEqual([`/api/v1/meta/view/${SAVED_ID}/publish`]));
+    await waitFor(() => expect(screen.queryByTestId('design-mode-bar')).toBeNull());
     expect(toast.error).not.toHaveBeenCalled();
   });
 });

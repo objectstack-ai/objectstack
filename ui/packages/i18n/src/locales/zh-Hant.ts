@@ -1908,6 +1908,10 @@ const zhHant = {
     editor: {
       panelTitle: '編輯報表',
     },
+    // objectstack#39374 — a report designed in place under the design mode.
+    inPageEdit: {
+      pendingDraft: '這個報表在應用搭建裡有未釋出的改動。請先在那裡釋出或放棄，再在這裡編輯。',
+    },
     // objectstack#36374 — the report builder's 「Computed values」 fold under the chart.
     computedValues: '計算值',
     // objectstack#36374 — the report builder (`ReportBuilder`, `ReportNewPage`).
@@ -2138,6 +2142,7 @@ const zhHant = {
       noPackage: '這個儀表盤不能在這裡儲存：它所在的應用沒有這個賬號能定製的軟體包。',
       walled: "在此部署中，只有平台運營方可以定製已安裝應用的儀表盤。",
       noVersion: "軟體包列表沒有給出此應用已安裝的版本，因此無法在此定製它的儀表盤。",
+      notChecked: '無法確認這個儀表盤能否編輯。',
       resizeCard: '調整卡片大小',
       panelTitle: '屬性',
     },
@@ -3000,6 +3005,15 @@ const zhHant = {
         saveToViewConfirmButton: '儲存，所有人可見',
         savedForEveryone: '已儲存，所有人可見',
         pendingDraft: '這個檢視有未釋出的修改，請先在檢視設定裡釋出或放棄。',
+        // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
+        stageToView: '應用到此檢視',
+      },
+      // objectstack#39377 — a shared view's structure is changed under the design mode.
+      designMode: {
+        viewItem: '檢視：{{name}}',
+        outsideMode: '共享檢視在「{{mode}}」中修改。請從應用選單開啟它，再修改此檢視。',
+        viewPendingDraft: '這個檢視在應用搭建裡有未釋出的改動。請先在那裡釋出或丟棄，再在這裡修改。',
+        viewNotWritable: '這個檢視來自只讀的包，不能在這裡修改。可以把列表另存為你自己的檢視。',
       },
       linkFilterRefused: '此連結的篩選條件未應用：其中包含你在此處無法篩選的欄位，因此列表按檢視本身顯示。',
       personalizedParts: {
@@ -3723,6 +3737,10 @@ const zhHant = {
   designMode: {
     title: '設計模式',
     leaveUnsaved: '離開設計模式？未儲存的改動將會丟失。',
+    pageInStudio: {
+      hint: '這個自定義頁面在 App Studio 中設計。',
+      open: '在 Studio 中設計此頁面',
+    },
     saveFailed: '部分改動沒有儲存：{{reason}}',
     editorOpen: '請先儲存或取消儀表盤、報表的修改，再進入設計模式。',
     menu: {
@@ -3767,6 +3785,10 @@ const zhHant = {
       storedUnread: '無法讀取這個應用已儲存的選單，所以沒有儲存任何內容。',
       publishedMoved: '儲存期間有人釋出了這個應用的選單，所以沒有儲存任何內容。再次儲存即可把你的修改應用在他們的修改之上。',
       translationPendingDraft: '這個應用在當前語言下的選單名稱在應用搭建裡有未釋出的改動。請先在那裡釋出或放棄，再儲存。',
+      refusedNotListed: '這個應用的軟體包未被列出，無法在這裡修改它的選單。',
+      refusedPendingDraft: '這個應用在應用搭建裡有未釋出的改動。請先在那裡釋出或放棄，才能在這裡修改它的選單。',
+      refusedWalled: '這個應用是已安裝的，你無權定製它的軟體包，無法在這裡修改它的選單。',
+      refusedNotWritable: '這個應用的定製軟體包不可寫入，無法在這裡修改它的選單。',
       keyboardHint: '拖動選單項即可移動；也可以聚焦後按空格鍵，再用方向鍵移動。按回車鍵開啟。',
       newDashboard: '新建儀表盤…',
       newDashboardTitle: '新建儀表盤',
@@ -3800,6 +3822,7 @@ const zhHant = {
       pins: '頁頭按鈕：{{name}}',
       tabs: '標籤頁：{{name}}',
       dashboard: '儀表盤：{{name}}',
+      report: '報表：{{name}}',
       other: '其他改動',
       object: '佈局：{{name}}',
       fields: '欄位佈局：{{name}}',
@@ -3814,9 +3837,6 @@ const zhHant = {
       unpin: '把 {{name}} 移到「更多」',
       drag: '拖動 {{name}} 調整順序',
       full: '頁頭最多固定 {{cap}} 個按鈕，請先取消固定一個。',
-      notListed: '這個物件所在的包不在列表中，頁頭按鈕無法儲存。',
-      pendingDraft: '這個物件在應用搭建裡有未釋出的改動。請先在那裡釋出或丟棄，再儲存。',
-      pairNotWritable: '這個應用的定製包不可寫，頁頭按鈕無法儲存。',
       unknown: '「{{name}}」已不是這個物件的動作。請取消固定後再儲存。',
       notPlaced: '「{{name}}」已不在這個頁面上。請取消固定後再儲存。',
       stale: '已不在這個頁面上，儲存時會去掉：{{names}}',
@@ -3826,13 +3846,7 @@ const zhHant = {
       refusedNotWritable: '這個應用的定製軟體包不可寫入，無法在這裡修改它的頁頭按鈕。',
     },
     recordTabs: {
-      entry: '配置頁籤',
       title: '配置頁籤',
-      leaveUnsaved: '尚未儲存，確定離開？對頁籤的改動將丟失。',
-      saveFailed: '頁籤未儲存：{{reason}}',
-      notListed: '此物件所在的軟體包不在列表中，無法儲存頁籤。',
-      pendingDraft: '此物件在應用搭建中有未釋出的改動。請先在那裡釋出或丟棄，再儲存。',
-      notWritable: '此物件所在的軟體包不可寫，無法在這裡儲存頁籤。',
       name: '頁簽名稱',
       rename: '重新命名{{name}}',
       drag: '移動{{name}}',
@@ -3844,8 +3858,6 @@ const zhHant = {
       contributed: '此頁籤由另一個軟體包新增，在那裡擺放。',
       renameSourceOnly: '頁簽名稱只能在應用的源語言下修改',
       builtinFixed: '此頁籤由平台繪製，固定在最後，名稱不可改。',
-      adjustFieldGroups: '調整欄位分組',
-      pairNotWritable: '這個應用的定製包不可寫，頁籤無法儲存。',
       builtinMoves: '內建頁籤可以移動，不能隱藏或改名。',
       sourceBase: '原始包',
       sourcePackage: '來自{{name}}',
@@ -3860,6 +3872,10 @@ const zhHant = {
       refusedPendingDraft: '這個物件在應用工作室裡有未釋出的改動。請先在那裡釋出或丟棄，再在這裡修改它的欄位佈局。',
       refusedWalled: '這個物件來自已安裝的軟體包，你無權定製該軟體包，無法在這裡修改它的欄位佈局。',
       refusedNotWritable: '這個應用的定製軟體包不可寫入，無法在這裡修改它的欄位佈局。',
+      tabsRefusedNotListed: '這個物件的軟體包未被列出，無法在這裡修改它的標籤頁。',
+      tabsRefusedPendingDraft: '這個物件在應用搭建裡有未釋出的改動。請先在那裡釋出或放棄，才能在這裡修改它的標籤頁。',
+      tabsRefusedWalled: '這個物件是已安裝的，你無權定製它的軟體包，無法在這裡修改它的標籤頁。',
+      tabsRefusedNotWritable: '這個應用的定製軟體包不可寫入，無法在這裡修改這個物件的標籤頁。',
     },
     fieldLayout: {
       button: '欄位佈局',
