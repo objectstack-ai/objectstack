@@ -43,7 +43,7 @@ vi.mock('../../preview/UnpublishedAppBar', () => ({ UnpublishedAppBar: () => nul
 import { ConsoleLayout } from '../ConsoleLayout';
 import { NavigationProvider } from '../../context/NavigationContext';
 import { useDesignMode, useDesignModeChange } from '../designMode';
-import { pinsChangeKey } from '../designModeHeaderPinsModel';
+import { objectChangeKey, type ObjectChange } from '../designModeObjectChange';
 
 const APP = { name: 'crm', label: 'CRM', active: true, navigation: [] };
 const STAGED = { record: { pinned: ['mark_won'], more: ['convert'] } };
@@ -51,13 +51,13 @@ const STAGED = { record: { pinned: ['mark_won'], more: ['convert'] } };
 /** A page under the route slot: it stages through the mode, and reads what a grid of two objects reads. */
 function Page() {
   const mode = useDesignMode();
-  const lead = useDesignModeChange<typeof STAGED>(pinsChangeKey('crm_lead'));
+  const lead = useDesignModeChange<ObjectChange>(objectChangeKey('crm_lead'));
   const leadReads = useStagedActionLayout('crm_lead');
   const accountReads = useStagedActionLayout('crm_account');
   return (
     <div>
       <button type="button" onClick={() => mode?.enter()}>enter</button>
-      <button type="button" onClick={() => lead.stage(STAGED, async () => {})}>stage</button>
+      <button type="button" onClick={() => lead.stage({ objectName: 'crm_lead', packageId: 'p', pins: { pins: STAGED, served: {} } }, async () => {})}>stage</button>
       <button type="button" onClick={() => mode?.cancel()}>cancel</button>
       <output data-testid="lead">{leadReads === undefined ? 'none' : JSON.stringify(leadReads)}</output>
       <output data-testid="account">{accountReads === undefined ? 'none' : JSON.stringify(accountReads)}</output>

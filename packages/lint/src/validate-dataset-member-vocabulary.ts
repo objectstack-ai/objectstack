@@ -59,6 +59,7 @@
  */
 
 import { collectionEntries } from './collection-entries.js';
+import type { UserTextParams } from './finding-user-text.js';
 
 type AnyRec = Record<string, unknown>;
 
@@ -73,6 +74,13 @@ export interface DatasetMemberVocabularyFinding {
   path: string;
   message: string;
   hint: string;
+  /**
+   * The names this finding's user sentence interpolates
+   * (`validate-dataset-member-vocabulary.user-text.ts`): `dataset` and
+   * `member`, each by its stored label, else its API name, and `kind`
+   * (`dimension` · `measure`), the arm the sentence takes.
+   */
+  userTextParams?: UserTextParams;
 }
 
 /** The two member groups of a dataset, with the noun a finding names a member by. */
@@ -94,6 +102,18 @@ function declaresDescription(member: AnyRec): boolean {
   const description = member.description;
   if (isText(description)) return true;
   return isRec(description) && Object.values(description).some(isText);
+}
+
+/**
+ * The name a USER sentence shows for a dataset or a member
+ * (`validate-dataset-member-vocabulary.user-text.ts`): its stored `label` when
+ * that is a non-blank string, else `fallback`, the API name. An inline locale
+ * map label also takes the API name: the rule never sees the request's locale.
+ * Only `userTextParams` read it; `where`, `message` and `hint` keep the API
+ * names (ruling of record on analysis 7397883558, option B).
+ */
+function userTextName(doc: AnyRec, fallback: string): string {
+  return isText(doc.label) ? (doc.label as string) : fallback;
 }
 
 /**
@@ -126,6 +146,11 @@ export function validateDatasetMemberVocabulary(stack: AnyRec): DatasetMemberVoc
             'Add `synonyms`, the words a person types for it, in the language your users ask in (every ' +
             'language in the one list), and a one-sentence `description` saying what it is in business ' +
             'terms. One word names one member: a synonym may not equal another member\'s name, label or synonym.',
+          userTextParams: {
+            dataset: userTextName(dataset, datasetName),
+            member: userTextName(member, memberName),
+            kind,
+          },
         });
       });
     }

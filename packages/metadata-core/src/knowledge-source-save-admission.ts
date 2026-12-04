@@ -52,6 +52,20 @@
  * service answers at index and search for a store that is not mounted.
  * Nothing was written.
  *
+ * The package duplicate is not refused for it (ADR-0161 K8, the dated note
+ * of 2026-12-03): asked with `door: 'duplicate'` where no knowledge service
+ * is registered, the predicate answers `undefined`, and the door copies each
+ * source unserved, as the source it copies is on that deployment. The whole
+ * verdict of {@link KnowledgeSourceSaveAdmitter.admitAuthoredSource} goes
+ * unasked there, since the knowledge service is what answers it: whether the
+ * caller may search what the source indexes, and also whether its `adapter`
+ * names a mounted store and its `retrieval.mode` is one that store runs. The
+ * door's capability gate is still asked, the copy lists the
+ * fields the package's source lists, nothing is built or embedded until an
+ * operator mounts the service and it is enabled, and every search asks the
+ * searcher's own gates. The boot names the copy with its remedy
+ * (`knowledge-source-unserved.ts` in `@objectstack/objectql`).
+ *
  * ## A knowledge service registered, with no instance in this scope
  *
  * A host can register `knowledge` per environment, as a scoped factory that
@@ -82,7 +96,8 @@
  * door's prefix says once that nothing was copied. The door is handed on to
  * the knowledge service's own verdict
  * ({@link KnowledgeSourceSaveAdmitter.admitAuthoredSource}), which words it
- * the same way; a save hands on no door.
+ * the same way; a save hands on no door. The duplicate has no sentence for a
+ * deployment with no knowledge service: it is not refused there.
  *
  * ## Fail direction
  *
@@ -114,7 +129,8 @@ export type AuthoredKnowledgeSourceVerdict =
 /**
  * Which door asks, for the remedy its caller is told: `save` (the default) for
  * a door that saves one item, `duplicate` for the package duplicate, which
- * copies a package's sources.
+ * copies a package's sources and is not refused where no knowledge service is
+ * registered.
  */
 export type KnowledgeSourceSaveDoor = 'save' | 'duplicate';
 
@@ -183,10 +199,11 @@ function unavailable(why: string, door: KnowledgeSourceSaveDoor): AuthoredKnowle
  * registers no knowledge service: what is wrong, and what makes the save take
  * effect. The service is mounted at boot from the stack's `requires`, never
  * while the process runs, so the remedy is ordered: the token, a restart, then
- * the save.
+ * the save. Worded for a save alone: the package duplicate is not refused
+ * for this (ADR-0161 K8, the dated note of 2026-12-03).
  */
-function noKnowledgeServiceRefusal(item: unknown, door: KnowledgeSourceSaveDoor): AuthoredKnowledgeSourceRefusal {
-    const wording = DOOR_WORDING[door];
+function noKnowledgeServiceRefusal(item: unknown): AuthoredKnowledgeSourceRefusal {
+    const wording = DOOR_WORDING.save;
     const prefix =
         `${sourceSubject(item)} ${wording.notDone}: this deployment runs no knowledge service, so nothing would ` +
         "load, index or search it. Add requires: ['knowledge'] to the stack (or, on a host that composes its own " +
@@ -195,14 +212,11 @@ function noKnowledgeServiceRefusal(item: unknown, door: KnowledgeSourceSaveDoor)
     // [ADR-0161 K8, the dated note on item 12] A service the stack's
     // `requires` mounts is enabled only with an embedder, whose settings that
     // service contributes: so a save's remedy also saves a provider and
-    // restarts once more, or the source would be refused again (held). The
-    // duplicate's sentence is unchanged: that door is not refused while held.
+    // restarts once more, or the source would be refused again (held).
     const steps =
-        door === 'save'
-            ? `save an embedder provider and restart again, then ${wording.retry}: the service is mounted when the ` +
-              'server starts, never while it runs, and the one the stack requires serves only once an embedder is ' +
-              'configured.'
-            : `then ${wording.retry}: the service is mounted when the server starts, never while it runs.`;
+        `save an embedder provider and restart again, then ${wording.retry}: the service is mounted when the ` +
+        'server starts, never while it runs, and the one the stack requires serves only once an embedder is ' +
+        'configured.';
     return { status: 503, code: 'SERVICE_UNAVAILABLE', message: prefix + steps + wording.nothingDone };
 }
 
@@ -236,7 +250,8 @@ function noKnowledgeServiceInScopeRefusal(
  *
  * `resolveKnowledgeService` answers the request environment's `knowledge`
  * service, `undefined` when none is registered (an author's save is then
- * refused), {@link knowledgeServiceNotInScope} when one is registered and
+ * refused, and a duplicate is not: its sources are copied unserved),
+ * {@link knowledgeServiceNotInScope} when one is registered and
  * serves no instance in the request's scope (refused, with its own sentence),
  * and throws when one is registered and cannot be resolved.
  */
@@ -260,7 +275,12 @@ export async function authoredKnowledgeSourceRefusal(input: {
     } catch (err) {
         return unavailable(`the knowledge service could not be resolved: ${err instanceof Error ? err.message : String(err)}`, door);
     }
-    if (service === undefined || service === null) return noKnowledgeServiceRefusal(input.item, door);
+    if (service === undefined || service === null) {
+        // [ADR-0161 K8, the dated note of 2026-12-03] No knowledge service is
+        // registered: an author's save is refused (ruling D), and the package
+        // duplicate goes on, copying the source unserved.
+        return door === 'duplicate' ? undefined : noKnowledgeServiceRefusal(input.item);
+    }
     if (isKnowledgeServiceNotInScope(service)) return noKnowledgeServiceInScopeRefusal(input.item, service.scopeId, door);
     const admit = (service as Partial<KnowledgeSourceSaveAdmitter>).admitAuthoredSource;
     if (typeof admit !== 'function') return undefined;

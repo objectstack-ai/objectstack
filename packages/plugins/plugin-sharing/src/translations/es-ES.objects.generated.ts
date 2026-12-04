@@ -362,10 +362,6 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "Reglas de asignación",
     description: "Envía cada registro nuevo que cumple una condición a una cola o a una persona.",
     fields: {
-      organization_id: {
-        label: "Organización",
-        help: "La organización a la que pertenece esta regla."
-      },
       name: {
         label: "Nombre",
         help: "Identifica la regla. Solo letras minúsculas, dígitos y guiones bajos, y no puede ser el nombre de una regla que proporcione una aplicación instalada."

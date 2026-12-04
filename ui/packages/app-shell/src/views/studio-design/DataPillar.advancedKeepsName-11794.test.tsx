@@ -1,11 +1,11 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * objectui#11794 — the Data pillar's *Advanced* trigger keeps its own name.
+ * objectui#11794 — the Data pillar's *More* trigger keeps its own name.
  *
  * The defect: with one of the five power panels open, the trigger renamed
  * itself to that panel ("Validations ▾"), so the word that says sibling panels
- * sit behind it was gone. Now the trigger always reads *Advanced*; where the
+ * sit behind it was gone. Now the trigger always reads *More*; where the
  * author is shows as the trigger's active pill (`aria-pressed`) and as the
  * checked radio item inside the menu.
  *
@@ -63,7 +63,7 @@ import { DataPillar } from './StudioDesignSurface';
 import { SurfaceDeepLinkProvider } from './surfaceDeepLinkChannel';
 import { t } from '../metadata-admin/i18n';
 
-const ADVANCED = t('engine.studio.data.tab.advanced', 'en');
+const MORE = t('engine.studio.data.tab.more', 'en');
 // #36513's order (objectstack#36904): validations, actions, settings, hooks, API.
 const PANELS = ['rules', 'actions', 'settings', 'hooks', 'api'].map((k) => t(`engine.studio.data.tab.${k}`, 'en'));
 const VALIDATIONS = t('engine.studio.data.tab.rules', 'en');
@@ -98,24 +98,24 @@ async function menuState(trigger: HTMLElement): Promise<Record<string, string | 
   return state;
 }
 
-describe('the Data pillar’s Advanced trigger keeps its own name (objectui#11794)', () => {
-  it('control: on Records the trigger reads Advanced, is not pressed, and no panel is checked', async () => {
+describe('the Data pillar’s More trigger keeps its own name (objectui#11794)', () => {
+  it('control: on Records the trigger reads More, is not pressed, and no panel is checked', async () => {
     const trigger = await renderPillar();
-    expect(trigger).toHaveTextContent(ADVANCED);
+    expect(trigger).toHaveTextContent(MORE);
     expect(trigger).toHaveAttribute('aria-pressed', 'false');
     const state = await menuState(trigger);
     expect(Object.keys(state)).toEqual(PANELS);
     expect(Object.values(state).every((checked) => checked === 'false')).toBe(true);
   });
 
-  it('with Validations open the trigger still reads Advanced (not Validations), takes the active pill, and the menu checks Validations', async () => {
+  it('with Validations open the trigger still reads More (not Validations), takes the active pill, and the menu checks Validations', async () => {
     const trigger = await renderPillar();
     await userEvent.click(trigger);
     await userEvent.click(await screen.findByRole('menuitemradio', { name: VALIDATIONS }));
     await waitFor(() => expect(screen.getByTestId('rules-panel')).toBeInTheDocument());
 
     // THE PIN: the trigger's own name, and nothing else, whichever panel is open.
-    expect(trigger).toHaveTextContent(ADVANCED);
+    expect(trigger).toHaveTextContent(MORE);
     expect(trigger).not.toHaveTextContent(VALIDATIONS);
     expect(trigger).toHaveAttribute('aria-pressed', 'true');
 
@@ -135,7 +135,7 @@ describe('the Data pillar’s Advanced trigger keeps its own name (objectui#1179
     await userEvent.click(await screen.findByRole('menuitemradio', { name: settings }));
     await waitFor(() => expect(screen.getByTestId('settings-panel')).toBeInTheDocument());
     expect(screen.queryByTestId('rules-panel')).toBeNull();
-    expect(trigger).toHaveTextContent(ADVANCED);
+    expect(trigger).toHaveTextContent(MORE);
 
     const state = await menuState(trigger);
     expect(state[settings]).toBe('true');

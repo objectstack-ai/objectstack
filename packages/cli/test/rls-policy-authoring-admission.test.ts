@@ -78,6 +78,9 @@ const permissionSet = (using: string, policy: Record<string, unknown> = { operat
 
 const RLS = (f: { rule: string }) => f.rule.startsWith('rls-predicate-');
 
+/** The writable package the runtime door saves into ([#38174]); the CLI door's app id. */
+const RLS_PKG = 'com.example.rls';
+
 /** `os validate` step 3, in process — see the file header. */
 function cliDoor(using: string, set = permissionSet(using)): AuthoringFinding[] {
   const config = {
@@ -120,6 +123,13 @@ async function runtimeHost(services: () => Map<string, unknown> = () => new Map(
     engine.registry.registerObject(structuredClone(obj) as never, 'objectstack-test');
   }
   await engine.syncSchemas();
+  // [#38174] A package-less CREATE is refused (ADR-0070 D1), so the runtime
+  // door saves into a writable package the registry holds — the same app id
+  // the CLI door validates — depending on the package holding the objects.
+  engine.registry.installPackage(
+    { id: RLS_PKG, name: RLS_PKG, version: '1.0.0', dependencies: { 'objectstack-test': '*' } } as never,
+    'authored' as never,
+  );
   return { engine, protocol: new ObjectStackProtocolImplementation(engine, services as () => Map<string, any>, 'env_test') };
 }
 
@@ -137,7 +147,7 @@ async function runtimeDoor(
 ): Promise<SaveOutcome> {
   const { protocol } = await runtimeHost(services);
   try {
-    await protocol.saveMetaItem({ type: 'permission', name: 'sales', item: set });
+    await protocol.saveMetaItem({ type: 'permission', name: 'sales', item: set, packageId: RLS_PKG });
     return { accepted: true, issues: [] };
   } catch (err) {
     const e = err as { code?: string; status?: number; issues?: SaveOutcome['issues'] };

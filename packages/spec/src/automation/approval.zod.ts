@@ -583,13 +583,17 @@ export const ApprovalNodeApproverSchema = lazySchema(() => strictObject(
   // source until a dedicated expression editor lands (objectui follow-up).
   //
   // The description is the Value column's help in the Studio inspector: the
-  // first sentence says what to pick in the admin's words; the CEL roots an
-  // expression may read follow it, because an author writing one needs them.
+  // first sentence says what to pick in the admin's words; what an expression
+  // may read follows it in plain words, each CEL root (`current.*`,
+  // `trigger.*`, `vars.*`) only as the example in parentheses after the thing
+  // it names, because an author writing one needs the spelling but an admin
+  // reading the help needs the meaning first.
   value: z.string().optional().meta({
     description: 'Who exactly, for the chosen type: the user, membership tier, position, team, department '
       + 'or queue, or the record field that holds the approver. Leave it empty for a manager step. For an '
-      + 'expression step, write the CEL expression that returns the approvers; it may read `current.*`, '
-      + '`trigger.*` and `vars.*`.',
+      + 'expression step, write an expression that returns the approvers. It can read the record as it is '
+      + 'now (for example `current.owner`), the record as it was when it was submitted (for example '
+      + '`trigger.amount`), and flow variables and the results of earlier steps (for example `vars.region`).',
     xRef: {
       kindFrom: 'type',
       objectSource: '$trigger',
@@ -680,8 +684,9 @@ export const ApprovalNodeApproverSchema = lazySchema(() => strictObject(
     description:
       "Look this approver up in another organization of the same group instead of the request's own, "
       + 'for example a group CFO approving a plant\'s purchase order. Leave it empty to use the request\'s '
-      + 'organization. Write `$root` for the top of the group, `$parent` for one level up, or an '
-      + "organization's slug.",
+      + 'organization. To look elsewhere, name the top organization of the group (written `$root`), the '
+      + "organization directly above the request's own (written `$parent`), or one particular organization "
+      + 'by its slug.',
     xRef: { kind: 'organization', symbols: [...APPROVER_ORG_SYMBOLS] },
   }),
 }));

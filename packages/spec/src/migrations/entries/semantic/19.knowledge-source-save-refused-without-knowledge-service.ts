@@ -6,11 +6,13 @@ import type { SemanticMigration } from '../../types.js';
 // deployment that registers no knowledge service (ADR-0161 K4, ADR-0078 §1).
 // Notice only: the schema is unchanged, no key is removed and no D2 conversion
 // exists, because the fix is the deployment's composition, never the item.
+// The package duplicate left this entry's surface with ADR-0161 K8's dated
+// note of 2026-12-03: it copies a source unserved and is not refused.
 export const entry: SemanticMigration = {
   id: 'knowledge-source-save-refused-without-knowledge-service',
   surface:
     'A `knowledge_source` saved by an author (Studio and REST `PUT /meta/knowledge_source/:name`, the runtime '
-    + 'dispatcher\'s `/meta` save, the MCP `save_metadata_draft` tool, and a package duplicate that copies one) on a '
+    + 'dispatcher\'s `/meta` save and the MCP `save_metadata_draft` tool) on a '
     + 'deployment whose stack neither declares `requires: [\'knowledge\']` nor ships a `knowledgeSources` entry, and '
     + 'whose host mounts no `KnowledgeServicePlugin`',
   replacement:
@@ -22,7 +24,8 @@ export const entry: SemanticMigration = {
     + 'mounts the service while the server runs: it is composed at boot. Such a save used to be accepted and was '
     + 'never served, and only a boot log line said so, which a Studio, REST or MCP author does not see. It is now '
     + 'refused at the save, 503 SERVICE_UNAVAILABLE, naming the reason and the fix; nothing is written. The '
-    + 'engine\'s own writes (a package install, a seed, a migration) are not refused, a knowledge service a host '
+    + 'engine\'s own writes (a package install, a seed, a migration) are not refused, a package duplicate copies a '
+    + 'source it holds unserved, a knowledge service a host '
     + 'registers itself answers for its own sources as before, and stored items are not rewritten or refused at boot.',
   acceptanceCriteria:
     'On a deployment that should serve knowledge sources, the stack declares requires: [\'knowledge\'] or ships a '

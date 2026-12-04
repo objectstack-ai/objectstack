@@ -431,7 +431,7 @@ describe('[#8400] publishPackageDrafts audits the batch it publishes', () => {
 
         expect(h.auditRows).toHaveLength(0);
         await protocol.saveMetaItem({
-            type: 'view', name: 'case_grid',
+            type: 'view', name: 'case_grid', packageId: PKG, // [#38174] a create names a package (ADR-0070 D1)
             item: viewBody('case_grid', 'v1'), actor: 'admin',
         } as any);
 

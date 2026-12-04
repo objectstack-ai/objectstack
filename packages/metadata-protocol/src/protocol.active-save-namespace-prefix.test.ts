@@ -7,6 +7,8 @@ import { describe, expect, it } from 'vitest';
 // `@objectstack/objectql`: objectql DEPENDS ON this package.
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, assertEngineFindOnePredicate } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from './protocol.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/lint';
 
 /**
  * [#24547 · ADR-0129 D2] The package namespace-prefix rule holds at ALL THREE
@@ -226,6 +228,18 @@ describe('[#24547 · ADR-0129 D2] the active save door refuses an object without
     it('control: a save naming no package (and resolving to none) saves the unprefixed name', async () => {
         const { engine, rows } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
+        // [#38174] a package-less CREATE is refused (ADR-0070 D1): the loose
+        // row is seeded directly, and the package-less save runs in place.
+        await engine.insert('sys_metadata', {
+            type: 'object',
+            name: 'v1_report',
+            organization_id: null,
+            package_id: null,
+            state: 'active',
+            metadata: JSON.stringify(objectBody('v1_report', 'Seeded')),
+            checksum: 'sha256:stored',
+            version: 1,
+        });
 
         await protocol.saveMetaItem({
             type: 'object',
@@ -234,6 +248,7 @@ describe('[#24547 · ADR-0129 D2] the active save door refuses an object without
         });
 
         expect(rowsFor(rows, 'v1_report')).toEqual([{ state: 'active', package_id: null }]);
+        expect(JSON.parse(Array.from(rows.values()).find((r) => r.name === 'v1_report')!.metadata).label).toBe('Object v1_report');
     });
 
     it('judges a package-less publish save against the namespaced package it resolves into', async () => {

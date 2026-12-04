@@ -378,7 +378,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       delegator_id: {
         label: "Delegator",
-        help: "El usuario que se ausenta. Solo puedes delegar tus propias aprobaciones, así que siempre eres tú: el campo empieza contigo y no ofrece a nadie más. Mientras la delegación está activa, los puestos de aprobador asignados a esa persona se reenrutan."
+        help: "El usuario que se ausenta. Solo puedes delegar tus propias aprobaciones, así que siempre eres tú: se asigna a ti al guardar la delegación y no se puede cambiar. Mientras la delegación está activa, los puestos de aprobador asignados a esa persona se reenrutan."
       },
       delegate_id: {
         label: "Delegate",
@@ -386,11 +386,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       valid_from: {
         label: "Valid From",
-        help: "La regla está inactiva antes de este instante. Vacío = activa de inmediato. Se comprueba cada vez que se enruta una aprobación, por lo que la regla empieza a tiempo sin ninguna tarea programada."
+        help: "La regla empieza a aplicarse en este momento, que se introduce en tu hora local y se guarda como un instante exacto. Déjalo vacío para que empiece de inmediato. Se comprueba cada vez que se enruta una aprobación, por lo que la regla empieza a tiempo sin ninguna tarea programada."
       },
       valid_until: {
         label: "Valid Until",
-        help: "The rule stops applying at this time (UTC). Leave empty for no end date."
+        help: "La regla deja de aplicarse en este momento, que se introduce en tu hora local y se guarda como un instante exacto. Déjalo vacío para que no tenga fecha de fin."
       },
       reason: {
         label: "Reason",
@@ -422,6 +422,74 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       delegate_not_delegator: {
         message: "Delegate must be someone other than the Delegator. A delegation hands your approvals to another user while you are away, so naming yourself as the delegate never reroutes an approval."
+      }
+    }
+  },
+  sys_approval_approver: {
+    label: "Aprobador pendiente",
+    pluralLabel: "Aprobadores pendientes",
+    description: "Filas normalizadas de aprobadores pendientes para consultar la bandeja de entrada por índice",
+    fields: {
+      id: {
+        label: "ID de fila"
+      },
+      display_title: {
+        label: "Título",
+        help: "Título del registro: la identidad del aprobador y su solicitud (se calcula al leer)"
+      },
+      organization_id: {
+        label: "Organización",
+        help: "Inquilino propietario de esta fila (igual que la solicitud principal)"
+      },
+      request_id: {
+        label: "Solicitud"
+      },
+      approver: {
+        label: "Aprobador",
+        help: "Una identidad de aprobador pendiente: ID de usuario, correo electrónico o literal position:/team:"
+      },
+      created_at: {
+        label: "Creado el"
+      }
+    }
+  },
+  sys_approval_token: {
+    label: "Token de acción de aprobación",
+    pluralLabel: "Tokens de acción de aprobación",
+    description: "Tokens de un solo uso detrás de los enlaces para aprobar directamente",
+    fields: {
+      id: {
+        label: "ID del token"
+      },
+      organization_id: {
+        label: "Organización"
+      },
+      token_hash: {
+        label: "Hash del token",
+        help: "Hash SHA-256 en hexadecimal del token original; el valor original nunca se guarda"
+      },
+      request_id: {
+        label: "Solicitud"
+      },
+      action: {
+        label: "Acción",
+        options: {
+          approve: "Aprobar",
+          reject: "Rechazar"
+        }
+      },
+      approver_id: {
+        label: "Aprobador",
+        help: "Identidad a la que está vinculado el token; la decisión se audita como este aprobador"
+      },
+      expires_at: {
+        label: "Caduca el"
+      },
+      consumed_at: {
+        label: "Usado el"
+      },
+      created_at: {
+        label: "Creado el"
       }
     }
   }

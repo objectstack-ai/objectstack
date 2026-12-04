@@ -278,11 +278,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       subject: {
         label: "Subject / Title",
-        help: "The email subject; an SMS sends it only when the body is empty. Supports {{ payload.x }}."
+        help: "The email subject; an SMS sends it only when the body is empty. Variables: {{ title }} and {{ body }} (the notification's own title and text), {{ topic }}, and {{ payload.<key> }} for any other value its topic sends."
       },
       body: {
         label: "Body",
-        help: "Template body. Supports {{ payload.x }}. Interpreted per `format`."
+        help: "Template body, interpreted per `format`. Variables: {{ title }} and {{ body }} (the notification's own title and text), {{ topic }}, and {{ payload.<key> }} for any other value its topic sends."
       },
       format: {
         label: "Body Format",
@@ -375,7 +375,14 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "Status",
-        help: "pending | in_flight | success | failed | dead"
+        help: "Where this delivery stands. Waiting to send also covers a retry after a failed attempt; Given up means no more attempts will be made, and Error says why.",
+        options: {
+          pending: "Waiting to send",
+          in_flight: "Sending",
+          success: "Delivered",
+          failed: "Failed",
+          dead: "Given up"
+        }
       },
       attempts: {
         label: "Attempts",

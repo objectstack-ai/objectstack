@@ -55,6 +55,12 @@
  *
  * ## A config-panel draft is not a declaration
  *
+ * objectstack#39377 — the panel changes a SAVED shared view only under the
+ * design mode, where each edit is staged and the list draws what is staged
+ * (outside the mode it is read-only there). A system view's panel is as it
+ * was. The `(objectstack#39377)` cases edit a saved unprojected view under
+ * the mode; the others edit a system view.
+ *
  * `ViewConfigPanel` seeds its draft from the active view, whose `columns` on an
  * unprojected tab are the defaults the views memo drew, and it relays every
  * field on every edit and again on Discard. Those drawn defaults do not count
@@ -169,6 +175,10 @@ vi.mock('@object-ui/plugin-view', async (importOriginal) => {
         <button type="button" data-testid="open-view-settings" onClick={() => props.onViewAction?.('settings', 'grid')}>
           settings
         </button>
+        {/* objectstack#39377 — the settings of the OPEN view: a type no view has switches to none. */}
+        <button type="button" data-testid="open-open-view-settings" onClick={() => props.onViewAction?.('settings', 'none')}>
+          settings of the open view
+        </button>
         <Real {...props} />
       </>
     ),
@@ -181,6 +191,23 @@ import { ObjectView } from './ObjectView';
 import { ExpressionProvider } from '../providers/ExpressionProvider';
 import { listLayoutStorageKey } from './listLayoutStore';
 import { listDraftScope, patchListDraft, readListDraft, resetListDraftStoreForTests } from './listDraftStore';
+import { DesignModeProvider, useDesignModeController } from '../layout/designMode';
+import { DesignModeBar } from '../layout/DesignModeBar';
+
+/** The shell's design mode, entered for the app on mount, with its bar drawn above the page. */
+function DesignModeOn({ children }: { children: React.ReactNode }) {
+  const mode = useDesignModeController({ appName: 'demo', appBasePath: '/apps/demo', enabled: true });
+  const { enter } = mode;
+  React.useEffect(() => {
+    enter();
+  }, [enter]);
+  return (
+    <DesignModeProvider value={mode}>
+      {mode.active && <DesignModeBar mode={mode} />}
+      {children}
+    </DesignModeProvider>
+  );
+}
 
 const OBJECT_NAME = 'duly_task';
 
@@ -265,19 +292,27 @@ function makeDataSource(extra: Record<string, unknown> = {}) {
 }
 
 /** Mount the object route on `viewId` and wait until the grid is drawn. */
-async function mountRoute(listViews: Record<string, unknown>, viewId: string, dataSource: any): Promise<void> {
+async function mountRoute(
+  listViews: Record<string, unknown>,
+  viewId: string,
+  dataSource: any,
+  { designMode = false, stored = {} }: { designMode?: boolean; stored?: Record<string, unknown> } = {},
+): Promise<void> {
   const objects = [{ name: OBJECT_NAME, label: 'Task', fields: FIELDS, listViews }];
-  storedViews = listViews;
+  storedViews = { ...listViews, ...stored };
   drawn = undefined;
+  const Shell = designMode ? DesignModeOn : React.Fragment;
   render(
     <ExpressionProvider user={{ id: 'u1', name: 'Ada', profile: 'user' }}>
       <MemoryRouter initialEntries={[`/apps/demo/${OBJECT_NAME}/view/${viewId}`]}>
-        <Routes>
-          <Route
-            path="/apps/:appName/:objectName/view/:viewId"
-            element={<ObjectView dataSource={dataSource} objects={objects} onEdit={() => {}} />}
-          />
-        </Routes>
+        <Shell>
+          <Routes>
+            <Route
+              path="/apps/:appName/:objectName/view/:viewId"
+              element={<ObjectView dataSource={dataSource} objects={objects} onEdit={() => {}} />}
+            />
+          </Routes>
+        </Shell>
       </MemoryRouter>
     </ExpressionProvider>,
   );
@@ -333,8 +368,8 @@ function storedHiddenFields(viewId: string): unknown {
 const PAST_DEBOUNCE_MS = 900;
 
 /** Open the view config panel on the active view, as the host's `settings` action does. */
-async function openPanel(): Promise<void> {
-  fireEvent.click(screen.getByTestId('open-view-settings'));
+async function openPanel(trigger = 'open-view-settings'): Promise<void> {
+  fireEvent.click(screen.getByTestId(trigger));
   await screen.findByTestId('inspector-edit-unrelated');
 }
 
@@ -348,6 +383,25 @@ async function editUnrelatedField(): Promise<void> {
 async function discardPanel(): Promise<void> {
   fireEvent.click(screen.getByTestId('view-config-discard'));
   await waitFor(() => expect(drawnResizable).toBeUndefined());
+}
+
+/** objectstack#39377 — 「Cancel」 on the design mode's bar, and wait until the list is the stored view again. */
+async function cancelDesignMode(): Promise<void> {
+  fireEvent.click(screen.getByTestId('design-mode-cancel'));
+  await waitFor(() => expect(drawnResizable).toBeUndefined());
+}
+
+/** objectstack#39377 — a SAVED view that declares no `columns`, with both keys and the hide toggle on. */
+const SAVED_UNPROJECTED_ROW = { name: `${OBJECT_NAME}.mine`, label: 'Mine', type: 'grid', ...KEYS, userActions: { hideFields: true } };
+/** Mount the saved unprojected view under the design mode, alone on its object; resolves the columns drawn. */
+async function mountSavedUnderDesignMode(dataSource = makeDataSource({ ...viewWriteSpies(), listViews: vi.fn(async () => [SAVED_UNPROJECTED_ROW]) })) {
+  await mountRoute({}, SAVED_UNPROJECTED_ROW.name, dataSource, {
+    designMode: true,
+    stored: { [SAVED_UNPROJECTED_ROW.name]: SAVED_UNPROJECTED_ROW },
+  });
+  await waitFor(() => expect(drawn).toContain('region'), { timeout: 5000 });
+  await screen.findByTestId('design-mode-bar');
+  return { dataSource, own: drawn! };
 }
 
 /** The unprojected view the panel cases edit: both keys, and the hide toggle on. */
@@ -586,6 +640,35 @@ describe('an unprojected view applies neither hiddenFields nor fieldOrder on the
     await hideThroughToggle('region');
     await waitFor(() => expect(storedHiddenFields(PROBE_ID)).toEqual(expect.arrayContaining(['region', 'owner'])), { timeout: 3000 });
     expect(drawn).not.toContain('owner');
+  });
+
+  it('THE FIX (objectstack#39377): under the design mode, a staged panel edit of an unrelated field keeps a saved view unprojected', async () => {
+    const { own } = await mountSavedUnderDesignMode();
+    // The keys are declared, and unapplied: the drawn defaults keep `stage`.
+    expect(own).toContain('stage');
+
+    await openPanel('open-open-view-settings');
+    await editUnrelatedField();
+    // The staged body is the view as stored, which declares no `columns`.
+    expect(drawn).toEqual(own);
+    expect((screen.getByTestId('design-mode-save') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('THE FIX (objectstack#39377): after a staged panel edit and the bar\'s Cancel, the saved view stays unprojected and nothing is written', async () => {
+    const { own, dataSource } = await mountSavedUnderDesignMode();
+    await openPanel('open-open-view-settings');
+    await editUnrelatedField();
+    await cancelDesignMode();
+    expect(drawn).toEqual(own);
+    expect(viewWrites(dataSource)).toEqual([]);
+  });
+
+  it('CONTROL (objectstack#39377): `columns` the admin staged in the panel answer for themselves, and the keys apply', async () => {
+    await mountSavedUnderDesignMode();
+    await openPanel('open-open-view-settings');
+    fireEvent.click(screen.getByTestId('inspector-edit-columns'));
+    // [name, stage, owner] projected; `stage` hidden; `owner` sorted first.
+    await waitFor(() => expect(drawn).toEqual(['owner', 'name']));
   });
 
   it('THE FIX: after a panel edit of an unrelated field, the view stays unprojected', async () => {

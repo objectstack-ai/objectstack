@@ -64,6 +64,11 @@ import { executeGetRecordContext, isCodedRefusal } from './record-context-tools.
  *     root and in every related-list cell (a quote from a related row is cited
  *     on the root record);
  *   - the body's `text` — the whole body, or the one section `anchor` named.
+ *     A citation that names no `anchor` of a body the answer carried cut (an
+ *     outline, or a truncated text) is matched against the whole body, read
+ *     again through the same door as the same caller: the bound is on what
+ *     one answer carries for a model, not on where a quote may sit. The
+ *     answer named the body field, so it is a field the caller is served.
  *     An `html` or `richtext` body is matched as stored and also with its tags
  *     removed (`stripBodyTags`, the reader the anchor derivation uses).
  *
@@ -229,6 +234,25 @@ async function haystackOf(
   if (typeof text === 'string') {
     strings.push(text);
     if (text.includes('<') && (await bodyIsHtml(c, data.body?.field, door, onError))) strings.push(stripBodyTags(text));
+  }
+  // A citation that names no section of a body the answer carried cut (an
+  // outline, or a truncated text) is matched against the whole body, read
+  // through the same door as the same caller: the bound is on what one answer
+  // carries for a model, not on where a quote may sit. The answer named the
+  // body field, so the caller is served it; a withheld body carries no
+  // `body` member and is never read here.
+  const body = data.body as { field?: string; outline?: unknown; truncated?: boolean } | undefined;
+  if (c.anchor === undefined && body?.field && (body.outline !== undefined || body.truncated === true)) {
+    try {
+      const row = (await door.get(c.object, c.id)) as Record<string, unknown> | null;
+      const whole = row?.[body.field];
+      if (typeof whole === 'string') {
+        strings.push(whole);
+        if (whole.includes('<') && (await bodyIsHtml(c, body.field, door, onError))) strings.push(stripBodyTags(whole));
+      }
+    } catch (err) {
+      report(onError, err, c);
+    }
   }
   return strings.map(collapse);
 }

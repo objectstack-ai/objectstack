@@ -168,8 +168,13 @@ async function makeProtocol() {
     // [#35143] The object the advisory flow's delete node is bound to: the flow
     // door refuses a CRUD node bound to an object the deployment does not serve.
     engine.registry.registerObject({ name: 'audit_logs', label: 'Audit logs', fields: { name: { type: 'text', label: 'Name' } } } as any, 'test-package');
+    // The package depends on the harness's own (`test-package`), which owns `audit_logs`.
+    engine.registry.installPackage({ id: PKG, name: PKG, version: '1.0.0', dependencies: { 'test-package': '^1.0.0' } } as any, 'authored');
     return new ObjectStackProtocolImplementation(engine);
 }
+
+/** [#38174] A package-less create is refused (ADR-0070 D1): new items are saved into this writable package. */
+const PKG = 'test_pkg';
 
 // [#24668] Bound to `sys_metadata`, an object this harness registers: the overlay save door refuses a list view bound to an object that exists nowhere (it read `case`).
 const viewBody = (label: string) => ({ name: 'cases', type: 'grid', label, columns: ['id'], object: 'sys_metadata', viewKind: 'list' }); // [#7741] the inline arm requires the object binding pair
@@ -184,7 +189,7 @@ describe('saveMetaItem response conforms to SaveMetaItemResponseSchema (#5745)',
     it('publish-mode save: parses green and strips nothing', async () => {
         const p = await makeProtocol();
         const raw: any = await p.saveMetaItem({
-            type: 'view', name: 'cases', item: viewBody('A'),
+            packageId: PKG, type: 'view', name: 'cases', item: viewBody('A'),
         });
 
         expect(strippedKeys(raw)).toEqual([]);
@@ -201,7 +206,7 @@ describe('saveMetaItem response conforms to SaveMetaItemResponseSchema (#5745)',
     it('draft-mode save: state is "draft" and still strips nothing', async () => {
         const p = await makeProtocol();
         const raw: any = await p.saveMetaItem({
-            type: 'view', name: 'cases', item: viewBody('D'), mode: 'draft',
+            packageId: PKG, type: 'view', name: 'cases', item: viewBody('D'), mode: 'draft',
         });
 
         expect(strippedKeys(raw)).toEqual([]);
@@ -213,7 +218,7 @@ describe('saveMetaItem response conforms to SaveMetaItemResponseSchema (#5745)',
         p.registerMutationProjector('view', async () => { throw new Error('boom-from-projector'); });
 
         const raw: any = await p.saveMetaItem({
-            type: 'view', name: 'cases', item: viewBody('P'),
+            packageId: PKG, type: 'view', name: 'cases', item: viewBody('P'),
         });
 
         expect(Object.keys(raw)).toContain('projectionApplied');
@@ -228,7 +233,7 @@ describe('saveMetaItem response conforms to SaveMetaItemResponseSchema (#5745)',
     it('no projector registered â†’ projectionApplied is absent, which is why it alone is optional', async () => {
         const p = await makeProtocol();
         const raw: any = await p.saveMetaItem({
-            type: 'view', name: 'cases', item: viewBody('N'),
+            packageId: PKG, type: 'view', name: 'cases', item: viewBody('N'),
         });
 
         expect(raw.projectionApplied).toBeUndefined();
@@ -314,7 +319,7 @@ describe('saveMetaItem carries the runtime authoring gate\'s advisories (#4717 â
             // Env-wide, not org-scoped: the protocol refuses every org-scoped
             // write (ADR-0131 D6), so an org-scoped write is refused 403
             // NOT_OVERRIDABLE long before the authoring gate runs.
-            type: 'flow', name: 'nightly_purge', item: advisoryFlow(),
+            type: 'flow', name: 'nightly_purge', item: advisoryFlow(), packageId: PKG,
         });
 
         // The write succeeded â€” this rides a 2xx, which is the whole point of
@@ -358,7 +363,7 @@ describe('saveMetaItem carries the runtime authoring gate\'s advisories (#4717 â
     it('zero advisories changes nothing: the key is absent, not empty', async () => {
         const p = await makeProtocol();
         const raw: any = await p.saveMetaItem({
-            type: 'flow', name: 'bounded_purge', item: cleanFlow(),
+            packageId: PKG, type: 'flow', name: 'bounded_purge', item: cleanFlow(),
         });
 
         expect(raw.success).toBe(true);
@@ -378,7 +383,7 @@ describe('saveMetaItem carries the runtime authoring gate\'s advisories (#4717 â
     it('a draft save runs no rules, so it reports no advisories', async () => {
         const p = await makeProtocol();
         const raw: any = await p.saveMetaItem({
-            type: 'flow', name: 'nightly_purge',
+            packageId: PKG, type: 'flow', name: 'nightly_purge',
             item: advisoryFlow(), mode: 'draft',
         });
 
@@ -416,7 +421,7 @@ describe('saveMetaItem carries the runtime authoring gate\'s advisories (#4717 â
 
         await expect(
             p.saveMetaItem({
-                type: 'flow', name: 'leave_approval', item: brokenApproval,
+                packageId: PKG, type: 'flow', name: 'leave_approval', item: brokenApproval,
             }),
         ).rejects.toMatchObject({ code: 'INVALID_METADATA', status: 422 });
     });
@@ -437,7 +442,7 @@ describe('saveMetaItem carries the runtime authoring gate\'s advisories (#4717 â
     it('GUARD (green either way): a clean view save is untouched by the new field', async () => {
         const p = await makeProtocol();
         const raw: any = await p.saveMetaItem({
-            type: 'view', name: 'cases', item: viewBody('A'),
+            packageId: PKG, type: 'view', name: 'cases', item: viewBody('A'),
         });
 
         expect('advisories' in raw).toBe(false);

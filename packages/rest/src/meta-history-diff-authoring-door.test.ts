@@ -190,6 +190,9 @@ async function boot() {
             amount: { type: 'number', label: 'Amount' },
         },
     } as any, TEST_PACKAGE_ID);
+    // [#38174] The fixtures are saved into an installed, writable package: a
+    // package-less create is refused (ADR-0070 D1).
+    engine.registry.installPackage({ id: TEST_PACKAGE_ID, name: TEST_PACKAGE_ID, version: '1.0.0' } as any, 'code');
     await engine.syncSchemas();
 
     const protocol: any = new ObjectStackProtocolImplementation(engine as any);
@@ -218,7 +221,7 @@ async function boot() {
     const drafts = (who: CallerName) => as(who, 'GET', `${META}/_drafts`, { path: `${META}/_drafts` });
     const save = async (type: string, item: { name: string }, query: Record<string, string>, who: CallerName = 'system') => {
         const res = await as(who, 'PUT', `${META}/:type/:name`, {
-            path: `${META}/${type}/${item.name}`, params: { type, name: item.name }, query, body: item,
+            path: `${META}/${type}/${item.name}`, params: { type, name: item.name }, query: { ...query, package: TEST_PACKAGE_ID }, body: item,
         });
         if (res.statusCode !== 200) throw new Error(`seeding ${type}/${item.name} failed: ${JSON.stringify(res.body)}`);
     };

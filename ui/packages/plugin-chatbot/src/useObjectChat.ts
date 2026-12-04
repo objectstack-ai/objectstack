@@ -15,7 +15,7 @@ import { emitAiUsageRefresh } from './aiUsageEvents';
 import { assignTurnIds, storedAnswerParts, uiMessagesToChatMessages } from './mapMessages';
 import { resumeAddressesLastAnswer, resumeTurnRequest } from './resumeTurn';
 import { toRuntimeRole, toRuntimeTimestamp } from './chatMessageAdapter';
-import { userTurnParts, type ChatFilePart, type ChatTurnExtras } from './chat/userTurn';
+import { userTurnHasExtras, userTurnParts, userTurnPartsOf, type ChatFilePart, type ChatTurnExtras } from './chat/userTurn';
 import type { SeamChatMessage, SeamToolInvocation } from './chatMessageAdapter';
 
 /**
@@ -788,6 +788,17 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
             id: msg.id || `msg-${idx}`,
             role: toRuntimeRole(msg.role || 'user'),
             parts: msg.parts,
+          };
+        }
+        // objectstack#39249 — a restored user turn with files, a model note or
+        // local attachments goes back as the parts it was sent with, so its
+        // bubble draws them and the agent is sent them again.
+        if (msg.role === 'user' && userTurnHasExtras(msg)) {
+          const content = typeof msg.content === 'string' ? msg.content : '';
+          return {
+            id: msg.id || `msg-${idx}`,
+            role: 'user',
+            parts: userTurnPartsOf({ ...msg, content }),
           };
         }
         const normalized = normalizeMessages([msg])[0];

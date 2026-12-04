@@ -8,7 +8,9 @@ import * as apps from './src/apps/index.js';
 import * as dashboards from './src/dashboards/index.js';
 import * as datasets from './src/datasets/index.js';
 import * as translations from './src/translations/index.js';
+import * as permissionSets from './src/security/index.js';
 import { StarterSeedData } from './src/data/index.js';
+import { ArticlesKnowledge } from './src/knowledge/articles.knowledge-source.js';
 
 /**
  * Starter app — companies and the people at them, and help articles, with the
@@ -17,7 +19,8 @@ import { StarterSeedData } from './src/data/index.js';
  * A small, complete app an organization installs and then makes its own:
  * companies and contacts (`biz_company`, `biz_contact`) with a grid and a
  * board for each and the company's contacts on its record page, help articles
- * (`biz_article`) with a grid, sample rows, and one dashboard.
+ * (`biz_article`) with a grid, sample rows, and one dashboard, and one role set
+ * (`biz_staff`) that may read and export all three.
  * Tasks and notes are not part of the package: the menu points at the
  * platform's `sys_task` and `sys_note`, so they stay when the package goes.
  */
@@ -44,8 +47,16 @@ export default defineStack({
   apps: Object.values(apps),
   dashboards: Object.values(dashboards),
   datasets: Object.values(datasets),
+  // Who may export companies, contacts and articles — no built-in set grants it.
+  permissions: Object.values(permissionSets),
 
   data: StarterSeedData,
+
+  // The published help articles as a knowledge source. No `requires:
+  // ['knowledge']`: the source itself mounts the knowledge service, which
+  // serves it only once the deployment has an embedder; with none, the source
+  // is held and nothing is indexed or offered to AI clients.
+  knowledgeSources: [ArticlesKnowledge],
 
   i18n: {
     defaultLocale: 'en',

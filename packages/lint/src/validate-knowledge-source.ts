@@ -18,7 +18,7 @@
  * `validateAiContext`, which only advises at publish (ADR-0160 D1: a context
  * pack still reads what resolves); K4 orders the refusal here.
  *
- * Seven verdicts:
+ * Eight verdicts:
  *
  * - `knowledge-source-object-unknown`: `source.object` names no object of the
  *   stack or of a package of its artifact (`packages[]`), or, at the publish
@@ -103,10 +103,20 @@
  *   to is reported once, by `knowledge-source-field-unknown`; a system column
  *   the platform adds is not judged).
  *
+ * - `knowledge-source-where-field-unknown` (`error`): a field `source.where`
+ *   reads is no field of the object, judged as `knowledge-source-field-unknown`
+ *   judges a member (declared, `id`, or an injected system column). The fields
+ *   read are the save door's reading ({@link whereFieldsOf}, the save door's
+ *   `selectingFieldsOf`): every condition key and every `{ $field }` comparand,
+ *   by its first segment, under `$and` / `$or` / `$not` too. A key that is no
+ *   logical key is a field name, so an operator the filter grammar does not
+ *   know is reported here, not passed. The save door refuses the same field
+ *   with the same words.
+ *
  * Not judged here, because they need an environment or a principal: the
  * disabled-package gate and the field-queryable gate. Both are asked at save,
  * as the authoring principal (`authoredKnowledgeSourceRefusal` in
- * `@objectstack/metadata-core`). The fields a `where` reads are judged there
+ * `@objectstack/metadata-core`), the latter for the fields a `where` reads
  * too. The predicates are the spec's own, asked as the admission module asks
  * them: no gate is restated here.
  *
@@ -116,6 +126,7 @@
  */
 
 import {
+  FieldReferenceSchema,
   canServeApiOperation,
   isAiReadExposed,
   isMaskedOnReadFieldType,
@@ -148,6 +159,7 @@ export const KNOWLEDGE_SOURCE_SYSTEM_OBJECT_NOT_AI_READABLE = 'knowledge-source-
 export const KNOWLEDGE_SOURCE_FIELD_NEVER_INDEXED = 'knowledge-source-field-never-indexed';
 export const KNOWLEDGE_SOURCE_DOCUMENT_BY_NOT_PARENT_LINK = 'knowledge-source-document-by-not-parent-link';
 export const KNOWLEDGE_SOURCE_AFFINITY_FIELD_NOT_CALLER_TARGET = 'knowledge-source-affinity-field-not-caller-target';
+export const KNOWLEDGE_SOURCE_WHERE_FIELD_UNKNOWN = 'knowledge-source-where-field-unknown';
 
 /** The operation a knowledge search is judged as — the admission module's `KNOWLEDGE_SEARCH_OPERATION`. */
 const SEARCH_OPERATION = 'search';
@@ -320,6 +332,46 @@ function affinityTargetRefusal(
             '(`nearest` orders by business unit only)'
           : "write `caller: 'user'` for a field that points at 'sys_user'"}`,
   };
+}
+
+/** Logical keys of the filter grammar: never field names (the save door's `WHERE_LOGICAL_KEYS`). */
+const WHERE_LOGICAL_KEYS: ReadonlySet<string> = new Set(['$and', '$or', '$not']);
+
+/**
+ * The fields a source's `where` reads, in the order it reads them: every
+ * condition key that is no logical key, and every cross-field comparand
+ * (`FieldReferenceSchema`, `{ $field }`), each by its first segment. The
+ * reading the save door takes (`selectingFieldsOf` in
+ * `@objectstack/service-knowledge`'s `knowledge-source-admission.ts`),
+ * restated here because this package never depends on a runtime. A `where`
+ * that is no condition object reads no field.
+ */
+export function whereFieldsOf(where: unknown): string[] {
+  const out = new Set<string>();
+  const comparands = (operand: unknown): void => {
+    if (!operand || typeof operand !== 'object') return;
+    if (Array.isArray(operand)) {
+      for (const member of operand) comparands(member);
+      return;
+    }
+    const reference = FieldReferenceSchema.safeParse(operand);
+    if (reference.success) out.add(reference.data.$field.split('.')[0]!);
+    for (const member of Object.values(operand as AnyRec)) comparands(member);
+  };
+  const walk = (condition: unknown): void => {
+    if (!isRec(condition)) return;
+    for (const [key, value] of Object.entries(condition)) {
+      if (WHERE_LOGICAL_KEYS.has(key)) {
+        if (Array.isArray(value)) for (const member of value) walk(member);
+        else walk(value);
+        continue;
+      }
+      out.add(key.split('.')[0]!);
+      comparands(value);
+    }
+  };
+  walk(where);
+  return [...out];
 }
 
 /**
@@ -578,6 +630,26 @@ export function validateKnowledgeSource(
     };
     judgeMembers('content');
     judgeMembers('metadataFields');
+
+    // [ADR-0161 K4, row 4] The fields the `where` reads exist, as the save
+    // door judges them: a filter on a field no record has selects by nothing.
+    for (const field of whereFieldsOf(source.where)) {
+      if (fields.has(field) || addressable.has(field)) continue;
+      const notLogical = field.startsWith('$')
+        ? ' and which is not a logical key of the filter (`$and`, `$or`, `$not`)'
+        : '';
+      out.push({
+        severity: 'error',
+        rule: KNOWLEDGE_SOURCE_WHERE_FIELD_UNKNOWN,
+        where,
+        path: `${path}.source.where`,
+        message:
+          `\`source.where\` reads field '${field}', which object '${objectName}' does not define${notLogical}, so the ` +
+          'source would select its records by a field no record has.' +
+          suggestName(field, known()),
+        hint: `Name a field of '${objectName}' (check the spelling), or remove it from \`where\``,
+      });
+    }
 
     // [ADR-0161 K4] The document unit: a single-valued parent link. Judged
     // only when `metadataFields` lists it (otherwise the parse refuses it, and

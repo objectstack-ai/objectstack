@@ -134,7 +134,7 @@ describe('an artifact entry states its own package\'s source (ADR-0130 D4 entry,
   it.each(['authored', 'cloud'])('an entry stating `%s` is refused at the entry gate the load path reads', (source) => {
     let refusal: (Error & { code?: string; status?: number }) | undefined;
     try {
-      resolveArtifactPackageEntries(merged([{ manifest: body(BUNDLE_A, 'srcbundle'), source }]));
+      resolveArtifactPackageEntries(merged([{ manifest: body(BUNDLE_A, 'srcbundle'), source }]), { posture: 'strict' });
     } catch (err) {
       refusal = err as Error & { code?: string; status?: number };
     }

@@ -1,8 +1,11 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, expect, it, vi } from 'vitest';
+// Paid during collection, not inside a case's clocked window (check:test-source-alias):
+// `censusVerifiesSwitch`'s module reaches it through a dynamic import.
+import '@objectstack/spec/migrations';
 import type { StoredFormAddressPlan, StoredFormCensus } from '@objectstack/metadata-protocol';
-import { storedFormRunRefusal } from './stored-forms.js';
+import { storedFormBodyRefusalSummary, storedFormBodyRefusalText, storedFormRunRefusal } from './stored-forms.js';
 
 // The report's sentence is read alone: no stack is booted here, so nothing the
 // command loads to boot one is loaded (each package the boot reaches is mocked).
@@ -47,5 +50,26 @@ describe('[ADR-0159 D7] the census report says where the upgrade\'s run will be 
   it('CONTROL: a census that writes and takes nothing, or that holds the upgrade, says nothing more', () => {
     expect(storedFormRunRefusal(census([plan('left_in_place'), plan('keep')]), engine(false))).toBeUndefined();
     expect(storedFormRunRefusal(census([plan('move')], false), engine(false))).toBeUndefined();
+  });
+});
+
+describe('[ADR-0159 D2] the census is never green over a form body the protocol-19 `form` schema refuses', () => {
+  const refusal = (writes: boolean) => ({
+    form: 'crm_lead.intake', address: { kind: 'environment' }, outcome: writes ? 'move' : 'keep', writes, row: ROW,
+    path: '', message: 'Unrecognized key(s) on this form: data', action: 'PUT /api/v1/meta/form/crm_lead.intake?package=com.acme.crm.custom',
+  }) as unknown as NonNullable<StoredFormCensus['bodyRefusals']>[number];
+  const kept = (bodyRefusals?: StoredFormCensus['bodyRefusals']): StoredFormCensus => ({ ...census([plan('keep')]), ...(bodyRefusals ? { bodyRefusals } : {}) });
+
+  it('a kept form row the schema refuses keeps the switch from being recorded (ablate: drop the verdict from censusVerifiesSwitch)', async () => {
+    const { censusVerifiesSwitch } = await import('./protocol.js');
+    expect(censusVerifiesSwitch(kept([refusal(false)]))).toBe(false);
+    expect(storedFormBodyRefusalSummary([refusal(false)])).toContain('1 stored form row(s)');
+    expect(storedFormBodyRefusalText(refusal(false))).toContain('?package=com.acme.crm.custom');
+  });
+
+  it('CONTROL: the same census with no refused body verifies the switch', async () => {
+    const { censusVerifiesSwitch } = await import('./protocol.js');
+    expect(censusVerifiesSwitch(kept([]))).toBe(true);
+    expect(censusVerifiesSwitch(kept())).toBe(true);
   });
 });

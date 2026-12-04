@@ -55,6 +55,7 @@ import { datasetOptionLabel, useObjectDatasetBinding } from './studio-design/obj
 import { usePickerLoad } from './metadata-admin/loadState.js';
 import type { CapabilityAudience } from './capabilityAudience.js';
 import { ViewAudiencePicker } from './ViewAudiencePicker.js';
+import { isMultiValueField } from '@objectstack/spec/data';
 import {
   deriveFieldOptions,
   isImageLikeField,
@@ -231,6 +232,11 @@ interface RequiredFieldDef {
   filter?: (f: FieldOption) => boolean;
   /** Preferred name substrings for smart-default auto-pick. */
   preferred?: readonly string[];
+  /**
+   * The eligible fields the smart default is taken from first; the rest are
+   * the fallback when none of them is eligible. Never narrows what is offered.
+   */
+  preferFirst?: (f: FieldOption) => boolean;
   /** Where the options come from (see the comment above). Default 'field'. */
   kind?: 'field' | 'enum' | 'dataset' | 'measure' | 'dimension';
   /** Static options for `kind: 'enum'` selects. */
@@ -244,6 +250,24 @@ interface RequiredFieldDef {
    * when empty. The row is shown only while it has options to offer.
    */
   optional?: boolean;
+}
+
+/**
+ * Why a view type cannot be created on this object, in the reader's words, or
+ * `undefined` when it can. The dialog's type cards and the view switcher's
+ * in-place card say the same sentence, so a type greyed out in either place
+ * names what the object lacks (objectui#13141). A dataset is not a field, so a
+ * chart blocked on one says so in its own words rather than "no field that can
+ * serve as".
+ */
+function viewTypeUnavailableReason(
+  blocker: RequiredFieldDef | null | undefined,
+  t: ReturnType<typeof useObjectTranslation>['t'],
+): string | undefined {
+  if (!blocker) return undefined;
+  return blocker.kind === 'dataset'
+    ? t('console.objectView.viewTypeUnavailableDataset')
+    : t('console.objectView.viewTypeUnavailable', { field: t(blocker.i18nKey) });
 }
 
 /** One option of a config select: the stored value and the text shown. */
@@ -330,14 +354,38 @@ const CHART_TYPE_OPTIONS = [
   { value: 'scatter', i18nKey: 'console.objectView.chartTypeScatter' },
 ] as const;
 
+/**
+ * May this field be a kanban board's lanes? A single-valued choice field (a
+ * `select` or `radio`, a single lookup or user) or a boolean. A multi-valued one
+ * (`multiselect`, `checkboxes`, `tags`, a `multiple` select or reference) may
+ * not: the board puts a card holding several values in one lane named by all of
+ * them together, which `os validate` warns on
+ * (`list-view-kanban-group-field-uncategorical`). The verdict is the spec's own
+ * `isMultiValueField`, never a local type list.
+ */
+function isKanbanLaneField(f: FieldOption): boolean {
+  if (f.type !== 'select' && f.type !== 'boolean') return false;
+  return !isMultiValueField({ type: f.rawType ?? '', multiple: f.multiple === true });
+}
+
+/**
+ * A lane field that declares its own options (a `select` or `radio`): a fixed,
+ * named set of lanes, the usual board. It is the kanban default ahead of a
+ * lookup, user or boolean, which stay offered.
+ */
+function declaresOptions(f: FieldOption): boolean {
+  return Array.isArray(f.options) && f.options.length > 0;
+}
+
 const REQUIRED_FIELDS_BY_TYPE: Record<string, RequiredFieldDef[]> = {
   kanban: [
     {
       key: 'groupByField',
       i18nKey: 'console.objectView.groupByField',
       helpI18nKey: 'console.objectView.groupByFieldHelp',
-      filter: (f) => f.type === 'select' || f.type === 'boolean',
+      filter: isKanbanLaneField,
       preferred: KANBAN_GROUP_PREFERRED,
+      preferFirst: declaresOptions,
     },
   ],
   calendar: [
@@ -653,7 +701,9 @@ function useRequiredPicks({
         return;
       }
       if (rf.kind && rf.kind !== 'field') return; // `preferred` names object fields only
-      const eligibleObjectFields = eligibleFields(rf);
+      const allEligible = eligibleFields(rf);
+      const first = rf.preferFirst ? allEligible.filter(rf.preferFirst) : [];
+      const eligibleObjectFields = first.length > 0 ? first : allEligible;
       const shown = eligibleObjectFields.filter((o) => shownFields?.includes(o.value));
       const picked = pickPreferredField(shown.length > 0 ? shown : eligibleObjectFields, rf.preferred ?? []);
       if (picked) setRequiredValue(rf.key, picked);
@@ -843,14 +893,8 @@ export function CreateViewDialog({
             // A card that cannot be chosen says WHY on its face, not in a
             // `title` on a disabled button: a disabled button takes no focus
             // and touch has no hover, so a tooltip reached only the mouse
-            // (objectui#13141). A dataset is not a field, so a chart card
-            // blocked on one says so in its own words rather than "no field
-            // that can serve as".
-            const unavailableReason = disabled
-              ? blocker!.kind === 'dataset'
-                ? t('console.objectView.viewTypeUnavailableDataset')
-                : t('console.objectView.viewTypeUnavailable', { field: t(blocker!.i18nKey) })
-              : undefined;
+            // (objectui#13141).
+            const unavailableReason = viewTypeUnavailableReason(blocker, t);
             const labelId = `${typeGridId}-${type}-label`;
             const textId = `${typeGridId}-${type}-text`;
             return (
@@ -1291,16 +1335,47 @@ export function CreateViewCard({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {types.map(({ type, label: typeLabel, icon: Icon }) => (
-                <SelectItem key={type} value={type} disabled={!!typeUnavailability[type]} data-testid={`create-view-card-type-${type}`}>
-                  <span className="flex items-center gap-2">
-                    <Icon className="h-4 w-4 text-muted-foreground" />
-                    {typeLabel}
-                  </span>
-                </SelectItem>
-              ))}
+              {types.map(({ type, label: typeLabel, icon: Icon }) => {
+                // A type the object cannot hold says why under its name, the
+                // sentence the dialog's type card gives (objectui#13141): a
+                // greyed entry alone left the reader guessing what was missing.
+                // The selected entry's text is what the trigger shows, so its
+                // reason is given under the select instead.
+                const reason = type === selectedType
+                  ? undefined
+                  : viewTypeUnavailableReason(typeUnavailability[type], t);
+                return (
+                  <SelectItem
+                    key={type}
+                    value={type}
+                    textValue={typeLabel}
+                    disabled={!!typeUnavailability[type]}
+                    data-testid={`create-view-card-type-${type}`}
+                  >
+                    <span className="flex items-start gap-2">
+                      <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                      <span className="flex min-w-0 flex-col">
+                        <span>{typeLabel}</span>
+                        {reason && (
+                          <span
+                            className="whitespace-normal text-xs leading-tight text-muted-foreground"
+                            data-testid={`create-view-card-type-${type}-reason`}
+                          >
+                            {reason}
+                          </span>
+                        )}
+                      </span>
+                    </span>
+                  </SelectItem>
+                );
+              })}
             </SelectContent>
           </Select>
+          {typeBlocked && (
+            <p className="text-xs text-muted-foreground" data-testid="create-view-card-type-reason">
+              {viewTypeUnavailableReason(typeUnavailability[selectedType], t)}
+            </p>
+          )}
         </div>
 
         {shownPicks.map((rf) => {

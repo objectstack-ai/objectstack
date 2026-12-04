@@ -362,10 +362,6 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "割り当てルール",
     description: "条件に一致する新しいレコードを、キューまたは特定の人に送ります。",
     fields: {
-      organization_id: {
-        label: "組織",
-        help: "このルールが属する組織。"
-      },
       name: {
         label: "名前",
         help: "ルールを識別します。小文字、数字、アンダースコアのみ使用でき、インストール済みアプリが提供するルールと同じ名前は使えません。"

@@ -68,6 +68,11 @@ import {
 import { ObjectStackProtocolImplementation } from './protocol.js';
 
 const WIDGET_DATASET_UNKNOWN = 'widget-dataset-unknown';
+/**
+ * [#38174] The installed writable package the saves below name: a new item is
+ * saved into one (ADR-0070 D1), and a package-less create is refused.
+ */
+const SMOKE_PKG = 'com.pin2008.smoke';
 
 /**
  * The card's own hint, verbatim, is the list of code-package datasets this
@@ -367,12 +372,12 @@ describe('#15950 — the authoring gate resolves against runtime-authored metada
         // would publish a board that cannot render, which is the ruling
         // inverted rather than implemented.
         const { protocol } = makeHarness();
-        const draft = await protocol.saveMetaItem({
+        const draft = await protocol.saveMetaItem({ packageId: SMOKE_PKG,
             type: 'dataset', name: 'p2008_users', item: datasetBody('p2008_users'), mode: 'draft',
         });
         expect(draft.success).toBe(true);
 
-        const err = await protocol.saveMetaItem({
+        const err = await protocol.saveMetaItem({ packageId: SMOKE_PKG,
             type: 'dashboard', name: 'p2008_dash', item: threeWidgetBoard('p2008_users'),
         }).catch((e: unknown) => e);
 
@@ -380,8 +385,8 @@ describe('#15950 — the authoring gate resolves against runtime-authored metada
         expect(issuesOf(err, WIDGET_DATASET_UNKNOWN).length).toBe(3);
 
         // …and the same board publishes once the dataset itself is published.
-        await protocol.saveMetaItem({ type: 'dataset', name: 'p2008_users' , item: datasetBody('p2008_users') });
-        const result = await protocol.saveMetaItem({
+        await protocol.saveMetaItem({ packageId: SMOKE_PKG, type: 'dataset', name: 'p2008_users' , item: datasetBody('p2008_users') });
+        const result = await protocol.saveMetaItem({ packageId: SMOKE_PKG,
             type: 'dashboard', name: 'p2008_dash', item: threeWidgetBoard('p2008_users'),
         });
         expect(result.success).toBe(true);
@@ -491,7 +496,7 @@ describe('#16224 — an overlay that REDEFINES a code-package item is judged fro
         ).toEqual(['order_count']);
 
         // ── The redefinition ─────────────────────────────────────────────────
-        const saved = await protocol.saveMetaItem({
+        const saved = await protocol.saveMetaItem({ packageId: SMOKE_PKG,
             type: 'dataset', name: OVERRIDDEN, item: overlayBody(),
         });
         expect(saved.success).toBe(true);
@@ -508,7 +513,7 @@ describe('#16224 — an overlay that REDEFINES a code-package item is judged fro
         ).toEqual(['row_count']);
 
         // ── The residual ─────────────────────────────────────────────────────
-        const err = await protocol.saveMetaItem({
+        const err = await protocol.saveMetaItem({ packageId: SMOKE_PKG,
             type: 'dashboard', name: 'p16224_dash', item: oneWidgetBoard(OVERRIDDEN, 'order_count'),
         }).catch((e: unknown) => e);
 
@@ -531,9 +536,9 @@ describe('#16224 — an overlay that REDEFINES a code-package item is judged fro
         // the false acceptance would leave this one refused.
         const { protocol } = makeHarness();
 
-        await protocol.saveMetaItem({ type: 'dataset', name: OVERRIDDEN, item: overlayBody() });
+        await protocol.saveMetaItem({ packageId: SMOKE_PKG, type: 'dataset', name: OVERRIDDEN, item: overlayBody() });
 
-        const result = await protocol.saveMetaItem({
+        const result = await protocol.saveMetaItem({ packageId: SMOKE_PKG,
             type: 'dashboard', name: 'p16224_dash', item: oneWidgetBoard(OVERRIDDEN, 'row_count'),
         });
         expect(
@@ -551,9 +556,9 @@ describe('#16224 — an overlay that REDEFINES a code-package item is judged fro
         // switching the rule off.
         const { protocol, rows } = makeHarness();
 
-        await protocol.saveMetaItem({ type: 'dataset', name: OVERRIDDEN, item: overlayBody() });
+        await protocol.saveMetaItem({ packageId: SMOKE_PKG, type: 'dataset', name: OVERRIDDEN, item: overlayBody() });
 
-        const err = await protocol.saveMetaItem({
+        const err = await protocol.saveMetaItem({ packageId: SMOKE_PKG,
             type: 'dashboard', name: 'p16224_dash', item: oneWidgetBoard(OVERRIDDEN, 'no_such_measure_xyz'),
         }).catch((e: unknown) => e);
 
@@ -570,8 +575,8 @@ describe('#16224 — an overlay that REDEFINES a code-package item is judged fro
         // two arms of one merge are measured together.
         const { protocol, engine } = makeHarness();
 
-        await protocol.saveMetaItem({ type: 'dataset', name: OVERRIDDEN, item: overlayBody() });
-        await protocol.saveMetaItem({
+        await protocol.saveMetaItem({ packageId: SMOKE_PKG, type: 'dataset', name: OVERRIDDEN, item: overlayBody() });
+        await protocol.saveMetaItem({ packageId: SMOKE_PKG,
             type: 'dataset', name: 'p2008_users', item: datasetBody('p2008_users'),
         });
 
@@ -581,13 +586,13 @@ describe('#16224 — an overlay that REDEFINES a code-package item is judged fro
         ).toEqual([...CODE_DATASET_NAMES]);
 
         // The store-only name resolves, with its own measure…
-        const additive = await protocol.saveMetaItem({
+        const additive = await protocol.saveMetaItem({ packageId: SMOKE_PKG,
             type: 'dashboard', name: 'p2008_dash', item: oneWidgetBoard('p2008_users', 'order_count', 'p2008_dash'),
         });
         expect(additive.success, '#16223: a store-only name is contributed to the universe').toBe(true);
 
         // …and the redefined name is judged from the overlay in the same gather.
-        const err = await protocol.saveMetaItem({
+        const err = await protocol.saveMetaItem({ packageId: SMOKE_PKG,
             type: 'dashboard', name: 'p16224_dash', item: oneWidgetBoard(OVERRIDDEN, 'order_count'),
         }).catch((e: unknown) => e);
         expect((err as any)?.status).toBe(422);
@@ -610,7 +615,7 @@ describe('#16224 — an overlay that REDEFINES a code-package item is judged fro
         // The base layer as an author writes it: the code package's own columns
         // plus one of the tenant's, and NO `priority` — that field exists only
         // as an `extend` contributor in the registry.
-        await protocol.saveMetaItem({
+        await protocol.saveMetaItem({ packageId: SMOKE_PKG,
             type: 'object', name: 'orders', item: {
                 name: 'orders',
                 label: 'Orders',
@@ -624,7 +629,7 @@ describe('#16224 — an overlay that REDEFINES a code-package item is judged fro
             },
         });
 
-        const onOverlayField = await protocol.saveMetaItem({
+        const onOverlayField = await protocol.saveMetaItem({ packageId: SMOKE_PKG,
             type: 'dashboard', name: 'p16224_obj', item: filterBoard('p16224_obj', 'channel'),
         });
         expect(
@@ -633,7 +638,7 @@ describe('#16224 — an overlay that REDEFINES a code-package item is judged fro
         ).not.toContain(DASHBOARD_FILTER_FIELD_UNKNOWN);
         expect(onOverlayField.success).toBe(true);
 
-        const onExtenderField = await protocol.saveMetaItem({
+        const onExtenderField = await protocol.saveMetaItem({ packageId: SMOKE_PKG,
             type: 'dashboard', name: 'p16224_ext', item: filterBoard('p16224_ext', 'priority'),
         });
         expect(
@@ -645,7 +650,7 @@ describe('#16224 — an overlay that REDEFINES a code-package item is judged fro
 
         // The firing control: a column on NEITHER layer is still reported, so
         // the two readings above are not a rule that stopped running.
-        const err = await protocol.saveMetaItem({
+        const err = await protocol.saveMetaItem({ packageId: SMOKE_PKG,
             type: 'dashboard', name: 'p16224_bad', item: filterBoard('p16224_bad', 'no_such_column_xyz'),
         }).catch((e: unknown) => e);
         const reported = (err instanceof Error)

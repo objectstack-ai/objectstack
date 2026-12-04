@@ -102,10 +102,10 @@ export const MAIL_DELIVERY_COPY: Record<MailDeliveryCopyLocale, MailDeliveryCopy
   en: {
     hostTransport: 'a transport supplied by the host application',
     noMailLabel: 'No mail leaves this machine',
-    noMailText: 'The live transport is the development log. Every message this server sends '
-      + '(invitations, password resets, notifications) is recorded in `sys_email` as logged (not delivered), '
-      + 'and none is delivered to anyone. To deliver mail, choose a provider below, complete '
-      + 'its settings and save.',
+    noMailText: 'The live transport is the development log. Invitations, password resets and test mail are recorded in '
+      + '`sys_email` as logged (not delivered), and none is delivered to anyone. Notification e-mail is skipped, not '
+      + 'logged: until a provider is saved, notifications are not sent by e-mail and leave no `sys_email` row. To '
+      + 'deliver mail, choose a provider below, complete its settings and save.',
     deliveredLabel: (name) => `Mail is delivered through ${name}`,
     deliveredText: (name) => `The live transport is ${name}. Messages this server sends are handed to it for `
       + 'delivery. A single send can still fail; "Send test email" below reports the provider\'s own answer.',
@@ -120,8 +120,9 @@ export const MAIL_DELIVERY_COPY: Record<MailDeliveryCopyLocale, MailDeliveryCopy
   'zh-CN': {
     hostTransport: '宿主应用提供的投递方式',
     noMailLabel: '当前不会发出任何邮件',
-    noMailText: '当前的投递方式是开发日志：服务器发出的每封邮件（邀请、密码重置、通知）都会记入邮件日志并标记为「仅记录（未投递）」，'
-      + '不会送达任何人。要真正投递邮件，请在下方选择服务商，填好其设置并保存。',
+    noMailText: '当前的投递方式是开发日志：邀请、密码重置和测试邮件会记入邮件日志并标记为「仅记录（未投递）」，不会送达任何人。'
+      + '通知邮件则会被跳过、不记入日志：在保存服务商之前，通知不会通过邮件发送，邮件日志中也不会留下记录。'
+      + '要真正投递邮件，请在下方选择服务商，填好其设置并保存。',
     deliveredLabel: (name) => `邮件通过 ${name} 投递`,
     deliveredText: (name) => `当前的投递方式是 ${name}，服务器发出的邮件会交给它投递。`
       + '单次发送仍可能失败；下方的「发送测试邮件」会显示服务商自己的答复。',
@@ -136,8 +137,9 @@ export const MAIL_DELIVERY_COPY: Record<MailDeliveryCopyLocale, MailDeliveryCopy
   'zh-Hant': {
     hostTransport: '主應用程式提供的傳送方式',
     noMailLabel: '目前不會寄出任何郵件',
-    noMailText: '目前的傳送方式是開發記錄：伺服器寄出的每封郵件（邀請、密碼重設、通知）都會記入郵件記錄並標示為「僅記錄（未投遞）」，'
-      + '不會送達任何人。要真正傳送郵件，請在下方選擇服務商，填好其設定並儲存。',
+    noMailText: '目前的傳送方式是開發記錄：邀請、密碼重設和測試郵件會記入郵件記錄並標示為「僅記錄（未投遞）」，不會送達任何人。'
+      + '通知郵件則會被略過、不記入記錄：在儲存服務商之前，通知不會透過郵件寄出，郵件記錄中也不會留下記錄。'
+      + '要真正傳送郵件，請在下方選擇服務商，填好其設定並儲存。',
     deliveredLabel: (name) => `郵件透過 ${name} 傳送`,
     deliveredText: (name) => `目前的傳送方式是 ${name}，伺服器寄出的郵件會交給它傳送。`
       + '單次寄送仍可能失敗；下方的測試郵件按鈕會顯示服務商自己的回覆。',
@@ -152,9 +154,9 @@ export const MAIL_DELIVERY_COPY: Record<MailDeliveryCopyLocale, MailDeliveryCopy
   'ja-JP': {
     hostTransport: 'ホストアプリケーションが提供する配信方法',
     noMailLabel: 'このマシンからメールは送信されません',
-    noMailText: '現在の配信方法は開発用ログです。このサーバーが送信するすべてのメッセージ（招待、パスワードの再設定、通知）は'
-      + 'メールログに「ログのみ（未配信）」として記録され、誰にも届きません。メールを配信するには、下でプロバイダーを選び、'
-      + '設定を入力して保存してください。',
+    noMailText: '現在の配信方法は開発用ログです。招待、パスワードの再設定、テストメールはメールログに「ログのみ（未配信）」として記録され、'
+      + '誰にも届きません。通知メールはスキップされ、ログにも記録されません。プロバイダーを保存するまで、通知はメールで送信されず、'
+      + 'メールログにも残りません。メールを配信するには、下でプロバイダーを選び、設定を入力して保存してください。',
     deliveredLabel: (name) => `メールは ${name} 経由で配信されます`,
     deliveredText: (name) => `現在の配信方法は ${name} です。このサーバーが送信するメッセージは配信のためにこれに渡されます。`
       + '個々の送信が失敗することはあります。下の「テストメール送信」はプロバイダー自身の応答を表示します。',
@@ -169,10 +171,11 @@ export const MAIL_DELIVERY_COPY: Record<MailDeliveryCopyLocale, MailDeliveryCopy
   'es-ES': {
     hostTransport: 'un transporte proporcionado por la aplicación anfitriona',
     noMailLabel: 'No sale ningún correo de esta máquina',
-    noMailText: 'El transporte activo es el registro de desarrollo. Cada mensaje que envía este servidor '
-      + '(invitaciones, restablecimientos de contraseña, notificaciones) se registra en el registro de correo como '
-      + 'solo registrado (no entregado) y no se entrega a nadie. Para entregar correo, elija un proveedor abajo, complete sus ajustes '
-      + 'y guarde.',
+    noMailText: 'El transporte activo es el registro de desarrollo. Las invitaciones, los restablecimientos de contraseña y el '
+      + 'correo de prueba se registran en el registro de correo como solo registrados (no entregados) y no se entregan a '
+      + 'nadie. El correo de notificaciones se omite, no se registra: hasta que se guarde un proveedor, las notificaciones '
+      + 'no se envían por correo y no dejan rastro en el registro de correo. Para entregar correo, elija un proveedor '
+      + 'abajo, complete sus ajustes y guarde.',
     deliveredLabel: (name) => `El correo se entrega a través de ${name}`,
     deliveredText: (name) => `El transporte activo es ${name}. Los mensajes que envía este servidor se le entregan `
       + 'para su envío. Un envío concreto aún puede fallar; «Enviar correo de prueba», abajo, muestra la respuesta '
@@ -189,9 +192,9 @@ export const MAIL_DELIVERY_COPY: Record<MailDeliveryCopyLocale, MailDeliveryCopy
   ar: {
     hostTransport: 'وسيلة نقل يوفّرها التطبيق المضيف',
     noMailLabel: 'لا يخرج أي بريد من هذا الجهاز',
-    noMailText: 'وسيلة النقل الفعّالة هي سجل التطوير. كل رسالة يرسلها هذا الخادم (الدعوات، وإعادة تعيين كلمات المرور، '
-      + 'والإشعارات) تُسجَّل في سجل البريد على أنها مُسجَّلة فقط (لم تُسلَّم)، ولا تصل إلى أحد. لتسليم البريد، اختر موفّرًا أدناه '
-      + 'وأكمل إعداداته واحفظ.',
+    noMailText: 'وسيلة النقل الفعّالة هي سجل التطوير. الدعوات وإعادة تعيين كلمات المرور ورسائل الاختبار تُسجَّل في سجل البريد '
+      + 'على أنها مُسجَّلة فقط (لم تُسلَّم)، ولا تصل إلى أحد. أما بريد الإشعارات فيُتخطّى ولا يُسجَّل: إلى أن يُحفَظ موفّر، '
+      + 'لا تُرسَل الإشعارات بالبريد ولا تترك أثرًا في سجل البريد. لتسليم البريد، اختر موفّرًا أدناه وأكمل إعداداته واحفظ.',
     deliveredLabel: (name) => `يُسلَّم البريد عبر ${name}`,
     deliveredText: (name) => `وسيلة النقل الفعّالة هي ${name}. تُسلَّم إليها الرسائل التي يرسلها هذا الخادم لإيصالها. `
       + 'قد يفشل إرسال بعينه مع ذلك؛ ويعرض زر البريد التجريبي أدناه ردّ الموفّر نفسه.',
@@ -206,10 +209,11 @@ export const MAIL_DELIVERY_COPY: Record<MailDeliveryCopyLocale, MailDeliveryCopy
   fr: {
     hostTransport: 'un transport fourni par l’application hôte',
     noMailLabel: 'Aucun e-mail ne quitte cette machine',
-    noMailText: 'Le transport actif est le journal de développement. Chaque message envoyé par ce serveur '
-      + '(invitations, réinitialisations de mot de passe, notifications) est enregistré comme journalisé seulement (non '
-      + 'distribué) dans le journal des e-mails, et n’est remis à personne. Pour remettre les e-mails, choisissez un fournisseur ci-dessous, '
-      + 'complétez ses paramètres et enregistrez.',
+    noMailText: 'Le transport actif est le journal de développement. Les invitations, les réinitialisations de mot de passe et '
+      + 'les e-mails de test sont enregistrés comme journalisés seulement (non distribués) dans le journal des e-mails, et '
+      + 'ne sont remis à personne. Les e-mails de notification sont ignorés, pas journalisés : tant qu’aucun fournisseur '
+      + 'n’est enregistré, les notifications ne sont pas envoyées par e-mail et ne laissent aucune trace dans le journal '
+      + 'des e-mails. Pour remettre les e-mails, choisissez un fournisseur ci-dessous, complétez ses paramètres et enregistrez.',
     deliveredLabel: (name) => `Les e-mails sont remis via ${name}`,
     deliveredText: (name) => `Le transport actif est ${name}. Les messages envoyés par ce serveur lui sont confiés `
       + 'pour remise. Un envoi isolé peut encore échouer ; le bouton d’e-mail de test ci-dessous affiche la réponse '
@@ -226,9 +230,11 @@ export const MAIL_DELIVERY_COPY: Record<MailDeliveryCopyLocale, MailDeliveryCopy
   'pt-BR': {
     hostTransport: 'um transporte fornecido pelo aplicativo hospedeiro',
     noMailLabel: 'Nenhum e-mail sai desta máquina',
-    noMailText: 'O transporte ativo é o log de desenvolvimento. Cada mensagem que este servidor envia (convites, '
-      + 'redefinições de senha, notificações) é registrada no log de e-mails como apenas registrada (não entregue) e não é '
-      + 'entregue a ninguém. Para entregar e-mails, escolha um provedor abaixo, preencha as configurações dele e salve.',
+    noMailText: 'O transporte ativo é o log de desenvolvimento. Convites, redefinições de senha e e-mails de teste são '
+      + 'registrados no log de e-mails como apenas registrados (não entregues) e não são entregues a ninguém. Os e-mails '
+      + 'de notificação são ignorados, não registrados: até que um provedor seja salvo, as notificações não são enviadas '
+      + 'por e-mail e não deixam registro no log de e-mails. Para entregar e-mails, escolha um provedor abaixo, preencha '
+      + 'as configurações dele e salve.',
     deliveredLabel: (name) => `Os e-mails são entregues por meio de ${name}`,
     deliveredText: (name) => `O transporte ativo é ${name}. As mensagens que este servidor envia são repassadas a ele `
       + 'para entrega. Um envio específico ainda pode falhar; o botão de e-mail de teste abaixo mostra a resposta do '
@@ -244,9 +250,10 @@ export const MAIL_DELIVERY_COPY: Record<MailDeliveryCopyLocale, MailDeliveryCopy
   ru: {
     hostTransport: 'транспорт, предоставленный приложением-хостом',
     noMailLabel: 'Почта с этой машины не отправляется',
-    noMailText: 'Действующий транспорт — журнал разработки. Каждое сообщение, которое отправляет этот сервер '
-      + '(приглашения, сброс пароля, уведомления), записывается в журнал почты как «только в журнале (не доставлено)» и никому не '
-      + 'доставляется. Чтобы доставлять почту, выберите поставщика ниже, заполните его настройки и сохраните.',
+    noMailText: 'Действующий транспорт — журнал разработки. Приглашения, сброс пароля и тестовые письма записываются в журнал '
+      + 'почты как «только в журнале (не доставлено)» и никому не доставляются. Письма с уведомлениями пропускаются и в '
+      + 'журнал не записываются: пока поставщик не сохранён, уведомления не отправляются по почте и не оставляют следа в '
+      + 'журнале почты. Чтобы доставлять почту, выберите поставщика ниже, заполните его настройки и сохраните.',
     deliveredLabel: (name) => `Почта доставляется через ${name}`,
     deliveredText: (name) => `Действующий транспорт — ${name}. Сообщения, которые отправляет этот сервер, передаются `
       + 'ему для доставки. Отдельная отправка всё равно может не удаться; кнопка тестового письма ниже показывает '
@@ -262,10 +269,11 @@ export const MAIL_DELIVERY_COPY: Record<MailDeliveryCopyLocale, MailDeliveryCopy
   de: {
     hostTransport: 'ein von der Host-Anwendung bereitgestellter Transport',
     noMailLabel: 'Keine E-Mail verlässt diesen Rechner',
-    noMailText: 'Der aktive Transport ist das Entwicklungsprotokoll. Jede Nachricht, die dieser Server sendet '
-      + '(Einladungen, Passwortzurücksetzungen, Benachrichtigungen), wird im E-Mail-Protokoll als nur protokolliert '
-      + '(nicht zugestellt) verzeichnet und niemandem zugestellt. Um E-Mails zuzustellen, wählen Sie unten einen Anbieter, vervollständigen '
-      + 'Sie seine Einstellungen und speichern Sie.',
+    noMailText: 'Der aktive Transport ist das Entwicklungsprotokoll. Einladungen, Passwortzurücksetzungen und Test-E-Mails '
+      + 'werden im E-Mail-Protokoll als nur protokolliert (nicht zugestellt) verzeichnet und niemandem zugestellt. '
+      + 'Benachrichtigungs-E-Mails werden übersprungen, nicht protokolliert: Bis ein Anbieter gespeichert ist, werden '
+      + 'Benachrichtigungen nicht per E-Mail versandt und hinterlassen keinen Eintrag im E-Mail-Protokoll. Um E-Mails '
+      + 'zuzustellen, wählen Sie unten einen Anbieter, vervollständigen Sie seine Einstellungen und speichern Sie.',
     deliveredLabel: (name) => `E-Mails werden über ${name} zugestellt`,
     deliveredText: (name) => `Der aktive Transport ist ${name}. Nachrichten, die dieser Server sendet, werden ihm zur `
       + 'Zustellung übergeben. Ein einzelner Versand kann trotzdem fehlschlagen; die Test-E-Mail-Schaltfläche unten '
@@ -282,9 +290,9 @@ export const MAIL_DELIVERY_COPY: Record<MailDeliveryCopyLocale, MailDeliveryCopy
   ko: {
     hostTransport: '호스트 애플리케이션이 제공하는 전송 방식',
     noMailLabel: '이 머신에서 메일이 나가지 않습니다',
-    noMailText: '현재 전송 방식은 개발용 로그입니다. 이 서버가 보내는 모든 메시지(초대, 비밀번호 재설정, 알림)는 메일 '
-      + '로그에 「기록만 됨 (전달 안 됨)」으로 기록되며 누구에게도 전달되지 않습니다. 메일을 전달하려면 아래에서 공급자를 선택하고 설정을 '
-      + '입력한 뒤 저장하세요.',
+    noMailText: '현재 전송 방식은 개발용 로그입니다. 초대, 비밀번호 재설정, 테스트 메일은 메일 로그에 「기록만 됨 (전달 안 됨)」으로 '
+      + '기록되며 누구에게도 전달되지 않습니다. 알림 메일은 기록되지 않고 건너뜁니다. 공급자를 저장하기 전까지 알림은 메일로 '
+      + '발송되지 않으며 메일 로그에도 남지 않습니다. 메일을 전달하려면 아래에서 공급자를 선택하고 설정을 입력한 뒤 저장하세요.',
     deliveredLabel: (name) => `메일은 ${name}을(를) 통해 전달됩니다`,
     deliveredText: (name) => `현재 전송 방식은 ${name}입니다. 이 서버가 보내는 메시지는 전달을 위해 여기에 넘겨집니다. `
       + '개별 발송은 여전히 실패할 수 있으며, 아래의 테스트 메일 버튼은 공급자 자신의 응답을 보여 줍니다.',

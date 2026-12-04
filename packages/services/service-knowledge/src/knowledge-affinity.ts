@@ -51,7 +51,7 @@ export interface AffinityCallerFacts {
   businessUnits: readonly string[];
 }
 
-/** No facts: the system identity, a caller with no user, or a resolve that failed. */
+/** No facts: no caller, the system identity, or a caller with no user (a failed unit read keeps the `user` fact). */
 export const NO_AFFINITY_FACTS: AffinityCallerFacts = Object.freeze({ businessUnits: Object.freeze([]) as readonly string[] });
 
 /** The caller context the facts are read from (a subset of `ExecutionContext`). */
@@ -111,7 +111,7 @@ export async function resolveAffinityFacts(
 }
 
 /** The elements of a stored value a fact is compared with: strings and numbers, as `String(value)`. */
-function elementsOf(value: unknown): string[] {
+export function elementsOf(value: unknown): string[] {
   const list = Array.isArray(value) ? value : [value];
   const out: string[] = [];
   for (const element of list) {

@@ -44,6 +44,7 @@ import {
   vectorIndexShape,
   vectorLiteral,
 } from './sql.js';
+import { onClientQueue, type QueueSide } from './reader-writer-queue.js';
 import { timedClient, timedQueueEntry, timedSearch } from './search-timing.js';
 
 /** Options of {@link TursoKnowledgeAdapter}. */
@@ -240,23 +241,6 @@ function isBuildGeneration(g: GenerationRow | undefined, mark: BuildMark): g is 
 interface SourceGenerations {
   active?: GenerationRow;
   building?: GenerationRow;
-}
-
-/**
- * Every call of every adapter on one libSQL client runs its database work one
- * at a time. A transaction holds its connection across awaits, and a second
- * writer on another connection of the same process would wait in SQLite's
- * busy handler — synchronously, on the thread the holder needs to commit — so
- * in-process work is queued here instead; other processes are kept apart by
- * SQLite's own lock and the busy timeout.
- */
-const queues = new WeakMap<Client, Promise<unknown>>();
-
-function serial<T>(client: Client, work: () => Promise<T>): Promise<T> {
-  const before = queues.get(client) ?? Promise.resolve();
-  const run = before.then(work, work);
-  queues.set(client, run.then(() => undefined, () => undefined));
-  return run;
 }
 
 /**
@@ -485,9 +469,14 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
     this.client = client === undefined ? undefined : timedClient(client);
   }
 
-  /** `work` on the queue of the client as given, shared with every adapter on that client. */
-  private queued<T>(_client: Client, work: () => Promise<T>): Promise<T> {
-    return serial(this.queueKey ?? _client, timedQueueEntry(work));
+  /**
+   * `work` on the queue of the client as given, shared with every adapter on
+   * that client (`reader-writer-queue.ts`): `shared` for pure reads, which run
+   * beside each other, `exclusive` for anything that writes, opens a
+   * transaction or runs DDL, which runs alone.
+   */
+  private queued<T>(_client: Client, side: QueueSide, work: () => Promise<T>): Promise<T> {
+    return onClientQueue(this.queueKey ?? _client, side, timedQueueEntry(work));
   }
 
   /** What the adapter reports about its embedder (ADR-0161 K8, item 6), read now. */
@@ -512,7 +501,7 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
     // document removed it), the write is rolled back and planned again, so the
     // passage is embedded and inserted rather than lost.
     for (let attempt = 1; ; attempt++) {
-      const target = await this.queued(client, () => this.writeTarget(ctx, embedder, true));
+      const target = await this.queued(client, 'exclusive', () => this.writeTarget(ctx, embedder, true));
       const missing = await this.writePassages(docs, ctx.source.name, target!, embedder);
       if (missing === undefined) return;
       if (attempt >= UPSERT_ATTEMPTS) {
@@ -544,7 +533,7 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
     }));
     const ids = docs.map((d) => d.id);
     const stored = new Map<string, string>();
-    const existing = await this.queued(client, () =>
+    const existing = await this.queued(client, 'shared', () =>
       client.execute({
         sql: `SELECT chunk_id, chunk_hash FROM ${table} WHERE document_id IN (SELECT value FROM json_each(?))`,
         args: [JSON.stringify(ids)],
@@ -572,7 +561,7 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
       vectorOf.set(p.id, v);
     });
 
-    return this.queued(client, () =>
+    return this.queued(client, 'exclusive', () =>
       this.transaction(async (tx) => {
         // The generation may have been switched, abandoned or dropped while the
         // embedder answered: write only into the one that was planned, never a
@@ -646,7 +635,7 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
     assertSourceId(ctx.source.name);
     await this.ready();
     // From every generation of the source: a removed document leaves them all.
-    await this.queued(client, async () => {
+    await this.queued(client, 'exclusive', async () => {
       const { active, building } = await this.generations(ctx.source.name);
       for (const g of [active, building]) {
         if (!g) continue;
@@ -669,7 +658,7 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
     // healthy index as one to rebuild. No embedder is SERVICE_UNAVAILABLE.
     const embedder = this.requireEmbedder();
     await this.ready();
-    return this.queued(client, async () => {
+    return this.queued(client, 'shared', async () => {
       // The generation the writes go to (ADR-0161 K8, item 1).
       const target = await this.writeTarget(ctx, embedder, false);
       if (!target) return { documents: [] };
@@ -721,9 +710,9 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
     // rebuild. No embedder is SERVICE_UNAVAILABLE, as on every other call.
     const embedder = this.requireEmbedder();
     await this.ready();
-    const { active, building } = await this.queued(client, () => this.generations(opts.source.name));
+    const { active, building } = await this.queued(client, 'shared', () => this.generations(opts.source.name));
     if (!active) {
-      if (await this.queued(client, () => this.hasLegacy(opts.source.name))) {
+      if (await this.queued(client, 'shared', () => this.hasLegacy(opts.source.name))) {
         throw rebuildRequired(opts.source.name, building !== undefined);
       }
       return [];
@@ -922,11 +911,21 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
       terms.length === 0
         ? undefined
         : answered.rows.flatMap((r) => (r.kpos === null ? [] : [[String(r.chunk_id), Number(r.kpos)] as [string, number]]));
-    const result = await this.queued(client, async () => {
+    // A table made before the store kept a keyword index gets one at its first
+    // keyword search: DDL in a write transaction, so on the exclusive side,
+    // before the search's shared statement block and never inside it.
+    if (terms.length > 0 && !this.keyed.has(tableName)) {
+      await this.queued(client, 'exclusive', async () => {
+        const now = await this.generations(opts.source.name);
+        if (now.active?.generation === active.generation) await this.ensureKeywordIndex(tableName);
+      });
+    }
+    const result = await this.queued(client, 'shared', async () => {
       // The generation may have been switched while the query was embedded.
       const now = await this.generations(opts.source.name);
       if (now.active?.generation !== active.generation) return undefined;
-      if (terms.length > 0) await this.ensureKeywordIndex(tableName);
+      // Still unindexed (the generation changed under the step above): searched again, as after a switch.
+      if (terms.length > 0 && !this.keyed.has(tableName)) return undefined;
       const instance = now.active.createdAt;
       if (vectorLeg && (await this.approximateSearchable(tableName, instance))) {
         const candidates = topK * this.vectorIndexOverfetch;
@@ -1005,7 +1004,7 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
     const client = this.requireClient();
     assertSourceId(ctx.source.name);
     await this.ready();
-    const { active, building } = await this.queued(client, () => this.generations(ctx.source.name));
+    const { active, building } = await this.queued(client, 'shared', () => this.generations(ctx.source.name));
     const status: AdapterIndexStatus = {};
     if (active?.fingerprint != null) status.fingerprint = active.fingerprint;
     if (active?.recipeHash != null) status.recipeHash = active.recipeHash;
@@ -1022,7 +1021,7 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
     // The generation taken is the one this build writes into, lists and
     // completes; a build that does not begin ends any this adapter had.
     try {
-      await this.queued(client, async () => {
+      await this.queued(client, 'exclusive', async () => {
         const legacy = await this.hasLegacy(ctx.source.name);
         const begun = await this.transaction(async (tx) => {
           const { active, building } = await this.generations(ctx.source.name, tx);
@@ -1063,7 +1062,7 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
     // The approximate vector index of the generation this build completes,
     // made before that generation is switched to, a batch at a time.
     await this.buildVectorIndex(ctx.source.name, index.fingerprint);
-    await this.queued(client, async () => {
+    await this.queued(client, 'exclusive', async () => {
       const legacy = await this.hasLegacy(ctx.source.name);
       await this.transaction(async (tx) => {
         const { active, building } = await this.generations(ctx.source.name, tx);
@@ -1121,7 +1120,7 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
     const sourceId = ctx.source.name;
     assertSourceId(sourceId);
     await this.ready();
-    await this.queued(client, async () => {
+    await this.queued(client, 'exclusive', async () => {
       const legacy = await this.hasLegacy(sourceId);
       await this.transaction(async (tx) => {
         const { active, building } = await this.generations(sourceId, tx);
@@ -1195,7 +1194,7 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
   private async ready(): Promise<void> {
     if (this.isReady) return;
     const client = this.requireClient();
-    await this.queued(client, async () => {
+    await this.queued(client, 'exclusive', async () => {
       if (this.isReady) return;
       try {
         await client.execute('SELECT 1');
@@ -1466,7 +1465,7 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
     const client = this.requireClient();
     // Each complete build says anew whether the database refused the index.
     this.vectorIndexRefused.delete(sourceId);
-    const planned = await this.queued(client, async () => {
+    const planned = await this.queued(client, 'exclusive', async () => {
       const { active, building } = await this.generations(sourceId);
       const target =
         building?.fingerprint === fingerprint ? building : active?.fingerprint === fingerprint ? active : undefined;
@@ -1516,7 +1515,7 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
       // a side table short of its passage table is never searched (its count
       // differs), the triggers keep the rows they hold in step, and the next
       // complete build resumes the copy.
-      const step = await this.queued(client, () =>
+      const step = await this.queued(client, 'exclusive', () =>
         this.transaction(async (tx) => {
           const still = await tx.execute({
             sql: `SELECT 1 FROM ${quoted(GENERATION_TABLE)} WHERE source_id = ? AND generation = ? AND fingerprint IS ? AND created_at = ?`,
@@ -1572,8 +1571,8 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
   /**
    * Makes the keyword index of an active passage table made before the store
    * kept one, from the rows the table holds, in one write transaction, and
-   * never touches an object of those names the store did not make. Runs inside
-   * the client's queue; known complete tables are skipped.
+   * never touches an object of those names the store did not make. Runs on the
+   * exclusive side of the client's queue; known complete tables are skipped.
    */
   private async ensureKeywordIndex(table: string): Promise<void> {
     if (this.keyed.has(table)) return;
@@ -1700,7 +1699,7 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
   /**
    * Run `work` in one write transaction (`BEGIN IMMEDIATE`): committed when it
    * answers `commit: true`, rolled back when it answers `commit: false` or
-   * throws. Called inside the client's queue.
+   * throws. Called on the exclusive side of the client's queue.
    */
   private async transaction<T>(work: (tx: Transaction) => Promise<{ commit: boolean; value: T }>): Promise<T> {
     const tx = await this.requireClient().transaction('write');

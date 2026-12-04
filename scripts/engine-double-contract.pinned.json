@@ -62,6 +62,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/cloud-connection/src/marketplace-install-local-seed-files.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/cloud-connection/src/marketplace-install-local-seed-owner.test.ts",
       "verb": "update",
       "pinned": 1
@@ -1667,6 +1672,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/protocol.option-value-repeated-refusal.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.option-value-repeated-refusal.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.option-value-repeated-refusal.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/protocol.org-scoped-write-refused.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -2162,6 +2182,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/protocol.save-at-rest-pause-39282.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.save-at-rest-pause-39282.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.save-at-rest-pause-39282.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/protocol.save-door-lock-family.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -2574,6 +2609,11 @@
     {
       "file": "packages/metadata-protocol/src/protocol.write-response-internal-fields.tripwire.test.ts",
       "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/reference-sites-book-pages-doc-38945.test.ts",
+      "verb": "findOne",
       "pinned": 1
     },
     {
@@ -4554,6 +4594,11 @@
     {
       "file": "packages/plugins/plugin-email/src/plugin-shutdown-detaches-template-bridge.test.ts",
       "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-email/src/render-template.test.ts",
+      "verb": "findOne",
       "pinned": 1
     },
     {

@@ -278,11 +278,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       subject: {
         label: "主题 / 标题",
-        help: "邮件主题；短信仅在正文为空时发送它。支持 {{ payload.x }}。"
+        help: "邮件主题；短信仅在正文为空时发送它。可用变量：{{ title }} 和 {{ body }}（通知自身的标题和正文）、{{ topic }}，以及 {{ payload.<key> }}（该主题发送的其他任意值）。"
       },
       body: {
         label: "正文",
-        help: "模板正文。支持 {{ payload.x }},按 `format` 解释。"
+        help: "模板正文，按 `format` 解释。可用变量：{{ title }} 和 {{ body }}（通知自身的标题和正文）、{{ topic }}，以及 {{ payload.<key> }}（该主题发送的其他任意值）。"
       },
       format: {
         label: "正文格式",
@@ -375,7 +375,14 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "状态",
-        help: "pending | in_flight | success | failed | dead"
+        help: "此次投递的当前状态。「等待发送」也包括失败后等待重试；「已放弃」表示不会再尝试，原因见错误信息。",
+        options: {
+          pending: "等待发送",
+          in_flight: "发送中",
+          success: "已送达",
+          failed: "失败",
+          dead: "已放弃"
+        }
       },
       attempts: {
         label: "尝试次数",

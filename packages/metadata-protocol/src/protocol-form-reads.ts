@@ -605,6 +605,40 @@ export async function readEffectiveFormList(
     return { ...genericList, type: 'form', items };
 }
 
+/**
+ * [ADR-0159 D3, D7-c; #39393 K4] The way out for a stored `view` row that is a
+ * `viewKind: 'form'` item with no `config` object: the flattened form overlay
+ * of 18.x (`{ object, viewKind: 'form', type, sections }` at the top level),
+ * which a PUT of that shape writes. `undefined` for any other body.
+ *
+ * The projection ({@link projectViewForms}, the only reader of the old shapes)
+ * reads no form out of such a row, so the ceremony has nothing to move, and
+ * the row's own spelling cannot be repaired in place: saving it again keeps
+ * the shape, and the major's view door refuses `viewKind: 'form'`. Nor does
+ * the upgrade convert it: an overlay may be a partial patch (`sections`
+ * supplied by the entry it shadowed), and its name is rarely a form name the
+ * D3 rule accepts while the upgrade renames no form (ruled question 2). The
+ * remedy that clears it is the one measured: delete the row through its own
+ * door (`?package=` where it is bound), re-create the form as a form item
+ * named `OBJECT.KEY` whose `config` carries the body, and run again: that
+ * item is an ordinary 18.x form item, and the ceremony moves it.
+ */
+export function flattenedFormItemRemedy(row: { readonly name: string; readonly packageId?: string }, body: unknown): string | undefined {
+    if (!body || typeof body !== 'object' || Array.isArray(body) || isAggregatedViewContainer(body)) return undefined;
+    const v = body as Record<string, unknown>;
+    if (v.viewKind !== 'form' || (v.config !== null && typeof v.config === 'object' && !Array.isArray(v.config))) return undefined;
+    const named = typeof v.object === 'string' && v.object !== '' ? v.object : undefined;
+    const object = named ?? 'OBJECT';
+    const query = row.packageId !== undefined ? `?package=${row.packageId}` : '';
+    const own = row.name.startsWith(`${object}.`) && row.name.length > object.length + 1;
+    const target = own ? row.name : `${object}.KEY`;
+    return `On the 18.x release you are running, delete the row (DELETE /api/v1/meta/view/${row.name}${query}); `
+        + `re-create its form as a form item named '${target}' whose \`config\` carries the form body (its \`type\`, \`sections\` and \`sharing\`), `
+        + `in Studio a new form on ${named !== undefined ? `'${named}'` : 'its object'}, or PUT /api/v1/meta/view/${target} with \`viewKind: 'form'\` and that \`config\`; `
+        + (own ? '' : `point anything that opened '${row.name}' at the new name; `)
+        + 'then run the upgrade command again: the new item moves. Saving this row again keeps the shape that cannot be read.';
+}
+
 /** The rows {@link readUnreadableFormBodies} has reported, so each is said once per process. */
 const REPORTED_UNREADABLE = new Set<string>();
 
@@ -638,11 +672,15 @@ export async function readUnreadableFormBodies(
         REPORTED_UNREADABLE.add(key);
         const where = body.packageId !== undefined ? `package '${body.packageId}'` : 'no package';
         const closed = body.links.length > 0 ? body.links.map((l) => `/forms/${l}`).join(', ') : 'no public link';
+        const item = flattenedFormItemRemedy(body, entry.data);
         report(
             `[Protocol] The stored view '${body.name}' (${where}) carries form content that cannot be read: `
             + `${body.reason}. The public forms it names are closed: ${closed}. `
-            + `Save the view again with its form content repaired (a \`form\` or \`formViews\` entry that is an object) to re-open them (ADR-0159 D6 rule 7). `
-            + `Until it is repaired the row holds the upgrade to the next protocol major: \`os migrate stored-forms\` lists it with every other stored row that does (ADR-0159 D7-c).`,
+            + (item !== undefined
+                ? `To re-open them (ADR-0159 D6 rule 7): ${item.charAt(0).toLowerCase()}${item.slice(1)} Until then the row holds the upgrade to the next protocol major: `
+                : `Save the view again with its form content repaired (a \`form\` or \`formViews\` entry that is an object) to re-open them (ADR-0159 D6 rule 7). `
+                    + 'Until it is repaired the row holds the upgrade to the next protocol major: ')
+            + `\`os migrate stored-forms\` lists it with every other stored row that does (ADR-0159 D7-c).`,
         );
     }
     return out;

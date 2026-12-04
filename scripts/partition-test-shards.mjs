@@ -558,8 +558,13 @@ export const PREVIOUS_FILE_SHARDED_PACKAGES = Object.freeze({
 // in that unit, 270s x 2.9: the whole-package seconds that take as long on its
 // shard as the closure does. Charged anything less, LPT gives that shard back
 // most of the whole leg the closure displaces, and it stays the slowest shard
-// by the difference; charged this, its shard and the other slice shards come
-// out equal in the wall model.
+// by the difference; charged this, its shard and the other slice shards came
+// out equal in the wall model under partition()'s plain-sum placement. Under
+// placeByWall() (#36646), which every split carrying a slice now takes, a
+// slice shard carries no whole package while the slice-free shards fit them,
+// so nothing is left to give back: the reader slice's shard is the heaviest
+// modelled shard, by its closure (wallOfBin() counts the charge / divisor as
+// serial wall).
 //
 // ⛔ Packing weight only: the charge is no test load, so wholeLegProblems()
 // (pin 3d) grades the whole legs it moves exactly as before -- the whole
@@ -1412,12 +1417,13 @@ export function refineToCap(bins, items, cap) {
 //
 // So a candidate split that CARRIES the reader slice is judged against the cap
 // plus that displacement: DECLARATION_CLOSURE_CHARGE_SECONDS / (shardCount - 1),
-// 111.86s at 8 shards, 87.00s at 10 (#34710). It is the charge's own arithmetic -- the density the
-// closure pin already chose to move -- and nothing else: a split with no reader
-// slice (the package whole, a run without it, a document that states its own
-// slicing) is judged against the bare cap, and a split denser than the cap plus
-// the charge's share is still refused, by name (renderSliceDecision()). A
-// one-shard run displaces nothing and is allowed nothing.
+// 111.86s at 8 shards, 87.00s at 10 (#34710), 71.18s at 12 (#36646). It is the
+// charge's own arithmetic -- the density the closure pin already chose to
+// move -- and nothing else: a split with no reader slice (the package whole, a
+// run without it, a document that states its own slicing) is judged against
+// the bare cap, and a split denser than the cap plus the charge's share is
+// still refused, by name (renderSliceDecision()). A one-shard run displaces
+// nothing and is allowed nothing.
 export function closureAllowance(items, shardCount) {
   return shardCount > 1 && items.some((i) => i.closure !== undefined)
     ? DECLARATION_CLOSURE_CHARGE_SECONDS / (shardCount - 1)

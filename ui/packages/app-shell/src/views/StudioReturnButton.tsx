@@ -10,6 +10,10 @@
  * A page that holds edits it would drop says so with `dirty`: the × asks
  * first, as Studio's own × does (decision 12).
  *
+ * While the design mode holds a Studio list to go back to, its bar draws the
+ * × (objectstack#39375, `DesignModeStudioReturn`) and this one is not drawn:
+ * one way back at a time.
+ *
  * @module
  */
 
@@ -19,6 +23,7 @@ import { Button } from '@object-ui/components';
 import { useSafeTranslate } from '@object-ui/i18n';
 import { confirmUnsavedLeave } from '../chrome/unsavedEdits.js';
 import { readStudioReturn } from './studio-design/studioAddress.js';
+import { useDesignModeStudioReturn } from '../layout/DesignModeStudioReturn.js';
 
 /** The Studio address this app page returns to, or `null` when Studio did not open it. */
 export function useStudioReturnPath(): string | null {
@@ -36,7 +41,9 @@ export function StudioReturnButton({ to, dirty = false }: { to: string; dirty?: 
   const tt = useSafeTranslate();
   const navigate = useNavigate();
   const leaveMessage = useStudioReturnLeaveMessage();
+  const barDrawsIt = useDesignModeStudioReturn() !== null;
   const label = tt('studioReturn.closeLabel', 'Close and go back to the App Studio list');
+  if (barDrawsIt) return null;
   return (
     <Button
       variant="ghost"

@@ -104,6 +104,7 @@ export function useObjectViewListRenderer({
     handleRowClick,
     handleListRowsChange,
     handleListTotalChange,
+    handleListTotalDeclined,
     openInPanel,
     openReferencedRecord,
     rowOpensRecord,
@@ -151,6 +152,7 @@ export function useObjectViewListRenderer({
     handleListRowsChange: ReturnType<typeof useObjectViewRecordNavigation>['handleListRowsChange'];
     /** objectstack#35853 — the count the list matched, the M of the record's 「第 N 条，共 M 条」. */
     handleListTotalChange: ReturnType<typeof useObjectViewRecordNavigation>['handleListTotalChange'];
+    handleListTotalDeclined: ReturnType<typeof useObjectViewRecordNavigation>['handleListTotalDeclined'];
     /** objectstack#35854 — the name cell's 「在侧边打开」 (`./objectViewOpenAsPage.tsx`), or `null` for none. */
     openInPanel: { label: string; open: (recordId: string | number) => void } | null;
     /** objectstack#36015 — a lookup chip's record in the side drawer, or `undefined` where the list has none. */
@@ -1200,6 +1202,7 @@ export function useObjectViewListRenderer({
                 }}
                 onRowsChange={dots.onRowsChange}
                 onTotalChange={handleListTotalChange}
+                onTotalDeclined={handleListTotalDeclined}
                 // objectstack#39085 — the filter the list applies, for the
                 // comments column while it is open.
                 onEffectiveFilterChange={reportsEffectiveFilter ? (report: ListEffectiveFilter) => effectiveFilterRef.current?.(report) : undefined}
@@ -1304,7 +1307,7 @@ export function useObjectViewListRenderer({
                 {drawList}
             </RowCommentDots>
         );
-    }, [hasViewBarTrailing, trailStore, rowEndStore, activeView, activeViewDeclaresColumns, activeViewIsSaved, objectDef, objectName, refreshKey, createRecord, urlFilters, initialUfSelections, handleUserFilterSelectionsChange, writeListUrlState, listPage, user?.id, pageOffersCreate, listAddRecordOpensCreate, listIdentityKey, listLayout.layout, listLayout.patchView, listDraft.draft, listDraft.patch, managedUsers, managedUserMarker, openInPanel, openReferencedRecord, rowOpensRecord, handleListRowsChange, handleListTotalChange, hasPhoneTitle, leadStore, wideViewport, handleListPersonalizationChange, workspaceTimeZone, viewPanelFilters, offersRename, offersSave, offersReset, offersSummaryPick, offersBulkChangeOwner, bulkChangeOwnerOffered, reportsEffectiveFilter, previewDrafts, previewDataSource, unpublishedObjects]);
+    }, [hasViewBarTrailing, trailStore, rowEndStore, activeView, activeViewDeclaresColumns, activeViewIsSaved, objectDef, objectName, refreshKey, createRecord, urlFilters, initialUfSelections, handleUserFilterSelectionsChange, writeListUrlState, listPage, user?.id, pageOffersCreate, listAddRecordOpensCreate, listIdentityKey, listLayout.layout, listLayout.patchView, listDraft.draft, listDraft.patch, managedUsers, managedUserMarker, openInPanel, openReferencedRecord, rowOpensRecord, handleListRowsChange, handleListTotalChange, handleListTotalDeclined, hasPhoneTitle, leadStore, wideViewport, handleListPersonalizationChange, workspaceTimeZone, viewPanelFilters, offersRename, offersSave, offersReset, offersSummaryPick, offersBulkChangeOwner, bulkChangeOwnerOffered, reportsEffectiveFilter, previewDrafts, previewDataSource, unpublishedObjects]);
 
     return { renderListView };
 }

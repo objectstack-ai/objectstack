@@ -278,11 +278,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       subject: {
         label: "主旨／標題",
-        help: "電子郵件主旨；簡訊僅在內文為空時送出它。支援 {{ payload.x }}。"
+        help: "電子郵件主旨；簡訊僅在內文為空時送出它。可用變數：{{ title }} 和 {{ body }}（通知本身的標題和內文）、{{ topic }}，以及 {{ payload.<key> }}（該主題送出的其他任意值）。"
       },
       body: {
         label: "內文",
-        help: "範本內文。支援 {{ payload.x }}，依 `format` 解讀。"
+        help: "範本內文，依 `format` 解讀。可用變數：{{ title }} 和 {{ body }}（通知本身的標題和內文）、{{ topic }}，以及 {{ payload.<key> }}（該主題送出的其他任意值）。"
       },
       format: {
         label: "內文格式",
@@ -375,7 +375,14 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "狀態",
-        help: "pending | in_flight | success | failed | dead"
+        help: "此次投遞的目前狀態。「等待傳送」也包括失敗後等待重試；「已放棄」表示不會再嘗試，原因見錯誤訊息。",
+        options: {
+          pending: "等待傳送",
+          in_flight: "傳送中",
+          success: "已送達",
+          failed: "失敗",
+          dead: "已放棄"
+        }
       },
       attempts: {
         label: "嘗試次數",

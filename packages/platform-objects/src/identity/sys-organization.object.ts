@@ -381,8 +381,8 @@ export const SysOrganization = ObjectSchema.create({
     // engine's own static-`readonly` strip exempts system-context writers, so
     // better-auth's adapter (which stamps `isSystem`) still writes them.
     // [#25347] The organization's one name, and its help says what it is not:
-    // the product name the console shows is Settings → Branding's
-    // `workspace_name`, a separate home. It names the door that changes it,
+    // the product name the console shows is the `workspace_name` of
+    // Setup → Company Settings → Branding, a separate home. It names the door that changes it,
     // `rename_organization`, offered under every posture with organizations
     // (`single` included, ruling 6384629949).
     name: Field.text({
@@ -393,7 +393,7 @@ export const SysOrganization = ObjectSchema.create({
       maxLength: 255,
       description:
         'The organization\'s own name. Change it with Rename Organization at the top of this record. ' +
-        'The product name the console shows is a different setting, set in Settings → Branding.',
+        'The product name the console shows is a different setting, set in Setup → Company Settings → Branding.',
       group: 'identity',
     }),
 
@@ -441,7 +441,7 @@ export const SysOrganization = ObjectSchema.create({
       defaultValue: false,
       group: 'configuration',
       description:
-        'Retired. Set this organization\'s multi-factor requirement in Settings → Access policy. ' +
+        'Retired. Set this organization\'s multi-factor requirement in Setup → Login & Security → Access policy. ' +
         'A value that was on here was moved there as "everyone" and cleared.',
     }),
 
@@ -469,10 +469,11 @@ export const SysOrganization = ObjectSchema.create({
     // column's, and this column does not read or write that setting.
     //
     // [#25347] So the help says which one wins, in the reader's terms: this
-    // column changes no date calculation today, and Settings → Localization's
-    // Default timezone is the one in effect (its help says the same from the
-    // other side). The old help said date boundaries ARE computed in this
-    // zone, a claim no reader backed (AGENTS.md Prime Directive #10).
+    // column changes no date calculation today, and the Default timezone
+    // (Setup → Company Settings → Language & Region) is the one in effect
+    // (its help says the same from the other side). The old help said date
+    // boundaries ARE computed in this zone, a claim no reader backed
+    // (AGENTS.md Prime Directive #10).
     //
     // Owned by objectql, not better-auth: an ADR-0105 D7 extension field,
     // registered in plugin-auth's `MANAGED_EXTENSION_FIELDS` (whose collision
@@ -493,7 +494,7 @@ export const SysOrganization = ObjectSchema.create({
       maxLength: 64,
       valueDomain: 'iana_time_zone',
       description:
-        'IANA time zone (e.g. UTC, Asia/Shanghai), kept as the root default for business units without a zone of their own. It does not change any date calculation today: formulas, reports and displayed dates use Settings → Localization → Default timezone.',
+        'IANA time zone (e.g. UTC, Asia/Shanghai), kept as the root default for business units without a zone of their own. It does not change any date calculation today: formulas, reports and displayed dates use Setup → Company Settings → Language & Region → Default timezone.',
       group: 'configuration',
     }),
 

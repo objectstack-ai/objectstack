@@ -83,8 +83,10 @@ import { SHAREABLE_OBJECTS_ROUTE, registerShareableObjectsRoutes } from './share
 import { SharingRulesNotRunningError } from './shareable-objects.js';
 import {
   rebindRuleHooks,
+  bindRuleRestoreRecompute,
   bindRuleCriteriaGuard,
   bindRuleObjectEnforcementGuard,
+  bindRuleRecipientGuard,
   RULE_REBIND_TRIGGER_PACKAGE,
 } from './rule-hooks.js';
 import { bindRuleProvenanceStamp, unbindRuleProvenanceStamp } from './sharing-rule-provenance.js';
@@ -1028,6 +1030,10 @@ export class SharingServicePlugin implements Plugin {
             // middleware above serves later needs no rebind (`bindRuleHooks`).
             await this.bindRuleHooks(engine, ctx);
             this.bindRuleRebindTriggers(engine, ctx);
+            // A recycle-bin restore runs no hook (ADR-0148 D2): re-evaluate each
+            // restored row's rules before the restore returns, on the objects
+            // the hooks above are bound on.
+            bindRuleRestoreRecompute(engine, this.ruleService, ctx.logger as any);
 
             // [#7729] A rule whose recipient resolves through the BUSINESS-UNIT
             // graph changes audience when the graph moves, not when the shared
@@ -1079,6 +1085,11 @@ export class SharingServicePlugin implements Plugin {
             // [#30621] …and so must the refusal of a rule whose object is not
             // under record-sharing enforcement: it would save and share nothing.
             if (this.service) bindRuleObjectEnforcementGuard(engine, this.service);
+
+            // [#38254] …and so must the refusal of a `user` recipient that
+            // names no user the rule could share with (`defineRule`'s own
+            // verdict, #33912): it would save and grant no one access.
+            if (this.service) bindRuleRecipientGuard(engine, this.service);
 
             // [ADR-0131 D6 regime C] …and so must the refusal of a row, new or
             // renamed, that takes a declared rule's name: `defineRule` makes it

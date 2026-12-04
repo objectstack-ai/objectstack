@@ -41,6 +41,8 @@ import {
     assertEngineFindOnePredicate,
 } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from './protocol.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/lint';
 
 /** The owners these cases publish into, installed (a save naming an uninstalled package is refused first). */
 const OWNER_A = 'app.owner_a';
@@ -269,6 +271,17 @@ async function stagedBeforeTheHardening(h: Harness, writes: () => Promise<unknow
 
 afterEach(() => vi.restoreAllMocks());
 
+/**
+ * [#38174] A package-less CREATE is refused (ADR-0070 D1): a loose row is
+ * seeded directly, as the store writes it, and later saves of it run in place.
+ */
+async function seedLooseSet(h: Harness, name: string): Promise<void> {
+    await h.engine.insert('sys_metadata', {
+        type: 'permission', name, organization_id: null, package_id: null, state: 'active',
+        metadata: JSON.stringify(perm(name)), version: 1,
+    });
+}
+
 const SET = 'project_editor';
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -356,6 +369,7 @@ describe('the save door refuses a permission set whose name another owner alread
 
     it('CONTROL: an environment author owns and edits its own runtime set', async () => {
         const h = makeProtocol();
+        await seedLooseSet(h, 'env_editor');
         await h.protocol.saveMetaItem({ type: 'permission', name: 'env_editor', item: perm('env_editor') });
         const edit = await h.protocol.saveMetaItem({ type: 'permission', name: 'env_editor', item: { ...perm('env_editor'), label: 'Edited' } });
         expect(edit.success).toBe(true);
@@ -427,8 +441,8 @@ describe('the save door judges the binding the write lands in, not the request\'
 describe('a package-less row stored beside exactly one package\'s row is not a second owner', () => {
     /** The residue of the direct save before #23165: an environment-wide row of the name, then B's row beside it. */
     async function residueBesideB(h: Harness) {
+        await seedLooseSet(h, SET);
         await stagedBeforeTheHardening(h, async () => {
-            await h.protocol.saveMetaItem({ type: 'permission', name: SET, item: perm(SET) });
             await h.protocol.saveMetaItem({ type: 'permission', name: SET, item: perm(SET), packageId: OWNER_B });
         });
         expect(storedSets(h)).toEqual([
@@ -560,6 +574,7 @@ describe('the draft promotion refuses a permission-set draft whose name another 
 describe('the restore door refuses to make a set a second holder of a name', () => {
     /** The environment's set, saved and then deleted: its first version stays in the history. */
     async function savedThenDeleted(h: Harness): Promise<number> {
+        await seedLooseSet(h, SET);
         await h.protocol.saveMetaItem({ type: 'permission', name: SET, item: perm(SET) });
         await h.protocol.deleteMetaItem({ type: 'permission', name: SET });
         expect(storedSets(h)).toEqual([]);

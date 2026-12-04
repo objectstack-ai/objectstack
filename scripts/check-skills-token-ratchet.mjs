@@ -644,7 +644,18 @@ export const CEILINGS = new Map([
   // Authority: the ruling of record that orders the entry file down to router size, decision
   // record #34691 S3 = A.
   //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(8968 / 4)
-  ['skills/objectstack-ai/SKILL.md', 2242],
+  // 2242 -> 2243: the entry spells the action tool's name as the runtime does,
+  // `action_<object>__<action>` (top-level: `action_<action>`), in the Skills example and under
+  // `## Actions as AI Tools`; the unqualified spelling it taught names every action of that name
+  // whatever its object. PAID DOWN FIRST in this file: "Name it in a skill's `tools`." (home:
+  // the Skills example and its "Every `tools` name resolves" bullet), and that bullet's own
+  // `action_<name>` pattern, which the section below now carries once. 8995 -> 8999 bytes
+  // (8968 -> 8972 priced), +4, -> 2243 tokens, zero headroom, the row moves +1, pinned AT the
+  // measurement; the entry stays inside the 9 KB budget. Raise path, for a remainder of at most 10 tokens: the standing note
+  // 7216253348 on the ratchet card, the maintainer's words of 2026-11-27 05:20Z, verbatim and
+  // untranslated: 「后续遇到这种问题，能适当放宽token 的限制」.
+  //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(8972 / 4)
+  ['skills/objectstack-ai/SKILL.md', 2243],
   // -12 (was 6331): the `http.server` decision-table row dropped a trailing
   // clause that taught `contributes.routes` as a key that "parses but serves
   // nothing". The key is retired — an authored entry is now REFUSED, carrying
@@ -1175,7 +1186,16 @@ export const CEILINGS = new Map([
   // Authority: the ruling of record that orders the entry file down to router size, decision
   // record #34691 S3 = A.
   //   ceil(($(wc -c < skills/objectstack-i18n/SKILL.md) - 27) / 4) == ceil(8969 / 4)
-  ['skills/objectstack-i18n/SKILL.md', 2243],
+  // 2243 -> 2250: the key map's `navigation.{id}` line names `keywords[]` beside `label` and
+  // says a node carries at least one of the two, which is what the contract accepts since a
+  // navigation translation node parses with keywords and no label. One line changed, no
+  // bullet added; the file is 8999 bytes (8972 priced) -> 9027 (9000 priced). Nothing in a
+  // router this size restates that line, so there is no deletion to show: the row moves by
+  // the measured 7 tokens, pinned AT the measurement, under the maintainer's standing words
+  // of 2026-11-27 05:20Z, 「后续遇到这种问题，能适当放宽token 的限制」, as the note of
+  // record 7216253348 applies them (a PR's own legitimate change, at most 10 tokens over).
+  //   ceil(($(wc -c < skills/objectstack-i18n/SKILL.md) - 27) / 4) == ceil(9000 / 4)
+  ['skills/objectstack-i18n/SKILL.md', 2250],
   // 12705 -> 12984 (2026-08-31 app-repo-principles raise, see the block above).
   // The largest of the five and the frame the other four are read under: what an
   // app IS (metadata under the platform's spec, authored from these skills,
@@ -2046,7 +2066,16 @@ export const CEILINGS = new Map([
   // sentence above, nothing restated. 19834 -> 19868 bytes -> 4967 tokens, ceiling +8, pinned
   // AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(19868 / 4)
-  ['skills/objectstack-data/rules/security.md', 4967],
+  // 4967 -> 4966 (the follow-up the ruling of record 7288570890 names): delete on an owned
+  // `public_read_write` object now follows the record's owner, as on `private`, so the delete
+  // bullet states one rule for the three owned models (owner, `writeScope` depth, Modify All,
+  // an authored `delete` policy; a creator who no longer owns the row cannot) and keeps the
+  // creator floor for an object with no owner field, where such a policy still widens; the Three axes gloss loses its
+  // `public_read_write` exception. The `controlled_by_parent` clause now covers a detail
+  // deleted directly. REPLACED, nothing kept beside it. 19868 -> 19861 bytes, pinned AT the
+  // measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(19861 / 4)
+  ['skills/objectstack-data/rules/security.md', 4966],
   // 3024 -> 3109 (2026-08-31 app-repo-principles raise, see the block above).
   // Severity Levels listed the three values and left the CHOICE unstated: a
   // block rests on a judgement a person made, so a machine-inferred signal — a
@@ -2326,7 +2355,19 @@ export const CEILINGS = new Map([
   // Same ruling (2026-10-27, tap A): 「A:先削重复,余额按实测提高」 (ruling record 6513306068,
   // letter B).
   //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(16247 / 4)
-  ['skills/objectstack-ui/rules/actions.md', 4062],
+  // 4062 -> 4071: the selection bullet shows one `BulkActionResult` as the contract spells it,
+  // `{ succeeded: [ids], failed: [{ id, message }] }`, both lists, the reason as `message` and
+  // not `error`. The bullet named the type and showed no entry, and answers written from it put
+  // the reason under `error` or pushed objects into `succeeded` (eval views 23: 0 of 3 with the
+  // skill, 3 of 3 after). PAID DOWN FIRST in this file: "under the built-in key"
+  // becomes "as the built-in", the "one list" example folds into "both lists", the "(as in
+  // hooks, objectstack-data)" pointer after the organization read goes, and "the current
+  // record" becomes "the record". 16247 -> 16284 bytes (+37) -> 4071 tokens, zero headroom,
+  // the row moves +9, pinned AT the measurement. Raise path, for a remainder of at most 10 tokens: the standing note
+  // 7216253348 on the ratchet card, the maintainer's words of 2026-11-27 05:20Z, verbatim and
+  // untranslated: 「后续遇到这种问题，能适当放宽token 的限制」.
+  //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(16284 / 4)
+  ['skills/objectstack-ui/rules/actions.md', 4071],
   // 6090 -> 6252 (#19715, card item 4): a 5-line table of contents at the top,
   // anchors to the file's existing headings, nothing else changed. +162 tokens,
   // zero headroom to absorb any of it, ceiling +162. Maintainer ruling
@@ -2422,7 +2463,18 @@ export const CEILINGS = new Map([
   // SKILL.md Trap 2 states word for word. 18039 -> 18035 bytes -> 4509 tokens; net shrink,
   // so the row follows the measurement down.
   //   ceil($(wc -c < skills/objectstack-ui/rules/list-views.md) / 4) == ceil(18035 / 4)
-  ['skills/objectstack-ui/rules/list-views.md', 4509], // -1 to the measurement (was 4510)
+  // 4509 -> 4517: one bullet under the New and Edit paragraph of `## Forms` says a "stepped"
+  // form is the object's field groups in order (on a `form` item, `type: 'wizard'`), before any
+  // `kind: 'react'` wizard page. Nothing tied the request's word to the sections, and half the
+  // answers to eval views 6 built a React wizard page. PAID DOWN FIRST in this
+  // file: "Two providers:" above the two-line block that shows them, the "Rules:" lead-in, "and
+  // it is the whole rule", "Both are **errors**" (now "Both fail `os validate`") and the
+  // `cardFooter` comment the paragraph under the example restates. 18035 -> 18065 bytes (+30)
+  // -> 4517 tokens, zero headroom, the row moves +8, pinned AT the measurement. Raise path, for a remainder of at most 10 tokens: the standing note
+  // 7216253348 on the ratchet card, the maintainer's words of 2026-11-27 05:20Z, verbatim and
+  // untranslated: 「后续遇到这种问题，能适当放宽token 的限制」.
+  //   ceil($(wc -c < skills/objectstack-ui/rules/list-views.md) / 4) == ceil(18065 / 4)
+  ['skills/objectstack-ui/rules/list-views.md', 4517],
   // 2273 -> 2196 (#27059): LOWERED. The Surface bullet points at `rules/record-page.md`,
   // says create / edit is a modal or the `editMode: 'page'` route, and the Overlay-width
   // bullet moved there whole (the `size` bucket, the deprecated pixel keys); the ceiling

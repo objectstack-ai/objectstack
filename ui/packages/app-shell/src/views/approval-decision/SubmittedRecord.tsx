@@ -87,12 +87,41 @@
  * Add, edit, delete or row action: the request page never edits the record.
  * They are drawn only once the record itself read.
  *
+ * ## A withheld definition: the snapshot as served
+ *
+ * The service serves the snapshot redacted by FIELD and does not gate it on
+ * the reader's read of the object (`payload-redaction.ts` in
+ * plugin-approvals): an approver routinely has no read on the object they
+ * approve, and the snapshot is how they see what they decide on. The object's
+ * DEFINITION is withheld from such a reader (the platform answers a schema
+ * read of an object the reader may not read as for a name that names no
+ * object). So when the definition is withheld while the reader's permissions
+ * deny reading the object, the card draws the snapshot as served
+ * (objectstack#39406): one untitled section, each served key under the label
+ * the service sent for it (`payload_labels`), each value as plain text or the
+ * name the service resolved for it (`payload_display`), headed with the
+ * object label the service sent (`object_label`). Nothing is narrowed again
+ * on the page: the reader's object permission would deny every field, and the
+ * service has already withheld the fields this reader may not read. A
+ * definition that is absent while the reader may read the object draws
+ * nothing, as before.
+ *
+ * ## The notice: the service served no field
+ *
+ * When the service served no field of the snapshot (framework bookkeeping
+ * aside), the card says so in place of the fields: "You don't have access to
+ * this object's fields; ask an administrator." It appears on that condition
+ * alone ({@link SubmittedRecordModel.noFieldAccess}), with or without the
+ * definition. A snapshot that holds only keys the object does not declare is
+ * a served snapshot: the card draws nothing for it and claims no gap.
+ *
  * Module-internal: nothing re-exports it from the package entry.
  */
 
 import * as React from 'react';
 import { Badge, EmptyValue, LazyIcon, cn, type FormSectionNavItem } from '@object-ui/components';
 import { isDeadlineSettled, withoutDeniedFields } from '@object-ui/core';
+import { isSystemManagedField } from '@object-ui/types';
 import { getCellRenderer, resolveCellRendererType } from '@object-ui/fields';
 import { useSafeFieldLabel } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
@@ -141,6 +170,78 @@ export interface SubmittedRecordModel {
   display: Record<string, string> | undefined;
   plan: SubmittedRecordPlan;
   current: CurrentRecordState;
+  /**
+   * The service served no field of the snapshot (see "The notice" above): the
+   * card draws the notice in place of the fields.
+   */
+  noFieldAccess: boolean;
+  /**
+   * `declared`: drawn through the object's definition. `served`: the
+   * definition is withheld, so the snapshot is drawn as served (see "A
+   * withheld definition" above).
+   */
+  face: 'declared' | 'served';
+}
+
+/** The snapshot keys that are fields the service served: not the row id, not framework bookkeeping. */
+function servedFieldKeys(payload: Record<string, unknown>): string[] {
+  return Object.keys(payload).filter((key) => key !== 'id' && key !== '_id' && !isSystemManagedField(key));
+}
+
+/**
+ * A served value as text, for the face drawn without a definition: no field
+ * type is known there, so no typed cell can be chosen.
+ */
+function servedValueText(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (Array.isArray(value)) return value.map(servedValueText).filter((v) => v !== '').join(', ');
+  if (value && typeof value === 'object') {
+    const named = value as Record<string, unknown>;
+    for (const key of ['name', 'label', 'title']) {
+      if (typeof named[key] === 'string' && named[key] !== '') return named[key] as string;
+    }
+    return JSON.stringify(value);
+  }
+  return '';
+}
+
+/**
+ * The model of a snapshot drawn as served (see "A withheld definition"
+ * above): one untitled section of the served keys, labelled by the service.
+ */
+function servedModel(
+  target: string,
+  recordId: string | null,
+  payload: Record<string, unknown>,
+  labels: Record<string, string> | undefined,
+  objectLabel: string | undefined,
+  display: Record<string, string> | undefined,
+  current: CurrentRecordState,
+): SubmittedRecordModel {
+  const keys = servedFieldKeys(payload);
+  const fields: Record<string, FieldDef> = {};
+  for (const key of keys) {
+    const label = labels?.[key];
+    fields[key] = { name: key, type: 'text', label: typeof label === 'string' && label !== '' ? label : key } as FieldDef;
+  }
+  return {
+    objectName: target,
+    recordId,
+    objectDef: { name: target, ...(objectLabel ? { label: objectLabel } : {}), fields },
+    snapshot: payload,
+    display,
+    plan: {
+      sections: keys.length > 0
+        ? [{ key: 'served', fields: keys.map((key) => ({ key, value: payload[key], changed: false, current: undefined })) }]
+        : [],
+      attachments: [],
+      changedCount: 0,
+    },
+    current,
+    noFieldAccess: keys.length === 0,
+    face: 'served',
+  };
 }
 
 /** An object's definition, when the one answered is `name`'s. */
@@ -204,20 +305,23 @@ function useCurrentRecord(objectName: string | null, recordId: string | null): C
  * and the current row narrowed for the reader, and the plan of what to draw.
  * Null until the definition answers, and when there is no snapshot or no
  * definition: without the declarations there is no label, face or `hidden`
- * to honour.
+ * to honour. The one exception is a definition withheld from a reader who may
+ * not read the object: the snapshot is then drawn as served.
  */
 export function useSubmittedRecord(request: {
   object_name?: string | null;
   record_id?: string | null;
   payload?: unknown;
   payload_display?: Record<string, string> | null;
+  payload_labels?: Record<string, string> | null;
+  object_label?: string | null;
 }): SubmittedRecordModel | null {
   const target = typeof request.object_name === 'string' && request.object_name !== '' ? request.object_name : null;
   const recordId = typeof request.record_id === 'string' && request.record_id !== '' ? request.record_id : null;
   const payload = request.payload;
   const hasSnapshot = !!payload && typeof payload === 'object' && !Array.isArray(payload);
   // No snapshot, nothing to draw: neither the definition nor the record is asked for.
-  const { item } = useMetadataItem('object', hasSnapshot ? target : null);
+  const { item, loading: definitionLoading } = useMetadataItem('object', hasSnapshot ? target : null);
   const current = useCurrentRecord(hasSnapshot ? target : null, hasSnapshot ? recordId : null);
   const perms = usePermissions();
   const { t } = useObjectTranslation();
@@ -225,15 +329,27 @@ export function useSubmittedRecord(request: {
 
   const objectDef = target === null ? null : definitionOf(item, target);
   const display = request.payload_display ?? undefined;
+  const labels = request.payload_labels ?? undefined;
+  const objectLabel = typeof request.object_label === 'string' && request.object_label !== '' ? request.object_label : undefined;
+
+  // The definition is withheld because the reader may not read the object,
+  // not because it is still loading or names no object.
+  const definitionWithheld = target !== null && hasSnapshot && objectDef === null && !definitionLoading
+    && perms?.isLoaded === true && !perms.can(target, 'read');
 
   return React.useMemo(() => {
-    if (target === null || objectDef === null || !hasSnapshot) return null;
+    if (target === null || !hasSnapshot) return null;
+    if (objectDef === null) {
+      if (!definitionWithheld) return null;
+      return servedModel(target, recordId, payload as Record<string, unknown>, labels, objectLabel, display, current);
+    }
     const snapshot = withoutDeniedFields(payload as Record<string, unknown>, perms, target);
     const currentRow = current.status === 'readable' ? withoutDeniedFields(current.row, perms, target) : null;
     const sections = resolveSections(objectDef, sectionLabel, t);
     const plan = planSubmittedRecord(sections, objectDef.fields, snapshot, currentRow);
-    return { objectName: target, recordId, objectDef, snapshot, display, plan, current };
-  }, [target, recordId, objectDef, hasSnapshot, payload, perms, current, sectionLabel, t, display]);
+    const noFieldAccess = servedFieldKeys(payload as Record<string, unknown>).length === 0;
+    return { objectName: target, recordId, objectDef, snapshot, display, plan, current, noFieldAccess, face: 'declared' };
+  }, [target, recordId, objectDef, definitionWithheld, hasSnapshot, payload, perms, current, sectionLabel, t, display, labels, objectLabel]);
 }
 
 /**
@@ -335,8 +451,9 @@ function SubmittedValue({ model, field }: { model: SubmittedRecordModel; field: 
   const def = { ...(model.objectDef.fields[field.key] as FieldDef), name: field.key };
   const submitted = isBlank(field.value)
     ? <EmptyValue />
-    : model.display?.[field.key] ?? (
-      <FieldFace objectName={model.objectName} def={def} value={field.value} record={model.snapshot} fields={model.objectDef.fields} />
+    : model.display?.[field.key] ?? (model.face === 'served'
+      ? <span data-submitted-served>{servedValueText(field.value)}</span>
+      : <FieldFace objectName={model.objectName} def={def} value={field.value} record={model.snapshot} fields={model.objectDef.fields} />
     );
   if (!field.changed) return <>{submitted}</>;
   const currentRow = model.current.status === 'readable' ? model.current.row : {};
@@ -453,10 +570,14 @@ export function SubmittedRecordCard({ model, className }: { model: SubmittedReco
   const recordLinks = useRelatedRecordActions();
   const headingId = React.useId();
   const { plan, current } = model;
-  if (plan.sections.length === 0) return null;
+  if (plan.sections.length === 0 && !model.noFieldAccess) return null;
   const anchorOf = (index: number) => `${headingId}-section-${index}`;
 
-  const objectName = servedObjectLabel(model.objectDef, language, objectLabel, model.objectName);
+  // A snapshot drawn as served is headed with the label the service sent, and
+  // never with the object's machine name in its place.
+  const objectName = model.face === 'served' && model.objectDef.label === undefined
+    ? null
+    : servedObjectLabel(model.objectDef, language, objectLabel, model.objectName);
   const href =
     current.status === 'readable' && model.recordId !== null && recordLinks?.recordHref
       ? recordLinks.recordHref(model.objectName, model.recordId)
@@ -494,7 +615,14 @@ export function SubmittedRecordCard({ model, className }: { model: SubmittedReco
           </a>
         )}
       </div>
-      {current.status === 'unreadable' && (
+      {model.noFieldAccess && (
+        <p className="px-4 py-3 text-sm text-muted-foreground" data-testid="submitted-record-no-access">
+          {String(t('approvalsInbox.snapshotNoFieldAccess', {
+            defaultValue: "You don't have access to this object's fields; ask an administrator.",
+          }))}
+        </p>
+      )}
+      {current.status === 'unreadable' && !model.noFieldAccess && (
         <p className="px-4 pt-3 text-xs text-muted-foreground" data-testid="submitted-record-current-unreadable">
           {String(t('approvalsInbox.snapshotCurrentUnreadable', {
             defaultValue: 'The current record cannot be read, so changes made after submission are not marked.',
@@ -507,7 +635,7 @@ export function SubmittedRecordCard({ model, className }: { model: SubmittedReco
           section.label ? [{ key: section.key, label: section.label, anchorId: anchorOf(i) }] : [],
         )}
       />
-      <div className="space-y-6 px-4 py-3">
+      {plan.sections.length > 0 && <div className="space-y-6 px-4 py-3">
         {plan.sections.map((section, i) => (
           <div key={section.key} data-submitted-section={section.key}>
             {section.label && <SectionHeading id={anchorOf(i)} label={section.label} icon={section.icon} />}
@@ -531,7 +659,7 @@ export function SubmittedRecordCard({ model, className }: { model: SubmittedReco
             </dl>
           </div>
         ))}
-      </div>
+      </div>}
     </section>
   );
 }
