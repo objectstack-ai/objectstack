@@ -7,15 +7,19 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { RuntimeAuthoringIssueSchema } from '@objectstack/spec/api';
+import { PLATFORM_LOCALE_TAGS } from '@objectstack/spec/system';
 import { DatasetSchema } from '@objectstack/spec/ui';
 
 import { AUTHORING_RULES, runAuthoringRules, type AuthoringCommand } from './authoring-rules.js';
+import { FINDING_USER_TEXT_CATALOG, findingUserMessage } from './finding-user-text.js';
 import { explainRule } from './rule-explanations.js';
 import { runRuntimeAuthoringRules, runtimeAuthoringRulesFor } from './runtime-gate.js';
 import {
   DATASET_MEMBER_NO_VOCABULARY,
   validateDatasetMemberVocabulary,
 } from './validate-dataset-member-vocabulary.js';
+import { DATASET_MEMBER_VOCABULARY_USER_TEXT } from './validate-dataset-member-vocabulary.user-text.js';
 
 const OBJECTS = [
   {
@@ -217,5 +221,89 @@ describe('dataset member vocabulary · the doors', () => {
 
   it('has an `os explain` entry under its own id', () => {
     expect(explainRule(DATASET_MEMBER_NO_VOCABULARY)?.rule).toBe(DATASET_MEMBER_NO_VOCABULARY);
+  });
+});
+
+// Ruling record 6819749037 (option C): the save door returns this advisory's
+// user sentence in the request's language, and the console renders it instead
+// of the English `[rule] where — message hint` wall. The sentence names the
+// member and points at the member card's Advanced section.
+describe('dataset member vocabulary · the user sentence', () => {
+  const findingFor = (kind: 'dimension' | 'measure') =>
+    run(strippedDataset()).find((f) => f.where.includes(` ${kind} `))!;
+
+  it('the catalog holds exactly this rule id, in every platform locale, merged into the one door catalog', () => {
+    expect(Object.keys(DATASET_MEMBER_VOCABULARY_USER_TEXT)).toEqual([DATASET_MEMBER_NO_VOCABULARY]);
+    const entry = DATASET_MEMBER_VOCABULARY_USER_TEXT[DATASET_MEMBER_NO_VOCABULARY]!;
+    expect(Object.keys(entry).sort()).toEqual([...PLATFORM_LOCALE_TAGS].sort());
+    expect(FINDING_USER_TEXT_CATALOG[DATASET_MEMBER_NO_VOCABULARY]).toBe(entry);
+  });
+
+  it('every finding carries the dataset and member by stored label, and the member kind', () => {
+    expect(run(strippedDataset()).map((f) => f.userTextParams)).toEqual([
+      { dataset: 'Invoice Metrics', member: 'Status', kind: 'dimension' },
+      { dataset: 'Invoice Metrics', member: 'Issued', kind: 'dimension' },
+      { dataset: 'Invoice Metrics', member: 'Invoices', kind: 'measure' },
+      { dataset: 'Invoice Metrics', member: 'Total Amount', kind: 'measure' },
+    ]);
+  });
+
+  it('falls back to the API name where the label is absent, blank or a locale map', () => {
+    const dataset = strippedDataset();
+    const { label: _label, ...unlabelled } = dataset;
+    const params = run({
+      ...unlabelled,
+      dimensions: [{ ...dataset.dimensions[0], label: '  ' }],
+      measures: [{ ...dataset.measures[0], label: { en: 'Invoices', 'zh-CN': '发票数' } }],
+    }).map((f) => f.userTextParams);
+    expect(params).toEqual([
+      { dataset: 'acme_invoice_metrics', member: 'status', kind: 'dimension' },
+      { dataset: 'acme_invoice_metrics', member: 'invoice_count', kind: 'measure' },
+    ]);
+  });
+
+  it.each(['dimension', 'measure'] as const)('a %s finding renders in every platform locale, naming the member and the dataset', (kind) => {
+    const finding = findingFor(kind);
+    const english = findingUserMessage(finding, ['en'])!;
+    const other = findingUserMessage(findingFor(kind === 'measure' ? 'dimension' : 'measure'), ['en']);
+    for (const tag of PLATFORM_LOCALE_TAGS) {
+      const text = findingUserMessage(finding, [tag]);
+      expect(text, tag).toBeTruthy();
+      expect(text, tag).not.toMatch(/undefined|\$\{/);
+      expect(text, tag).toContain(finding.userTextParams!.member);
+      expect(text, tag).toContain('Invoice Metrics');
+      // A real translation, not the English floor standing in for it.
+      if (tag !== 'en') expect(text, tag).not.toBe(english);
+    }
+    expect(other).not.toBe(english);
+  });
+
+  it('reads in zh-CN and en as a short hint that names the member and points at its Advanced section', () => {
+    expect(findingUserMessage(findingFor('measure'), ['zh-CN'])).toBe(
+      '数据集“Invoice Metrics”的度量“Invoices”既没有同义词也没有描述，AI 无法把用户的提问对应到它。' +
+        '请展开该度量的“高级”部分，填写“同义词”和“描述”。',
+    );
+    expect(findingUserMessage(findingFor('dimension'), ['en-US'])).toBe(
+      'The dimension "Status" of dataset "Invoice Metrics" has no synonyms and no description, so the AI cannot ' +
+        "match people's questions to it. Open the dimension's Advanced section and fill in Synonyms and Description.",
+    );
+  });
+
+  it('the publish door carries the params, and the advisory parses as a wire issue with a userMessage', () => {
+    const result = runRuntimeAuthoringRules({ type: 'dataset', item: strippedDataset(), context: { objects: OBJECTS } });
+    const advisory = result.advisories.find((f) => f.rule === DATASET_MEMBER_NO_VOCABULARY)!;
+    expect(advisory.userTextParams).toEqual({ dataset: 'Invoice Metrics', member: 'Status', kind: 'dimension' });
+    const issue = RuntimeAuthoringIssueSchema.parse({
+      rule: advisory.rule,
+      path: advisory.path,
+      where: advisory.where,
+      message: advisory.message,
+      hint: advisory.hint,
+      severity: advisory.severity,
+      userMessage: findingUserMessage(advisory, ['zh-CN', 'en']),
+    });
+    expect(issue.userMessage).toContain('维度“Status”');
+    expect(issue.message).toBe(advisory.message);
+    expect(issue.where).toBe('dataset "acme_invoice_metrics" dimension "status"');
   });
 });

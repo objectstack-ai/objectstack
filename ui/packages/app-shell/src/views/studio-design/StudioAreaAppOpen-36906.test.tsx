@@ -2,8 +2,8 @@
 
 /**
  * objectstack#36906 — a dashboard or a report opened from a Studio list opens
- * in its app (objectstack#39375: a dashboard in the app's design mode, with it
- * selected; a report in its builder); the report list's New opens the app's new-report
+ * in its app (objectstack#39375, #39573: in the app's design mode, with it
+ * selected); the report list's New opens the app's new-report
  * page; with no app, the generic item page (or the area's own create).
  * objectstack#36907 — the dashboard list's New opens the app in its design
  * mode, the 「Add menu item」 picker on its dashboards.
@@ -195,13 +195,15 @@ describe('a Studio dashboard or report opens in its app (objectstack#36906)', ()
     expect(itemReads.calls).toEqual([['dashboard', 'ops_board', { packageId: PKG }]]);
   });
 
-  it('a report opens its builder on arrival, in the app the author came from when it is one of the package apps', async () => {
+  it('a report opens the app in its design mode, selected, in the app the author came from when it is one of the package apps (objectstack#39573)', async () => {
     apps.byPackage.set(PKG, [{ name: 'sales' }, { name: 'service' }]);
     rememberAppReturnPage({ path: '/apps/service/home', app: 'service', label: 'Service' });
     mount(`/studio/${PKG}/metadata/report/pipeline?package=${PKG}`);
     const opened = await appPage();
     expect(opened.at.split('?')[0]).toBe('/apps/service/report/pipeline');
-    expect(opened.state).toEqual({ openReportBuilder: 'pipeline' });
+    expect(opened.state).toEqual({ designModeSelect: { type: 'report', name: 'pipeline' } });
+    // The builder's own edit state is not asked for.
+    expect(JSON.stringify(opened.state)).not.toContain('openReportBuilder');
   });
 
   it("the remembered app of another package counts when its menu opens the item; Setup's, without it, does not", async () => {
@@ -392,13 +394,13 @@ describe("a customization pair's dashboard or report opens in its base's app (ob
     expect(itemReads.calls).toEqual([['dashboard', 'headcount', { packageId: PAIR }]]);
   });
 
-  it("a pair report opens the base app's builder, picked by decision 6 among the base's apps", async () => {
+  it("a pair report opens the base app in its design mode, picked by decision 6 among the base's apps", async () => {
     apps.byPackage.set(BASE, [{ name: 'hr_people' }, { name: 'hr_reports' }]);
     rememberAppReturnPage({ path: '/apps/hr_reports/home', app: 'hr_reports', label: 'HR Reports' });
     mount(`/studio/${PAIR}/metadata/report/attrition?package=${PAIR}`);
     const opened = await appPage();
     expect(opened.at.split('?')[0]).toBe('/apps/hr_reports/report/attrition');
-    expect(opened.state).toEqual({ openReportBuilder: 'attrition' });
+    expect(opened.state).toEqual({ designModeSelect: { type: 'report', name: 'attrition' } });
     expect(studioOf(opened.at)).toBe(pairList('report'));
     cleanup();
 

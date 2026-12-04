@@ -375,3 +375,53 @@ describe('GET /api/settings/mail — live.provider states the provider in use', 
     expect('live' in (await hostedSwapped.read())).toBe(false);
   });
 });
+
+// The log-only banner must not promise a `sys_email` row the notification
+// channel never writes. service-messaging's e-mail channel refuses every
+// e-mail notification while the `email` service answers `isConfigured()`
+// explicitly `false` (its `emailTransportRefusal`): the delivery is suppressed
+// as `transport_not_configured` and never handed to the LogTransport, so no
+// `sys_email` row is written for it. That `false` is exactly the answer that
+// selects `noMailText` here. Invitations, password resets and test mail go
+// straight through the service, so the LogTransport records them.
+//
+// Pinned by the stated fact, not by importing the channel: plugin-email takes
+// no dependency on service-messaging, and adding one only for this pin would
+// widen the package's dependency surface. Change the channel's refusal and
+// this banner together.
+describe('the log-only banner agrees with the notification channel: notification e-mail is skipped, not logged', () => {
+  /** The words each entry uses to say notification e-mail is skipped, not logged. */
+  const NOTIFICATIONS_SKIPPED: Record<MailDeliveryCopyLocale, string> = {
+    en: 'Notification e-mail is skipped, not logged',
+    'zh-CN': '通知邮件则会被跳过、不记入日志',
+    'zh-Hant': '通知郵件則會被略過、不記入記錄',
+    'ja-JP': '通知メールはスキップされ、ログにも記録されません',
+    'es-ES': 'El correo de notificaciones se omite, no se registra',
+    ar: 'أما بريد الإشعارات فيُتخطّى ولا يُسجَّل',
+    fr: 'Les e-mails de notification sont ignorés, pas journalisés',
+    'pt-BR': 'Os e-mails de notificação são ignorados, não registrados',
+    ru: 'Письма с уведомлениями пропускаются и в журнал не записываются',
+    de: 'Benachrichtigungs-E-Mails werden übersprungen, nicht protokolliert',
+    ko: '알림 메일은 기록되지 않고 건너뜁니다',
+  };
+
+  it('the banner is chosen by the same answer the channel refuses on: isConfigured() === false', () => {
+    const svc = new EmailService({ transport: new LogTransport() });
+    // The channel refuses only an explicit `false`; the LogTransport gives it.
+    expect(svc.isConfigured()).toBe(false);
+    expect(describeLiveMailTransport(svc).bannerText).toBe(MAIL_DELIVERY_COPY.en.noMailText);
+  });
+
+  it('every entry says notification e-mail is skipped, not logged', () => {
+    for (const key of Object.keys(MAIL_DELIVERY_COPY) as MailDeliveryCopyLocale[]) {
+      expect(MAIL_DELIVERY_COPY[key].noMailText, key).toContain(NOTIFICATIONS_SKIPPED[key]);
+    }
+  });
+
+  it('the logged list names invitations, password resets and test mail, never notifications', () => {
+    const { noMailText } = MAIL_DELIVERY_COPY.en;
+    expect(noMailText).toContain('Invitations, password resets and test mail are recorded in `sys_email`');
+    expect(noMailText).not.toMatch(/notifications\)? (is|are) recorded/i);
+    expect(MAIL_DELIVERY_COPY['zh-CN'].noMailText).toContain('邀请、密码重置和测试邮件会记入邮件日志');
+  });
+});

@@ -87,6 +87,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:field-precision-zero-refused': ['objects', 'objectExtensions'],
   '19:flow-concurrent-branch-durable-pause-refused': ['flows'],
   '19:flow-condition-bare-ordering-before-record-date-arithmetic-refused': ['flows'],
+  '19:flow-condition-date-number-ordering-refused': ['flows'],
   '19:flow-condition-mixed-or-index-spelling-date-text-refused': ['flows'],
   '19:flow-condition-record-date-arithmetic-refused': ['flows'],
   '19:flow-dotted-write-read-by-run-expressions-only': ['flows'],
