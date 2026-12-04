@@ -29,5 +29,5 @@ export const entry: SemanticMigration = {
     'Every list view that must not offer export declares `exportOptions: { formats: [] }`, or its object sets '
     + '`userActions.exportCsv: false`. Signed in as a holder of each permission set, Export is offered on a list '
     + 'exactly where that set grants `allowExport` on the object.',
-  relevantWhen: { kind: 'stack-declares', keys: ['views', 'objects', 'pages'] },
+  relevantWhen: { kind: 'stack-declares', keys: ['views', 'viewItems', 'objects', 'pages'] },
 };
