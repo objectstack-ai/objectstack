@@ -6192,6 +6192,16 @@
       "pinned": 1
     },
     {
+      "file": "packages/services/service-datasource/src/__tests__/datasource-create-packageless-39398.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/services/service-datasource/src/__tests__/datasource-create-packageless-39398.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/services/service-datasource/src/__tests__/datasource-system-context.pin.test.ts",
       "verb": "delete",
       "pinned": 1

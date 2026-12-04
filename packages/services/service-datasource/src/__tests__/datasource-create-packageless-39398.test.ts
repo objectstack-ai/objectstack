@@ -29,6 +29,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+import { assertEngineDeleteDispatch, assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 import { HonoHttpServer } from '@objectstack/plugin-hono-server';
 import { DatasourceAdminServicePlugin } from '../datasource-admin-plugin.js';
 import { registerDatasourceAdminRoutes } from '../admin-routes.js';
@@ -48,18 +49,21 @@ function store() {
   const match = (r: Row, w: Row = {}) => Object.entries(w).every(([k, v]) => r[k] === v);
   return {
     rows,
-    async find(_object: string, query: { where?: Row }) {
-      return rows.filter((r) => match(r, query?.where));
+    async find(_object: string, query: { where?: Row; limit?: number }) {
+      const hits = rows.filter((r) => match(r, query?.where));
+      return typeof query?.limit === 'number' ? hits.slice(0, query.limit) : hits;
     },
     async insert(_object: string, row: Row) {
       rows.push({ ...row });
       return row;
     },
     async update(_object: string, patch: Row, options: { where: Row }) {
+      assertEngineUpdateDispatch(patch, options);
       for (const r of rows) if (match(r, options.where)) Object.assign(r, patch);
       return 1;
     },
     async delete(_object: string, options: { where: Row }) {
+      assertEngineDeleteDispatch(options);
       const i = rows.findIndex((r) => match(r, options.where));
       if (i >= 0) rows.splice(i, 1);
       return true;
