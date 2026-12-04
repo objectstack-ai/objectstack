@@ -4213,6 +4213,11 @@ const es = {
     bulkDeletePartial: "{{succeeded}} eliminados, {{failed}} fallidos",
     bulkDeleteRefusedNamed: "{{names}}: {{reason}}",
     bulkDeleteMoreReasons: "Y {{more}} más",
+    // ADR-0148 D4 — the one-record delete toast when the delete's answer
+    // carries a recycle-bin entry: the record was kept. No entry keeps
+    // `deletedNamed` / `deleteSuccess` above.
+    movedToRecycleBinNamed: '{{label}} "{{name}}" movido a la papelera',
+    movedToRecycleBin: '{{label}} movido a la papelera',
   },
   objectViewActions: {
     renameFailed: "No se pudo renombrar la vista",
@@ -4656,6 +4661,12 @@ const es = {
       derivedPlatformAdmin: 'Administrador de plataforma configurado',
       derivedAiAccess: 'Acceso a IA activado',
     },
+  },
+  // The mark beside a share recipient whose permission sets grant no read on the
+  // shared object (objectstack#39419). `{{object}}` is the object's label.
+  shareRecipientAccess: {
+    cannotOpen: 'No puede abrir {{object}}',
+    remedy: 'Este usuario no puede abrir ningún registro de {{object}}: ninguno de sus conjuntos de permisos concede lectura sobre {{object}}, así que compartir registros con él no tiene efecto. Asígnele un conjunto de permisos que conceda lectura sobre {{object}}.',
   },
   cloudWorkspaceTimezoneNotice: {
     seeded: "La zona horaria del entorno se configuró en {{zone}} a partir de su navegador al crearlo. Puede cambiarla en Configuración → Localización.",

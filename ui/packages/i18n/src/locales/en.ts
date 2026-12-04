@@ -5109,6 +5109,11 @@ const en = {
     bulkDeletePartial: '{{succeeded}} deleted, {{failed}} failed',
     bulkDeleteRefusedNamed: '{{names}}: {{reason}}',
     bulkDeleteMoreReasons: 'And {{more}} more',
+    // ADR-0148 D4 — the one-record delete toast when the delete's answer
+    // carries a recycle-bin entry: the record was kept. No entry keeps
+    // `deletedNamed` / `deleteSuccess` above.
+    movedToRecycleBinNamed: '{{label}} "{{name}}" moved to the recycle bin',
+    movedToRecycleBin: '{{label}} moved to the recycle bin',
   },
   objectViewActions: {
     renameFailed: 'Failed to rename view',
@@ -5473,6 +5478,12 @@ const en = {
       derivedPlatformAdmin: 'Configured platform administrator',
       derivedAiAccess: 'AI access turned on',
     },
+  },
+  // The mark beside a share recipient whose permission sets grant no read on the
+  // shared object (objectstack#39419). `{{object}}` is the object's label.
+  shareRecipientAccess: {
+    cannotOpen: 'Cannot open {{object}}',
+    remedy: 'This user cannot open any {{object}} record: none of their permission sets grants read on {{object}}, so sharing records with them has no effect. Assign them a permission set that grants read on {{object}}.',
   },
   // `cloud:workspace-timezone-notice` — the Cloud welcome page's line naming the
   // timezone a workspace was seeded with at creation (objectui#11930). `{{zone}}`

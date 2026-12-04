@@ -81,6 +81,7 @@ const de = {
     detail: {
       homepage: "Startseite",
       installedV: "Installiert · v{{version}}",
+      upToDate: "Aktuell",
       about: "Über",
       noReadme: "Kein Readme vorhanden.",
       versions: "Versionen",
@@ -220,6 +221,7 @@ const de = {
       preview: {
         title: "{{name}} installieren?",
         reinstallTitle: "{{name}} neu installieren?",
+        keepsCustomizations: "Die Anpassungen dieser Umgebung an {{name}} bleiben erhalten: Die Neuinstallation ersetzt nur die eigenen Metadaten des Pakets, die in seinem Anpassungspaket gespeicherten Änderungen bleiben unverändert.",
         intro: "Die Installation fügt diesem Laufzeitsystem Folgendes hinzu:",
         reading: "Es wird gelesen, was dieses Paket hinzufügt…",
         unreadable: "Was dieses Paket hinzufügt, konnte vor der Installation nicht gelesen werden. Das Installationsergebnis nennt, was geladen wurde.",

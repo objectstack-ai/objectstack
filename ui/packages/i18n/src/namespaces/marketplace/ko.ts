@@ -81,6 +81,7 @@ const ko = {
     detail: {
       homepage: "홈페이지",
       installedV: "설치됨 · v{{version}}",
+      upToDate: "최신 버전입니다",
       about: "정보",
       noReadme: "사용 가능한 README 없음.",
       versions: "버전",
@@ -220,6 +221,7 @@ const ko = {
       preview: {
         title: "{{name}}을(를) 설치하시겠습니까?",
         reinstallTitle: "{{name}}을(를) 다시 설치하시겠습니까?",
+        keepsCustomizations: "이 환경에서 {{name}}에 적용한 사용자 지정은 유지됩니다. 재설치는 패키지 자체의 메타데이터만 교체하며, 사용자 지정 패키지에 저장된 변경 사항은 그대로 남습니다.",
         intro: "설치하면 이 런타임에 다음이 추가됩니다.",
         reading: "이 패키지가 추가하는 내용을 읽는 중…",
         unreadable: "설치 전에 이 패키지가 추가하는 내용을 읽을 수 없습니다. 설치 결과에 로드된 내용이 표시됩니다.",

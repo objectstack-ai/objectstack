@@ -171,6 +171,9 @@ const NAVIGATION = [
 
 /** The console's answer for an entry without a label: its object's label. */
 const OBJECT_LABELS: Record<string, string> = { crm_lead: 'Leads', crm_account: 'Accounts', crm_case: 'Cases' };
+/** objectstack#39426 — and a report's or a page's label, as `useNavTargetLabel` answers them. */
+const REPORT_LABELS: Record<string, string> = { revenue_by_month: 'Revenue by month' };
+const PAGE_LABELS: Record<string, string> = { repair_home: 'Repair home' };
 
 function Harness() {
   const mode = useDesignModeController({ appName: 'crm', appBasePath: '/apps/crm', enabled: true });
@@ -184,7 +187,15 @@ function Harness() {
           <DesignModeMenu
             app={{ name: 'crm', navigation: servedNav.current ?? NAVIGATION, _packageId: 'com.acme.crm' }}
             basePath="/apps/crm"
-            resolveTargetLabel={(target) => (target.kind === 'object' ? OBJECT_LABELS[target.objectName] : undefined)}
+            resolveTargetLabel={(target) =>
+              target.kind === 'object'
+                ? OBJECT_LABELS[target.objectName]
+                : target.kind === 'report'
+                  ? REPORT_LABELS[target.reportName]
+                  : target.kind === 'page'
+                    ? PAGE_LABELS[target.pageName]
+                    : undefined
+            }
           />
         )}
       </SidebarProvider>
@@ -907,6 +918,39 @@ describe('「Reports」 links existing reports only (objectstack#36692)', () => 
     } finally {
       listed.report = [{ name: 'pipeline', label: 'Pipeline' }];
     }
+  });
+});
+
+/**
+ * objectstack#39426 — the entry 「Add menu item → Reports」 writes carries no
+ * label, and shows the report's label (not its machine name), as the sidebar
+ * does; a stored label-less page entry the same. The design mode asks the
+ * resolver the sidebar asks (`UnifiedSidebar` hands it the same one).
+ */
+describe('a label-less report or page entry shows its target’s label in the design mode (objectstack#39426)', () => {
+  it('the label-less entry 「Reports」 links shows the report’s label, not its machine name', async () => {
+    listed.report = [{ name: 'revenue_by_month', label: 'Revenue by month' }];
+    try {
+      await start();
+      const picker = await openReports();
+      fireEvent.click(within(picker).getByRole('button', { name: 'Revenue by month' }));
+      await flush();
+      expect(linkOf('nav_item_1')).toHaveTextContent('Revenue by month');
+      expect(linkOf('nav_item_1')).not.toHaveTextContent('revenue_by_month');
+    } finally {
+      listed.report = [{ name: 'pipeline', label: 'Pipeline' }];
+    }
+  });
+
+  it('a stored label-less report and page entry show their targets’ labels', async () => {
+    servedNav.current = [
+      ...NAVIGATION,
+      { id: 'nav_rev', type: 'report', reportName: 'revenue_by_month' },
+      { id: 'nav_repair', type: 'page', pageName: 'repair_home' },
+    ];
+    await start();
+    expect(linkOf('nav_rev')).toHaveTextContent('Revenue by month');
+    expect(linkOf('nav_repair')).toHaveTextContent('Repair home');
   });
 });
 

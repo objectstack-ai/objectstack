@@ -4481,6 +4481,11 @@ const ar = {
     bulkDeletePartial: "تم حذف {{succeeded}}، فشل {{failed}}",
     bulkDeleteRefusedNamed: "{{names}}: {{reason}}",
     bulkDeleteMoreReasons: "و{{more}} أخرى",
+    // ADR-0148 D4 — the one-record delete toast when the delete's answer
+    // carries a recycle-bin entry: the record was kept. No entry keeps
+    // `deletedNamed` / `deleteSuccess` above.
+    movedToRecycleBinNamed: 'تم نقل {{label}} "{{name}}" إلى سلة المحذوفات',
+    movedToRecycleBin: 'تم نقل {{label}} إلى سلة المحذوفات',
   },
   objectViewActions: {
     renameFailed: "تعذر إعادة تسمية العرض",
@@ -4942,6 +4947,12 @@ const ar = {
       derivedPlatformAdmin: 'مسؤول منصة مُكوَّن',
       derivedAiAccess: 'الوصول إلى الذكاء الاصطناعي مُفعَّل',
     },
+  },
+  // The mark beside a share recipient whose permission sets grant no read on the
+  // shared object (objectstack#39419). `{{object}}` is the object's label.
+  shareRecipientAccess: {
+    cannotOpen: 'لا يمكنه فتح {{object}}',
+    remedy: 'لا يمكن لهذا المستخدم فتح أي سجل من {{object}}: لا تمنح أي من مجموعات أذوناته صلاحية القراءة على {{object}}، لذا لا تأثير لمشاركة السجلات معه. عيّن له مجموعة أذونات تمنح القراءة على {{object}}.',
   },
   cloudWorkspaceTimezoneNotice: {
     seeded: "تم تعيين المنطقة الزمنية للبيئة إلى {{zone}} وفقًا لمتصفحك عند إنشائها. يمكنك تغييرها من الإعدادات → التوطين.",

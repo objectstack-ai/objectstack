@@ -797,9 +797,10 @@ const FLOW_TRIGGER_CASES: readonly AdvisoryCase[] = [
         config: { objectName: 'app_candidate', filter: { id: { $in: { dialect: 'cel', source: 'candidateIds' } } } },
       }],
     ),
+    // CANDIDATE is labelled, so both objects show its label.
     params: {
-      flow: 'review_candidates', input: 'candidateIds', object: 'app_candidate', node: 'Load candidates',
-      listObject: 'app_candidate',
+      flow: 'review_candidates', input: 'candidateIds', object: 'Candidate', node: 'Load candidates',
+      listObject: 'Candidate',
     },
   },
   {
@@ -826,6 +827,60 @@ pinCatalog('flow trigger readiness', FLOW_TRIGGER_READINESS_USER_TEXT, [
   FLOW_DRAFT_STATUS_AMBIGUOUS,
 ]);
 pinCases('flow trigger readiness', (stack) => validateFlowTriggerReadiness(stack), FLOW_TRIGGER_CASES);
+
+// The flow and the objects these sentences name are the ones the admin's
+// screen shows: each one's stored label, falling back to the API name where
+// there is none or it is not a plain string; an object the app does not define
+// keeps the name the sentence asks the reader to check (ruling of record on
+// analysis 7397883558, option B). `where` and `message` keep the API names.
+describe('flow trigger readiness user text · names by stored label, falling back to the API name', () => {
+  const only = (stack: Record<string, unknown>, rule: string) => {
+    const hits = validateFlowTriggerReadiness(stack).filter((f) => f.rule === rule);
+    expect(hits, rule).toHaveLength(1);
+    return hits[0]!;
+  };
+  const labelled = (c: AdvisoryCase, label: unknown) => {
+    const stack = c.stack as { flows: Record<string, unknown>[] };
+    return { ...stack, flows: [{ ...stack.flows[0], label }] };
+  };
+
+  it('every sentence names the flow by its label', () => {
+    for (const c of FLOW_TRIGGER_CASES) {
+      const finding = only(labelled(c, '候选人复核'), c.rule);
+      expect(finding.userTextParams?.flow, c.label).toBe('候选人复核');
+      expect(findingUserMessage(finding, ['zh-CN']), c.label).toContain('候选人复核');
+      expect(finding.where, c.label).toContain(`flow "${(c.stack as { flows: { name: string }[] }).flows[0]!.name}"`);
+    }
+  });
+
+  it('a blank or locale-map label falls back to the flow\'s API name', () => {
+    for (const label of ['  ', { 'zh-CN': '候选人复核' }]) {
+      const c = FLOW_TRIGGER_CASES.find((x) => x.rule === FLOW_DRAFT_STATUS_AMBIGUOUS)!;
+      expect(only(labelled(c, label), c.rule).userTextParams?.flow, String(label)).toBe('welcome_candidate');
+    }
+  });
+
+  it('one record id read as a list names both objects by their labels, an unlabelled one by its API name', () => {
+    const stack = inputFlowStack(
+      [{ name: 'candidateIds', type: 'text', isInput: true, objectName: 'app_candidate' }],
+      [{
+        id: 'load',
+        type: 'get_record',
+        label: 'Load candidates',
+        config: { objectName: 'app_position', filter: { id: { $in: { dialect: 'cel', source: 'candidateIds' } } } },
+      }],
+      [{ ...CANDIDATE, label: '候选人' }, { name: 'app_position', fields: { name: { type: 'text' } } }],
+    );
+    const finding = only(stack, FLOW_INPUT_RECORD_READ_AS_LIST);
+    expect(finding.userTextParams).toMatchObject({ object: '候选人', listObject: 'app_position' });
+    expect(finding.message).toContain("'app_candidate'");
+  });
+
+  it('an object the app does not define keeps the API name the sentence asks the reader to check', () => {
+    const c = FLOW_TRIGGER_CASES[0]!;
+    expect(only(labelled(c, '录用通知'), c.rule).userTextParams).toEqual({ flow: '录用通知', object: 'candidate', trigger: 'record' });
+  });
+});
 
 describe('flow trigger readiness user text · a refusal under a package closure renders no advisory sentence', () => {
   it('the closure\'s unknown-object refusal carries no params', () => {
@@ -911,6 +966,67 @@ pinCatalog('flow template paths', FLOW_TEMPLATE_PATHS_USER_TEXT, [
   FLOW_TEMPLATE_FIELD_UNPROVISIONED,
 ]);
 pinCases('flow template paths', validateFlowTemplatePaths, FLOW_TEMPLATE_CASES);
+
+type Rec = Record<string, unknown>;
+
+/**
+ * `stack` with every flow given `flowLabel`, every object `objectLabel` and
+ * every declared field `fieldLabel` (a field map stays a map).
+ */
+const relabelled = (stack: Rec, flowLabel: unknown, objectLabel: unknown, fieldLabel: unknown): Rec => ({
+  ...stack,
+  objects: ((stack.objects as Rec[] | undefined) ?? []).map((o) => ({
+    ...o,
+    label: objectLabel,
+    fields: Object.fromEntries(Object.entries(o.fields as Rec).map(([k, f]) => [k, { ...(f as Rec), label: fieldLabel }])),
+  })),
+  flows: (stack.flows as Rec[]).map((f) => ({ ...f, label: flowLabel })),
+});
+
+/** A finding with the developer-facing fields the label change must leave alone. */
+type ShownFinding = AutomationFinding & { where?: string; message?: string; hint?: string };
+
+/** The one `rule` finding `run` reports on `stack`. */
+const onlyFinding = (run: (stack: Rec) => readonly ShownFinding[], stack: Rec, rule: string): ShownFinding => {
+  const hits = run(stack).filter((f) => f.rule === rule);
+  expect(hits, rule).toHaveLength(1);
+  return hits[0]!;
+};
+
+// The flow, the object and a field the object declares are named by their
+// stored labels, falling back to the API name where there is none or it is not
+// a plain string. A field the object does not declare (the unknown one the
+// sentence asks the reader to check, an injected anchor the fix asks them to
+// add) keeps its name, and so does the placeholder as written (ruling of record
+// on analysis 7397883558, option B). `where`, `message` and `hint` keep the API
+// names.
+describe('flow template paths user text · names by stored label, falling back to the API name', () => {
+  it('every sentence names the flow and the object by their labels, a declared field by its label', () => {
+    for (const c of FLOW_TEMPLATE_CASES) {
+      const plain = onlyFinding(validateFlowTemplatePaths, c.stack, c.rule);
+      const finding = onlyFinding(validateFlowTemplatePaths, relabelled(c.stack, '通知负责人', '销售线索', '所属客户'), c.rule);
+      expect(finding.userTextParams, c.label).toEqual({
+        ...c.params,
+        flow: '通知负责人',
+        object: '销售线索',
+        ...(c.rule === FLOW_TEMPLATE_LOOKUP_TRAVERSAL ? { field: '所属客户' } : {}),
+      });
+      expect(findingUserMessage(finding, ['zh-CN']), c.label).toContain('通知负责人');
+      expect(findingUserMessage(finding, ['zh-CN']), c.label).toContain(`{{ ${c.params.reference} }}`);
+      expect([finding.where, finding.message, finding.hint], c.label).toEqual([plain.where, plain.message, plain.hint]);
+      expect(finding.where, c.label).toContain('flow "notify_owner"');
+    }
+  });
+
+  it('a blank or locale-map label falls back to the API name', () => {
+    for (const label of ['  ', { 'zh-CN': '通知负责人' }]) {
+      for (const c of FLOW_TEMPLATE_CASES) {
+        const finding = onlyFinding(validateFlowTemplatePaths, relabelled(c.stack, label, label, label), c.rule);
+        expect(finding.userTextParams, `${c.label} · ${JSON.stringify(label)}`).toEqual(c.params);
+      }
+    }
+  });
+});
 
 // ── validate-flow-node-writes · validate-readonly-flow-writes · lint-flow-credential-literals ──
 
@@ -1011,10 +1127,102 @@ const FLOW_CREDENTIAL_CASES: readonly AdvisoryCase[] = [
 
 pinCatalog('flow node writes', FLOW_NODE_WRITES_USER_TEXT, [FLOW_NODE_WRITE_UNPROVISIONED_ANCHOR]);
 pinCases('flow node writes', validateFlowNodeWrites, FLOW_NODE_WRITE_CASES);
+
+// As the trigger-readiness sentences: the flow and the external object by
+// their stored labels, falling back to the API name; the injected column has
+// no label and keeps its name (ruling of record on analysis 7397883558,
+// option B). `where` and `message` keep the API names.
+describe('flow node writes user text · names by stored label, falling back to the API name', () => {
+  const anchorStack = (flowLabel: unknown, objectLabel: unknown) => {
+    const stack = FLOW_NODE_WRITE_CASES[0]!.stack as { objects: Record<string, unknown>[]; flows: Record<string, unknown>[] };
+    return {
+      objects: [{ ...stack.objects[0], label: objectLabel }],
+      flows: [{ ...stack.flows[0], label: flowLabel }],
+    };
+  };
+  const only = (stack: Record<string, unknown>) => {
+    const hits = validateFlowNodeWrites(stack).filter((f) => f.rule === FLOW_NODE_WRITE_UNPROVISIONED_ANCHOR);
+    expect(hits).toHaveLength(1);
+    return hits[0]!;
+  };
+
+  it('names the flow and the object by their labels; the injected column keeps its name', () => {
+    const finding = only(anchorStack('盖章负责人', '仓库订单'));
+    expect(finding.userTextParams).toEqual({ flow: '盖章负责人', node: 'Stamp', field: 'owner_id', object: '仓库订单' });
+    expect(findingUserMessage(finding, ['zh-CN'])).toContain('仓库订单');
+    expect(finding.where).toContain('flow "stamp_owner"');
+    expect(finding.message).toContain("'wh_order'");
+  });
+
+  it('a blank or locale-map label falls back to the API name', () => {
+    for (const label of ['  ', { 'zh-CN': '仓库订单' }]) {
+      expect(only(anchorStack(label, label)).userTextParams, String(label))
+        .toEqual({ flow: 'stamp_owner', node: 'Stamp', field: 'owner_id', object: 'wh_order' });
+    }
+  });
+});
 pinCatalog('readonly flow writes', READONLY_FLOW_WRITES_USER_TEXT, [FLOW_UPDATE_READONLY_WHEN_FIELD]);
 pinCases('readonly flow writes', validateReadonlyFlowWrites, READONLY_FLOW_WRITE_CASES);
+
+// The flow, the object and the field by their stored labels, falling back to
+// the API name; the node by its label, as `where` shows it (ruling of record on
+// analysis 7397883558, option B). `where`, `message` and `hint` keep the API
+// names.
+describe('readonly flow writes user text · names by stored label, falling back to the API name', () => {
+  const c = READONLY_FLOW_WRITE_CASES[0]!;
+
+  it('names the flow, the field and the object by their labels', () => {
+    const plain = onlyFinding(validateReadonlyFlowWrites, c.stack, c.rule);
+    const finding = onlyFinding(validateReadonlyFlowWrites, relabelled(c.stack, '应用折扣', '商机', '折扣率'), c.rule);
+    expect(finding.userTextParams).toEqual({ flow: '应用折扣', node: 'Set discount', field: '折扣率', object: '商机' });
+    expect(findingUserMessage(finding, ['zh-CN'])).toContain('流程“应用折扣”的节点“Set discount”更新“商机”的字段“折扣率”');
+    expect([finding.where, finding.message, finding.hint]).toEqual([plain.where, plain.message, plain.hint]);
+    expect(finding.message).toContain("'discount' of object 'crm_deal'");
+  });
+
+  it('a blank or locale-map label falls back to the API name', () => {
+    for (const label of ['  ', { 'zh-CN': '商机' }]) {
+      const finding = onlyFinding(validateReadonlyFlowWrites, relabelled(c.stack, label, label, label), c.rule);
+      expect(finding.userTextParams, JSON.stringify(label)).toEqual(c.params);
+    }
+  });
+});
+
 pinCatalog('flow credential literals', FLOW_CREDENTIAL_LITERALS_USER_TEXT, [FLOW_CREDENTIAL_LITERAL]);
 pinCases('flow credential literals', lintFlowCredentialLiterals, FLOW_CREDENTIAL_CASES);
+
+// The flow by its stored label and the node by its label, each falling back to
+// its API name (the node's id) where there is none or it is not a plain string
+// (ruling of record on analysis 7397883558, option B). `where`, `message` and
+// `hint` keep the flow's name and the node's id.
+describe('flow credential literals user text · names by stored label, falling back to the API name', () => {
+  /** `stack` with its flow and its credential node (the second) labelled. */
+  const labelled = (stack: Rec, flowLabel: unknown, nodeLabel: unknown): Rec => {
+    const flow = (stack.flows as Rec[])[0]!;
+    const [start, node] = flow.nodes as Rec[];
+    return { ...stack, flows: [{ ...flow, label: flowLabel, nodes: [start, { ...node, label: nodeLabel }] }] };
+  };
+
+  it('every sentence names the flow and the node by their labels', () => {
+    for (const c of FLOW_CREDENTIAL_CASES) {
+      const plain = onlyFinding(lintFlowCredentialLiterals, c.stack, c.rule);
+      const finding = onlyFinding(lintFlowCredentialLiterals, labelled(c.stack, '同步发票', '推送发票'), c.rule);
+      expect(finding.userTextParams, c.label).toEqual({ ...c.params, flow: '同步发票', node: '推送发票' });
+      expect(findingUserMessage(finding, ['zh-CN']), c.label).toContain('流程“同步发票”的节点“推送发票”');
+      expect([finding.where, finding.message, finding.hint], c.label).toEqual([plain.where, plain.message, plain.hint]);
+      expect(finding.where, c.label).toContain("flow 'sync_invoices' · node 'push_invoice'");
+    }
+  });
+
+  it('a blank or locale-map label falls back to the flow\'s name and the node\'s id', () => {
+    for (const label of ['  ', { 'zh-CN': '同步发票' }]) {
+      for (const c of FLOW_CREDENTIAL_CASES) {
+        const finding = onlyFinding(lintFlowCredentialLiterals, labelled(c.stack, label, label), c.rule);
+        expect(finding.userTextParams, `${c.label} · ${JSON.stringify(label)}`).toEqual(c.params);
+      }
+    }
+  });
+});
 
 describe('flow credential literals user text · never the value', () => {
   it('no sentence in any locale carries the credential, the save door\'s copy included', () => {

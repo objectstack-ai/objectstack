@@ -103,6 +103,14 @@ export interface ReportBuilderProps {
    */
   filter?: React.ReactNode;
   /**
+   * The host's block under the data source picker while the catalog offers no
+   * source the host can recommend (objectstack#39413): the console explains
+   * datasets there and offers to create one. `pickSource` binds a data source
+   * as a pick in the picker does. While it is drawn, the data source picker
+   * does not open by itself over it.
+   */
+  emptySource?: (pickSource: (dataset: string) => void) => React.ReactNode;
+  /**
    * Save: resolves once the host has written (or refused) the report. Absent,
    * with `onDiscard` and `onClose`, where a host saves the report elsewhere (the
    * console's design mode, whose bar is the one Save/Cancel, objectstack#39374):
@@ -169,6 +177,7 @@ export function ReportBuilder({
   membersLoading,
   catalogError,
   filter,
+  emptySource,
   onSave,
   onDiscard,
   onClose,
@@ -196,12 +205,27 @@ export function ReportBuilder({
   // next piece goes missing.
   const [openPicker, setOpenPicker] = React.useState<ReportBuilderSection | 'grouping2' | null>(null);
   const missingKey = missing ? `${missing.section}:${missing.reason}` : '';
+  const sourceExplained = !!emptySource;
   React.useEffect(() => {
     if (!missing) return;
     if (missing.reason === 'noMeasures') return;
+    // The host's explanation under the source picker is read first: the
+    // picker stays shut over it, and one it opened by itself is shut.
+    if (missing.section === 'source' && sourceExplained) {
+      setOpenPicker((open) => (open === 'source' ? null : open));
+      return;
+    }
     setOpenPicker(missing.section);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [missingKey]);
+  }, [missingKey, sourceExplained]);
+  // A source the host's block creates is bound to the report as it stands
+  // then, not as it stood when the block was drawn.
+  const reportRef = React.useRef(report);
+  reportRef.current = report;
+  const pickSource = React.useCallback(
+    (next: string) => onChange(pickDataset(reportRef.current, next, undefined)),
+    [onChange],
+  );
   const pickerProps = (section: ReportBuilderSection | 'grouping2') => ({
     open: openPicker === section,
     onOpenChange: (open: boolean) => setOpenPicker(open ? section : null),
@@ -379,6 +403,7 @@ export function ReportBuilder({
               </SelectContent>
             </Select>
             {catalogError ? <p className="text-xs text-destructive">{catalogError}</p> : null}
+            {emptySource ? <div data-testid="report-builder-empty-source">{emptySource(pickSource)}</div> : null}
             {dataset && filter ? <div data-testid="report-builder-filter">{filter}</div> : null}
           </Section>
 

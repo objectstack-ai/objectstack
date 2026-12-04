@@ -10,7 +10,7 @@
  * (objectui#12288, ADR-0131 D6).
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   Button,
@@ -38,6 +38,7 @@ import {
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   RadioGroup,
   RadioGroupItem,
   Tooltip,
@@ -68,7 +69,7 @@ import { MarketplaceResolving } from './MarketplaceResolving.js';
 import { MarketplaceDisabled } from './MarketplaceDisabled.js';
 import { MarketplaceNotLoadedReason } from './MarketplaceRowActions.js';
 import { localizePackage } from './usePackageL10n.js';
-import { isNewerVersion } from './versionPrecedence.js';
+import { compareVersionPrecedence, isNewerVersion } from './versionPrecedence.js';
 import { updateTarget } from './installState.js';
 import { UpdateAvailableBadge } from './UpdateAvailableBadge.js';
 import {
@@ -1209,7 +1210,9 @@ function MarketplacePackagePageBody() {
       <MarketplaceNotLoadedReason marker={localInstall.notLoaded} />
     </p>
   );
-  const localMenu = localInstall && (
+  // `leading`: an item drawn first, the catalog view's Reinstall of a current
+  // version (objectstack#39472); the marketplace-off view passes none.
+  const localMenuWith = (leading: ReactNode = null) => localInstall && (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="outline" size="lg" className="px-2.5" aria-label={t('marketplace.detail.moreOptions')}>
@@ -1217,6 +1220,7 @@ function MarketplacePackagePageBody() {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
+        {leading}
         {/* objectui#11645 — re-seed and purge write and read the package's own
             objects, which a package this runtime refused to load at startup
             (`notLoaded`) never registered, so neither is offered for it. The
@@ -1508,7 +1512,7 @@ function MarketplacePackagePageBody() {
               {localNotLoadedReason}
             </div>
             <div className="flex items-center gap-2 shrink-0 self-start">
-              {localMenu}
+              {localMenuWith()}
             </div>
           </div>
         )}
@@ -1608,6 +1612,13 @@ function MarketplacePackagePageBody() {
   // The `'installed'` sentinel (version unknown) has no precedence, so it never
   // claims an update either.
   const cloudUpdateAvailable = updateTarget(cloudInstalledVersion, latestVersion) !== null;
+  // objectstack#39472 — a loaded local install at the latest version (or one
+  // of higher precedence) has nothing to install: the page says so as a
+  // status, and Reinstall moves into the local menu. A not-loaded install, an
+  // older one and a version that does not compare keep Reinstall as the
+  // page's button: there it is the repair or the update.
+  const localUpToDate = !!localInstall && !localInstall.notLoaded && !!latestVersion
+    && (compareVersionPrecedence(localInstall.version, latestVersion) ?? -1) >= 0;
 
   // ADR-0131 D6 — where the package permits more than one mode, the install
   // waits for the operator's pick.
@@ -1794,6 +1805,27 @@ function MarketplacePackagePageBody() {
       </Tooltip>
     </TooltipProvider>
   ) : primaryButton;
+  const upToDateStatus = (
+    <span
+      role="status"
+      data-testid="marketplace-up-to-date"
+      className="inline-flex h-11 items-center gap-1.5 rounded-md border px-4 text-sm font-medium text-muted-foreground"
+    >
+      {installingLocal
+        ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+        : <CheckCircle2 className="h-4 w-4 text-green-600" aria-hidden="true" />}
+      {installingLocal ? t('marketplace.action.working') : t('marketplace.detail.upToDate')}
+    </span>
+  );
+  const reinstallMenuItem = (
+    <>
+      <DropdownMenuItem onSelect={doInstallLocal} disabled={primaryDisabled} data-testid="marketplace-menu-reinstall">
+        <Download className="h-4 w-4 mr-2" aria-hidden="true" />
+        {t('marketplace.action.reinstall')}
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+    </>
+  );
 
   return (
     <div className="mx-auto w-full max-w-6xl flex flex-col gap-6 p-4 sm:p-6">
@@ -1870,8 +1902,8 @@ function MarketplacePackagePageBody() {
           {installModeChoice}
         </div>
         <div className="flex items-center gap-2 shrink-0 self-start">
-          {primaryControl}
-          {localMenu}
+          {localUpToDate ? upToDateStatus : primaryControl}
+          {localMenuWith(localUpToDate ? reinstallMenuItem : null)}
           {/* Reseed / purge still POST cross-origin to the control plane, which
               the browser blocks on a tenant subdomain. Only offer them when the
               runtime IS the cloud (same-origin). On tenants the install state is
@@ -2032,6 +2064,15 @@ function MarketplacePackagePageBody() {
                 </ul>
               )}
             </div>
+          )}
+          {/* objectstack#39472 — an install over this package (a reinstall or an
+              update) registers the package again and leaves its paired
+              customization package's items as they are: said before the click.
+              An unmanaged copy is another install, and says nothing here. */}
+          {localInstall && requestedInstallMode !== 'unmanaged' && (
+            <p className="text-sm text-muted-foreground" data-testid="install-preview-keeps-customizations">
+              {t('marketplace.install.preview.keepsCustomizations', { name: loc.displayName })}
+            </p>
           )}
           <ObjectExtensionDisclosure
             extensions={objectExtensions}

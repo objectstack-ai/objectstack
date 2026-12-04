@@ -378,7 +378,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       delegator_id: {
         label: "委派人",
-        help: "即将不在岗的用户。你只能委派自己的审批，所以这里始终是你：默认填入你本人，不提供其他人选。规则生效期间，路由到其个人的审批人槽位将被改派。"
+        help: "即将不在岗的用户。你只能委派自己的审批，所以这里始终是你：保存委派时自动设为你本人，不可更改。规则生效期间，路由到其个人的审批人槽位将被改派。"
       },
       delegate_id: {
         label: "候补人",
@@ -386,11 +386,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       valid_from: {
         label: "生效时间",
-        help: "此刻之前规则不生效。留空 = 立即生效。每次路由审批时都会检查，因此规则会按时生效，无需任何定时任务。"
+        help: "规则从此时间起生效，按你的本地时间填写，保存为确切的时间点。留空 = 立即生效。每次路由审批时都会检查，因此规则会按时生效，无需任何定时任务。"
       },
       valid_until: {
         label: "失效时间",
-        help: "规则到此时间即失效（按 UTC 计）。留空 = 永不过期。"
+        help: "规则到此时间即失效，按你的本地时间填写，保存为确切的时间点。留空 = 永不过期。"
       },
       reason: {
         label: "原因",

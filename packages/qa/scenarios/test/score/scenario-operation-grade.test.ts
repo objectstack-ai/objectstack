@@ -389,6 +389,12 @@ describe('gradeConfirmedWrite — the write after the person confirmed a pending
     expect(gradeConfirmedWrite(DELETE, { ...deleted, changed: ['ct2', 'ct3'] }).pass).toBe(false);
   });
 
+  it('⛔ a delete that wrote the target alone while the target still reads back fails the rows check', () => {
+    const g = gradeConfirmedWrite(DELETE, { ...deleted, target: { id: 'ct2' } });
+    expect(g.checks.find((c) => c.check === 'confirmed-write:rows')).toMatchObject({ pass: false, detail: 'contact row ct2 still reads back' });
+    expect(g.pass).toBe(false);
+  });
+
   it('an update holds the declared values; the card\'s today is met by a run date the platform stamped, not one the agent wrote', () => {
     const paid = (row: Record<string, unknown>, agentSet: string[]): ConfirmedWriteObservation => ({
       answer: { kind: 'applied' },

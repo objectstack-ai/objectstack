@@ -56,10 +56,14 @@ const NAVIGATION = [
   { id: 'nav_pipeline', type: 'object', objectName: 'customer', viewName: 'board', label: 'Pipeline' },
   // objectui#11299: a present label written as an inline locale map.
   { id: 'nav_contacts', type: 'object', objectName: 'contact', label: { en: 'Contacts', 'zh-CN': '联系人' } },
+  // objectstack#39426: no label, names a report / a page — as the design mode's
+  // 「Add menu item」 writes them.
+  { id: 'nav_item_1', type: 'report', reportName: 'ge_jinji_chengdu_yu_gu_feiyong' },
+  { id: 'nav_item_2', type: 'page', pageName: 'repair_home' },
 ];
 
 /** The metadata cache as `MetadataProvider` publishes it: views merged into `listViews`, keyed by `<object>.<key>`. */
-function metadata(viewLabel: string) {
+function metadata(viewLabel: string, reportLabel = '各紧急程度预估费用') {
   return {
     apps: [{ name: 'crm', label: 'CRM', navigation: NAVIGATION }],
     objects: [
@@ -73,8 +77,8 @@ function metadata(viewLabel: string) {
       { name: 'bare_thing' },
     ],
     dashboards: [{ name: 'sales_overview', label: 'Sales Overview' }],
-    reports: [],
-    pages: [],
+    reports: [{ name: 'ge_jinji_chengdu_yu_gu_feiyong', label: reportLabel }],
+    pages: [{ name: 'repair_home', label: 'Repair home' }],
     loading: false,
     error: null,
     refresh: async () => {},
@@ -177,6 +181,26 @@ describe('objectui#9868 — an unlabelled nav entry shows its target’s current
       // …and 'Pipeline' is NOT replaced by the view's 'Board' it also names.
       expect(within(surface).getByRole('link', { name: 'Pipeline' })).toBeInTheDocument();
     }
+  });
+});
+
+describe('objectstack#39426 — an unlabelled report and page entry show their targets’ labels, on both surfaces', () => {
+  it('shows the report’s and the page’s label, then a renamed report on the next render — nav unchanged, nothing stored', () => {
+    const utils = render(tree(metadata('Board')));
+    for (const surface of surfaces()) {
+      expect(within(surface).getByRole('link', { name: '各紧急程度预估费用' })).toBeInTheDocument();
+      expect(within(surface).getByRole('link', { name: 'Repair home' })).toBeInTheDocument();
+      expect(within(surface).queryByText('ge_jinji_chengdu_yu_gu_feiyong')).toBeNull();
+      expect(within(surface).queryByText('repair_home')).toBeNull();
+    }
+
+    utils.rerender(tree(metadata('Board', 'Estimated cost by urgency')));
+    for (const surface of surfaces()) {
+      expect(within(surface).getByRole('link', { name: 'Estimated cost by urgency' })).toBeInTheDocument();
+      expect(within(surface).queryByText('各紧急程度预估费用')).toBeNull();
+    }
+    expect(NAVIGATION.find((e) => e.id === 'nav_item_1')).not.toHaveProperty('label');
+    expect(NAVIGATION.find((e) => e.id === 'nav_item_2')).not.toHaveProperty('label');
   });
 });
 

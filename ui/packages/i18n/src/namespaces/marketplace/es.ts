@@ -82,6 +82,7 @@ const es = {
     detail: {
       homepage: "Página de inicio",
       installedV: "Instalado · v{{version}}",
+      upToDate: "Actualizado",
       about: "Acerca de",
       noReadme: "Sin readme disponible.",
       versions: "Versiones",
@@ -227,6 +228,7 @@ const es = {
       preview: {
         title: "¿Instalar {{name}}?",
         reinstallTitle: "¿Reinstalar {{name}}?",
+        keepsCustomizations: "Las personalizaciones de {{name}} en este entorno se conservan: reinstalar solo reemplaza los metadatos propios del paquete, y los cambios guardados en su paquete de personalización se mantienen tal como están.",
         intro: "La instalación añade lo siguiente a este runtime:",
         reading: "Leyendo lo que añade este paquete…",
         unreadable: "No se pudo leer antes de instalar lo que añade este paquete. El resultado de la instalación indica lo que se cargó.",

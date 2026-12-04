@@ -3861,6 +3861,10 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.rules.none': 'No validation rules yet.',
   'engine.studio.rules.newButton': 'New validation rule',
   'engine.studio.rules.noMessage': '(no message)',
+  // objectstack#39471 — an installed object's own rules, beside the customer's.
+  'engine.studio.rules.fromPackage': 'From the package',
+  'engine.studio.rules.packageRuleReadOnly': 'This rule comes with the installed package and is read-only. A rule you create here is saved to your customizations.',
+  'engine.studio.rules.nameTakenByPackage': 'The package already has a rule named {name}. Choose another name.',
   'engine.studio.rules.notSaved': 'Not saved — needs a condition',
   'engine.studio.rules.notSavedField': 'Not saved — needs a field',
   'engine.studio.rules.notSavedMessage': 'Not saved — needs a message',
@@ -4003,6 +4007,13 @@ const STUDIO_EN: Record<string, string> = {
     'A dataset with the identifier “{name}” already exists. Choose another identifier.',
   'engine.studio.interfaces.newDataset.noPackageDatasets':
     'No dataset reads this package’s objects yet. Reports and charts show the measures of a dataset: create one with New dataset.',
+  // objectstack#39413 — the report builder's data source, while no dataset reads one of the app's objects.
+  'engine.studio.interfaces.newDataset.reportSourceHint':
+    'A report reads its data from a dataset, and none reads this app’s objects yet. Create one for the object you want to report on; it is picked for this report.',
+  'engine.studio.interfaces.newDataset.openOn': 'New dataset on {object}',
+  'engine.studio.interfaces.newDataset.publishDescription':
+    'Saved in this app and available to everyone at once. It counts the records of the object it reads; the report shows its measures, grouped by the fields you pick.',
+  'engine.studio.interfaces.newDataset.publishTitle': 'New dataset',
   'engine.studio.interfaces.create.page': 'New page',
   'engine.studio.interfaces.create.pageNameLabel': 'Page name',
   'engine.studio.interfaces.create.pageNamePlaceholder': 'Page name (e.g. Team handbook)',

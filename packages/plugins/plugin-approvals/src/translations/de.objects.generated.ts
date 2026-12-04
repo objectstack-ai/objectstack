@@ -378,7 +378,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       delegator_id: {
         label: "Vertretener",
-        help: "Der Benutzer, der abwesend sein wird. Sie können nur Ihre eigenen Genehmigungen vertreten lassen, daher sind das immer Sie: Das Feld beginnt mit Ihnen und bietet niemand anderen an. Seine persönlich zugewiesenen Genehmiger-Slots werden umgeleitet, solange die Regel aktiv ist."
+        help: "Der Benutzer, der abwesend sein wird. Sie können nur Ihre eigenen Genehmigungen vertreten lassen, daher sind das immer Sie: Beim Speichern der Vertretung wird das Feld auf Sie gesetzt und kann nicht geändert werden. Seine persönlich zugewiesenen Genehmiger-Slots werden umgeleitet, solange die Regel aktiv ist."
       },
       delegate_id: {
         label: "Vertretung",
@@ -386,11 +386,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       valid_from: {
         label: "Gültig ab",
-        help: "Vor diesem Zeitpunkt ist die Regel inaktiv. Leer = sofort aktiv. Wird bei jeder Weiterleitung einer Genehmigung geprüft, die Regel beginnt also pünktlich ohne geplanten Job."
+        help: "Die Regel gilt ab diesem Zeitpunkt, eingegeben in Ihrer Ortszeit und als exakter Zeitpunkt gespeichert. Leer lassen, damit sie sofort gilt. Wird bei jeder Weiterleitung einer Genehmigung geprüft, die Regel beginnt also pünktlich ohne geplanten Job."
       },
       valid_until: {
         label: "Gültig bis",
-        help: "Die Regel gilt ab diesem Zeitpunkt (UTC) nicht mehr. Leer lassen für kein Enddatum."
+        help: "Die Regel gilt ab diesem Zeitpunkt nicht mehr, eingegeben in Ihrer Ortszeit und als exakter Zeitpunkt gespeichert. Leer lassen für kein Enddatum."
       },
       reason: {
         label: "Grund",

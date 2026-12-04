@@ -4482,23 +4482,21 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
               destructive: true,
             }))
           ) return;
-          // ADR-0148 — the toast offers Undo when the delete wrote a
-          // recycle-bin entry and the caller may restore its own deletes on
-          // the object; the undo restores the entry and comes back here.
+          // ADR-0148 — the delete always asks for the recycle-bin entry id:
+          // when one arrives the toast says the record went to the recycle
+          // bin, for every caller, and offers Undo when the caller may also
+          // restore its own deletes on the object; the undo restores the
+          // entry and comes back here.
           const restore = recycleBinRestoreOf(dataSource, objectName!, perms.effectiveObjects);
           const baseAppUrl = appName ? `/apps/${appName}` : '';
           const recordUrl = `${location.pathname}${location.search}`;
           try {
             let entryId: string | undefined;
-            if (restore) {
-              await dataSource.delete(objectName!, pureRecordId!, {
-                onRecycleBinEntry: (id: string) => {
-                  entryId = id;
-                },
-              });
-            } else {
-              await dataSource.delete(objectName!, pureRecordId!);
-            }
+            await dataSource.delete(objectName!, pureRecordId!, {
+              onRecycleBinEntry: (id: string) => {
+                entryId = id;
+              },
+            });
             recordDelete.successToast(
               {
                 ...deleteDeps,

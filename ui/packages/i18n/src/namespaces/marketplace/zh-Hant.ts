@@ -43,6 +43,7 @@ const zhHant = {
       detail: {
         homepage: '主頁',
         installedV: '已安裝 · v{{version}}',
+        upToDate: '已是最新版本',
         about: '簡介',
         noReadme: '未提供 README。',
         versions: '版本',
@@ -182,6 +183,7 @@ const zhHant = {
         preview: {
           title: "安裝 {{name}}？",
           reinstallTitle: "重新安裝 {{name}}？",
+          keepsCustomizations: "此環境對 {{name}} 的定製會保留：重新安裝只替換軟體包自身的中繼資料，儲存在其定製包中的更改保持不變。",
           intro: "安裝會向此執行環境加入以下內容：",
           reading: "正在讀取此軟體包將加入的內容…",
           unreadable: "安裝前無法讀取此軟體包將加入的內容。安裝結果會說明載入了什麼。",

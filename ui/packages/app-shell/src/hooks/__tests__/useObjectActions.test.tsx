@@ -176,7 +176,7 @@ describe('useObjectActions — the delete confirmation names what it deletes (ob
       confirmText: 'objectActions.deleteConfirmButton',
       destructive: true,
     });
-    expect(dataSource.delete).toHaveBeenCalledWith('crm_product', 'p1');
+    expect(dataSource.delete).toHaveBeenCalledWith('crm_product', 'p1', { onRecycleBinEntry: expect.any(Function) });
   });
 
   it('a batch: asks ONCE for all of them with the counting title, then deletes each', async () => {

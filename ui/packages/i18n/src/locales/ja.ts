@@ -4125,6 +4125,11 @@ const ja = {
     bulkDeletePartial: "{{succeeded}} 件削除、{{failed}} 件失敗",
     bulkDeleteRefusedNamed: "{{names}}：{{reason}}",
     bulkDeleteMoreReasons: "ほか {{more}} 件の理由",
+    // ADR-0148 D4 — the one-record delete toast when the delete's answer
+    // carries a recycle-bin entry: the record was kept. No entry keeps
+    // `deletedNamed` / `deleteSuccess` above.
+    movedToRecycleBinNamed: "{{label}}「{{name}}」をごみ箱に移動しました",
+    movedToRecycleBin: "{{label}} をごみ箱に移動しました",
   },
   objectViewActions: {
     renameFailed: "ビューの名前変更に失敗しました",
@@ -4562,6 +4567,12 @@ const ja = {
       derivedPlatformAdmin: '設定されたプラットフォーム管理者',
       derivedAiAccess: 'AI アクセスが有効',
     },
+  },
+  // The mark beside a share recipient whose permission sets grant no read on the
+  // shared object (objectstack#39419). `{{object}}` is the object's label.
+  shareRecipientAccess: {
+    cannotOpen: '{{object}}を開けません',
+    remedy: 'このユーザーは{{object}}のレコードを開けません。どの権限セットも{{object}}の参照を許可していないため、レコードを共有しても効果がありません。{{object}}の参照を許可する権限セットを割り当ててください。',
   },
   cloudWorkspaceTimezoneNotice: {
     seeded: "環境のタイムゾーンは、作成時にブラウザーに合わせて {{zone}} に設定されました。「設定 → ローカリゼーション」で変更できます。",

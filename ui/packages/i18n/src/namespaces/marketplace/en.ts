@@ -46,6 +46,7 @@ const en = {
       detail: {
         homepage: 'Homepage',
         installedV: 'Installed · v{{version}}',
+        upToDate: 'Up to date',
         about: 'About',
         noReadme: 'No readme provided.',
         versions: 'Versions',
@@ -192,6 +193,7 @@ const en = {
         preview: {
           title: "Install {{name}}?",
           reinstallTitle: "Reinstall {{name}}?",
+          keepsCustomizations: "This environment's customizations of {{name}} are kept: reinstalling replaces only the package's own metadata, and the changes saved in its customization package stay as they are.",
           intro: "Installing adds the following to this runtime:",
           reading: "Reading what this package adds…",
           unreadable: "What this package adds could not be read before install. The install result says what it loaded.",

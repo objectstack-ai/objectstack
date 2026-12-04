@@ -81,6 +81,7 @@ const ja = {
     detail: {
       homepage: "ホームページ",
       installedV: "インストール済み · v{{version}}",
+      upToDate: "最新バージョンです",
       about: "概要",
       noReadme: "READMEがありません。",
       versions: "バージョン",
@@ -220,6 +221,7 @@ const ja = {
       preview: {
         title: "{{name}} をインストールしますか？",
         reinstallTitle: "{{name}} を再インストールしますか？",
+        keepsCustomizations: "この環境での {{name}} のカスタマイズは保持されます。再インストールで置き換わるのはパッケージ自体のメタデータのみで、カスタマイズパッケージに保存された変更はそのまま残ります。",
         intro: "インストールすると、このランタイムに次のものが追加されます。",
         reading: "このパッケージが追加する内容を読み込んでいます…",
         unreadable: "このパッケージが追加する内容をインストール前に読み取れませんでした。インストール結果に、読み込まれた内容が表示されます。",

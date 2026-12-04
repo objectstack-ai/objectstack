@@ -38,6 +38,7 @@ import {
   EmailTemplateAmbiguousError,
   createRegistryEmailTemplateLoader,
 } from './template-loader.js';
+import { TEMPLATE_DRAFT_VERDICT, type TemplateDraftVerdict } from './email-service.js';
 import { PLATFORM_REQUESTED_BARE_NAMES_BY_TYPE } from '@objectstack/core';
 import { BUILTIN_AUTH_TEMPLATES } from './templates/auth-templates.js';
 
@@ -854,5 +855,38 @@ describe('createRegistryEmailTemplateLoader — a disabled package holds no name
       const row = await loader.load('welcome', 'en-US', { callerPackageId: BUILTIN_EMAIL_TEMPLATES_PACKAGE_ID });
       expect(row?.subject).toBe('alpha welcome');
     });
+  });
+});
+
+/**
+ * [#39566, L2 review S2] The publish verdict is the RENDERED draft's: the
+ * verdict read picks its row with the same `(name, locale)` slot rule `load`
+ * renders with, so a slot holding two pending drafts is never answered with
+ * the other one's verdict.
+ */
+describe('createRegistryEmailTemplateLoader — the draft verdict is the rendered draft\'s (#39566)', () => {
+  it('two pending drafts in one slot: the verdict is read for the draft load renders (the app\'s), not the built-in\'s listed first', async () => {
+    const asked: AnyRecord[] = [];
+    const protocol = {
+      async getMetaItemsForExecution(request: AnyRecord) {
+        const items = request.previewDrafts === true
+          ? [builtin({ subject: 'Built-in draft', _draft: true }), declared({ subject: 'App draft', _draft: true })]
+          : [builtin(), declared()];
+        return { type: request.type, items };
+      },
+      async getMetaItem(request: AnyRecord) {
+        asked.push({ ...request });
+        return { type: request.type, name: request.name, item: { _draft: true, _diagnostics: { valid: true, errors: [], warnings: [], readAt: request.packageId } } };
+      },
+    };
+    const loader = createRegistryEmailTemplateLoader({ protocol: protocol as never });
+
+    const row = await loader.load('auth.password_reset', 'en-US', { previewDrafts: true });
+    expect(row).toMatchObject({ subject: 'App draft', draft: true });
+
+    const verdictOf = (loader as unknown as { [TEMPLATE_DRAFT_VERDICT]: TemplateDraftVerdict })[TEMPLATE_DRAFT_VERDICT];
+    const verdict = await verdictOf('auth.password_reset', 'en-US', { previewDrafts: true });
+    expect(asked.map((r) => [r.previewDrafts, r.member, r.packageId])).toEqual([[true, 'en-US', APP_PACKAGE]]);
+    expect(verdict).toMatchObject({ readAt: APP_PACKAGE });
   });
 });
