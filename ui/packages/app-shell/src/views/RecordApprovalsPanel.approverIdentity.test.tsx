@@ -286,4 +286,55 @@ describe('RecordApprovalsPanel — the queue or position each person came from',
     await waitFor(() => expect(chipText()).toBe('Billing Desk'));
     expect(chip()?.getAttribute('title')).toBe('queue:billing_desk');
   });
+
+  // Two packages may each ship a queue named `support` (ADR-0150 D3). The
+  // server labels the queue the step resolved; the console never picks one of
+  // the two by the bare name.
+  describe('two packages ship a queue of the same name', () => {
+    const twoSupports = {
+      registry: {
+        queue: [
+          { name: 'support', label: 'Support Desk (D)' },
+          { name: 'support', label: 'Support Line (U)' },
+        ],
+      },
+    };
+
+    it('reads the label the server resolved for the step, and asks the directory nothing for it', async () => {
+      const adapter = originDirectory(twoSupports);
+      renderPanel(
+        request({
+          pending_approvers: ['u_u'],
+          pending_approver_names: { u_u: 'Li Na' },
+          pending_approver_origins: { u_u: ['queue:support'] },
+          pending_approver_origin_labels: { 'queue:support': 'Support Line (U)' },
+        }),
+        adapter,
+      );
+      await waitFor(() => expect(chipTexts()).toEqual(['Li Na· Support Line (U)']));
+      expect(adapter.metadataStore.ensureType).not.toHaveBeenCalled();
+    });
+
+    it('with no served label, reads the name rather than either package\'s label', async () => {
+      const adapter = originDirectory(twoSupports);
+      renderPanel(
+        request({
+          pending_approvers: ['u_u'],
+          pending_approver_names: { u_u: 'Li Na' },
+          pending_approver_origins: { u_u: ['queue:support'] },
+        }),
+        adapter,
+      );
+      await waitFor(() => expect(adapter.metadataStore.ensureType).toHaveBeenCalledWith('queue'));
+      await waitFor(() => expect(chipTexts()).toEqual(['Li Na· Support']));
+    });
+
+    it('a legacy queue:NAME slot two packages declare reads as the name too', async () => {
+      const adapter = originDirectory({ ...twoSupports, rows: { sys_queue: [{ name: 'support', label: 'Org Support' }] } });
+      renderPanel(request({ pending_approvers: ['queue:support'] }), adapter);
+      await waitFor(() => expect(adapter.metadataStore.ensureType).toHaveBeenCalledWith('queue'));
+      await waitFor(() => expect(chipText()).toBe('Support'));
+      expect(adapter.find).not.toHaveBeenCalledWith('sys_queue', expect.anything());
+    });
+  });
 });
