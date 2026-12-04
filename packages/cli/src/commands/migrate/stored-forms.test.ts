@@ -1,6 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, expect, it, vi } from 'vitest';
+// Paid during collection, not inside a case's clocked window (check:test-source-alias):
+// `censusVerifiesSwitch`'s module reaches it through a dynamic import.
+import '@objectstack/spec/migrations';
 import type { StoredFormAddressPlan, StoredFormCensus } from '@objectstack/metadata-protocol';
 import { storedFormBodyRefusalSummary, storedFormBodyRefusalText, storedFormRunRefusal } from './stored-forms.js';
 

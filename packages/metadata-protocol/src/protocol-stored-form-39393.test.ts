@@ -18,6 +18,9 @@
  * (`storedViewRowHoldings`), and the plans by the census's own planner.
  */
 import { describe, expect, it } from 'vitest';
+// Paid during collection, not inside a case's clocked window (check:test-source-alias):
+// the verdict's diagnostics reach it through a dynamic import.
+import '@objectstack/lint';
 import { installedManifestsOf } from '@objectstack/metadata-core';
 import { deriveViewContainerObject, expandViewContainer } from '@objectstack/spec';
 import { FormSchema } from '@objectstack/spec/ui';
