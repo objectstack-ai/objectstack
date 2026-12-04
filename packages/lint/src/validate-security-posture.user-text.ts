@@ -28,11 +28,18 @@
  * | `security-cross-set-field-reopen` | `permissionSet` (the set that hides the field), `otherSet` (the set whose `viewAllFields` re-opens it), `field`, `object` |
  * | `security-controlled-by-parent-owner-policy-without-opt-in` | `permissionSet`, `policy`, `object`, `remedy` (`allow-owner-edit` · `key-owner-id` · `add-owner-id`) |
  *
- * Names in a sentence are the API names the rule saw (`crm_deal`, `owner_id`),
- * not labels: the reader is the Studio author who wrote those names, and the
- * rule is a pure function of the stack with no label lookup in the request's
- * language. A document with no name shows the rule's own stand-in (`(permission
- * set 0)`, a book's index), as its `message` does.
+ * Names in a sentence are the names the admin's screen shows: each thing's
+ * label as the stack stores it (what the admin typed in Studio), falling back
+ * to its API name where it has no label, the label is not a plain string, or
+ * the thing is not in the stack being linted (an undeclared permission set,
+ * an object another package provides). A qualified field reads
+ * `OBJECT.FIELD`, each half named that way (`Deal.Margin`). The rule stays a
+ * pure function of the stack: no lookup in the request's language is made, so
+ * a packaged app's label appears as the package stored it. A document with no
+ * name shows the rule's own stand-in (`(permission set 0)`, a book's index), as
+ * its `message` does. The API names stay in the finding's `where`, `message`
+ * and `hint`, the developer channel (ruling of record on analysis 7397883558,
+ * option B). The resolver is `userTextName` / `userTextNamesOf` in the rule.
  *
  * `finding-user-text.test.ts` renders every entry from the
  * rule's real findings in every platform locale.

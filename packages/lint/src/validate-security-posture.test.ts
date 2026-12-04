@@ -2382,6 +2382,12 @@ describe('validateSecurityPosture — reads only keys the spec declares (meta-te
       // `objectWideFieldVote`'s answer (`.bit` / `.via` / `.editable`, fields of that helper's own return
       // value), and the wildcard arm's list of the bits it names (`.join`).
       'capabilityGated', 'gated', 'required', 'vote', 'bits',
+      // The user-sentence names (`userTextName` / `userTextNamesOf`, ruling of record on analysis
+      // 7397883558, option B): a label string (`.trim`), the served objects by name (JS Map methods),
+      // a qualified field key (`.indexOf` / `.slice`), the resolver itself (`.object` / `.field`, its own
+      // methods, held as `names` and `userNames`), and the names a push helper is handed (`.permissionSet`
+      // / `.policy` / `.field`, fields of this file's own parameter type).
+      'label', 'byName', 'qualifiedKey', 'names', 'userNames', 'shown',
     ]);
     expect(receivers.filter((r) => !tabled.has(r) && !PLUMBING.has(r))).toEqual([]);
   });
