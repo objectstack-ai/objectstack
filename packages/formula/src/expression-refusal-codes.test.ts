@@ -97,6 +97,15 @@ const METHOD_CALL_TAIL =
   '`CEL_STDLIB_FUNCTIONS`) take their subject as an argument; only cel-js\'s own receiver methods ' +
   '(`record.name.split(\',\')`) are written after a dot.';
 
+/** [#39099] The middle and the tail of every `date-number-ordering-*` sentence. */
+const DATE_NUMBER_ORDERING_HELD =
+  'The runtime holds a date field as its text (`YYYY-MM-DD`; a datetime as its ISO-8601 instant), and no overload ' +
+  'orders that text, a date or a duration against a number: ';
+const DATE_NUMBER_ORDERING_USE =
+  'Use `daysBetween(a, b)` for the whole days from one date to another (`daysBetween(d, today()) > 5`: more than ' +
+  'five days after `d`), and compare a date with a date — `daysFromNow(n)` / `addDays(d, n)` shift one ' +
+  '(`d < daysFromNow(5)`: earlier than five days from now).';
+
 const UNKNOWN_FUNCTION_TAIL =
   ' The callable names this platform advertises for authoring are the `functions` list `introspectScope` returns ' +
   '(`CEL_STDLIB_FUNCTIONS`) — pick one of those, or precompute the value in a stored field and reference that field instead.';
@@ -852,6 +861,49 @@ const PINS: { readonly [C in ExpressionRefusalCode]: readonly [Pin<C>, ...Pin<C>
         'purpose, write the date side as `string(…)`.',
     },
   ],
+  // [#39099] A flow condition that orders a date against a number: it faults
+  // on every row, so an error at every flow condition, under its outcome arm.
+  'date-number-ordering-run-fails': [
+    {
+      produce: () =>
+        onlyError('predicate', 'close_date > 3', {
+          fields: ['close_date'],
+          fieldTypes: { close_date: 'date' },
+          faultOutcome: 'run-fails',
+        }),
+      params: { operands: 'google.protobuf.Timestamp > int', operator: '>', reference: 'close_date' },
+      message:
+        'date ordered against a number `google.protobuf.Timestamp > int` — `>` orders `close_date`, a date field, ' +
+        'against a number. ' + DATE_NUMBER_ORDERING_HELD + 'this faults at runtime, and ' +
+        'a flow condition that cannot be evaluated fails the run: the flow stops at this condition and the work the flow ' +
+        'exists to do is not done (it does not read null). ' + DATE_NUMBER_ORDERING_USE,
+    },
+  ],
+  'date-number-ordering-run-may-fail': [
+    {
+      produce: () =>
+        onlyError('predicate', 'close_date > 3', { fields: ['close_date'], fieldTypes: { close_date: 'date' } }),
+      params: { operands: 'google.protobuf.Timestamp > int', operator: '>', reference: 'close_date' },
+      message:
+        'date ordered against a number `google.protobuf.Timestamp > int` — `>` orders `close_date`, a date field, ' +
+        'against a number. ' + DATE_NUMBER_ORDERING_HELD +
+        'this faults wherever `close_date` holds the date when the condition runs, and ' +
+        'a flow condition that cannot be evaluated fails the run: the flow stops at this condition and the work the flow ' +
+        'exists to do is not done (it does not read null). ' + DATE_NUMBER_ORDERING_USE,
+    },
+    {
+      // The index spelling is named by its member spelling.
+      produce: () =>
+        onlyError('predicate', "record['close_date'] <= 3", { fields: ['close_date'], fieldTypes: { close_date: 'datetime' } }),
+      params: { operands: 'google.protobuf.Timestamp <= int', operator: '<=', reference: 'record.close_date' },
+      message:
+        'date ordered against a number `google.protobuf.Timestamp <= int` — `<=` orders `record.close_date`, a date ' +
+        'field, against a number. ' + DATE_NUMBER_ORDERING_HELD +
+        'this faults wherever `record.close_date` holds the date when the condition runs, and ' +
+        'a flow condition that cannot be evaluated fails the run: the flow stops at this condition and the work the flow ' +
+        'exists to do is not done (it does not read null). ' + DATE_NUMBER_ORDERING_USE,
+    },
+  ],
   'field-near-miss': [
     {
       produce: () => onlyWarning('predicate', "stauts == 'x'", { fields: ['status'], objectName: 'deal' }),
@@ -1081,6 +1133,8 @@ const SWEEP_SOURCES: readonly string[] = [
   "current_user.positions.contains('zzz')",
   'record.close_date + 1',
   'close_date + 1 > 3',
+  // [#39099] A date field ordered against a number in a flow condition.
+  'close_date > 3',
   'record.close_date - record.close_date',
   'today() - record.close_date',
   'close_date - close_date > duration("1h")',
