@@ -88,7 +88,7 @@ Each skill ships `SKILL.md` plus a generated `references/` index, and richer ski
 | **Overview** | `SKILL.md` | Yes | High-level guide with decision trees and quick-start examples |
 | **References** | `references/_index.md` | Generated | Pointers into the published `@objectstack/spec` Zod sources (present in every skill except Formula) |
 | **Rules** | `rules/*.md` | Optional | Detailed implementation rules with ✅ correct / ❌ incorrect code examples (today: Data, Platform, Query) |
-| **Evaluations** | `evals/*.json` | Repository only | The cases the maintainers score the skill with: a prompt, the expected answer and the assertions an answer is graded on. Not in the `@objectstack/skills` package |
+| **Evaluations** | `evals/` (cases in `*.json`) | Repository only | The cases the maintainers score the skill with: a prompt, the expected answer and the assertions an answer is graded on. Not in the `@objectstack/skills` package |
 
 ### SKILL.md — The Entry Point
 
@@ -249,7 +249,7 @@ Each skill maps directly to an ObjectStack protocol domain. The schema skill tea
 
 ### 4. Testable
 
-The `evals/` directory beside each skill in the repository holds test cases that validate an AI assistant correctly understands the protocol — analogous to test suites for runtime code, but for AI comprehension. Like a test suite, it stays in the repository: the `@objectstack/skills` package you install leaves it out, and the maintainers run the cases against each skill before a release.
+The `evals/` directory beside each skill in the repository holds test cases that validate an AI assistant correctly understands the protocol — analogous to test suites for runtime code, but for AI comprehension. Like a test suite, it stays in the repository: the `@objectstack/skills` package you install leaves it out, and the maintainers run the cases against each skill with `skill-evals` from a checkout.
 
 ---
 

@@ -210,8 +210,8 @@
  *
  *   1. PRICED — every hand-authored TEACHING file inside a published skill
  *      directory. A published skill directory is a child of `skills/` carrying
- *      a SKILL.md; everything under it ships into the customer project
- *      together, and everything under it that a customer session LOADS is
+ *      a SKILL.md; everything under it but `evals/` ships into the customer
+ *      project together, and everything under it that a customer session LOADS is
  *      priced together. `SKILL.md`, `rules/**`, `guides/**` and hand-authored
  *      `references/**` are all this.
  *
