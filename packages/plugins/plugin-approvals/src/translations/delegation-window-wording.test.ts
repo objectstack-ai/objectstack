@@ -41,7 +41,13 @@ const UTC = /\bUTC\b/;
 const WINDOW_FIELDS = ['valid_from', 'valid_until'] as const;
 
 type ObjectCopy = { fields?: Record<string, { help?: string }> };
-type FieldDef = Record<string, unknown> & { description?: string };
+type FieldDef = {
+  description?: string;
+  readonly?: unknown;
+  uiReadonly?: unknown;
+  required?: unknown;
+  defaultValue?: unknown;
+};
 
 const sourceField = (name: string): FieldDef =>
   (SysApprovalDelegation.fields as Record<string, FieldDef>)[name] ?? {};
