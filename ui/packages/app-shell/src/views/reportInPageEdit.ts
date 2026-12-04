@@ -71,7 +71,8 @@ export type WritableReportEditTarget = Exclude<InPlaceEditTarget, { kind: 'refus
 export type ReportEditRefusal =
   | { kind: 'refused'; reason: 'no-package'; detail?: string }
   | { kind: 'refused'; reason: 'walled' }
-  | { kind: 'refused'; reason: 'pending-draft' }
+  /** `packageId`: where the draft is pending, `null` for a report that names no package. */
+  | { kind: 'refused'; reason: 'pending-draft'; packageId: string | null }
   | { kind: 'refused'; reason: 'unserved' }
   | { kind: 'refused'; reason: 'no-version'; base: string }
   | { kind: 'refused'; reason: 'load-failed'; detail?: string };
@@ -134,8 +135,8 @@ export async function openReportForEdit(
     const pending = extractDraftBody(servedDraft);
     // A commit into the package the report is served from (or, naming none,
     // where it lives) is refused over a draft pending there: refused here.
-    if (pending && target.kind !== 'customization') return { kind: 'refused', reason: 'pending-draft' };
-    if (pairAt && extractDraftBody(pairDraft)) return { kind: 'refused', reason: 'pending-draft' };
+    if (pending && target.kind !== 'customization') return { kind: 'refused', reason: 'pending-draft', packageId };
+    if (pairAt && extractDraftBody(pairDraft)) return { kind: 'refused', reason: 'pending-draft', packageId: pairAt.packageId };
     const authored = authoredBuffer('report', layers as AuthoredLayers, pending);
     if (authored.kind === 'unserved') return { kind: 'refused', reason: 'unserved' };
     if (Object.keys(authored.body).length === 0) return { kind: 'refused', reason: 'load-failed' };
@@ -162,7 +163,9 @@ export function reportRefusalText(
     case 'walled':
       return tStudio('engine.studio.customize.walled', ctx.locale);
     case 'pending-draft':
-      return ctx.pendingDraft;
+      return refused.packageId
+        ? tFormat('engine.studio.customize.pendingDraft', ctx.locale, { package: refused.packageId })
+        : ctx.pendingDraft;
     case 'unserved':
       return tStudio('engine.studio.refusal.draftUnreadable', ctx.locale);
     case 'no-version':
