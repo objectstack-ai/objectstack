@@ -23,8 +23,10 @@ export const entry: SemanticMigration = {
     + 'metadata is unchanged and still parses, which is why this is registered: what an absent block means has '
     + 'changed. The permission wall is not moved. A user whose permission sets do not grant `allowExport` on '
     + 'the object is served no `export` operation and sees no Export entry, on any view; the server refuses '
-    + 'the export request too. An `object-grid` page component is not changed by this entry: it still offers '
-    + 'export only when it declares the block.',
+    + 'the export request too. An `object-grid` page component that names an object reads an absent '
+    + '`exportOptions` the same way: it offers `csv` and `json` by default, and `xlsx` only where it lists it '
+    + 'in `formats`; declare `exportOptions: { formats: [] }` on it to turn its export off. A grid that names '
+    + 'no object offers export only when it declares the block.',
   acceptanceCriteria:
     'Every list view that must not offer export declares `exportOptions: { formats: [] }`, or its object sets '
     + '`userActions.exportCsv: false`. Signed in as a holder of each permission set, Export is offered on a list '

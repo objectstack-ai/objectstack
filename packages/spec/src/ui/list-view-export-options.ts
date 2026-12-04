@@ -33,8 +33,12 @@
  * the server folds into the object's effective `export` operation;
  * `formats: []` turns a view's export off and the object's
  * `userActions.exportCsv: false` every view's.
- * An `object-grid` page component still offers export only when it declares
- * the block.
+ * An `object-grid` page component that names an object reads an absent block
+ * the same way: it offers `csv` and `json` by default, and `xlsx` only where
+ * it lists it in `formats`; `exportOptions: { formats: [] }` turns its export
+ * off. A grid that names no object offers export only when it declares the
+ * block. Who may export is still the object's export verdict (the
+ * `allowExport` grant).
  *
  * [#26548] A report's export block lives here too, at the end of the module:
  * {@link ReportExportOptionsSchema}, three of these five members under the
