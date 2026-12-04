@@ -120,6 +120,32 @@ ObjectStack implements a multi-layered security model:
 └─────────────────────────────────────┘
 ```
 
+### Connecting an outside system
+
+An API key is its owner's credential. Anyone signed in creates keys for
+themselves only (Setup → API Keys, or My Keys in the Account app), and a key
+acts as its owner: the owner's permissions, in the one organization the key
+was created in. It stops working when its owner is banned or leaves that
+organization. An administrator's own key therefore hands an outside system
+the administrator's whole reach, and the integration breaks the day that
+administrator moves on.
+
+For an integration that must keep running on its own, such as an ERP sync:
+
+1. Create a user for the integration and give it only the permission sets
+   (and positions) its job needs. Keep it out of the administrator role.
+2. Sign in as that user and create the key there. Store it as the
+   integration's secret, never in a person's name.
+3. Revoke or rotate that key from the API Keys list when the integration
+   changes hands; nothing about a person's account is touched.
+
+The integration's user is an ordinary account: it has a sign-in, and on a
+deployment that licenses or provisions users (a company directory, SCIM) it
+is created and counted the way any other user is. For an unattended AI
+agent, register an AI service account instead (below). A key cannot be
+narrowed below its owner's permissions: a narrower key is a user with
+narrower grants.
+
 ### AI service accounts
 
 An unattended agent gets its own identity, an **AI service account**: a user
