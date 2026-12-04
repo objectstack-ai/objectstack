@@ -12,9 +12,11 @@
  *
  * `@objectstack/spec` 17.5.0 made a navigation entry's `label` optional (on the
  * nav-item base every `NavigationItemSchema` entry arm shares) with a declared
- * semantic (the cloud#2021 letter-A ruling): an ABSENT label means the
- * entry shows, at render time, the CURRENT label of what it opens — the view's
- * label when it names a labelled view, else the object's / dashboard's label.
+ * semantic (the cloud#2021 letter-A ruling, widened to report and page by
+ * objectstack#39426's ruling): an ABSENT label means the entry shows, at
+ * render time, the CURRENT label of what it opens — the view's label when it
+ * names a labelled view, else the object's / dashboard's / report's / page's
+ * label.
  * `@object-ui/layout`'s `resolveNavItemLabel` walks that ladder; this hook is
  * the metadata it asks, as a {@link NavTargetLabelResolver}.
  *
@@ -32,7 +34,14 @@
  *    object page itself uses — so an entry names the same view it opens;
  *  - a dashboard's `label` from `dashboards`, read ONLY when a dashboard target
  *    is asked about. One list request for the whole type (the cache's), never
- *    one per nav entry.
+ *    one per nav entry;
+ *  - a page's `label` (objectstack#39426) the way a dashboard's is read: the
+ *    app bundle first (it holds every page an app's navigation names), else
+ *    `pages`; a report's from `reports`, which the bundle does not carry. With
+ *    `byName` both are read by name, never as the type's whole list. This is
+ *    the composition `useRecentItemLabel` used for its page and report rows,
+ *    which now ask this resolver, so a recent row and a menu entry that open
+ *    the same page or report are named by one rule.
  *
  * Nothing is written back and nothing is memoised across metadata versions, so
  * a renamed target shows its new name on the next render (the ruling accepts a
@@ -41,7 +50,8 @@
  * already translated by the server, by its label order for an overridden item,
  * and is drawn as given: an object's (every object in the cache is a served
  * document), a served view's (`isServedView`, the question the object page's
- * view tabs ask) and a dashboard's (objectstack#30244, objectstack#30311). The
+ * view tabs ask), a dashboard's, a page's and a report's (objectstack#30244,
+ * objectstack#30311). The
  * convention-based bundle lookup (`useObjectLabel`) is asked only for text no
  * server translated: a view the client derived, a pending draft's label, or a
  * target with no served label. Running the bundle over a served label was a
@@ -76,7 +86,7 @@
  *
  * ## A designer's pending drafts — the last rung (objectui#11862)
  *
- * A draft-only object or dashboard is in no published list, so the metadata
+ * A draft-only object, dashboard, page or report is in no published list, so the metadata
  * above cannot name it, and a label-less entry that opens one read as its
  * machine name in the Studio's nav editor. Where a designer holds its
  * package's pending drafts, it hands them to {@link DraftTargetLabels}, and the
@@ -206,7 +216,8 @@ function readViewTarget(
  * the registry for their labels; a `view` target's object is read with its
  * views, which its label is. A `dashboard` target the app bundle does not hold
  * is read by name the same way (`useReadItemsByName`, objectstack#29235),
- * never through the whole `/meta/dashboard` list.
+ * never through the whole `/meta/dashboard` list; a `page` or `report` target
+ * the same way (objectstack#39426).
  */
 export interface NavTargetLabelOptions {
   byName?: boolean;
@@ -217,7 +228,7 @@ export function useNavTargetLabel(options?: NavTargetLabelOptions): NavTargetLab
   const byName = options?.byName === true;
   const readItemsByName = useReadItemsByName(metadata);
   const bundledReads = useBundledReads();
-  const { objectLabel, viewLabel, dashboardLabel } = useObjectLabel();
+  const { objectLabel, viewLabel, dashboardLabel, pageLabel, reportLabel } = useObjectLabel();
   const { language, t } = useObjectTranslation();
   const drafts = useContext(DraftTargetLabels);
 
@@ -261,12 +272,39 @@ export function useNavTargetLabel(options?: NavTargetLabelOptions): NavTargetLab
               label: draftText(drafts, 'dashboard', target.dashboardName, language) ?? '',
             }));
         }
+        case 'page': {
+          // objectstack#39426 — the app bundle holds every page its navigation
+          // names (as it does dashboards); the list is read only for one it
+          // does not hold.
+          const def = bundledFirst(bundledReads, 'page', target.pageName, () =>
+            byName ? readItemsByName('page', [target.pageName], () => metadata.pages) : metadata.pages,
+          );
+          // A served page's label is already translated (objectstack#30244):
+          // drawn as given; the bundle lookup only for text no server translated.
+          return metadataText(def?.label, language)
+            ?? nonEmpty(pageLabel({
+              name: target.pageName,
+              label: draftText(drafts, 'page', target.pageName, language) ?? '',
+            }));
+        }
+        case 'report': {
+          // objectstack#39426 — the app bundle carries no reports: read by
+          // name when the caller asks so, never the whole `/meta/report` list.
+          const reports = byName
+            ? readItemsByName('report', [target.reportName], () => metadata.reports)
+            : metadata.reports;
+          return metadataText(findByName(reports, target.reportName)?.label, language)
+            ?? nonEmpty(reportLabel({
+              name: target.reportName,
+              label: draftText(drafts, 'report', target.reportName, language) ?? '',
+            }));
+        }
         case 'reportIndex':
           return nonEmpty(t('sidebar.allReports', { defaultValue: 'All reports' }));
         default:
           return undefined;
       }
-    }), [metadata, byName, readItemsByName, bundledReads, objectLabel, viewLabel, dashboardLabel, language, t, drafts]);
+    }), [metadata, byName, readItemsByName, bundledReads, objectLabel, viewLabel, dashboardLabel, pageLabel, reportLabel, language, t, drafts]);
 }
 
 /**
@@ -293,7 +331,13 @@ function targetKey(target: NavLabelTarget): string {
       return `view/${target.objectName}/${target.viewName}`;
     case 'dashboard':
       return `dashboard/${target.dashboardName}`;
-    default:
+    // objectstack#39426 — by name: keyed on the kind alone, every report (or
+    // page) one resolver is asked about would be given the first one's answer.
+    case 'report':
+      return `report/${target.reportName}`;
+    case 'page':
+      return `page/${target.pageName}`;
+    case 'reportIndex':
       return target.kind;
   }
 }
