@@ -5081,7 +5081,11 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         objectName={objectName!}
         recordId={pureRecordId}
         data={readablePageRecord}
-        objectSchema={objectDef}
+        // objectstack#39376 — the page's blocks read the object here (a
+        // `{ group }` section takes its label and members from it), so under
+        // the design mode they draw the staged field layout; elsewhere this
+        // is `objectDef` itself.
+        objectSchema={tabsObjectDef}
         dataSource={dataSource}
         embedded={embedded}
         refresh={headerRefresh}

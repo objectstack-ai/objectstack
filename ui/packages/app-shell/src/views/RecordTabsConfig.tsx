@@ -156,7 +156,7 @@ export interface RecordTabsConfig {
 
 /** The record page's tab configuration for the object on screen, under the design mode. */
 export function useRecordTabsConfig({ objectDef, objects, enabled, canRead, titleOf }: RecordTabsConfigInput): RecordTabsConfig {
-  const { t, language } = useObjectTranslation();
+  const { language } = useObjectTranslation();
   const designing = useDesignModeActive();
   const saving = useDesignMode()?.saving ?? false;
   const objectName = typeof objectDef?.name === 'string' ? objectDef.name : '';
@@ -338,9 +338,17 @@ function RecordFieldLayoutControl(props: {
         <LayoutPanelTop className="h-3.5 w-3.5" />
         <span>{t('designMode.fieldLayout.button', { defaultValue: 'Field layout' })}</span>
       </Button>
-      {/* Not modal: the record beside it is the preview of what is staged. */}
+      {/* Not modal: the record beside it is the preview of what is staged,
+          read and scrolled while the panel stays open; its close button and
+          Escape put it away. */}
       <Sheet open={open} onOpenChange={setOpen} modal={false}>
-        <SheetContent side="right" hideOverlay className="w-full overflow-y-auto sm:max-w-xl" data-testid="record-field-layout-panel">
+        <SheetContent
+          side="right"
+          hideOverlay
+          className="w-full overflow-y-auto sm:max-w-xl"
+          onInteractOutside={(event) => event.preventDefault()}
+          data-testid="record-field-layout-panel"
+        >
           <SheetHeader>
             <SheetTitle>{title}</SheetTitle>
             <SheetDescription>

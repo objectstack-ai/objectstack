@@ -198,7 +198,8 @@ describe('「Configure tabs」 (objectstack#36499)', () => {
     const shown = Array.from(editor.querySelectorAll('[data-record-tabs-tab]')).map((el) => el.getAttribute('data-record-tabs-tab'));
     expect(shown).toEqual(['contact.account', 'task.account', 'sys_approval_request', 'sys_activity']);
     expect(screen.getByTestId('record-tabs-hidden').querySelector('[data-record-tabs-hidden-tab="case.account"]')).not.toBeNull();
-    expect(screen.getByTestId('record-tabs-field-groups')).toHaveAttribute('href', expect.stringContaining('/studio/app.crm/metadata/object/'));
+    // objectstack#39376 — the field area is arranged in place, no longer in Studio.
+    expect(within(editor).getByTestId('record-field-layout')).toHaveTextContent('Field layout');
   });
 
   it("another package's list is drawn fixed after the object's own tabs: no move, hide or rename", async () => {

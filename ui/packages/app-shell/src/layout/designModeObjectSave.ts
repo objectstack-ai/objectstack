@@ -14,9 +14,9 @@
  *
  * - the object's own package when the server lists it writable: the object as
  *   its author wrote it (`overlay ?? code` of its layered read,
- *   `authoredPublished`, never the served object, which folds other packages'
- *   actions and fields in and carries translated labels), with each changed
- *   part's key replaced;
+ *   `authoredPublished`, less read decorations and package keys; never the
+ *   served object, which folds other packages' actions and fields in and
+ *   carries translated labels), with each changed part's key replaced;
  * - else the base's paired customization package, through the one writer of
  *   an installed object's arrangement (`saveObjectExtensionArrangement`):
  *   `actionLayout`, `relatedLists` and `fieldGroups` are the keys
@@ -50,6 +50,7 @@
  */
 
 import * as React from 'react';
+import { stripReadDecorations } from '@objectstack/spec/kernel';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { emitMetadataRefresh } from '../assistant/assistantBus.js';
 import { draftReceiptVersion, isDraftVersionConflict } from '../views/metadata-admin/draftVersionGuard.js';
@@ -162,6 +163,14 @@ export function withoutGroupMarks(fields: unknown, groupKeys: ReadonlySet<string
   return next.some(([, def], i) => def !== entries[i][1]) ? Object.fromEntries(next) : fields;
 }
 
+/** The authored object as a document to write: less what a read adds and what belongs to its package (`_`-keys). */
+function authoredDocument(layers: AuthoredLayers | null): Record<string, unknown> {
+  const body = stripReadDecorations(authoredPublished('object', layers)) as Record<string, unknown>;
+  const doc: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(body)) if (!key.startsWith('_')) doc[key] = value;
+  return doc;
+}
+
 /** `body` with `key` set to `value`, or without the key when `value` is `undefined`. */
 function withKey(body: Record<string, unknown>, key: string, value: unknown): Record<string, unknown> {
   const { [key]: _held, ...rest } = body;
@@ -223,7 +232,7 @@ export async function saveObjectChange(
 
   const layers = (await doors.client.layered('object', objectName, { packageId })) as AuthoredLayers | null;
   if (layers && 'draft' in layers && layers.draft) throw new Error(texts.pendingDraft);
-  const authored = authoredPublished('object', layers) as Record<string, unknown>;
+  const authored = authoredDocument(layers);
   let body: Record<string, unknown> = { ...authored, name: objectName };
   if (pins && pinScopes.length > 0) body = withKey(body, 'actionLayout', actionLayoutValue(authored.actionLayout, pins.pins, pinScopes));
   if (tabs) body = withKey(body, 'relatedLists', recordTabsEntries(tabs.draft, asList(authored.relatedLists), tabs.catalog, tabs.initial));
