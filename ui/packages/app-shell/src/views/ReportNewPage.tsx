@@ -168,7 +168,7 @@ export function ReportNewPage({ dataSource }: { dataSource?: DataSource }) {
           if (!isRuntimeCreateNotSaved(err)) throw err;
           const refusal = runtimeCreateRefusalText(err, 'report', metadataLocale);
           if (!refusal) return null;
-          throw new Error(refusal, { cause: err });
+          throw Object.assign(new Error(refusal), { cause: err });
         }
       },
     }),
