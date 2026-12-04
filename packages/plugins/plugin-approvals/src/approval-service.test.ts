@@ -7404,3 +7404,102 @@ describe('ApprovalService — Console page links carry the Console mount (#34862
     expect(await inboxHref(undefined)).toBe(`${ORIGIN}/system/approvals`);
   });
 });
+
+// A queue or position approver opens one slot per member it expands to. Each
+// such slot is served with the approver reference it came from
+// (`pending_approver_origins`), so a reader can tell five people stand for one
+// queue. Read off the open-time snapshot: the membership at node entry, never
+// re-read.
+describe('ApprovalService — pending_approver_origins names the queue or position each slot came from', () => {
+  const svcWith = (engine: any, queues: Record<string, string[]> = {}) => {
+    let n = 0;
+    return new ApprovalService({
+      engine,
+      clock: { now: () => new Date(1757000000000 + (n++) * 1000) },
+      ownershipQueues: () => ({
+        expandMembers: async (name: string) => queues[name] ?? [],
+      }),
+    });
+  };
+  const open = (approvers: any[], behavior = 'first_response', extra: Record<string, any> = {}) => ({
+    ...openInput([], extra),
+    config: { approvers, behavior, lockRecord: false },
+  });
+
+  it('a queue approver\'s members each carry the queue, on the single read and the list read', async () => {
+    const engine = makeFakeEngine();
+    const svc = svcWith(engine, { billing: ['u7', 'u8'] });
+    const req = await svc.openNodeRequest(open([{ type: 'queue', value: 'billing' }]), CTX) as any;
+    expect(req.pending_approvers).toEqual(['u7', 'u8']);
+
+    const row: any = await svc.getRequest(req.id, SYS);
+    expect(row.pending_approver_origins).toEqual({ u7: ['queue:billing'], u8: ['queue:billing'] });
+    const [listed]: any[] = await svc.listRequests({ object: 'opportunity', recordId: 'opp1' }, SYS);
+    expect(listed.pending_approver_origins).toEqual({ u7: ['queue:billing'], u8: ['queue:billing'] });
+  });
+
+  it('a position\'s holders carry the position; a person named outright carries none', async () => {
+    const engine = makeFakeEngine();
+    engine._tables['sys_user_position'] = [
+      { id: 'up1', position: 'sales_manager', user_id: 'alice', organization_id: 't1' },
+      { id: 'up2', position: 'sales_manager', user_id: 'bob', organization_id: 't1' },
+    ];
+    const svc = svcWith(engine);
+    const req = await svc.openNodeRequest(open([
+      { type: 'position', value: 'sales_manager' },
+      { type: 'user', value: 'carol' },
+    ]), CTX) as any;
+    expect(req.pending_approvers).toEqual(['alice', 'bob', 'carol']);
+
+    const row: any = await svc.getRequest(req.id, SYS);
+    expect(row.pending_approver_origins).toEqual({
+      alice: ['position:sales_manager'], bob: ['position:sales_manager'],
+    });
+  });
+
+  it('a person two specs expand to carries both, and a decided slot drops out with its slot', async () => {
+    const engine = makeFakeEngine();
+    engine._tables['sys_user_position'] = [
+      { id: 'up1', position: 'sales_manager', user_id: 'u7', organization_id: 't1' },
+    ];
+    const svc = svcWith(engine, { billing: ['u7', 'u8'] });
+    const req = await svc.openNodeRequest(open([
+      { type: 'queue', value: 'billing' },
+      { type: 'position', value: 'sales_manager' },
+    ], 'unanimous'), CTX) as any;
+
+    let row: any = await svc.getRequest(req.id, SYS);
+    expect(row.pending_approver_origins).toEqual({
+      u7: ['queue:billing', 'position:sales_manager'], u8: ['queue:billing'],
+    });
+    await svc.decideNode(req.id, { decision: 'approve', actorId: 'u8' }, SYS);
+    row = await svc.getRequest(req.id, SYS);
+    expect(row.pending_approver_origins).toEqual({ u7: ['queue:billing', 'position:sales_manager'] });
+  });
+
+  it('an unstaffed position keeps its literal slot, which needs no origin; a slate of people carries no map', async () => {
+    const engine = makeFakeEngine();
+    const svc = svcWith(engine);
+    const unstaffed = await svc.openNodeRequest(open(
+      [{ type: 'position', value: 'nobody_holds' }, { type: 'user', value: 'u5' }],
+    ), CTX) as any;
+    expect(unstaffed.pending_approvers).toEqual(['position:nobody_holds', 'u5']);
+    expect(((await svc.getRequest(unstaffed.id, SYS)) as any).pending_approver_origins).toBeUndefined();
+
+    const people = await svc.openNodeRequest(
+      open([{ type: 'user', value: 'u9' }], 'first_response', { recordId: 'opp2', runId: 'run_2' }), CTX,
+    ) as any;
+    expect(((await svc.getRequest(people.id, SYS)) as any).pending_approver_origins).toBeUndefined();
+  });
+
+  it('a request opened before the snapshot existed carries no map rather than a guess', async () => {
+    const engine = makeFakeEngine();
+    const svc = svcWith(engine, { billing: ['u7', 'u8'] });
+    const req = await svc.openNodeRequest(open([{ type: 'queue', value: 'billing' }]), CTX) as any;
+    const stored = engine._tables['sys_approval_request'].find((r: any) => r.id === req.id);
+    const cfg = JSON.parse(stored.node_config_json);
+    delete cfg.__approverOrigins;
+    stored.node_config_json = JSON.stringify(cfg);
+    expect(((await svc.getRequest(req.id, SYS)) as any).pending_approver_origins).toBeUndefined();
+  });
+});
