@@ -212,7 +212,11 @@ describe('the report builder saves a package-shipped report into <base>.custom (
       { mode: 'draft', ifNoneMatch: '*', packageId: 'showcase.custom' },
     ]);
     expect(body).toMatchObject({ chart: { type: 'pie' }, overrides: { package: 'showcase', basedOn: '3.2.0' } });
-    expect(client.value.publish).toHaveBeenCalledWith('report', 'hours_by_status_chart', { packageId: 'showcase.custom' });
+    expect(client.value.publish).toHaveBeenCalledWith('report', 'hours_by_status_chart', {
+      packageId: 'showcase.custom',
+      // objectstack#39372: the pair held no row when the report was opened.
+      ifNoneMatch: '*',
+    });
     // A commit that landed leaves the mode, and the builder with it.
     await waitFor(() => expect(screen.queryByTestId('report-builder')).toBeNull());
     expect(toast.error).not.toHaveBeenCalled();

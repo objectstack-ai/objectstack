@@ -3754,6 +3754,7 @@ const pt = {
       saved: 'Salvo',
       failed: 'Não salvo: {{reason}}',
       notSent: 'Não enviado: continua pendente para o próximo salvamento.',
+      changedElsewhere: 'Outra pessoa alterou isto desde que você o abriu, então suas alterações não foram salvas por cima das dela. Elas continuam pendentes.',
       waited: 'Não enviado: aponta para {{name}}, que não foi salvo.',
       dismiss: 'Fechar',
       pins: 'Botões do cabeçalho: {{name}}',

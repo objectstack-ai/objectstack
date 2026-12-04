@@ -3755,6 +3755,7 @@ const fr = {
       saved: 'Enregistré',
       failed: 'Non enregistré : {{reason}}',
       notSent: 'Non envoyé : reste en attente pour le prochain enregistrement.',
+      changedElsewhere: 'Quelqu’un d’autre l’a modifié depuis que vous l’avez ouvert : vos modifications n’ont pas été enregistrées par-dessus les siennes. Elles restent en attente.',
       waited: 'Non envoyé : il pointe vers {{name}}, qui n’a pas été enregistré.',
       dismiss: 'Fermer',
       pins: 'Boutons d’en-tête : {{name}}',

@@ -3677,6 +3677,7 @@ const de = {
       saved: 'Gespeichert',
       failed: 'Nicht gespeichert: {{reason}}',
       notSent: 'Nicht gesendet: bleibt für das nächste Speichern vorgemerkt.',
+      changedElsewhere: 'Seit Sie es geöffnet haben, hat jemand anderes es geändert. Ihre Änderungen wurden daher nicht darüber gespeichert und bleiben vorgemerkt.',
       waited: 'Nicht gesendet: Es verweist auf {{name}}, das nicht gespeichert wurde.',
       dismiss: 'Schließen',
       pins: 'Kopfzeilen-Schaltflächen: {{name}}',

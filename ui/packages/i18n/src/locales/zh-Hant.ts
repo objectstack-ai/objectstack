@@ -3813,6 +3813,7 @@ const zhHant = {
       saved: '已儲存',
       failed: '沒有儲存：{{reason}}',
       notSent: '沒有傳送：仍保留，等下次儲存。',
+      changedElsewhere: '你開啟之後已被其他人修改，所以你的更改沒有覆蓋他們的更改，仍保留著。',
       waited: '沒有傳送：它指向的「{{name}}」沒有儲存。',
       dismiss: '關閉',
       pins: '頁頭按鈕：{{name}}',
