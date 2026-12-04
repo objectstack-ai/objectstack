@@ -2078,11 +2078,18 @@ type TabVisibility = 'visible' | 'hidden' | 'default_on' | 'default_off';
 /**
  * Fold held set bodies into a grant envelope: each set's name onto
  * `permissions`, its system permissions onto `systemPermissions`, and its tab
- * permissions merged by highest visibility — the derivation every held set
+ * permissions merged by highest rank — the derivation every held set
  * takes, the user's (§6b) and the guest's ({@link resolveGuestAnchorGrants})
  * alike — and [ADR-0150 D3] each set's `(packageId, name)` onto
  * `permissionSetAddresses`. Bodies arrive already filtered: a switched-off set
  * is never handed in.
+ *
+ * The tab rank is `hidden` < `default_off` < `visible` < `default_on`
+ * (ADR-0049 enforce-or-remove, applied to `default_on`): a set that marks an
+ * app `default_on` declares it its holders' first-landing app, and a baseline
+ * set that merely shows the app (`visible`) must not erase that declaration.
+ * `/auth/me/permissions` and `/me/apps` (plugin-hono-server) merge with the
+ * same table.
  */
 function foldCatalogSetBodies(
   target: {
@@ -2093,7 +2100,7 @@ function foldCatalogSetBodies(
   },
   bodies: readonly CatalogSetBody[],
 ): void {
-  const tabRank: Record<string, number> = { hidden: 0, default_off: 1, default_on: 2, visible: 3 };
+  const tabRank: Record<string, number> = { hidden: 0, default_off: 1, visible: 2, default_on: 3 };
   const mergedTabs: Record<string, TabVisibility> = {};
   const addresses = (target.permissionSetAddresses ??= []);
   for (const ps of bodies) {
