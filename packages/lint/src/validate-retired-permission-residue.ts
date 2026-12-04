@@ -61,7 +61,7 @@
  */
 
 import { ObjectPermissionSchema } from '@objectstack/spec/security';
-import { recordsOf } from './object-graph.js';
+import { objectsAsServed, recordsOf } from './object-graph.js';
 import type { UserTextParams } from './finding-user-text.js';
 
 type AnyRec = Record<string, unknown>;
@@ -141,6 +141,28 @@ export function retiredKeyRemedy(prescription: string): string {
 }
 
 /**
+ * The name a USER sentence (`validate-retired-permission-residue.user-text.ts`)
+ * shows for a permission set or an object: its stored `label` when that is a
+ * non-blank string, else `fallback`, the API name (a blank label or an inline
+ * locale map falls back, and so does an object the stack does not carry). Only
+ * `userTextParams` read it; `where`, `message` and `hint` keep the API names
+ * (ruling of record on analysis 7397883558, option B).
+ */
+function userTextName(doc: unknown, fallback: string): string {
+  const label = doc && typeof doc === 'object' ? (doc as AnyRec).label : undefined;
+  return typeof label === 'string' && label.trim() !== '' ? label : fallback;
+}
+
+/** object API name → its {@link userTextName}, over the objects as served. */
+function indexShownObjectNames(stack: AnyRec): Map<string, string> {
+  const shown = new Map<string, string>();
+  for (const obj of objectsAsServed(stack).objects) {
+    if (typeof obj.name === 'string' && !shown.has(obj.name)) shown.set(obj.name, userTextName(obj, obj.name));
+  }
+  return shown;
+}
+
+/**
  * Flag every authored object-permission entry carrying a retired lifecycle
  * key at its inert residue value. Advisory only — returns findings, never
  * throws, never emits `error`.
@@ -148,6 +170,8 @@ export function retiredKeyRemedy(prescription: string): string {
 export function validateRetiredPermissionResidue(stack: AnyRec): RetiredPermissionResidueFinding[] {
   const findings: RetiredPermissionResidueFinding[] = [];
   const sets = recordsOf(stack.permissions);
+  // The user sentence's object names, built on the first finding.
+  let shownObjects: Map<string, string> | null = null;
   for (let i = 0; i < sets.length; i++) {
     const set = sets[i];
     const objects = set.objects;
@@ -176,7 +200,12 @@ export function validateRetiredPermissionResidue(stack: AnyRec): RetiredPermissi
             `sets \`${key}: ${JSON.stringify(residue)}\`, the retired default of a key removed in ` +
             '@objectstack/spec 17, which the parse strips in silence, so this line grants nothing',
           hint: retiredKeyRemedy(prescription),
-          userTextParams: { permissionSet: setName, object: objectName, key },
+          // The set and the object by their labels; the key keeps its name.
+          userTextParams: {
+            permissionSet: userTextName(set, setName),
+            object: (shownObjects ??= indexShownObjectNames(stack)).get(objectName) ?? objectName,
+            key,
+          },
         });
       }
     }
