@@ -7421,7 +7421,7 @@ describe('ApprovalService — pending_approver_origins names the queue or positi
       }),
     });
   };
-  const open = (approvers: any[], behavior = 'first_response', extra: Record<string, any> = {}) => ({
+  const open = (approvers: any[], behavior: 'first_response' | 'unanimous' = 'first_response', extra: Record<string, any> = {}) => ({
     ...openInput([], extra),
     config: { approvers, behavior, lockRecord: false },
   });
@@ -7496,8 +7496,9 @@ describe('ApprovalService — pending_approver_origins names the queue or positi
     const engine = makeFakeEngine();
     const svc = svcWith(engine, { billing: ['u7', 'u8'] });
     const req = await svc.openNodeRequest(open([{ type: 'queue', value: 'billing' }]), CTX) as any;
-    const stored = engine._tables['sys_approval_request'].find((r: any) => r.id === req.id);
+    const stored = engine._tables['sys_approval_request'].find((r: any) => r.id === req.id)!;
     const cfg = JSON.parse(stored.node_config_json);
+    expect(cfg.__approverOrigins).toEqual({ u7: ['queue:billing'], u8: ['queue:billing'] });
     delete cfg.__approverOrigins;
     stored.node_config_json = JSON.stringify(cfg);
     expect(((await svc.getRequest(req.id, SYS)) as any).pending_approver_origins).toBeUndefined();
