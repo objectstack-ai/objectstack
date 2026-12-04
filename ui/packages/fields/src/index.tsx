@@ -4373,13 +4373,14 @@ registerFieldRenderer('permission-ref', PermissionRefCell);
 registerFieldRenderer('filter-condition', FilterConditionCell);
 // A notification template's body, with the server's preview of the saved row
 // under it on the record page (objectstack#39569). The pane loads lazily, off
-// the eager closure; a grid cell draws the body alone and asks nothing.
+// the eager closure. A grid cell, and a host that hands no row, draw the body
+// alone and ask nothing: the pane previews the row it is handed.
 const LazyNotificationTemplatePreview = recoverableLazy(() =>
   import('./widgets/NotificationTemplatePreviewField.js').then((m) => ({ default: m.NotificationTemplatePreviewField })),
 );
 function NotificationTemplatePreviewCell(props: CellRendererProps): React.ReactElement {
   const body = <RICH_TEXT_CELL_RENDERERS.markdown {...props} />;
-  if (props.inGridColumn) return body;
+  if (props.inGridColumn || !props.dependentValues) return body;
   return (
     <div>
       {body}

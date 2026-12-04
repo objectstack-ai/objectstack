@@ -214,7 +214,7 @@ export function NotificationTemplatePreviewField({ dependentValues }: Pick<CellR
       className="mt-3 space-y-3 rounded-md border bg-muted/30 p-3"
     >
       <h4 id={`${baseId}-title`} className="text-sm font-medium">
-        {t('fields.notificationTemplatePreview.title', { defaultValue: 'Preview' })}
+        {t('fields.notificationTemplatePreview.title')}
       </h4>
       {children}
     </section>
@@ -223,14 +223,14 @@ export function NotificationTemplatePreviewField({ dependentValues }: Pick<CellR
   if (!id) {
     return shell(
       <p data-testid="notification-template-preview-unsaved" className="text-sm text-muted-foreground">
-        {t('fields.notificationTemplatePreview.unsaved', { defaultValue: 'Save the template to preview it.' })}
+        {t('fields.notificationTemplatePreview.unsaved')}
       </p>,
     );
   }
   if (!apiFetch) {
     return shell(
       <p data-testid="notification-template-preview-unavailable" className="text-sm text-muted-foreground">
-        {t('fields.notificationTemplatePreview.unavailable', { defaultValue: 'The preview is not available here.' })}
+        {t('fields.notificationTemplatePreview.unavailable')}
       </p>,
     );
   }
@@ -238,9 +238,7 @@ export function NotificationTemplatePreviewField({ dependentValues }: Pick<CellR
   return shell(
     <>
       <p className="text-xs text-muted-foreground">
-        {t('fields.notificationTemplatePreview.intro', {
-          defaultValue: 'The saved template, rendered by the server that sends it. Save the template to refresh it.',
-        })}
+        {t('fields.notificationTemplatePreview.intro')}
       </p>
       <form
         className="space-y-2"
@@ -250,11 +248,11 @@ export function NotificationTemplatePreviewField({ dependentValues }: Pick<CellR
         }}
       >
         <div className="text-xs font-medium">
-          {t('fields.notificationTemplatePreview.samples', { defaultValue: 'Sample values' })}
+          {t('fields.notificationTemplatePreview.samples')}
         </div>
         {placeholders.length === 0 ? (
           <p className="text-xs text-muted-foreground">
-            {t('fields.notificationTemplatePreview.noPlaceholders', { defaultValue: 'This template has no placeholders.' })}
+            {t('fields.notificationTemplatePreview.noPlaceholders')}
           </p>
         ) : (
           <div className="grid gap-2 sm:grid-cols-2">
@@ -273,7 +271,7 @@ export function NotificationTemplatePreviewField({ dependentValues }: Pick<CellR
           </div>
         )}
         <Button type="submit" size="sm" variant="outline" data-testid="notification-template-preview-render">
-          {t('fields.notificationTemplatePreview.render', { defaultValue: 'Preview with these values' })}
+          {t('fields.notificationTemplatePreview.render')}
         </Button>
       </form>
       <PreviewAnswer answer={answer} t={t} />
@@ -285,7 +283,7 @@ function PreviewAnswer({ answer, t }: { answer: Answer; t: ReturnType<typeof use
   if (answer.kind === 'loading') {
     return (
       <p className="text-sm text-muted-foreground" aria-live="polite">
-        {t('fields.notificationTemplatePreview.loading', { defaultValue: 'Rendering…' })}
+        {t('fields.notificationTemplatePreview.loading')}
       </p>
     );
   }
@@ -294,12 +292,10 @@ function PreviewAnswer({ answer, t }: { answer: Answer; t: ReturnType<typeof use
       <p role="alert" className="text-sm text-destructive">
         {answer.code
           ? t('fields.notificationTemplatePreview.refused', {
-              defaultValue: 'Not rendered: {{message}} ({{code}})',
               message: answer.message,
               code: answer.code,
             })
           : t('fields.notificationTemplatePreview.failed', {
-              defaultValue: 'Not rendered: {{message}}',
               message: answer.message,
             })}
       </p>
@@ -309,13 +305,13 @@ function PreviewAnswer({ answer, t }: { answer: Answer; t: ReturnType<typeof use
     <dl className="space-y-2 text-sm">
       <div>
         <dt className="text-xs font-medium text-muted-foreground">
-          {t('fields.notificationTemplatePreview.subject', { defaultValue: 'Subject' })}
+          {t('fields.notificationTemplatePreview.subject')}
         </dt>
         <dd data-testid="notification-template-preview-subject">{answer.subject}</dd>
       </div>
       <div>
         <dt className="text-xs font-medium text-muted-foreground">
-          {t('fields.notificationTemplatePreview.body', { defaultValue: 'Body' })}
+          {t('fields.notificationTemplatePreview.body')}
         </dt>
         <dd>
           {answer.html !== undefined ? (

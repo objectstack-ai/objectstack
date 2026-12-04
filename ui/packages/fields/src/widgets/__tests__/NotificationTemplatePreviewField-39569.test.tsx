@@ -31,6 +31,7 @@ import React from 'react';
 import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { SchemaRendererProvider } from '@object-ui/react';
+import { I18nProvider } from '@object-ui/i18n';
 import {
   NotificationTemplatePreviewField,
   notificationTemplatePreviewUrl,
@@ -70,17 +71,28 @@ const ROW = {
   updated_at: '2026-12-04T10:00:00.000Z',
 };
 
-function mount(apiFetch: ReturnType<typeof door>['fetch'] | undefined, row: Record<string, unknown> = ROW) {
+/** The host the pane is drawn in: the console's i18n and its authenticated fetch. */
+function Host({ apiFetch, language = 'en', children }: { apiFetch?: ReturnType<typeof door>['fetch']; language?: string; children: React.ReactNode }) {
+  return (
+    <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }}>
+      <SchemaRendererProvider dataSource={null} apiFetch={apiFetch}>
+        {children}
+      </SchemaRendererProvider>
+    </I18nProvider>
+  );
+}
+
+function mount(apiFetch: ReturnType<typeof door>['fetch'] | undefined, row: Record<string, unknown> = ROW, language = 'en') {
   const view = render(
-    <SchemaRendererProvider dataSource={null} apiFetch={apiFetch}>
+    <Host apiFetch={apiFetch} language={language}>
       <NotificationTemplatePreviewField dependentValues={row} />
-    </SchemaRendererProvider>,
+    </Host>,
   );
   const rerender = (next: Record<string, unknown>) =>
     view.rerender(
-      <SchemaRendererProvider dataSource={null} apiFetch={apiFetch}>
+      <Host apiFetch={apiFetch} language={language}>
         <NotificationTemplatePreviewField dependentValues={next} />
-      </SchemaRendererProvider>,
+      </Host>,
     );
   return { ...view, rerender };
 }
@@ -235,9 +247,9 @@ describe('the `notification-template-preview` widget hint is the body’s read f
     const { fetch, calls } = door(ok({ subject: 'Invoice paid', text: 'Hi' }));
     const Cell = getCellRenderer(resolveCellRendererType(FIELD));
     render(
-      <SchemaRendererProvider dataSource={null} apiFetch={fetch}>
+      <Host apiFetch={fetch}>
         <Cell value={ROW.body} field={FIELD} dependentValues={ROW} />
-      </SchemaRendererProvider>,
+      </Host>,
     );
     expect(await screen.findByTestId('notification-template-preview-subject')).toHaveTextContent('Invoice paid');
     expect(calls).toHaveLength(1);
@@ -247,12 +259,43 @@ describe('the `notification-template-preview` widget hint is the body’s read f
     const { fetch, calls } = door(ok({ subject: 'Invoice paid', text: 'Hi' }));
     const Cell = getCellRenderer(resolveCellRendererType(FIELD));
     render(
-      <SchemaRendererProvider dataSource={null} apiFetch={fetch}>
+      <Host apiFetch={fetch}>
         <Cell value={ROW.body} field={FIELD} dependentValues={ROW} inGridColumn />
-      </SchemaRendererProvider>,
+      </Host>,
     );
     await act(async () => {});
     expect(screen.queryByTestId('notification-template-preview')).toBeNull();
     expect(calls).toHaveLength(0);
+  });
+
+  it('a host that hands no row draws the body alone and asks nothing', async () => {
+    const { fetch, calls } = door(ok({ subject: 'Invoice paid', text: 'Hi' }));
+    const Cell = getCellRenderer(resolveCellRendererType(FIELD));
+    render(
+      <Host apiFetch={fetch}>
+        <Cell value={ROW.body} field={FIELD} />
+      </Host>,
+    );
+    await act(async () => {});
+    expect(screen.queryByTestId('notification-template-preview')).toBeNull();
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe('the pane speaks the reader’s language', () => {
+  it('en reads the pack’s words, and a refusal carries the door’s own text', async () => {
+    const { fetch } = door(refused(404, 'RECORD_NOT_FOUND', 'No such template.'));
+    mount(fetch);
+    expect(await screen.findByRole('heading', { name: 'Preview' })).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not rendered: No such template. (RECORD_NOT_FOUND)');
+  });
+
+  it('zh-CN reads Chinese, with no English word of the pane left', async () => {
+    const { fetch } = door(ok({ subject: 's', text: 't' }));
+    mount(fetch, ROW, 'zh-CN');
+    expect(await screen.findByRole('heading', { name: '预览' })).toBeInTheDocument();
+    expect(screen.getByTestId('notification-template-preview-render')).toHaveTextContent('用这些值预览');
+    expect(screen.queryByText('Preview with these values')).toBeNull();
+    expect(screen.queryByText('Sample values')).toBeNull();
   });
 });
