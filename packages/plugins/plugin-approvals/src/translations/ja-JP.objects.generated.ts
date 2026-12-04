@@ -378,7 +378,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       delegator_id: {
         label: "Delegator",
-        help: "不在になるユーザーです。委任できるのは自分の承認だけなので、常にあなた自身です。最初からあなたが設定され、ほかのユーザーは選べません。有効な間、その人に個別に割り当てられた承認者枠は振り替えられます。"
+        help: "不在になるユーザーです。委任できるのは自分の承認だけなので、常にあなた自身です。委任を保存するとあなたが設定され、変更できません。有効な間、その人に個別に割り当てられた承認者枠は振り替えられます。"
       },
       delegate_id: {
         label: "Delegate",
@@ -386,11 +386,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       valid_from: {
         label: "Valid From",
-        help: "この時点より前はルールが無効です。空欄 = 直ちに有効。承認がルーティングされるたびに確認されるため、スケジュールされたジョブなしで予定どおりに有効になります。"
+        help: "この日時からルールが有効になります。ローカル時刻で入力し、正確な時点として保存されます。空欄 = 直ちに有効。承認がルーティングされるたびに確認されるため、スケジュールされたジョブなしで予定どおりに有効になります。"
       },
       valid_until: {
         label: "Valid Until",
-        help: "The rule stops applying at this time (UTC). Leave empty for no end date."
+        help: "この日時でルールが無効になります。ローカル時刻で入力し、正確な時点として保存されます。空欄のままにすると終了日はありません。"
       },
       reason: {
         label: "Reason",

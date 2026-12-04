@@ -378,7 +378,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       delegator_id: {
         label: "Delegator",
-        help: "El usuario que se ausenta. Solo puedes delegar tus propias aprobaciones, así que siempre eres tú: el campo empieza contigo y no ofrece a nadie más. Mientras la delegación está activa, los puestos de aprobador asignados a esa persona se reenrutan."
+        help: "El usuario que se ausenta. Solo puedes delegar tus propias aprobaciones, así que siempre eres tú: se asigna a ti al guardar la delegación y no se puede cambiar. Mientras la delegación está activa, los puestos de aprobador asignados a esa persona se reenrutan."
       },
       delegate_id: {
         label: "Delegate",
@@ -386,11 +386,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       valid_from: {
         label: "Valid From",
-        help: "La regla está inactiva antes de este instante. Vacío = activa de inmediato. Se comprueba cada vez que se enruta una aprobación, por lo que la regla empieza a tiempo sin ninguna tarea programada."
+        help: "La regla empieza a aplicarse en este momento, que se introduce en tu hora local y se guarda como un instante exacto. Déjalo vacío para que empiece de inmediato. Se comprueba cada vez que se enruta una aprobación, por lo que la regla empieza a tiempo sin ninguna tarea programada."
       },
       valid_until: {
         label: "Valid Until",
-        help: "The rule stops applying at this time (UTC). Leave empty for no end date."
+        help: "La regla deja de aplicarse en este momento, que se introduce en tu hora local y se guarda como un instante exacto. Déjalo vacío para que no tenga fecha de fin."
       },
       reason: {
         label: "Reason",
