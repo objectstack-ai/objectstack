@@ -1732,12 +1732,20 @@ export function DataPillar({
   // machine name is not in the header: it is the inspector's 开发者信息.
   const [fieldHeaderSlot, setFieldHeaderSlot] = React.useState<HTMLElement | null>(null);
   const fieldRailHosted = fieldSel?.kind === 'field' && Boolean(inspector);
+  // The group rail draws one header the same way: the aside names the group by
+  // its label, and `ObjectGroupInspector` below draws no header of its own. The
+  // group's key is not a title: a label with no ASCII letters keys as `group`.
+  const groupRail = fieldSel?.kind === 'group';
   const fieldRailTitle = React.useMemo(() => {
+    if (fieldSel?.kind === 'group') {
+      const group = readGroups(shownDraft.fieldGroups).find((g) => g.key === fieldSel.id);
+      return group?.label || String(fieldSel.id);
+    }
     if (fieldSel?.kind !== 'field') return undefined;
     const entry = readFields(shownDraft.fields).entries.find((e) => e.name === fieldSel.id);
     const label = entry?.def.label;
     return typeof label === 'string' && label ? label : String(fieldSel.id);
-  }, [fieldSel, shownDraft.fields]);
+  }, [fieldSel, shownDraft.fields, shownDraft.fieldGroups]);
 
   // objectui#12725 — the field rail is up exactly when the render below draws
   // it; that is when the pillar holds the slot's properties half. A selection
@@ -2561,8 +2569,8 @@ export function DataPillar({
             className={inSlot ? 'w-full flex-1 border-l-0' : undefined}
             eyebrow={t(fieldSel.kind === 'group' ? 'engine.studio.data.groupProps' : 'engine.studio.data.fieldProps', locale)}
             eyebrowId={fieldRailTitleId}
-            title={fieldRailHosted ? fieldRailTitle : undefined}
-            id={fieldRailHosted ? undefined : fieldSel.id}
+            title={fieldRailHosted || groupRail ? fieldRailTitle : undefined}
+            id={fieldRailHosted || groupRail ? undefined : fieldSel.id}
             onClose={() => setFieldSel(null)}
             closeLabel={t('engine.studio.close', locale)}
             // objectui#12725 — the copilot's 草稿 chip on a field it changed.
@@ -2583,6 +2591,7 @@ export function DataPillar({
             <div ref={fieldInspectorBodyRef} className="contents">
               {(() => {
                 const fieldRailContent = fieldSel.kind === 'group' ? (
+                  <InspectorShellHostProvider value={{ onSelectionChange: setFieldSel }}>
                   <ObjectGroupInspector
                     draft={shownDraft}
                     objectName={current.name}
@@ -2592,6 +2601,7 @@ export function DataPillar({
                     readOnly={readOnly && !layoutWritable}
                     locale={locale}
                   />
+                  </InspectorShellHostProvider>
                 ) : inspector ? (
                   // objectstack#28575 — on a base object the inspector edits
                   // the pair's extension: its own fields whole, a base field
