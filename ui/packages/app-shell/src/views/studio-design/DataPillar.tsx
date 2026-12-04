@@ -1767,7 +1767,7 @@ export function DataPillar({
   // underline tabs in the item header. objectui#5813 — the 90% path is
   // Records / Field layout (fields ARE the grid's columns). objectui#12450 —
   // the five power panels are flat tabs beside them when the content column
-  // has room, and fold into "Advanced" when it does not, Hooks and API first
+  // has room, and fold into "More" when it does not, Hooks and API first
   // (the rule lives in `dataTabsFold.ts`).
   const dataTabs = OBJECT_DESIGNER_VIEWS.map((v) => ({ key: v.view, label: t(v.label, locale) }));
   const advancedDataTabs = dataTabs.filter((tab) => !OBJECT_DESIGNER_ALWAYS_FLAT.includes(tab.key));
@@ -1867,7 +1867,7 @@ export function DataPillar({
 
   // objectui#12459 — the object's tab row lives in the item header.
   // objectui#12450 — every view flat at a wide content column; narrower,
-  // Hooks and API fold into "Advanced", then the other three panels too. Every
+  // Hooks and API fold into "More", then the other three panels too. Every
   // form is rendered and a container query on the content column displays
   // exactly one of each (see `dataTabsFold.ts`); each trigger's menu holds what
   // is folded at its width. Folded, the trigger keeps its own name whichever
@@ -1883,7 +1883,7 @@ export function DataPillar({
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <StudioTab data-testid={testId} active={Boolean(open)} className={className}>
-            {t('engine.studio.data.tab.advanced', locale)}
+            {t('engine.studio.data.tab.more', locale)}
             <ChevronDown className="h-3 w-3" />
           </StudioTab>
         </DropdownMenuTrigger>

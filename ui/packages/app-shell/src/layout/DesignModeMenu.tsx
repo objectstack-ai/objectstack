@@ -74,7 +74,10 @@
  * Every edit is staged with the mode (`useDesignModeChange`), under one key
  * for the app's menu: the mode's 「Save」 writes it (`saveAppMenu`), its
  * 「Cancel」 drops it. The menu drawn is the staged one, so it survives a page
- * change. Groups are not added, removed or renamed here, and nothing about
+ * change. The menu is staged naming the items its entries open
+ * (`menuReferences`), so a save commits any of them that is staged first and
+ * never publishes the menu over one that failed (objectstack#39369). Groups
+ * are not added, removed or renamed here, and nothing about
  * who sees an entry is changed: both stay in Studio.
  *
  * Each level is drawn in the order the sidebar draws it, `order` first
@@ -204,6 +207,7 @@ import {
   consoleAppMenuDoors,
   fetchDeploymentLocales,
   labelLanguageOf,
+  menuReferences,
   readStoredMenu,
   saveAppMenu,
   type DeploymentLocales,
@@ -311,7 +315,14 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
     [appName, packageId, served, labels, texts, client],
   );
   const stage = change.stage;
-  const update = React.useCallback((next: Menu) => stage(next, commit), [stage, commit]);
+  // The save's result list names the menu; it commits after the items it
+  // opens that are staged too (objectstack#39369).
+  const resultLabel = t('designMode.menu.resultLabel', { defaultValue: 'App menu' });
+  const stagedAs = React.useCallback(
+    (next: Menu) => ({ label: resultLabel, references: menuReferences(next) }),
+    [resultLabel],
+  );
+  const update = React.useCallback((next: Menu) => stage(next, commit, stagedAs(next)), [stage, commit, stagedAs]);
 
   const [addAt, setAddAt] = React.useState<AddAt | null>(null);
   const [renaming, setRenaming] = React.useState<string | null>(null);
@@ -544,12 +555,16 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
         name: label,
       }),
     };
-    const saved = await saveWith(insertEntry(menu, addAt.parentId, addAt.index, entry), (navigation) =>
-      saveAppMenuWithNewItem(
-        { appName, packageId, served, navigation, labels, item },
-        itemTexts,
-        consoleAppMenuDoors(client as never),
-      ),
+    const withNew = insertEntry(menu, addAt.parentId, addAt.index, entry);
+    const saved = await saveWith(
+      withNew,
+      (navigation) =>
+        saveAppMenuWithNewItem(
+          { appName, packageId, served, navigation, labels, item },
+          itemTexts,
+          consoleAppMenuDoors(client as never),
+        ),
+      stagedAs(withNew),
     );
     if (!saved) return false;
     const href = resolveHref(entry as unknown as NavigationItem, basePath).href;

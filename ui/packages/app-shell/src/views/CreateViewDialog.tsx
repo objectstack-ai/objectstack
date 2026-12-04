@@ -246,6 +246,24 @@ interface RequiredFieldDef {
   optional?: boolean;
 }
 
+/**
+ * Why a view type cannot be created on this object, in the reader's words, or
+ * `undefined` when it can. The dialog's type cards and the view switcher's
+ * in-place card say the same sentence, so a type greyed out in either place
+ * names what the object lacks (objectui#13141). A dataset is not a field, so a
+ * chart blocked on one says so in its own words rather than "no field that can
+ * serve as".
+ */
+function viewTypeUnavailableReason(
+  blocker: RequiredFieldDef | null | undefined,
+  t: ReturnType<typeof useObjectTranslation>['t'],
+): string | undefined {
+  if (!blocker) return undefined;
+  return blocker.kind === 'dataset'
+    ? t('console.objectView.viewTypeUnavailableDataset')
+    : t('console.objectView.viewTypeUnavailable', { field: t(blocker.i18nKey) });
+}
+
 /** One option of a config select: the stored value and the text shown. */
 interface PickOption {
   value: string;
@@ -843,14 +861,8 @@ export function CreateViewDialog({
             // A card that cannot be chosen says WHY on its face, not in a
             // `title` on a disabled button: a disabled button takes no focus
             // and touch has no hover, so a tooltip reached only the mouse
-            // (objectui#13141). A dataset is not a field, so a chart card
-            // blocked on one says so in its own words rather than "no field
-            // that can serve as".
-            const unavailableReason = disabled
-              ? blocker!.kind === 'dataset'
-                ? t('console.objectView.viewTypeUnavailableDataset')
-                : t('console.objectView.viewTypeUnavailable', { field: t(blocker!.i18nKey) })
-              : undefined;
+            // (objectui#13141).
+            const unavailableReason = viewTypeUnavailableReason(blocker, t);
             const labelId = `${typeGridId}-${type}-label`;
             const textId = `${typeGridId}-${type}-text`;
             return (
@@ -1291,16 +1303,47 @@ export function CreateViewCard({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {types.map(({ type, label: typeLabel, icon: Icon }) => (
-                <SelectItem key={type} value={type} disabled={!!typeUnavailability[type]} data-testid={`create-view-card-type-${type}`}>
-                  <span className="flex items-center gap-2">
-                    <Icon className="h-4 w-4 text-muted-foreground" />
-                    {typeLabel}
-                  </span>
-                </SelectItem>
-              ))}
+              {types.map(({ type, label: typeLabel, icon: Icon }) => {
+                // A type the object cannot hold says why under its name, the
+                // sentence the dialog's type card gives (objectui#13141): a
+                // greyed entry alone left the reader guessing what was missing.
+                // The selected entry's text is what the trigger shows, so its
+                // reason is given under the select instead.
+                const reason = type === selectedType
+                  ? undefined
+                  : viewTypeUnavailableReason(typeUnavailability[type], t);
+                return (
+                  <SelectItem
+                    key={type}
+                    value={type}
+                    textValue={typeLabel}
+                    disabled={!!typeUnavailability[type]}
+                    data-testid={`create-view-card-type-${type}`}
+                  >
+                    <span className="flex items-start gap-2">
+                      <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                      <span className="flex min-w-0 flex-col">
+                        <span>{typeLabel}</span>
+                        {reason && (
+                          <span
+                            className="whitespace-normal text-xs leading-tight text-muted-foreground"
+                            data-testid={`create-view-card-type-${type}-reason`}
+                          >
+                            {reason}
+                          </span>
+                        )}
+                      </span>
+                    </span>
+                  </SelectItem>
+                );
+              })}
             </SelectContent>
           </Select>
+          {typeBlocked && (
+            <p className="text-xs text-muted-foreground" data-testid="create-view-card-type-reason">
+              {viewTypeUnavailableReason(typeUnavailability[selectedType], t)}
+            </p>
+          )}
         </div>
 
         {shownPicks.map((rf) => {

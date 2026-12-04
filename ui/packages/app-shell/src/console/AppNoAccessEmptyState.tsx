@@ -151,7 +151,7 @@ export function AppNoAccessEmptyState({ app, setupPath, reason = 'no-navigation'
             defaultValue: '{{app}} has nothing in its menu yet',
           })}
           description={t('empty.appMenuEmptyDescription', {
-            defaultValue: 'Create objects for this app in App Studio and they join its menu, or add entries in Design layout.',
+            defaultValue: 'Create objects for this app in App Studio and they join its menu, or add entries in Design mode.',
           })}
           action={
             <Button asChild variant="outline">
