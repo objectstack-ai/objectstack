@@ -8142,7 +8142,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                         // leaves the tally as the loader gave it, never the run.
                         let own: Set<string> | undefined;
                         try { own = packageObjectNames(resolveStackCollection(manifest, 'objects')); } catch { /* tally as loaded */ }
-                        const objects = own ? s.objects.map((t) => ({ ...t, inPackage: own.has(t.object) })) : s.objects;
+                        // A run with no per-object report (a stand-in seed) reports none.
+                        const tallied = Array.isArray(s.objects) ? s.objects : [];
+                        const objects = own ? tallied.map((t) => ({ ...t, inPackage: own.has(t.object) })) : tallied;
                         seedSummary = { mode: 'inline', ...s, objects };
                         const tally = describeSeedTally(objects);
                         ctx.logger?.info?.(`[MarketplaceInstallLocal] inline seed for ${appId}${organizationId ? ` (org=${organizationId})` : ''}: inserted=${s.inserted} updated=${s.updated} skipped=${s.skipped} errors=${s.errors}${tally ? ` — ${tally}` : ''}`);
