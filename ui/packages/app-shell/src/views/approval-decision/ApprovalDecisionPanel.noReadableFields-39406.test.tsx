@@ -60,6 +60,9 @@ vi.mock('@object-ui/permissions', async (importOriginal) => {
   return { ...actual, usePermissions: () => perms };
 });
 
+// Paid during collection, not inside a case's clocked window: the card's child
+// tables load this package lazily.
+import '@object-ui/plugin-detail';
 import { AdapterCtx, MetadataCtx, RecordContextProvider } from '@object-ui/react';
 import { ApprovalDecisionRenderer } from './ApprovalDecisionPanel';
 import { resetApproverDirectoryCache } from '../../hooks/useApproverDirectory';
