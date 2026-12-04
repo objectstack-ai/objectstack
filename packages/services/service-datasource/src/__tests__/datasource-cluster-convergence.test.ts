@@ -60,6 +60,7 @@ import type {
   DatasourceConnectionSpec,
 } from '../contracts/datasource-driver-factory.js';
 import type { DatasourceDraft } from '../contracts/index.js';
+import { kernelSaveFixture, TEST_PACKAGE } from './kernel-save.fixture.js';
 
 type Row = Record<string, unknown>;
 
@@ -243,11 +244,14 @@ async function makeReplica(
   };
 
   const logger = { warn: vi.fn(), info: vi.fn(), debug: vi.fn() };
+  const protocol = kernelSaveFixture(engine as never);
   let service: DatasourceAdminService | undefined;
   const ctx: any = {
     getService: (name: string) => {
       if (name === 'data') return engine;
       if (name === 'metadata') return metadata;
+      // [ADR-0070 D1] The kernel save, over this replica's view of the shared rows.
+      if (name === 'protocol') return protocol;
       throw new Error(`no service ${name}`);
     },
     registerService: (name: string, svc: unknown) => {
@@ -344,7 +348,7 @@ describe('[#13805] ⭐ two-arm: the peer’s driver registry converges because o
     const c = await makeCluster();
     expect(c.peer.drivers.size).toBe(0);
 
-    await c.writer.service.createDatasource(draft());
+    await c.writer.service.createDatasource(draft(), undefined, { package: TEST_PACKAGE });
 
     expect(c.writer.drivers.get('analytics')!.connected).toBe(true);
     await vi.waitFor(() => expect(c.peer.drivers.has('analytics')).toBe(true));
@@ -361,7 +365,7 @@ describe('[#13805] ⭐ two-arm: the peer’s driver registry converges because o
   it('Arm A — CONTROL: the identical create with no bridge leaves the peer pool-less', async () => {
     const c = await makeCluster({ attach: false });
 
-    await c.writer.service.createDatasource(draft());
+    await c.writer.service.createDatasource(draft(), undefined, { package: TEST_PACKAGE });
     await settle();
 
     expect(c.writer.drivers.has('analytics')).toBe(true);
@@ -401,7 +405,7 @@ describe('[#13805] the signal is an address, and receipt is convergence', () => 
   it('publishes name + originNode only, on datasource.mutated, for create, update AND delete — symmetric', async () => {
     const c = await makeCluster();
 
-    await c.writer.service.createDatasource(draft());
+    await c.writer.service.createDatasource(draft(), undefined, { package: TEST_PACKAGE });
     await c.writer.service.updateDatasource('analytics', { label: 'Renamed' });
     await c.writer.service.removeDatasource('analytics');
     await settle();
@@ -418,7 +422,7 @@ describe('[#13805] the signal is an address, and receipt is convergence', () => 
 
   it('a duplicate delivery is a no-op — same driver instance on the peer, no rebuild', async () => {
     const c = await makeCluster();
-    await c.writer.service.createDatasource(draft());
+    await c.writer.service.createDatasource(draft(), undefined, { package: TEST_PACKAGE });
     await vi.waitFor(() => expect(c.peer.drivers.has('analytics')).toBe(true));
     const peerDriver = c.peer.drivers.get('analytics')!;
     const last = c.published[c.published.length - 1];
@@ -455,7 +459,7 @@ describe('[#13805] the signal is an address, and receipt is convergence', () => 
     // Not awaited in between: the peer sees both deliveries before its first
     // convergence finishes reading. Ordered receipt is what keeps this from
     // opening two pools for one name.
-    const create = c.writer.service.createDatasource(draft());
+    const create = c.writer.service.createDatasource(draft(), undefined, { package: TEST_PACKAGE });
     const update = create.then(() =>
       c.writer.service.updateDatasource('analytics', { config: { filename: '/tmp/new.db' } }),
     );
@@ -544,7 +548,7 @@ describe('[#13805] the signal is an address, and receipt is convergence', () => 
       throw new Error('bus down');
     };
 
-    const summary = await c.writer.service.createDatasource(draft());
+    const summary = await c.writer.service.createDatasource(draft(), undefined, { package: TEST_PACKAGE });
     await settle();
 
     expect(summary.name).toBe('analytics');
@@ -560,7 +564,7 @@ describe('[#13805] the signal is an address, and receipt is convergence', () => 
     for (const d of c.detachers) d();
     expect(c.subscriptionCount()).toBe(0);
 
-    await c.writer.service.createDatasource(draft());
+    await c.writer.service.createDatasource(draft(), undefined, { package: TEST_PACKAGE });
     await settle();
 
     expect(c.published).toHaveLength(0);
@@ -569,7 +573,7 @@ describe('[#13805] the signal is an address, and receipt is convergence', () => 
 
   it('a replica that boots AFTER the write still converges the old way — boot rehydration is the loss bound', async () => {
     const c = await makeCluster();
-    await c.writer.service.createDatasource(draft());
+    await c.writer.service.createDatasource(draft(), undefined, { package: TEST_PACKAGE });
     await settle();
 
     // A third replica that was down at publish time: it never heard the
@@ -658,7 +662,7 @@ describe('[#13805] the attach seam — loopback, idempotency, the missing conver
     expect(logger.debug).toHaveBeenCalledTimes(1);
     expect(logger.debug.mock.calls[0][0]).toContain('no convergePool seam wired');
 
-    await service.createDatasource(draft());
+    await service.createDatasource(draft(), undefined, { package: TEST_PACKAGE });
     expect(published).toEqual([
       { channel: DATASOURCE_MUTATION_CLUSTER_CHANNEL, payload: { originNode: 'node-a', name: 'analytics' } },
     ]);
@@ -731,7 +735,7 @@ describe('resyncDatasourceMutationPubSub() — signals lost in a cluster outage 
     const c = await makeCluster();
     const outage = lossy(c);
     outage.down = true;
-    await c.writer.service.createDatasource(draft());
+    await c.writer.service.createDatasource(draft(), undefined, { package: TEST_PACKAGE });
     outage.down = false;
     await settle();
     expect(c.peer.drivers.has('analytics')).toBe(false);

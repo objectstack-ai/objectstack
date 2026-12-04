@@ -274,12 +274,12 @@ export class DatasourceAdminServicePlugin implements Plugin {
   private service?: DatasourceAdminService;
   /**
    * [ADR-0070 D1] The names this door is saving right now through the kernel
-   * save: their projector run registers the metadata slot and leaves the pool
-   * to the door ({@link applyMetadataDoorWrite}).
+   * save, each with whether the save's projector ran for it: that run
+   * registers the metadata slot and leaves the pool to the door
+   * ({@link applyMetadataDoorWrite}); a save that ran none leaves the slot to
+   * the door.
    */
-  private readonly doorWritesInFlight = new Set<string>();
-  /** True once the kernel save's datasource projector is registered (`start()`). */
-  private metadataDoorProjected = false;
+  private readonly doorWritesInFlight = new Map<string, { projected: boolean }>();
   private config?: DatasourceAdminServiceConfig;
   /** Shared "definition → live driver" path (ADR-0062 D1); also exposed as the `'datasource-connection'` service. */
   private connection?: DatasourceConnectionService;
@@ -461,14 +461,15 @@ export class DatasourceAdminServicePlugin implements Plugin {
       // save runs the datasource mutation projector, which registers the
       // stored row in the metadata service; while this door's own write is in
       // flight that projector leaves the live pool to this door
-      // (`doorWritesInFlight`), which builds it exactly as before. A host whose
-      // save runs no projector gets the registration here instead.
+      // (`doorWritesInFlight`), which builds it exactly as before. A save that
+      // ran no projector for it gets the registration here instead.
       putDatasourceRecord: async (record, write) => {
         const metadata = metadataOf();
         if (!metadata?.register) {
           throw new Error('Metadata service is unavailable; cannot persist datasource.');
         }
-        this.doorWritesInFlight.add(record.name);
+        const inFlight = { projected: false };
+        this.doorWritesInFlight.set(record.name, inFlight);
         try {
           await saveDatasourceRecord({
             protocol: safeGetService<Partial<MetadataSaveDoorLike>>(ctx, 'protocol'),
@@ -483,7 +484,7 @@ export class DatasourceAdminServicePlugin implements Plugin {
         } finally {
           this.doorWritesInFlight.delete(record.name);
         }
-        if (!this.metadataDoorProjected) await metadata.register('datasource', record.name, record);
+        if (!inFlight.projected) await metadata.register('datasource', record.name, record);
       },
 
       deleteDatasourceRecord: async (name) => {
@@ -757,7 +758,6 @@ export class DatasourceAdminServicePlugin implements Plugin {
     }>(ctx, 'protocol');
     if (typeof protocol?.registerMutationProjector !== 'function') return;
     protocol.registerMutationProjector(DS_META_TYPE, (evt) => this.applyMetadataDoorWrite(ctx, evt));
-    this.metadataDoorProjected = true;
   }
 
   /**
@@ -792,7 +792,11 @@ export class DatasourceAdminServicePlugin implements Plugin {
     // [ADR-0070 D1] The admin door's own write: the door settles the pool
     // itself, around the save (an update rebuilds BEFORE it stores, #29879), so
     // converging here too would connect a second time.
-    if (this.doorWritesInFlight.has(name)) return;
+    const doorWrite = this.doorWritesInFlight.get(name);
+    if (doorWrite) {
+      doorWrite.projected = true;
+      return;
+    }
     await this.convergePool(ctx, name, engineOf);
   }
 

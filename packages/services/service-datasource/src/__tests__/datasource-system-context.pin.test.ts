@@ -32,6 +32,7 @@ import {
 // Pay the dist-resolved spec subpath's first transform at module load, as the
 // sibling plugin suite does (`check-test-source-alias`, clocked-window rule).
 import '@objectstack/spec/kernel';
+import { kernelSaveFixture, TEST_PACKAGE } from './kernel-save.fixture.js';
 
 type Call = { verb: string; object: string; context: unknown };
 
@@ -101,7 +102,8 @@ async function boot(data: ReturnType<typeof recordingStore>) {
     unregister: async (t: string, n: string) => { registry.get(t)?.delete(n); },
     listObjects: async () => [...(registry.get('object')?.values() ?? [])],
   };
-  const services: Record<string, unknown> = { metadata, data };
+  // [ADR-0070 D1] The kernel save every datasource write goes through.
+  const services: Record<string, unknown> = { metadata, data, protocol: kernelSaveFixture(data as never) };
   let service: any;
   const ctx: any = {
     getService: (name: string) => {
@@ -121,7 +123,7 @@ describe('[#21913] runtime-datasource sys_metadata helpers carry the explicit sy
   it('persist (insert and update branches), boot restore, convergence read and delete', async () => {
     const data = recordingStore();
     const first = await boot(data);
-    await first.service.createDatasource({ name: 'pin_ds', driver: 'sqlite', active: false, config: { filename: '/tmp/pin.db' } });
+    await first.service.createDatasource({ name: 'pin_ds', driver: 'sqlite', active: false, config: { filename: '/tmp/pin.db' } }, undefined, { package: TEST_PACKAGE });
     await first.service.updateDatasource('pin_ds', { label: 'Pin' });
 
     // A "restart" over the same store: start() restores runtime rows from it.

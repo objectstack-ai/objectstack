@@ -221,8 +221,6 @@ export class ExternalDatasourceServicePlugin implements Plugin {
         return undefined;
       }
       if (pkgId && pkgId !== 'sys_metadata') return pkgId;
-      // [ADR-0070 D1] Outside the catch above: a stored package that cannot
-      // be read refuses the import rather than landing it package-less.
       return storedDatasourcePackageId(datasource);
     };
 
@@ -233,16 +231,24 @@ export class ExternalDatasourceServicePlugin implements Plugin {
      * package, which the row holds in that column and never in its body, so
      * the metadata service's copy (registered from the body) carries no
      * `_packageId`. Read only when that copy names none; a row stored with no
-     * package answers `undefined`, as before. Several active rows naming
-     * different packages are no single answer, and are refused.
+     * package, and a store that cannot be read, answer `undefined`, as before
+     * (ruling 6660988968 item 1: unreadable → package-less). Several active
+     * rows naming different packages are no single answer, and are refused.
      */
     const storedDatasourcePackageId = async (datasource: string): Promise<string | undefined> => {
       const data = safeGetService<Partial<Pick<IDataEngine, 'find'>>>(ctx, 'data');
       if (typeof data?.find !== 'function') return undefined;
-      const rows = (await data.find('sys_metadata', {
-        where: { type: 'datasource', name: datasource, state: 'active' },
-        context: { isSystem: true },
-      } as never)) as Array<{ package_id?: unknown }> | undefined;
+      let rows: Array<{ package_id?: unknown }> | undefined;
+      try {
+        rows = (await data.find('sys_metadata', {
+          where: { type: 'datasource', name: datasource, state: 'active' },
+          context: { isSystem: true },
+        } as never)) as Array<{ package_id?: unknown }> | undefined;
+      } catch {
+        // Ruling 6660988968 item 1: a datasource whose package cannot be read
+        // lands package-less, as one with an unreadable `_packageId` does.
+        return undefined;
+      }
       const packages = new Set<string>();
       for (const row of rows ?? []) {
         if (typeof row?.package_id === 'string' && row.package_id !== '') packages.add(row.package_id);

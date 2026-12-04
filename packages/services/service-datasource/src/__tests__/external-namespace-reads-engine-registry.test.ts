@@ -462,3 +462,61 @@ describe('[#30469 item 2] an import lands in the package of its datasource', () 
     expect(ensureCustomizationPackage).not.toHaveBeenCalled();
   });
 });
+
+describe('[ruling 6660988968 item 1, ADR-0070 D1] an import from a datasource added in Setup lands in the package its row is stored in', () => {
+  /** A datasource the admin door saved through the kernel save: its copy carries no `_packageId`. */
+  const SETUP_DATASOURCE = { name: 'warehouse', schemaMode: 'external', origin: 'runtime' };
+
+  /** The `'data'` service: introspection, plus the stored `sys_metadata` rows a `find` answers. */
+  function storedRows(rows: Array<Record<string, unknown>>) {
+    const find = vi.fn(async (object: string, query: { where?: Record<string, unknown> }) =>
+      object !== 'sys_metadata'
+        ? []
+        : rows.filter((r) => Object.entries(query.where ?? {}).every(([k, v]) => r[k] === v)));
+    return { introspectDatasource: vi.fn(async () => remoteSchema()), find };
+  }
+  const row = (packageId: string | null, state = 'active') =>
+    ({ type: 'datasource', name: 'warehouse', state, package_id: packageId, metadata: JSON.stringify(SETUP_DATASOURCE) });
+
+  async function compose(rows: Array<Record<string, unknown>>) {
+    const h = harness();
+    const saveMetaItem = vi.fn(async () => ({ success: true }));
+    const service = await federation(h);
+    h.services.set('data', storedRows(rows));
+    h.services.set('metadata', metadataService(SETUP_DATASOURCE));
+    h.services.set('objectql', engine(WAREHOUSE).service);
+    h.services.set('protocol', writableProtocol(saveMetaItem));
+    return { service, saveMetaItem };
+  }
+
+  it('a row stored in a writable package: the import is saved into it, named in its namespace', async () => {
+    const { service, saveMetaItem } = await compose([row(PACKAGE_ID)]);
+
+    const result = await service.importObject('warehouse', 'customers');
+
+    expect(result.name).toBe('wh_customers');
+    expect(saveMetaItem).toHaveBeenCalledWith(expect.objectContaining({ name: 'wh_customers', packageId: PACKAGE_ID }));
+  });
+
+  it('control: a row stored with no package lands package-less, as before', async () => {
+    const { service, saveMetaItem } = await compose([row(null), row(PACKAGE_ID, 'draft')]);
+
+    const result = await service.importObject('warehouse', 'customers');
+
+    expect(result.name).toBe('customers');
+    expect('packageId' in ((saveMetaItem.mock.calls[0] as unknown[])[0] as object)).toBe(false);
+  });
+
+  it('active rows in two packages are no one landing: refused, and nothing is saved', async () => {
+    const { service, saveMetaItem } = await compose([row(PACKAGE_ID), row('other_pkg')]);
+
+    const refusal = await service.importObject('warehouse', 'customers').then(
+      () => undefined,
+      (err: { code?: unknown; status?: unknown; message?: unknown }) => ({ code: err.code, status: err.status, message: String(err.message) }),
+    );
+
+    expect({ code: refusal?.code, status: refusal?.status }).toEqual({ code: 'EXTERNAL_IMPORT_ERROR', status: 400 });
+    expect(refusal?.message).toContain('more than one package');
+    expect(saveMetaItem).not.toHaveBeenCalled();
+  });
+});
