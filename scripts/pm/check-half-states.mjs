@@ -12447,7 +12447,7 @@ export function h48NeedsBounceRead(pr, governed, commentRows) {
  * (`landing-operations.md`: 「复审过再挂、入队,其间不补四件」). So once a half is missing the row asks `bounce`
  * — `h48BounceReading`'s answer, the reading `label-write.mjs --handoff` refuses on — and stays QUIET while it
  * reads `bounced`: a red merge-queue build, a newest review record reading FAIL or carrying an open must-fix or
- * should-fix, or a member's CHANGES_REQUESTED, with no PASS on the current head newer than it. `undefined` (the
+ * should-fix, or a trusted reviewer's CHANGES_REQUESTED, with no PASS on the current head newer than it. `undefined` (the
  * leg never consulted) and `unread` are UNJUDGED; only `clear` lets the finding through. The leg is asked only
  * after a half is found missing, so a whole hand-off needs none of it (`h48NeedsBounceRead`).
  *
@@ -26977,7 +26977,7 @@ export const SELF_TEST_BATTERIES = Object.freeze({
   'H69 seat record before governed review': 40,
   // Registered with the bounced-pull reading (#39516), pin AT the count: a NARROWING of when H48 fires, so the
   // controls that keep it a narrowing and not a silencer live inside it — the unbounced pull that must still fire,
-  // each trigger's exit cell, the flake, foreign-author and non-member controls, and the unread leg that stays UNJUDGED.
+  // each trigger's exit cell, the flake, foreign-author and untrusted-reviewer controls, and the unread leg that stays UNJUDGED.
   'H48 bounced pull': 29,
   // Registered with the hand-off timing: 89 cases (57 legacy coverage cases now
   // driven with the hand-off DUE, 32 timing cases), the pin just under. What this
@@ -35652,7 +35652,8 @@ Doubles as the fire's **write self-check** (step 0). \`201\` is not the reading.
   const HEAD48 = 'c0ffee00'.repeat(5);
   const OLD48 = 'deadbeef'.repeat(5);
   const FLEET48 = 'objectstack-fleet[bot]';
-  const AUTH48 = { available: true, admits: (row) => row?.user?.login === FLEET48 };
+  // The record-author binding as the guard assembles it: the relay identity and the approver (`recordTrustedAuthors`).
+  const AUTH48 = { available: true, admits: (row) => [FLEET48, 'os-zhuang'].includes(row?.user?.login) };
   const fleet48 = (id, body, at) => ({ id, user: { login: FLEET48 }, body, created_at: at });
   const REC48 = (sha, verdict = 'PASS', findings = 'No must-fix, no should-fix.') =>
     `## Contract review\n\nServed-tier: \`CONTRACT_REVIEW_TIER\`\nHead-sha: \`${sha}\`\nReviewed-by: an isolated reviewer session\n\n${findings}\n\n**VERDICT: ${verdict}**\n`;
@@ -35660,7 +35661,8 @@ Doubles as the fire's **write self-check** (step 0). \`201\` is not the reading.
   // Handed off once, then bounced: the label is off, the ACCEPT, the brief and the same-head PASS are still there.
   const BASE48 = [fleet48(1, `${BRIEF48}\n\n## 席位核对\n\n${VERDICT48}`, '2026-12-04T05:00:00Z'), fleet48(2, REC48(HEAD48), '2026-12-04T05:10:00Z')];
   const RE48 = fleet48(9, REC48(HEAD48), '2026-12-04T07:00:00Z');
-  const CR48 = { id: 77, state: 'CHANGES_REQUESTED', user: { login: 'os-zhuang' }, submitted_at: '2026-12-04T06:00:00Z', author_association: 'MEMBER' };
+  // `CONTRIBUTOR` is what the maintainer's own review reads on #39400: the association decides nothing here.
+  const CR48 = { id: 77, state: 'CHANGES_REQUESTED', user: { login: 'os-zhuang' }, submitted_at: '2026-12-04T06:00:00Z', author_association: 'CONTRIBUTOR' };
   const pr48b = () => ({ ...pr48([]), head: { sha: HEAD48 } });
   const reading48 = (rows, reviews = []) => h48BounceReading({ rows, reviews, headSha: HEAD48, authors: AUTH48 });
   const fire48 = (rows, reviews = []) => typeof h48GovernedVerdictWithoutBrief(pr48b(), GOV48, rows, reading48(rows, reviews));
@@ -35675,10 +35677,10 @@ Doubles as the fire's **write self-check** (step 0). \`201\` is not the reading.
   b(BATTERY48B, '⭐ H48 bounce ② exit: a NEWER PASS on the current head restores the finding', fire48([...FAIL48, RE48]), 'string');
   b(BATTERY48B, 'H48 bounce ② an open should-fix in the newest record (beside its PASS line) is a bounce too', fire48(OPEN48), 'object');
   b(BATTERY48B, 'H48 bounce ② …and its delta review closing the finding on the current head clears it', fire48([...OPEN48, fleet48(9, REC48(HEAD48, 'PASS', '- **S1 (should-fix): closed.**'), '2026-12-04T07:00:00Z')]), 'string');
-  b(BATTERY48B, '⭐ H48 bounce ③ a member\'s CHANGES_REQUESTED review: no finding', fire48(BASE48, [CR48]), 'object');
+  b(BATTERY48B, '⭐ H48 bounce ③ the maintainer\'s CHANGES_REQUESTED review: no finding', fire48(BASE48, [CR48]), 'object');
   b(BATTERY48B, '⭐ H48 bounce ③ exit: a NEWER PASS on the current head restores the finding', fire48([...BASE48, RE48], [CR48]), 'string');
   b(BATTERY48B, 'H48 bounce ③ control: a later APPROVED by the same reviewer supersedes it — the finding stands', fire48(BASE48, [CR48, { ...CR48, id: 78, state: 'APPROVED', submitted_at: '2026-12-04T06:30:00Z' }]), 'string');
-  b(BATTERY48B, 'H48 bounce ③ control: a CHANGES_REQUESTED by a non-member decides nothing — the finding stands', fire48(BASE48, [{ ...CR48, author_association: 'NONE' }]), 'string');
+  b(BATTERY48B, 'H48 bounce ③ control: a CHANGES_REQUESTED by a reviewer the record-author binding does not trust decides nothing — the finding stands', fire48(BASE48, [{ ...CR48, user: { login: 'someone' }, author_association: 'MEMBER' }]), 'string');
   b(BATTERY48B, 'H48 bounce ③ control: COMMENTED decides nothing, so a request for changes under it still bounces', fire48(BASE48, [CR48, { ...CR48, id: 79, state: 'COMMENTED', submitted_at: '2026-12-04T06:30:00Z' }]), 'object');
   b(BATTERY48B, 'H48 bounce ① control: an `infra:no-runner` red is the flake class the label stays through — the finding stands', fire48([...BASE48, TRIAGE48(3, '2026-12-04T06:00:00Z', `<!-- merge-queue-infra:no-runner|pr=15908|head=${HEAD48}|run=4711 -->\n`)]), 'string');
   b(BATTERY48B, 'H48 bounce ① control: the triage comment from any other author is no bounce — the finding stands', fire48([...BASE48, { ...TRIAGE48(3, '2026-12-04T06:00:00Z'), user: { login: 'someone' } }]), 'string');

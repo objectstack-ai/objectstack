@@ -33,8 +33,11 @@
  *                      ruling keeps the label through (「flake/缺批准被踢不摘」).
  *   review-record      the NEWEST `## Contract review` record on the thread (trusted author, names a head) reads FAIL,
  *                      or carries an open must-fix or should-fix.
- *   changes-requested  a repository member's (`CHANGES_REQUESTED_ASSOCIATIONS`) newest deciding review is
- *                      CHANGES_REQUESTED. A later APPROVED or a dismissal by the same reviewer supersedes it, and a
+ *   changes-requested  a trusted reviewer's newest deciding review is CHANGES_REQUESTED — trusted by the same
+ *                      record-author binding the records are read through (the relay identity and
+ *                      `GOVERNED_APPROVERS`: the maintainer asking for changes, 「维护者要改」), never a second login
+ *                      list. ⚠️ Not `author_association`: measured on #39400, the maintainer's own review there reads
+ *                      `CONTRIBUTOR`. A later APPROVED or a dismissal by the same reviewer supersedes it, and a
  *                      COMMENTED review decides nothing (GitHub's own review-decision rule).
  *
  * ## Since when, and the one exit
@@ -65,9 +68,6 @@ export const MERGE_QUEUE_TRIAGE_MARKER = /^<!-- merge-queue-triage:(\d+) -->$/m;
 /** The workflow's `infra:no-runner` marker: every red job was a runner nobody got — the flake class, no bounce. */
 export const MERGE_QUEUE_NO_RUNNER_MARKER = /^<!-- merge-queue-infra:no-runner\|pr=\d+\|head=[0-9a-f]{40}\|run=\d+ -->$/m;
 
-/** Whose CHANGES_REQUESTED counts: a repository member's, never a drive-by review on a public pull. */
-export const CHANGES_REQUESTED_ASSOCIATIONS = Object.freeze(['OWNER', 'MEMBER', 'COLLABORATOR']);
-
 /** The review states that decide a reviewer's standing; COMMENTED and PENDING decide nothing. */
 const DECIDING_REVIEW_STATES = Object.freeze(['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED']);
 
@@ -92,15 +92,15 @@ export function queueRedRemovals(rows) {
 }
 
 /**
- * The CHANGES_REQUESTED reviews still standing: per member reviewer, the NEWEST deciding review, kept when it is
- * CHANGES_REQUESTED. `{ id, login, at, stamp }`. Pure.
+ * The CHANGES_REQUESTED reviews still standing: per reviewer `admits` trusts (the record-author binding), the NEWEST
+ * deciding review, kept when it is CHANGES_REQUESTED. `{ id, login, at, stamp }`. Pure.
  */
-export function changesRequestedReviews(reviews) {
+export function changesRequestedReviews(reviews, admits = () => false) {
   const newest = new Map();
   (Array.isArray(reviews) ? reviews : []).forEach((review, index) => {
     const login = String(review?.user?.login ?? '');
     if (!login || !DECIDING_REVIEW_STATES.includes(String(review?.state ?? ''))) return;
-    if (!CHANGES_REQUESTED_ASSOCIATIONS.includes(String(review?.author_association ?? ''))) return;
+    if (!admits(review)) return;
     const candidate = { review, index, stamp: stampOf(review?.submitted_at) };
     const best = newest.get(login);
     const newer = best === undefined || (candidate.stamp === null || best.stamp === null ? index > best.index : candidate.stamp >= best.stamp);
@@ -145,7 +145,7 @@ export function bouncedSince({ rows, reviews, headSha, authors } = {}, readers =
     const why = newestRecord.standing.fails ? 'reads FAIL' : 'carries an open must-fix or should-fix';
     triggers.push({ trigger: 'review-record', id: newestRecord.row?.id ?? null, at: newestRecord.row?.created_at ?? null, stamp: stampOf(newestRecord.row?.created_at), ref: `the newest \`## Contract review\` (comment ${newestRecord.row?.id ?? '(no id)'}) ${why}` });
   }
-  for (const cr of changesRequestedReviews(reviews)) {
+  for (const cr of changesRequestedReviews(reviews, (review) => authors.admits(review))) {
     triggers.push({ trigger: 'changes-requested', id: cr.id, at: cr.at, stamp: cr.stamp, ref: `review ${cr.id ?? '(no id)'} by \`${cr.login}\` requests changes` });
   }
   if (triggers.length === 0) return { state: 'clear', since: null, clearedBy: null };
