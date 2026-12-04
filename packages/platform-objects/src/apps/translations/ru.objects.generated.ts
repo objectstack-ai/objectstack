@@ -519,6 +519,10 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       user_agent: {
         label: "User-Agent"
       },
+      device: {
+        label: "Устройство",
+        help: "Браузер и система, из которых был выполнен вход в сеанс, определяются по User-Agent при чтении; если что-то из них не распознано, показывается исходная строка User-Agent."
+      },
       impersonated_by: {
         label: "Кем выполнен вход от имени",
         help: "ID администратора, начавшего этот сеанс от имени пользователя, если есть."

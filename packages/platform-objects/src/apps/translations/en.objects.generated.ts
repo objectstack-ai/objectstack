@@ -519,6 +519,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       user_agent: {
         label: "User Agent"
       },
+      device: {
+        label: "Device",
+        help: "The browser and system the session was signed in from, read from the user agent (computed on read); the raw user agent when either is not recognised."
+      },
       impersonated_by: {
         label: "Impersonated By",
         help: "User id of the admin that started this impersonation session, if any."

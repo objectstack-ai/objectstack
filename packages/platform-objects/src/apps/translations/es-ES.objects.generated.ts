@@ -519,6 +519,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       user_agent: {
         label: "Agente de usuario"
       },
+      device: {
+        label: "Dispositivo",
+        help: "El navegador y el sistema desde los que se inició la sesión, leídos del agente de usuario al consultar; el agente de usuario original cuando alguno no se reconoce."
+      },
       impersonated_by: {
         label: "Suplantado por",
         help: "ID del administrador que inició esta sesión de suplantación, si existe."

@@ -519,6 +519,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       user_agent: {
         label: "사용자 에이전트"
       },
+      device: {
+        label: "기기",
+        help: "이 세션에 로그인한 브라우저와 시스템으로, 읽을 때 사용자 에이전트에서 판별합니다. 둘 중 하나라도 인식되지 않으면 원본 사용자 에이전트를 표시합니다."
+      },
       impersonated_by: {
         label: "가장한 사용자",
         help: "이 가장 세션을 시작한 관리자의 사용자 ID입니다(있는 경우)."

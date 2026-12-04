@@ -519,6 +519,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       user_agent: {
         label: "User-Agent"
       },
+      device: {
+        label: "Gerät",
+        help: "Browser und System, mit denen die Sitzung angemeldet wurde, beim Lesen aus dem User-Agent ermittelt; der unveränderte User-Agent, wenn eines von beiden nicht erkannt wird."
+      },
       impersonated_by: {
         label: "Identität übernommen von",
         help: "Benutzer-ID des Administrators, der diese Identitätsübernahme-Sitzung gestartet hat, falls vorhanden."
