@@ -3140,7 +3140,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       name: {
         label: "Nombre",
-        helpText: "Se rellena a partir de la etiqueta al crear el conjunto: se conservan las letras latinas y los dígitos, y el chino se escribe en pinyin. Si no se puede rellenar, por ejemplo con una etiqueta en japonés, escríbelo. snake_case"
+        helpText: "Se rellena a partir de la etiqueta al crear el conjunto: se conservan las letras latinas y los dígitos, y el chino se escribe en pinyin. Si no se puede rellenar, por ejemplo con una etiqueta que contiene kana japoneses, escríbelo. snake_case"
       },
       description: {
         label: "Descripción",

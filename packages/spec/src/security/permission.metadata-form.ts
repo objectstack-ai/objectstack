@@ -40,7 +40,7 @@ export const permissionForm = defineMetadataForm({
         // Japanese kana, fills nothing: the `name` help says both outcomes, or a
         // ja-JP admin reads "filled" over an empty field.
         { field: 'label', required: true, colSpan: 1, helpText: 'Display label for admins' },
-        { field: 'name', required: true, colSpan: 1, helpText: "Filled in from the label when you create the set: Latin letters and digits are kept and Chinese is spelled in pinyin. If nothing can be filled in, for example from a Japanese label, type it yourself. snake_case" },
+        { field: 'name', required: true, colSpan: 1, helpText: "Filled in from the label when you create the set: Latin letters and digits are kept and Chinese is spelled in pinyin. If nothing can be filled in, for example from a label that contains Japanese kana, type it yourself. snake_case" },
         // #19331 — four declared keys had no control, so the only door to any of
         // them was the Source tab's free-text JSON. `description` is persisted on
         // sys_permission_set and shown in Setup; of the other three, `packageId`

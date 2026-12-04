@@ -3140,7 +3140,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       name: {
         label: "Nom",
-        helpText: "Rempli à partir du libellé lorsque vous créez l’ensemble : les lettres latines et les chiffres sont conservés et le chinois est écrit en pinyin. Si rien ne peut être rempli, par exemple avec un libellé en japonais, saisissez-le vous-même. snake_case"
+        helpText: "Rempli à partir du libellé lorsque vous créez l’ensemble : les lettres latines et les chiffres sont conservés et le chinois est écrit en pinyin. Si rien ne peut être rempli, par exemple avec un libellé contenant des kana japonais, saisissez-le vous-même. snake_case"
       },
       description: {
         label: "Description",

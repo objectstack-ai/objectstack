@@ -3140,7 +3140,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       name: {
         label: "Name",
-        helpText: "Wird beim Anlegen des Satzes aus der Bezeichnung ausgefüllt: Lateinische Buchstaben und Ziffern bleiben erhalten, Chinesisch wird in Pinyin geschrieben. Lässt sich nichts ausfüllen, etwa bei einer japanischen Bezeichnung, geben Sie ihn selbst ein. snake_case"
+        helpText: "Wird beim Anlegen des Satzes aus der Bezeichnung ausgefüllt: Lateinische Buchstaben und Ziffern bleiben erhalten, Chinesisch wird in Pinyin geschrieben. Lässt sich nichts ausfüllen, etwa bei einer Bezeichnung mit japanischen Kana, geben Sie ihn selbst ein. snake_case"
       },
       description: {
         label: "Beschreibung",

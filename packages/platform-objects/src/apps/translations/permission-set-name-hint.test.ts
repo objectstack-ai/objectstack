@@ -19,25 +19,30 @@ import { ruMetadataForms } from './ru.metadata-forms.generated.js';
 import { deMetadataForms } from './de.metadata-forms.generated.js';
 import { koMetadataForms } from './ko.metadata-forms.generated.js';
 
-/** Each locale's pack, with the word it uses for pinyin. */
-const LOCALES: ReadonlyArray<[string, Record<string, any>, RegExp]> = [
-  ['en', enMetadataForms, /pinyin/i],
-  ['zh-CN', zhCNMetadataForms, /拼音/],
-  ['zh-Hant', zhHantMetadataForms, /拼音/],
-  ['ja-JP', jaJPMetadataForms, /ピンイン/],
-  ['ko', koMetadataForms, /병음/],
-  ['es-ES', esESMetadataForms, /pinyin/i],
-  ['fr', frMetadataForms, /pinyin/i],
-  ['pt-BR', ptBRMetadataForms, /pinyin/i],
-  ['de', deMetadataForms, /pinyin/i],
-  ['ru', ruMetadataForms, /пиньин/i],
-  ['ar', arMetadataForms, /البينيين/],
+/**
+ * Each locale's pack, with its words for pinyin and for kana: a kanji-only
+ * Japanese label still fills (in pinyin), so the help names kana, never
+ * "Japanese", as what leaves the name to be typed.
+ */
+const LOCALES: ReadonlyArray<[string, Record<string, any>, RegExp, RegExp]> = [
+  ['en', enMetadataForms, /pinyin/i, /kana/i],
+  ['zh-CN', zhCNMetadataForms, /拼音/, /假名/],
+  ['zh-Hant', zhHantMetadataForms, /拼音/, /假名/],
+  ['ja-JP', jaJPMetadataForms, /ピンイン/, /かな/],
+  ['ko', koMetadataForms, /병음/, /가나/],
+  ['es-ES', esESMetadataForms, /pinyin/i, /kana/i],
+  ['fr', frMetadataForms, /pinyin/i, /kana/i],
+  ['pt-BR', ptBRMetadataForms, /pinyin/i, /kana/i],
+  ['de', deMetadataForms, /pinyin/i, /kana/i],
+  ['ru', ruMetadataForms, /пиньин/i, /кан/i],
+  ['ar', arMetadataForms, /البينيين/, /الكانا/],
 ];
 
 describe('permission-set name help matches the create form', () => {
-  it.each(LOCALES)('%s names the pinyin fill', (_locale, forms, pinyin) => {
+  it.each(LOCALES)('%s names the pinyin fill and kana as what fills nothing', (_locale, forms, pinyin, kana) => {
     const help = forms.permission?.fields?.name?.helpText;
     expect(typeof help).toBe('string');
     expect(help).toMatch(pinyin);
+    expect(help).toMatch(kana);
   });
 });
