@@ -82,3 +82,17 @@ describe('metadataListGrid (objectstack#36897)', () => {
     expect(pageWindow([], 3, 50)).toEqual({ page: 1, rows: [] });
   });
 });
+
+/**
+ * objectstack#39475 — a grid over an object offers Export unasked; a Studio
+ * metadata list is a platform screen, so the node it builds declares no
+ * export format and the grid draws no Export (`plugin-grid`'s
+ * `ObjectGrid.exportDefaultOn-39475` pins what `formats: []` draws).
+ */
+describe('metadataListGrid.exportOff-39475', () => {
+  it('the metadata list grid node declares exportOptions with no formats', () => {
+    const g = metadataListGridSchema('flow', COLUMNS, sortKeyOf, 50) as any;
+    expect(g.objectName).toBe('metadata_list_flow');
+    expect(g.exportOptions).toEqual({ formats: [] });
+  });
+});

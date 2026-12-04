@@ -2853,6 +2853,18 @@ describe('ListView.exportDefaultOn-39475', () => {
     await renderList({ compactToolbar: true, exportOptions: { formats: ['xlsx'] } });
     expect(displayExportEntries()).toEqual(['display-export-xlsx']);
   });
+
+  // The grid half (`plugin-grid`, ObjectGrid.exportDefaultOn-39475): a grid
+  // over an object offers Export unasked, so the list page's grid child is
+  // handed `exportOptions: { formats: [] }` — the list's own toolbar, Display
+  // panel and page bar stay the one export door. With the compact toolbar the
+  // list draws no Export button of its own, so a drawn one is the grid's.
+  it('the grid child draws no Export of its own: the list keeps the one export door', async () => {
+    await renderList({ compactToolbar: true });
+    await waitFor(() => expect(screen.getByText('Acme')).toBeInTheDocument());
+    expect(wideExport()).toBeNull();
+    expect(displayExportEntries()).toEqual(['display-export-csv', 'display-export-json']);
+  });
 });
 
 // ── ListView.toolbarTrailingExportDoor-36113 ────────────────────────────────────

@@ -3,6 +3,7 @@
 import type { SharingRuleService } from './sharing-rule-service.js';
 import type { SharingRuleRow } from '@objectstack/spec/contracts';
 import { isMatchAllCriteria, SharingCriteriaValidationError, SharingRuleObjectNotEnforcedError } from './rule-criteria.js';
+import { optionLabelCriteriaRefusal, sameCriteria, type OptionLabelSchemaSource } from './rule-criteria-option-label.js';
 import type { SharingService } from './sharing-service.js';
 import { isSummaryRecomputeRefusal, validationFailure } from '@objectstack/types';
 import {
@@ -463,8 +464,21 @@ export function unbindAllRuleHooks(engine: MinimalEngine): number {
  * names the offending shape instead of saying "required". Defense in depth on
  * the null cases costs one property check and keeps this guard's better
  * message on paths where hooks fire before validation.
+ *
+ * [#39434] The same guard refuses a criteria that compares a choice field with
+ * one of its option LABELS where the records hold the value
+ * ({@link optionLabelCriteriaRefusal}, `defineRule`'s own sentence):
+ * `VALIDATION_FAILED` under `criteria_json`. Judged on an insert, and on an
+ * update only when the supplied criteria differs from the stored one, so a
+ * rule saved with a label can still be switched off. Like the match-all check
+ * above it, and unlike the object and recipient guards, it judges system
+ * writes too: what it refuses depends on the criteria alone, never on who
+ * writes it, and `defineRule` makes the same check for every caller.
  */
-export function bindRuleCriteriaGuard(engine: MinimalEngine, logger?: MinimalLogger): void {
+export function bindRuleCriteriaGuard(
+  engine: MinimalEngine & OptionLabelSchemaSource,
+  logger?: MinimalLogger,
+): void {
   if (typeof engine.registerHook !== 'function') return;
   if (typeof engine.unregisterHooksByPackage === 'function') {
     engine.unregisterHooksByPackage(RULE_CRITERIA_GUARD_PACKAGE);
@@ -474,8 +488,16 @@ export function bindRuleCriteriaGuard(engine: MinimalEngine, logger?: MinimalLog
     if (!data || typeof data !== 'object' || Array.isArray(data)) return;
     const supplied = Object.prototype.hasOwnProperty.call(data, 'criteria_json');
     if (!insert && !supplied) return;
-    if (!isMatchAllCriteria(data.criteria_json)) return;
-    throw new SharingCriteriaValidationError();
+    if (isMatchAllCriteria(data.criteria_json)) throw new SharingCriteriaValidationError();
+    const previous = !insert && ctx?.previous && typeof ctx.previous === 'object'
+      ? ctx.previous as Record<string, unknown>
+      : undefined;
+    if (previous && sameCriteria(previous.criteria_json, data.criteria_json)) return;
+    const object = data.object_name !== undefined ? data.object_name : previous?.object_name;
+    const refusal = optionLabelCriteriaRefusal(engine, object, data.criteria_json);
+    if (refusal) {
+      throw validationFailure(refusal, [{ field: 'criteria_json', code: 'invalid_option', message: refusal }]);
+    }
   };
   const opts = { object: 'sys_sharing_rule', packageId: RULE_CRITERIA_GUARD_PACKAGE, priority: 100 };
   engine.registerHook('beforeInsert', guard(true), opts);

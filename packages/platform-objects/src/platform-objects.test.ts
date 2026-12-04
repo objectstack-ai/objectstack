@@ -436,7 +436,8 @@ describe('@objectstack/platform-objects', () => {
       const revoke = (SysSession.actions ?? []).find((a) => a.name === 'revoke_session');
       expect(revoke).toBeDefined();
       expect(revoke?.type).toBe('api');
-      expect(revoke?.locations).toEqual(['record_row']);
+      // `record`: each list row AND the record page / side preview.
+      expect(revoke?.locations).toEqual(['record']);
       expect(revoke?.target).toBe('/api/v1/auth/sys-session/revoke');
       expect(revoke?.recordIdParam).toBe('sessionId');
       // The row field that seeds `recordIdParam` defaults to `id` — the one
