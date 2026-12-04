@@ -22,7 +22,9 @@
  *    package) serves each form its object's package does not ship under
  *    `OBJECT.CONTAINER.KEY` (the runtime door's own-name arm). The upgrade
  *    renames no form (ruled question 2), so such a form refuses the run, and
- *    its action names the remedy that exists: delete the container and
+ *    its action names the remedy that exists: save the container again
+ *    without its `form` and `formViews`, so the list views it serves stay
+ *    where they are (delete it only when it serves no list view), then
  *    re-create each form as its own `OBJECT.KEY` item.
  *
  * ⛔ The ceremony never writes a row the `form` schema refuses: the runtime
@@ -180,7 +182,7 @@ function doorOf(type: string, name: string, packageId: string | undefined): stri
     return `PUT /api/v1/meta/${type}/${name}${packageId !== undefined ? `?package=${packageId}` : ''}`;
 }
 
-function actionFor(plan: StoredFormAddressPlan & { outcome: 'move' | 'keep' }, path: string, object: unknown): string {
+function actionFor(plan: StoredFormAddressPlan & { outcome: 'move' | 'keep' }, path: string, object: unknown, lists: readonly string[]): string {
     const row = plan.served;
     if (plan.outcome === 'keep' && row.type === 'form') {
         return `Save the form again with a body the schema accepts, in Studio or with ${doorOf('form', row.name, row.packageId)} `
@@ -191,15 +193,26 @@ function actionFor(plan: StoredFormAddressPlan & { outcome: 'move' | 'keep' }, p
         // object (package-less, a customization pair, any other package) serves a form its object's
         // package does not ship as `OBJECT.CONTAINER.KEY`: the runtime door's own-name arm. The
         // upgrade renames no form, and no correction of the body, nor a re-save of the container in
-        // another package that does not own the object, gives it a name the rule accepts.
+        // another package that does not own the object, gives it a name the rule accepts. A
+        // container also serves list views (`listViews`, `list`), which the remedy must keep: it is
+        // deleted only when it holds none.
+        const query = row.packageId !== undefined ? `?package=${row.packageId}` : '';
+        const first = lists.length > 0
+            ? `save the container again without its \`form\` and \`formViews\` (PUT /api/v1/meta/view/${row.name}${query} carrying its `
+                + `body less those two keys), so its list view(s) ${lists.map((l) => `'${l}'`).join(', ')} stay where they are`
+            : `delete the container, which serves no list view (DELETE /api/v1/meta/view/${row.name}${query})`;
         return `The upgrade writes nothing while this form stands, and it renames no form. On the release you are running, `
-            + `delete the container (DELETE /api/v1/meta/view/${row.name}${row.packageId !== undefined ? `?package=${row.packageId}` : ''}), `
-            + `re-create each of its forms as its own form named '${object}.KEY' (in Studio, a new form on '${object}'), `
-            + `point anything that opened '${plan.form}' at the new name, then run this command again.`;
+            + `${first}; re-create each of its forms as its own form named '${object}.KEY' (in Studio, a new form on '${object}'); `
+            + `point anything that opened '${plan.form}' at the new name; then run this command again.`;
     }
     return 'The upgrade writes nothing while this body stands. On the release you are running, correct the form where it '
         + `is stored and save it again, in Studio or with ${doorOf(row.type, row.name, row.packageId)} carrying the corrected `
         + 'body, then run this command again.';
+}
+
+/** The list views a stored row serves (a container's `listViews` and `list` members), by the names the read serves them as. */
+function listsOf(place: StoredFormPlace): string[] {
+    return [...place.holds].filter(([, h]) => h.kind === 'closed' && h.reason === 'list').map(([name]) => name);
 }
 
 /**
@@ -235,7 +248,7 @@ export function storedFormBodyRefusals(
             row,
             path: verdict.path,
             message: verdict.message,
-            action: actionFor(plan, verdict.path, (body as Record<string, unknown> | undefined)?.object),
+            action: actionFor(plan, verdict.path, (body as Record<string, unknown> | undefined)?.object, listsOf(place)),
         });
     }
     return out;

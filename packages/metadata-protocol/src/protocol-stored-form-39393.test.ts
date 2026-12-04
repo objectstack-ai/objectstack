@@ -180,6 +180,25 @@ describe('[ADR-0159 D3] a container stored under a name apart from its object', 
         expect(refusals).toEqual([expect.objectContaining({ form: name, writes: true, path: 'name' })]);
         expect(refusals[0]!.action).toContain(`DELETE /api/v1/meta/view/${OBJECT}_quick?package=${OTHER})`);
     });
+
+    it('a container that also serves a list view is not deleted: the action saves it again without its forms, and names the list it keeps (ablate: always the delete route)', () => {
+        const OTHER = 'com.other.app';
+        const place = containerRow(`${OBJECT}_quick`, {
+            object: OBJECT,
+            listViews: { all: { type: 'grid', columns: ['name'] } },
+            form: { type: 'simple', sections: [{ fields: [{ field: 'name' }] }], ...sharing(true) },
+        }, OTHER, ownNameHost);
+        const lists = [...place.holds].filter(([, h]) => h.kind === 'closed').map(([n]) => n);
+        expect(lists).toHaveLength(1);
+        const census = plan([place], {});
+        const refusals = storedFormBodyRefusals(census.forms, [place]);
+        expect(refusals).toEqual([expect.objectContaining({ form: `${OBJECT}.${OBJECT}_quick.form`, path: 'name' })]);
+        const action = refusals[0]!.action;
+        expect(action).not.toContain('DELETE ');
+        expect(action).toContain(`PUT /api/v1/meta/view/${OBJECT}_quick?package=${OTHER} `);
+        expect(action).toContain(`'${lists[0]}'`);
+        expect(action).toContain(`'${OBJECT}.KEY'`);
+    });
 });
 
 describe('[ADR-0159 D2] a stored `form` row the census keeps is judged as it is served', () => {

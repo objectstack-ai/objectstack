@@ -462,5 +462,20 @@ describe('#37112 the protocol-19 switch through both doors', () => {
       expect((await runSwitch(b)).switched).toBe(false);
       expect(await allRows(b)).toBe(rows);
     });
+
+    it('⛔ such a container that also serves a list view: the action keeps the list (saves the container again without its forms) and never says to delete it', async () => {
+      const OTHER = 'com.example.other37112';
+      const b = await boot({});
+      await b.install(OTHER);
+      await b.seedRow('view', 'other_quick', OTHER, { name: 'other_quick', listViews: { all: { type: 'grid', columns: ['name'] } }, ...container(true) });
+      const rows = await allRows(b);
+      const census = await listStoredFormsOf(b.protocol);
+      expect(census.bodyRefusals).toEqual([expect.objectContaining({ form: `${OBJECT}.other_quick.contact`, path: 'name' })]);
+      const action = census.bodyRefusals![0]!.action;
+      expect(action).not.toContain('DELETE ');
+      expect(action).toContain(`PUT /api/v1/meta/view/other_quick?package=${OTHER} `);
+      expect((await runSwitch(b)).switched).toBe(false);
+      expect(await allRows(b)).toBe(rows);
+    });
   });
 });
