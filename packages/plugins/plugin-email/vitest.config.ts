@@ -24,6 +24,14 @@ export default defineConfig({
         find: /^@objectstack\/metadata-protocol$/,
         replacement: path.resolve(__dirname, '../../metadata-protocol/src/index.ts'),
       },
+      // [#39566] `template-loader.ts` reads a draft's publish verdict at its
+      // stored address through `pairsOf` (the customization-pair lookup), and
+      // `render-template.test.ts` boots it on a real protocol, so the lookup
+      // is this checkout's source too.
+      {
+        find: /^@objectstack\/metadata-core$/,
+        replacement: path.resolve(__dirname, '../../metadata-core/src/index.ts'),
+      },
     ],
   },
   test: {
