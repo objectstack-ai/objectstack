@@ -12,9 +12,16 @@
  * (`role="checkbox"` / `role="switch"`), so the pin reads what a user sees.
  */
 
-import { describe, it, expect, afterEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { render, screen, cleanup, within } from '@testing-library/react';
 import { FieldStub } from './FieldStub';
+import { ObjectFormCanvas } from './ObjectFormCanvas';
+
+// The canvas's AI affordances read the shared AI-surface signal; stub it so
+// the canvas mounts without a discovery data source (as ObjectFormCanvas.test).
+vi.mock('../../../hooks/useAiSurface', () => ({
+  useAiSurfaceEnabled: vi.fn(() => ({ enabled: false, isLoading: false, buildServed: true })),
+}));
 
 afterEach(cleanup);
 
@@ -50,5 +57,22 @@ describe('FieldStub draws a two-state field the way the record form does', () =>
   it('a widget that is not a boolean face leaves the type default in place', () => {
     render(<FieldStub type="boolean" widget="recipient-picker" />);
     expect(drawn()).toBe('checkbox');
+  });
+});
+
+describe('ObjectFormCanvas hands the field widget to its stub', () => {
+  it('a boolean field with a switch widget draws a switch on the object canvas', () => {
+    const draft = {
+      name: 'account',
+      fields: {
+        opted_in: { type: 'boolean', label: 'Opted in', widget: 'switch' },
+        active: { type: 'boolean', label: 'Active' },
+      },
+    };
+    const { container } = render(<ObjectFormCanvas objectName="account" draft={draft} onPatch={vi.fn()} />);
+    const stubs = Array.from(container.querySelectorAll('[data-boolean-control]')) as HTMLElement[];
+    expect(stubs.map((el) => el.getAttribute('data-boolean-control'))).toEqual(['switch', 'checkbox']);
+    expect(within(stubs[0]).queryAllByRole('switch')).toHaveLength(1);
+    expect(within(stubs[1]).queryAllByRole('checkbox')).toHaveLength(1);
   });
 });
