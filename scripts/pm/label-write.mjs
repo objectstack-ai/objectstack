@@ -267,6 +267,12 @@
  *             slice — plus one Tier H entry for the size limb or the declared narrowing when that is what admitted
  *             the pull (`handoffSlice`: otherwise both rows stand down and read ✓ with nobody asked) — and told the hand-off
  *             is DUE on the gate's own PASS. Any ✗ is exit 4, never repaired.
+ *   bounce    a pull sent back for changes is REFUSED (exit 2, zero writes, under `--dry-run` too, so never exit 7):
+ *             `h48BounceReading` (`bounce-reading.mjs`, wired in check-half-states) reads a red merge-queue build (the
+ *             triage workflow's comment), a newest `## Contract review` reading FAIL or carrying an open must-fix or
+ *             should-fix, or a member's CHANGES_REQUESTED, with no PASS on the current head newer than it. H48 asks
+ *             the same reading and stays quiet on such a pull, so the per-round reader and the patrol never ask for
+ *             `pm:awaiting-merge` back before the re-review (「复审过再挂、入队,其间不补四件」).
  *   once      a pull already whole — the label on, every approver covered, a `## 维护者速读` brief on the thread —
  *             sends nothing and exits 0: ⛔ no second request comment. Short of the brief, the request is owed. A request whose signature names an uncovered approver is refused: a seat never
  *             requests its own account (「⛔ 永不请席位自身账号」).
@@ -460,6 +466,8 @@ import {
   h43GovernedReviewRequestGap,
   readSignatureLine,
   h48GovernedVerdictWithoutBrief,
+  // …and the ONE bounce reading H48 asks (`bounce-reading.mjs`, wired there): a pull sent back is no hand-off.
+  h48BounceReading,
 } from './check-half-states.mjs';
 import { GOVERNED_TIER_H, GOVERNED_TIER_S, LOW_RISK_CHANGESET_PATH, sizeLimbFires, slugFromRemote } from './check-governed-merges.mjs';
 // The `--land` dogfood gate's readers (header: `--land` on a breaking or narrowing pull), each CALLED from its owner:
@@ -1942,10 +1950,13 @@ function handoffPullView(pull, labels, assignees) {
   return { ...pull, labels: labels.map((name) => ({ name })), assignees: assignees.map((login) => ({ login })) };
 }
 
-/** The `now H43` / `④ H43` and `H48` lines: each row's own finding sentence, or ✓ when it has none. Pure. */
-export function handoffRowLines({ pull, matched, approvers, reviewed, handoff, rows }) {
+/**
+ * The `now H43` / `④ H43` and `H48` lines: each row's own finding sentence, or ✓ when it has none. `bounce` is
+ * `h48BounceReading`'s answer, handed to H48 exactly as the patrol hands it (header: `--handoff`, bounce). Pure.
+ */
+export function handoffRowLines({ pull, matched, approvers, reviewed, handoff, rows, bounce }) {
   const h43 = h43GovernedReviewRequestGap(pull, matched, approvers, reviewed, handoff);
-  const h48 = h48GovernedVerdictWithoutBrief(pull, matched, rows);
+  const h48 = h48GovernedVerdictWithoutBrief(pull, matched, rows, bounce);
   return { h43, h48, clean: h43 === null && h48 === null };
 }
 
@@ -2026,13 +2037,15 @@ async function handoffGate(c) {
   const authors = { available: true, admits: (row) => recordAuthorTrusted(row, recognisers.trustedAuthors), reason: null };
 
   const handoffPr = h43HandoffReading(rows, headSha, authors);
+  // The bounce (header: `--handoff`, bounce): the ONE reading H48 asks, on the thread and review page read above.
+  const bounce = h48BounceReading({ rows, reviews: reviews.json, headSha, authors });
   const labels = labelNamesOf(c.card?.labels);
   const assigned = loginsOf(c.card?.assignees);
   const slice = handoffSlice(tier, paths);
   // `now H43` / `now H48` (header): the rows as the pull stands, printed on every exit past the reads.
   let nowClean = false;
   const printNow = (handoff) => {
-    const now = handoffRowLines({ pull: handoffPullView(pull.json, labels, assigned), matched: slice, approvers, reviewed, handoff, rows });
+    const now = handoffRowLines({ pull: handoffPullView(pull.json, labels, assigned), matched: slice, approvers, reviewed, handoff, rows, bounce });
     nowClean = now.clean;
     record(`[${stamp()}] ② now H43 ${now.h43 === null ? '✓' : '✗'} · now H48 ${now.h48 === null ? '✓' : '✗'} — ${repo}#${issue} as it stands, head \`${headSha.slice(0, 12)}\`${now.h43 ? `\n      H43: ${now.h43}` : ''}${now.h48 ? `\n      H48: ${now.h48}` : ''}`);
   };
@@ -2077,6 +2090,12 @@ async function handoffGate(c) {
     return stop(refuse(`the same-head \`## Contract review\` (comment ${pass.id} on the ${pass.where}) does not stand at its tier: the \`${pass.face}\` face owes \`Served-tier: ${pass.tierName}\` and its \`Served-tier:\` line reads ${pass.servedIsIdentifier ? 'a model-identifier token (not quoted)' : pass.served?.state === 'read' ? `\`${pass.served.value}\`` : pass.served?.state ?? 'nothing'}`));
   }
   if (pass.state !== 'stands' || pass.verdict !== 'PASS') return stop(refuse(`the same-head \`## Contract review\` (comment ${pass.id} on the ${pass.where}) is not PASS: ${pass.verdictReason ?? pass.state}`));
+  // A pull sent back for changes gets no piece of the hand-off back until its re-review passes (header: bounce).
+  if (bounce.state === 'unread') return stop(unread(`whether the pull was sent back for changes is unknown: ${bounce.reason}`));
+  if (bounce.state === 'bounced') {
+    const s = bounce.since;
+    return stop(refuse(`the pull was sent back for changes — ${s.ref} (${s.trigger}, ${s.at ?? 'undated'}) — and no \`## Contract review\` PASS on the head \`${sha12}\` is newer than that: a bounced pull gets no piece of the hand-off back, \`${GOVERNED_PR_AWAITING_MERGE_LABEL}\` included, until its re-review passes (「复审过再挂、入队,其间不补四件」)`));
+  }
   record(`[${stamp()}] ② hand-off records ✓ — ACCEPT ${handoffPr.record.createdAt} newer than head \`${sha12}\` · PASS comment ${pass.id} on the ${pass.where}, the \`${pass.face}\` face at \`Served-tier: ${pass.tierName}\``);
 
   // The gate's own verdict is what the rows are told: the hand-off is DUE, on the PASS the guard's reading chose.
@@ -2085,7 +2104,7 @@ async function handoffGate(c) {
   const plan = handoffReviewPlan({ approvers, author: pull.json.user?.login ?? null, requested: (pull.json.requested_reviewers ?? []).map((u) => u?.login).filter(Boolean), assigned, reviewed });
   const named = (l) => (l.length ? l.map((x) => `\`${x}\``).join(', ') : 'none');
   record(`[${stamp()}] ② hand-off plan — covered ${named(plan.covered)} · request ${named(plan.toRequest)} · assign the author ${named(plan.toAssign)} · \`${GOVERNED_PR_AWAITING_MERGE_LABEL}\` ${labels.includes(GOVERNED_PR_AWAITING_MERGE_LABEL) ? 'already on' : 'to add'}`);
-  return { ok: true, plan, tier, slice, pull: pull.json, reviewed, rows, handoff, headSha, approvers, nowClean, hasBrief: latestMarkedComment(rows, MAINTAINER_BRIEF_MARKER) !== null };
+  return { ok: true, plan, tier, slice, pull: pull.json, reviewed, rows, handoff, headSha, approvers, nowClean, bounce, hasBrief: latestMarkedComment(rows, MAINTAINER_BRIEF_MARKER) !== null };
 }
 
 /** A dry run's exit: 0, or under `--handoff` `EXIT_HANDOFF_OWED` when a `now` row reads ✗ (header: exit codes). */
@@ -2268,7 +2287,7 @@ async function foldStroke(c) {
     const pending = (pullRead.json?.requested_reviewers ?? []).map((u) => String(u?.login ?? '').toLowerCase());
     const unasked = gate.plan.toRequest.filter((a) => !pending.includes(a.toLowerCase()));
     record(`[${stamp()}] ④ reviewers ${mark(unasked.length === 0)} — pending ${render((pullRead.json?.requested_reviewers ?? []).map((u) => u?.login))} · requested by this stroke ${render(gate.plan.toRequest)}${unasked.length ? ` · NOT pending: ${render(unasked)}` : ''}`);
-    const rows = handoffRowLines({ pull: handoffPullView(pullRead.json ?? {}, backLabels, backAssignees), matched: gate.slice, approvers: gate.approvers, reviewed: gate.reviewed, handoff: gate.handoff, rows: hit ? [...gate.rows, hit] : gate.rows });
+    const rows = handoffRowLines({ pull: handoffPullView(pullRead.json ?? {}, backLabels, backAssignees), matched: gate.slice, approvers: gate.approvers, reviewed: gate.reviewed, handoff: gate.handoff, rows: hit ? [...gate.rows, hit] : gate.rows, bounce: gate.bounce });
     record(`[${stamp()}] ④ H43 ${mark(rows.h43 === null)} — ${rows.h43 ?? 'every GOVERNED_APPROVERS account is requested, assigned or has reviewed'}`);
     record(`[${stamp()}] ④ H48 ${mark(rows.h48 === null)} — ${rows.h48 ?? `\`${GOVERNED_PR_AWAITING_MERGE_LABEL}\` and a \`## 维护者速读\` brief both on the pull`}`);
     handoffClean = unasked.length === 0 && rows.clean;
@@ -3038,7 +3057,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
   [LAND_DOGFOOD_BATTERY]: 64,
   [HAND_SET_BATTERY]: 42,
   // Raised 59 → 68 with the carried PASS: the git reader and base ref handed to the guard's `regenCarry`, both directions.
-  [HANDOFF_BATTERY]: 68,
+  // Raised 68 → 81 with the bounce: each trigger refused, each trigger's exit, the unbounced control and the flake,
+  // foreign-author and non-member controls that keep it a narrowing rather than a silencer.
+  [HANDOFF_BATTERY]: 81,
 });
 const SELF_TEST_BATTERY_FLOOR = 19;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
@@ -3963,10 +3984,13 @@ export async function selfTest() {
     const argv = ['--repo', 'objectstack-ai/objectstack', '--issue', '7', '--comment-file', REQ_FILE, '--handoff'];
     const hand = (b, extra = {}) => driveOffline(extra.argv ?? argv, b, { route, relay: extra.relay ?? 'success', files: { [REQ_FILE]: extra.request ?? REQUEST }, now: NOW, tierReading: extra.tier ?? TIER_H, recognisers, approvers: PAIR, ...(extra.send ? { send: extra.send } : {}), ...(extra.gitReader ? { gitReader: extra.gitReader } : {}) });
     const writesOf = (run) => run.fake.calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.path}`);
-    const handoffOf = (b) => h43HandoffReading(b.comments, b.head.sha, { available: true, admits: (r) => r?.user?.login === RELAY_COMMENT_AUTHOR });
+    const RELAY_AUTHORS = { available: true, admits: (r) => r?.user?.login === RELAY_COMMENT_AUTHOR };
+    const handoffOf = (b) => h43HandoffReading(b.comments, b.head.sha, RELAY_AUTHORS);
+    // H48 asks the bounce exactly as the patrol does: `h48BounceReading` over the thread and the review page.
+    const bounceOf = (b) => h48BounceReading({ rows: b.comments, reviews: b.reviews ?? [], headSha: b.head.sha, authors: RELAY_AUTHORS });
     const rowsOn = (b, slice = H_SLICE, handoff = handoffOf(b)) => {
       const pull = { number: b.number, state: b.state, user: { login: b.author }, requested_reviewers: b.requested.map((login) => ({ login })), assignees: b.assignees.map((login) => ({ login })), labels: b.labels.map((name) => ({ name })), head: b.head };
-      return { h43: h43GovernedReviewRequestGap(pull, slice, PAIR, [], handoff), h48: h48GovernedVerdictWithoutBrief(pull, slice, b.comments) };
+      return { h43: h43GovernedReviewRequestGap(pull, slice, PAIR, [], handoff), h48: h48GovernedVerdictWithoutBrief(pull, slice, b.comments, bounceOf(b)) };
     };
 
     // The CLI owns the plan.
@@ -4190,6 +4214,36 @@ export async function selfTest() {
     t('⭐ S2: label on and every approver covered but NO brief on the thread — the request is still owed: ONE dispatch, the comment alone, H48 ✓ after, exit 0', [owed.exit, owed.sent.length, owed.sent[0]?.actions.map((a) => a.op), owed.text.includes('already handed off'), owed.text.includes('④ H48 ✓'), rowsOn(owed.fake.board).h48], [EXIT_OK, 1, ['comment'], false, true, null], owed.text.slice(-700));
     const owedDry = await hand(board(coveredNoBrief), { argv: ['--repo', 'objectstack-ai/objectstack', '--issue', '7', '--handoff', '--dry-run'], send: neverSend });
     t('…and the per-round dry run on that pull never says it is whole: `now H48 ✗`, exit 7', [owedDry.exit, owedDry.text.includes('already handed off'), owedDry.text.includes('now H48 ✗')], [EXIT_HANDOFF_OWED, false, true]);
+
+    // ⭐ The bounce (header: `--handoff`, bounce): a pull sent back for changes — its ACCEPT and same-head PASS still on
+    // the thread, the label taken off — is REFUSED, under --dry-run too, so the per-round reader never answers exit 7
+    // and the real stroke never puts the label back; a NEWER PASS on the current head restores today's reading. One
+    // cell per trigger and one exit cell per trigger, each red on `main` (exit 7, and the real stroke adds the label).
+    const DRY = ['--repo', 'objectstack-ai/objectstack', '--issue', '7', '--handoff', '--dry-run'];
+    const TRIAGE = (id, created, extra = '') => ({ id, user: { login: 'github-actions[bot]' }, created_at: created, updated_at: created, body: `### ⛔ merge queue 构建失败 — 先分诊，再决定要不要重排\n\n**分类：\`failure\`** —— 按下面的日志分诊。\n\n<!-- merge-queue-triage:4711 -->\n${extra}---\n_Generated by [Claude Code](https://claude.ai/code) · merge-queue-triage workflow_\n` });
+    const RE_PASS = row(504, '2026-11-08T15:00:00Z', PASS());
+    const CR = [{ id: 901, state: 'CHANGES_REQUESTED', user: { login: 'os-zhuang' }, submitted_at: '2026-11-08T14:30:00Z', author_association: 'MEMBER' }];
+    const bounced = (run) => [run.exit, run.sent.length, writesOf(run).length, run.text.includes('sent back for changes'), run.text.includes('now H48 ✓')];
+    const BOUNCED = [EXIT_USAGE, 0, 0, true, true];
+    const owedAgain = (run) => [run.exit, run.text.includes('sent back for changes'), run.text.includes('now H48 ✗')];
+    const OWED_AGAIN = [EXIT_HANDOFF_OWED, false, true];
+    const unbounced = await hand(board(), { argv: DRY, send: neverSend });
+    t('⭐ bounce control: an UNBOUNCED pull with ACCEPT, a same-head PASS and no label still reads `now H48 ✗`, exit 7', owedAgain(unbounced), OWED_AGAIN);
+    const red = () => board({ comments: [...board().comments, TRIAGE(503, '2026-11-08T14:30:00Z')] });
+    t('⭐ bounce ① a red merge-queue build on the same head (the triage comment): the dry run is REFUSED, `now H48 ✓`, exit 2, zero sends — never exit 7', bounced(await hand(red(), { argv: DRY, send: neverSend })), BOUNCED);
+    t('⭐ …and the real stroke is refused too: the label is NOT put back, zero sends', bounced(await hand(red())), BOUNCED);
+    t('⭐ bounce ① exit: a NEWER PASS on the current head clears it — exit 7 again, `now H48 ✗`', owedAgain(await hand(board({ comments: [...red().comments, RE_PASS] }), { argv: DRY, send: neverSend })), OWED_AGAIN);
+    t('bounce ① control: a red whose triage comment carries the `infra:no-runner` marker is the flake class, no bounce — exit 7', owedAgain(await hand(board({ comments: [...board().comments, TRIAGE(503, '2026-11-08T14:30:00Z', `<!-- merge-queue-infra:no-runner|pr=7|head=${HEAD}|run=4711 -->\n`)] }), { argv: DRY, send: neverSend })), OWED_AGAIN);
+    t('bounce ① control: the same comment from any author but the triage workflow is no bounce — exit 7', owedAgain(await hand(board({ comments: [...board().comments, { ...TRIAGE(503, '2026-11-08T14:30:00Z'), user: { login: 'someone' } }] }), { argv: DRY, send: neverSend })), OWED_AGAIN);
+    const failNewest = () => board({ comments: [...board().comments, row(503, '2026-11-08T14:30:00Z', PASS(OLD_HEAD, '`CONTRACT_REVIEW_TIER`', 'FAIL'))] });
+    t('⭐ bounce ② the NEWEST review record reads FAIL (here on another head, so the same-head PASS still stands): REFUSED, exit 2, zero sends', bounced(await hand(failNewest(), { argv: DRY, send: neverSend })), BOUNCED);
+    t('⭐ bounce ② exit: a NEWER PASS on the current head clears it — exit 7 again', owedAgain(await hand(board({ comments: [...failNewest().comments, RE_PASS] }), { argv: DRY, send: neverSend })), OWED_AGAIN);
+    const openNewest = () => board({ comments: [...board().comments, row(503, '2026-11-08T14:30:00Z', PASS(OLD_HEAD).replace('No must-fix, no should-fix.', 'S1 (should-fix) — the read-back skips the label.'))] });
+    t('bounce ② an open should-fix in the newest record is a bounce too: REFUSED, exit 2', bounced(await hand(openNewest(), { argv: DRY, send: neverSend })), BOUNCED);
+    t('⭐ bounce ③ a member\'s CHANGES_REQUESTED review: REFUSED, exit 2, zero sends', bounced(await hand(board({ reviews: CR }), { argv: DRY, send: neverSend })), BOUNCED);
+    t('⭐ bounce ③ exit: a NEWER PASS on the current head clears it — exit 7 again', owedAgain(await hand(board({ reviews: CR, comments: [...board().comments, RE_PASS] }), { argv: DRY, send: neverSend })), OWED_AGAIN);
+    t('bounce ③ control: a later APPROVED by the same reviewer supersedes the request — exit 7', owedAgain(await hand(board({ reviews: [...CR, { ...CR[0], id: 902, state: 'APPROVED', submitted_at: '2026-11-08T14:40:00Z' }] }), { argv: DRY, send: neverSend })), OWED_AGAIN);
+    t('bounce ③ control: a CHANGES_REQUESTED by a non-member is no bounce — exit 7', owedAgain(await hand(board({ reviews: [{ ...CR[0], author_association: 'NONE' }] }), { argv: DRY, send: neverSend })), OWED_AGAIN);
 
     // The rule this mode writes is the skill's, pinned as substrings so a reworded rule reds here.
     const skill = readFileSync(new URL(HANDOFF_RULE_PATH, REPO_ROOT), 'utf8');
