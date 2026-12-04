@@ -4312,6 +4312,11 @@ const ru = {
     bulkDeletePartial: "{{succeeded}} удалено, {{failed}} не удалось",
     bulkDeleteRefusedNamed: "{{names}}: {{reason}}",
     bulkDeleteMoreReasons: "И ещё {{more}}",
+    // ADR-0148 D4 — the one-record delete toast when the delete's answer
+    // carries a recycle-bin entry: the record was kept. No entry keeps
+    // `deletedNamed` / `deleteSuccess` above.
+    movedToRecycleBinNamed: '{{label}} "{{name}}" перемещён в корзину',
+    movedToRecycleBin: '{{label}} перемещён в корзину',
   },
   objectViewActions: {
     renameFailed: "Не удалось переименовать представление",

@@ -4122,6 +4122,11 @@ const ko = {
     bulkDeletePartial: "{{succeeded}}개 삭제됨, {{failed}}개 실패",
     bulkDeleteRefusedNamed: "{{names}}: {{reason}}",
     bulkDeleteMoreReasons: "외 {{more}}개 이유",
+    // ADR-0148 D4 — the one-record delete toast when the delete's answer
+    // carries a recycle-bin entry: the record was kept. No entry keeps
+    // `deletedNamed` / `deleteSuccess` above.
+    movedToRecycleBinNamed: '{{label}} "{{name}}"을(를) 휴지통으로 이동됨',
+    movedToRecycleBin: '{{label}}을(를) 휴지통으로 이동됨',
   },
   objectViewActions: {
     renameFailed: "보기 이름 변경 실패",
