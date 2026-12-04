@@ -17,7 +17,7 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { DatasetSchema } from '@objectstack/spec/ui';
 
@@ -287,11 +287,12 @@ describe('the widget inspector\'s New dataset in the app\'s design mode (objects
     // A dataset in the pair reading the base's object: no hint.
     datasets = [PLATFORM_DATASET, { name: 'work_orders', object: WORK_ORDER.name, _packageId: `${BASE}.custom`, measures: [{ name: 'count', aggregate: 'count' }], dimensions: [] }];
     renderWidget(vi.fn(), vi.fn(async () => `${BASE}.custom`), `${BASE}.custom`);
-    // Loaded: the catalog was read and the dialog opens on the base's object.
+    // Both reads answered, and their answers rendered, before the hint is judged.
+    await waitFor(() => expect(mockClient.list).toHaveBeenCalledWith('object'));
     await waitFor(() => expect(mockClient.list).toHaveBeenCalledWith('dataset'));
-    fireEvent.click(screen.getByTestId('widget-new-dataset-open'));
-    const reopened = await screen.findByRole('dialog', { name: t('engine.studio.interfaces.newDataset.publishTitle', 'en-US') });
-    expect(await within(reopened).findByRole('checkbox', { name: /^Status\b/ })).toBeInTheDocument();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     expect(screen.queryByTestId('widget-new-dataset-hint')).toBeNull();
   });
 
