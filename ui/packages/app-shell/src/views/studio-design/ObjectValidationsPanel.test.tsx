@@ -10,6 +10,10 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import React from 'react';
 import { ObjectValidationsPanel } from './ObjectValidationsPanel';
+// The rule editor's CEL authoring loads these lazily; paid here at collection,
+// never inside a clocked case.
+import '@objectstack/lint';
+import '@object-ui/core';
 
 const draft = {
   fields: {
