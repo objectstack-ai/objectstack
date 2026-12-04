@@ -2,7 +2,8 @@
 
 /**
  * objectstack#36906 — a dashboard or a report opened from a Studio list opens
- * in its app's edit state; the report list's New opens the app's new-report
+ * in its app (objectstack#39375: a dashboard in the app's design mode, with it
+ * selected; a report in its builder); the report list's New opens the app's new-report
  * page; with no app, the generic item page (or the area's own create).
  * objectstack#36907 — the dashboard list's New opens the app in its design
  * mode, the 「Add menu item」 picker on its dashboards.
@@ -175,7 +176,7 @@ async function appPage() {
 const studioOf = (at: string) => new URLSearchParams(at.slice(at.indexOf('?'))).get('studio');
 
 describe('a Studio dashboard or report opens in its app (objectstack#36906)', () => {
-  it("a dashboard opens the package app's page in its edit state; the address returns to the list as left", async () => {
+  it("a dashboard opens the package app's page in its design mode, selected; the address returns to the list as left", async () => {
     mount(`/studio/${PKG}/metadata/dashboard/ops_board?package=${PKG}&q=ops&tab=`);
     // `tab=` (empty) still asks the item page for a tool: that open keeps it.
     expect((await screen.findByTestId('area-page')).getAttribute('data-page')).toBe('item');
@@ -185,7 +186,7 @@ describe('a Studio dashboard or report opens in its app (objectstack#36906)', ()
     const opened = await appPage();
     // One app in the package: its address is the package id (ADR-0048 option A).
     expect(opened.at.split('?')[0]).toBe(`/apps/${PKG}/dashboard/ops_board`);
-    expect(opened.state).toEqual({ designModeNewDashboard: 'ops_board' });
+    expect(opened.state).toEqual({ designModeSelect: { type: 'dashboard', name: 'ops_board' } });
     expect(studioOf(opened.at)).toBe(`/studio/${PKG}/metadata/dashboard?package=${PKG}&q=ops`);
     // Replaced: Back from the app page lands on the list, not on this address.
     expect(opened.how).toBe('REPLACE');
@@ -289,7 +290,7 @@ describe('an item with no published version keeps the generic item page (objects
     fireEvent.click(await screen.findByText('save the new item'));
     const opened = await appPage();
     expect(opened.at.split('?')[0]).toBe(`/apps/${PKG}/dashboard/made_here`);
-    expect(opened.state).toEqual({ designModeNewDashboard: 'made_here' });
+    expect(opened.state).toEqual({ designModeSelect: { type: 'dashboard', name: 'made_here' } });
     expect(studioOf(opened.at)).toBe(list);
     fireEvent.click(screen.getByText('back'));
     expect((await screen.findByTestId('area-page')).getAttribute('data-page')).toBe('list');
@@ -333,7 +334,7 @@ describe('a read-only base (objectstack#36906)', () => {
     mountBase(`/studio/${BASE}/metadata/dashboard/headcount?package=${BASE}`, customizationOf(false));
     const opened = await appPage();
     expect(opened.at.split('?')[0]).toBe(`/apps/${BASE}/dashboard/headcount`);
-    expect(opened.state).toEqual({ designModeNewDashboard: 'headcount' });
+    expect(opened.state).toEqual({ designModeSelect: { type: 'dashboard', name: 'headcount' } });
     expect(studioOf(opened.at)).toBe(`/studio/${BASE}/metadata/dashboard?package=${BASE}`);
   });
 
@@ -372,7 +373,7 @@ describe("a customization pair's dashboard or report opens in its base's app (ob
     const opened = await appPage();
     // The base ships one app: its address is the base's id, never the pair's.
     expect(opened.at.split('?')[0]).toBe(`/apps/${BASE}/dashboard/headcount`);
-    expect(opened.state).toEqual({ designModeNewDashboard: 'headcount' });
+    expect(opened.state).toEqual({ designModeSelect: { type: 'dashboard', name: 'headcount' } });
     expect(studioOf(opened.at)).toBe(pairList('dashboard'));
     expect(opened.how).toBe('REPLACE');
     // One read more, and only of the base: the item itself is asked of the pair.
