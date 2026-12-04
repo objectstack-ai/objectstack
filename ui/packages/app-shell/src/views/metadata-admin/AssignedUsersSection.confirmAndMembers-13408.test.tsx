@@ -131,7 +131,8 @@ describe("the add picker offers the organization's members only (objectui#13408)
     expect(memberReads()).toEqual([
       ['sys_member', { $filter: { organization_id: 'org_1' }, $top: 500, $skip: 0 }],
     ]);
-    expect(picker!.baseFilter).toEqual({ id: { $in: ['u_1', 'u_3'] } });
+    // `u_1` already holds the set, so it is left out (objectstack#39439).
+    expect(picker!.baseFilter).toEqual({ id: { $in: ['u_3'] } });
   });
 
   it('reads every page of the membership', async () => {
@@ -140,7 +141,8 @@ describe("the add picker offers the organization's members only (objectui#13408)
     fireEvent.click(screen.getByRole('button', { name: 'Add user' }));
     await waitFor(() => expect(picker?.open).toBe(true));
     expect(memberReads().map(([, q]) => (q as { $skip: number }).$skip)).toEqual([0, 500]);
-    expect((picker!.baseFilter as { id: { $in: string[] } }).id.$in).toHaveLength(501);
+    // Every member but the holder `u_1` (objectstack#39439).
+    expect((picker!.baseFilter as { id: { $in: string[] } }).id.$in).toHaveLength(500);
   });
 
   it("a refused membership read is said in the server's words and the picker stays shut", async () => {
@@ -162,21 +164,21 @@ describe("the add picker offers the organization's members only (objectui#13408)
     expect(picker?.open).toBe(false);
   });
 
-  it('with no active organization the picker opens unfiltered and reads no membership', async () => {
+  it('with no active organization the picker leaves out only the holders and reads no membership', async () => {
     auth.activeOrganization = null;
     await mount();
     fireEvent.click(screen.getByRole('button', { name: 'Add user' }));
     await waitFor(() => expect(picker?.open).toBe(true));
-    expect(picker!.baseFilter).toBeUndefined();
+    expect(picker!.baseFilter).toEqual({ id: { $nin: ['u_1'] } });
     expect(memberReads()).toHaveLength(0);
   });
 
-  it('with no `sys_member` registered the picker opens unfiltered and reads no membership', async () => {
+  it('with no `sys_member` registered the picker leaves out only the holders and reads no membership', async () => {
     registered.objects = [{ name: 'sys_user_permission_set' }];
     await mount();
     fireEvent.click(screen.getByRole('button', { name: 'Add user' }));
     await waitFor(() => expect(picker?.open).toBe(true));
-    expect(picker!.baseFilter).toBeUndefined();
+    expect(picker!.baseFilter).toEqual({ id: { $nin: ['u_1'] } });
     expect(memberReads()).toHaveLength(0);
   });
 });
