@@ -200,7 +200,7 @@ describe('[#39032] a run the engine fails or cancels closes the approval request
   const actions = async (requestId: string): Promise<any[]> =>
     (await engine.find('sys_approval_action', { where: { request_id: requestId }, context: SYSTEM } satisfies EngineQueryOptions)) as any[];
   const approvalStatus = async (recordId: string) =>
-    ((await engine.find('crm_contract', { where: { id: recordId }, context: SYSTEM } as any)) as any[])[0]?.approval_status;
+    ((await engine.find('crm_contract', { where: { id: recordId }, context: SYSTEM } satisfies EngineQueryOptions)) as any[])[0]?.approval_status;
   const tick = (ms = 10) => new Promise((r) => setTimeout(r, ms));
   /** The run once it has left `paused` (3 s at most): a fan-out answers at its first pause, the refusal may land after. */
   const settled = async (automation: AutomationEngine, runId: string) => {
