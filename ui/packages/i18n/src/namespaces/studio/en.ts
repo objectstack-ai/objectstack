@@ -1502,6 +1502,12 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.condition.previousField': '{field} (before the change)',
   'engine.inspector.condition.remove': 'Remove condition',
   'engine.inspector.condition.valuePlaceholder': 'value',
+  // objectstack#39405 — a choice subject's value cell is a picker over its
+  // options; a literal that is not an option value is warned under the row.
+  'engine.inspector.condition.optionPlaceholder': 'Pick an option',
+  'engine.inspector.condition.optionLabelLiteral': 'Records store the option value "{value}", not its label "{label}": as written, this comparison never tells one record from another.',
+  'engine.inspector.condition.optionUnknownLiteral': '"{value}" is not one of this field\'s option values. Records hold an option value, so as written this comparison never tells one record from another.',
+  'engine.inspector.condition.optionUseValue': 'Use {value}',
   'engine.inspector.condition.add': 'Add condition',
   'engine.inspector.condition.op.equals': 'equals',
   'engine.inspector.condition.op.notEquals': 'not equals',
