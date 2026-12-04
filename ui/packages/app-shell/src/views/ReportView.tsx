@@ -130,7 +130,7 @@ export function ReportView({ dataSource }: { dataSource?: DataSource }) {
     // What the mode's result list calls it: the served label, as the header draws it.
     label: metadataText(reportData?.title, language) ?? metadataText(reportData?.label, language) ?? reportName ?? '',
     ownerPackageId: reportPackageId ?? (activeApp as any)?._packageId ?? null,
-    servedPackageId: reportPackageId,
+    servedPackageId: reportPackageId ?? null,
     served: reportData,
     client: metadataClient as any,
     dataSource: dataSource as any,
