@@ -770,6 +770,12 @@ describe('[#39465] a suspension a refusal drops unstored is released to the node
         return { ...r, releases };
     };
     const pause = (id: string, key: string, ms = 0): Node => node(id, 'pause', { key, ms });
+    /** The id of the one run of `flowName`, which a failed answer does not carry; asserted `failed`. */
+    const failedRunOf = async (engine: AutomationEngine, flowName: string): Promise<string> => {
+        const runs = await engine.listRuns(flowName);
+        expect(runs.map((r) => r.status), `the runs of '${flowName}'`).toEqual(['failed']);
+        return runs[0]!.id;
+    };
     /** The releases once `count` have arrived and nothing more did for a while (3 s at most). */
     const releasesOf = async (releases: Release[], count: number) => {
         for (let i = 0; i < 300 && releases.length < count; i++) await tick();
@@ -820,7 +826,7 @@ describe('[#39465] a suspension a refusal drops unstored is released to the node
         expect(result).toMatchObject({ success: false, status: 'failed' });
         expect(result.error).toContain("durable pause before a later branch: node 'x1' took edge 'q1'");
         expect(await releasesOf(releases, 1)).toEqual([
-            { runId: result.runId, flowName: 'drop_sequential', nodeId: 'a_pause', correlation: 'req_seq', reason: 'failed' },
+            { runId: await failedRunOf(engine, 'drop_sequential'), flowName: 'drop_sequential', nodeId: 'a_pause', correlation: 'req_seq', reason: 'failed' },
         ]);
     });
 
@@ -834,7 +840,7 @@ describe('[#39465] a suspension a refusal drops unstored is released to the node
         expect(result.success).toBe(false);
         expect(result.error).toContain("durable pause inside a structured region: node 'b_pause'");
         expect(await releasesOf(releases, 1)).toEqual([
-            { runId: result.runId, flowName: 'drop_region', nodeId: 'b_pause', correlation: 'req_region', reason: 'failed' },
+            { runId: await failedRunOf(engine, 'drop_region'), flowName: 'drop_region', nodeId: 'b_pause', correlation: 'req_region', reason: 'failed' },
         ]);
     });
 
@@ -847,7 +853,7 @@ describe('[#39465] a suspension a refusal drops unstored is released to the node
         const result: any = await engine.execute(shape.name, {} as any);
         expect(result.success, 'the failure answered for the fan-out').toBe(false);
         expect(await releasesOf(releases, 1)).toEqual([
-            { runId: result.runId, flowName: 'drop_after_failure', nodeId: 'a_pause', correlation: 'req_after', reason: 'failed' },
+            { runId: await failedRunOf(engine, 'drop_after_failure'), flowName: 'drop_after_failure', nodeId: 'a_pause', correlation: 'req_after', reason: 'failed' },
         ]);
     });
 });
