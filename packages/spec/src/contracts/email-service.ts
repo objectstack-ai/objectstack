@@ -1,5 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+import type { MetadataValidationResult } from '../kernel/metadata-plugin.zod.js';
+
 /**
  * IEmailService — Outbound Email Service Contract
  *
@@ -388,6 +390,52 @@ export interface RenderTemplateInput {
    * {@link SendTemplateInput.callerPackageId}.
    */
   callerPackageId?: string | null;
+  /**
+   * Read the template's PENDING DRAFT where one exists (the draft-read switch
+   * the metadata reads and the dataset query already carry under this name,
+   * ADR-0037): each locale member that has an unpublished draft is rendered
+   * from that draft, every other member from its published version, and a
+   * name that exists only as a draft resolves. The locale ladder, the
+   * required-variable check and the renderer are the ones `sendTemplate` uses.
+   * Absent or `false`: the published template only, as before.
+   *
+   * Render-only by contract: {@link SendTemplateInput} declares no such member
+   * and `sendTemplate` never reads a draft, whatever its input object carries.
+   * A consumer that delivers what a render returns (a notification, an inbox
+   * row, a mail built from the rendering) never sets it: a pending draft is
+   * shown to the person reviewing it, never sent to anyone. A door that sets
+   * it from a caller's request asks the draft-read admission first (the REST
+   * preview door asks `mayReadPendingDrafts`), and answers a caller it does
+   * not admit the published rendering, never a refusal.
+   */
+  previewDrafts?: boolean;
+}
+
+/**
+ * Which stored version of the template a render read
+ * ({@link RenderTemplateResult.resolved}).
+ */
+export interface RenderedTemplateVersion {
+  /**
+   * `draft` — the locale member's pending draft (only when the call set
+   * {@link RenderTemplateInput.previewDrafts}); `published` — the version the
+   * next send uses.
+   */
+  version: 'published' | 'draft';
+  /** The locale member the ladder landed on — the one rendered. */
+  locale: string;
+  /**
+   * For a `draft` only: the verdict the publish of the draft rendered would
+   * give — the `_diagnostics` the metadata by-name read's draft-preview arm
+   * serves for that member, which resolves the stored row by the same
+   * served-row order as the list the render read, so every stored shape the
+   * render can show is judged (the package's own row, the package-less row,
+   * a declared override in the package's paired customization package, an
+   * edit stored against a package of the same App that shipped the item
+   * before it moved), each at the row's own binding — so a preview shows
+   * what a publish would refuse before anyone publishes it.
+   */
+  publishVerdict?: MetadataValidationResult;
 }
 
 /**
@@ -408,6 +456,13 @@ export interface RenderTemplateResult {
    * otherwise derived from the rendered HTML.
    */
   text: string;
+  /**
+   * Which version of the template was rendered, and in which locale. Optional
+   * so existing implementations stay valid; an implementation that honours
+   * {@link RenderTemplateInput.previewDrafts} sets it on every render, since
+   * a preview that cannot say which version it shows is not answered.
+   */
+  resolved?: RenderedTemplateVersion;
 }
 
 /**
@@ -459,6 +514,13 @@ export interface IEmailService {
    * localized template content instead of duplicating the resolver.
    *
    * Locale resolution is the ladder on {@link SendTemplateInput.locale}.
+   * With {@link RenderTemplateInput.previewDrafts} a locale member's pending
+   * draft — the one the metadata draft overlay serves in that member's slot,
+   * whichever stored shape it is ({@link RenderedTemplateVersion.publishVerdict}
+   * names them) — is rendered in place of the version a send would use
+   * (a preview of what a publish would make real);
+   * {@link RenderTemplateResult.resolved} says which version and locale were
+   * rendered.
    *
    * Errors (same vocabulary as `sendTemplate`, since resolution is shared):
    * - `TEMPLATE_NOT_FOUND` — no rung of the locale ladder lands on a row of
@@ -476,6 +538,13 @@ export interface IEmailService {
    *   succeed until the template is re-published without that hole. The same
    *   code refuses a `currency` hole with no argument when the call carries no
    *   tenant default currency ({@link RenderTemplateInput.currency}).
+   *
+   * With {@link RenderTemplateInput.previewDrafts} only, after a draft
+   * rendered: the metadata read of its publish verdict can fail (a store
+   * failure, say), and its error propagates unchanged: nothing is answered.
+   * A draft published or discarded between the render and that read raises
+   * nothing: the read then serves the published item, and the answer carries
+   * no `publishVerdict`.
    */
   renderTemplate(input: RenderTemplateInput): Promise<RenderTemplateResult>;
 

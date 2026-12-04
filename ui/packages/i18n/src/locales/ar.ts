@@ -4495,6 +4495,11 @@ const ar = {
     bulkDeletePartial: "تم حذف {{succeeded}}، فشل {{failed}}",
     bulkDeleteRefusedNamed: "{{names}}: {{reason}}",
     bulkDeleteMoreReasons: "و{{more}} أخرى",
+    // ADR-0148 D4 — the one-record delete toast when the delete's answer
+    // carries a recycle-bin entry: the record was kept. No entry keeps
+    // `deletedNamed` / `deleteSuccess` above.
+    movedToRecycleBinNamed: 'تم نقل {{label}} "{{name}}" إلى سلة المحذوفات',
+    movedToRecycleBin: 'تم نقل {{label}} إلى سلة المحذوفات',
   },
   objectViewActions: {
     renameFailed: "تعذر إعادة تسمية العرض",

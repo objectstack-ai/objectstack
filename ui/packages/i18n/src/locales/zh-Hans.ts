@@ -4484,6 +4484,11 @@ const zh = {
     bulkDeletePartial: '成功 {{succeeded}} 条，失败 {{failed}} 条',
     bulkDeleteRefusedNamed: '{{names}}：{{reason}}',
     bulkDeleteMoreReasons: '另有 {{more}} 个原因',
+    // ADR-0148 D4 — the one-record delete toast when the delete's answer
+    // carries a recycle-bin entry: the record was kept. No entry keeps
+    // `deletedNamed` / `deleteSuccess` above.
+    movedToRecycleBinNamed: '{{label}}“{{name}}”已移入回收站',
+    movedToRecycleBin: '{{label}} 已移入回收站',
   },
   objectViewActions: {
     renameFailed: '重命名视图失败',

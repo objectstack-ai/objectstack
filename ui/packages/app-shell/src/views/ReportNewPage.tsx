@@ -141,12 +141,46 @@ export function ReportNewPage({ dataSource }: { dataSource?: DataSource }) {
   const { ask: askPackage, dialog: packageAskDialog } = usePackageCreateAsk();
   const metadataLocale = useMetadataLocale();
 
+  // objectstack#39413 — one package pick for the page: a dataset made with the
+  // builder's New dataset and the report saved after it land in the same
+  // package, and an author asked for one is asked once. A pick that is
+  // cancelled or refused is not kept, so the next write asks again.
+  const picked = React.useRef<{ appPackageId: string | null; pick: Promise<string> } | null>(null);
+  const pickPackage = React.useCallback((): Promise<string> => {
+    if (picked.current && picked.current.appPackageId === appPackageId) return picked.current.pick;
+    const pick = pickRuntimeCreatePackage({ packageId: appPackageId, askPackage }, 'report');
+    const entry = { appPackageId, pick };
+    picked.current = entry;
+    pick.catch(() => {
+      if (picked.current === entry) picked.current = null;
+    });
+    return pick;
+  }, [appPackageId, askPackage]);
+  const newDataset = React.useMemo(
+    () => ({
+      appPackageId,
+      // The dataset's package is the report's: a cancelled ask writes nothing,
+      // and a refusal is said in the dataset dialog in the report's words.
+      pickPackage: async (): Promise<string | null> => {
+        try {
+          return await pickPackage();
+        } catch (err) {
+          if (!isRuntimeCreateNotSaved(err)) throw err;
+          const refusal = runtimeCreateRefusalText(err, 'report', metadataLocale);
+          if (!refusal) return null;
+          throw Object.assign(new Error(refusal), { cause: err });
+        }
+      },
+    }),
+    [appPackageId, pickPackage, metadataLocale],
+  );
+
   const handleSave = React.useCallback(
     async (draft: ReportDraft): Promise<boolean> => {
       if (!metadataClient) return false;
       let packageId: string;
       try {
-        packageId = await pickRuntimeCreatePackage({ packageId: appPackageId, askPackage }, 'report');
+        packageId = await pickPackage();
       } catch (err) {
         if (!isRuntimeCreateNotSaved(err)) throw err;
         const refusal = runtimeCreateRefusalText(err, 'report', metadataLocale);
@@ -191,7 +225,7 @@ export function ReportNewPage({ dataSource }: { dataSource?: DataSource }) {
       });
       return true;
     },
-    [metadataClient, reports, language, dataSource, refresh, navigate, appName, t, studioReturn, appPackageId, askPackage, metadataLocale],
+    [metadataClient, reports, language, dataSource, refresh, navigate, appName, t, studioReturn, pickPackage, metadataLocale],
   );
 
   if (loading || !isResolved) {
@@ -232,6 +266,7 @@ export function ReportNewPage({ dataSource }: { dataSource?: DataSource }) {
         onSave={handleSave}
         onClose={backToReports}
         dataSource={dataSource}
+        newDataset={newDataset}
       />
       {packageAskDialog}
     </>

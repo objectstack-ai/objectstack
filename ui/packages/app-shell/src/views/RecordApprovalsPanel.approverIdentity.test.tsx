@@ -215,3 +215,126 @@ describe('RecordApprovalsPanel — pending approver identity (objectui#5414)', (
     expect(labels).toEqual(['Qian Hua', 'Li Lei']);
   });
 });
+
+/**
+ * A queue or position approver opens one slot per member it expands to, so
+ * the panel names each person. The server serves which queue or position each
+ * slot came from (`pending_approver_origins`); the chip says it beside the
+ * person, labelled the way a `position:` seat is: the registry item's label,
+ * a `sys_queue` row's label for a queue the registry does not declare, else the
+ * machine name prettified. A legacy stored `queue:NAME` slot reads the same way.
+ */
+describe('RecordApprovalsPanel — the queue or position each person came from', () => {
+  function originDirectory(opts: {
+    registry?: Record<string, Array<{ name: string; label?: string }>>;
+    rows?: Record<string, Array<Record<string, unknown>>>;
+  }) {
+    const metadataStore = {
+      ensureType: vi.fn(async (type: string) => opts.registry?.[type] ?? []),
+    };
+    return {
+      metadataStore,
+      find: vi.fn(async (object: string) => ({ data: opts.rows?.[object] ?? [] })),
+    };
+  }
+
+  const fromQueue = (over: Partial<ApprovalRequestLite> = {}) => request({
+    pending_approvers: ['u7', 'u8'],
+    pending_approver_names: { u7: 'Zhang Wei', u8: 'Li Na' },
+    pending_approver_origins: { u7: ['queue:billing_desk'], u8: ['queue:billing_desk'] },
+    ...over,
+  });
+
+  const chipTexts = () =>
+    Array.from(document.querySelectorAll('[data-testid="approver-chip"]')).map((n) => n.textContent);
+
+  it('labels each member of a queue with the queue, by its registry label', async () => {
+    renderPanel(fromQueue(), originDirectory({ registry: { queue: [{ name: 'billing_desk', label: 'Billing Desk' }] } }));
+    await waitFor(() => expect(chipTexts()).toEqual(['Zhang Wei· Billing Desk', 'Li Na· Billing Desk']));
+  });
+
+  it('labels a queue the registry does not declare by the organization\'s sys_queue row', async () => {
+    const adapter = originDirectory({ rows: { sys_queue: [{ name: 'billing_desk', label: 'Billing Team' }] } });
+    renderPanel(fromQueue(), adapter);
+    await waitFor(() => expect(chipTexts()).toEqual(['Zhang Wei· Billing Team', 'Li Na· Billing Team']));
+    expect(adapter.find).toHaveBeenCalledWith('sys_queue', expect.anything());
+  });
+
+  it('labels a position\'s holders with the position', async () => {
+    renderPanel(
+      fromQueue({
+        pending_approvers: ['u7', 'u9'],
+        pending_approver_names: { u7: 'Zhang Wei', u9: 'Wang Fang' },
+        pending_approver_origins: { u7: ['position:sales_manager'] },
+      }),
+      originDirectory({ registry: { position: [{ name: 'sales_manager', label: 'Sales Manager' }] } }),
+    );
+    // A person named outright carries no origin and reads as before.
+    await waitFor(() => expect(chipTexts()).toEqual(['Zhang Wei· Sales Manager', 'Wang Fang']));
+  });
+
+  it('still says which queue with no directory to read, from the machine name', async () => {
+    renderPanel(fromQueue(), null);
+    await waitFor(() => expect(chipTexts()).toEqual(['Zhang Wei· Billing Desk', 'Li Na· Billing Desk']));
+  });
+
+  it('reads a legacy queue:NAME slot as the queue\'s label, keeping the reference on hover', async () => {
+    renderPanel(
+      request({ pending_approvers: ['queue:billing_desk'] }),
+      originDirectory({ registry: { queue: [{ name: 'billing_desk', label: 'Billing Desk' }] } }),
+    );
+    await waitFor(() => expect(chipText()).toBe('Billing Desk'));
+    expect(chip()?.getAttribute('title')).toBe('queue:billing_desk');
+  });
+
+  // Two packages may each ship a queue named `support` (ADR-0150 D3). The
+  // server labels the queue the step resolved; the console never picks one of
+  // the two by the bare name.
+  describe('two packages ship a queue of the same name', () => {
+    const twoSupports = {
+      registry: {
+        queue: [
+          { name: 'support', label: 'Support Desk (D)' },
+          { name: 'support', label: 'Support Line (U)' },
+        ],
+      },
+    };
+
+    it('reads the label the server resolved for the step, and asks the directory nothing for it', async () => {
+      const adapter = originDirectory(twoSupports);
+      renderPanel(
+        request({
+          pending_approvers: ['u_u'],
+          pending_approver_names: { u_u: 'Li Na' },
+          pending_approver_origins: { u_u: ['queue:support'] },
+          pending_approver_origin_labels: { 'queue:support': 'Support Line (U)' },
+        }),
+        adapter,
+      );
+      await waitFor(() => expect(chipTexts()).toEqual(['Li Na· Support Line (U)']));
+      expect(adapter.metadataStore.ensureType).not.toHaveBeenCalled();
+    });
+
+    it('with no served label, reads the name rather than either package\'s label', async () => {
+      const adapter = originDirectory(twoSupports);
+      renderPanel(
+        request({
+          pending_approvers: ['u_u'],
+          pending_approver_names: { u_u: 'Li Na' },
+          pending_approver_origins: { u_u: ['queue:support'] },
+        }),
+        adapter,
+      );
+      await waitFor(() => expect(adapter.metadataStore.ensureType).toHaveBeenCalledWith('queue'));
+      await waitFor(() => expect(chipTexts()).toEqual(['Li Na· Support']));
+    });
+
+    it('a legacy queue:NAME slot two packages declare reads as the name too', async () => {
+      const adapter = originDirectory({ ...twoSupports, rows: { sys_queue: [{ name: 'support', label: 'Org Support' }] } });
+      renderPanel(request({ pending_approvers: ['queue:support'] }), adapter);
+      await waitFor(() => expect(adapter.metadataStore.ensureType).toHaveBeenCalledWith('queue'));
+      await waitFor(() => expect(chipText()).toBe('Support'));
+      expect(adapter.find).not.toHaveBeenCalledWith('sys_queue', expect.anything());
+    });
+  });
+});

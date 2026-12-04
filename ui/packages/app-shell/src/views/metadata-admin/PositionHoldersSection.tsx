@@ -39,6 +39,12 @@
  * be refused. Where that refusal judges nothing — no active organization (the
  * row is stored with none) or a composition that registers no `sys_member` —
  * the picker keeps its whole list, as the server does.
+ *
+ * Either way it leaves out the people who already hold the position
+ * (objectstack#39439, the shape `AssignedUsersSection` follows): Add skips a
+ * holder, so offering one offered a pick that does nothing. The picker's title
+ * says they are not listed, and when every member already holds the position
+ * it stays shut and says so.
  */
 
 import * as React from 'react';
@@ -99,6 +105,13 @@ const PICKER_NAME_FIELD = 'name';
 const PICKER_EMAIL_FIELD = 'email';
 
 /**
+ * The add picker's hard filter: the organization's members who do not hold the
+ * position yet, or — where the server judges no membership — everyone but the
+ * holders (`$nin`). `undefined` when there is nothing to leave out.
+ */
+type PickerFilter = MemberFilter | { id: { $nin: string[] } };
+
+/**
  * The server's own sentence out of a refused call, or `''` when it gave none.
  * Read through `@object-ui/react`'s shared reader, the one place the adapters'
  * error shapes are told apart (AGENTS #1), as `AssignedUsersSection` reads it:
@@ -118,10 +131,11 @@ function useCopy() {
             remove: '移除',
             empty: '此岗位还没有成员。',
             loading: '加载中…',
-            pickTitle: '选择要分配此岗位的组织成员',
+            pickTitle: '选择要分配此岗位的组织成员（已担任此岗位的人不在列表中）',
             nameColumn: '姓名',
             emailColumn: '邮箱',
             noMembers: '本组织还没有可分配的成员。',
+            allMembersHold: '本组织的成员都已担任此岗位。',
             membersFailed: '无法读取本组织的成员。',
             removeTitle: (who: string) => `将 ${who} 从此岗位移除？`,
             removeBody: (who: string) =>
@@ -137,10 +151,11 @@ function useCopy() {
             remove: 'Remove',
             empty: 'Nobody holds this position yet.',
             loading: 'Loading…',
-            pickTitle: 'Select organization members to assign this position to',
+            pickTitle: 'Select organization members to assign this position to (people who already hold it are not listed)',
             nameColumn: 'Name',
             emailColumn: 'Email',
             noMembers: 'This organization has no members to assign yet.',
+            allMembersHold: 'Every member of this organization already holds this position.',
             membersFailed: 'Could not read the members of this organization.',
             removeTitle: (who: string) => `Remove ${who} from this position?`,
             removeBody: (who: string) =>
@@ -173,11 +188,13 @@ export function PositionHoldersSection({ name }: PositionHoldersSectionProps): R
   /** The holder whose Remove is being confirmed, or `null` while no confirm is open. */
   const [pendingRemove, setPendingRemove] = React.useState<HolderRow | null>(null);
   /**
-   * The picker's hard filter: the active organization's members, by user id,
-   * or `undefined` where the server judges no membership (see the module note).
-   * Read when the picker opens, so a member added or removed since is counted.
+   * The picker's hard filter: the active organization's members who do not
+   * hold the position yet, by user id, or — where the server judges no
+   * membership (see the module note) — everyone but the holders
+   * ({@link PickerFilter}). Read when the picker opens, so a member added or
+   * removed since is counted.
    */
-  const [memberFilter, setMemberFilter] = React.useState<MemberFilter | undefined>(undefined);
+  const [memberFilter, setMemberFilter] = React.useState<PickerFilter | undefined>(undefined);
   const [openingPicker, setOpeningPicker] = React.useState(false);
   const activeOrganizationId = useAuth().activeOrganization?.id ?? null;
 
@@ -294,8 +311,12 @@ export function PositionHoldersSection({ name }: PositionHoldersSectionProps): R
    */
   const openPicker = React.useCallback(async () => {
     setError(null);
+    // The picker offers only people who do not hold the position yet: a
+    // holder is one the add skips, so listing them offered a pick that does
+    // nothing.
+    const holders = [...held];
     if (!memberOrganization) {
-      setMemberFilter(undefined);
+      setMemberFilter(holders.length > 0 ? { id: { $nin: holders } } : undefined);
       setPickerOpen(true);
       return;
     }
@@ -306,14 +327,19 @@ export function PositionHoldersSection({ name }: PositionHoldersSectionProps): R
         setError(c.noMembers);
         return;
       }
-      setMemberFilter({ id: { $in: ids } });
+      const offered = ids.filter((id) => !held.has(id));
+      if (offered.length === 0) {
+        setError(c.allMembersHold);
+        return;
+      }
+      setMemberFilter({ id: { $in: offered } });
       setPickerOpen(true);
     } catch (err) {
       setError(refusalSentence(err) || c.membersFailed);
     } finally {
       setOpeningPicker(false);
     }
-  }, [adapter, memberOrganization, c]);
+  }, [adapter, memberOrganization, held, c]);
 
   const removeHolder = React.useCallback(
     async (assignmentId: string) => {
