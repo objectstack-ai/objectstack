@@ -310,7 +310,15 @@ and the MCP draft door:
    field; an `adapter` naming no mounted store refuses it `400`, naming the
    source, the adapter and the mounted ones, and so does a
    `source.retrieval.mode` the store does not run, listing the ones it does. The fields judged are the ones the source serves (`content`,
-   `metadataFields`, the title field) and the ones its `where` reads. A
+   `metadataFields`, the title field) and the ones its `where` reads. Ahead
+   of every permission gate, a name that does not exist refuses the save
+   `400 VALIDATION_ERROR` with the rule `os validate` reports, judged on the
+   object's definition alone: a `source.object` no object answers to
+   (`knowledge-source-object-unknown`), a `content` or `metadataFields`
+   member (`knowledge-source-field-unknown`), or a field its `where` reads,
+   an operator the filter does not know included
+   (`knowledge-source-where-field-unknown`), that is neither declared nor
+   `id` or a system column; a field that exists keeps its `403`. A
    verdict that cannot be reached, or a knowledge service that is registered
    and cannot be resolved, refuses `503`; nothing is written.
 
