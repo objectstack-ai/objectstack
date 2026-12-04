@@ -67,7 +67,7 @@ export const MODIFY_ALL_OWNER_DELETE_TERM_NAME = 'platform_modify_all_owner_dele
 export function modifyAllOwnerDeleteTerm(
   object: string,
   schema: unknown,
-  objectFields: ReadonlySet<string> | undefined,
+  objectFields: ReadonlySet<string> | null | undefined,
 ): RowLevelSecurityPolicy | null {
   // A schema that cannot be read, or a field set that could not be loaded,
   // proves no owner column: no term, the composition as it stood.
