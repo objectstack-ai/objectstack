@@ -579,7 +579,13 @@ overrides:
   #     ^3.3.3 admits 3.4.16, so this is again a dedupe onto the patched line.
   #     The floor binds this workspace's resolution only; overrides do not
   #     reach downstream installs.
-  'dompurify@<4.0.0': '^3.4.17'
+  #     2026-12-04 (#39488): two more, both read from the scheduled scan's
+  #     table against 3.4.17. GHSA-hrxw-jjj6-2g2j (7.6 high) fixed:3.5.0;
+  #     GHSA-qm7q-q8h9-jg8q (6.1 medium) fixed:3.4.18. The higher fixed line
+  #     wins, so the target is lifted from ^3.4.17 to ^3.5.0 — again
+  #     target-only, selector unchanged at the 4.0.0 boundary. mermaid@11.16.1's
+  #     ^3.3.3 admits 3.5.x, so this remains a dedupe onto the patched line.
+  'dompurify@<4.0.0': '^3.5.0'
   # OSV 2026-08-08 (#6529) — same "it names a fixed version, so take the fix"
   # disposition as the two batches above; no exemption is involved.
   #   nanoid GHSA-2v37-7h3g-55p8 / CVE-2026-67213 (8.2 high) — a custom
