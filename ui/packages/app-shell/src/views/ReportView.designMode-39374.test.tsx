@@ -312,15 +312,14 @@ describe('a report opened from a Studio list lands in the mode (objectstack#3937
   const studioList = '/studio/crm/metadata/report?sort=-changed';
   const fromStudio = `?studio=${encodeURIComponent(studioList)}`;
 
-  it('the landing enters the mode with the report selected, clears itself, and the builder keeps the way back', async () => {
+  it('the page itself reads no landing: the shell enters the mode, and the page keeps the way back to the list', async () => {
     const navigate = vi.fn();
     route.navigate = navigate;
     route.search = fromStudio;
-    route.state = { openReportBuilder: 'revenue_by_month' };
+    route.state = { designModeSelect: { type: 'report', name: 'revenue_by_month' } };
     mount({ revenue_by_month: REVENUE });
-    expect(await screen.findByTestId('design-mode-bar')).toBeTruthy();
-    await screen.findByTestId('report-builder');
-    expect(navigate).toHaveBeenCalledWith(`/apps/crm/report/revenue_by_month${fromStudio}`, { replace: true, state: null });
+    await screen.findByTestId('report-edit-button');
+    expect(navigate).not.toHaveBeenCalled();
     expect(screen.getByTestId('studio-return').getAttribute('data-target')).toBe(studioList);
   });
 
