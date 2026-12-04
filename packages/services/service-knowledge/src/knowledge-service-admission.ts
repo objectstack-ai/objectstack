@@ -54,6 +54,7 @@ import {
   type AbsentSourceReference,
   type AdmittedSource,
   KNOWLEDGE_SOURCE_FIELD_UNKNOWN,
+  KNOWLEDGE_SOURCE_WHERE_FIELD_UNKNOWN,
   KNOWLEDGE_SOURCE_OBJECT_UNKNOWN,
   absentSourceReference,
   describeName,
@@ -311,6 +312,20 @@ export async function admitAuthoredSource(
         'so the index reads nothing for it on any record ' +
         `(\`${KNOWLEDGE_SOURCE_FIELD_UNKNOWN}\`, the rule \`os validate\` reports). Name a field of '${object}' ` +
         `(check the spelling), or remove it from \`${absent.key}\`${wording.thenAgain}.`,
+      absent.field,
+    );
+  }
+  if (absent?.kind === 'where-field') {
+    const notLogical = absent.field.startsWith('$')
+      ? ' and which is not a logical key of the filter (`$and`, `$or`, `$not`)'
+      : '';
+    return refuse(
+      400,
+      'VALIDATION_ERROR',
+      `${named}: \`source.where\` reads field '${absent.field}', which object '${object}' does not define${notLogical}, ` +
+        'so the source would select its records by a field no record has ' +
+        `(\`${KNOWLEDGE_SOURCE_WHERE_FIELD_UNKNOWN}\`, the rule \`os validate\` reports). Name a field of '${object}' ` +
+        `(check the spelling), or remove it from \`where\`${wording.thenAgain}.`,
       absent.field,
     );
   }
