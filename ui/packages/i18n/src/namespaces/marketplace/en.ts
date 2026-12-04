@@ -75,7 +75,6 @@ const en = {
         sampleDataProblems_one: '{{count}} sample record or link between records did not load.',
         sampleDataProblems_other: '{{count}} sample records or links between records did not load.',
         sampleDataProblemDetails: 'Details',
-        sampleDataProblemsMore: 'and {{count}} more',
         purgeConfirmAtMost: 'Up to {{count}} sample record(s) will be deleted.',
         purgeConfirmAtMost_one: 'Up to {{count}} sample record will be deleted.',
         purgeConfirmAtMost_other: 'Up to {{count}} sample records will be deleted.',

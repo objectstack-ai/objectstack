@@ -26,6 +26,7 @@ import { tmpdir } from 'node:os';
 // clocked `it` (`scripts/check-test-source-alias.mjs`): the plugin reaches the
 // seed loader through a dynamic `import()`.
 import '@objectstack/runtime';
+import { assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 import { FIELD_FILE_SERVICE } from '@objectstack/spec/contracts';
 import { seedFile } from '@objectstack/spec/data';
 import { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugin.js';
@@ -54,16 +55,14 @@ function createEngine(store: Record<string, Row[]>) {
             if (typeof query?.limit === 'number') rows = rows.slice(0, query.limit);
             return rows.map((r) => ({ ...r }));
         },
-        async findOne(object: string, query?: any) {
-            return (store[object] ?? []).find((r) => rowMatches(r, query?.where)) ?? null;
-        },
         async insert(object: string, data: any) {
             const mint = (d: Row) => ({ id: d.id ?? `gen_${object}_${++next}`, ...d });
             const rows = Array.isArray(data) ? data.map(mint) : [mint(data)];
             (store[object] ??= []).push(...rows);
             return Array.isArray(data) ? rows.map((r) => ({ ...r })) : { ...rows[0] };
         },
-        async update(object: string, data: any) {
+        async update(object: string, data: any, options?: any) {
+            assertEngineUpdateDispatch(data, options);
             const table = store[object] ?? [];
             const at = table.findIndex((r) => r.id === data?.id);
             if (at < 0) return null;

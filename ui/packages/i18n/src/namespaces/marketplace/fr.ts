@@ -115,7 +115,6 @@ const fr = {
       sampleDataProblems_many: '{{count}} d\'enregistrements d\'exemple ou de liens entre enregistrements n\'ont pas été chargés.',
       sampleDataProblems_other: '{{count}} enregistrements d\'exemple ou liens entre enregistrements n\'ont pas été chargés.',
       sampleDataProblemDetails: 'Détails',
-      sampleDataProblemsMore: 'et {{count}} de plus',
       purgeConfirmAtMost: 'Au plus {{count}} enregistrement(s) d\'exemple seront supprimés.',
       purgeConfirmAtMost_one: 'Au plus {{count}} enregistrement d\'exemple sera supprimé.',
       purgeConfirmAtMost_many: 'Au plus {{count}} d\'enregistrements d\'exemple seront supprimés.',

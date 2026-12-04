@@ -110,7 +110,6 @@ const ja = {
       sampleDataProblems_one: '{{count}} 件のサンプルレコードまたはレコード間のリンクが読み込まれませんでした。',
       sampleDataProblems_other: '{{count}} 件のサンプルレコードまたはレコード間のリンクが読み込まれませんでした。',
       sampleDataProblemDetails: '詳細',
-      sampleDataProblemsMore: 'ほか {{count}} 件',
       purgeConfirmAtMost: '削除されるサンプルレコードは最大 {{count}} 件です。',
       purgeConfirmAtMost_one: '削除されるサンプルレコードは最大 {{count}} 件です。',
       purgeConfirmAtMost_other: '削除されるサンプルレコードは最大 {{count}} 件です。',

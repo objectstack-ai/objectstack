@@ -169,12 +169,6 @@ type DeployState =
 type DialogUpdate = { from: string; to: string } | null;
 
 /**
- * How many of a sample-data run's problems the install result lists by name;
- * the rest are counted in a line under the list.
- */
-const SAMPLE_DATA_PROBLEMS_SHOWN = 50;
-
-/**
  * The major version of a version `isNewerVersion` already accepted, so a
  * SemVer 2.0.0 string by then: its leading numeric identifier.
  */
@@ -1406,15 +1400,10 @@ function MarketplacePackagePageBody() {
                   <details className="mt-1" data-testid="install-sample-data-problem-details">
                     <summary className="cursor-pointer select-none">{t('marketplace.detail.sampleDataProblemDetails')}</summary>
                     <ul className="mt-1 max-h-48 list-disc space-y-0.5 overflow-y-auto break-words pl-5 text-xs">
-                      {localResult.sampleData.outcome.details.slice(0, SAMPLE_DATA_PROBLEMS_SHOWN).map((message, i) => (
+                      {localResult.sampleData.outcome.details.map((message, i) => (
                         <li key={i}>{message}</li>
                       ))}
                     </ul>
-                    {localResult.sampleData.outcome.details.length > SAMPLE_DATA_PROBLEMS_SHOWN ? (
-                      <p className="mt-1 text-xs">
-                        {t('marketplace.detail.sampleDataProblemsMore', { count: localResult.sampleData.outcome.details.length - SAMPLE_DATA_PROBLEMS_SHOWN })}
-                      </p>
-                    ) : null}
                   </details>
                 ) : null}
               </div>

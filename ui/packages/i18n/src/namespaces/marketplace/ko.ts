@@ -110,7 +110,6 @@ const ko = {
       sampleDataProblems_one: '샘플 레코드 또는 레코드 간 연결 {{count}}개를 불러오지 못했습니다.',
       sampleDataProblems_other: '샘플 레코드 또는 레코드 간 연결 {{count}}개를 불러오지 못했습니다.',
       sampleDataProblemDetails: '자세히',
-      sampleDataProblemsMore: '외 {{count}}개',
       purgeConfirmAtMost: '최대 {{count}}개의 샘플 레코드가 삭제됩니다.',
       purgeConfirmAtMost_one: '최대 {{count}}개의 샘플 레코드가 삭제됩니다.',
       purgeConfirmAtMost_other: '최대 {{count}}개의 샘플 레코드가 삭제됩니다.',

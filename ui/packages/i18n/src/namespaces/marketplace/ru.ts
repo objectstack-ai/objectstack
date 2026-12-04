@@ -120,7 +120,6 @@ const ru = {
       sampleDataProblems_many: 'Не загружено демонстрационных записей или связей между записями: {{count}}.',
       sampleDataProblems_other: 'Не загружено демонстрационных записей или связей между записями: {{count}}.',
       sampleDataProblemDetails: 'Подробнее',
-      sampleDataProblemsMore: 'и ещё {{count}}',
       purgeConfirmAtMost: 'Будет удалено не более {{count}} демонстрационных записей.',
       purgeConfirmAtMost_one: 'Будет удалено не более {{count}} демонстрационной записи.',
       purgeConfirmAtMost_few: 'Будет удалено не более {{count}} демонстрационных записей.',

@@ -110,7 +110,6 @@ const de = {
       sampleDataProblems_one: '{{count}} Beispieldatensatz oder eine Verknüpfung zwischen Datensätzen wurde nicht geladen.',
       sampleDataProblems_other: '{{count}} Beispieldatensätze oder Verknüpfungen zwischen Datensätzen wurden nicht geladen.',
       sampleDataProblemDetails: 'Details',
-      sampleDataProblemsMore: 'und {{count}} weitere',
       purgeConfirmAtMost: 'Höchstens {{count}} Beispieldatensatz/-sätze werden gelöscht.',
       purgeConfirmAtMost_one: 'Höchstens {{count}} Beispieldatensatz wird gelöscht.',
       purgeConfirmAtMost_other: 'Höchstens {{count}} Beispieldatensätze werden gelöscht.',

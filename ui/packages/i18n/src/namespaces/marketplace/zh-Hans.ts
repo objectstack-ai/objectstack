@@ -77,7 +77,6 @@ const zh = {
         sampleDataProblems_one: '有 {{count}} 条示例记录或记录之间的关联没有载入。',
         sampleDataProblems_other: '有 {{count}} 条示例记录或记录之间的关联没有载入。',
         sampleDataProblemDetails: '详情',
-        sampleDataProblemsMore: '另有 {{count}} 条',
         purgeConfirmAtMost: '最多删除 {{count}} 条示例记录。',
         purgeConfirmAtMost_one: '最多删除 {{count}} 条示例记录。',
         purgeConfirmAtMost_other: '最多删除 {{count}} 条示例记录。',

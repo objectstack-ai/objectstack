@@ -115,7 +115,6 @@ const pt = {
       sampleDataProblems_many: '{{count}} de registros de exemplo ou vínculos entre registros não foram carregados.',
       sampleDataProblems_other: '{{count}} registros de exemplo ou vínculos entre registros não foram carregados.',
       sampleDataProblemDetails: 'Detalhes',
-      sampleDataProblemsMore: 'e mais {{count}}',
       purgeConfirmAtMost: 'No máximo {{count}} registro(s) de exemplo serão excluídos.',
       purgeConfirmAtMost_one: 'No máximo {{count}} registro de exemplo será excluído.',
       purgeConfirmAtMost_many: 'No máximo {{count}} de registros de exemplo serão excluídos.',

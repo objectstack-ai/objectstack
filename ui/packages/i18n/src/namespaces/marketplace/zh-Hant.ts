@@ -72,7 +72,6 @@ const zhHant = {
         sampleDataProblems_one: '有 {{count}} 條示例記錄或記錄之間的關聯沒有載入。',
         sampleDataProblems_other: '有 {{count}} 條示例記錄或記錄之間的關聯沒有載入。',
         sampleDataProblemDetails: '詳情',
-        sampleDataProblemsMore: '另有 {{count}} 條',
         purgeConfirmAtMost: '最多刪除 {{count}} 條示例記錄。',
         purgeConfirmAtMost_one: '最多刪除 {{count}} 條示例記錄。',
         purgeConfirmAtMost_other: '最多刪除 {{count}} 條示例記錄。',

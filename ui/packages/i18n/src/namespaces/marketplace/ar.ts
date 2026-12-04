@@ -130,7 +130,6 @@ const ar = {
       sampleDataProblems_many: 'لم يُحمَّل من السجلات التجريبية أو الروابط بينها ما عدده {{count}}.',
       sampleDataProblems_other: 'لم يُحمَّل من السجلات التجريبية أو الروابط بينها ما عدده {{count}}.',
       sampleDataProblemDetails: 'التفاصيل',
-      sampleDataProblemsMore: 'و{{count}} أخرى',
       purgeConfirmAtMost: 'سيُحذف من السجلات التجريبية {{count}} على الأكثر.',
       purgeConfirmAtMost_zero: 'سيُحذف من السجلات التجريبية {{count}} على الأكثر.',
       purgeConfirmAtMost_one: 'سيُحذف من السجلات التجريبية {{count}} على الأكثر.',
