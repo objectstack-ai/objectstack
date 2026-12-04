@@ -3763,6 +3763,7 @@ const es = {
       saved: 'Guardado',
       failed: 'No guardado: {{reason}}',
       notSent: 'No enviado: sigue pendiente para el próximo guardado.',
+      changedElsewhere: 'Otra persona lo cambió desde que lo abriste, así que tus cambios no se guardaron encima de los suyos. Siguen pendientes.',
       waited: 'No enviado: apunta a {{name}}, que no se guardó.',
       dismiss: 'Cerrar',
       pins: 'Botones de encabezado: {{name}}',

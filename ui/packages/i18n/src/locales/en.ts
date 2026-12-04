@@ -4403,6 +4403,7 @@ const en = {
       saved: 'Saved',
       failed: 'Not saved: {{reason}}',
       notSent: 'Not sent: still staged for the next save.',
+      changedElsewhere: 'Changed by someone else since you opened it, so your changes were not saved over theirs. They are still staged.',
       waited: 'Not sent: it points at {{name}}, which was not saved.',
       dismiss: 'Dismiss',
       pins: 'Header buttons: {{name}}',

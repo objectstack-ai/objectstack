@@ -3817,6 +3817,7 @@ const zh = {
       saved: '已保存',
       failed: '没有保存：{{reason}}',
       notSent: '没有发送：仍保留，等下次保存。',
+      changedElsewhere: '你打开之后已被其他人修改，所以你的更改没有覆盖他们的更改，仍保留着。',
       waited: '没有发送：它指向的「{{name}}」没有保存。',
       dismiss: '关闭',
       pins: '页头按钮：{{name}}',
