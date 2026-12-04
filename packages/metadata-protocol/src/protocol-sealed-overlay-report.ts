@@ -76,7 +76,9 @@ export function sealedOverlayRowOf(
 ): SealedOverlayRow {
     const bare = { type, name };
     if (!isOverridableMetadataType(canonicalMetaType(type))) return bare;
-    const registry = (host.engine as { registry?: { isPackageDisabled?(id: string): boolean } } | undefined)?.registry;
+    const registry = (host.engine as {
+        registry?: { isPackageDisabled?(id: string): boolean; getPackage?(id: string): { manifest?: { version?: unknown } } | undefined };
+    } | undefined)?.registry;
     const enabled = [...shippingPackageIds(host.shippedArtifactsOf(type, name))]
         .filter((id) => registry?.isPackageDisabled?.(id) !== true);
     if (enabled.length !== 1) return bare;
@@ -85,7 +87,7 @@ export function sealedOverlayRowOf(
     const installed = installedManifestsOfEngine(host.engine);
     const pair = pairOf(holder, installed);
     if (!pair.ok) return bare;
-    const version = installed(holder)?.version;
+    const version = registry?.getPackage?.(holder)?.manifest?.version;
     return { ...bare, holder, pair: pair.value, ...(typeof version === 'string' && version !== '' ? { basedOn: version } : {}) };
 }
 
