@@ -22,6 +22,7 @@
  * the component pins re-render the field from a value to unset.
  */
 
+import * as React from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -117,7 +118,7 @@ describe('objectstack#39412 — Discard returns the provider select and its rows
     expect(providerTrigger().textContent).toBe('Select…');
   });
 
-  it('stored SMTP: choose Postmark, Discard → the trigger reads SMTP again and the SMTP rows are back', async () => {
+  it('CONTROL — stored SMTP: choose Postmark, Discard → the trigger reads SMTP again and the SMTP rows are back', async () => {
     getSettingsNamespace.mockResolvedValue(mailPayload({ value: 'smtp', source: 'global' }, true));
     renderView();
     await screen.findByText('From email');
@@ -134,38 +135,53 @@ describe('objectstack#39412 — Discard returns the provider select and its rows
   });
 });
 
-describe('objectstack#39412 — a closed select or radio group handed an unset value shows nothing chosen', () => {
+/**
+ * The field as a page holds it: the person picks a value (the page stores it),
+ * then the page drops it again, as Discard does. The pick matters — a value
+ * handed in from outside and later withdrawn does not reproduce the stale
+ * item; one the control itself reported does.
+ */
+function Held({ spec }: { spec: Specifier }) {
+  const [value, setValue] = React.useState<unknown>(undefined);
+  return (
+    <>
+      <SettingsField spec={spec} value={value} onChange={setValue} />
+      <button type="button" onClick={() => setValue(undefined)}>reset</button>
+    </>
+  );
+}
+
+describe('objectstack#39412 — a closed select or radio group whose value the page drops shows nothing chosen', () => {
   const OPTIONS = [
     { value: 'smtp', label: 'SMTP' },
     { value: 'log', label: 'Log' },
   ];
 
-  it('select: from a value to unset, the trigger reads the placeholder', () => {
-    const spec: Specifier = { type: 'select', key: 'provider', label: 'Provider', options: OPTIONS };
-    const { rerender } = render(<SettingsField spec={spec} value="smtp" onChange={vi.fn()} />);
+  it('select: picked, then dropped → the trigger reads the placeholder', async () => {
+    render(<Held spec={{ type: 'select', key: 'provider', label: 'Provider', options: OPTIONS }} />);
+    const trigger = screen.getByRole('combobox');
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: 'mouse' });
+    fireEvent.click(await screen.findByRole('option', { name: 'SMTP' }));
     expect(screen.getByRole('combobox')).toHaveTextContent('SMTP');
 
-    rerender(<SettingsField spec={spec} value={undefined} onChange={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'reset' }));
     expect(screen.getByRole('combobox')).toHaveTextContent('Select…');
-    expect(screen.getByRole('combobox')).not.toHaveTextContent('SMTP');
   });
 
-  it('radio: from a value to unset, no item stays checked', () => {
-    const spec: Specifier = { type: 'radio', key: 'provider', label: 'Provider', options: OPTIONS };
-    const { rerender } = render(<SettingsField spec={spec} value="smtp" onChange={vi.fn()} />);
+  it('radio: picked, then dropped → no item stays checked', () => {
+    render(<Held spec={{ type: 'radio', key: 'provider', label: 'Provider', options: OPTIONS }} />);
+    fireEvent.click(screen.getByRole('radio', { name: 'SMTP' }));
     expect(screen.getByRole('radio', { name: 'SMTP' })).toBeChecked();
 
-    rerender(<SettingsField spec={spec} value={undefined} onChange={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'reset' }));
     for (const radio of screen.getAllByRole('radio')) expect(radio).not.toBeChecked();
   });
 
   it('CONTROL — a value among the options is shown, in both controls', () => {
-    const select: Specifier = { type: 'select', key: 'a', label: 'A', options: OPTIONS };
-    render(<SettingsField spec={select} value="log" onChange={vi.fn()} />);
+    render(<SettingsField spec={{ type: 'select', key: 'a', label: 'A', options: OPTIONS }} value="log" onChange={vi.fn()} />);
     expect(screen.getByRole('combobox')).toHaveTextContent('Log');
     cleanup();
-    const radio: Specifier = { type: 'radio', key: 'b', label: 'B', options: OPTIONS };
-    render(<SettingsField spec={radio} value="log" onChange={vi.fn()} />);
+    render(<SettingsField spec={{ type: 'radio', key: 'b', label: 'B', options: OPTIONS }} value="log" onChange={vi.fn()} />);
     expect(screen.getByRole('radio', { name: 'Log' })).toBeChecked();
   });
 });
