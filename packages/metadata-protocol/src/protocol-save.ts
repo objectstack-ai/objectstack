@@ -92,6 +92,8 @@ import { packagelessCreateRefusal } from './protocol-packageless-create.js';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 import { saveRegistryQuestion } from './registry-question.js';
 import { OBJECT_EXTENSION_TYPE, registrableObjectExtension } from './protocol-object-extension-item.js';
+import { PICKLIST_EXTENSION_TYPE, picklistExtensionItemRefusal } from './protocol-picklist-extension-item.js';
+import type { PicklistExtensionRegistry } from './protocol-picklist-extension-item.js';
 import { rowHeldBaseAddressOf, servedAddressJudgment } from './protocol-meta-item-face.js';
 import { overlayMemberValue } from './migrations/overlay-index.js';
 import { packagelessContentPackage, shippingPackageIds } from './protocol-environment-rows.js';
@@ -1482,6 +1484,21 @@ export class ProtocolSaveFacet {
                         if (followRefusal) throw followRefusal;
                     }
                 }
+            }
+            // [#39536] …and a `picklist_extension` body against its address and
+            // the list it extends, on the same binding and with the same
+            // envelope: a package's item, its row name its target list, every
+            // value it adds ending in `__c`, the list reachable from the package
+            // and no value the list already carries. Draft and publish alike.
+            // See {@link picklistExtensionItemRefusal}.
+            if (singularType === PICKLIST_EXTENSION_TYPE) {
+                const picklistRefusal = picklistExtensionItemRefusal(singularType, {
+                    item: request.item,
+                    name: request.name,
+                    binding: await host.saveWriteBinding(singularType, request, mode),
+                    registry: (host.engine as { registry?: PicklistExtensionRegistry } | undefined)?.registry,
+                });
+                if (picklistRefusal) throw picklistRefusal;
             }
             // [harden] …and a permission set whose NAME another owner already
             // holds, with `NAMESPACE_CONFLICT` / 422: a set's name is its

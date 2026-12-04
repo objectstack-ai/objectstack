@@ -1343,6 +1343,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       }
     }
   },
+  picklist_extension: {
+    label: "선택 목록 확장",
+    description: "패키지가 다른 패키지가 소유한 선택 목록에 추가하는 값"
+  },
   mapping: {
     label: "가져오기 매핑",
     description: "가져올 때 이름으로 참조하는 재사용 가능한 가져오기/내보내기 필드 매핑(이름 변경 + 변환)",

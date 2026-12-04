@@ -1343,6 +1343,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       }
     }
   },
+  picklist_extension: {
+    label: "Auswahllisten-Erweiterung",
+    description: "Werte, die ein Paket einer Auswahlliste hinzufügt, die einem anderen Paket gehört"
+  },
   mapping: {
     label: "Importzuordnung",
     description: "Wiederverwendbare Feldzuordnung für Import/Export (Umbenennung + Transformationen), beim Import per Name referenziert",

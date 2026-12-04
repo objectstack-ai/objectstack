@@ -1168,6 +1168,9 @@ const DISPATCHER_DOMAINS = {
     handBuilt: 1,
     note: 'the localized 501 (`localizedNotImplemented`, #37737), which must carry `Vary: Accept-Language` (`deps.error` takes no headers); the body is `deps.error`\'s declared envelope spread, and every door that answers a 501 in the request\'s language answers through it',
   },
+  // [#39576] The `PATCH /packages/:id` body-key check, a pure function that
+  // returns the refusal sentence; `packages.ts` answers it through `deps.error`.
+  'package-patch-body-keys.ts': { handBuilt: 0 },
   'packages.ts': { handBuilt: 0 },
   // The `/security` domain's permission-set clone door (ADR-0126 §7.1), beside
   // the activation door. Every answer goes through `deps.success` /

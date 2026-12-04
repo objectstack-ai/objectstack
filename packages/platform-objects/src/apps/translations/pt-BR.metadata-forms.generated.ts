@@ -1343,6 +1343,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       }
     }
   },
+  picklist_extension: {
+    label: "Extensão de lista de opções",
+    description: "Valores que um pacote adiciona a uma lista de opções pertencente a outro pacote"
+  },
   mapping: {
     label: "Mapeamento de importação",
     description: "Mapeamento de campos reutilizável para importação/exportação (renomeação + transformações), referenciado pelo nome na importação",

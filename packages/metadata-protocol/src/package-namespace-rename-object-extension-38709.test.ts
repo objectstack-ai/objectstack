@@ -16,7 +16,7 @@
  * pinned in `package-unmanaged-install.test.ts`.
  */
 import { describe, expect, it } from 'vitest';
-import { ObjectExtensionSchema } from '@objectstack/spec/data';
+import { ObjectExtensionSchema, PicklistExtensionSchema } from '@objectstack/spec/data';
 import { planNamespaceRename } from './package-namespace-rename.js';
 
 const items = [
@@ -65,6 +65,35 @@ describe('planNamespaceRename — an `object_extension` copy carries no `name` a
             // Every other type still takes its copy name.
             expect(r.rewrite('object', 'crm_lead', { name: 'crm_lead', fields: {} }))
                 .toEqual({ item: { name: 'acme_lead', fields: {} } });
+        });
+    }
+});
+
+/**
+ * [#39536] The twin: a `picklist_extension` row is named by the list it
+ * extends, always another package's (a stored package holds no `picklist`),
+ * so the copy keeps the row name and `extend`, even when the list's name
+ * carries the source's prefix, and its body gets no `name` (a refused alias of
+ * `extend` in the strict `PicklistExtensionSchema`).
+ */
+describe('planNamespaceRename — a `picklist_extension` copy carries no `name` and keeps its list (#39536)', () => {
+    const listItems = [
+        { type: 'object', name: 'crm_lead', body: { name: 'crm_lead', fields: {} } },
+        { type: 'picklist_extension', name: 'lead_source', body: { extend: 'lead_source', options: [{ label: 'Trade show', value: 'trade_show__c' }] } },
+        { type: 'picklist_extension', name: 'crm_industry', body: { extend: 'crm_industry', options: [{ label: 'Retail', value: 'retail__c' }] } },
+    ];
+    for (const retryVerb of ['duplicate', 'install'] as const) {
+        it(`${retryVerb}: the row name and \`extend\` stay the list's, bare or source-prefixed, and the copy parses`, () => {
+            const r = planNamespaceRename({
+                sourcePackageId: 'com.example.crm', sourceNamespace: 'crm', targetNamespace: 'acme', items: listItems, retryVerb,
+            });
+            for (const { name, body } of listItems.slice(1)) {
+                const outcome = r.rewrite('picklist_extension', name, body);
+                expect(outcome).toEqual({ item: body });
+                expect(r.copyName('picklist_extension', name)).toBe(name);
+                const parsed = PicklistExtensionSchema.safeParse((outcome as { item: unknown }).item);
+                expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
+            }
         });
     }
 });
