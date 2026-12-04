@@ -28,11 +28,10 @@
  * export is never mixed into an older one.
  *
  * A package's directory is one path segment directly inside `--out`: every
- * entry's id must be a package id (`MANIFEST_ID_PATTERN`, the rule the
- * manifest and the registry hold an id to), checked for the whole read before
- * anything is written, and each directory is checked again, once resolved, to
- * sit directly inside `--out`. An entry that fails either is refused and
- * nothing is written.
+ * entry's directory is placed and checked (`exportedPackagePath`) for the whole
+ * read before anything is written, and an entry whose id is not one such
+ * segment is refused and nothing is written. The id's grammar is not judged
+ * here: the install doors judge it.
  *
  * No credential value travels: the runtime withholds credential positions on
  * this read as on every served metadata read, and a connector's
@@ -42,7 +41,6 @@
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve as resolvePath } from 'node:path';
 import { Command, Flags } from '@oclif/core';
-import { MANIFEST_ID_PATTERN } from '@objectstack/spec/kernel';
 import { printHeader, printKV, printSuccess, printWarning, printError, printStep, isExitSignal } from '../../utils/format.js';
 import { createApiClient, requireAuth } from '../../utils/api-client.js';
 
@@ -56,15 +54,23 @@ export function exportedPackageDirectory(index: number, total: number, id: strin
 }
 
 /**
- * Where a package is written: its `NN-ID` directory, which must be one path
- * segment directly inside `outDir` on every platform — no `/`, no backslash,
- * no NUL, and, once resolved, a direct child of `outDir`. Throws otherwise.
+ * Where a package is written: `outDir` resolved, joined with its `NN-ID`
+ * directory. Throws when the id is not one path segment — it contains `/`, a
+ * backslash or NUL, or is `.` or `..` as a whole — or when the resolved
+ * directory is not a direct child of the resolved `outDir` whose name is
+ * exactly `NN-ID`.
  */
 export function exportedPackagePath(outDir: string, index: number, total: number, id: string): string {
   const name = exportedPackageDirectory(index, total, id);
   const root = resolvePath(outDir);
   const dir = resolvePath(root, name);
-  if (/[\\/\u0000]/.test(name) || dirname(dir) !== root || basename(dir) !== name) {
+  if (
+    /[\\/\u0000]/.test(id)
+    || id === '.'
+    || id === '..'
+    || dirname(dir) !== root
+    || basename(dir) !== name
+  ) {
     throw new Error(
       `Entry ${index + 1} of the export does not name one directory inside ${root}. Nothing was written.`,
     );
@@ -144,17 +150,6 @@ export default class PackageExport extends Command {
       );
       if (nameless !== -1) {
         printError(`Entry ${nameless + 1} of the export names no package id, so it cannot be installed. Nothing was written.`);
-        this.exit(1);
-        return;
-      }
-      const notAnId = packages.findIndex((entry) => !MANIFEST_ID_PATTERN.test((entry as { id: string }).id));
-      if (notAnId !== -1) {
-        const id = JSON.stringify((packages[notAnId] as { id: string }).id);
-        printError(
-          `Entry ${notAnId + 1} of the export carries the package id ${id}, which is not a package id `
-          + '(reverse-domain, like com.acme.crm: one path segment of lowercase letters, digits, dots and inner hyphens), '
-          + 'so it cannot name a directory. Nothing was written.',
-        );
         this.exit(1);
         return;
       }
