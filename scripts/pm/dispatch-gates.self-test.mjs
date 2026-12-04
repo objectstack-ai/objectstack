@@ -6718,6 +6718,23 @@ export function selfTest({ tier = 'full' } = {}) {
     && ksRow('ListViewShapeSchema').declares === LV_SHAPE.declares && ksRow('ListViewShapeSchema').path === LV_SHAPE.path);
   t('⭐ a key added to ListViewPageProps\' own literal (beside the spread) derives the registry-inputs pin and the zod mirror parity',
     ksFired(LV_PAGE.path, lvWorld(true, { shapeHead: '  type: z.string(),', pageHead: '  ...ListViewSchema.shape,\n  columns: z.array(z.string()),\n  options: z.object({}),' })).join() === 'registry-inputs-key-set,zod-mirror-spec-only-key-set');
+  // The enum census's pins, each the enum (or enums) whose value added reddened its test, by run.
+  const KS_CENSUS_SCHEMAS = Object.freeze({
+    'invitation-status-client-value-set': 'InvitationStatus', 'invitation-status-screens-value-set': 'InvitationStatus',
+    'data-event-type-value-set': 'DataEventType,BulkDataEventType', 'date-granularity-memory-value-set': 'DateGranularity',
+    'date-granularity-echo-value-set': 'DateGranularity', 'hook-capability-token-value-set': 'HookBodyCapability',
+    'metric-type-lint-value-set': 'AggregationMetricType', 'metric-type-coverage-value-set': 'AggregationMetricType',
+    'share-recipient-partition-value-set': 'ShareRecipientType', 'share-recipient-field-value-set': 'ShareRecipientType',
+    'metadata-lock-value-set': 'MetadataLockSchema', 'metadata-type-package-read-value-set': 'MetadataTypeSchema',
+    'specifier-scope-unique-value-set': 'SpecifierScopeSchema', 'specifier-scope-options-value-set': 'SpecifierScopeSchema',
+    'execution-status-liveness-value-set': 'ExecutionStatus', 'email-provider-value-set': 'EmailProviderSchema',
+    'value-domain-settings-value-set': 'ValueDomainSchema', 'upload-scope-value-set': 'UploadScopeSchema',
+    'plugin-runtime-tier-value-set': 'PluginRuntimeSchema', 'value-domain-inspector-value-set': 'ValueDomainSchema',
+    'action-type-presets-value-set': 'ActionType',
+  });
+  const censusDrift = Object.entries(KS_CENSUS_SCHEMAS).filter(([k, list]) => PIN[k]?.schemas.join() !== list).map(([k]) => k);
+  t(`the enum census pins each hold the enum their test was measured red on, and the block config pin the quick-action locations (drift: ${censusDrift.join(', ') || 'none'})`,
+    censusDrift.length === 0 && ['ActionLocationSchema', 'RecordQuickActionsLocationSchema'].every((n) => PIN['page-block-type-value-set'].schemas.includes(n)));
   t('the zod mirror pin holds the spec sides its probes reddened (the form-view field entry, the block list, the restated props rows), not through spreads; the script-body pin both language literals',
     PIN['zod-mirror-spec-only-key-set'].throughSpreads === false
       && ['FormFieldBaseSchema', 'FormFieldSchema', 'ComponentPropsMap', 'emptyProps', 'ListViewPageProps', 'ObjectGridPropsSchema', 'RecordApprovalsProps'].every((n) => PIN['zod-mirror-spec-only-key-set'].schemas.includes(n))
