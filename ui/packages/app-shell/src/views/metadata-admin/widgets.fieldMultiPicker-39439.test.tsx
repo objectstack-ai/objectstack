@@ -58,6 +58,7 @@ function Host({ initial = [] as string[] }: { initial?: string[] }) {
     <div>
       <input aria-label="标签" value={label} onChange={(e) => setLabel(e.target.value)} />
       <FieldMulti
+        schema={{ type: 'array', items: { type: 'string' } }}
         value={value}
         onChange={setValue}
         context={{ conditionScope: 'flattened', objectFields: loaded(objectCatalogOf(SERVED).fields) }}
