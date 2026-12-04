@@ -2127,17 +2127,20 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case, eindeutig"
       },
       label: {
-        label: "Bezeichnung"
+        label: "Bezeichnung",
+        helpText: "Der Name, den Benutzer für diese App im App-Umschalter und in der Seitenleiste sehen"
       },
       description: {
-        label: "Beschreibung"
+        label: "Beschreibung",
+        helpText: "Ein Satz dazu, wofür diese App da ist"
       },
       icon: {
         label: "Symbol",
         helpText: "Name des Lucide-Symbols (z. B. „users“, „briefcase“)"
       },
       active: {
-        label: "Aktiv"
+        label: "Aktiv",
+        helpText: "Ausschalten, um diese App aus dem App-Umschalter, der Seitenleiste und dem Launcher zu nehmen. Nur Navigation: Eine inaktive App öffnet sich weiterhin über eine direkte URL, und sie bleibt erhalten und wird nicht gelöscht."
       },
       isDefault: {
         label: "Ist Standard",
