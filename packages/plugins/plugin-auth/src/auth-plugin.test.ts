@@ -244,7 +244,7 @@ describe('AuthPlugin', () => {
       mockContext.getService = vi.fn((name: string) => {
         if (name === 'messaging') return messaging;
         throw new Error(`Service not found: ${name}`);
-      });
+      }) as unknown as PluginContext['getService'];
       await authPlugin.start(mockContext);
       expect(messaging.notificationTopics.ids()).toEqual([]);
 
