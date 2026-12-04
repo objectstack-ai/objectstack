@@ -3593,6 +3593,10 @@ const ja = {
   designMode: {
     title: 'デザインモード',
     leaveUnsaved: 'デザインモードを終了しますか？保存されていない変更は失われます。',
+    pageInStudio: {
+      hint: 'このカスタムページは App Studio でデザインします。',
+      open: 'このページを Studio でデザイン',
+    },
     saveFailed: '一部の変更が保存されませんでした：{{reason}}',
     editorOpen: 'デザインモードに入る前に、ダッシュボードまたはレポートの変更を保存するか破棄してください。',
     menu: {

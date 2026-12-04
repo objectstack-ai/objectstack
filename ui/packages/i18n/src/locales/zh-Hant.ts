@@ -3723,6 +3723,10 @@ const zhHant = {
   designMode: {
     title: '設計模式',
     leaveUnsaved: '離開設計模式？未儲存的改動將會丟失。',
+    pageInStudio: {
+      hint: '這個自定義頁面在 App Studio 中設計。',
+      open: '在 Studio 中設計此頁面',
+    },
     saveFailed: '部分改動沒有儲存：{{reason}}',
     editorOpen: '請先儲存或取消儀表盤、報表的修改，再進入設計模式。',
     menu: {

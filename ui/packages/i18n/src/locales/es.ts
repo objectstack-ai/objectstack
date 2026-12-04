@@ -3673,6 +3673,10 @@ const es = {
   designMode: {
     title: 'Modo de diseño',
     leaveUnsaved: '¿Salir del modo de diseño? Se perderán los cambios no guardados.',
+    pageInStudio: {
+      hint: 'Esta página personalizada se diseña en App Studio.',
+      open: 'Diseñar esta página en Studio',
+    },
     saveFailed: 'Algunos cambios no se guardaron: {{reason}}',
     editorOpen: 'Guarda o descarta los cambios del panel de control o del informe antes de entrar en el modo de diseño.',
     menu: {

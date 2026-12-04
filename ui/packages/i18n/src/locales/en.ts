@@ -4309,6 +4309,10 @@ const en = {
   designMode: {
     title: 'Design mode',
     leaveUnsaved: 'Leave Design mode? Your unsaved changes will be lost.',
+    pageInStudio: {
+      hint: 'This custom page is designed in App Studio.',
+      open: 'Design this page in Studio',
+    },
     saveFailed: 'Some changes were not saved: {{reason}}',
     editorOpen: 'Save or cancel your dashboard or report changes before entering Design mode.',
     menu: {
