@@ -20,6 +20,7 @@ import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, fireEvent, screen, within, act } from '@testing-library/react';
 import { MetadataClient } from '@object-ui/data-objectstack';
+import { I18nProvider } from '@object-ui/i18n';
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
@@ -55,8 +56,16 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-function mountCard(availableTypes: string[]) {
-  render(
+/** Under a real English provider, so a reason is the sentence a reader gets, interpolation included. */
+const withEnglish = (node: React.ReactElement) => (
+  <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>{node}</I18nProvider>
+);
+
+/** The English bundle is in once the card's own label resolves. */
+const englishLoaded = () => screen.findByText('View type');
+
+async function mountCard(availableTypes: string[]) {
+  render(withEnglish(
     <CreateViewCard
       objectDef={TASK}
       existingLabels={[]}
@@ -68,7 +77,9 @@ function mountCard(availableTypes: string[]) {
       onCreate={vi.fn(async (_request: InPlaceViewRequest) => true)}
       onBack={vi.fn()}
     />,
-  );
+  ));
+  await englishLoaded();
+  await settle();
 }
 
 async function openTypeList() {
@@ -78,14 +89,15 @@ async function openTypeList() {
 
 /** The reason each type card of the create dialog gives, for the same object. */
 async function dialogReasons(): Promise<Record<string, string>> {
-  render(
+  render(withEnglish(
     <CreateViewDialog
       open
       onOpenChange={() => {}}
       objectDef={TASK}
       onCreate={vi.fn(async () => true)}
     />,
-  );
+  ));
+  await screen.findByText('Cards grouped into columns by a single-select field.');
   await settle();
   const out: Record<string, string> = {};
   for (const type of BLOCKED) {
@@ -98,8 +110,7 @@ async function dialogReasons(): Promise<Record<string, string>> {
 describe('the in-place create card: a greyed view type says why', () => {
   it('gallery, map and chart are disabled and each names what the object lacks, in the dialog\'s words', async () => {
     const expected = await dialogReasons();
-    mountCard(['grid', 'kanban', ...BLOCKED]);
-    await settle();
+    await mountCard(['grid', 'kanban', ...BLOCKED]);
     const listbox = await openTypeList();
     for (const type of BLOCKED) {
       const option = within(listbox).getByTestId(`create-view-card-type-${type}`);
@@ -115,8 +126,7 @@ describe('the in-place create card: a greyed view type says why', () => {
   });
 
   it('a type the object can hold carries no reason and stays selectable', async () => {
-    mountCard(['grid', 'kanban', ...BLOCKED]);
-    await settle();
+    await mountCard(['grid', 'kanban', ...BLOCKED]);
     const listbox = await openTypeList();
     for (const type of ['grid', 'kanban']) {
       const option = within(listbox).getByTestId(`create-view-card-type-${type}`);
@@ -127,8 +137,8 @@ describe('the in-place create card: a greyed view type says why', () => {
   });
 
   it('a blocked type the card opens on gives its reason under the select', async () => {
-    mountCard(['gallery', 'grid']);
-    await settle();
+    // Only blocked types are offered, so the card opens on one.
+    await mountCard(['gallery', 'map']);
     const reason = screen.getByTestId('create-view-card-type-reason');
     expect(reason.textContent).toMatch(/image/i);
     expect(screen.getByTestId('create-view-card-submit')).toBeDisabled();
