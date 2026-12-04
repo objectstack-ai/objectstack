@@ -98,9 +98,14 @@
  * - the object's definition is withheld from the reader (the platform answers
  *   a schema read of an object the reader may not read as for a name that
  *   names no object) while the reader's permissions deny reading the object;
- * - the definition answered, and neither row, narrowed for the reader, holds
- *   one of its declared fields (framework bookkeeping aside).
+ * - the definition answered, neither row, narrowed for the reader, holds one
+ *   of its declared fields (framework bookkeeping aside), and a denial is what
+ *   emptied it: the reader's field permissions withheld a key of the snapshot,
+ *   or the served definition declares no field at all (the platform removes
+ *   every field the reader may not read from the definition it serves).
  *
+ * A snapshot that holds only keys the object does not declare is not an
+ * access gap: nothing was withheld, so the card draws nothing, as before.
  * A definition that is absent while the reader may read the object claims
  * nothing, and a reader who may read a field the page does not draw (a
  * `hidden: true` one) is not told they lack access. The redaction itself is
@@ -169,15 +174,23 @@ export interface SubmittedRecordModel {
   noFieldAccess: boolean;
 }
 
+/** A declared field that is not framework bookkeeping. */
+function isDeclaredField(fields: Record<string, FieldDef | undefined>, key: string): boolean {
+  const def = fields[key];
+  return !!def && typeof def === 'object' && !isSystemManagedField(key, def as { system?: boolean });
+}
+
+/** Does the definition declare any field that is not framework bookkeeping? */
+function declaresField(fields: Record<string, FieldDef | undefined>): boolean {
+  return Object.keys(fields).some((key) => isDeclaredField(fields, key));
+}
+
 /** Does either row, already narrowed for the reader, hold a declared, non-bookkeeping field? */
 function servesDeclaredField(
   fields: Record<string, FieldDef | undefined>,
   rows: ReadonlyArray<Record<string, unknown> | null>,
 ): boolean {
-  return rows.some((row) => row !== null && Object.keys(row).some((key) => {
-    const def = fields[key];
-    return !!def && typeof def === 'object' && !isSystemManagedField(key, def as { system?: boolean });
-  }));
+  return rows.some((row) => row !== null && Object.keys(row).some((key) => isDeclaredField(fields, key)));
 }
 
 /** An object's definition, when the one answered is `name`'s. */
@@ -288,7 +301,10 @@ export function useSubmittedRecord(request: {
     const currentRow = current.status === 'readable' ? withoutDeniedFields(current.row, perms, target) : null;
     const sections = resolveSections(objectDef, sectionLabel, t);
     const plan = planSubmittedRecord(sections, objectDef.fields, snapshot, currentRow);
-    const noFieldAccess = !servesDeclaredField(objectDef.fields, [snapshot, currentRow]);
+    const raw = payload as Record<string, unknown>;
+    const withheldByReader = Object.keys(snapshot).length < Object.keys(raw).length;
+    const noFieldAccess = !servesDeclaredField(objectDef.fields, [snapshot, currentRow])
+      && (withheldByReader || !declaresField(objectDef.fields));
     return { objectName: target, recordId, objectDef, snapshot, display, plan, current, noFieldAccess };
   }, [target, recordId, objectDef, definitionWithheld, hasSnapshot, payload, perms, current, sectionLabel, t, display]);
 }
