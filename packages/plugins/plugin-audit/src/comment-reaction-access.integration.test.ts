@@ -546,4 +546,40 @@ describe('a discussion read with more reaction rows than the pre-scan window', (
       expect(rows).toEqual([]);
     }
   });
+
+  it('a read naming a numeric-spelled id returns exactly the readable comment’s reactions, and the filter carries the stored id string', async () => {
+    const board = (await engine.insert(OPEN, { name: 'numbered board' }, { context: SYS })).id;
+    const theirs = (await engine.insert(OWNED, { name: 'numbered ledger', owner: OTHER.userId }, { context: SYS })).id;
+    for (const [id, thread] of [['7001', `${OPEN}:${board}`], ['7002', `${OWNED}:${theirs}`]]) {
+      await engine.insert(COMMENT, { id, thread_id: thread, author_id: OTHER.userId, body: id }, { context: SYS });
+    }
+    await engine.insert(
+      REACTION,
+      [
+        { comment_id: '7001', emoji: '👍', user_id: 'u_n_1' },
+        { comment_id: '7001', emoji: '🎉', user_id: 'u_n_2' },
+        { comment_id: '7002', emoji: '👍', user_id: 'u_n_3' },
+      ],
+      { context: SYS },
+    );
+    // Registered after the plugin's gate: sees the read's `where` as the gate left it.
+    const seen: unknown[] = [];
+    engine.registerMiddleware(async (op: any, next: () => Promise<void>) => {
+      if (op.operation === 'find' && op.context?.userId === MEMBER.userId) seen.push(JSON.parse(JSON.stringify(op.ast?.where)));
+      return next();
+    }, { object: REACTION });
+
+    const rows = await engine.find(REACTION, { where: { comment_id: { $in: [7001, 7002] } }, context: MEMBER });
+    expect(rows.map((r: Row) => `${r.comment_id}:${r.user_id}:${r.emoji}`).sort()).toEqual(['7001:u_n_1:👍', '7001:u_n_2:🎉']);
+    const emitted: unknown[] = [];
+    const walk = (node: unknown): void => {
+      if (Array.isArray(node)) return node.forEach(walk);
+      if (!node || typeof node !== 'object') return;
+      const cond = (node as Row).comment_id;
+      if (cond && typeof cond === 'object' && Array.isArray(cond.$in)) emitted.push(cond.$in);
+      Object.values(node).forEach(walk);
+    };
+    walk(seen);
+    expect(emitted).toContainEqual(['7001']);
+  });
 });

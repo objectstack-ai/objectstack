@@ -1423,8 +1423,11 @@ export function commentThreadGate(): ParentRecordGate {
  * discussion doors send — already names every comment its rows can belong to,
  * so those ids are the candidates, and no reaction row is scanned. The answer
  * then depends on no window of rows: a thread with any number of reactions is
- * read whole, and a paged read reaches its last page. The emitted `$in` is a
- * subset of the read's own list, so it is never longer than that list and never
+ * read whole, and a paged read reaches its last page. The emitted `$in`
+ * carries the stored ids the readability read returned, as strings — never
+ * the read's own spelling of them — so the filter does not depend on how a
+ * driver compares a number with a text id column. That read is bounded by the
+ * read's own list, so the `$in` is never longer than that list and never
  * longer than the bound — the same ceiling the scan below emits under.
  *
  * Any other read keeps the bounded pre-scan (ADR-0139 D5.2): at most
@@ -1439,18 +1442,15 @@ async function computeReactionVisibilityFilter(
   ctx: CommentReadMiddlewareCtx,
   logger: CommentAccessLogger,
 ): Promise<unknown | null> {
-  // 1a. The read names its comments: those are the candidates, verbatim as the
-  //     read spells them, so the emitted filter narrows the read's own list.
+  // 1a. The read names its comments: those are the candidates, and the filter
+  //     emits the stored ids the readability read returned (strings).
   const named = namedReactionCommentIds(ctx.ast?.where);
   if (named) {
-    const commentIds = new Map<string, unknown[]>();
-    for (const value of named) {
-      const key = String(value);
-      const spellings = commentIds.get(key);
-      if (!spellings) commentIds.set(key, [value]);
-      else if (!spellings.includes(value)) spellings.push(value);
-    }
-    return keepReadableComments(engine, ctx, commentIds);
+    const readable = (
+      await resolveReadableParentIds(engine, ctx.context, new Map([[COMMENT_OBJECT, new Set(named.map(String))]]))
+    ).get(COMMENT_OBJECT);
+    if (!readable || readable.size === 0) return REACTION_READ_DENY_ALL;
+    return { comment_id: { $in: [...readable] } };
   }
 
   // 1b. The comment ids the query would touch, read under SYSTEM context (the
@@ -1479,28 +1479,14 @@ async function computeReactionVisibilityFilter(
 
   /** comment id as compared → the value as STORED, which is what the emitted
    * filter carries, so it can only match rows the pre-scan actually saw. */
-  const commentIds = new Map<string, unknown[]>();
+  const commentIds = new Map<string, unknown>();
   for (const row of candidates) {
     const stored = row.comment_id;
     if (typeof stored !== 'string' && typeof stored !== 'number') continue;
     const key = String(stored);
     if (key === '' || commentIds.has(key)) continue;
-    commentIds.set(key, [stored]);
+    commentIds.set(key, stored);
   }
-  return keepReadableComments(engine, ctx, commentIds);
-}
-
-/**
- * Steps 2 and 3 of {@link computeReactionVisibilityFilter}, shared by both
- * candidate sources: ask the one readability question about the candidate
- * comments, and keep the spellings of the readable ones. The deny-all sentinel
- * when there is no candidate or none is readable.
- */
-async function keepReadableComments(
-  engine: CommentAccessEngine,
-  ctx: CommentReadMiddlewareCtx,
-  commentIds: ReadonlyMap<string, readonly unknown[]>,
-): Promise<unknown> {
   if (commentIds.size === 0) return REACTION_READ_DENY_ALL;
 
   // 2. The one readability answer: the comments the CALLER can read.
@@ -1508,9 +1494,9 @@ async function keepReadableComments(
     await resolveReadableParentIds(engine, ctx.context, new Map([[COMMENT_OBJECT, new Set(commentIds.keys())]]))
   ).get(COMMENT_OBJECT);
 
-  // 3. Keep the spellings of the readable comments.
+  // 3. Keep the stored values of the readable comments.
   const kept: unknown[] = [];
-  for (const [key, spellings] of commentIds) if (readable?.has(key)) kept.push(...spellings);
+  for (const [key, stored] of commentIds) if (readable?.has(key)) kept.push(stored);
   if (kept.length === 0) return REACTION_READ_DENY_ALL;
   return { comment_id: { $in: kept } };
 }
