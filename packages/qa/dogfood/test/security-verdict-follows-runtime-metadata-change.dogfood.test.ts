@@ -40,6 +40,10 @@ import { BUILTIN_OPERATION_MESSAGES } from '@objectstack/spec/system';
 import { SecurityPlugin } from '@objectstack/plugin-security';
 import { assertArmed, principalArmed } from './armed.js';
 import { catalogPermissionSet } from './catalog-permission-set.js';
+import { ensurePair } from './customization-pair.js';
+
+/** [#38174] The probe's writable `.custom` pair, where its runtime objects are created. */
+const PAIR = 'com.example.verdictfollowsmeta.custom';
 
 const UPDATE_FLOOR =
   "the platform's wildcard row-level update floor (`owner_only_writes`, positions ['org_member'])";
@@ -52,11 +56,13 @@ const UPDATE_FLOOR_DISARM =
 const CAP = 'vfm_gate_capability';
 
 /** The five objects, one per case, each saved at runtime by the admin. */
-const OPENS = 'vfm_opens';      // A: private → public_read_write
-const CLOSES = 'vfm_closes';    // B: public_read_write → public_read
-const POSTURE = 'vfm_posture';  // C: access public → private
-const GATED = 'vfm_gated';      // D: requiredPermissions added
-const GROWS = 'vfm_grows';      // E: a field added after first use
+// [#38174] Each object is created into the probe's writable `.custom` pair (ADR-0070 D1),
+// so it carries that pair's namespace prefix (`vfm_custom_`).
+const OPENS = 'vfm_custom_opens';      // A: private → public_read_write
+const CLOSES = 'vfm_custom_closes';    // B: public_read_write → public_read
+const POSTURE = 'vfm_custom_posture';  // C: access public → private
+const GATED = 'vfm_custom_gated';      // D: requiredPermissions added
+const GROWS = 'vfm_custom_grows';      // E: a field added after first use
 
 /**
  * Every member holds a wildcard CRUD grant and authors no row-level policy, so
@@ -124,7 +130,7 @@ describe('[#26596, #26698] the authorization verdict follows a runtime metadata 
 
   /** The admin saves through the metadata door and the door reports what it stored. */
   const save = async (body: Record<string, any>) => {
-    const res = await stack.apiAs(adminToken, 'PUT', `/meta/object/${body.name}`, body);
+    const res = await stack.apiAs(adminToken, 'PUT', `/meta/object/${body.name}?package=${PAIR}`, body);
     const out = await json(res);
     expect(res.status, `PUT /meta/object/${body.name}: ${JSON.stringify(out)}`).toBe(200);
     const read = await stack.apiAs(adminToken, 'GET', `/meta/object/${body.name}`);
@@ -181,6 +187,7 @@ describe('[#26596, #26698] the authorization verdict follows a runtime metadata 
     ]);
 
     // Each object's FIRST declaration, saved at runtime.
+    await ensurePair(stack, adminToken, 'com.example.verdictfollowsmeta');
     await save(objectBody(OPENS, { sharingModel: 'private' }));
     await save(objectBody(CLOSES, { sharingModel: 'public_read_write' }));
     await save(objectBody(POSTURE, { sharingModel: 'public_read_write' }));

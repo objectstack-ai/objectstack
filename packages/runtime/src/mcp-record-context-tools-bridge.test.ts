@@ -1067,10 +1067,14 @@ describe('[ADR-0149 D7 · ADR-0160 D4] get_record_context over one real kernel: 
     });
 
     it('a pack served from the metadata registry (saved at run time, not shipped by the stack) is read', async () => {
-        await protocol.saveMetaItem({
-            type: 'ai_context', name: 'rc_registry',
-            item: { name: 'rc_registry', label: 'Registry brief', object: 'rc_policy', fields: ['title', 'status'] },
-        } as never);
+        const item = { name: 'rc_registry', label: 'Registry brief', object: 'rc_policy', fields: ['title', 'status'] };
+        // [#38174] A package-less CREATE is refused (ADR-0070 D1): the run-time
+        // loose row is laid straight into the store, and the save runs in place.
+        await engine.insert('sys_metadata', {
+            type: 'ai_context', name: 'rc_registry', namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge',
+            state: 'active', version: 1, metadata: JSON.stringify(item),
+        }, { context: { isSystem: true } } as never);
+        await protocol.saveMetaItem({ type: 'ai_context', name: 'rc_registry', item } as never);
         const listed: any = await protocol.getMetaItems({ type: 'ai_context' });
         const row = listed.items.find((p: { name?: string }) => p.name === 'rc_registry');
         expect(row).toBeDefined();

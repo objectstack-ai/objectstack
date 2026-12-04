@@ -37,10 +37,31 @@
 // it, two instruments that both simply always threw would produce the same
 // green.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+// Clocked windows measure behaviour, never loading: the dependencies DevPlugin
+// imports lazily are paid here, at collection (check:test-source-alias).
+import '@objectstack/objectql';
+import '@objectstack/service-i18n';
+import '@objectstack/service-storage';
+import '@objectstack/service-realtime';
+import '@objectstack/plugin-auth';
+import '@objectstack/plugin-hono-server';
+import '@objectstack/rest';
 import { AppPlugin } from '@objectstack/runtime';
 import { resolveArtifactPackageOrder } from '@objectstack/core';
 import { DevPlugin } from './dev-plugin';
+
+// The memory driver is REPLACED, never loaded: the one boot below passes
+// `driver: false`, and `dev-plugin.ts`'s `import('@objectstack/driver-memory')`
+// sits inside `if (enabled('driver'))`. The mock exists because this file
+// reaches that lazy import and `check:test-source-alias` asks an edited test to
+// pay such a load at collection or mock it; paying it would make this file a
+// consumer of a driver whose consumers are ruled, so it is mocked absent, as in
+// `dev-i18n-packages-reader.test.ts`, and ledgered in
+// `scripts/driver-memory-census.ledger.json`.
+vi.mock('@objectstack/driver-memory', () => {
+  throw Object.assign(new Error("Cannot find package '@objectstack/driver-memory'"), { code: 'ERR_MODULE_NOT_FOUND' });
+});
 
 /** A `packages[]` entry with its body inlined instead of wrapped as `{ manifest: … }`. */
 const MALFORMED_PACKAGES = {
@@ -159,9 +180,9 @@ describe('#15292 — DevPlugin tolerates a malformed stack and reports it', () =
     // Branch 2 — the package-list parse. On a real boot it is reached from
     // `AppPlugin.init()`'s manifest registration (pinned below) and therefore
     // caught by DevPlugin's child-`init()` loop, not by §3.
-    const parseMissingId = raised(() => resolveArtifactPackageOrder(MISSING_IDENTITY as never));
-    const parseMalformedPkgs = raised(() => resolveArtifactPackageOrder(MALFORMED_PACKAGES as never));
-    const parseHealthy = raised(() => resolveArtifactPackageOrder(HEALTHY as never));
+    const parseMissingId = raised(() => resolveArtifactPackageOrder(MISSING_IDENTITY as never, { posture: 'strict' }));
+    const parseMalformedPkgs = raised(() => resolveArtifactPackageOrder(MALFORMED_PACKAGES as never, { posture: 'strict' }));
+    const parseHealthy = raised(() => resolveArtifactPackageOrder(HEALTHY as never, { posture: 'strict' }));
 
     // The control: a stack with neither malformation is silent on BOTH
     // instruments. Without this row a pair of always-throwing instruments
@@ -189,7 +210,7 @@ describe('#15292 — DevPlugin tolerates a malformed stack and reports it', () =
   it('the `packages[]` refusal surfaces from `AppPlugin.init()`\'s manifest registration, not from `collections`', async () => {
     // What the real `manifest` service's `register()` does first, and
     // unguarded: `ObjectQLPlugin.init` registers exactly this parse.
-    const realRegister = (artifact: unknown) => { resolveArtifactPackageOrder(artifact); };
+    const realRegister = (artifact: unknown) => { resolveArtifactPackageOrder(artifact, { posture: 'strict' }); };
 
     // The measured path. `AppPlugin.init()`'s LAST statement is
     // `getService('manifest').register(payload)`, so the ADR-0112 refusal
@@ -225,7 +246,7 @@ describe('#15292 — DevPlugin tolerates a malformed stack and reports it', () =
       const { ctx, lines } = mockCtx();
       const plugin = new DevPlugin({
         stack: stack as never,
-        services: { ...ONLY_APP_METADATA, objectql: true, driver: true },
+        services: { ...ONLY_APP_METADATA, objectql: true, driver: false },
         seedAdminUser: false,
       });
       await expect(plugin.init(ctx)).resolves.toBeUndefined();  // TOLERATES

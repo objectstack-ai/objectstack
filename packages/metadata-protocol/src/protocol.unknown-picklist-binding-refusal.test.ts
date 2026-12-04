@@ -279,7 +279,9 @@ describe('[#29898] the publish doors — an object draft stored before the rule'
 
     it('a list that goes between the draft save and its publish: the per-item publish is refused', async () => {
         const { protocol, rows, picklists } = makeSession({ picklists: ['qa_tier'] });
-        await protocol.saveMetaItem({ type: 'object', name: 'qa_probe', item: object('qa_probe', [['tier', 'qa_tier']]), mode: 'draft' });
+        // [#38174] a package-less create is refused (ADR-0070 D1): the loose
+        // draft (saved while the list existed) is planted directly.
+        plant(rows, object('qa_probe', [['tier', 'qa_tier']]), 'draft', null);
         picklists.delete('qa_tier');
 
         const err = await refusalOf(protocol.publishMetaItem({ type: 'object', name: 'qa_probe' }));
@@ -322,7 +324,7 @@ describe('[#29898] controls — a binding the door does not refuse', () => {
         await protocol.saveMetaItem({ type: 'object', name: 'qa_ok', item: object('qa_ok', bindings), mode: 'draft', packageId: PKG });
         const res = await protocol.publishPackageDrafts({ packageId: PKG });
         expect(res.outcome, JSON.stringify(res.failed)).toBe('published');
-        expect((await protocol.saveMetaItem({ type: 'object', name: 'qa_ok2', item: object('qa_ok2', bindings) })).success).toBe(true);
+        expect((await protocol.saveMetaItem({ type: 'object', name: 'qa_ok2', item: object('qa_ok2', bindings), packageId: PKG })).success).toBe(true);
         expect(stored(rows, 'qa_ok')).toEqual([`active|${PKG}|${bindings.map(([f, p]) => `${f}:${p}`).join(',')}`]);
     });
 
@@ -349,7 +351,8 @@ describe('[#29898] controls — a binding the door does not refuse', () => {
 
     it('a registry that cannot resolve a list refuses nothing', async () => {
         const { protocol, rows } = makeSession({ resolvesPicklists: false });
-        expect((await protocol.saveMetaItem({ type: 'object', name: 'qa_probe', item: object('qa_probe', [['t', 'nope_list']]) })).success).toBe(true);
-        expect(stored(rows, 'qa_probe')).toEqual(['active|-|t:nope_list']);
+        // [#38174] a create names an installed writable package (ADR-0070 D1).
+        expect((await protocol.saveMetaItem({ type: 'object', name: 'qa_probe', item: object('qa_probe', [['t', 'nope_list']]), packageId: PKG })).success).toBe(true);
+        expect(stored(rows, 'qa_probe')).toEqual([`active|${PKG}|t:nope_list`]);
     });
 });

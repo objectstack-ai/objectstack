@@ -32,6 +32,8 @@ import { SysMetadata, SysMetadataHistoryObject, SysMetadataAuditObject } from '@
 
 import { HttpDispatcher } from '../http-dispatcher.js';
 import type { HttpProtocolContext } from '../http-dispatcher.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/metadata';
 
 /** `registry.registerObject` requires a package id (see the sibling real-stack tests). */
 const TEST_PACKAGE_ID = 'objectstack-test';
@@ -42,6 +44,12 @@ const SOURCE = 'customer_source_flow';
  * `<base>.custom`: its copy names this installed, writable package.
  */
 const TARGET = { id: 'com.acme.workspace', name: 'Workspace', version: '1.0.0', type: 'app', namespace: 'ws' };
+/**
+ * [#38174] `POST /` is retired and `PUT /:name` updates flows that exist: a new
+ * flow is created in a package through the metadata door (ADR-0070 D1). The
+ * flows the update cases edit are created there, by {@link seedFlow}.
+ */
+const PKG = 'test_pkg';
 
 const definitionOf = (name: string, label: string) => ({
     name,
@@ -85,6 +93,7 @@ async function boot() {
     engine.registry.registerObject(SysMetadataAuditObject as any, TEST_PACKAGE_ID);
     await engine.syncSchemas();
     engine.registry.installPackage(TARGET as any, 'code');
+    engine.registry.installPackage({ id: PKG, name: PKG, version: '1.0.0', type: 'app' } as any, 'authored');
     const protocol = new ObjectStackProtocolImplementation(engine as any);
 
     const flows = new Map<string, unknown>([[SOURCE, definitionOf(SOURCE, 'Source')]]);
@@ -111,15 +120,22 @@ async function boot() {
                 .map((h: any) => h.recorded_by ?? null),
         };
     };
-    return { dispatcher: new HttpDispatcher(kernel), recorded };
+    /** Create `name` in {@link PKG} the way the metadata door does, as `actor` (or nobody). */
+    const seedFlow = async (name: string, label: string, actor?: string) => {
+        const definition = definitionOf(name, label);
+        await protocol.saveMetaItem({ type: 'flow', name, item: definition, packageId: PKG, ...(actor ? { actor } : {}) } as any);
+        flows.set(name, definition);
+    };
+    return { dispatcher: new HttpDispatcher(kernel), recorded, seedFlow };
 }
 
 const statusOf = (r: { response?: { status?: number } }) => r.response?.status;
 
 describe('[#27414] the /automation definition doors record the user who saved', () => {
-    it('POST / records the creator; PUT /:name by another user records that user as the updater', async () => {
+    it('PUT /:name by another user records that user as the updater, keeping the creator', async () => {
         const h = await boot();
-        expect(statusOf(await h.dispatcher.handleAutomation('', 'POST', definitionOf('new_flow', 'v1'), author('u_author'), undefined))).toBe(200);
+        // [#38174] Created through the metadata door, in a package (the create door is retired).
+        await h.seedFlow('new_flow', 'v1', 'u_author');
         expect(await h.recorded('new_flow')).toEqual({ created_by: 'u_author', updated_by: 'u_author', recorded_by: ['u_author'] });
 
         const definition = definitionOf('new_flow', 'v2');
@@ -136,9 +152,10 @@ describe('[#27414] the /automation definition doors record the user who saved', 
         expect(await h.recorded('my_copy')).toEqual({ created_by: 'u_admin', updated_by: 'u_admin', recorded_by: ['u_admin'] });
     }, 60_000);
 
-    it('CONTROL: a caller with no user records null on all three doors, never a label', async () => {
+    it('CONTROL: a caller with no user records null on both doors, never a label', async () => {
         const h = await boot();
-        expect(statusOf(await h.dispatcher.handleAutomation('', 'POST', definitionOf('sys_flow', 'v1'), SYSTEM(), undefined))).toBe(200);
+        // [#38174] Created through the metadata door with no actor (the create door is retired).
+        await h.seedFlow('sys_flow', 'v1');
         expect(statusOf(await h.dispatcher.handleAutomation('/sys_flow', 'PUT', { definition: definitionOf('sys_flow', 'v2') }, SYSTEM(), undefined))).toBe(200);
         expect(await h.recorded('sys_flow')).toEqual({ created_by: null, updated_by: null, recorded_by: [null, null] });
 

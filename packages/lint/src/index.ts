@@ -810,6 +810,14 @@ export type { ObjectActionLayoutFinding } from './validate-object-action-layout.
 export { validateActionObjectBinding, ACTION_NO_OBJECT_BINDING } from './validate-action-object-binding.js';
 export type { ActionObjectBindingFinding } from './validate-action-object-binding.js';
 export { validateFlowNodeExecutors, FLOW_NODE_TYPE_NO_EXECUTOR } from './validate-flow-node-executors.js';
+export {
+  validateFlowNotifyChannels,
+  unregisteredNotifyChannels,
+  notifyChannelEntries,
+  FLOW_NOTIFY_CHANNEL_UNREGISTERED,
+  type UnregisteredNotifyChannel,
+  type NotifyChannelEntry,
+} from './validate-flow-notify-channels.js';
 export type { FlowNodeExecutorFinding } from './validate-flow-node-executors.js';
 export {
   validateInertObjectDeclarations,

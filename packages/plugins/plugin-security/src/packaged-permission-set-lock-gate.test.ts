@@ -185,6 +185,12 @@ function boot(opts?: { listItemsThrows?: boolean }) {
   return { engine, protocol, wired };
 }
 
+/** A package-less permission-set row as it exists at rest, written straight into the store. */
+const layLooseSet = (engine: { insert(table: string, data: Record<string, unknown>): Promise<unknown> }, name: string) =>
+  engine.insert('sys_metadata', {
+    type: 'permission', name, package_id: null, state: 'active', version: 1, metadata: JSON.stringify(body(name)),
+  });
+
 const metaRowsOf = (engine: { rows: Map<string, Row> }) =>
   Array.from(engine.rows.values()).filter((r) => r.__table === 'sys_metadata');
 
@@ -262,6 +268,10 @@ describe('#11843 — the lock answers at the metadata door', () => {
   it('hatch OPEN: a package-less save to a NON-packaged name still lands, bound to no package', async () => {
     const { engine, protocol } = boot();
     openHatch();
+    // [#38174] A package-less CREATE is refused (ADR-0070 D1); the loose row
+    // is laid straight into the store, so this save is the in-place one the
+    // lock must not refuse.
+    await layLooseSet(engine, ORG_SET);
 
     const err = await save(protocol, { type: 'permission', name: ORG_SET, item: body(ORG_SET) });
 
@@ -278,6 +288,8 @@ describe('#11843 — the lock answers at the metadata door', () => {
     const { engine, protocol } = boot();
     openHatch();
 
+    // The shadow definition lives only in sys_metadata, laid there directly.
+    await layLooseSet(engine, SHADOW_SET);
     const err = await save(protocol, { type: 'permission', name: SHADOW_SET, item: body(SHADOW_SET) });
 
     expect(err).toBeNull();

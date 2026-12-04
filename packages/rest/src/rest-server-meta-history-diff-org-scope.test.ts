@@ -42,6 +42,9 @@ const PRE_D6_ORG_SCOPED = ['view', 'dashboard', 'report', 'translation', 'email_
  */
 const NON_OVERRIDABLE = 'object';
 
+/** [#38174] The writable package the fixture writes are saved into (no namespace, no name prefix). */
+const TEST_PACKAGE_ID = 'test_pkg';
+
 const MARKER = 'AUTHORED_AT_RUNTIME';
 const MARKER_2 = 'AUTHORED_AT_RUNTIME_REV2';
 
@@ -261,9 +264,25 @@ function makeStubEngine() {
                     dimensions: [{ name: 'status', label: 'Status', field: 'status', type: 'string' }],
                     measures: [{ name: 'order_count', label: 'Orders', aggregate: 'count' }],
                 }]
-                : []),
+                // [#38174] The object the view fixture binds, with no package
+                // provenance: a view written into a package is judged against
+                // that package's closure, and an object that exists nowhere is
+                // outside it (`list-view-object-outside-closure`).
+                : type === 'object'
+                    ? [{
+                        name: 'task',
+                        label: 'Task',
+                        fields: {
+                            name: { name: 'name', type: 'text', label: 'Name' },
+                            status: { name: 'status', type: 'text', label: 'Status' },
+                        },
+                    }]
+                    : []),
             getItem: () => undefined,
-            getObject: () => undefined, getPackage: () => undefined,
+            // [#38174] The fixture writes name this installed, writable package: a
+            // package-less create is refused (ADR-0070 D1).
+            getObject: () => undefined,
+            getPackage: (id: string) => (id === TEST_PACKAGE_ID ? { manifest: { id } } : undefined),
             getArtifactItem: () => undefined,
             isPackageDisabled: () => false,
         },
@@ -335,7 +354,7 @@ function boot() {
                 : { userId: 'u1', systemPermissions: ['manage_metadata'], tenantId };
         },
         put: (type: string, name: string, label = MARKER) =>
-            drive('PUT', `${META}/:type/:name`, { params: { type, name }, body: bodyFor(type, name, label) }),
+            drive('PUT', `${META}/:type/:name`, { params: { type, name }, query: { package: TEST_PACKAGE_ID }, body: bodyFor(type, name, label) }),
         get: (type: string, name: string) =>
             drive('GET', `${META}/:type/:name`, { params: { type, name } }),
         history: (type: string, name: string, query: Record<string, unknown> = {}) =>

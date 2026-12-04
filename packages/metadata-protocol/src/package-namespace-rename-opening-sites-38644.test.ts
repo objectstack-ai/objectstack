@@ -275,13 +275,30 @@ function expectOpeningSitesFollow(table: (name: string) => Row[], packageId: str
 describe('the rename\'s site map is the derived reference index, every target of it (#38644)', () => {
     const unanswerable = new Set(REFERENCE_SITES.unanswerableTargetTypes);
 
-    it('no property of the index names two target types (an ambiguous property would be renamed as neither)', () => {
-        const targetsOf = new Map<string, Set<string>>();
+    // [#38945] One property names two target types: `pages` (a translation's keys name pages, a book
+    // group's list names docs). It resolves by the copied item's own type, so each source type that holds
+    // it must give it exactly ONE target; a new ambiguity turns this red and is argued here.
+    const targetsOf = new Map<string, Set<string>>();
+    for (const [target, sites] of REFERENCE_SITES.byTarget) {
+        for (const { property } of sites) targetsOf.set(property, (targetsOf.get(property) ?? new Set()).add(target));
+    }
+    const ambiguousProperties = new Set([...targetsOf].filter(([, targets]) => targets.size > 1).map(([property]) => property));
+    /** The source type a case's holder takes: any type for a one-target property, the site's own type for an ambiguous one. */
+    const holderTypeOf = (target: string, property: string): string =>
+        ambiguousProperties.has(property)
+            ? (REFERENCE_SITES.byTarget.get(target) ?? []).find((s) => s.property === property)!.fromType
+            : 'note';
+
+    it('the one property the index names under two target types is `pages`, and each source type gives it one', () => {
+        const ambiguous = [...targetsOf].filter(([, targets]) => targets.size > 1).map(([property, targets]) => `${property}: ${[...targets].sort().join(', ')}`);
+        expect(ambiguous).toEqual(['pages: doc, page']);
+        const perType = new Map<string, Set<string>>();
         for (const [target, sites] of REFERENCE_SITES.byTarget) {
-            for (const { property } of sites) targetsOf.set(property, (targetsOf.get(property) ?? new Set()).add(target));
+            for (const { fromType, property } of sites) {
+                if (property === 'pages') perType.set(fromType, (perType.get(fromType) ?? new Set()).add(target));
+            }
         }
-        const ambiguous = [...targetsOf].filter(([, targets]) => targets.size > 1).map(([property, targets]) => `${property}: ${[...targets].join(', ')}`);
-        expect(ambiguous).toEqual([]);
+        expect(Object.fromEntries([...perType].map(([t, targets]) => [t, [...targets]]))).toEqual({ book: ['doc'], translation: ['page'] });
     });
 
     it('the index answers the card\'s sites', () => {
@@ -302,14 +319,15 @@ describe('the rename\'s site map is the derived reference index, every target of
         .flatMap(([target, sites]) => [...new Set(sites.map((s) => s.property))].map((property) => [target, property] as const));
 
     it.each(cases)('target `%s`, property `%s`: a renamed item\'s name follows the copy, an unrenamed one stays', (target, property) => {
+        const holder = holderTypeOf(target, property);
         const rename = planNamespaceRename({
             sourcePackageId: 'com.example.crm',
             sourceNamespace: 'crm',
             targetNamespace: 'crm2',
-            items: [{ type: target, name: 'crm_x', body: {} }, { type: 'note', name: 'crm_holder', body: {} }],
+            items: [{ type: target, name: 'crm_x', body: {} }, { type: holder, name: 'crm_holder', body: {} }],
             retryVerb: 'duplicate',
         });
-        const outcome = rename.rewrite('note', 'crm_holder', { [property]: 'crm_x', control: { [property]: 'crm_not_in_package' } });
+        const outcome = rename.rewrite(holder, 'crm_holder', { [property]: 'crm_x', control: { [property]: 'crm_not_in_package' } });
         expect(outcome).toEqual({ item: { [property]: 'crm2_x', control: { [property]: 'crm_not_in_package' }, name: 'crm2_holder' } });
     });
 

@@ -2,8 +2,10 @@
 //
 // A flow whose node config breaks the node's contract is refused where it
 // registers — through both registration doors an operator has: the package a
-// stack ships (package load) and the admin write door (`POST /automation`) —
-// and a flow refused at load is not left registered.
+// stack ships (package load) and the admin write door (`POST /automation`,
+// which #38174 retired: a new flow is now created through
+// `PUT /meta/flow/NAME?package=PKG`, into a writable package) — and a flow
+// refused at load is not left registered.
 //
 // ## What was broken
 //
@@ -33,14 +35,15 @@
 //   - package load, a plugin node type whose executor registers after the boot
 //     pull: an undeclared config key is refused by the `kernel:ready` bind, and
 //     the flow is not left registered; its valid sibling is;
-//   - the admin door: both approval refusals answer `400 VALIDATION_FAILED`
+//   - the admin door: both approval refusals answer `422 INVALID_METADATA`
 //     located at the config path, and nothing is registered under either name;
 //   - the admin door, the control: a valid escalation registers;
 //   - a flow with no `start` node, which can never run: the admin door answers
-//     `400 VALIDATION_FAILED` naming the missing node, and nothing registers;
+//     `422 INVALID_METADATA` naming the missing node, and nothing registers;
 //     at package load the boot completes, refuses the flow and names it;
 //   - a `notify` node naming a channel no plugin registers: the admin door
-//     answers `400 VALIDATION_FAILED` naming the node and the channel at its
+//     answers `422 INVALID_METADATA` (rule `flow-notify-channel-unregistered`)
+//     naming the node and the channel at its
 //     config path and listing the channels the composition registers, and
 //     nothing registers; the control, naming registered channels, registers.
 //
@@ -77,6 +80,13 @@ const PACKAGED_NO_START = 'esc_value_packaged_no_start';
 const DOOR_NO_START = 'esc_value_door_no_start';
 const DOOR_UNKNOWN_CHANNEL = 'esc_value_door_unknown_channel';
 const DOOR_KNOWN_CHANNELS = 'esc_value_door_known_channels';
+/**
+ * [#38174] The writable package the admin door creates flows in (a package-less
+ * create is refused, ADR-0070 D1). It declares the fixture package, whose
+ * object the gated flows trigger on.
+ */
+const DOOR_PACKAGE = 'com.dogfood.esc-value-door';
+const FIXTURE_PACKAGE = 'com.dogfood.escalation-values';
 
 /** A flow run by hand whose one step is a `notify` node naming `channels`. */
 function notifyFlow(name: string, channels: unknown) {
@@ -205,7 +215,7 @@ function stampFlow(name: string, config: Record<string, unknown>) {
 const fixtureStack = defineStack(
   {
     manifest: {
-      id: 'com.dogfood.escalation-values',
+      id: FIXTURE_PACKAGE,
       namespace: 'esc_value',
       version: '0.0.0',
       type: 'app',
@@ -246,6 +256,14 @@ interface DispatcherEnvelope {
   };
 }
 
+/** [#38174] The `/meta` door's refusal: `{ error: <sentence>, code, issues }`. */
+interface MetaRefusal {
+  error?: string;
+  code?: string;
+  issues?: Array<{ path?: string; rule?: string; message?: string; hint?: string }>;
+}
+const metaRefusal = (json: unknown) => json as MetaRefusal;
+
 describe('a flow node config its contract refuses is refused at registration, and not left registered at load', () => {
   let stack: VerifyStack;
   let token: string;
@@ -282,7 +300,14 @@ describe('a flow node config its contract refuses is refused at registration, an
       bootOutput = lines.join('');
     }
     token = await stack.signIn();
+    const pkg = await stack.apiAs(token, 'POST', '/packages', {
+      id: DOOR_PACKAGE, name: 'Escalation door', version: '0.0.0', type: 'app', dependencies: { [FIXTURE_PACKAGE]: '*' },
+    });
+    expect(pkg.status, await pkg.clone().text()).toBe(201);
   }, 120_000);
+
+  /** [#38174] The admin door: a new flow is created through `/meta`, into {@link DOOR_PACKAGE}. */
+  const create = (name: string, body: unknown) => call('PUT', `/meta/flow/${name}?package=${DOOR_PACKAGE}`, body);
 
   afterAll(async () => {
     await stack?.stop();
@@ -334,29 +359,30 @@ describe('a flow node config its contract refuses is refused at registration, an
     expect(sibling.status, JSON.stringify(sibling.json)).toBe(200);
   });
 
-  it('the admin door: both approval refusals answer 400 VALIDATION_FAILED at the config path, and nothing registers', async () => {
+  it('the admin door: both approval refusals answer 422 INVALID_METADATA at the config path, and nothing registers', async () => {
     for (const [name, escalation, path] of [
       [DOOR_SUB_HOUR, SUB_HOUR, SUB_HOUR_PATH],
       [DOOR_UNKNOWN_KEY, UNKNOWN_KEY, UNKNOWN_KEY_PATH],
     ] as const) {
-      const refused = await call('POST', '/automation', gatedFlow(name, escalation));
-      expect(refused.status, JSON.stringify(refused.json)).toBe(400);
-      expect(refused.json.error?.code).toBe('VALIDATION_FAILED');
-      const fields = refused.json.error?.details?.fields ?? [];
-      expect(fields.map((f) => f.field), JSON.stringify(refused.json)).toContain(path);
+      const refused = await create(name, gatedFlow(name, escalation));
+      expect(refused.status, JSON.stringify(refused.json)).toBe(422);
+      const body = metaRefusal(refused.json);
+      expect(body.code).toBe('INVALID_METADATA');
+      expect((body.issues ?? []).map((i) => i.path), JSON.stringify(refused.json)).toContain(path);
 
       const read = await call('GET', `/automation/${name}`);
       expect(read.status, JSON.stringify(read.json)).toBe(404);
     }
   });
 
-  it('a flow with no start node: the admin door answers 400 VALIDATION_FAILED naming the missing node, and nothing registers', async () => {
-    const refused = await call('POST', '/automation', startlessFlow(DOOR_NO_START));
-    expect(refused.status, JSON.stringify(refused.json)).toBe(400);
-    expect(refused.json.error?.code).toBe('VALIDATION_FAILED');
-    expect(refused.json.error?.message).toMatch(
-      new RegExp(`^Flow '${DOOR_NO_START}' rejected: the flow's top-level \`nodes\` hold no \`start\` node`),
-    );
+  it('a flow with no start node: the admin door answers 422 INVALID_METADATA naming the missing node, and nothing registers', async () => {
+    const refused = await create(DOOR_NO_START, startlessFlow(DOOR_NO_START));
+    expect(refused.status, JSON.stringify(refused.json)).toBe(422);
+    const body = metaRefusal(refused.json);
+    expect(body.code).toBe('INVALID_METADATA');
+    expect((body.issues ?? []).map((i) => i.rule)).toEqual(['flow-start-node-missing']);
+    expect(body.issues?.[0]?.message).toMatch(/^the flow's top-level `nodes` hold no `start` node/);
+    expect(body.error).toContain(`flow '${DOOR_NO_START}'`);
 
     const read = await call('GET', `/automation/${DOOR_NO_START}`);
     expect(read.status, JSON.stringify(read.json)).toBe(404);
@@ -368,31 +394,31 @@ describe('a flow node config its contract refuses is refused at registration, an
     expect(bootLines(PACKAGED_NO_START, 'hold no `start` node').length, bootOutput.slice(-4000)).toBeGreaterThan(0);
   });
 
-  it('a notify node naming a channel no plugin registers: the admin door answers 400 VALIDATION_FAILED naming it and the registered channels, and nothing registers', async () => {
-    const refused = await call('POST', '/automation', notifyFlow(DOOR_UNKNOWN_CHANNEL, ['inbox', 'emial']));
-    expect(refused.status, JSON.stringify(refused.json)).toBe(400);
-    expect(refused.json.error?.code).toBe('VALIDATION_FAILED');
-    const message = String(refused.json.error?.message);
-    expect(message).toMatch(new RegExp(`^Flow '${DOOR_UNKNOWN_CHANNEL}' rejected: 1 notify channel\\(s\\) no plugin registers:`));
-    expect(message).toContain("node 'tell' (`notify`) names channel 'emial' at nodes.1.config.channels.1");
+  it('a notify node naming a channel no plugin registers: the admin door answers 422 INVALID_METADATA naming it and the registered channels, and nothing registers', async () => {
+    const refused = await create(DOOR_UNKNOWN_CHANNEL, notifyFlow(DOOR_UNKNOWN_CHANNEL, ['inbox', 'emial']));
+    expect(refused.status, JSON.stringify(refused.json)).toBe(422);
+    const body = metaRefusal(refused.json);
+    expect(body.code).toBe('INVALID_METADATA');
+    const issues = body.issues ?? [];
+    expect(issues.map((i) => i.rule), JSON.stringify(refused.json)).toEqual(['flow-notify-channel-unregistered']);
+    expect(issues[0]?.path).toMatch(/(^|\.)nodes\.1\.config\.channels\.1$/);
+    expect(issues[0]?.message).toContain("node 'tell' (`notify`) names channel 'emial' at nodes.1.config.channels.1");
     // The roster is the composition's own: the inbox, and the messaging providers.
-    expect(message).toMatch(/The channels this deployment registers: `inbox`, .*`email`/);
-    const fields = refused.json.error?.details?.fields ?? [];
-    expect(fields.map((f) => f.field)).toEqual(['nodes.1.config.channels.1']);
+    expect(issues[0]?.hint).toMatch(/Name a channel this deployment registers \((.*, )?email, .*inbox/);
 
     const read = await call('GET', `/automation/${DOOR_UNKNOWN_CHANNEL}`);
     expect(read.status, JSON.stringify(read.json)).toBe(404);
   });
 
   it('a notify node naming registered channels, the control: the admin door registers it', async () => {
-    const created = await call('POST', '/automation', notifyFlow(DOOR_KNOWN_CHANNELS, ['inbox', 'email']));
+    const created = await create(DOOR_KNOWN_CHANNELS, notifyFlow(DOOR_KNOWN_CHANNELS, ['inbox', 'email']));
     expect(created.status, JSON.stringify(created.json)).toBe(200);
     const read = await call('GET', `/automation/${DOOR_KNOWN_CHANNELS}`);
     expect(read.status, JSON.stringify(read.json)).toBe(200);
   });
 
   it('the admin door, the control: a valid escalation registers', async () => {
-    const created = await call('POST', '/automation', gatedFlow(DOOR_VALID, VALID));
+    const created = await create(DOOR_VALID, gatedFlow(DOOR_VALID, VALID));
     expect(created.status, JSON.stringify(created.json)).toBe(200);
     const read = await call('GET', `/automation/${DOOR_VALID}`);
     expect(read.status, JSON.stringify(read.json)).toBe(200);

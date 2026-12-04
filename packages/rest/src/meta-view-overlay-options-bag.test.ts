@@ -85,6 +85,9 @@ async function boot() {
             location: { name: 'location', label: 'Location', type: 'text' },
         },
     } as any, 'objectstack-test');
+    // [#38174] The views are saved into an installed, writable package: a
+    // package-less create is refused (ADR-0070 D1).
+    engine.registry.installPackage({ id: 'objectstack-test', name: 'objectstack-test', version: '1.0.0' } as any, 'code');
     await engine.syncSchemas();
 
     const protocol = new ObjectStackProtocolImplementation(engine as any);
@@ -98,7 +101,7 @@ async function boot() {
 
     const put = async (name: string, body: unknown) => {
         const res = makeRes();
-        await route.handler({ params: { type: 'view', name }, query: {}, headers: {}, body } as any, res);
+        await route.handler({ params: { type: 'view', name }, query: { package: 'objectstack-test' }, headers: {}, body } as any, res);
         return res;
     };
     const storedRows = async (name: string) => engine.find('sys_metadata', { where: { type: 'view', name } });

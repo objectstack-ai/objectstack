@@ -3,7 +3,7 @@
 import type { RuleExplanation } from '../rule-explanations.js';
 
 // ── Publish-time refusals of metadata that parses and does nothing ──────────
-// (`validate-flow-node-executors.ts`, `lint-flow-patterns.ts`,
+// (`validate-flow-node-executors.ts`, `validate-flow-notify-channels.ts`, `lint-flow-patterns.ts`,
 // `validate-inert-object-declarations.ts`, `validate-action-object-binding.ts`)
 
 export const FLOW_NODE_TYPE_NO_EXECUTOR_EXPLANATION: RuleExplanation = {
@@ -19,6 +19,21 @@ export const FLOW_NODE_TYPE_NO_EXECUTOR_EXPLANATION: RuleExplanation = {
       '"no executor" would be a verdict the boot can contradict. The CLI commands therefore judge nothing here: ' +
       'which plugins a deployment loads is not part of the stack. The publish door of a running server judges ' +
       'every node, region bodies included, and its message lists the types that deployment runs.',
+  ],
+};
+
+export const FLOW_NOTIFY_CHANNEL_UNREGISTERED_EXPLANATION: RuleExplanation = {
+  rule: 'flow-notify-channel-unregistered',
+  covers: 'which channels a notify node may name',
+  paragraphs: [
+    'A `notify` node\'s `channels` names the messaging channels it delivers on. A channel is code a plugin ' +
+      'registers, never data an administrator adds later, so a name no plugin registers is a typo or a missing ' +
+      'plugin: the flow publishes and arms, and every delivery on that channel fails at run time.',
+    'The rule judges against the channels the deployment\'s messaging service knows, and only once the boot has ' +
+      'settled, because plugins register channels while it runs. A channel whose transport is not configured yet ' +
+      '(`email` with no email service) is known and is never refused for it. The CLI commands judge nothing here: ' +
+      'which plugins a deployment loads is not part of the stack. Every flow write door of a running server asks ' +
+      'the same question, region bodies included, and its message lists the channels that deployment registers.',
   ],
 };
 

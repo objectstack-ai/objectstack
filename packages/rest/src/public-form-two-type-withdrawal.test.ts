@@ -520,13 +520,14 @@ describe('[ADR-0159 D5] a package-less list at the name a read-only package auth
 
   it('refuses the publish of a list draft saved before the gate', async () => {
     const b = await booted({ forms: [formItem(true)] });
-    const shipped = b.protocol.shippedArtifactsOf;
-    b.protocol.shippedArtifactsOf = (type: string, name: string) => (type === 'form' ? [] : shipped.call(b.protocol, type, name));
-    try {
-      await b.protocol.saveMetaItem({ type: 'view', name: NAME, mode: 'draft', item: list });
-    } finally {
-      b.protocol.shippedArtifactsOf = shipped;
-    }
+    // [#38174] The package-less draft a pre-gate save left is seeded straight
+    // into the store: a package-less create is refused (ADR-0070 D1).
+    const now = new Date().toISOString();
+    await b.engine.insert('sys_metadata', {
+      id: `seed_view_${NAME}_draft_unbound`, type: 'view', name: NAME,
+      package_id: null, state: 'draft', metadata: JSON.stringify(list), checksum: hashSpec(list, 'view'),
+      version: 1, created_at: now, updated_at: now,
+    }, { context: { isSystem: true } });
     await expect(b.protocol.publishMetaItem({ type: 'view', name: NAME }))
       .rejects.toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
   });

@@ -56,6 +56,8 @@ import { HttpStatusErrorCodeMap } from '@objectstack/spec/api';
 import { AppPlugin } from './app-plugin.js';
 import { DefaultDatasourcePlugin } from './default-datasource-plugin.js';
 import { createDispatcherPlugin } from './dispatcher-plugin.js';
+// Paid during collection, not inside a clocked case: `app-plugin.ts` loads it lazily.
+import '@objectstack/metadata';
 
 const BOOT_TIMEOUT = 180_000;
 const ORIGIN = 'http://localhost:3000';
@@ -96,6 +98,13 @@ const PIN_APP: any = {
   sharingRules: [declaredRule(DECLARED_CREATE, 'red'), declaredRule(DECLARED_RENAME, 'amber')],
 };
 
+/**
+ * The authored rows' recipient: the signed-in admin, a real user. Since #38254
+ * the data door refuses a `user` recipient that names no user, so a made-up id
+ * would be refused before the declared-name guard this file pins is reached.
+ */
+let ownRecipient = '';
+
 /** A complete authored row, as Setup's New form posts it. */
 const authoredRow = (name: string) => ({
   name,
@@ -103,7 +112,7 @@ const authoredRow = (name: string) => ({
   object_name: 'pin_project',
   criteria_json: JSON.stringify({ status: 'red' }),
   recipient_type: 'user',
-  recipient_id: 'usr_own_recipient',
+  recipient_id: ownRecipient,
   access_level: 'read',
 });
 
@@ -166,6 +175,9 @@ beforeAll(async () => {
   app = httpServer.getRawApp();
   engine = await kernel.getServiceAsync('objectql');
   adminToken = await signIn(ADMIN);
+  const [admin] = await engine.find('sys_user', { where: { email: ADMIN.email }, context: { isSystem: true } });
+  ownRecipient = String(admin?.id ?? '');
+  if (!ownRecipient) throw new Error('pin precondition: the dev admin has no sys_user row');
 }, BOOT_TIMEOUT);
 
 afterAll(async () => {
@@ -217,5 +229,19 @@ describe('[ADR-0131 D6 regime C] POST / PATCH /data/sys_sharing_rule onto a decl
     expect(HttpStatusErrorCodeMap[409]).toBe(payload?.code);
     expect(await rowsNamed(DECLARED_RENAME)).toEqual([]);
     expect((await rowsNamed(OWN)).map((r) => r.id)).toEqual([own.id]);
+  });
+});
+
+describe('[#38254] POST /data/sys_sharing_rule with a user recipient that names no user', () => {
+  it('answers 400 VALIDATION_FAILED under recipient_id at the HTTP door, and no row lands', async () => {
+    const name = 'pin_unknown_recipient';
+    const res = await as(adminToken, 'POST', RULES, { ...authoredRow(name), recipient_id: 'usr_nobody_38254' });
+    const payload = await readJson(res);
+    expect(res.status, JSON.stringify(payload)).toBe(400);
+    expect(payload?.code, JSON.stringify(payload)).toBe('VALIDATION_FAILED');
+    // The `/data` door's validation envelope carries `fields` at the top level.
+    const fields = payload?.fields;
+    expect(fields?.[0]?.field, JSON.stringify(payload)).toBe('recipient_id');
+    expect(await rowsNamed(name)).toEqual([]);
   });
 });

@@ -133,6 +133,11 @@ const NAME = 'qa_probe_gadget';
 const OTHER = 'qa_probe_other';
 const SHIPPED_PKG = 'com.qa.shipped';
 const SHIPPED = 'qa_shipped_widget';
+/**
+ * [#38174] A package-less create is refused (ADR-0070 D1): the runtime object
+ * is authored into this writable (DB, non-code) package, installed on every boot.
+ */
+const RUNTIME_PKG = 'qa_runtime_pkg';
 
 /** A runtime object body; `label` tells the writes apart, `enable` is the exposure under test. */
 const objectBody = (name: string, label: string, enable?: Record<string, unknown>) => ({
@@ -182,6 +187,7 @@ describe('the metadata service\'s copy of a runtime-authored object follows the 
         await kernel.use(new MetadataPlugin({ watch: false, rootDir: root }));
         await kernel.use(new ObjectQLPlugin({ ql: engine }));
         beforeBoot?.(engine);
+        engine.registry.installPackage({ id: RUNTIME_PKG, name: RUNTIME_PKG, version: '1.0.0' } as any, 'authored');
         await kernel.bootstrap();
         return {
             kernel,
@@ -192,7 +198,7 @@ describe('the metadata service\'s copy of a runtime-authored object follows the 
     }
 
     const save = (k: Booted, name: string, label: string, enable?: Record<string, unknown>) =>
-        k.protocol.saveMetaItem({ type: 'object', name, item: objectBody(name, label, enable) });
+        k.protocol.saveMetaItem({ type: 'object', name, item: objectBody(name, label, enable), packageId: RUNTIME_PKG });
 
     /** The copy as the service answers it, and the entry the listing carries for the name. */
     async function copyOf(k: Booted, name: string) {
@@ -365,12 +371,13 @@ describe('on a kernel with an environmentId, a runtime-authored object has a cop
         }));
         await kernel.use(new ObjectQLPlugin({ ql: engine, environmentId: ENV, hydrateMetadataFromDb: true }));
         beforeBoot?.(engine);
+        engine.registry.installPackage({ id: RUNTIME_PKG, name: RUNTIME_PKG, version: '1.0.0' } as any, 'authored');
         await kernel.bootstrap();
         return { kernel, engine, protocol: kernel.getService('protocol'), metadata: kernel.getService('metadata') };
     }
 
     const save = (k: Booted, name: string, label: string, enable?: Record<string, unknown>) =>
-        k.protocol.saveMetaItem({ type: 'object', name, item: objectBody(name, label, enable) });
+        k.protocol.saveMetaItem({ type: 'object', name, item: objectBody(name, label, enable), packageId: RUNTIME_PKG });
 
     async function copyOf(k: Booted, name: string) {
         const listed = ((await k.metadata.listObjects()) as Array<{ name?: string }>).find((o) => o?.name === name);

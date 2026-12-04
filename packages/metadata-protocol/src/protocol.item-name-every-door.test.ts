@@ -64,8 +64,11 @@ import {
     assertEngineDeleteDispatch,
     assertEngineUpdateDispatch,
     assertEngineFindOnePredicate,
+    hashSpec,
 } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from './protocol.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/lint';
 
 /**
  * [#26708] The packages this file's saves name, installed: a save naming a
@@ -356,13 +359,16 @@ describe('[#21470] the save door refuses a body whose `name` is not its row\'s, 
 
     it('CONTROL: an equal `name` passes; an absent one passes the judge (a view is stamped, a dashboard meets its schema)', async () => {
         const h = makeProtocol();
-        await h.protocol.saveMetaItem({ type: 'dashboard', name: 'dash_a', item: dash('dash_a') });
-        await h.protocol.saveMetaItem({ type: 'view', name: 'crm_lead.mine', item: recordView('crm_lead.mine') });
-        await h.protocol.saveMetaItem({ type: 'view', name: 'crm_lead.stamped', item: recordView(undefined) });
+        // [#38174] A new item is saved into a writable package (ADR-0070 D1),
+        // and the object its views bind is in that package's closure.
+        h.engine.registry.registerItem('object', { name: 'crm_lead', label: 'Lead', fields: {} });
+        await h.protocol.saveMetaItem({ type: 'dashboard', name: 'dash_a', item: dash('dash_a'), packageId: DASH_PKG });
+        await h.protocol.saveMetaItem({ type: 'view', name: 'crm_lead.mine', item: recordView('crm_lead.mine'), packageId: DASH_PKG });
+        await h.protocol.saveMetaItem({ type: 'view', name: 'crm_lead.stamped', item: recordView(undefined), packageId: DASH_PKG });
         // The judge passes an absent dashboard `name`; the dashboard schema
         // requires one, and answers in its own envelope.
         const { error } = await attempt(() => h.protocol.saveMetaItem({
-            type: 'dashboard', name: 'dash_none', item: dash(undefined),
+            type: 'dashboard', name: 'dash_none', item: dash(undefined), packageId: DASH_PKG,
         }));
         expect([error?.code, error?.status]).toEqual(['INVALID_METADATA', 422]);
 
@@ -381,11 +387,17 @@ describe('[#21470] the save door refuses a body whose `name` is not its row\'s, 
 // 2. The restore doors (R1, R2)
 // ═══════════════════════════════════════════════════════════════════════════
 
-/** dash_a at v1, v2, v3 through the real door; v2's stored body then carries `name` dash_b. */
+/**
+ * [#38174] The installed package a new dashboard or view is saved into: a
+ * package-less create is refused (ADR-0070 D1).
+ */
+const DASH_PKG = 'app.dash';
+
+/** dash_a at v1, v2, v3 through the real door, into {@link DASH_PKG}; v2's stored body then carries `name` dash_b. */
 async function threeVersionsWithResidueAtV2(h: Harness) {
-    await h.protocol.saveMetaItem({ type: 'dashboard', name: 'dash_a', item: dash('dash_a', 'v1') });
-    await h.protocol.saveMetaItem({ type: 'dashboard', name: 'dash_a', item: dash('dash_a', 'v2') });
-    await h.protocol.saveMetaItem({ type: 'dashboard', name: 'dash_a', item: dash('dash_a', 'v3') });
+    await h.protocol.saveMetaItem({ type: 'dashboard', name: 'dash_a', item: dash('dash_a', 'v1'), packageId: DASH_PKG });
+    await h.protocol.saveMetaItem({ type: 'dashboard', name: 'dash_a', item: dash('dash_a', 'v2'), packageId: DASH_PKG });
+    await h.protocol.saveMetaItem({ type: 'dashboard', name: 'dash_a', item: dash('dash_a', 'v3'), packageId: DASH_PKG });
     residue(h, { type: 'dashboard', name: 'dash_a', version: 2 }, 'dash_b');
     h.saveDoor.mockClear();
     return { historyBefore: h.historyRows.length, activeBefore: JSON.stringify(stored(h, 'dashboard')) };
@@ -438,7 +450,7 @@ describe('[#21470] the restore doors refuse a stored version whose `name` is not
     it('R2: revertCommit\'s restore limb reports it in failed[] with the envelope\'s code; nothing is written', async () => {
         const h = makeProtocol();
         const before = await threeVersionsWithResidueAtV2(h);
-        h.serveCommit(commitRow([{ type: 'dashboard', name: 'dash_a', existedBefore: true, prevVersion: 2 }]));
+        h.serveCommit(commitRow([{ type: 'dashboard', name: 'dash_a', existedBefore: true, prevVersion: 2 }], DASH_PKG));
         vi.spyOn(console, 'warn').mockImplementation(() => {});
 
         const res = await h.protocol.revertCommit({ commitId: 'c1' });
@@ -456,7 +468,7 @@ describe('[#21470] the restore doors refuse a stored version whose `name` is not
     it('R2 CONTROL: the restore limb restores a clean version', async () => {
         const h = makeProtocol();
         await threeVersionsWithResidueAtV2(h);
-        h.serveCommit(commitRow([{ type: 'dashboard', name: 'dash_a', existedBefore: true, prevVersion: 1 }]));
+        h.serveCommit(commitRow([{ type: 'dashboard', name: 'dash_a', existedBefore: true, prevVersion: 1 }], DASH_PKG));
 
         const res = await h.protocol.revertCommit({ commitId: 'c1' });
 
@@ -473,7 +485,7 @@ describe('[#21470] the restore doors refuse a stored version whose `name` is not
 describe('[#21470] the draft promotion refuses a stored draft whose `name` is not its row\'s', () => {
     it('D1: publishMetaItem of it is refused; no active row, no registry key, the draft kept', async () => {
         const h = makeProtocol();
-        await h.protocol.saveMetaItem({ type: 'dashboard', name: 'dash_d', item: dash('dash_d'), mode: 'draft' });
+        await h.protocol.saveMetaItem({ type: 'dashboard', name: 'dash_d', item: dash('dash_d'), mode: 'draft', packageId: DASH_PKG });
         residue(h, { type: 'dashboard', name: 'dash_d', state: 'draft' }, 'dash_e');
         h.saveDoor.mockClear();
 
@@ -488,7 +500,7 @@ describe('[#21470] the draft promotion refuses a stored draft whose `name` is no
 
     it('D1 CONTROL: a clean draft publishes under the row\'s one key', async () => {
         const h = makeProtocol();
-        await h.protocol.saveMetaItem({ type: 'dashboard', name: 'dash_d', item: dash('dash_d'), mode: 'draft' });
+        await h.protocol.saveMetaItem({ type: 'dashboard', name: 'dash_d', item: dash('dash_d'), mode: 'draft', packageId: DASH_PKG });
 
         const res = await h.protocol.publishMetaItem({ type: 'dashboard', name: 'dash_d' });
 
@@ -665,6 +677,9 @@ describe('[ADR-0086 D3] the save door refuses a permission set whose body `packa
         await h.protocol.saveMetaItem({ type: 'permission', name: 'agree_live', item: perm('agree_live', BOUND), packageId: BOUND });
         await h.protocol.saveMetaItem({ type: 'permission', name: 'agree_draft', item: perm('agree_draft', BOUND), packageId: BOUND, mode: 'draft' });
         await h.protocol.saveMetaItem({ type: 'permission', name: 'bare_bound', item: perm('bare_bound'), packageId: BOUND });
+        // [#38174] a package-less CREATE is refused (ADR-0070 D1): the loose
+        // row is seeded directly, and the package-less save runs in place.
+        await seedLooseSetV1(h, 'bare_env', perm('bare_env'));
         await h.protocol.saveMetaItem({ type: 'permission', name: 'bare_env', item: perm('bare_env') });
         expect(storedSets(h)).toEqual([
             { row: 'agree_live', state: 'active', binding: BOUND, body: BOUND },
@@ -738,7 +753,10 @@ async function threeSetVersionsWithOwnerResidueAtV2(h: Harness, binding: string 
         type: 'permission', name: 'probe_member', item: { ...perm('probe_member'), label },
         ...(binding === null ? {} : { packageId: binding }),
     });
-    await save('v1');
+    // [#38174] a package-less CREATE is refused (ADR-0070 D1): a set bound to
+    // no package is a loose row, seeded at v1 directly; v2 and v3 save in place.
+    if (binding === null) await seedLooseSetV1(h, 'probe_member', { ...perm('probe_member'), label: 'v1' });
+    else await save('v1');
     await save('v2');
     await save('v3');
     const v2 = h.historyRows.find((r) => r.type === 'permission' && r.name === 'probe_member' && r.version === 2);
@@ -746,6 +764,23 @@ async function threeSetVersionsWithOwnerResidueAtV2(h: Harness, binding: string 
     v2.metadata = JSON.stringify({ ...JSON.parse(v2.metadata), packageId: declared });
     h.saveDoor.mockClear();
     return { historyBefore: h.historyRows.length, activeBefore: JSON.stringify(storedSets(h)) };
+}
+
+/**
+ * [#38174] A loose (package-unbound) permission set at v1, as the store holds
+ * one written before a package-less create was refused: its active row and
+ * its v1 history row, inserted through the engine with the system context.
+ */
+async function seedLooseSetV1(h: Harness, name: string, body: Record<string, unknown>) {
+    const checksum = hashSpec(body, 'permission');
+    await h.engine.insert('sys_metadata', {
+        type: 'permission', name, organization_id: null, package_id: null, state: 'active',
+        metadata: JSON.stringify(body), checksum, version: 1,
+    }, { context: { isSystem: true } });
+    await h.engine.insert('sys_metadata_history', {
+        type: 'permission', name, organization_id: null, package_id: null, version: 1,
+        operation_type: 'create', metadata: JSON.stringify(body), checksum,
+    }, { context: { isSystem: true } });
 }
 
 /** The label of the active stored set — which version a restore left active. */
@@ -893,6 +928,9 @@ const d2bEndpoint = (authRequired: boolean) => ({
     ...(authRequired ? {} : { rateLimit: { enabled: true, windowMs: 60_000, maxRequests: 100 } }),
 });
 
+/** [#38174] The installed package a new flow is saved into (ADR-0070 D1). */
+const D2B_PKG = 'app.intake';
+
 /** A protocol over this file's double, with an optional `metadata` service answering `list('api')`. */
 function makeD2bProtocol(metadataList?: (type: string) => Promise<unknown[]>, installedPackage?: string) {
     const h = makeStubEngine();
@@ -938,20 +976,20 @@ describe('[ADR-0138 D2b] the save door refuses a flow published as `system` whil
     });
 
     it('CONTROL: the same flow under `user` beside the anonymous endpoint saves', async () => {
-        const h = makeD2bProtocol();
+        const h = makeD2bProtocol(undefined, D2B_PKG);
         h.engine.registry.registerItem('api', d2bEndpoint(false));
 
-        const res = await h.protocol.saveMetaItem({ type: 'flow', name: D2B_FLOW, item: d2bFlow('user') });
+        const res = await h.protocol.saveMetaItem({ type: 'flow', name: D2B_FLOW, item: d2bFlow('user'), packageId: D2B_PKG });
 
         expect(res.success).toBe(true);
         expect(storedFlows(h)).toEqual([{ row: D2B_FLOW, state: 'active', runAs: 'user' }]);
     });
 
     it('CONTROL: the flow under `system` behind an AUTHENTICATED endpoint saves', async () => {
-        const h = makeD2bProtocol();
+        const h = makeD2bProtocol(undefined, D2B_PKG);
         h.engine.registry.registerItem('api', d2bEndpoint(true));
 
-        const res = await h.protocol.saveMetaItem({ type: 'flow', name: D2B_FLOW, item: d2bFlow('system') });
+        const res = await h.protocol.saveMetaItem({ type: 'flow', name: D2B_FLOW, item: d2bFlow('system'), packageId: D2B_PKG });
 
         expect(res.success).toBe(true);
         expect(storedFlows(h)).toEqual([{ row: D2B_FLOW, state: 'active', runAs: 'system' }]);
@@ -977,10 +1015,10 @@ describe('[ADR-0138 D2b] the save door refuses a flow published as `system` whil
     });
 
     it('draft mode is let through (a draft does not execute); a `migrate-stored` re-save is not judged', async () => {
-        const h = makeD2bProtocol();
+        const h = makeD2bProtocol(undefined, D2B_PKG);
         h.engine.registry.registerItem('api', d2bEndpoint(false));
 
-        const draft = await h.protocol.saveMetaItem({ type: 'flow', name: D2B_FLOW, item: d2bFlow('system'), mode: 'draft' });
+        const draft = await h.protocol.saveMetaItem({ type: 'flow', name: D2B_FLOW, item: d2bFlow('system'), mode: 'draft', packageId: D2B_PKG });
         expect(draft.success).toBe(true);
 
         const migrated = await h.protocol.saveMetaItem({
@@ -993,9 +1031,9 @@ describe('[ADR-0138 D2b] the save door refuses a flow published as `system` whil
 
 describe('[ADR-0138 D2b] the draft promotion refuses a `system` flow draft an anonymous endpoint names', () => {
     it('publishMetaItem: refused with the envelope; the draft is kept, nothing goes live', async () => {
-        const h = makeD2bProtocol();
+        const h = makeD2bProtocol(undefined, D2B_PKG);
         h.engine.registry.registerItem('api', d2bEndpoint(false));
-        await h.protocol.saveMetaItem({ type: 'flow', name: D2B_FLOW, item: d2bFlow('system'), mode: 'draft' });
+        await h.protocol.saveMetaItem({ type: 'flow', name: D2B_FLOW, item: d2bFlow('system'), mode: 'draft', packageId: D2B_PKG });
 
         const { error } = await attempt(() => h.protocol.publishMetaItem({ type: 'flow', name: D2B_FLOW }));
 
@@ -1004,9 +1042,9 @@ describe('[ADR-0138 D2b] the draft promotion refuses a `system` flow draft an an
     });
 
     it('publishMetaItem CONTROL: a `user` draft beside the anonymous endpoint publishes', async () => {
-        const h = makeD2bProtocol();
+        const h = makeD2bProtocol(undefined, D2B_PKG);
         h.engine.registry.registerItem('api', d2bEndpoint(false));
-        await h.protocol.saveMetaItem({ type: 'flow', name: D2B_FLOW, item: d2bFlow('user'), mode: 'draft' });
+        await h.protocol.saveMetaItem({ type: 'flow', name: D2B_FLOW, item: d2bFlow('user'), mode: 'draft', packageId: D2B_PKG });
 
         const res = await h.protocol.publishMetaItem({ type: 'flow', name: D2B_FLOW });
 
