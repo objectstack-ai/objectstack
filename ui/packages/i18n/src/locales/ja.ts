@@ -3591,10 +3591,10 @@ const ja = {
     resize: 'サイドバーの幅を調整',
   },
   designMode: {
-    title: 'レイアウトをデザイン',
-    leaveUnsaved: 'レイアウトのデザインを終了しますか？保存されていない変更は失われます。',
+    title: 'デザインモード',
+    leaveUnsaved: 'デザインモードを終了しますか？保存されていない変更は失われます。',
     saveFailed: '一部の変更が保存されませんでした：{{reason}}',
-    editorOpen: 'レイアウトをデザインする前に、ダッシュボードまたはレポートの変更を保存するか破棄してください。',
+    editorOpen: 'デザインモードに入る前に、ダッシュボードまたはレポートの変更を保存するか破棄してください。',
     menu: {
       title: 'メニュー',
       addItem: 'メニュー項目を追加',
@@ -3737,7 +3737,7 @@ const ja = {
     },
     aiAssistant: "AI アシスタント",
     designInStudio: "App Studio でデザイン",
-    designLayout: "レイアウトをデザイン",
+    designLayout: "デザインモード",
     editApp: "アプリを編集",
     openAppInStudio: "App Studio で {{app}} を表示",
     viewInStudio: "App Studio で表示",
@@ -3973,7 +3973,7 @@ const ja = {
     appOpensFromMenuDescription: "このアプリには専用のページがありません。メニューの項目を選んで、リンクを開くか操作を実行してください。",
     // objectstack#36748 — an app whose stored menu is empty, for a caller who can fill it.
     appMenuEmpty: "{{app}} のメニューはまだ空です",
-    appMenuEmptyDescription: "App Studio でこのアプリのオブジェクトを作成すると、メニューに自動で追加されます。「レイアウトをデザイン」で追加することもできます。",
+    appMenuEmptyDescription: "App Studio でこのアプリのオブジェクトを作成すると、メニューに自動で追加されます。「デザインモード」で追加することもできます。",
     openInStudio: "App Studio で開く",
     openSetup: "設定を開く",
     createFirstApp: "最初のアプリを作成",
@@ -4156,7 +4156,7 @@ const ja = {
       nameTaken: "この名前から作れる識別子はすべて使用済みです。レポートに別の名前を付けてから保存してください。",
       adminOnlyTitle: "レポートを作成できるのはワークスペース管理者のみです",
       adminOnly: "レポートはワークスペースの全員に共有されるため、管理者が作成します。",
-      designModeOnTitle: "先にレイアウトのデザインを終えてください",
+      designModeOnTitle: "先にデザインモードを終了してください",
       designModeOn: "レポートはデザインモードの外で作成します。レイアウトを保存するか破棄すると、ここでエディターが開きます。",
       type: {
         label: "レポートの種類",

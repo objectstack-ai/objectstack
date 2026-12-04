@@ -3666,10 +3666,10 @@ const pt = {
     resize: 'Redimensionar a barra lateral',
   },
   designMode: {
-    title: 'Projetar layout',
-    leaveUnsaved: 'Sair do design do layout? As alterações não salvas serão perdidas.',
+    title: 'Modo de design',
+    leaveUnsaved: 'Sair do modo de design? As alterações não salvas serão perdidas.',
     saveFailed: 'Algumas alterações não foram salvas: {{reason}}',
-    editorOpen: 'Salve ou descarte as alterações do painel ou do relatório antes de projetar o layout.',
+    editorOpen: 'Salve ou descarte as alterações do painel ou do relatório antes de entrar no modo de design.',
     menu: {
       title: 'Menu',
       addItem: 'Adicionar item de menu',
@@ -3812,7 +3812,7 @@ const pt = {
     },
     aiAssistant: "Assistente de IA",
     designInStudio: "Projetar no App Studio",
-    designLayout: "Projetar layout",
+    designLayout: "Modo de design",
     editApp: "Editar aplicativo",
     openAppInStudio: "Ver {{app}} no App Studio",
     viewInStudio: "Ver no App Studio",
@@ -4052,7 +4052,7 @@ const pt = {
     appOpensFromMenuDescription: "Este aplicativo não tem uma página própria. Escolha uma entrada no menu para abrir um link ou executar uma ação.",
     // objectstack#36748 — an app whose stored menu is empty, for a caller who can fill it.
     appMenuEmpty: "O menu de {{app}} ainda está vazio",
-    appMenuEmptyDescription: "Crie objetos para este aplicativo no App Studio e eles entram no menu, ou adicione itens em “Projetar layout”.",
+    appMenuEmptyDescription: "Crie objetos para este aplicativo no App Studio e eles entram no menu, ou adicione itens em “Modo de design”.",
     openInStudio: "Abrir no App Studio",
     openSetup: "Abrir a configuração",
     createFirstApp: "Criar primeiro aplicativo",
@@ -4239,7 +4239,7 @@ const pt = {
       nameTaken: "Todos os identificadores gerados a partir deste nome já estão em uso. Dê outro nome ao relatório e salve.",
       adminOnlyTitle: "Somente administradores do espaço de trabalho podem criar relatórios",
       adminOnly: "Um relatório é compartilhado com todo o espaço de trabalho, por isso um administrador o cria.",
-      designModeOnTitle: "Termine primeiro de projetar o layout",
+      designModeOnTitle: "Saia primeiro do modo de design",
       designModeOn: "Relatórios são criados fora do modo de design. Salve ou descarte o layout e o editor abrirá aqui.",
       type: {
         label: "Tipo de relatório",
