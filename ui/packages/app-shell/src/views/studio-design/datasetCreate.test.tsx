@@ -9,7 +9,10 @@
  *  - the picker entry, and the empty-state line's condition: no dataset reads
  *    one of this package's objects, whatever else the catalog holds;
  *  - the post-create selection: the draft is saved in this package through
- *    the draft door, the catalog is read again, and the picker binds it.
+ *    the draft door, the catalog is read again, and the picker binds it;
+ *  - objectstack#39630, the app's design mode: the entry saves and publishes
+ *    at once in the package its context picks, and the catalog stays the
+ *    published one.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -44,8 +47,11 @@ const mockClient = {
   save: vi.fn(async (_type: string, _name: string, body: Record<string, unknown>) => {
     // The draft-overlaid list serves the draft from now on, as the server does.
     datasets = [...datasets, { ...body, _packageId: PKG, _draft: true }];
-    return {};
+    return { version: 'v1' };
   }),
+  // objectstack#39630 — the design mode's write publishes the draft at once, and takes it back when refused.
+  publish: vi.fn(async (): Promise<unknown> => ({})),
+  reset: vi.fn(async (): Promise<unknown> => ({})),
   withPreviewDrafts: vi.fn(() => mockClient),
 };
 
@@ -54,7 +60,12 @@ vi.mock('../metadata-admin/useMetadata', async (importOriginal) => {
   return { ...mod, useMetadataClient: () => mockClient };
 });
 
-import { buildDatasetSkeleton, datasetCandidateFields, StudioDatasetAuthoringContext } from './datasetCreate';
+import {
+  buildDatasetSkeleton,
+  datasetCandidateFields,
+  DatasetPublishAuthoringContext,
+  StudioDatasetAuthoringContext,
+} from './datasetCreate';
 import { DashboardWidgetInspector } from '../metadata-admin/inspectors/DashboardWidgetInspector';
 import type { ObjectFieldInfo } from '../metadata-admin/previews/useObjectFields';
 import { t } from '../metadata-admin/i18n';
@@ -185,5 +196,96 @@ describe('the widget inspector\'s New dataset entry (objectstack#27518)', () => 
     await waitFor(() => expect(mockClient.list).toHaveBeenCalledWith('dataset'));
     expect(screen.queryByTestId('widget-new-dataset-open')).toBeNull();
     expect(mockClient.withPreviewDrafts).not.toHaveBeenCalled();
+  });
+});
+
+describe('the widget inspector\'s New dataset in the app\'s design mode (objectstack#39630)', () => {
+  function renderWidget(onPatch: (patch: Record<string, unknown>) => void, pickPackage: () => Promise<string | null>) {
+    return render(
+      <MemoryRouter initialEntries={['/apps/field_service/dashboard/ops']}>
+        <DatasetPublishAuthoringContext.Provider value={{ packageId: PKG, pickPackage }}>
+          <DashboardWidgetInspector
+            type="dashboard"
+            name="ops"
+            locale="en-US"
+            readOnly={false}
+            draft={{ widgets: [{ id: 'w1', type: 'bar', title: 'Hours' }] }}
+            selection={{ kind: 'widget', id: 'w1' }}
+            onPatch={onPatch}
+            onClearSelection={vi.fn()}
+          />
+        </DatasetPublishAuthoringContext.Provider>
+      </MemoryRouter>,
+    );
+  }
+
+  /** Open New dataset, name it, group by Status, and press Create. */
+  async function createLive() {
+    fireEvent.click(await screen.findByTestId('widget-new-dataset-open'));
+    const dialog = await screen.findByRole('dialog', { name: t('engine.studio.interfaces.newDataset.publishTitle', 'en-US') });
+    expect(dialog).toHaveTextContent(t('engine.studio.interfaces.newDataset.publishWidgetDescription', 'en-US'));
+    fireEvent.change(within(dialog).getByLabelText(t('engine.studio.interfaces.newDataset.nameLabel', 'en-US')), {
+      target: { value: 'Work orders' },
+    });
+    fireEvent.click(await within(dialog).findByRole('checkbox', { name: /^Status\b/ }));
+    fireEvent.click(within(dialog).getByRole('button', { name: t('engine.studio.createLive', 'en-US') }));
+    return dialog;
+  }
+
+  it('Create saves and publishes in the picked package and binds the widget; the catalog stays the published one', async () => {
+    const onPatch = vi.fn();
+    const pickPackage = vi.fn(async () => 'field_service.custom');
+    renderWidget(onPatch, pickPackage);
+    // The app's words: no package is named in the app.
+    expect(await screen.findByTestId('widget-new-dataset-hint')).toHaveTextContent(
+      t('engine.studio.interfaces.newDataset.noAppDatasets', 'en-US'),
+    );
+    await createLive();
+    await waitFor(() =>
+      expect(onPatch).toHaveBeenCalledWith({ widgets: [{ id: 'w1', type: 'bar', title: 'Hours', dataset: 'work_orders' }] }),
+    );
+    expect(pickPackage).toHaveBeenCalledTimes(1);
+    expect(mockClient.save).toHaveBeenCalledWith(
+      'dataset',
+      'work_orders',
+      expect.objectContaining({ object: 'fs_work_order' }),
+      expect.objectContaining({ mode: 'draft', packageId: 'field_service.custom', ifNoneMatch: '*' }),
+    );
+    expect(mockClient.publish).toHaveBeenCalledWith('dataset', 'work_orders', {
+      packageId: 'field_service.custom',
+      draftVersion: 'v1',
+    });
+    expect(mockClient.withPreviewDrafts).not.toHaveBeenCalled();
+  });
+
+  it('a refused publish takes the draft back, shows the server\'s reason, and binds nothing', async () => {
+    mockClient.publish.mockRejectedValueOnce(Object.assign(new Error('Dataset "work_orders" is refused by the server (39630).'), { status: 422 }));
+    const onPatch = vi.fn();
+    renderWidget(onPatch, vi.fn(async () => PKG));
+    const dialog = await createLive();
+    expect(await within(dialog).findByText(/refused by the server \(39630\)/)).toBeInTheDocument();
+    expect(mockClient.reset).toHaveBeenCalledWith('dataset', 'work_orders', { state: 'draft', ifMatch: 'v1', packageId: PKG });
+    expect(onPatch).not.toHaveBeenCalled();
+  });
+
+  it('a read-only panel offers no entry', async () => {
+    render(
+      <MemoryRouter>
+        <DatasetPublishAuthoringContext.Provider value={{ packageId: PKG, pickPackage: vi.fn(async () => PKG) }}>
+          <DashboardWidgetInspector
+            type="dashboard"
+            name="ops"
+            locale="en-US"
+            readOnly
+            draft={{ widgets: [{ id: 'w1', type: 'bar', title: 'Hours' }] }}
+            selection={{ kind: 'widget', id: 'w1' }}
+            onPatch={vi.fn()}
+            onClearSelection={vi.fn()}
+          />
+        </DatasetPublishAuthoringContext.Provider>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(mockClient.list).toHaveBeenCalledWith('dataset'));
+    expect(screen.queryByTestId('widget-new-dataset-open')).toBeNull();
   });
 });
