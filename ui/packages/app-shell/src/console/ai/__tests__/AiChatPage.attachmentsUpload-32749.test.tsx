@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * objectstack#32749 (ruling A, console half) — an image or PDF attached in the
+ * objectstack#32749 (ruling A, console half) — an image attached in the
  * AI chat is uploaded as the signed-in user and rides the user turn as an AI
  * SDK file part carrying its `sys_file` id; a spreadsheet keeps the in-page
  * parse; any file not sent is named in the turn as not read.
@@ -18,9 +18,10 @@
  * parser.
  *
  * Pins:
- *  - an image and a PDF are uploaded, and the turn carries one file part per
- *    file, with the stored file's URL and its id under
- *    `providerMetadata.objectstack.fileId`;
+ *  - an image is uploaded and the turn carries one file part for it, with the
+ *    stored file's URL and its id under `providerMetadata.objectstack.fileId`;
+ *    a PDF beside it is not uploaded and is named as not read (the chat takes
+ *    images and spreadsheets only);
  *  - CONTROL: a spreadsheet is parsed in the page, uploaded never, and the
  *    turn carries no file part;
  *  - an over-cap image and an unsupported type are not uploaded and are named
@@ -226,14 +227,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('AiChatPage — image and PDF attachments ride the turn as stored file parts (objectstack#32749)', () => {
-  it('uploads an image and a PDF and sends one file part per file, carrying its sys_file id', async () => {
+describe('AiChatPage — image attachments ride the turn as stored file parts (objectstack#32749)', () => {
+  it('uploads an image and sends its file part, carrying its sys_file id; a PDF beside it is not uploaded', async () => {
     const turn = await send('Fill a claim from these', [
       file('receipt.png', 'image/png'),
       file('invoice.pdf', 'application/pdf'),
     ]);
 
-    expect(state.uploads).toEqual(['receipt.png', 'invoice.pdf']);
+    expect(state.uploads).toEqual(['receipt.png']);
     expect(turn.files).toEqual([
       {
         type: 'file',
@@ -242,17 +243,11 @@ describe('AiChatPage — image and PDF attachments ride the turn as stored file 
         url: storedUrl('file-receipt.png'),
         providerMetadata: { objectstack: { fileId: 'file-receipt.png' } },
       },
-      {
-        type: 'file',
-        mediaType: 'application/pdf',
-        filename: 'invoice.pdf',
-        url: storedUrl('file-invoice.pdf'),
-        providerMetadata: { objectstack: { fileId: 'file-invoice.pdf' } },
-      },
     ]);
-    // objectstack#39249 — the sent files are named to the model by the
-    // server, so the turn's text is the person's words alone.
-    expect(turn.text).toBe('Fill a claim from these');
+    // The PDF is named to the model as not read; the sent image is named by
+    // the server (objectstack#39249), so it is not in the turn's text.
+    expect(turn.text).toMatch(/cannot be read yet, were not uploaded, and their content was not read: invoice\.pdf/);
+    expect(turn.text).not.toContain('receipt.png');
     expect(parseSpreadsheetFile).not.toHaveBeenCalled();
   });
 

@@ -3589,10 +3589,10 @@ const de = {
     resize: 'Breite der Seitenleiste ändern',
   },
   designMode: {
-    title: 'Layout gestalten',
-    leaveUnsaved: 'Layout-Gestaltung verlassen? Nicht gespeicherte Änderungen gehen verloren.',
+    title: 'Designmodus',
+    leaveUnsaved: 'Designmodus verlassen? Nicht gespeicherte Änderungen gehen verloren.',
     saveFailed: 'Einige Änderungen wurden nicht gespeichert: {{reason}}',
-    editorOpen: 'Speichern oder verwerfen Sie zuerst Ihre Änderungen am Dashboard oder Bericht, dann gestalten Sie das Layout.',
+    editorOpen: 'Speichern oder verwerfen Sie zuerst Ihre Änderungen am Dashboard oder Bericht, dann wechseln Sie in den Designmodus.',
     menu: {
       title: 'Menü',
       addItem: 'Menüeintrag hinzufügen',
@@ -3735,7 +3735,7 @@ const de = {
     },
     aiAssistant: "KI-Assistent",
     designInStudio: "Im App Studio gestalten",
-    designLayout: "Layout gestalten",
+    designLayout: "Designmodus",
     editApp: "App bearbeiten",
     openAppInStudio: "{{app}} im App Studio ansehen",
     viewInStudio: "Im App Studio ansehen",
@@ -3971,7 +3971,7 @@ const de = {
     appOpensFromMenuDescription: "Diese App hat keine eigene Seite. Wählen Sie einen Eintrag im Menü, um einen Link zu öffnen oder eine Aktion auszuführen.",
     // objectstack#36748 — an app whose stored menu is empty, for a caller who can fill it.
     appMenuEmpty: "Das Menü von {{app}} ist noch leer",
-    appMenuEmptyDescription: "Legen Sie in App Studio Objekte für diese App an; sie erscheinen automatisch im Menü. Einträge lassen sich auch unter „Layout gestalten“ hinzufügen.",
+    appMenuEmptyDescription: "Legen Sie in App Studio Objekte für diese App an; sie erscheinen automatisch im Menü. Einträge lassen sich auch unter „Designmodus“ hinzufügen.",
     openInStudio: "In App Studio öffnen",
     openSetup: "Einrichtung öffnen",
     createFirstApp: "Erste App erstellen",
@@ -4154,7 +4154,7 @@ const de = {
       nameTaken: "Alle aus diesem Namen gebildeten Kennungen sind bereits vergeben. Geben Sie dem Bericht einen anderen Namen und speichern Sie dann erneut.",
       adminOnlyTitle: "Nur Workspace-Administratoren können Berichte erstellen",
       adminOnly: "Ein Bericht gilt für alle im Workspace, daher erstellt ihn ein Administrator.",
-      designModeOnTitle: "Schließen Sie zuerst die Layoutgestaltung ab",
+      designModeOnTitle: "Beenden Sie zuerst den Designmodus",
       designModeOn: "Berichte werden außerhalb des Designmodus erstellt. Speichern oder verwerfen Sie das Layout, dann öffnet sich der Editor hier.",
       type: {
         label: "Berichtstyp",

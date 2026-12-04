@@ -141,15 +141,15 @@ describe('AppAskPage home box takes the composer\'s attachments (objectstack#392
     expect(screen.queryByAltText('screenshot.png')).toBeNull();
   });
 
-  it('the attach button opens the file picker, and a picked PDF is attached', () => {
+  it('the attach button opens the file picker, and a picked spreadsheet is attached', () => {
     mount();
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
     const opened = vi.spyOn(input, 'click');
     fireEvent.click(screen.getByTestId('app-ask-add-attachment'));
     expect(opened).toHaveBeenCalledTimes(1);
 
-    pick([file('report.pdf', 'application/pdf')]);
-    expect(screen.getByText('report.pdf', { selector: 'span' })).toBeInTheDocument();
+    pick([file('report.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')]);
+    expect(screen.getByText('report.xlsx', { selector: 'span' })).toBeInTheDocument();
   });
 
   it('the send carries the question and its files into the first send', async () => {
@@ -179,22 +179,29 @@ describe('AppAskPage home box takes the composer\'s attachments (objectstack#392
 
   it('a suggestion sends the files attached when it is picked', async () => {
     mount();
-    paste([file('policy.pdf', 'application/pdf')]);
+    paste([file('policy.png', 'image/png')]);
     fireEvent.click(screen.getByRole('button', { name: 'How do I apply?' }));
 
     const pane = await screen.findByTestId('chat-pane');
     expect(pane).toHaveAttribute('data-held', 'How do I apply?');
-    expect(pane).toHaveAttribute('data-held-files', 'policy.pdf');
+    expect(pane).toHaveAttribute('data-held-files', 'policy.png');
   });
 
   it('an unsupported type is refused with the composer\'s own notice and is not attached', () => {
     mount();
-    paste([file('setup.exe', 'application/x-msdownload'), file('photo.jpg', 'image/jpeg')]);
+    paste([
+      file('setup.exe', 'application/x-msdownload'),
+      file('policy.pdf', 'application/pdf'),
+      file('photo.jpg', 'image/jpeg'),
+    ]);
 
     const notice = screen.getByTestId('chat-attachment-refused');
     expect(notice).toHaveAttribute('role', 'alert');
     expect(notice).toHaveTextContent('setup.exe');
-    expect(notice).toHaveTextContent('image/*, .pdf, .doc, .docx, .txt, .csv, .tsv, .xlsx, .xlsm');
+    // The chat takes images and spreadsheets only: a PDF is refused too.
+    expect(notice).toHaveTextContent('policy.pdf');
+    expect(notice).toHaveTextContent('image/*, .txt, .csv, .tsv, .xlsx, .xlsm');
+    expect(screen.queryByText('policy.pdf', { selector: 'span' })).toBeNull();
     expect(notice).not.toHaveTextContent('photo.jpg');
     expect(screen.queryByText('setup.exe', { selector: 'span' })).toBeNull();
     expect(screen.getByAltText('photo.jpg')).toBeInTheDocument();

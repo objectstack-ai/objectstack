@@ -10,7 +10,7 @@
 import * as React from 'react';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
-import { NodePalette, type PaletteItem } from './flow-canvas-parts';
+import { NodePalette, PALETTE_FITS_VIEWPORT, type PaletteItem } from './flow-canvas-parts';
 import { readPaletteRecents } from './flowPaletteRecents';
 // The designer rows this suite reads in zh live in `@object-ui/i18n`'s `studio`
 // namespace, whose `zh` catalogue is fetched on demand (objectstack#25922).
@@ -226,5 +226,28 @@ describe('NodePalette recently used', () => {
       expect(onPick).toHaveBeenCalledWith('decision');
     });
     expect(readPaletteRecents()).toEqual(['decision', 'end']);
+  });
+});
+
+// objectstack#39409 — opened from a "+" near the top of the canvas, the panel
+// ran off the window and its search box and first rows were cut off. It is
+// now a column capped at the height Radix measured on the side it opened to,
+// and the list is the part that shrinks and scrolls. happy-dom lays nothing
+// out, so the pins read what decides the height in a browser: the cap's
+// classes, and that Radix really sets the variable the cap reads.
+describe('NodePalette stays inside the window (objectstack#39409)', () => {
+  it('caps the panel at the available height Radix sets, and lets the list shrink', () => {
+    renderPalette();
+    const panel = screen.getByTestId('flow-node-palette');
+    for (const token of PALETTE_FITS_VIEWPORT.split(' ')) expect(panel.classList).toContain(token);
+    // The cap reads a variable: an unset one would leave the panel uncapped
+    // while the class still matched.
+    expect(panel.style.getPropertyValue('--radix-popover-content-available-height')).toContain(
+      '--radix-popper-available-height',
+    );
+    const list = panel.querySelector('[cmdk-list]');
+    expect(list).not.toBeNull();
+    expect(list!.classList).toContain('min-h-0');
+    expect(panel.querySelector('[cmdk-root]')!.classList).toContain('min-h-0');
   });
 });

@@ -2290,7 +2290,7 @@ const en = {
       nameTaken: 'Every name made from this one is already taken. Give the report another name, then save.',
       adminOnlyTitle: 'Only workspace admins can build reports',
       adminOnly: 'A report is shared with everyone in the workspace, so an admin builds it.',
-      designModeOnTitle: 'Finish designing the layout first',
+      designModeOnTitle: 'Finish Design mode first',
       designModeOn: 'A report is built outside the design mode. Save or cancel the layout, and the builder opens here.',
       type: {
         label: 'Report type',
@@ -4307,10 +4307,10 @@ const en = {
     resize: 'Resize sidebar',
   },
   designMode: {
-    title: 'Design layout',
-    leaveUnsaved: 'Leave Design layout? Your unsaved changes will be lost.',
+    title: 'Design mode',
+    leaveUnsaved: 'Leave Design mode? Your unsaved changes will be lost.',
     saveFailed: 'Some changes were not saved: {{reason}}',
-    editorOpen: 'Save or cancel your dashboard or report changes before designing the layout.',
+    editorOpen: 'Save or cancel your dashboard or report changes before entering Design mode.',
     menu: {
       title: 'Menu',
       addItem: 'Add menu item',
@@ -4438,7 +4438,7 @@ const en = {
   topbar: {
     aiAssistant: 'AI Assistant',
     designInStudio: 'Design in App Studio',
-    designLayout: 'Design layout',
+    designLayout: 'Design mode',
     editApp: 'Edit app',
     openAppInStudio: 'Open {{app}} in App Studio',
     viewInStudio: 'View in App Studio',
@@ -4717,7 +4717,7 @@ const en = {
     appOpensFromMenuDescription: 'This app has no page of its own. Choose an entry in its menu to open a link or run an action.',
     // objectstack#36748 — an app whose stored menu is empty, for a caller who can fill it.
     appMenuEmpty: "{{app}} has nothing in its menu yet",
-    appMenuEmptyDescription: "Create objects for this app in App Studio and they join its menu, or add entries in Design layout.",
+    appMenuEmptyDescription: "Create objects for this app in App Studio and they join its menu, or add entries in Design mode.",
     openInStudio: "Open in App Studio",
     openSetup: 'Open Setup',
     createFirstApp: 'Create Your First App',

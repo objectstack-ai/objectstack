@@ -3671,10 +3671,10 @@ const es = {
     resize: 'Cambiar el ancho de la barra lateral',
   },
   designMode: {
-    title: 'Diseñar la disposición',
-    leaveUnsaved: '¿Salir del diseño de la disposición? Se perderán los cambios no guardados.',
+    title: 'Modo de diseño',
+    leaveUnsaved: '¿Salir del modo de diseño? Se perderán los cambios no guardados.',
     saveFailed: 'Algunos cambios no se guardaron: {{reason}}',
-    editorOpen: 'Guarda o descarta los cambios del panel de control o del informe antes de diseñar la disposición.',
+    editorOpen: 'Guarda o descarta los cambios del panel de control o del informe antes de entrar en el modo de diseño.',
     menu: {
       title: 'Menú',
       addItem: 'Añadir elemento de menú',
@@ -3817,7 +3817,7 @@ const es = {
     },
     aiAssistant: "Asistente de IA",
     designInStudio: "Diseñar en App Studio",
-    designLayout: "Diseñar la disposición",
+    designLayout: "Modo de diseño",
     editApp: "Editar aplicación",
     openAppInStudio: "Ver {{app}} en App Studio",
     viewInStudio: "Ver en App Studio",
@@ -4057,7 +4057,7 @@ const es = {
     appOpensFromMenuDescription: "Esta aplicación no tiene una página propia. Elija una entrada de su menú para abrir un enlace o ejecutar una acción.",
     // objectstack#36748 — an app whose stored menu is empty, for a caller who can fill it.
     appMenuEmpty: "El menú de {{app}} todavía está vacío",
-    appMenuEmptyDescription: "Crea objetos para esta aplicación en App Studio y se añadirán a su menú, o añade entradas en «Diseñar la disposición».",
+    appMenuEmptyDescription: "Crea objetos para esta aplicación en App Studio y se añadirán a su menú, o añade entradas en «Modo de diseño».",
     openInStudio: "Abrir en App Studio",
     openSetup: "Abrir la configuración",
     createFirstApp: "Crear primera aplicación",
@@ -4244,7 +4244,7 @@ const es = {
       nameTaken: "Todos los identificadores derivados de este nombre ya están en uso. Ponle otro nombre al informe y guarda.",
       adminOnlyTitle: "Solo los administradores del espacio de trabajo pueden crear informes",
       adminOnly: "Un informe se comparte con todo el espacio de trabajo, así que lo crea un administrador.",
-      designModeOnTitle: "Termina primero de diseñar la disposición",
+      designModeOnTitle: "Termina primero el modo de diseño",
       designModeOn: "Los informes se crean fuera del modo de diseño. Guarda o descarta la disposición y el editor se abrirá aquí.",
       type: {
         label: "Tipo de informe",

@@ -1924,8 +1924,8 @@ const zh = {
       nameTaken: '由这个名称生成的标识都已被占用。请给报表换个名称再保存。',
       adminOnlyTitle: '只有系统管理员能搭建报表',
       adminOnly: '报表对工作区里所有人生效，所以由系统管理员搭建。',
-      designModeOnTitle: '请先完成布局设计',
-      designModeOn: '报表在设计布局之外搭建。保存或取消布局后，搭建器会在这里打开。',
+      designModeOnTitle: '请先退出设计模式',
+      designModeOn: '报表在设计模式之外搭建。保存或取消设计模式的改动后，搭建器会在这里打开。',
       type: {
         label: '报表类型',
         snapshot: '现状分析',
@@ -3721,10 +3721,10 @@ const zh = {
     resize: '调整侧边栏宽度',
   },
   designMode: {
-    title: '设计布局',
-    leaveUnsaved: '离开设计布局？未保存的改动将会丢失。',
+    title: '设计模式',
+    leaveUnsaved: '离开设计模式？未保存的改动将会丢失。',
     saveFailed: '部分改动没有保存：{{reason}}',
-    editorOpen: '请先保存或取消仪表盘、报表的修改，再设计布局。',
+    editorOpen: '请先保存或取消仪表盘、报表的修改，再进入设计模式。',
     menu: {
       title: '菜单',
       addItem: '添加菜单项',
@@ -3770,7 +3770,7 @@ const zh = {
       keyboardHint: '拖动菜单项即可移动；也可以聚焦后按空格键，再用方向键移动。按回车键打开。',
       newDashboard: '新建仪表盘…',
       newDashboardTitle: '新建仪表盘',
-      newItemSavesAll: '创建时会一并保存设计布局里的其他改动，然后打开它进行编辑。',
+      newItemSavesAll: '创建时会一并保存设计模式里的其他改动，然后打开它进行编辑。',
       create: '创建',
       creating: '正在创建…',
       newItemPendingDraft: '这个名称下已有一份未发布的草稿，请再试一次。',
@@ -3852,7 +3852,7 @@ const zh = {
   topbar: {
     aiAssistant: 'AI 助手',
     designInStudio: '在应用搭建中设计',
-    designLayout: '设计布局',
+    designLayout: '设计模式',
     editApp: '编辑应用',
     openAppInStudio: '在应用搭建中查看 {{app}}',
     viewInStudio: '在应用搭建中查看',
@@ -4112,7 +4112,7 @@ const zh = {
     appOpensFromMenuDescription: '此应用没有自己的页面。请在菜单中选择一个条目，打开链接或执行操作。',
     // objectstack#36748 — an app whose stored menu is empty, for a caller who can fill it.
     appMenuEmpty: "{{app}} 的菜单还是空的",
-    appMenuEmptyDescription: "在应用搭建里为这个应用新建对象，它们会自动加入菜单；也可以在设计布局里添加。",
+    appMenuEmptyDescription: "在应用搭建里为这个应用新建对象，它们会自动加入菜单；也可以在设计模式里添加。",
     openInStudio: "在应用搭建中打开",
     openSetup: '打开 Setup',
     createFirstApp: '创建您的第一个应用',

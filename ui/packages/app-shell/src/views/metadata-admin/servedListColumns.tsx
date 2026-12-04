@@ -22,6 +22,12 @@
  * A stored row omits a key the author left at its schema default, so an absent
  * value shows the default the served JSON Schema declares at that path: the
  * value the runtime uses.
+ *
+ * A `badge` column whose values are a closed vocabulary the console already
+ * names in words ({@link BADGE_VALUE_LABELS}: the report, action and flow
+ * `type`) shows that name in the reader's locale, the raw value on its tooltip;
+ * every other badge (an HTTP method, a locale tag) is an identifier and shows
+ * as written.
  */
 
 import * as React from 'react';
@@ -29,6 +35,7 @@ import { Badge, EmptyValue } from '@object-ui/components';
 import type { MetadataListView } from '@objectstack/spec/ui';
 
 import type { MetadataResourceConfig } from './registry.js';
+import { tOptional, translateFlowMeta, useMetadataLocale, type SupportedLocale } from './i18n.js';
 
 export type ListColumns = NonNullable<MetadataResourceConfig['listColumns']>;
 type ListCell = NonNullable<MetadataResourceConfig['listCells']>[string];
@@ -135,6 +142,55 @@ export function renderListCell(type: string | undefined, value: unknown): React.
   }
 }
 
+/** A badge value's name in `locale`, or `undefined` when the console has none. */
+type BadgeValueLabel = (value: string, locale: SupportedLocale) => string | undefined;
+
+/**
+ * The picker row's head: the action-type picker words each option as
+ * `name — what it does` (`Script — run an expression / sandboxed JS`,
+ * `脚本 —— 运行表达式 / 沙箱 JS`), and a list cell wants the name alone.
+ */
+function pickerHead(label: string | undefined): string | undefined {
+  const head = label?.split(/\s*—+\s*/)[0]?.trim();
+  return head ? head : undefined;
+}
+
+/**
+ * The badge columns whose values the console names in words, keyed by the
+ * served list's `schemaId`, then the column's field. Each reads the table the
+ * type's own designer picks from, so a list row and its editor call a value
+ * the same thing: the report-type picker's rows, the action-type picker's
+ * rows (their head), and the flow header's type pill.
+ */
+export const BADGE_VALUE_LABELS: Readonly<Record<string, Readonly<Record<string, BadgeValueLabel>>>> = {
+  report: { type: (v, locale) => tOptional(`engine.inspector.report.type.${v}`, locale) },
+  action: { type: (v, locale) => pickerHead(tOptional(`engine.inspector.action.type.${v}`, locale)) },
+  flow: {
+    type: (v, locale) => {
+      const named = translateFlowMeta('type', v, locale);
+      return named === v ? undefined : named;
+    },
+  },
+};
+
+/** A badge drawn with the value's name in the reader's locale, the raw value on its tooltip. */
+function NamedBadge({ value, labelOf }: { value: string; labelOf: BadgeValueLabel }) {
+  const locale = useMetadataLocale();
+  const name = labelOf(value, locale);
+  if (!name) {
+    return (
+      <Badge variant="outline" className="font-mono text-xs font-normal">
+        {value}
+      </Badge>
+    );
+  }
+  return (
+    <Badge variant="outline" className="text-xs font-normal" title={value}>
+      {name}
+    </Badge>
+  );
+}
+
 /**
  * The list page's columns from a served list layout, or `undefined` when the
  * type serves none (the caller then falls back to the console's own columns).
@@ -145,6 +201,9 @@ export function servedListColumns(
   cells?: Readonly<Record<string, ListCell>>,
 ): ListColumns | undefined {
   if (!list || !Array.isArray(list.columns) || list.columns.length === 0) return undefined;
+  // The metadata type the list serves: `defineList` writes it as the schema provider's `schemaId`.
+  const data = list.data as { provider?: unknown; schemaId?: unknown } | undefined;
+  const schemaId = data?.provider === 'schema' && typeof data.schemaId === 'string' ? data.schemaId : undefined;
   return list.columns.map((column) => {
     const override = cells?.[column.field];
     const fallback = schemaDefaultAt(schema, column.field);
@@ -152,13 +211,18 @@ export function servedListColumns(
       const value = valueAtPath(item, column.field);
       return value === undefined ? fallback : value;
     };
+    const labelOf = column.type === 'badge' && schemaId ? BADGE_VALUE_LABELS[schemaId]?.[column.field] : undefined;
+    const drawCell = (value: unknown) =>
+      labelOf && typeof value === 'string' && value !== ''
+        ? <NamedBadge value={value} labelOf={labelOf} />
+        : renderListCell(column.type, value);
     return {
       key: column.field,
       label: typeof column.label === 'string' && column.label ? column.label : column.field,
       labelLocalized: true,
       ...(override?.width ? { width: override.width } : {}),
       render: (_value: unknown, item: Record<string, unknown>) =>
-        override?.render ? override.render(valueOf(item), item) : renderListCell(column.type, valueOf(item)),
+        override?.render ? override.render(valueOf(item), item) : drawCell(valueOf(item)),
     };
   });
 }
