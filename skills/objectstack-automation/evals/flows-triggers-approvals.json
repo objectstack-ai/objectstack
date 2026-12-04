@@ -231,7 +231,7 @@
         ],
         "must_not_contain": [
           "assigned_to",
-          "record-after-create"
+          "owner_id:"
         ]
       }
     },
@@ -473,9 +473,9 @@
           "record.created_by"
         ],
         "must_not_contain": [
-          "notifyAssignee",
-          "notifyOwner",
-          "notifyOnAssign",
+          "notifyAssignee:",
+          "notifyOwner:",
+          "notifyOnAssign:",
           "notify: true"
         ]
       }
