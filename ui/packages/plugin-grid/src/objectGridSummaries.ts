@@ -23,7 +23,7 @@ type Grouping = ReturnType<typeof useObjectGridGrouping>;
 
 export function useObjectGridSummaries({
   schema, dataSource, objectName, objectSchema, objectFields, objectTypesPending, data, hasInlineData,
-  externalManualPagination, hostFindParams, hostRowCount, lastFindParamsRef, totalMatching, refreshKey, serverPage,
+  externalManualPagination, hostCountIsWindow = false, hostFindParams, hostRowCount, lastFindParamsRef, totalMatching, refreshKey, serverPage,
   fetchWindow, serverGroupedFetch, isGrouped, summaryPicks,
 }: {
   schema: ObjectGridSchema;
@@ -36,6 +36,12 @@ export function useObjectGridSummaries({
   data: Parameters<typeof useScopedColumnSummary>[1];
   hasInlineData: boolean;
   externalManualPagination: boolean;
+  /**
+   * objectstack#39270 — the host's `rowCount` is the rows loaded so far, with
+   * more to load (it declined the total): no match count is known, and the
+   * loaded rows are not the set.
+   */
+  hostCountIsWindow?: boolean;
   hostFindParams: ObjectGridExternalPaginationProps['findParams'];
   hostRowCount: ObjectGridExternalPaginationProps['rowCount'];
   lastFindParamsRef: React.RefObject<Record<string, unknown> | null>;
@@ -95,7 +101,7 @@ export function useObjectGridSummaries({
   // `findParams` still gets no offer — a number to display is not a query to
   // replay. The floor also subsumes the `singleSelection` suppression that used
   // to be spelled at these sites (`!singleSelection` is its first conjunct).
-  const resolvedTotalMatching = externalManualPagination ? hostRowCount : totalMatching;
+  const resolvedTotalMatching = externalManualPagination ? (hostCountIsWindow ? undefined : hostRowCount) : totalMatching;
 
   // --- Column summary support ---
   const summaryColumns = React.useMemo(() => {
@@ -129,12 +135,15 @@ export function useObjectGridSummaries({
   // every match. Only the flat table draws the footer, so a grouped grid asks
   // nothing.
   const footerRowsAreTheSet = externalManualPagination
-    ? (hostRowCount as number) <= data.length
+    ? !hostCountIsWindow && (hostRowCount as number) <= data.length
     : hasInlineData || (serverPage === 1 && (typeof totalMatching === 'number'
       ? totalMatching <= data.length
       : data.length < fetchWindow));
   const wholeSetSummary = useWholeSetSummary({
-    enabled: !footerRowsAreTheSet && !isGrouped && !serverGroupedFetch && data.length > 0,
+    // objectstack#39270 — a host that declined the total asks for no
+    // whole-set figure either: that query scans the set the list declined to
+    // count. Its footer figures stay over the rows loaded, labelled so.
+    enabled: !footerRowsAreTheSet && !hostCountIsWindow && !isGrouped && !serverGroupedFetch && data.length > 0,
     dataSource,
     objectName,
     columns: summaryColumns,

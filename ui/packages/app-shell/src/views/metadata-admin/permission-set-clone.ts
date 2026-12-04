@@ -7,21 +7,33 @@
  *
  * ## The door
  *
- * `POST /api/v1/security/permission-sets/:name/clone`, body `{ name, label }`
+ * `POST /api/v1/security/permission-sets/:name/clone`, body `{ name, label, package? }`
  * (objectstack#22881, ADR-0126 §7.1). The server reads the source set from the
  * security catalog, copies its WHOLE definition under the new name, drops the
  * keys it declares (the provenance envelope, `packageId`, `managedBy`,
  * `protection`, `adminScope`, `isDefault`), and saves the copy in the package
  * it decides (ADR-0146 D6, "new similar"): a set a read-only package X ships
  * lands in X's paired `<X>.custom`, a set in a writable package in that
- * package, an environment-authored set in no package. It answers
+ * package; an environment-authored set or a set a kernel package ships has no
+ * package to land in and is refused (below). It answers
  * `{ permissionSet, package, notice }`: the saved copy, the package it landed
- * in (`null` for environment-wide), and a sentence saying where it went and
- * what was not copied.
+ * in, and a sentence saying where it went and what was not copied.
  *
- * ⛔ The client never names the package the copy LANDS in. The body's
- * optional `package` key is the server's to default, and where the copy lands
- * is read back off the answer, never derived here from the source's package.
+ * Where the copy LANDS is the server's to default: the body's optional
+ * `package` key is sent only when the administrator chose one (below), and
+ * where the copy landed is read back off the answer, never derived here from
+ * the source's package.
+ *
+ * ## No package to land in (objectstack#38174, ADR-0070 D1)
+ *
+ * A copy is a new item, and a new item is saved into a writable package. A
+ * source with nowhere for its copy to land (a loose set, or a kernel set with
+ * no paired customization package) is refused `422 WRITABLE_PACKAGE_REQUIRED`,
+ * nothing saved. That refusal rejects as a {@link PermissionSetLandingRequired};
+ * the dialog shows the server's sentence with one button per package the
+ * administrator can write, and the clone is sent again with the chosen one as
+ * the body's `package`. ⛔ Nothing is chosen for the administrator, and no
+ * exemption lets the copy land loose.
  *
  * ## Which source (objectstack#32537, ADR-0150 D3/D5)
  *
@@ -32,8 +44,9 @@
  * shows as a pick, and the clone is sent again with the chosen package. A name
  * one package holds is cloned by the name alone, as before.
  *
- * So this module sends a name and a label and nothing else (the seat's ruling
- * on objectui#7611, 6097763840: "objectui calling it with a name and a label").
+ * So this module sends a name and a label (the seat's ruling on objectui#7611,
+ * 6097763840: "objectui calling it with a name and a label"), and the landing
+ * `package` only when the administrator picked one after the refusal above.
  * ⛔ No facet is read or sent from here: which keys ride onto a copy is the
  * server's one declaration, and a client list of them would be a second home
  * for a security policy. ⛔ No `sys_permission_set` row is read either — the
@@ -115,33 +128,63 @@ export function permissionSetCloneNoticeText(
 }
 
 /**
+ * objectstack#38174 — the door refused the copy because it has no package to
+ * land in (`422 WRITABLE_PACKAGE_REQUIRED`): the server's sentence, for the
+ * dialog to show beside a pick of the packages the administrator can write.
+ */
+export class PermissionSetLandingRequired extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PermissionSetLandingRequired';
+  }
+}
+
+/** The envelope's code, whichever body shape the server sent. */
+function refusalCode(json: unknown): unknown {
+  const body = json as { code?: unknown; error?: unknown } | null;
+  const error = body?.error as { code?: unknown } | null | undefined;
+  return error && typeof error === 'object' ? error.code : body?.code;
+}
+
+/**
  * Clone `source` through the door — `sourcePackage`'s set of that name when
  * one is given. Resolves to the saved copy's name (empty when the answer names
  * none), the package it landed in, and the server's notice. A refusal rejects
  * with the server's own message; `fallback` words one only when the answer has
  * none. A refusal naming the name's holders rejects as a
- * {@link PermissionSetHolderConflict}.
+ * {@link PermissionSetHolderConflict}; a copy with no package to land in
+ * rejects as a {@link PermissionSetLandingRequired}. `landingPackage`, when
+ * given, is sent as the body's `package`: the package the copy is saved in.
  */
 export async function clonePermissionSet(
   source: string,
   target: { name: string; label: string },
   fallback: (status: number) => string,
   sourcePackage?: string,
+  landingPackage?: string,
 ): Promise<PermissionSetCloned> {
   const url = `${apiBase()}/security/permission-sets/${encodeURIComponent(source)}/clone${packageQuery(sourcePackage)}`;
   const res = await authFetch(url, {
     method: 'POST',
     credentials: 'include',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-    // ⛔ Exactly the two keys the clone body declares; the door refuses any
-    // other by name.
-    body: JSON.stringify({ name: target.name, label: target.label }),
+    // ⛔ Only keys the clone body declares (`name`, `label`, `package`); the
+    // door refuses any other by name.
+    body: JSON.stringify({
+      name: target.name,
+      label: target.label,
+      ...(landingPackage !== undefined && landingPackage !== '' ? { package: landingPackage } : {}),
+    }),
   });
   const json = await res.json().catch(() => null);
   if (!res.ok || envelopeRefused(json)) {
     const message = actionErrorDetail(json, fallback(res.status));
     const candidates = res.status === 409 ? holderCandidatesOf(json) : null;
-    throw candidates ? new PermissionSetHolderConflict(message, candidates) : new Error(message);
+    if (candidates) throw new PermissionSetHolderConflict(message, candidates);
+    if (res.status === 422 && refusalCode(json) === 'WRITABLE_PACKAGE_REQUIRED') {
+      throw new PermissionSetLandingRequired(message);
+    }
+    throw new Error(message);
   }
   const data = envelopeData(json);
   const created = (data.permissionSet as { name?: unknown } | null | undefined)?.name;

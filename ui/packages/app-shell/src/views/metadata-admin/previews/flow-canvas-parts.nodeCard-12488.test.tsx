@@ -13,7 +13,11 @@ import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, cleanup } from '@testing-library/react';
+import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 import { NodeCard, nodeTone } from './flow-canvas-parts';
+import { FlowRegionView } from './flow-region-view';
+
+await loadStudioCatalogue('zh');
 
 afterEach(cleanup);
 
@@ -78,5 +82,35 @@ describe('the node card (objectui#12488)', () => {
     const plain = card('decision').button;
     expect(plain).not.toHaveClass('border-primary');
     expect(plain).not.toHaveClass('ring-[3px]');
+  });
+});
+
+/**
+ * A node nested in a container's region (a loop body, a try/catch arm) is drawn
+ * on a compact card of its own. Its kind read the raw type id (`script`) under
+ * a zh-CN designer while the top-level card above read the display name; it now
+ * reads the same name, the raw id on the tooltip.
+ */
+describe('a nested node names its kind as the top-level card does', () => {
+  function nestedKind(locale?: string) {
+    const { container } = render(
+      <FlowRegionView
+        maxWidth={2000}
+        locale={locale}
+        regions={[{ key: 'body', nodes: [{ id: 'send', type: 'script', label: 'Send' }], edges: [] }]}
+      />,
+    );
+    return container.querySelector('[data-testid="flow-region-node-kind"]') as HTMLElement;
+  }
+
+  it('zh-CN: the kind reads 脚本, with the raw type on the tooltip', () => {
+    const kind = nestedKind('zh-CN');
+    expect(kind).toHaveTextContent('脚本');
+    expect(kind).toHaveAttribute('title', 'script');
+  });
+
+  it('en: the kind reads the palette name, not the type id', () => {
+    expect(nestedKind()).toHaveTextContent('Script');
+    expect(nestedKind()).not.toHaveTextContent('script');
   });
 });

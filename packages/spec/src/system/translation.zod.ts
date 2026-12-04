@@ -1391,7 +1391,7 @@ const appTranslationDataShape = () => ({
        * half of the nav item's `keywords`, keyed by the same entry id as
        * `label`. The accept set is the nav item's (ui/app.zod.ts
        * `navKeywordsSchema`: each trimmed, non-empty, at most 60 characters,
-       * at most 20), restated here because this module does not import the
+       * at least 1 and at most 20), restated here because this module does not import the
        * app schema; `app-nav-keywords.test.ts` holds both doors to the same
        * verdicts.
        *
@@ -1413,11 +1413,14 @@ const appTranslationDataShape = () => ({
               + 'leading or trailing whitespace, no line break. The schema refuses rather than trims it, so what is '
               + 'stored is what was written.',
           }),
-      ).max(20, { error: () => 'an entry takes at most 20 keywords — keep the words people actually use for it.' })
+      ).min(1, {
+        error: () => 'a navigation entry\'s `keywords` list is never empty — give at least one word a person would '
+          + 'type to find the entry in this locale, or leave the key out.',
+      }).max(20, { error: () => 'an entry takes at most 20 keywords — keep the words people actually use for it.' })
         .optional().describe(
           'Search aliases for this navigation entry in this locale: the words a person '
           + 'may type to find it, such as its old name after a rename. Each trimmed, non-empty, at most 60 '
-          + 'characters; at most 20. They add to the entry\'s own keywords, never replace them; the command '
+          + 'characters; at least 1, at most 20. They add to the entry\'s own keywords, never replace them; the command '
           + 'palette matches both.',
         ),
     }).refine(requiredOneOf(['label', 'keywords']), {

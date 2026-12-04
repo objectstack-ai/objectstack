@@ -633,6 +633,17 @@ export class ProtocolPackageCommitsFacet {
                 if (singular === 'permission' && rewritten.packageId === request.sourcePackageId) {
                     rewritten.packageId = request.targetPackageId;
                 }
+                // [#39341] A seed is addressed by its row name alone: its body
+                // has no `name`, and the strict `SeedSchema` refuses one. The
+                // rename engine names every copied body `newName`, so the copy
+                // of each seed was refused at the save door ("Unrecognized
+                // key(s) on this seed: name") and every duplicate of a package
+                // that ships seed data answered `success: false` without it.
+                // The key the engine stamped is taken back off the copy, and the
+                // seed schema stays as strict as it is. The copy's `object`
+                // still follows the copied object (the engine's reference
+                // rewrite).
+                if (singular === 'seed') delete rewritten.name;
             }
             try {
                 // [#32369] The copy's own address before it writes there: what an

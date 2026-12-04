@@ -27,6 +27,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
+import { ensurePair } from './customization-pair.js';
 
 const PKG = 'app.grantprobe28990';
 /** The batch control's own package, so no other case's draft rides in its batch. */
@@ -102,7 +103,10 @@ describe('dogfood: a permission-set grant on an object that does not exist is re
     ["the `'*'` wildcard", '*'],
   ])('control: a live save granting on %s saves', async (_label, objectName) => {
     const name = `grantprobe_ok_${objectName === '*' ? 'wildcard' : objectName}`;
-    const saved = await call('PUT', `/meta/permission/${name}`, set(name, [objectName]));
+    // [#38174] A new item is created into a writable package (ADR-0070 D1): the
+    // showcase's `.custom` pair, whose closure holds the showcase object.
+    const pair = await ensurePair(stack, token, 'com.example.showcase');
+    const saved = await call('PUT', `/meta/permission/${name}?package=${pair}`, set(name, [objectName]));
     expect(saved.status, JSON.stringify(saved.json)).toBe(200);
   });
 

@@ -127,6 +127,18 @@ function strName(v: unknown): string | undefined {
  * and three copies is how the next author fixes one and leaves two behind.
  */
 
+/**
+ * The name a USER sentence shows for a form or an object
+ * (`validate-form-layout.user-text.ts`): its stored `label` when that is a
+ * non-blank string, else `fallback`, the API name. Only `userTextParams` read
+ * it; `where`, `message` and `hint` keep the API names (ruling of record on
+ * analysis 7397883558, option B).
+ */
+function userTextName(doc: unknown, fallback: string): string {
+  const label = doc && typeof doc === 'object' ? (doc as AnyRec).label : undefined;
+  return typeof label === 'string' && label.trim() !== '' ? label : fallback;
+}
+
 /** A section field entry is either a bare field name or `{ field, colSpan, … }`. */
 function fieldNameOf(entry: unknown): string | null {
   if (typeof entry === 'string') return entry.length > 0 ? entry : null;
@@ -158,11 +170,14 @@ export function validateFormLayout(stack: AnyRec): FormLayoutFinding[] {
   // section field reported), so an extension adding to it only takes its own
   // names out of that report: no verdict moves toward a refusal.
   const objectFields = new Map<string, Set<string>>();
+  // object name → the name its user sentence shows (label, else API name).
+  const objectShown = new Map<string, string>();
   const declared = recordsOf(stack.objects);
   const served = objectsAsServed(stack).objects;
   declared.forEach((obj, i) => {
     const name = typeof obj.name === 'string' ? obj.name : undefined;
     if (!name) return;
+    if (!objectShown.has(name)) objectShown.set(name, userTextName(served[i], name));
     const fields = served[i] !== obj
       ? recordsOf(served[i].fields).map((f) => f.name).filter((n): n is string => typeof n === 'string')
       : (obj.fields && typeof obj.fields === 'object' && !Array.isArray(obj.fields))
@@ -173,16 +188,31 @@ export function validateFormLayout(stack: AnyRec): FormLayoutFinding[] {
   // [#13855] object name → its declared field-group keys, for `section.group`.
   const objectFieldGroups = indexObjectFieldGroups(stack);
 
-  // One judged form: the record, where it is, the name findings call it by and
-  // the object it binds.
-  interface JudgedForm { view: AnyRec; path: string; name: string; where: string; objName: string | undefined }
+  // One judged form: the record, where it is, the name findings call it by,
+  // the name its user sentence shows (its label, else that name) and the
+  // object it binds.
+  interface JudgedForm {
+    view: AnyRec;
+    path: string;
+    name: string;
+    shown: string;
+    where: string;
+    objName: string | undefined;
+  }
   const judged: JudgedForm[] = [];
 
   // [ADR-0159 D9] `forms[]` items: a form carries its own `object`, so its
   // binding needs no fallback.
   for (const site of formItemSites(stack)) {
     const name = formItemName(site);
-    judged.push({ view: site.view, path: site.path, name, where: `form "${name}"`, objName: viewObjectName(site.view) });
+    judged.push({
+      view: site.view,
+      path: site.path,
+      name,
+      shown: userTextName(site.view, name),
+      where: `form "${name}"`,
+      objName: viewObjectName(site.view),
+    });
   }
 
   for (const { rec: view, path: viewPath } of collectionEntries(stack.views, 'views')) {
@@ -201,6 +231,8 @@ export function validateFormLayout(stack: AnyRec): FormLayoutFinding[] {
         view: site.view,
         path: site.path,
         name: viewName,
+        // The container is what Studio lists, so its label names the form.
+        shown: userTextName(view, viewName),
         where: site.surface ? `view "${viewName}" · ${site.surface}` : `view "${viewName}"`,
         // The base rung is the shared `viewObjectName` (#6662); this FALLBACK
         // is deliberately NOT folded into the shared walker, because the
@@ -214,6 +246,8 @@ export function validateFormLayout(stack: AnyRec): FormLayoutFinding[] {
     for (const site of judged) {
       const viewName = site.name;
       const objName = site.objName;
+      const formShown = site.shown;
+      const objShown = objName ? objectShown.get(objName) ?? objName : '';
       const where = site.where;
       // Only reference-check when the bound object resolves; otherwise we can't.
       const known = objName ? objectFields.get(objName) : undefined;
@@ -241,7 +275,7 @@ export function validateFormLayout(stack: AnyRec): FormLayoutFinding[] {
           ...checkSectionGroupRefs(groupRefs, objName, objectFieldGroups, where, FORM_SECTION_GROUP_UNKNOWN)
             .map((finding) => ({
               ...finding,
-              userTextParams: { form: viewName, object: objName ?? '', group: groupAt.get(finding.path) ?? '' },
+              userTextParams: { form: formShown, object: objShown, group: groupAt.get(finding.path) ?? '' },
             })),
         );
 
@@ -266,7 +300,7 @@ export function validateFormLayout(stack: AnyRec): FormLayoutFinding[] {
                 hint:
                   `Fix the field name, or add "${fname}" to ${objName}. Section field ` +
                   `references must match the object's field names exactly.`,
-                userTextParams: { form: viewName, object: objName ?? '', field: fname },
+                userTextParams: { form: formShown, object: objShown, field: fname },
               });
             }
           }

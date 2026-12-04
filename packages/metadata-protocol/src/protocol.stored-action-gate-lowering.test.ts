@@ -21,6 +21,9 @@ import { ObjectStackProtocolImplementation } from './protocol.js';
 // Paid at collection, not inside a clocked case (check:test-source-alias).
 import '@objectstack/lint';
 
+/** The writable package every save here names. */
+const TEST_PKG = 'test_pkg';
+
 /** The engine surface the repository write path touches (as the external-binding harness). */
 function makeProtocol() {
     const rows: Record<string, unknown>[] = [];
@@ -42,7 +45,15 @@ function makeProtocol() {
             assertEngineDeleteDispatch(opts);
             return { deleted: 0 };
         },
-        registry: { registerItem: () => {}, registerObject: () => {}, getItem: () => undefined },
+        // [#38174] `getPackage` installs {@link TEST_PKG}: a new item is saved
+        // into a writable package (ADR-0070 D1).
+        registry: {
+            registerItem: () => {}, registerObject: () => {}, getItem: () => undefined,
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
+            // The object a standalone action names, held by that package, so
+            // the action's package closure reaches it.
+            listItems: (type: string) => (type === 'object' ? [{ name: 'gap_order', label: 'Order', _packageId: TEST_PKG, fields: {} }] : []),
+        },
     };
     const protocol: any = new ObjectStackProtocolImplementation(engine, () => new Map());
     return { protocol, rows };
@@ -87,7 +98,7 @@ describe('#26723 the save door stores an action as its ActionSchema parse', () =
         async (mode) => {
             const { protocol, rows } = makeProtocol();
             const result = await protocol.saveMetaItem({
-                type: 'object', name: 'gap_order', mode,
+                type: 'object', name: 'gap_order', packageId: TEST_PKG, mode,
                 item: order([structuredClone(SSO_ONLY), structuredClone(OWNER_ONLY)]),
             });
             expect(result.success).toBe(true);
@@ -108,7 +119,7 @@ describe('#26723 the save door stores an action as its ActionSchema parse', () =
     it('control: an action without the gate keys is stored as its parse, and the rest of the body as written', async () => {
         const { protocol, rows } = makeProtocol();
         const item = order([structuredClone(PLAIN)]);
-        await protocol.saveMetaItem({ type: 'object', name: 'gap_order', item });
+        await protocol.saveMetaItem({ type: 'object', name: 'gap_order', packageId: TEST_PKG, item });
 
         const stored = storedBody(rows, 'object', 'gap_order');
         expect(stored.actions).toEqual([parsedAction(PLAIN)]);
@@ -118,18 +129,18 @@ describe('#26723 the save door stores an action as its ActionSchema parse', () =
 
     it('re-saving a stored body is a no-op: the parse is idempotent over its own output', async () => {
         const first = makeProtocol();
-        await first.protocol.saveMetaItem({ type: 'object', name: 'gap_order', item: order([structuredClone(SSO_ONLY)]) });
+        await first.protocol.saveMetaItem({ type: 'object', name: 'gap_order', packageId: TEST_PKG, item: order([structuredClone(SSO_ONLY)]) });
         const once = storedBody(first.rows, 'object', 'gap_order');
 
         const second = makeProtocol();
-        await second.protocol.saveMetaItem({ type: 'object', name: 'gap_order', item: structuredClone(once) });
+        await second.protocol.saveMetaItem({ type: 'object', name: 'gap_order', packageId: TEST_PKG, item: structuredClone(once) });
         expect(storedBody(second.rows, 'object', 'gap_order').actions).toEqual(once.actions);
     });
 
     it('an object with no `actions` key is stored without one', async () => {
         const { protocol, rows } = makeProtocol();
         const { actions: _none, ...bare } = order([]);
-        await protocol.saveMetaItem({ type: 'object', name: 'gap_order', item: bare });
+        await protocol.saveMetaItem({ type: 'object', name: 'gap_order', packageId: TEST_PKG, item: bare });
         expect(storedBody(rows, 'object', 'gap_order')).not.toHaveProperty('actions');
     });
 
@@ -138,7 +149,7 @@ describe('#26723 the save door stores an action as its ActionSchema parse', () =
         async (mode) => {
             const { protocol, rows } = makeProtocol();
             const result = await protocol.saveMetaItem({
-                type: 'action', name: 'sso_only', mode,
+                type: 'action', name: 'sso_only', packageId: TEST_PKG, mode,
                 item: { ...structuredClone(SSO_ONLY), objectName: 'gap_order' },
             });
             expect(result.success).toBe(true);

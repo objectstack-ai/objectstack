@@ -55,6 +55,7 @@ import { readItemPreferLocal, useReadItemsByName } from '../hooks/useObjectPrese
 import { appStudioRoutePath } from '../utils/appRoute.js';
 import { ConsoleActionRuntimeProvider } from '../hooks/useConsoleActionRuntime.js';
 import { useStudioDesignGate } from '../hooks/useStudioDesignGate.js';
+import { PageDesignInStudio } from './PageDesignInStudio.js';
 import { pageRecordActionsValue } from './pageRecordActions.js';
 import { RelatedRecordActionsBridge } from './RelatedRecordActionsBridge.js';
 import { pageKindNode } from './pageKindNode.js';
@@ -539,6 +540,7 @@ export function PageView() {
             />
           )}
           <div className="flex-1 min-h-0 overflow-auto relative">
+            <PageDesignInStudio studioPath={studioPath} />
             {canEditInStudio && (
               <button
                 type="button"

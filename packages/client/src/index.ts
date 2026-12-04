@@ -6427,32 +6427,21 @@ export class ObjectStackClient {
           return this.unwrapResponse(res);
       },
 
-      /**
-       * Create (register) a new flow
-       *
-       * [#12206, Option A] Answers the canonicalized PARSED flow the engine
-       * stored (schema defaults materialized, `edge.condition` strings
-       * lowered to their `{dialect, source}` envelopes) — the same shape
-       * `get` answers, so a write-then-read on the resource is stable.
-       * `CreateFlowResponseSchema` declares the wire envelope this unwraps.
-       */
-      create: async (name: string, definition: any): Promise<FlowParsed> => {
-          const route = this.getRoute('automation');
-          const res = await this.fetch(`${this.baseUrl}${route}`, {
-              method: 'POST',
-              body: JSON.stringify({ name, ...definition }),
-          });
-          return this.unwrapResponse(res);
-      },
+      // [#38174] No `create`: `POST /api/v1/automation` is retired (ruling
+      // 7234518908). A new flow belongs to a package (ADR-0070 D1) and is
+      // created with `client.meta.saveItem('flow', name, definition, { packageId })`
+      // (the `PUT /api/v1/meta/flow/:name?package=` door), which registers and
+      // arms it in the same boot. Removed rather than re-pointed so a caller
+      // learns at compile time, not from a 404.
 
       /**
        * Update an existing flow
        *
-       * [#12206, Option A] Same contract as `create` above: answers the
-       * canonicalized parsed flow the engine stored — always carrying `name`,
-       * which the old echo could omit on PUT. The engine requires a COMPLETE
-       * definition (`UpdateFlowRequestSchema`); partial update is not
-       * implemented.
+       * [#12206, Option A] Answers the canonicalized parsed flow the engine
+       * stored — always carrying `name`, which the old echo could omit on PUT.
+       * The engine requires a COMPLETE definition (`UpdateFlowRequestSchema`);
+       * partial update is not implemented. [#38174] A flow that exists only:
+       * a new name answers 422 `WRITABLE_PACKAGE_REQUIRED`.
        */
       update: async (name: string, definition: any, address?: QualifiedAddressOptions): Promise<FlowParsed> => {
           const route = this.getRoute('automation');

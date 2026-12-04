@@ -32,8 +32,18 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen, cleanup, within } from '@testing-library/react';
 import { AppPreview } from './AppPreview';
+import { t, translateMetadataType } from '../i18n';
 
 afterEach(cleanup);
+
+/**
+ * The word a kind badge reads (objectstack#39351): the metadata type name for
+ * the kinds Studio also names as types, the Interfaces kind word for the rest.
+ */
+const kindWord = (kind: string, locale = 'en-US'): string =>
+  ['object', 'dashboard', 'page', 'report'].includes(kind)
+    ? translateMetadataType(kind, locale)
+    : t(`engine.studio.if.kind.${kind}`, locale);
 
 /** Parses clean against `ObjectStackSchema` — mirrors the gallery's sample. */
 const VALID_DRAFT = {
@@ -81,12 +91,11 @@ function renderPreview(draft: Record<string, unknown>) {
 describe('AppPreview reads the navigation discriminated union', () => {
   it('badges each entry with its `type`, including the dashboard entry', () => {
     renderPreview(VALID_DRAFT);
-    expect(screen.getByText('page')).toBeTruthy();
-    expect(screen.getAllByText('object')).toHaveLength(2);
-    // The badge objectui#3266 watched degrade from `dashboard` to a generic item.
-    expect(screen.getByText('dashboard')).toBeTruthy();
-    expect(screen.getByText('group')).toBeTruthy();
-    expect(screen.getByText('url')).toBeTruthy();
+    // The badge objectui#3266 watched degrade from `dashboard` to a generic item;
+    // each reads its kind's word, not the raw key (objectstack#39351).
+    expect(screen.getAllByTestId('app-preview-nav-kind').map((el) => el.textContent?.trim())).toEqual(
+      ['page', 'object', 'object', 'dashboard', 'group', 'url'].map((k) => kindWord(k)),
+    );
   });
 
   it('shows the metadata record each entry names', () => {
@@ -169,8 +178,7 @@ describe('AppPreview renders nothing from keys AppSchema rejects', () => {
   it('does not infer a kind from `object` / `dashboard`', () => {
     renderPreview(STALE_DRAFT);
     // Both entries lack `type`; neither may borrow a kind from an off-spec key.
-    expect(screen.queryByText('object')).toBeNull();
-    expect(screen.queryByText('dashboard')).toBeNull();
+    expect(screen.queryAllByTestId('app-preview-nav-kind')).toHaveLength(0);
     expect(screen.getAllByText('no type')).toHaveLength(2);
   });
 
@@ -208,7 +216,8 @@ describe('AppNavCanvas (design mode) reads the same union', () => {
 
   it('badges the dashboard entry `dashboard`, not a generic item', () => {
     renderCanvas(VALID_DRAFT);
-    expect(screen.getByText('dashboard')).toBeTruthy();
+    // The entry's own label `Dashboard`, and its kind badge reading the kind's word.
+    expect(screen.getAllByText(kindWord('dashboard'))).toHaveLength(2);
     expect(screen.queryByText('item')).toBeNull();
   });
 
@@ -222,7 +231,7 @@ describe('AppNavCanvas (design mode) reads the same union', () => {
   it('badges an entry with no `type` as `untyped` rather than inventing one', () => {
     renderCanvas({ name: 'crm', label: 'CRM', navigation: [{ id: 'x_y', label: 'Mystery', object: 'account' }] });
     expect(screen.getByText('untyped')).toBeTruthy();
-    expect(screen.queryByText('object')).toBeNull();
+    expect(screen.queryByText(kindWord('object'))).toBeNull();
   });
 
   it('labels an entry from `label` only, never from a `path`', () => {

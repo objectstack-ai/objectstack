@@ -163,13 +163,13 @@ const MetadataResourceListPage = routeChunk.lazy(() => import('../views/metadata
 const MetadataResourceEditPage = routeChunk.lazy(() => import('../views/metadata-admin/index.js').then(m => m.MetadataResourceEditPage));
 const MetadataResourceHistoryPage = routeChunk.lazy(() => import('../views/metadata-admin/index.js').then(m => m.MetadataResourceHistoryPage));
 
-// App authoring + dashboard editor pages — sourced from
-// @object-ui/plugin-designer so third-party hosts can opt out by not
-// registering these routes.
+// App authoring pages — sourced from @object-ui/plugin-designer so
+// third-party hosts can opt out by not registering these routes.
+// objectstack#39375 — no `design/dashboard/:dashboardName` route: a dashboard
+// is designed in place, under the app's design mode.
 // objectstack#38149 — the console's wrapper saves the new app into a package the author picks or creates.
 const CreateAppPage = routeChunk.lazy(() => import('./ConsoleCreateAppPage.js').then(m => m.ConsoleCreateAppPage));
 const EditAppPage = routeChunk.lazy(() => import('@object-ui/plugin-designer').then(m => m.EditAppPage));
-const DashboardDesignPage = routeChunk.lazy(() => import('@object-ui/plugin-designer').then(m => m.DashboardDesignPage));
 
 // Marketplace pages — first-class platform feature; mounted at `system/marketplace`
 // under any active app so admins can browse + install from inside the runtime.
@@ -195,7 +195,6 @@ const APP_ROUTE_CHUNKS: ReadonlyArray<{ path: string; chunk: { preload: () => Pr
   { path: 'reports/new', chunk: ReportNewPage },
   { path: 'page/:pageName', chunk: PageView },
   { path: 'component/:ns/:name/*', chunk: ComponentNavView },
-  { path: 'design/dashboard/:dashboardName', chunk: DashboardDesignPage },
   { path: 'search', chunk: SearchResultsPage },
   { path: 'inbox', chunk: InboxPage },
   { path: 'inbox/:inboxTab', chunk: InboxPage },
@@ -1742,7 +1741,6 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
                     landed. Redirect to the new /metadata/:type/... shape. */}
                 <Route path="component/metadata/directory" element={<LegacyMetadataRedirect mode="directory" />} />
                 <Route path="component/metadata/resource/*" element={<LegacyMetadataRedirect mode="resource" />} />
-                <Route path="design/dashboard/:dashboardName" element={<DashboardDesignPage />} />
                 <Route path="search" element={<SearchResultsPage />} />
                 <Route path="inbox" element={<InboxPage dataSource={dataSource} objects={allObjects} />} />
                 <Route path="inbox/:inboxTab" element={<InboxPage dataSource={dataSource} objects={allObjects} />} />

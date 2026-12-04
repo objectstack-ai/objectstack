@@ -211,7 +211,13 @@ async function boot() {
         return { armed: contenders[0], contenders };
     };
 
-    return { call, refusal, restMeta, dispatcherMeta, rows, bindings, labelIn, armFromStore, flows, registerFlow, unregisterFlow };
+    /** [#38174] A package-less (loose) flow row, laid straight into the store as the save door writes one. */
+    const layLooseRow = (name: string, label: string) => engine.insert('sys_metadata', {
+        type: 'flow', name, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge', state: 'active', version: 1,
+        metadata: JSON.stringify(flowOf(name, label)),
+    }, { context: { isSystem: true } } as any);
+
+    return { call, refusal, restMeta, dispatcherMeta, rows, bindings, labelIn, armFromStore, flows, registerFlow, unregisterFlow, layLooseRow };
 }
 
 type Rig = Awaited<ReturnType<typeof boot>>;
@@ -239,14 +245,45 @@ describe('[#23292] a flow one package holds, or none: the door\'s save lands in 
         expect(await rig.labelIn('solo_flow', ALPHA)).toBe('Edited at the door');
     }, 60_000);
 
-    it('POST / of a flow no package holds saves the package-unbound row', async () => {
+    // [#38174] The create door `POST /` is retired; a package-less CREATE is
+    // refused (ADR-0070 D1). The package-unbound row a flow no package holds
+    // still takes `PUT /:name` in place, so the row is laid straight into the store.
+    it('PUT /:name of a flow no package holds saves the package-unbound row', async () => {
+        const rig = await boot();
+        await rig.layLooseRow('plain_flow', 'Seeded loose');
+        await rig.armFromStore('plain_flow');
+
+        const answer = await rig.call('PUT', '/automation/plain_flow', flowOf('plain_flow', 'Edited at the door'));
+
+        expect(answer.status).toBe(200);
+        expect(await rig.bindings('plain_flow')).toEqual([null]);
+        expect(await rig.labelIn('plain_flow', null)).toBe('Edited at the door');
+    }, 60_000);
+
+    it('[#38174] PUT /:name of a NEW name: 422 WRITABLE_PACKAGE_REQUIRED naming the /meta ?package= route, nothing stored, the name withdrawn; the route, followed, saves into that package', async () => {
+        const rig = await boot();
+
+        const answer = await rig.refusal('PUT', '/automation/plain_flow', flowOf('plain_flow', 'Created at the door'));
+
+        expect({ status: answer.status, code: answer.code }).toEqual({ status: 422, code: 'WRITABLE_PACKAGE_REQUIRED' });
+        expect(await rig.rows('plain_flow')).toEqual([]);
+        expect(rig.flows.has('plain_flow')).toBe(false);
+        const route = printedPackageRoute(answer.message);
+        expect(route).toEqual({ method: 'PUT', path: '/api/v1/meta/flow/plain_flow' });
+
+        expect(await rig.dispatcherMeta(route.method, route.path, ALPHA, flowOf('plain_flow', 'Created in a package')))
+            .toEqual({ status: 200, code: undefined });
+        expect(await rig.bindings('plain_flow')).toEqual([ALPHA]);
+    }, 60_000);
+
+    it('[#38174] POST / — the retired create door — is not served and stores nothing', async () => {
         const rig = await boot();
 
         const answer = await rig.call('POST', '/automation', flowOf('plain_flow', 'Created at the door'));
 
-        expect(answer.status).toBe(200);
-        expect(await rig.bindings('plain_flow')).toEqual([null]);
-        expect(await rig.labelIn('plain_flow', null)).toBe('Created at the door');
+        expect(answer).toEqual({ status: undefined, code: undefined });
+        expect(rig.registerFlow).not.toHaveBeenCalled();
+        expect(await rig.rows('plain_flow')).toEqual([]);
     }, 60_000);
 });
 
@@ -279,28 +316,29 @@ for (const order of [[ALPHA, BETA], [BETA, ALPHA]] as const) {
             expect(rig.flows.get(SHARED)).toBe(armed);
         }, 60_000);
 
-        it('POST / onto the name the engine holds (an overwrite): 409, neither row changes, the held definition is back', async () => {
+        // [#38174] `POST /` is retired: it is no longer a call site at all.
+        it('POST / onto the name the engine holds: not served, neither row changes, the held definition stays', async () => {
             const rig = await twoPackageFlow(order);
             const { armed } = await rig.armFromStore(SHARED);
             const before = await rig.rows(SHARED);
 
             const answer = await rig.call('POST', '/automation', flowOf(SHARED, 'Posted at the door'));
 
-            expect(answer).toEqual({ status: 409, code: 'RESOURCE_CONFLICT' });
+            expect(answer).toEqual({ status: undefined, code: undefined });
             expect(await rig.rows(SHARED)).toEqual(before);
+            expect(rig.registerFlow).not.toHaveBeenCalled();
             expect(rig.flows.get(SHARED)).toBe(armed);
         }, 60_000);
 
-        it('POST / of the name while the engine holds none: 409, neither row changes, and the name is withdrawn', async () => {
+        it('POST / of the name while the engine holds none: not served, neither row changes, nothing registered', async () => {
             const rig = await twoPackageFlow(order);
             const before = await rig.rows(SHARED);
 
             const answer = await rig.call('POST', '/automation', flowOf(SHARED, 'Posted at the door'));
 
-            expect(answer).toEqual({ status: 409, code: 'RESOURCE_CONFLICT' });
+            expect(answer).toEqual({ status: undefined, code: undefined });
             expect(await rig.rows(SHARED)).toEqual(before);
-            expect(rig.registerFlow).toHaveBeenCalledTimes(1);
-            expect(rig.unregisterFlow).toHaveBeenCalledWith(SHARED);
+            expect(rig.registerFlow).not.toHaveBeenCalled();
             expect(rig.flows.has(SHARED)).toBe(false);
         }, 60_000);
 
@@ -358,10 +396,12 @@ for (const order of [[ALPHA, BETA], [BETA, ALPHA]] as const) {
             expect(await rig.labelIn(SHARED, BETA)).toBe('Saved through the dispatcher');
         }, 60_000);
 
-        it('POST / names the same PUT ?package= route, which saves that package\'s row', async () => {
+        it('PUT /:name with the engine holding none names the same PUT ?package= route, which saves that package\'s row', async () => {
+            // [#38174] Was `POST /`, now retired: the remaining definition door
+            // reached while the engine holds no contender.
             const rig = await twoPackageFlow(order);
 
-            const answer = await rig.refusal('POST', '/automation', flowOf(SHARED, 'Posted at the door'));
+            const answer = await rig.refusal('PUT', `/automation/${SHARED}`, flowOf(SHARED, 'Posted at the door'));
 
             expect({ status: answer.status, code: answer.code }).toEqual({ status: 409, code: 'RESOURCE_CONFLICT' });
             const route = printedPackageRoute(answer.message);

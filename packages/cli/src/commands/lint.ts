@@ -9,7 +9,13 @@ import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
 import { PROTOCOL_MAJOR } from '@objectstack/spec/kernel';
 import { GLOBAL_ACTION_OBJECT_KEY } from '@objectstack/objectql';
 import { loadConfig, BUNDLE_REQUIRE_EXTERNALS } from '../utils/config.js';
-import { computeI18nCoverage, type CoverageIssue } from '../utils/i18n-coverage.js';
+import {
+  addUntranslated,
+  computeI18nCoverage,
+  formatUntranslatedSummary,
+  type CoverageIssue,
+  type UntranslatedSummary,
+} from '../utils/i18n-coverage.js';
 import { lintDataModel, runAuthoringRules } from '@objectstack/lint';
 import { resolveJsxGateManifest } from '../utils/sdui-manifest.js';
 import { collectAndLintDocs } from '../utils/collect-docs.js';
@@ -63,15 +69,30 @@ interface LintIssue {
 // already translate at runtime. On a fresh project they would drown every
 // user-authored signal (15.1 third-party eval: 848/848 errors were platform
 // noise), so they are hidden unless explicitly requested.
+//
+// `summarizeExceptSource` names the source locale whose gaps stay issues;
+// every gap in any OTHER locale leaves `issues` for the `untranslated` summary
+// (one console line, one JSON field), because translation completeness is
+// `os i18n check`'s report, not a default lint finding (see
+// `UntranslatedSummary`). The caller omits it under `--i18n-strict`, which
+// keeps every gap an issue. The source locale is told apart by the locale the
+// coverage report names as its source, never by severity: severity is what
+// `--i18n-strict` changes.
 export function foldCoverageIssues(
   coverageIssues: CoverageIssue[],
   includePlatform: boolean,
-): { folded: LintIssue[]; hiddenPlatform: number } {
+  opts: { summarizeExceptSource?: string } = {},
+): { folded: LintIssue[]; hiddenPlatform: number; untranslated: UntranslatedSummary } {
   const folded: LintIssue[] = [];
   let hiddenPlatform = 0;
+  const untranslated: UntranslatedSummary = { locales: [], missing: 0 };
   for (const c of coverageIssues) {
     if (!includePlatform && c.source === 'metadataForm') {
       hiddenPlatform++;
+      continue;
+    }
+    if (opts.summarizeExceptSource !== undefined && c.locale !== opts.summarizeExceptSource) {
+      addUntranslated(untranslated, c);
       continue;
     }
     folded.push({
@@ -81,7 +102,7 @@ export function foldCoverageIssues(
       path: `translations.${c.locale}.${c.key}`,
     });
   }
-  return { folded, hiddenPlatform };
+  return { folded, hiddenPlatform, untranslated };
 }
 
 // ─── Rules ──────────────────────────────────────────────────────────
@@ -954,7 +975,8 @@ export default class Lint extends Command {
         'Also report i18n coverage for platform built-in metadata forms (hidden by default — the platform packages ship those translations)',
     }),
     'i18n-strict': Flags.boolean({
-      description: 'Treat missing translations in non-source locales as errors',
+      description:
+        'List every missing translation in a non-source locale as an error issue. Without it they are summarized in one line (and the JSON `untranslated` field); `os i18n check` lists them',
     }),
     'default-locale': Flags.string({
       description:
@@ -1200,17 +1222,18 @@ export default class Lint extends Command {
       // keeps `i18n` and folds the rest back in; a stack that already carries
       // its collections comes back by identity.
       let hiddenPlatform = 0;
+      let untranslated: UntranslatedSummary = { locales: [], missing: 0 };
       if (!flags['skip-i18n']) {
         const coverage = computeI18nCoverage(authoringRuleUnionStack(normalized as Record<string, unknown>), {
           defaultLocale: flags['default-locale'],
           strict: flags['i18n-strict'],
         });
-        const { folded, hiddenPlatform: hidden } = foldCoverageIssues(
-          coverage.issues,
-          flags['include-platform'] ?? false,
-        );
-        hiddenPlatform = hidden;
-        issues.push(...folded);
+        const folding = foldCoverageIssues(coverage.issues, flags['include-platform'] ?? false, {
+          summarizeExceptSource: flags['i18n-strict'] ? undefined : coverage.defaultLocale,
+        });
+        hiddenPlatform = folding.hiddenPlatform;
+        untranslated = folding.untranslated;
+        issues.push(...folding.folded);
       }
 
       // Metadata-quality score (the lint rubric expressed as 0–100).
@@ -1251,6 +1274,12 @@ export default class Lint extends Command {
           ...(hiddenPlatform > 0 ? { hiddenPlatform } : {}),
           ...(score ? { score: score.score, grade: score.grade } : {}),
           issues,
+          // Translation gaps in non-source locales, summarized instead of
+          // listed (see `foldCoverageIssues`); `os i18n check --json` lists
+          // them. Unconditionally present, `{ locales: [], missing: 0 }` when
+          // nothing was left out — including under `--i18n-strict` and
+          // `--skip-i18n`, where nothing is.
+          untranslated,
           // [commit 9fd45a952] The notices computed at `normalizeStackInput` above. Its
           // own key, unconditionally present — the same `conversions` key
           // `os validate --json` and `os build --json` publish, carrying the
@@ -1266,7 +1295,9 @@ export default class Lint extends Command {
 
       console.log('');
 
-      const printHiddenPlatform = () => {
+      const printFoldedSummaries = () => {
+        const untranslatedLine = formatUntranslatedSummary(untranslated);
+        if (untranslatedLine) console.log(chalk.dim(`  ${untranslatedLine}`));
         if (hiddenPlatform > 0) {
           console.log(
             chalk.dim(
@@ -1278,7 +1309,7 @@ export default class Lint extends Command {
 
       if (issues.length === 0) {
         printSuccess(`All checks passed ${chalk.dim(`(${timer.display()})`)}`);
-        printHiddenPlatform();
+        printFoldedSummaries();
         if (score) this.printScore(score);
         console.log('');
         return;
@@ -1328,7 +1359,7 @@ export default class Lint extends Command {
       if (warnings.length > 0) parts.push(chalk.yellow(`${warnings.length} warning(s)`));
       if (suggestions.length > 0) parts.push(chalk.blue(`${suggestions.length} suggestion(s)`));
       console.log(`  ${parts.join(', ')} ${chalk.dim(`(${timer.display()})`)}`);
-      printHiddenPlatform();
+      printFoldedSummaries();
 
       if (score) this.printScore(score);
 

@@ -51,6 +51,21 @@ function keyOf(w: Record<string, unknown>) {
     return `${w.type}|${w.name}|${w.organization_id ?? '__env__'}|${w.state ?? 'active'}`;
 }
 
+/**
+ * [#38174] A package-less create is refused (ADR-0070 D1). The views' first
+ * save runs in place over a package-less row laid down through the engine
+ * (this double's registry knows no objects, so a view named into a package
+ * would be judged outside its closure); the object and dashboard creates name
+ * this package, which the double's registry holds.
+ */
+const PKG = 'test_pkg';
+
+/** The package-less `case_grid` row, as a row stored before the refusal is, with a body the saves replace. */
+const seedLooseView = (engine: any) => engine.insert('sys_metadata', {
+    type: 'view', name: 'case_grid', organization_id: null, package_id: null, state: 'active', version: 1,
+    metadata: JSON.stringify({ name: 'case_grid', type: 'grid', label: 'Seeded', columns: ['id'], object: 'case', viewKind: 'list' }),
+});
+
 function makeStubEngine() {
     const rows = new Map<string, Row>();
     const historyRows: HistoryRow[] = [];
@@ -165,6 +180,8 @@ function makeStubEngine() {
         registry: {
             registerItem: () => {},
             registerObject: () => {},
+            // [#38174] The one installed (writable) package the first saves name.
+            getPackage: (id: string) => (id === PKG ? { manifest: { id } } : undefined),
         },
     };
     return { engine, rows, historyRows };
@@ -185,6 +202,7 @@ describe('publishMetaItem / rollbackMetaItem / diffMetaItem', () => {
     it('saveMetaItem with mode=draft creates a draft row, active read sees published', async () => {
         const { engine, rows } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
+        await seedLooseView(engine);
         await protocol.saveMetaItem({
             type: 'view', name: 'case_grid',
             item: sampleBody('Published'),
@@ -209,6 +227,7 @@ describe('publishMetaItem / rollbackMetaItem / diffMetaItem', () => {
     it('publishMetaItem promotes the draft body to active and clears the draft', async () => {
         const { engine, rows } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
+        await seedLooseView(engine);
         await protocol.saveMetaItem({
             type: 'view', name: 'case_grid',
             item: sampleBody('v1'),
@@ -231,6 +250,7 @@ describe('publishMetaItem / rollbackMetaItem / diffMetaItem', () => {
     it('publishMetaItem returns 404 no_draft when nothing is pending', async () => {
         const { engine } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
+        await seedLooseView(engine);
         await protocol.saveMetaItem({
             type: 'view', name: 'case_grid',
             item: sampleBody('v1'),
@@ -250,6 +270,7 @@ describe('publishMetaItem / rollbackMetaItem / diffMetaItem', () => {
         // had to disambiguate by sniffing keys.
         const { engine } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
+        await seedLooseView(engine);
         await protocol.saveMetaItem({
             type: 'view', name: 'case_grid',
             item: sampleBody('v1'),
@@ -275,6 +296,7 @@ describe('publishMetaItem / rollbackMetaItem / diffMetaItem', () => {
     it('getMetaItem(state=draft) returns the draft body when one is pending', async () => {
         const { engine } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
+        await seedLooseView(engine);
         await protocol.saveMetaItem({
             type: 'view', name: 'case_grid',
             item: sampleBody('v1'),
@@ -299,6 +321,7 @@ describe('publishMetaItem / rollbackMetaItem / diffMetaItem', () => {
     it('rollbackMetaItem restores a previous version with op=revert', async () => {
         const { engine, historyRows } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
+        await seedLooseView(engine);
         await protocol.saveMetaItem({
             type: 'view', name: 'case_grid',
             item: sampleBody('v1'),
@@ -325,6 +348,7 @@ describe('publishMetaItem / rollbackMetaItem / diffMetaItem', () => {
     it('rollbackMetaItem returns 404 version_not_found for missing version', async () => {
         const { engine } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
+        await seedLooseView(engine);
         await protocol.saveMetaItem({
             type: 'view', name: 'case_grid',
             item: sampleBody('v1'),
@@ -340,6 +364,7 @@ describe('publishMetaItem / rollbackMetaItem / diffMetaItem', () => {
     it('diffMetaItem returns structured top-level key diff between two versions', async () => {
         const { engine } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
+        await seedLooseView(engine);
         await protocol.saveMetaItem({
             type: 'view', name: 'case_grid',
             item: { name: 'case_grid', type: 'grid', label: 'A', columns: ['id'], object: 'case', viewKind: 'list' }, // [#7741] the inline arm requires the object binding pair
@@ -369,7 +394,7 @@ describe('deleteMetaItem — storage teardown (dropStorage)', () => {
         engine.dropObjectSchema = vi.fn();
         const protocol = new ObjectStackProtocolImplementation(engine);
         // [#8310] The runtime object door requires an authored OWD.
-        await protocol.saveMetaItem({ type: 'object', name, item: { name, label: name, sharingModel: 'private', fields: { title: { type: 'text' } } } });
+        await protocol.saveMetaItem({ type: 'object', name, packageId: PKG, item: { name, label: name, sharingModel: 'private', fields: { title: { type: 'text' } } } });
         return { engine, rows, protocol };
     };
 
@@ -397,7 +422,7 @@ describe('deleteMetaItem — storage teardown (dropStorage)', () => {
         const { engine, rows } = makeStubEngine();
         engine.dropObjectSchema = vi.fn();
         const protocol = new ObjectStackProtocolImplementation(engine);
-        await protocol.saveMetaItem({ type: 'dashboard', name: 'sales', item: { name: 'sales', label: 'Sales', widgets: [] } });
+        await protocol.saveMetaItem({ type: 'dashboard', name: 'sales', packageId: PKG, item: { name: 'sales', label: 'Sales', widgets: [] } });
         await protocol.deleteMetaItem({ type: 'dashboard', name: 'sales', dropStorage: true });
         expect(engine.dropObjectSchema).not.toHaveBeenCalled();
     });

@@ -238,6 +238,14 @@ async function bootDoor() {
   engine.registry.registerObject(SysMetadataObject as any, TEST_PACKAGE_ID);
   engine.registry.registerObject(SysMetadataHistoryObject as any, TEST_PACKAGE_ID);
   engine.registry.registerObject(SysMetadataAuditObject as any, TEST_PACKAGE_ID);
+  // [#38174] A package-less CREATE is refused (ADR-0070 D1): the item the
+  // command re-registers is first saved into this installed writable package,
+  // as `register-package.test.ts` installs its packages; the command's
+  // package-less re-register then addresses that one holder's row.
+  engine.registry.installPackage(
+    { id: PKG, name: PKG, version: '1.0.0', dependencies: { [TEST_PACKAGE_ID]: '*' } } as any,
+    'authored',
+  );
   await engine.syncSchemas();
 
   const protocol: any = new ObjectStackProtocolImplementation(engine as any);
@@ -339,7 +347,7 @@ describe('[#23480] the `--force` flag `os meta register` declares', () => {
 describe('[#23480] `os meta register --force` against the real save door', () => {
   it('UNFLAGGED, a field removed: refused 409 DESTRUCTIVE_CHANGE, the server message verbatim plus a hint naming --force, and nothing is written', async () => {
     const { engine, client, saveRequests, wire } = await bootDoor();
-    await client.meta.saveItem('object', 'probe_obj', PROBE('probe_obj', { title: TITLE, note: NOTE }));
+    await client.meta.saveItem('object', 'probe_obj', PROBE('probe_obj', { title: TITLE, note: NOTE }), { packageId: PKG });
     const before = await storedBody(engine, 'probe_obj');
     expect(Object.keys(before.fields).sort()).toEqual(['note', 'title']);
 
@@ -372,7 +380,7 @@ describe('[#23480] `os meta register --force` against the real save door', () =>
 
   it('`--force`, the same re-register: `?force=true` on the wire, and the save lands without the field', async () => {
     const { engine, client, saveRequests, wire } = await bootDoor();
-    await client.meta.saveItem('object', 'probe_obj', PROBE('probe_obj', { title: TITLE, note: NOTE }));
+    await client.meta.saveItem('object', 'probe_obj', PROBE('probe_obj', { title: TITLE, note: NOTE }), { packageId: PKG });
 
     const run = await runCli(['object', '--data', dataFile(PROBE('probe_obj', { title: TITLE })), '--force']);
 
@@ -388,8 +396,8 @@ describe('[#23480] `os meta register --force` against the real save door', () =>
   it('`--force` on a NON-destructive re-register lands exactly as the same re-register without it', async () => {
     const { engine, client, saveRequests } = await bootDoor();
     const seed = { title: TITLE, note: NOTE };
-    await client.meta.saveItem('object', 'plain_obj', PROBE('plain_obj', seed));
-    await client.meta.saveItem('object', 'forced_obj', PROBE('forced_obj', seed));
+    await client.meta.saveItem('object', 'plain_obj', PROBE('plain_obj', seed), { packageId: PKG });
+    await client.meta.saveItem('object', 'forced_obj', PROBE('forced_obj', seed), { packageId: PKG });
     const grown = { title: TITLE, note: NOTE, extra: EXTRA };
 
     const plainRun = await runCli(['object', '--data', dataFile(PROBE('plain_obj', grown))]);

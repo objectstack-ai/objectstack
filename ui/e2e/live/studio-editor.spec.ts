@@ -27,6 +27,21 @@ import { test, expect, type APIRequestContext } from '@playwright/test';
 const API = process.env.LIVE_API_URL || 'http://localhost:3000';
 const SHIPPED_PAGE = 'showcase_project_workspace';
 
+/**
+ * A new page names a writable package (objectstack ADR-0070 D1): each test
+ * authors one of its own, named from the page, and deletes it at the end.
+ */
+const packageOf = (name: string) => `com.e2e.${name.replace(/_/g, '')}`;
+
+async function authorPackage(request: APIRequestContext, name: string): Promise<string> {
+  const pkgId = packageOf(name);
+  const res = await request.post(`${API}/api/v1/packages`, {
+    data: { manifest: { id: pkgId, name: `E2E ${name}`, version: '0.1.0', type: 'app' } },
+  });
+  expect(res.ok(), await res.text()).toBeTruthy();
+  return pkgId;
+}
+
 /** Author an editable copy of the shipped page; returns its name, how many regions it lays out and how many blocks its first region holds. */
 async function authorEditablePage(
   request: APIRequestContext,
@@ -41,7 +56,8 @@ async function authorEditablePage(
   const firstRegionBlocks = ((body.regions as { components?: unknown[] }[])[0].components ?? []).length;
 
   const name = `e2e_studio_editor_${Date.now()}`;
-  const put = await request.put(`${API}/api/v1/meta/page/${name}`, {
+  const pkgId = await authorPackage(request, name);
+  const put = await request.put(`${API}/api/v1/meta/page/${name}?package=${pkgId}`, {
     data: { ...body, name, label: `E2E Studio Editor ${name.slice(-6)}` },
   });
   expect(put.ok(), await put.text()).toBeTruthy();
@@ -49,7 +65,8 @@ async function authorEditablePage(
 }
 
 async function removePage(request: APIRequestContext, name: string) {
-  await request.delete(`${API}/api/v1/meta/page/${name}`);
+  await request.delete(`${API}/api/v1/meta/page/${name}?package=${packageOf(name)}`);
+  await request.delete(`${API}/api/v1/packages/${packageOf(name)}`);
 }
 
 test('the page editor loads with its config sections', async ({ page, request }) => {

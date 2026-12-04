@@ -130,6 +130,8 @@ interface Wire {
   namespaceGate?: Promise<void>;
   /** Merged into the catalog's `latest_version` (objectstack#31542 serves `object_extensions` there). */
   catalogVersion?: Record<string, unknown>;
+  /** Holds the manifest answer until it settles; a promise that never settles keeps the page reading. */
+  manifestGate?: Promise<void>;
 }
 let wire: Wire;
 let answered: string[] = [];
@@ -173,7 +175,10 @@ async function boot(installLocal = true, cloudUrl = '') {
           posts.push(JSON.parse(init?.body ?? '{}'));
           return answer(wire.install.status, wire.install.body);
         }
-        if (path === MANIFEST_PATH && method === 'GET') return answer(wire.manifest.status, wire.manifest.body);
+        if (path === MANIFEST_PATH && method === 'GET') {
+          if (wire.manifestGate) await wire.manifestGate;
+          return answer(wire.manifest.status, wire.manifest.body);
+        }
         if (path === CLOUD_INSTALL_PATH && method === 'POST') {
           cloudPosts.push(JSON.parse(init?.body ?? '{}'));
           return answer(wire.install.status, wire.install.body);
@@ -868,6 +873,48 @@ describe('the hosted install dialog says which existing objects the install chan
     const dialog = await openHostedDialog({ object_extensions: null });
 
     expect(within(dialog).getByTestId('object-extensions-unknown')).toHaveTextContent('«marketplace.objectExtensions.unknown»');
+    expect(dialogInstall(dialog)).toBeEnabled();
+  });
+
+  /** The dialog opened while the manifest read has not answered (it never will). */
+  async function openHostedDialogReading(catalogVersion: Record<string, unknown>) {
+    wire.catalogVersion = catalogVersion;
+    wire.manifestGate = new Promise<void>(() => {});
+    await boot(false, HOSTED_CLOUD);
+    render(<MarketplacePackagePage />);
+    await screen.findByRole('button', { name: '«marketplace.action.installToCloud»' });
+    await act(async () => {});
+    expect(answered).not.toContain(`GET ${MANIFEST_PATH}`);
+    fireEvent.click(installToCloud());
+    return screen.findByRole('dialog');
+  }
+
+  // objectstack#39437 — while the manifest is read, the catalog's platform target still holds Install.
+  it('the manifest read still pending and a catalog platform target: Install is held', async () => {
+    const dialog = await openHostedDialogReading({ object_extensions: EXTENSIONS });
+
+    expect(within(dialog).getByTestId('object-extensions-reading')).toBeInTheDocument();
+    expect(dialogInstall(dialog)).toBeDisabled();
+    fireEvent.click(dialogInstall(dialog));
+    await act(async () => {});
+    expect(cloudPosts).toHaveLength(0);
+  });
+
+  it('CONTROL: the manifest read still pending and only a business target: Install is not held', async () => {
+    const dialog = await openHostedDialogReading({ object_extensions: [EXTENSIONS[1]] });
+
+    expect(within(dialog).getByTestId('object-extensions-reading')).toBeInTheDocument();
+    expect(dialogInstall(dialog)).toBeEnabled();
+  });
+
+  // objectstack#39437 — the served manifest defines `crm_lead`: extending it changes no existing object.
+  it('the catalog lists only an object the package defines: no extension section, and Install is not held', async () => {
+    const dialog = await openHostedDialog({ object_extensions: [
+      { object: 'crm_lead', platform: false, fields: ['score'], field_patches: [], validations: ['reconfirm'], indexes: 0, relabels: false },
+    ] });
+
+    expect(within(dialog).queryByTestId('object-extensions')).not.toBeInTheDocument();
+    expect(within(dialog).queryByTestId('object-extensions-unknown')).not.toBeInTheDocument();
     expect(dialogInstall(dialog)).toBeEnabled();
   });
 

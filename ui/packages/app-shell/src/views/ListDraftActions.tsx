@@ -16,10 +16,12 @@
  *   face, short of room, reads 「Save」 there).
  *
  * The two read as the view's own actions, not as a page's Cancel and Save
- * (objectstack#36737, Twenty's 「Reset / Update view」): a view is its own
- * thing and saves on its own, so they stay drawn, and live, while the app's
- * design mode is on, under the mode's bar (the maintainer's correction:
- * 「tweetty 编辑布局时，列表视图还是正常显示保存」).
+ * (objectstack#36737, Twenty's 「Reset / Update view」). The reader's own view
+ * saves on its own, so they stay drawn, and live, while the app's design mode
+ * is on. A shared view's structure is the design mode's (objectstack#39377):
+ * outside the mode the host offers no 「Save to this view」 on it, so its menu
+ * holds 「Save as my view」 alone; under the mode the host's save stages the
+ * list for the bar's 「Save」 (`stagesToView`), and the item says so.
  *
  * As the list narrows (the phone list draws this same control in its chip
  * row, objectstack#35883), the two faces fold into ONE Update view whose menu
@@ -72,6 +74,7 @@ export function ListDraftActions({
   parts,
   onDiscard,
   onSaveToView,
+  stagesToView = false,
   onSaveAsMyView,
   className,
 }: {
@@ -80,6 +83,11 @@ export function ListDraftActions({
   onDiscard: () => void;
   /** Save the list into the open view; absent where the reader may not write it. */
   onSaveToView?: () => void;
+  /**
+   * objectstack#39377 — `onSaveToView` stages the list into a shared view for
+   * the design mode's 「Save」 instead of writing it: the item names that.
+   */
+  stagesToView?: boolean;
   /** Save the list as one of the reader's own views; absent where they may not create one. */
   onSaveAsMyView?: () => void;
   className?: string;
@@ -125,7 +133,7 @@ export function ListDraftActions({
       {onSaveToView ? (
         <DropdownMenuItem onSelect={() => onSaveToView()} data-testid="list-draft-save-to-view">
           <Save className="mr-2 h-4 w-4" aria-hidden="true" />
-          {t('console.objectView.draft.saveToView')}
+          {stagesToView ? t('console.objectView.draft.stageToView') : t('console.objectView.draft.saveToView')}
         </DropdownMenuItem>
       ) : null}
       {onSaveAsMyView ? (

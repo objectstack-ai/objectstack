@@ -424,5 +424,73 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         message: "Delegate must be someone other than the Delegator. A delegation hands your approvals to another user while you are away, so naming yourself as the delegate never reroutes an approval."
       }
     }
+  },
+  sys_approval_approver: {
+    label: "Ожидающий утверждающий",
+    pluralLabel: "Ожидающие утверждающие",
+    description: "Нормализованные строки ожидающих утверждающих для запросов к входящим по индексу",
+    fields: {
+      id: {
+        label: "ID строки"
+      },
+      display_title: {
+        label: "Заголовок",
+        help: "Заголовок записи: идентификатор утверждающего и его запрос (вычисляется при чтении)"
+      },
+      organization_id: {
+        label: "Организация",
+        help: "Арендатор, которому принадлежит строка (как у родительского запроса)"
+      },
+      request_id: {
+        label: "Запрос"
+      },
+      approver: {
+        label: "Утверждающий",
+        help: "Один ожидающий утверждающий: ID пользователя, email или литерал position:/team:"
+      },
+      created_at: {
+        label: "Создано"
+      }
+    }
+  },
+  sys_approval_token: {
+    label: "Токен действия утверждения",
+    pluralLabel: "Токены действия утверждения",
+    description: "Одноразовые токены для ссылок, по которым утверждают напрямую",
+    fields: {
+      id: {
+        label: "ID токена"
+      },
+      organization_id: {
+        label: "Организация"
+      },
+      token_hash: {
+        label: "Хеш токена",
+        help: "SHA-256 исходного токена в шестнадцатеричном виде; исходное значение никогда не хранится"
+      },
+      request_id: {
+        label: "Запрос"
+      },
+      action: {
+        label: "Действие",
+        options: {
+          approve: "Одобрить",
+          reject: "Отклонить"
+        }
+      },
+      approver_id: {
+        label: "Утверждающий",
+        help: "Идентификатор, к которому привязан токен; решение записывается в аудит от имени этого утверждающего"
+      },
+      expires_at: {
+        label: "Истекает"
+      },
+      consumed_at: {
+        label: "Использован"
+      },
+      created_at: {
+        label: "Создано"
+      }
+    }
   }
 };

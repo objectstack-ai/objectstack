@@ -11,6 +11,8 @@ import { cn, Badge, Button, useIsMobile } from '@object-ui/components';
 import { Stamp, Loader2, Send } from 'lucide-react';
 import { toast } from 'sonner';
 import { useObjectTranslation } from '@object-ui/react';
+import { getCellRenderer } from '@object-ui/fields';
+import type { FieldMetadata } from '@object-ui/types';
 import {
   isSubmitterOf,
   listApprovalActions,
@@ -131,6 +133,27 @@ export interface ApproverChip {
   detail?: string;
   /** Probed AND empty — set only when the seat is genuinely unstaffed. */
   unstaffed?: boolean;
+  /**
+   * The one person this chip names, by `sys_user` id, with the name the server
+   * served for it (absent when it served none). Set only for a person slot
+   * ({@link personSlotId}), and dropped again when two different people
+   * collapse into one chip, so a chip that carries it names exactly one user.
+   */
+  person?: { id: string; name?: string };
+}
+
+/**
+ * The `sys_user` id a pending slot names, or `undefined` for every other slot.
+ *
+ * The server's own person/literal split: a slot with no `kind:` prefix is a
+ * person, as `enrichRows` reads it when it names `pending_approver_names`.
+ * An email slot is a person too, but it is no record id, so it names no
+ * record to link to and stays a plain label.
+ */
+export function personSlotId(slot: string | null | undefined): string | undefined {
+  if (!slot || typeof slot !== 'string') return undefined;
+  if (slot.includes(':') || slot.includes('@')) return undefined;
+  return slot;
 }
 
 export function approverChips(
@@ -153,11 +176,15 @@ export function approverChips(
     // The seat's people are part of its identity: two positions can share a
     // label, and collapsing them would merge two different slates into one chip.
     const key = [label, shown.detail, group].filter(Boolean).join(' ');
+    const personId = personSlotId(a);
     const seen = byKey.get(key);
     if (seen) {
       seen.count += 1;
       if (a && !seen.title.split(', ').includes(a)) seen.title += `, ${a}`;
+      // Two different people under one label: the chip no longer names one user.
+      if (seen.person && seen.person.id !== personId) delete seen.person;
     } else {
+      const serverName = r.pending_approver_names?.[a];
       byKey.set(key, {
         label,
         group,
@@ -165,11 +192,42 @@ export function approverChips(
         title: a || label,
         ...(shown.detail ? { detail: shown.detail } : {}),
         ...(shown.unstaffed ? { unstaffed: true } : {}),
+        ...(personId
+          ? { person: { id: personId, ...(typeof serverName === 'string' && serverName.trim() ? { name: serverName.trim() } : {}) } }
+          : {}),
       });
       order.push(key);
     }
   }
   return order.map((k) => byKey.get(k)!);
+}
+
+/**
+ * The `user`-reference field a person chip is drawn as: a lookup to
+ * `sys_user`, the shape of the record page's owner field.
+ */
+const PERSON_REFERENCE_FIELD = {
+  name: 'pending_approver',
+  type: 'lookup',
+  reference: 'sys_user',
+} as unknown as FieldMetadata;
+
+/**
+ * One pending person, drawn by the cell renderer the record page draws its
+ * owner field with, so the approver reads, links and hovers like every other
+ * user reference on the page.
+ *
+ * With the server's name the renderer gets the expanded `{ id, name }` it gets
+ * from `$expand`, so it draws that name as a link to the user and reads
+ * nothing. Without one it gets the bare id, and the renderer's own lookup
+ * names it, says the reader's read was refused, or marks the id as
+ * unresolved; the id shows only in that last case.
+ */
+function ApproverPersonReference({ person }: { person: { id: string; name?: string } }) {
+  const Cell = getCellRenderer('lookup');
+  const value = person.name ? { id: person.id, name: person.name } : person.id;
+  // eslint-disable-next-line react-hooks/static-components -- getCellRenderer returns the registry's module-level renderer for the type, not a component created during render
+  return <Cell value={value} field={PERSON_REFERENCE_FIELD} />;
 }
 
 /**
@@ -396,7 +454,7 @@ export const RecordApprovalsPanel: React.FC<RecordApprovalsPanelProps> = ({
                   data-testid="approver-chip"
                   data-unstaffed={chip.unstaffed ? 'true' : undefined}
                 >
-                  {chip.label}
+                  {chip.person ? <ApproverPersonReference person={chip.person} /> : chip.label}
                   {chip.detail && <span className="ml-1 text-muted-foreground">· {chip.detail}</span>}
                   {chip.group && <span className="ml-1 text-muted-foreground">· {chip.group}</span>}
                   {chip.count > 1 && (

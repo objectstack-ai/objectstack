@@ -190,6 +190,8 @@ function makeStubDriver() {
 // [#24668] Bound to `sys_metadata`, an object this harness registers: the overlay save door refuses a list view bound to an object that exists nowhere (it read `case`).
 const viewBody = (label: string, name = 'cases') => ({ name, type: 'grid', label, columns: ['id'], object: 'sys_metadata', viewKind: 'list' }); // [#7741] the inline arm requires the object binding pair
 
+const PKG = 'test_pkg';
+
 describe('#4556 — protocol write paths store NULL, not the sentinel string', () => {
     let engine: ObjectQL;
     let protocol: ObjectStackProtocolImplementation;
@@ -206,12 +208,15 @@ describe('#4556 — protocol write paths store NULL, not the sentinel string', (
         engine.registry.registerObject(sysMetadataObject);
         engine.registry.registerObject(sysMetadataHistoryObject);
         await engine.insert('sys_user', { id: 'usr_alice', name: 'Alice' }, { context: { isSystem: true } } as any);
+        // [#38174] A package-less create is refused (ADR-0070 D1): the views are
+        // saved into this writable, installed package.
+        engine.registry.installPackage({ id: PKG, name: PKG, version: '1.0.0' } as any, 'authored');
         protocol = new ObjectStackProtocolImplementation(engine);
     });
 
     it('saveMetaItem with NO actor lands recorded_by = NULL', async () => {
         await protocol.saveMetaItem({
-            type: 'view', name: 'cases', item: viewBody('A'),
+            type: 'view', name: 'cases', packageId: PKG, item: viewBody('A'),
         });
 
         const rows = await historyRows();
@@ -224,7 +229,7 @@ describe('#4556 — protocol write paths store NULL, not the sentinel string', (
 
     it('saveMetaItem WITH an actor still stores that user id', async () => {
         await protocol.saveMetaItem({
-            type: 'view', name: 'cases', item: viewBody('A'), actor: 'usr_alice',
+            type: 'view', name: 'cases', packageId: PKG, item: viewBody('A'), actor: 'usr_alice',
         });
         const rows = await historyRows();
         expect(rows[0].recorded_by).toBe('usr_alice');
@@ -232,9 +237,9 @@ describe('#4556 — protocol write paths store NULL, not the sentinel string', (
 
     it('deleteMetaItem with NO actor writes a tombstone with recorded_by = NULL', async () => {
         await protocol.saveMetaItem({
-            type: 'view', name: 'cases', item: viewBody('A'), actor: 'usr_alice',
+            type: 'view', name: 'cases', packageId: PKG, item: viewBody('A'), actor: 'usr_alice',
         });
-        await protocol.deleteMetaItem({ type: 'view', name: 'cases' });
+        await protocol.deleteMetaItem({ type: 'view', name: 'cases', packageId: PKG });
 
         const tombstone = (await historyRows()).find((h) => h.operation_type === 'delete');
         expect(tombstone).toBeDefined();
@@ -244,9 +249,9 @@ describe('#4556 — protocol write paths store NULL, not the sentinel string', (
 
     it('publishMetaItem with NO actor records the publish event with recorded_by = NULL', async () => {
         await protocol.saveMetaItem({
-            type: 'view', name: 'cases', item: viewBody('draft'), mode: 'draft',
+            type: 'view', name: 'cases', packageId: PKG, item: viewBody('draft'), mode: 'draft',
         });
-        await protocol.publishMetaItem({ type: 'view', name: 'cases' });
+        await protocol.publishMetaItem({ type: 'view', name: 'cases', packageId: PKG });
 
         const publishRow = (await historyRows()).find((h) => h.operation_type === 'publish');
         expect(publishRow).toBeDefined();
@@ -257,13 +262,13 @@ describe('#4556 — protocol write paths store NULL, not the sentinel string', (
     it('no history row on ANY path carries a value that is not a sys_user id', async () => {
         // The three authoring paths #4441 was bitten by: create, publish, delete.
         await protocol.saveMetaItem({
-            type: 'view', name: 'a', item: viewBody('a', 'a'), mode: 'draft',
+            type: 'view', name: 'a', packageId: PKG, item: viewBody('a', 'a'), mode: 'draft',
         });
-        await protocol.publishMetaItem({ type: 'view', name: 'a' });
+        await protocol.publishMetaItem({ type: 'view', name: 'a', packageId: PKG });
         await protocol.saveMetaItem({
-            type: 'view', name: 'b', item: viewBody('b', 'b'), actor: 'usr_alice',
+            type: 'view', name: 'b', packageId: PKG, item: viewBody('b', 'b'), actor: 'usr_alice',
         });
-        await protocol.deleteMetaItem({ type: 'view', name: 'b' });
+        await protocol.deleteMetaItem({ type: 'view', name: 'b', packageId: PKG });
 
         const rows = await historyRows();
         expect(rows.length).toBeGreaterThan(0);
@@ -298,7 +303,7 @@ describe('#4556 — protocol write paths store NULL, not the sentinel string', (
         // field was target-less, so the guard skipped it whether or not the
         // exemption existed. Delete the exemption now and this goes red.
         await protocol.saveMetaItem({
-            type: 'view', name: 'cases', item: viewBody('A'), actor: 'usr_not_a_row',
+            type: 'view', name: 'cases', packageId: PKG, item: viewBody('A'), actor: 'usr_not_a_row',
         });
 
         const rows = await historyRows();

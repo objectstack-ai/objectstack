@@ -88,6 +88,9 @@ async function boot() {
             amount: { name: 'amount', label: 'Amount', type: 'number' },
         },
     } as any, 'objectstack-test');
+    // [#38174] The dataset and the views are saved into an installed, writable
+    // package: a package-less create is refused (ADR-0070 D1).
+    engine.registry.installPackage({ id: 'objectstack-test', name: 'objectstack-test', version: '1.0.0' } as any, 'code');
     await engine.syncSchemas();
 
     const protocol = new ObjectStackProtocolImplementation(engine as any);
@@ -103,7 +106,7 @@ async function boot() {
     };
     const call = async (method: string, name: string, body?: unknown, type = 'view') => {
         const res = makeRes();
-        await routeFor(method).handler({ params: { type, name }, query: {}, headers: {}, body } as any, res);
+        await routeFor(method).handler({ params: { type, name }, query: method === 'PUT' ? { package: 'objectstack-test' } : {}, headers: {}, body } as any, res);
         return res;
     };
     // [#26847] The dataset the fixture views bind, published through its own

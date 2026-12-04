@@ -264,13 +264,32 @@ export interface CatalogPort {
   resolve(type: 'position' | 'permission', name: string): Promise<{ definition: Readonly<Record<string, unknown>> } | undefined>;
 }
 
+/**
+ * [#38174, ruling 7380917604 (A)] The target of a save that converts a row
+ * stored before the upgrade into a NEW environment item with no package: the
+ * authored positions and permission sets, and a promoted email template. They
+ * land loose (Studio's "move into package" moves them later), under the
+ * kernel's fifth named exemption from the package-less create refusal; every
+ * other save gate still judges them.
+ */
+export const LEFT_LOOSE = Object.freeze({ leftLoose: true as const });
+
+/**
+ * [#38174, ruling 7380917604 (A)] The report's note naming what a step left
+ * with no package, and the door that moves it into one.
+ */
+export function leftLooseNote(items: readonly string[]): string {
+  return `${items.length} new environment item(s) landed with no package: ${items.join(', ')}. A package-less item `
+    + 'keeps working; move it into a package with Studio\'s "move into package" (POST /api/v1/packages/:id/move-in).';
+}
+
 /** The metadata door: an environment metadata save. Throws when the door refuses. */
 export interface MetadataDoorPort {
   save(
     type: 'position' | 'permission' | 'email_template' | 'view' | 'form' | 'dashboard' | 'report' | 'translation',
     name: string,
     body: Record<string, unknown>,
-    target?: { packageId: string | null },
+    target?: { packageId: string | null } | typeof LEFT_LOOSE,
   ): Promise<void>;
 }
 
@@ -834,7 +853,7 @@ async function resolveName(run: Run, type: 'position' | 'permission', name: stri
 }
 
 async function saveDefinition(run: Run, type: 'position' | 'permission', name: string, body: Record<string, unknown>): Promise<void> {
-  await run.opts.door.save(type, name, body);
+  await run.opts.door.save(type, name, body, LEFT_LOOSE);
   run.saved.set(`${type}|${name}`, body);
 }
 
@@ -1215,6 +1234,7 @@ async function runAuthoredConversion(run: Run): Promise<StepReport> {
       try {
         await saveDefinition(run, type, name, body);
         summary.converted++;
+        leftLoose.push(`${type}/${name}`);
         run.opts.onProgress?.(`converted the authored ${type} ${name} to environment metadata`);
       } catch (error) {
         blockers.push(
@@ -1226,6 +1246,7 @@ async function runAuthoredConversion(run: Run): Promise<StepReport> {
     return handled;
   };
 
+  const leftLoose: string[] = [];
   await convert('permission', sets, (row) => permissionSetDefinitionFromRow(row));
   const authoredPositions = await convert('position', positions, (row) => positionDefinitionFromRow(row));
 
@@ -1257,6 +1278,7 @@ async function runAuthoredConversion(run: Run): Promise<StepReport> {
         'and are deleted with the other binding mirrors.',
     );
   }
+  if (leftLoose.length > 0) notes.push(leftLooseNote(leftLoose));
   return { step: 'authored-conversion', status: blockers.length ? 'blocked' : 'done', summary, blockers, notes };
 }
 
@@ -2162,6 +2184,7 @@ async function runTemplatePromotion(run: Run): Promise<StepReport> {
   const summary: Record<string, number> = { promoted: 0, alreadyPromoted: 0, conflicts: 0 };
   const blockers: string[] = [];
   const notes: string[] = [];
+  const promotedLoose: string[] = [];
   run.verifiedTemplateIds.clear();
   const cols = await columnsOf(run, TEMPLATES);
   if (!cols) return { step: 'template-promotion', status: 'done', summary, blockers, notes };
@@ -2207,8 +2230,9 @@ async function runTemplatePromotion(run: Run): Promise<StepReport> {
       continue;
     }
     try {
-      await run.opts.door.save('email_template', name, body);
+      await run.opts.door.save('email_template', name, body, LEFT_LOOSE);
       run.saved.set(`email_template|${name}|${locale}`, body);
+      if (!existing) promotedLoose.push(`email_template/${name} (${locale})`);
       for (const r of group.rows) run.verifiedTemplateIds.add(String(r.id));
       summary.promoted++;
       run.opts.onProgress?.(`promoted the template ${name} (${locale}) to environment metadata`);
@@ -2219,6 +2243,7 @@ async function runTemplatePromotion(run: Run): Promise<StepReport> {
       );
     }
   }
+  if (promotedLoose.length > 0) notes.push(leftLooseNote(promotedLoose));
   return { step: 'template-promotion', status: blockers.length ? 'blocked' : 'done', summary, blockers, notes };
 }
 

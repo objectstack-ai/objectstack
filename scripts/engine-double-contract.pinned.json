@@ -1667,6 +1667,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/protocol.option-value-repeated-refusal.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.option-value-repeated-refusal.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.option-value-repeated-refusal.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/protocol.org-scoped-write-refused.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -2589,6 +2604,11 @@
     {
       "file": "packages/metadata-protocol/src/protocol.write-response-internal-fields.tripwire.test.ts",
       "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/reference-sites-book-pages-doc-38945.test.ts",
+      "verb": "findOne",
       "pinned": 1
     },
     {

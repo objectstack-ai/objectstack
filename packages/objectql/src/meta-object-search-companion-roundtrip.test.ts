@@ -78,8 +78,13 @@ function keyOf(w: Record<string, unknown>) {
 }
 
 /** A `sys_metadata` store over a REAL {@link SchemaRegistry}. */
+const SEED_PKG = 'seed_pkg';
+
 function makeHost() {
     const registry = new SchemaRegistry({ multiTenant: false, searchCompanion: true } as never);
+    // [#38174] A package-less create is refused (ADR-0070 D1): the seed saves into
+    // this writable package; the round-trip saves naming none address its row.
+    registry.installPackage({ id: SEED_PKG, name: SEED_PKG, version: '1.0.0' } as any, 'authored');
     const rows = new Map<string, Row>();
     let nextId = 0;
     const findRow = (w: Record<string, unknown>) => {
@@ -138,7 +143,7 @@ function makeHost() {
 async function seed() {
     const host = makeHost();
     await host.protocol.saveMetaItem({
-        type: 'object', name: AUTHORED.name, item: clone(AUTHORED),
+        type: 'object', name: AUTHORED.name, item: clone(AUTHORED), packageId: SEED_PKG,
     } as never);
     return host;
 }

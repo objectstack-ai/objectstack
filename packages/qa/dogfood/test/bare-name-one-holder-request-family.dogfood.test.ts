@@ -270,6 +270,19 @@ describe('one package holder per API, object-less action and function name, on a
     return { status: r.status, body: (await r.json()) as any, ran: takeRuns() };
   };
 
+  /** [#38174] A legacy package-less row, inserted as the store writes one, with the system context. */
+  const seedLooseRow = async (type: string, name: string, body: unknown) => {
+    const ql = (await stack.kernel.getServiceAsync('objectql')) as unknown as {
+      insert(object: string, data: Record<string, unknown>, options?: unknown): Promise<unknown>;
+    };
+    const now = new Date().toISOString();
+    await ql.insert('sys_metadata', {
+      type, name, package_id: null, scope: 'platform',
+      state: 'active', version: 1, checksum: null, created_at: now, updated_at: now,
+      metadata: JSON.stringify(body),
+    }, { context: { isSystem: true, positions: [], permissions: [] } });
+  };
+
   it('each package\'s script flow runs its OWN function of the name both hold (it ran the last registration)', async () => {
     for (const p of ['alpha', 'beta'] as const) {
       const { status, body, ran } = await trigger(`${p}_fn_flow`);
@@ -278,6 +291,9 @@ describe('one package holder per API, object-less action and function name, on a
   });
 
   it('narrowing — a flow with no package naming the two-holder function is 400 FLOW_FAILED carrying RESOURCE_CONFLICT naming both; neither runs', async () => {
+    // [#38174] A package-less flow is a legacy loose row (no door creates one,
+    // ADR-0070 D1): seeded directly, then saved in place, which stays open.
+    await seedLooseRow('flow', 'qa_env_fn_flow', fnFlow('qa_env_fn_flow', FN));
     const put = await stack.apiAs(admin, 'PUT', '/meta/flow/qa_env_fn_flow', fnFlow('qa_env_fn_flow', FN));
     expect(put.status, await put.clone().text()).toBeLessThan(300);
     const { status, body, ran } = await trigger('qa_env_fn_flow');
@@ -305,6 +321,9 @@ describe('one package holder per API, object-less action and function name, on a
   it('CONTROL — a one-holder function runs for its own package\'s flow and for a flow with no package, as before', async () => {
     const own = await trigger('alpha_alpha_fn_flow');
     expect([own.status, own.body?.data?.success ?? own.body?.success, own.ran], JSON.stringify(own.body)).toEqual([200, true, ['alpha-only']]);
+    // [#38174] A package-less flow is a legacy loose row (no door creates one,
+    // ADR-0070 D1): seeded directly, then saved in place, which stays open.
+    await seedLooseRow('flow', 'qa_env_alpha_fn_flow', fnFlow('qa_env_alpha_fn_flow', ALPHA_FN));
     const put = await stack.apiAs(admin, 'PUT', '/meta/flow/qa_env_alpha_fn_flow', fnFlow('qa_env_alpha_fn_flow', ALPHA_FN));
     expect(put.status, await put.clone().text()).toBeLessThan(300);
     const env = await trigger('qa_env_alpha_fn_flow');

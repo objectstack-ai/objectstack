@@ -3,9 +3,9 @@
 /**
  * Design mode — the app shell's one place where an administrator changes the
  * app's frame in the running app (objectstack#36362, epic objectstack#36359):
- * entered from the app menu's 「Design layout」 (objectstack#36758: the mode
+ * entered from the app menu's 「Design mode」 (objectstack#36758: the mode
  * edits the app's layout; 「Edit app」 beside it opens the app in Studio),
- * shown as a bar across the top of the window with 「Design layout」,
+ * shown as a bar across the top of the window with 「Design mode」,
  * 「Cancel」 and 「Save」 and nothing else (`DesignModeBar`).
  *
  * ## What the mode holds
@@ -13,22 +13,32 @@
  * The mode is the shell's, not a page's: it is held by `ConsoleLayout` for the
  * app it was entered in, so it stays on while the administrator moves from
  * page to page of that app, and goes off when the app changes. It is never on
- * a phone, which draws no 「Design layout」.
+ * a phone, which draws no 「Design mode」.
  *
  * It holds the changes made under it, and nothing else but one thing: the
  * surface an arrival asked to open first ({@link DesignModeOpening},
  * objectstack#36907), held until that surface takes it. Each change is staged
  * under a key by the surface that makes it ({@link useDesignModeChange}): the
- * menu editor, the page header's pinned actions, a record page's tabs (its
- * tab row is their editor while the mode is on, objectstack#36737, as Twenty
- * customizes record page layouts under its one layout bar). A staged change
+ * menu editor, and an object's one change (objectstack#39376, under
+ * `designModeItemKey('object', NAME)`): the page header's pinned actions, a
+ * record page's tabs, field groups and highlight fields (its tab row and its
+ * field layout are their editors while the mode is on, objectstack#36737, as
+ * Twenty customizes record page layouts under its one layout bar). A staged change
  * carries its own `commit`, the write that makes it real, so the mode needs
  * to know nothing about what a change is:
  *
- * - 「Save」 commits every staged change, in the order they were first
- *   staged, then leaves the mode. A commit that fails stops the save there:
- *   the changes committed before it are saved, the failed one and every later
- *   one stay staged, the mode stays on, and the failure is said.
+ * - 「Save」 commits every staged change, then leaves the mode. A change that
+ *   points at other staged items (`references`: their keys, such as the menu
+ *   naming the dashboards its entries open) commits after them, so nothing is
+ *   published pointing at an item that is not saved yet; otherwise changes
+ *   commit in the order they were first staged ({@link designModeCommitOrder}).
+ *   A commit that fails stops the save there: the changes committed before it
+ *   are saved and leave the staging area, the failed one and every later one
+ *   stay staged and are not sent, the mode stays on, and the failure is said.
+ *   No server transaction spans the items: each commit is its own write.
+ * - After a save that stopped, every item it held is listed with its outcome
+ *   ({@link DesignModeItemResult}: saved, failed with the reason, or not
+ *   sent), under the bar, until the next save, 「Cancel」 or a dismissal.
  * - 「Cancel」 drops every staged change and leaves the mode. Nothing staged
  *   was written, so there is nothing to undo.
  * - With nothing staged, 「Save」 is off.
@@ -40,33 +50,62 @@
  *   (the menu entry of a dashboard created for it, objectstack#36364) is
  *   never left staged for a later 「Save」 to half-write.
  *
+ * ## What may be staged
+ *
+ * A change that could not be saved is refused when its item is selected, not
+ * at 「Save」 ({@link useDesignModeRefusal}): the surface draws the item
+ * read-only with the reason (a draft already pending in Studio, a read-only
+ * package whose customization door is walled, a package the caller may not
+ * write) and stages nothing for it. The write still judges again at 「Save」:
+ * what changed between the selection and the save is refused there.
+ *
  * ## What leaving costs
  *
  * While a change is staged, leaving the app drops it, so the shell's
  * unsaved-edits seam guards that departure (`chrome/unsavedEdits.ts`): a tab
  * close or reload asks through the browser's own prompt, a link out of the
  * app and the app switcher ask first. A link to another page of the same app
- * does not ask: the mode, and what it holds, go along.
+ * does not ask: the mode, and what it holds, go along. Every kind staged is
+ * guarded alike: the guard reads only whether anything is staged.
+ *
+ * A reload drops what is staged, and the bar says so while something is:
+ * a staged change carries its `commit`, a write bound to the surface that
+ * staged it, which no browser storage can hold, and a change restored
+ * without it would be one 「Save」 cannot write.
+ *
+ * ## What the mode designs in place
+ *
+ * While the mode is on, the item on screen is the item selected: a page of
+ * the app that draws a designable item (a dashboard, objectstack#39371)
+ * draws it editable in place, its canvas and its inspector beside the menu's
+ * editor, and stages its change under the item's key
+ * ({@link designModeItemKey}), so the bar is its only 「Save」 and
+ * 「Cancel」, a change survives a move to another page and back, and the
+ * bar's 「Cancel」 returns it read-only. Outside the mode such a page offers
+ * an Edit that enters the mode with that item selected
+ * ({@link DesignModeSelectOpening}).
  *
  * ## What the mode excludes
  *
- * A dashboard's and a report's own editors are not the mode's: each saves on
- * its own, with its own 「Save」 in its page header (objectstack#36692, the
- * maintainer's ruling to keep them two entries, as Twenty does). So the
- * screen never shows two Save/Cancel sets, and no editor outlives a mode
- * that has ended, the two exclude each other, both ways, through this one
- * hold:
+ * A report's own editor is not the mode's yet: it saves on its own, with its
+ * own 「Save」 in its page header (objectstack#36692). So the screen never
+ * shows two Save/Cancel sets, and no editor outlives a mode that has ended,
+ * the two exclude each other, both ways, through this one hold:
  *
- * - while the mode is on, those editors are not offered
+ * - while the mode is on, that editor is not offered
  *   ({@link useDesignModeActive});
- * - while one of them is open it holds the mode out
- *   ({@link useHoldDesignModeOut}), and entering refuses, saying to save or
- *   cancel those changes first.
+ * - while it is open it holds the mode out ({@link useHoldDesignModeOut}),
+ *   and entering refuses, saying to save or cancel those changes first.
  *
- * A list's view actions are neither the mode's nor excluded by it: a view
- * saves on its own, so its 「Reset / Update view」 stay live under the mode's
- * bar, and name the view, not the page (objectstack#36737, as Twenty's view
- * bar does).
+ * A list's shared view is the mode's (objectstack#39377, superseding
+ * objectstack#36737's live 「Update view」 for it): its structure, which is
+ * the view's type, its columns and their order, its grouping, a board's
+ * lanes and cards, and its default filter and sort, is staged under the
+ * view's item key by the view settings and the list's 「Update view」, and
+ * committed by 「Save」; outside the mode a shared view offers 「Reset」 and
+ * 「Save as my view」 alone. What is the reader's own is never staged: column
+ * widths, an ad-hoc filter or sort, what is collapsed, and the reader's own
+ * views, which save on their own as before.
  *
  * Who may enter is the header button's gate (`useAppStudioEntry`, a workspace
  * administrator holding `manage_metadata`), read where the button is drawn
@@ -78,7 +117,11 @@
  * arrival in the navigation state instead (`useDesignModeArrival`,
  * objectstack#36907), which asks {@link DesignModeValue.enterOpening}: the
  * same entry, refused the same way, with the 「Add menu item」 picker opened
- * on its dashboards once the menu's editor is drawn. Each
+ * on its dashboards once the menu's editor is drawn. A page's Edit enters it
+ * the same way, naming its item ({@link DesignModeSelectOpening}), and so does
+ * a Studio list's click on a dashboard (objectstack#39375,
+ * `designModeSelectArrival`), which also names the list it came from: the
+ * bar's × goes back to it ({@link DesignModeValue.studioReturn}). Each
  * change's `commit` is a write the server judges again.
  *
  * @module
@@ -89,8 +132,20 @@ import { toast } from 'sonner';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { registerUnsavedEdits } from '../chrome/unsavedEdits.js';
 
-/** One staged change: its value, and the write that makes it real. */
-export interface DesignModeChange<T> {
+/** What a surface says about a change besides its value and its write. */
+export interface DesignModeChangeOptions {
+  /** What the save's result list calls the item, in the viewer's language; absent, {@link designModeItemName}. */
+  readonly label?: string;
+  /**
+   * The keys of the other items this change points at ({@link designModeItemKey}):
+   * whichever of them are staged commit first, and when one of them is not
+   * saved this change is not sent. A key nothing stages is ignored.
+   */
+  readonly references?: readonly string[];
+}
+
+/** One staged change: its value, the write that makes it real, and what it points at. */
+export interface DesignModeChange<T> extends DesignModeChangeOptions {
   readonly value: T;
   readonly commit: (value: T) => Promise<void>;
 }
@@ -100,27 +155,132 @@ type StagedChanges = ReadonlyMap<string, DesignModeChange<unknown>>;
 const NO_CHANGES: StagedChanges = new Map();
 
 /**
- * What an arrival asks the mode to open first (objectstack#36907): the
- * 「Add menu item」 picker, on its dashboards, at the end of the menu's top
- * level. `studioReturn` is the Studio list the arrival came from, which the
- * dashboard created there goes back to (`?studio=`), or `null`.
+ * The key a whole item of the app is staged under, `type/name` (a dashboard,
+ * a report, a page, a view): the one spelling both the surface that edits the
+ * item and a change that points at it (the menu's `references`) use.
  */
-export interface DesignModeOpening {
+export function designModeItemKey(type: string, name: string): string {
+  return `${type}/${name}`;
+}
+
+/**
+ * The order 「Save」 commits `changes` in: every change after the staged
+ * changes it references, otherwise in the order first staged. Where the
+ * references go round in a circle, the circle's changes keep their staged
+ * order.
+ */
+export function designModeCommitOrder(changes: ReadonlyMap<string, { readonly references?: readonly string[] }>): string[] {
+  const pending = [...changes.keys()];
+  const placed = new Set<string>();
+  const order: string[] = [];
+  const waitsOn = (key: string) =>
+    (changes.get(key)?.references ?? []).some((ref) => ref !== key && changes.has(ref) && !placed.has(ref));
+  while (pending.length > 0) {
+    const at = pending.findIndex((key) => !waitsOn(key));
+    const [next] = pending.splice(at >= 0 ? at : 0, 1);
+    placed.add(next);
+    order.push(next);
+  }
+  return order;
+}
+
+/**
+ * What the save's result list calls the item staged under `key` when its
+ * change names no `label`: a generic name. Every surface that stages an
+ * object's or another item's change names it (`label`); a key itself is
+ * never shown.
+ */
+export function designModeItemName(_key: string, t: ReturnType<typeof useObjectTranslation>['t']): string {
+  return t('designMode.results.other', { defaultValue: 'Another change' });
+}
+
+/** How one staged item fared in a save. */
+export type DesignModeItemOutcome = 'saved' | 'failed' | 'not-sent';
+
+/** One line of a save's result list. */
+export interface DesignModeItemResult {
+  readonly key: string;
+  /** The change's `label`, else the name {@link designModeItemName} reads from its key. */
+  readonly label: string;
+  readonly outcome: DesignModeItemOutcome;
+  /** Why it failed (`failed`), or the item it waited on (`not-sent`, when it referenced the failed one). */
+  readonly reason?: string;
+}
+
+/** An item of the app as the mode names it: its metadata type (`dashboard`, `report`) and its name. */
+export interface DesignModeItemRef {
+  readonly type: string;
+  readonly name: string;
+}
+
+/**
+ * The 「Add menu item」 picker, on its dashboards, at the end of the menu's
+ * top level (objectstack#36907). `studioReturn` is the Studio list the
+ * arrival came from, which the dashboard created there goes back to
+ * (`?studio=`), or `null`. The menu's editor takes it.
+ */
+export interface DesignModeAddMenuItemOpening {
   readonly column: 'dashboard';
   readonly studioReturn: string | null;
+}
+
+/**
+ * An item selected on entry (objectstack#39371): the page that draws the
+ * item named takes it ({@link useDesignModeSelected}) and draws the item
+ * editable. Any designable kind names itself the same way: its metadata type
+ * and its name.
+ */
+export interface DesignModeSelectOpening {
+  readonly select: DesignModeItemRef;
+  /**
+   * The Studio list the entry came from (objectstack#39375: a Studio list
+   * click opens the item's app with it selected), which the bar's × goes
+   * back to ({@link DesignModeValue.studioReturn}); absent or `null`, none.
+   */
+  readonly studioReturn?: string | null;
+}
+
+/** What an entry asks the mode to open first, held until the surface it names takes it. */
+export type DesignModeOpening = DesignModeAddMenuItemOpening | DesignModeSelectOpening;
+
+/** Whether `opening` asks for the 「Add menu item」 picker. */
+export function isAddMenuItemOpening(opening: DesignModeOpening | null): opening is DesignModeAddMenuItemOpening {
+  return opening !== null && 'column' in opening && opening.column === 'dashboard';
+}
+
+/** The Studio list an entry's `opening` came from, or `null`. */
+function openingStudioReturn(opening: DesignModeOpening): string | null {
+  const studioReturn = opening.studioReturn;
+  return typeof studioReturn === 'string' && studioReturn ? studioReturn : null;
+}
+
+/** Whether `opening` selects an item, and, given `item`, that item. */
+export function isSelectOpening(opening: DesignModeOpening | null, item?: DesignModeItemRef): opening is DesignModeSelectOpening {
+  if (opening === null || !('select' in opening)) return false;
+  const { select } = opening;
+  if (!select || typeof select.type !== 'string' || !select.type || typeof select.name !== 'string' || !select.name) return false;
+  return !item || (select.type === item.type && select.name === item.name);
 }
 
 /** The mode as the shell holds it, for the app it is on. */
 export interface DesignModeValue {
   /** On, for the app on screen. */
   readonly active: boolean;
+  /** The mode can be on here: never on a phone, where nothing enters it. */
+  readonly available: boolean;
   /** At least one change is staged. */
   readonly dirty: boolean;
+  /**
+   * The Studio list the mode was entered from, while it is on: the entry's
+   * opening named it (objectstack#39375), and the bar draws a × back to it.
+   * `null` when the entry came from the app itself.
+   */
+  readonly studioReturn: string | null;
   /** A save is under way: the bar's buttons wait, and so should every editor. */
   readonly saving: boolean;
   /**
    * Turn the mode on for the app on screen; `false`, and the reason said,
-   * while a dashboard or report editor holds the mode out.
+   * while a report's own editor holds the mode out.
    */
   readonly enter: () => boolean;
   /**
@@ -133,14 +293,21 @@ export interface DesignModeValue {
   readonly cancel: () => void;
   /** Commit every staged change, then leave the mode; `false` when one failed. */
   readonly save: () => Promise<boolean>;
+  /**
+   * The last save's outcome for every item it held, while that save stopped
+   * and the mode is still on; `null` otherwise.
+   */
+  readonly results: readonly DesignModeItemResult[] | null;
+  /** Put the result list away. */
+  readonly dismissResults: () => void;
 }
 
 interface DesignModeStore extends DesignModeValue {
   readonly changes: StagedChanges;
   /** What an arrival asked to open first, until that surface takes it. */
   readonly opening: DesignModeOpening | null;
-  /** Take {@link DesignModeStore.opening}: it is answered once. */
-  readonly takeOpening: () => DesignModeOpening | null;
+  /** Take {@link DesignModeStore.opening} when `accepts` it: it is answered once. */
+  readonly takeOpening: (accepts: (opening: DesignModeOpening) => boolean) => DesignModeOpening | null;
   readonly stage: (key: string, change: DesignModeChange<unknown>) => void;
   readonly unstage: (key: string) => void;
   /** Save every staged change with `change` in `key`'s place; `false` when one failed. */
@@ -157,9 +324,13 @@ interface HeldMode {
   readonly changes: StagedChanges;
   /** What an arrival asked to open first, not yet taken. */
   readonly opening: DesignModeOpening | null;
+  /** The last save's result list, while it stopped. */
+  readonly results: readonly DesignModeItemResult[] | null;
+  /** The Studio list the mode was entered from, kept while it is on. */
+  readonly studioReturn: string | null;
 }
 
-const OFF: HeldMode = { app: null, changes: NO_CHANGES, opening: null };
+const OFF: HeldMode = { app: null, changes: NO_CHANGES, opening: null, results: null, studioReturn: null };
 
 /**
  * Whether `url` is a page of the app at `appBasePath` (`/apps/SEGMENT`), read
@@ -201,6 +372,8 @@ export function useDesignModeController({
   const active = on && enabled;
   const changes = on ? held.changes : NO_CHANGES;
   const opening = active ? held.opening : null;
+  const results = on ? held.results : null;
+  const studioReturn = active ? held.studioReturn : null;
   const dirty = changes.size > 0;
 
   const heldRef = React.useRef(held);
@@ -213,14 +386,15 @@ export function useDesignModeController({
       if (heldOut.current > 0) {
         toast.error(
           t('designMode.editorOpen', {
-            defaultValue: 'Save or cancel your dashboard or report changes before designing the layout.',
+            defaultValue: 'Save or cancel your dashboard or report changes before entering Design mode.',
           }),
         );
         return false;
       }
       setHeld((prev) => {
-        const entered = prev.app === appName ? prev : { app: appName, changes: NO_CHANGES, opening: null };
-        return asked ? { ...entered, opening: asked } : entered;
+        const entered = prev.app === appName ? prev : { ...OFF, app: appName };
+        if (!asked) return entered;
+        return { ...entered, opening: asked, studioReturn: openingStudioReturn(asked) ?? entered.studioReturn };
       });
       return true;
     },
@@ -229,12 +403,14 @@ export function useDesignModeController({
   // `enter` takes no argument: a button's click event is never an opening.
   const enter = React.useCallback((): boolean => enterWith(null), [enterWith]);
   const enterOpening = React.useCallback(
-    (asked: DesignModeOpening): boolean => enterWith(asked.column === 'dashboard' ? asked : null),
+    (asked: DesignModeOpening): boolean =>
+      enterWith(isAddMenuItemOpening(asked) || isSelectOpening(asked) ? asked : null),
     [enterWith],
   );
-  const takeOpening = React.useCallback((): DesignModeOpening | null => {
+  const takeOpening = React.useCallback((accepts: (opening: DesignModeOpening) => boolean): DesignModeOpening | null => {
     const taken = heldRef.current.opening;
-    if (taken) setHeld((prev) => (prev.opening ? { ...prev, opening: null } : prev));
+    if (!taken || !accepts(taken)) return null;
+    setHeld((prev) => (prev.opening === taken ? { ...prev, opening: null } : prev));
     return taken;
   }, []);
 
@@ -276,21 +452,31 @@ export function useDesignModeController({
     const start = heldRef.current;
     if (start.app === null) return false;
     const changes = extra ? new Map(start.changes).set(extra.key, extra.change) : start.changes;
+    const labelOf = (key: string) => changes.get(key)?.label ?? designModeItemName(key, t);
     savingRef.current = true;
     setSaving(true);
+    setHeld((prev) => (prev.results ? { ...prev, results: null } : prev));
+    const results: DesignModeItemResult[] = [];
+    let failed: string | null = null;
     try {
-      for (const [key, change] of changes) {
+      for (const key of designModeCommitOrder(changes)) {
+        const change = changes.get(key)!;
+        if (failed !== null) {
+          // Not sent: it stays staged for the next 「Save」.
+          const waited = change.references?.includes(failed);
+          results.push({ key, label: labelOf(key), outcome: 'not-sent', ...(waited ? { reason: labelOf(failed) } : {}) });
+          continue;
+        }
         try {
           await change.commit(change.value);
         } catch (error) {
-          toast.error(
-            t('designMode.saveFailed', {
-              defaultValue: 'Some changes were not saved: {{reason}}',
-              reason: error instanceof Error ? error.message : String(error),
-            }),
-          );
-          return false;
+          const reason = error instanceof Error ? error.message : String(error);
+          failed = key;
+          results.push({ key, label: labelOf(key), outcome: 'failed', reason });
+          toast.error(t('designMode.saveFailed', { defaultValue: 'Some changes were not saved: {{reason}}', reason }));
+          continue;
         }
+        results.push({ key, label: labelOf(key), outcome: 'saved' });
         // Saved: off the list, unless it was staged again while it was sent.
         // A change saved with `saveWith` supersedes what its key held.
         const was = start.changes.get(key);
@@ -302,6 +488,10 @@ export function useDesignModeController({
           return { ...prev, changes: next };
         });
       }
+      if (failed !== null) {
+        setHeld((prev) => (prev.app === start.app ? { ...prev, results } : prev));
+        return false;
+      }
       setHeld((prev) => (prev.changes.size === 0 ? OFF : prev));
       return true;
     } finally {
@@ -309,6 +499,9 @@ export function useDesignModeController({
       setSaving(false);
     }
   }, [t]);
+  const dismissResults = React.useCallback(() => {
+    setHeld((prev) => (prev.results ? { ...prev, results: null } : prev));
+  }, []);
   const save = React.useCallback(() => commitAll(), [commitAll]);
   const saveWith = React.useCallback(
     (key: string, change: DesignModeChange<unknown>) => commitAll({ key, change }),
@@ -317,7 +510,7 @@ export function useDesignModeController({
 
   // Leaving the app drops what is staged; a page of the same app keeps it.
   const leaveMessage = t('designMode.leaveUnsaved', {
-    defaultValue: 'Leave Design layout? Your unsaved changes will be lost.',
+    defaultValue: 'Leave Design mode? Your unsaved changes will be lost.',
   });
   React.useEffect(() => {
     if (!dirty) return undefined;
@@ -329,12 +522,16 @@ export function useDesignModeController({
   return React.useMemo(
     () => ({
       active,
+      available: enabled,
       dirty,
+      studioReturn,
       saving,
       enter,
       enterOpening,
       cancel,
       save,
+      results,
+      dismissResults,
       changes,
       opening,
       takeOpening,
@@ -343,7 +540,7 @@ export function useDesignModeController({
       saveWith,
       holdOut,
     }),
-    [active, dirty, saving, enter, enterOpening, cancel, save, changes, opening, takeOpening, stage, unstage, saveWith, holdOut],
+    [active, enabled, dirty, studioReturn, saving, enter, enterOpening, cancel, save, results, dismissResults, changes, opening, takeOpening, stage, unstage, saveWith, holdOut],
   );
 }
 
@@ -363,24 +560,57 @@ export function useDesignModeActive(): boolean {
 }
 
 /**
- * What an arrival asked the mode to open first (objectstack#36907), for the
- * surface that opens it: `opening` while it is held and the mode is on,
- * `take` to answer it once. Outside a shell that holds the mode, nothing.
+ * What an entry asked the mode to open first, for the surface that opens it:
+ * `opening` while one `accepts` names is held and the mode is on, `take` to
+ * answer it once. An opening `accepts` does not name is left for its own
+ * surface. Outside a shell that holds the mode, nothing.
  */
-export function useDesignModeOpening(): {
-  readonly opening: DesignModeOpening | null;
-  readonly take: () => DesignModeOpening | null;
+export function useDesignModeOpening<K extends DesignModeOpening>(
+  accepts: (opening: DesignModeOpening | null) => opening is K,
+): {
+  readonly opening: K | null;
+  readonly take: () => K | null;
 } {
   const store = React.useContext(DesignModeContext);
   const takeOpening = store?.takeOpening;
-  const take = React.useCallback(() => takeOpening?.() ?? null, [takeOpening]);
-  return { opening: store?.opening ?? null, take };
+  const acceptsRef = React.useRef(accepts);
+  React.useLayoutEffect(() => {
+    acceptsRef.current = accepts;
+  });
+  const take = React.useCallback(
+    () => (takeOpening?.((opening) => acceptsRef.current(opening)) as K | null | undefined) ?? null,
+    [takeOpening],
+  );
+  const opening = store?.opening ?? null;
+  return { opening: accepts(opening) ? opening : null, take };
 }
 
 /**
- * The other half of the exclusion: a dashboard's or a report's own editor
- * holds the mode out while `open`, so entering it refuses and says why
- * (objectstack#36692). Outside a shell that holds the mode, nothing.
+ * Whether the item `type`/`name` a page draws is selected under the mode
+ * (objectstack#39371): while the mode is on, the item on screen is the one
+ * selected, so its page draws it editable in place. An entry that asked for
+ * this item ({@link DesignModeSelectOpening}) is taken here, once; one that
+ * names another item is left for that item's page. `name` `null`: no item
+ * yet, nothing selected. Outside a shell that holds the mode, `false`.
+ */
+export function useDesignModeSelected(type: string, name: string | null): boolean {
+  const active = useDesignModeActive();
+  const item = React.useMemo(() => (name ? { type, name } : null), [type, name]);
+  const named = React.useCallback(
+    (opening: DesignModeOpening | null): opening is DesignModeSelectOpening => item !== null && isSelectOpening(opening, item),
+    [item],
+  );
+  const { opening, take } = useDesignModeOpening(named);
+  React.useEffect(() => {
+    if (opening) take();
+  }, [opening, take]);
+  return active && item !== null;
+}
+
+/**
+ * The other half of the exclusion: a report's own editor holds the mode out
+ * while `open`, so entering it refuses and says why (objectstack#36692).
+ * Outside a shell that holds the mode, nothing.
  */
 export function useHoldDesignModeOut(open: boolean): void {
   const holdOut = React.useContext(DesignModeContext)?.holdOut;
@@ -392,7 +622,9 @@ export function useHoldDesignModeOut(open: boolean): void {
  * its change under `key` (one key per thing changed, such as the app's menu),
  * and the mode saves or drops it with the rest. `value` is what is staged
  * under `key`, `undefined` when nothing is: a surface draws from it, so its
- * pending state survives a page change. `saveWith` saves every staged change
+ * pending state survives a page change. `options` names the item for the
+ * save's result list and the other items it points at
+ * ({@link DesignModeChangeOptions}). `saveWith` saves every staged change
  * with `value` in `key`'s place, and leaves the mode when all were saved
  * (`false` when one failed; outside a shell that holds the mode, `false` and
  * nothing written). Outside a shell that holds the mode, nothing is ever
@@ -400,25 +632,72 @@ export function useHoldDesignModeOut(open: boolean): void {
  */
 export function useDesignModeChange<T>(key: string): {
   readonly value: T | undefined;
-  readonly stage: (value: T, commit: (value: T) => Promise<void>) => void;
+  readonly stage: (value: T, commit: (value: T) => Promise<void>, options?: DesignModeChangeOptions) => void;
   readonly unstage: () => void;
-  readonly saveWith: (value: T, commit: (value: T) => Promise<void>) => Promise<boolean>;
+  readonly saveWith: (value: T, commit: (value: T) => Promise<void>, options?: DesignModeChangeOptions) => Promise<boolean>;
 } {
   const store = React.useContext(DesignModeContext);
   const staged = store?.changes.get(key) as DesignModeChange<T> | undefined;
   const storeStage = store?.stage;
   const storeUnstage = store?.unstage;
   const stage = React.useCallback(
-    (value: T, commit: (value: T) => Promise<void>) =>
-      storeStage?.(key, { value, commit: commit as (value: unknown) => Promise<void> }),
+    (value: T, commit: (value: T) => Promise<void>, options?: DesignModeChangeOptions) =>
+      storeStage?.(key, { ...options, value, commit: commit as (value: unknown) => Promise<void> }),
     [storeStage, key],
   );
   const unstage = React.useCallback(() => storeUnstage?.(key), [storeUnstage, key]);
   const storeSaveWith = store?.saveWith;
   const saveWith = React.useCallback(
-    async (value: T, commit: (value: T) => Promise<void>) =>
-      storeSaveWith ? storeSaveWith(key, { value, commit: commit as (value: unknown) => Promise<void> }) : false,
+    async (value: T, commit: (value: T) => Promise<void>, options?: DesignModeChangeOptions) =>
+      storeSaveWith
+        ? storeSaveWith(key, { ...options, value, commit: commit as (value: unknown) => Promise<void> })
+        : false,
     [storeSaveWith, key],
   );
   return { value: staged?.value, stage, unstage, saveWith };
+}
+
+/** Whether the item a surface has selected may be changed under the mode. */
+export interface DesignModeRefusal {
+  /** The check is still reading: draw the item read-only until it answers. */
+  readonly checking: boolean;
+  /** Why the item cannot be changed here, or `null` when it can. */
+  readonly reason: string | null;
+}
+
+const NOT_CHECKED: DesignModeRefusal = { checking: false, reason: null };
+const CHECKING: DesignModeRefusal = { checking: true, reason: null };
+
+/**
+ * The selection-time half of what may be staged: while the mode is on and
+ * `item` names the selected item (`null`: none), `check` reads whether a
+ * change to it could be saved and answers the reason it could not, or
+ * `null`. The surface draws the item read-only with `reason` and stages
+ * nothing for it; while `checking`, it offers no change either. It is asked
+ * again when the item changes and each time the mode is entered. A check that
+ * fails to read refuses nothing: the write's own check at 「Save」 judges.
+ * Outside the mode, or outside a shell that holds it, nothing is checked.
+ */
+export function useDesignModeRefusal(item: string | null, check: () => Promise<string | null>): DesignModeRefusal {
+  const active = useDesignModeActive();
+  const checkRef = React.useRef(check);
+  React.useLayoutEffect(() => {
+    checkRef.current = check;
+  });
+  const [answer, setAnswer] = React.useState<{ item: string; refusal: DesignModeRefusal } | null>(null);
+  // Leaving the mode forgets the answer: the next entry asks again.
+  if (!active && answer !== null) setAnswer(null);
+  React.useEffect(() => {
+    if (!active || item === null) return undefined;
+    let current = true;
+    checkRef.current().then(
+      (reason) => current && setAnswer({ item, refusal: { checking: false, reason } }),
+      () => current && setAnswer({ item, refusal: NOT_CHECKED }),
+    );
+    return () => {
+      current = false;
+    };
+  }, [active, item]);
+  if (!active || item === null) return NOT_CHECKED;
+  return answer?.item === item ? answer.refusal : CHECKING;
 }

@@ -102,12 +102,17 @@ export interface ReportBuilderProps {
    * only while a data source is bound; absent, the builder offers no filter.
    */
   filter?: React.ReactNode;
-  /** Save: resolves once the host has written (or refused) the report. */
-  onSave: () => void | Promise<unknown>;
-  /** Discard: put the report back as it was when the builder opened. */
-  onDiscard: () => void;
-  /** Close the builder. */
-  onClose: () => void;
+  /**
+   * Save: resolves once the host has written (or refused) the report. Absent,
+   * with `onDiscard` and `onClose`, where a host saves the report elsewhere (the
+   * console's design mode, whose bar is the one Save/Cancel, objectstack#39374):
+   * the header then draws none of the three.
+   */
+  onSave?: () => void | Promise<unknown>;
+  /** Discard: put the report back as it was when the builder opened. Absent, no Discard is drawn. */
+  onDiscard?: () => void;
+  /** Close the builder. Absent, no close button is drawn. */
+  onClose?: () => void;
   /** Whether the report differs from where it started (Discard is off when not). */
   dirty?: boolean;
   saving?: boolean;
@@ -231,8 +236,9 @@ export function ReportBuilder({
       data-testid="report-builder"
       data-report-name={typeof report.name === 'string' ? report.name : undefined}
     >
-      {/* Header: close, the name and its description, then Discard / Save and the host's end controls. */}
+      {/* Header: close, the name and its description, then Discard / Save and the host's end controls (the first three only where the host hands them in). */}
       <header className="flex items-start gap-3 border-b px-4 py-3">
+        {onClose && (
         <Button
           type="button"
           variant="ghost"
@@ -244,6 +250,7 @@ export function ReportBuilder({
         >
           <X className="h-4 w-4" />
         </Button>
+        )}
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <Input
             value={name.value}
@@ -265,6 +272,7 @@ export function ReportBuilder({
           {description.note}
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          {onDiscard && (
           <Button
             type="button"
             variant="outline"
@@ -275,6 +283,8 @@ export function ReportBuilder({
           >
             {tt('report.builder.discard', 'Discard')}
           </Button>
+          )}
+          {onSave && (
           <Button
             type="button"
             size="sm"
@@ -285,6 +295,7 @@ export function ReportBuilder({
             {saving ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
             {tt('report.builder.save', 'Save')}
           </Button>
+          )}
           {headerEnd}
         </div>
       </header>

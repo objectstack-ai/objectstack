@@ -51,7 +51,8 @@ const ANSWER: MePermissionsAuthenticatedResponse = {
   hasAnyQueue: false,
   objectsUsingQueues: [],
   permissionSets: ['admin'],
-  systemPermissions: [],
+  // objectstack#39374 — the dashboard's gate: an admin holding metadata authoring.
+  systemPermissions: ['manage_metadata'],
   objects: { crm_account: { allowRead: true } },
   fields: {},
 };
@@ -86,8 +87,8 @@ function Shell({ children }: { children: React.ReactNode }) {
   );
 }
 
-function renderIndex(reports: unknown[] = REPORTS) {
-  const fetcher = vi.fn(async () => ({ ok: true, status: 200, json: async () => ANSWER }) as unknown as Response);
+function renderIndex(reports: unknown[] = REPORTS, answer: MePermissionsAuthenticatedResponse = ANSWER) {
+  const fetcher = vi.fn(async () => ({ ok: true, status: 200, json: async () => answer }) as unknown as Response);
   render(
     <I18nProvider instance={createI18n({ defaultLanguage: 'en', detectBrowserLanguage: false })} persistLanguage={false}>
       <MePermissionsProvider endpoint="/api/v1/auth/me/permissions" fetcher={fetcher as unknown as typeof fetch}>
@@ -147,5 +148,13 @@ describe('「New report」 on the reports index (objectstack#36692)', () => {
     expect(screen.queryByTestId('report-index-new')).toBeNull();
     fireEvent.click(screen.getByText('leave design mode'));
     expect(screen.getByTestId('report-index-new')).toBeInTheDocument();
+  });
+});
+
+describe('「New report」 follows the dashboard gate (objectstack#39374, epic decision 1)', () => {
+  it('an admin without metadata authoring gets none', async () => {
+    renderIndex(REPORTS, { ...ANSWER, systemPermissions: ['setup.access'] });
+    await screen.findByTestId('report-index-entry-crm_win_rate');
+    expect(screen.queryByTestId('report-index-new')).toBeNull();
   });
 });

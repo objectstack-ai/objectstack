@@ -391,10 +391,11 @@ describe('HttpDispatcher', () => {
             expect(result.handled).toBe(false);
             expect(result.response).toBeUndefined();
             expect(mockAutomationService.listFlows).not.toHaveBeenCalled();
-            // …while POST at the same path (createFlow) is untouched.
+            // [#38174] …and POST at the same path (the create door) is retired
+            // too: unhandled, and nothing is registered.
             const created = await dispatcher.handleAutomation('', 'POST', { name: 'flow_a' }, FLOW_AUTHOR());
-            expect(created.handled).toBe(true);
-            expect(mockAutomationService.registerFlow).toHaveBeenCalledTimes(1);
+            expect(created.handled).toBe(false);
+            expect(mockAutomationService.registerFlow).not.toHaveBeenCalled();
         });
 
         it('should return per-flow runtime enable/bound state via GET /_status', async () => {
@@ -421,11 +422,14 @@ describe('HttpDispatcher', () => {
             expect(result.response?.status).toBe(404);
         });
 
-        it('should create a flow via POST /', async () => {
+        // [#38174] The create door is retired: a new flow is created by
+        // `PUT /meta/flow/:name?package=` (ADR-0070 D1), so `POST /` is unhandled.
+        it('does not create a flow via POST / — the create door is retired', async () => {
             const body = { name: 'new_flow', label: 'New Flow' };
             const result = await dispatcher.handleAutomation('', 'POST', body, FLOW_AUTHOR());
-            expect(result.handled).toBe(true);
-            expect(mockAutomationService.registerFlow).toHaveBeenCalledWith('new_flow', body);
+            expect(result.handled).toBe(false);
+            expect(result.response).toBeUndefined();
+            expect(mockAutomationService.registerFlow).not.toHaveBeenCalled();
         });
 
         it('should update a flow via PUT /:name', async () => {
