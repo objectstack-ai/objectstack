@@ -484,8 +484,8 @@ export function RecordReaderHost({
           <div
             role="separator"
             aria-orientation="vertical"
-            aria-label={t('chatbot.recordReader.resize', { defaultValue: 'Resize' })}
-            title={t('chatbot.recordReader.resize', { defaultValue: 'Resize' })}
+            aria-label={t('chatbot.recordReader.resize', { defaultValue: 'Drag to resize; double-click to reset' })}
+            title={t('chatbot.recordReader.resize', { defaultValue: 'Drag to resize; double-click to reset' })}
             data-testid="record-reader-resize"
             onPointerDown={resize.onPointerDown}
             onDoubleClick={resize.onDoubleClick}
