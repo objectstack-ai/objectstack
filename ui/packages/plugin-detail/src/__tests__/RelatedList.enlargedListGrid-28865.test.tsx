@@ -425,3 +425,19 @@ describe('the related table leads with the record name when no columns are decla
     expect(h.schema.columns).toEqual(['code', 'amount']);
   });
 });
+
+/**
+ * objectstack#39475 — a grid over an object offers Export unasked; the
+ * enlarged related tab keeps its export door in its own toolbar, so the grid
+ * node it builds declares no export format and the grid draws no second
+ * Export (`plugin-grid`'s `ObjectGrid.exportDefaultOn-39475` pins what
+ * `formats: []` draws).
+ */
+describe('RelatedList.enlargedGridExportOff-39475', () => {
+  it('the enlarged tab hands object-grid exportOptions with no formats', async () => {
+    renderList();
+    await waitFor(() => expect(h.schema?.type).toBe('object-grid'));
+    expect(h.schema.objectName).toBe('opportunity');
+    expect(h.schema.exportOptions).toEqual({ formats: [] });
+  });
+});
