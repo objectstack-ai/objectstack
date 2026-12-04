@@ -4,6 +4,7 @@
 '@objectstack/metadata-protocol': minor
 '@objectstack/runtime': minor
 '@objectstack/cloud-connection': minor
+'@objectstack/platform-objects': patch
 '@object-ui/app-shell': patch
 '@object-ui/i18n': patch
 ---
