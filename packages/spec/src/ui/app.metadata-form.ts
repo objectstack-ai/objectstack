@@ -39,7 +39,7 @@ export const appForm = defineMetadataForm({
         // audit) — an app is versioned by its owning package's `manifest.version`,
         // and a second per-app number had no reader to disagree with.
         { field: 'icon', type: 'text', colSpan: 1, helpText: 'Lucide icon name (e.g. "users", "briefcase")' },
-        { field: 'active', type: 'boolean', colSpan: 1, helpText: 'Turn off to take this app out of the App Switcher and stop the shell from opening it. The app is kept, not deleted.' },
+        { field: 'active', type: 'boolean', colSpan: 1, helpText: 'Turn off to take this app out of the App Switcher, the sidebar and the launcher. Navigation only: an inactive app still opens from a direct URL, and it is kept, not deleted.' },
         { field: 'isDefault', type: 'boolean', colSpan: 1, helpText: 'Make this the default app for new users' },
         // #19331 — `hidden` is declared by AppSchema and was offered by no
         // control. The copy carries the boundary the key's own contract draws:
