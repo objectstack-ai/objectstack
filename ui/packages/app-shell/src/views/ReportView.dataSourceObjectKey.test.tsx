@@ -102,6 +102,9 @@ vi.mock('@object-ui/i18n', async (importOriginal) => ({
 }));
 
 import { ReportView } from './ReportView';
+// The report inspector reaches a dynamic `import('@objectstack/lint')`: pay its load at
+// collection, never inside a case's clocked window (`check:test-source-alias`).
+import '@objectstack/lint';
 
 /** A REAL object with REAL fields — what a read of `resource` would find. */
 const ACCT_OBJECT = {

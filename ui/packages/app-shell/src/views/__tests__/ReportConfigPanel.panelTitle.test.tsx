@@ -38,6 +38,9 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
 import { en, zh } from '@object-ui/i18n/locales';
 import { ReportConfigPanel } from '../ReportConfigPanel';
+// The report inspector reaches a dynamic `import('@objectstack/lint')`: pay its load at
+// collection, never inside a case's clocked window (`check:test-source-alias`).
+import '@objectstack/lint';
 
 // The panel's own chrome is what is under test. The spec-driven inspector and
 // the draft/publish bar are heavy children with their own suites, and pulling
