@@ -51,6 +51,10 @@ const packages = vi.hoisted(() => ({
   listed: new Map<string, any>(),
   ensure: null as null | ((base: string) => Promise<{ packageId: string; writable: boolean }>),
   ensured: [] as string[],
+  /** objectstack#39494 — the package list read fails with this. */
+  listError: null as null | Error,
+  /** objectstack#39494 — resolving where the dashboard would save throws with this. */
+  resolveError: null as null | Error,
 }));
 /** objectstack#36364 — the navigation state the page is reached with, and its replaces. */
 const route = vi.hoisted(() => ({
@@ -80,12 +84,25 @@ vi.mock('../hooks/useStudioDesignGate', () => ({ useStudioEntryGate: () => gate.
 vi.mock('./metadata-admin/useMetadata', () => ({ useMetadataClient: () => client.value }));
 vi.mock('./studio-design/packages-io', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  fetchListedPackageManifests: async () => packages.listed,
+  fetchListedPackageManifests: async () => {
+    if (packages.listError) throw packages.listError;
+    return packages.listed;
+  },
   ensureCustomizationPackage: (base: string) => {
     packages.ensured.push(base);
     return packages.ensure!(base);
   },
 }));
+vi.mock('./runtime-metadata-persistence', async (importOriginal) => {
+  const original = await importOriginal<Record<string, any>>();
+  return {
+    ...original,
+    resolveDashboardEditTarget: (...a: unknown[]) => {
+      if (packages.resolveError) throw packages.resolveError;
+      return original.resolveDashboardEditTarget(...a);
+    },
+  };
+});
 vi.mock('./studio-design/customizeOverride', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useCustomizeDoorWalled: () => gate.walled,
@@ -222,6 +239,8 @@ beforeEach(() => {
   packages.listed = new Map([['crm', { id: 'crm', writable: true, manifest: { id: 'crm', version: '1.4.0' } }]]);
   packages.ensure = async (base) => ({ packageId: `${base}.custom`, writable: true });
   packages.ensured = [];
+  packages.listError = null;
+  packages.resolveError = null;
   toasts.success = [];
   toasts.error = [];
   route.name = 'ops_board';
@@ -409,6 +428,63 @@ describe('DashboardView in-page edit (objectstack#36372)', () => {
     fireEvent.click(barCancel());
     expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
     expect((await screen.findAllByText('Total (served)')).length).toBeGreaterThan(0);
+    expect(client.value.save).not.toHaveBeenCalled();
+    expect(client.value.publish).not.toHaveBeenCalled();
+  });
+});
+
+describe('DashboardView refusal says why (objectstack#39494)', () => {
+  async function selectRefused() {
+    const edit = await screen.findByTestId('dashboard-edit');
+    await act(async () => {
+      fireEvent.click(edit);
+    });
+    return screen.findByTestId('dashboard-design-refused');
+  }
+
+  it('a load failure shows the error under the refusal line; nothing is staged', async () => {
+    client.value = makeClient({ layered: vi.fn(async () => { throw new Error('metadata read exploded (39494)'); }) });
+    mount();
+    expect(await selectRefused()).toHaveTextContent('could not be opened for editing');
+    expect(screen.getByTestId('dashboard-design-refused-detail')).toHaveTextContent('metadata read exploded (39494)');
+    expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
+    expect(barSave()).toBeDisabled();
+    expect(client.value.save).not.toHaveBeenCalled();
+  });
+
+  it('a no-package refusal shows its detail under the refusal line; nothing is staged', async () => {
+    packages.listed = new Map();
+    gate.entry = { path: '/studio/crm', posture: 'view' };
+    mount();
+    expect(await selectRefused()).toHaveTextContent('has no package this account can customize');
+    expect(screen.getByTestId('dashboard-design-refused-detail').textContent?.trim()).not.toBe('');
+    expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
+    expect(barSave()).toBeDisabled();
+    expect(client.value.save).not.toHaveBeenCalled();
+  });
+
+  it('a refusal with nothing to add draws no detail line', async () => {
+    client.value = makeClient({ getDraft: vi.fn(async () => ({ item: { name: 'ops_board' } })) });
+    mount();
+    await selectRefused();
+    expect(screen.queryByTestId('dashboard-design-refused-detail')).not.toBeInTheDocument();
+  });
+
+  it('a package list that fails to read refuses as no-package, with the error under the line', async () => {
+    packages.listError = new Error('package list unreachable (39494)');
+    mount();
+    expect(await selectRefused()).toHaveTextContent('has no package this account can customize');
+    expect(screen.getByTestId('dashboard-design-refused-detail')).toHaveTextContent('package list unreachable (39494)');
+    expect(client.value.save).not.toHaveBeenCalled();
+  });
+
+  it('a check that throws shows a reason line with the error\'s message; nothing is staged', async () => {
+    packages.resolveError = new Error('package list unreachable (39494)');
+    mount();
+    expect(await selectRefused()).toHaveTextContent('Could not check whether this dashboard can be edited');
+    expect(screen.getByTestId('dashboard-design-refused-detail')).toHaveTextContent('package list unreachable (39494)');
+    expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
+    expect(barSave()).toBeDisabled();
     expect(client.value.save).not.toHaveBeenCalled();
     expect(client.value.publish).not.toHaveBeenCalled();
   });

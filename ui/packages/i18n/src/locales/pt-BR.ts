@@ -1950,6 +1950,7 @@ const pt = {
       noPackage: "Este painel não pode ser salvo aqui: o aplicativo dele não tem um pacote que esta conta possa personalizar.",
       walled: "Nesta implantação, somente o operador da plataforma pode personalizar o painel de um aplicativo instalado.",
       noVersion: "A lista de pacotes não informa qual versão deste aplicativo está instalada, então o painel dele não pode ser personalizado aqui.",
+      notChecked: 'Não foi possível verificar se este painel pode ser editado.',
       resizeCard: "Redimensionar cartão",
       panelTitle: "Propriedades",
     },

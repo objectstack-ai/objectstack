@@ -1951,6 +1951,7 @@ const fr = {
       noPackage: "Ce tableau de bord ne peut pas être enregistré ici : son application n’a aucun paquet que ce compte peut personnaliser.",
       walled: "Sur ce déploiement, seul l’opérateur de la plateforme peut personnaliser le tableau de bord d’une application installée.",
       noVersion: "La liste des paquets n’indique pas quelle version de cette application est installée : son tableau de bord ne peut donc pas être personnalisé ici.",
+      notChecked: 'Impossible de vérifier si ce tableau de bord peut être modifié.',
       resizeCard: "Redimensionner la carte",
       panelTitle: "Propriétés",
     },

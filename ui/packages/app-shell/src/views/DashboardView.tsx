@@ -494,7 +494,14 @@ export function DashboardView({ dataSource }: { dataSource?: any }) {
           data-testid="dashboard-design-refused"
         >
           <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>{edit.refusal}</span>
+          <div className="min-w-0">
+            <span>{edit.refusal}</span>
+            {edit.refusalDetail && (
+              <p className="mt-0.5 break-words text-xs" data-testid="dashboard-design-refused-detail">
+                {edit.refusalDetail}
+              </p>
+            )}
+          </div>
         </div>
       )}
 
