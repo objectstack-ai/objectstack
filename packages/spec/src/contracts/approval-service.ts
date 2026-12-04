@@ -301,6 +301,19 @@ export interface ApprovalRequestRow {
    */
   pending_approver_groups?: Record<string, string[]>;
   /**
+   * The approver each STILL-PENDING slot was expanded from, for a slot a
+   * `queue` or `position` approver opened when the step opened. Maps an id in
+   * `pending_approvers` to the approver reference(s) it came from — e.g.
+   * `{ "u7": ["queue:billing"], "u9": ["position:sales_manager"] }` — so a
+   * client can say which queue or position each listed person stands for.
+   * Resolved from the open-time snapshot, the membership at node entry. Absent
+   * when no pending slot has an origin: a person named outright, a literal
+   * `position:<name>` slot (it names itself), a slot reassigned to someone the
+   * step never expanded to, and a request opened before the snapshot existed.
+   * Display-only.
+   */
+  pending_approver_origins?: Record<string, string[]>;
+  /**
    * Display values for lookup fields in `payload` (field key → referenced
    * record's display name), so inbox summaries never show foreign-key ids.
    */
