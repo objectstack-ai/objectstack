@@ -2,9 +2,8 @@
 
 /**
  * A dashboard or a report opened from a Studio list opens in its app
- * (objectstack#36906, epic #36890): a dashboard in the app's design mode with
- * it selected (objectstack#39375, epic #39368), a report in its builder. A
- * report's New opens the
+ * (objectstack#36906, epic #36890), in the app's design mode with it selected
+ * (objectstack#39375, #39573, epic #39368). A report's New opens the
  * app's new-report page (decision 13), and a dashboard's New opens the app in
  * its design mode, the 「Add menu item」 picker open on its dashboards
  * (objectstack#36907, the maintainer's 「新建跳到设计模式加菜单」: a dashboard
@@ -23,10 +22,10 @@
  *     `studioAppCreateSegment`), by the same rule over the base's apps on the
  *     pair leg.
  *  3. It replaces the Studio address with the app's. A dashboard or a report
- *     carries its arrival in the navigation state: a dashboard's
- *     (`designModeSelectArrival`, any kind in `STUDIO_DESIGN_MODE_TYPES`)
- *     enters the app's design mode with it selected, and the bar's × goes
- *     back to the list; a report's opens its builder as its Edit does. The
+ *     carries its arrival in the navigation state
+ *     (`designModeSelectArrival`, any kind in `STUDIO_DESIGN_MODE_TYPES`):
+ *     it enters the app's design mode with it selected, and the bar's × goes
+ *     back to the list. The
  *     address carries the Studio list (`?studio=`, decision 15), so the
  *     page's × goes back to the list once the mode is off, after a reload
  *     too. A dashboard's New

@@ -1375,7 +1375,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     _actions: {
       create_api_key: {
         label: "Schlüssel anlegen",
-        description: "Legen Sie einen Schlüssel für ein Skript oder eine Integration an. Der Schlüssel handelt als Sie, mit Ihrem Zugriff, in der Organisation, in der Sie gerade arbeiten.",
+        description: "Legen Sie einen Schlüssel für ein Skript oder eine Integration an. Der Schlüssel handelt als Sie, mit Ihrem Zugriff, in der Organisation, in der Sie gerade arbeiten. Für ein System, das auch ohne Sie weiterlaufen muss, legen Sie einen eigenen Benutzer an, der nur die nötigen Berechtigungssätze erhält, und erstellen den Schlüssel, während Sie als dieser Benutzer angemeldet sind.",
         params: {
           expires_at: {
             helpText: "Leer lassen für die Standardlaufzeit unter „Setup → Anmeldung & Sicherheit → Anmeldemethoden → API-Schlüssel“ (Standardlaufzeit für Schlüssel, 90 Tage, sofern nicht geändert). Ein Datum nach der dort festgelegten maximalen Schlüssellaufzeit wird abgelehnt."

@@ -1375,7 +1375,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     _actions: {
       create_api_key: {
         label: "建立金鑰",
-        description: "為指令碼或整合建立金鑰。該金鑰以你的身分、依你的存取權限，在你目前所在的組織中生效。",
+        description: "為指令碼或整合建立金鑰。該金鑰以你的身分、依你的存取權限，在你目前所在的組織中生效。若外部系統需要在你不在時也持續運作，請為它單獨建立一個使用者，只授予它所需的權限集，再以該使用者登入建立金鑰。",
         params: {
           expires_at: {
             helpText: "留空則使用「系統設定 → 登入與安全 → 登入方式 → API 金鑰」中的預設金鑰有效期（未修改時為 90 天）。晚於該處金鑰最長有效期的日期會被拒絕。"

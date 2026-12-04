@@ -73,7 +73,7 @@ import {
 } from '@objectstack/metadata-core';
 import { isEmptyForRequired, isMissing } from '@objectstack/core';
 import type { CreateDataRequest, GetMetaItemsRequest, PublicFormSubmitResponse } from '@objectstack/spec/api';
-import { PUBLIC_FORM_SERVER_MANAGED_FIELDS } from '@objectstack/spec/security';
+import { isPublicFormServedField, PUBLIC_FORM_SERVER_MANAGED_FIELDS } from '@objectstack/spec/security';
 import { renderValidationMessage } from '@objectstack/spec/system';
 import {
     formIntakeLayer,
@@ -514,19 +514,14 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
                 // internet through a public form.
                 const safeForm = (() => {
                     if (!servedForm || !Array.isArray(servedForm.sections)) return servedForm;
-                    const allow = (name: string): boolean => {
-                        // [#3022] A declared server-managed anchor (e.g. a
-                        // FormView listing `owner_id`) is a spec mistake —
-                        // drop it from the rendered sections so the form
-                        // never collects a value the submit route refuses.
-                        if (PUBLIC_FORM_SERVER_MANAGED_FIELDS.has(name)) return false;
-                        const def = objectSchema?.fields?.[name];
-                        const t = def?.type;
-                        // `user` is a lookup specialized to sys_user — same risk as a
-                        // raw lookup: surfacing it on an anonymous public form would
-                        // expose unrestricted user search to the internet.
-                        return t !== 'lookup' && t !== 'master_detail' && t !== 'user';
-                    };
+                    // [#3022] A declared server-managed anchor (e.g. a FormView
+                    // listing `owner_id`) is a spec mistake, and a `lookup`,
+                    // `master_detail` or `user` field would expose record (or
+                    // user-directory) search to the internet: both are dropped
+                    // from the rendered sections. The rule is the spec's
+                    // `isPublicFormServedField`, which Studio's form editor
+                    // reads too (#39422).
+                    const allow = (name: string): boolean => isPublicFormServedField(name, objectSchema?.fields?.[name]);
                     const sections = servedForm.sections.map((sec: any) => {
                         const fields = (sec?.fields ?? []).filter((f: any) => {
                             const name = typeof f === 'string' ? f : f?.field;

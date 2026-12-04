@@ -629,8 +629,8 @@ export const INSTRUCTION_SURFACES = [
     // Regression Gate` back (#30461), and 11→12 with `Temporal Conformance
     // (live PG + MySQL)` back (#38087), when the sentence also dropped its
     // count word (AGENTS.md's volatile-counts rule). The full set is pinned
-    // here so the corrected sentence cannot rot back — a rename in ANY of the
-    // twelve reddens this gate instead.
+    // here so the corrected sentence cannot rot back — a rename in ANY of them
+    // reddens this gate instead.
     file: 'AGENTS.md',
     statesTheSet: true,
     mustName: [

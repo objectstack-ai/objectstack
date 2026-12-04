@@ -36,6 +36,10 @@
  *   are saved and leave the staging area, the failed one and every later one
  *   stay staged and are not sent, the mode stays on, and the failure is said.
  *   No server transaction spans the items: each commit is its own write.
+ * - Each item's commit is pinned to the published version read when it was
+ *   opened (objectstack#39372, `views/inPlacePublishPin.ts`): when somebody
+ *   else published the item since, its commit is refused, nothing is written
+ *   over theirs, and it fails with {@link designModeChangedElsewhere}.
  * - After a save that stopped, every item it held is listed with its outcome
  *   ({@link DesignModeItemResult}: saved, failed with the reason, or not
  *   sent), under the bar, until the next save, 「Cancel」 or a dismissal.
@@ -192,6 +196,18 @@ export function designModeCommitOrder(changes: ReadonlyMap<string, { readonly re
  */
 export function designModeItemName(_key: string, t: ReturnType<typeof useObjectTranslation>['t']): string {
   return t('designMode.results.other', { defaultValue: 'Another change' });
+}
+
+/**
+ * objectstack#39372 — why an item was not saved when its commit was refused
+ * because somebody else published it since it was opened (its publish is
+ * pinned to the published row read then): the reason every staged kind gives
+ * the save's result list, in the viewer's language. The item stays staged.
+ */
+export function designModeChangedElsewhere(t: ReturnType<typeof useObjectTranslation>['t']): string {
+  return t('designMode.results.changedElsewhere', {
+    defaultValue: 'Changed by someone else since you opened it, so your changes were not saved over theirs. They are still staged.',
+  });
 }
 
 /** How one staged item fared in a save. */

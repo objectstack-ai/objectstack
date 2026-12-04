@@ -30,6 +30,10 @@
  * refused, never overwritten nor published on its saver's behalf; a publish
  * the server refuses discards the draft this save wrote. A landed publish
  * announces itself (`refreshed`), and the console reads the object again.
+ * The publish is pinned, too, to the published row read when the change was
+ * first staged (objectstack#39372, {@link readObjectPublishPin}): when another
+ * admin published the object since, nothing goes live over theirs, and the
+ * change fails with that reason and stays staged.
  *
  * Each part is composed as its own save composed it before:
  *
@@ -53,7 +57,7 @@ import * as React from 'react';
 import { stripReadDecorations } from '@objectstack/spec/kernel';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { emitMetadataRefresh } from '../assistant/assistantBus.js';
-import { draftReceiptVersion, isDraftVersionConflict } from '../views/metadata-admin/draftVersionGuard.js';
+import { draftReceiptVersion, isDraftVersionConflict, type DraftPin } from '../views/metadata-admin/draftVersionGuard.js';
 import { authoredPublished, type AuthoredLayers } from '../views/metadata-admin/authoredObjectBuffer.js';
 import { saveObjectExtensionArrangement, type ExtensionArrangementPatch } from '../views/objectExtensionArrangementSave.js';
 import { recordTabsEntries } from '../views/recordTabsConfigModel.js';
@@ -61,10 +65,13 @@ import { installedTabsEntries } from '../views/recordTabsInstalled.js';
 import {
   ensureCustomizationPackage,
   fetchListedPackageManifests,
+  listedCustomizationPairOf,
   type EnsuredCustomizationPackage,
   type ListedPackageManifest,
 } from '../views/studio-design/packages-io.js';
-import { useDesignModeChange } from './designMode.js';
+import { designModeChangedElsewhere, useDesignModeChange } from './designMode.js';
+import { publishedPinAt } from '../views/inPlacePublishPin.js';
+import { OBJECT_EXTENSION_TYPE } from '../views/studio-design/customizeOverride.js';
 import { actionLayoutValue, changedScopes, pinsRefusal } from './designModeHeaderPinsModel.js';
 import {
   objectChangeKey,
@@ -84,7 +91,7 @@ export interface ObjectChangeSaveDoors {
     get: (type: string, name: string, options: { packageId?: string }) => Promise<unknown>;
     layered: (type: string, name: string, options: { packageId?: string }) => Promise<unknown>;
     save: (type: string, name: string, body: unknown, options: Record<string, unknown>) => Promise<unknown>;
-    publish: (type: string, name: string, options: { packageId?: string; draftVersion?: string }) => Promise<unknown>;
+    publish: (type: string, name: string, options: { packageId?: string; draftVersion?: string; ifMatch?: string; ifNoneMatch?: '*' }) => Promise<unknown>;
     reset: (type: string, name: string, options: Record<string, unknown>) => Promise<unknown>;
   };
   /** Announces the object changed, so the console reads it again. */
@@ -105,6 +112,12 @@ export interface ObjectChangeSaveTexts {
   readonly unknown: (name: string) => string;
   /** `name` is an action of the object not placed in that arm's scope. */
   readonly notPlaced: (name: string) => string;
+  /**
+   * objectstack#39372 — somebody else published the object (or its extension)
+   * since the change was first staged: nothing was written over theirs.
+   * Absent, the server's refusal is passed on as it came.
+   */
+  readonly changedElsewhere?: string;
 }
 
 const asList = (value: unknown): unknown[] | undefined => (Array.isArray(value) ? value : undefined);
@@ -197,6 +210,8 @@ export async function saveObjectChange(
   const manifests = await doors.listPackages();
   const listed = manifests.get(packageId);
   if (!listed) throw new Error(texts.notListed);
+  // objectstack#39372 — the published row read when the change was first staged.
+  const publishPin = change.publishedRead ? await change.publishedRead : null;
 
   if (!listed.writable) {
     if (highlights) throw new Error(texts.highlightsInstalled);
@@ -223,8 +238,14 @@ export async function saveObjectChange(
           }
           return patch;
         },
+        publishPin,
       },
-      { notListed: texts.notListed, pendingDraft: texts.pendingDraft, notWritable: texts.pairNotWritable },
+      {
+        notListed: texts.notListed,
+        pendingDraft: texts.pendingDraft,
+        notWritable: texts.pairNotWritable,
+        ...(texts.changedElsewhere ? { publishedMoved: texts.changedElsewhere } : {}),
+      },
       { ...doors, listPackages: async () => manifests },
     );
     return;
@@ -258,7 +279,7 @@ export async function saveObjectChange(
   // refused, and nothing is published on their behalf.
   const pin = draftVersion ? { draftVersion } : {};
   try {
-    await doors.client.publish('object', objectName, { packageId, ...pin });
+    await doors.client.publish('object', objectName, { packageId, ...(publishPin ?? {}), ...pin });
   } catch (err) {
     // The discard is pinned to the same draft: one that moved holds the
     // other writer's change, is refused, and stays pending, said as such.
@@ -275,9 +296,41 @@ export async function saveObjectChange(
     }
     doors.refreshed();
     if (moved) throw Object.assign(new Error(texts.pendingDraft), { cause: err });
+    // objectstack#39372 — the draft pin held, so the published row moved since
+    // the change was first staged: nothing went live over the other writer's.
+    if (publishPin && texts.changedElsewhere && isDraftVersionConflict(err)) {
+      throw Object.assign(new Error(texts.changedElsewhere), { cause: err });
+    }
     throw err;
   }
   doors.refreshed();
+}
+
+/**
+ * objectstack#39372 — the published row of the object `objectName` of the
+ * package `packageId` where its write publishes, as the pin that publish is
+ * sent with: the object's own row when the server lists its package
+ * writable, else its extension in the customization pair the list names
+ * (`If-None-Match: *` while no pair is listed: nothing is published there).
+ * Read when the object's change is first staged. A read that fails, or a
+ * package the list does not name, pins nothing: the write judges those.
+ */
+export async function readObjectPublishPin(
+  objectName: string,
+  packageId: string,
+  doors: Pick<ObjectChangeSaveDoors, 'listPackages' | 'client'>,
+): Promise<DraftPin | null> {
+  try {
+    const manifests = await doors.listPackages();
+    const listed = manifests.get(packageId);
+    if (!listed) return null;
+    if (listed.writable) return publishedPinAt(await doors.client.layered('object', objectName, { packageId }));
+    const pair = listedCustomizationPairOf(manifests as ReadonlyMap<string, ListedPackageManifest>, packageId);
+    if (!pair) return { ifNoneMatch: '*' };
+    return publishedPinAt(await doors.client.layered(OBJECT_EXTENSION_TYPE, objectName, { packageId: pair }));
+  } catch {
+    return null;
+  }
 }
 
 /** The console's doors, around `client` (`useMetadataClient()`). */
@@ -326,18 +379,24 @@ export function useDesignModeObjectChange(objectName: string): {
         t('designMode.pins.unknown', { name, defaultValue: '"{{name}}" is no longer an action of this object. Unpin it, then save again.' }),
       notPlaced: (name: string) =>
         t('designMode.pins.notPlaced', { name, defaultValue: '"{{name}}" is no longer offered on this page. Unpin it, then save again.' }),
+      changedElsewhere: designModeChangedElsewhere(t),
     }),
     [t],
   );
   const { value, stage, unstage } = change;
   const stagePart = React.useCallback(
     <P extends ObjectChangePart>(packageId: string, part: P, next: ObjectChange[P] | undefined, client: ObjectChangeSaveDoors['client']) => {
-      const merged = withObjectChangePart(value, { objectName, packageId }, part, next);
-      if (!merged || objectChangeParts(merged).length === 0) {
+      const parts = withObjectChangePart(value, { objectName, packageId }, part, next);
+      if (!parts || objectChangeParts(parts).length === 0) {
         unstage();
         return;
       }
       const doors = consoleObjectChangeDoors(client);
+      // objectstack#39372 — the first stage reads the published row its write
+      // will be pinned to; every later part keeps that read.
+      const merged: ObjectChange = parts.publishedRead
+        ? parts
+        : { ...parts, publishedRead: readObjectPublishPin(objectName, packageId, doors) };
       stage(merged, (staged) => saveObjectChange(staged, texts, doors), { label: objectChangeLabel(merged, t) });
     },
     [value, objectName, stage, unstage, texts, t],

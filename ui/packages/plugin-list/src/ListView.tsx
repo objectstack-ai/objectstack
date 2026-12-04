@@ -5649,6 +5649,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           // does not opt out (`inlineEditOffered`); objectstack#35684 retired
           // the mode that used to gate this as well.
           editable: inlineEditOffered,
+          // objectstack#39475 — a grid over an object offers export unasked;
+          // this list's own toolbar, Display panel and page bar are the one
+          // export door (`resolvedExportOptions`), so the grid draws none.
+          exportOptions: { formats: [] },
           // objectstack#35702 — the resident footer row (the record count in
           // its first cell, so the list draws no count bar of its own), and,
           // for a reader who may change the view, each cell's calculation menu.

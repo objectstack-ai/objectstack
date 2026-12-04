@@ -161,7 +161,7 @@
         {
           "name": "exportOptions",
           "type": "object",
-          "description": "Export config, `{ formats, maxRecords, includeHeaders, fileNamePrefix, streaming }`. `streaming` (default true) picks server-side streaming vs browser-side assembly for the export — a behaviour fork, not decoration; set it to `false` to force browser-side assembly. Needs `operations.export` to be reachable from the toolbar."
+          "description": "Export config, `{ formats, maxRecords, includeHeaders, fileNamePrefix, streaming }`. `streaming` (default true) picks server-side streaming vs browser-side assembly for the export — a behaviour fork, not decoration; set it to `false` to force browser-side assembly. On a grid that names an object, an absent block offers the default formats, `csv` and `json` (`xlsx` only where `formats` lists it); `formats: []` turns the export off, and a grid that names no object offers export only when it declares the block. Who may export is still the object's export verdict (the `allowExport` grant, through the effective `export` operation, and `userActions.exportCsv`). `operations.export: false` withholds every export entry; `operations.export: true` additionally draws the table's own CSV button."
         },
         {
           "name": "dataSource",
