@@ -276,3 +276,80 @@ describe('[#27762] datasource `external.credentialsRef`: a non-system save may o
         });
     });
 });
+
+/** A reference the datasource admin door has just minted: no stored row holds it. */
+const MINTED_REF = 'sys_secret:minted_39398';
+
+describe('[ADR-0070 D1, ruling record 7408558495 (A2)] the admin door\'s minted reference, stated by server code', () => {
+    describe('accepted: the body names exactly the stated reference and no other stored row holds it', () => {
+        it('a create into a package stores the minted reference with the row', async () => {
+            const s = session();
+            await s.protocol.saveMetaItem({
+                type: 'datasource', name: 'fresh', packageId: TEST_PKG, parentVersion: null,
+                item: { ...datasourceBody('fresh', 'Fresh', MINTED_REF), origin: 'runtime' }, mintedCredentialsRef: MINTED_REF,
+            });
+            expect(rowOf(s.rows, 'fresh')?.package_id).toBe(TEST_PKG);
+            expect(storedRefOf(s.rows, 'fresh')).toBe(MINTED_REF);
+            expect(JSON.parse(rowOf(s.rows, 'fresh')!.metadata).origin).toBe('runtime');
+        });
+
+        it('an edit of a row holding its old reference, and a first bind on a row holding none', async () => {
+            const s = session();
+            await s.protocol.saveMetaItem({
+                type: 'datasource', name: 'ledger', item: datasourceBody('ledger', 'Ledger', MINTED_REF), mintedCredentialsRef: MINTED_REF,
+            });
+            expect(storedRefOf(s.rows, 'ledger')).toBe(MINTED_REF);
+            const second = 'sys_secret:minted_39398_b';
+            await s.protocol.saveMetaItem({
+                type: 'datasource', name: 'plain', item: datasourceBody('plain', 'Plain', second), mintedCredentialsRef: second,
+            });
+            expect(storedRefOf(s.rows, 'plain')).toBe(second);
+        });
+    });
+
+    describe('every other judge still runs, and nothing is written', () => {
+        it('a create naming no package is still 422 WRITABLE_PACKAGE_REQUIRED', async () => {
+            const s = session();
+            const r = await refused(s, {
+                type: 'datasource', name: 'fresh', parentVersion: null,
+                item: datasourceBody('fresh', 'Fresh', MINTED_REF), mintedCredentialsRef: MINTED_REF,
+            });
+            expect({ code: r.code, status: r.status }, r.message).toEqual({ code: 'WRITABLE_PACKAGE_REQUIRED', status: 422 });
+        });
+
+        it('a body reference other than the stated one is still 400', async () => {
+            const s = session();
+            expectRuleRefusal(await refused(s, {
+                type: 'datasource', name: 'fresh', packageId: TEST_PKG,
+                item: datasourceBody('fresh', 'Fresh', UNHELD_REF), mintedCredentialsRef: MINTED_REF,
+            }));
+            expectRuleRefusal(await refused(s, {
+                type: 'datasource', name: 'ledger', item: datasourceBody('ledger', 'Ledger', OTHER_REF), mintedCredentialsRef: MINTED_REF,
+            }));
+        });
+
+        it('(A2) a stated reference another stored datasource row holds is refused 400, as an unstated one is', async () => {
+            const s = session();
+            expectRuleRefusal(await refused(s, {
+                type: 'datasource', name: 'fresh', packageId: TEST_PKG,
+                item: datasourceBody('fresh', 'Fresh', OTHER_REF), mintedCredentialsRef: OTHER_REF,
+            }));
+            expectRuleRefusal(await refused(s, {
+                type: 'datasource', name: 'plain', item: datasourceBody('plain', 'Plain', OWN_REF), mintedCredentialsRef: OWN_REF,
+            }));
+        });
+
+        it('(A2) a reference only a draft row holds is held', async () => {
+            const s = session();
+            const draftRef = 'sys_secret:held_by_a_draft_39398';
+            await s.protocol.saveMetaItem({
+                type: 'datasource', name: 'vault', mode: 'draft', item: datasourceBody('vault', 'Vault', draftRef), mintedCredentialsRef: draftRef,
+            });
+            expect(storedRefOf(s.rows, 'vault', 'draft')).toBe(draftRef);
+            expectRuleRefusal(await refused(s, {
+                type: 'datasource', name: 'fresh', packageId: TEST_PKG,
+                item: datasourceBody('fresh', 'Fresh', draftRef), mintedCredentialsRef: draftRef,
+            }));
+        });
+    });
+});

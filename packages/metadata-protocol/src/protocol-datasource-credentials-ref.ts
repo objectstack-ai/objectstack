@@ -9,11 +9,13 @@
  * seal a new value or keep its own record's stored reference.** A credentials
  * reference is minted by the platform when a secret is bound (the datasource
  * admin door's `secret`), and the readers of a stored datasource act on
- * whatever reference its row holds. This door seals nothing, so the one
- * reference a save through it may name is the one its own stored row already
- * holds:
+ * whatever reference its row holds. A save through this door seals nothing
+ * of its own, so the one reference it may name is the one its own stored row
+ * already holds, or the one reference the admin door has just sealed for this
+ * very write (below):
  *
- *  - a create (no stored row) naming any reference is refused;
+ *  - a create (no stored row) naming any reference is refused, unless it is
+ *    the server-stated minted reference;
  *  - an edit naming a reference other than its row's, or naming one where its
  *    row holds none, is refused;
  *  - an edit sending back its row's own reference — the GET → edit → PUT
@@ -41,6 +43,20 @@
  * already holds (`source` set: the stored-metadata migration) keep their
  * pass-through, as the system principal does under the #27582 rule.
  *
+ * [ADR-0070 D1, ruling record 7408558495 (A2)] The datasource admin door, the
+ * one sealer of datasource credentials, writes through this save too: it seals
+ * the secret, then saves the record naming the new reference, and states that
+ * reference as `mintedCredentialsRef`, a request member server code alone sets
+ * (no HTTP or MCP door forwards it). That is the parent rule's "seal a new
+ * value" arm, at the place the sealer now saves. The body's reference passes
+ * only when it EQUALS the stated one and NO stored `datasource` row other than
+ * the one this save writes holds it (a newly minted reference is held by none),
+ * so the statement can never point a datasource at a reference another one
+ * holds. A stated reference the body does not name changes nothing: the body
+ * is judged as it would be without it. Only this judge reads the member; every
+ * other judge, the package-less create judgment included, runs as before, and
+ * `source` stays unset.
+ *
  * [#27818] The doors that make a STORED body the active row ask the same
  * judge, as `door: 'restore'` and `door: 'publish'`: the restore doors
  * (`rollbackMetaItem` and `revertCommit`'s restore limb, through the restore
@@ -66,6 +82,38 @@ function namedCredentialsRef(body: unknown): unknown {
 }
 
 /**
+ * [ruling record 7408558495 (A2)] Whether a stored `datasource` row other than
+ * the one this save writes (`name` in `packageId`'s layer) names `credentialsRef`.
+ * Every state is read, drafts included: a reference a draft names is held. A
+ * host with no store to read answers "held", and a read that fails throws: the
+ * pass is never granted on a read that did not happen.
+ */
+async function heldByAnotherDatasourceRow(
+    engine: { find(object: string, query: Record<string, unknown>): Promise<unknown> } | undefined,
+    credentialsRef: string,
+    name: string,
+    packageId: string | null,
+): Promise<boolean> {
+    if (typeof engine?.find !== 'function') return true;
+    // A read that fails throws to the save, which answers it: never a pass.
+    const rows = await engine.find('sys_metadata', { where: { type: 'datasource' }, context: { isSystem: true } });
+    if (!Array.isArray(rows)) return true;
+    for (const row of rows as Array<Record<string, unknown>>) {
+        if (row?.name === name && ((row.package_id as string | null | undefined) ?? null) === packageId) continue;
+        let body: unknown = row?.metadata;
+        if (typeof body === 'string') {
+            try {
+                body = JSON.parse(body);
+            } catch {
+                return true;
+            }
+        }
+        if (namedCredentialsRef(body) === credentialsRef) return true;
+    }
+    return false;
+}
+
+/**
  * The refusal a `datasource` save owes when its body names an
  * `external.credentialsRef` its own stored row does not hold, else `undefined`.
  * See the module header for the rule, the row it reads and who passes.
@@ -87,6 +135,17 @@ export async function datasourceCredentialsRefSaveRefusal(args: {
      * refusal's words, never what is judged.
      */
     door?: 'restore' | 'publish';
+    /**
+     * [ruling record 7408558495 (A2)] The reference the datasource admin door
+     * has just minted for this write (`mintedCredentialsRef` on the save
+     * request), stated by server code only. See the module header.
+     */
+    mintedCredentialsRef?: string;
+    /**
+     * The store, read only when a minted reference is stated and the body
+     * names it: the "no other row holds it" half of the pass.
+     */
+    engine?: { find(object: string, query: Record<string, unknown>): Promise<unknown> };
 }): Promise<(Error & { code: 'VALIDATION_ERROR'; status: 400 }) | undefined> {
     if (args.type !== 'datasource' || args.source !== undefined) return undefined;
     const named = namedCredentialsRef(args.item);
@@ -101,6 +160,14 @@ export async function datasourceCredentialsRefSaveRefusal(args: {
     }
     const own = namedCredentialsRef(head?.body);
     if (typeof own === 'string' && own === named) return undefined;
+    if (
+        typeof args.mintedCredentialsRef === 'string'
+        && args.mintedCredentialsRef !== ''
+        && named === args.mintedCredentialsRef
+        && !(await heldByAnotherDatasourceRow(args.engine, named, args.name, target.packageId ?? null))
+    ) {
+        return undefined;
+    }
     const adminDoor = `To bind a credential, send the secret to the datasource admin door instead (Setup → Datasources, `
         + `\`POST /api/v1/datasources\` or \`PATCH /api/v1/datasources/${args.name}\`).`;
     const why = 'because a reference is minted by the platform when a secret is bound.';
