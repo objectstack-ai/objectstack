@@ -3440,10 +3440,13 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
         ? `No resolved permission set grants ${operation} on '${object}'; the business units the principal's ` +
           `delegated admin scope covers are read as delegated administration (ADR-0090 D12), and no other ` +
           `(see readFilter).`
+        // [#39709] A granting verdict's sentence opens with what grants it: the
+        // pending approval's read, then why no permission set is named.
         : pendingApprover !== null
-        ? `No resolved permission set grants ${operation} on '${object}'; the records a pending approval step ` +
-          `waits on the principal for are read via approval request ${pendingApprover.requestIds.join(', ')}, ` +
-          `and no other, until the step resolves (see readFilter).`
+        ? `${operation} on '${object}' is granted via approval request ${pendingApprover.requestIds.join(', ')}: ` +
+          `the principal may read, as a pending approver, the records the request's pending step waits on ` +
+          `them for, and no other, until the step resolves (see readFilter). No resolved permission set ` +
+          `grants ${operation} on '${object}'.`
         : (transferHalves
           ? `${operation} on '${object}' is granted: edit by [${transferHalves.edit.join(', ')}] and the transfer ` +
             `grant by [${transferHalves.grant.join(', ')}]`
