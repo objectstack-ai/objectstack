@@ -305,7 +305,9 @@ describe('view-ref — a failed view catalog is not an object without views', ()
 describe('field-multi — a failed field catalog is not an empty add-list', () => {
   it('a COMPLETED, empty catalog renders the add picker and no failure', () => {
     renderWidget('field-multi', { objectFields: loaded(EMPTY_FIELDS) }, { value: [] });
-    expect(screen.getByRole('combobox')).toBeInTheDocument();
+    // By name: the popover parts render inline here, so the add picker's own
+    // search box is a combobox too (objectstack#39439).
+    expect(screen.getByRole('combobox', { name: t('engine.form.addField', 'en-US') })).toBeInTheDocument();
     expect(screen.queryByTestId('field-multi-load-failed')).toBeNull();
   });
 
