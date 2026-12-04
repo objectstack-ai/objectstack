@@ -90,6 +90,14 @@ export const KIND_COVERAGE: Record<MetadataType, KindCoverage> = {
       'The kind is declared ahead of its runtime reader: until the server resolves a picklist reference, a picklist-bound field is served with no options, so a demo would draw a select with nothing to choose. Demonstrate it (one list on two objects, an extension, a translated option) with the runtime layer.',
     issue: 'https://github.com/objectstack-ai/objectstack/issues/19519',
   },
+  // [#39536] The stored twin of `objectExtensions` for a shared list: a
+  // writable package's item adding values to a picklist another package owns.
+  picklist_extension: {
+    status: 'waived',
+    reason:
+      'An item of this kind adds values to a picklist another package owns, and the showcase ships no picklist and depends on no package that does (`picklist` and `picklistExtensions` are waived above), so there is no list to extend. Its code half is `picklistExtensions`; the item itself is written at runtime through `/api/v1/meta/picklist_extension/<list>?package=<pkg>`. Demonstrate it with the picklist kind.',
+    issue: 'https://github.com/objectstack-ai/objectstack/issues/39536',
+  },
 
   // ── ui ──
   view: { status: 'demonstrated', files: ['src/ui/views/task.view.ts', 'src/ui/views/project.view.ts'] },
