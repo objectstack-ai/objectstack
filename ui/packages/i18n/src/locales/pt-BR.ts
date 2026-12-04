@@ -2635,6 +2635,7 @@ const pt = {
       invalidPhone: "Insira um número de telefone usando apenas dígitos, espaços e + ( ) - .",
       invalidColor: "Insira uma cor hexadecimal, como #1a2b3c",
       jsonStoredAsText: "Este valor está salvo como texto, não como objeto JSON. Salve para armazená-lo como objeto; a página o marcou como alteração não salva.",
+      calendarZoneDiffers: "O calendário de trabalho padrão \"{{calendar}}\" usa {{calendarZone}}, enquanto o fuso horário da organização é {{orgZone}}. O horário comercial e os prazos de SLA sem calendário próprio são calculados em {{calendarZone}}.",
       clientAddressDirect: "Seu endereço, como o servidor o avalia: {{address}}. Uma lista que não o inclua não pode ser salva daqui. Este servidor não confia em cabeçalhos de proxy, então, atrás de um proxy, este é o endereço do proxy.",
       clientAddressViaProxy: "Seu endereço, como o servidor o avalia: {{address}}, lido dos cabeçalhos encaminhados pelo proxy em que este servidor confia. Uma lista que não o inclua não pode ser salva daqui.",
       clientAddressUnknown: "O servidor não consegue determinar seu endereço, então uma lista não vazia não pode ser salva daqui.",

@@ -150,6 +150,7 @@ import { mergeFilters } from './mergeFilters';
 import { chartDrawsEmptyGroups, fillEmptyOptionGroups } from './emptyOptionGroups';
 import { measureDrillScope, sharedMeasureDrillScope, scopeDrillFilter, type MeasureDrillScope } from './measureDrillScope';
 import { useDatasetDimensionMeta, type DatasetDimensionMeta } from './useDatasetDimensionLabels';
+import { useSourceFieldHeaders, withSourceFieldHeaders } from './sourceFieldHeaders';
 import {
   ReportExportControl,
   ReportTableSnapshotContext,
@@ -1185,6 +1186,8 @@ function DatasetReportTable({
     () => deriveDimensionDisplay(dimensionMeta, fieldOptionLabel),
     [dimensionMeta, fieldOptionLabel],
   );
+  // objectstack#39427 — an unlabelled member's column reads as its source field.
+  const sourceHeaders = useSourceFieldHeaders(dataset, state.fields, [...rows, ...values], React.useContext(ReportPackageContext));
 
   if (values.length === 0) return <EmptyMeasures dataset={dataset} />;
   if (state.status === 'loading' || state.status === 'idle') return <FetchStates status={state.status} />;
@@ -1241,11 +1244,11 @@ function DatasetReportTable({
   // same seam the report chart already uses for its legend (#7258), so the
   // summary header / metric caption / pivot header cannot say `Count` while the
   // chart beside them says `计数`.
-  const { measureField, headerLabel } = buildDatasetFieldHelpers(
-    state.fields,
+  const { measureField, headerLabel } = withSourceFieldHeaders(
+    buildDatasetFieldHelpers(state.fields, state.object, fieldLabel, builtinAggregateLabels(tt)),
+    sourceHeaders,
     state.object,
     fieldLabel,
-    builtinAggregateLabels(tt),
   );
   const columns = [...rows, ...values];
   // The rows as DISPLAYED (objectui#4330). Order and count are preserved, so
@@ -1758,6 +1761,8 @@ function DatasetReportChart({
   // component). Mirrors `DatasetWidget`'s own call exactly. (Since
   // objectui#12243 the tables above read the same hook, for the declared order.)
   const dimensionMeta = useDatasetDimensionMeta(state.object, state.dimensionFields, chartDimensions);
+  // objectstack#39427 — an unlabelled member's axis and legend read as its source field.
+  const sourceHeaders = useSourceFieldHeaders(dataset, state.fields, [...queryDimensions, ...queryMeasures], React.useContext(ReportPackageContext));
   const { categoryColors, dimensionLabels, categoryOrder, seriesOrder, xOptions, xLocalizedOptions } = React.useMemo(() => {
     if (!dimensionMeta) {
       return {
@@ -1874,11 +1879,11 @@ function DatasetReportChart({
   // same seam the report chart already uses for its legend (#7258), so the
   // summary header / metric caption / pivot header cannot say `Count` while the
   // chart beside them says `计数`.
-  const { measureField, headerLabel } = buildDatasetFieldHelpers(
-    state.fields,
+  const { measureField, headerLabel } = withSourceFieldHeaders(
+    buildDatasetFieldHelpers(state.fields, state.object, fieldLabel, builtinAggregateLabels(tt)),
+    sourceHeaders,
     state.object,
     fieldLabel,
-    builtinAggregateLabels(tt),
   );
   // The measure's display name, resolved ONCE for every branch below
   // (objectui#4020). Three levels, highest first:
@@ -2534,6 +2539,8 @@ function DatasetMatrixTable({
     // headers, and the pin for that is the "re-labels the across header when
     // only the locale changes" case in DatasetReportRenderer.measureLocale.test.tsx.
   }, [state, rows, columnsAcross, dimensionLabels, dimensionRanks, orderedDimensionsKey, displayLocale]);
+  // objectstack#39427 — an unlabelled member's header reads as its source field.
+  const sourceHeaders = useSourceFieldHeaders(dataset, state.fields, [...rows, ...columnsAcross, ...values], React.useContext(ReportPackageContext));
 
   if (values.length === 0) return <EmptyMeasures dataset={dataset} />;
   if (state.status === 'loading' || state.status === 'idle') return <FetchStates status={state.status} />;
@@ -2544,11 +2551,11 @@ function DatasetMatrixTable({
   // same seam the report chart already uses for its legend (#7258), so the
   // summary header / metric caption / pivot header cannot say `Count` while the
   // chart beside them says `计数`.
-  const { measureField, headerLabel } = buildDatasetFieldHelpers(
-    state.fields,
+  const { measureField, headerLabel } = withSourceFieldHeaders(
+    buildDatasetFieldHelpers(state.fields, state.object, fieldLabel, builtinAggregateLabels(tt)),
+    sourceHeaders,
     state.object,
     fieldLabel,
-    builtinAggregateLabels(tt),
   );
   const totalText = tt('report.total', 'Total');
   const canDrill = !!onDrill;
