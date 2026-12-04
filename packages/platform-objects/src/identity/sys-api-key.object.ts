@@ -107,7 +107,7 @@ export const SysApiKey = ObjectSchema.create({
       type: 'api',
       method: 'POST',
       target: '/api/v1/keys',
-      description: 'Create a key for a script or integration. The key acts as you, with your access, in the organization you are working in now.',
+      description: 'Create a key for a script or integration. The key acts as you, with your access, in the organization you are working in now. For a system that must keep working without you, create a user for it holding only the permission sets it needs, and create the key while signed in as that user.',
       refreshAfter: true,
       // The route reads `name` (and an optional `expires_at`) and nothing else;
       // a key named nothing is stored as "API Key", so the name is required
