@@ -194,6 +194,15 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "更新时间"
       }
+    },
+    _views: {
+      recent: {
+        label: "最近",
+        emptyState: {
+          title: "暂无发送记录",
+          message: "还没有向任何人发送过通知。"
+        }
+      }
     }
   },
   sys_notification_preference: {

@@ -194,6 +194,15 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "Updated At"
       }
+    },
+    _views: {
+      recent: {
+        label: "Recent",
+        emptyState: {
+          title: "No deliveries",
+          message: "Nothing has been sent to anyone yet."
+        }
+      }
     }
   },
   sys_notification_preference: {

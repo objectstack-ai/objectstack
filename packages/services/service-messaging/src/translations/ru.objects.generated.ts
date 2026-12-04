@@ -194,6 +194,15 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "Обновлено"
       }
+    },
+    _views: {
+      recent: {
+        label: "Недавние",
+        emptyState: {
+          title: "Отправок нет",
+          message: "Пока никому ничего не отправлено."
+        }
+      }
     }
   },
   sys_notification_preference: {

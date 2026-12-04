@@ -194,6 +194,15 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "Aktualisiert am"
       }
+    },
+    _views: {
+      recent: {
+        label: "Neueste",
+        emptyState: {
+          title: "Keine Zustellungen",
+          message: "Bisher wurde an niemanden etwas gesendet."
+        }
+      }
     }
   },
   sys_notification_preference: {

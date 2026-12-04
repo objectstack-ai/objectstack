@@ -194,6 +194,15 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "Updated At"
       }
+    },
+    _views: {
+      recent: {
+        label: "最近",
+        emptyState: {
+          title: "送信履歴はありません",
+          message: "まだ誰にも通知を送信していません。"
+        }
+      }
     }
   },
   sys_notification_preference: {

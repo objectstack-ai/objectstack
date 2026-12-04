@@ -194,6 +194,15 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "Atualizado em"
       }
+    },
+    _views: {
+      recent: {
+        label: "Recentes",
+        emptyState: {
+          title: "Nenhum envio",
+          message: "Nada foi enviado a ninguém ainda."
+        }
+      }
     }
   },
   sys_notification_preference: {
