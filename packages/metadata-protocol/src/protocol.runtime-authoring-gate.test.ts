@@ -5971,3 +5971,72 @@ describe('runtime authoring gate on a subflow call to an unknown flow (#35143)',
         expect(judge({ flows: [{ name: 'batch_child' }] }).error).toBeNull();
     });
 });
+
+/**
+ * [#39441] The object save door refuses a validation rule that compares a
+ * choice field with an option LABEL, naming the value to write
+ * (`validation-condition-option-label`, `@objectstack/lint`
+ * `validate-validation-rule-option-labels.ts`). No code here moves: the rule
+ * declares `object` and `object_extension` in the registry this door filters.
+ * The rule's reach (negated comparands, `when`, nested branches, extensions,
+ * what is not judged) is pinned beside it in `@objectstack/lint`; this block
+ * pins the real door's envelope.
+ *
+ * ⚠️ This package reaches `@objectstack/lint` through its built `dist/`.
+ */
+describe('runtime authoring gate on OBJECT writes — a validation rule comparing an option label (#39441)', () => {
+    const RULE_ID = 'validation-condition-option-label';
+    const fxTicket = (condition: string) => ({
+        name: 'fx_ticket',
+        label: 'Ticket',
+        sharingModel: 'private',
+        fields: {
+            name: { type: 'text', label: 'Name' },
+            priority: {
+                type: 'select',
+                label: 'Priority',
+                options: [{ label: 'Urgent', value: 'urgent' }, { label: 'Low', value: 'low' }],
+            },
+        },
+        validations: [{ name: 'urgent_needs_name', type: 'script', condition, message: 'Name the urgent ticket.' }],
+    });
+    const ticketRows = (rows: Map<string, Row>) =>
+        Array.from(rows.values()).filter((r) => r.type === 'object' && r.name === 'fx_ticket');
+
+    it('REFUSES an active save comparing the label, 422 INVALID_METADATA naming the value, and nothing lands', async () => {
+        const { protocol, rows } = makeProtocol();
+
+        const err = await protocol
+            .saveMetaItem({
+                packageId: TEST_PKG,
+                type: 'object',
+                name: 'fx_ticket',
+                item: fxTicket("record.priority == 'Urgent' && record.name == null"),
+            })
+            .catch((e: any) => e);
+
+        expect(err, 'the save resolved — the door still accepts the label').toBeInstanceOf(Error);
+        expect(err.status).toBe(422);
+        expect(err.code).toBe('INVALID_METADATA');
+        const issue = err.issues.find((i: any) => i.rule === RULE_ID);
+        expect(issue, `issues: ${JSON.stringify(err.issues)}`).toBeDefined();
+        expect(issue.severity).toBe('error');
+        expect(issue.path).toBe('objects.fx_ticket.validations.urgent_needs_name.condition');
+        expect(issue.hint).toContain("write 'urgent' in place of 'Urgent'");
+        expect(ticketRows(rows)).toEqual([]);
+    });
+
+    it('the same rule written with the option VALUE saves, and the row lands', async () => {
+        const { protocol, rows } = makeProtocol();
+
+        const result = await protocol.saveMetaItem({
+            packageId: TEST_PKG,
+            type: 'object',
+            name: 'fx_ticket',
+            item: fxTicket("record.priority == 'urgent' && record.name == null"),
+        });
+
+        expect(result.success).toBe(true);
+        expect(ticketRows(rows).map((r) => r.state)).toEqual(['active']);
+    });
+});
