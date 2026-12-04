@@ -22,21 +22,11 @@ import type { ObjectGridComponentProps } from './ObjectGrid';
 
 type RowCrudAffordances = ReturnType<typeof resolveRowCrudAffordances>;
 
-/**
- * The persisted columns plus the Actions column when a row on screen offers an
- * action, split into the pinned and unpinned sets the table layout reads.
- * `ObjectGrid` calls it where these lines used to stand.
- */
-export function resolveObjectGridActionsColumn({
-  schema, data, objectSchema, persistedColumns, operations, resolvedRowActionDefs,
-  wantEditAction, wantDeleteAction, mayInvokeRowAction, rowOperations, canEdit, canDelete,
-  recordVerdict, approvalLocks, demandRowActions, predicateScope, onEdit, onDelete, editPredicates,
-  deletePredicates, executeAction, setRefreshKey, t, foldInlineRowActions = false, drawRowControls = true,
-}: {
+/** What both resolvers below read to answer whether a row offers an action. */
+type RowActionOfferInputs = {
   schema: ObjectGridSchema;
   data: any[];
   objectSchema: any;
-  persistedColumns: ReturnType<typeof resolveObjectGridPersistedColumns>['persistedColumns'];
   operations: ObjectGridSchema['operations'] | { update: boolean; delete: boolean };
   resolvedRowActionDefs: ReturnType<typeof resolveLegacyRowActions>['defs'];
   wantEditAction: boolean;
@@ -60,20 +50,11 @@ export function resolveObjectGridActionsColumn({
    * delete with `RECORD_LOCKED`.
    */
   approvalLocks: RowApprovalLocks;
-  /**
-   * objectstack#36911 — a row's actions are reached for: asks the
-   * record-grained verdicts and the page's approval locks
-   * (`RowActionMenuProps.onActionsDemand`).
-   */
-  demandRowActions: () => void;
   predicateScope: ReturnType<typeof usePredicateScope>;
   onEdit: ObjectGridComponentProps['onEdit'];
   onDelete: ObjectGridComponentProps['onDelete'];
   editPredicates: RowCrudAffordances['editPredicates'];
   deletePredicates: RowCrudAffordances['deletePredicates'];
-  executeAction: ReturnType<typeof useAction>['execute'];
-  setRefreshKey: React.Dispatch<React.SetStateAction<number>>;
-  t: ReturnType<typeof useGridTranslation>['t'];
   /**
    * objectstack#33230 — draw no inline button: every primary action renders at
    * the top of its row's "⋮" menu instead. `ObjectGrid` sets it while the
@@ -81,19 +62,27 @@ export function resolveObjectGridActionsColumn({
    * (`./objectGridInlineActionFold`).
    */
   foldInlineRowActions?: boolean;
-  /**
-   * objectstack#35554 — `false` on a list page, whose rows carry no control at
-   * all: no Actions column is drawn, and a row's actions are reached through
-   * the page bar (its selection) and the row's context menu, which read the
-   * same `rowActionMenuProps`.
-   */
-  drawRowControls?: boolean;
-}) {
+};
+
+/**
+ * Whether a row offers an action: the plan `RowActionMenu` renders a row's
+ * menus from, once the capability gate, the per-record predicates and the
+ * record-level verdicts are applied. A plain function, so `ObjectGrid` reads it
+ * above its early returns too (objectstack#39435: a list page's rows are
+ * selectable when one of them offers an action, so the selection bar can lift
+ * it).
+ */
+export function resolveObjectGridRowActionOffer({
+  schema, data, objectSchema, operations, resolvedRowActionDefs, wantEditAction, wantDeleteAction,
+  mayInvokeRowAction, rowOperations, canEdit, canDelete, recordVerdict, approvalLocks, predicateScope,
+  onEdit, onDelete, editPredicates, deletePredicates, foldInlineRowActions = false,
+}: RowActionOfferInputs) {
   // `operations`, the row-action lists and the row CRUD affordance verdict are
-  // resolved further up, next to the permission reads they AND with — this
-  // render path sits BELOW the error / loading early returns, and [#4296] the
-  // record-level verdict they feed is fetched by a hook, which may not sit
-  // behind a conditional return.
+  // resolved further up, next to the permission reads they AND with — the
+  // Actions column's render path sits BELOW the error / loading early returns,
+  // and [#4296] the record-level verdict they feed is fetched by a hook, which
+  // may not sit behind a conditional return. Nothing here is a hook, so this
+  // reads the same above those returns as below them.
   const hasActions = !!(operations && (operations.update || operations.delete));
   const hasRowActions = resolvedRowActionDefs.length > 0 || wantEditAction || wantDeleteAction;
 
@@ -153,7 +142,59 @@ export function resolveObjectGridActionsColumn({
     });
     return plan.inline.length > 0 || plan.menuCount > 0;
   };
-  const drawActionsColumn = drawRowControls && (hasActions || hasRowActions) && data.some(rowOffersAction);
+  return {
+    hasActions,
+    hasRowActions,
+    maxInlineRowActions,
+    rowCrudVerdicts,
+    /** This row's plan holds an inline button or a menu item. */
+    rowOffersAction,
+    /** A face-level answer: the table is wired for row actions at all. */
+    tableOffersRowActions: hasActions || hasRowActions,
+    /** A row on screen offers an action. One row is enough, so the read stops at the first. */
+    anyRowOffersAction: (): boolean => (hasActions || hasRowActions) && data.some(rowOffersAction),
+  };
+}
+
+/**
+ * The persisted columns plus the Actions column when a row on screen offers an
+ * action, split into the pinned and unpinned sets the table layout reads.
+ * `ObjectGrid` calls it where these lines used to stand.
+ */
+export function resolveObjectGridActionsColumn({
+  schema, data, objectSchema, persistedColumns, operations, resolvedRowActionDefs,
+  wantEditAction, wantDeleteAction, mayInvokeRowAction, rowOperations, canEdit, canDelete,
+  recordVerdict, approvalLocks, demandRowActions, predicateScope, onEdit, onDelete, editPredicates,
+  deletePredicates, executeAction, setRefreshKey, t, foldInlineRowActions = false, drawRowControls = true,
+}: RowActionOfferInputs & {
+  persistedColumns: ReturnType<typeof resolveObjectGridPersistedColumns>['persistedColumns'];
+  /**
+   * objectstack#36911 — a row's actions are reached for: asks the
+   * record-grained verdicts and the page's approval locks
+   * (`RowActionMenuProps.onActionsDemand`).
+   */
+  demandRowActions: () => void;
+  executeAction: ReturnType<typeof useAction>['execute'];
+  setRefreshKey: React.Dispatch<React.SetStateAction<number>>;
+  t: ReturnType<typeof useGridTranslation>['t'];
+  /**
+   * objectstack#35554 — `false` on a list page, whose rows carry no control at
+   * all: no Actions column is drawn, and a row's actions are reached through
+   * the page bar (its selection) and the row's context menu, which read the
+   * same `rowActionMenuProps`. objectstack#39435 — `true` again on a list
+   * page whose author switched selection off: no selection can lift a row's
+   * actions there, so the row keeps its own.
+   */
+  drawRowControls?: boolean;
+}) {
+  const {
+    hasActions, hasRowActions, maxInlineRowActions, rowCrudVerdicts, rowOffersAction, anyRowOffersAction,
+  } = resolveObjectGridRowActionOffer({
+    schema, data, objectSchema, operations, resolvedRowActionDefs, wantEditAction, wantDeleteAction,
+    mayInvokeRowAction, rowOperations, canEdit, canDelete, recordVerdict, approvalLocks, predicateScope,
+    onEdit, onDelete, editPredicates, deletePredicates, foldInlineRowActions,
+  });
+  const drawActionsColumn = drawRowControls && anyRowOffersAction();
 
   /**
    * The props ONE row's "⋮" cell renders with — and, verbatim, the props its

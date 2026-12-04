@@ -130,7 +130,7 @@ import { useObjectGridColumnState } from './objectGridColumnState';
 import { useObjectGridMobile } from './objectGridMobile';
 import { useObjectGridGenerateColumns } from './objectGridGenerateColumns';
 import { resolveObjectGridPersistedColumns } from './objectGridPersistedColumns';
-import { resolveObjectGridActionsColumn } from './objectGridActionsColumn';
+import { resolveObjectGridActionsColumn, resolveObjectGridRowActionOffer } from './objectGridActionsColumn';
 import { useInlineRowActionFold } from './objectGridInlineActionFold';
 import { BULK_SELECT_ALL_MATCHING_CAP } from './bulkSelectAllMatchingCap';
 import { CHANGE_OWNER_BULK_ACTION } from './components/BulkActionBar';
@@ -1993,6 +1993,20 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     key: 'rowActions', names: undeclaredRowActions, ready: !objectSchemaAwaited,
     basis: undeclaredNamesBasis, address: undeclaredNamesAddress,
   });
+  // The host predicate scope (row-action visibility, conditional formatting
+  // below) and objectui#12708's capability gate, the one `RowActionMenu`
+  // applies per row: read here, above the early returns where no hook may
+  // sit, so the selection mode below and the Actions column's verdict see the
+  // same declared set.
+  const predicateScope = usePredicateScope();
+  const mayInvokeRowAction = useCapabilityGate();
+  // Whether a row offers an action (`./objectGridActionsColumn`): the same
+  // plan the Actions column and the row's menus are drawn from.
+  const rowActionOffer = resolveObjectGridRowActionOffer({
+    schema, data, objectSchema, operations, resolvedRowActionDefs, wantEditAction, wantDeleteAction,
+    mayInvokeRowAction, rowOperations, canEdit, canDelete, recordVerdict, approvalLocks, predicateScope,
+    onEdit, onDelete, editPredicates, deletePredicates, foldInlineRowActions: inlineActionFold.folded,
+  });
   let selectionMode: 'none' | 'single' | 'multiple' | boolean = false;
   if (schema.selection !== undefined) {
     // "presence enables; an explicit off wins" — the ONE rule both
@@ -2016,7 +2030,19 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // wires the bulk Change Owner whose grant it reads only once a selection
     // is open (objectstack#35403): without the selection it never gets asked.
     selectionMode = 'multiple';
+  } else if (listPageGrid && rowActionOffer.anyRowOffersAction()) {
+    // objectstack#39435 — a list page's rows draw no actions of their own
+    // (objectstack#35554); one selected row lifts them into the selection bar.
+    // So where no author asked for selection and no bulk action opened one,
+    // rows that offer an action are selectable one at a time — otherwise the
+    // row's context menu would be the only way to reach them.
+    selectionMode = 'single';
   }
+  // objectstack#39435 — the author switched selection off (`selection.type:
+  // 'none'`, legacy `selectable: false`): no selection can lift a row's
+  // actions, so a list page's rows keep their own row controls.
+  const selectionAuthoredOff =
+    !selectionMode && (schema.selection !== undefined || schema.selectable !== undefined);
   // `selection.type: 'single'` caps the selection at one row (the data-table
   // enforces replace-on-select, #2941), so the cross-page "select all N
   // matching" escalation must never be offered.
@@ -2065,11 +2091,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // and ListView reach the identical verdict and the whole platform speaks one
   // expression dialect. The host predicate scope is bound so `features.*`
   // predicates resolve, mirroring row-action visibility.
-  const predicateScope = usePredicateScope();
-  // objectui#12708 — the row actions' capability gate, the one `RowActionMenu`
-  // applies per row, read here too so the Actions column's verdict (below the
-  // early returns, where no hook may sit) sees the same declared set.
-  const mayInvokeRowAction = useCapabilityGate();
+  // (`predicateScope` is read above, beside the selection mode.)
   const getRowStyle = useCallback((row: Record<string, unknown>): React.CSSProperties | undefined => {
     const rules = schema.conditionalFormatting;
     if (!rules || rules.length === 0) return undefined;
@@ -2543,7 +2565,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     wantEditAction, wantDeleteAction, mayInvokeRowAction, rowOperations, canEdit, canDelete,
     recordVerdict, approvalLocks, demandRowActions, predicateScope, onEdit, onDelete, editPredicates,
     deletePredicates, executeAction, setRefreshKey, t, foldInlineRowActions: inlineActionFold.folded,
-    drawRowControls: !listPageGrid,
+    drawRowControls: !listPageGrid || selectionAuthoredOff,
   });
 
   // Density-driven cell padding/font (applied to every column so it actually reaches <td>).
