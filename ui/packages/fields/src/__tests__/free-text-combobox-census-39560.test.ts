@@ -96,12 +96,8 @@ const SITES: Record<string, Site> = {
     trailing: 1,
     why: 'the "full search" action row, which reads no result and closes the list',
   },
-  // The metadata inspectors' combobox: "Use «text»". Free-text-first on main;
-  // objectstack PR #39556 (objectstack#39413) moves the row last. Delete this
-  // entry's `open` once that lands.
-  'packages/app-shell/src/views/metadata-admin/inspectors/InspectorComboField.tsx': {
-    open: 'objectstack PR #39556 ranks it last (objectstack#39413)',
-  },
+  // The metadata inspectors' combobox: "Use «text»", last since objectstack#39413.
+  'packages/app-shell/src/views/metadata-admin/inspectors/InspectorComboField.tsx': 'last',
   // The in-cell option list's "Add «text»" row LEADS by its own documented
   // choice ("so Enter after typing a new tag adds it rather than toggling a
   // longer tag that contains the text"). Not ruled here: reported on
