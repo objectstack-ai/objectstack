@@ -421,7 +421,9 @@ describe('publishPackageDrafts: a promoted unit the registry refuses refuses the
 describe('the external-import face saves one object, so it asks against the registry (#32369)', () => {
     it('answers 422 for a pair the follow door refuses, and stores nothing', async () => {
         const h = await boot();
-        await h.protocol.saveMetaItem({ type: 'object', name: 'ext_invoice', item: invoice('ext') });
+        // [#38174] A package-less create is refused (ADR-0070 D1) unless it is an
+        // external import: the invoice arrives through the same face as its line.
+        await h.protocol.saveMetaItem({ type: 'object', name: 'ext_invoice', item: invoice('ext'), writeFace: 'external-import' });
         let error: any;
         try {
             await h.protocol.saveMetaItem({

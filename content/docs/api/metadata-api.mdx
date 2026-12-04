@@ -76,6 +76,18 @@ D11), so a `manage_metadata` holder inside one organization is refused
 `POST /meta/_migrate-stored`, the install-wide rewrite of the stored metadata,
 preview included.
 
+**A new item is saved into a writable package**
+([ADR-0070](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0070-package-first-authoring.md)
+D1). A `PUT` (publish or `?mode=draft`) of a name no package holds and no stored
+item carries, naming no package, is refused `422 WRITABLE_PACKAGE_REQUIRED` before
+anything is written; the sentence lists the writable packages you may name. Add
+`?package=PKG` (`os meta register --package PKG`, or choose a package in Studio).
+Saving an item that already exists with no package stays open: a package-less item
+stored earlier is saved in place, and an item a package holds is saved into that
+package's row. Only the platform's own writes keep a named exemption: customizing an
+item a kernel package ships, the external-datasource import, the stored-metadata
+migrations, and platform registration at boot.
+
 Creates are gated per type: `MetadataTypeRegistryEntry.allowRuntimeCreate` decides
 whether a **brand-new** name may be minted under that type at all, separately from
 whether an item that already exists may be overlaid (`allowEnvironmentOverlay`). A type that

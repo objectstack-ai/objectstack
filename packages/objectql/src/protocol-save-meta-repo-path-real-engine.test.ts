@@ -137,6 +137,9 @@ function makeStubDriver() {
     return { driver, stores };
 }
 
+/** [#38174] A package-less create is refused (ADR-0070 D1): the view is saved into this writable, installed package. */
+const PKG = 'test_pkg';
+
 function viewBody(label: string) {
     // [#24668] Bound to `sys_metadata`, an object this harness registers: the overlay save door refuses a list view bound to an object that exists nowhere (it read `case`).
     return { name: 'cases', type: 'grid', label, columns: ['id'], object: 'sys_metadata', viewKind: 'list' }; // [#7741] the inline arm requires the object binding pair
@@ -153,16 +156,17 @@ describe('saveMetaItem — repository write path against real ObjectQL (PR-10d.4
         await engine.init();
         engine.registry.registerObject(sysMetadataObject);
         for (const o of [SysMetadataHistoryObject, SysMetadataAuditObject, SysMetadataCommitObject]) engine.registry.registerObject(o as any);
+        engine.registry.installPackage({ id: PKG, name: PKG, version: '1.0.0' } as any, 'authored');
         protocol = new ObjectStackProtocolImplementation(engine);
     });
 
     it('insert → update writes the second body and bumps version (id-based update on real engine)', async () => {
         await protocol.saveMetaItem({
-            type: 'view', name: 'cases',
+            type: 'view', name: 'cases', packageId: PKG,
             item: viewBody('A'),
         });
         await protocol.saveMetaItem({
-            type: 'view', name: 'cases',
+            type: 'view', name: 'cases', packageId: PKG,
             item: viewBody('B'),
         });
 
@@ -178,13 +182,13 @@ describe('saveMetaItem — repository write path against real ObjectQL (PR-10d.4
 
     it('stale parentVersion → 409 metadata_conflict; stored body unchanged', async () => {
         await protocol.saveMetaItem({
-            type: 'view', name: 'cases',
+            type: 'view', name: 'cases', packageId: PKG,
             item: viewBody('Original'),
         });
 
         await expect(
             protocol.saveMetaItem({
-                type: 'view', name: 'cases',
+                type: 'view', name: 'cases', packageId: PKG,
                 item: viewBody('Should not land'),
                 parentVersion: 'sha256:stale',
             }),
@@ -199,7 +203,7 @@ describe('saveMetaItem — repository write path against real ObjectQL (PR-10d.4
 
     it('checksum column holds the full sha256:<hex> hash (71 chars)', async () => {
         await protocol.saveMetaItem({
-            type: 'view', name: 'cases',
+            type: 'view', name: 'cases', packageId: PKG,
             item: viewBody('A'),
         });
         const rows = await engine.find('sys_metadata', {
@@ -212,7 +216,7 @@ describe('saveMetaItem — repository write path against real ObjectQL (PR-10d.4
 
     it('plural type "views" is normalized to singular and stored as "view"', async () => {
         await protocol.saveMetaItem({
-            type: 'views', name: 'cases',
+            type: 'views', name: 'cases', packageId: PKG,
             item: viewBody('Plural'),
         });
         const rows = await engine.find('sys_metadata', {
@@ -255,18 +259,19 @@ describe('deleteMetaItem — repository write path against real ObjectQL (PR-10d
         engine.registry.registerObject(sysMetadataObject);
         for (const o of [SysMetadataHistoryObject, SysMetadataAuditObject, SysMetadataCommitObject]) engine.registry.registerObject(o as any);
         engine.registry.registerObject(sysMetadataHistoryObject);
+        engine.registry.installPackage({ id: PKG, name: PKG, version: '1.0.0' } as any, 'authored');
         protocol = new ObjectStackProtocolImplementation(engine);
     });
 
     it('deletes the overlay row AND appends a delete tombstone to sys_metadata_history', async () => {
         const save = await protocol.saveMetaItem({
-            type: 'view', name: 'cases',
+            type: 'view', name: 'cases', packageId: PKG,
             item: viewBody('A'), actor: 'alice',
         });
         expect((save as any).seq).toBe(1);
 
         const result = await protocol.deleteMetaItem({
-            type: 'view', name: 'cases', actor: 'alice',
+            type: 'view', name: 'cases', packageId: PKG, actor: 'alice',
         });
         expect(result.success).toBe(true);
         expect(result.reset).toBe(true);
@@ -311,10 +316,10 @@ describe('deleteMetaItem — repository write path against real ObjectQL (PR-10d
 
     it('plural type "views" is normalized to singular for the tombstone', async () => {
         await protocol.saveMetaItem({
-            type: 'view', name: 'cases', item: viewBody('A'),
+            type: 'view', name: 'cases', packageId: PKG, item: viewBody('A'),
         });
         await protocol.deleteMetaItem({
-            type: 'views', name: 'cases',
+            type: 'views', name: 'cases', packageId: PKG,
         });
         const tombstone = await engine.findOne('sys_metadata_history', {
             where: { name: 'cases', operation_type: 'delete' },

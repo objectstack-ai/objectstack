@@ -4,7 +4,7 @@
  * The shell's design mode (objectstack#36362): the mode and its bar, and the
  * extension point other surfaces stage their changes through.
  *
- * - The bar holds 「Design layout」, 「Cancel」 and 「Save」 and nothing else;
+ * - The bar holds 「Design mode」, 「Cancel」 and 「Save」 and nothing else;
  *   「Save」 is off while nothing is staged.
  * - 「Save」 commits every staged change in the order first staged, then
  *   leaves the mode; a failed commit stops there, keeps it and every later
@@ -41,12 +41,17 @@ vi.mock('@object-ui/i18n', async (importOriginal) => ({
 
 import {
   DesignModeProvider,
+  isAddMenuItemOpening,
   isPageOfApp,
+  isSelectOpening,
   useDesignMode,
   useDesignModeActive,
   useDesignModeChange,
   useDesignModeController,
+  useDesignModeOpening,
+  useDesignModeSelected,
   useHoldDesignModeOut,
+  type DesignModeOpening,
 } from '../designMode';
 import { DesignModeBar } from '../DesignModeBar';
 
@@ -103,13 +108,13 @@ afterEach(() => {
 });
 
 describe('the bar (objectstack#36362)', () => {
-  it('holds 「Design layout」, 「Cancel」 and 「Save」, and nothing else', () => {
+  it('holds 「Design mode」, 「Cancel」 and 「Save」, and nothing else', () => {
     render(<Shell><EnterButton /></Shell>);
     expect(bar()).toBeNull();
     fireEvent.click(screen.getByText('enter'));
 
-    const region = screen.getByRole('region', { name: 'Design layout' });
-    expect(region).toHaveTextContent(/^Design layoutCancelSave$/);
+    const region = screen.getByRole('region', { name: 'Design mode' });
+    expect(region).toHaveTextContent(/^Design modeCancelSave$/);
     expect(within(region).getAllByRole('button').map((b) => b.textContent)).toEqual(['Cancel', 'Save']);
     expect(within(region).queryAllByRole('link')).toEqual([]);
   });
@@ -266,7 +271,7 @@ describe('leaving with something staged (objectstack#36362)', () => {
       inApp.click();
       expect(confirmSpy).not.toHaveBeenCalled();
       home.click();
-      expect(confirmSpy).toHaveBeenCalledWith('Leave Design layout? Your unsaved changes will be lost.');
+      expect(confirmSpy).toHaveBeenCalledWith('Leave Design mode? Your unsaved changes will be lost.');
     } finally {
       window.removeEventListener('click', stop);
       inApp.remove();
@@ -359,10 +364,11 @@ describe('staging a change and saving at once (objectstack#36364)', () => {
 });
 
 /**
- * objectstack#36692 — a dashboard's or a report's own editor and the mode
- * exclude each other through one hold: an open editor holds the mode out, so
- * `enter` refuses and says why; the mode on, `useDesignModeActive` is what an
- * editor reads to not offer its Edit.
+ * objectstack#36692 — a report's own editor and the mode exclude each other
+ * through one hold: an open editor holds the mode out, so `enter` refuses and
+ * says why; the mode on, `useDesignModeActive` is what an editor reads to not
+ * offer its Edit. A dashboard no longer holds it (objectstack#39371: it is
+ * designed inside the mode); the hold itself is pinned here generically.
  */
 describe('an editor of its own holds the mode out (objectstack#36692)', () => {
   /** An editor that holds the mode out while it is open, and says whether it may be offered. */
@@ -391,7 +397,7 @@ describe('an editor of its own holds the mode out (objectstack#36692)', () => {
     );
   }
 
-  const PROMPT = 'Save or cancel your dashboard or report changes before designing the layout.';
+  const PROMPT = 'Save or cancel your dashboard or report changes before entering Design mode.';
 
   it('while an editor is open, entering refuses with the prompt and the mode stays off', () => {
     render(<Shell><Door /><Editor name="dashboard" /></Shell>);
@@ -453,5 +459,126 @@ describe('an editor of its own holds the mode out (objectstack#36692)', () => {
     render(<Editor name="bare" />);
     fireEvent.click(screen.getByText('toggle bare'));
     expect(screen.getByTestId('offered-bare')).toHaveTextContent('yes');
+  });
+});
+
+/**
+ * objectstack#39371 — what an entry asks the mode to open first comes in two
+ * shapes: the menu's 「Add menu item」 picker, and an item selected (its type
+ * and name, any designable kind). Each is taken only by its own surface: the
+ * menu takes the picker, the page that draws the item named takes the
+ * selection, and neither takes the other's.
+ */
+describe('the select opening (objectstack#39371)', () => {
+  /** A door that enters with `opening`, and says what `enterOpening` answered. */
+  function OpeningDoor({ opening }: { opening: unknown }) {
+    const mode = useDesignMode();
+    const [answer, setAnswer] = React.useState('');
+    return (
+      <button type="button" onClick={() => setAnswer(String(mode?.enterOpening(opening as DesignModeOpening)))}>
+        open {answer}
+      </button>
+    );
+  }
+
+  /** What the mode holds for `accepts`, read without taking it. */
+  function Held({ name, accepts }: { name: string; accepts: (o: DesignModeOpening | null) => o is DesignModeOpening }) {
+    const { opening } = useDesignModeOpening(accepts);
+    return <output data-testid={`held-${name}`}>{opening ? JSON.stringify(opening) : 'none'}</output>;
+  }
+
+  /** The page of `type`/`name`: whether it is selected. */
+  function ItemPage({ type, name }: { type: string; name: string }) {
+    const selected = useDesignModeSelected(type, name);
+    return <output data-testid={`selected-${name}`}>{selected ? 'yes' : 'no'}</output>;
+  }
+
+  const anyOpening = (o: DesignModeOpening | null): o is DesignModeOpening => o !== null;
+
+  it('an entry naming a dashboard is taken by that dashboard\'s page, not by the picker\'s reader', async () => {
+    render(
+      <Shell>
+        <OpeningDoor opening={{ select: { type: 'dashboard', name: 'ops' } }} />
+        <Held name="picker" accepts={isAddMenuItemOpening} />
+        <Held name="any" accepts={anyOpening} />
+        <ItemPage type="dashboard" name="ops" />
+      </Shell>,
+    );
+    expect(screen.getByTestId('selected-ops')).toHaveTextContent('no');
+    fireEvent.click(screen.getByText(/^open/));
+    await flush();
+    expect(screen.getByText(/^open/)).toHaveTextContent('open true');
+    expect(bar()).not.toBeNull();
+    expect(screen.getByTestId('selected-ops')).toHaveTextContent('yes');
+    // The page took it: nothing is left held, and the picker never saw it.
+    expect(screen.getByTestId('held-any')).toHaveTextContent('none');
+    expect(screen.getByTestId('held-picker')).toHaveTextContent('none');
+  });
+
+  it('an entry naming another item is left for that item\'s page; the picker\'s opening is left for the menu', async () => {
+    render(
+      <Shell>
+        <OpeningDoor opening={{ select: { type: 'report', name: 'ops' } }} />
+        <Held name="any" accepts={anyOpening} />
+        <ItemPage type="dashboard" name="ops" />
+      </Shell>,
+    );
+    fireEvent.click(screen.getByText(/^open/));
+    await flush();
+    expect(screen.getByTestId('held-any')).toHaveTextContent('{"select":{"type":"report","name":"ops"}}');
+    cleanup();
+
+    render(
+      <Shell>
+        <OpeningDoor opening={{ column: 'dashboard', studioReturn: null }} />
+        <Held name="picker" accepts={isAddMenuItemOpening} />
+        <ItemPage type="dashboard" name="ops" />
+      </Shell>,
+    );
+    fireEvent.click(screen.getByText(/^open/));
+    await flush();
+    expect(screen.getByTestId('held-picker')).toHaveTextContent('{"column":"dashboard","studioReturn":null}');
+  });
+
+  it('enters, but holds nothing, for a shape that is neither: an empty name, or a button\'s click event', async () => {
+    render(
+      <Shell>
+        <OpeningDoor opening={{ select: { type: 'dashboard', name: '' } }} />
+        <Held name="any" accepts={anyOpening} />
+      </Shell>,
+    );
+    fireEvent.click(screen.getByText(/^open/));
+    await flush();
+    expect(bar()).not.toBeNull();
+    expect(screen.getByTestId('held-any')).toHaveTextContent('none');
+    expect(isSelectOpening({ select: { type: 'dashboard', name: 'ops' } }, { type: 'dashboard', name: 'ops' })).toBe(true);
+    expect(isSelectOpening({ select: { type: 'dashboard', name: 'ops' } }, { type: 'report', name: 'ops' })).toBe(false);
+    expect(isSelectOpening({ type: 'click' } as unknown as DesignModeOpening)).toBe(false);
+    expect(isAddMenuItemOpening({ select: { type: 'dashboard', name: 'ops' } })).toBe(false);
+  });
+
+  it('a page is selected only while the mode is on: 「Cancel」 returns it read-only', async () => {
+    render(
+      <Shell>
+        <OpeningDoor opening={{ select: { type: 'dashboard', name: 'ops' } }} />
+        <ItemPage type="dashboard" name="ops" />
+      </Shell>,
+    );
+    fireEvent.click(screen.getByText(/^open/));
+    await flush();
+    expect(screen.getByTestId('selected-ops')).toHaveTextContent('yes');
+    fireEvent.click(screen.getByTestId('design-mode-cancel'));
+    expect(screen.getByTestId('selected-ops')).toHaveTextContent('no');
+  });
+
+  it('where the mode cannot be on (a phone), it says so: `available` is false', () => {
+    function Available() {
+      return <output data-testid="available">{String(useDesignMode()?.available)}</output>;
+    }
+    render(<Shell enabled={false}><Available /></Shell>);
+    expect(screen.getByTestId('available')).toHaveTextContent('false');
+    cleanup();
+    render(<Shell><Available /></Shell>);
+    expect(screen.getByTestId('available')).toHaveTextContent('true');
   });
 });

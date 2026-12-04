@@ -44,6 +44,8 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { defineStack } from '@objectstack/spec';
 
 import { bootStack, type VerifyStack } from './harness.js';
+// Pays this dist-resolved dep's first load at collection, never inside a clocked case.
+import '@objectstack/service-automation';
 import { runDeleteBehaviorProofs, type DeleteBehaviorReport } from './delete-behavior.js';
 
 // Booting the full in-process stack runs well past vitest's 5s default.
@@ -157,19 +159,24 @@ describe('[#23065] a referenceless tree field — delete behaviour at the public
   it('the metadata save door: an object saved with a referenceless tree clears the child too', async () => {
     // The save stores the authored body verbatim, so the registry receives the
     // field without the parse's output: the door the parse alone did not cover.
-    const saved = await stack.apiAs(token, 'PUT', '/meta/object/rtl_saved', {
-      name: 'rtl_saved',
+    // A new item names a writable package (ADR-0070 D1): an authored one, made here.
+    const pkg = await stack.apiAs(token, 'POST', '/packages', {
+      manifest: { id: 'com.example.rtl-authored', namespace: 'rtls', name: 'RTL Authored', version: '0.1.0', type: 'app' },
+    });
+    expect(pkg.ok, await pkg.clone().text()).toBe(true);
+    const saved = await stack.apiAs(token, 'PUT', '/meta/object/rtls_saved?package=com.example.rtl-authored', {
+      name: 'rtls_saved',
       label: 'Saved',
       sharingModel: 'public_read_write',
       fields: { title: { type: 'text', label: 'Title' }, parent: { type: 'tree', label: 'Parent' } },
     });
     expect(saved.status, await saved.clone().text()).toBe(200);
 
-    const p = await create('rtl_saved', { title: 'p' });
-    const c = await create('rtl_saved', { title: 'c', parent: p });
+    const p = await create('rtls_saved', { title: 'p' });
+    const c = await create('rtls_saved', { title: 'c', parent: p });
 
-    expect((await remove('rtl_saved', p)).status).toBe(200);
-    expect((await read('rtl_saved', c)).record?.parent).toBeNull();
+    expect((await remove('rtls_saved', p)).status).toBe(200);
+    expect((await read('rtls_saved', c)).record?.parent).toBeNull();
   });
 
   it('os verify --delete-behaviors proves the referenceless fields through both doors', () => {

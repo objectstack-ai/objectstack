@@ -60,8 +60,18 @@ export const FILTER_NUMBER_LIKE_TYPES: readonly SpecNumericValueType[] = Object.
 /** `before` / `after` / `between` and a date, datetime-local or time input. */
 export const FILTER_DATE_LIKE_TYPES = ['date', 'datetime', 'time'] as const;
 
-/** Select operators (`equals` / `in` / `not_in`); a dropdown or checkbox list when options are given. */
-export const FILTER_SELECT_LIKE_TYPES = ['select', 'status'] as const;
+/**
+ * Select operators (`equals` / `in` / `not_in`); a dropdown or checkbox list when options are given.
+ *
+ * `radio` is the spec's other single-valued choice type (Studio's 单选): one stored
+ * option value, so the same operators and the same option picker as `select`.
+ * `multiselect` and `checkboxes` are NOT members: they are stored as a JSON
+ * array, and the server refuses `$eq` / `$in` / `$nin` on such a column
+ * (`JSON_COLUMN_INCOMPATIBLE_OPERATORS`, `@objectstack/core`); the renderer gives
+ * them `contains` / `not_contains` over their options instead
+ * (`jsonColumnFilterOperators` in `custom/filter-builder.tsx`).
+ */
+export const FILTER_SELECT_LIKE_TYPES = ['select', 'radio', 'status'] as const;
 
 /**
  * Relational types: lookup operators, a dropdown or checkbox list when options

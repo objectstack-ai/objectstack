@@ -71,6 +71,8 @@ import { describe, it, expect, vi } from 'vitest';
 
 import { HttpDispatcher } from '../http-dispatcher.js';
 import type { HttpProtocolContext } from '../http-dispatcher.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/metadata';
 
 const FLOW = 'lead_auto_assignment';
 
@@ -183,12 +185,8 @@ const codeOf = (response: unknown): unknown => {
  * subset someone remembered to copy.
  */
 const AUTHORING_WRITES = [
-    {
-        name: 'POST /automation (createFlow)',
-        drive: (h: Harness, ctx: HttpProtocolContext) =>
-            h.dispatcher.handleAutomation('', 'POST', { ...DEFINITION, name: 'probe_flow_x' }, ctx, undefined),
-        spy: (h: Harness) => h.registerFlow,
-    },
+    // [#38174] `POST /automation` (createFlow) is retired — no branch answers it,
+    // so there is no write left to gate; pinned as unhandled in the positive control.
     {
         name: 'PUT /automation/:name (updateFlow)',
         drive: (h: Harness, ctx: HttpProtocolContext) =>
@@ -235,8 +233,10 @@ describe('#10145 — /automation authoring writes require `manage_metadata`', ()
             // The gate sits ahead of #3899's body checks, so an unentitled caller
             // learns nothing about the definition contract by probing it, and
             // nothing reaches the registry on any body.
+            // [#38174] Driven through `PUT /:name` (the create door is retired)
+            // with a body #3899's definition-shape check would refuse.
             const h = boot();
-            const { response } = await h.dispatcher.handleAutomation('', 'POST', { label: 'no name' }, UNENTITLED(), undefined);
+            const { response } = await h.dispatcher.handleAutomation(`/${FLOW}`, 'PUT', 'not a definition', UNENTITLED(), undefined);
 
             expect(statusOf(response)).toBe(403);
             expect(codeOf(response)).toBe('PERMISSION_DENIED');
@@ -270,24 +270,28 @@ describe('#10145 — /automation authoring writes require `manage_metadata`', ()
             // run-state gate in this domain already take.
             const bare = boot({ automation: false });
 
-            const refused = await bare.dispatcher.handleAutomation('', 'POST', { ...DEFINITION }, UNENTITLED(), undefined);
+            // [#38174] Driven through `PUT /:name` — the create door is retired.
+            const refused = await bare.dispatcher.handleAutomation(`/${FLOW}`, 'PUT', { ...DEFINITION }, UNENTITLED(), undefined);
             expect(statusOf(refused.response)).toBe(403);
             expect(codeOf(refused.response)).toBe('PERMISSION_DENIED');
 
-            const entitled = await bare.dispatcher.handleAutomation('', 'POST', { ...DEFINITION }, AUTHOR(), undefined);
+            const entitled = await bare.dispatcher.handleAutomation(`/${FLOW}`, 'PUT', { ...DEFINITION }, AUTHOR(), undefined);
             expect(statusOf(entitled.response)).toBe(501);
         });
     });
 
     describe('positive control — an entitled principal writes exactly what it wrote before', () => {
-        it('POST /automation registers the definition verbatim', async () => {
+        // [#38174] The create door is retired: even an entitled author gets
+        // no answer from `POST /automation`, and nothing is registered.
+        it('POST /automation — the retired create door — registers nothing, even for an author', async () => {
             const h = boot();
             const body = { ...DEFINITION, name: 'probe_flow_x' };
-            const { response } = await h.dispatcher.handleAutomation('', 'POST', body, AUTHOR(), undefined);
+            const result = await h.dispatcher.handleAutomation('', 'POST', body, AUTHOR(), undefined);
 
-            expect(statusOf(response)).toBe(200);
-            expect(h.registerFlow).toHaveBeenCalledWith('probe_flow_x', body);
-            expect(h.registered()).toEqual([FLOW, 'probe_flow_x'].sort());
+            expect(result.handled).toBe(false);
+            expect(result.response).toBeUndefined();
+            expect(h.registerFlow).not.toHaveBeenCalled();
+            expect(h.registered()).toEqual([FLOW]);
         });
 
         it('PUT /automation/:name updates through the same one argument shape', async () => {

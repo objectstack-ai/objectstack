@@ -93,6 +93,11 @@ afterEach(async () => {
     }
 });
 
+/** The writable package every save names. */
+const PKG = 'com.qa.conformance';
+/** The package the fixture's object ships in. */
+const BASE_PKG = 'com.qa.conformance_base';
+
 interface Answer { status: number; body: any }
 interface SaveOptions { headers?: Record<string, string>; query?: Record<string, string> }
 
@@ -112,8 +117,14 @@ async function boot() {
     await kernel.bootstrap();
 
     const ql = kernel.getService<ObjectQL>('objectql');
-    ql.registerObject(TASK as any);
+    ql.registerObject(TASK as any, BASE_PKG);
     await ql.syncObjectSchema('task');
+    // A new item names a writable package (ADR-0070 D1): the saves below land in it.
+    // The authored package depends on the one `task` ships in, so a view over
+    // `task` is inside its closure.
+    (ql as any).registry.installPackage(
+        { id: PKG, name: PKG, version: '1.0.0', dependencies: { [BASE_PKG]: '*' } }, 'authored',
+    );
 
     vi.spyOn(HttpDispatcher.prototype as any, 'timedResolveExecutionContext')
         .mockImplementation(async () => clone(AUTHOR));
@@ -122,7 +133,7 @@ async function boot() {
 
     const send = async (method: 'PUT' | 'GET', name: string, { headers = {}, query = {} }: SaveOptions, body?: unknown): Promise<Answer> => {
         const url = new URL(`http://localhost${PREFIX}/meta/view/${name}`);
-        for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
+        for (const [k, v] of Object.entries(method === 'PUT' ? { package: PKG, ...query } : query)) url.searchParams.set(k, v);
         const res = await app.request(url.toString(), {
             method,
             headers: body === undefined ? headers : { 'content-type': 'application/json', ...headers },

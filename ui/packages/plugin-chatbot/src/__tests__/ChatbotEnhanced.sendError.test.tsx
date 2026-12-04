@@ -263,7 +263,7 @@ describe('ChatbotEnhanced composer — a file over maxFileSize is named to the u
 });
 
 describe('ChatbotEnhanced composer — the accept list reads the HTML accept grammar, and a refused type is named to the user (objectstack#35276)', () => {
-  const DEFAULT_ACCEPT_SHOWN = 'image/*, .pdf, .doc, .docx, .txt, .csv, .tsv, .xlsx, .xlsm';
+  const DEFAULT_ACCEPT_SHOWN = 'image/*, .txt, .csv, .tsv, .xlsx, .xlsm';
   const file = (name: string, type: string, bytes = 10) => new File([new Uint8Array(bytes)], name, { type });
 
   beforeEach(() => {
@@ -281,13 +281,23 @@ describe('ChatbotEnhanced composer — the accept list reads the HTML accept gra
   /** A non-image attachment chip shows the file name as its own text. */
   const attached = (name: string) => screen.queryByText(name, { selector: 'span' });
 
-  it('a CSV and a PDF picked with the default accept list attach, with no notice', () => {
+  it('a CSV picked with the default accept list attaches, with no notice', () => {
     const { container } = render(<ChatbotEnhanced placeholder="Ask…" enableFileUpload />);
-    pick(container, [file('data.csv', 'text/csv'), file('report.pdf', 'application/pdf')]);
+    pick(container, [file('data.csv', 'text/csv')]);
 
     expect(attached('data.csv')).toBeInTheDocument();
-    expect(attached('report.pdf')).toBeInTheDocument();
     expect(screen.queryByTestId('chat-attachment-refused')).toBeNull();
+  });
+
+  it('a PDF or a Word file is refused by the default accept list: the chat takes images and spreadsheets only', () => {
+    const { container } = render(<ChatbotEnhanced placeholder="Ask…" enableFileUpload />);
+    pick(container, [file('report.pdf', 'application/pdf'), file('memo.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')]);
+
+    expect(attached('report.pdf')).toBeNull();
+    expect(attached('memo.docx')).toBeNull();
+    const notice = screen.getByTestId('chat-attachment-refused');
+    expect(notice).toHaveTextContent('report.pdf');
+    expect(notice).toHaveTextContent('memo.docx');
   });
 
   it('a `.ext` token matches the name case-insensitively, whatever type the browser reported', () => {

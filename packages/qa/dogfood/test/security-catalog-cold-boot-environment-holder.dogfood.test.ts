@@ -60,6 +60,19 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
 import { NAMESPACE_CONFLICT_CODE } from '@objectstack/objectql';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 
+/** [#38174] A legacy package-less row, inserted as the store writes one, with the system context. */
+async function seedLoose(stack: VerifyStack, type: string, name: string, body: Record<string, unknown>): Promise<void> {
+  const ql = (await stack.kernel.getServiceAsync('objectql')) as unknown as {
+    insert(object: string, data: Record<string, unknown>, options?: unknown): Promise<unknown>;
+  };
+  const now = new Date().toISOString();
+  await ql.insert('sys_metadata', {
+    type, name, package_id: null, scope: 'platform',
+    state: 'active', version: 1, checksum: null, created_at: now, updated_at: now,
+    metadata: JSON.stringify(body),
+  }, { context: { isSystem: true, positions: [], permissions: [] } });
+}
+
 const SYS = { context: { isSystem: true } } as const;
 const BOOT_TIMEOUT = 300_000;
 
@@ -157,6 +170,10 @@ describe('ADR-0048 N.3: a package-held position or permission-set name the envir
     const db = databaseFile();
     stack = await bootStack(baseApp, { databaseFile: db });
     const token = await stack.signIn();
+    // [#38174] The environment's names are legacy loose rows (no door creates one,
+    // ADR-0070 D1): seeded directly, then saved in place, which stays open.
+    await seedLoose(stack, 'permission', SET, { name: SET, label: 'Saved in the environment', objects: {} });
+    await seedLoose(stack, 'position', POSITION, { name: POSITION, label: 'Saved in the environment' });
     const savedSet = await stack.apiAs(token, 'PUT', `/meta/permission/${SET}`, { name: SET, label: 'Saved in the environment', objects: {} });
     expect(savedSet.status, JSON.stringify(await savedSet.clone().json().catch(() => ({})))).toBe(200);
     const savedPosition = await stack.apiAs(token, 'PUT', `/meta/position/${POSITION}`, { name: POSITION, label: 'Saved in the environment' });
@@ -260,6 +277,8 @@ describe('ADR-0048 N.3: a package-held position or permission-set name the envir
     const db = databaseFile();
     stack = await bootStack(baseApp, { databaseFile: db });
     const token = await stack.signIn();
+    // [#38174] A legacy loose row, seeded directly, then saved in place (see above).
+    await seedLoose(stack, 'permission', SET, { name: SET, label: 'Saved in the environment', objects: {} });
     const saved = await stack.apiAs(token, 'PUT', `/meta/permission/${SET}`, { name: SET, label: 'Saved in the environment', objects: {} });
     expect(saved.status).toBe(200);
     await stack.stop();

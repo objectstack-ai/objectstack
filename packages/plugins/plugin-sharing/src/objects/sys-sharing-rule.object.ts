@@ -290,6 +290,14 @@ export const SysSharingRule = ObjectSchema.create({
     // organization's own rule (`managed_by` admin) is never asked and stays
     // empty, as does a name no single package holds. Nothing reads it yet and
     // no writer stamps it. Width: the package-id class (`sys_metadata.package_id`).
+    //
+    // [#38174, decision Q-d answered A] The kernel's package-less create close
+    // (ADR-0070 D1) does not reach these rows, and they bind to no package: an
+    // organization's own sharing rule (like its queues and assignment rules) is
+    // a DATA row written through the data door and `POST /sharing/rules`
+    // (regime C, ADR-0131 D6), never a `sys_metadata` item — the type is
+    // code-only (`allowRuntimeCreate: false`). So this column stays empty for
+    // them, and no `.custom` binding is asked of them.
     package_id: Field.text({
       label: 'Package',
       required: false,

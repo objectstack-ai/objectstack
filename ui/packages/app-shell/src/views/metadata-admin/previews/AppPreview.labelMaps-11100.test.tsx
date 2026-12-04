@@ -70,7 +70,8 @@ describe('AppPreview resolves locale-map labels in the designer locale (objectui
       expect(screen.getByText(want.app)).toBeTruthy();
       // The nav item is kept with its target, not dropped for a label it could not read.
       expect(navRow(want.item).textContent).toContain('account');
-      expect(navRow(want.group).textContent).toContain('group');
+      // The group's kind badge reads the kind's word (objectstack#39351).
+      expect(navRow(want.group).textContent).toContain(t('engine.studio.if.kind.group', locale));
       // The group's child still renders beneath it.
       expect(screen.getByText('Docs')).toBeTruthy();
       // The landing line names the first reachable entry by its resolved label.
@@ -98,7 +99,7 @@ describe('AppPreview resolves locale-map labels in the designer locale (objectui
 
     expect(screen.getByText('Customer Hub')).toBeTruthy();
     expect(navRow('Accounts').textContent).toContain('account');
-    expect(navRow('Administration').textContent).toContain('group');
+    expect(navRow('Administration').textContent).toContain(t('engine.studio.if.kind.group', 'zh-CN'));
     expect(document.body.textContent).not.toContain('[object Object]');
   });
 

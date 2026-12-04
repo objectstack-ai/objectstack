@@ -237,6 +237,8 @@ function makeMemoryDriver() {
  * cannot reach the gate cannot pin it. Groups A and B are indifferent to the
  * topology and share it rather than carrying a second one.
  */
+const PKG = 'test_pkg';
+
 async function makeProtocol() {
     const engine = new ObjectQL();
     const { driver, stores } = makeMemoryDriver();
@@ -244,6 +246,10 @@ async function makeProtocol() {
     await engine.init();
     engine.registry.registerObject(sysMetadataObject, 'test-package');
     for (const o of [SysMetadataHistoryObject, SysMetadataAuditObject, SysMetadataCommitObject]) engine.registry.registerObject(o as any, 'test-package');
+    // [#38174] A package-less create is refused (ADR-0070 D1): an item's FIRST
+    // save names this writable, installed package; the later saves, publishes
+    // and rollbacks naming none address the one row it holds.
+    engine.registry.installPackage({ id: PKG, name: PKG, version: '1.0.0' } as any, 'authored');
     const protocol = new ObjectStackProtocolImplementation(engine, undefined, 'env_prod');
     const rows = () => Array.from(stores.get('sys_metadata')?.values() ?? []) as any[];
     // [#8819] The history table, for the rollback verb in group D — it restores
@@ -289,7 +295,7 @@ describe('#8769 · publish addressed with a manifest-absent plural resolves the 
     it('`translations` promotes the draft written under `translation`', async () => {
         const { protocol, rows } = await makeProtocol();
         await (protocol as any).saveMetaItem({
-            type: 'translation', name: 'zh_cn',
+            type: 'translation', name: 'zh_cn', packageId: PKG,
             item: translationBody('A'), mode: 'draft',
         });
 
@@ -311,7 +317,7 @@ describe('#8769 · publish addressed with a manifest-absent plural resolves the 
     it('CONTROL — the canonical spelling still publishes (a fold was added, not a lookup loosened)', async () => {
         const { protocol, rows } = await makeProtocol();
         await (protocol as any).saveMetaItem({
-            type: 'translation', name: 'zh_cn',
+            type: 'translation', name: 'zh_cn', packageId: PKG,
             item: translationBody('A'), mode: 'draft',
         });
 
@@ -331,7 +337,7 @@ describe('#8769 · publish addressed with a manifest-absent plural resolves the 
         // `metaUrlSpellingRefusal` documents) and must still miss.
         const { protocol } = await makeProtocol();
         await (protocol as any).saveMetaItem({
-            type: 'translation', name: 'zh_cn',
+            type: 'translation', name: 'zh_cn', packageId: PKG,
             item: translationBody('A'), mode: 'draft',
         });
 
@@ -406,7 +412,7 @@ describe('#8769 · a plural-addressed publish cannot address around the overlay 
     async function stageLockedActiveWithPendingDraft() {
         const { protocol, rows } = await makeProtocol();
         await (protocol as any).saveMetaItem({
-            type: 'view', name: 'case_grid', item: viewBody('v1'), mode: 'draft',
+            type: 'view', name: 'case_grid', item: viewBody('v1'), mode: 'draft', packageId: PKG,
         });
         await (protocol as any).publishMetaItem({ type: 'view', name: 'case_grid' });
         await (protocol as any).saveMetaItem({
@@ -483,7 +489,7 @@ describe('#8819 · a plural-addressed rollback cannot address around the overlay
     async function stageLockedActiveOverRestorableHistory(opts: { locked: boolean }) {
         const { protocol, rows, historyRows } = await makeProtocol();
         await (protocol as any).saveMetaItem({
-            type: 'view', name: 'case_grid', item: viewBody('v1'), mode: 'draft',
+            type: 'view', name: 'case_grid', item: viewBody('v1'), mode: 'draft', packageId: PKG,
         });
         await (protocol as any).publishMetaItem({ type: 'view', name: 'case_grid' });
         await (protocol as any).saveMetaItem({

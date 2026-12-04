@@ -160,6 +160,18 @@ function strName(v: unknown): string | undefined {
 }
 
 /**
+ * The name a USER sentence shows for a dataset
+ * (`validate-object-references.user-text.ts`): its stored `label` when that is
+ * a non-blank string, else `fallback`, the API name. Only `userTextParams`
+ * read it; `where`, `message` and `hint` keep the API names (ruling of record
+ * on analysis 7397883558, option B).
+ */
+function userTextName(doc: unknown, fallback: string): string {
+  const label = doc && typeof doc === 'object' ? (doc as AnyRec).label : undefined;
+  return typeof label === 'string' && label.trim() !== '' ? label : fallback;
+}
+
+/**
  * A target the author cannot have meant literally — `${…}` or `{…}` resolved at
  * render time.
  *
@@ -589,7 +601,9 @@ export function validateObjectReferences(
       `datasets[${dsi}].object`,
       'dataset base object',
       '',
-      { dataset: dsName },
+      // The object resolves to nothing installed, so it has no label: the
+      // sentence shows its API name, the name it asks the reader to check.
+      { dataset: userTextName(ds, dsName) },
     );
   }
 

@@ -28,8 +28,10 @@
  * |---|---|---|
  * | `page-field-unprovisioned` | `page`, `object`, `field` | the page-sort push site in `validate-sortable-fields.ts` |
  *
- * Names in the sentence are the API names the rule saw, not labels, for the
- * reason `validate-security-posture.user-text.ts` gives. `finding-user-text.pages-forms.test.ts`
+ * The page and the object are named by their stored labels, falling back to
+ * the API name, as `validate-security-posture.user-text.ts` states for every
+ * catalogue; the field is a column the platform injects, with no label of its
+ * own, so it shows its API name. `finding-user-text.pages-forms.test.ts`
  * renders the entry from real findings at every page-sort position in every
  * platform locale.
  */

@@ -29,6 +29,10 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
+import { ensurePair } from './customization-pair.js';
+
+/** [#38174] The writable package this file's new items are created in. */
+const PAIR_PKG = 'com.example.showcase.custom';
 
 const SYSTEM = { isSystem: true, positions: [], permissions: [] };
 
@@ -99,11 +103,13 @@ describe("connector connection door: an `oauth2` instance that takes the install
     stack = await bootShowcase({});
     ql = await stack.kernel.getServiceAsync<any>('objectql');
     admin = await stack.signIn();
+    // [#38174] New items are created into a writable package (ADR-0070 D1): the showcase's `.custom` pair.
+    await ensurePair(stack, admin, 'com.example.showcase');
     // The redirect URI is the deployment's fixed origin, read when a connect
     // is begun — never at boot, and never from the request (ADR-0143 D5).
     if (!savedOrigin.auth && !savedOrigin.base) process.env.OS_BASE_URL = 'https://dogfood.example.com';
 
-    const put = await stack.apiAs(admin, 'PUT', `/meta/connector/${NAME}`, {
+    const put = await stack.apiAs(admin, 'PUT', `/meta/connector/${NAME}?package=${PAIR_PKG}`, {
       name: NAME,
       label: 'CIOC vendor',
       type: 'api',

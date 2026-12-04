@@ -424,5 +424,73 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         message: "候补人必须是委派人以外的人。委派是在你不在岗期间把你的审批交给另一位用户，把自己设为候补人永远不会改派任何审批。"
       }
     }
+  },
+  sys_approval_approver: {
+    label: "待审批人",
+    pluralLabel: "待审批人",
+    description: "待审批人的规范化记录，用于按索引查询审批收件箱",
+    fields: {
+      id: {
+        label: "行 ID"
+      },
+      display_title: {
+        label: "标题",
+        help: "记录标题：审批人身份及其所属请求（读取时计算）"
+      },
+      organization_id: {
+        label: "组织",
+        help: "拥有此记录的租户（与所属请求一致）"
+      },
+      request_id: {
+        label: "请求"
+      },
+      approver: {
+        label: "审批人",
+        help: "一个待审批人身份：用户 ID、邮箱，或 position:/team: 字面值"
+      },
+      created_at: {
+        label: "创建时间"
+      }
+    }
+  },
+  sys_approval_token: {
+    label: "审批操作令牌",
+    pluralLabel: "审批操作令牌",
+    description: "可直接审批的链接背后的一次性令牌",
+    fields: {
+      id: {
+        label: "令牌 ID"
+      },
+      organization_id: {
+        label: "组织"
+      },
+      token_hash: {
+        label: "令牌哈希",
+        help: "原始令牌的 SHA-256 十六进制摘要，原始值从不存储"
+      },
+      request_id: {
+        label: "请求"
+      },
+      action: {
+        label: "操作",
+        options: {
+          approve: "批准",
+          reject: "驳回"
+        }
+      },
+      approver_id: {
+        label: "审批人",
+        help: "令牌绑定的身份；审批决定以该审批人的身份记入审计"
+      },
+      expires_at: {
+        label: "过期时间"
+      },
+      consumed_at: {
+        label: "使用时间"
+      },
+      created_at: {
+        label: "创建时间"
+      }
+    }
   }
 };

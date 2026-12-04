@@ -75,6 +75,10 @@ import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
 import { showcaseAppDefaultSecurity } from './showcase-security.js';
 import { catalogPermissionSet } from './catalog-permission-set.js';
+import { ensurePair } from './customization-pair.js';
+
+/** [#38174] The writable package this file's new items are created in. */
+const PAIR_PKG = 'com.example.showcase.custom';
 
 const SYS = { isSystem: true } as const;
 
@@ -105,6 +109,8 @@ describe('showcase FLS read side: a readable:false field is STRIPPED, not masked
   beforeAll(async () => {
     stack = await bootShowcase({ security: showcaseAppDefaultSecurity() });
     adminTok = await stack.signIn();
+    // [#38174] New items are created into a writable package (ADR-0070 D1): the showcase's `.custom` pair.
+    await ensurePair(stack, adminTok, 'com.example.showcase');
     memberTok = await stack.signUp(MEMBER);
     ql = await stack.kernel.getServiceAsync('objectql');
 
@@ -119,7 +125,7 @@ describe('showcase FLS read side: a readable:false field is STRIPPED, not masked
     // this set has no ledger row, so it is in effect.
     // [ADR-0131 D3/D4] Authored through the metadata door, the security
     // catalog's write path: the definition it stores is what the resolver reads.
-    const authored = await stack.apiAs(adminTok, 'PUT', `/meta/permission/${SCRATCH_SET}`, {
+    const authored = await stack.apiAs(adminTok, 'PUT', `/meta/permission/${SCRATCH_SET}?package=${PAIR_PKG}`, {
         name: SCRATCH_SET,
         label: 'Scratch: FLS read deny on showcase_project.budget',
         description:

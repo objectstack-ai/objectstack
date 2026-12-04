@@ -213,11 +213,18 @@ describe('the metadata doors read who holds a permission-set name through the re
 
     it('CONTROL: a name no package declares saves, for another package and for the environment', async () => {
         const stores: Stores = new Map();
-        const { protocol } = await boot(stores);
+        const { engine, protocol } = await boot(stores);
 
         const packaged = await protocol.saveMetaItem({
             type: 'permission', name: 'qa_other_editor', item: permissionSet('qa_other_editor'), packageId: OTHER,
         });
+        // [#38174] A package-less CREATE is refused (ADR-0070 D1): the
+        // environment's row is laid down through the engine, and the
+        // package-less save runs in place.
+        await engine.insert('sys_metadata', {
+            type: 'permission', name: 'qa_env_editor', package_id: null, state: 'active', version: 1,
+            metadata: JSON.stringify({ ...permissionSet('qa_env_editor'), label: 'Seeded' }),
+        }, { context: { isSystem: true } });
         const environment = await protocol.saveMetaItem({
             type: 'permission', name: 'qa_env_editor', item: permissionSet('qa_env_editor'),
         });

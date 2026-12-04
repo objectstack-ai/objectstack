@@ -234,7 +234,7 @@ export function ConsoleLayout({
   const { apps: metadataApps } = useMetadata();
   const appBasePath = `/apps/${appAddressSegment(metadataApps, activeApp) ?? activeAppName}`;
   // objectstack#36362 — the app's design mode, held here so it stays on from
-  // page to page of the app; never on a phone, which has no 「Design layout」.
+  // page to page of the app; never on a phone, which has no 「Design mode」.
   const designMode = useDesignModeController({ appName: activeAppName, appBasePath, enabled: !phone });
   // objectstack#36907 — a Studio dashboard list's 「New」 arrives with the
   // mode asked to enter and the 「Add menu item」 picker on its dashboards;

@@ -25,7 +25,10 @@ prerelease. The second,
 below landed on `main` after 18.6.0, each with its own changeset saying what
 breaks and how to move. It ships in a `19.0.0-next.N` prerelease. A line
 marked "on `main`" landed after `19.0.0-next.2` and first ships in
-`19.0.0-next.3`; a line marked "`next.4`" first ships in `19.0.0-next.4`.
+`19.0.0-next.3`; a line marked "`next.4`" first ships in `19.0.0-next.4`. A
+line marked "`next.2`" or "`next.3`" first ships in that prerelease, and its
+`CHANGELOG.md` entry comes one prerelease late
+([Listed one prerelease late](#listed-one-prerelease-late)).
 
 ## Breaking changes
 
@@ -37,8 +40,10 @@ pending for the next cut. Each changeset body was classified by
 function that groups a GitHub Release body: **159 are breaking**, from 155
 pull requests. 98 need you to act and 61 carry a registered ADR-0087 entry
 that `os migrate meta` lists for you. 30 of the 159 (13 to act on, 17
-registered) are among the pending changesets, and their lines say "on
-`main`"; the `19.0.0-next.3` version pass (2026-12-01) consumed all 219
+registered) are among the pending changesets. Four of the 30 landed before
+the `19.0.0-next.2` version commit and shipped in it, and their lines say
+"`next.2`"; the lines of the others say "on `main`". The `19.0.0-next.3`
+version pass (2026-12-01) consumed all 219
 pending changesets. It also consumed 76 that landed after `6eb23c87`, and 19
 of those are breaking (6 to act on, 13 registered). This list does not carry
 those 19 yet: read them in each package's `CHANGELOG.md` under
@@ -152,8 +157,7 @@ the same 102 among those changesets at `6eb23c87`.
   [#36132](https://github.com/objectstack-ai/objectstack/pull/36132)
 - An action not bound to an object accepts no record: a call carrying a
   `recordId` or a `params._selectedIds` is refused `400 VALIDATION_FAILED`.
-  [#37896](https://github.com/objectstack-ai/objectstack/pull/37896) — on
-  `main`
+  [#37896](https://github.com/objectstack-ai/objectstack/pull/37896) — `next.2`
 - Every data door judges environment membership.
   [#36134](https://github.com/objectstack-ai/objectstack/pull/36134)
 - The restriction profile is served on the unscoped route only; its
@@ -171,6 +175,13 @@ the same 102 among those changesets at `6eb23c87`.
   [#35716](https://github.com/objectstack-ai/objectstack/pull/35716),
   [#35741](https://github.com/objectstack-ai/objectstack/pull/35741),
   [#36695](https://github.com/objectstack-ai/objectstack/pull/36695)
+- On an object that declares `closedStates`, a record is held for the whole
+  approval: an edit between two steps, or after the last decision until the
+  approval is over, is refused `409 RECORD_LOCKED`, also when an automation
+  that runs as a user outside the approval's own flow makes it. Make the edit
+  before submitting or after the approval is over, or from the approval's own
+  flow; run such an automation with `runAs: 'system'`.
+  [#38810](https://github.com/objectstack-ai/objectstack/pull/38810) — `next.3`
 - On an object with `sharingModel: 'public_read_write'` and an owner field, a
   delete follows the record's owner, as on a private object: the owner, a
   manager above the owner, or a Modify All holder deletes it, and who created
@@ -405,8 +416,7 @@ the same 102 among those changesets at `6eb23c87`.
 - The knowledge field gate stops asking about a field named `title`; a source
   whose index could still hold an earlier-rule title is searched only once its
   index is proven built under the current recipe.
-  [#37963](https://github.com/objectstack-ai/objectstack/pull/37963) — on
-  `main`
+  [#37963](https://github.com/objectstack-ai/objectstack/pull/37963) — `next.2`
 - A knowledge source naming a platform object the host does not serve is
   refused at publish, for a write naming no package and under a stated
   package closure.
@@ -513,8 +523,7 @@ of the other 30 landed after 18.6.0 on the protocol-18 step, which
   `main`
 - An action's `locations` say what it acts on: `list_toolbar`, `list_item`,
   `record_header` and `record_more` are retired, and `record` is new.
-  [#37929](https://github.com/objectstack-ai/objectstack/pull/37929) — on
-  `main`
+  [#37929](https://github.com/objectstack-ai/objectstack/pull/37929) — `next.2`
 - A form view no longer declares `modalSize`.
   [#38168](https://github.com/objectstack-ai/objectstack/pull/38168) — on
   `main`
@@ -640,8 +649,7 @@ of the other 30 landed after 18.6.0 on the protocol-18 step, which
 
 - A knowledge source is checked for its object, its fields and the search
   gates that need no caller, in `os validate` and at publish.
-  [#37971](https://github.com/objectstack-ai/objectstack/pull/37971) — on
-  `main`
+  [#37971](https://github.com/objectstack-ai/objectstack/pull/37971) — `next.2`
 - A `knowledge_source` save is refused on a deployment that mounts no
   knowledge service, and when it names an adapter the deployment does not
   mount.
@@ -841,6 +849,34 @@ step 5, the switch `19.0.0-next.4` added, was not walked here.
   ADR-0087 disposition.
 - **Protocol 19.** `PROTOCOL_VERSION` is `19.0.0`, so the handshake admits
   `engines.protocol: '^19'` and refuses `'^18'`.
+
+### Listed one prerelease late [#listed-one-prerelease-late]
+
+A version pass reads the changesets on `main` when its Version Packages pull
+request is generated, and that pull request lands on a later `main`. A change
+that landed in between ships as code in the new prerelease while its
+changeset stays pending; the next pass writes its `CHANGELOG.md` entry, led by
+**Shipped in 19.0.0-next.N**. Read at each version commit:
+
+- **`19.0.0-next.2`** (`9d111a7f`): 7 changesets, listed under
+  `19.0.0-next.3`. Four are breaking and marked "`next.2`" above:
+  [#37929](https://github.com/objectstack-ai/objectstack/pull/37929),
+  [#37971](https://github.com/objectstack-ai/objectstack/pull/37971),
+  [#37963](https://github.com/objectstack-ai/objectstack/pull/37963) and
+  [#37896](https://github.com/objectstack-ai/objectstack/pull/37896). The
+  other three are fixes:
+  [#37897](https://github.com/objectstack-ai/objectstack/pull/37897),
+  [#38059](https://github.com/objectstack-ai/objectstack/pull/38059) and
+  [#38067](https://github.com/objectstack-ai/objectstack/pull/38067).
+- **`19.0.0-next.3`** (`ea6e312a`): 19 changesets, all from
+  [#38810](https://github.com/objectstack-ai/objectstack/pull/38810)
+  (`closedStates`), listed under `19.0.0-next.4`. One is breaking, the
+  approval hold refused `409 RECORD_LOCKED`, marked "`next.3`" under
+  需手动处理.
+- **`19.0.0-next.4`** (`779ff419`): 1 changeset, from
+  [#39342](https://github.com/objectstack-ai/objectstack/pull/39342): a record
+  discussion's reaction read counts the row budget over the whole thread, as
+  the record page does. It is not breaking, and the next cut lists it.
 
 ## Per-release notes
 
