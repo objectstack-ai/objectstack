@@ -37,6 +37,8 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+// Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/metadata';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
