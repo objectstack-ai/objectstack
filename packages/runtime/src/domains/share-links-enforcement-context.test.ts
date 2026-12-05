@@ -1271,7 +1271,7 @@ describe('[#21329] mint authority on an owner-private object, at both doors (rul
             registerService,
             getService,
         };
-        const plugin = new SharingServicePlugin({ enforce: false, registerShareLinkRoutes: false });
+        const plugin = new SharingServicePlugin({ registerShareLinkRoutes: false });
         await plugin.init(sharingCtx);
         await plugin.start(sharingCtx);
         for (const handler of hooks['kernel:ready'] ?? []) await handler();
