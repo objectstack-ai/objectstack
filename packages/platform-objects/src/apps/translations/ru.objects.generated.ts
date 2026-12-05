@@ -4854,6 +4854,38 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         help: "Почему термин был добавлен, для следующего администратора."
       }
     },
+    _actions: {
+      preview_terms: {
+        label: "Предпросмотр терминов",
+        params: {
+          question: {
+            label: "Вопрос",
+            helpText: "Вопрос в том виде, в каком его задаст пользователь; он разбивается так же, как при поиске по знаниям."
+          },
+          knowledge_source: {
+            label: "Источник знаний",
+            helpText: "NAMESPACE-NAME для источника пакета, иначе просто имя. Если указан, применяются его собственные поисковые термины, и фрагменты каждого термина считаются в нём."
+          }
+        },
+        resultDialog: {
+          title: "Термины вопроса",
+          acknowledge: "Готово",
+          fields: {
+            source: "Источник знаний",
+            terms: "Термины",
+            stopWords: "Отброшены как стоп-слова",
+            passages: "Фрагментов в источнике",
+            note: "Примечание"
+          },
+          columns: {
+            terms: {
+              term: "Термин",
+              passages: "Совпавших фрагментов"
+            }
+          }
+        }
+      }
+    },
     _validations: {
       search_term_no_edge_space: {
         message: "Термин не может начинаться или заканчиваться пробелом."

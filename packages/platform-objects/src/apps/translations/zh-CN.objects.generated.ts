@@ -4854,6 +4854,38 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         help: "添加该词条的原因，留给下一位管理员。"
       }
     },
+    _actions: {
+      preview_terms: {
+        label: "预览切词",
+        params: {
+          question: {
+            label: "问题",
+            helpText: "按用户的问法输入一个问题，按知识检索的方式切词。"
+          },
+          knowledge_source: {
+            label: "知识源",
+            helpText: "包内知识源为 NAMESPACE-NAME，否则为裸名称。填写后，该知识源自己的词条生效，并在其中统计每个词命中的段落数。"
+          }
+        },
+        resultDialog: {
+          title: "问题的切词",
+          acknowledge: "完成",
+          fields: {
+            source: "知识源",
+            terms: "检索词",
+            stopWords: "作为停用词去掉",
+            passages: "知识源中的段落数",
+            note: "备注"
+          },
+          columns: {
+            terms: {
+              term: "词",
+              passages: "命中段落数"
+            }
+          }
+        }
+      }
+    },
     _validations: {
       search_term_no_edge_space: {
         message: "词条首尾不能有空格。"

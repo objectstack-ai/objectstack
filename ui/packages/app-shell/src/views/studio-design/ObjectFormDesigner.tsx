@@ -63,6 +63,7 @@ import {
   type FieldEntry,
 } from '../metadata-admin/previews/object-fields-io.js';
 import { useSafeFieldLabel } from '@object-ui/i18n';
+import { useUngroupedSectionLabel } from '../metadata-admin/previews/ungroupedSectionLabel.js';
 import { t, tFormat, useMetadataLocale } from '../metadata-admin/i18n.js';
 import { DisabledControlReason } from '../metadata-admin/inspectors/_shared.js';
 import { isStudioHiddenSystemField } from './studioHiddenSystemField.js';
@@ -942,7 +943,8 @@ export function ObjectFormDesigner({
     for (const g of groups) if (g.relatedList) m.set(cid(g.key), g.relatedList);
     return m;
   }, [groups]);
-  const ungroupedKey = 'engine.studio.designer.ungrouped';
+  // objectstack#39710 — the record page's name for the ungrouped bucket.
+  const ungroupedLabel = useUngroupedSectionLabel();
   // Section order: declared groups (in order) then the ungrouped bucket.
   const sectionOrder = React.useMemo(() => [...groups.map((g) => cid(g.key)), cid(UNGROUPED)], [groups]);
   // Container order: the same, without the related-table groups.
@@ -953,9 +955,9 @@ export function ObjectFormDesigner({
       const fallback = g.label || g.name || g.key;
       m.set(cid(g.key), objectName && g.name ? sectionLabel(objectName, g.name, fallback) : fallback);
     }
-    m.set(cid(UNGROUPED), t(ungroupedKey, locale));
+    m.set(cid(UNGROUPED), ungroupedLabel);
     return m;
-  }, [groups, locale, objectName, sectionLabel, ungroupedKey]);
+  }, [groups, objectName, sectionLabel, ungroupedLabel]);
 
   // objectstack#27516 — the shown fields the platform pins first in the
   // ungrouped bucket (see `settlePinned`), each by its place in the injection.
@@ -1022,7 +1024,7 @@ export function ObjectFormDesigner({
     const slot = (place: LayoutPlace | null): FormDndSlot | null =>
       place && {
         container: place.container,
-        group: labelOf.get(place.container) ?? t(ungroupedKey, locale),
+        group: labelOf.get(place.container) ?? ungroupedLabel,
         position: place.index + 1,
         total: place.total,
       };
@@ -1037,7 +1039,7 @@ export function ObjectFormDesigner({
       committedSlotOf: (id) => slot(placeIn(derived, id)),
     };
     return formDndAccessibility(locale, lookups);
-  }, [locale, items, derived, labelOf, entryByName, fieldLabelOf, pinRank, ungroupedKey]);
+  }, [locale, items, derived, labelOf, entryByName, fieldLabelOf, pinRank, ungroupedLabel]);
 
   // Where a keyboard drag's arrow keys have taken the field (objectui#11898),
   // `null` from each keyboard pick-up until its first step. Held twice: the
@@ -1224,7 +1226,7 @@ export function ObjectFormDesigner({
                 <Section
                   key={c}
                   containerId={c}
-                  title={labelOf.get(c) ?? t(ungroupedKey, locale)}
+                  title={labelOf.get(c) ?? ungroupedLabel}
                   fieldIds={items[c] ?? []}
                   columns={(declaredIdx >= 0 ? groups[declaredIdx].columns : undefined) ?? formColumns}
                   isDeclared={!isUngrouped}

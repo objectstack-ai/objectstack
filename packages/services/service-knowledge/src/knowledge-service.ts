@@ -68,6 +68,7 @@ import * as KnowledgeIndexingFacet from './knowledge-service-indexing.js';
 import * as KnowledgeRecordSyncFacet from './knowledge-service-record-sync.js';
 import * as KnowledgeSearchFacet from './knowledge-service-search.js';
 import * as KnowledgeAdmissionFacet from './knowledge-service-admission.js';
+import { previewTerms, type KnowledgeTermPreview, type KnowledgeTermPreviewOptions } from './knowledge-term-preview.js';
 
 // [#38660] Every top-level declaration this module held beside the class lives in
 // `knowledge-service-top-level.ts`; what it exported is still exported from here, under the same names.
@@ -244,6 +245,15 @@ export class KnowledgeService implements IKnowledgeService {
   /** After a cluster outage: the search words are read again. */
   resyncSearchTermChangePubSub(): void {
     this.searchTerms.resync();
+  }
+
+  /**
+   * The administrator's term preview (objectstack#38710 step 3): `question`'s terms, stop words and per-term
+   * passage counts in `options.source`, NOT filtered by record permissions, so only a system or
+   * `manage_platform_settings` caller is answered. `knowledge-term-preview.ts` holds the body and its contract.
+   */
+  previewTerms(question: string, options: KnowledgeTermPreviewOptions = {}): Promise<KnowledgeTermPreview> {
+    return previewTerms.call(knowledgeServiceHost.of(this), question, options);
   }
 
   // ── Enablement (ADR-0161 K8, the dated note on item 12) ──────────

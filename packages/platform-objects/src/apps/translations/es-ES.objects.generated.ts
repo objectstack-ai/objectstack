@@ -4854,6 +4854,38 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         help: "Por qué se añadió el término, para el próximo administrador."
       }
     },
+    _actions: {
+      preview_terms: {
+        label: "Vista previa de términos",
+        params: {
+          question: {
+            label: "Pregunta",
+            helpText: "Una pregunta tal como la haría un usuario, dividida como la divide la búsqueda de conocimiento."
+          },
+          knowledge_source: {
+            label: "Fuente de conocimiento",
+            helpText: "NAMESPACE-NAME para la fuente de un paquete; si no, el nombre sin más. Si se indica, se aplican sus propios términos de búsqueda y se cuentan allí los pasajes de cada término."
+          }
+        },
+        resultDialog: {
+          title: "Términos de la pregunta",
+          acknowledge: "Hecho",
+          fields: {
+            source: "Fuente de conocimiento",
+            terms: "Términos",
+            stopWords: "Descartadas como palabras vacías",
+            passages: "Pasajes en la fuente",
+            note: "Nota"
+          },
+          columns: {
+            terms: {
+              term: "Término",
+              passages: "Pasajes coincidentes"
+            }
+          }
+        }
+      }
+    },
     _validations: {
       search_term_no_edge_space: {
         message: "Un término no puede empezar ni terminar con un espacio."

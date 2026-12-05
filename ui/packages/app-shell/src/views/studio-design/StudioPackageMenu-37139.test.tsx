@@ -323,6 +323,49 @@ describe('which items are greyed (objectstack#37139)', () => {
   });
 });
 
+/**
+ * objectstack#39742 — a greyed item's reason is seen, by hover and by
+ * keyboard. The menu primitive makes a disabled item `pointer-events: none`
+ * and skips it on arrow keys, so the reason it carried in a `title` was never
+ * shown. It is now a visible second line under the item's label, the item's
+ * accessible description; its name stays the label (`DeclaredActionsBar`'s
+ * menu form).
+ */
+describe('a greyed item states its reason as a visible line (objectstack#39742)', () => {
+  it.each(['en-US', 'zh-CN'] as const)('%s: Edit and Duplicate on a read-only package show the reason and are described by it', async (locale) => {
+    localeFixture = locale;
+    renderAt(`/studio/${INSTALLED}/overview`);
+    await settledOn('Vendor CRM');
+    await openMenu();
+    await waitFor(() => expect(isGreyed('edit')).toBe(true), { timeout: 8000 });
+    const reason = t('engine.studio.pkg.readonlyHint', locale);
+    const [editLabel, duplicateLabel] = LABELS[locale];
+    for (const [id, label] of [['edit', editLabel], ['duplicate', duplicateLabel]] as const) {
+      const row = menuItem(id);
+      const line = within(row).getByTestId(`studio-package-menu-${id}-reason`);
+      expect(line).toHaveTextContent(reason);
+      expect(line).not.toHaveClass('sr-only');
+      expect(row).toHaveAccessibleName(label);
+      expect(row).toHaveAccessibleDescription(reason);
+      // No reason left in an unreachable title.
+      expect(row).not.toHaveAttribute('title');
+    }
+    // Manage in Setup… is live and carries no reason.
+    expect(menuItem('manage')).not.toHaveAttribute('aria-describedby');
+    expect(screen.queryByTestId('studio-package-menu-manage-reason')).toBeNull();
+  });
+
+  it('CONTROL: a writable package draws no reason line on any item', async () => {
+    renderAt(`/studio/${OWN}/overview`);
+    await settledOn('Sales');
+    await openMenu();
+    for (const id of STUDIO_PACKAGE_MENU_ITEMS) {
+      expect(menuItem(id)).not.toHaveAttribute('aria-describedby');
+      expect(screen.queryByTestId(`studio-package-menu-${id}-reason`)).toBeNull();
+    }
+  });
+});
+
 // ---------------------------------------------------------------------------
 // 3. Where there is none
 // ---------------------------------------------------------------------------

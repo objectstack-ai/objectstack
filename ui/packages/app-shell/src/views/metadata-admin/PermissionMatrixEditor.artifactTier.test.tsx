@@ -218,8 +218,11 @@ describe('PermissionMatrixEditPage — the ARTIFACT tier locks an env-scope over
       'title',
       expect.stringContaining('OS_METADATA_WRITABLE escape hatch does not open a set a package ships'),
     );
-    // …and never in the label (objectui#4446's rule for this badge slot).
-    expect(screen.queryByText(/OS_METADATA_WRITABLE/)).toBeNull();
+    // …and never in the label (objectui#4446's rule for this badge slot). The
+    // hint is the locked controls' description too (objectstack#39742): its
+    // `sr-only` copy is the hint, not a label.
+    expect(screen.queryByText(/OS_METADATA_WRITABLE/, { ignore: 'script, style, .sr-only' })).toBeNull();
+    expect(screen.getByTestId('perm-lock-reason')).toHaveAccessibleDescription(badge.getAttribute('title')!);
   });
 
   /**

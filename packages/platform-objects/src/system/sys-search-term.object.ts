@@ -210,6 +210,63 @@ export const SysSearchTerm = ObjectSchema.create({
     },
   ],
 
+  actions: [
+    {
+      // [#38710 step 3] The administrator's split preview: a question's terms,
+      // cut by the one cut search makes, the stop words dropped, and the
+      // passages each term matches in a named source. The handler is the
+      // knowledge service's (`knowledge-term-preview.ts`), registered under
+      // `target` by its plugin; it reads and writes nothing. The door enforces
+      // `requiredPermissions` (ADR-0066 D4). Human-only: no `ai` block.
+      name: 'preview_terms',
+      label: 'Preview Terms',
+      icon: 'search',
+      variant: 'secondary',
+      locations: ['list'],
+      type: 'script',
+      target: 'preview_terms',
+      requiredPermissions: ['manage_platform_settings'],
+      params: [
+        {
+          name: 'question',
+          type: 'textarea',
+          label: 'Question',
+          required: true,
+          helpText: 'A question as a user would ask it, cut the way knowledge search cuts it.',
+        },
+        {
+          name: 'knowledge_source',
+          type: 'text',
+          label: 'Knowledge Source',
+          required: false,
+          helpText:
+            "NAMESPACE-NAME for a package's source, the bare name otherwise. Named, its own search terms apply and each term's passages are counted there.",
+        },
+      ],
+      resultDialog: {
+        title: 'Terms of the Question',
+        acknowledge: 'Done',
+        // A field the answer leaves out (no source named, nothing counted, no
+        // stop word reported) is skipped; `note` says why.
+        fields: [
+          { path: 'source', label: 'Knowledge Source', format: 'text' },
+          {
+            path: 'terms',
+            label: 'Terms',
+            format: 'table',
+            columns: [
+              { path: 'term', label: 'Term' },
+              { path: 'passages', label: 'Passages Matched', format: 'text' },
+            ],
+          },
+          { path: 'stopWords', label: 'Dropped as Stop Words', format: 'code-list' },
+          { path: 'passages', label: 'Passages in the Source', format: 'text' },
+          { path: 'note', label: 'Note', format: 'text' },
+        ],
+      },
+    },
+  ],
+
   enable: {
     trackHistory: true,
     searchable: false,

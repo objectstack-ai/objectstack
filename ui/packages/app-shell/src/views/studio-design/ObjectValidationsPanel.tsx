@@ -125,6 +125,7 @@ import { VALIDATION_PRESETS, type PresetPlan, type ValidationPreset } from './va
 import { romanizeHan, useWhenRomanizerLands } from '../metadata-admin/romanizeHan.js';
 import { StudioEmptyState, StudioEmptyStateAction } from './StudioEmptyState.js';
 import { customerRuleSuffix } from './pairValidations.js';
+import { ruleTypeBadgeLabel } from './ruleTypeBadge.js';
 
 /** objectstack#39661 — the selection key of a package rule is its name behind this prefix, never a rule name's spelling. */
 const PACKAGE_RULE_KEY = 'package:';
@@ -1472,8 +1473,12 @@ export function ObjectValidationsPanel({
                   </span>
                 )}
               </span>
-              <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">
-                {r.type ?? 'script'}
+              <span
+                data-testid="rule-type-badge"
+                title={r.type ?? 'script'}
+                className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary"
+              >
+                {ruleTypeBadgeLabel(r.type ?? 'script', RULE_TYPES, locale)}
               </span>
             </button>
           ))}

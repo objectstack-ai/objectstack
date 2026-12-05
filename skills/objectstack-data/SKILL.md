@@ -61,11 +61,11 @@ definition as code.
 
 | Authoring | Open first |
 |:--|:--|
-| An object's other keys, a starter object, field groups, `protection`, an extension | [examples-objects.md](./references/examples-objects.md) |
+| A starter object, field groups, `protection`, an extension | [examples-objects.md](./references/examples-objects.md) |
 | A field's type and config, a default, exchange rates (`sys_exchange_rate`), a unit of measure or `uom` (`unitConfig`, never free text), changing a field that has data | [Field Types](./rules/field-types.md) |
 | Names; labels in the request's language | [Naming](./rules/naming.md) |
 | `lookup` or `master_detail`, junctions, delete behaviour, roll-ups, line items | [Relationships](./rules/relationships.md) |
-| Validation rules, state machines, uniqueness, conditional field rules | [Validation](./rules/validation.md) |
+| Validation rules, state machines | [Validation](./rules/validation.md) |
 | `indexes`, unique scope | [Indexing](./rules/indexing.md) |
 | Record hooks: the sandboxed `body`, `ctx.api`, refusals, transactions | [data-hooks.md](./references/data-hooks.md) |
 | Permission sets, RLS, field permissions, `secret`, tenancy, ownership queues | [Security](./rules/security.md) |
@@ -76,16 +76,17 @@ definition as code.
 ## Conditional Field Rules
 
 `visibleWhen`, `requiredWhen` and `readonlyWhen` go on the **field**, as CEL
-over `record.*` (`P\`record.status == 'paid'\``), so every form and
-API write honours them.
+over `record.*`, so every form and API write honours them.
 
+- **A `select` is compared with its option `value`, never its label**:
+  ✅ `P\`record.status == 'paid'\`` ❌ `== 'Paid'` is refused
+  (`field-rule-option-label`).
 - **`readonlyWhen` and `readonly: true` drop the value; they do not refuse the
   write**, a declarative action's included. A field that only actions, imports
   and the API change is `uiReadonly`
   ([Locking a Field](./rules/validation.md#locking-a-field)).
-- **`requiredWhen` is a transition gate, not an invariant**: it judges the
-  write, not the stored row. A fact true of every stored record is a
-  `validations[]` `script` rule.
+- **`requiredWhen` judges the write, not the stored row**: a fact true of
+  every stored record is a `validations[]` `script` rule.
 
 Example and syntax: [Validation](./rules/validation.md#conditional-field-rules).
 
@@ -128,8 +129,7 @@ TypeScript; **objectstack-formula**).
   it refuses only `null`, so it never means "must be checked": that is a
   `validations[]` rule.
 - A dynamic default (`defaultValue: 'current_user'`) resolves when
-  the record is SAVED with the field empty. Describe it as save-time, not as
-  a pre-filled form.
+  the record is SAVED with the field empty, not as a pre-filled form.
 
 More: [Field Types](./rules/field-types.md#choosing-a-type).
 

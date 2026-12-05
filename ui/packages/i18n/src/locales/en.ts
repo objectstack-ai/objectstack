@@ -2882,7 +2882,7 @@ const en = {
       // `unsupportedSpecifierType` is the row drawn for a specifier type the
       // page has no control for, `{{type}}` that type.
       envLockBadge: 'Locked by env',
-      envLockBadgeTitle: 'Pinned by environment variable — cannot be edited from the UI.',
+      envLockBadgeTitle: 'Pinned by the platform administrator — it cannot be changed here.',
       // The clear under a pinned row that has a value stored beneath the pin
       // (objectstack#30665): it clears the saved value, never "deletes" it, and
       // says the environment value stays in force. `clearSaved` is the button and
@@ -5559,6 +5559,7 @@ const en = {
     statusRejected: 'Rejected',
     statusExpired: 'Expired',
     expiredDetail: 'Not answered in time, or the person who asked for it lost access.',
+    sessionRequired: "The server refused this decision: only a person's own signed-in session can approve or reject an AI action.",
     colTool: 'Tool',
     colAction: 'Action',
     colObject: 'Object',
