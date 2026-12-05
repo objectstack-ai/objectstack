@@ -2,6 +2,9 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { DevPlugin } from './dev-plugin';
+// The boot below loads the real in-memory driver; pay its first load at
+// collection, not inside a test's 5 s clock (check:test-source-alias).
+import '@objectstack/driver-memory';
 
 /**
  * `DevPlugin` constructs `AuthPlugin` itself, so it is one of the two
