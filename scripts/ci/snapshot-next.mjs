@@ -1932,23 +1932,36 @@ export async function selfTest() {
   const laneEnv = { GITHUB_REPOSITORY: 'o/r', GITHUB_RUN_ID: '200', GITHUB_TOKEN: 't' };
   const walk = [{ versionCommit: C1, version: '18.4.0', tips: [C1, C2] }];
   const current = { event: 'schedule', status: 'in_progress', jobs: [{ name: 'Snapshot next preflight', status: 'in_progress' }] };
-  const lane = (s) => stableLane({ workflow: 'release.yml', env: laneEnv, http: s.http, sleep: async () => {}, versionCommits: walk });
-  await t('⭐ live: a stable prompt the waiting filter OMITS is still found through the version commit\'s push run (the sweep\'s second reading) and refuses', async () => {
+  // Hermetic in time: every lane case passes LANE_NOW, so the readers' bounds
+  // (the waiting read-back's WAITING_READ_BACK_DAYS, the walk's RUN_WALK_DAYS)
+  // are judged against the fixtures' own dates (`laneHttp` dates its runs
+  // 2026-11-05 and its walk rows 2026-11-14), never against the wall clock.
+  // Each case is registered through `laneT`, and the pin after the last one
+  // re-runs them all with the wall clock at 2030: a case reading `Date.now()`
+  // sees every fixture date expired there, and the pin names it.
+  const LANE_NOW = Date.parse('2026-11-15T00:00:00Z');
+  const laneCases = [];
+  const laneT = (label, fn) => {
+    laneCases.push([label, fn]);
+    return t(label, fn);
+  };
+  const lane = (s) => stableLane({ workflow: 'release.yml', env: laneEnv, http: s.http, sleep: async () => {}, versionCommits: walk, now: LANE_NOW });
+  await laneT('⭐ live: a stable prompt the waiting filter OMITS is still found through the version commit\'s push run (the sweep\'s second reading) and refuses', async () => {
     const s = laneHttp({ inProgress: [200], pushes: { [C1]: [100] }, runs: { 100: { event: 'push', status: 'waiting', jobs: [publishJob('waiting')], environments: ['release'] }, 200: current } });
     const r = await lane(s);
     return r.refusals.length === 1 && r.refusals[0].kind === 'stable-lane' && r.unread.length === 0 && s.seen.every((x) => x.method === 'GET');
   });
-  await t('live: a stable publish in progress is found through the in_progress filter and refuses; the calling run is passed over', async () => {
+  await laneT('live: a stable publish in progress is found through the in_progress filter and refuses; the calling run is passed over', async () => {
     const s = laneHttp({ inProgress: [150, 200], runs: { 150: { event: 'push', status: 'in_progress', jobs: [publishJob('in_progress')] }, 200: current } });
     const r = await lane(s);
     return r.refusals.length === 1 && /running/.test(r.refusals[0].text) && r.read.runs.some((x) => x.id === '150');
   });
-  await t('live: nothing waiting and nothing running is a pass (no refusal, nothing unread)', async () => {
+  await laneT('live: nothing waiting and nothing running is a pass (no refusal, nothing unread)', async () => {
     const s = laneHttp({ inProgress: [200], runs: { 200: current } });
     const r = await lane(s);
     return r.refusals.length === 0 && r.unread.length === 0;
   });
-  await t('⛔ live: a listing still answering 5xx after the retries THROWS (NOT MEASURED) -- never "clear"', async () => {
+  await laneT('⛔ live: a listing still answering 5xx after the retries THROWS (NOT MEASURED) -- never "clear"', async () => {
     const s = laneHttp({ inProgress: [200], runs: { 200: current }, fail: /status=waiting/ });
     try {
       await lane(s);
@@ -1959,7 +1972,7 @@ export async function selfTest() {
   });
   // Run 42938356503 at 01:24Z: `?status=in_progress` counted 2 over a page
   // listing the calling run alone, the only release.yml run in progress.
-  await t('⭐ live: the 01:24Z reading -- the in_progress count above a page listing the calling run alone, whole on the re-read -> a pass, read twice', async () => {
+  await laneT('⭐ live: the 01:24Z reading -- the in_progress count above a page listing the calling run alone, whole on the re-read -> a pass, read twice', async () => {
     const s = laneHttp({ inProgress: [200], counts: { in_progress: [2, 1] }, runs: { 200: current } });
     const r = await lane(s);
     return r.refusals.length === 0 && r.unread.length === 0 && s.reads.in_progress === 2;
@@ -1968,19 +1981,19 @@ export async function selfTest() {
   // calling run alone through every re-read, while no other release.yml run
   // was alive. The walk behind the short page is what tells the two apart.
   const walked = (s) => s.seen.filter((x) => /[?&]page=\d/.test(x.path)).length;
-  await t('⭐ live: the 11-14 reading -- a count still above the calling run alone after every re-read, and a walk listing no other run in progress -> a pass, with the proof on the readings line', async () => {
+  await laneT('⭐ live: the 11-14 reading -- a count still above the calling run alone after every re-read, and a walk listing no other run in progress -> a pass, with the proof on the readings line', async () => {
     const s = laneHttp({ inProgress: [200], counts: { in_progress: [2] }, runs: { 200: current, 90: { event: 'push', status: 'completed' } }, walkRows: [{ id: 200, status: 'in_progress' }, { id: 90, status: 'completed' }] });
     const r = await lane(s);
     return r.refusals.length === 0 && r.unread.length === 0 && s.reads.in_progress === 3 && walked(s) === 1 &&
       /count 2 over page 1 names no run: the walk of 2 runs back to \S+ \(the start of history, 1 page\) found none other/.test(r.read.readings);
   });
-  await t('⛔ live: a count above the page whose walk finds a run in progress the rows left out -> that run is read with its jobs, and its stable publish refuses', async () => {
+  await laneT('⛔ live: a count above the page whose walk finds a run in progress the rows left out -> that run is read with its jobs, and its stable publish refuses', async () => {
     const s = laneHttp({ inProgress: [200], counts: { in_progress: [2] }, runs: { 200: current, 160: { event: 'workflow_dispatch', status: 'in_progress', jobs: [publishJob('in_progress')] } }, walkRows: [{ id: 160, status: 'in_progress' }, { id: 200, status: 'in_progress' }] });
     const r = await lane(s);
     return r.refusals.length === 1 && /stable publish is running/.test(r.refusals[0].text) && r.refusals[0].text.includes('run 160') &&
       s.seen.some((x) => /\/runs\/160\/jobs/.test(x.path)) && /found 1 more in in_progress \[160\], whose row lagged the filter/.test(r.read.readings);
   });
-  await t('⛔ live: a count above the page whose walk cannot be read THROWS (NOT MEASURED) -- never "clear"', async () => {
+  await laneT('⛔ live: a count above the page whose walk cannot be read THROWS (NOT MEASURED) -- never "clear"', async () => {
     const s = laneHttp({ inProgress: [200], counts: { in_progress: [2] }, runs: { 200: current }, fail: /[?&]page=1(&|$)/ });
     try {
       await lane(s);
@@ -1989,15 +2002,15 @@ export async function selfTest() {
       return s.reads.in_progress === 3 && /the walk of the unfiltered run list, page 1/.test(err.message);
     }
   });
-  await t('⛔ live: an older version commit\'s push run in flight, found by the waiting reader alone -> its jobs are read here, and its stable publish refuses (never merged as a run holding no job)', async () => {
+  await laneT('⛔ live: an older version commit\'s push run in flight, found by the waiting reader alone -> its jobs are read here, and its stable publish refuses (never merged as a run holding no job)', async () => {
     const C3 = 'c'.repeat(40);
     const older = [...walk, { versionCommit: C3, version: '18.3.0', tips: [C3] }];
     const s = laneHttp({ inProgress: [200], pushes: { [C3]: [140] }, runs: { 200: current, 140: { event: 'push', status: 'in_progress', jobs: [publishJob('in_progress', '18.3.0')] } } });
-    const r = await stableLane({ workflow: 'release.yml', env: laneEnv, http: s.http, sleep: async () => {}, versionCommits: older });
+    const r = await stableLane({ workflow: 'release.yml', env: laneEnv, http: s.http, sleep: async () => {}, versionCommits: older, now: LANE_NOW });
     return r.refusals.length === 1 && /stable publish is running/.test(r.refusals[0].text) && r.refusals[0].text.includes('18.3.0') &&
       s.seen.filter((x) => /\/runs\/140\/jobs/.test(x.path)).length === 1 && /jobs read for the waiting reader's in-flight run\(s\) 140/.test(r.read.readings);
   });
-  await t('⛔ live: a total_count that is no number THROWS (NOT MEASURED) on the first read, never re-read', async () => {
+  await laneT('⛔ live: a total_count that is no number THROWS (NOT MEASURED) on the first read, never re-read', async () => {
     const s = laneHttp({ inProgress: [200], counts: { in_progress: ['1'] }, runs: { 200: current } });
     try {
       await lane(s);
@@ -2005,6 +2018,28 @@ export async function selfTest() {
     } catch (err) {
       return !(err instanceof TransientReadFailure) && s.reads.in_progress === 1;
     }
+  });
+
+  await t(`⛔ every live lane case (${laneCases.length}) holds with the wall clock at 2030: no case reads Date.now(), so no fixture date can expire`, async () => {
+    const realNow = Date.now;
+    const skew = Date.parse('2030-01-01T00:00:00Z') - realNow();
+    const red = [];
+    Date.now = () => realNow() + skew;
+    try {
+      for (const [label, fn] of laneCases) {
+        let ok = false;
+        try {
+          ok = (await fn()) === true;
+        } catch {
+          ok = false;
+        }
+        if (!ok) red.push(label);
+      }
+    } finally {
+      Date.now = realNow;
+    }
+    if (red.length > 0) throw new Error(`red at 2030: ${red.join(' | ')}`);
+    return laneCases.length > 0;
   });
 
   battery('the quiet skip: each expected kind skips on the schedule and refuses loudly on a dispatch; the unexpected stay red');
