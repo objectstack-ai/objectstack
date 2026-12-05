@@ -75,6 +75,16 @@
  * hold the question's characters one by one and none of its words: the
  * passage is ranked.
  *
+ * The question's keyword terms (ADR-0161, the dated note of 2026-12-05 under
+ * K8), on the same fixture under `keyword`: an adapter that declares
+ * `keywordLeg`, handed no `keywordTerms`, answers what it answers when handed
+ * the cut of `keywordTerms` of `@objectstack/core`; handed terms, it matches
+ * them and does not cut the question itself, so a term no passage's own words
+ * reach is answered and a question whose own words rank a passage, handed
+ * terms no passage holds, answers nothing; handed `[]`, it answers nothing.
+ * An adapter that does not declare it answers the same with or without the
+ * member.
+ *
  * An adapter that declares `retrieval` reports its modes and default
  * (`capabilities.retrieval`), and the same fixture is searched under each
  * mode it lists: `vector` leaves that passage out, `keyword` answers it
@@ -93,6 +103,7 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
+import { keywordTerms } from '@objectstack/core';
 import type {
   IDataEngine,
   IKnowledgeAdapter,
@@ -162,7 +173,10 @@ export interface KnowledgeAdapterContractOptions {
      * leg cuts a run of Han, kana or Hangul in the query into pieces, so a
      * question written without spaces ranks the passage that holds some of its
      * words, which the vector leg alone ranks below `topK`. Asserted by
-     * behaviour. Absent: `false`.
+     * behaviour. With it the adapter reads `AdapterSearchOptions.keywordTerms`
+     * (ADR-0161, the dated note of 2026-12-05 under K8), asserted under
+     * `retrieval: { mode: 'keyword' }`, so the adapter also declares
+     * `retrieval` and lists that mode. Absent: `false`.
      */
     keywordLeg?: boolean;
     /**
@@ -610,6 +624,50 @@ export function runKnowledgeAdapterContract(opts: KnowledgeAdapterContractOption
           await adapter.upsert([...spread, doc(a, 'clause', '采购单笔金额2000元以下除外，其余一律公开招标')], ctxOf(a));
           const hits = await adapter.search('出差住宿费超标的话2000元以下除外的情况还要部门经理审批吗', { source: a, topK: 3 });
           expect(hits.map((h) => h.documentId)).toContain(`${a.name}:clause`);
+        });
+
+        it('keywordTerms (ADR-0161, the dated note of 2026-12-05 under K8): absent, it cuts as `@objectstack/core` does; handed, it matches them and does not cut; empty, it matches nothing', async () => {
+          const adapter: IKnowledgeAdapter = await make();
+          expect(adapter.capabilities?.retrieval?.modes, 'the case reads the keyword leg alone, under `keyword`').toContain('keyword');
+          const a = objectSource('kw_terms');
+          const spread = ['a', 'b', 'c', 'd', 'e'].map((n) =>
+            doc(a, `spread_${n}`, `出 差 住 宿 费 超 标 部 门 经 理 审 批 情 况 ${n}`),
+          );
+          await adapter.upsert([...spread, doc(a, 'clause', '采购单笔金额2000元以下除外，其余一律公开招标')], ctxOf(a));
+          const QUESTION = '出差住宿费超标的话2000元以下除外的情况还要部门经理审批吗';
+          const keyword = { mode: 'keyword' } as const;
+          const ids = (hits: Array<{ documentId: string }>) => hits.map((h) => h.documentId);
+
+          // Absent: the adapter cuts the question with core's `keywordTerms`,
+          // so handing that cut answers the same.
+          const absent = await adapter.search(QUESTION, { source: a, topK: 3, retrieval: keyword });
+          expect(ids(absent)).toEqual([`${a.name}:clause`]);
+          expect(await adapter.search(QUESTION, { source: a, topK: 3, retrieval: keyword, keywordTerms: keywordTerms(QUESTION) }))
+            .toEqual(absent);
+
+          // Handed: the terms are matched. `zzqx` reaches no passage by its own
+          // words, so the passage is answered by the handed term alone.
+          expect(await adapter.search('zzqx', { source: a, topK: 3, retrieval: keyword })).toEqual([]);
+          expect(ids(await adapter.search('zzqx', { source: a, topK: 3, retrieval: keyword, keywordTerms: ['公开招标'] })))
+            .toEqual([`${a.name}:clause`]);
+          // Handed, the question is not cut: its own words rank the passage
+          // (above), and the handed term no passage holds ranks nothing.
+          expect(await adapter.search(QUESTION, { source: a, topK: 3, retrieval: keyword, keywordTerms: ['zzqx'] })).toEqual([]);
+
+          // Empty: the keyword leg has nothing to match.
+          expect(await adapter.search(QUESTION, { source: a, topK: 3, retrieval: keyword, keywordTerms: [] })).toEqual([]);
+        });
+      });
+    } else {
+      describe('without a keyword leg', () => {
+        it('keywordTerms (ADR-0161, the dated note of 2026-12-05 under K8): handed or not, a search answers the same', async () => {
+          const adapter: IKnowledgeAdapter = await make();
+          const a = objectSource('kw_terms_none');
+          await adapter.upsert([doc(a, '1', 'alpine meadow flowers'), doc(a, '2', 'harbour cranes at night')], ctxOf(a));
+          const without = await adapter.search('alpine meadow', { source: a, topK: 3 });
+          expect(without.length).toBeGreaterThan(0);
+          expect(await adapter.search('alpine meadow', { source: a, topK: 3, keywordTerms: ['harbour'] })).toEqual(without);
+          expect(await adapter.search('alpine meadow', { source: a, topK: 3, keywordTerms: [] })).toEqual(without);
         });
       });
     }
