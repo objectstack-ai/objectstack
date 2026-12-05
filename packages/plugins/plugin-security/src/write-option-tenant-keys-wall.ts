@@ -8,14 +8,10 @@
  * ## The rule
  *
  * A write's option bag carries two driver pass-through tenant keys,
- * `tenantId` and `tenantIds`, and an explicit one wins the driver's scope
- * under every verdict (`buildDriverOptions`, `@objectstack/objectql`): for an
- * insert it is the organization the new row lands in, for an update or a
- * delete the organization the statement is scoped to. The bag a before-hook
- * leaves — set, replaced or handed back — is the one the engine builds the
- * driver's options from, after every middleware has run. So the plain door
- * installs, on every ordinary write it admits, the check the engine asks at
- * each driver bag it builds (`OperationContext.driverTenantScopeCheck`):
+ * `tenantId` and `tenantIds`. The plain door installs, on every ordinary
+ * write it admits, the check the engine asks at each driver bag it builds
+ * (`OperationContext.driverTenantScopeCheck`), so the bag is judged as the
+ * write's before-hooks leave it:
  *
  * - keys inside the caller's wall pass as they are;
  * - a key naming an organization the wall does not admit, or one that clears

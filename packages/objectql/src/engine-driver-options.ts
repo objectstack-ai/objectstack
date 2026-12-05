@@ -332,18 +332,6 @@ export function readScopeContextOf(execCtx: ExecutionContext | undefined): Execu
 }
 
 /**
- * [ADR-0095 D1] A {@link DriverTenantScopeCheck} as an insert's landing build
- * reads it. `judgesEveryExplicitKey: true` is the bound's opt-in: on the
- * build that names where an insert's rows land (`scope.writeTarget`), the
- * engine asks it about every explicit tenant key the bag carries, those
- * inside its own projection for the call included. Every other build — an
- * update, a delete, a purge, a read — is unchanged, and asks only about keys
- * beyond the projection. A bound that does not opt in (the app-automation
- * elevation's, whose fast path relies on that skip) is asked as before.
- */
-type LandingTenantScopeCheck = DriverTenantScopeCheck & { readonly judgesEveryExplicitKey?: boolean };
-
-/**
  * Does a bag's explicit `tenantId` / `tenantIds` ask for any organization the
  * engine's own projection for the call (`tenantScope`) does not already
  * scope to — or clear a key (`null`, `''`, a non-array `tenantIds`)? Where the
@@ -355,11 +343,10 @@ type LandingTenantScopeCheck = DriverTenantScopeCheck & { readonly judgesEveryEx
  *
  * The projection is the engine's facts about the context it was handed (the
  * active organization; under `group`, that context's memberships), not the
- * caller's wall: an enforcement layer can know of a narrower one (an
- * on-behalf-of write is also bounded by the delegator's memberships). So an
+ * caller's wall: an enforcement layer can know of a narrower one. So an
  * insert's landing build skips this question for a bound that opts in
- * ({@link LandingTenantScopeCheck}), and asks the bound about every explicit
- * key.
+ * ({@link DriverTenantScopeCheck.judgesEveryExplicitKey}): a bound that opts
+ * in is asked about every explicit landing key.
  */
 function asksBeyondProjectedScope(
   declared: Record<string, unknown>,
@@ -487,7 +474,7 @@ export function buildDriverOptions(
   object: string,
   execCtx?: ExecutionContext,
   base?: any,
-  scope: { writeTarget?: boolean; recordedVerdict?: unknown; tenantScopeCheck?: LandingTenantScopeCheck } = {},
+  scope: { writeTarget?: boolean; recordedVerdict?: unknown; tenantScopeCheck?: DriverTenantScopeCheck } = {},
 ): any {
   // The open transaction may arrive explicitly via the context, or ambiently
   // via txStore when an internal query runs during a transactional write

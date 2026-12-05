@@ -4193,7 +4193,7 @@ export interface OperationContext {
    * delete, purge — of a non-system caller it admits, whose wall bounds
    * anything (it opts in); that one refuses a key the caller's wall does not
    * admit, never narrowing it. ABSENT where no enforcement layer judged the
-   * operation (a system context, a stack with no security layer), where the
+   * operation (a platform system context, a stack with no security layer), where the
    * caller's wall bounds nothing (a platform operator crossing on a
    * posture-permitting object, an object outside the tenancy machinery, the
    * `single` posture), and on every other operation; the engine never
@@ -4271,6 +4271,11 @@ export interface OperationContext {
  */
 export interface DriverTenantScopeCheck {
   judge(asked: { tenantId?: unknown; tenantIds?: unknown }): { tenantId?: unknown; tenantIds?: unknown };
+  /**
+   * The check's opt-in, honoured only on an insert's landing build: a check
+   * that sets it is asked about every explicit tenant key there.
+   */
+  readonly judgesEveryExplicitKey?: boolean;
 }
 
 /**
