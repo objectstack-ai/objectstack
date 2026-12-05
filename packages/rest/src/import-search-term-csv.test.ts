@@ -17,6 +17,11 @@
  *   lines of the same file land;
  * - a caller with a full CRUD grant but without the capability gets a job
  *   whose every row is refused `PERMISSION_DENIED`, and no record lands.
+ *
+ * And the export half (step 3): the generic export door writes the store as
+ * csv and as xlsx with the same rows, an xlsx export goes back through the
+ * async door into an empty store record for record, and a caller without the
+ * capability gets a 403 and no file.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -28,6 +33,7 @@ import { SysMetadataAuditObject, SysMetadataCommitObject, SysMetadataHistoryObje
 import { SysImportJob } from '@objectstack/platform-objects/audit';
 import { SysSearchTerm } from '@objectstack/platform-objects/system';
 import { RestServer } from './rest-server';
+import { loadXlsxWorkbook } from './xlsx-test-loader.js';
 import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
 
 const OBJECT = 'sys_search_term';
@@ -133,16 +139,21 @@ async function boot() {
     create: find('POST', '/api/v1/data/:object/import/jobs'),
     progress: find('GET', '/api/v1/data/import/jobs/:jobId'),
     results: find('GET', '/api/v1/data/import/jobs/:jobId/results'),
+    exportFile: find('GET', '/api/v1/data/:object/export'),
   };
 }
 
 type Booted = Awaited<ReturnType<typeof boot>>;
 
 /** POST the CSV to the async door as `as`, and wait for the job's terminal state. */
-async function importCsv(ctx: Booted, as: Record<string, unknown>, csv: string): Promise<{ job: any; results: any[] }> {
+const importCsv = (ctx: Booted, as: Record<string, unknown>, csv: string) =>
+  importFile(ctx, as, { format: 'csv', csv });
+
+/** POST a file body to the async door as `as`, and wait for the job's terminal state. */
+async function importFile(ctx: Booted, as: Record<string, unknown>, body: Record<string, unknown>): Promise<{ job: any; results: any[] }> {
   ctx.session.caller = as;
   const res = makeRes();
-  await ctx.create.handler({ params: { object: OBJECT }, body: { format: 'csv', csv } } as any, res);
+  await ctx.create.handler({ params: { object: OBJECT }, body } as any, res);
   expect(res._status).toBe(201);
   const jobId = res._json.jobId;
   for (let i = 0; i < 200; i++) {
@@ -211,5 +222,143 @@ describe('sys_search_term — CSV through the generic async import door, behind 
     expect(results).toHaveLength(2);
     for (const row of results) expect(row).toMatchObject({ ok: false, code: 'PERMISSION_DENIED' });
     expect(await terms(ctx)).toEqual([]);
+  });
+});
+
+/** A response that keeps the bytes a file door streams. */
+function makeFileRes() {
+  const chunks: Buffer[] = [];
+  const res: any = {
+    write: (c: any) => { chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(String(c))); return true; },
+    end: () => {},
+    header: () => res,
+    status: (code: number) => { res._status = code; return res; },
+    json: (body: any) => { res._json = body; return res; },
+  };
+  return { res, buffer: () => Buffer.concat(chunks) };
+}
+
+/** GET the object's export in `format` as `as`. */
+async function exportAs(ctx: Booted, as: Record<string, unknown>, format: 'csv' | 'xlsx') {
+  ctx.session.caller = as;
+  const out = makeFileRes();
+  await ctx.exportFile.handler({ params: { object: OBJECT }, query: { format }, headers: {} } as any, out.res);
+  return { status: out.res._status as number | undefined, json: out.res._json, buffer: out.buffer() };
+}
+
+/** The rows of a csv export, past its byte-order mark. */
+const csvRows = (buffer: Buffer): string[][] =>
+  buffer.toString('utf8').replace(/^﻿/, '').split('\r\n').filter((l) => l.length > 0).map((l) => l.split(','));
+
+/** The rows of an xlsx export's first sheet, as text. */
+async function xlsxRows(buffer: Buffer): Promise<string[][]> {
+  const ws = (await loadXlsxWorkbook(buffer)).worksheets[0];
+  const out: string[][] = [];
+  ws.eachRow((row) => {
+    out.push(Array.from((row.values as unknown[]).slice(1), (v) => (v == null ? '' : String(v))));
+  });
+  return out;
+}
+
+/** The export's header labels for the fields an administrator writes, and the field each names. */
+const AUTHORED_COLUMNS: Record<string, string> = {
+  'Term': 'term',
+  'Kind': 'kind',
+  'Purpose': 'purpose',
+  'Knowledge Source': 'knowledge_source',
+  'Enabled': 'enabled',
+  'Note': 'note',
+};
+
+/**
+ * Every header the export writes, and the field each names, its system columns
+ * included: the door renames the headers a mapping names and passes any other
+ * through as a field name, so a column left out of it is refused INVALID_FIELD.
+ */
+const EXPORT_COLUMNS: Record<string, string> = {
+  'Created At': 'created_at',
+  'Created By': 'created_by',
+  'Last Modified At': 'updated_at',
+  'Last Modified By': 'updated_by',
+  'ID': 'id',
+  'Term Key': 'term_key',
+  ...AUTHORED_COLUMNS,
+};
+
+/** Three terms covering both kinds, a scoped term, a disabled stop word and a note. */
+const SEED_CSV = [
+  'term,kind,purpose,knowledge_source,enabled,note',
+  '明规条款,word,knowledge,,true,制度标题',
+  '是否,stop_word,knowledge,,false,撤回平台停用词',
+  'OA审批,word,both,hr_policies,true,',
+].join('\n');
+
+/** The authored columns of an export's rows, keyed by header, sorted by term. */
+function authoredRows(rows: string[][]): Array<Record<string, string>> {
+  const [header, ...body] = rows;
+  return body
+    .map((cells) => Object.fromEntries(Object.keys(AUTHORED_COLUMNS).map((label) => [label, cells[header.indexOf(label)] ?? ''])))
+    .sort((a, b) => a.Term.localeCompare(b.Term));
+}
+
+const EXPORTED = [
+  { 'Term': 'OA审批', 'Kind': 'Custom Word', 'Purpose': 'Both', 'Knowledge Source': 'hr_policies', 'Enabled': 'yes', 'Note': '' },
+  { 'Term': '明规条款', 'Kind': 'Custom Word', 'Purpose': 'Knowledge Retrieval', 'Knowledge Source': '', 'Enabled': 'yes', 'Note': '制度标题' },
+  { 'Term': '是否', 'Kind': 'Stop Word', 'Purpose': 'Knowledge Retrieval', 'Knowledge Source': '', 'Enabled': 'no', 'Note': '撤回平台停用词' },
+].sort((a, b) => a.Term.localeCompare(b.Term));
+
+/** Every stored term with every authored field, read as the system. */
+const authored = async (ctx: Booted) =>
+  ((await ctx.engine.find(OBJECT, { context: SYS_CTX } as never)) as Array<Record<string, any>>)
+    .map((r) => ({
+      id: r.id, term: r.term, kind: r.kind, purpose: r.purpose, knowledge_source: r.knowledge_source ?? null,
+      enabled: Boolean(r.enabled), note: r.note ?? null, organization_id: r.organization_id,
+    }))
+    .sort((a, b) => String(a.term).localeCompare(String(b.term)));
+
+/**
+ * The other half of the card's "import and export of entries": the generic
+ * export door (`GET /data/sys_search_term/export`) writes the store as csv and
+ * as xlsx, and the xlsx a caller downloads goes back through the same async
+ * import door the csv does, record for record. The export reads under the
+ * caller's own context, so the capability that guards every other operation
+ * on the object guards it too.
+ */
+describe('sys_search_term — csv and xlsx export, and an xlsx back through the async import door', () => {
+  let ctx: Booted;
+  beforeEach(async () => {
+    ctx = await boot();
+    expect((await importCsv(ctx, ADMIN, SEED_CSV)).job).toMatchObject({ status: 'succeeded', created: 3, errors: 0 });
+  });
+
+  it('exports every term as csv and as xlsx to a caller holding manage_platform_settings, the same rows in both', async () => {
+    const csv = await exportAs(ctx, ADMIN, 'csv');
+    expect(csv.status).toBeUndefined();
+    expect(authoredRows(csvRows(csv.buffer))).toEqual(EXPORTED);
+
+    const xlsx = await exportAs(ctx, ADMIN, 'xlsx');
+    expect(xlsx.status).toBeUndefined();
+    expect(authoredRows(await xlsxRows(xlsx.buffer))).toEqual(EXPORTED);
+  });
+
+  it('re-imports its own xlsx export into an empty store, every authored field and id as it was', async () => {
+    const before = await authored(ctx);
+    const xlsxBase64 = (await exportAs(ctx, ADMIN, 'xlsx')).buffer.toString('base64');
+
+    const target = await boot();
+    const { job, results } = await importFile(target, ADMIN, { format: 'xlsx', xlsxBase64, mapping: EXPORT_COLUMNS });
+    expect(job).toMatchObject({ status: 'succeeded', total: 3, created: 3, errors: 0 });
+    for (const row of results) expect(row).toMatchObject({ ok: true, action: 'created' });
+    expect(await authored(target)).toEqual(before);
+    expect(before.map((t) => t.organization_id)).toEqual([undefined, undefined, undefined]);
+  });
+
+  it('refuses the export to a caller without the capability, whatever its grant, and writes no file', async () => {
+    for (const format of ['csv', 'xlsx'] as const) {
+      const out = await exportAs(ctx, MEMBER, format);
+      expect(out.status).toBe(403);
+      expect(out.json).toMatchObject({ code: 'PERMISSION_DENIED' });
+      expect(out.buffer.length).toBe(0);
+    }
   });
 });
