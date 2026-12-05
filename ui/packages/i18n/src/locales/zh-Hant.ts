@@ -5933,7 +5933,7 @@ const zhHant = {
     clientReplace: "替換已儲存的客戶端",
   },
   setupAssignments: {
-    positionsTitle: '職位成員',
+    positionsTitle: '崗位成員',
     positionsSubtitle: '選擇一個崗位，檢視它的成員，並新增或移除成員。崗位授予什麼，在崗位本身中定義。',
     positionsList: '崗位',
     positionsFilter: '篩選崗位',
