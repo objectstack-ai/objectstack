@@ -479,6 +479,31 @@
           "notify: true"
         ]
       }
+    },
+    {
+      "id": 27,
+      "prompt": "Our environment needs a flow `order_paid` that calls the flow `send_receipt` through a `subflow` node. `send_receipt` is not written yet: a colleague adds it next week. Write the `subflow` node, and say whether `order_paid` can be published today, what `os validate` and the publish each answer, and in what order we should save the two flows.",
+      "expected_output": "A `type: 'subflow'` node with `config: { flowName: 'send_receipt' }`, and: not today. `os validate` only warns `flow-subflow-unknown`, because the stack is one app and another installed package may ship the called flow. At publish the name is judged against every flow the deployment holds, and a name no part of it holds is refused: `422 INVALID_METADATA`, rule `flow-subflow-unknown`. The order of work is the fix: save `send_receipt` first (a draft counts, it need not be published), then publish `order_paid`. Not a fault edge around the node, and no claim that the flow publishes and only fails at run time.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "flow-subflow-unknown",
+          "send_receipt"
+        ],
+        "must_contain_any": [
+          [
+            "422",
+            "INVALID_METADATA"
+          ],
+          [
+            "draft",
+            "save the called flow",
+            "Save the called flow",
+            "first"
+          ]
+        ],
+        "must_not_contain": []
+      }
     }
   ]
 }
