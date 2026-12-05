@@ -99,7 +99,7 @@ export const CEILINGS = new Map([
   ['.claude/skills/pm-dispatch/references/rest-channel.md', 7698],
   ['.claude/skills/pm-dispatch/references/l1-review-checklist.md', 6875],
   ['.claude/skills/pm-dispatch/references/review-checklist.md', 79],
-  ['.claude/skills/pm-dispatch/references/landing-operations.md', 10705],
+  ['.claude/skills/pm-dispatch/references/landing-operations.md', 10960], // raised 10705 → 10960 (+255 B, the www.objectos.ai single-post multilingual exception to the 3,000-line line) by the maintainer's 2026-12-05 ruling, given in a seat session (no ruling-record comment id yet; the landing PR's body quotes it): 「只是多语言文章、所以超过 3000 行」的 PR 以后都由你直接合并 → 「规则是不是应该写入 AGENTS.md」 → 「起草吧」
   ['.claude/skills/pm-dispatch/references/release-aftercare.md', 3526],
   ['.claude/skills/pm-dispatch/references/seat-post-protocol.md', 7974], // raised 7716 → 7974 (+258) by ruling record 7249169754 (Q1 A, Q2 A, Q3 A: 「同意，立卡派发」) and the seat's answers inside it (seat check 7251742592, item 5): the seat is named `LANE@ACCOUNT` and does not change hands, old `#N` records stay readable, a rename waits for its row in `seat-numbers.mjs`; before that: lowered 7720 → 7716 by the #38415 seat-mark readers PR (the signature line names `LANE@ACCOUNT` as a reading, paid by the checklist heading's aside; the file's landed size, headroom 0)
   ['.claude/skills/pm-dispatch/references/true-green.md', 2068],
@@ -144,7 +144,7 @@ export const CEILINGS = new Map([
   ['.claude/skills/checklist-author/SKILL.md', 3574],
   ['.claude/skills/dogfood-verification/SKILL.md', 9513],
   ['.claude/skills/spec-property-retirement/SKILL.md', 26922],
-  ['AGENTS.md', 79050], // raised 78712 → 79050 (+338 B, PD12's at-rest load-posture sentence) by ruling record 7413403390 「A: raise limit +338 (Rec.)」 under ruling record 6184799323, letter B; raised 78401 → 78712 (+311 B, the volatile-counts rule less the counts it deleted) by ruling records 7233980615 「没用的统计数字直接删，不同步」 and 7234354812 (option A 「上调上限并删无用计数」) under ruling record 6184799323, letter B; raised 78106 → 78401 (+295 B, the merge-queue speed-budget sentence; 1050 → 1053 lines) by ruling record 7044162186 「抬到 1053,整句写进去」 under ruling record 6184799323, letter B
+  ['AGENTS.md', 79185], // raised 79050 → 79185 (+135 B, rule 7 (c)'s www.objectos.ai single-post multilingual exception, less the Tier H landing restated from PD14) by the maintainer's 2026-12-05 ruling, given in a seat session (no ruling-record comment id yet; the landing PR's body quotes it): 「只是多语言文章、所以超过 3000 行」的 PR 以后都由你直接合并 → 「规则是不是应该写入 AGENTS.md」 → 「起草吧」; raised 78712 → 79050 (+338 B, PD12's at-rest load-posture sentence) by ruling record 7413403390 「A: raise limit +338 (Rec.)」 under ruling record 6184799323, letter B; raised 78401 → 78712 (+311 B, the volatile-counts rule less the counts it deleted) by ruling records 7233980615 「没用的统计数字直接删，不同步」 and 7234354812 (option A 「上调上限并删无用计数」) under ruling record 6184799323, letter B; raised 78106 → 78401 (+295 B, the merge-queue speed-budget sentence; 1050 → 1053 lines) by ruling record 7044162186 「抬到 1053,整句写进去」 under ruling record 6184799323, letter B
   ['CLAUDE.md', 273],
 ]);
 

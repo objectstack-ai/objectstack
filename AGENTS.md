@@ -505,9 +505,9 @@ Even inside your own worktree, operate defensively:
    (**Prime Directive #14**, which names them and holds the current list — **this file and `CLAUDE.md` are on it**,
    so re-read it rather than recalling it); (b) the **Version Packages** PR, or any PR whose merge performs a
    release (**Prime Directive #15**); (c) a PR whose **changed lines exceed 3,000** (`additions + deletions`,
-   generated files included) — it lands the way a Tier H surface does: an authorized APPROVED review and then
-   the owning seat, or the maintainer's merge or enqueue. Read the PR's file list (`get_files`), **its author and
-   its size** before you arm anything.
+   generated files included) — it lands the way a Tier H surface does (**Prime Directive #14**), except a
+   `www.objectos.ai` PR whose every file is ONE post's `content/blog/<slug>/` or its `scripts/covers/specs/<slug>.mjs`,
+   sized by its locale files, no governed surface: its seat lands it on ACCEPT. Read the PR's file list (`get_files`), **its author and its size** before you arm anything.
 
    **Green means the gate-carrying jobs' `conclusion` is `success`** — not "no failure yet"; `in_progress` is not a
    pass, and arming a red PR hides it ([why](docs/agents/multi-agent-discipline.md#arming-a-red-pr-hides-it)). Always
