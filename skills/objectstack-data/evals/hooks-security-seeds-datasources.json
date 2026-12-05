@@ -397,6 +397,16 @@
         "must_contain": ["allowExport: true", "allowRead: true", "fin_accountant"],
         "must_not_contain": []
       }
+    },
+    {
+      "id": 40,
+      "prompt": "Build the permissions for our asset app from this description. Employees request an asset checkout. The asset administrator approves each checkout and, when the asset comes back, records the return date and its condition on the checkout record. Objects: `asset` and `asset_checkout`. Positions: `asset_employee` and `asset_admin`. Before you hand over, how do you confirm each role can do what the description says?",
+      "expected_output": "Reconcile each role's writes with its set before handing over. From the description: employees create `asset_checkout` (and read `asset`); the asset administrator edits `asset_checkout` (approves it, records the return date and condition). So the set the `asset_admin` position names carries `asset_checkout: { allowRead: true, allowEdit: true }`, and the employee's set carries `asset_checkout: { allowRead: true, allowCreate: true }`; a position grants only the sets its `permissionSets` names. Leaving `allowEdit` off the administrator's set is the miss that refuses the return with `PERMISSION_DENIED`; the verb may be withheld only when a `runAs: 'system'` flow alone makes that write. Then, once published, ask `GET /api/v1/security/explain?object=asset_checkout&operation=update&userId=ID` for a user holding `asset_admin` (and `operation=create` for an employee) and expect `allowed: true`; `allowed: false` names the layer that denies.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["allowEdit: true", "allowCreate: true", "security/explain", "operation=update"],
+        "must_not_contain": []
+      }
     }
   ]
 }

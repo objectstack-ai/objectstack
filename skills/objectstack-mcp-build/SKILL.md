@@ -81,6 +81,8 @@ helper.
 - Never clear a refusal by dropping what the user asked for. Where the hint
   leaves a choice only the user can make, ask.
 - `list_drafts` before you report. Not all its drafts are yours.
+- Wrote permission sets? First check every role's writes (objectstack-data
+  `rules/security.md`); give the person its explain step for after publishing.
 
 ## 5. Hand over to a person
 
