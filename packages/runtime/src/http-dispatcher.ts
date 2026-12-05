@@ -3030,11 +3030,19 @@ export class HttpDispatcher {
      * `undefined` when neither does.
      */
     async resolveIdentityAuth(context: HttpProtocolContext): Promise<any> {
+        const kernel = this.requestKernel(context);
+        // The request's own kernel, classified: a fault is the outage, and it
+        // is raised before any other kernel is asked.
+        let own: ClassifiedServiceLookup;
         try {
-            return await this.resolveServiceOrLoud(this.requestKernel(context), 'auth', context.environmentId, 'host-fallback');
+            own = await this.classifyService(kernel, 'auth', context.environmentId);
         } catch (err) {
             throw new AuthzStoreUnavailableError('auth', err);
         }
+        if (own.outcome === 'resolved') return own.value;
+        // A miss: the probe's accessor chain on the request's kernel (the
+        // accessors the classified read does not try), then the host kernel's.
+        return this.resolveService(kernel, 'auth', context.environmentId, 'host-fallback');
     }
 
     /**

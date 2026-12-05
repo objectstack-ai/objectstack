@@ -437,7 +437,7 @@ describe('identity is judged with one auth per request', () => {
 
         expect(sites).toEqual([
             "http-dispatcher.ts: name === HOST_TRANSPORT_SLOT ? 'host-fallback' : 'own-kernel'),",
-            "http-dispatcher.ts: return await this.resolveServiceOrLoud(this.requestKernel(context), 'auth', context.environmentId, 'host-fallback');",
+            "http-dispatcher.ts: return this.resolveService(kernel, 'auth', context.environmentId, 'host-fallback');",
         ]);
     });
 });
