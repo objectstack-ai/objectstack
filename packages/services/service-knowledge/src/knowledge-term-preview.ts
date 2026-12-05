@@ -228,7 +228,7 @@ async function countFor(
  */
 export function termPreviewActionHandler(service: Pick<KnowledgeService, 'previewTerms'>) {
   return async (
-    ctx: { params?: Record<string, unknown>; executionContext?: Partial<Pick<ExecutionContext, 'systemPermissions'>> } | undefined,
+    ctx: { params?: Record<string, unknown>; executionContext?: Partial<Pick<ExecutionContext, 'isSystem' | 'systemPermissions'>> } | undefined,
   ): Promise<KnowledgeTermPreview> => {
     const params = ctx?.params ?? {};
     const question = typeof params.question === 'string' ? params.question : '';
