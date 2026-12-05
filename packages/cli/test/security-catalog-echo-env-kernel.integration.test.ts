@@ -66,7 +66,9 @@ const STACK_POSITION = 'echo_stack_position';
 
 const stack: any = {
   manifest: { id: 'com.example.catalog_echo', name: 'catalog_echo', version: '0.0.1', type: 'app' },
-  objects: [{ name: 'echo_doc', label: 'Echo Doc', fields: { title: { type: 'text', label: 'Title' } } }],
+  // Org-wide readable: this fixture's subject is the security catalog, not row
+  // sharing, and its seeded row carries no owner.
+  objects: [{ name: 'echo_doc', label: 'Echo Doc', sharingModel: 'public_read', fields: { title: { type: 'text', label: 'Title' } } }],
   permissions: [{ name: DECLARED_SET, label: 'Declared reader', objects: { echo_doc: { allowRead: true } } }],
   positions: [{ name: STACK_POSITION, label: 'Stack position', permissionSets: [DECLARED_SET] }],
 };

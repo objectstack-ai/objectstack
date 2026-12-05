@@ -1383,6 +1383,11 @@ export const CEILINGS = new Map([
   // condition, both paid inside the entry: 9027 -> 9025 bytes (9000 -> 8998 priced), 25 over
   // the 9 KB target, the same 2250 tokens, still AT the measurement.
   //   ceil(($(wc -c < skills/objectstack-platform/SKILL.md) - 27) / 4) == ceil(8998 / 4)
+  // 2250 -> 2246 (#39789, the sharing floor): the `queues` / `assignmentRules` note also names
+  // private objects on a boot with `auth` (the built-in tasks and notes are private) as needing
+  // `sharing`, rewritten in place: 9025 -> 9008 bytes (8998 -> 8981 priced), 8 over the 9 KB
+  // target, -> 2246 tokens, pinned AT the measurement.
+  //   ceil(($(wc -c < skills/objectstack-platform/SKILL.md) - 27) / 4) == ceil(8981 / 4)
   ['skills/objectstack-platform/SKILL.md', 2246],
   // `skills/objectstack-pm-dispatch/SKILL.md` (9708) and its
   // `rules/dev-template.md` (1838) left this table on 2026-09-10 with the files:

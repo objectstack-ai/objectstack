@@ -18,12 +18,17 @@
  *    both, and an environment kernel without one is refused even while another
  *    kernel in the same process has it;
  *  - objects whose effective model is not private, or that carry no owner
- *    column, do not require the service.
+ *    column, do not require the service, and that reading agrees with
+ *    plugin-sharing's own (`effectiveSharingModel` over the owner column);
+ *  - the refusal holds on a LiteKernel as on an ObjectKernel;
+ *  - a registry the floor cannot read refuses the boot rather than reading as
+ *    "no private objects".
  */
 
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   CAPABILITY_PROVIDERS,
+  LiteKernel,
   ObjectKernel,
   resolveServedCapabilities,
   type Plugin,
@@ -31,13 +36,14 @@ import {
 } from '@objectstack/core';
 import { ObjectQLPlugin } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
-import { SharingServicePlugin } from '@objectstack/plugin-sharing';
+import { SharingServicePlugin, effectiveSharingModel } from '@objectstack/plugin-sharing';
 import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
 import { SecurityPlugin } from './security-plugin.js';
-import { PrivateObjectsWithoutSharingError } from './index.js';
+import { PrivateObjectsWithoutSharingError, SharingFloorRegistryUnreadableError } from './index.js';
 import {
   isEnforcingSharingService,
   isSharingScopedPrivateObject,
+  refusePrivateObjectsWithoutSharing,
 } from './private-object-sharing-floor.js';
 
 const OWNER = { type: 'lookup', reference: 'sys_user', label: 'Owner' } as const;
@@ -116,7 +122,7 @@ function kernelResolverPlugin(): Plugin {
   };
 }
 
-const kernels: ObjectKernel[] = [];
+const kernels: Array<ObjectKernel | LiteKernel> = [];
 
 afterEach(async () => {
   for (const k of kernels.splice(0)) {
@@ -275,5 +281,97 @@ describe('which objects require the sharing service', () => {
     expect(isEnforcingSharingService({ byIdWriteGateInstalled: false })).toBe(false);
     expect(isEnforcingSharingService({})).toBe(false);
     expect(isEnforcingSharingService(undefined)).toBe(false);
+  });
+});
+
+describe('the refusal holds on a LiteKernel', () => {
+  async function bootLite(extra: Plugin[]): Promise<{ kernel: LiteKernel; err: unknown }> {
+    const kernel = new LiteKernel({ logger: { level: 'silent' } } as never);
+    kernels.push(kernel);
+    kernel.use(sqliteDriverPlugin());
+    kernel.use(new ObjectQLPlugin());
+    kernel.use(objectsPlugin([PRIVATE_OBJECT]));
+    for (const p of extra) kernel.use(p);
+    kernel.use(new SecurityPlugin());
+    try {
+      await kernel.bootstrap();
+      return { kernel, err: undefined };
+    } catch (err) {
+      return { kernel, err };
+    }
+  }
+
+  it('refuses a LiteKernel with a private object and no sharing service', async () => {
+    const { err } = await bootLite([]);
+
+    expect(err).toBeInstanceOf(PrivateObjectsWithoutSharingError);
+    expect((err as PrivateObjectsWithoutSharingError).privateObjects).toEqual(['floor_deal']);
+  });
+
+  it('control: the same LiteKernel with the sharing service mounted boots', async () => {
+    const { kernel, err } = await bootLite([new SharingServicePlugin({ registerShareLinkRoutes: false })]);
+
+    expect(err).toBeUndefined();
+    expect(kernel.getState()).toBe('running');
+  });
+});
+
+describe('a registry the floor cannot read refuses the boot', () => {
+  /** A plugin context whose `objectql` service is `engine`, and no `sharing`. */
+  const ctxWith = (engine: unknown) => ({
+    getService: (name: string) => {
+      if (name === 'objectql') return engine;
+      throw new Error(`service not registered: ${name}`);
+    },
+  }) as never;
+
+  it('an engine with no registry', () => {
+    expect(() => refusePrivateObjectsWithoutSharing(ctxWith({}))).toThrow(SharingFloorRegistryUnreadableError);
+  });
+
+  it('a registry with no getAllObjects', () => {
+    expect(() => refusePrivateObjectsWithoutSharing(ctxWith({ registry: {} }))).toThrow(SharingFloorRegistryUnreadableError);
+  });
+
+  it('a getAllObjects that answers no list', () => {
+    expect(() => refusePrivateObjectsWithoutSharing(ctxWith({ registry: { getAllObjects: () => undefined } })))
+      .toThrow(SharingFloorRegistryUnreadableError);
+  });
+
+  it('a registry that throws propagates its own error', () => {
+    const own = new Error('registry read failed');
+    expect(() => refusePrivateObjectsWithoutSharing(ctxWith({ registry: { getAllObjects: () => { throw own; } } })))
+      .toThrow(own);
+  });
+
+  it('control: a registry that answers an empty list boots', () => {
+    expect(() => refusePrivateObjectsWithoutSharing(ctxWith({ registry: { getAllObjects: () => [] } }))).not.toThrow();
+  });
+});
+
+describe('the floor reads a private object as plugin-sharing does', () => {
+  /** plugin-sharing's reading: the effective model is private and the object carries the owner column. */
+  const sharingReads = (schema: any) =>
+    effectiveSharingModel(schema) === 'private' && Boolean(schema?.fields && 'owner_id' in schema.fields);
+
+  const owner = { owner_id: OWNER };
+  const plain = { title: { type: 'text' } };
+  const cases: unknown[] = [];
+  for (const sharingModel of [undefined, 'private', 'public_read', 'public_read_write', 'controlled_by_parent', 'legacy_value']) {
+    for (const name of ['crm_deal', 'sys_thing']) {
+      for (const isSystem of [undefined, true]) {
+        for (const fields of [owner, plain]) {
+          cases.push({ name, ...(isSystem ? { isSystem } : {}), ...(sharingModel ? { sharingModel } : {}), fields });
+          if (sharingModel) cases.push({ name, ...(isSystem ? { isSystem } : {}), security: { sharingModel }, fields });
+        }
+      }
+    }
+  }
+
+  it(`agrees on every one of ${cases.length} schemas`, () => {
+    const disagreements = cases.filter((schema) => isSharingScopedPrivateObject(schema) !== sharingReads(schema));
+    expect(disagreements).toEqual([]);
+    expect(cases.some((schema) => sharingReads(schema))).toBe(true);
+    expect(cases.some((schema) => !sharingReads(schema))).toBe(true);
   });
 });

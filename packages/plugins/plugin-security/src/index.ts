@@ -9,7 +9,7 @@
 
 export { SecurityPlugin } from './security-plugin.js';
 // The boot refusal for a kernel that serves a private object without an enforcing record-sharing service.
-export { PrivateObjectsWithoutSharingError } from './private-object-sharing-floor.js';
+export { PrivateObjectsWithoutSharingError, SharingFloorRegistryUnreadableError } from './private-object-sharing-floor.js';
 // [#33132] The shape of `SecurityPluginOptions.platformBaselineOverrides`, for a host that declares one.
 export type { PlatformBaselineOverride, PlatformBaselineOverrides } from './platform-baseline-sets.js';
 export { PermissionEvaluator } from './permission-evaluator.js';

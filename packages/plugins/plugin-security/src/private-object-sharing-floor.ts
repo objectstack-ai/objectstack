@@ -23,9 +23,16 @@
  *   settled, so "not installed" is final (AGENTS.md, startup registry reads).
  *   A throw there fails `bootstrap()` on both kernels, before
  *   `kernel:listening` opens any socket.
- * - **Only on a kernel that starts this plugin.** A boot that composes it for
- *   its declarations alone (`os migrate`, which suppresses `start()`) serves no
- *   member and is not judged.
+ * - **Only on a kernel that starts this plugin and runs its boot-phase hooks.**
+ *   A boot that composes it for its declarations alone (`os migrate`, which
+ *   suppresses `start()`) serves no member and is not judged; nor is a kernel
+ *   built with `bootPhaseHooks: false`, which never fires `kernel:bootstrapped`
+ *   (`ObjectKernelConfig.bootPhaseHooks` states what such a kernel withholds).
+ * - **Or it refuses.** An engine whose registry cannot be read (no `registry`,
+ *   or no `getAllObjects` on it) is not read as "no private objects": the boot
+ *   is refused with {@link SharingFloorRegistryUnreadableError}, and a registry
+ *   that throws propagates its own error (discriminate or propagate, #8895 /
+ *   #9285, as `@objectstack/objectql`'s plugin reads the same registry).
  *
  * ## Which objects count
  *
@@ -92,9 +99,27 @@ export class PrivateObjectsWithoutSharingError extends Error {
 }
 
 /**
+ * The boot refusal for a kernel whose object registry the sharing floor cannot
+ * read: it cannot tell whether the kernel serves a private object, so it does
+ * not boot as though it served none.
+ */
+export class SharingFloorRegistryUnreadableError extends Error {
+  constructor(reason: string) {
+    super(
+      'SecurityPlugin cannot boot: the sharing floor cannot read this kernel\'s object registry '
+        + `(${reason}), `
+        + 'so it cannot tell whether the kernel serves an object with a private sharing model. '
+        + 'A kernel boots only when that answer can be read.',
+    );
+    this.name = 'SharingFloorRegistryUnreadableError';
+  }
+}
+
+/**
  * Run from a `kernel:bootstrapped` handler (see the module header): throws
  * {@link PrivateObjectsWithoutSharingError} when this kernel's engine registers
- * a private object and this kernel has no enforcing `sharing` service.
+ * a private object and this kernel has no enforcing `sharing` service, and
+ * {@link SharingFloorRegistryUnreadableError} when it cannot read the registry.
  */
 export function refusePrivateObjectsWithoutSharing(ctx: PluginContext): void {
   let ql: IObjectQLEngine | undefined;
@@ -105,7 +130,16 @@ export function refusePrivateObjectsWithoutSharing(ctx: PluginContext): void {
     // reports its own absence at start().
     return;
   }
-  const schemas = ql?.registry?.getAllObjects?.() ?? [];
+  const registry = (ql as { registry?: { getAllObjects?: () => unknown[] } } | undefined)?.registry;
+  if (!registry) throw new SharingFloorRegistryUnreadableError('the objectql engine exposes no `registry`');
+  if (typeof registry.getAllObjects !== 'function') {
+    throw new SharingFloorRegistryUnreadableError('the registry exposes no `getAllObjects()`');
+  }
+  // A registry that throws propagates its own error: no catch here.
+  const schemas: unknown = registry.getAllObjects();
+  if (!Array.isArray(schemas)) {
+    throw new SharingFloorRegistryUnreadableError('`getAllObjects()` answered something other than a list');
+  }
   const privateObjects = [
     ...new Set(
       schemas
