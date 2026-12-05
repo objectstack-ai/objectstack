@@ -133,6 +133,7 @@ export interface KnowledgeSearchHost {
   readonly scopeIgnoredReported: KnowledgeService['scopeIgnoredReported'];
   readonly searchByKey: KnowledgeService['searchByKey'];
   readonly searchRound: KnowledgeService['searchRound'];
+  readonly searchTerms: KnowledgeService['searchTerms'];
   readonly searchWithRefusals: KnowledgeService['searchWithRefusals'];
   readonly serializeRecordSync: KnowledgeService['serializeRecordSync'];
   readonly sourcesGroupableBy: KnowledgeService['sourcesGroupableBy'];
@@ -979,7 +980,7 @@ function memoisedQuestion(embed: () => Promise<readonly number[]>): () => Promis
  * logged, never returned.
  */
 export async function searchRound(
-  this: Pick<KnowledgeSearchHost, 'checkScope' | 'label' | 'options'>,
+  this: Pick<KnowledgeSearchHost, 'checkScope' | 'faceOfKey' | 'label' | 'options' | 'searchTerms'>,
   query: string,
   sources: SearchTarget[],
   ask: (source: KnowledgeSource) => number,
@@ -987,7 +988,8 @@ export async function searchRound(
   refused: KnowledgeSearchRefusal[],
 ): Promise<Map<string, { hits: KnowledgeHit[]; answered: number }>> {
   const out = new Map<string, { hits: KnowledgeHit[]; answered: number }>();
-  for (const { source, organizationIds, fingerprint, scope, binding, retrieval } of sources) {
+  for (const target of sources) {
+    const { source, organizationIds, fingerprint, scope, binding, retrieval } = target;
     // Refused like an adapter that cannot serve: the caller is told which
     // source was not searched and why; the boot said so at `error`
     // (`reportUnmountedAdapters`), so no line per search. The adapter was
@@ -1010,6 +1012,12 @@ export async function searchRound(
         : (question.queryVector ??= memoisedQuestion(() =>
             timedSegment('embed', () => embedQuery.call(adapter, query))));
     try {
+      // The question's keyword terms, cut once for this source and both rounds
+      // (ADR-0161, the dated note of 2026-12-05 under K8); none under `vector`,
+      // which runs no keyword leg, and none where no segmenter is composed.
+      const keywordTerms = retrieval?.mode === 'vector'
+        ? undefined
+        : await (target.keywordTerms ??= this.searchTerms.termsFor(query, this.faceOfKey(source.name)));
       const hits = await adapter.search(query, {
         source,
         topK: ask(source),
@@ -1019,6 +1027,7 @@ export async function searchRound(
         ...(scope === undefined ? {} : { scope: scope.map((term) => ({ ...term, ids: [...term.ids] })) }),
         ...(retrieval === undefined ? {} : { retrieval: { mode: retrieval.mode } }),
         ...(queryVector === undefined ? {} : { queryVector }),
+        ...(keywordTerms === undefined ? {} : { keywordTerms: [...keywordTerms] }),
       });
       // A hit is served as the source it was searched for. One whose
       // `sourceId` names another source (an adapter answering from a store

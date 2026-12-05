@@ -734,6 +734,9 @@ importers:
       '@objectstack/service-record-context':
         specifier: workspace:*
         version: link:../services/service-record-context
+      '@objectstack/service-segmenter':
+        specifier: workspace:*
+        version: link:../services/service-segmenter
       '@objectstack/service-settings':
         specifier: workspace:*
         version: link:../services/service-settings
@@ -3923,6 +3926,9 @@ importers:
       '@objectstack/service-record-context':
         specifier: workspace:*
         version: link:../services/service-record-context
+      '@objectstack/service-segmenter':
+        specifier: workspace:*
+        version: link:../services/service-segmenter
       '@objectstack/service-settings':
         specifier: workspace:*
         version: link:../services/service-settings

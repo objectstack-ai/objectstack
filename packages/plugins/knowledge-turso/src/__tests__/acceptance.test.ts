@@ -18,7 +18,8 @@ import type { AdapterContext, IDataEngine, IEmbedder } from '@objectstack/spec/c
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { KnowledgeService } from '@objectstack/service-knowledge';
 import { KNOWLEDGE_REBUILD_REQUIRED, TursoKnowledgeAdapter } from '../index.js';
-import { KEYWORD_SEPARATORS, containsPattern, ftsPhrase, keywordTerms } from '../sql.js';
+import { KEYWORD_SEPARATORS, keywordTerms } from '@objectstack/core';
+import { containsPattern, ftsPhrase } from '../sql.js';
 import { FakeEmbedder, storeOf, type StoreKind } from './turso.testkit.js';
 
 const source = (id: string, extra: Record<string, unknown> = {}): KnowledgeSource =>

@@ -43,10 +43,13 @@ const celString = (term: string): string => `'${term}'`;
  * own and those with no source) before it passes them.
  *
  * Declared here and registered by `SegmenterServicePlugin`
- * (`@objectstack/service-segmenter`) with its manifest: the object exists only
- * where the segmenter is mounted. ⛔ Nothing reads a record yet: the knowledge
- * service passes them to the segmenter in step 2, so until then a record
- * changes no search, and the plugin contributes no Setup entry for it.
+ * (`@objectstack/service-segmenter`) with its manifest and its Setup entry:
+ * the object exists only where the segmenter is mounted. The knowledge service
+ * reads every record and passes them as the entries of each search's cut, the
+ * unscoped ones first, then the source's own, each by `created_at`, then `id`
+ * (objectstack#38710, step 2); a record written applies to the next search,
+ * with no rebuild. One entry per term and source: the plugin's hooks store the
+ * term's key and an empty source as `''`, under the unique index below.
  *
  * Deployment-level: one set for the whole deployment, no organization column
  * (ADR-0131 D7), so a record serves every organization's knowledge sources.
@@ -130,13 +133,23 @@ export const SysSearchTerm = ObjectSchema.create({
       },
     ),
 
+    term_key: Field.text({
+      label: 'Term Key',
+      required: false,
+      readonly: true,
+      maxLength: 255,
+      description:
+        'The term as it is compared: full-width and half-width forms folded, trimmed, lower case. Written by the platform; one entry per key and knowledge source.',
+      group: 'System',
+    }),
+
     knowledge_source: Field.text({
       label: 'Knowledge Source',
       required: false,
       maxLength: 255,
       description:
         "The one knowledge source the term applies to, as callers name it: NAMESPACE-NAME for a package's source, the bare name otherwise. " +
-        'Empty: every knowledge source of the deployment.',
+        'Empty: every knowledge source of the deployment. A name no registered source answers to is refused.',
       group: 'Term',
     }),
 
@@ -159,7 +172,14 @@ export const SysSearchTerm = ObjectSchema.create({
     }),
   },
 
-  indexes: [{ fields: ['term'] }],
+  indexes: [
+    { fields: ['term'] },
+    // [#38710] One entry per normalised term and source. `'global'`, said out
+    // loud (ADR-0120 D1): the object has no organization column. The plugin's
+    // hooks write `term_key` and store an empty source as `''`, so no NULL
+    // voids the key.
+    { fields: ['term_key', 'knowledge_source'], unique: 'global' },
+  ],
 
   validations: [
     {

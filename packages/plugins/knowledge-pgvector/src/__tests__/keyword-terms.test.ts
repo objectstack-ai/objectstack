@@ -7,7 +7,8 @@
 import { describe, expect, it } from 'vitest';
 import type { KnowledgeSource } from '@objectstack/spec/ai';
 import { PgvectorKnowledgeAdapter, type PgPoolLike } from '../index.js';
-import { KEYWORD_SEPARATORS, containsOperator, isWordTerm, keywordTerms } from '../sql.js';
+import { KEYWORD_SEPARATORS, keywordTerms } from '@objectstack/core';
+import { containsOperator, isWordTerm } from '../sql.js';
 import { FakeEmbedder } from './live-pg.testkit.js';
 
 describe('knowledge-pgvector keywordTerms', () => {

@@ -59,7 +59,7 @@
 
 import { PLATFORM_ALWAYS_ON_CAPABILITIES, PLATFORM_CAPABILITY_PROVIDERS } from '@objectstack/spec/kernel';
 import { readEnvWithDeprecation } from '@objectstack/types';
-import { CAPABILITY_PROVIDERS, KNOWLEDGE_STORE_PROVIDERS } from './capability-providers.js';
+import { CAPABILITY_PROVIDERS, KNOWLEDGE_SEGMENTER_PROVIDER, KNOWLEDGE_STORE_PROVIDERS } from './capability-providers.js';
 import type { CapabilityIdentities, KnowledgeStoreSpec } from './capability-providers.js';
 import { resolveStackCollection, stackDeclaredCapabilities } from './stack-collections.js';
 
@@ -336,7 +336,8 @@ export interface CapabilityExtra {
  * handle both read in place of a row's `extras`.
  *
  *  - `knowledge`: the one vector store {@link resolveKnowledgeStore} chooses
- *    for the platform database.
+ *    for the platform database, then the segmenter its searches cut questions
+ *    with ({@link KNOWLEDGE_SEGMENTER_PROVIDER}).
  *  - any other token: its row's `extras`, each with no argument.
  *
  * Each boot skips an extra it already holds (`providesCapability`), as it
@@ -347,6 +348,7 @@ export function resolveCapabilityExtras(token: string, input: CapabilityArgument
     const { store, argument } = resolveKnowledgeStore(input);
     return [
       { pkg: store.pkg, export: store.export, identities: store.identities, argument, ...(store.optional ? { optional: true } : {}) },
+      { ...KNOWLEDGE_SEGMENTER_PROVIDER },
     ];
   }
   return (CAPABILITY_PROVIDERS[token]?.extras ?? []).map((extra) => ({ ...extra }));

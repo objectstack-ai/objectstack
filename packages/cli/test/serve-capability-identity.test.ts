@@ -32,7 +32,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CAPABILITY_PROVIDERS, KNOWLEDGE_STORE_PROVIDERS, providesCapability } from '@objectstack/core';
+import { CAPABILITY_PROVIDERS, KNOWLEDGE_SEGMENTER_PROVIDER, KNOWLEDGE_STORE_PROVIDERS, providesCapability } from '@objectstack/core';
 import Serve from '../src/commands/serve.js';
 
 // Pay the first transform of these dist-resolved workspace deps at MODULE LOAD:
@@ -228,6 +228,11 @@ describe('#7652: declared identities match what the provider packages register',
     Object.values(KNOWLEDGE_STORE_PROVIDERS).map((store) => ({
       cap: `knowledge:${store.export}`, pkg: store.pkg, export: store.export, identities: store.identities,
     })),
+    // And the segmenter it mounts beside them.
+    [{
+      cap: `knowledge:${KNOWLEDGE_SEGMENTER_PROVIDER.export}`, pkg: KNOWLEDGE_SEGMENTER_PROVIDER.pkg,
+      export: KNOWLEDGE_SEGMENTER_PROVIDER.export, identities: [...KNOWLEDGE_SEGMENTER_PROVIDER.identities],
+    }],
   );
 
   /**

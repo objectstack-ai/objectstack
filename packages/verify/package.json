@@ -57,6 +57,7 @@
     "@objectstack/service-queue": "workspace:*",
     "@objectstack/service-realtime": "workspace:*",
     "@objectstack/service-record-context": "workspace:*",
+    "@objectstack/service-segmenter": "workspace:*",
     "@objectstack/service-settings": "workspace:*",
     "@objectstack/service-sms": "workspace:*",
     "@objectstack/service-storage": "workspace:*",
