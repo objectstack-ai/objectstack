@@ -1332,8 +1332,13 @@ export const FlowSchema = lazySchema(() => strictObject(
    * on the thing it protects. An action that declares its own list keeps it,
    * and a caller at that door needs both.
    *
-   * A parent flow's `subflow` node is not a door: it starts this flow through
-   * the engine and is not checked again — the parent's own start was.
+   * A child flow started from a parent's `subflow` step, or from a `map` step
+   * for one of its items, admits the acting user against this list too, with
+   * the same check: the user the run acts for must hold every named
+   * capability, whatever the parent's `runAs`, or the step fails with the
+   * same `PERMISSION_DENIED` refusal and the child never starts. A run that
+   * names no user and carries no caller's grants (a schedule, a write that
+   * carried no user) starts it as the system principal does.
    *
    * This is the platform's answer to "who may start an elevated `screen` /
    * `api` flow" — gate on it rather than on `current_user.positions` inside
@@ -1348,7 +1353,10 @@ export const FlowSchema = lazySchema(() => strictObject(
         'type flow over REST and MCP run_action, a declared endpoint of type flow): a caller that is not the system ' +
         'principal must hold every named capability, or the door answers 403 PERMISSION_DENIED and nothing runs. ' +
         'An action that starts this flow inherits the list even when it declares none; one that declares its own ' +
-        "needs both. A parent flow's subflow node is not a door and is not checked again. Use this, not " +
+        "needs both. A child flow started from a parent's subflow step, or from a map step for an item, is " +
+        'checked the same way against the user the run acts for, whatever the parent runAs: a user missing a ' +
+        'capability fails the step with the same PERMISSION_DENIED refusal and the child never starts; a run with ' +
+        'no user and no caller grants (a schedule, a write with no user) starts it as the system principal. Use this, not ' +
         'current_user.positions inside the flow, to say who may start an elevated (runAs: system) screen or api flow.',
     ),
 

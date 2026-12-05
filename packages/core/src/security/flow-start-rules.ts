@@ -1,17 +1,20 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * The flow start rules two different askers share — ONE spelling, asked by
- * both:
+ * The flow start rules several askers share — ONE spelling, asked by
+ * each:
  *
  *  - every door that starts a published flow by name
  *    (`flowStartRefusal`, `@objectstack/runtime`'s `flow-start-admission.ts`,
  *    whose header is the authority on the rules and their order there);
  *  - a dry run of an unpublished definition
  *    (`IAutomationService.dryRun`, `@objectstack/service-automation`), which
- *    the contract admits by "the rules that admit a start by name".
+ *    the contract admits by "the rules that admit a start by name";
+ *  - a child flow started from a running flow's `subflow` or `map` step,
+ *    which asks {@link requiredPermissionsStartRefusal} of the acting user
+ *    (`@objectstack/service-automation`'s `child-flow-start-admission.ts`).
  *
- * They live here, below both, because `@objectstack/service-automation` does
+ * They live here, below all three, because `@objectstack/service-automation` does
  * not depend on `@objectstack/runtime`, and a rule each asker spelled for
  * itself is a rule that drifts: the account reading, the capability
  * arithmetic, the refusals' code and status, and their words are written here
