@@ -4837,6 +4837,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           both: "Both"
         }
       },
+      term_key: {
+        label: "Term Key",
+        help: "The term as it is compared: full-width and half-width forms folded, trimmed, lower case. Written by the platform; one entry per key and knowledge source."
+      },
       knowledge_source: {
         label: "Knowledge Source",
         help: "The one knowledge source the term applies to, as callers name it: NAMESPACE-NAME for a package's source, the bare name otherwise. Empty: every knowledge source of the deployment."
@@ -4848,6 +4852,38 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       note: {
         label: "Note",
         help: "Why the term was added, for the next administrator."
+      }
+    },
+    _actions: {
+      preview_terms: {
+        label: "Preview Terms",
+        params: {
+          question: {
+            label: "Question",
+            helpText: "A question as a user would ask it, cut the way knowledge search cuts it."
+          },
+          knowledge_source: {
+            label: "Knowledge Source",
+            helpText: "NAMESPACE-NAME for a package's source, the bare name otherwise. Named, its own search terms apply and each term's passages are counted there."
+          }
+        },
+        resultDialog: {
+          title: "Terms of the Question",
+          acknowledge: "Done",
+          fields: {
+            source: "Knowledge Source",
+            terms: "Terms",
+            stopWords: "Dropped as Stop Words",
+            passages: "Passages in the Source",
+            note: "Note"
+          },
+          columns: {
+            terms: {
+              term: "Term",
+              passages: "Passages Matched"
+            }
+          }
+        }
       }
     },
     _validations: {

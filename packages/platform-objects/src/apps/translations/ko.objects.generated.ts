@@ -4837,6 +4837,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           both: "둘 다"
         }
       },
+      term_key: {
+        label: "용어 키",
+        help: "비교에 쓰이는 용어 형태: 전각·반각을 통일하고 앞뒤 공백을 제거한 뒤 소문자로 바꾼 값입니다. 플랫폼이 기록하며, 키와 지식 소스마다 한 항목만 둘 수 있습니다."
+      },
       knowledge_source: {
         label: "지식 소스",
         help: "단어가 적용되는 하나의 지식 소스이며 호출자가 부르는 이름으로 지정합니다: 패키지의 소스는 NAMESPACE-NAME, 그 외에는 이름만. 비어 있으면 배포의 모든 지식 소스입니다."
@@ -4848,6 +4852,38 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       note: {
         label: "메모",
         help: "이 단어를 추가한 이유(다음 관리자를 위해)."
+      }
+    },
+    _actions: {
+      preview_terms: {
+        label: "단어 분할 미리 보기",
+        params: {
+          question: {
+            label: "질문",
+            helpText: "사용자가 묻는 그대로 질문을 입력하면 지식 검색과 같은 방식으로 나눕니다."
+          },
+          knowledge_source: {
+            label: "지식 소스",
+            helpText: "패키지의 소스는 NAMESPACE-NAME, 그 외에는 이름만 씁니다. 지정하면 그 소스의 검색어가 적용되고 각 단어가 일치하는 구절 수를 그 소스에서 셉니다."
+          }
+        },
+        resultDialog: {
+          title: "질문의 분할 결과",
+          acknowledge: "완료",
+          fields: {
+            source: "지식 소스",
+            terms: "검색어",
+            stopWords: "불용어로 제외됨",
+            passages: "소스의 구절 수",
+            note: "메모"
+          },
+          columns: {
+            terms: {
+              term: "단어",
+              passages: "일치한 구절 수"
+            }
+          }
+        }
       }
     },
     _validations: {

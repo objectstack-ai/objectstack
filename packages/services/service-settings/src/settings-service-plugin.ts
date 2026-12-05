@@ -40,6 +40,7 @@ import {
 import { buildConfigChangeAuditSink } from './config-change-audit.js';
 import { buildDeploymentNoticeDoor, DEPLOYMENT_NOTICE_SERVICE } from './deployment-notice.js';
 import { registerLocalizationCurrencyLock, type CurrencyUsageEngine } from './localization-currency-lock.js';
+import { currencyLockObjectLabels } from './currency-lock-object-labels.js';
 import { registerLocalizationLocaleOptions, type LocaleListService } from './localization-locale-options.js';
 import { USER_OBJECT, assertUserReferenceResolves, registeredLabel } from './actor-reference.js';
 import { registerSettingsRoutes } from './settings-routes.js';
@@ -405,8 +406,23 @@ export class SettingsServicePlugin implements Plugin {
         // [ADR-0144 D4] `localization.currency` is the home currency, locked
         // once an exchange rate or a `homeAmount` declaration uses it: the
         // key's write predicate and the page's statement both read this
-        // engine (see `localization-currency-lock.ts`).
-        registerLocalizationCurrencyLock(this.service!, engine as unknown as CurrencyUsageEngine);
+        // engine (see `localization-currency-lock.ts`). The objects it lists
+        // are named in the caller's language, read off the i18n service at
+        // each ask (`currency-lock-object-labels.ts`, objectstack#39710).
+        registerLocalizationCurrencyLock(
+          this.service!,
+          engine as unknown as CurrencyUsageEngine,
+          currencyLockObjectLabels(
+            () => {
+              try {
+                return ctx.getService('i18n');
+              } catch {
+                return undefined;
+              }
+            },
+            () => (engine as { registry?: unknown }).registry,
+          ),
+        );
         // Each namespace's `readPermission`, applied at the generic data
         // API's read of the settings stores too (see `settings-read-door.ts`).
         if (!registerSettingsReadDoor(engine, this.service!)) {

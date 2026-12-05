@@ -2458,7 +2458,7 @@ const zhHant = {
       sourceBadgeModified: '已修改',
       defaultValueHint: '預設：{{value}}',
       envLockBadge: '環境變數鎖定',
-      envLockBadgeTitle: '由環境變數固定，無法在介面中編輯。',
+      envLockBadgeTitle: '此值已由平台管理員固定，無法在這裡修改。',
       savedBeneathPin: '此處還儲存著一個值。環境變數的值仍然生效；移除該變數後，儲存的值會重新生效。',
       clearSaved: '清除儲存的值',
       clearSavedConfirm: '此處儲存的值將被清除，移除環境變數後不會再恢復。環境變數的值仍然生效。',
@@ -4884,6 +4884,7 @@ const zhHant = {
     statusRejected: '已拒絕',
     statusExpired: '已過期',
     expiredDetail: '沒有在期限內處理，或發起人已失去訪問權限。',
+    sessionRequired: '伺服器拒絕了這次操作：只有本人登入的會話才能批准或拒絕 AI 動作。',
     colTool: '工具',
     colAction: '動作',
     colObject: '物件',
@@ -5022,6 +5023,14 @@ const zhHant = {
     recordCitations: {
       title: '引自記錄',
     },
+    // The body reader the ai:chat page opens a cited record in: the body alone, at the cited passage.
+    recordReader: {
+      openFull: '開啟完整記錄',
+      notLocated: '沒有在正文中找到引用的段落。',
+      noBody: '這條記錄沒有可顯示的正文。',
+      body: '正文',
+      resize: '拖動調整寬度，雙擊恢復',
+    },
     // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
     answerFeedback: {
       groupLabel: '評價這條回答',
@@ -5119,6 +5128,7 @@ const zhHant = {
       aggregate_data: '彙總相關資料',
       get_record: '讀取這條記錄',
       get_record_context: '讀取記錄資料',
+      cite_records: '核對引用原文',
       list_datasets: '檢視指標',
       query_data: '查詢所需資料',
       query_dataset: '按指標查詢',
@@ -5932,7 +5942,7 @@ const zhHant = {
     positionsEmptyBody: '此環境尚未定義任何崗位。',
     positionsPick: '選擇一個崗位以檢視其成員。',
     positionsLoadFailed: '無法讀取崗位。',
-    setsTitle: '權限集分配',
+    setsTitle: '權限集授權',
     setsSubtitle: '選擇一個權限集，檢視誰直接或通過崗位持有它，並分配或取消分配使用者。權限集授予什麼，在權限集本身中定義。',
     setsList: '權限集',
     setsFilter: '篩選權限集',

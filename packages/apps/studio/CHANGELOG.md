@@ -1,5 +1,60 @@
 # @objectstack/studio
 
+## 19.0.0-next.5
+
+### Patch Changes
+
+- 56bed06: Clause-②: no
+  Metadata-protocol: none
+  
+  The in-product help for administrators is corrected and extended.
+  
+  - **Setup overview** no longer teaches roles and a role hierarchy. It says what the product does: positions hand out permission sets and are flat, and the one hierarchy is the business-unit tree.
+  - **App Studio overview** no longer says an edit is a draft only its author sees until it is published. A Save is live for everyone at once; only changes the AI assistant drafts wait, on the package Overview's Pending tab.
+  - Three pages join the Setup manual, read by whoever may open Setup: **Going live** (`setup_go_live`: the order to set an organization up in, why a new user sees almost nothing, what a pending invitation is, what a ban does), **Who can see and do what** (`setup_access`: how access adds up, object permission against record visibility against field security, and how to find out why a record cannot be seen or edited) and **Installing and upgrading apps** (`setup_install_upgrade`: what an install adds, what an update keeps and asks to confirm, why no earlier version can be put back, what uninstall leaves). Each page marks where editions differ.
+  
+  Every page is served in English and Chinese. `@objectstack/setup` now also exports `SETUP_GO_LIVE_DOC`, `SETUP_ACCESS_DOC` and `SETUP_INSTALL_UPGRADE_DOC`.
+- Updated dependencies [1cbcf46]
+- Updated dependencies [38f702c]
+- Updated dependencies [a549983]
+- Updated dependencies [af457fe]
+- Updated dependencies [3af1b4b]
+- Updated dependencies [301a378]
+- Updated dependencies [c19307a]
+- Updated dependencies [f32b7d6]
+- Updated dependencies [c9ea363]
+- Updated dependencies [d07ece7]
+- Updated dependencies [5c00c57]
+- Updated dependencies [f00ab66]
+- Updated dependencies [eb947b6]
+- Updated dependencies [bb2c500]
+- Updated dependencies [5c2a41a]
+- Updated dependencies [79d7153]
+- Updated dependencies [061948f]
+- Updated dependencies [526d87e]
+- Updated dependencies [8f241d4]
+- Updated dependencies [d362eaa]
+- Updated dependencies [8b1560b]
+- Updated dependencies [4eef1f5]
+- Updated dependencies [3c0e8b4]
+- Updated dependencies [5f55f96]
+- Updated dependencies [3e83ef2]
+- Updated dependencies [42bf4c9]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [01edf99]
+- Updated dependencies [259cc46]
+- Updated dependencies [ec3df88]
+- Updated dependencies [14de0ff]
+- Updated dependencies [6e07cd8]
+- Updated dependencies [458575c]
+- Updated dependencies [fcdb79d]
+- Updated dependencies [bf95e78]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [69dd4b0]
+  - @objectstack/platform-objects@19.0.0-next.5
+  - @objectstack/spec@19.0.0-next.5
+
 ## 19.0.0-next.4
 
 ### Patch Changes

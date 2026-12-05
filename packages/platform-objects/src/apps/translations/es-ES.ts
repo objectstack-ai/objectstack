@@ -102,6 +102,7 @@ export const esES: TranslationData = {
         nav_settings_ai: { label: 'Servicio de modelos de IA', keywords: ['IA y Embedder'] },
         nav_settings_knowledge: { label: 'Conocimiento' },
         nav_knowledge_sync_states: { label: 'Estado de sincronización del conocimiento' },
+        nav_search_terms: { label: 'Términos de búsqueda' },
         nav_settings_lifecycle: { label: 'Retención de datos', keywords: ['Ciclo de vida de los datos'] },
         nav_recycle_bin: { label: 'Papelera' },
         nav_public_forms: { label: 'Formularios públicos' },

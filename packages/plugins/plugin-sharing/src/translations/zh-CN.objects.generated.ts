@@ -16,8 +16,8 @@ import type { TranslationData } from '@objectstack/spec/system';
 
 export const zhCNObjects: NonNullable<TranslationData['objects']> = {
   sys_record_share: {
-    label: "记录共享",
-    pluralLabel: "记录共享",
+    label: "共享明细",
+    pluralLabel: "共享明细",
     description: "共享给所有者以外人员的记录，每条授权一行。",
     fields: {
       id: {

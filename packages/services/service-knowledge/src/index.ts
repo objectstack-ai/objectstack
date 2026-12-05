@@ -103,3 +103,13 @@ export type {
   KnowledgeRecordSyncReason,
   KnowledgeRecordSyncRetry,
 } from './knowledge-record-sync-queue.js';
+// [#38710] The keyword terms a search hands its adapters, and the cluster channel of the search words.
+export {
+  SEARCH_TERMS_TTL_MS,
+  SEARCH_TERM_CHANGE_CLUSTER_CHANNEL,
+  SEARCH_TERM_OBJECT,
+  bindSearchTermHooks,
+} from './knowledge-search-terms.js';
+export type { ClusterSearchTermChangePayload } from './knowledge-search-terms.js';
+export { SEARCH_TERM_PREVIEW_ACTION, registerTermPreviewAction } from './knowledge-term-preview.js';
+export type { KnowledgeTermPreview, KnowledgeTermPreviewOptions, KnowledgeTermPreviewTerm } from './knowledge-term-preview.js';

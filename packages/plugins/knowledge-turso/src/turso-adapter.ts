@@ -6,6 +6,7 @@ import type {
   AdapterContext,
   AdapterEmbeddingDescriptor,
   AdapterIndexStatus,
+  AdapterKeywordCounts,
   AdapterListDocumentsOptions,
   AdapterListDocumentsPage,
   AdapterSearchOptions,
@@ -17,21 +18,17 @@ import {
   GENERATION_TABLE,
   METADATA_VALUE_JSON,
   SCOPE_SCALAR_TYPES,
-  TRIGRAM_MIN_CHARS,
   type KeywordIndexShape,
   type TableShape,
   type VectorIndexShape,
   tableShape,
   assertSourceId,
-  containsPattern,
   dropKeywordIndexDdl,
-  ftsPhrase,
   generationDdl,
   generationTable,
   keywordIndexDdl,
   keywordIndexShape,
   keywordNames,
-  keywordTerms,
   legacyTable,
   passageTableDdl,
   quoted,
@@ -44,6 +41,8 @@ import {
   vectorIndexShape,
   vectorLiteral,
 } from './sql.js';
+import { keywordTerms } from '@objectstack/core';
+import { keywordCountStatement, keywordMatchSql, readKeywordCounts } from './keyword-counts.js';
 import { onClientQueue, type QueueSide } from './reader-writer-queue.js';
 import { timedClient, timedQueueEntry, timedSearch } from './search-timing.js';
 
@@ -335,7 +334,9 @@ function withTimeout<T>(work: Promise<T>, ms: number, commit = false): Promise<T
  *   metadata filter estimated from {@link VECTOR_SCOPE_ROW_SAMPLE} rows.
  *   The keyword leg is computed by the first statement of a search alone;
  *   a vector statement after it binds the ranks that statement answered.
- * - The keyword leg: the query's terms ({@link keywordTerms}). A term of three
+ * - The keyword leg: the terms the knowledge service hands
+ *   (`AdapterSearchOptions.keywordTerms`, cut once by the kernel's segmenter),
+ *   else the query's own (`keywordTerms` of `@objectstack/core`). A term of three
  *   characters or more is matched as one FTS5 phrase in the passage table's
  *   trigram index (so `X-200` is a phrase, never FTS5 syntax); a shorter one
  *   (「出差」), which a trigram index cannot match, by `content LIKE` over the
@@ -755,7 +756,9 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
       vector = embedded;
     }
     const vectorLeg = mode !== 'keyword' && !vector.every((x) => x === 0);
-    const terms = mode === 'vector' ? [] : keywordTerms(query);
+    // The terms the knowledge service cut once (ADR-0161, the dated note of
+    // 2026-12-05 under K8), else this store's own cut of the question.
+    const terms = mode === 'vector' ? [] : [...(opts.keywordTerms ?? keywordTerms(query))];
     if (!vectorLeg && terms.length === 0) return [];
 
     // One WHERE for both legs: the organization filter, the record scope and
@@ -850,17 +853,9 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
     if (vectorLeg) legs.push('SELECT chunk_id, pos AS vpos, NULL AS kpos FROM vec');
     if (terms.length > 0) {
       // A term's match: the trigram index for three characters or more, LIKE
-      // over the rows in scope below that.
-      const { map, fts } = keywordNames(tableName);
-      const matches = terms.map((term) => {
-        if ([...term].length >= TRIGRAM_MIN_CHARS) {
-          args.push(ftsPhrase(term));
-          return `(chunk_id IN (SELECT k.chunk_id FROM ${quoted(fts)} JOIN ${quoted(map)} k ON k.id = ${quoted(fts)}.rowid
-                     WHERE ${quoted(fts)} MATCH ?${args.length}))`;
-        }
-        args.push(containsPattern(term));
-        return `(content LIKE ?${args.length} ESCAPE '\\')`;
-      });
+      // over the rows in scope below that. One expression with the count
+      // (`keyword-counts.ts`), so the administrator's preview counts what this matches.
+      const matches = terms.map((term) => keywordMatchSql(tableName, term, args));
       const idf = matches
         .map((_, i) => `h${i} * ln(1.0 + (stats.n - stats.d${i} + 0.5) / (stats.d${i} + 0.5))`)
         .join(' + ');
@@ -1010,6 +1005,35 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
     if (active?.recipeHash != null) status.recipeHash = active.recipeHash;
     if (building !== undefined) status.building = true;
     return status;
+  }
+
+  /**
+   * Each term's passages in the source's active generation, matched as the
+   * keyword leg of {@link search} matches it, and the generation's passages
+   * (ADR-0161, the second dated note of 2026-12-05 under K8;
+   * `keyword-counts.ts`). A source with no generation counts 0; one that holds
+   * only a table of before generations is refused as {@link search} refuses it.
+   */
+  async countKeywordMatches(ctx: AdapterContext, terms: readonly string[]): Promise<AdapterKeywordCounts> {
+    const client = this.requireClient();
+    assertSourceId(ctx.source.name);
+    await this.ready();
+    const { active, building } = await this.queued(client, 'shared', () => this.generations(ctx.source.name));
+    if (!active) {
+      if (await this.queued(client, 'shared', () => this.hasLegacy(ctx.source.name))) {
+        throw rebuildRequired(ctx.source.name, building !== undefined);
+      }
+      return readKeywordCounts(undefined, terms.length);
+    }
+    const tableName = generationTable(ctx.source.name, active.generation);
+    if (terms.length > 0 && !this.keyed.has(tableName)) {
+      await this.queued(client, 'exclusive', async () => {
+        const now = await this.generations(ctx.source.name);
+        if (now.active?.generation === active.generation) await this.ensureKeywordIndex(tableName);
+      });
+    }
+    const answered = await this.queued(client, 'shared', () => client.execute(keywordCountStatement(tableName, terms)));
+    return readKeywordCounts(answered.rows[0], terms.length);
   }
 
   async beginBuild(ctx: AdapterContext): Promise<void> {

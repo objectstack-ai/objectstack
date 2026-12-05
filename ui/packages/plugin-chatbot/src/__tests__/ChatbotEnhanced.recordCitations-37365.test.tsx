@@ -51,19 +51,7 @@ const RELATED_ROW_CITATION = {
 
 const citationsPart = (data: unknown) => ({ type: RECORD_CITATIONS_PART_TYPE, id: 'record-citations', data });
 
-const turn = (parts: unknown[]) =>
-  uiMessageToChatMessage({
-    id: 'a1',
-    role: 'assistant',
-    parts: [{ type: 'text', text: 'The policy covers contractors.' }, ...parts],
-  } as never);
-
 const question = { id: 'u1', role: 'user' as const, content: 'Who does the policy cover?' };
-
-function renderTurn(parts: unknown[], onOpenRecord = vi.fn()) {
-  render(<ChatbotEnhanced messages={[question, turn(parts)]} onOpenRecord={onOpenRecord} />);
-  return onOpenRecord;
-}
 
 const chips = () => screen.queryAllByTestId('record-citation');
 
@@ -90,52 +78,171 @@ describe('objectstack#37365 — extractRecordCitations reads the part through th
     expect(extractRecordCitations([citationsPart(data)] as never)).toBeUndefined();
   });
 
+  it('a stored message with no part reads the list back off its last `cite_records` result', () => {
+    const cite = (output: unknown) => ({ type: 'tool-cite_records', toolCallId: 'c1', state: 'output-available', input: {}, output });
+    const verified = { citations: [SECTION_CITATION], refused: [] };
+    expect(extractRecordCitations([cite(verified)] as never)).toEqual([SECTION_CITATION]);
+    // The stored tool row keeps the output as the model message part does: a text envelope.
+    expect(extractRecordCitations([cite({ type: 'text', value: JSON.stringify(verified) })] as never)).toEqual([SECTION_CITATION]);
+    // A result the schema refuses is still no list, and a part, when present, wins.
+    expect(extractRecordCitations([cite({ citations: [{ ...SECTION_CITATION, section: 'scope' }] })] as never)).toBeUndefined();
+    expect(
+      extractRecordCitations([cite(verified), citationsPart([RELATED_ROW_CITATION])] as never),
+    ).toEqual([RELATED_ROW_CITATION]);
+  });
+
   it('an empty list, or no part at all, is no list', () => {
     expect(extractRecordCitations([citationsPart([])] as never)).toBeUndefined();
     expect(extractRecordCitations([{ type: 'text', text: 'hi' }] as never)).toBeUndefined();
   });
 });
 
-describe('objectstack#37365 — the chips under an answer', () => {
-  it('each chip shows its quote, and a click opens the record at the cited section', () => {
-    const onOpenRecord = renderTurn([citationsPart([SECTION_CITATION])]);
-    expect(screen.getByTestId('record-citations')).toHaveTextContent('Cited from records');
-    expect(chips()).toHaveLength(1);
-    expect(chips()[0]).toHaveTextContent(SECTION_CITATION.quote);
-    fireEvent.click(chips()[0]);
-    expect(onOpenRecord).toHaveBeenCalledTimes(1);
-    expect(onOpenRecord).toHaveBeenCalledWith({ objectName: 'policy', recordId: 'pol_7', anchor: 'scope' });
+describe('objectstack#39507 — the cited passages are marked where the answer quotes them', () => {
+  const quoting = (text: string, parts: unknown[]) =>
+    uiMessageToChatMessage({ id: 'a1', role: 'assistant', parts: [{ type: 'text', text }, ...parts] } as never);
+  const renderQuoting = (
+    text: string,
+    parts: unknown[],
+    opener: 'opener' | 'none' = 'opener',
+  ) => {
+    const onOpenRecord = vi.fn();
+    render(
+      <ChatbotEnhanced
+        messages={[question, quoting(text, parts)]}
+        {...(opener === 'opener' ? { onOpenRecord } : {})}
+      />,
+    );
+    return onOpenRecord;
+  };
+  const marked = () => Array.from(document.querySelectorAll('[data-cited-passage]'));
+
+  it('a passage the answer quotes whole opens its record at it', async () => {
+    const onOpenRecord = renderQuoting(`- Scope: "${SECTION_CITATION.quote}"`, [citationsPart([SECTION_CITATION])]);
+    await vi.waitFor(() => expect(marked()).toHaveLength(1));
+    expect(chips()).toHaveLength(0);
+    fireEvent.click(marked()[0]);
+    expect(onOpenRecord).toHaveBeenCalledWith({
+      objectName: 'policy',
+      recordId: 'pol_7',
+      anchor: 'scope',
+      context: SECTION_CITATION.context,
+      quote: SECTION_CITATION.quote,
+      siblingQuotes: [],
+    });
   });
 
-  it('a quote from a related row opens the root record, with no anchor', () => {
-    const onOpenRecord = renderTurn([citationsPart([RELATED_ROW_CITATION])]);
-    fireEvent.click(chips()[0]);
-    expect(onOpenRecord).toHaveBeenCalledWith({ objectName: 'policy', recordId: 'pol_7' });
+  it('an excerpt of the passage inside quotation marks marks it too; the record carries its other passages', async () => {
+    const onOpenRecord = renderQuoting('- Article 3: "every contractor on site"', [citationsPart([SECTION_CITATION, RELATED_ROW_CITATION])]);
+    await vi.waitFor(() => expect(marked()).toHaveLength(1));
+    fireEvent.click(marked()[0]);
+    expect(onOpenRecord).toHaveBeenCalledWith(
+      expect.objectContaining({ quote: SECTION_CITATION.quote, siblingQuotes: [RELATED_ROW_CITATION.quote] }),
+    );
   });
 
-  it('draws the persisted list as it is: nothing is fetched to verify it again', () => {
+  it('an excerpt that skips words with an ellipsis still marks its passage', async () => {
+    const onOpenRecord = renderQuoting('- Scope: "Applies to every……on site."', [citationsPart([SECTION_CITATION])]);
+    await vi.waitFor(() => expect(marked()).toHaveLength(1));
+    expect(chips()).toHaveLength(0);
+    fireEvent.click(marked()[0]);
+    expect(onOpenRecord).toHaveBeenCalledWith(expect.objectContaining({ quote: SECTION_CITATION.quote }));
+  });
+
+  it('a citation the answer does not quote is listed as a chip under it; nothing is fetched to verify it again', async () => {
     const fetchSpy = vi.fn(async () => new Response('{}'));
     vi.stubGlobal('fetch', fetchSpy);
-    renderTurn([citationsPart([SECTION_CITATION, RELATED_ROW_CITATION])]);
-    expect(chips()).toHaveLength(2);
-    fireEvent.click(chips()[1]);
+    const onOpenRecord = renderQuoting(`"${SECTION_CITATION.quote}"`, [citationsPart([SECTION_CITATION, RELATED_ROW_CITATION])]);
+    await vi.waitFor(() => expect(marked()).toHaveLength(1));
+    expect(chips()).toHaveLength(1);
+    expect(chips()[0]).toHaveTextContent(RELATED_ROW_CITATION.quote);
+    fireEvent.click(chips()[0]);
+    expect(onOpenRecord).toHaveBeenCalledWith(
+      expect.objectContaining({ quote: RELATED_ROW_CITATION.quote, siblingQuotes: [SECTION_CITATION.quote] }),
+    );
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('a part that fails the parse draws nothing; CONTROL: the same turn with a part that parses draws its chips', () => {
-    renderTurn([citationsPart([{ ...SECTION_CITATION, section: 'scope' }])]);
-    expect(screen.queryByTestId('record-citations')).toBeNull();
-    expect(chips()).toHaveLength(0);
+  it('a part that fails the parse marks nothing; CONTROL: the same turn with a part that parses marks its passage', async () => {
+    renderQuoting(`"${SECTION_CITATION.quote}"`, [citationsPart([{ ...SECTION_CITATION, section: 'scope' }])]);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(marked()).toHaveLength(0);
     cleanup();
-    renderTurn([citationsPart([SECTION_CITATION])]);
-    expect(screen.getByTestId('record-citations')).toBeInTheDocument();
-    expect(chips()).toHaveLength(1);
+    renderQuoting(`"${SECTION_CITATION.quote}"`, [citationsPart([SECTION_CITATION])]);
+    await vi.waitFor(() => expect(marked()).toHaveLength(1));
   });
 
-  it('with no record opener the chips are drawn and open nothing', () => {
-    render(<ChatbotEnhanced messages={[question, turn([citationsPart([SECTION_CITATION])])]} />);
+  it('with no record opener nothing is marked, and the chips are drawn and open nothing', async () => {
+    renderQuoting(`"${SECTION_CITATION.quote}"`, [citationsPart([SECTION_CITATION])], 'none');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(marked()).toHaveLength(0);
     expect(chips()).toHaveLength(1);
     expect(chips()[0].tagName).not.toBe('BUTTON');
+  });
+
+  it('a quote from a related row opens the root record, with no anchor', async () => {
+    const onOpenRecord = renderQuoting('- An unquoted answer.', [citationsPart([RELATED_ROW_CITATION])]);
+    await vi.waitFor(() => expect(chips()).toHaveLength(1));
+    fireEvent.click(chips()[0]);
+    expect(onOpenRecord).toHaveBeenCalledWith({
+      objectName: 'policy',
+      recordId: 'pol_7',
+      context: RELATED_ROW_CITATION.context,
+      quote: RELATED_ROW_CITATION.quote,
+      siblingQuotes: [],
+    });
+  });
+});
+
+describe('objectstack#39507 — what an answer marks is its verified list, no more and no fewer', () => {
+  const marked = () => Array.from(document.querySelectorAll('[data-cited-passage]'));
+  const answerOf = (text: string, parts: unknown[] = []) =>
+    uiMessageToChatMessage({ id: 'a1', role: 'assistant', parts: [{ type: 'text', text }, ...parts] } as never);
+  const renderAnswer = (text: string, parts: unknown[]) => {
+    const onOpenRecord = vi.fn();
+    render(<ChatbotEnhanced messages={[question, answerOf(text, parts)]} onOpenRecord={onOpenRecord} />);
+    return onOpenRecord;
+  };
+  const LINKED = '**出处**\n- [Site safety policy](/record/policy/pol_7)';
+
+  it('a quoted passage no citation covers stays plain text; the 出处 link opens the record with every passage the answer cites', async () => {
+    const fetchSpy = vi.fn(async () => new Response('{}'));
+    vi.stubGlobal('fetch', fetchSpy);
+    const text = `- "${SECTION_CITATION.quote}"\n- "No ladder may stand on a pallet."\n\n${LINKED}`;
+    const onOpenRecord = renderAnswer(text, [citationsPart([SECTION_CITATION])]);
+    await vi.waitFor(() => expect(marked()).toHaveLength(1));
+    expect(marked()[0]).toHaveTextContent(SECTION_CITATION.quote);
+    expect(screen.getByText(/No ladder may stand on a pallet/).closest('[data-cited-passage]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Site safety policy' }));
+    expect(onOpenRecord).toHaveBeenCalledWith(
+      expect.objectContaining({ objectName: 'policy', recordId: 'pol_7', siblingQuotes: [SECTION_CITATION.quote] }),
+    );
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('an answer with no citations marks nothing, whatever it quotes or links', async () => {
+    renderAnswer(`- "No ladder may stand on a pallet."\n\n${LINKED}`, []);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(marked()).toHaveLength(0);
+    expect(chips()).toHaveLength(0);
+  });
+
+  it('a table row the answer quotes with its cells joined by ｜ marks the cited row', async () => {
+    const row = { object: 'policy', id: 'pol_7', quote: '| 2 | Fixed asset purchase | land, buildings | 7 |' };
+    renderAnswer('- Annex 3 item 2: 「Fixed asset purchase｜land, buildings｜board chair 7」', [citationsPart([row])]);
+    await vi.waitFor(() => expect(marked()).toHaveLength(1));
+  });
+
+  it('two blocks quoting a passage alike are both marked', async () => {
+    const text = `- The policy says "No ladder may stand on a pallet" plainly.\n\n**依据**\n- "No ladder may stand on a pallet."`;
+    renderAnswer(text, [citationsPart([{ object: 'policy', id: 'pol_7', quote: 'No ladder may stand on a pallet.' }])]);
+    await vi.waitFor(() => expect(marked()).toHaveLength(2));
+  });
+
+  it('the block that quotes the most of a passage is the one it marks', async () => {
+    const text = `- Ladders: "on a pallet" is not allowed.\n\n**依据**\n- "No ladder may stand on a pallet."`;
+    renderAnswer(text, [citationsPart([{ object: 'policy', id: 'pol_7', quote: 'No ladder may stand on a pallet.' }])]);
+    await vi.waitFor(() => expect(marked()).toHaveLength(1));
+    expect(marked()[0]).toHaveTextContent('No ladder may stand on a pallet.');
   });
 });
 

@@ -2559,7 +2559,7 @@ const ja = {
       sourceBadgeModified: "変更済み",
       defaultValueHint: "デフォルト: {{value}}",
       envLockBadge: "環境変数でロック",
-      envLockBadgeTitle: "環境変数で固定されているため、画面から編集できません。",
+      envLockBadgeTitle: "プラットフォーム管理者によって固定されているため、ここでは変更できません。",
       savedBeneathPin: "ここにも値が保存されています。環境変数の値が引き続き有効で、変数を削除すると保存された値が再び適用されます。",
       clearSaved: "保存された値をクリア",
       clearSavedConfirm: "ここに保存された値をクリアします。環境変数を削除しても、この値には戻りません。環境変数の値は引き続き有効です。",
@@ -4629,6 +4629,7 @@ const ja = {
     statusRejected: "却下",
     statusExpired: "期限切れ",
     expiredDetail: "期限内に対応されなかったか、依頼した人がアクセス権を失いました。",
+    sessionRequired: "サーバーがこの判断を拒否しました。AI のアクションを承認または却下できるのは、本人のサインイン済みセッションだけです。",
     colTool: "ツール",
     colAction: "アクション",
     colObject: "オブジェクト",
@@ -4767,6 +4768,14 @@ const ja = {
     recordCitations: {
       title: 'レコードからの引用',
     },
+    // The body reader the ai:chat page opens a cited record in: the body alone, at the cited passage.
+    recordReader: {
+      openFull: 'レコード全体を開く',
+      notLocated: '引用された箇所が本文に見つかりませんでした。',
+      noBody: 'このレコードには表示できる本文がありません。',
+      body: '本文',
+      resize: 'ドラッグで幅を変更、ダブルクリックで元に戻す',
+    },
     // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
     answerFeedback: {
       groupLabel: 'この回答を評価',
@@ -4864,6 +4873,7 @@ const ja = {
       aggregate_data: "関連データを集計する",
       get_record: "このレコードを読み込む",
       get_record_context: "このレコードの資料を読む",
+      cite_records: '引用箇所を確認',
       list_datasets: "利用できる指標を確認する",
       query_data: "必要なデータを照会する",
       query_dataset: "指標で照会する",

@@ -15,6 +15,9 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// ChatPane reaches `import('@object-ui/plugin-grid')`; load it here so collection pays
+// that transform, not a clocked case (check-test-source-alias).
+import '@object-ui/plugin-grid';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
@@ -30,7 +33,7 @@ const ANSWER = 'Top customer: [Wayne Enterprises](/record/account/acc_42).';
  */
 const LIST_FILTER = { logic: 'and', conditions: [{ field: 'stage', operator: 'equals', value: 'open' }] };
 const LIST_ANSWER = `There are [12 open opportunities](/list/opportunity?view=all&uf__filter=${encodeURIComponent(JSON.stringify(LIST_FILTER))}).`;
-const answerNow = vi.hoisted(() => ({ content: '', recordCitations: undefined as unknown }));
+const answerNow = vi.hoisted(() => ({ content: '', recordCitations: undefined as unknown, toolInvocations: undefined as unknown }));
 
 vi.mock('@object-ui/plugin-chatbot', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
@@ -44,6 +47,7 @@ vi.mock('@object-ui/plugin-chatbot', async (importOriginal) => {
           role: 'assistant',
           content: answerNow.content || ANSWER,
           ...(answerNow.recordCitations ? { recordCitations: answerNow.recordCitations } : {}),
+          ...(answerNow.toolInvocations ? { toolInvocations: answerNow.toolInvocations } : {}),
         },
       ],
       isLoading: false,
@@ -69,6 +73,7 @@ vi.mock('../../../providers/AdapterProvider', async (importOriginal) => {
 import { I18nProvider } from '@object-ui/i18n';
 import type { AgentDescriptor } from '@object-ui/plugin-chatbot';
 import { ChatPane } from '../AiChatPage';
+import { RecordReaderContext, type RecordReaderApi } from '../recordReader';
 
 window.matchMedia = ((query: string) => ({
   matches: false,
@@ -83,11 +88,12 @@ window.matchMedia = ((query: string) => ({
 
 const AGENTS = [{ name: 'ask', label: 'Ask' }] as unknown as AgentDescriptor[];
 
-function renderPane(basename: string) {
+function renderPane(basename: string, reader?: RecordReaderApi) {
   window.history.replaceState(null, '', `${basename === '/' ? '' : basename}/ai/ask/conv-1`);
   render(
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
       <BrowserRouter basename={basename}>
+        <RecordReaderContext.Provider value={reader ?? null}>
         <ChatPane
           agents={AGENTS}
           agentsLoading={false}
@@ -101,6 +107,7 @@ function renderPane(basename: string) {
           onSent={vi.fn()}
           onShare={vi.fn()}
         />
+        </RecordReaderContext.Provider>
       </BrowserRouter>
     </I18nProvider>,
   );
@@ -131,6 +138,7 @@ beforeEach(() => {
 afterEach(() => {
   answerNow.content = '';
   answerNow.recordCitations = undefined;
+  answerNow.toolInvocations = undefined;
   cleanup();
   vi.unstubAllGlobals();
   window.history.replaceState(null, '', '/');
@@ -237,5 +245,83 @@ describe('objectstack#37365 — a record citation opens the record at the cited 
     });
     await waitFor(() => expect(window.location.pathname).toBe('/apps/com.acme.compliance/policy/record/pol_7'));
     expect(window.location.search).toBe('');
+  });
+});
+
+/**
+ * objectstack#39507 — with a body reader mounted (`RecordReaderContext`), only
+ * a record opened FOR a passage goes to it: a cited quote, or a record link of
+ * an answer that cites passages of that record. A plain record link and the
+ * `open_record` card still open the record page.
+ */
+describe('objectstack#39507 — only a cited open reaches the body reader', () => {
+  const CITATION = { object: 'policy', id: 'pol_7', context: 'policy_document', anchor: 'scope', quote: 'Applies to every contractor on site.' };
+  const reader = () => ({ open: vi.fn() });
+
+  it('a quoted cited passage opens in the reader at the passage, and the page does not move', async () => {
+    answerNow.content = `- Scope: "${CITATION.quote}"`;
+    answerNow.recordCitations = [CITATION];
+    const r = reader();
+    renderPane('/', r);
+    await waitFor(() => expect(document.querySelector('[data-cited-passage]')).not.toBeNull());
+    await act(async () => {
+      fireEvent.click(document.querySelector('[data-cited-passage]')!);
+    });
+    expect(r.open).toHaveBeenCalledTimes(1);
+    expect(r.open.mock.calls[0][0]).toEqual({
+      objectName: 'policy',
+      recordId: 'pol_7',
+      anchor: 'scope',
+      quote: CITATION.quote,
+      context: 'policy_document',
+    });
+    expect(window.location.pathname).toBe('/ai/ask/conv-1');
+  });
+
+  it('a cited answer\'s record link opens in the reader with the passages it cites', async () => {
+    answerNow.content = `- Scope: "${CITATION.quote}"\n\n**出处**\n- [Site safety policy](/record/policy/pol_7)`;
+    answerNow.recordCitations = [CITATION];
+    const r = reader();
+    renderPane('/', r);
+    await waitFor(() => expect(document.querySelector('[data-cited-passage]')).not.toBeNull());
+    await act(async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Site safety policy' }));
+    });
+    expect(r.open).toHaveBeenCalledTimes(1);
+    expect(r.open.mock.calls[0][0]).toEqual({ objectName: 'policy', recordId: 'pol_7', siblingQuotes: [CITATION.quote] });
+  });
+
+  it('a plain record link still opens the record page; the reader is not called', async () => {
+    const r = reader();
+    renderPane('/', r);
+    await act(async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Wayne Enterprises' }));
+    });
+    await waitFor(() => expect(window.location.pathname).toBe('/apps/com.acme.crm/account/record/acc_42'));
+    expect(r.open).not.toHaveBeenCalled();
+  });
+
+  it('the open_record card still opens the record page; the reader is not called', async () => {
+    answerNow.content = 'Here is the record.';
+    answerNow.toolInvocations = [
+      {
+        toolCallId: 't1',
+        toolName: 'open_record',
+        state: 'output-available',
+        recordHandoff: { objectName: 'account', recordId: 'acc_42', label: 'Wayne Enterprises' },
+      },
+    ];
+    const r = reader();
+    renderPane('/', r);
+    let open = screen.queryByTestId('record-handoff-open');
+    if (!open) {
+      fireEvent.click(await screen.findByText(/open_record|Open this record|Open the record/i));
+      open = await screen.findByTestId('record-handoff-open');
+    }
+    await act(async () => {
+      fireEvent.click(open!);
+    });
+    await waitFor(() => expect(window.location.pathname).toBe('/apps/com.acme.crm/account/record/acc_42'));
+    expect(r.open).not.toHaveBeenCalled();
   });
 });

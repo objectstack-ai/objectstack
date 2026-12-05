@@ -4837,6 +4837,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           both: "Ambas"
         }
       },
+      term_key: {
+        label: "Clave del término",
+        help: "El término tal como se compara: formas de ancho completo y medio unificadas, sin espacios en los extremos, en minúsculas. Lo escribe la plataforma; una entrada por clave y fuente de conocimiento."
+      },
       knowledge_source: {
         label: "Fuente de conocimiento",
         help: "La única fuente de conocimiento a la que se aplica el término, tal como la nombran quienes la llaman: NAMESPACE-NAME para la fuente de un paquete, el nombre sin más en otro caso. Vacío: todas las fuentes de conocimiento de la implementación."
@@ -4848,6 +4852,38 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       note: {
         label: "Nota",
         help: "Por qué se añadió el término, para el próximo administrador."
+      }
+    },
+    _actions: {
+      preview_terms: {
+        label: "Vista previa de términos",
+        params: {
+          question: {
+            label: "Pregunta",
+            helpText: "Una pregunta tal como la haría un usuario, dividida como la divide la búsqueda de conocimiento."
+          },
+          knowledge_source: {
+            label: "Fuente de conocimiento",
+            helpText: "NAMESPACE-NAME para la fuente de un paquete; si no, el nombre sin más. Si se indica, se aplican sus propios términos de búsqueda y se cuentan allí los pasajes de cada término."
+          }
+        },
+        resultDialog: {
+          title: "Términos de la pregunta",
+          acknowledge: "Hecho",
+          fields: {
+            source: "Fuente de conocimiento",
+            terms: "Términos",
+            stopWords: "Descartadas como palabras vacías",
+            passages: "Pasajes en la fuente",
+            note: "Nota"
+          },
+          columns: {
+            terms: {
+              term: "Término",
+              passages: "Pasajes coincidentes"
+            }
+          }
+        }
       }
     },
     _validations: {

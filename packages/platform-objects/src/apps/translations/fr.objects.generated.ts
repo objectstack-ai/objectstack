@@ -4837,6 +4837,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           both: "Les deux"
         }
       },
+      term_key: {
+        label: "Clé du terme",
+        help: "Le terme tel qu'il est comparé : formes pleine et demi-chasse unifiées, espaces de bord retirés, en minuscules. Écrit par la plateforme ; une entrée par clé et par source de connaissances."
+      },
       knowledge_source: {
         label: "Source de connaissances",
         help: "L’unique source de connaissances à laquelle le terme s’applique, telle que ses appelants la nomment : NAMESPACE-NAME pour la source d’un paquet, le nom seul sinon. Vide : toutes les sources de connaissances du déploiement."
@@ -4848,6 +4852,38 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       note: {
         label: "Note",
         help: "Pourquoi le terme a été ajouté, pour le prochain administrateur."
+      }
+    },
+    _actions: {
+      preview_terms: {
+        label: "Aperçu des termes",
+        params: {
+          question: {
+            label: "Question",
+            helpText: "Une question telle qu'un utilisateur la poserait, découpée comme la recherche de connaissances la découpe."
+          },
+          knowledge_source: {
+            label: "Source de connaissances",
+            helpText: "NAMESPACE-NAME pour la source d'un paquet, le nom seul sinon. Indiquée, ses propres termes de recherche s'appliquent et les passages de chaque terme y sont comptés."
+          }
+        },
+        resultDialog: {
+          title: "Termes de la question",
+          acknowledge: "Terminé",
+          fields: {
+            source: "Source de connaissances",
+            terms: "Termes",
+            stopWords: "Retirés comme mots vides",
+            passages: "Passages dans la source",
+            note: "Note"
+          },
+          columns: {
+            terms: {
+              term: "Terme",
+              passages: "Passages trouvés"
+            }
+          }
+        }
       }
     },
     _validations: {

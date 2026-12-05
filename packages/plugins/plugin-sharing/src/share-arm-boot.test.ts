@@ -293,7 +293,7 @@ describe('[ADR-0155 ② ruled R1 at boot] the plugin refuses the boot at kernel:
       registerService: vi.fn(),
       getKernel: () => kernel,
     };
-    const plugin = new SharingServicePlugin({ enforce: false });
+    const plugin = new SharingServicePlugin();
     await plugin.start(ctx as unknown as PluginContext);
     return refusalOf((async () => {
       for (const event of ['kernel:ready', 'kernel:bootstrapped']) for (const handler of hooks[event] ?? []) await handler();

@@ -2631,7 +2631,7 @@ const es = {
       sourceBadgeModified: "Modificado",
       defaultValueHint: "Predeterminado: {{value}}",
       envLockBadge: "Bloqueado por el entorno",
-      envLockBadgeTitle: "Fijado por una variable de entorno: no se puede editar desde la interfaz.",
+      envLockBadgeTitle: "Fijado por el administrador de la plataforma: no se puede cambiar aquí.",
       savedBeneathPin: "También hay un valor guardado aquí. El valor de la variable de entorno sigue vigente; el guardado vuelve a aplicarse si se quita la variable.",
       clearSaved: "Borrar el valor guardado",
       clearSavedConfirm: "Se borra el valor guardado aquí, por lo que no vuelve a aplicarse al quitar la variable de entorno. El valor de la variable de entorno sigue vigente.",
@@ -4723,6 +4723,7 @@ const es = {
     statusRejected: "Rechazada",
     statusExpired: "Caducada",
     expiredDetail: "No se respondió a tiempo, o la persona que la solicitó perdió el acceso.",
+    sessionRequired: "El servidor rechazó esta decisión: solo la sesión iniciada de la propia persona puede aprobar o rechazar una acción de IA.",
     colTool: "Herramienta",
     colAction: "Acción",
     colObject: "Objeto",
@@ -4861,6 +4862,14 @@ const es = {
     recordCitations: {
       title: 'Citado de registros',
     },
+    // The body reader the ai:chat page opens a cited record in: the body alone, at the cited passage.
+    recordReader: {
+      openFull: 'Abrir registro completo',
+      notLocated: 'No se encontró el pasaje citado en este texto.',
+      noBody: 'Este registro no tiene texto para mostrar.',
+      body: 'Texto',
+      resize: 'Arrastra para cambiar el ancho; doble clic para restablecer',
+    },
     // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
     answerFeedback: {
       groupLabel: 'Valorar esta respuesta',
@@ -4961,6 +4970,7 @@ const es = {
       aggregate_data: "Resumir los datos",
       get_record: "Leer el registro",
       get_record_context: "Leer el contexto del registro",
+      cite_records: 'Comprobar los pasajes citados',
       list_datasets: "Ver las métricas disponibles",
       query_data: "Consultar los datos necesarios",
       query_dataset: "Consultar por métrica",

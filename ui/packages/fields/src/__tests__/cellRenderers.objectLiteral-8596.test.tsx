@@ -297,6 +297,9 @@ const OBJECT_LITERAL_CENSUS: ReadonlyArray<readonly [type: string, text: string,
   // the text cell's face for it, exactly as `text` does.
   ['object-ref', '[Object]', false],
   ['recipient-picker', '[Object]', false],
+  // A queue member's queue: the recipient face's queue kind, fixed — `{}`
+  // names no queue, so it draws the text cell's face too.
+  ['queue-ref', '[Object]', false],
   // objectstack#31217: the sharing-rule object picker's key, the same default
   // text face as `object-ref`.
   ['shareable-object-ref', '[Object]', false],
@@ -372,6 +375,7 @@ const POPULATED_CENSUS: ReadonlyArray<readonly [type: string, value: unknown]> =
   ['object-ref', 'crm_account'],
   ['shareable-object-ref', 'crm_account'],
   ['recipient-picker', 'sales_manager'],
+  ['queue-ref', 'weixiu_zu'],
   ['position-ref', 'sales_manager'],
   ['permission-ref', 'admin_full_access'],
   ['filter-condition', '{"priority":"urgent"}'],

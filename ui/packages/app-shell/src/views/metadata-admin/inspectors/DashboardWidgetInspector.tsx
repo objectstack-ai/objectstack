@@ -52,7 +52,12 @@ import {
   datasetDimensionOptions,
   datasetMeasureOptions,
 } from './ReportDefaultInspector.js';
-import { useDatasetCatalog, useDatasetSemantics, type DatasetDimensionInfo } from '../previews/useDatasetCatalog.js';
+import {
+  useDatasetCatalog,
+  useDatasetSemantics,
+  type DatasetCatalogEntry,
+  type DatasetDimensionInfo,
+} from '../previews/useDatasetCatalog.js';
 import { datasetLabelOptions, packageDatasetsFirst } from './dataset-picker-options.js';
 import { shownLabel, writtenLabel, servedLabelNote, useLabelLanguage } from './servedLabel.js';
 import { useServedWidgetText } from '../../studio-design/servedDashboardText.js';
@@ -127,6 +132,44 @@ export function shippedFilterBinding(
   if (!bindings || typeof bindings !== 'object' || Array.isArray(bindings)) return undefined;
   const binding = (bindings as Record<string, unknown>)[filterName];
   return typeof binding === 'string' && binding !== '' ? binding : undefined;
+}
+
+/**
+ * The patch a widget's dataset switch writes (ADR-0021 D1/D3: a widget picks
+ * its dimensions and measures BY NAME from the dataset it binds). A name means
+ * something only on the dataset that declares it, so the switch re-validates
+ * every picked dimension and value against the NEW dataset's catalog entry and
+ * drops each one it does not offer; a pick the new dataset also declares stays.
+ * Before this, the switch patched `dataset` alone, the old dataset's names rode
+ * along, and the save was refused (`422 INVALID_METADATA`,
+ * `widget-dimension-unknown` / `widget-measure-unknown`).
+ *
+ * A dataset the catalog does not list with its members — a typed-in name, a
+ * dataset just created beside the picker, a list endpoint that answers names
+ * only, or clearing the binding — offers nothing to check against without a
+ * read this inspector does not make, so its picks are cleared. A list emptied
+ * this way is written as `[]`, which Studio holds as an unset input with a
+ * hint under the picker rather than sending; a list the widget never carried
+ * is not added. Re-picking the bound dataset writes `dataset` alone.
+ */
+export function datasetSwitchPatch(
+  next: string | undefined,
+  widget: Record<string, unknown>,
+  datasets: ReadonlyArray<Pick<DatasetCatalogEntry, 'name' | 'dimensions' | 'measures'>>,
+): Record<string, unknown> {
+  const patch: Record<string, unknown> = { dataset: next };
+  if (next !== undefined && next === widget.dataset) return patch;
+  const entry = next === undefined ? undefined : datasets.find((d) => d.name === next);
+  const offered = (members: ReadonlyArray<{ name: string }> | undefined) =>
+    new Set((members ?? []).map((m) => m.name));
+  const keep = (key: 'dimensions' | 'values', names: Set<string>) => {
+    const current = widget[key];
+    if (!Array.isArray(current)) return;
+    patch[key] = current.filter((n): n is string => typeof n === 'string' && names.has(n));
+  };
+  keep('dimensions', offered(entry?.dimensions));
+  keep('values', offered(entry?.measures));
+  return patch;
 }
 
 export function DashboardWidgetInspector({
@@ -286,6 +329,12 @@ export function DashboardWidgetInspector({
     const widgets = [...widgetsAll];
     widgets[index] = { ...widgets[index], ...updates };
     onPatch({ widgets });
+  }
+
+  // ADR-0021 D1/D3 — the dimensions and values are names on the bound
+  // dataset; a switch keeps only the ones the new dataset offers.
+  function switchDataset(next: string | undefined) {
+    patchWidget(datasetSwitchPatch(next, widget as Record<string, unknown>, catalog.datasets) as Partial<DashboardWidgetSchema>);
   }
 
   function moveWidget(to: number) {
@@ -451,7 +500,7 @@ export function DashboardWidgetInspector({
             // not, because the combo took no id at all.
             id="widget-dataset"
             value={datasetName}
-            onCommit={(v) => patchWidget({ dataset: v || undefined } as Partial<DashboardWidgetSchema>)}
+            onCommit={(v) => switchDataset(v || undefined)}
             options={datasetComboOptions}
             loading={catalog.loading}
             placeholder={t('engine.inspector.widget.datasetPlaceholder', locale)}
@@ -467,7 +516,7 @@ export function DashboardWidgetInspector({
             <DatasetCreateEntry
               {...(datasetAuthoring ? { authoring: datasetAuthoring } : { publishTo: datasetPublish! })}
               catalog={catalog}
-              onCreated={(name) => patchWidget({ dataset: name } as Partial<DashboardWidgetSchema>)}
+              onCreated={(name) => switchDataset(name)}
               locale={locale}
               testId="widget-new-dataset"
             />

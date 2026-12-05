@@ -110,6 +110,7 @@ vi.mock('@objectstack/service-i18n', () => { throw absent('@objectstack/service-
 vi.mock('@objectstack/service-realtime', () => { throw absent('@objectstack/service-realtime'); });
 vi.mock('@objectstack/plugin-auth', () => { throw absent('@objectstack/plugin-auth'); });
 vi.mock('@objectstack/plugin-security', () => { throw absent('@objectstack/plugin-security'); });
+vi.mock('@objectstack/plugin-sharing', () => { throw absent('@objectstack/plugin-sharing'); });
 vi.mock('@objectstack/plugin-hono-server', () => { throw absent('@objectstack/plugin-hono-server'); });
 vi.mock('@objectstack/rest', () => { throw absent('@objectstack/rest'); });
 vi.mock('@objectstack/setup', () => { throw absent('@objectstack/setup'); });

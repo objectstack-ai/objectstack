@@ -2845,7 +2845,7 @@ const ar = {
       sourceBadgeModified: "معدّل",
       defaultValueHint: "الافتراضي: {{value}}",
       envLockBadge: "مقفل بواسطة البيئة",
-      envLockBadgeTitle: "مثبّت بواسطة متغير بيئة — لا يمكن تعديله من الواجهة.",
+      envLockBadgeTitle: "ثبّت مسؤول المنصة هذه القيمة — لا يمكن تغييرها هنا.",
       savedBeneathPin: "توجد أيضًا قيمة محفوظة هنا. تظل قيمة متغير البيئة سارية، وتعود القيمة المحفوظة إذا أُزيل المتغير.",
       clearSaved: "مسح القيمة المحفوظة",
       clearSavedConfirm: "ستُمسح القيمة المحفوظة هنا، فلا تعود عند إزالة متغير البيئة. تظل قيمة متغير البيئة سارية.",
@@ -5009,6 +5009,7 @@ const ar = {
     statusRejected: "مرفوض",
     statusExpired: "منتهي الصلاحية",
     expiredDetail: "لم تتم الإجابة في الوقت المحدد، أو فقد صاحب الطلب صلاحية الوصول.",
+    sessionRequired: "رفض الخادم هذا القرار: لا يمكن الموافقة على إجراءات الذكاء الاصطناعي أو رفضها إلا من جلسة تسجيل الدخول الخاصة بالشخص نفسه.",
     colTool: "الأداة",
     colAction: "الإجراء",
     colObject: "الكائن",
@@ -5147,6 +5148,14 @@ const ar = {
     recordCitations: {
       title: 'مقتبس من السجلات',
     },
+    // The body reader the ai:chat page opens a cited record in: the body alone, at the cited passage.
+    recordReader: {
+      openFull: 'فتح السجل كاملاً',
+      notLocated: 'لم يُعثر على المقطع المقتبس في هذا النص.',
+      noBody: 'لا يحتوي هذا السجل على نص لعرضه.',
+      body: 'النص',
+      resize: 'اسحب لتغيير العرض، وانقر نقرًا مزدوجًا للاستعادة',
+    },
     // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
     answerFeedback: {
       groupLabel: 'قيّم هذه الإجابة',
@@ -5256,6 +5265,7 @@ const ar = {
       aggregate_data: "تجميع البيانات ذات الصلة",
       get_record: "قراءة هذا السجل",
       get_record_context: "قراءة ملف سياق هذا السجل",
+      cite_records: 'التحقق من المقاطع المقتبسة',
       list_datasets: "عرض المؤشرات المتاحة",
       query_data: "الاستعلام عن البيانات المطلوبة",
       query_dataset: "الاستعلام حسب المؤشر",

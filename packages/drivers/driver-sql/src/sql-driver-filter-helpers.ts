@@ -45,6 +45,7 @@ import { JSON_COLUMN_INCOMPATIBLE_OPERATORS, findMisplacedReadableIds, presentAs
 import type { JsonColumnFieldClass } from '@objectstack/core';
 import { StorageNameMapping } from '@objectstack/spec/system';
 import { emitBalancedGroup } from './sql-driver-balanced-group.js';
+import { assertInListWithinRequestCeiling, emitInList, emitNotInValueTest } from './sql-driver-in-list-ceiling.js';
 import { findMisplacedFixedReadLeaf, misplacedFixedReadLeafMessage } from './fixed-read-leaf-compile.js';
 import { presentStoredBoolean, sqliteBooleanBinding } from './sql-driver-sqlite-serialisation.js';
 import type { Knex } from 'knex';
@@ -999,15 +1000,18 @@ export class FilterHelpersFacet {
               (builder as any)[method](field, '<=', coerced);
               break;
             case '$in': {
-              const mIn = logicalOp === 'or' ? 'orWhereIn' : 'whereIn';
-              (builder as any)[mIn](field, coerced as any[]);
+              // [#39312] Within the dialect's list ceilings: split on Oracle,
+              // refused past SQL Server's request ceiling (sql-driver-in-list-ceiling.ts).
+              assertInListWithinRequestCeiling(this, op, field, coerced, refusalSubtree(value, condition));
+              emitInList(builder, logicalOp, field, coerced, this);
               break;
             }
             case '$nin': {
+              assertInListWithinRequestCeiling(this, op, field, coerced, refusalSubtree(value, condition));
               // [#5298] NULL-safe: "not among this list" holds vacuously for a
               // value that is not there, which is what every JS backend answers.
               this.applyNullSafeNegative(builder, method, field, (qb) =>
-                qb.orWhereNotIn(field, coerced as any[]),
+                emitNotInValueTest(qb, field, coerced, this),
               );
               break;
             }

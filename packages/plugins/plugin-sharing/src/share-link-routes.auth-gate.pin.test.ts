@@ -232,7 +232,7 @@ async function bootPlugin(session: () => Session | undefined) {
     registerService: vi.fn(),
     getKernel: () => kernel,
   };
-  const plugin = new SharingServicePlugin({ enforce: false });
+  const plugin = new SharingServicePlugin();
   await plugin.start(ctx as unknown as PluginContext);
   for (const handler of hooks['kernel:ready'] ?? []) await handler();
   return http;

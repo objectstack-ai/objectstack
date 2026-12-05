@@ -31,6 +31,7 @@ import { ObjectQLPlugin } from '@objectstack/objectql';
 import { HonoServerPlugin } from '@objectstack/plugin-hono-server';
 import { AuthManager, AuthPlugin } from '@objectstack/plugin-auth';
 import { SecurityPlugin, appSecurityPluginOptions } from '@objectstack/plugin-security';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { PlatformObjectsPlugin } from '@objectstack/platform-objects/plugin';
 import { PrintServicePlugin } from '@objectstack/service-print';
 import { AppPlugin, DefaultDatasourcePlugin } from '@objectstack/runtime';
@@ -66,6 +67,9 @@ async function boot(opts: { hosted: boolean; print?: boolean }): Promise<Door> {
     await kernel.use(new PlatformObjectsPlugin());
     await kernel.use(new AuthPlugin({ secret: SECRET, ...(opts.hosted ? { registerRoutes: false } : {}) } as never));
     await kernel.use(new SecurityPlugin(appSecurityPluginOptions(APP)));
+    // A kernel serving private objects (the platform's tasks and notes) boots only
+    // with an enforcing sharing service, as `os serve` composes it.
+    await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
     if (opts.print !== false) await kernel.use(new PrintServicePlugin());
     await kernel.bootstrap();
 

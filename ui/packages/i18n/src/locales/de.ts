@@ -2557,7 +2557,7 @@ const de = {
       sourceBadgeModified: "Geändert",
       defaultValueHint: "Standard: {{value}}",
       envLockBadge: "Per Umgebung gesperrt",
-      envLockBadgeTitle: "Durch eine Umgebungsvariable festgelegt — kann nicht in der Oberfläche bearbeitet werden.",
+      envLockBadgeTitle: "Vom Plattformadministrator festgelegt — kann hier nicht geändert werden.",
       savedBeneathPin: "Hier ist zusätzlich ein Wert gespeichert. Der Wert der Umgebungsvariable bleibt wirksam; der gespeicherte gilt wieder, sobald die Variable entfernt wird.",
       clearSaved: "Gespeicherten Wert leeren",
       clearSavedConfirm: "Der hier gespeicherte Wert wird geleert und gilt nicht wieder, wenn die Umgebungsvariable entfernt wird. Der Wert der Umgebungsvariable bleibt wirksam.",
@@ -4627,6 +4627,7 @@ const de = {
     statusRejected: "Abgelehnt",
     statusExpired: "Abgelaufen",
     expiredDetail: "Nicht rechtzeitig beantwortet, oder die anfragende Person hat keinen Zugriff mehr.",
+    sessionRequired: "Der Server hat diese Entscheidung abgelehnt: KI-Aktionen kann nur die eigene Anmeldesitzung einer Person genehmigen oder ablehnen.",
     colTool: "Werkzeug",
     colAction: "Aktion",
     colObject: "Objekt",
@@ -4765,6 +4766,14 @@ const de = {
     recordCitations: {
       title: 'Zitiert aus Datensätzen',
     },
+    // The body reader the ai:chat page opens a cited record in: the body alone, at the cited passage.
+    recordReader: {
+      openFull: 'Vollständigen Datensatz öffnen',
+      notLocated: 'Die zitierte Stelle wurde in diesem Text nicht gefunden.',
+      noBody: 'Dieser Datensatz hat keinen Text zum Anzeigen.',
+      body: 'Text',
+      resize: 'Ziehen zum Ändern der Breite, Doppelklick zum Zurücksetzen',
+    },
     // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
     answerFeedback: {
       groupLabel: 'Diese Antwort bewerten',
@@ -4862,6 +4871,7 @@ const de = {
       aggregate_data: "Die Daten zusammenfassen",
       get_record: "Den Datensatz lesen",
       get_record_context: "Den Kontext des Datensatzes lesen",
+      cite_records: 'Zitierte Stellen prüfen',
       list_datasets: "Die verfügbaren Kennzahlen ansehen",
       query_data: "Die benötigten Daten abfragen",
       query_dataset: "Über eine Kennzahl abfragen",

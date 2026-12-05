@@ -391,12 +391,13 @@ describe('SettingsView zh-CN page copy uses full-width punctuation, en unchanged
 
     renderInLocale('zh');
     const zhChip = (await screen.findByText('环境变量锁定')).closest('[title]');
-    expect(zhChip?.getAttribute('title')).toBe('由环境变量固定，无法在界面中编辑。');
+    // objectstack#39710: the title says who pinned the value, not how.
+    expect(zhChip?.getAttribute('title')).toBe('此值已由平台管理员固定，无法在这里修改。');
     cleanup();
 
     renderInLocale('en');
     const enChip = (await screen.findByText('Locked by env')).closest('[title]');
-    expect(enChip?.getAttribute('title')).toBe('Pinned by environment variable — cannot be edited from the UI.');
+    expect(enChip?.getAttribute('title')).toBe('Pinned by the platform administrator — it cannot be changed here.');
   });
 
   it('unsupported specifier row: zh-CN joins the type with a full-width colon; en is unchanged', async () => {

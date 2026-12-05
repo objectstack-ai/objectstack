@@ -226,6 +226,23 @@ export interface AdapterSearchOptions {
    * verify it.
    */
   queryVector?: () => Promise<readonly number[]>;
+  /**
+   * The question's keyword terms, cut once by the knowledge service (ADR-0161,
+   * the dated note of 2026-12-05 under K8) with the kernel's segmenter
+   * (`ISegmenterService`) and the administrator's search words, in the shape
+   * `keywordTerms` of `@objectstack/core` answers: distinct terms, compared
+   * case-insensitively, at most `MAX_KEYWORD_TERMS`.
+   *
+   * - **Present**: the keyword leg matches these terms and does not cut the
+   *   question itself. Empty: it has nothing to match.
+   * - **Absent** (no segmenter is composed, or an adapter called directly):
+   *   the adapter cuts the question with `keywordTerms` of `@objectstack/core`,
+   *   as before this member.
+   *
+   * How a term is matched (an index, a scan, an operator) stays the adapter's.
+   * Never handed under the `vector` mode, which runs no keyword leg.
+   */
+  keywordTerms?: readonly string[];
   /** Trace id for correlation. */
   traceId?: string;
 }
@@ -278,6 +295,17 @@ export interface AdapterListDocumentsPage {
    * complete. A page may be followed by an empty one.
    */
   nextCursor?: string;
+}
+
+/**
+ * What `IKnowledgeAdapter.countKeywordMatches` answers (ADR-0161, the second
+ * dated note of 2026-12-05 under K8).
+ */
+export interface AdapterKeywordCounts {
+  /** The passages of the source's active generation. */
+  passages: number;
+  /** For each term handed, in its order, the passages of that generation its keyword leg matches. */
+  matches: number[];
 }
 
 /**
@@ -482,6 +510,27 @@ export interface IKnowledgeAdapter {
    * what it holds, and the service says so once in its log, naming the source.
    */
   dropSource?(ctx: AdapterContext): Promise<void>;
+
+  /**
+   * Count, for each of `terms`, the passages of `ctx.source`'s active
+   * generation (the one `search` reads) that the keyword leg matches for that
+   * term alone, by the operator its `search` matches the term with; and the
+   * passages of that generation (ADR-0161, the second dated note of 2026-12-05
+   * under K8). Read by the knowledge service's term preview, so an
+   * administrator sees how common each term of a question is.
+   *
+   * Every passage of the generation counts: no organization filter, no record
+   * scope, and no passage text is answered. The counts are NOT filtered by
+   * record permissions, so they are for the administrator's preview alone:
+   * the knowledge service answers them only to a system context or a caller
+   * holding `manage_platform_settings`, and no end-user door reads this member.
+   * `ctx.index` is not compared: matching a word reads no vector. A source the adapter holds nothing for
+   * answers `passages: 0` and a 0 for each term.
+   *
+   * Absent: the adapter does not count (it has no keyword leg, or does not
+   * implement it), and the preview says the terms are not counted, never 0.
+   */
+  countKeywordMatches?(ctx: AdapterContext, terms: readonly string[]): Promise<AdapterKeywordCounts>;
 
   /**
    * Optional liveness probe. When implemented, used by the service's
