@@ -676,7 +676,9 @@ function closingParen(source: string, open: number): number {
  *
  * - an argument holding a call or other parentheses: `ctx.api.object(name()).update(…)`;
  * - `?.` before the leaf: `ctx.api.object('x')?.update(…)`;
- * - a bound handle: `const repo = ctx.api.object('x'); … repo.update(…)`.
+ * - a bound handle: `const repo = ctx.api.object('x'); … repo.update(…)`,
+ *   [#38777] its receiver chain split by a line break or a line comment as
+ *   the rule reads it (`const repo = ctx.api // c` then `.object('x');`).
  *
  * Asked twice, once per token: {@link callsObjectWriteThroughHandle} for the
  * write leaves and {@link callsObjectReadThroughHandle} (#38653) for the read
@@ -696,7 +698,10 @@ function callsObjectLeafThroughHandle(source: string, leaves: string): boolean {
     if (close < 0) continue;
     const after = source.slice(close + 1);
     if (chainedLeaf.test(after)) return true;
-    const bound = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:await\s+)?[\w$.? \t]*$/.exec(source.slice(0, m.index ?? 0));
+    // The receiver chain between `=` and `.object` takes the rule's own step:
+    // whitespace on either side of a dot, a line break included, and (in the
+    // comment-blanked copy this is also asked over) a comment.
+    const bound = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:await\s+)?[\w$.?\s]*$/.exec(source.slice(0, m.index ?? 0));
     if (bound && /^\s*(?:;|\n|$)/.test(after)) handles.push(bound[1]);
   }
   return handles.some((name) =>
