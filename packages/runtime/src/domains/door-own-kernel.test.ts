@@ -183,7 +183,7 @@ describe('what reads as before', () => {
         const dispatcher = new HttpDispatcher(host as never);
         const deps = depsOf(dispatcher);
 
-        expect((await deps.resolveService({} as HttpProtocolContext, 'security', ENV_ID))?.__tag).toBe('host');
+        expect(((await deps.resolveService({} as HttpProtocolContext, 'security', ENV_ID)) as any)?.__tag).toBe('host');
         expect((await deps.resolveServiceOrLoud({ kernel: host } as unknown as HttpProtocolContext, 'security', ENV_ID))?.__tag).toBe('host');
     });
 
@@ -202,7 +202,7 @@ describe('what reads as before', () => {
     it('the HTTP transport slot is the host\'s: a tenant kernel owns no socket', async () => {
         const { deps, context } = twoKernels({ 'http.server': tagged('host') });
 
-        expect((await deps.resolveService(context, 'http.server', ENV_ID))?.__tag).toBe('host');
+        expect(((await deps.resolveService(context, 'http.server', ENV_ID)) as any)?.__tag).toBe('host');
     });
 
     it('the identity step reads the request kernel first, then the host kernel', async () => {
