@@ -47,6 +47,8 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+// The runtime's reach loads this dynamically inside a case; pay it at collection.
+import '@objectstack/metadata';
 import { ObjectKernel } from '@objectstack/core';
 import { ObjectQLPlugin } from '@objectstack/objectql';
 import { HonoServerPlugin } from '@objectstack/plugin-hono-server';

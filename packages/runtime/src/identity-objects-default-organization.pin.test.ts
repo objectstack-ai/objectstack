@@ -24,6 +24,8 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+// The runtime's reach loads this dynamically inside a case; pay it at collection.
+import '@objectstack/metadata';
 import { ObjectKernel, type Plugin, type PluginContext } from '@objectstack/core';
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { createIdentityObjectsPlugin } from '@objectstack/plugin-auth';
