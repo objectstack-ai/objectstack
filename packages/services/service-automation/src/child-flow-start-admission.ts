@@ -75,20 +75,11 @@ import { requiredPermissionsStartRefusal, type FlowStartPermissionRefusal } from
 import type { FlowParsed } from '@objectstack/spec/automation';
 import type { AutomationContext } from '@objectstack/spec/contracts';
 import type { FlowInnerRefusal } from '@objectstack/spec/api';
-import type { AutomationEngine } from './engine.js';
+import type { RunHost } from './engine-run-facet.js';
 import { isSlotKeySpelling } from './flow-slots.js';
 
-/**
- * The `AutomationEngine` members {@link childFlowStartRefusal} reads, each
- * typed as the class member itself. `userGrantsResolver` is reassigned by a
- * method, so the engine passes it through a getter.
- */
-export interface ChildFlowStartAdmissionHost {
-    readonly resolveFlowKey: AutomationEngine['resolveFlowKey'];
-    readonly flowCallerPackage: AutomationEngine['flowCallerPackage'];
-    readonly flows: AutomationEngine['flows'];
-    readonly userGrantsResolver: AutomationEngine['userGrantsResolver'];
-}
+/** The `AutomationEngine` members {@link childFlowStartRefusal} reads: the run facet's host (`engine-run-facet.ts`). */
+export type ChildFlowStartAdmissionHost = Pick<RunHost, 'resolveFlowKey' | 'flowCallerPackage' | 'flows' | 'userGrantsResolver'>;
 
 /** The body of `AutomationEngine#childFlowStartRefusal`; this module's header is its contract. */
 export async function childFlowStartRefusal(
