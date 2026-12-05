@@ -405,7 +405,7 @@ describe('stop words offered by the term preview, and Add as Stop Word: one entr
     const asked: Array<readonly string[]> = [];
     one.rec.adapter.countKeywordMatches = vi.fn(async (_ctx, terms) => {
       asked.push(terms);
-      return { passages, matches: terms.map((t) => held[t] ?? 0) };
+      return { passages, matches: terms.map((t: string) => held[t] ?? 0) };
     });
     bindSearchTermHooks(st.engine as never, one.svc);
     return { ...one, asked, add: stopWordAddActionHandler(one.svc, st.engine as never) };
