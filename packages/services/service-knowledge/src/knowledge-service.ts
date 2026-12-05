@@ -248,14 +248,9 @@ export class KnowledgeService implements IKnowledgeService {
   }
 
   /**
-   * The administrator's term preview (objectstack#38710 step 3): `question`'s
-   * keyword terms, cut by the one cut search makes, the stop words dropped
-   * when the segmenter reports them, and, for the source `options.source`
-   * names, how many of its passages each term matches and how many it holds
-   * (`IKnowledgeAdapter.countKeywordMatches`). What cannot be answered is
-   * said in `note`, never answered as empty or 0. Refuses a blank question
-   * and a source nothing registers with `400 VALIDATION_ERROR`. Writes
-   * nothing. `knowledge-term-preview.ts` holds the body.
+   * The administrator's term preview (objectstack#38710 step 3): the terms search cuts `question`
+   * into, its stop words, and per term the passages of `options.source` it matches. Writes nothing;
+   * `knowledge-term-preview.ts` holds the body and its contract.
    */
   previewTerms(question: string, options: KnowledgeTermPreviewOptions = {}): Promise<KnowledgeTermPreview> {
     return previewTerms.call(knowledgeServiceHost.of(this), question, options);
