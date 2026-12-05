@@ -8863,10 +8863,11 @@ export function isTriageRulingComment(body) {
 // 不得认领」 and stops. Both sides wait for the other and nothing rings; the
 // seat that noticed reported it to the maintainer instead of the triage mailbox.
 // Measured the day the word was given: fifteen open queue cards in this shape,
-// two of them p1. The protocol text now carries both halves — the lane rings
-// `Request: triage · #n · first-touch audit` in the round it finds one, and the
-// triage sweep derives the set — and this row IS the sweep's derivation, so the
-// two channels converge on one set.
+// two of them p1. The protocol text now carries both halves — the lane writes
+// the audit itself under self-triage ③ (`triage-duties.md`) for its own graded
+// card, and rings `Request: triage · #n · first-touch audit` in the round it
+// finds one ③ does not reach; the triage sweep derives the set — and this row IS
+// the sweep's derivation, so the two channels converge on one set.
 //
 // ⛔ Report-only (instrument-discipline: a report row carries no gate and no
 // label): it writes nothing and refuses nothing. Band `state`, H13's: a label
@@ -9056,7 +9057,10 @@ export function h74QueuedWithoutTriageAudit(issue, commentBodies, parent) {
     'disjunct keys on a MISSING label and this card has them all, while the lane side reads 「无分诊审计评论 ⛔ ' +
     '不得认领」 and stops — each waits for the other and nothing rings. Remedy, triage side: audit it in THIS ' +
     'round exactly as an ungraded card (first touch: domain, area, type, grade), and count it in the round ' +
-    'record. Lane side: a seat that would otherwise pull this card rings `Request: triage · #n · first-touch ' +
+    'record. Lane side: a seat that would otherwise pull this card, when it is the seat\'s own lane\'s card, ' +
+    'carries area, type and grade, and is no cloud or decision-box card, writes the audit itself under self-triage ③ ' +
+    '(`triage-duties.md`: a `Triage:` record under the lane signature, `Review: triage` its last line, before ' +
+    'the claim, the grade untouched); for any card ③ does not reach it rings `Request: triage · #n · first-touch ' +
     'audit` on the triage mailbox in the same round (`record-recognisers.mjs --mailbox-keys` prints the shape) ' +
     '— ⛔ never a silent wait, and never a report to the maintainer in the mailbox\'s place. Report-only: ⛔ ' +
     'never a label, comment or body written from this script. Exempt by design: `tracking`, `pm:epic`, ' +
@@ -30737,7 +30741,7 @@ async function selfTest() {
   b(BATTERY74, 'H74 exempt control: the same card WITHOUT the identity label is in the population — the title alone does not exempt it', typeof h74([], { ...WATCHDOG74, labels: [{ name: 'pm:queue' }, { name: 'tooling' }] }), 'string');
   b(BATTERY74, 'H74 exempt control: …because its title does not open the main-red regex', H74_MAIN_RED_ANCHOR_TITLE.test(WATCHDOG74.title), false);
   b(BATTERY74, 'H74 text: no angle-bracket fragment and no tracker number — the row is written into a GitHub issue', /[<>]/.test(row74([])) || /#[0-9]/.test(row74([])) || /[<>]/.test(row74(null)) || /#[0-9]/.test(row74(null)), false);
-  b(BATTERY74, 'H74 text: names both remedies — the triage first touch and the lane\'s bell — and the report-only boundary', ['audit it in THIS round', '`Request: triage · #n · first-touch audit`', '--mailbox-keys', 'never a label, comment or body written'].every((x) => row74([]).includes(x)), true);
+  b(BATTERY74, 'H74 text: names every remedy — the triage first touch, the lane\'s own audit under self-triage ③, the lane\'s bell where ③ does not reach — and the report-only boundary', ['audit it in THIS round', 'writes the audit itself under self-triage ③', '`Review: triage` its last line', 'for any card ③ does not reach it rings `Request: triage · #n · first-touch audit`', '--mailbox-keys', 'never a label, comment or body written'].every((x) => row74([]).includes(x)), true);
   b(BATTERY74, 'H74 summary: the coverage pair is reported', saidBy('h74Audit', summaryLine({ triageAuditCandidates: 15, triageAuditProbed: 15 }, 0)).includes('comment threads read on 15 of 15 body-clean'), true);
   b(BATTERY74, 'H74 summary: …and a shortfall says each unread thread fires its own UNJUDGED row', saidBy('h74Audit', summaryLine({ triageAuditCandidates: 15, triageAuditProbed: 12 }, 0)).includes("fires its own card's UNJUDGED H74 row"), true);
   b(BATTERY74, 'H74 summary: both count keys ride the enumerated forwarding contract', ['triageAuditCandidates', 'triageAuditProbed'].every((k) => SWEEP_COUNT_KEYS.includes(k)), true);

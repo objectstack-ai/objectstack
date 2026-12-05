@@ -429,7 +429,7 @@ export async function pick({ repo, items, seat, limit = DEFAULT_LIMIT, why = fal
       parent = p.ok ? p.value : is404(p) ? null : H74_PARENT_UNREADABLE;
     }
     if (h74QueuedWithoutTriageAudit(issue, bodies, parent) !== null) {
-      row.reasons.push(parent === H74_PARENT_UNREADABLE ? 'no triage audit (parent unreadable — unjudged, held)' : 'no triage audit — knock triage');
+      row.reasons.push(parent === H74_PARENT_UNREADABLE ? 'no triage audit (parent unreadable — unjudged, held)' : 'no triage audit — write it under lane self-triage ③ (own-lane graded card), else knock triage');
     }
     if (parent === H74_PARENT_UNREADABLE) {
       row.gap = true;
@@ -879,7 +879,7 @@ export async function selfTest() {
     t('⛔ …an EARLIER holder\'s `#5` claim is not the renamed account\'s, a vacant seat\'s `#1` claim is no account\'s, and with no row the old claim is the numbered seat\'s', [withSeatNumbers(T5, () => claimReason([claim('repo:objectstack#5 · os-old · session_01ABCDEFGH')], parseSeat('repo:objectstack@os-bill'))), withSeatNumbers(T5, () => claimReason([claim('repo:objectstack#1 · os-bill · session_01ABCDEFGH')], parseSeat('repo:objectstack@os-bill'))), withSeatNumbers([], () => claimReason([claim(OLD5)], parseSeat('repo:objectstack@os-bill')))], ['Claim: by repo:objectstack#5', 'Claim: by repo:objectstack#1', 'Claim: by repo:objectstack#5']);
     const fleetCard = card(['area:ux', 'priority:p2'], { user: APP });
     const r = await run({ issues: [fleetCard], comments: { [fleetCard.number]: [{ body: 'just a note' }] } });
-    t('⭐ a fleet card with no triage audit record is not a candidate', r.others[0]?.reasons, ['no triage audit — knock triage']);
+    t('⭐ a fleet card with no triage audit record is not a candidate', r.others[0]?.reasons, ['no triage audit — write it under lane self-triage ③ (own-lane graded card), else knock triage']);
     const r2 = await run({ issues: [{ ...fleetCard }], comments: { [fleetCard.number]: [{ body: AUDIT }] } });
     t('…and its audit record makes it one', nums(r2.picks), [fleetCard.number]);
   }
