@@ -71,6 +71,18 @@ export const AUTONUMBER_SELF_REFERENCE = 'autonumber-references-self';
 export const AUTONUMBER_LITERAL_TOKEN = 'autonumber-unrecognized-token';
 
 /**
+ * The name a USER sentence shows for an object or field
+ * (`lint-autonumber-formats.user-text.ts`): its stored `label` when that is a
+ * non-blank string, else `fallback`, the API name. Only `userTextParams` read
+ * it; `where`, `message` and `hint` keep the API names (ruling of record on
+ * analysis 7397883558, option B).
+ */
+function userTextName(doc: unknown, fallback: string): string {
+  const label = doc && typeof doc === 'object' ? (doc as AnyRec).label : undefined;
+  return typeof label === 'string' && label.trim() !== '' ? label : fallback;
+}
+
+/**
  * Lint every `autonumber` field's format for unresolvable / fragile `{field}`
  * interpolation. Returns a (possibly empty) list of findings; never throws.
  */
@@ -92,6 +104,9 @@ export function lintAutonumberFormats(stack: AnyRec): AutonumberLintFinding[] {
       if (typeof f.name === 'string') fieldMeta.set(f.name, { required: f.required === true });
     }
     for (const key of tiedKeys ?? []) fieldMeta.set(key, null);
+    const objectShown = userTextName(served[i], objectName);
+    const fieldShown = (fieldName: string): string =>
+      userTextName(fields.find((f) => f.name === fieldName), fieldName);
 
     for (const f of fields) {
       if (f.type !== 'autonumber') continue;
@@ -123,8 +138,8 @@ export function lintAutonumberFormats(stack: AnyRec): AutonumberLintFinding[] {
             rule: AUTONUMBER_LITERAL_TOKEN,
             severity: 'warning',
             userTextParams: {
-              object: objectName,
-              field: name,
+              object: objectShown,
+              field: userTextName(f, name),
               token: tok,
               kind: isExtraSeq ? 'second-counter' : 'unknown-token',
             },
@@ -159,7 +174,7 @@ export function lintAutonumberFormats(stack: AnyRec): AutonumberLintFinding[] {
             hint: `Mark '${ref}' as \`required: true\` so it is always set before the record number is rendered.`,
             rule: AUTONUMBER_OPTIONAL_FIELD,
             severity: 'warning',
-            userTextParams: { object: objectName, field: name, ref },
+            userTextParams: { object: objectShown, field: userTextName(f, name), ref: fieldShown(ref) },
           });
         }
       }

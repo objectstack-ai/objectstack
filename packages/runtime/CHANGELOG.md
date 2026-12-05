@@ -1,5 +1,292 @@
 # @objectstack/runtime
 
+## 19.0.0-next.4
+
+### Minor Changes
+
+- f42afe7: feat!: protocol 19 — a `view` holds lists only, and a form is its own `form` item (ADR-0159 D7)
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: `skills/objectstack-i18n/SKILL.md` sends a form's heading and thank-you panel to the `forms` group and drops `title` / `submitBehavior` from the `_views` row; `skills/objectstack-ui/rules/list-views.md` already teaches `forms:` and refuses a form inside a view
+  
+  **BREAKING — read this first: record New and Edit dialogs no longer read a form.** On protocol 19 a record's New and Edit dialogs lay out by the object's `fieldGroups` (and each field's `showOnCreate`), never by a form. A create or edit form that a view declared (the container's default `form`, `formViews.default`, `formViews.create`, an item marked `isDefault` or named `OBJECT.create`) stops applying: its sections, tabs, wizard steps, create defaults and form-level required rules no longer shape those dialogs, and nothing converts them into field groups. If your app relied on one, declare the object's `fieldGroups` (and `showOnCreate: false` on the fields a create should not ask for) before you upgrade. `os migrate meta --from 18` deletes such a form from your sources, and the upgrade command removes stored ones of that kind; its report carries each removed form's body and says, per object, whether the object declares field groups. A form that declares a public link (`sharing.publicLink`, switched on or off), one a `type: 'form'` action opens, and one that declares `overrides` is never deleted: it moves.
+  
+  **BREAKING — the three old form shapes are refused.** FROM a form authored inside a view TO a `form` item in the stack's `forms:`:
+  
+  | Old shape (protocol 18) | Protocol 19 |
+  |---|---|
+  | `defineView({ object, form: { … } })` | `defineForm({ name: 'OBJECT.form', object, … })` in `forms:` |
+  | `defineView({ object, formViews: { KEY: { … } } })` | `defineForm({ name: 'OBJECT.KEY', object, … })` in `forms:` |
+  | `defineViewItem({ name: 'OBJECT.KEY', viewKind: 'form', config: { … } })` | `defineForm({ name: 'OBJECT.KEY', object, … })`, the `config` body at the top level |
+  | `translation.objects.OBJECT._views.KEY.title` / `.submitBehavior` | `translation.forms['OBJECT.KEY'].title` / `.submitBehavior` |
+  
+  The one-line fix: run `os migrate meta --from 18 --write` and apply by hand the edits it lists but cannot prove. The form keeps the name it is served under, so a `type: 'form'` action and a public link keep reaching it. Each old shape is refused with that prescription at `os validate`, at `defineStack` and at the metadata save door: a `view` save that carries `form`, `formViews` or `viewKind: 'form'` answers `422 INVALID_METADATA`, located at that key, and writes nothing. For API callers this changes one error code: a `view` save that carried a form at a public link another form already holds used to answer `FORM_ADDRESS_TAKEN`; it now answers `422 INVALID_METADATA` for the shape, and `FORM_ADDRESS_TAKEN` is answered by `form` saves. `GetUiViewResponse` loses its `form` and `formViews` members the same way; `getUiView` for `type: 'form'` answers the form scaffold `{ object, form }`, typed `GetUiViewFormScaffold`.
+  
+  **What a `view` read serves.** A `view` list serves lists only: it drops the form members of a stored old-shape container, a stored `viewKind: 'form'` row answers no item by name, and a `form` read serves no form out of a stored old-shape row. The stored rows are neither refused nor rewritten by a read: a stored old-shape container is served by name as stored, and saving that body back through the `view` door is refused (`422`), so no stored state is lost. The Console follows: the list switcher, the Studio view editor and the view preview handle lists only (a view created in Studio is a list), and a form is edited as a `form` item.
+  
+  **Stored forms: convert, then switch.** A deployment's stored forms in an old shape move only through `os migrate protocol --to 19 --apply --yes`, all or nothing, after `os migrate protocol --to 19` (and `os migrate stored-forms`) previewed what moves and whether the deployment can switch (see *Check stored forms before the next major* in the deployment docs). On protocol 19, `os serve` (and so `os dev` and `os start`) refuses to start, with `FORM_TYPE_SWITCH_REQUIRED`, on a database an earlier release created until that command has recorded the switch; its refusal names the command. A database with no stored form runs it once too and finds nothing to move. A database the server creates from empty is recorded as switched at its first start. No variable or flag skips the refusal. A row that holds the switch is listed with the action for its cause, taken on the release you are running.
+  
+  **Withdrawn public forms stay closed.** A public form an administrator switched off before the upgrade stays switched off after it, and so does a form that one package ships over another package's object when its withdrawal is stored for that package. `os migrate organization-ownership --apply` carries an organization's public-form withdrawal onto the `form` item a package ships at protocol 19, saved into that package's writable pair when the package itself is not writable; a withdrawal it cannot carry blocks the step and nothing is opened.
+  
+  **Until the switch, a stored old-shape form is not served.** On protocol 19 a form held only in a stored old-shape row (a container's `form` / `formViews` member, or a `viewKind: 'form'` row) answers `404` on the `form` and `view` doors, whoever asks, until `os migrate protocol --to 19 --apply --yes` has moved it; once moved, it is served as a `form` item under the same name and link. This includes a pre-19 stored copy of a package's form saved open, which protocol 18 served at its link: on protocol 19 it opens nothing until the ceremony moves it, including on a host that assembles its own kernel without the boot guard. A withdrawal stored in such a row keeps its form closed before and after the move.
+  
+  **Fixes.** A form save into a package's writable pair no longer hangs on SQLite when legacy organization rows exist: the read of those rows joins the save's own transaction instead of waiting for a second connection. `os migrate packageless-overlays` now says that a view container it cannot move is deleted only after `os migrate protocol --to 19 --apply` has moved its form members.
+  
+  **Validators follow the `form` type.** The form rules now judge `form` saves and `forms:` items, not `view`: `validateFormLayout`, `validatePublicFormFileFields`, `validateThankYouRecordFields`, `validateVisibilityPredicates` and `validatePredicatePathRefs` list `form` where they listed `view`. A `form` save is now refused for a public form's file field (`public-form-file-field`), a thank-you panel's record field (`thank-you-record-field`) and the visibility-predicate family, and a `form` save and read carry the advisories `form-field-unknown` and `form-section-group-unknown`. A `view` save keeps `validateStackExpressions`, `validatePresetComparands` and `validateReferenceIntegrity`; `view-key-collision` judges list views only. `GET /api/v1/meta/form/NAME` serves a package's declared `.custom` override of a form, as the `form` list does.
+  
+  **Removed exports** (FROM → TO):
+  
+  - `@objectstack/spec` (`@objectstack/spec/ui`): the `formOverlay` member of `VIEW_METADATA_MEMBERS`, the `'formOverlay'` entry of `VIEW_METADATA_BRANCHES` and that value of the type `ViewMetadataBranch` → none; a flat `viewKind: 'form'` body is read by `VIEW_METADATA_MEMBERS.listOverlay`, whose `viewKind` answers the prescription above, and `selectViewMetadataBranch` names `'listOverlay'` for it.
+  - `@objectstack/lint`: `validateInternalFormViews`, `FORM_VIEW_INTERNAL_NOT_LOADED` and `InternalFormViewFinding` → none; the rule `form-view-internal-not-loaded` is retired, so the author-time rule count `os validate` prints drops by one. Its successor, the advisory `form-consumer-less`, reports a `form` item with no public link that no `type: 'form'` action opens.
+  
+  **New exports:** `@objectstack/spec` `ServedViewItem`, `expandServedViewContainer` and `isServedViewItem` (a container expanded to the list items a `view` read serves), `GetUiViewFormScaffold`, and the error code `FORM_TYPE_SWITCH_REQUIRED`; `@objectstack/runtime` `FormTypeSwitchBootGuardPlugin`, `FormTypeSwitchBirthMarkerPlugin`, `FORM_TYPE_SWITCH_BOOT_REFUSAL_CODE`, `isFormTypeSwitchBootRefusal` and their companions.
+  
+  <!-- adr-0087: not-required (already-registered view-forms-move-to-form-type, translation-form-tails-move-to-forms) the source conversions and their semantic entries shipped with the move; this change tombstones the shapes they convert, and the four tombstones are filed as 19.* retired-key entries -->
+- c99c8a5: fix(automation)!: a flow already published or stored that carries a durable-pause shape loads with a warning instead of being refused; new saves still refuse it (#39282)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  Skills-docs: none — `skills/` describes the two durable-pause rules as authoring refusals, which they still are on every save and publish; what changes is only how an already-published or stored body is read on load
+  
+  The two rules that refuse a durable pause where the run cannot continue as written — `flow-sequential-branch-durable-pause-refused` (#38875) and `flow-concurrent-branch-durable-pause-refused` (#38838) — now judge a body differently by where it comes from:
+  
+  - **A save or a publish** (create, re-save, Studio draft, MCP `save_metadata_draft`, `registerFlow` from a write door, `os validate`, `defineFlow`) still refuses it, `422 INVALID_METADATA`, anchored at the edge, exactly as before.
+  - **A load** of a body already published or stored — an installed package's artifact (through the objectql plugin, or the metadata plugin's artifact source that `createStandaloneStack`, `os serve` and the verify harness boot through, whether the flow sits in a package, in a single-package artifact's top-level `flows`, or inside the environment-artifact envelope), a marketplace install of a published version, a stored `sys_metadata` row the engine arms at boot or on sync — loads it. The flow is armed and runs, and the load logs a finding (`[artifact_at_rest_finding]` on the artifact read, `[flow_at_rest_finding]` on arming) naming the rule, the node and the edge. The engine's registration status serves the same finding as `atRestFindings` on the `registered` state. The run-time guard still fails a run that would really drop a branch; a run whose conditions are complementary parks and resumes as written. The concurrent guard's watch lives in process memory, which the warning says.
+  - **`os migrate meta --stored`** previews such a stored row as pending, with its other conversions, and lists the rule as a TODO naming the node and the edge (it previously reported the row failed and skipped its other conversions). `--apply` still goes through the save door, so that row's rewrite is refused until it is rewritten by hand.
+  - **Copying a package (`duplicatePackage`) and an `unmanaged` import** write through the save door and stay strict: a package carrying the shape (HotCRM 7.0.1 among them) cannot be duplicated or imported unmanaged until the flow is rewritten. Installing it, from the marketplace too, and booting it are loads and are unaffected.
+  
+  Before this change one such flow (HotCRM 7.0.1's `quote_generation`) made the whole artifact fail its all-or-nothing read, so a framework pin move dropped every package of the installed app.
+  
+  New in `@objectstack/spec/automation`: `parseAtRest`, `parseWithPosture`, `ParsePosture`, `AtRestFinding`, `describeAtRestFinding`, `AT_REST_TOLERATED_RULES` and the two rule-id constants. `FlowRegistration`'s `registered` arm gains the optional `atRestFindings`.
+  
+  **BREAKING** for TypeScript callers of `@objectstack/core`'s `resolveArtifactPackageEntries` and `resolveArtifactPackageOrder`: the read posture is now a required second argument. FROM `resolveArtifactPackageEntries(artifact)` TO `resolveArtifactPackageEntries(artifact, { posture: 'at-rest' })` on a load path (an artifact already built and published) or `{ posture: 'strict' }` on a build, publish or CLI check, which behaves as before. A returned entry carries `findings` only when the at-rest read loaded past a tolerated rule. `AutomationEngine.registerFlow` and `canonicalizeStoredFlow` take an optional `{ posture }` that defaults to strict, so existing callers are unchanged. No metadata changes and no stored metadata is refused.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no key, value or metadata type is removed or renamed: an exported function gains a required argument, and a stored body is accepted on load where it was refused, which no metadata rewrite migrates -->
+
+### Patch Changes
+
+- 440574f: **Shipped in 19.0.0-next.3**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  feat(automation): every write of a run carries the root run of its tree (`flowRootRunId`, ADR-0162 D5)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Widened: a data write a run makes (`resolveRunDataContext`, the run identity of `@objectstack/service-automation`) carries `flowRootRunId`, the run id of the root of its run tree, beside `flowRunId`; the engine carries it onto the write's `HookContext.provenance` (`@objectstack/objectql`), the platform system api strips it with the other run marks, a sandboxed body and script see it among the declared provenance members (`@objectstack/runtime`), and it is one of the fields an entry point may not set on an `ExecutionContext` (`assembleExecutionContext`, `@objectstack/core`). The approvals plugin reads it to let every run of an approval through the hold. Absent on a write that is not a run's.
+- e542b7b: feat(service-analytics): a word that names the field a filtered measure candidate sums is answered from that field, not asked about
+  
+  Clause-②: yes (widening) — `DatasetToolsDeps` gains an optional `readFieldLabel`
+  Metadata-protocol: none
+  
+  `list_datasets` no longer offers, as a candidate to ask back about, a measure that carries a `filter` and whose aggregated base field the word names: the word equals, or is inside, that field's label or its name (ADR-0149 D3, the amendment note of 2026-12-01). "hours" beside a measure "Billable hours" that sums the field `hours` under a filter is now answered from the field: `nextStep.note` names the field (object and field name), says to answer it with the object query tools labelled as not from a governed metric, and mentions the measure as a narrower declared metric. The measure stays listed in its dataset's entry; it is only absent from `candidates` for that word.
+  
+  The decision values are unchanged and read as declared: a word left with no candidate is `no_measure`; a word left with dimension candidates stays `candidates_only`, with the field named and no question; a word left with another measure candidate is still asked about, and the field answers only if that question settles nothing. Unchanged, and still asked about: a measure with no `filter` over the named field, a measure over a relationship path, and a word that names different fields through different measures. The take-out runs before the per-word cap of candidates, so a measure taken out uses no slot.
+  
+  Field labels are read by a new optional `DatasetToolsDeps.readFieldLabel` (the authored label and the translation-bundle label for the answer's locale). Both MCP doors (HTTP and stdio) wire it from the object `describe_object` serves; a host that does not tests the field's name only, as the `list_datasets` description says. The `list_datasets` description and the MCP `initialize` selection rule carry the rule in the same sentence, and the `candidates` and `nextStep.note` descriptions in `@objectstack/spec` say it.
+- 670bc89: fix(metadata-protocol): a disabled package counts for nothing at the environment address, the delete naming no package and the read beside a package-less row
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A disabled package holds no name and is never named (ADR-0150 D3). Three doors still counted one.
+  
+  - **`GET /api/v1/meta/TYPE/_env/NAME`** (the plain read, `?layers=true`, `?state=draft`, `?preview=draft`, and the `_env/NAME` spelling of an import's `mappingName`), for a name the registry knows only through a disabled package while an enabled package holds it through a stored row or draft the registry has not loaded: the answer was `409 RESOURCE_CONFLICT` naming the disabled package. It is now `409 RESOURCE_CONFLICT` naming the enabled package whose row or draft the read that names no package serves (`details.candidates`), and never that row. Where that read answers 404, `_env` still answers 404.
+  - **`DELETE` naming no package, and the draft discard naming no package**, of an item whose stored rows are bound to a disabled package and to the one enabled package that ships the name: the answer was `409 RESOURCE_CONFLICT` naming both. Each now removes the enabled package's row or draft, as the same request with `?package=` naming it does, and leaves the disabled package's rows as they are. With two or more enabled holders the refusal still names exactly them.
+  - **The receipt of `DELETE` and of the draft discard**, bare or naming the enabled package, beside a disabled package's rows: it said the item "still carries another overlay: its row bound to package 'D' remains", naming the disabled package, and for a name only a disabled package ships in code it said "reset to artifact default". A disabled package's row is no remaining overlay and its code is no artifact default: the receipt now reads as it does without the disabled package ("reset to artifact default" where the enabled package ships the name, "it no longer exists" where no enabled package does). Repeating the bare delete or discard once the enabled package's row or draft is gone answered by removing the DISABLED package's row or draft (a customization hidden with it); it now answers the no-op receipt at the enabled package's address and leaves the disabled package's rows stored. A `dropStorage` delete still counts every stored row.
+  - **The read that names no package** (`GET /api/v1/meta/TYPE/NAME`, `/layers`, `/published`), of a name a disabled package ships in code only, beside one enabled package's stored row and a package-less row: the answer was 404. It now serves the enabled package's row, as it does when the disabled package does not ship the name.
+  
+  Not changed here: the draft save naming no package of the second case still answers `409` naming both packages. To write the enabled package's draft now, name it: `?package=PACKAGE`.
+- 0fff9ae: feat(runtime): a declared `type: 'api'` action delivers a file through the REST action door, and the console saves it as a download
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  **The REST action door relays a file.** `POST /api/v1/actions/...` forwards a same-origin `type: 'api'` action to its `target` in-process. A target that answered `2xx` with anything but JSON used to get the door's own `502`. One such answer is now carried: a non-JSON `2xx` with a body that carries `Content-Disposition: attachment` (a print route's PDF, a CSV export).
+  
+  - The door answers it byte for byte: the target's status, its body, and its `Content-Type`, `Content-Disposition`, `Cache-Control` and `X-Content-Type-Options`, each as the target sent it. A credential rotation the target emits is relayed beside it, as on a JSON answer.
+  - The file is read whole before the door answers, and it is bounded at 32 MiB (`API_FORWARD_ATTACHMENT_MAX_BYTES`). A declared length over the bound is refused unread, and a larger body is refused once it passes the bound. Either way the answer is the door's `502`, never a cut-off file.
+  - A JSON answer keeps the JSON path whatever its disposition: an `application/json` or `+json` answer sent as `attachment` (the data export with `format=json` is one) is parsed and answered as the same envelope as before. A `204` or `205` has no file to relay and answers as before too.
+  - Every other non-JSON `2xx` (an inline file, a page, a body with no disposition) still answers `502`. Every non-`2xx` answer is still the target's refusal under its own status, as before.
+  - The door's gates are unchanged and run first. A caller the door refuses (signed out, an action switched off, a capability it lacks) gets the refusal, and the target is never called.
+  - **Only the REST door relays a file.** MCP `run_action` and the host door `dispatchAction` still answer a file with the `502`: a tool result and a `{ status, body }` answer cannot carry one.
+  
+  **The console saves it.** A click on a declared same-origin `type: 'api'` action whose door answer is a file now saves that file as a download; a JSON answer is read as data, as before, whatever its disposition. The name comes from the `filename*` parameter (RFC 5987, so a name such as `发票.pdf` survives), else from `filename`, else it is `download`. The click then reports success. The record page's own action handler sends a declared action through the same door client, so it saves the file too. A click the shared action runtime fetches itself (an inline page button, or an api action no object declares) saves a target's own attachment answer the same way; it used to read such an answer as an empty success with no file. The record page's own direct fetch is not changed here and still reads a file answer that way.
+  
+  Nothing changes for an app whose api targets answer JSON, with or without an attachment disposition. For an app with a target that answers a non-JSON file as an attachment, the action now delivers that file where it used to answer `502`.
+- 270d160: fix(runtime): `list_drafts` answers in bounded time when many drafts are pending
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `list_drafts` on the MCP draft door (and on the in-process authoring tools that share it) used to judge every pending draft, one after another. Each verdict is a strict draft read and a publish judgement, and its cost grows with the size of the draft's package. With 500 drafts on a remote database the call never answered. Now:
+  
+  - Every pending draft is still listed, in the same order, with the same fields.
+  - One call judges at most 50 drafts, most recently saved first, and starts no new verdict once 20 seconds have passed since the call began. The verdict that is running when the time runs out still finishes.
+  - A draft that was not judged answers `verdict: null` with `verdictWithheld: { code: 'MAX_RECORDS_EXCEEDED', message, status: 400 }`. A withheld verdict already had this shape, and the console's draft review card shows it as "Verdict withheld".
+  - The answer gains `judged`, the number of drafts that were judged. When some were not, it also gains `notJudged`, a sentence that says how many were left out and to pass `package` to list fewer.
+  - The tool description says that verdicts are bounded and how to narrow the list.
+  
+  Nothing else changes: the input schema is the same, and a list under the bound answers as before, plus `judged`.
+- 3c3a154: fix(runtime): the MCP `list_metadata_items` rows for type `package` name the package
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `list_metadata_items` with `type: "package"` answered one row per installed package, and every row read `{ name: null, label: null, packageId: null, draft: false }`: a package item is an installed-package record whose id and display name sit on its `manifest`, and the row read only the item's top-level `name`, `label` and owning package. A package row now reads `name` and `packageId` from `manifest.id` (the id `get_metadata_item` reads the package by, and the value `save_metadata_draft`'s `package` names) and `label` from `manifest.name`. The row keeps its four keys; rows of every other type are unchanged.
+- 4a3b532: fix(runtime): `get_metadata_item` without `state` answers the `version` a following save takes
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The MCP authoring door's `get_metadata_item`, read without `state`, serves the pending draft where one exists and the published item otherwise, and answered no `version`. An agent that then saved the item had no token for `save_metadata_draft`'s `ifMatch`: it guessed, and the save was refused (`VALIDATION_ERROR` on `ifMatch`, or `409 METADATA_CONFLICT`) until it read again with `state`.
+  
+  The answer now carries the `version` of what it served: the pending draft's when it says `draft: true`, the published item's otherwise, the same token a read with that `state` answers. A save pinned to it is written. The tokens are read before the item is served, so a change made while the item is read leaves the token older than what was served, and a save pinned to it is refused naming the current version rather than written over a change the caller never saw. A draft published, discarded or first saved while the item is read leaves the answer with no `version`; read it again. `version: null` means save without `ifMatch`. A read with `state` answers as before, and the protocol's `previewDrafts` read is unchanged.
+- 7814822: fix(metadata-protocol): a `list_drafts` verdict no longer re-collects its package for every draft
+  
+  Clause-②: yes (widening: the exported `ObjectStackProtocolImplementation#getMetaItem` request type gains one optional in-process member, `packageClosures`; a caller that omits it behaves exactly as before)
+  Metadata-protocol: none
+  
+  The open MCP draft door's `list_drafts` judges each draft with a strict draft read and a publish judgement. The judgements already shared one publish closure per package (the package's other drafts), but the strict draft read folded its own publish verdict into `_diagnostics` without it, so it collected the whole package again for every draft. One verdict cost about 25 + P queries, where P is the number of drafts in the package, and a whole list P × (25 + P).
+  
+  `ObjectStackProtocolImplementation#getMetaItem` now takes an in-process `packageClosures` map, the one `draftPublishJudgement` already takes, and hands it to the strict draft read's folded judgement. The door passes the map its judgements use, so the closure is collected once per package per `list_drafts` call. Measured on SQLite, one package: 10 drafts 352 → 242 queries, 50 drafts 3752 → 1202, 100 drafts (50 judged under the door's cap) 6302 → 1252; about 23 queries per verdict whatever the package's size, plus one collection of the package.
+  
+  Nothing a caller can send over the wire changes. The key is not read from any HTTP or MCP request, and only a `Map` is taken, which no JSON body or query string decodes to. A `/meta` draft read names no map: it collects its own closure on every read and folds the same `_diagnostics` as before. A map lives for one `list_drafts` call; nothing is kept between calls.
+- cef9a80: feat(setup): Setup navigation gets ten group anchors; a nav group's `renamedFrom` keeps retired ids working
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  **New key: `renamedFrom` on a group nav item** (`GroupNavItemSchema`, optional, a list of nav ids). It names the group ids the group replaced. A `navigationContributions[]` entry whose `group` names one of them lands in that group instead of the app's top level. The merge looks for an exact group id first and reads `renamedFrom` only when none matches. The app's own parse refuses an entry that is the group's own id, repeats in the list, is an id another entry of the app still declares, or is claimed by a second group, and refuses the key on a group inside `areas[].navigation`, where no contribution is merged. Nothing changes for an app that does not write the key. `@objectstack/spec/ui` exports the check, `checkAppNavGroupRenamedFrom`, and `@object-ui/types`' `AppComponentSchema` chains it and accepts `renamedFrom` on a navigation item, so objectui's validator judges the key as the publish door does instead of dropping it.
+  
+  **New warning: `nav_contribution_group_renamed`.** A contribution that names a retired id is logged at `warn` by the runtime and reported by `os build` and `os validate` under its own headline. The message names the package, the retired id and the group that took it over; the fix is to change the contribution's `group` to the new id. It is not a relocation, so the published relocation surface keeps its contract: `NavContributionGroupDiagnostic`, `checkNavContributionGroups()` and `SchemaRegistry#getAppNavDiagnostics()` are unchanged and never carry it (a group id that resolves through `renamedFrom` is not reported there). `@objectstack/objectql` adds `checkNavContributionGroupRenames()` (the compile-time notices, `NavContributionGroupRenamedDiagnostic[]`), `resolveNavGroup()`, `navContributionGroupRenamedDiagnostic()`, `NAV_CONTRIBUTION_GROUP_RENAMED`, and the `NavContributionGroupRenamedDiagnostic` / `NavContributionGroupFinding` (either finding) / `NavGroupResolution` types; `findNavGroup()` now also finds a group through its `renamedFrom`, and `formatNavContributionGroupDiagnostic()` accepts either finding.
+  
+  **Setup's anchors.** The System Overview dashboard is pinned above the groups. The groups, in order: `group_users_org`, `group_access_sharing`, `group_apps_ai`, `group_routing_approvals`, `group_audit_data` (expanded), then `group_company`, `group_currency_units`, `group_notifications`, `group_login_security`, `group_integrations_dev` (collapsed), labelled in all 11 Setup locales. Each group that replaced an old anchor lists it in `renamedFrom`, so every existing contribution still lands in the right place, with the warning above. `group_overview` has no successor: a contribution still naming it is appended at the top level with the `nav_contribution_group_missing` warning, and it loses the `manage_platform_settings` gate that group carried. In this repository that is `@objectstack/mcp`'s "Connect an AI Assistant" entry (`nav_connect_agent`, no gate of its own): until its contribution moves to a new anchor it shows at Setup's top level to everyone who can open Setup, not only to holders of `manage_platform_settings`. The page itself was already open to every user through the Account app.
+  
+  **What a package author does.** If your package contributes into Setup, change `group` to the new id named in the warning: `group_people_org` → `group_users_org`, `group_access_control` → `group_access_sharing`, `group_apps` → `group_apps_ai`, `group_approvals` → `group_routing_approvals`, `group_diagnostics` → `group_audit_data`, `group_configuration` → `group_company`, `group_integrations` and `group_advanced` → `group_integrations_dev`. A translation bundle keyed by an old group id (`apps.setup.navigation.<id>`) no longer labels anything; key it by the new id.
+- 93a189f: feat(runtime, plugin-audit): a hosted kernel serves the comment threads read
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `POST /api/v1/comments/threads/query`, the read behind the list page's comment panel, now answers on a kernel with no HTTP server of its own (a hosted tenant kernel), as it already did on a self-hosted one:
+  
+  - the dispatcher's `/comments` domain claims it beside the three comment doors and forwards the request, body and query string unread, to the `comments` service;
+  - the service runs the same registration the self-hosted mount runs, so the caller, the strict body, the refusal of any query parameter and the read's own refusals (`400`, `401 UNAUTHENTICATED`, `403 FEEDS_DISABLED`, `403 PERMISSION_DENIED`, `404 OBJECT_NOT_FOUND`) are the same bytes on both shapes;
+  - on the hosted shape the dispatcher's two preamble gates run before the service: a signed-in caller who is not a member of the request's environment is refused `403 PROJECT_MEMBERSHIP_REQUIRED`, which the self-hosted mount does not answer, and a session that still owes a sign-in step is refused `403` with the authentication policy's own code by the dispatcher's gate instead of by the read. Stricter than the self-hosted mount, never looser;
+  - the same holds on a host composed as `objectstack serve` / `objectstack dev` composes one, through the dispatcher plugin's fallback;
+  - a hosted kernel without `@objectstack/plugin-audit` answers `501 NOT_IMPLEMENTED`, never a route miss.
+  
+  Before, a hosted kernel answered the read `404 ROUTE_NOT_FOUND` and its boot log said the read was not served there; that clause is gone. `client.comments.queryThreads` is unchanged and now reaches both shapes; its JSDoc names both.
+- Updated dependencies [c7478b3]
+- Updated dependencies [be2df75]
+- Updated dependencies [3c617a2]
+- Updated dependencies [f42afe7]
+- Updated dependencies [1de73c0]
+- Updated dependencies [6f82fd0]
+- Updated dependencies [7d6742a]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [7b68db9]
+- Updated dependencies [9da8804]
+- Updated dependencies [2595004]
+- Updated dependencies [babd67f]
+- Updated dependencies [e542b7b]
+- Updated dependencies [170f9f8]
+- Updated dependencies [ca26605]
+- Updated dependencies [fbee4b7]
+- Updated dependencies [f13adae]
+- Updated dependencies [1aa9c57]
+- Updated dependencies [8338d07]
+- Updated dependencies [58695bb]
+- Updated dependencies [5704d13]
+- Updated dependencies [3872243]
+- Updated dependencies [d7d4605]
+- Updated dependencies [670bc89]
+- Updated dependencies [d9b72aa]
+- Updated dependencies [197e3ff]
+- Updated dependencies [913d30d]
+- Updated dependencies [44d0f88]
+- Updated dependencies [d38006b]
+- Updated dependencies [1095535]
+- Updated dependencies [dbf6d27]
+- Updated dependencies [491ea82]
+- Updated dependencies [7f72b49]
+- Updated dependencies [a294369]
+- Updated dependencies [0c6f679]
+- Updated dependencies [4374517]
+- Updated dependencies [fb32a1c]
+- Updated dependencies [84d209d]
+- Updated dependencies [fc7534a]
+- Updated dependencies [ff491c4]
+- Updated dependencies [77d1564]
+- Updated dependencies [7814822]
+- Updated dependencies [f28c39f]
+- Updated dependencies [7341b89]
+- Updated dependencies [1fe9c62]
+- Updated dependencies [f927afa]
+- Updated dependencies [93e0354]
+- Updated dependencies [3dfffef]
+- Updated dependencies [cef9a80]
+- Updated dependencies [f7c791f]
+- Updated dependencies [eb8895f]
+- Updated dependencies [75a2d57]
+- Updated dependencies [9a13387]
+- Updated dependencies [1e87dc1]
+- Updated dependencies [0c45d66]
+- Updated dependencies [b706ec6]
+- Updated dependencies [b706ec6]
+- Updated dependencies [1f95c61]
+- Updated dependencies [360820b]
+- Updated dependencies [1536c07]
+- Updated dependencies [08255e0]
+- Updated dependencies [93a189f]
+- Updated dependencies [69061e8]
+- Updated dependencies [1a66d75]
+- Updated dependencies [2b06762]
+- Updated dependencies [724b369]
+- Updated dependencies [8c023b2]
+- Updated dependencies [6810b2c]
+- Updated dependencies [cf90b4b]
+- Updated dependencies [c99c8a5]
+- Updated dependencies [2417d66]
+- Updated dependencies [ad4984f]
+- Updated dependencies [a5e49ac]
+- Updated dependencies [398a798]
+- Updated dependencies [2ef8735]
+- Updated dependencies [dbf103d]
+- Updated dependencies [777da7f]
+- Updated dependencies [dabe860]
+- Updated dependencies [5a0bb8d]
+- Updated dependencies [da4efea]
+  - @objectstack/spec@19.0.0-next.4
+  - @objectstack/lint@19.0.0-next.4
+  - @objectstack/formula@19.0.0-next.4
+  - @objectstack/metadata-core@19.0.0-next.4
+  - @objectstack/metadata-protocol@19.0.0-next.4
+  - @objectstack/rest@19.0.0-next.4
+  - @objectstack/plugin-auth@19.0.0-next.4
+  - @objectstack/core@19.0.0-next.4
+  - @objectstack/objectql@19.0.0-next.4
+  - @objectstack/plugin-security@19.0.0-next.4
+  - @objectstack/service-datasource@19.0.0-next.4
+  - @objectstack/metadata@19.0.0-next.4
+  - @objectstack/driver-memory@19.0.0-next.4
+  - @objectstack/driver-sql@19.0.0-next.4
+  - @objectstack/driver-sqlite-wasm@19.0.0-next.4
+  - @objectstack/driver-turso@19.0.0-next.4
+  - @objectstack/observability@19.0.0-next.4
+  - @objectstack/service-cluster@19.0.0-next.4
+  - @objectstack/service-i18n@19.0.0-next.4
+  - @objectstack/types@19.0.0-next.4
+
 ## 19.0.0-next.3
 
 ### Minor Changes

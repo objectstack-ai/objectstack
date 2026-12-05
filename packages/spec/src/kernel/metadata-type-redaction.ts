@@ -69,7 +69,7 @@
  * regions, write-path strip) keep their explicit redactors.
  */
 
-import { redactDatasourceConfig } from '../data/datasource-credential-redaction';
+import { redactDatasourceConfig, refusedCredentialKeys } from '../data/datasource-credential-redaction';
 import { redactConnectorItem } from '../integration/connector-credential-redaction';
 import { derivedCredentialRedactorFor } from './metadata-credential-fields';
 import {
@@ -240,6 +240,50 @@ export function getMetadataTypeRedactor(type: string): MetadataTypeRedactor | un
  */
 export function registerMetadataTypeRedactor(type: string, redactor: MetadataTypeRedactor): void {
   EXTRA_METADATA_TYPE_REDACTORS.set(type, redactor);
+}
+
+/**
+ * [ruling record 7416154891, F1 A] A per-type rule naming withheld positions
+ * that a save does NOT carry forward because of what the INCOMING body
+ * declares, as {@link MetadataRedactionResult.notCarriedForwardKeys} names
+ * them from the stored body alone. The positions use the redactor's dotted
+ * spelling; a save of the served form drops the stored value at each one the
+ * incoming body leaves empty, and names every drop on its answer.
+ *
+ * MUST be pure: no mutation of the input, no I/O.
+ */
+export type MetadataCarryForwardRetirement = (incoming: Record<string, unknown>) => string[];
+
+/**
+ * `datasource`: a body that binds `external.credentialsRef` retires the
+ * driver's inline credential slot (`refusedCredentialKeys` of the body's
+ * driver: `config.password`, turso's `config.authToken`). With a reference
+ * bound, the connect path resolves it fail-closed (ADR-0062 D3) and every
+ * driver arm prefers the injected secret over that slot ("The resolved secret
+ * is injected at connect time and always wins over anything embedded in
+ * `config`"), so nothing reads the stored copy, and no door accepts it. The
+ * former alias spellings and a URL-embedded password are not that slot: they
+ * stay carried forward.
+ */
+function datasourceInlineCredentialsRetiredByBinding(incoming: Record<string, unknown>): string[] {
+  const external = incoming.external;
+  if (!external || typeof external !== 'object' || Array.isArray(external)) return [];
+  const ref = (external as { credentialsRef?: unknown }).credentialsRef;
+  if (typeof ref !== 'string' || ref === '') return [];
+  return refusedCredentialKeys(incoming.driver).map((key) => `config.${key}`).sort();
+}
+
+const BUILTIN_CARRY_FORWARD_RETIREMENTS: Record<string, MetadataCarryForwardRetirement> = {
+  datasource: datasourceInlineCredentialsRetiredByBinding,
+};
+
+/**
+ * The type's {@link MetadataCarryForwardRetirement}, or `undefined` for a type
+ * whose withheld positions the incoming body never retires (every type but
+ * `datasource` today).
+ */
+export function getMetadataTypeCarryForwardRetirement(type: string): MetadataCarryForwardRetirement | undefined {
+  return BUILTIN_CARRY_FORWARD_RETIREMENTS[type];
 }
 
 /**

@@ -732,3 +732,128 @@ describe('[#38876] the watch says what happened, and nothing it does escapes it'
         expect((await store.load(answer.runId))?.nodeId, 'still parked where it was').toBe('outer_hold');
     });
 });
+
+/**
+ * [#39465] A suspension a refusal drops before the run stored it is released
+ * to the node that raised it, reason `failed`, as a stored pause the run gives
+ * up is released by the engine's consumption choke point: the approval node
+ * closes its request on that release (`plugin-approvals`'s
+ * `engine-ended-run-closes-request-39032.integration.test.ts` drives the real
+ * one). Measured before: the late `pause` beside a stored `subflow` pause
+ * was never released, so an approval in its place left its request pending.
+ */
+describe('[#39465] a suspension a refusal drops unstored is released to the node that raised it', () => {
+    type Release = { runId: string; flowName: string; nodeId: string; correlation?: string; reason: string };
+    /** `pause` suspends after `config.ms` with the correlation `config.key`; every release it is handed is kept. */
+    const pausing = () => {
+        const r = rig();
+        const releases: Release[] = [];
+        r.engine.registerNodeExecutor({
+            type: 'pause',
+            descriptor: defineActionDescriptor({ type: 'pause', version: '1.0.0', name: 'Pause', supportsPause: true, resumeAuthority: 'any' }),
+            async execute(n: { config?: { ms?: number; key?: string } }) {
+                if (n.config?.ms) await new Promise((res) => setTimeout(res, n.config!.ms));
+                return { success: true, suspend: true, correlation: String(n.config?.key) };
+            },
+            onSuspensionReleased(release: Release) {
+                releases.push(release);
+            },
+        } as any);
+        r.engine.registerNodeExecutor({
+            type: 'boom',
+            descriptor: defineActionDescriptor({ type: 'boom', version: '1.0.0', name: 'Boom' }),
+            async execute() {
+                throw new Error('boom');
+            },
+        } as any);
+        r.engine.registerFlow(HOLD.name, HOLD);
+        return { ...r, releases };
+    };
+    const pause = (id: string, key: string, ms = 0): Node => node(id, 'pause', { key, ms });
+    /** The id of the one run of `flowName`, which a failed answer does not carry; asserted `failed`. */
+    const failedRunOf = async (engine: AutomationEngine, flowName: string): Promise<string> => {
+        const runs = await engine.listRuns(flowName);
+        expect(runs.map((r) => r.status), `the runs of '${flowName}'`).toEqual(['failed']);
+        return runs[0]!.id;
+    };
+    /** The releases once `count` have arrived and nothing more did for a while (3 s at most). */
+    const releasesOf = async (releases: Release[], count: number) => {
+        for (let i = 0; i < 300 && releases.length < count; i++) await tick();
+        await tick(60);
+        return releases;
+    };
+
+    it('LATE, the measured shape: a pause arriving after the run stored its `subflow` pause is released when the run fails', async () => {
+        const { engine, releases } = pausing();
+        const shape = flow('drop_late', [START, pause('a_pause', 'req_late', 40), call('sub'), end('a_done'), end('sub_done')], [
+            edge('l1', 'start', 'a_pause'), edge('l2', 'start', 'sub'), edge('l3', 'a_pause', 'a_done'), edge('l4', 'sub', 'sub_done'),
+        ]);
+        engine.registerFlow(shape.name, shape);
+        const answer: any = await engine.execute(shape.name, {} as any);
+        expect(answer.status, 'the `subflow` pause was stored first').toBe('paused');
+        expect((await settled(engine, answer)).status).toBe('failed');
+        expect(await releasesOf(releases, 1)).toEqual([
+            { runId: answer.runId, flowName: 'drop_late', nodeId: 'a_pause', correlation: 'req_late', reason: 'failed' },
+        ]);
+        expect(await parkedAfterSettling(engine)).toEqual([]);
+    });
+
+    it('CONTROL, stored first: the pause the run stored is released once, by the consumption choke point, never again at the drop', async () => {
+        const { engine, releases } = pausing();
+        const shape = flow('drop_stored', [START, pause('a_pause', 'req_stored'), node('slow', 'delay'), call('sub'), end('a_done'), end('sub_done')], [
+            edge('s1', 'start', 'a_pause'), edge('s2', 'start', 'slow'), edge('s3', 'slow', 'sub'),
+            edge('s4', 'a_pause', 'a_done'), edge('s5', 'sub', 'sub_done'),
+        ]);
+        engine.registerFlow(shape.name, shape);
+        const answer: any = await engine.execute(shape.name, {} as any);
+        expect(answer.status, 'the `pause` was stored first').toBe('paused');
+        expect((await settled(engine, answer)).status).toBe('failed');
+        expect(await releasesOf(releases, 1)).toEqual([
+            { runId: answer.runId, flowName: 'drop_stored', nodeId: 'a_pause', correlation: 'req_stored', reason: 'failed' },
+        ]);
+    });
+
+    it('SEQUENTIAL, at once: a pause before a later true sibling is released as the run fails, nothing stored', async () => {
+        const { engine, releases } = pausing();
+        const shape = flow('drop_sequential', [START, node('x1'), pause('a_pause', 'req_seq'), node('s_sync'), end('ok'), end('synced')], [
+            edge('q0', 'start', 'x1'),
+            edge('q1', 'x1', 'a_pause', { condition: 'true' }),
+            edge('q2', 'x1', 's_sync', { condition: 'true' }),
+            edge('q3', 'a_pause', 'ok'), edge('q4', 's_sync', 'synced'),
+        ]);
+        engine.registerFlow(shape.name, shape);
+        const result: any = await engine.execute(shape.name, {} as any);
+        expect(result).toMatchObject({ success: false, status: 'failed' });
+        expect(result.error).toContain("durable pause before a later branch: node 'x1' took edge 'q1'");
+        expect(await releasesOf(releases, 1)).toEqual([
+            { runId: await failedRunOf(engine, 'drop_sequential'), flowName: 'drop_sequential', nodeId: 'a_pause', correlation: 'req_seq', reason: 'failed' },
+        ]);
+    });
+
+    it('REGION: a pause inside a `loop` body is released as the region refusal fails the run', async () => {
+        const { engine, releases } = pausing();
+        const shape = flow('drop_region', [
+            START, node('box', 'loop', { collection: [1], iteratorVariable: 'item', body: { nodes: [pause('b_pause', 'req_region')], edges: [] } }), end('done'),
+        ], [edge('r1', 'start', 'box'), edge('r2', 'box', 'done')]);
+        engine.registerFlow(shape.name, shape);
+        const result: any = await engine.execute(shape.name, {} as any);
+        expect(result.success).toBe(false);
+        expect(result.error).toContain("durable pause inside a structured region: node 'b_pause'");
+        expect(await releasesOf(releases, 1)).toEqual([
+            { runId: await failedRunOf(engine, 'drop_region'), flowName: 'drop_region', nodeId: 'b_pause', correlation: 'req_region', reason: 'failed' },
+        ]);
+    });
+
+    it('AFTER A FAILURE: a pause arriving after a sibling failed the run is released as it arrives', async () => {
+        const { engine, releases } = pausing();
+        const shape = flow('drop_after_failure', [START, node('fail', 'boom'), pause('a_pause', 'req_after', 40), end('a_done')], [
+            edge('a1', 'start', 'fail'), edge('a2', 'start', 'a_pause'), edge('a3', 'a_pause', 'a_done'),
+        ]);
+        engine.registerFlow(shape.name, shape);
+        const result: any = await engine.execute(shape.name, {} as any);
+        expect(result.success, 'the failure answered for the fan-out').toBe(false);
+        expect(await releasesOf(releases, 1)).toEqual([
+            { runId: await failedRunOf(engine, 'drop_after_failure'), flowName: 'drop_after_failure', nodeId: 'a_pause', correlation: 'req_after', reason: 'failed' },
+        ]);
+    });
+});

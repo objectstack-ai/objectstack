@@ -1,5 +1,212 @@
 # @objectstack/plugin-mcp-server
 
+## 19.0.0-next.4
+
+### Patch Changes
+
+- e542b7b: feat(service-analytics): a word that names the field a filtered measure candidate sums is answered from that field, not asked about
+  
+  Clause-②: yes (widening) — `DatasetToolsDeps` gains an optional `readFieldLabel`
+  Metadata-protocol: none
+  
+  `list_datasets` no longer offers, as a candidate to ask back about, a measure that carries a `filter` and whose aggregated base field the word names: the word equals, or is inside, that field's label or its name (ADR-0149 D3, the amendment note of 2026-12-01). "hours" beside a measure "Billable hours" that sums the field `hours` under a filter is now answered from the field: `nextStep.note` names the field (object and field name), says to answer it with the object query tools labelled as not from a governed metric, and mentions the measure as a narrower declared metric. The measure stays listed in its dataset's entry; it is only absent from `candidates` for that word.
+  
+  The decision values are unchanged and read as declared: a word left with no candidate is `no_measure`; a word left with dimension candidates stays `candidates_only`, with the field named and no question; a word left with another measure candidate is still asked about, and the field answers only if that question settles nothing. Unchanged, and still asked about: a measure with no `filter` over the named field, a measure over a relationship path, and a word that names different fields through different measures. The take-out runs before the per-word cap of candidates, so a measure taken out uses no slot.
+  
+  Field labels are read by a new optional `DatasetToolsDeps.readFieldLabel` (the authored label and the translation-bundle label for the answer's locale). Both MCP doors (HTTP and stdio) wire it from the object `describe_object` serves; a host that does not tests the field's name only, as the `list_datasets` description says. The `list_datasets` description and the MCP `initialize` selection rule carry the rule in the same sentence, and the `candidates` and `nextStep.note` descriptions in `@objectstack/spec` say it.
+- 38ab473: docs(skills): the `objectstack-ask` skill says a word that names the field a filtered measure aggregates is answered from that field, not asked about
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The `objectstack-ask` skill, and the page at `GET /mcp/skill` that is generated from it, now state the rule `list_datasets`' description and the MCP `initialize` selection rule already carry (ADR-0149 D3, the amendment note of 2026-12-01). Step 1: a measure that carries a filter and aggregates a field the word names (the word equals or is inside the field's label or name; the name only where the host reads no field labels) is not offered for that word among `candidates`. A measure with no filter, or over a relationship path, is offered as before, and so is every measure when the word names different fields through different candidates. Step 2 has one new row: for such a word `nextStep.note` names the field, the client does not ask about that measure, answers from the field under the labelled fallback (step 4) and mentions the measure as a narrower declared metric; another measure candidate left for the word is asked about first, and the field then answers only if that question settles nothing.
+  
+  The instruction to list each candidate's label, its dataset's label and its description was written twice, in the several-measures row and in the paragraph under the table. It now has one home, the row, which also says "as written, one bullet each". `packages/mcp/src/ask-skill.generated.ts` is regenerated from the skill; no code path changes.
+- f28c39f: feat(core): the bounded document text extractor is exported as `@objectstack/core/document-text`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The extractor MCP `read_file` reads PDF, Word, text and image files with now lives in `@objectstack/core` and is exported from a Node-only subpath, so a service that depends on the kernel package (an AI service handing a model a document's text instead of the document) uses it without depending on `@objectstack/mcp`:
+  
+  ```ts
+  import { extractFileContent, ReadFileExtractionBusyError } from '@objectstack/core/document-text';
+  
+  const content = await extractFileContent(bytes, mimeType, fileName);
+  // { kind: 'text', text, truncated, format, note? } | { kind: 'image', data, mimeType } | { kind: 'none', reason }
+  ```
+  
+  It keeps every bound `read_file`'s extraction had (how many bytes to read at all stays the caller's cap: `read_file` keeps its 10 MiB `READ_FILE_MAX_BYTES`, and a text or image file is decoded on the calling thread at whatever size it is handed):
+  
+  - at most 100,000 characters of text (`READ_FILE_TEXT_MAX_CHARS`), 200 PDF pages, a 32 MiB inflated Word body and a 5 MiB image;
+  - a CPU-time budget per PDF or Word extraction (`OS_MCP_READ_FILE_CPU_BUDGET_MS`, default 2000 ms), checked between pages and paragraphs, with a wall-clock ceiling of five budgets on a worker;
+  - a `worker_threads` pool and a process-wide cap on extractions in flight (`OS_MCP_READ_FILE_MAX_CONCURRENT`, default 4); one more is refused at once with `ReadFileExtractionBusyError` (`SERVICE_UNAVAILABLE`, 503, `retryAfterSeconds`), never queued.
+  
+  Every caller in one process shares the bounds, the pool and the count, so the cap holds whoever asks, and through whichever copy of the package: an ESM `import` and a CJS `require` of the subpath (or two installed versions) share one state under a registered symbol, and `instanceof ReadFileExtractionBusyError` recognises a refusal from any copy. A host that bundles `@objectstack/core` into one file ships `dist/document-text-worker.js` (or `.cjs`) beside its bundle, or points the pool at wherever it put that file with `configureExtractionWorkerEntry` (the file is addressed by path; no `exports` entry names it). Without a worker, that copy extracts on the request thread under the same two bounds, said once at `warn`; another copy in the same process that finds its worker keeps reading on workers, and an idle worker serves any copy.
+  
+  The subpath is kept off the main entry, so a host that never reads a document never loads `unpdf`, which is now a dependency of `@objectstack/core` instead of `@objectstack/mcp`. `read_file` reads through the shared extractor and answers as before; the two host variables keep their names and defaults. One fix on the way: the pool now copies the bytes it hands a worker into a fresh `Uint8Array` instead of slicing them, so a Node `Buffer` (whose `slice` is a view over shared memory) reads on a worker instead of failing to transfer, which `read_file` answered with its could-not-read sentence, and the caller's `Buffer` is left intact. One operator-visible change: the one-time `warn` when no worker can start now reads `[document-text] PDF and Word text (read_file and every other caller) is extracted on the request thread, not on a worker: …` (was `[MCP] read_file extracts PDF and Word text on the request thread, not on a worker: …`), since it now speaks for every caller; a log alert matching the old text needs the new one.
+- eb8895f: Setup entries contributed by capability packages name the new group ids; the Approvals Inbox leaves Setup
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Setup's navigation was regrouped into ten groups (#39050). The entries these packages contribute now name the new group ids directly, so a boot carrying them draws no `nav_contribution_group_renamed` notice. Where a retired group was split, each entry names the group the regrouping put it in:
+  
+  - **Access & Sharing:** Position Holders and Permission Set Assignment (`@objectstack/plugin-security`, formerly in People & Organization) after Positions and Permissions, then Sharing Rules and Record Shares (`@objectstack/plugin-sharing`).
+  - **Apps & AI:** Browse Marketplace (`@objectstack/cloud-connection`) right after Installed Apps; Knowledge and Knowledge Sync Status (`@objectstack/service-knowledge`) before AI Model Service; Connect an AI Assistant (`@objectstack/mcp`) last.
+  - **Routing & Approvals:** Requests, Action History and Delegations (`@objectstack/plugin-approvals`), then Assignment Rules, Queues and Queue Members (`@objectstack/plugin-sharing`). Moving these three does not change who sees them. Each already carries the `manage_platform_settings` gate that Routing & Approvals requires, so a Setup user without that permission was not shown them before and is not shown them now.
+  - **Audit & Data:** the Audit Log (`@objectstack/plugin-audit`) first.
+  - **Company Settings:** Branding (`@objectstack/service-settings`) first.
+  - **Notifications:** Notification Templates first and Notification Preferences after the email and SMS channels (`@objectstack/service-messaging`).
+  - **Login & Security:** SSO Providers and SCIM Credentials (`@objectstack/plugin-auth`), when wired.
+  - **Integrations & Developer:** Datasources (`@objectstack/service-datasource`), Cloud Connection (`@objectstack/cloud-connection`), Webhooks and HTTP Deliveries (`@objectstack/plugin-webhooks`), Slack (`@objectstack/service-messaging`).
+  
+  Connect an AI Assistant keeps its Setup audience: it sat in a group gated on `manage_platform_settings`, and Apps & AI carries no gate, so the entry now carries that gate itself. A Setup user without `manage_platform_settings` still does not see it; everyone keeps the Account app's entry.
+  
+  The Approvals Inbox entry (`nav_approvals_inbox`) is no longer in Setup. It opened the caller's own approval inbox, the page the personal app's inbox opens; Setup keeps the administrator's entries (Requests, Action History, Delegations). A request opened from Requests is its record page, where the decision is taken. The inbox's own address is unchanged.
+  
+  No action needed: nothing an app author writes changes.
+- 9a13387: fix(deps): the fixed releases for seven advisories, and better-auth 1.7.29
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A downstream install now resolves the fixed release of every dependency these packages declare that `pnpm audit` flagged:
+  
+  - `fast-xml-parser` 5.12.1 (GHSA-7cfw-w2rf-f3jc): `@objectstack/driver-odata` declares `^5.12.1`; `@objectstack/plugin-auth` keeps its exact pin, now `5.12.1`, the same release `@better-auth/sso` resolves.
+  - `glob` 14.0.6 (GHSA-qxr8-q827-836c): `@objectstack/metadata` and `@object-ui/cli` declare `^14.0.6`.
+  
+  The same release refreshes four runtime dependencies to their latest patch level:
+  
+  - `better-auth` and the `@better-auth/*` family 1.7.12 → 1.7.29 (`@objectstack/plugin-auth`, `@object-ui/auth`), still exact. The upstream releases in between include stricter session revocation (a revoke or sign-out that a hook vetoes now fails instead of reporting success, and revoking a session expires its cookies), an origin check on anonymous sign-in, headers and cookies set by a `hooks.before` hook now reaching the response, and stricter organization role and invitation handling. Every symbol `@objectstack/plugin-auth` imports is still exported.
+  
+    What changes for an auth client, from the vendor:
+    - The address-change link (`GET /verify-email` with a change-email token) no longer signs anyone in. The new address is marked verified only when the address being left was verified.
+    - A refused authorization-code exchange whose session has ended now leaves the code unspent. The same code keeps answering `400 invalid_request` (`session no longer exists`) until it expires, and it can never mint a token.
+    - Registering a native OAuth client with a plain-http, non-loopback redirect URI is still refused `400 OAUTH_REGISTER_FAILED`. `details.upstreamError` now names `invalid_redirect_uri`.
+    - Only an organization role that may create invitations may list them. `GET /organization/list-invitations` refuses every other role `403 YOU_ARE_NOT_ALLOWED_TO_LIST_INVITATIONS`, and `get-full-organization` answers it no invitations; this includes `member` and `external`. A pending invitation id works as a join link, so it is shown only to roles that could mint one. A person's own received invitations stay on `GET /organization/list-user-invitations`.
+  
+    What `@objectstack/plugin-auth` keeps as it was:
+    - The texted sign-in and reset codes are read under the vendor's new identifiers. A password reset by texted code completes, and the checks that read those codes still apply: the account a reset names, and a code texted before a credential change being ended.
+    - A blank invitation role or an empty entry in a role list (`"member,"`) is still refused `400 ROLE_NOT_FOUND` with the sentence that says the role is empty. The vendor now drops empty entries itself.
+    - A locked account's address-change link is still refused with the lockout answer, and the address does not move.
+    - An address-change link opened without signing in, for an account enrolled in a second factor, still does not move the address: it is refused `401 UNAUTHENTICATED` ("Sign in to confirm the address change"), and no session is issued. Before, the link met the second-factor challenge; it no longer signs anyone in. Signed in, the link works as before; an account with no second factor follows the vendor's link.
+    - The remove-member owner guard reads both roles the way the vendor now does: trimmed, with empty entries dropped.
+  - `nodemailer` `^10.6.2` (`@objectstack/plugin-email`).
+  - `@modelcontextprotocol/sdk` `^1.32.2` (`@objectstack/mcp`, `@objectstack/connector-mcp`).
+  
+  The transitive `ws`, `cross-spawn` and `minimatch` advisories, and `undici` 8.14.0, are fixed in this repository's own install only; nothing published declares them. No API or export of these packages changes.
+- 8c023b2: fix(analytics): `list_datasets` no longer asks about a measure whose dataset cannot give the grouping the question asks for
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When a word sent to `list_datasets` has a measure among its candidates, `nextStep.note` now carries one more sentence before the question about that word (ADR-0149 D3, the grouping note of 2026-12-03). The sentence lists, by label, the dimensions the datasets of those measures can be grouped by. It says that when the question asks for a breakdown or a ranking and no one of those datasets carries everything the question is split or ranked by, the word is not asked about: the object query tools (`query_records`, `aggregate_records`) answer, the answer says no governed metric was used, and each measure offered is mentioned as a declared metric that cannot be split that way. Asked "bookings by product category" beside a `Booked amount` measure whose dataset groups by order status only, an assistant now answers from the records with that label, where before this release it asked the user whether `Booked amount` was the number meant.
+  
+  - Nothing is selected and no key changes: `nextStep.decision`, `nextStep.terms`, `candidates` and `matches` are what they were. Only the text of `nextStep.note` changes, and only for a word with a measure among its candidates (`candidates_only`, and a word left out beside a matched measure).
+  - Whether the question groups by something the listed dimensions carry is the client's to judge. A question with no grouping, a grouping a listed dimension carries, and a grouping the client cannot place are still asked about as before.
+  - A date dimension is marked as one beside its label, with the calendar grains it can be grouped by (day, week, month, quarter, year), so "by month" beside it is a grouping the dataset carries.
+  - A question that groups by several things is read whole: one dataset must carry all of them.
+  - The sentence names only dimensions and datasets the answer lists for the caller. On a `partial: true` answer it is not written, and the word is asked about as before.
+  - The sentence is written in English, Simplified Chinese, Traditional Chinese and Japanese, like the rest of the note.
+  
+  The `list_datasets` description and the MCP `initialize` selection rule carry the rule in one shared sentence, and the descriptions of `candidates` and `nextStep.note` in `@objectstack/spec` say it. The `tools/list` payload grows from 38,940 to 39,291 bytes.
+- 68e76fa: docs(skills): objectstack-ask step 2 teaches the breakdown or ranking no candidate's dataset can give
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The `objectstack-ask` skill, and the page at `GET /mcp/skill` that is generated from it, now teach what `list_datasets` already says in `nextStep.note` (ADR-0149 D3, the grouping note of 2026-12-03). Step 2's table has one more row, under the row for a word with a measure among its `candidates`:
+  
+  - **Before.** The skill said to ask about such a word in every case, so a client that followed the skill over the note asked which measure was meant even where no answer could lead to the figure.
+  - **Now.** When the question breaks the number down or ranks it, `nextStep.note` lists what the word's readings can be grouped by, and no dataset in that list carries all the number is split or ranked by, the client does not ask. It answers from the records (step 4), names each reading as a declared metric, and names the grouping its dataset lacks. The grouping is read whole: a dataset with one of two asked groupings does not carry it. A date dimension keeps its calendar buckets, so "by month" beside a date is a grouping the dataset can give. The row waits for the note's list: a `partial: true` answer carries no such list, and the word is asked about as before.
+  
+  No measure is selected in either case, and nothing in the tools changes.
+  
+  The row is paid for inside the file, which goes from 8185 to 8187 bytes and stays at its 2040 priced tokens. Five passages are cut, and no instruction leaves with them: the opening sentence that restated the skill's description and title ("You are connected to a live environment through its MCP tools, and the user asked for a figure or a list from its data."), and four reasons attached to instructions that stay ("this environment serves you no governed metrics", "A grouping is not a number:", ", so the database ranks and cuts the groups", ", so the user can ask for the governed figure").
+  
+  `skills/objectstack-ask/evals/metric-selection-fallback.json` gains two cases. Case 28: a question by order status and by product category beside a dataset that carries order status and a date only. The expected answer asks nothing, reads the records, and says the dataset lacks product category. Case 29: the same question on a `partial: true` answer, whose note lists no groupings. The expected reply is the question about the word and nothing else. The reference answers of cases 9, 20, 21, 22, 24 and 26 no longer repeat the reasons cut from the skill.
+- Updated dependencies [c7478b3]
+- Updated dependencies [be2df75]
+- Updated dependencies [3c617a2]
+- Updated dependencies [f42afe7]
+- Updated dependencies [1de73c0]
+- Updated dependencies [6f82fd0]
+- Updated dependencies [7d6742a]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [7b68db9]
+- Updated dependencies [9da8804]
+- Updated dependencies [2595004]
+- Updated dependencies [babd67f]
+- Updated dependencies [e542b7b]
+- Updated dependencies [f13adae]
+- Updated dependencies [1aa9c57]
+- Updated dependencies [8338d07]
+- Updated dependencies [58695bb]
+- Updated dependencies [5704d13]
+- Updated dependencies [3872243]
+- Updated dependencies [d7d4605]
+- Updated dependencies [670bc89]
+- Updated dependencies [197e3ff]
+- Updated dependencies [913d30d]
+- Updated dependencies [44d0f88]
+- Updated dependencies [d38006b]
+- Updated dependencies [1095535]
+- Updated dependencies [dbf6d27]
+- Updated dependencies [7f72b49]
+- Updated dependencies [a294369]
+- Updated dependencies [0c6f679]
+- Updated dependencies [4374517]
+- Updated dependencies [fb32a1c]
+- Updated dependencies [84d209d]
+- Updated dependencies [fc7534a]
+- Updated dependencies [ff491c4]
+- Updated dependencies [77d1564]
+- Updated dependencies [f28c39f]
+- Updated dependencies [7341b89]
+- Updated dependencies [1fe9c62]
+- Updated dependencies [93e0354]
+- Updated dependencies [3dfffef]
+- Updated dependencies [cef9a80]
+- Updated dependencies [f7c791f]
+- Updated dependencies [75a2d57]
+- Updated dependencies [0c45d66]
+- Updated dependencies [b706ec6]
+- Updated dependencies [b706ec6]
+- Updated dependencies [1f95c61]
+- Updated dependencies [1536c07]
+- Updated dependencies [08255e0]
+- Updated dependencies [93a189f]
+- Updated dependencies [69061e8]
+- Updated dependencies [1a66d75]
+- Updated dependencies [2b06762]
+- Updated dependencies [724b369]
+- Updated dependencies [8c023b2]
+- Updated dependencies [6810b2c]
+- Updated dependencies [cf90b4b]
+- Updated dependencies [c99c8a5]
+- Updated dependencies [2417d66]
+- Updated dependencies [ad4984f]
+- Updated dependencies [a5e49ac]
+- Updated dependencies [398a798]
+- Updated dependencies [777da7f]
+- Updated dependencies [dabe860]
+- Updated dependencies [5a0bb8d]
+  - @objectstack/spec@19.0.0-next.4
+  - @objectstack/lint@19.0.0-next.4
+  - @objectstack/formula@19.0.0-next.4
+  - @objectstack/metadata-core@19.0.0-next.4
+  - @objectstack/rest@19.0.0-next.4
+  - @objectstack/core@19.0.0-next.4
+  - @objectstack/types@19.0.0-next.4
+
 ## 19.0.0-next.3
 
 ### Patch Changes

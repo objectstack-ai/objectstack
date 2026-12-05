@@ -122,6 +122,7 @@ export const ko: TranslationData = {
         nav_sessions: { label: '활성 세션', keywords: ['세션'] },
         nav_audit_logs: { label: '감사 로그' },
         nav_notifications: { label: '발송 기록', keywords: ['알림'] },
+        nav_notification_events: { label: '알림 이벤트' },
 
         // Integrations — contributed at RUNTIME by the owning capability
         // plugins (ADR-0029 K2), so no static walk of SETUP_APP can see them.

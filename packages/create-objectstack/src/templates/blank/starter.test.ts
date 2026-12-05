@@ -1,8 +1,9 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 import config from './objectstack.config';
 import { Article, Company, Contact } from './src/objects';
 import * as apps from './src/apps';
+import { articles } from './src/data';
 
 // Boots THIS app (its objects, its plugins, the services it requires) on the
 // real ObjectStack engine, in this process, with an in-memory database and no
@@ -91,5 +92,138 @@ describe('the starter: companies, contacts and help articles, with tasks and not
     const served = envelope?.item ?? envelope;
     const entries = (served?.navigation ?? []).map((n: { objectName?: string }) => n.objectName);
     expect(entries).toEqual([Company.name, Contact.name, Article.name, 'sys_task', 'sys_note']);
+  });
+});
+
+// The help articles are also a knowledge source
+// (src/knowledge/articles.knowledge-source.ts), served only where an embedder
+// is configured. These two boots add the app's MCP server (`requires: 'mcp'`,
+// which `pnpm dev` mounts on its own) so the test reads the tools an AI client
+// is offered.
+describe('the help articles as a knowledge source', () => {
+  const withMcp = { ...config, requires: [...(config.requires ?? []), 'mcp'] };
+
+  /** One MCP JSON-RPC call over the app's `/mcp` endpoint, as `token`. */
+  async function mcp(stack: VerifyStack, token: string, method: string, params: Record<string, unknown> = {}) {
+    const res = await stack.api('/mcp', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.error).toBeUndefined();
+    return body.result;
+  }
+
+  async function toolNames(stack: VerifyStack, token: string): Promise<string[]> {
+    const listed = await mcp(stack, token, 'tools/list');
+    return (listed?.tools ?? []).map((t: { name: string }) => t.name);
+  }
+
+  it('with no embedder: the boot is quiet about it, and AI clients are offered no search_knowledge', async () => {
+    // Every line the boot prints, to read the warnings and errors back.
+    const printed: string[] = [];
+    const capture = (stream: NodeJS.WriteStream) =>
+      vi.spyOn(stream, 'write').mockImplementation((chunk: unknown) => {
+        printed.push(String(chunk));
+        return true;
+      });
+    const spies = [capture(process.stdout), capture(process.stderr)];
+    let stack: VerifyStack | undefined;
+    try {
+      stack = await bootStack(withMcp);
+    } finally {
+      spies.forEach((spy) => spy.mockRestore());
+    }
+    try {
+      const loud = printed.filter((line) => /\b(WARN|ERROR|FATAL)\b/.test(line) && /knowledge/i.test(line));
+      expect(loud).toEqual([]);
+
+      const names = await toolNames(stack, await stack.signIn());
+      // The MCP server is up and lists the record tools, so the absence below
+      // is the knowledge tool's alone.
+      expect(names).toContain('get_record');
+      expect(names).not.toContain('search_knowledge');
+    } finally {
+      await stack.stop();
+    }
+  });
+
+  it('with an embedder: each published section is one passage, found by search', async () => {
+    // A small, deterministic stand-in for a real embedding provider: texts
+    // that share words get close vectors. A deployment saves a real provider
+    // in Settings instead; nothing here leaves the process.
+    class WordEmbedder {
+      readonly id = 'test-words';
+      readonly model = 'test-words';
+      readonly dimensions = 64;
+      async embed(texts: string[]): Promise<number[][]> {
+        return texts.map((text) => {
+          const v = new Array<number>(this.dimensions).fill(0);
+          for (const word of text.toLowerCase().split(/\W+/).filter(Boolean)) {
+            let h = 0;
+            for (const ch of word) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+            v[h % this.dimensions] += 1;
+          }
+          const norm = Math.hypot(...v) || 1;
+          return v.map((x) => x / norm);
+        });
+      }
+    }
+    const embedderPlugin = {
+      name: 'test.embedder',
+      version: '0.0.0',
+      init: async (ctx: { registerService(name: string, service: unknown): void }) => {
+        ctx.registerService('embedder', new WordEmbedder());
+      },
+    };
+
+    const stack = await bootStack(withMcp, { extraPlugins: [embedderPlugin] });
+    try {
+      const token = await stack.signIn();
+      expect(await toolNames(stack, token)).toContain('search_knowledge');
+
+      type Hit = { title?: string; headingPath?: string[]; snippet: string };
+      const search = async (query: string, topK: number): Promise<Hit[]> => {
+        const answer = await mcp(stack, token, 'tools/call', { name: 'search_knowledge', arguments: { query, topK } });
+        const text = answer?.content?.[0]?.text ?? '{}';
+        return JSON.parse(text)?.hits ?? [];
+      };
+      // The first build runs as the server starts; wait for it.
+      let hits: Hit[] = [];
+      for (let i = 0; i < 100 && hits.length === 0; i++) {
+        hits = await search('the printer is out of paper', 1);
+        if (hits.length === 0) await new Promise((r) => setTimeout(r, 100));
+      }
+      expect(hits[0]?.headingPath).toEqual(['Wi-Fi and printing FAQ', 'Why is my print job stuck?']);
+      expect(hits[0]?.snippet).toContain('out of paper');
+
+      // One passage per `##` section of each published article, under the
+      // article's title and the section's: searching a section's own heading
+      // finds that section. Every passage sits under two headings, so none
+      // holds a title alone, and the draft has no passage at all.
+      const sections = (status: string) =>
+        articles.records
+          .filter((a) => a.status === status)
+          .flatMap((a) => [...String(a.body).matchAll(/^## (.+)$/gm)].map((m) => [String(a.title), m[1]]));
+      for (const [title, section] of sections('published')) {
+        const found = await search(section, 3);
+        expect(found.map((h) => h.headingPath), section).toContainEqual([title, section]);
+        for (const hit of found) expect(hit.headingPath).toHaveLength(2);
+      }
+      const draft = sections('draft');
+      expect(draft.length).toBeGreaterThan(0);
+      for (const [title, section] of draft) {
+        const found = await search(section, 20);
+        expect(found.map((h) => h.title)).not.toContain(title);
+      }
+    } finally {
+      await stack.stop();
+    }
   });
 });

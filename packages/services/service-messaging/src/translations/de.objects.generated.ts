@@ -194,6 +194,15 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "Aktualisiert am"
       }
+    },
+    _views: {
+      recent: {
+        label: "Neueste",
+        emptyState: {
+          title: "Keine Zustellungen",
+          message: "Bisher wurde an niemanden etwas gesendet."
+        }
+      }
     }
   },
   sys_notification_preference: {
@@ -278,11 +287,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       subject: {
         label: "Betreff / Titel",
-        help: "Der E-Mail-Betreff; eine SMS sendet ihn nur, wenn der Inhalt leer ist. Unterstützt {{ payload.x }}."
+        help: "Der E-Mail-Betreff; eine SMS sendet ihn nur, wenn der Inhalt leer ist. Variablen: {{ title }} und {{ body }} (Titel und Text der Benachrichtigung selbst), {{ topic }} und {{ payload.<key> }} für jeden anderen Wert, den ihr Thema sendet."
       },
       body: {
         label: "Inhalt",
-        help: "Vorlageninhalt. Unterstützt {{ payload.x }}. Wird gemäß `format` interpretiert."
+        help: "Vorlageninhalt, gemäß `format` interpretiert. Variablen: {{ title }} und {{ body }} (Titel und Text der Benachrichtigung selbst), {{ topic }} und {{ payload.<key> }} für jeden anderen Wert, den ihr Thema sendet."
       },
       format: {
         label: "Inhaltsformat",
@@ -375,7 +384,14 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "Status",
-        help: "pending | in_flight | success | failed | dead"
+        help: "Wo diese Zustellung steht. Wartet auf Versand umfasst auch eine Wiederholung nach einem fehlgeschlagenen Versuch; Aufgegeben bedeutet, dass keine weiteren Versuche folgen, und der Fehler nennt den Grund.",
+        options: {
+          pending: "Wartet auf Versand",
+          in_flight: "Wird gesendet",
+          success: "Zugestellt",
+          failed: "Fehlgeschlagen",
+          dead: "Aufgegeben"
+        }
       },
       attempts: {
         label: "Versuche",

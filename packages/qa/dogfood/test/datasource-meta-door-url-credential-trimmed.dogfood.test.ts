@@ -26,6 +26,9 @@ import { bootStack, type VerifyStack } from '@objectstack/verify';
 import { defineStack } from '@objectstack/spec';
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 
+/** [#38174] The writable package this file's new items are created in. */
+const PAIR_PKG = 'com.dogfood.ds-trim-38174';
+
 const fixture = defineStack({
   manifest: {
     id: 'com.dogfood.datasource-url-credential-trimmed', namespace: 'duct', version: '0.0.0', type: 'app',
@@ -74,15 +77,18 @@ describe('datasource metadata door: a driver config URL is judged after trimming
   beforeAll(async () => {
     stack = await bootStack(fixture);
     token = await stack.signIn();
+    // [#38174] New items are created into a writable package (ADR-0070 D1).
+    const created38174 = await stack.apiAs(token, 'POST', '/packages', { id: PAIR_PKG, name: 'Dogfood authoring', version: '1.0.0', type: 'app' });
+    expect(created38174.status, await created38174.clone().text()).toBe(201);
     ql = await stack.kernel.getServiceAsync('objectql');
     // A row stored before the refusal: a clean save, then the system context
     // writes the password over it.
-    const clean = await call('PUT', `/meta/datasource/${SEEDED}`, body(SEEDED, 'mysql', ' mysql://svc@db.internal:3306/app'));
+    const clean = await call('PUT', `/meta/datasource/${SEEDED}?package=${PAIR_PKG}`, body(SEEDED, 'mysql', ' mysql://svc@db.internal:3306/app'));
     expect(clean.status, clean.text).toBe(200);
     const [row] = await storedRows(SEEDED);
     const seeded = body(SEEDED, 'mysql', ` mysql://svc:${PLACEHOLDER}@db.internal:3306/app${LF}`);
     await ql.update('sys_metadata', { id: row!.id, metadata: JSON.stringify(seeded) }, { context: SYS });
-    const cleanPg = await call('PUT', `/meta/datasource/${SEEDED_PG}`, body(SEEDED_PG, 'postgres', 'postgresql://svc@db.internal:5432/app'));
+    const cleanPg = await call('PUT', `/meta/datasource/${SEEDED_PG}?package=${PAIR_PKG}`, body(SEEDED_PG, 'postgres', 'postgresql://svc@db.internal:5432/app'));
     expect(cleanPg.status, cleanPg.text).toBe(200);
     const [pgRow] = await storedRows(SEEDED_PG);
     await ql.update('sys_metadata', { id: pgRow!.id, metadata: JSON.stringify(body(SEEDED_PG, 'postgres', storedPgUrl())) }, { context: SYS });
@@ -99,7 +105,7 @@ describe('datasource metadata door: a driver config URL is judged after trimming
       ['a mongo `config.url` between a leading space and a trailing newline', 'duct_w_mongo', 'mongodb', ` mongodb://svc:${PLACEHOLDER}@db.internal:27017/app${LF}`],
       ['a postgres `config.url` with a tab inside its scheme', 'duct_w_pg_scheme_tab', 'postgres', `postgre${TAB}sql://svc:${PLACEHOLDER}@db.internal:5432/app`],
     ])('%s', async (_label, name, driver, url) => {
-      const answer = await call('PUT', `/meta/datasource/${name}`, body(name, driver, url));
+      const answer = await call('PUT', `/meta/datasource/${name}?package=${PAIR_PKG}`, body(name, driver, url));
       expect(answer.status, answer.text.slice(0, 300)).toBe(422);
       expect(answer.json.code ?? answer.json.error?.code).toBe('INVALID_METADATA');
       const issues: any[] = answer.json.issues ?? answer.json.error?.issues ?? [];
@@ -112,7 +118,7 @@ describe('datasource metadata door: a driver config URL is judged after trimming
 
   it('WRITE: a postgres `config.url` whose `password` query parameter holds a tab inside its name is refused, and nothing is stored', async () => {
     const name = 'duct_w_pg_key_tab';
-    const answer = await call('PUT', `/meta/datasource/${name}`, body(name, 'postgres', `postgresql://svc@db.internal:5432/app?pass${TAB}word=${PLACEHOLDER}`));
+    const answer = await call('PUT', `/meta/datasource/${name}?package=${PAIR_PKG}`, body(name, 'postgres', `postgresql://svc@db.internal:5432/app?pass${TAB}word=${PLACEHOLDER}`));
     expect(answer.status, answer.text.slice(0, 300)).toBe(422);
     expect(answer.json.code ?? answer.json.error?.code).toBe('INVALID_METADATA');
     const issues: any[] = answer.json.issues ?? answer.json.error?.issues ?? [];
@@ -129,7 +135,7 @@ describe('datasource metadata door: a driver config URL is judged after trimming
       ['a postgres bare username with a tab inside the scheme', 'duct_c_pg_scheme_tab', 'postgres', `postgre${TAB}sql://svc@db.internal:5432/app`],
       ['a postgres ordinary query parameter with a tab inside its name', 'duct_c_pg_key_tab', 'postgres', `postgresql://svc@db.internal:5432/app?connect${TAB}_timeout=10`],
     ])('%s', async (_label, name, driver, url) => {
-      const answer = await call('PUT', `/meta/datasource/${name}`, body(name, driver, url));
+      const answer = await call('PUT', `/meta/datasource/${name}?package=${PAIR_PKG}`, body(name, driver, url));
       expect(answer.status, answer.text.slice(0, 300)).toBe(200);
       expect((await storedBody(name)).config.url).toBe(url);
     });

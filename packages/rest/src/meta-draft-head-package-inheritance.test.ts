@@ -250,7 +250,8 @@ describe('[#22128] a package-less draft of a package-owned item: one head row fo
 
     it('control: an env-local item with no package is unchanged — unbound rows, unpinned saves accepted, the read serves the receipt\'s token', async () => {
         const h = await boot();
-        ok(await h.save(view('live')));
+        // [#38174] the loose row is seeded: a package-less create is refused (ADR-0070 D1).
+        await h.seed('active', null, view('live'));
         const first = ok(await h.save(view('draft 1'), { mode: 'draft' }));
         ok(await h.save(view('draft 2'), { mode: 'draft' }));
         expect(await h.stored('draft')).toEqual([{ label: 'draft 2', packageId: null }]);
@@ -268,6 +269,9 @@ describe('[#22128] a package-less draft of a package-owned item: one head row fo
 describe('[#22128] `?package=all`: the read resolves `all` the way the save does', () => {
     it('active: the read\'s `version` is the token the save compares against; `If-None-Match: *` is refused only because a row is there', async () => {
         const h = await boot();
+        // [#38174] the loose row is seeded (a package-less create is refused,
+        // ADR-0070 D1); the save folding `all` then writes it in place.
+        await h.seed('active', null, view('seeded'));
         const created = ok(await h.save(view('live'), { package: 'all' }));
         // The save folds `all` to the env-local overlay.
         expect(await h.stored('active')).toEqual([{ label: 'live', packageId: null }]);
@@ -428,6 +432,8 @@ describe('[#23165] a save or a delete naming no package addresses the one packag
 
     it('control: an item with no package binding is saved and deleted at the package-unbound row, as before', async () => {
         const h = await boot();
+        // [#38174] the loose row is seeded: a package-less create is refused (ADR-0070 D1).
+        await h.seed('active', null, view('seeded'));
         ok(await h.save(view('plain')));
         expect(await h.stored('active')).toEqual([{ label: 'plain', packageId: null }]);
         expect(ok(await h.remove()).reset).toBe(true);
@@ -455,7 +461,8 @@ describe('[#23495] the draft doors naming no package act on the draft the draft 
     /** Drafts `[package-unbound, PKG]` over an active row bound to `PKG`. */
     const stateOne = async () => {
         const h = await boot();
-        ok(await h.save(view('stale'), { mode: 'draft' }));
+        // [#38174] the loose row is seeded: a package-less create is refused (ADR-0070 D1).
+        await h.seed('draft', null, view('stale'));
         ok(await h.save(view('live'), { package: PKG }));
         ok(await h.save(view('pending'), { mode: 'draft', package: PKG }));
         return h;
@@ -595,7 +602,8 @@ describe('[#23657] an item never published into a package: the draft save naming
         expect(bound.message).toContain(`(package=${Q})`);
 
         const u = await boot();
-        ok(await u.save(view('plain'), { mode: 'draft' }));
+        // [#38174] the loose row is seeded: a package-less create is refused (ADR-0070 D1).
+        await u.seed('draft', null, view('plain'));
         const unbound = ok(await u.remove({ state: 'draft' }));
         expect(unbound.message).toBe(`Draft discarded — view/case_grid. [seq=${unbound.seq}]`);
     }, 60_000);
@@ -639,13 +647,14 @@ describe('[#23657] an item never published into a package: the draft save naming
 
     it('control: a package-unbound draft is the address whatever packages\' drafts sit beside it, as for the publish and the discard', async () => {
         const only = await boot();
-        ok(await only.save(view('plain'), { mode: 'draft' }));
+        // [#38174] the loose row is seeded: a package-less create is refused (ADR-0070 D1).
+        await only.seed('draft', null, view('plain'));
         const saved = ok(await only.save(view('plain 2'), { mode: 'draft' }));
         expect(saved.message).not.toContain('package=');
         expect(await only.stored('draft')).toEqual([{ label: 'plain 2', packageId: null }]);
 
         const beside = await boot();
-        ok(await beside.save(view('plain'), { mode: 'draft' }));
+        await beside.seed('draft', null, view('plain'));
         ok(await beside.save(view('q'), { mode: 'draft', package: Q }));
         ok(await beside.save(view('r'), { mode: 'draft', package: R }));
         ok(await beside.save(view('plain 2'), { mode: 'draft' }));
@@ -668,7 +677,8 @@ describe('[#23715] the strict draft read naming no package serves its content fr
     const ORDERS = {
         'the package-unbound draft saved first': async () => {
             const h = await boot();
-            ok(await h.save(view('unbound'), { mode: 'draft' }));
+            // [#38174] the loose row is seeded: a package-less create is refused (ADR-0070 D1).
+            await h.seed('draft', null, view('unbound'));
             ok(await h.save(view('q'), { mode: 'draft', package: Q }));
             return h;
         },

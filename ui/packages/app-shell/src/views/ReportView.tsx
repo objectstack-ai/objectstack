@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useState, useEffect, useCallback, useMemo, lazy, Suspense } from 'react';
+import { useParams } from 'react-router-dom';
 const ReportRenderer = lazy(() =>
   import('@object-ui/plugin-report').then((m) => ({ default: m.ReportRenderer })),
 );
@@ -7,15 +7,15 @@ import { Empty, EmptyTitle, EmptyDescription } from '@object-ui/components';
 // objectstack#36374 — the report builder, hosted here (the catalog reads and
 // the served-text boxes need the console's metadata client).
 import { ReportBuilderHost } from './ReportBuilderHost.js';
-import { RuntimeDraftBar } from './RuntimeDraftBar.js';
 // A joined report, and a pre-dataset one, keep the spec-driven report
 // inspector: the builder draws one dataset (see `opensInBuilder`).
 import { ReportConfigPanel } from './ReportConfigPanel.js';
-import { readReportBuilderArrival, withoutReportBuilderArrival } from './reportBuilderArrival.js';
-import { StudioReturnButton, useStudioReturnLeaveMessage, useStudioReturnPath } from './StudioReturnButton.js';
-import { Pencil, BarChart3, Loader2 } from 'lucide-react';
+import { StudioReturnButton, useStudioReturnPath } from './StudioReturnButton.js';
+import { Pencil, BarChart3, Loader2, Lock } from 'lucide-react';
 import { PageHeader } from '../layout/PageHeader.js';
-import { useDesignModeActive, useHoldDesignModeOut } from '../layout/designMode.js';
+import { useDesignMode } from '../layout/designMode.js';
+// objectstack#39374 — the report is designed in place under the design mode.
+import { useReportInPageEdit } from './reportInPageEdit.js';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { MetadataPanel, useMetadataInspector } from './MetadataInspector.js';
 import { useMetadata } from '../providers/MetadataProvider.js';
@@ -23,30 +23,15 @@ import { useExpressionContext } from '../providers/ExpressionProvider.js';
 import { preferLocal } from '../utils/preferLocal.js';
 import { useAdapter } from '../providers/AdapterProvider.js';
 import { useMetadataClient } from './metadata-admin/useMetadata.js';
-import {
-  ensureInPlaceSaveTarget,
-  inPlaceSaveBody,
-  resolveInPlaceEditTarget,
-  saveInPlace,
-  type InPlaceEditTarget,
-} from './runtime-metadata-persistence.js';
 import { useCustomizeDoorWalled } from './studio-design/customizeOverride.js';
-import { authoredBuffer, extractDraftBody, formatMetadataError, type AuthoredLayers } from '@object-ui/data-objectstack';
-import { t as tStudio, tFormat, useMetadataLocale } from './metadata-admin/i18n.js';
 import { servedPackageId } from '@object-ui/core';
-import { toast } from 'sonner';
-import { useWorkspaceAdminStatus } from '@object-ui/auth';
 import type { DataSource } from '@object-ui/types';
 import type { DatasetDrillArgs } from '@object-ui/plugin-report';
 import { DrillDownDrawer } from '@object-ui/plugin-dashboard';
 import { DrillNavigationProvider } from '@object-ui/react';
 import { useRecordListDrillNavigation } from './useOpenRecordList.js';
 import { metadataText } from '../hooks/useNavTargetLabel.js';
-import {
-  ServedReportTextContext,
-  servedReportTextOf,
-  type ServedReportText,
-} from './studio-design/servedReportText.js';
+import { ServedReportTextContext } from './studio-design/servedReportText.js';
 import { conditionToGroup, type FilterCondition } from './metadata-admin/inspectors/datasetFilterCondition.js';
 
 /**
@@ -105,18 +90,6 @@ export function opensInBuilder(report: Record<string, unknown> | null | undefine
   return true;
 }
 
-// Fallback fields when no schema is available
-const FALLBACK_FIELDS = [
-  { value: 'month', label: 'Month', type: 'text' },
-  { value: 'revenue', label: 'Revenue', type: 'number' },
-  { value: 'count', label: 'Count', type: 'number' },
-  { value: 'region', label: 'Region', type: 'text' },
-  { value: 'product', label: 'Product', type: 'text' },
-  { value: 'source', label: 'Lead Source', type: 'text' },
-  { value: 'stage', label: 'Stage', type: 'text' },
-  { value: 'amount', label: 'Amount', type: 'number' },
-];
-
 export function ReportView({ dataSource }: { dataSource?: DataSource }) {
   const { t, language } = useObjectTranslation();
   const { reportName } = useParams<{ reportName: string }>();
@@ -124,21 +97,7 @@ export function ReportView({ dataSource }: { dataSource?: DataSource }) {
   const adapter = useAdapter();
   // ADR-0034: report edits persist via the metadata draft/publish model.
   const metadataClient = useMetadataClient();
-  // Editing a report mutates the SHARED definition, so it is an admin-only
-  // quick-edit affordance (mirrors ObjectView's view-config gate).
-  const { isAdmin } = useWorkspaceAdminStatus();
-  // objectstack#36692 — the report's editors and the shell's design mode
-  // exclude each other: no Edit while the mode is on, and an open (or
-  // opening) editor holds the mode out (`useHoldDesignModeOut` below).
-  const designing = useDesignModeActive();
-  // objectstack#36374 — which editor is open: the report builder (it
-  // replaces the page), or the inspector panel beside the report.
-  const [editor, setEditor] = useState<'builder' | 'panel' | null>(null);
-  const builderOpen = editor === 'builder';
-  const configPanelOpen = editor === 'panel';
-  // Version counter — incremented on save to refresh the stable config reference
-  const [configVersion, setConfigVersion] = useState(0);
-  
+
   // Find report definition from API-driven metadata
   const { reports, objects, loading, refresh } = useMetadata();
   // ADR-0048 Phase 2 — prefer the report owned by the current app's package.
@@ -146,8 +105,43 @@ export function ReportView({ dataSource }: { dataSource?: DataSource }) {
   const initialReport = preferLocal(reports as any[], reportName, (activeApp as any)?._packageId);
   const [reportData, setReportData] = useState(initialReport);
 
-  // Local schema state for live preview — initialized from metadata
-  const [editSchema, setEditSchema] = useState<any>(null);
+  // ---- Designed in place under the mode (objectstack#39374) ---------------
+  // Editing a report mutates the SHARED definition, so it is designed only
+  // under the shell's design mode, by the people the dashboard's gate lets in
+  // (a workspace admin holding metadata authoring, on a package Studio
+  // lists; epic objectstack#39368 decision 1). While the mode is on, the
+  // report on screen is the item selected and is drawn in its editor: the
+  // report builder (it replaces the page) or, for a joined or pre-dataset
+  // report, the inspector panel beside the report. The edit is staged with
+  // the mode, whose bar is the one Save/Cancel; the header's Edit enters the
+  // mode with this report selected.
+  //
+  // objectstack#35008 — the editor edits the report as its author wrote it
+  // (the layered read's authored document, `openReportForEdit`), never the
+  // served copy, which the server translates for the console's locale. The
+  // served report stays the display copy: the page draws the served text of
+  // every translated key the edit left alone (`previewWithServedText`).
+  const designMode = useDesignMode();
+  const customizeWalled = useCustomizeDoorWalled();
+  const reportPackageId = servedPackageId(reportData);
+  const edit = useReportInPageEdit({
+    name: reportName ?? '',
+    // What the mode's result list calls it: the served label, as the header draws it.
+    label: metadataText(reportData?.title, language) ?? metadataText(reportData?.label, language) ?? reportName ?? '',
+    ownerPackageId: reportPackageId ?? (activeApp as any)?._packageId ?? null,
+    servedPackageId: reportPackageId ?? null,
+    served: reportData,
+    client: metadataClient as any,
+    dataSource: dataSource as any,
+    walled: customizeWalled,
+    onSaved: () => refresh(),
+  });
+  // objectstack#36374 — which editor the report opens in: the report builder
+  // (it replaces the page), or the inspector panel beside the report.
+  const editor: 'builder' | 'panel' | null = edit.editing ? (opensInBuilder(edit.authored) ? 'builder' : 'panel') : null;
+  // The report as edited drives the page's preview and its reads while the panel is open.
+  const editSchema: any = editor === 'panel' ? edit.draft : null;
+  const authoredAtOpen = edit.authored;
 
   // State for report runtime data
   const [reportRuntimeData, setReportRuntimeData] = useState<any[]>([]);
@@ -159,28 +153,6 @@ export function ReportView({ dataSource }: { dataSource?: DataSource }) {
     metadataText(reportData?.title, language) ?? metadataText(reportData?.label, language),
   );
   const [drill, setDrill] = useState<{ object: string; filter: Record<string, unknown>; title: string; fields?: string[] } | null>(null);
-
-  const getFieldsForObject = useCallback(
-    (objName: string | undefined) => {
-      if (!objName || !objects?.length) return undefined;
-      const objDef = objects.find((o: any) => o.name === objName);
-      if (!objDef?.fields) return undefined;
-      const fields = objDef.fields;
-      if (Array.isArray(fields)) {
-        return fields.map((f: any) =>
-          typeof f === 'string'
-            ? { value: f, label: f, type: 'text' }
-            : { value: f.name, label: f.label || f.name, type: f.type || 'text' },
-        );
-      }
-      return Object.entries(fields).map(([name, def]: [string, any]) => ({
-        value: name,
-        label: def.label || name,
-        type: def.type || 'text',
-      }));
-    },
-    [objects],
-  );
 
   // ADR-0021 D2 drill-down: open the dataset's object list scoped by
   // `?filter[<field>]=<value>` (the same equality-filter contract the
@@ -270,302 +242,15 @@ export function ReportView({ dataSource }: { dataSource?: DataSource }) {
     [metadataClient, objects, reportData, editSchema, language],
   );
 
-  // Derive available fields from object schema for filter/sort editors
-  // Uses live editSchema when available to respond to objectName changes
-  const availableFields = useMemo(() => {
-    const liveReport = editSchema || reportData;
-    const objName = liveReport?.objectName || liveReport?.dataSource?.object;
-    return getFieldsForObject(objName) ?? FALLBACK_FIELDS;
-  }, [editSchema, reportData, getFieldsForObject]);
-
-  // ---- Save helper --------------------------------------------------------
-  // objectstack#36716 — where the save lands, read when the editor opens
-  // (`resolveInPlaceEditTarget`, the dashboard editor's answer): the package
-  // the report is served from when it is writable, else the app's
-  // customization package `<base>.custom` (ADR-0146 D2/D3/D11; 「定制都进
-  // .custom」), asked of the ensure door at Save and declaring the override of
-  // its base, as Studio's Customize writes it. A report that names no package
-  // is saved where it lives, naming none.
-  const metadataLocale = useMetadataLocale();
-  const editTargetRef = useRef<Exclude<InPlaceEditTarget, { kind: 'refused' }>>({ kind: 'unbound' });
-  const customizeWalled = useCustomizeDoorWalled();
-
-  // objectstack#36374 — Save writes the report and publishes it in the same
-  // press, so every member sees it on their next read: the maintainer's ruling
-  // on epic #36510 (「人改一项、点保存、立刻生效。草稿加整包发布只留给 AI 的批量改动」).
-  // ADR-0034's draft/publish model is kept underneath — the body is staged as
-  // the item's draft and promoted at once (`saveAndPublishRuntimeMetadata`, the
-  // list view's shared-view save); `sys_report` stays retired. Over a draft
-  // someone else left pending nothing is written and the builder says so: the
-  // draft bar above the preview publishes or discards that draft first.
-  // Resolves whether the report was saved, so the builder closes only on a
-  // save that landed (objectui#11583).
-  const saveSchema = useCallback(
-    async (schema: any): Promise<boolean> => {
-      if (!metadataClient) return false;
-      try {
-        const opened = editTargetRef.current;
-        // A customization's body declares the override of its base; any other
-        // save writes the buffer as it is.
-        const body = opened.kind === 'customization' ? inPlaceSaveBody(schema, opened) : schema;
-        if (!body) {
-          toast.error(t('form.saveError'), {
-            description: tFormat('engine.studio.customize.noVersion', metadataLocale, {
-              package: opened.kind === 'customization' ? opened.base : '',
-            }),
-          });
-          return false;
-        }
-        // The first write of the edit: an installed app's pair is asked for (and made) here.
-        const target = await ensureInPlaceSaveTarget(opened);
-        const outcome = await saveInPlace('report', reportName!, body, target, {
-          metadataClient,
-          dataSource: dataSource as any,
-        });
-        if (outcome === 'pending-draft') {
-          toast.error(t('form.saveError'), { description: t('report.builder.pendingDraft') });
-          return false;
-        }
-        refresh().catch(() => {});
-        return true;
-      } catch (err) {
-        console.warn('[ReportView] Save failed:', err);
-        // objectui#11583: a refused save is said, with the door's message.
-        // It fires once per press of the builder's Save (an edit only drives
-        // the live preview), so one refusal is one toast.
-        toast.error(t('form.saveError'), {
-          description: formatMetadataError(err),
-          classNames: { description: 'whitespace-pre-line' },
-        });
-        return false;
-      }
-    },
-    [metadataClient, reportName, refresh, t, dataSource, metadataLocale],
-  );
-
-  // ---- Open / close the builder ------------------------------------------
-  // objectstack#35008 — the editor edits the report as its author wrote it,
-  // never the report as it is served. `reportData` comes from the served
-  // `/meta/report` list, which the server translates for the console's
-  // Accept-Language: in a zh-CN session its `label`, `description` and block
-  // labels are the catalog's translations, and the save door stores a report
-  // body verbatim (its translated-echo restore covers objects only). Seeded
-  // from that copy, a quick edit of any field stored the translations as the
-  // source text, and every other locale was served them after publish.
-  //
-  // The buffer is the layered read's authored document instead, through the
-  // one reading the Studio editors share (`authoredBuffer`, objectstack#29793):
-  // the stored draft when one is pending, else the published item, both
-  // untranslated. Read at the package the served report came from (ADR-0048).
-  // The served report stays the display copy; with nothing authored to read,
-  // the editor does not open — ⛔ never fall back to the served copy, which is
-  // the translated document this exists to keep out of the save.
-  //
-  // objectstack#35054 — the served draft read, at the same package, is handed
-  // to `authoredBuffer` as the Studio editors hand theirs: it says whether a
-  // draft is pending, so a pending draft whose stored copy the layers do not
-  // serve is `unserved` and opens no editor, instead of an editor seeded with
-  // the published report that a Save would stage over the pending draft.
-  // A landed save keeps the saved report as the page's picture until the
-  // metadata refresh it triggers replaces it (`editSchema`). The builder's
-  // buffer is the untranslated source, so a close with no landed save draws
-  // the served report again, which is the display copy for this locale.
-  const [openingEditor, setOpeningEditor] = useState(false);
-  useHoldDesignModeOut(editor !== null || openingEditor);
-  // The authored buffer as the builder opened on it, and the served text of
-  // the report's name and description paired with the published layer — the
-  // builder's name and description boxes read it, and the page draws the
-  // served text for every key a saved edit left alone (`previewWithServedText`).
-  const [authoredAtOpen, setAuthoredAtOpen] = useState<Record<string, any> | null>(null);
-  const [servedText, setServedText] = useState<ServedReportText | null>(null);
-  const handleOpenBuilder = useCallback(async () => {
-    if (!metadataClient || !reportName) return;
-    const packageId = servedPackageId(reportData);
-    setOpeningEditor(true);
-    let body: Record<string, unknown> | null = null;
-    let published: Record<string, unknown> | null = null;
-    let failure: string | null = null;
-    let target: InPlaceEditTarget = { kind: 'unbound' };
-    // A refusal said in its own sentence (and, where the doors gave one, the
-    // reason under it), not as a failed load.
-    let refusal: { title: string; description?: string } | null = null;
-    try {
-      // Where a Save would land first (objectstack#36716; reads the package
-      // list only), as `openDashboardForEdit` asks it: the reads below depend
-      // on the answer.
-      target = await resolveInPlaceEditTarget(packageId);
-      if (target.kind === 'refused') {
-        refusal = { title: tStudio('engine.studio.customize.noPackage', metadataLocale), description: target.reason };
-      } else if (target.kind === 'customization' && customizeWalled) {
-        refusal = { title: tStudio('engine.studio.customize.walled', metadataLocale) };
-      } else {
-        const at = packageId ? { packageId } : {};
-        // A customization pair the list already names is probed for a pending
-        // draft of this report, as `openDashboardForEdit` reads the pair
-        // first: a Studio draft staged there is refused here, at open, not at
-        // Save. The buffer stays the layered authored read at the package the
-        // report is served from: its effective layer already carries a
-        // published customization of the pair, so a second edit starts from
-        // the first one.
-        const pairAt =
-          target.kind === 'customization' && target.pair && target.pair !== packageId
-            ? { packageId: target.pair }
-            : null;
-        const [layers, servedDraft, pairDraft] = await Promise.all([
-          metadataClient.layered<Record<string, unknown>>('report', reportName, at),
-          metadataClient.getDraft('report', reportName, at),
-          pairAt ? metadataClient.getDraft('report', reportName, pairAt) : Promise.resolve(null),
-        ]);
-        const authored = authoredBuffer('report', layers as AuthoredLayers, extractDraftBody(servedDraft));
-        const lay = layers as { effective?: unknown; code?: unknown } | null;
-        published = (lay?.effective ?? lay?.code ?? null) as Record<string, unknown> | null;
-        if (authored.kind === 'unserved') failure = tStudio('engine.studio.refusal.draftUnreadable', metadataLocale);
-        else if (Object.keys(authored.body).length > 0) body = authored.body;
-        else failure = tStudio('engine.form.notFound', metadataLocale);
-        // The editor is not opened where its Save could not land, as Studio's
-        // Customize is refused up front: a draft already pending in the pair,
-        // or no listed base version to declare the override at.
-        if (body && pairAt && extractDraftBody(pairDraft)) {
-          refusal = {
-            title: tFormat('engine.studio.customize.pendingDraft', metadataLocale, { package: pairAt.packageId }),
-          };
-          body = null;
-        } else if (body && target.kind === 'customization' && inPlaceSaveBody(body, target) === null) {
-          refusal = { title: tFormat('engine.studio.customize.noVersion', metadataLocale, { package: target.base }) };
-          body = null;
-        }
-      }
-    } catch (err) {
-      failure = formatMetadataError(err);
-    } finally {
-      setOpeningEditor(false);
-    }
-    if (!body) {
-      if (refusal) {
-        toast.error(refusal.title, refusal.description ? { description: refusal.description } : undefined);
-      } else {
-        toast.error(
-          tFormat('engine.edit.loadFailed', metadataLocale, {
-            type: 'report',
-            name: reportName,
-            message: failure ?? tStudio('engine.form.notFound', metadataLocale),
-          }),
-        );
-      }
-      return;
-    }
-    editTargetRef.current = target.kind === 'refused' ? { kind: 'unbound' } : target;
-    setAuthoredAtOpen(body);
-    setServedText(servedReportTextOf(published, reportData));
-    if (opensInBuilder(body)) {
-      setEditor('builder');
-      return;
-    }
-    savedSinceOpenRef.current = false;
-    setEditSchema(body);
-    setEditor('panel');
-    setConfigVersion((v) => v + 1);
-  }, [metadataClient, reportName, reportData, metadataLocale, customizeWalled]);
-
-  const handleCloseBuilder = useCallback(() => {
-    setEditor(null);
-  }, []);
-
-  // The inspector panel's buffer drives the page's preview while it is open.
-  // A landed save keeps it as the preview until the metadata refresh it
-  // triggers replaces it; a close with no landed save puts the served report
-  // back (the buffer is the untranslated source, no display copy here).
-  const savedSinceOpenRef = useRef(false);
-  const handleCloseConfigPanel = useCallback(() => {
-    setEditor(null);
-    if (!savedSinceOpenRef.current) setEditSchema(null);
-  }, []);
-
-  // Stabilize config reference: only recompute after explicit actions (panel
-  // open, save). configVersion is incremented on those actions.
-  // This prevents useConfigDraft from resetting the draft on every live field
-  // change (same pattern as DashboardView's dashboardConfig).
-  const reportConfig = useMemo(
-    () => editSchema || reportData,
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [configVersion],
-  );
-
-  const handleReportConfigSave = useCallback(
-    async (config: Record<string, any>): Promise<boolean> => {
-      setEditSchema(config);
-      const saved = await saveSchema(config);
-      if (saved) savedSinceOpenRef.current = true;
-      // Re-seat the panel's config only on a save that landed: a refused one
-      // keeps the open panel's draft, edit included, for a retry
-      // (objectui#11583).
-      if (saved) setConfigVersion((v) => v + 1);
-      return saved;
-    },
-    [saveSchema],
-  );
-
-  const handleReportFieldChange = useCallback(
-    (field: string, value: any) => {
-      setEditSchema((prev: any) => ({ ...prev, [field]: value }));
-    },
-    [],
-  );
-
-  const handleBuilderSave = useCallback(
-    async (schema: Record<string, any>): Promise<boolean> => {
-      const saved = await saveSchema(schema);
-      // A refused save keeps the builder open with its edit, for a retry
-      // (objectui#11583).
-      if (saved) {
-        setEditSchema(schema);
-        setEditor(null);
-      }
-      return saved;
-    },
-    [saveSchema],
-  );
-
-  // objectstack#36374 — a page that lands here asking for the builder (a
-  // report just created, objectstack#36364) opens it once, then clears the ask.
-  const location = useLocation();
-  const navigate = useNavigate();
-  const arrivalReadRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!isAdmin || designing || loading || !initialReport || !reportName) return;
-    if (!readReportBuilderArrival(location.state, reportName)) return;
-    if (arrivalReadRef.current === location.key) return;
-    arrivalReadRef.current = location.key;
-    navigate(location.pathname + location.search, { replace: true, state: withoutReportBuilderArrival(location.state) });
-    void handleOpenBuilder();
-  }, [isAdmin, designing, loading, initialReport, reportName, location, navigate, handleOpenBuilder]);
-
   // objectstack#36906 — opened from a Studio list: the header's × goes back
-  // to it, and so does the builder's own ×. Either way the builder's × asks
-  // first when the builder holds edits it would drop (decision 12).
+  // to it, from the builder too. Leaving for Studio leaves the app, which
+  // drops whatever the mode holds, so it asks first when anything is staged.
   const studioReturn = useStudioReturnPath();
-  const studioLeaveMessage = useStudioReturnLeaveMessage();
-  const handleBuilderClose = useCallback(
-    ({ dirty }: { dirty: boolean }) => {
-      if (dirty && !window.confirm(studioLeaveMessage)) return;
-      if (studioReturn) navigate(studioReturn);
-      else handleCloseBuilder();
-    },
-    [studioReturn, studioLeaveMessage, handleCloseBuilder, navigate],
-  );
+  const studioReturnButton = studioReturn ? <StudioReturnButton to={studioReturn} dirty={designMode?.dirty ?? false} /> : null;
 
   // Sync reportData when metadata finishes loading or reportName changes
   useEffect(() => {
     setReportData(initialReport);
-  }, [initialReport]);
-
-  // When metadata refreshes, discard the saved picture once the editor is
-  // closed: the served report now carries the save.
-  useEffect(() => {
-    if (!editor) {
-      setEditSchema(null);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialReport]);
 
   // Load report runtime data when report definition changes.
@@ -737,30 +422,19 @@ export function ReportView({ dataSource }: { dataSource?: DataSource }) {
   );
 
   // objectstack#36374 — the builder replaces the page while it is open: the
-  // live picture on the left, the five settings on the right.
-  if (builderOpen && isAdmin && authoredAtOpen) {
+  // live picture on the left, the five settings on the right. Under the
+  // design mode it edits the report as staged there, with no Save, Discard
+  // or Close of its own (objectstack#39374).
+  if (editor === 'builder' && edit.draft && authoredAtOpen) {
     return (
       <DrillNavigationProvider value={drillNavigation}>
         <ReportBuilderHost
           initial={authoredAtOpen}
-          servedText={servedText}
-          onSave={handleBuilderSave}
-          onClose={handleBuilderClose}
+          servedText={edit.servedText}
+          staged={{ draft: edit.draft, update: edit.update }}
+          headerActions={studioReturnButton}
           dataSource={dataSource}
           onDrill={handleDatasetDrill}
-          banner={
-            <div className="mb-3 empty:hidden">
-              <RuntimeDraftBar
-                type="report"
-                name={reportName}
-                metadataClient={metadataClient}
-                dataSource={dataSource as any}
-                // objectstack#35008 — no `onResume`: the builder opens on the
-                // pending draft as stored (the layered read's `authoredBuffer`).
-                onAfterChange={() => refresh().catch(() => {})}
-              />
-            </div>
-          }
         />
         {drillDrawer}
       </DrillNavigationProvider>
@@ -772,20 +446,20 @@ export function ReportView({ dataSource }: { dataSource?: DataSource }) {
     <div className="flex flex-col h-full overflow-hidden bg-background">
       {/* objectstack#36111 — the console page header every list and
           dashboard draws: the report's name, its description behind the
-          hairline, and the report's own 「Edit」 (the inspector beside the
-          report, not Studio) as its action. The shell's top-right group
-          follows the action where the shell turns it on. */}
+          hairline, and the report's 「Edit」 (the design mode with this
+          report selected, objectstack#39374, not Studio) as its action. The
+          shell's top-right group follows the action where the shell turns
+          it on. */}
       <PageHeader
         title={heading}
         subtitle={description || undefined}
         icon={<BarChart3 className="h-4 w-4" />}
-        actions={(isAdmin && !designing) || studioReturn ? (
+        actions={edit.offered || studioReturnButton ? (
           <div className="flex items-center gap-2">
-          {isAdmin && !designing && (
+          {edit.offered && (
           <button
             type="button"
-            onClick={() => { void handleOpenBuilder(); }}
-            disabled={openingEditor}
+            onClick={() => { edit.open(); }}
             className="inline-flex items-center gap-1.5 rounded-md border border-input bg-background px-2.5 py-1.5 text-xs font-medium text-muted-foreground shadow-sm hover:bg-accent hover:text-accent-foreground"
             data-testid="report-edit-button"
           >
@@ -793,10 +467,23 @@ export function ReportView({ dataSource }: { dataSource?: DataSource }) {
             {t('common.edit')}
           </button>
           )}
-          {studioReturn && <StudioReturnButton to={studioReturn} />}
+          {studioReturnButton}
           </div>
         ) : undefined}
       />
+
+      {/* objectstack#39374 — selected under the mode, but not designable
+          here: drawn read-only, with why (refused at selection, not at Save). */}
+      {edit.refusal && (
+        <div
+          role="status"
+          className="flex items-start gap-2 border-b bg-muted/40 px-3 py-2 text-sm text-muted-foreground sm:px-4"
+          data-testid="report-design-refused"
+        >
+          <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>{edit.refusal}</span>
+        </div>
+      )}
 
       <div className="flex-1 overflow-hidden flex flex-col sm:flex-row relative">
          <div className="flex-1 min-w-0 overflow-auto p-4 sm:p-6 lg:p-8 bg-muted/5">
@@ -818,18 +505,12 @@ export function ReportView({ dataSource }: { dataSource?: DataSource }) {
          {/* Right-side config panel for a joined or pre-dataset report — the
              studio's spec-driven report inspector, hosted locally in
              app-shell (see ReportConfigPanel). */}
-         <ServedReportTextContext.Provider value={servedText}>
+         <ServedReportTextContext.Provider value={edit.servedText}>
          <ReportConfigPanel
-           open={configPanelOpen && isAdmin}
-           onClose={handleCloseConfigPanel}
-           config={reportConfig}
-           onSave={handleReportConfigSave}
-           onFieldChange={handleReportFieldChange}
-           availableFields={availableFields}
-           getFieldsForObject={getFieldsForObject}
-           name={reportName}
-           metadataClient={metadataClient}
-           onAfterChange={() => refresh().catch(() => {})}
+           open={editor === 'panel'}
+           draft={edit.draft}
+           onPatch={edit.patch}
+           readOnly={designMode?.saving ?? false}
          />
          </ServedReportTextContext.Provider>
 

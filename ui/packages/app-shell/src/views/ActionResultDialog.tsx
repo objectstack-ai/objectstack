@@ -244,6 +244,11 @@ function valueFitsFormat(format: Exclude<FieldFormat, 'table'>, value: unknown):
       return Array.isArray(value) && value.every((item) => typeof item === 'string');
     case 'json':
       return true;
+    case 'datetime':
+      // Interim: a datetime value draws as json, exactly as before the format
+      // existed. The console datetime block lands with #39428's ui half,
+      // which replaces this case.
+      return false;
   }
 }
 

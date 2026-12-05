@@ -101,6 +101,12 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useWorkspaceAdminStatus: () => ({ isAdmin: true, isResolved: true }),
 }));
+// objectstack#39374 — the dashboard's gate: the admin also holds metadata authoring.
+const authoring = vi.hoisted(() => ({ value: true }));
+vi.mock('../hooks/useCanAuthorMetadata', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useCanAuthorMetadata: () => authoring.value,
+}));
 
 const toastError = vi.hoisted(() => vi.fn());
 const toastInfo = vi.hoisted(() => vi.fn());
@@ -214,6 +220,7 @@ function installConfirm(answer: boolean) {
 }
 afterEach(() => {
   cleanup();
+  authoring.value = true;
 });
 
 describe('the new-report page saves on its own (objectstack#36692)', () => {
@@ -259,7 +266,7 @@ describe('the new-report page saves on its own (objectstack#36692)', () => {
     fireEvent.click(screen.getByText('enter design mode'));
     await flush();
     expect(screen.getByTestId('mode')).toHaveTextContent('off');
-    expect(toastError).toHaveBeenCalledWith('Save or cancel your dashboard or report changes before designing the layout.');
+    expect(toastError).toHaveBeenCalledWith('Save or cancel your dashboard or report changes before entering Design mode.');
     expect(screen.getByTestId('builder')).toBeInTheDocument();
   });
 });
@@ -530,5 +537,18 @@ describe("opened from Studio's report list (objectstack#36906, decision 13)", ()
     await waitFor(() =>
       expect(screen.getByTestId('where-full').textContent).toBe(`/apps/crm/report/payment_analysis${fromStudio}`),
     );
+  });
+});
+
+describe('the new-report page follows the dashboard gate (objectstack#39374, epic decision 1)', () => {
+  it('an admin without metadata authoring gets no builder, and nothing holds the mode out', async () => {
+    authoring.value = false;
+    mount();
+    await flush();
+    expect(screen.queryByTestId('builder')).toBeNull();
+    expect(screen.getByTestId('report-new-admin-only')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('enter design mode'));
+    await flush();
+    expect(screen.getByTestId('mode')).toHaveTextContent('on');
   });
 });

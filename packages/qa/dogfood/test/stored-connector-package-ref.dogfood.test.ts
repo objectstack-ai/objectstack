@@ -161,15 +161,32 @@ describe('dogfood: a stored connector entry\'s package-relative ref is refused, 
     ql = await stack.kernel.getServiceAsync<any>('objectql');
     token = await stack.signIn();
 
+    // [#38174] An environment-wide (package-less) entry is a legacy loose row: no
+    // door creates one any more (ADR-0070 D1). Each is seeded directly, then saved
+    // in place through the metadata door, which stays open.
+    const seedLoose = async (name: string, body: Record<string, unknown>) => {
+      const now = new Date().toISOString();
+      await ql.insert('sys_metadata', {
+        type: 'connector', name, package_id: null, scope: 'platform',
+        state: 'active', version: 1, checksum: null, created_at: now, updated_at: now,
+        metadata: JSON.stringify(body),
+      }, { context: SYSTEM });
+    };
+    const envCwd = {
+      name: ENV_CWD,
+      label: 'Stored stdio',
+      type: 'api',
+      provider: 'mcp',
+      providerConfig: { transport: { kind: 'stdio', command: 'node', args: ['./scripts/mcp-fixture.mjs'] } },
+    };
+    await seedLoose(ENV_FILE, openapi(ENV_FILE, FILE_REF));
+    await seedLoose(ENV_CWD, envCwd);
+    await seedLoose(SELF_STAMPED, openapi(SELF_STAMPED, FILE_REF));
+    await seedLoose(INLINE, openapi(INLINE, DOCUMENT));
+    await seedLoose(BY_URL, openapi(BY_URL, documentUrl));
     const captured = await captureOutput(async () => {
       saves[ENV_FILE] = await json(await stack.apiAs(token, 'PUT', `/meta/connector/${ENV_FILE}`, openapi(ENV_FILE, FILE_REF)));
-      saves[ENV_CWD] = await json(await stack.apiAs(token, 'PUT', `/meta/connector/${ENV_CWD}`, {
-        name: ENV_CWD,
-        label: 'Stored stdio',
-        type: 'api',
-        provider: 'mcp',
-        providerConfig: { transport: { kind: 'stdio', command: 'node', args: ['./scripts/mcp-fixture.mjs'] } },
-      }));
+      saves[ENV_CWD] = await json(await stack.apiAs(token, 'PUT', `/meta/connector/${ENV_CWD}`, envCwd));
       authoredPackage = await json(await stack.apiAs(token, 'POST', '/packages', {
         id: AUTHORED_PACKAGE_ID, name: 'Stored connector refs', version: '1.0.0', type: 'app',
       }));

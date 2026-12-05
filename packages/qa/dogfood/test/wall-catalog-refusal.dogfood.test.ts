@@ -42,6 +42,10 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import crmStack from '@objectstack/example-crm';
 import { resolveUserAuthzGrants } from '@objectstack/core';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
+import { ensurePair } from './customization-pair.js';
+
+/** [#38174] The writable package new catalog items are created in. */
+const CRM_PAIR = 'com.example.crm.custom';
 
 const SYS = { isSystem: true, positions: [], permissions: [] };
 
@@ -109,12 +113,14 @@ for (const posture of ['isolated', 'group'] as const) {
       // exist;
       // B's member holds the shared set in org B.
       const rbac = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true };
+      // [#38174] New catalog items are created into a writable package (ADR-0070 D1): the CRM's `.custom` pair.
+      await ensurePair(stack, operator, 'com.example.crm');
       for (const body of [
         { name: META_AUTHOR, label: 'Meta author', objects: {}, systemPermissions: ['manage_metadata'] },
         { name: SHARED, label: 'Shared', objects: {}, systemPermissions: [] },
         { name: RBAC_WRITER, label: 'Catalog table writer', systemPermissions: [], objects: { sys_user_permission_set: rbac, sys_user_position: rbac } },
       ]) {
-        const saved = await stack.apiAs(operator, 'PUT', `/meta/permission/${body.name}`, body);
+        const saved = await stack.apiAs(operator, 'PUT', `/meta/permission/${body.name}?package=${CRM_PAIR}`, body);
         expect(saved.status, await saved.clone().text()).toBe(200);
       }
       for (const name of [META_AUTHOR, RBAC_WRITER]) {
@@ -211,7 +217,7 @@ for (const posture of ['isolated', 'group'] as const) {
     });
 
     it('CONTROL: the platform operator still saves the catalog', async () => {
-      const res = await stack.apiAs(operator, 'PUT', '/meta/position/w_operator_pos', {
+      const res = await stack.apiAs(operator, 'PUT', `/meta/position/w_operator_pos?package=${CRM_PAIR}`, {
         name: 'w_operator_pos', label: 'Operator position', permissionSets: [SHARED],
       });
       expect(res.status, await res.clone().text()).toBe(200);
@@ -230,7 +236,9 @@ describe('[ADR-0131 D3] single: a `manage_metadata` holder still authors the cat
     ql = (await stack.kernel.getServiceAsync('objectql')) as unknown as Engine;
     const operator = await stack.signIn();
     author = await stack.signUp('w-single-author@wall.test');
-    const saved = await stack.apiAs(operator, 'PUT', `/meta/permission/${META_AUTHOR}`, {
+    // [#38174] New catalog items are created into a writable package (ADR-0070 D1): the CRM's `.custom` pair.
+    await ensurePair(stack, operator, 'com.example.crm');
+    const saved = await stack.apiAs(operator, 'PUT', `/meta/permission/${META_AUTHOR}?package=${CRM_PAIR}`, {
       name: META_AUTHOR, label: 'Meta author', objects: {}, systemPermissions: ['manage_metadata'],
     });
     expect(saved.status, await saved.clone().text()).toBe(200);
@@ -247,7 +255,7 @@ describe('[ADR-0131 D3] single: a `manage_metadata` holder still authors the cat
     expect(tenancy?.posture ?? 'single').toBe('single');
     const session = (await (await stack.apiAs(author, 'GET', '/auth/get-session')).json()) as any;
     expect(session.user?.isPlatformAdmin).toBe(false);
-    const res = await stack.apiAs(author, 'PUT', '/meta/position/w_single_pos', { name: 'w_single_pos', label: 'Single position' });
+    const res = await stack.apiAs(author, 'PUT', `/meta/position/w_single_pos?package=${CRM_PAIR}`, { name: 'w_single_pos', label: 'Single position' });
     expect(res.status, await res.clone().text()).toBe(200);
   });
 });

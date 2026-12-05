@@ -47,6 +47,10 @@ import type { IDataDriver } from '@objectstack/spec/contracts';
 import type { IDatasourceAdminService } from '../contracts/index.js';
 import { DatasourceAdminServicePlugin } from '../datasource-admin-plugin.js';
 import { createDefaultDatasourceDriverFactory } from '../default-datasource-driver-factory.js';
+import { kernelSaveFixture, TEST_PACKAGE } from './kernel-save.fixture.js';
+// Pay the source's dynamic `@objectstack/driver-sql` load at collection, not inside a
+// clocked case (`check-test-source-alias`).
+import '@objectstack/driver-sql';
 
 const teardowns: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -104,6 +108,8 @@ async function boot(opts: { objects: Array<Record<string, unknown>>; stored?: Ar
     ['objectql', ql],
     ['data', data],
     ['metadata', metadata],
+    // [ADR-0070 D1] The kernel save every datasource write goes through.
+    ['protocol', kernelSaveFixture(data as never)],
   ]);
   const ctx = {
     getService: (n: string) => {
@@ -136,7 +142,7 @@ describe('a code object bound to a runtime managed datasource gets its table', (
       name: 'warehouse',
       driver: 'sqlite',
       config: { filename: join(dir, 'warehouse.db') },
-    });
+    }, undefined, { package: TEST_PACKAGE });
 
     expect(created.status).toBe('ok');
     expect(await knexOf('warehouse').schema.hasTable('wh_note')).toBe(true);
@@ -153,7 +159,7 @@ describe('a code object bound to a runtime managed datasource gets its table', (
       config: { filename: join(dir, 'warehouse.db') },
     };
     const first = await boot({ objects: [boundTo('wh_note', 'warehouse')] });
-    await first.admin.createDatasource({ name: record.name, driver: record.driver, config: record.config });
+    await first.admin.createDatasource({ name: record.name, driver: record.driver, config: record.config }, undefined, { package: TEST_PACKAGE });
     // The state an install that created the datasource before this fix is in.
     await first.knexOf('warehouse').schema.dropTableIfExists('wh_note');
     await (first.ql.getDriverByName('warehouse') as IDataDriver).disconnect?.();
@@ -170,7 +176,7 @@ describe('a code object bound to a runtime managed datasource gets its table', (
       objects: [boundTo('wh_note', 'warehouse'), boundTo('crm_note', 'crm')],
     });
 
-    await admin.createDatasource({ name: 'warehouse', driver: 'sqlite', config: { filename: join(dir, 'warehouse.db') } });
+    await admin.createDatasource({ name: 'warehouse', driver: 'sqlite', config: { filename: join(dir, 'warehouse.db') } }, undefined, { package: TEST_PACKAGE });
 
     expect(synced.mock.calls.map(([name]) => name)).toEqual(['wh_note']);
   });
@@ -180,7 +186,7 @@ describe('[#27750] an update that rebuilds the pool gives the bound managed obje
   it('a changed config: the table exists on the NEW database, and the object reads', async () => {
     const dir = scratch();
     const { admin, knexOf, read } = await boot({ objects: [boundTo('wh_note', 'warehouse')] });
-    await admin.createDatasource({ name: 'warehouse', driver: 'sqlite', config: { filename: join(dir, 'a.db') } });
+    await admin.createDatasource({ name: 'warehouse', driver: 'sqlite', config: { filename: join(dir, 'a.db') } }, undefined, { package: TEST_PACKAGE });
 
     const updated = await admin.updateDatasource('warehouse', { config: { filename: join(dir, 'b.db') } });
 
@@ -200,7 +206,7 @@ describe('[#27750] an update that rebuilds the pool gives the bound managed obje
         schemaMode,
         external: { validation: { onMismatch: 'warn' } },
         config: { filename: join(dir, 'a.db') },
-      } as never);
+      } as never, undefined, { package: TEST_PACKAGE });
 
       const updated = await admin.updateDatasource('lake', { config: { filename: join(dir, 'b.db') } });
 
@@ -229,7 +235,7 @@ describe('⛔ an external or federated datasource never gets DDL', () => {
         schemaMode,
         external: { validation: { onMismatch: 'warn' } },
         config: { filename: join(dir, 'lake.db') },
-      } as never);
+      } as never, undefined, { package: TEST_PACKAGE });
 
       expect(created.status).toBe('ok');
       expect(synced).not.toHaveBeenCalled();

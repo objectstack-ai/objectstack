@@ -21,6 +21,7 @@ import { render, screen, waitFor, fireEvent, cleanup, within } from '@testing-li
 
 interface PickerProps {
   open: boolean;
+  title?: string;
   baseFilter?: unknown;
   onSelectRecords: (records: any[]) => void;
 }
@@ -39,7 +40,7 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
   useAuth: () => ({ activeOrganization: auth.activeOrganization }),
 }));
 
-const assignments = [{ id: 'up_1', user_id: 'u_1', position: 'auditor' }];
+let assignments = [{ id: 'up_1', user_id: 'u_1', position: 'auditor' }];
 const users = [{ id: 'u_1', name: 'Ada Auditor', email: 'ada@example.com' }];
 /** `u_9` (QA Csv) was removed from `org_1`: no membership row names them there. */
 let members: Array<{ id: string; user_id: string; organization_id: string }> = [];
@@ -83,6 +84,7 @@ beforeEach(() => {
   auth.activeOrganization = { id: 'org_1' };
   registered.objects = [{ name: 'sys_user_position' }, { name: 'sys_member' }];
   membershipRead = null;
+  assignments = [{ id: 'up_1', user_id: 'u_1', position: 'auditor' }];
   members = [
     { id: 'm_1', user_id: 'u_1', organization_id: 'org_1' },
     { id: 'm_3', user_id: 'u_3', organization_id: 'org_1' },
@@ -126,7 +128,8 @@ describe("the holder picker offers the organization's members only (objectui#133
     expect(memberReads()).toEqual([
       ['sys_member', { $filter: { organization_id: 'org_1' }, $top: 500, $skip: 0 }],
     ]);
-    expect(picker!.baseFilter).toEqual({ id: { $in: ['u_1', 'u_3'] } });
+    // `u_1` already holds the position, so it is left out too (objectstack#39439).
+    expect(picker!.baseFilter).toEqual({ id: { $in: ['u_3'] } });
   });
 
   it('reads every page of the membership', async () => {
@@ -135,7 +138,8 @@ describe("the holder picker offers the organization's members only (objectui#133
     fireEvent.click(screen.getByRole('button', { name: 'Add holder' }));
     await waitFor(() => expect(picker?.open).toBe(true));
     expect(memberReads().map(([, q]) => (q as { $skip: number }).$skip)).toEqual([0, 500]);
-    expect((picker!.baseFilter as { id: { $in: string[] } }).id.$in).toHaveLength(501);
+    // Every member but the holder `u_1` (objectstack#39439).
+    expect((picker!.baseFilter as { id: { $in: string[] } }).id.$in).toHaveLength(500);
   });
 
   it("a refused membership read is said in the server's words and the picker stays shut", async () => {
@@ -162,7 +166,8 @@ describe("the holder picker offers the organization's members only (objectui#133
     await mount();
     fireEvent.click(screen.getByRole('button', { name: 'Add holder' }));
     await waitFor(() => expect(picker?.open).toBe(true));
-    expect(picker!.baseFilter).toBeUndefined();
+    // Unfiltered by membership; only the holders are left out (objectstack#39439).
+    expect(picker!.baseFilter).toEqual({ id: { $nin: ['u_1'] } });
     expect(memberReads()).toHaveLength(0);
   });
 
@@ -171,7 +176,46 @@ describe("the holder picker offers the organization's members only (objectui#133
     await mount();
     fireEvent.click(screen.getByRole('button', { name: 'Add holder' }));
     await waitFor(() => expect(picker?.open).toBe(true));
-    expect(picker!.baseFilter).toBeUndefined();
+    // Unfiltered by membership; only the holders are left out (objectstack#39439).
+    expect(picker!.baseFilter).toEqual({ id: { $nin: ['u_1'] } });
     expect(memberReads()).toHaveLength(0);
+  });
+});
+
+/**
+ * objectstack#39439 — the same shape as a permission set's Add user: Add skips
+ * a current holder, so the picker no longer offers one. Its title says holders
+ * are not listed; when every member already holds the position it stays shut
+ * and says so. With no holder there is nothing to leave out.
+ */
+describe('the holder picker leaves out people who already hold the position (objectstack#39439)', () => {
+  it("offers the organization's members who do not hold it, and its title says holders are left out", async () => {
+    await mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Add holder' }));
+    await waitFor(() => expect(picker?.open).toBe(true));
+    expect(picker!.baseFilter).toEqual({ id: { $in: ['u_3'] } });
+    expect(picker!.title).toBe(
+      'Select organization members to assign this position to (people who already hold it are not listed)',
+    );
+  });
+
+  it('when every member already holds the position, the picker stays shut and says why', async () => {
+    members = [{ id: 'm_1', user_id: 'u_1', organization_id: 'org_1' }];
+    await mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Add holder' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Every member of this organization already holds this position.',
+    );
+    expect(picker?.open).toBe(false);
+  });
+
+  it('CONTROL: with no holder and no membership to judge, the picker opens unfiltered', async () => {
+    assignments = [];
+    registered.objects = [{ name: 'sys_user_position' }];
+    render(<PositionHoldersSection name="auditor" />);
+    await waitFor(() => expect(screen.getByText('Nobody holds this position yet.')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Add holder' }));
+    await waitFor(() => expect(picker?.open).toBe(true));
+    expect(picker!.baseFilter).toBeUndefined();
   });
 });

@@ -850,10 +850,15 @@ describe('[#35917] beside an authored widener, the by-id write keeps the floor a
   };
 
   describe('the owner-creator, ALICE, under the wideners', () => {
-    for (const verb of ['update', 'delete'] as const) {
-      it(`by-id ${verb} of her own closed r1 is admitted, and the predicate ${verb} agrees row for row`, async () => {
-        await expectPredicateMatchesById(verb, memberOf(ALICE, WIDENER_SET.name), ['r1'], ALL_CLOSED);
+    // [ruling of record 7288570890 (C)] On delete the owner half of the OR
+    // term admits r2 as well: she owns it, CAROL created it. On update the
+    // term is still the creator's alone.
+    for (const [verb, expected] of [['update', ['r1']], ['delete', ['r1', 'r2']]] as const) {
+      it(`by-id ${verb} of her own closed rows is admitted (${expected.join(', ')}), and the predicate ${verb} agrees row for row`, async () => {
+        await expectPredicateMatchesById(verb, memberOf(ALICE, WIDENER_SET.name), expected, ALL_CLOSED);
       });
+    }
+    for (const verb of ['update', 'delete'] as const) {
       it(`${verb}: her own closed r1 by the floor, the open r2 she owns by the widener`, async () => {
         await expectPredicateMatchesById(verb, memberOf(ALICE, WIDENER_SET.name), ['r1', 'r2'], {
           ...ALL_CLOSED, r2: { stage: 'open' },
@@ -863,10 +868,15 @@ describe('[#35917] beside an authored widener, the by-id write keeps the floor a
   });
 
   describe('the rest of the #35802 matrix under the wideners, every row closed', () => {
-    for (const verb of ['update', 'delete'] as const) {
-      it(`BOB (owner, created none), ${verb}: nothing, as before`, async () => {
-        await expectPredicateMatchesById(verb, memberOf(BOB, WIDENER_SET.name), [], ALL_CLOSED);
+    // [ruling of record 7288570890 (C)] BOB owns r3 and r4 and created
+    // neither: ownership admits his delete of both beside the widener, by id
+    // and by predicate alike; his update is still the creator term's, nothing.
+    for (const [verb, expected] of [['update', []], ['delete', ['r3', 'r4']]] as const) {
+      it(`BOB (owner, created none), ${verb}: ${expected.length ? expected.join(', ') : 'nothing'}`, async () => {
+        await expectPredicateMatchesById(verb, memberOf(BOB, WIDENER_SET.name), expected, ALL_CLOSED);
       });
+    }
+    for (const verb of ['update', 'delete'] as const) {
       it(`CAROL (created r2 and r4, owns none), ${verb}: nothing — the floor admits them, record sharing does not`, async () => {
         await expectPredicateMatchesById(verb, memberOf(CAROL, WIDENER_SET.name), [], ALL_CLOSED);
       });
@@ -1469,7 +1479,7 @@ describe('[#35802] a predicate write of a controlled_by_parent detail writes the
       });
     }
 
-    it('why the skip moves no row: no floor in the vouched Layer 1, the floor-only replacement is not empty beside a policy, and sharing abstains', async () => {
+    it('why the skip moves no row: no floor in the vouched Layer 1, the update replacement is not empty beside a policy, and sharing abstains', async () => {
       const plugin = securityPlugin as any;
       const rep = memberOf(ALICE, REP_SET.name);
       for (const verb of ['update', 'delete'] as const) {
@@ -1478,15 +1488,20 @@ describe('[#35802] a predicate write of a controlled_by_parent detail writes the
         const bare = await plugin.computeLayeredRlsFilter([REP_SET, MEMBER_DEFAULT], LINE, verb, rep, { masterGateCoversThisWrite: true });
         expect(bare.layer1 ?? null, `${verb}: the vouched Layer 1 without a policy`).toBeNull();
 
-        // An authored `using`: the vouched Layer 1 is that policy alone, and
-        // replacing the floor alone (the relief's own test) keeps the authored
-        // term, so the relief answers before any verdict is asked.
+        // An authored `using`: the vouched Layer 1 is that policy alone, and on
+        // update replacing the floor alone (the relief's own test) keeps the
+        // authored term, so the relief answers before any verdict is asked.
         const set = policySetFor(verb);
         const authored = memberOf(ALICE, set.name);
         const vouched = await plugin.computeLayeredRlsFilter([set, MEMBER_DEFAULT], LINE_STAGED, verb, authored, { masterGateCoversThisWrite: true });
         expect(vouched.layer1, `${verb}: the vouched Layer 1 beside a policy`).toEqual({ stage: 'open' });
+        // On delete, a replacement for a caller without Modify All is an
+        // ownership `allow` (ruling of record 7288570890 (C)), which admits the
+        // row beside the policy, so that composition is empty and the relief
+        // would go on to ask; it never runs on a vouched write.
         const replaced = await plugin.computeLayeredRlsFilter([set, MEMBER_DEFAULT], LINE_STAGED, verb, authored, { dropPlatformOwnershipFloor: true });
-        expect(replaced.layer1, `${verb}: the floor-only replacement beside a policy`).toBeTruthy();
+        if (verb === 'update') expect(replaced.layer1, `${verb}: the floor-only replacement beside a policy`).toBeTruthy();
+        else expect(replaced.layer1 ?? null, `${verb}: the ownership replacement beside a policy`).toBeNull();
 
         // And an asked verdict would replace no floor: record sharing abstains
         // on every row of a controlled_by_parent detail.

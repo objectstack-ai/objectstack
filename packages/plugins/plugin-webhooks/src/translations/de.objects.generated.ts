@@ -25,18 +25,18 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "Name",
-        help: "Name in snake_case, je Organisation eindeutig — wird in Protokollen und im Audit referenziert"
+        help: "Eindeutiger Name dieses Webhooks in Ihrer Organisation, aus Kleinbuchstaben, Ziffern und Unterstrichen. Er kennzeichnet den Webhook in Protokollen und im Prüfprotokoll."
       },
       label: {
         label: "Anzeigebezeichnung"
       },
       object_name: {
         label: "Objekt",
-        help: "Kurzname des Objekts, dessen Datensatzereignisse (create/update/delete) diesen Webhook auslösen"
+        help: "Das Objekt, dessen Datensatzänderungen diesen Webhook senden."
       },
       triggers: {
         label: "Auslöser",
-        help: "Datensatzereignisse, die diesen Webhook auslösen (bulk_* liefern eine Anzahl, keinen Datensatz)",
+        help: "Welche Datensatzänderungen diesen Webhook senden. Die Massenoptionen lösen aus, wenn viele Datensätze auf einmal aktualisiert oder gelöscht werden, und senden die Anzahl der geänderten Datensätze statt der Datensätze selbst.",
         options: {
           create: "Erstellen",
           update: "Aktualisieren",
@@ -47,7 +47,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       url: {
         label: "Ziel-URL",
-        help: "Externer Endpunkt, der den POST empfängt"
+        help: "Adresse des externen Systems, das jede Zustellung empfängt."
       },
       method: {
         label: "HTTP-Methode",
@@ -64,23 +64,23 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Aktiv",
-        help: "Inaktive Webhooks überspringt der Dispatcher"
+        help: "Ein inaktiver Webhook sendet nichts."
       },
       definition_json: {
         label: "Definition",
-        help: "Serialisiertes Webhook-JSON (siehe @objectstack/spec/automation/webhook) — Zeitlimit und der Rest des verfassten Umschlags. Zugangsdaten werden hier NICHT gespeichert: Das Signaturgeheimnis liegt im verschlüsselten Feld `signing_secret`, die benutzerdefinierten Header im verschlüsselten Feld `headers_secret`."
+        help: "Optionale erweiterte Einstellungen in JSON, etwa das Zeitlimit der Anfrage. Leer lassen, um die Standardwerte zu verwenden. Passwörter, Token und benutzerdefinierte Header gehören nicht hierher: Verwenden Sie Benutzerdefinierte Header und Signaturgeheimnis."
       },
       headers_secret: {
         label: "Benutzerdefinierte Header",
-        help: "Benutzerdefinierte HTTP-Header, die mit jeder Zustellung gesendet werden, als JSON-Objekt ({\"Authorization\": \"Bearer …\"}). Im Ruhezustand verschlüsselt in sys_secret gespeichert; Lesezugriffe liefern eine Maske, nie die Header. Lassen Sie die Maske unverändert, um den aktuellen Wert zu behalten."
+        help: "Zusätzliche HTTP-Header, die mit jeder Zustellung gesendet werden, in JSON, zum Beispiel {\"Authorization\": \"Bearer …\"}. Verschlüsselt gespeichert und nie wieder angezeigt; lassen Sie den maskierten Wert unverändert, um die aktuellen Header zu behalten."
       },
       signing_secret: {
         label: "Signaturgeheimnis",
-        help: "HMAC-SHA256-Schlüssel zum Signieren der Zustellungen (X-Objectstack-Signature). Im Ruhezustand verschlüsselt in sys_secret gespeichert; Lesezugriffe liefern eine Maske, nie den Schlüssel. Lassen Sie die Maske unverändert, um den aktuellen Wert zu behalten."
+        help: "Ein gemeinsames Geheimnis, mit dem jede Zustellung signiert wird, damit das empfangende System prüfen kann, dass sie von Ihnen stammt. Verschlüsselt gespeichert und nie wieder angezeigt; lassen Sie den maskierten Wert unverändert, um das aktuelle Geheimnis zu behalten."
       },
       managed_by: {
         label: "Verwaltet von",
-        help: "Herkunft des Datensatzes: admin = in Setup oder über die API angelegt / package = Kopie eines im Code deklarierten Webhooks, die der eingestellte Boot-Seeder von 18.0 geschrieben hat (heute schreibt nichts mehr eine: ein deklarierter Webhook wird aus der Metadaten-Registry gelesen und ist keine Zeile) / platform = reserviert.",
+        help: "Herkunft dieses Webhooks: Administrator = in Setup oder über die API angelegt; Paket = Kopie eines in eine App integrierten Webhooks, die eine ältere Version hinterlassen hat (es werden keine mehr angelegt); Plattform = reserviert.",
         options: {
           platform: "Plattform",
           package: "Paket",
@@ -89,7 +89,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       customized: {
         label: "Angepasst",
-        help: "Wird gesetzt, wenn ein Administrator eine package-Zeile bearbeitet (eine Kopie, die der eingestellte Boot-Seeder von 18.0 geschrieben hat). Das Eigentumsverfahren liest es: Eine bearbeitete Kopie unter einem deklarierten Namen bleibt als Klon erhalten, eine unveränderte wird gelöscht. Bei admin-Zeilen bedeutungslos."
+        help: "Wird gesetzt, wenn jemand einen aus einer App kopierten Webhook bearbeitet (Verwaltet von ist Paket). Bei einem Upgrade bleibt eine bearbeitete Kopie als eigener Webhook erhalten, eine unbearbeitete wird entfernt. Für andere Webhooks ohne Bedeutung."
       },
       created_at: {
         label: "Erstellt am"

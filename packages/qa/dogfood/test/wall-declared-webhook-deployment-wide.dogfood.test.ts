@@ -26,6 +26,10 @@ import { bootStack, type VerifyStack } from '@objectstack/verify';
 import { MessagingServicePlugin } from '@objectstack/service-messaging';
 import { WebhookOutboxPlugin } from '@objectstack/plugin-webhooks';
 import { webhookFixtureStack } from './fixtures/webhook-materialization-fixture.js';
+import { ensurePair } from './customization-pair.js';
+
+/** [#38174] The writable package this file's new items are created in. */
+const PAIR_PKG = 'com.dogfood.webhook-fixture.custom';
 
 const SYS = { isSystem: true, positions: [], permissions: [] };
 /** [ADR-0150 D5, #31699 PR 2] The fixture package's own slot: `declared:PKG/NAME`. */
@@ -91,6 +95,8 @@ for (const posture of ['isolated', 'group'] as const) {
       });
       ql = await stack.kernel.getServiceAsync('objectql');
       operator = await stack.signIn();
+      // [#38174] New items are created into a writable package (ADR-0070 D1): the fixture's `.custom` pair.
+      await ensurePair(stack, operator, 'com.dogfood.webhook-fixture');
       tokA = await stack.signUp(`dw-a-${posture}@wall.test`);
       tokB = await stack.signUp(`dw-b-${posture}@wall.test`);
       for (const [tok, slug] of [[tokA, `dw-a-${posture}`], [tokB, `dw-b-${posture}`]] as const) {
@@ -106,7 +112,7 @@ for (const posture of ['isolated', 'group'] as const) {
       // `manage_metadata`: the read below is judged by the wall, not refused by
       // object permission, and the activation door's `manage_metadata` gate
       // admits them, so only the walled posture rule can refuse them there.
-      const saved = await stack.apiAs(operator, 'PUT', `/meta/permission/${DELIVERY_READER}`, {
+      const saved = await stack.apiAs(operator, 'PUT', `/meta/permission/${DELIVERY_READER}?package=${PAIR_PKG}`, {
         name: DELIVERY_READER, label: 'Delivery reader', systemPermissions: ['manage_metadata'],
         objects: { sys_http_delivery: { allowRead: true } },
       });

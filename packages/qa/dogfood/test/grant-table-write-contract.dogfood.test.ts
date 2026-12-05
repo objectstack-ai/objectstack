@@ -259,7 +259,8 @@ describe('an agent ceiling set reaches no person through a position or a seed', 
   });
 
   it('control: a position naming a person set is saved, assigned, and its holder holds that set', async () => {
-    const saved = await stack.apiAs(admin, 'PUT', '/meta/position/person_set_position', {
+    // [#38174] A new item is created into a writable package (ADR-0070 D1).
+    const saved = await stack.apiAs(admin, 'PUT', `/meta/position/person_set_position?package=${PKG}`, {
       name: 'person_set_position', label: 'Person set', permissionSets: [SET],
     });
     expect(saved.status, await saved.clone().text()).toBe(200);

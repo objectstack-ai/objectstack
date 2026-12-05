@@ -270,7 +270,7 @@ describe('ObjectView keeps a self-fetching view mounted and tells the bus instea
       fireEvent.click(buttons[buttons.length - 1]);
     });
 
-    await waitFor(() => expect(ds.delete).toHaveBeenCalledWith('task', '1'));
+    await waitFor(() => expect(ds.delete).toHaveBeenCalledWith('task', '1', { onRecycleBinEntry: expect.any(Function) }));
     await waitFor(() =>
       expect(
         view().dataset.rows,

@@ -25,8 +25,6 @@ export const jaJPGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "objects.sys_queue.fields.label.label": "c2da0a529641d467",
   "objects.sys_queue.fields.name.help": "dcbe38b864a5e775",
   "objects.sys_queue.fields.name.label": "7ed889380a8d8b0c",
-  "objects.sys_queue.label": "87d4b808a85ea103",
-  "objects.sys_queue.pluralLabel": "226d23b8bd681e98",
   "objects.sys_queue_member._views.by_queue.label": "e2fc3d197e62194f",
   "objects.sys_queue_member.description": "0a13fcf2729233d6",
   "objects.sys_queue_member.fields.queue.help": "2fe880a3e213f85f",

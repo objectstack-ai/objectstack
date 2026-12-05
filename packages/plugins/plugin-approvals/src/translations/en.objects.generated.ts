@@ -378,7 +378,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       delegator_id: {
         label: "Delegator",
-        help: "The user going out of office. You can delegate only your own approvals, so this is always you: it starts as you and offers no one else. Their individually-routed approver slots are rerouted while active."
+        help: "The user going out of office. You can delegate only your own approvals, so this is always you: it is set to you when the delegation is saved and cannot be changed. Their individually-routed approver slots are rerouted while active."
       },
       delegate_id: {
         label: "Delegate",
@@ -386,11 +386,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       valid_from: {
         label: "Valid From",
-        help: "Rule is inactive before this instant. Null = active immediately. Checked each time an approval is routed, so the rule starts on time without any scheduled job."
+        help: "The rule starts applying at this time, entered in your local time and saved as an exact moment. Leave empty to start right away. Checked each time an approval is routed, so the rule starts on time without any scheduled job."
       },
       valid_until: {
         label: "Valid Until",
-        help: "The rule stops applying at this time (UTC). Leave empty for no end date."
+        help: "The rule stops applying at this time, entered in your local time and saved as an exact moment. Leave empty for no end date."
       },
       reason: {
         label: "Reason",
@@ -422,6 +422,74 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       delegate_not_delegator: {
         message: "Delegate must be someone other than the Delegator. A delegation hands your approvals to another user while you are away, so naming yourself as the delegate never reroutes an approval."
+      }
+    }
+  },
+  sys_approval_approver: {
+    label: "Approval Approver",
+    pluralLabel: "Approval Approvers",
+    description: "Normalized pending-approver rows for indexed inbox queries",
+    fields: {
+      id: {
+        label: "Row ID"
+      },
+      display_title: {
+        label: "Title",
+        help: "Record title: the approver identity and its request (computed on read)"
+      },
+      organization_id: {
+        label: "Organization",
+        help: "Tenant that owns this row (mirrors the parent request)"
+      },
+      request_id: {
+        label: "Request"
+      },
+      approver: {
+        label: "Approver",
+        help: "One pending-approver identity: user id, email, or position:/team: literal"
+      },
+      created_at: {
+        label: "Created At"
+      }
+    }
+  },
+  sys_approval_token: {
+    label: "Approval Action Token",
+    pluralLabel: "Approval Action Tokens",
+    description: "Single-use tokens behind actionable approval links",
+    fields: {
+      id: {
+        label: "Token ID"
+      },
+      organization_id: {
+        label: "Organization"
+      },
+      token_hash: {
+        label: "Token Hash",
+        help: "SHA-256 hex of the raw token — the raw value is never stored"
+      },
+      request_id: {
+        label: "Request"
+      },
+      action: {
+        label: "Action",
+        options: {
+          approve: "approve",
+          reject: "reject"
+        }
+      },
+      approver_id: {
+        label: "Approver",
+        help: "Identity the token is bound to; the decision is audited as this approver"
+      },
+      expires_at: {
+        label: "Expires At"
+      },
+      consumed_at: {
+        label: "Consumed At"
+      },
+      created_at: {
+        label: "Created At"
       }
     }
   }

@@ -223,8 +223,11 @@ describe('#22238 — translation coverage and extraction read the package union'
   let r: Record<string, Run> = {};
   beforeAll(async () => {
     r = await runAll([
-      ['lintTwo', 'i18nTwo', ['lint', '--strict', '--json']],
-      ['lintOne', 'i18nOne', ['lint', '--strict', '--json']],
+      // `--i18n-strict`: the zh-CN gap is a non-source-locale gap, which
+      // default `os lint` summarizes in `untranslated` instead of listing;
+      // the flag lists it as an issue, which is what this pin reads.
+      ['lintTwo', 'i18nTwo', ['lint', '--strict', '--i18n-strict', '--json']],
+      ['lintOne', 'i18nOne', ['lint', '--strict', '--i18n-strict', '--json']],
       ['checkTwo', 'i18nTwo', ['i18n', 'check', '--json']],
       ['checkOne', 'i18nOne', ['i18n', 'check', '--json']],
       ['extractTwo', 'i18nTwo', ['i18n', 'extract', '--json']],
@@ -233,7 +236,7 @@ describe('#22238 — translation coverage and extraction read the package union'
 
   const MISSING = { rule: 'i18n/missing-object', path: 'translations.zh-CN.objects.unr_note.pluralLabel' };
 
-  it('`os lint --strict` fails on the missing translation in both shapes', () => {
+  it('`os lint --strict --i18n-strict` fails on the missing translation in both shapes', () => {
     for (const key of ['lintTwo', 'lintOne']) {
       const run = r[key];
       expect(run.code, `${key}\n${run.stdout}\n${run.stderr}`).toBe(1);

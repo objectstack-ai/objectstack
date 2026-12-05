@@ -503,6 +503,17 @@ const rtContainer = (listViews: Record<string, unknown>) => ({
     listViews,
 });
 const rtMember = (label: string) => ({ label, type: 'grid', data: rtData, columns: [{ field: 'title' }] });
+/**
+ * [#38174] a package-less create is refused (ADR-0070 D1): the loose container
+ * row is seeded directly (no members), and the package-less save runs in place.
+ */
+const seedLooseRtRow = (rows: Map<string, Row>) => {
+    const row: Row = {
+        id: 'seed_rt', type: 'view', name: RT_OBJ, organization_id: null,
+        package_id: null, state: 'active', metadata: JSON.stringify(rtContainer({})),
+    };
+    rows.set(keyOf(row), row);
+};
 
 describe('[#23198] after every write the registry holds the expansion set the stored container row implies', () => {
     it('a republish that adds a member serves it on every door', async () => {
@@ -571,7 +582,8 @@ describe('[#23198] after every write the registry holds the expansion set the st
     });
 
     it('a delete of a container no package ships retires the set its last publish registered', async () => {
-        const { protocol, registry } = boot();
+        const { protocol, registry, rows } = boot();
+        seedLooseRtRow(rows);
         const OPEN = `${RT_OBJ}.open`;
         const CLOSED = `${RT_OBJ}.closed`;
         const RT_DEFAULT = `${RT_OBJ}.default`;
@@ -655,6 +667,7 @@ const RT_CLOSED = `${RT_OBJ}.closed`;
 describe('[#23198] a rebind moves the row\'s record of its expansions to the new binding', () => {
     it("the rebind moves the row's record: a package-less row of that name, written later, heals only what it registered", async () => {
         const { protocol, registry, rows } = boot();
+        seedLooseRtRow(rows);
         expect(await protocol.saveMetaItem({
             type: 'view', name: RT_OBJ, item: rtContainer({ open: rtMember('Open'), closed: rtMember('Closed') }),
         })).toMatchObject({ success: true });

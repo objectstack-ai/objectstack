@@ -122,9 +122,21 @@ describe('[#33029] list_actions files an environment-authored action on a packag
     recordId = (Array.isArray(found) ? found : found?.records ?? [])[0]?.id;
     expect(recordId, 'the showcase seeds a task').toBeTruthy();
 
-    const env = await stack.apiAs(admin, 'PUT', `/meta/action/${ENV_ACTION}`, authored(ENV_ACTION, 50));
+    // [#38174] An environment-authored (package-less) action is a legacy loose
+    // row: no door creates one any more (ADR-0070 D1). Each is seeded directly,
+    // then saved in place through the door, which stays open.
+    const seedLoose = async (name: string, body: Record<string, unknown>) => {
+      const now = new Date().toISOString();
+      await ql.insert('sys_metadata', {
+        type: 'action', name, package_id: null, scope: 'platform',
+        state: 'active', version: 1, checksum: null, created_at: now, updated_at: now,
+        metadata: JSON.stringify(body),
+      }, { context: { isSystem: true, positions: [], permissions: [] } });
+      return stack.apiAs(admin, 'PUT', `/meta/action/${name}`, body);
+    };
+    const env = await seedLoose(ENV_ACTION, authored(ENV_ACTION, 50));
     expect(env.status, await env.clone().text()).toBe(200);
-    const flow = await stack.apiAs(admin, 'PUT', `/meta/action/${ENV_FLOW_ACTION}`, {
+    const flow = await seedLoose(ENV_FLOW_ACTION, {
       name: ENV_FLOW_ACTION, label: ENV_FLOW_ACTION, objectName: OBJECT, type: 'flow', target: SHIPPED_FLOW,
       ai: ai('Recalculate the task estimate through the showcase flow'),
     });
@@ -138,7 +150,7 @@ describe('[#33029] list_actions files an environment-authored action on a packag
     expect(created.status, await created.clone().text()).toBe(201);
     const pkg = await stack.apiAs(admin, 'PUT', `/meta/action/${PKG_ACTION}?package=${QA_PACKAGE}`, authored(PKG_ACTION, 40));
     expect(pkg.status, await pkg.clone().text()).toBe(200);
-    const shared = await stack.apiAs(admin, 'PUT', `/meta/action/${ENV_SHARED_FLOW_ACTION}`, {
+    const shared = await seedLoose(ENV_SHARED_FLOW_ACTION, {
       name: ENV_SHARED_FLOW_ACTION, label: ENV_SHARED_FLOW_ACTION, objectName: OBJECT, type: 'flow', target: SHARED_FLOW,
       ai: ai('Run the flow of the shared name'),
     });

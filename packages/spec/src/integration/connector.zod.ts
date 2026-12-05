@@ -330,7 +330,7 @@ export type ConnectorRetryStrategy = z.input<typeof ConnectorRetryStrategySchema
 const ENTRY_CREDENTIAL_KEY_GUIDANCE =
   'Not authorable on a connector entry — connector metadata never holds a credential. A provider-bound '
   + 'instance names its secret with `auth: { type, credentialRef }`, and the administrator sets the value '
-  + 'under that name (an environment variable in the open tier, or Setup → Connector credentials).';
+  + 'under that name (an environment variable in the open tier, or Setup → Integrations & Developer → Connector Credentials).';
 
 /**
  * The credential-shaped keys an authored connector entry answers with
@@ -1379,8 +1379,8 @@ function connectorUrlCredentialRefusal(name: string, found: ConnectorUrlCredenti
     + 'Connector metadata never holds a credential, in a URL or anywhere else. Remove it from the URL and name the '
     + "secret with `auth: { type, credentialRef }` — `bearer` for a token, `api-key` for a key (`paramName` when the "
     + 'API takes it as a query parameter, which the provider then adds to every request), `basic` for a user and '
-    + 'password — and set the value under that name: an environment variable in the open tier, or Setup → Connector '
-    + 'credentials.';
+    + 'password — and set the value under that name: an environment variable in the open tier, or '
+    + 'Setup → Integrations & Developer → Connector Credentials.';
 }
 
 /**

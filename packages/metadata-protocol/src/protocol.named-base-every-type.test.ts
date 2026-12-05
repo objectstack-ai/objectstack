@@ -7,6 +7,8 @@ import { describe, expect, it, vi } from 'vitest';
 // `@objectstack/objectql`: objectql DEPENDS ON this package.
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, assertEngineFindOnePredicate } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from './protocol.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/lint';
 
 /**
  * [#26708, ADR-0070 D1] The named-base rule holds for EVERY type the `/meta`
@@ -190,8 +192,8 @@ describe('[#26708] a save naming a package no installed package has is refused, 
         expect(refusal.message).toBe(
             `Cannot save flow 'orphan_flow' into package '${PHANTOM}': no package with that id is `
             + `installed in this deployment, so the flow would be stored bound to a package that does not `
-            + `exist. Name an installed writable package as the flow's base (or create one first), or save `
-            + `the flow without naming a package. Nothing was written.`,
+            + `exist. Name an installed writable package as the flow's base, or create one first. `
+            + `Nothing was written.`,
         );
     });
 
@@ -224,6 +226,14 @@ describe('[#26708] controls — the saves the rule does not judge are unchanged'
         for (const packageId of ['sys_metadata', null, undefined]) {
             const { engine, rows } = makeStubEngine();
             const protocol = new ObjectStackProtocolImplementation(engine);
+            // [#38174] a package-less CREATE is refused (ADR-0070 D1): the
+            // package-less saves run in place over a loose row seeded directly.
+            if (packageId !== 'sys_metadata') {
+                await engine.insert('sys_metadata', {
+                    type: 'object', name: 'plain_obj', organization_id: null, package_id: null, state: 'active',
+                    metadata: JSON.stringify(BODIES.object('plain_obj')),
+                });
+            }
             expect(await save(protocol, { type: 'object', name: 'plain_obj', item: BODIES.object('plain_obj'), packageId }), String(packageId)).toBe('saved');
             expect(rowsFor(rows, 'object', 'plain_obj'), String(packageId))
                 .toEqual([{ state: 'active', package_id: packageId === 'sys_metadata' ? 'sys_metadata' : null }]);

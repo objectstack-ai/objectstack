@@ -255,9 +255,20 @@ describe('#23514 — a save naming a package beside an object its package-less d
         };
     }
 
+    /**
+     * [#38174] A package-less CREATE is refused (ADR-0070 D1): the package-less
+     * row is laid down through the engine first, so the package-less save
+     * below runs in place over it (the live save path, not a boot hydration).
+     */
+    const insertLooseRow = (k: Booted) => k.engine.insert('sys_metadata', {
+        type: 'object', name: NAME, package_id: null, state: 'active', version: 1,
+        metadata: JSON.stringify(gadgetBody('Gadget seeded')),
+    }, SYSTEM);
+
     /** The object saved naming no package, with two records in its table. */
     async function seedPackagelessOwner(stores: Stores, drops: string[]): Promise<Booted> {
         const k = await boot(stores, drops);
+        await insertLooseRow(k);
         const res = await save(k, undefined, 'Gadget unbound');
         expect(res.success).toBe(true);
         await k.engine.insert(NAME, { name: 'rec-1' }, SYSTEM);
@@ -827,6 +838,7 @@ describe('#23514 — a save naming a package beside an object its package-less d
             type: 'object', name: NAME, packageId: Q, mode: 'draft', item: gadgetBody('Gadget Q draft'),
         })).success).toBe(true);
         // Then the package-less definition, which the sentinel owns, with two records.
+        await insertLooseRow(k);
         expect((await save(k, undefined, 'Gadget unbound')).success).toBe(true);
         await k.engine.insert(NAME, { name: 'rec-1' }, SYSTEM);
         await k.engine.insert(NAME, { name: 'rec-2' }, SYSTEM);

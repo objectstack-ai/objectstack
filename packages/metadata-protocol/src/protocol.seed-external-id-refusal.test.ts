@@ -343,7 +343,7 @@ describe('[#28952] controls — an `externalId` the object has is not refused', 
         expect(res, JSON.stringify(res.failed)).toMatchObject({ outcome: 'published', publishedCount: 1 });
         // The publish loaded the seed: the double records the row it wrote.
         expect(dataInserts).toEqual(['seedkey_other']);
-        expect((await protocol.saveMetaItem({ type: 'seed', name: 'r_ok2', item: seed('seedkey_other', externalId) })).success).toBe(true);
+        expect((await protocol.saveMetaItem({ type: 'seed', name: 'r_ok2', item: seed('seedkey_other', externalId), packageId: PKG })).success).toBe(true);
         expect(stored(rows, 'seed', 'r_ok')).toEqual([`active|${PKG}|${JSON.stringify(externalId ?? null)}`]);
     });
 
@@ -423,7 +423,7 @@ describe('[#34864] the seed save door — an `object` that names no object', () 
         it('a registered object (a dependency package\'s object answers the same registry read): saves as a draft and live', async () => {
             const { protocol, rows } = makeSession({ objects: OBJECTS });
             expect((await protocol.saveMetaItem({ type: 'seed', name: 'r_reg', item: seed('seedkey_other', 'sku'), mode: 'draft', packageId: PKG })).success).toBe(true);
-            expect((await protocol.saveMetaItem({ type: 'seed', name: 'r_reg_live', item: seed('seedkey_other', 'sku') })).success).toBe(true);
+            expect((await protocol.saveMetaItem({ type: 'seed', name: 'r_reg_live', item: seed('seedkey_other', 'sku'), packageId: PKG })).success).toBe(true);
             expect(stored(rows, 'seed', 'r_reg')).toEqual([`draft|${PKG}|"sku"`]);
         });
 

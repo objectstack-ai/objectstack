@@ -24,6 +24,9 @@ import { hashSpec } from '@objectstack/metadata-core';
 import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
 
+/** [#38174] The writable package this file's new items are created in. */
+const PKG_38174 = 'com.dogfood.fieldreorder';
+
 const OBJ = 'dogfood_field_reorder';
 const SYSTEM_CTX = { isSystem: true };
 
@@ -63,6 +66,12 @@ describe('dogfood: an object designer field reorder publishes and reads back in 
   beforeAll(async () => {
     stack = await bootShowcase();
     token = await stack.signIn();
+    // [#38174] New items are created into a writable package (ADR-0070 D1), whose
+    // namespace is the objects' own prefix (`dogfood_`).
+    const pkg38174 = await stack.apiAs(token, 'POST', '/packages', {
+      manifest: { id: PKG_38174, name: 'Dogfood dogfood', version: '1.0.0', type: 'app', namespace: 'dogfood' },
+    });
+    expect(pkg38174.status, await pkg38174.clone().text()).toBe(201);
     ql = (await stack.kernel.getServiceAsync('objectql')) as unknown as Ql;
   }, 90_000);
 
@@ -81,8 +90,8 @@ describe('dogfood: an object designer field reorder publishes and reads back in 
     return Object.keys(body.item?.fields ?? {}).filter((k) => k in FIELDS);
   };
   const saveDraft = (order: readonly string[]) =>
-    stack.apiAs(token, 'PUT', `/meta/object/${OBJ}?mode=draft`, objectBody(order));
-  const publish = () => stack.apiAs(token, 'POST', `/meta/object/${OBJ}/publish`, {});
+    stack.apiAs(token, 'PUT', `/meta/object/${OBJ}?mode=draft&package=${PKG_38174}`, objectBody(order));
+  const publish = () => stack.apiAs(token, 'POST', `/meta/object/${OBJ}/publish?package=${PKG_38174}`, {});
   const activeRow = async (): Promise<Row> => {
     const rows = await ql.find('sys_metadata', {
       where: { type: 'object', name: OBJ, state: 'active' },
@@ -133,7 +142,7 @@ describe('dogfood: an object designer field reorder publishes and reads back in 
     it('an identical save records no change and leaves the stamp as written', async () => {
       const before = await historyRows();
       const stored = JSON.parse((await activeRow()).metadata) as Record<string, unknown>;
-      const res = await stack.apiAs(token, 'PUT', `/meta/object/${OBJ}`, stored);
+      const res = await stack.apiAs(token, 'PUT', `/meta/object/${OBJ}?package=${PKG_38174}`, stored);
       expect(res.status).toBe(200);
       receipt = ((await res.json()) as { version: string }).version;
       expect(typeof receipt).toBe('string');
@@ -148,7 +157,7 @@ describe('dogfood: an object designer field reorder publishes and reads back in 
       expect(hashSpec(sorted, 'object')).toBe(legacyStamp);
 
       const before = await historyRows();
-      const res = await stack.api(`/meta/object/${OBJ}`, {
+      const res = await stack.api(`/meta/object/${OBJ}?package=${PKG_38174}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',

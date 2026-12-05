@@ -82,17 +82,19 @@ describe('sys_share_link — declared pointer pair (#11386)', () => {
 });
 
 /**
- * [#24501] A list names the shared record with the id half alone. The console
- * draws a `referenceVia` column as the target record (its object's icon and
- * name) and fetches the type half for that cell without a column
- * (objectui#13036); a type-half column draws the stored API name as text.
+ * [#24501 → #39439] A list names the shared record with the id half. The
+ * console draws a `referenceVia` column as the target record (its object's
+ * icon and name) and fetches the type half for that cell without a column
+ * (objectui#13036). A type half shown as a column of its own must declare the
+ * object-label face (`widget: 'object-ref'`), which draws the object's icon and
+ * label; an un-faced type-half column draws the stored API name as text.
  * Enumerated over every object this package ships (`objects/index.ts`), so a
  * view added later is judged without anyone listing it here.
  */
-describe('sharing list views — a pointer shows as its id half, never its type half (#24501)', () => {
+describe('sharing list views — a pointer shows as its id half, and a shown type half declares the object-label face (#24501, #39439)', () => {
   type PointerObject = {
     name: string;
-    fields: Record<string, { referenceVia?: unknown } | undefined>;
+    fields: Record<string, { referenceVia?: unknown; widget?: unknown } | undefined>;
     listViews?: Record<string, { columns?: ReadonlyArray<string | { field: string }> }>;
   };
 
@@ -115,9 +117,26 @@ describe('sharing list views — a pointer shows as its id half, never its type 
   }
 
   const objects = Object.values(SharingObjects) as unknown as PointerObject[];
+  const byName = new Map(objects.map((o) => [o.name, o]));
 
-  it('no list view shows a referenceVia sibling beside its id half', () => {
-    expect(pointerColumns(objects).typeHalves).toEqual([]);
+  it('every type half a list view shows as a column declares the object-ref face', () => {
+    const unfaced = pointerColumns(objects).typeHalves.filter((hit) => {
+      const [objectName, rest] = hit.split('.', 2) as [string, string];
+      const column = rest.split(': ')[1]!;
+      return byName.get(objectName)?.fields[column]?.widget !== 'object-ref';
+    });
+    expect(unfaced).toEqual([]);
+  });
+
+  it('the rule above judges a non-empty set: the share list views that show the Object column', () => {
+    expect(pointerColumns(objects).typeHalves).toEqual([
+      'sys_record_share.all_shares: object_name',
+      'sys_record_share.by_object: object_name',
+    ]);
+  });
+
+  it('control: no sys_share_link list view shows its type half', () => {
+    expect(pointerColumns(objects).typeHalves.filter((hit) => hit.startsWith('sys_share_link.'))).toEqual([]);
   });
 
   it('the share and link lists still show the id half, so the Record column names the target', () => {

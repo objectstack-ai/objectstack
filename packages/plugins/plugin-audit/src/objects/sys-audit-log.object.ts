@@ -140,6 +140,13 @@ export const SysAuditLog = ObjectSchema.create({
   // every reader may run the filter; the `or` keeps the rows with no metadata,
   // which a bare `not_contains` would drop. Nothing changes in what is written:
   // `all_events` lists every row.
+  //
+  // [#39270, ruling C] Every view below declares `showRecordCount: false` and no
+  // `pagination`: the ledger lists by "more" and is never counted. The list view
+  // loads such a view as it scrolls and sends the declined total (`count=false`),
+  // so opening the audit log reads one window of rows at any ledger size instead
+  // of a `count(*)` over the whole filtered table (seconds on a grown ledger, the
+  // whole process stalled on SQLite). No exact "N records", no page numbers.
   listViews: {
     recent: {
       type: 'grid',
@@ -163,7 +170,7 @@ export const SysAuditLog = ObjectSchema.create({
         },
       ],
       sort: [{ field: 'created_at', order: 'desc' }],
-      pagination: { pageSize: 50 },
+      showRecordCount: false,
       emptyState: { title: 'No audit events', message: 'Activity will appear here as users interact with the platform.' },
     },
     writes_only: {
@@ -177,7 +184,7 @@ export const SysAuditLog = ObjectSchema.create({
       // remain are exactly what `actionFor()` in `audit-writers.ts` can emit.
       filter: [{ field: 'action', operator: 'in', value: ['create', 'update', 'delete'] }],
       sort: [{ field: 'created_at', order: 'desc' }],
-      pagination: { pageSize: 50 },
+      showRecordCount: false,
     },
     auth_events: {
       type: 'grid',
@@ -198,7 +205,7 @@ export const SysAuditLog = ObjectSchema.create({
         { field: 'action', operator: 'in', value: ['login', 'logout', 'login_failed', 'account_locked'] },
       ],
       sort: [{ field: 'created_at', order: 'desc' }],
-      pagination: { pageSize: 50 },
+      showRecordCount: false,
     },
     // [#8992] The `read` action's shipped surface. A ledger value with no view
     // is half of the empty-widget defect the 2026-08-12 ruling named; this card
@@ -227,7 +234,7 @@ export const SysAuditLog = ObjectSchema.create({
       columns: ['created_at', 'user_id', 'record_id', 'actor'],
       filter: [{ field: 'action', operator: 'in', value: ['read'] }],
       sort: [{ field: 'created_at', order: 'desc' }],
-      pagination: { pageSize: 50 },
+      showRecordCount: false,
       emptyState: {
         title: 'No record views recorded',
         message:
@@ -267,7 +274,7 @@ export const SysAuditLog = ObjectSchema.create({
       // the row's page shows the object, the format and the row count.
       filter: [{ field: 'action', operator: 'in', value: ['config_change', 'import', 'export'] }],
       sort: [{ field: 'created_at', order: 'desc' }],
-      pagination: { pageSize: 50 },
+      showRecordCount: false,
     },
     all_events: {
       type: 'grid',
@@ -276,7 +283,7 @@ export const SysAuditLog = ObjectSchema.create({
       data: { provider: 'object', object: 'sys_audit_log' },
       columns: ['created_at', 'action', 'record_id', 'user_id'],
       sort: [{ field: 'created_at', order: 'desc' }],
-      pagination: { pageSize: 100 },
+      showRecordCount: false,
     },
   },
 

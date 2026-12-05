@@ -327,6 +327,38 @@ function readLiteralObjectName(config: AnyRec): string | undefined {
 }
 
 /**
+ * The name a USER sentence (`validate-readonly-flow-writes.user-text.ts`) shows
+ * for a flow, an object or a field: its stored `label` when that is a
+ * non-blank string, else `fallback`, the API name (a blank label or an inline
+ * locale map falls back). Only `userTextParams` read it; `where`, `message` and
+ * `hint` keep the API names (ruling of record on analysis 7397883558, option B).
+ */
+function userTextName(doc: unknown, fallback: string): string {
+  const label = doc && typeof doc === 'object' ? (doc as AnyRec).label : undefined;
+  return typeof label === 'string' && label.trim() !== '' ? label : fallback;
+}
+
+/** The object's and its fields' {@link userTextName}s, over the objects as served. */
+interface ShownObject {
+  name: string;
+  fields: Map<string, string>;
+}
+
+/** object API name → its {@link ShownObject}, over the objects as served. */
+function indexShownObjects(stack: AnyRec): Map<string, ShownObject> {
+  const shown = new Map<string, ShownObject>();
+  for (const obj of objectsAsServed(stack).objects) {
+    if (typeof obj.name !== 'string' || shown.has(obj.name)) continue;
+    const fields = new Map<string, string>();
+    for (const field of recordsOf(obj.fields)) {
+      if (typeof field.name === 'string' && !fields.has(field.name)) fields.set(field.name, userTextName(field, field.name));
+    }
+    shown.set(obj.name, { name: userTextName(obj, obj.name), fields });
+  }
+  return shown;
+}
+
+/**
  * Validate flow `update_record` / `create_record` writes against target-object
  * readonly declarations. Pure and dependency-free; safe on pre- or post-parse
  * stacks.
@@ -343,6 +375,8 @@ export function validateReadonlyFlowWrites(stack: AnyRec): ReadonlyFlowWriteFind
   const roIndex = buildServedReadonlyIndex(stack);
   const insertStripExempt = buildInsertStripExemptObjects(objects);
   const summaryIndex = summaryFieldIndex(stack);
+  // The user sentence's object and field names, built on the first advisory.
+  let shownObjects: Map<string, ShownObject> | null = null;
 
   flows.forEach((flow, flowIndex) => {
     // `runAs` defaults to 'user' (schema default). Only an explicit 'system'
@@ -461,6 +495,7 @@ export function validateReadonlyFlowWrites(stack: AnyRec): ReadonlyFlowWriteFind
           // exempt"), so a create is judged on the static branch alone — under
           // `runAs:'system'` that means a create writing BOTH kinds is clean,
           // where the same update would still draw the conditional warning.
+          const shown = (shownObjects ??= indexShownObjects(stack)).get(objectName);
           findings.push({
             severity: 'warning',
             rule: FLOW_UPDATE_READONLY_WHEN_FIELD,
@@ -479,7 +514,13 @@ export function validateReadonlyFlowWrites(stack: AnyRec): ReadonlyFlowWriteFind
             hint:
               `Derive '${fieldName}' in a beforeUpdate hook on '${objectName}', or target only records whose ` +
               `readonlyWhen predicate is FALSE; the lock is NOT waived by a system context`,
-            userTextParams: { flow: flowName, node: nodeName, field: fieldName, object: objectName },
+            // The flow, the object and the field by their labels.
+            userTextParams: {
+              flow: userTextName(flow, flowName),
+              node: nodeName,
+              field: shown?.fields.get(fieldName) ?? fieldName,
+              object: shown?.name ?? objectName,
+            },
           });
         }
       }

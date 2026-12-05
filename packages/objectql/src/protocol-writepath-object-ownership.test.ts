@@ -165,6 +165,18 @@ function makeHarness() {
     return { registry, protocol, rows, historyRows, synced, engine };
 }
 
+/**
+ * [#38174] A package-less CREATE is refused (ADR-0070 D1): the package-less row
+ * is laid down through the engine (a body the saves below then replace in
+ * place), as a row stored before that refusal is.
+ */
+async function seedLooseRow(engine: any, name: string): Promise<void> {
+    await engine.insert('sys_metadata', {
+        type: 'object', name, organization_id: null, package_id: null, state: 'active', version: 1,
+        metadata: JSON.stringify({ ...objectBody(name), label: 'Seeded' }),
+    }, { context: { isSystem: true } });
+}
+
 function objectBody(name: string, extra?: Record<string, unknown>): ServiceObject {
     return {
         name,
@@ -199,7 +211,8 @@ describe('#4636 — object write path keys ownership by the real package id', ()
     });
 
     it('keeps the sentinel for a package-less write', async () => {
-        const { registry, protocol } = makeHarness();
+        const { registry, protocol, engine } = makeHarness();
+        await seedLooseRow(engine, 'global_invoice');
 
         await protocol.saveMetaItem({
             type: 'object',
@@ -332,7 +345,8 @@ describe('#4636 — cloud#970 counter-example: a freshly created app stays edita
 
 describe('#4636 — rollback re-registers under the row\'s own package binding', () => {
     it('resolves the ownership key from the ROW: a package-less rollback keeps the sentinel', async () => {
-        const { registry, protocol } = makeHarness();
+        const { registry, protocol, engine } = makeHarness();
+        await seedLooseRow(engine, 'global_invoice');
 
         await protocol.saveMetaItem({
             type: 'object',

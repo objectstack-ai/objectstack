@@ -16,7 +16,8 @@
 
 import { describe, expect, it } from 'vitest';
 import { resolveDocAudiences, type AudienceBook, type ResolverDoc } from '@objectstack/spec/system';
-import { createStudioAppPlugin, STUDIO_APP_PACKAGE_ID, STUDIO_MANUAL_BOOK } from './index.js';
+import { en, zhCN } from '@objectstack/platform-objects/apps';
+import { createStudioAppPlugin, STUDIO_APP_PACKAGE_ID, STUDIO_MANUAL_BOOK, STUDIO_OVERVIEW_DOC } from './index.js';
 
 interface Registered {
   id: string;
@@ -54,5 +55,41 @@ describe('studio_manual claims every doc @objectstack/studio registers', () => {
       expect(audiences.get(doc.name), `${doc.name} is not claimed by studio_manual`).toEqual([STUDIO_MANUAL_BOOK.audience]);
     }
     expect(audiences.get('unbound_page'), 'the manual claims a doc bound to no package').toEqual(['org']);
+  });
+});
+
+/**
+ * The overview used to say an edit is a draft only its author sees until it
+ * is published. A Save in Studio publishes at once; only the AI assistant's
+ * drafts wait. The statements themselves are read off the console under `ui/`,
+ * which this package does not depend on, so what is held here is what this
+ * package can read: the page is served in both languages, each names the app
+ * by the label its screens show, and every link stays inside the package (a
+ * page of another package is read by another audience).
+ */
+describe('the Studio overview is served in English and Chinese, under the app\'s own name', () => {
+  const zh = STUDIO_OVERVIEW_DOC.translations?.zh;
+  const appLabel = (bundle: unknown): string =>
+    (bundle as { apps: { studio: { label: string } } }).apps.studio.label;
+
+  it('carries a zh label, description and body', () => {
+    expect(zh?.label).toBeTruthy();
+    expect(zh?.description).toBeTruthy();
+    expect(zh?.content).toBeTruthy();
+  });
+
+  it('each language opens with the Studio app\'s label in that language', () => {
+    expect(STUDIO_OVERVIEW_DOC.content.startsWith(`# ${appLabel(en)} `)).toBe(true);
+    expect(zh!.content.startsWith(`# ${appLabel(zhCN)}`)).toBe(true);
+  });
+
+  it('links to no page outside this package', async () => {
+    const m = await registeredManifest();
+    const names = new Set(m.docs.map((d) => d.name));
+    for (const text of [STUDIO_OVERVIEW_DOC.content, zh!.content]) {
+      for (const [, target] of text.matchAll(/\]\((?:\.\/)?([a-z][a-z0-9_]*)\.md(?:#[^)\s]*)?\)/g)) {
+        expect(names.has(target!), `the overview links to ${target}, which this package does not register`).toBe(true);
+      }
+    }
   });
 });

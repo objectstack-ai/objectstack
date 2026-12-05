@@ -187,3 +187,54 @@ describe('the app sidebar labels an unlabelled entry by name (objectstack#29235)
     expect(listReads(calls)).toEqual([]);
   });
 });
+
+/**
+ * objectstack#39426 — an unlabelled report and page entry show their targets'
+ * labels in the sidebar (the September navigation-label ruling, widened to
+ * report and page), read by name like the object and dashboard entries above:
+ * the sidebar adds no whole-list read for them.
+ */
+describe('the app sidebar labels an unlabelled report and page entry by name (objectstack#39426)', () => {
+  const REPORT = { name: 'ge_jinji_chengdu_yu_gu_feiyong', label: { en: 'Estimated cost by urgency', 'zh-CN': '各紧急程度预估费用' } };
+  const PAGE = { name: 'repair_home', label: 'Repair home' };
+  const withTargets: NavigationItem[] = [
+    ...navigation,
+    { id: 'nav_item_1', type: 'report', reportName: REPORT.name },
+    { id: 'nav_item_2', type: 'page', pageName: PAGE.name },
+  ];
+
+  beforeEach(() => {
+    ITEMS.app = [{ ...APP, navigation: withTargets }];
+    ITEMS.report = [REPORT];
+    ITEMS.page = [PAGE];
+  });
+  afterEach(() => {
+    ITEMS.app = [APP];
+    delete ITEMS.report;
+    delete ITEMS.page;
+  });
+
+  it('each shows its target’s label, read by name; no report or page list is read', async () => {
+    const calls = renderSidebar();
+    expect(await screen.findByRole('link', { name: 'Estimated cost by urgency' })).toHaveAttribute(
+      'href',
+      `/apps/ops/report/${REPORT.name}`,
+    );
+    expect(await screen.findByRole('link', { name: 'Repair home' })).toHaveAttribute('href', `/apps/ops/page/${PAGE.name}`);
+    expect(screen.queryByText(REPORT.name)).toBeNull();
+    expect(screen.queryByText(PAGE.name)).toBeNull();
+    await settle();
+    expect(calls.filter((c) => c === 'report' || c === 'page')).toEqual([]);
+    expect(listReads(calls)).toEqual([]);
+    expect(calls).toEqual(expect.arrayContaining([`report/${REPORT.name}`, `page/${PAGE.name}`]));
+  });
+
+  it('zh-CN: the report’s inline locale map reads the viewer’s language', async () => {
+    i18nState.language = 'zh-CN';
+    renderSidebar();
+    expect(await screen.findByRole('link', { name: '各紧急程度预估费用' })).toHaveAttribute(
+      'href',
+      `/apps/ops/report/${REPORT.name}`,
+    );
+  });
+});

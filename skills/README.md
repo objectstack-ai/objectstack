@@ -75,8 +75,8 @@ skills/<skill-name>/
 │                         # (pnpm --filter @objectstack/spec gen:skill-refs — do not hand-edit)
 ├── rules/                # (optional) detailed per-topic rule files linked from SKILL.md
 ├── contracts/            # (optional) generated machine-readable contracts (e.g. react-blocks)
-└── evals/                # skill eval fixtures — used by maintainers to score the skill,
-                          # inert (but harmless) in consumer installs
+└── evals/                # skill eval fixtures — used by maintainers to score the skill;
+                          # not in the @objectstack/skills package (repository only)
 ```
 
 A `process` skill (`metadata.domain: process`) points at no Zod schema, so it

@@ -6,6 +6,8 @@ import { HonoServerPlugin } from '@objectstack/plugin-hono-server';
 import type { IHttpServer } from '@objectstack/spec/contracts';
 
 import { createDispatcherPlugin } from './dispatcher-plugin.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/metadata';
 
 /**
  * On the standalone server, an anonymous caller's answer does not depend on
@@ -71,7 +73,7 @@ interface Site {
 const UNAUTHENTICATED: Answer = { status: 401, code: 'UNAUTHENTICATED' };
 const SKILL_405: Answer = { status: 405, code: 'METHOD_NOT_ALLOWED' };
 
-/** The card's twenty `dispatcher.dispatch(… req.body …)` mounts, every verb of the method-parameterised ones. */
+/** The card's twenty `dispatcher.dispatch(… req.body …)` mounts (nineteen since #38174 unmounted `POST /automation`), every verb of the method-parameterised ones. */
 const CARD_SITES: Site[] = [
     { method: 'POST', path: '/analytics/query', scoped: false, anonymous: UNAUTHENTICATED, signedIn: 'refusal' },
     { method: 'POST', path: '/analytics/sql', scoped: false, anonymous: UNAUTHENTICATED, signedIn: 'refusal' },
@@ -85,7 +87,8 @@ const CARD_SITES: Site[] = [
     { method: 'DELETE', path: '/keys', scoped: false, anonymous: UNAUTHENTICATED, signedIn: 'refusal' },
     { method: 'POST', path: '/notifications/read', scoped: false, anonymous: UNAUTHENTICATED, signedIn: 'refusal' },
     { method: 'POST', path: '/notifications/read/all', scoped: false, anonymous: UNAUTHENTICATED, signedIn: 'refusal' },
-    { method: 'POST', path: '/automation', scoped: true, anonymous: UNAUTHENTICATED, signedIn: 'refusal' },
+    // [#38174] `POST /automation` (the create door) is retired and unmounted, so it reads no body;
+    // its unmatched answer is pinned in `dispatcher-plugin.anonymous-gate.integration.test.ts`.
     { method: 'PUT', path: '/automation/flow_x', scoped: true, anonymous: UNAUTHENTICATED, signedIn: 'refusal' },
     { method: 'POST', path: '/automation/trigger/flow_x', scoped: true, anonymous: UNAUTHENTICATED, signedIn: 'refusal' },
     { method: 'POST', path: '/automation/flow_x/trigger', scoped: true, anonymous: UNAUTHENTICATED, signedIn: 'refusal' },

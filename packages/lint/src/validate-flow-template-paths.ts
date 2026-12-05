@@ -181,6 +181,18 @@ function fieldTypesOf(obj: AnyRec): Map<string, string> {
   return types;
 }
 
+/**
+ * The name a USER sentence (`validate-flow-template-paths.user-text.ts`) shows
+ * for a flow, an object or a field: its stored `label` when that is a
+ * non-blank string, else `fallback`, the API name (a blank label or an inline
+ * locale map falls back). Only `userTextParams` read it; `where`, `message` and
+ * `hint` keep the API names (ruling of record on analysis 7397883558, option B).
+ */
+function userTextName(doc: unknown, fallback: string): string {
+  const label = doc && typeof doc === 'object' ? (doc as AnyRec).label : undefined;
+  return typeof label === 'string' && label.trim() !== '' ? label : fallback;
+}
+
 /** One dotted `{{ root.seg… }}` reference found in a template string. */
 interface TemplateRef {
   /** The hole's first segment — the name the run resolves in its variable map. */
@@ -536,8 +548,21 @@ export function validateFlowTemplatePaths(stack: AnyRec): FlowTemplatePathFindin
     return types;
   };
 
+  // The user sentences' names: the object and a field it declares by their
+  // labels, as served. A field the object does not declare (an unknown head,
+  // an injected anchor) is never looked up: the sentence asks the reader to
+  // check or add that exact name.
+  const shownObject = (objectName: string): string =>
+    userTextName(servedByName.get(objectName) ?? objectsByName.get(objectName), objectName);
+  const shownField = (objectName: string, field: string): string =>
+    userTextName(
+      recordsOf((servedByName.get(objectName) ?? objectsByName.get(objectName))?.fields).find((f) => f.name === field),
+      field,
+    );
+
   flows.forEach((flow, flowIndex) => {
     const flowName = typeof flow.name === 'string' ? flow.name : `#${flowIndex}`;
+    const flowShown = userTextName(flow, flowName);
     const nodes = recordsOf(flow.nodes);
     const start = (nodes.find((n) => n.type === 'start')?.config ?? {}) as AnyRec;
 
@@ -658,7 +683,7 @@ export function validateFlowTemplatePaths(stack: AnyRec): FlowTemplatePathFindin
                 // [#22161] The shared one-line anchor fix; how to vouch for or
                 // opt out of the anchor is `os explain flow-template-field-unprovisioned`.
                 hint: unprovisionedAnchorFix(objectName, head),
-                userTextParams: { flow: flowName, reference: token, field: head, object: objectName },
+                userTextParams: { flow: flowShown, reference: token, field: head, object: shownObject(objectName) },
               });
             }
           }
@@ -680,7 +705,7 @@ export function validateFlowTemplatePaths(stack: AnyRec): FlowTemplatePathFindin
                 : `Check the field name against object '${objectName}'s field definitions — '${rootName}' is ` +
                   `bound to a '${objectName}' record by this flow. System columns like id/created_at/owner ` +
                   `are also addressable.`,
-              userTextParams: { flow: flowName, reference: token, field: head, object: objectName },
+              userTextParams: { flow: flowShown, reference: token, field: head, object: shownObject(objectName) },
             });
             continue;
           }
@@ -711,7 +736,10 @@ export function validateFlowTemplatePaths(stack: AnyRec): FlowTemplatePathFindin
                   : `Write '{{ ${rootName}.${head} }}' (the id) or a formula field on '${objectName}', or ` +
                     `read the related record with a get_record node.`,
                 userTextParams: {
-                  flow: flowName, reference: token, field: head, object: objectName,
+                  flow: flowShown,
+                  reference: token,
+                  field: shownField(objectName, head),
+                  object: shownObject(objectName),
                   root: root.isTrigger ? 'trigger' : 'variable',
                 },
               });

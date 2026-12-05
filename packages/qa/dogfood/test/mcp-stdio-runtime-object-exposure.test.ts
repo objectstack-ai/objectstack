@@ -134,6 +134,8 @@ function makeMemoryDriver(stores: Stores) {
 
 const GATED = 'qa_gated_gadget';
 const OPEN = 'qa_open_gadget';
+/** [#38174] The writable package the runtime objects are created in (namespace `qa`). */
+const QA_PKG = 'com.qa.gadgets';
 const SYSTEM = { context: { isSystem: true } } as never;
 
 /** A runtime object body; `enable` is the exposure under test. */
@@ -247,6 +249,13 @@ describe.each(SHAPES)('the MCP stdio door follows a runtime-authored object\'s c
       await kernel.use(new ObjectQLPlugin({ ql: engine, environmentId, hydrateMetadataFromDb: true }));
     }
     await kernel.bootstrap();
+    // [#38174] A new item is created into a writable package (ADR-0070 D1):
+    // the package is installed the way Studio's "New package" does, once per store.
+    if (!(engine as any).registry?.getPackage?.(QA_PKG)) {
+      await (kernel.getService('protocol') as any).installPackage({
+        manifest: { id: QA_PKG, name: 'QA gadgets', version: '0.0.0', type: 'app', namespace: 'qa' },
+      });
+    }
 
     // The faked seam, and only it: the key row the stdio principal resolves from, and its owner.
     const ql = new Proxy(engine as any, {
@@ -319,7 +328,7 @@ describe.each(SHAPES)('the MCP stdio door follows a runtime-authored object\'s c
   }
 
   const save = (k: Booted, name: string, label: string, enable: Record<string, unknown>) =>
-    k.protocol.saveMetaItem({ type: 'object', name, item: objectBody(name, label, enable) });
+    k.protocol.saveMetaItem({ type: 'object', name, item: objectBody(name, label, enable), packageId: QA_PKG });
 
   /** The coded envelope a refused tool call carries. */
   const refusal = (answer: ToolAnswer) => (answer.isError ? { code: answer.json?.error?.code, status: answer.json?.error?.status } : undefined);

@@ -24,8 +24,9 @@
  * Pins:
  *  - an image and no words: the turn carries the file part and no text part;
  *    the bubble gets no text and the image;
- *  - words and a PDF: the turn's text is the words; the bubble gets the words
- *    and the PDF;
+ *  - words and a PDF: the PDF is not sent (the chat takes images and
+ *    spreadsheets only); the agent gets it as a not-read line, the bubble the
+ *    words and the PDF as not sent;
  *  - files not sent: the agent gets the not-read lines in a marked model note;
  *    the bubble gets the words and each file with why, not the note;
  *  - a spreadsheet: the brief rides the model note; the bubble gets the words
@@ -248,20 +249,20 @@ describe('AiChatPage — the bubble gets the words and the files, the agent what
     ]);
     expect(turn.bubble.content).toBe('');
     expect(turn.bubble.attachments).toEqual([
-      { url: storedUrl('file-receipt.png'), mediaType: 'image/png', filename: 'receipt.png' },
+      { url: storedUrl('file-receipt.png'), mediaType: 'image/png', filename: 'receipt.png', fileId: 'file-receipt.png' },
     ]);
     expect(turn.bubble.localAttachments).toBeUndefined();
   });
 
-  it('words and a PDF: the text is the words; the bubble gets the words and the PDF', async () => {
+  it('words and a PDF: the PDF is not sent; the agent is told so, the bubble shows it as not sent', async () => {
     const turn = await send('Fill a claim from this', [file('invoice.pdf', 'application/pdf')]);
 
+    expect(turn.parts.filter((p) => p.type === 'file')).toEqual([]);
     expect(turn.words).toBe('Fill a claim from this');
-    expect(turn.note).toBe('');
+    expect(turn.note).toMatch(/cannot be read yet, were not uploaded, and their content was not read: invoice\.pdf/);
     expect(turn.bubble.content).toBe('Fill a claim from this');
-    expect(turn.bubble.attachments).toEqual([
-      { url: storedUrl('file-invoice.pdf'), mediaType: 'application/pdf', filename: 'invoice.pdf' },
-    ]);
+    expect(turn.bubble.attachments ?? []).toEqual([]);
+    expect(turn.bubble.localAttachments).toEqual([{ name: 'invoice.pdf', state: 'unsupported' }]);
   });
 
   it('files not sent: the agent gets the not-read lines as a model note; the bubble gets each file with why', async () => {

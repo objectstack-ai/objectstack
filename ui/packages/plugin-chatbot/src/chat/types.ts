@@ -104,6 +104,13 @@ export interface ChatbotEnhancedMessage {
    * file not sent with a sentence in the console's language.
    */
   localAttachments?: ChatLocalAttachment[];
+  /**
+   * The text a user turn sent the agent after the person's words and never
+   * drew (objectstack#39249): its text parts marked
+   * `providerMetadata.objectstack.modelNote`, trimmed. Kept so a restored turn
+   * is sent to the agent again as it was first sent.
+   */
+  modelNote?: string;
 }
 
 /**
