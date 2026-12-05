@@ -3084,16 +3084,16 @@ async function unregisterAndDeleteFlow(
  * serve it. The smallest composition of the two resolvers that exist:
  *
  *  1. `resolveService`, the order every `/actions` read uses (`getObjectQL`
- *     included): the request's own kernel first on a host that routes a
- *     request to a kernel of its own, then the host kernel's scoped factory,
- *     then its singletons. An instance it answers is the door's instance,
+ *     included): on a host that routes a request to a kernel of its own,
+ *     that kernel alone; on a host with one kernel, its scoped factory, then
+ *     its singletons. An instance it answers is the door's instance,
  *     whichever leg answers it, a leg that did not resolve before it included.
  *  2. Only on a miss, `resolveServiceOrLoud` classifies it: a name nothing
  *     registered (or a scoped registration with no instance in this scope) is
  *     absent, `undefined`; any other rejection is re-raised. The quiet probe
  *     absorbs every rejection, so a miss there is absence or a failure it
- *     swallowed, and this step is what tells the two apart. Its own order
- *     (the host's scoped leg first) never decides WHICH instance is read: it
+ *     swallowed, and this step is what tells the two apart. It reads the
+ *     same kernels as step 1 and never decides WHICH instance is read: it
  *     is asked only when step 1 found none.
  *
  * Scoped by the request's environment, as the door's reads are: unscoped, a
