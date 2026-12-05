@@ -1,0 +1,37 @@
+{
+  "number": 39793,
+  "kind": "pull_request",
+  "title": "test(console): pin the citations' move to a turn's answer, the reader's cited-only opens and the declared body field (objectstack#39507)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-05T05:21:27Z",
+  "updated_at": "2026-12-05T06:34:40Z",
+  "closed_at": "2026-12-05T06:34:38Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-05T06:34:37Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39793",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D6q8dUDEiRaQSo6oAsacVv3)_\nPart of #39507\n\nClause-②: no\nMetadata-protocol: none\n\nFollow-up to #39777 (merged as `789893a13a`). It carries the rest of L2 7431121030's S2 pins and one no-op cleanup. They were committed during #39777's L2 fix round (as `a88ee8a1c4`, on top of `78053a2304`), but that push was refused with GH006 because os-bob had readied and queued #39777 at `78053a2304`. So they land here, after the merge. This branch is cut fresh from `main` at `789893a13a` and the patch applied cleanly.\n\n**Post-merge review gap.** `78053a2304` (S1, S3, N4) merged without its delta review, and this follow-up has none yet. Both get their L1 and delta L2 now, after #39777 merged.\n\n## 维护者速读\n- 用户能看到什么变化：用户无感；只补测试，并删掉一处不起作用的重复代码。\n- 为什么做：AI 回答「引文可点、侧边读原文」专题的复核要求补的几条测试，上一个 PR 排进合并队列后没能推上去，这里补交。\n- 出错会怎样：最坏是测试本身写错导致检查变红，不影响用户；可直接撤回。\n- 要你做什么：无。\n\n## What changes\n- `AiChatPage.hydration.test.ts`: `hydratedMessagesToChatMessages` moves a turn's `recordCitations` from its stored `cite_records` step to the turn's last assistant message. A last message's own list wins, and the next turn carries none.\n- `AiChatPage.recordLink-13037.test.tsx`: with a body reader mounted (`RecordReaderContext`), only a cited open reaches it. A quoted cited passage and a cited answer's record link call `open` with the exact handoff. A plain record link and the `open_record` card still navigate to the record page and never call the reader. The file also gains a module-top `@object-ui/plugin-grid` import, which `check:test-source-alias` asks for now that the file changed.\n- `recordReader.pickBodyField-39507.test.ts` (new): `pickBodyField` prefers the pack's declared `body.field` over an earlier long-text field, yields to a field that holds the quote when the declared one does not, and puts the citation's own pack first.\n- `mapMessages.ts`: `citationsFromToolResults` drops its own `{ type: 'text', value }` unwrap. `parseResultEnvelope` already peels that envelope, so behaviour is unchanged; the existing envelope pin in `ChatbotEnhanced.recordCitations-37365.test.tsx` stays green.\n\nRead first: the `mapMessages.ts` hunk (the only non-test line), then the reader-routing describe in `AiChatPage.recordLink-13037.test.tsx`.\n\n## Tests\nAblated on `a88ee8a1c4`, whose diff is byte-identical to this branch's first commit; each mutation was restored with `git restore`:\n- dropping the move in `hydratedMessagesToChatMessages`: both hydration cases fail;\n- sending every open to the reader: the plain-link and `open_record` cases fail;\n- sending no open to the reader: the quoted-passage and record-link cases fail;\n- `pickBodyField` ignoring the declared fields: 2 of 3 cases fail (the fallback case is meant to stay green);\n- reading the raw output instead of `parseResultEnvelope`: the envelope case fails.\n\n## Acceptance notes\n- Changeset: `@object-ui/plugin-chatbot` patch (commit `b95ec0ff3d`), because `mapMessages.ts` is published source. The only shipped change removes a redundant branch and changes no behaviour.\n\n## Verification\nTwo-minute check: from `ui/`, `pnpm exec vitest run packages/app-shell/src/console/ai/__tests__/recordReader.pickBodyField-39507.test.ts`; expect 3 passed.\n\n<details><summary>Local readings, head b95ec0ff3d (objectstack-ai/objectstack; tests on c2f842e214, and b95ec0ff3d adds only the changeset)</summary>\n\n- vitest over the four touched or related test files: 4 files, 52 passed; after the import commit, `AiChatPage.recordLink-13037.test.tsx` 12/12.\n- `pnpm --filter @object-ui/plugin-chatbot type-check` and `@object-ui/app-shell type-check`: exit 0.\n- `dispatch-gates --commands` at b95ec0ff3d: 38 families (27, plus 11 changeset/release families); `--ran`: 38 run, 0 NOT-MEASURED, 0 UNRUN, all exit 0. CI on b95ec0ff3d: 39 success, 15 skipped, 0 failed. `check:test-source-alias` was red on `60cd48b181` and green on `c2f842e214`; `pnpm --dir ui exec vitest run scripts/` 172 files passed, 2 skipped.\n\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4d1cnRvyiAqrarmDhZV)_\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1cnRvyiAqrarmDhZV -->"
+}

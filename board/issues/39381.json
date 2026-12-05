@@ -2,8 +2,8 @@
   "number": 39381,
   "kind": "issue",
   "title": "Setup paths, remainder after #39332: stale paths in ui i18n, service-sms and exchange-rate help; harden the pin's stale scan",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "duplicate",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,21 @@
   "labels": [
     "area:ux",
     "domain:devx",
-    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": null,
   "created_at": "2026-12-03T15:21:11Z",
-  "updated_at": "2026-12-03T15:21:11Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-05T02:34:16Z",
+  "closed_at": "2026-12-05T02:34:16Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 0,
+  "comments": 1,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39381",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbFgiyGToVRBFwedwF\n\nFollow-up of #39332 (PR #39373), from the dev's out-of-scope findings (report 7382854529) and the L1 nits (ACCEPT 7382972738). It is the same family as #39305 and #39332.\n\n**Premise (git grep at 850d240b8):**\n- `ui/packages/i18n/src/locales/en.ts`: `:2717` 'Setup → Permission Set Assignment', `:2985` 'Setup → AI & Embedder', `:3938` 'Setup → Users', `:5427` 'Settings → Localization' (timezone notice). These are missing a group step or name a retired page. Their tests (studioAccessGrantor-27521, CloudWorkspaceTimezoneNotice) and the sibling packs follow.\n- `packages/services/service-sms/src/capability-arg.ts:90`: the refusal says '(Settings → SMS Delivery → Provider)'.\n- `packages/platform-objects/src/system/sys-exchange-rate.object.ts:12`: the help says 'Localization → Default currency', and so do its 11 bundle leaves.\n\n**Pin hardening (`packages/spec/src/ui/setup-paths-in-runtime-text.pin.test.ts`):**\n- The stale scan (`:177`) matches only paths that start with the app name. It misses paths without an app name (\"Settings → Branding\", \"Einstellungen → Lokalisierung\") and old localized app names (\"设置 → …\").\n- A row needs only one correct occurrence per file.\n- The sys-organization Branding help has no row.\n\n**Ask:** fix each string to the Setup path shown on main, add LOCATIONS rows, and tighten the scan. Text only, no contract change."

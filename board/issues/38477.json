@@ -2,8 +2,8 @@
   "number": 38477,
   "kind": "issue",
   "title": "spec(ui): the object-grid page component's bulkActions / batchActions keys have zero author uses after #36496 moves bulk actions onto the action (ADR-0049 enforce-or-remove)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "duplicate",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,21 @@
   "labels": [
     "area:ux",
     "domain:spec",
-    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-11-29T05:09:21Z",
-  "updated_at": "2026-12-01T07:13:37Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-05T02:35:30Z",
+  "closed_at": "2026-12-05T02:35:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38477",
   "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5oz5vp6AYi9MqMxvmK\n\nFiling gate: ② fleet `Feature` (an ADR-0049 enforce-or-remove question on a published key; any removal is a narrowing the maintainer rules on at its own PR, so this is not a decision card). Source: fleet (seat repo:objectstack#5, routed by its seat and area o5-ux on 2026-11-29 while #36496 was claimed).\nGrading: area:ux · Feature · fleet source ⇒ p3 · reach: every author of a page `object-grid` block, and the AI that writes one · evidence: read at main d89d3e23 (static).\n\n## 维护者速读\n\n- 问题：#36496 把批量动作改为由动作自己声明后，页面里嵌入的表格组件仍可以单独列一套批量动作名，跟“同一对象每个视图同一组批量动作”不一致。\n- 做什么：按“声明即强制，否则退役”判断这两个键：退役（附自动转换）或保留并写明它为何与对象上的声明不同。\n- 代价：退役是收窄，需维护者在那个 PR 上批；当前仓内和 HotCRM 都没有人写这两个键。\n- 不做会怎样：AI 写页面时可能照旧在表格组件上列批量动作，与对象上的声明并存两套来源。\n\n## What is there\n\n- `packages/spec/src/ui/component.zod.ts`: the `object-grid` block's `bulkActions` and `batchActions` members reference `ListViewSchema.shape.bulkActions` (describe: \"Bulk action names shown on selection — the same list a list view's `bulkActions` declares\"); the renderer reads `batchActions ?? bulkActions`.\n- #36496 retires the list view's `bulkActions` (actions declare `selection`, the object layout gains a `selection` arm). Its PR leaves these two component members unchanged, by the area's routing, and gives them their own accept set by value if the view key is removed.\n- Author uses at main d89d3e23 and HotCRM 0a20569: `object-grid` blocks writing `bulkActions` or `batchActions` in pages under `packages/**`, `examples/**`, HotCRM `src/**`: 0 (grep `bulkActions:` / `batchActions:` outside `*.view.ts` and tests; control: the three `*.view.ts` lists #36496 moves are found by the same grep).\n\n## Ask\n\nRead the keys against ADR-0049 after #36496 merges: who writes them (zero today), who reads them (`ObjectGrid` via `batchActions ?? bulkActions`), and whether a page grid should be able to list a set different from the object's `selection` actions. Then either retire both members with an ADR-0087 conversion (the page grid draws the object's `selection` actions like every view), or keep them and say in their describe what they add over the object's declaration. A removal is `Clause-②: yes (narrowing)` and goes to the maintainer at its PR.\n\n## Reader\n\n`repo:objectstack#5` (area o5-ux) or whichever seat holds `area:ux`, after #36496's PR merges and triage's first touch for `domain:*` and queue state.\nBlocked-by: #36496\nDedupe (open and closed): `batchActions` 6 (#17916 closed not planned, a reference-integrity finding on the same block; #17923, #1890, #2998, #21464, #17319 closed, unrelated) · `object-grid bulkActions` 17 (#36496 the parent; #17916; the rest closed bar defects) · `bulkActions retire` 11 (#36496, #36156 closed skills wording, others unrelated). None on this."

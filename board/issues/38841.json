@@ -2,8 +2,8 @@
   "number": 38841,
   "kind": "issue",
   "title": "record page lock: the composite parity pin reads the parsed answer, so a field the door drops is asserted on one side only; and the fallback read can bring Delete back on a master-held line until the next page read",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "duplicate",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,21 @@
   "labels": [
     "area:workflow",
     "domain:server",
-    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-01T04:12:59Z",
-  "updated_at": "2026-12-01T05:04:13Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-05T02:45:38Z",
+  "closed_at": "2026-12-05T02:45:38Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38841",
   "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYnrQ7UMtHofKQVjcH2\n\nFiling gate: ① the nit rule (accepted deviations on a landing PR each owe a card) · Source: fleet — PR #38829 (#37195), contract-review record 7300475574 at head `6fae497e`, nits accepted at L1. ⛔ Not a claim.\n\n## What happens\n\nPR #38829 makes the record page composite (`POST /data/:object/:id/page`) build `approvals.lock` through `recordLockPayload`, the lock doors' own projection, and hides Delete on `lockSource: 'master'`.\n\n- [ ] **Pin strength (L2 nit 1).** The parity test compares the composite after `RecordPageResponseSchema.parse`, which strips unknown keys, so \"no extra field served\" (e.g. `requestId`) is asserted on the door only (`packages/rest/src/record-page-routes.test.ts`, ~:854 and ~:865). The code is correct today. Expected: one assertion on the raw composite body.\n- [ ] **Fallback read (L2 nit 3; the dev's Acceptance note).** On the non-composite read (an adapter without `getRecordPage`, or `refresh()` after a decision), the lock door is not asked beside a visible pending request. After `refresh()` on a self-held line under a held master whose request stays pending, Delete can reappear until the next page read. It fails open (the server refuses with `RECORD_LOCKED`) and is no worse than `main`. Expected: the fallback asks the door, or the hook keeps the last known `lockSource` across `refresh()`; a pin.\n- [ ] **Read only, outside that diff, not measured:** Edit is still offered on a master-held line whose own visible pending request has `lock_record: false` (on `main` already). Whoever takes this card measures it once through the record page; if it reproduces, it becomes a card of its own.\n\nGrading: area:workflow · Task · Suggested-grade: p3 (a pin's strength; a fail-open UI corner the server already guards) · reach: read from code, not measured · lands after PR #38829 merges (same files).\nDedupe: `record page lock fallback refresh Delete` → #37195 only; `recordLockPayload parity raw body` → #37195 only.\n\nBlocked-by: #38829"

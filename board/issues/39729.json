@@ -2,7 +2,7 @@
   "number": 39729,
   "kind": "pull_request",
   "title": "feat(pair-rules)!: a .custom package's validation rule ends in __c and never takes a package rule's name",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -25,10 +25,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-04T15:09:23Z",
-  "updated_at": "2026-12-05T02:06:55Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-05T02:32:46Z",
+  "closed_at": "2026-12-05T02:32:44Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-05T02:32:44Z",
   "comments": 16,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/39729",

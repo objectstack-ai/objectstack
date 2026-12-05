@@ -1,0 +1,31 @@
+{
+  "number": 39791,
+  "kind": "issue",
+  "title": "fleet-write: a seat stroke that approves the action_required pull_request runs of the Version Packages PR — and nothing else",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:devx",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-05T04:18:19Z",
+  "updated_at": "2026-12-05T04:18:52Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39791",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nCategory: Feature (fleet tooling) · Grade: p2 · Area: fleet\n\n## The maintainer's ruling\n\n**Who:** the maintainer typed these words in the triage seat's report thread:\n\n> 座席加一个只能用在版本 PR 上的\"批准检查\"工具。合并和发布仍然只能由您操作。\n\nRoughly: seats get a tool that approves checks, usable only on the version PR. Merge and publish stay with the maintainer.\n\n**The question he was answering:** after the relay's refresh stroke regenerated #39389, its `pull_request` workflow runs sat at `action_required`. The seat explained two things:\n- GitHub holds runs on a bot-pushed head until a human with write access approves them;\n- there is no door for a seat to approve them.\n\nIt then put this option to him: a stroke usable only on the Version Packages PR, with merge and publish unchanged. It named the cost too. A bot then releases a bot-pushed head's checks: the trust surface widens by exactly this one stroke.\n\n**Not ruled, and stays as it is:**\n- merging, queueing, or arming auto-merge on `chore: version packages`;\n- approving the `release` environment deployment;\n- any publish, tag or Release (AGENTS.md Prime Directive #15).\n\n## Why\n\nThe Version Packages PR is opened and force-pushed by `release.yml`'s `version-pr` job, with the default token or the relay's App. Each fresh head's `pull_request` runs (CI, Lint & Type Check, Spec Liveness, and others: 13 on head `c7fcaf27cd`) wait at `action_required`.\n\nSo the maintainer has to click \"Approve and run workflows\" before the required checks can turn the PR mergeable. He then clicks again to merge, and again to approve the deployment.\n\nThe PR's content is generated from `main`, which has already been reviewed and merged. Releasing its checks to run decides nothing about publishing.\n\n## The work\n\n1. **A new relay op, `version_pr_runs_approve` `{pull: N}`** (name at the implementer's choice). Both ends of the relay, in `scripts/pm/fleet-write/dispatch.mjs` (client) and `execute.mjs` (server, under the App token), refuse unless every condition below holds:\n   - the PR is open;\n   - its head ref is `changeset-release/main`;\n   - its title starts `chore: version packages`;\n   - its author is the bot that `release.yml` opens it as.\n\n   It then calls `POST /repos/{o}/{r}/actions/runs/{run_id}/approve`, once per run, only for runs where all of these hold:\n   - `status`/`conclusion` is `action_required`;\n   - `event` is `pull_request`;\n   - `head_sha` equals the PR's current head SHA.\n\n   Anything else is refused by name, with zero requests sent. That includes any other PR, a fork, a run on an older head, and a `workflow_dispatch` or `environment` approval.\n2. **Permissions.** The server grants only what the approve endpoint needs (`actions: write`), and only for this op. Follow the existing `permission-actions` pattern in `.github/workflows/fleet-write.yml`. Every other op keeps its grants.\n3. **Rules text.** Amend AGENTS.md Prime Directive #15 so it names this stroke as permitted, beside the `refresh_version_pr` refresh stroke. Keep the merge, queue, auto-merge and `release`-environment prohibitions word for word. Add the one-line F shape to `.claude/skills/pm-dispatch/references/rest-channel.md`.\n4. **When a seat uses it**:\n   - right after the seat's own refresh stroke on the version PR;\n   - or when the maintainer asks for checks on the version PR.\n\n   It is never a standing patrol action, so a six-hourly regeneration does not get auto-approved unasked.\n\n## Acceptance\n\n- [ ] Self-tests cover both ends:\n  - the accepted path, one POST per qualifying run, as an offline battery like the refresh stroke's;\n  - each refusal, with zero requests sent: wrong PR, title, head ref or author; a run on an old head; a non-`pull_request` event; a run not in `action_required`.\n- [ ] A live read-back after one real use on #39389: the runs move from `action_required` to queued or in progress.\n- [ ] AGENTS.md #15 and `rest-channel.md` updated in the same PR. This touches a governed surface, so it merges through the governed-merge path.\n- [ ] No other op gains `actions: write`."
+}

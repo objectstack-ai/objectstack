@@ -2,8 +2,8 @@
   "number": 39486,
   "kind": "issue",
   "title": "Upgrade conversion: tidy comments and TODO wording left by #39444 (review nits N3–N6)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "duplicate",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,21 @@
   "labels": [
     "area:package",
     "finding",
-    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-04T02:40:33Z",
-  "updated_at": "2026-12-04T03:20:49Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-05T02:39:57Z",
+  "closed_at": "2026-12-05T02:39:57Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39486",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxRh6Sbfo2Xm49JPx6\n\nFollow-up to #39444 (merged as 5c2a41ac, closed #39395 and #39446). Four non-blocking review nits from the L1 records on that PR (7396734393, 7398206418) that the PR did not carry. Comment, wording and one lenience gap only; no behaviour a parsed input can reach changes.\n\n## What to do\n\n1. **N3** — `packages/metadata-protocol/src/protocol-stored-view-selection.ts` header comment still lists \"an arm the object already declares\" under **left** and \"no `actionLayout.selection` is needed\" under **moves**. Since #39444 the rule is: a declared arm that keeps the list's order agrees and the row moves; only an arm that does not keep the order leaves the row. Update both sentences (e.g. \"a different arm\" / \"needed or already declared in an order-keeping arm\").\n2. **N6** — `packages/spec/src/conversions/entries/19/view-bulk-actions-to-action-selection.ts` header, refusal list around line 65: \"one that already has a different `selection` arm\" → \"one whose declared `selection` arm does not keep the list's order\".\n3. **N4** — same file, the TODO sentence \"…, as X does, which the arm it declares, Y, is not.\" → \"…, which the arm it declares, Y, does not.\" (the antecedent is a verb phrase). Update any test that pins the TODO wording.\n4. **N5** — same file, `armPart(undefined)` reads an absent `pinned` as empty, so `{ more: [b, a] }` agrees although the protocol-19 arm requires `pinned`. Unreachable today (the object's own parse refuses that arm first), but make `armKeepsOrder` treat an arm without `pinned` as not an arm, with one test case.\n\n## Acceptance\n\n- Comments and TODO wording match the rule `armKeepsOrder` implements.\n- `pnpm --filter @objectstack/spec exec vitest run src/conversions/entries/19/view-bulk-actions-to-action-selection-39395.test.ts` passes, with one new case for an arm lacking `pinned`.\n\n## Size\n\nS. Effort medium."

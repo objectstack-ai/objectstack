@@ -2,9 +2,9 @@
   "number": 39772,
   "kind": "pull_request",
   "title": "chore(pm): seat-numbers row for repo:cloud#5 → repo:cloud@hotlong",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -20,11 +20,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-05T01:38:47Z",
-  "updated_at": "2026-12-05T02:06:00Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 2,
+  "updated_at": "2026-12-05T02:44:23Z",
+  "closed_at": "2026-12-05T02:44:21Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-05T02:44:21Z",
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/39772",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"hotlong\"} -->\n_Requested by **Jack** · [project thread](https://claude.ai/code/project/chan_01EF41AQooqveF2DGD8nqPzS?thread=cmsg_01EF41AQooqveF2DGD8nqPzSQjE3Rv5C52idJzRKDS6vRk)_\n\nMaintainer (Jack), 2026-12-05: 「加载最新的技能，你的座位应该是 用户名结尾，而不是编号」\n\nThe cloud seat renames its post from `repo:cloud#5` to `repo:cloud@hotlong`. Per `.claude/skills/pm-dispatch/references/seat-post-protocol.md`, the row lands in `scripts/pm/seat-numbers.mjs` first, so old `repo:cloud#5` records stay attributed to `hotlong`; the rename follows once this is on `main`.\n\n## Change\n\nOne row added to `SEAT_NUMBER_ACCOUNTS`, next to the existing `repo:cloud` / 3 row:\n\n```js\nObject.freeze({ lane: 'repo:cloud', number: 5, account: 'hotlong' }),\n```\n\n## Gates (run in the container, on head)\n\n- `node scripts/pm/check-half-states.mjs --self-test`: exit 0 (5529 cases, including the retired seat numbers battery 33/33).\n- `pnpm check:pm-skill-ratchet`: exit 0 (run on its own; dispatch-gates does not name it for this path).\n- `node scripts/pm/dispatch-gates.mjs --commands` named 63 commands for this path. 62 exit 0.\n- 1 exits 1: `node scripts/ci/snapshot-next.mjs --self-test`, on the stable-lane \"older version commit's push run in flight\" case. It fails the same way on clean `origin/main` 56bed0663, so it is not this diff (it reads live run state).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Q4EjjMtNXyvi9n6LLE6Ahf\n\n<!-- signed: repo:cloud#5 · hotlong · session_01Q4EjjMtNXyvi9n6LLE6Ahf -->\n"
