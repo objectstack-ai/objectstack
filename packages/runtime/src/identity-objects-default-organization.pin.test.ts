@@ -24,6 +24,8 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+// The runtime's reach loads this dynamically inside a case; pay it at collection.
+import '@objectstack/metadata';
 import { ObjectKernel, type Plugin, type PluginContext } from '@objectstack/core';
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { createIdentityObjectsPlugin } from '@objectstack/plugin-auth';
@@ -37,11 +39,14 @@ const SYS = { isSystem: true };
 const PIN_APP: any = {
   manifest: { id: 'com.pin.identityobjectsdefaultorg', name: 'Identity objects default organization pins', version: '1.0.0' },
   objects: [
-    { name: 'pin_kit_ledger', label: 'Pin kit ledger', fields: { title: { type: 'text', label: 'Title' } } },
+    // Org-wide readable: these pins are about the Default Organization, not row
+    // sharing, and a private object boots only with a sharing service.
+    { name: 'pin_kit_ledger', label: 'Pin kit ledger', sharingModel: 'public_read', fields: { title: { type: 'text', label: 'Title' } } },
     {
       // ADR-0066: the declared way to hold rows that belong to no organization.
       name: 'pin_kit_licence',
       label: 'Pin kit licence',
+      sharingModel: 'public_read',
       tenancy: { enabled: false },
       fields: { title: { type: 'text', label: 'Title' } },
     },

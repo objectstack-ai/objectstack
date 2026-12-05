@@ -386,7 +386,11 @@ os serve --preset minimal  # Skip auto-loaded auth/i18n/ui plugins (production: 
 - `--preset minimal | default | full` — Override the auto-registration
   tier (see below). `minimal` composes no `auth` tier, so a production boot
   (no `--dev`) with it is refused, with or without `--server`, unless the
-  stack mounts `AuthPlugin` in its own `plugins`.
+  stack mounts `AuthPlugin` in its own `plugins`. `minimal` also drops the
+  always-on capabilities, `sharing` among them, and a kernel that composes the
+  security plugin and serves an object with a private sharing model (the
+  built-in tasks and notes are) boots only with the record-sharing service:
+  list `sharing` in `requires`, or the boot is refused, naming those objects.
 
 **Probes.** A served process exposes `GET /api/v1/health` (liveness — process
 only, and deliberately blind to configuration and credentials, so a

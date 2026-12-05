@@ -196,12 +196,6 @@ export interface SharingPluginOptions {
   /** Extra object names that bypass sharing entirely. */
   bypassObjects?: string[];
   /**
-   * Disable enforcement (read filter + canEdit) while still registering
-   * the schema + service. Useful in development to flip enforcement on
-   * via env var without rebuilding.
-   */
-  enforce?: boolean;
-  /**
    * Disable the public share-link REST routes. The `IShareLinkService`
    * is always registered (other services may depend on it); only the
    * HTTP surface is suppressed.
@@ -864,8 +858,8 @@ export class SharingServicePlugin implements Plugin {
       ctx.registerService('sharing', this.service);
 
       // [ADR-0142 D1] The authored queue tables' name guards — data hygiene on
-      // tables this plugin owns, bound regardless of `enforce` — and the boot
-      // report of an authored queue a later declaration shadows.
+      // tables this plugin owns — and the boot report of an authored queue a
+      // later declaration shadows.
       try {
         if (this.queues && typeof engine.registerHook === 'function') {
           bindQueueGuards(engine as any, this.queues);
@@ -878,8 +872,8 @@ export class SharingServicePlugin implements Plugin {
       // [ADR-0142 D5, ruling A on organization-authored routing] An
       // organization's own assignment rules: the save guard on the table this
       // plugin owns (name namespace, object, entry shape, CEL compile, user
-      // target membership), bound regardless of `enforce`, and the boot report
-      // of an authored rule a later declaration shadows.
+      // target membership), and the boot report of an authored rule a later
+      // declaration shadows.
       try {
         if (typeof engine.registerHook === 'function') {
           bindAssignmentRuleGuards(engine as any);
@@ -891,8 +885,8 @@ export class SharingServicePlugin implements Plugin {
 
       // [ADR-0057 D12] Maintain sys_user.primary_business_unit_id as a
       // denormalised projection of sys_business_unit_member.is_primary so a
-      // user-lookup can filter candidates by business unit. Bound regardless of
-      // `enforce` — it is a data projection, not an access-control surface.
+      // user-lookup can filter candidates by business unit. A data projection,
+      // not an access-control surface.
       try {
         if (typeof engine.registerHook === 'function' && typeof engine.unregisterHooksByPackage === 'function') {
           bindPrimaryBuHooks(engine, ctx.logger as any);
@@ -903,13 +897,9 @@ export class SharingServicePlugin implements Plugin {
       }
 
       // [#5103] Record delete ⇒ every share on that record is revoked, whatever
-      // its source. Bound REGARDLESS of `enforce`, and deliberately: with
-      // enforcement off the rows are not consulted, but they are still written
-      // (by rules, by the share REST surface in a host that mounts it) and
-      // still accumulate — and a deployment that flips `enforce` back on must
-      // not inherit a table of dangling grants. Same reasoning as the primary-BU
-      // projection above: this is data hygiene on a table this plugin owns, not
-      // an access-control surface.
+      // its source, so no table of dangling grants accumulates. Same reasoning
+      // as the primary-BU projection above: this is data hygiene on a table
+      // this plugin owns.
       //
       // Not bound per object: the posture is judged per delete from live
       // metadata, so an object that gains `sharingModel` after boot is covered
@@ -935,189 +925,185 @@ export class SharingServicePlugin implements Plugin {
         ctx.logger.warn('SharingServicePlugin: record-share delete cascade not bound', { error: err?.message });
       }
 
-      // Enforcement (read-filter middleware + sharing-rule hooks) is opt-out
-      // via `enforce: false`. The share-link service below is registered
-      // REGARDLESS — capability-token sharing does not depend on principal-
-      // based RLS enforcement, and multi-tenant hosts mount this plugin purely
-      // for the `shareLinks` service (per-env enforcement is applied elsewhere).
-      if (this.options.enforce === false) {
-        ctx.logger.info('SharingServicePlugin: enforcement disabled (enforce=false) — share-link service still registered');
+      // Enforcement: the read-filter middleware and the sharing-rule hooks.
+      // There is no switch that leaves them off — a kernel serving a private
+      // object boots only with this middleware installed (plugin-security's
+      // sharing floor refuses it otherwise). The share-link service below is
+      // registered beside it.
+      const mw = buildSharingMiddleware(this.service, ctx.logger as any, pluginMessageTranslator(ctx));
+      if (typeof engine.registerMiddleware === 'function') {
+        engine.registerMiddleware(mw, { object: '*' });
+        // [#27175] The by-id write gate now meets every by-id write, so a
+        // reader asking `admitsByIdWrite` is asking a gate that is enforced.
+        this.service.byIdWriteGateInstalled = true;
+        ctx.logger.info('SharingServicePlugin: enforcement middleware installed');
       } else {
-        const mw = buildSharingMiddleware(this.service, ctx.logger as any, pluginMessageTranslator(ctx));
-        if (typeof engine.registerMiddleware === 'function') {
-          engine.registerMiddleware(mw, { object: '*' });
-          // [#27175] The by-id write gate now meets every by-id write, so a
-          // reader asking `admitsByIdWrite` is asking a gate that is enforced.
-          this.service.byIdWriteGateInstalled = true;
-          ctx.logger.info('SharingServicePlugin: enforcement middleware installed');
-        } else {
-          ctx.logger.warn('SharingServicePlugin: engine has no registerMiddleware — enforcement not applied');
-        }
+        ctx.logger.warn('SharingServicePlugin: engine has no registerMiddleware — enforcement not applied');
+      }
 
-        // Rule evaluator + hot-rebindable lifecycle hooks.
-        try {
-          // [ADR-0131 D2] Declared `sharingRules` are READ from the registry
-          // on every read of the rule set, never copied into `sys_sharing_rule`
-          // — the seeder that copied them (`bootstrapDeclaredSharingRules`) is
-          // retired. The metadata service is resolved at read time: it is the
-          // registry-less host's reader and may register after this plugin.
-          this.ruleService = new SharingRuleService({
-            engine: engine as SharingEngine,
-            sharing: this.service,
+      // Rule evaluator + hot-rebindable lifecycle hooks.
+      try {
+        // [ADR-0131 D2] Declared `sharingRules` are READ from the registry
+        // on every read of the rule set, never copied into `sys_sharing_rule`
+        // — the seeder that copied them (`bootstrapDeclaredSharingRules`) is
+        // retired. The metadata service is resolved at read time: it is the
+        // registry-less host's reader and may register after this plugin.
+        this.ruleService = new SharingRuleService({
+          engine: engine as SharingEngine,
+          sharing: this.service,
+          logger: ctx.logger as any,
+          // [ADR-0142 D7] A `queue` recipient expands through the queue service.
+          ownershipQueues: () => this.queues ?? null,
+          declaredRules: createDeclaredSharingRuleSource({
+            engine,
+            metadata: () => {
+              try { return ctx.getService<IMetadataService>('metadata'); } catch { return null; }
+            },
             logger: ctx.logger as any,
-            // [ADR-0142 D7] A `queue` recipient expands through the queue service.
-            ownershipQueues: () => this.queues ?? null,
-            declaredRules: createDeclaredSharingRuleSource({
-              engine,
-              metadata: () => {
-                try { return ctx.getService<IMetadataService>('metadata'); } catch { return null; }
-              },
-              logger: ctx.logger as any,
-            }),
+          }),
+        });
+        ctx.registerService('sharingRules', this.ruleService);
+
+        // [#10103] Declared rules are served ONCE PER ORGANIZATION under a
+        // walled posture and organization-less under `single` — the passes
+        // the retired seeder made. A rule served organization-less on a
+        // walled deployment would sweep every tenant's records; under
+        // `single` the organization-less rule is the platform-global class
+        // `deleteRule` guards (#7795).
+        // The posture, read EXACTLY the way this plugin already reads it for
+        // the hierarchy org gate (the `tenancy` service, ADR-0105 D1 / #5859),
+        // so the two layers can never disagree about whether a wall is in
+        // force. An unresolvable posture is NOT evidence of `single`: it is
+        // treated as walled, because serving organization-less on a walled
+        // deployment is the failure #10103 removed, while an unnecessary
+        // per-organization scope on a `single` deployment costs one read.
+        const sharingPosture = (): TenancyPosture => {
+          try {
+            const probe = ctx.getService<SharingTenancyProbe>('tenancy');
+            const normalized = normalizeTenancyPosture(probe?.posture);
+            if (normalized) return normalized;
+            if (probe?.isolationActive === false) return 'single';
+          } catch { /* absent — fall through to the walled default */ }
+          return 'isolated';
+        };
+        const declaredScopes = await resolveDeclaredRuleScopes(engine, sharingPosture(), ctx.logger as any);
+        if (declaredScopes) this.ruleService.setDeclaredRuleScopes(declaredScopes);
+        else this.ruleService.setDeclaredRuleScopesUnknown();
+
+        // Serve a NEWLY CREATED organization's declared rules too, not only
+        // the ones present at boot. Without it a tenant created after
+        // startup reads no declared rule until the next restart.
+        if (typeof engine.registerMiddleware === 'function') {
+          engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
+            await next();
+            if (opCtx?.object !== 'sys_organization') return;
+            const op = opCtx?.operation;
+            if (op !== 'insert' && op !== 'create') return;
+            if (!postureEnforcesWall(sharingPosture())) return;
+            const organizationId = createdOrganizationId(opCtx);
+            if (!organizationId) {
+              // Never fall back to an organization-less scope on a walled
+              // deployment: that is the `single`-posture shape.
+              ctx.logger.warn('SharingServicePlugin: an organization was created but its id was ' +
+                'unreadable — its declared sharing rules are NOT served until the next boot');
+              return;
+            }
+            this.ruleService?.addDeclaredRuleScope(organizationId);
           });
-          ctx.registerService('sharingRules', this.ruleService);
-
-          // [#10103] Declared rules are served ONCE PER ORGANIZATION under a
-          // walled posture and organization-less under `single` — the passes
-          // the retired seeder made. A rule served organization-less on a
-          // walled deployment would sweep every tenant's records; under
-          // `single` the organization-less rule is the platform-global class
-          // `deleteRule` guards (#7795).
-          // The posture, read EXACTLY the way this plugin already reads it for
-          // the hierarchy org gate (the `tenancy` service, ADR-0105 D1 / #5859),
-          // so the two layers can never disagree about whether a wall is in
-          // force. An unresolvable posture is NOT evidence of `single`: it is
-          // treated as walled, because serving organization-less on a walled
-          // deployment is the failure #10103 removed, while an unnecessary
-          // per-organization scope on a `single` deployment costs one read.
-          const sharingPosture = (): TenancyPosture => {
-            try {
-              const probe = ctx.getService<SharingTenancyProbe>('tenancy');
-              const normalized = normalizeTenancyPosture(probe?.posture);
-              if (normalized) return normalized;
-              if (probe?.isolationActive === false) return 'single';
-            } catch { /* absent — fall through to the walled default */ }
-            return 'isolated';
-          };
-          const declaredScopes = await resolveDeclaredRuleScopes(engine, sharingPosture(), ctx.logger as any);
-          if (declaredScopes) this.ruleService.setDeclaredRuleScopes(declaredScopes);
-          else this.ruleService.setDeclaredRuleScopesUnknown();
-
-          // Serve a NEWLY CREATED organization's declared rules too, not only
-          // the ones present at boot. Without it a tenant created after
-          // startup reads no declared rule until the next restart.
-          if (typeof engine.registerMiddleware === 'function') {
-            engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
-              await next();
-              if (opCtx?.object !== 'sys_organization') return;
-              const op = opCtx?.operation;
-              if (op !== 'insert' && op !== 'create') return;
-              if (!postureEnforcesWall(sharingPosture())) return;
-              const organizationId = createdOrganizationId(opCtx);
-              if (!organizationId) {
-                // Never fall back to an organization-less scope on a walled
-                // deployment: that is the `single`-posture shape.
-                ctx.logger.warn('SharingServicePlugin: an organization was created but its id was ' +
-                  'unreadable — its declared sharing rules are NOT served until the next boot');
-                return;
-              }
-              this.ruleService?.addDeclaredRuleScope(organizationId);
-            });
-          }
-
-          if (typeof engine.registerHook === 'function' && typeof engine.unregisterHooksByPackage === 'function') {
-            // Bound per OBJECT, never per organization: an organization the
-            // middleware above serves later needs no rebind (`bindRuleHooks`).
-            await this.bindRuleHooks(engine, ctx);
-            this.bindRuleRebindTriggers(engine, ctx);
-            // A recycle-bin restore runs no hook (ADR-0148 D2): re-evaluate each
-            // restored row's rules before the restore returns, on the objects
-            // the hooks above are bound on.
-            bindRuleRestoreRecompute(engine, this.ruleService, ctx.logger as any);
-
-            // [#7729] A rule whose recipient resolves through the BUSINESS-UNIT
-            // graph changes audience when the graph moves, not when the shared
-            // record is written — and `bindRuleHooks` above binds only on each
-            // rule's own object, so a re-parent or a membership edit reached
-            // nothing. Left unbound, a business unit moved OUT of a shared
-            // subtree kept its members' read access until somebody happened to
-            // write the shared record: a revocation with no bound in time.
-            //
-            // Bound OUTSIDE the rebind seam on purpose. It carries no rule
-            // snapshot — the handler reads `listRules()` live on each BU write —
-            // so a runtime-authored rule is picked up without a rebind, and
-            // `unbindAllRuleHooks` (which every rebind calls) cannot tear it
-            // down. Inside `enforce`, unlike the primary-BU projection next to
-            // it: this one IS an access-control surface.
-            bindBusinessUnitTreeRecompute(engine, this.ruleService, ctx.logger as any, async (rule) => {
-              // [ADR-0142 D2] A queue recipient reads the BU tree exactly when
-              // its queue has a business-unit member — the queue the rule's
-              // grants are read from, so a declared rule's from its package
-              // (ADR-0150 D3).
-              const callerPackageId = await this.ruleService?.queueRecipientPackageOf(rule);
-              const queue = await this.queues?.resolveQueue(
-                rule.recipient_id,
-                rule.organization_id ?? null,
-                callerPackageId ? { callerPackageId } : undefined,
-              );
-              return queue ? specsReadBusinessUnits(queue.members) : false;
-            });
-
-            // …and a rule whose recipient is a POSITION or a TEAM changes
-            // audience when a membership row (`sys_user_position`,
-            // `sys_team_member`) is written. Each such write re-evaluates the rules naming that
-            // recipient for the one user the row names, so a new holder gains
-            // the rule's grants and a former holder loses them before the write
-            // returns. Bound outside the rebind seam for the same reason as the
-            // BU recompute above: it reads `listRules()` live on every write.
-            bindRecipientMembershipRecompute(engine, this.ruleService, ctx.logger as any, this.queues);
-
-            // [ADR-0142 D7] …and a rule whose recipient is a QUEUE changes
-            // audience when the queue's own rows move: a member specification
-            // added or removed, the queue deleted. Same placement and reasoning.
-            bindQueueRecipientRecompute(engine, this.ruleService, ctx.logger as any);
-
-            // [#3896] Authoring a rule in Setup is a plain INSERT on
-            // sys_sharing_rule — it bypasses defineRule's validation, so the
-            // match-all criteria gate has to sit on the table itself too.
-            bindRuleCriteriaGuard(engine, ctx.logger as any);
-
-            // [#30621] …and so must the refusal of a rule whose object is not
-            // under record-sharing enforcement: it would save and share nothing.
-            if (this.service) bindRuleObjectEnforcementGuard(engine, this.service);
-
-            // [#38254] …and so must the refusal of a `user` recipient that
-            // names no user the rule could share with (`defineRule`'s own
-            // verdict, #33912): it would save and grant no one access.
-            if (this.service) bindRuleRecipientGuard(engine, this.service);
-
-            // [ADR-0131 D6 regime C] …and so must the refusal of a row, new or
-            // renamed, that takes a declared rule's name: `defineRule` makes it
-            // for its own callers. A declared rule is customised by a clone
-            // under another name plus the declared rule switched off in the
-            // activation ledger, whose writes reconcile its grants at once.
-            bindDeclaredRuleNameGuard(engine, this.ruleService);
-            bindSharingRuleActivationReconcile(engine, this.ruleService);
-
-            // [#2909 T1] Stamp `customized` on admin edits of seeded rules so
-            // a customized copy keeps answering for its name — the declared
-            // rule is not served beside it (ADR-0131 D2), and the ownership
-            // ceremony deletes only uncustomized copies.
-            unbindRuleProvenanceStamp(engine);
-            bindRuleProvenanceStamp(engine, ctx.logger as any);
-
-            // [#2926 ③] Reconciling existing rows against every rule is
-            // deferred to `kernel:bootstrapped` (below): seed data is loaded on
-            // `kernel:ready` (raced against a budget, and the AppPlugin's seed
-            // hook is a *different* kernel:ready handler), so a backfill here
-            // would race the very records it must materialize. `kernel:bootstrapped`
-            // fires only after every kernel:ready handler has settled.
-          } else {
-            ctx.logger.warn('SharingServicePlugin: engine has no hook API — sharing rule auto-evaluation disabled');
-          }
-        } catch (err: any) {
-          ctx.logger.warn('SharingServicePlugin: sharing-rule subsystem not started', { error: err?.message });
         }
+
+        if (typeof engine.registerHook === 'function' && typeof engine.unregisterHooksByPackage === 'function') {
+          // Bound per OBJECT, never per organization: an organization the
+          // middleware above serves later needs no rebind (`bindRuleHooks`).
+          await this.bindRuleHooks(engine, ctx);
+          this.bindRuleRebindTriggers(engine, ctx);
+          // A recycle-bin restore runs no hook (ADR-0148 D2): re-evaluate each
+          // restored row's rules before the restore returns, on the objects
+          // the hooks above are bound on.
+          bindRuleRestoreRecompute(engine, this.ruleService, ctx.logger as any);
+
+          // [#7729] A rule whose recipient resolves through the BUSINESS-UNIT
+          // graph changes audience when the graph moves, not when the shared
+          // record is written — and `bindRuleHooks` above binds only on each
+          // rule's own object, so a re-parent or a membership edit reached
+          // nothing. Left unbound, a business unit moved OUT of a shared
+          // subtree kept its members' read access until somebody happened to
+          // write the shared record: a revocation with no bound in time.
+          //
+          // Bound OUTSIDE the rebind seam on purpose. It carries no rule
+          // snapshot — the handler reads `listRules()` live on each BU write —
+          // so a runtime-authored rule is picked up without a rebind, and
+          // `unbindAllRuleHooks` (which every rebind calls) cannot tear it
+          // down. Unlike the primary-BU projection, this one IS an
+          // access-control surface.
+          bindBusinessUnitTreeRecompute(engine, this.ruleService, ctx.logger as any, async (rule) => {
+            // [ADR-0142 D2] A queue recipient reads the BU tree exactly when
+            // its queue has a business-unit member — the queue the rule's
+            // grants are read from, so a declared rule's from its package
+            // (ADR-0150 D3).
+            const callerPackageId = await this.ruleService?.queueRecipientPackageOf(rule);
+            const queue = await this.queues?.resolveQueue(
+              rule.recipient_id,
+              rule.organization_id ?? null,
+              callerPackageId ? { callerPackageId } : undefined,
+            );
+            return queue ? specsReadBusinessUnits(queue.members) : false;
+          });
+
+          // …and a rule whose recipient is a POSITION or a TEAM changes
+          // audience when a membership row (`sys_user_position`,
+          // `sys_team_member`) is written. Each such write re-evaluates the rules naming that
+          // recipient for the one user the row names, so a new holder gains
+          // the rule's grants and a former holder loses them before the write
+          // returns. Bound outside the rebind seam for the same reason as the
+          // BU recompute above: it reads `listRules()` live on every write.
+          bindRecipientMembershipRecompute(engine, this.ruleService, ctx.logger as any, this.queues);
+
+          // [ADR-0142 D7] …and a rule whose recipient is a QUEUE changes
+          // audience when the queue's own rows move: a member specification
+          // added or removed, the queue deleted. Same placement and reasoning.
+          bindQueueRecipientRecompute(engine, this.ruleService, ctx.logger as any);
+
+          // [#3896] Authoring a rule in Setup is a plain INSERT on
+          // sys_sharing_rule — it bypasses defineRule's validation, so the
+          // match-all criteria gate has to sit on the table itself too.
+          bindRuleCriteriaGuard(engine, ctx.logger as any);
+
+          // [#30621] …and so must the refusal of a rule whose object is not
+          // under record-sharing enforcement: it would save and share nothing.
+          if (this.service) bindRuleObjectEnforcementGuard(engine, this.service);
+
+          // [#38254] …and so must the refusal of a `user` recipient that
+          // names no user the rule could share with (`defineRule`'s own
+          // verdict, #33912): it would save and grant no one access.
+          if (this.service) bindRuleRecipientGuard(engine, this.service);
+
+          // [ADR-0131 D6 regime C] …and so must the refusal of a row, new or
+          // renamed, that takes a declared rule's name: `defineRule` makes it
+          // for its own callers. A declared rule is customised by a clone
+          // under another name plus the declared rule switched off in the
+          // activation ledger, whose writes reconcile its grants at once.
+          bindDeclaredRuleNameGuard(engine, this.ruleService);
+          bindSharingRuleActivationReconcile(engine, this.ruleService);
+
+          // [#2909 T1] Stamp `customized` on admin edits of seeded rules so
+          // a customized copy keeps answering for its name — the declared
+          // rule is not served beside it (ADR-0131 D2), and the ownership
+          // ceremony deletes only uncustomized copies.
+          unbindRuleProvenanceStamp(engine);
+          bindRuleProvenanceStamp(engine, ctx.logger as any);
+
+          // [#2926 ③] Reconciling existing rows against every rule is
+          // deferred to `kernel:bootstrapped` (below): seed data is loaded on
+          // `kernel:ready` (raced against a budget, and the AppPlugin's seed
+          // hook is a *different* kernel:ready handler), so a backfill here
+          // would race the very records it must materialize. `kernel:bootstrapped`
+          // fires only after every kernel:ready handler has settled.
+        } else {
+          ctx.logger.warn('SharingServicePlugin: engine has no hook API — sharing rule auto-evaluation disabled');
+        }
+      } catch (err: any) {
+        ctx.logger.warn('SharingServicePlugin: sharing-rule subsystem not started', { error: err?.message });
       }
 
       // ── Share-Link service (capability tokens) ────────────────
@@ -1134,9 +1120,8 @@ export class SharingServicePlugin implements Plugin {
           logger: ctx.logger as any,
           // [ADR-0111 D8] Let a record's share-manager (owner / Modify All)
           // revoke a link someone else minted on their record. `this.service`
-          // is always constructed above — even under `enforce: false` (the
-          // multi-tenant share-link-only config), where only the RLS middleware
-          // is skipped — so the probe is available in every posture.
+          // is constructed above, so the probe is available whenever the
+          // engine is.
           canManageShares: this.service
             ? (o, r, c) => this.service!.canManageShares(o, r, c as any)
             : undefined,
@@ -1318,9 +1303,9 @@ export class SharingServicePlugin implements Plugin {
     // socket). Judged here, not at `kernel:ready`: other plugins register
     // their read middlewares and find hooks in their own `kernel:ready`
     // handlers, so only now is every registration final. Only where a
-    // producer writes the leaf: the sharing service is registered, whatever
-    // `enforce` says, because plugin-security's read paths ask that service
-    // for its read filter too. See `share-arm-boot.ts`.
+    // producer writes the leaf: the sharing service is registered, and
+    // plugin-security's read paths ask that service for its read filter too.
+    // See `share-arm-boot.ts`.
     ctx.hook('kernel:bootstrapped', async () => {
       if (!this.service) return;
       const refusal = shareGrantRegistrationRefusal(this.engine as any, ctx.logger as any);
@@ -1367,8 +1352,8 @@ export class SharingServicePlugin implements Plugin {
       // delete and the revoke, and deletes on the one posture the cascade
       // deliberately skips (an unmarked system object). Runs BEFORE the
       // rule-grant passes and outside the `ruleService` guard: this sweep is
-      // source-agnostic and must also run in the `enforce: false` posture,
-      // where there is no rule service at all.
+      // source-agnostic and must also run when the rule service failed to
+      // start.
       //
       // Bounded per boot (keyset pages + a scan cap that reports itself) so a
       // table that only grows cannot make startup cost grow with it.
@@ -1392,8 +1377,7 @@ export class SharingServicePlugin implements Plugin {
       // must not also skip the capability tokens, which are the leftovers that
       // do not need a named recipient to be exercised. Same bounded shape
       // (keyset pages, a self-reporting scan cap), and — like the share sweep —
-      // it runs in every posture, including `enforce: false`, where a host
-      // mounts this plugin purely for the share-link surface.
+      // it runs whether or not the rule service started.
       try {
         if (this.linkService) {
           const swept = await this.linkService.sweepOrphanedShareLinks();
@@ -1437,8 +1421,8 @@ export class SharingServicePlugin implements Plugin {
     // [ADR-0155 ② ruled R2, ADR-0111 D10] The visible trail of the storage
     // rows' tightening: the objects whose share grants stopped counting at the
     // switch and that hold share rows, named once per boot at `warn`. After
-    // the passes above, in a handler of its own, so it runs in every posture
-    // (`enforce: false` and no rule service included) and never fails the boot.
+    // the passes above, in a handler of its own, so it runs whether or not the
+    // rule service started and never fails the boot.
     ctx.hook('kernel:bootstrapped', async () => {
       if (!this.service) return;
       try {

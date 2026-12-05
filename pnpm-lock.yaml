@@ -2172,6 +2172,9 @@ importers:
       '@objectstack/plugin-security':
         specifier: workspace:*
         version: link:../plugin-security
+      '@objectstack/plugin-sharing':
+        specifier: workspace:*
+        version: link:../plugin-sharing
       '@objectstack/rest':
         specifier: workspace:*
         version: link:../../rest

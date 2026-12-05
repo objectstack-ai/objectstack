@@ -25,8 +25,8 @@
  *    through `SharingService.admitsByIdWrite` — the method its middleware
  *    refuses on — with the context exactly as this middleware stamped it for
  *    the next one (the write depth, an external principal's grant). Skipped
- *    when the deployment runs without that middleware (`enforce: false`), as
- *    the write skips it.
+ *    when the kernel has no installed sharing middleware, as the write skips
+ *    it.
  *
  * ## Why an empty payload
  *

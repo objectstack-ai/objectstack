@@ -56,8 +56,8 @@ export class ShareableObjectsUnavailableError extends Error {
 }
 
 /**
- * Raised when the sharing-rule subsystem is not running on this kernel (record
- * sharing configured with `enforce: false`, or the subsystem failed to start).
+ * Raised when the sharing-rule subsystem is not running on this kernel (the
+ * subsystem failed to start).
  * No object can take a rule there, and the door says so rather than answering
  * an empty list or an unmounted path.
  */
