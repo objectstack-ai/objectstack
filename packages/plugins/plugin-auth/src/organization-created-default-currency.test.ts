@@ -39,6 +39,7 @@ import { ObjectKernel, type Plugin, type PluginContext } from '@objectstack/core
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SecurityPlugin } from '@objectstack/plugin-security';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import {
   InMemoryCryptoProvider,
   SettingsService,
@@ -174,6 +175,7 @@ describe('a new organization takes its creator\'s default currency (#25495)', ()
     if (walled) await kernel.use(orgScopingFixture());
     await kernel.use(new AuthPlugin({ secret: SECRET, baseUrl: BASE, ...(options.authOptions ?? {}) } as never));
     await kernel.use(new SecurityPlugin());
+    await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
     await kernel.use(new SettingsServicePlugin({ registerRoutes: false, cryptoProvider: new InMemoryCryptoProvider() }));
     for (const p of options.extra ?? []) await kernel.use(p);
     await kernel.bootstrap();

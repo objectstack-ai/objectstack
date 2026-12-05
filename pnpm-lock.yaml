@@ -2121,6 +2121,9 @@ importers:
       '@objectstack/plugin-security':
         specifier: workspace:*
         version: link:../plugin-security
+      '@objectstack/plugin-sharing':
+        specifier: workspace:*
+        version: link:../plugin-sharing
       '@objectstack/service-cache':
         specifier: workspace:*
         version: link:../../services/service-cache

@@ -36,6 +36,7 @@ import { ObjectQLPlugin, bindHooksToEngine, type ObjectQL } from '@objectstack/o
 import { SqlDriver } from '@objectstack/driver-sql';
 import { createIdentityObjectsPlugin } from '@objectstack/plugin-auth';
 import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { PermissionSetSchema } from '@objectstack/spec/security';
 
 const SYS = { isSystem: true } as const;
@@ -97,6 +98,7 @@ describe("a runAs:'user' hook reads the rows an email-keyed policy grants its us
     await kernel.use(new ObjectQLPlugin());
     await kernel.use(createIdentityObjectsPlugin());
     await kernel.use(new SecurityPlugin({ defaultPermissionSets: [...securityDefaultPermissionSets, readerSet] }));
+    await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
     await kernel.bootstrap();
 
     ql = kernel.getService<ObjectQL>('objectql');

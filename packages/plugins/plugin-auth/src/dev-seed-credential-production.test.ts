@@ -28,6 +28,7 @@ import { ObjectKernel, type Plugin, type PluginContext } from '@objectstack/core
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SecurityPlugin } from '@objectstack/plugin-security';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { AuthPlugin } from './auth-plugin.js';
 import { AuthManager } from './auth-manager.js';
 import { recoverInternalFieldsForSystemRead } from './internal-field-readback.js';
@@ -169,6 +170,7 @@ async function bootDevelopment(options: { adminPassword?: string; adminPlugin?: 
     } as never),
   );
   await kernel.use(new SecurityPlugin());
+  await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
   await kernel.bootstrap();
   const ql = kernel.getService<ObjectQL>('objectql');
   const manager = kernel.getService<AuthManager>('auth');

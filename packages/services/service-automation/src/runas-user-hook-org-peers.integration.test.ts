@@ -34,6 +34,7 @@ import { ObjectQLPlugin, bindHooksToEngine, type ObjectQL } from '@objectstack/o
 import { SqlDriver } from '@objectstack/driver-sql';
 import { createIdentityObjectsPlugin } from '@objectstack/plugin-auth';
 import { SecurityPlugin } from '@objectstack/plugin-security';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 
 const SYS = { isSystem: true } as const;
 const silentLogger = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
@@ -76,6 +77,7 @@ describe("a runAs:'user' hook sees the acting user and their organisation's memb
     await kernel.use(new ObjectQLPlugin());
     await kernel.use(createIdentityObjectsPlugin());
     await kernel.use(new SecurityPlugin());
+    await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
     await kernel.bootstrap();
 
     ql = kernel.getService<ObjectQL>('objectql');
