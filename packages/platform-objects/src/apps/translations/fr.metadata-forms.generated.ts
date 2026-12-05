@@ -2925,7 +2925,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       requiredPermissions: {
         label: "Autorisations requises",
-        helpText: "Capacités (systemPermissions d’un ensemble d’autorisations) qu’un appelant doit détenir — toutes celles listées — pour démarrer ce flux. Chaque porte de démarrage (la route de déclenchement, une action de flux via REST et MCP, un point de terminaison de flux) refuse toute autre personne avec un 403, et une action qui démarre ce flux hérite de la liste. L’étape de sous-flux d’un flux parent n’est pas revérifiée."
+        helpText: "Capacités (systemPermissions d’un ensemble d’autorisations) qu’un appelant doit détenir — toutes celles listées — pour démarrer ce flux. Chaque porte de démarrage (la route de déclenchement, une action de flux via REST et MCP, un point de terminaison de flux) refuse toute autre personne avec un 403, et une action qui démarre ce flux hérite de la liste. L’étape de sous-flux ou de map d’un flux parent qui démarre ce flux vérifie la même liste pour l’utilisateur au nom duquel l’exécution agit."
       },
       errorHandling: {
         label: "Gestion des erreurs",

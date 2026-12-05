@@ -628,10 +628,13 @@ async function declaredReadsOf(
  *    whatever it declares — the same bypass the action gate grants. The guest
  *    principal an `authRequired: false` endpoint admits carries
  *    `isSystem: false` and is judged like any other caller.
- *  - **A parent flow's `subflow` node** starts its child through the engine
- *    (`engine.execute`), never through a door, so a sub-flow called from its
- *    parent is untouched by every rule — the check lives at the doors
- *    precisely so that path stays open. The parent's own start was the door.
+ *  - **A parent flow's `subflow` or `map` step** starts its child through the
+ *    engine (`engine.execute`), never through a door, so rules 1, 2 and 2b do
+ *    not judge it: rule 1 keeps that path open for the self-triggered types.
+ *    Rule 3 does: the engine asks it of the acting user before the step
+ *    starts the child, through the same `requiredPermissionsStartRefusal`
+ *    (`@objectstack/service-automation`'s `child-flow-start-admission.ts`,
+ *    whose header states who the acting user is).
  *  - **A flow that declares no `requiredPermissions`** (or an empty list) and is
  *    not elevated-and-self-triggered: admitted, as before — for every caller
  *    but an AI service account at an elevated flow, which rule 2 judges.

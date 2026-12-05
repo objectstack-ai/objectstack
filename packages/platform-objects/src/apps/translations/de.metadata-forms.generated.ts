@@ -2925,7 +2925,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       requiredPermissions: {
         label: "Erforderliche Berechtigungen",
-        helpText: "Funktionen (systemPermissions eines Berechtigungssatzes), die ein Aufrufer besitzen muss – jede aufgeführte –, um diesen Flow zu starten. Jede Starttür (die Auslöserroute, eine Flow-Aktion über REST und MCP, ein Flow-Endpunkt) lehnt alle anderen mit 403 ab, und eine Aktion, die diesen Flow startet, erbt die Liste. Der Subflow-Schritt eines übergeordneten Flows wird nicht erneut geprüft."
+        helpText: "Funktionen (systemPermissions eines Berechtigungssatzes), die ein Aufrufer besitzen muss – jede aufgeführte –, um diesen Flow zu starten. Jede Starttür (die Auslöserroute, eine Flow-Aktion über REST und MCP, ein Flow-Endpunkt) lehnt alle anderen mit 403 ab, und eine Aktion, die diesen Flow startet, erbt die Liste. Ein Subflow- oder Map-Schritt eines übergeordneten Flows, der diesen Flow startet, prüft dieselbe Liste gegen den Benutzer, für den der Lauf handelt."
       },
       errorHandling: {
         label: "Fehlerbehandlung",
