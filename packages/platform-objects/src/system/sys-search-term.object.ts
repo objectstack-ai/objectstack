@@ -75,8 +75,10 @@ export const SysSearchTerm = ObjectSchema.create({
   managedBy: 'system-data',
   // CSV import is opt-in on `system-data`; search terms opt in (the card's
   // "import of entries"): an administrator loads a list of policy titles and
-  // section names in one file through the generic import door. Who may import
-  // is the same capability that guards every other write.
+  // section names in one file through the generic import door. This flag
+  // shows the console's Import entry and nothing else: it opens no door and
+  // closes none. Who may import is the capability that guards every other
+  // write.
   userActions: { import: true },
   // [ADR-0131 D7] Deployment-level: one set of words for the whole deployment,
   // never one organization's, so there is no organization to stamp.
