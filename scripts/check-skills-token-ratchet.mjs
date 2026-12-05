@@ -2083,7 +2083,7 @@ export const CEILINGS = new Map([
   // authorises its own measured delta; raise path also the standing ruling
   // 「A:先削重复,余额按实测提高」 (ruling record 6513306068). PAID DOWN FIRST: the explain
   // paragraph under 'Grant looks inert?' (the route, the enforcing-path clause and the caller
-  // gate) MOVED into step 3 rather than restated, leaving a pointer. 19861 -> 20506 bytes,
+  // gate) MOVED into step 3 rather than restated, leaving a pointer. 19864 -> 20506 bytes,
   // ceiling +161, the measured remainder, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(20506 / 4)
   ['skills/objectstack-data/rules/security.md', 5127],
