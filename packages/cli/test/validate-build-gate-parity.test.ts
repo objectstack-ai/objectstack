@@ -234,6 +234,12 @@ const SHARED_NON_REGISTRY_GATES: readonly string[] = [
   // rule is handed does not carry. Both doors make the call, beside the
   // `__c` reservation's.
   'findExtensionArrangementRefusals',
+  // [ruling 7411414171 (B)] A validation rule a `.custom` package's extension
+  // adds ends in `__c` and carries no rule name another package of the
+  // artifact ships, judged by the save door's own
+  // `judgePairValidationRuleNames`. Not a registry rule, for the reason the
+  // two rows above give: the verdict turns on the declaring package's id.
+  'findPairValidationRuleNameRefusals',
   // [#29051] An undeclared cycle in a flow's top-level graph (ADR-0044),
   // judged by the automation engine's own registration judge
   // (`findUndeclaredFlowCycle`, `@objectstack/metadata-core`), which the
