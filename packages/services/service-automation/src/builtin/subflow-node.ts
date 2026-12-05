@@ -9,6 +9,7 @@ import { resolveValueSlotMap } from './value-slot-map.js';
 import { refuseNode } from '../guard-refusal.js';
 import { carriedRefusalOfResult } from '../inner-refusal.js';
 import { parseNodeConfig } from './parse-config.js';
+import { childStartRefusedResult } from '../child-flow-start-admission.js';
 
 /** Hard cap on subflow nesting — turns an accidental cycle into a clean error. */
 const MAX_SUBFLOW_DEPTH = 16;
@@ -21,6 +22,11 @@ const MAX_SUBFLOW_DEPTH = 16;
  * `config.flowName` via the engine, and writes the child's output back to
  * the parent — under `${nodeId}.output`, and under `config.outputVariable` as a
  * bare variable when given.
+ *
+ * **Who may start the child.** A child flow started from this step admits the
+ * acting user against the child's `requiredPermissions`, as a door that starts
+ * a flow by name does: a user missing a named capability fails the step, and
+ * the child never starts (`child-flow-start-admission.ts`).
  *
  * **Nested durable pause (linked-runs model).** If the child *suspends* (a
  * nested `approval` / `screen` / `wait`), the child's continuation is already
@@ -121,6 +127,12 @@ export function registerSubflowNode(engine: AutomationEngine, ctx: PluginContext
       // [#28251] A child run is not started by the write that started this one,
       // so it never holds that write's save-notice channel.
       delete childContext.saveNotice;
+
+      // The child's `requiredPermissions`, asked of the acting user before the
+      // child starts — the check a door that starts a flow by name asks
+      // (`child-flow-start-admission.ts`). A refused start runs no child.
+      const refused = await engine.childFlowStartRefusal(flowName, childContext);
+      if (refused) return childStartRefusedResult(`subflow '${flowName}'`, refused);
 
       const child = await engine.execute(flowName, childContext);
       // [ADR-0162 Execution item 8] The child run, on every exit below that

@@ -405,6 +405,7 @@ import { RegistrationFacet } from './engine-registration-facet.js';
 import { ConnectorDoorsFacet } from './engine-connector-doors-facet.js';
 import { EnablementFacet } from './engine-enablement-facet.js';
 import { RunFacet } from './engine-run-facet.js';
+import { childFlowStartRefusal, type ChildFlowStartAdmissionHost } from './child-flow-start-admission.js';
 import { ResumeFacet } from './engine-resume-facet.js';
 import {
     dispatchHost,
@@ -2527,6 +2528,24 @@ export class AutomationEngine implements IAutomationService {
      */
     dryRun(definition: unknown, options: FlowDryRunOptions): Promise<FlowDryRunResult> {
         return RegistrationFacet.dryRun.call(registrationHost.of(this), definition, options);
+    }
+
+    /**
+     * The refusal a `subflow` or `map` step answers before it starts the
+     * child flow `flowName` with `context`, or `null` when the start is
+     * admitted: the child's `requiredPermissions`, asked of the acting user.
+     * Implemented in `./child-flow-start-admission.ts`, whose header is the
+     * contract. Engine-local.
+     */
+    childFlowStartRefusal(flowName: string, context: AutomationContext | undefined): ReturnType<typeof childFlowStartRefusal> {
+        const readUserGrantsResolver = () => this.userGrantsResolver;
+        const host: ChildFlowStartAdmissionHost = {
+            resolveFlowKey: (...a) => this.resolveFlowKey(...a),
+            flowCallerPackage: (...a) => this.flowCallerPackage(...a),
+            flows: this.flows,
+            get userGrantsResolver() { return readUserGrantsResolver(); },
+        };
+        return childFlowStartRefusal.call(host, flowName, context);
     }
 
     /**
