@@ -3095,7 +3095,7 @@ export default class Serve extends Command {
       // extra flags. Explicitly-listed `config.plugins` always load
       // and shadow any capability resolution (i.e. an explicit
       // instance wins over the auto-loader).
-      const presetName = flags.preset ?? (isDev ? 'default' : 'default');
+      const presetName = flags.preset ?? 'default';
       // [#22301] WHICH tokens a served boot mounts providers for is ONE rule,
       // `resolveServedCapabilities` (`@objectstack/core`), read by this command,
       // by `@objectstack/verify`'s `bootStack` and by `os migrate plan`'s
