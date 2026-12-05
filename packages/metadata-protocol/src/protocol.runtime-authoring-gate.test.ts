@@ -6093,3 +6093,132 @@ describe('runtime authoring gate on OBJECT writes — a validation rule comparin
         });
     });
 });
+
+/**
+ * [#39722] The object and object_extension save doors refuse a FIELD rule that
+ * compares a choice field with an option LABEL, naming the value to write
+ * (`field-rule-option-label`, the same `@objectstack/lint` module and registry
+ * entry as the #39441 block above). The slots: a field's `requiredWhen`,
+ * `readonlyWhen` and `visibleWhen`, and each option's `visibleWhen`. No code
+ * here moves; the rule's reach (each slot, negated comparands, extensions,
+ * what is not judged) is pinned beside it in `@objectstack/lint`, and this
+ * block pins the real door's envelope on both write types.
+ *
+ * Measured on `origin/main` before the rule: each refused body below saved,
+ * and the field rule never applied, because a choice field stores the option
+ * value and the server evaluates the rule against the stored row.
+ *
+ * ⚠️ This package reaches `@objectstack/lint` through its built `dist/`.
+ */
+describe('runtime authoring gate on OBJECT and OBJECT_EXTENSION writes — a field rule comparing an option label (#39722)', () => {
+    const RULE_ID = 'field-rule-option-label';
+    /** A ticket whose `note` field carries `rules`. */
+    const fxTicket = (rules: Record<string, unknown> = {}) => ({
+        name: 'fx_ticket',
+        label: 'Ticket',
+        sharingModel: 'private',
+        fields: {
+            name: { type: 'text', label: 'Name' },
+            priority: {
+                type: 'select',
+                label: 'Priority',
+                options: [{ label: 'Urgent', value: 'urgent' }, { label: 'Low', value: 'low' }],
+            },
+            note: { type: 'text', label: 'Note', ...rules } as Record<string, unknown>,
+        } as Record<string, unknown>,
+    });
+    /** The stored rows named `fx_ticket`, as `type|state`. */
+    const ticketRows = (rows: Map<string, Row>) =>
+        Array.from(rows.values()).filter((r) => r.name === 'fx_ticket').map((r) => `${r.type}|${r.state}`).sort();
+    /** A protocol whose live object universe is `objects` (the target an extension write extends). */
+    const hostWith = (objects: Array<Record<string, unknown>>) => {
+        const { engine, rows } = makeStubEngine();
+        engine.registry.listItems = (type: string) => (type === 'object' ? objects : []);
+        engine.registry.getObject = (name: string) => objects.find((o) => o.name === name);
+        const protocol = new ObjectStackProtocolImplementation(engine, () => new Map(), 'env_test') as any;
+        return { protocol, rows };
+    };
+    const expectRefusal = (err: any, paths: string[], hint: string) => {
+        expect({ code: err?.code, status: err?.status }, String(err?.stack ?? err)).toEqual({ code: 'INVALID_METADATA', status: 422 });
+        const issues = (err.issues ?? []).filter((i: any) => i.rule === RULE_ID);
+        expect(issues.map((i: any) => i.path), `issues: ${JSON.stringify(err.issues)}`).toEqual(paths);
+        for (const issue of issues) {
+            expect(issue.severity).toBe('error');
+            expect(issue.hint).toContain(hint);
+        }
+    };
+    const saveObject = (protocol: any, item: unknown, extra: Record<string, unknown> = {}) =>
+        protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_ticket', item, ...extra });
+    const saveExtension = (protocol: any, item: unknown) =>
+        protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object_extension', name: 'fx_ticket', item });
+
+    it.each([
+        ['requiredWhen', "record.priority == 'Urgent'"],
+        ['readonlyWhen', "record.priority != 'Urgent'"],
+        ['visibleWhen', "record.priority in ['Urgent']"],
+    ])('an active object save whose `%s` compares the label is REFUSED 422 naming the value, and nothing lands', async (slot, source) => {
+        const { protocol, rows } = makeProtocol();
+
+        const err = await saveObject(protocol, fxTicket({ [slot]: source })).catch((e: any) => e);
+
+        expectRefusal(err, [`objects.fx_ticket.fields.note.${slot}`], "write 'urgent' in place of 'Urgent'");
+        expect(ticketRows(rows)).toEqual([]);
+    });
+
+    it('an option `visibleWhen` comparing the label is REFUSED at its option, and nothing lands', async () => {
+        const { protocol, rows } = makeProtocol();
+        const item = fxTicket();
+        item.fields.channel = {
+            type: 'select',
+            label: 'Channel',
+            options: [{ label: 'Phone', value: 'phone', visibleWhen: "record.priority == 'Low'" }],
+        };
+
+        const err = await saveObject(protocol, item).catch((e: any) => e);
+
+        expectRefusal(err, ['objects.fx_ticket.fields.channel.options[0].visibleWhen'], "write 'low' in place of 'Low'");
+        expect(ticketRows(rows)).toEqual([]);
+    });
+
+    it('the same field rule written with the option VALUE saves, and the row lands', async () => {
+        const { protocol, rows } = makeProtocol();
+
+        const result = await saveObject(protocol, fxTicket({ requiredWhen: "record.priority == 'urgent'" }));
+
+        expect(result.success).toBe(true);
+        expect(ticketRows(rows)).toEqual(['object|active']);
+    });
+
+    it('a DRAFT save of the label field rule is not judged by this rule', async () => {
+        const { protocol, rows } = makeProtocol();
+
+        const result = await saveObject(protocol, fxTicket({ requiredWhen: "record.priority == 'Urgent'" }), { mode: 'draft' });
+
+        expect(result.success).toBe(true);
+        expect(ticketRows(rows)).toEqual(['object|draft']);
+    });
+
+    it('an active object_extension save whose added field compares the target\'s label is REFUSED 422 at the entry, and nothing lands', async () => {
+        const { protocol, rows } = hostWith([fxTicket()]);
+
+        const err = await saveExtension(protocol, {
+            extend: 'fx_ticket',
+            fields: { escalation: { type: 'text', label: 'Escalation', readonlyWhen: "record.priority == 'Urgent'" } },
+        }).catch((e: any) => e);
+
+        expectRefusal(err, ['objectExtensions[0].fields.escalation.readonlyWhen'], "write 'urgent' in place of 'Urgent'");
+        expect(ticketRows(rows)).toEqual([]);
+    });
+
+    it('the same extension entry written with the option VALUE saves', async () => {
+        const { protocol, rows } = hostWith([fxTicket()]);
+
+        const result = await saveExtension(protocol, {
+            extend: 'fx_ticket',
+            fields: { escalation: { type: 'text', label: 'Escalation', readonlyWhen: "record.priority == 'urgent'" } },
+        });
+
+        expect(result.success).toBe(true);
+        expect(ticketRows(rows)).toEqual(['object_extension|active']);
+    });
+});

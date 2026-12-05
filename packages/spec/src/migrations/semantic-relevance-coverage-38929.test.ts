@@ -306,6 +306,7 @@ const LIST_VIEW = [
 const FORM_VIEW = ['internal-record-forms-not-loaded', 'ui-form-view-modal-size-retired', 'ui-form-view-subforms-retired'];
 const FIELD = [
   'field-inline-edit-boolean-retired',
+  'field-rule-option-label-refused',
   'field-option-value-repeated-refused',
   'field-precision-zero-refused',
   'lookup-depends-on-param-computed-field-refused',
