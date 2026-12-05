@@ -80,7 +80,7 @@ So a form reaches the platform in **three shapes**: the container's `form`, a `f
 
 ### No record form reads a form view
 
-Since #36425 the console's create dialog, full-page create, action-opened create and edit lay out by the object's `fieldGroups` and the rules on its fields. The docblock of `ui/packages/app-shell/src/utils/recordFormNavigation.ts#FormViewDefinition` says it in these words: "No record create or edit reads one". `addRecord.formView` is a tombstone in `packages/spec/src/ui/view.zod.ts`. The lint rule `form-view-internal-not-loaded` (`packages/lint/src/validate-internal-form-views.ts`) reports an internal create or edit form as steering nothing. No per-role or per-position form assignment exists.
+Since #36425 the console's create dialog, full-page create, action-opened create and edit lay out by the object's `fieldGroups` and the rules on its fields. The docblock of `ui/packages/app-shell/src/utils/recordFormNavigation.ts#RecordFormModalLayout` says it in these words: "An internal form view steers nothing". `addRecord.formView` is a tombstone in `packages/spec/src/ui/view.zod.ts`. The lint rule `form-view-internal-not-loaded` (`packages/lint/src/validate-internal-form-views.ts`) reports an internal create or edit form as steering nothing. No per-role or per-position form assignment exists.
 
 ### Named forms have three consumers
 
