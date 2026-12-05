@@ -12,6 +12,9 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// The page's chat reaches `import('@object-ui/plugin-grid')`; load it here so
+// collection pays that transform, not the clocked case (check-test-source-alias).
+import '@object-ui/plugin-grid';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
