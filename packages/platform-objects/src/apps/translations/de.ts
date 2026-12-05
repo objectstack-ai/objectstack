@@ -114,6 +114,7 @@ export const de: TranslationData = {
         nav_settings_ai: { label: 'KI-Modelldienst', keywords: ['KI und Embedder'] },
         nav_settings_knowledge: { label: 'Wissen' },
         nav_knowledge_sync_states: { label: 'Wissenssynchronisierung' },
+        nav_search_terms: { label: 'Suchbegriffe' },
         nav_settings_lifecycle: { label: 'Datenaufbewahrung', keywords: ['Datenlebenszyklus'] },
         nav_recycle_bin: { label: 'Papierkorb' },
         nav_public_forms: { label: 'Öffentliche Formulare' },

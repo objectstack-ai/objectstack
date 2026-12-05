@@ -113,6 +113,7 @@ export const ko: TranslationData = {
         nav_settings_ai: { label: 'AI 모델 서비스', keywords: ['AI 및 Embedder'] },
         nav_settings_knowledge: { label: '지식' },
         nav_knowledge_sync_states: { label: '지식 동기화 상태' },
+        nav_search_terms: { label: '검색어' },
         nav_settings_lifecycle: { label: '데이터 보존', keywords: ['데이터 수명 주기'] },
         nav_recycle_bin: { label: '휴지통' },
         nav_public_forms: { label: '공개 양식' },
