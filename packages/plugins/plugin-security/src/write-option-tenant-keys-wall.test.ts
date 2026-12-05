@@ -108,7 +108,7 @@ async function boot(makeDriver: () => unknown, posture: Posture = 'isolated'): P
     runs++;
     ctx.input.options = ctx.input.options ?? {};
     Object.assign(ctx.input.options, hookKeys);
-    // The row names no organization of its own: the option decides where it lands.
+    // Every cell judges the option alone: the row names no organization.
     if (ctx.input.data && typeof ctx.input.data === 'object') delete ctx.input.data.organization_id;
   }) as never;
   for (const object of ['qa_note', 'qa_vault']) {
@@ -218,7 +218,7 @@ for (const [driverName, makeDriver] of DRIVERS) {
       expect(await b.table('qa_note')).toEqual(SEEDED);
     });
 
-    it('insert: a hook that also strips the row’s own organization is refused the same way', async () => {
+    it('insert: options outside the wall are refused when the payload named the caller’s own organization too', async () => {
       const b = await boot(makeDriver);
       b.setHookOptions({ tenantId: OTHER_ORG });
 
