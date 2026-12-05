@@ -38,7 +38,7 @@ import { DevPlugin } from './dev-plugin';
 // stays green even under `--hookTimeout=1` -- there is no hook time left to clock.
 //
 // `vi.mock` is hoisted above every import in this file, this one included, so
-// the ten mocks below still register before this module is evaluated.
+// the twelve mocks below still register before this module is evaluated.
 //
 // This must stay a REAL, STATIC, side-effect import of the REAL plugin:
 //   - replacing it with a stub, here or via `vi.mock`, deletes the subject
@@ -57,22 +57,31 @@ import '@objectstack/plugin-security';
 // #3060 (their vite transforms alone can blow the timeout), and their absence
 // is irrelevant to this file's subject.
 //
-// One FURTHER omission, measured rather than assumed:
-// `@objectstack/driver-memory` is deliberately not mocked here either,
-// because DevPlugin imports
-// `@objectstack/runtime` on the line BEFORE it and that import throws, so the
-// driver import is never evaluated and a mock for it would be dead weight. It
-// is a driver under a retirement census — #5704/#6664, whose census it is;
-// #5499 was the INVESTMENT freeze, never the census, and it dissolved
-// 2026-08-11 (head note of `@objectstack/spec`'s `aggregation-conformance.ts`).
-// Under that census an
-// unnecessary module binding is the defect the census exists to catch, so the
-// dead mock is not harmless bookkeeping. Probed, not reasoned: a marker in the
-// factory printed 0 times across the whole file while the same marker in the
-// `@objectstack/runtime` factory printed 8 times in the same run. ⛔ Do not add
-// one back.
+// [#39789] `@objectstack/plugin-sharing` is mocked absent too. #39789 put a
+// lazy `await import('@objectstack/plugin-sharing')` into `DevPlugin.init`,
+// which loaded that package's whole source graph inside this suite's first
+// 5000ms clock (queue job 145687017663: 3 of 4 tests timed out). It cannot be
+// prepaid with a module-top import like plugin-security's: its source imports
+// `@objectstack/objectql` statically, which is mocked absent below, so the
+// import would fail collection. Absent is also what it is here: like every other
+// optional dependency, it is irrelevant to this file's subject, which is still
+// the REAL `@objectstack/plugin-security` chain, unmocked.
+//
+// `@objectstack/driver-memory` is mocked absent as well. DevPlugin imports
+// `@objectstack/runtime` on the line BEFORE the driver and that import throws,
+// so the driver import is never evaluated and this mock never fires (probed: a
+// marker in such a factory printed 0 times while one in the runtime factory
+// printed 8). It exists because editing this file for #39789 put it in
+// `check:test-source-alias` scope, which asks a test that statically reaches
+// `dev-plugin.ts`'s lazy driver import to pay that load at collection or to mock
+// it. A not-found-throwing replacement loads nothing and is not a consumer of a
+// driver under the #5704/#6664 retirement census; it is ledgered as
+// `mock-replacement` in `scripts/driver-memory-census.ledger.json`, like the
+// sibling plugin-dev suites.
 vi.mock('@objectstack/objectql', () => { throw Object.assign(new Error("Cannot find package '@objectstack/objectql'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
 vi.mock('@objectstack/runtime', () => { throw Object.assign(new Error("Cannot find package '@objectstack/runtime'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
+vi.mock('@objectstack/driver-memory', () => { throw Object.assign(new Error("Cannot find package '@objectstack/driver-memory'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
+vi.mock('@objectstack/plugin-sharing', () => { throw Object.assign(new Error("Cannot find package '@objectstack/plugin-sharing'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
 vi.mock('@objectstack/service-i18n', () => { throw Object.assign(new Error("Cannot find package '@objectstack/service-i18n'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
 vi.mock('@objectstack/service-storage', () => { throw Object.assign(new Error("Cannot find package '@objectstack/service-storage'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
 vi.mock('@objectstack/service-realtime', () => { throw Object.assign(new Error("Cannot find package '@objectstack/service-realtime'"), { code: 'ERR_MODULE_NOT_FOUND' }); });

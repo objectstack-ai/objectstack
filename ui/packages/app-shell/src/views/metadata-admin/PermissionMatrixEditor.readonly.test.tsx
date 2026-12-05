@@ -56,6 +56,7 @@ import '@objectstack/spec/identity';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import userEvent from '@testing-library/user-event';
 
 // ── Fake metadata client (same shape as the scope suite's fixture) ──────────
 const server = {
@@ -233,13 +234,15 @@ describe('PermissionMatrixEditPage — type-level gate keeps its own wording', (
     // not a deployment env var (objectui#4446). The old wording claimed
     // "OS_METADATA_WRITABLE not enabled", which no reachable state supports:
     // that hatch FLIPS allowEnvironmentOverlay to true, so when it is on this badge
-    // does not render.
-    expect(screen.queryByText(/OS_METADATA_WRITABLE/)).toBeNull();
+    // does not render. The hint is the locked controls' description too
+    // (objectstack#39742): its `sr-only` copy is the hint, not a label.
+    expect(screen.queryByText(/OS_METADATA_WRITABLE/, { ignore: 'script, style, .sr-only' })).toBeNull();
     const badge = screen.getByText(/no runtime write channel/);
     expect(badge).toBeInTheDocument();
     // The env var survives as the documented REMEDY, in the hint only.
     expect(badge).toHaveAttribute('title', expect.stringContaining('allowRuntimeCreate'));
     expect(badge).toHaveAttribute('title', expect.stringContaining('OS_METADATA_WRITABLE'));
+    expect(screen.getByLabelText('a_account Read')).toHaveAccessibleDescription(badge.getAttribute('title')!);
     // Package wording must NOT be borrowed for a type-gate lock.
     expect(packageReadOnlyMarks()).toHaveLength(0);
   });
@@ -367,5 +370,163 @@ describe('PermissionMatrixEditPage — the caller gate names the capability, not
     expect(screen.getByLabelText('a_account Read')).toBeEnabled();
     expect(screen.queryByText(CAPABILITY_BADGE)).toBeNull();
     expect(screen.queryByText(/no runtime write channel/)).toBeNull();
+  });
+});
+
+/**
+ * objectstack#39742 — a locked matrix says why on every control it locks, on
+ * hover, on keyboard focus and to assistive tech. Before, its boxes, scope
+ * pickers and bulk buttons were natively disabled with no reason at all: no
+ * tooltip, no description, and Tab skipped the whole matrix.
+ *
+ * Per control: a hover tooltip at the control, and an `aria-describedby` to the
+ * reason. Per matrix: one tab stop, a group described by the reason whose
+ * tooltip opens on keyboard focus (`PermissionLockReason.tsx`). The reason is
+ * the badge's hint, so the gate that closed is the one named. What is disabled
+ * does not change: the host gate is unchanged and still dominant.
+ */
+describe('PermissionMatrixEditPage — every locked control says why (objectstack#39742)', () => {
+  const PACKAGE_REASON = t('engine.studio.pkg.readonlyHint', 'en-US');
+  const describedBy = (el: HTMLElement) =>
+    document.getElementById(el.getAttribute('aria-describedby') ?? '') as HTMLElement | null;
+
+  async function renderStudio(readOnly: boolean) {
+    clientImpl = makeClient();
+    render(
+      <MemoryRouter>
+        <PermissionMatrixEditPage
+          type="permission"
+          name="sales_perms"
+          packageId="app.a"
+          readOnly={readOnly}
+          studio={{ tab: 'objects', onTabChange: () => {} }}
+        />
+      </MemoryRouter>,
+    );
+    await screen.findByTestId('perm-row-a_account', undefined, { timeout: 5000 });
+  }
+
+  it('page host, read-only package: every box, picker and bulk button is described by the package reason', async () => {
+    renderMatrix({ readOnly: true });
+    await screen.findByText('Account');
+    fireEvent.click(screen.getByRole('button', { name: /Account/ }));
+    await screen.findByLabelText('a_account.name readable');
+
+    const boxes = screen.getAllByRole('checkbox');
+    // The object row's boxes and the field's two.
+    expect(boxes).toContain(screen.getByLabelText('a_account Read'));
+    expect(boxes).toContain(screen.getByLabelText('a_account.name editable'));
+    for (const box of boxes) {
+      expect(box).toBeDisabled();
+      expect(describedBy(box), box.getAttribute('aria-label') ?? '').toHaveTextContent(PACKAGE_REASON);
+      expect(box.parentElement).toHaveAttribute('data-disabled-reason');
+    }
+    const row = screen.getByText('Account').closest('tr')!;
+    for (const name of ['Read only', 'Read & write', 'All', 'None']) {
+      const button = within(row).getByRole('button', { name });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAccessibleDescription(PACKAGE_REASON);
+    }
+    for (const picker of [screen.getByTestId('perm-scope-read-a_account'), screen.getByTestId('perm-scope-write-a_account')]) {
+      expect(picker).toBeDisabled();
+      expect(describedBy(picker)).toHaveTextContent(PACKAGE_REASON);
+    }
+    // The field's empty row condition cannot be added on a locked matrix.
+    const when = screen.getByRole('button', { name: 'a_account.name when' });
+    expect(when).toBeDisabled();
+    expect(describedBy(when)).toHaveTextContent(PACKAGE_REASON);
+  });
+
+  it('page host: hovering a locked box opens the reason at the box', async () => {
+    const user = userEvent.setup();
+    renderMatrix({ readOnly: true });
+    await screen.findByText('Account');
+    await user.hover(screen.getByLabelText('a_account Read').parentElement as HTMLElement);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(PACKAGE_REASON);
+  });
+
+  it('page host: the matrix is one tab stop, described by the reason, whose tooltip opens on keyboard focus', async () => {
+    const user = userEvent.setup();
+    renderMatrix({ readOnly: true });
+    await screen.findByText('Account');
+    const group = screen.getByTestId('perm-lock-reason');
+    expect(group).toHaveAttribute('role', 'group');
+    expect(group).toHaveAccessibleName(t('engine.studio.access.tab.objects', 'en-US'));
+    expect(group).toHaveAccessibleDescription(PACKAGE_REASON);
+
+    // Reached by Tab from the filter just above it, past the "Only granted" switch.
+    screen.getByPlaceholderText(t('perm.filter.placeholder', 'en-US')).focus();
+    for (let i = 0; i < 5 && document.activeElement !== group; i++) await user.tab();
+    expect(group).toHaveFocus();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(PACKAGE_REASON);
+  });
+
+  it('Studio host, read-only package: the bulk strip and the folded Bulk menu say why, on hover and to assistive tech', async () => {
+    const user = userEvent.setup();
+    await renderStudio(true);
+    const strip = screen.getByTestId('perm-bulk-a_account');
+    const stripButtons = within(strip).getAllByRole('button');
+    expect(stripButtons).toHaveLength(4);
+    for (const button of stripButtons) {
+      expect(button).toBeDisabled();
+      expect(button).toHaveAccessibleDescription(PACKAGE_REASON);
+    }
+    const menu = screen.getByTestId('perm-bulk-menu-a_account');
+    expect(menu).toBeDisabled();
+    expect(menu).toHaveAccessibleDescription(PACKAGE_REASON);
+    for (const box of within(screen.getByTestId('perm-row-a_account')).getAllByRole('checkbox')) {
+      expect(box).toBeDisabled();
+      expect(box).toHaveAccessibleDescription(PACKAGE_REASON);
+    }
+    expect(screen.getByTestId('perm-lock-reason')).toHaveAttribute('tabindex', '0');
+
+    await user.hover(stripButtons[0].parentElement as HTMLElement);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(PACKAGE_REASON);
+  });
+
+  it('the reason is the gate that closed: a caller without manage_metadata reads the capability sentence', async () => {
+    allowEnvironmentOverlay = false;
+    allowRuntimeCreate = true;
+    canAuthor = false;
+    renderMatrix();
+    await screen.findByText('Account');
+    const reason = t('engine.edit.capabilityReadOnly', 'en-US');
+    expect(screen.getByLabelText('a_account Read')).toHaveAccessibleDescription(reason);
+    expect(screen.getByTestId('perm-lock-reason')).toHaveAccessibleDescription(reason);
+  });
+
+  it('CONTROL — a writable matrix carries no reason anywhere, and the matrix is no tab stop', async () => {
+    renderMatrix();
+    await screen.findByText('Account');
+    for (const box of screen.getAllByRole('checkbox')) {
+      expect(box).toBeEnabled();
+      expect(box).not.toHaveAttribute('aria-describedby');
+    }
+    const row = screen.getByText('Account').closest('tr')!;
+    expect(within(row).getByRole('button', { name: 'All' })).not.toHaveAttribute('aria-describedby');
+    expect(document.querySelector('[data-disabled-reason]')).toBeNull();
+    const group = screen.getByTestId('perm-lock-reason');
+    expect(group).not.toHaveAttribute('tabindex');
+    expect(group).not.toHaveAttribute('role');
+  });
+
+  it('CONTROL — a row condition stays readable on a locked matrix, so its chip is live and carries no reason', async () => {
+    server.set = {
+      ...server.set,
+      fields: { 'a_account.name': { readable: true, editable: true, when: "status == 'open'" } },
+    };
+    try {
+      renderMatrix({ readOnly: true });
+      await screen.findByText('Account');
+      fireEvent.click(screen.getByRole('button', { name: /Account/ }));
+      const chip = await screen.findByRole('button', { name: 'a_account.name when' });
+      expect(chip).toBeEnabled();
+      expect(chip).not.toHaveAttribute('aria-describedby');
+      expect(chip.parentElement).not.toHaveAttribute('data-disabled-reason');
+      // Its boxes are still locked, and still say why.
+      expect(screen.getByLabelText('a_account.name readable')).toHaveAccessibleDescription(PACKAGE_REASON);
+    } finally {
+      server.set = { ...server.set, fields: {} };
+    }
   });
 });

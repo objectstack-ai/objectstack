@@ -19,8 +19,10 @@
  * its graph (the scorer's objectql and plugin-sharing among it) takes about a
  * second warm and several cold, which `help` and `version` must not pay.
  * `export-gallery --check DIR` (the gallery check, `export/check-cli.ts`) is
- * imported the same way, from the built `dist/export-check.js`. The export
- * itself is not offered here: it reads a checkout's run records and cards.
+ * imported the same way, from the built `dist/export-check.js`, and so is
+ * `gallery-publish` (`export/publish-cli.ts`, which that entry re-exports).
+ * The export itself is not offered here: it reads a checkout's run records
+ * and cards.
  */
 
 import { readFileSync } from 'node:fs';
@@ -40,10 +42,14 @@ Commands:
   export-gallery --check DIR
                 check a gallery tree (index.json, apps/) as a PR on objectstack-ai/gallery
                 must pass: one line per finding, exit 1 on any
+  gallery-publish --gallery DIR --id-prefix PREFIX [--icon-url URL] [--dry-run] [flags]
+                publish each gallery app whose framework version the marketplace does not
+                hold yet, as a template (os package publish --submit); the API key is read
+                from OS_CLOUD_API_KEY only; an app already published is skipped
   help          print this text
   version       print the package version
 
-Runs on your own Claude Code login: it refuses to start when an API key is configured.`;
+"run" runs on your own Claude Code login: it refuses to start when an Anthropic API key is configured.`;
 
 export interface CliIo {
   out: (line: string) => void;
@@ -65,6 +71,7 @@ export async function runCli(argv: readonly string[], io: CliIo = consoleIo): Pr
   // `summary` (`runner/summary.ts`) through the same built runner entry, which re-exports it.
   if (command === 'summary') return (await import('./runner/cli.js')).summaryMain(rest, io);
   if (command === 'export-gallery') return (await import('./export/check-cli.js')).mainCheck(rest, { io });
+  if (command === 'gallery-publish') return (await import('./export/check-cli.js')).mainPublish(rest, { io });
   if (command === 'help' || command === '--help' || command === '-h') {
     io.out(USAGE);
     return 0;
