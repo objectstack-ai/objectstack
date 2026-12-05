@@ -53,6 +53,7 @@ import { HonoServerPlugin } from '@objectstack/plugin-hono-server';
 import { createRestApiPlugin } from '@objectstack/rest';
 import { AuthPlugin } from '@objectstack/plugin-auth';
 import { SecurityPlugin, appSecurityPluginOptions } from '@objectstack/plugin-security';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { PlatformObjectsPlugin } from '@objectstack/platform-objects/plugin';
 import { AppPlugin } from './app-plugin.js';
 import { DefaultDatasourcePlugin } from './default-datasource-plugin.js';
@@ -146,6 +147,9 @@ beforeAll(async () => {
   await kernel.use(new PlatformObjectsPlugin());
   await kernel.use(new AuthPlugin({ secret: 'session-renewal-22258-secret', autoDefaultOrganization: false }));
   await kernel.use(new SecurityPlugin(appSecurityPluginOptions(PIN_APP)));
+  // A kernel serving private objects (the platform's tasks and notes) boots only
+  // with an enforcing sharing service, as `os serve` composes it.
+  await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
   await kernel.use(createRestApiPlugin({}));
   await kernel.use(createDispatcherPlugin({}));
   await kernel.bootstrap();

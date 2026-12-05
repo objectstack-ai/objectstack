@@ -46,6 +46,7 @@ import { MetadataPlugin } from '@objectstack/metadata';
 import { PlatformObjectsPlugin } from '@objectstack/platform-objects/plugin';
 import { AuthPlugin } from '@objectstack/plugin-auth';
 import { SecurityPlugin, appSecurityPluginOptions } from '@objectstack/plugin-security';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { securityCatalogReaderOf, resolveAuthzContext, assembleExecutionContext } from '@objectstack/core';
 
 const ENV = 'env_catalog_echo';
@@ -91,6 +92,9 @@ async function boot(kind: Kind, dbFile: string, rootDir: string, app: any): Prom
   await kernel.use(new PlatformObjectsPlugin() as any);
   await kernel.use(new AuthPlugin({ secret: 'catalog-echo-secret-catalog-echo-secret' }) as any);
   await kernel.use(new SecurityPlugin(appSecurityPluginOptions(app)) as any);
+  // A kernel serving private objects (the platform's tasks and notes) boots only
+  // with an enforcing sharing service, as `os serve` composes it.
+  await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }) as any);
   await kernel.bootstrap();
   return kernel;
 }
