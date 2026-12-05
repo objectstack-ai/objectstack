@@ -5933,7 +5933,7 @@ const zhHant = {
     clientReplace: "替換已儲存的客戶端",
   },
   setupAssignments: {
-    positionsTitle: '崗位成員',
+    positionsTitle: '職位成員',
     positionsSubtitle: '選擇一個崗位，檢視它的成員，並新增或移除成員。崗位授予什麼，在崗位本身中定義。',
     positionsList: '崗位',
     positionsFilter: '篩選崗位',
@@ -5941,7 +5941,7 @@ const zhHant = {
     positionsEmptyBody: '此環境尚未定義任何崗位。',
     positionsPick: '選擇一個崗位以檢視其成員。',
     positionsLoadFailed: '無法讀取崗位。',
-    setsTitle: '權限集分配',
+    setsTitle: '權限集授權',
     setsSubtitle: '選擇一個權限集，檢視誰直接或通過崗位持有它，並分配或取消分配使用者。權限集授予什麼，在權限集本身中定義。',
     setsList: '權限集',
     setsFilter: '篩選權限集',
