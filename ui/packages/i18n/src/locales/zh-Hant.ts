@@ -4884,6 +4884,7 @@ const zhHant = {
     statusRejected: '已拒絕',
     statusExpired: '已過期',
     expiredDetail: '沒有在期限內處理，或發起人已失去訪問權限。',
+    sessionRequired: '伺服器拒絕了這次操作：只有本人登入的會話才能批准或拒絕 AI 動作。',
     colTool: '工具',
     colAction: '動作',
     colObject: '物件',

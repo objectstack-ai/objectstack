@@ -4884,6 +4884,7 @@ const zh = {
     statusRejected: '已拒绝',
     statusExpired: '已过期',
     expiredDetail: '没有在期限内处理，或发起人已失去访问权限。',
+    sessionRequired: '服务器拒绝了这次操作：只有本人登录的会话才能批准或拒绝 AI 动作。',
     colTool: '工具',
     colAction: '动作',
     colObject: '对象',
