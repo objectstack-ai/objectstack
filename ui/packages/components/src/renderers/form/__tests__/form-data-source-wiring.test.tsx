@@ -52,6 +52,8 @@ const PICKER_WIDGET_TYPES = [
   'object-ref', 'filter-condition', 'recipient-picker',
   // objectui#7611: the registry-name pickers.
   'position-ref', 'permission-ref',
+  // The recipient picker with its kind fixed to `queue`.
+  'queue-ref',
 ];
 
 /**

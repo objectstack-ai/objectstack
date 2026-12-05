@@ -46,6 +46,8 @@ describe('objectui#12613 — the declared widget picks the cell key', () => {
   it('promotes a textual field declaring `object-ref` / `recipient-picker` to that key, and nothing else', () => {
     expect(resolveCellRendererType({ type: 'text', widget: 'object-ref' })).toBe('object-ref');
     expect(resolveCellRendererType({ type: 'text', widget: 'recipient-picker' })).toBe('recipient-picker');
+    // A queue member's queue (`sys_queue_member.queue`).
+    expect(resolveCellRendererType({ type: 'text', widget: 'queue-ref' })).toBe('queue-ref');
     // Controls: no widget, a widget with no read cell of its own, and a
     // non-textual base type keep the answer they had.
     expect(resolveCellRendererType({ type: 'text' })).toBe('text');
@@ -64,6 +66,7 @@ describe('objectui#12613 — the declared widget picks the cell key', () => {
     expect(types).toContain('recipient-picker');
     expect(getCellRenderer('object-ref')).toBe(TextCellRenderer);
     expect(getCellRenderer('recipient-picker')).toBe(TextCellRenderer);
+    expect(getCellRenderer('queue-ref')).toBe(TextCellRenderer);
 
     const Renderer = getCellRenderer(resolveCellRendererType({ type: 'text', widget: 'recipient-picker' }));
     render(
