@@ -12,8 +12,8 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { judgeExtensionArrangement } from '@objectstack/metadata-protocol';
-import { findExtensionArrangementRefusals } from './extension-arrangement.js';
+import { judgeExtensionArrangement, judgePairValidationRuleNames } from '@objectstack/metadata-protocol';
+import { findExtensionArrangementRefusals, findPairValidationRuleNameRefusals } from './extension-arrangement.js';
 
 const VENDOR = 'com.acme.partner';
 const PAIR = 'com.acme.crm.custom';
@@ -59,5 +59,51 @@ describe('ADR-0146 D10 — the walk os validate and os build hand the arrangemen
 
   it('a stack naming no package id is not judged', () => {
     expect(findExtensionArrangementRefusals({ objectExtensions: extensions })).toEqual([]);
+  });
+});
+
+/**
+ * [ruling 7411414171 (B)] `findPairValidationRuleNameRefusals` — the packages
+ * `os validate` and `os build` hand the save door's rule-name judge, and the
+ * package rules it reads off the artifact. Every row's message is the judge's.
+ */
+describe('ruling 7411414171 — the walk os validate and os build hand the rule-name judge', () => {
+  const BASE = 'com.acme.crm';
+  const rule = (name: string) => ({ type: 'script', name, message: 'No.', condition: 'record.amount > 1' });
+  const account = { name: 'crm_account', fields: {}, validations: [rule('credit_cap')] };
+
+  it('a `.custom` stack: an unsuffixed rule is refused under the stack\'s id, the message the judge\'s', () => {
+    const ext = [{ extend: 'crm_account', validations: [rule('big_deal'), rule('big_deal__c')] }];
+    const rows = findPairValidationRuleNameRefusals({ manifest: { id: PAIR }, objectExtensions: ext });
+    const judged = judgePairValidationRuleNames({ packageId: PAIR, objectExtensions: ext });
+    expect(rows).toEqual([{
+      path: 'objectExtensions[0].validations[0].name', code: 'VALIDATION_ERROR', rule: 'unsuffixed_in_pair',
+      packageId: PAIR, message: judged[0]!.message,
+    }]);
+  });
+
+  it('a `packages[]` artifact: a pair rule named like another package\'s rule for the object is refused, naming it', () => {
+    const rows = findPairValidationRuleNameRefusals({
+      manifest: { id: BASE },
+      packages: [
+        { manifest: { id: BASE, objects: [account] } },
+        { manifest: { id: PAIR, objectExtensions: [{ extend: 'crm_account', validations: [rule('credit_cap')] }] } },
+      ],
+    });
+    expect(rows.map((r) => [r.path, r.rule, r.packageId])).toEqual([
+      ['packages[1].manifest.objectExtensions[0].validations[0].name', 'held_by_package', PAIR],
+    ]);
+    expect(rows[0]!.message).toContain(`package '${BASE}'`);
+  });
+
+  it('CONTROL: a plain package, and a `.custom` package\'s own object, are not judged', () => {
+    expect(findPairValidationRuleNameRefusals({
+      manifest: { id: VENDOR }, objectExtensions: [{ extend: 'crm_account', validations: [rule('big_deal')] }],
+    })).toEqual([]);
+    expect(findPairValidationRuleNameRefusals({
+      manifest: { id: PAIR },
+      objects: [{ name: 'crm_note', fields: {} }],
+      objectExtensions: [{ extend: 'crm_note', validations: [rule('big_deal')] }],
+    })).toEqual([]);
   });
 });
