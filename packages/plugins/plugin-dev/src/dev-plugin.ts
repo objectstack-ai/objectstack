@@ -896,12 +896,12 @@ export class DevPlugin implements Plugin {
         });
       }
       // The record-sharing service, beside the plugin that admits members: a
-      // kernel serving a private object boots only with it (plugin-security's
-      // sharing floor refuses the boot otherwise).
+      // kernel that composes SecurityPlugin boots only with it
+      // (plugin-security's sharing floor refuses the boot otherwise).
       try {
         const { SharingServicePlugin } = await import('@objectstack/plugin-sharing') as any;
         this.childPlugins.push(new SharingServicePlugin());
-        ctx.logger.info('  ✔ Sharing plugin enabled (record sharing for private objects)');
+        ctx.logger.info('  ✔ Sharing plugin enabled (record sharing)');
       } catch (err) {
         reportOptionalLoadFailure(ctx, err, {
           packages: ['@objectstack/plugin-sharing'],

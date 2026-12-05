@@ -1343,11 +1343,8 @@ function owdForPrincipal(
   };
 }
 
-/**
- * D1-equivalent OWD reading (mirrors plugin-sharing's effectiveSharingModel).
- * Also read by the sharing floor (`private-object-sharing-floor.ts`).
- */
-export function describeOwd(schema: any): { model: string; declared: boolean; effect: 'private' | 'read' | 'public' } {
+/** D1-equivalent OWD reading (mirrors plugin-sharing's effectiveSharingModel). */
+function describeOwd(schema: any): { model: string; declared: boolean; effect: 'private' | 'read' | 'public' } {
   const m = schema?.sharingModel ?? schema?.security?.sharingModel;
   if (m === 'private') return { model: 'private', declared: true, effect: 'private' };
   if (m === 'public_read') return { model: 'public_read', declared: true, effect: 'read' };

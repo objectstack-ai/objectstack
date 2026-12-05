@@ -926,10 +926,10 @@ export class SharingServicePlugin implements Plugin {
       }
 
       // Enforcement: the read-filter middleware and the sharing-rule hooks.
-      // There is no switch that leaves them off — a kernel serving a private
-      // object boots only with this middleware installed (plugin-security's
-      // sharing floor refuses it otherwise). The share-link service below is
-      // registered beside it.
+      // There is no switch that leaves them off — a kernel that composes
+      // SecurityPlugin boots only with this middleware installed
+      // (plugin-security's sharing floor refuses it otherwise). The share-link
+      // service below is registered beside it.
       const mw = buildSharingMiddleware(this.service, ctx.logger as any, pluginMessageTranslator(ctx));
       if (typeof engine.registerMiddleware === 'function') {
         engine.registerMiddleware(mw, { object: '*' });
