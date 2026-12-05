@@ -1381,8 +1381,8 @@ export const seatLaneOf = (lane, mark) => (typeof mark === 'string' && String(la
 export const seatIdOf = (lane, mark) => (typeof mark === 'string' ? `${seatLaneOf(lane, mark)}${mark}` : `${lane}#${mark}`);
 
 // ---------------------------------------------------------------------------
-// A retired seat number and the account seat it became — ONE reader of the table (`seat-numbers.mjs`, whose header
-// says who writes a row and when). After a held post is renamed in place, the seat's earlier records still read
+// A retired seat number and the account seat it became — the table's two readers, `seatMarkOf` (through
+// `seatNumberAccount`) and `seatNumbersOf` (`seat-numbers.mjs`, whose header says who writes a row and when). After a held post is renamed in place, the seat's earlier records still read
 // `LANE#N`; they are that seat's, and are not re-issued (ruling record 7249169754, Q3 A). Every reader that
 // compares two seats compares what `seatMarkOf` answers, on BOTH sides, so the two spellings of one seat meet.
 // ---------------------------------------------------------------------------
