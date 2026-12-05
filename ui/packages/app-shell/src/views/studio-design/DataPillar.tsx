@@ -162,7 +162,7 @@ import { fieldLayoutSourcesOf } from './fieldLayoutSources.js';
 import { isStudioHiddenSystemField } from './studioHiddenSystemField.js';
 import { ObjectGroupInspector } from './ObjectGroupInspector.js';
 import { ObjectValidationsPanel } from './ObjectValidationsPanel.js';
-import { ruleNamesOf, usePairRules } from './pairValidations.js';
+import { rulesByName, usePairRules } from './pairValidations.js';
 import { ObjectSettingsPanel } from './ObjectSettingsPanel.js';
 import { ObjectApiPanel } from './ObjectApiPanel.js';
 import { ObjectHooksPanel } from './ObjectHooksPanel.js';
@@ -353,8 +353,8 @@ export function DataPillar({
     for: string;
     body: ObjectExtensionBody;
     published: ReadonlySet<string>;
-    /** objectstack#39471 — the rule names the published extension declares. */
-    publishedRules: ReadonlySet<string>;
+    /** objectstack#39471 — the rules the published extension declares, by name. */
+    publishedRules: ReadonlyMap<string, unknown>;
   } | null>(null);
   const [extDirty, setExtDirty] = React.useState(false);
   const [extHasDraft, setExtHasDraft] = React.useState(false);
@@ -940,7 +940,7 @@ export function DataPillar({
           for: name,
           body: draft ?? published ?? { extend: name },
           published: new Set(extensionFieldNames(published)),
-          publishedRules: new Set(ruleNamesOf(published?.validations)),
+          publishedRules: rulesByName(published?.validations),
         });
         setExtHasDraft(draft !== null);
       } catch (e) {

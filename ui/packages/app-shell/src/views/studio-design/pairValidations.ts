@@ -25,41 +25,98 @@
  *
  * ## Which served rules are the package's
  *
- * The object as served already carries the pair's PUBLISHED rules, merged in by
- * name. A served rule is the customer's when the buffer declares its name, or
- * the published extension did (a rule the buffer has since removed or renamed
- * is still served until the Save publishes). Every other served rule is the
- * package's.
+ * A customer rule never replaces or switches off a package rule: the registry
+ * leaves a pair rule under a name a package ships out, and serves the
+ * package's rule under that name. So the object as served carries every
+ * package rule, and beside them the pair's PUBLISHED rules whose names no
+ * package holds. A served rule is the pair's only when the published extension
+ * declares its name AND the served rule is that published copy, compared as
+ * the rules run ({@link sameRule}). Every other served rule is the package's,
+ * a draft-only name included: a draft is not served. The served object names
+ * no package per rule, so this comparison is the only witness the panel has;
+ * a pair copy identical to the package's rule reads as the pair's, and the
+ * extension door still refuses its name at Save.
  *
- * ## Why a package rule's name is refused
+ * A customer rule under a name a package rule holds is held: it does not run
+ * while the package's does. The panel lists it beside the package's rule,
+ * named as taken (`ObjectValidationsPanel`), until it is renamed or deleted.
  *
- * The registry merges extension rules BY NAME (ADR-0029 D9.2a): a rule of the
- * extension that bears a package rule's name REPLACES that rule whole, its
- * condition included, and `active: false` turns it off. Measured: the publish
- * door admits such an extension. Overriding or disabling a package rule is not
- * offered here (the card's ruling), so the panel refuses a name a package rule
- * holds (`ObjectValidationsPanel`'s `packageRules`).
+ * ## Why a package rule's name is refused, and a customer rule ends in `__c`
+ *
+ * A customer rule never replaces or switches off a package rule (ruling
+ * objectstack#39661, B): the extension door refuses a rule bearing a package
+ * rule's name, and one whose name does not end in `__c`, and the registry
+ * leaves such a stored copy out and runs the package's rule. So the panel
+ * refuses a name a package rule holds (`ObjectValidationsPanel`'s
+ * `packageRules`), and every name it derives for a customer rule carries the
+ * suffix ({@link customerRuleSuffix}), so a package's next version can never
+ * take it.
  */
 
 import * as React from 'react';
+import { EXTENSION_FIELD_SUFFIX, ValidationRuleSchema } from '@objectstack/spec/data';
 import type { ObjectExtensionBody } from './customizeOverride.js';
 
-/** The `name` of each rule in `list`, in order; a member with no string name is skipped. */
-export function ruleNamesOf(list: unknown): string[] {
-  if (!Array.isArray(list)) return [];
-  return list.flatMap((rule) =>
-    rule && typeof rule === 'object' && typeof (rule as { name?: unknown }).name === 'string'
-      ? [(rule as { name: string }).name]
-      : [],
-  );
+/**
+ * objectstack#39661 — the suffix a derived rule name carries: on an installed
+ * object (the panel is given the package's rules) the customer suffix, the
+ * spec's one spelling of `__c`; on an object of the customer's own, none.
+ */
+export function customerRuleSuffix(installed: boolean): string {
+  return installed ? EXTENSION_FIELD_SUFFIX : '';
 }
 
-/** The served rules that belong to the package: every one whose name `pairNames` does not hold. */
-export function packageRulesOf(served: unknown, pairNames: ReadonlySet<string>): unknown[] {
+function ruleNameOf(rule: unknown): string | undefined {
+  const name = rule && typeof rule === 'object' ? (rule as { name?: unknown }).name : undefined;
+  return typeof name === 'string' ? name : undefined;
+}
+
+/** Each rule in `list` by its `name`; a member with no string name is skipped, the first of a name kept. */
+export function rulesByName(list: unknown): ReadonlyMap<string, unknown> {
+  const out = new Map<string, unknown>();
+  if (!Array.isArray(list)) return out;
+  for (const rule of list) {
+    const name = ruleNameOf(rule);
+    if (name !== undefined && !out.has(name)) out.set(name, rule);
+  }
+  return out;
+}
+
+/** `value` with an expression read as its source, `_`-prefixed stamps and unset keys dropped, keys in order. */
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (!value || typeof value !== 'object') return value;
+  const record = value as Record<string, unknown>;
+  if (typeof record.dialect === 'string' && typeof record.source === 'string') return record.source;
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(record).sort()) {
+    if (key.startsWith('_') || record[key] === undefined) continue;
+    out[key] = canonical(record[key]);
+  }
+  return out;
+}
+
+/** A rule as it runs: parsed by the spec (its defaults filled), stamps dropped; as written when it does not parse. */
+function runningForm(rule: unknown): string {
+  const bare = canonical(rule);
+  const parsed = ValidationRuleSchema.safeParse(bare);
+  return JSON.stringify(canonical(parsed.success ? parsed.data : bare));
+}
+
+/** Whether two rule bodies run the same: a stored body and the body the registry serves for it. */
+export function sameRule(a: unknown, b: unknown): boolean {
+  return runningForm(a) === runningForm(b);
+}
+
+/**
+ * The served rules that belong to the package: every one except the pair's
+ * own published copies (see "Which served rules are the package's").
+ */
+export function packageRulesOf(served: unknown, published: ReadonlyMap<string, unknown>): unknown[] {
   if (!Array.isArray(served)) return [];
   return served.filter((rule) => {
-    const name = rule && typeof rule === 'object' ? (rule as { name?: unknown }).name : undefined;
-    return !(typeof name === 'string' && pairNames.has(name));
+    const name = ruleNameOf(rule);
+    return !(name !== undefined && published.has(name) && sameRule(rule, published.get(name)));
   });
 }
 
@@ -74,8 +131,8 @@ export function extensionWithRules(body: ObjectExtensionBody, rules: unknown): O
 /** The pillar's extension buffer, as far as this module reads it. */
 export interface PairRulesBuffer {
   readonly body: ObjectExtensionBody;
-  /** The rule names the pair's published extension declares. */
-  readonly publishedRules: ReadonlySet<string>;
+  /** The rules the pair's published extension declares, by name ({@link rulesByName}). */
+  readonly publishedRules: ReadonlyMap<string, unknown>;
 }
 
 /** What the Validations panel is mounted with for an installed object. */
@@ -118,7 +175,7 @@ export function usePairRules<T extends PairRulesBuffer>(input: {
   const publishedRules = open?.publishedRules ?? null;
   const packageRules = React.useMemo(() => {
     if (!body || !publishedRules) return [];
-    return packageRulesOf(served.validations, new Set([...ruleNamesOf(body.validations), ...publishedRules]));
+    return packageRulesOf(served.validations, publishedRules);
   }, [served.validations, body, publishedRules]);
   const draft = React.useMemo(
     () => ({ ...shown, validations: Array.isArray(body?.validations) ? body.validations : [] }),
