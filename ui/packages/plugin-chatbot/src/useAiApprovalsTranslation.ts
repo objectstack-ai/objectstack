@@ -68,6 +68,8 @@ export const AI_APPROVALS_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'aiApprovals.statusExpired': 'Expired',
   'aiApprovals.expiredDetail':
     'Not answered in time, or the person who asked for it lost access.',
+  'aiApprovals.sessionRequired':
+    "The server refused this decision: only a person's own signed-in session can approve or reject an AI action.",
   'aiApprovals.colTool': 'Tool',
   'aiApprovals.colAction': 'Action',
   'aiApprovals.colObject': 'Object',

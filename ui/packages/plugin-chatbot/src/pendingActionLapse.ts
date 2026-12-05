@@ -61,3 +61,12 @@ export function isPendingActionLapsedConflict(status: number | undefined, body: 
   if (details === null || typeof details !== 'object') return false;
   return (details as { reason?: unknown }).reason === PENDING_ACTION_LAPSED_REASON;
 }
+
+/**
+ * The `error.details.reason` of the `403` the approve and reject doors answer
+ * when the request was not admitted by a person's own signed-in session (an
+ * API key, an OAuth or service token, a forwarded credential, an impersonated
+ * session). Read here beside the lapse reason so both approval surfaces map the
+ * same server reasons to the same words.
+ */
+export const PENDING_ACTION_SESSION_REQUIRED_REASON = 'pending_action_session_required';

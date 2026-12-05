@@ -82,6 +82,13 @@ export const InboxMessage = ObjectSchema.create({
             label: 'Recipient User',
             required: true,
             searchable: true,
+            // [#35862] Referenced-column bound: a `sys_user.id`, physical
+            // varchar(255), as on `sys_notification_receipt.user_id`. The
+            // bound is what lets the feed index below key this column on
+            // MySQL. A table created before it stores the column as TEXT,
+            // which MySQL cannot key; `os migrate plan` / `os migrate apply`
+            // converts it to varchar(255) once the stored values fit.
+            maxLength: 255,
         }),
 
         // FK → `sys_notification`: the event this row materializes. Read-state
@@ -155,6 +162,15 @@ export const InboxMessage = ObjectSchema.create({
                 'The catalog keys and params the title and body were rendered from at delivery. A read re-renders the title and body from them in the reader\'s language; null when the notification carried no keys, and the stored title and body are then served as written.',
         }),
     },
+
+    indexes: [
+        // [#35862] The bell's read: one user's rows, newest first, top 20
+        // (the Console's shared inbox feed, polled with the receipt window
+        // read beside it), and the `mine` view above. A plain
+        // index, not a unique one: on MySQL a column a unique index also
+        // keys is not converted from TEXT by `os migrate apply`.
+        { fields: ['user_id', 'created_at'] },
+    ],
 
     enable: {
         // [#32444, ADR-0103] Engine-owned: written only by the inbox channel

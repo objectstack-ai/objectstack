@@ -16,8 +16,8 @@ import type { TranslationData } from '@objectstack/spec/system';
 
 export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_record_share: {
-    label: "記錄共用",
-    pluralLabel: "記錄共用",
+    label: "共用明細",
+    pluralLabel: "共用明細",
     description: "共用給擁有者以外人員的記錄，每筆授權一列。",
     fields: {
       id: {

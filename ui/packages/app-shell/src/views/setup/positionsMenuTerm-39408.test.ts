@@ -22,6 +22,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import zhHans from '@object-ui/i18n/locales/zh-Hans';
+import zhHant from '@object-ui/i18n/locales/zh-Hant';
 
 /** The term the navigation retired for this entry; it stays a search keyword. */
 const RETIRED_TERM = '持有人';
@@ -55,5 +56,37 @@ describe('the position people page uses the navigation term (objectstack#39408)'
     const copy = sectionZhCopy();
     expect(copy).toContain(`title: '${term}',`);
     expect(copy).not.toContain(RETIRED_TERM);
+  });
+});
+
+/**
+ * The Setup assignment pages are titled with their navigation entries' labels
+ * in both Chinese packs.
+ *
+ * The navigation labels live in the platform's zh-CN and zh-Hant app packs
+ * (`nav_position_holders`, `nav_permission_set_assignment`); the page titles
+ * are `setupAssignments.positionsTitle` / `setsTitle` in the console's packs.
+ * The menu took 「权限集授权」 / 「權限集授權」 when Setup's navigation was
+ * renamed while the page kept 「权限集分配」. The zh-Hant pack is generated
+ * from zh-Hans (`gen:zh-hant`), so its titles are whatever the conversion
+ * makes of the zh-Hans ones: its permission-set title follows, and its
+ * position title converts 岗位 to 崗位 while the zh-Hant menu says 職位成員,
+ * so that one is not held here. The labels are written out below for the
+ * reason the header above gives; a rename of a menu label changes
+ * {@link MENU_LABELS} in the same edit.
+ */
+const MENU_LABELS = {
+  'zh-Hans': { positionsTitle: '岗位成员', setsTitle: '权限集授权' },
+  'zh-Hant': { setsTitle: '權限集授權' },
+} as const;
+
+describe('the Setup assignment pages are titled with their navigation labels', () => {
+  const packs = { 'zh-Hans': zhHans, 'zh-Hant': zhHant } as const;
+
+  it.each(Object.keys(MENU_LABELS) as Array<keyof typeof MENU_LABELS>)('%s: the page titles read as the menu', (pack) => {
+    const expected: Record<string, string> = MENU_LABELS[pack];
+    const titles = packs[pack].setupAssignments as Record<string, string>;
+    const actual = Object.fromEntries(Object.keys(expected).map((key) => [key, titles[key]]));
+    expect({ pack, ...actual }).toEqual({ pack, ...expected });
   });
 });

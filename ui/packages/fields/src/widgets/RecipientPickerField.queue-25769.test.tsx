@@ -13,7 +13,9 @@
  * (the data source). One machine name is stored either way.
  *
  * Pinned here: the render condition (both readers, or the text input), the two
- * requests, the merge (declared first, by name), and the committed value.
+ * requests, the merge (declared first, by name), and the committed value. The
+ * same kind, fixed, is the `queue-ref` widget (`QueueRefField`), pinned in its
+ * own describe below.
  */
 import { describe, it, expect, vi } from 'vitest';
 import React from 'react';
@@ -21,6 +23,7 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { MetadataCtx, type MetadataContextValue } from '@object-ui/react';
 import { RecipientPickerField } from './RecipientPickerField';
+import { QueueRefField } from './QueueRefField';
 import { mergeQueueCandidates, queueCandidateLabel } from './queueCandidates';
 
 const DECLARED = [{ name: 'support_intake', label: 'Support Intake' }];
@@ -121,6 +124,97 @@ describe('RecipientPickerField — a queue recipient lists both sources (ADR-014
     const ds = dataSourceWith(AUTHORED);
     renderQueuePicker(null, ds, 'support_intake');
     expect(screen.getByDisplayValue('support_intake')).toBeInTheDocument();
+    expect(ds.find).not.toHaveBeenCalled();
+  });
+});
+
+describe('QueueRefField — a field naming a queue picks it by label, with no kind sibling (`widget: queue-ref`)', () => {
+  // `sys_queue_member.queue`: the form's `recipient_type` is the MEMBER's kind,
+  // never `queue`, so the widget must not read it.
+  const MEMBER_FORM = { recipient_type: 'position', recipient_id: 'sales_manager' };
+
+  function renderQueueRef(store: MetadataContextValue | null, ds: any, value = '', onChange = vi.fn(), dependentValues: Record<string, unknown> = MEMBER_FORM) {
+    const field = (
+      <QueueRefField
+        value={value}
+        onChange={onChange}
+        field={{ name: 'queue', type: 'text', widget: 'queue-ref' } as any}
+        dataSource={ds}
+        dependentValues={dependentValues}
+      />
+    );
+    return render(store ? <MetadataCtx.Provider value={store}>{field}</MetadataCtx.Provider> : field);
+  }
+
+  it('lists both sources by label on a form whose `recipient_type` names the member, and stores the machine name', async () => {
+    const store = metadataStore(DECLARED);
+    const ds = dataSourceWith(AUTHORED);
+    const onChange = vi.fn();
+    renderQueueRef(store, ds, '', onChange);
+
+    await waitFor(() => expect(store.ensureType).toHaveBeenCalledWith('queue'));
+    expect(ds.find).toHaveBeenCalledWith('sys_queue', { $top: 500, $orderby: { name: 'asc' } });
+    // The member kind is never read: no position registry, no "pick a type first" hint.
+    expect(store.ensureType).not.toHaveBeenCalledWith('position');
+    fireEvent.click(screen.getByRole('combobox'));
+    expect(await screen.findByText('Support Intake')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Shanghai Desk'));
+    expect(onChange).toHaveBeenCalledWith('shanghai_desk');
+  });
+
+  it('names a stored queue by its label on the closed picker and on the read-only face', async () => {
+    const store = metadataStore(DECLARED);
+    const { unmount } = renderQueueRef(store, dataSourceWith(AUTHORED), 'shanghai_desk');
+    expect(await screen.findByText('Shanghai Desk')).toBeInTheDocument();
+    unmount();
+
+    render(
+      <MetadataCtx.Provider value={store}>
+        <QueueRefField value="support_intake" onChange={vi.fn()} readonly field={{ name: 'queue' } as any} dataSource={dataSourceWith(AUTHORED)} />
+      </MetadataCtx.Provider>,
+    );
+    expect(await screen.findByText('Support Intake')).toBeInTheDocument();
+  });
+
+  it('keeps a stored name neither list holds on screen and in the value — a deleted queue survives a save', async () => {
+    const store = metadataStore(DECLARED);
+    const onChange = vi.fn();
+    renderQueueRef(store, dataSourceWith(AUTHORED), 'retired_desk', onChange);
+
+    await waitFor(() => expect(store.ensureType).toHaveBeenCalled());
+    expect(await screen.findByText('retired_desk')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('combobox'));
+    expect(await screen.findByText('Shanghai Desk')).toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('keeps the queue when the member kind changes — the reset belongs to the recipient, not the queue', async () => {
+    const store = metadataStore(DECLARED);
+    const ds = dataSourceWith(AUTHORED);
+    const onChange = vi.fn();
+    const { rerender } = renderQueueRef(store, ds, 'shanghai_desk', onChange, { recipient_type: 'user' });
+    rerender(
+      <MetadataCtx.Provider value={store}>
+        <QueueRefField
+          value="shanghai_desk"
+          onChange={onChange}
+          field={{ name: 'queue' } as any}
+          dataSource={ds}
+          dependentValues={{ recipient_type: 'team' }}
+        />
+      </MetadataCtx.Provider>,
+    );
+    await waitFor(() => expect(ds.find).toHaveBeenCalled());
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('is the plain text box, taking any typed name, when either reader is missing', () => {
+    const ds = dataSourceWith(AUTHORED);
+    const onChange = vi.fn();
+    renderQueueRef(null, ds, 'support_intake', onChange);
+    const input = screen.getByDisplayValue('support_intake');
+    fireEvent.change(input, { target: { value: 'weixiu_zu' } });
+    expect(onChange).toHaveBeenCalledWith('weixiu_zu');
     expect(ds.find).not.toHaveBeenCalled();
   });
 });
