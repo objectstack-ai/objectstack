@@ -32,6 +32,7 @@ import {
 } from './internal-field-readback.js';
 import { decodeOrganizationMetadataOnRead } from './organization-metadata-decode.js';
 import { endResetTokensOnCredentialWrite, type ResetTokenCache } from './credential-change-ends-reset-tokens.js';
+import { insertOrVetoResetLink } from './reset-request-duplicate-refusal.js';
 
 /**
  * Mapping from better-auth model names to ObjectStack protocol object names.
@@ -971,7 +972,10 @@ export function createObjectQLAdapterFactory(
         // other reset tokens first (`credential-change-ends-reset-tokens.ts`).
         await endResetTokens(objectName, row, [row]);
         const adopted = await adoptExistingMembership(dataEngine as any, objectName, row);
-        const result = adopted ?? (await dataEngine.insert(objectName, row));
+        // A reset link's row refused as a duplicate is a veto, not a 500
+        // (`reset-request-duplicate-refusal.ts`).
+        const result = adopted ?? (await insertOrVetoResetLink(objectName, row, () => dataEngine.insert(objectName, row)));
+        if (result === null) return null as unknown as T;
         if (factoryOptions.onRecordCreated && result && typeof result === 'object') {
           try {
             await factoryOptions.onRecordCreated(objectName, result as Record<string, unknown>);
