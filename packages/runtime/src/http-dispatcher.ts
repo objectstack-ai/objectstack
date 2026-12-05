@@ -436,15 +436,18 @@ function withSeedReading<T extends { status: string }>(
  *   by that kernel and no other: a slot that kernel lacks reads as absent, and
  *   the door gives the answer it gives for an absent service.
  * - `'host-fallback'`: the request's own kernel first, then the host kernel's
- *   scoped lookup. Passed by name, by exactly these callers:
- *   ① the identity step ({@link HttpDispatcher.resolveRequestScope}) and the
- *   auth gate that judges the principal it resolved, which establish WHO is
- *   calling before any door serves anything; ② {@link HOST_TRANSPORT_SLOT},
- *   the transport a same-origin forward is injected into.
+ *   scoped lookup. Passed at exactly two call sites:
+ *   ① {@link HttpDispatcher.resolveIdentityAuth}, the `auth` service a
+ *   request's identity is judged with (its session read, the authentication
+ *   gate, the API-key lifecycle policy). Only `auth`: every other read the
+ *   identity step makes (`tenancy`, `settings`, its ObjectQL) is own-kernel.
+ *   ② {@link HOST_TRANSPORT_SLOT}, the transport a same-origin forward is
+ *   injected into.
  *
- * Every member of {@link DomainHandlerDeps} reads `'own-kernel'` (bar ②), so
- * no dispatcher door has a host-fallback lookup to reach for; the domain
- * tests in `./domains/door-own-kernel.test.ts` hold that, per member.
+ * Every other member of {@link DomainHandlerDeps} reads `'own-kernel'`, so no
+ * dispatcher door has a host-fallback lookup to reach for. The domain tests in
+ * `./domains/door-own-kernel.test.ts` hold that, per member, and hold the set
+ * of call sites that pass `'host-fallback'`.
  */
 type ServiceReach = 'own-kernel' | 'host-fallback';
 
@@ -607,6 +610,9 @@ export class HttpDispatcher {
         resolveService: (context: HttpProtocolContext, name: string, environmentId?: string) =>
             this.resolveService(this.requestKernel(context), name, environmentId,
                 name === HOST_TRANSPORT_SLOT ? 'host-fallback' : 'own-kernel'),
+        // The `auth` a request's identity is judged with, for a door that
+        // signs a credential under the same policy admission judges it by.
+        resolveIdentityAuth: (context: HttpProtocolContext) => this.resolveIdentityAuth(context),
         // [#15900] The classified lookup, reachable from a DOMAIN gate. The
         // identity step has read `tenancy` this way since #15366/PR #15909; the
         // two gates that decide a mint and an install-wide activation write ask
@@ -761,11 +767,14 @@ export class HttpDispatcher {
                 // "registered and failed to build" (re-raised, so the door
                 // answers 503 instead of admitting on a posture it could not
                 // read). Every other name keeps the probe.
-                // The identity step reads with host reach (`ServiceReach` ①):
-                // the request's own kernel first, then the host's scoped lookup.
-                getService: (n: string) => n === 'tenancy'
-                    ? this.resolveServiceOrLoud(this.requestKernel(context), n, context.environmentId, 'host-fallback')
-                    : this.resolveService(this.requestKernel(context), n, context.environmentId, 'host-fallback'),
+                // `auth` is read with the identity reach (`ServiceReach` ①,
+                // `resolveIdentityAuth`); every other name, `tenancy` and
+                // `settings` included, off the request's own kernel alone.
+                getService: (n: string) => n === 'auth'
+                    ? this.resolveIdentityAuth(context)
+                    : n === 'tenancy'
+                        ? this.resolveServiceOrLoud(this.requestKernel(context), n, context.environmentId)
+                        : this.resolveService(this.requestKernel(context), n, context.environmentId),
                 // Resolve ObjectQL from the per-request kernel DIRECTLY. The scoped
                 // `resolveService('objectql', envId)` factory can return a different
                 // instance that doesn't see THIS env's rows (the gotcha
@@ -784,7 +793,7 @@ export class HttpDispatcher {
                         const ql = await k.getServiceAsync('objectql').catch(() => undefined);
                         if (ql && (ql.registry || typeof ql.find === 'function')) return ql;
                     }
-                    return this.getObjectQLService(this.requestKernel(context), context.environmentId, 'host-fallback');
+                    return this.getObjectQLService(this.requestKernel(context), context.environmentId);
                 },
                 request: context.request,
                 // OAuth 2.1 access tokens are honoured ONLY on the MCP
@@ -1685,9 +1694,10 @@ export class HttpDispatcher {
             // — the whole auth gate turns on it — but IAuthService never declared
             // it. `packages/rest` probes it the same way, so two independent
             // callers agree on a member the contract does not mention.
-            // The identity step's reach (`ServiceReach` ①): this gate judges
-            // the principal that step resolved, off the same `auth`.
-            const authService = await this.resolveService(this.requestKernel(context), 'auth', context.environmentId, 'host-fallback');
+            // The `auth` the identity step judged this request with
+            // (`resolveIdentityAuth`): the gate judges the principal that step
+            // resolved, off the same service.
+            const authService = await this.resolveIdentityAuth(context);
             if (!authService || typeof authService.isAuthGateActive !== 'function' || !authService.isAuthGateActive()) {
                 return null;
             }
@@ -2737,13 +2747,16 @@ export class HttpDispatcher {
      * Fallback chain: getServiceAsync(scopeId) → getServiceAsync → getService (sync) → context.getService → services map.
      * Only returns when a non-null service is found; otherwise falls through to the next step.
      *
-     * When `scopeId` is provided, tries the SCOPED factory on `defaultKernel` first (SharedProjectPlugin
-     * mode). Falls back to `kernel` — THE REQUEST'S OWN kernel, passed in by the
-     * caller (#5155) — for singleton / legacy services.
+     * The order, by host shape:
+     *  - a request with no kernel of its own (single-environment hosts,
+     *    SharedProjectPlugin): the SCOPED factory on `defaultKernel` first when
+     *    `scopeId` is provided, then `kernel` (which IS `defaultKernel`) for
+     *    singleton / legacy services;
+     *  - a request a `kernel-resolver` placed on a kernel of its own
+     *    (`kernel !== defaultKernel`): that kernel's chain alone, and the host
+     *    kernel's scoped lookup after it only for `reach: 'host-fallback'`.
      *
-     * [#22944] Except when the request carries a kernel of its OWN — a
-     * `kernel-resolver` host routed it to its environment's kernel, so
-     * `kernel !== defaultKernel`. That kernel answers first. The host kernel's
+     * [#22944] Why the request's own kernel answers first there: the host kernel's
      * SINGLETONS (`protocol`, `metadata`, `objectql`) answer
      * `getServiceAsync(name, scopeId)` whatever the scope, so asking the host
      * first handed every dispatcher door that passes `context.environmentId`
@@ -3000,6 +3013,28 @@ export class HttpDispatcher {
      */
     private ownsKernel(kernel: any): boolean {
         return kernel != null && kernel !== this.defaultKernel;
+    }
+
+    /**
+     * The `auth` service a request's identity is judged with, read per caller
+     * and never recorded: the identity step's session read and the API-key
+     * lifecycle policy admission judges a key by, the authentication gate,
+     * the `/keys` signing door (so a key is signed under the policy it is
+     * admitted under) and the declarative-endpoint step (so "who is calling"
+     * has one answer per request).
+     *
+     * The request's own kernel answers when it registers `auth`. One that is
+     * registered and fails to resolve is the authorization-store outage
+     * (`503`), ⛔ never answered by another kernel. A request kernel that
+     * registers none is answered by the host kernel's (`ServiceReach` ①);
+     * `undefined` when neither does.
+     */
+    async resolveIdentityAuth(context: HttpProtocolContext): Promise<any> {
+        try {
+            return await this.resolveServiceOrLoud(this.requestKernel(context), 'auth', context.environmentId, 'host-fallback');
+        } catch (err) {
+            throw new AuthzStoreUnavailableError('auth', err);
+        }
     }
 
     /**
