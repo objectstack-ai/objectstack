@@ -1769,8 +1769,8 @@ export class SharingService implements ISharingService {
    * write gate, one middleware — is installed, and so enforces
    * {@link admitsByIdWrite} on every by-id write. Set by the plugin when it
    * registers the middleware; `false` on an engine with no middleware API.
-   * plugin-security's sharing floor reads it: a kernel serving a private
-   * object boots only when it is `true`.
+   * plugin-security's sharing floor reads it: a kernel that composes
+   * SecurityPlugin boots only when it is `true`.
    */
   byIdWriteGateInstalled = false;
 

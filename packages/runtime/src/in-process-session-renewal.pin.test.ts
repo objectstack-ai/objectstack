@@ -149,8 +149,8 @@ beforeAll(async () => {
   await kernel.use(new PlatformObjectsPlugin());
   await kernel.use(new AuthPlugin({ secret: 'session-renewal-22258-secret', autoDefaultOrganization: false }));
   await kernel.use(new SecurityPlugin(appSecurityPluginOptions(PIN_APP)));
-  // A kernel serving private objects (the platform's tasks and notes) boots only
-  // with an enforcing sharing service, as `os serve` composes it.
+  // A kernel that composes SecurityPlugin boots only with an enforcing
+  // record-sharing service, as `os serve` composes it.
   await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
   await kernel.use(createRestApiPlugin({}));
   await kernel.use(createDispatcherPlugin({}));
