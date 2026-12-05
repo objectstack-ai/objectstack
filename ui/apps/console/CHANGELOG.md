@@ -1,5 +1,11 @@
 # @object-ui/console
 
+## 19.0.0-next.6
+
+### Patch Changes
+
+- @objectstack/sdui-parser@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Minor Changes

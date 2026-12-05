@@ -1,5 +1,19 @@
 # @object-ui/plugin-charts
 
+## 19.0.0-next.6
+
+### Patch Changes
+
+- Updated dependencies [ee43199]
+- Updated dependencies [789893a]
+- Updated dependencies [538565c]
+- Updated dependencies [7642f26]
+  - @object-ui/i18n@19.0.0-next.6
+  - @object-ui/components@19.0.0-next.6
+  - @object-ui/react@19.0.0-next.6
+  - @object-ui/core@19.0.0-next.6
+  - @object-ui/types@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Patch Changes

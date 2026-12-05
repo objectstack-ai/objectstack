@@ -1,5 +1,9 @@
 # @objectstack/sdui-parser
 
+## 19.0.0-next.6
+
+No changes in this release.
+
 ## 19.0.0-next.5
 
 No changes in this release.

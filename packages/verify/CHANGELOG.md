@@ -1,5 +1,72 @@
 # @objectstack/verify
 
+## 19.0.0-next.6
+
+### Patch Changes
+
+- 9e0ca91: **Shipped in 19.0.0-next.5**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  fix(knowledge): a Chinese question is cut into whole words once, with the platform segmenter and the administrator's search words, before every keyword search
+  
+  Clause-②: yes (the adapter contract `AdapterSearchOptions` gains a field)
+  Metadata-protocol: none
+  
+  Who sees it: anyone asking the knowledge base a question in Chinese, in an environment whose knowledge search runs in keyword or hybrid mode.
+  
+  - **Whole words, not sliding windows.** The knowledge service now cuts each question once per source face with the segmenter (the Chinese dictionary plus the search words and stop words kept under Setup → Search Terms) and hands those words to the store. 「我在集团干了 12 年了，一年有几天年假？」 is matched as `集团`, `一年`, `年假`, `12` instead of sixteen overlapping fragments such as `我在集`, so 年假, 脱密, 应急采购 and 超预算 are matched whole. English questions are cut as before.
+  - **Adapter contract.** `AdapterSearchOptions` gains one optional member, `keywordTerms?: readonly string[]` (ADR-0161, the dated note of 2026-12-05 under K8). The Turso and pgvector stores match the words they are handed; when the member is absent (no segmenter is running, or it failed) they cut the question themselves with `keywordTerms` from `@objectstack/core`, as before. Their private copies of that function are gone. The adapter contract suite (`@objectstack/service-knowledge/testing`) gains the member's case: a store with a keyword leg cuts as `@objectstack/core` does when the member is absent, matches the handed words without cutting when it is present, and matches nothing when it is empty; a store without one answers the same either way.
+  - **A change to a search word reaches the next question.** The service caches the words per environment for 30 seconds at most; adding, editing or deleting a word clears the cache at once, and on a multi-replica deployment the change is broadcast to the other replicas on the `search-term.changed` cluster lane.
+  - **The segmenter is mounted with knowledge.** An environment that requires `knowledge` now also mounts `@objectstack/service-segmenter`; `@objectstack/cli` and `@objectstack/verify` depend on it.
+- Updated dependencies [83526c0]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [274182e]
+- Updated dependencies [538565c]
+- Updated dependencies [7642f26]
+- Updated dependencies [1224c54]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [425f170]
+- Updated dependencies [c6ce49b]
+  - @objectstack/service-messaging@19.0.0-next.6
+  - @objectstack/spec@19.0.0-next.6
+  - @objectstack/core@19.0.0-next.6
+  - @objectstack/service-knowledge@19.0.0-next.6
+  - @objectstack/knowledge-pgvector@19.0.0-next.6
+  - @objectstack/service-segmenter@19.0.0-next.6
+  - @objectstack/platform-objects@19.0.0-next.6
+  - @objectstack/service-automation@19.0.0-next.6
+  - @objectstack/plugin-sharing@19.0.0-next.6
+  - @objectstack/service-settings@19.0.0-next.6
+  - @objectstack/runtime@19.0.0-next.6
+  - @objectstack/plugin-security@19.0.0-next.6
+  - @objectstack/plugin-approvals@19.0.0-next.6
+  - @objectstack/plugin-audit@19.0.0-next.6
+  - @objectstack/plugin-auth@19.0.0-next.6
+  - @objectstack/plugin-webhooks@19.0.0-next.6
+  - @objectstack/mcp@19.0.0-next.6
+  - @objectstack/plugin-email@19.0.0-next.6
+  - @objectstack/plugin-pinyin-search@19.0.0-next.6
+  - @objectstack/rest@19.0.0-next.6
+  - @objectstack/service-analytics@19.0.0-next.6
+  - @objectstack/service-datasource@19.0.0-next.6
+  - @objectstack/service-mailbox@19.0.0-next.6
+  - @objectstack/service-package@19.0.0-next.6
+  - @objectstack/service-storage@19.0.0-next.6
+  - @objectstack/trigger-record-change@19.0.0-next.6
+  - @objectstack/metadata@19.0.0-next.6
+  - @objectstack/objectql@19.0.0-next.6
+  - @objectstack/plugin-hono-server@19.0.0-next.6
+  - @objectstack/service-cache@19.0.0-next.6
+  - @objectstack/service-job@19.0.0-next.6
+  - @objectstack/service-push@19.0.0-next.6
+  - @objectstack/service-queue@19.0.0-next.6
+  - @objectstack/service-realtime@19.0.0-next.6
+  - @objectstack/service-record-context@19.0.0-next.6
+  - @objectstack/service-sms@19.0.0-next.6
+  - @objectstack/trigger-api@19.0.0-next.6
+  - @objectstack/trigger-schedule@19.0.0-next.6
+  - @objectstack/types@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Patch Changes

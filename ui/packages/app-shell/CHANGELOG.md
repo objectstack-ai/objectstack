@@ -1,5 +1,84 @@
 # @object-ui/app-shell — Changelog
 
+## 18.6.0-next.6
+
+### Patch Changes
+
+- 789893a: **Shipped in 19.0.0-next.5**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  feat(console): a cited passage opens where the answer quotes it, in a body reader beside the conversation
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: anyone reading an AI answer that cites records (ADR-0160 D9, as amended for objectstack-ai/objectstack#39505). What is drawn as a citation is the turn's verified list, no more and no fewer: a passage the answer quotes that the turn did not cite stays plain text.
+  
+  - **The passages the answer quotes are the links** (`@object-ui/plugin-chatbot`, inside `ChatbotEnhanced`). Once the answer has finished, each passage of the answer that quotes a verified citation, whole or as an excerpt inside quotation marks, is underlined; a click opens that citation's record at the passage through the host's `onOpenRecord`, which now also receives `quote`, `context` and `siblingQuotes` (the answer's other cited passages of the same record). An ellipsis, or the `｜` of a quoted table row, splits an excerpt into pieces that each must be in the passage; the block quoting the most of a passage is the one marked. A record link in a cited answer opens its record with every passage of it the answer cites. A citation the answer does not quote is listed as a chip under it, as before. A turn's citations are drawn once, under its answer.
+  - **Citations survive a reload.** The chat (`@object-ui/plugin-chatbot`, internally) reads a stored message's verified list back off its last `cite_records` result when the message carries no citation part. The exported `hydratedMessagesToChatMessages` (`@object-ui/app-shell`) now moves a turn's `recordCitations` to the turn's last assistant message and removes them from the turn's earlier rows.
+  - **The body reader** (`@object-ui/app-shell`, internal to the console's chat). A cited open shows the record's body alone, beside the conversation: the field its context pack declares as `body` (else a long-text field that holds the passage), scrolled to the passage and marked, with the answer's other cited passages of that record marked lightly. Its inner edge resizes it (remembered per browser), and it closes when the page changes. The `ai:chat` page opens it on the right, the assistant drawer's rail on the left (the right in its full window); on a phone there is no reader. Only a cited open goes to the reader; every other record link and the `open_record` card open as before.
+  - `@object-ui/i18n`: `chatbot.recordReader.*` and `chatbot.toolCalls.cite_records` in every pack.
+- 538565c: feat(fields, plugin-sharing): a queue member's queue is picked from a list of queues by label, and the Queue Members list names each queue by its label
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator adding or editing a member under Setup → Queue Members, and anyone reading that list or a member's record page.
+  
+  - **The Queue field on the queue-member form is now a picker.** It lists every queue the member can belong to — the queues an app declares and the organization's own queues — each by its label (维修组), and stores the queue's machine name (`weixiu_zu`), as before. It is the list the sharing-rule and assignment-rule forms already offer for a queue recipient.
+  - **The Queue Members list and a member's record page show the queue's label**, with the machine name in the tooltip. A name no queue holds any more is shown as the raw name, muted.
+  - **Nothing it took before is refused.** The column is still a text name of the same width. A stored name the list does not hold (a deleted queue, a list that could not be read) stays on the form and is kept when the form is saved. A console that cannot read both queue lists keeps the text box.
+  - `sys_queue_member.queue` declares `widget: 'queue-ref'`. `queue-ref` is a new field widget key (`field:queue-ref`, `@object-ui/fields`): the recipient picker with its kind fixed to `queue`, and its read face in `@object-ui/app-shell`. Like `recipient-picker`, it is a widget hint only, not a declarable field type: the form renderer passes it the data source, the inline grid editor leaves it to the record form, the action-param value-shape table lists it as hint-only, and the CLI's generated `KNOWN_SCHEMA_TYPES` gains `field:queue-ref`.
+- 93566bb: fix(console): switching a dashboard widget's dataset keeps only the dimensions and values the new dataset offers
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone editing a dashboard widget's data source in Studio or in the app's design mode. A widget picks its dimensions and values by name from the dataset it binds (ADR-0021). Switching the dataset used to change the dataset alone, so the old dataset's names stayed on the widget and saving the dashboard was refused (`422 INVALID_METADATA`, `widget-dimension-unknown` / `widget-measure-unknown`). Now the switch keeps each dimension and value the new dataset also declares and drops the rest. When the new dataset's members are not known to the picker (a typed-in name, a dataset just created beside the picker, or a catalog that lists names only), its picks are cleared and the emptied inputs say they need a value. Re-picking the same dataset changes nothing.
+- 2a2a983: fix(studio): on a read-only package, the permission matrix's disabled controls and the package menu's greyed items say why
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: every Studio user opening a permission set or the package menu on a read-only (installed or code) package. What is disabled is unchanged; each disabled control now gives its reason.
+  
+  - **Permission-set matrix.** Every control the matrix locks (object CRUD and the other permission boxes, the record-scope pickers, the row bulk buttons and the folded Bulk menu, the field Read and Edit boxes, an empty field condition) opens the reason in a tooltip on hover and is described by it for assistive technology. The matrix is one keyboard tab stop while locked, a group described by the reason whose tooltip opens on focus, so Tab no longer skips the locked grid silently and a read-only grid does not cost a tab stop per box. The reason is the read-only badge's own hint, so it names the gate that closed: a read-only package, the wall, a set a package ships, a type with no runtime write channel, or a caller without `manage_metadata`.
+  - **Package menu.** Edit package info and Duplicate as a new package, greyed on a read-only package, show the reason as a visible second line, the item's accessible description. The reason used to sit in a `title` the menu never shows: a disabled item takes no pointer and is skipped by the arrow keys.
+- Updated dependencies [9e0ca91]
+- Updated dependencies [ee43199]
+- Updated dependencies [ee972c1]
+- Updated dependencies [789893a]
+- Updated dependencies [538565c]
+- Updated dependencies [7642f26]
+- Updated dependencies [ef4e8c5]
+  - @objectstack/spec@19.0.0-next.6
+  - @object-ui/plugin-chatbot@19.0.0-next.6
+  - @object-ui/i18n@19.0.0-next.6
+  - @object-ui/fields@19.0.0-next.6
+  - @object-ui/components@19.0.0-next.6
+  - @objectstack/lint@19.0.0-next.6
+  - @objectstack/formula@19.0.0-next.6
+  - @object-ui/collaboration@19.0.0-next.6
+  - @object-ui/plugin-calendar@19.0.0-next.6
+  - @object-ui/plugin-charts@19.0.0-next.6
+  - @object-ui/plugin-dashboard@19.0.0-next.6
+  - @object-ui/plugin-designer@19.0.0-next.6
+  - @object-ui/plugin-detail@19.0.0-next.6
+  - @object-ui/plugin-form@19.0.0-next.6
+  - @object-ui/plugin-grid@19.0.0-next.6
+  - @object-ui/plugin-kanban@19.0.0-next.6
+  - @object-ui/plugin-list@19.0.0-next.6
+  - @object-ui/plugin-report@19.0.0-next.6
+  - @object-ui/plugin-view@19.0.0-next.6
+  - @object-ui/react@19.0.0-next.6
+  - @object-ui/layout@19.0.0-next.6
+  - @object-ui/plugin-editor@19.0.0-next.6
+  - @object-ui/auth@19.0.0-next.6
+  - @object-ui/core@19.0.0-next.6
+  - @object-ui/data-objectstack@19.0.0-next.6
+  - @object-ui/mobile@19.0.0-next.6
+  - @object-ui/permissions@19.0.0-next.6
+  - @object-ui/types@19.0.0-next.6
+
 ## 18.6.0-next.5
 
 ### Minor Changes

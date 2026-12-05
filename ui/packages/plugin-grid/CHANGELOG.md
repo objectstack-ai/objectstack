@@ -1,5 +1,26 @@
 # @object-ui/plugin-grid
 
+## 19.0.0-next.6
+
+### Patch Changes
+
+- Updated dependencies [9e0ca91]
+- Updated dependencies [ee43199]
+- Updated dependencies [789893a]
+- Updated dependencies [538565c]
+- Updated dependencies [7642f26]
+- Updated dependencies [ef4e8c5]
+  - @objectstack/spec@19.0.0-next.6
+  - @object-ui/i18n@19.0.0-next.6
+  - @object-ui/fields@19.0.0-next.6
+  - @object-ui/components@19.0.0-next.6
+  - @object-ui/plugin-detail@19.0.0-next.6
+  - @object-ui/react@19.0.0-next.6
+  - @object-ui/core@19.0.0-next.6
+  - @object-ui/mobile@19.0.0-next.6
+  - @object-ui/permissions@19.0.0-next.6
+  - @object-ui/types@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Minor Changes
