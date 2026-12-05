@@ -1,5 +1,95 @@
 # @object-ui/plugin-chatbot
 
+## 19.0.0-next.5
+
+### Patch Changes
+
+- 96aa479: fix(console): a reloaded user turn draws the person's words and their attachments, and is sent to the agent again as it was first sent
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  After a reload, a user turn that carried an attachment drew the text the agent read: the person's words, the model note and one `[Attached file …]` line per file, joined, with no image or file chip. The conversation store now keeps the turn as sent beside that text (cloud#5401, returned as `AiMessageSchema.parts`), and the console draws from it:
+  
+  - server history: a user row's `parts` are rebuilt into the turn's words, its marked model note and one `file` part per stored attachment (`storedUserTurnParts`); a part with no stored-file id, an address the bubble may not draw, or any other type is left out. A row without `parts` (stored before) draws its `content` as before;
+  - the message cache keeps a user turn's files, model note and local attachments, so a cache restore draws the same bubble;
+  - a restored user turn carries `attachments`, `localAttachments` and the new `modelNote`, and the chat store is seeded from them with the send's own builder (`userTurnPartsOf`), so the bubble draws them and the agent is sent the turn again as it was first sent.
+- 640e2f9: fix(plugin-chatbot,app-shell): the AI chat composer takes images and spreadsheets only
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The composer's default accept list offered PDF and Word files. A PDF was uploaded and sent to the model as a file part, which failed the whole turn on OpenAI-compatible providers that refuse an inline PDF (objectstack-ai/cloud#5428); a Word file was never read at all. The default list is now `image/*,.txt,.csv,.tsv,.xlsx,.xlsm`: images are uploaded as before, spreadsheets are parsed in the page as before, and a PDF, Word or any other file picked, pasted or dropped is refused with the composer's notice. The console's upload no longer takes a PDF either, so a host with its own accept list cannot send one.
+- Updated dependencies [1cbcf46]
+- Updated dependencies [38f702c]
+- Updated dependencies [a549983]
+- Updated dependencies [af457fe]
+- Updated dependencies [3af1b4b]
+- Updated dependencies [301a378]
+- Updated dependencies [c19307a]
+- Updated dependencies [f32b7d6]
+- Updated dependencies [c9ea363]
+- Updated dependencies [d07ece7]
+- Updated dependencies [37a2151]
+- Updated dependencies [5c00c57]
+- Updated dependencies [f00ab66]
+- Updated dependencies [eb947b6]
+- Updated dependencies [bb2c500]
+- Updated dependencies [05e97de]
+- Updated dependencies [531d132]
+- Updated dependencies [91954d3]
+- Updated dependencies [31a291a]
+- Updated dependencies [dee265e]
+- Updated dependencies [6aa7b9f]
+- Updated dependencies [bc67b32]
+- Updated dependencies [d7ac4ab]
+- Updated dependencies [4868231]
+- Updated dependencies [5c2a41a]
+- Updated dependencies [79d7153]
+- Updated dependencies [801dda1]
+- Updated dependencies [9e6a192]
+- Updated dependencies [bbc6411]
+- Updated dependencies [c335a23]
+- Updated dependencies [64188fb]
+- Updated dependencies [3787cb6]
+- Updated dependencies [526d87e]
+- Updated dependencies [8f241d4]
+- Updated dependencies [91d5e9b]
+- Updated dependencies [09a1d7b]
+- Updated dependencies [3c0e8b4]
+- Updated dependencies [4494911]
+- Updated dependencies [5f55f96]
+- Updated dependencies [3e83ef2]
+- Updated dependencies [6477f39]
+- Updated dependencies [0b9a11b]
+- Updated dependencies [e57fb78]
+- Updated dependencies [44cf0fc]
+- Updated dependencies [42bf4c9]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [f61773f]
+- Updated dependencies [d11b7fd]
+- Updated dependencies [1177710]
+- Updated dependencies [8d081ed]
+- Updated dependencies [259cc46]
+- Updated dependencies [ec3df88]
+- Updated dependencies [14de0ff]
+- Updated dependencies [347998b]
+- Updated dependencies [6e07cd8]
+- Updated dependencies [458575c]
+- Updated dependencies [fcdb79d]
+- Updated dependencies [fb26c1c]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [5baf187]
+- Updated dependencies [04eba3d]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [69dd4b0]
+  - @objectstack/spec@19.0.0-next.5
+  - @object-ui/types@19.0.0-next.5
+  - @object-ui/components@19.0.0-next.5
+  - @object-ui/i18n@19.0.0-next.5
+  - @object-ui/core@19.0.0-next.5
+  - @object-ui/react@19.0.0-next.5
+
 ## 19.0.0-next.4
 
 ### Patch Changes

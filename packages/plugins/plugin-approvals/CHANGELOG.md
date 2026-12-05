@@ -1,5 +1,128 @@
 # @objectstack/plugin-approvals
 
+## 19.0.0-next.5
+
+### Patch Changes
+
+- c966840: refactor(plugin-approvals): the approval service's collaborator surfaces and options move to their own module
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. `ApprovalEngine`, `ApprovalClock`, `ApprovalResumeSurface`, `ApprovalMessagingSurface`, `ApprovalBuiltinTemplate`, `ApprovalServiceOptions`, `ApproverQueueSource` and the object-read admission types now live in a module of their own inside the package; the package exports the same names with the same types, and the built JavaScript is byte-identical.
+- ce01a26: refactor(plugin-approvals): the approval service's timing constants and run-liveness tables move to their own modules
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. The reminder and SLA-escalation constants (`REMIND_COOLDOWN_MS`, `ESCALATION_JOB_NAME`, `ESCALATION_SCAN_INTERVAL_MS`, `SLA_ACTOR_ID`, `ESCALATION_ENABLED_FLIP_CUTOFF_MS`) and the run-liveness and stranded-request tables and types (`RUN_STATUS_LIVENESS`, `REQUEST_STATUS_STRANDABILITY`, `StrandedRunState`, `StrandedApprovalRequest`, …) now live in modules of their own inside the package; the package exports the same names with the same values and types.
+- e43597b: fix(approvals): a run the engine fails or cancels closes the approval request it was waiting on
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: approvers and submitters of a record whose approval flow the automation engine ended without a decision.
+  
+  - **Before:** when the engine failed a run that was waiting at an approval step (a fan-out whose other branch's sub-flow also paused, a sub-flow inside a loop or other region body whose child paused) or cancelled it (`cancelRun`, or the child run such a refusal cancels), the request the step had opened stayed `pending`. It kept its place in the approver's inbox, the record kept its `pending` approval status, and a decision on it answered `409 RESUME_TARGET_LOST`, until the dead-run sweep's next pass recalled it.
+  - **Now:** the request is closed at the moment the engine ends the run, the way the dead-run sweep closes one: it becomes `recalled`, its timeline records that the owning flow run failed or was cancelled (no person is named), nobody is asked to decide it any more, and the record's approval status field is put back as on a recall. A decision on it is refused as on any closed request.
+  - A request that a decision, a recall or a record-delete cancel already ended is left exactly as that act wrote it; a decision that resumes the run writes nothing new.
+  - Not yet covered: a request opened by an approval step whose pause the engine never stored, because a branch beside it had already parked or failed the run before the step suspended. That request is still closed by the dead-run sweep's next pass.
+- 5f55f96: fix(spec,approvals): approval and permission-set help say what the form does, in plain words; the approval index objects ship translation bundles
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - The permission-set form's API-name help no longer says a Chinese label fills nothing: the create form keeps Latin letters and digits and spells Chinese in pinyin, and only a label with neither (Japanese kana, for example) leaves the name to be typed.
+  - The approval step's Value and Organization help explain what an expression can read (the record now, the record as submitted, flow variables and earlier results) and what the top and parent organization choices mean, with `current.*`, `trigger.*`, `vars.*`, `$root` and `$parent` kept only as examples.
+  - `sys_approval_approver` and `sys_approval_token` are now in the approvals plugin's translation extract, so their labels have a bundle entry in every locale instead of none.
+- ec3df88: fix(approvals): a queue or position approver's members are shown with the queue or position they stand for
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Who sees it: anyone reading a record's approvals panel while its step waits on a `queue` or `position` approver.
+  
+  - **Before**: the step opens one slot per member of the queue or position, and the panel named each person with nothing saying which queue or position they came from. Five names read as five separate approvers.
+  - **Now**: each person's chip says where they came from, `Zhang Wei · Billing Desk`. A queue's label is the one the server resolved for the queue the step addressed in its own flow's package; a position's is its declared item's label; else the machine name made readable.
+  
+  The approvals read (`GET /approvals/requests` and `GET /approvals/requests/:id`) serves a new optional field on each request, `pending_approver_origins`: each still-pending slot that a `queue` or `position` approver expanded to, mapped to the approver reference(s) it came from (`{ "u7": ["queue:billing_desk"] }`). It is declared on `ApprovalRequestRow` (`@objectstack/spec/contracts`). The answer is the membership when the step opened, recorded as the request opens; it is never re-read. A person named outright, a literal `position:NAME` slot (an unstaffed position, which already names itself), and a request opened before this release carry no entry.
+  
+  Beside it the same reads serve a second new optional field, `pending_approver_origin_labels`: each `queue:NAME` origin mapped to the label of the queue the step resolved, at the step's flow package and directory organization (`{ "queue:billing_desk": "Billing Desk" }`), also declared on `ApprovalRequestRow` and recorded when the step opened. Two packages may each ship a queue of the same name; this label is the one the step actually used. A reference with no entry (no queue resolver, a failed read) reads as its name.
+  
+  Where the console must label a queue by its bare name itself and the registry lists that name more than once, it shows the name made readable rather than either package's label.
+  
+  A legacy stored `queue:NAME` slot, which no current release writes, now reads as the queue's label instead of a truncated raw reference; the reference stays on hover.
+- 0bfa522: fix(plugin-approvals): the out-of-office delegation form says its dates are in local time, and no longer offers a Delegator picker
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone filling in an out-of-office delegation (Approvals → Delegations), and an administrator on the Setup grid.
+  
+  - **Valid From and Valid Until state the same, true time basis.** Valid Until's help used to say the time was UTC, and Valid From's said nothing; the form's date-and-time control takes both in the browser's local time and saves an exact moment. Both now say so, in every shipped locale. What is stored, and how the window is judged, is unchanged.
+  - **The Delegator is no longer an editable picker.** A delegation always names its author as the delegator, so the field now declares `uiReadonly: true`: the create and edit dialogs show it locked and filled with you, with no clear or browse control, grids and the record page do not offer to edit it, and the console leaves it out of the write so a new delegation is saved with the acting user as before (`defaultValue: 'current_user'`, and the delegation write guard stamps an omitted delegator). REST, import and system writes keep the field, and the write guard still refuses a delegator other than the caller with `403 FORBIDDEN`.
+- 3adf532: feat(service-messaging): each sending feature registers its notification topics, and the preference options door serves each one's name, when it fires and its variables
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `GET /api/v1/messaging/preference-options` now serves, for each topic a sending feature registered, a `label`, a one-sentence `description` of when it fires and, where the sender declared them, its `variables`. The topic pickers in the Console still show the bare topic id: drawing the name and description is a later Console change (#39651). Which platform topics are offered now follows composition: a platform topic is offered only where the feature that sends it is composed and registers it, and four topics are newly offered on a fresh boot (`approval.approved`, `approval.rejected`, `approval.abandoned`, `org.announcement`). `GET /api/v1/messaging/me/preferences` lists each person's own notification preferences from the same topics, so a person's own list gains and loses the same topics by composition. A typed or stored topic value is still accepted everywhere: the list is a suggestion, not a closed set.
+  
+  - `@objectstack/service-messaging`: `MessagingService.registerNotificationTopics(descriptors)` registers the topics a feature sends: each descriptor carries the topic id, a `label` and a `description` (each an English `fallback`, with an optional catalog `key`), and optional `variables`. A malformed descriptor, or a topic another feature already registered, is refused with a `TypeError` and nothing from the call is kept. `GET /api/v1/messaging/preference-options` serves each registered topic with its `label` and `description`, and its `variables` only when the descriptor declares them (absent means not declared yet, so the generic variables apply; `[]` means the sender declared none), rendered in the caller's language where the catalog has an entry; topics that come only from flows or stored notifications carry none of the three. No sender declares variables yet. The registry is the door's only platform source: the fixed topic list the package kept (`PLATFORM_NOTIFICATION_TOPICS`, never exported) is deleted, and every topic it offered is now registered by the feature that sends it. The plugin registers the Slack link removal notice (`messaging.slack_link_removed`), the in-app message door's topic (`org.announcement`, now offered on a fresh boot) and core's Change Owner notice. The new types `NotificationTopicDescriptor`, `NotificationTopicText` and `NotificationTopicVariable` are exported.
+  - `@objectstack/core`: exports `CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR`, the Change Owner topic's name and description.
+  - `@objectstack/plugin-audit`: registers `collab.mention` and `collab.reply`.
+  - `@objectstack/plugin-security`: registers `security.access_upgrade` and `system.upgrade_impact`.
+  - `@objectstack/plugin-auth`: registers `auth.phone_otp` and `auth.phone_invite`.
+  - `@objectstack/plugin-approvals`: registers the fifteen topics the approval service sends, among them `approval.approved`, `approval.rejected` and `approval.abandoned`, which no topic picker offered before.
+  
+  Each sender registers when the messaging service offers the member. A refusal is logged at `warn` without stopping the boot, and the registry keeps nothing from the refused call: those topics are then not offered at all (one collision drops every topic of that sender's call) unless a flow names one or the organization has stored one. The notices themselves are sent exactly as before.
+- Updated dependencies [1cbcf46]
+- Updated dependencies [38f702c]
+- Updated dependencies [a549983]
+- Updated dependencies [af457fe]
+- Updated dependencies [3af1b4b]
+- Updated dependencies [301a378]
+- Updated dependencies [c19307a]
+- Updated dependencies [f32b7d6]
+- Updated dependencies [c9ea363]
+- Updated dependencies [d07ece7]
+- Updated dependencies [5c00c57]
+- Updated dependencies [f00ab66]
+- Updated dependencies [eb947b6]
+- Updated dependencies [bb2c500]
+- Updated dependencies [5c2a41a]
+- Updated dependencies [79d7153]
+- Updated dependencies [061948f]
+- Updated dependencies [526d87e]
+- Updated dependencies [8f241d4]
+- Updated dependencies [d362eaa]
+- Updated dependencies [8b1560b]
+- Updated dependencies [4eef1f5]
+- Updated dependencies [3c0e8b4]
+- Updated dependencies [5f55f96]
+- Updated dependencies [3e83ef2]
+- Updated dependencies [42bf4c9]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [011532e]
+- Updated dependencies [01edf99]
+- Updated dependencies [259cc46]
+- Updated dependencies [ec3df88]
+- Updated dependencies [14de0ff]
+- Updated dependencies [6e07cd8]
+- Updated dependencies [458575c]
+- Updated dependencies [fcdb79d]
+- Updated dependencies [3adf532]
+- Updated dependencies [bf95e78]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [69dd4b0]
+  - @objectstack/platform-objects@19.0.0-next.5
+  - @objectstack/spec@19.0.0-next.5
+  - @objectstack/formula@19.0.0-next.5
+  - @objectstack/core@19.0.0-next.5
+  - @objectstack/metadata-core@19.0.0-next.5
+  - @objectstack/types@19.0.0-next.5
+
 ## 19.0.0-next.4
 
 ### Minor Changes
