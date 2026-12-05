@@ -4188,11 +4188,11 @@ export interface OperationContext {
    * (`judgesEveryExplicitKey: true`) is asked about every explicit key.
    *
    * Set by an enforcement layer's middleware, and only by it. The security
-   * plugin sets one for an app-authored elevation that runs for a caller
-   * (it does not opt in), and one for an ordinary write — insert, update,
-   * delete, purge — of a non-system caller it admits, whose wall bounds
-   * anything (it opts in); that one refuses a key the caller's wall does not
-   * admit, never narrowing it. ABSENT where no enforcement layer judged the
+   * plugin sets one for an app-authored elevation that runs for a caller,
+   * and one for an ordinary write — insert, update, delete, purge — of a
+   * non-system caller it admits, whose wall bounds anything; that one refuses
+   * a key the caller's wall does not admit, never narrowing it. A check that
+   * opts in is asked about every explicit landing key. ABSENT where no enforcement layer judged the
    * operation (a platform system context, a stack with no security layer), where the
    * caller's wall bounds nothing (a platform operator crossing on a
    * posture-permitting object, an object outside the tenancy machinery, the

@@ -25,9 +25,8 @@
  *
  * - on an insert's landing (the build that names where its rows land), about
  *   EVERY explicit key, because this bound opts in
- *   (`judgesEveryExplicitKey`): the scope the engine projects for the call is
- *   the live caller's, and the caller's wall can be narrower — an
- *   on-behalf-of insert is bounded by the delegator's memberships too;
+ *   (`judgesEveryExplicitKey`): an insert's explicit tenant keys must fall
+ *   inside the caller's bound;
  * - on every other write (update, delete, purge), only about keys beyond the
  *   scope the engine projects for the call itself (the active organization;
  *   under `group`, the memberships), so the common write is never judged.
