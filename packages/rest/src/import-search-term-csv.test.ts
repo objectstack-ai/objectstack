@@ -296,9 +296,14 @@ const SEED_CSV = [
 /** The authored columns of an export's rows, keyed by header, sorted by term. */
 function authoredRows(rows: string[][]): Array<Record<string, string>> {
   const [header, ...body] = rows;
-  return body
-    .map((cells) => Object.fromEntries(Object.keys(AUTHORED_COLUMNS).map((label) => [label, cells[header.indexOf(label)] ?? ''])))
-    .sort((a, b) => a.Term.localeCompare(b.Term));
+  const columns = Object.keys(AUTHORED_COLUMNS).map((label): [string, number] => [label, header.indexOf(label)]);
+  const out: Array<Record<string, string>> = [];
+  for (const cells of body) {
+    const row: Record<string, string> = {};
+    for (const [label, at] of columns) row[label] = cells[at] ?? '';
+    out.push(row);
+  }
+  return out.sort((a, b) => a.Term.localeCompare(b.Term));
 }
 
 const EXPORTED = [
