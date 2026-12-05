@@ -15,6 +15,9 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// ChatPane reaches `import('@object-ui/plugin-grid')`; load it here so collection pays
+// that transform, not a clocked case (check-test-source-alias).
+import '@object-ui/plugin-grid';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
