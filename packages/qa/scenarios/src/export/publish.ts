@@ -68,12 +68,14 @@
  * Each child runs in its own process group, killed when the child exits, so a
  * process the install or build left running does not outlive it.
  *
- * ⛔ This is not a sandbox. The install and the build run the gallery's code
- * as the same user, with the same file system: code that finds the CLI
- * directory and rewrites it is caught by the fingerprint, but code that
- * escapes its process group, or reads files the user can read, is not
- * stopped. Run the command where the key is the only secret, on a runner
- * that is thrown away after the job.
+ * ⛔ This is not a sandbox: code in a gallery app or its dependencies can
+ * obtain the key. The install and the build run that code as the same user,
+ * with the same file system as the keyed publish: a rewrite of the CLI
+ * directory is caught by the fingerprint, but code that escapes its process
+ * group, or reads what the user can read, is not stopped and can read the
+ * key. Run the command where the key is the only secret. A runner thrown away
+ * after the job does not protect the key; it only keeps one run from
+ * tampering with the next run's CLI install.
  * The key is replaced in every line of child output this command keeps.
  *
  * ## The trial note
@@ -611,7 +613,7 @@ export async function galleryPublish(opts: GalleryPublishOptions, deps: PublishD
     const p = planOf(app, manifestId, version, scheduledFlows);
     rmSync(p.readmeFile, { force: true });
     writeFileSync(p.readmeFile, listingReadme(app, appReadme, transcript, scheduledFlows, galleryUrl), { flag: 'wx' });
-    // ⛔ The key only ever reaches the CLI this command installed, unchanged since.
+    // ⛔ The key is only ever passed to the CLI this command installed, unchanged since (code that escapes its process group can still read it).
     let digest: string;
     try {
       digest = treeDigest(cliPrefix(version));

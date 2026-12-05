@@ -90,8 +90,9 @@ export function parsePublishArgs(argv: readonly string[]): PublishCliArgs {
  * The real child process: output kept whole (stdout and stderr together), never
  * echoed. On POSIX the child leads a process group of its own, and the whole
  * group is killed the moment the child exits (or times out): a process an
- * install script or a build left running does not outlive its step, nor hold
- * the run open.
+ * install script or a build left running in that group does not outlive its
+ * step, nor hold the run open. A process that leaves the group (`setsid`, a
+ * double fork) is not killed and can read the key of a later child.
  */
 export const spawnChild: PublishDeps['spawn'] = (cmd, args, opts) =>
   new Promise((done) => {

@@ -23,7 +23,8 @@ Metadata-protocol: none
   process. The key is never on an argv and never in the environment of the installs or the build, which get an
   allowlist of the caller's environment; the publish child's environment is `PATH`, a fresh `HOME`, the key,
   `OS_CLOUD_URL` and `OS_ORG_ID` when set, and its CLI tree must match the fingerprint taken at install. Each child's
-  process group is killed when it exits. This is not a sandbox: run it where the key is the only secret. The key is
+  process group is killed when it exits. This is not a sandbox: code in a gallery app or its dependencies can obtain the key, so run it where the key is
+  the only secret. The key is
   redacted from every kept line. `--dry-run` prints each app's decision and exact commands with the key redacted, and
   creates nothing. An app removed from the gallery is never unpublished.
 - `@objectstack/scenarios/export` gains `mainPublish` (the command's entry, through the `export-check` re-exports) and

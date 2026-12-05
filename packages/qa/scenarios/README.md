@@ -973,10 +973,12 @@ set, `OS_ORG_ID` (which reaches `os package publish` as its `--org`). The contro
 a process group of its own, killed when the child exits, and every line of child output this command keeps has the
 key replaced.
 
-⛔ **This is not a sandbox.** The gallery's install scripts and its `objectstack.config.ts` run as the same user, on
-the same file system. A rewrite of the publishing CLI is caught by its fingerprint, but code that escapes its process
-group, or reads what the user can read, is not stopped. Run `gallery-publish` where the key is the only secret, on
-a runner that is thrown away after the job.
+⛔ **This is not a sandbox: code in a gallery app or its dependencies can obtain the key.** The gallery's install
+scripts, its dependencies' install scripts and its `objectstack.config.ts` run as the same user, on the same file
+system, as the keyed publish. A rewrite of the publishing CLI is caught by its fingerprint, but that is the only
+thing it catches: code that escapes its process group, or reads what the user can read, is not stopped and can read
+the key. Run `gallery-publish` where the key is the only secret. A runner thrown away after the job does not protect
+the key; it only keeps one run from tampering with the next run's CLI install.
 
 **`--dry-run`** prints, per app, `would publish` or `would skip` with the reason, and the exact commands with the key
 shown as `[redacted]`; it reads the catalog and builds, writes and publishes nothing, and creates no directory, not
