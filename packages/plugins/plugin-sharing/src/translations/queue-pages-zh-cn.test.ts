@@ -87,3 +87,30 @@ describe('queue pages: the Setup menu entry and the page heading use one name', 
     expect(zhCN.sys_queue?.label).toBe(menu('zh-CN'));
   });
 });
+
+/**
+ * The 共享明细 entry and the page it opens call record shares by one name.
+ *
+ * Setup's access-control group lists `nav_record_shares` (contributed by this
+ * package, labelled in `@objectstack/platform-objects`' app bundles); the page
+ * it opens is the `sys_record_share` list, headed by that object's plural label
+ * from this package's bundle. The menu took 「共享明细」 / 「共用明細」 when
+ * Setup's navigation was regrouped while the page kept 「记录共享」 /
+ * 「記錄共用」, so an admin clicked one name and landed on another; the page
+ * now takes the menu's name, as the queue pages above do. Pinned for the two
+ * Chinese locales: the other translated locales still read two names, and
+ * English moves with the English menu rename.
+ */
+describe('record shares page: the Setup menu entry and the page heading use one name', () => {
+  type NavCopy = { apps?: { setup?: { navigation?: Record<string, { label?: string }> } } };
+  const menu = (locale: string): string | undefined =>
+    (SetupAppTranslations[locale] as NavCopy | undefined)?.apps?.setup?.navigation?.nav_record_shares?.label;
+  const share = (locale: string): ObjectCopy | undefined =>
+    (SharingTranslations[locale] as { objects?: Record<string, ObjectCopy> } | undefined)?.objects?.sys_record_share;
+
+  it.each(['zh-CN', 'zh-Hant'])('%s: the menu entry reads as the page heading, singular included', (locale) => {
+    expect(menu(locale), `${locale} menu label`).toBeTruthy();
+    expect({ locale, heading: share(locale)?.pluralLabel, label: share(locale)?.label })
+      .toEqual({ locale, heading: menu(locale), label: menu(locale) });
+  });
+});

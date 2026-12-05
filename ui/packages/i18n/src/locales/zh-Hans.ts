@@ -5942,7 +5942,7 @@ const zh = {
     positionsEmptyBody: '此环境尚未定义任何岗位。',
     positionsPick: '选择一个岗位以查看其成员。',
     positionsLoadFailed: '无法读取岗位。',
-    setsTitle: '权限集分配',
+    setsTitle: '权限集授权',
     setsSubtitle: '选择一个权限集，查看谁直接或通过岗位持有它，并分配或取消分配用户。权限集授予什么，在权限集本身中定义。',
     setsList: '权限集',
     setsFilter: '筛选权限集',
