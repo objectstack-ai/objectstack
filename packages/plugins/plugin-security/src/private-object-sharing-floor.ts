@@ -33,9 +33,9 @@
  * org-wide default of `private` (declared `private`, an unrecognised value, or
  * no declaration on a non-platform object, ADR-0090 D1) on an object that
  * carries the `owner_id` column the scope is written over. The reading is
- * plugin-sharing's `effectiveSharingModel`, mirrored here as
- * `explain-engine.ts` mirrors it, because this package does not depend on
- * plugin-sharing.
+ * plugin-sharing's `effectiveSharingModel`, through the mirror `explain()`
+ * already reads (`describeOwd`, `explain-engine.ts`), because this package does
+ * not depend on plugin-sharing.
  *
  * ## What "enforcing" means
  *
@@ -48,6 +48,7 @@
 
 import type { PluginContext } from '@objectstack/core';
 import type { IObjectQLEngine } from '@objectstack/spec/contracts';
+import { describeOwd } from './explain-engine.js';
 
 /** The column a private object's read scope is written over. */
 const OWNER_COLUMN = 'owner_id';
@@ -58,15 +59,10 @@ const OWNER_COLUMN = 'owner_id';
  */
 export function isSharingScopedPrivateObject(schema: unknown): boolean {
   if (!schema || typeof schema !== 'object') return false;
-  const s = schema as { name?: unknown; isSystem?: unknown; sharingModel?: unknown; security?: { sharingModel?: unknown }; fields?: unknown };
-  const fields = s.fields && typeof s.fields === 'object' ? (s.fields as Record<string, unknown>) : undefined;
-  if (!fields || !(OWNER_COLUMN in fields)) return false;
-  const model = s.sharingModel ?? s.security?.sharingModel;
-  if (model === 'private') return true;
-  if (model === 'public_read' || model === 'public_read_write' || model === 'controlled_by_parent') return false;
-  if (model == null) return !(s.isSystem === true || String(s.name ?? '').startsWith('sys_'));
+  const fields = (schema as { fields?: unknown }).fields;
+  if (!fields || typeof fields !== 'object' || !(OWNER_COLUMN in fields)) return false;
   // An unrecognised stored value fails closed to private (ADR-0090 D4).
-  return true;
+  return describeOwd(schema).effect === 'private';
 }
 
 /** Is `service` a record-sharing service whose engine middleware is installed? */

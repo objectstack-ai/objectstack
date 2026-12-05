@@ -47,6 +47,8 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+// The dispatcher's reach loads this dynamically inside a case; pay it at collection.
+import '@objectstack/metadata';
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 import { PermissionSetSchema } from '@objectstack/spec/security';
 import type { PermissionSet } from '@objectstack/spec/security';
