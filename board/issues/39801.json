@@ -1,0 +1,32 @@
+{
+  "number": 39801,
+  "kind": "issue",
+  "title": "Setup: an admin cannot see that approvals route by position — create-user offers permission sets only, an empty position silently falls back to the admin, and pickers offer the user or submitter themselves",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-05T09:53:41Z",
+  "updated_at": "2026-12-05T10:17:20Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39801",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## Summary\n\nSetup walkthrough as an org admin (objectstack `main` @ 56bed06636 → 425f170b39, HotCRM v7.1.0). The admin created 王经理 with the **销售经理 (sales_manager) permission set** and set him as 李销售's manager. 李销售's first large opportunity then went to **Dev Admin**, not 王经理: HotCRM's 「大额商机审批」 step uses `approvers: [{ type: 'position', value: 'crm_sales_manager' }]` with `onEmptyApprovers: 'admin_rescue'`, and nobody held that position. Nothing on the admin's path said positions were needed.\n\n## Gaps\n\n1. **创建用户** offers one permission set and no position (岗位). Nothing hints that approvals and sharing follow positions.\n2. **Silent fallback:** the approval record does explain it (「审批人名单未指向任何人，因此已转交本组织管理员处理：岗位「销售经理」无人任职」), but the submitter's record header just says 「审批中 · 销售经理审核」. Neither the submitter nor the admin is told at the time. Adding the holder afterwards does not re-route pending requests (expected), but no prompt suggests 转签.\n3. **Pickers offer the person themselves:**\n   - 设置经理 lists the user being edited (the server refuses it only on save).\n   - 转签 (reassign) lists the request's **submitter**. The server only refuses that when the step sets `excludeSubmitter: true`, and HotCRM's steps do not (objectstack-ai/hotcrm#2944).\n4. **User record:**\n   - 编辑用户 has no manager field; 设置经理 is buried under 更多操作, and the detail page never shows the current manager.\n   - The 直接下属 related list carries the whole user-list toolbar: 邀请用户 / 创建用户 / 平台管理员 / 注册 AI 服务账号.\n5. **Copy:**\n   - 设置经理 help shows the machine word `own_and_reports`.\n   - The 创建用户 success dialog shows `sales_rep` rather than the label.\n   - The position-member picker title has an English suffix 「(multiple selection)」.\n   - Several positions have no Chinese label (`crm_executive`, `guest`, `showcase_*`), and the position list is unsorted.\n   - The generic subtitles 「请填写以下信息以继续操作。」 / 「填写表单字段,然后提交或取消。」 use half-width punctuation.\n\n## Done when\n\n- Create user can assign positions (or links to 岗位成员 with a note on what positions drive).\n- An empty-position fallback is visible to the submitter and flagged to the admin.\n- Pickers hide the user themselves and, for steps that exclude them, the submitter.\n- The manager is shown on the user detail page and editable from the edit form.\n- The copy items above are fixed."
+}

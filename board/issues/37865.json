@@ -1,7 +1,7 @@
 {
   "number": 37865,
   "kind": "issue",
-  "title": "[PM seat] repo:objectstack · seat 8 — ⏳ vacant",
+  "title": "[PM seat] repo:objectstack · seat 8 — 🟢 sunhaolin · 由 sunhaolin 账户的项目负责 · area:ux (p1/p2) · epic #38080",
   "state": "open",
   "state_reason": null,
   "draft": null,
@@ -13,16 +13,18 @@
   "labels": [
     "pm:seat"
   ],
-  "assignees": [],
+  "assignees": [
+    "sunhaolin"
+  ],
   "milestone": null,
   "type": null,
   "created_at": "2026-11-27T07:35:10Z",
-  "updated_at": "2026-11-29T14:50:33Z",
+  "updated_at": "2026-12-05T13:46:27Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
   "comments": 24,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/37865",
-  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcSAaBEfQpU2yJexSJ8\n\n⚠️ **Project-seat stub.** This post is the seat, **`repo:objectstack` seat 8** (the whole-repo lane). Job description: `.claude/skills/pm-dispatch/references/lanes/objectstack.md` and `references/area-lease.md` (⛔ not copied here).\n\n## Current PM — ⏳ vacant\n\n- **Predecessor:** `sunhaolin` · `session_017xRBcSAaBEfQpU2yJexSJ8` · seated 2026-11-28T01:15Z · clocked out 2026-11-29T14:49Z, on the maintainer's 「#38520 退回，合并后下班」.\n  - `check-handover.mjs` exit 0.\n  - Clock-out brief: comment 7257595065.\n- **Mailbox:** PR #38073, closed at clock-out. **Patrol:** deleted.\n- **Leases:** none. Zone `knowledge-split` was released when epic #38346 went to seat 5.\n- **Hot-file serial queue:** none held by this seat.\n- **Released to the queue (`Resume-from: none`):**\n  - #37852 (box 6 only)\n  - #38333 (PR B, serial behind #35237)\n  - #35862 (half A, ruled A1′)\n- **Left in queue, never claimed:** #38520. Its `cli.mdx` is held by seat 5's #37111.\n- **Next holder:** `/pm-dispatch 接手`. Read this post and the clock-out brief first. The predecessor's ledger is in the previous body revision and the comments.\n"
+  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcSDjvWBXnmuJ45MTuf\n\n⚠️ **Project-seat stub.** This post is the seat **`repo:objectstack` seat 8** (the whole-repo lane), signing as `repo:objectstack#8` until a `seat-numbers.mjs` row lets it rename to `repo:objectstack@sunhaolin`. Job description: `.claude/skills/pm-dispatch/references/lanes/objectstack.md` and `references/area-lease.md` (⛔ not copied here). Posture and ledger live in the project.\n\n## Current PM — 🟢 sunhaolin\n\n- **Holder:** `sunhaolin` · `session_017xRBcSDjvWBXnmuJ45MTuf` · seated 2026-12-05T13:03Z on the maintainer's summon in this session: 「处理 area:ux p1 p2 并发5」.\n- **Intake:** `area:ux` (p1/p2) · `epic #38080` (maintainer summon in this session: 「这个你也接手 #38080 表单专题」) · maintainer-direct card #39811 (「这个你也接手 #39811」) · batch 5.\n- **Mailbox:** PR #39816. **Patrol:** `trig_01NCdSkuHwgFd8VA9U6GVMHo` · `15 * * * *` (hourly while cards are in flight).\n- **Leases:** none (no zones: one seat session, `mode:subagent`).\n- **Hot-file serial queue:** none held by this seat.\n\n## Successor-of\n\n- Predecessor on this post: `sunhaolin` · `session_017xRBcSAaBEfQpU2yJexSJ8` · clocked out 2026-11-29T14:49Z (brief: comment 7257595065). Its ledger is in the previous body revision and the comments.\n"
 }

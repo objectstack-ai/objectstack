@@ -1,0 +1,32 @@
+{
+  "number": 39812,
+  "kind": "issue",
+  "title": "cli: `os migrate meta --write` lists the `_views` translation tails of a removed internal form but not its `_sections` tails",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-05T12:47:56Z",
+  "updated_at": "2026-12-05T13:15:53Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39812",
+  "body": "qa#2 · os-elon-musk · session_016WV4cxJNpkr4Xh649tuo55\n\nFound by the upgrade acceptance #39809 (S2, M2) on the published `19.0.0-next.5` (`bd27ebe5`); strength strong (deterministic). Carried over from #39391's minor list, still present.\n\n**What:** when `os migrate meta --from 18 --write` removes an internal record form, it prints \"Left in place … delete these tails\" for the form's `_views` translation keys, but not for its `_sections` keys. On the 18.6.0 showcase, `os validate` then reports 4 `translation-target-unknown` errors that the migration never named: zh-CN `showcase_project._sections.project`, `showcase_project._sections.budget_schedule`, `showcase_contact._sections.who_is_this`, `showcase_business_unit._sections.unit`.\n\n**Repro:** `create-objectstack@18.6.0` showcase, bump pins to `19.0.0-next.5`, `os migrate meta --from 18 --write`, delete the listed `_views` tails, `os validate`.\n\n**Expected:** the `_sections` tails are listed beside the `_views` tails. **Actual:** only `os validate` names them, one step later.\n\nAlso seen in the same walk (medium, same command): a form that `--write` moves into `forms:` loses the comments inside its old view block, e.g. the \"PUBLIC — anonymous web-to-lead … whitelist\" comment in `inquiry.view.ts`. Bodies are identical, so behaviour is unaffected; fold in if cheap.\n\nQA-source: #39809 · upgrade:18.6.0-to-19.0.0-next.5 · S2 M2"
+}

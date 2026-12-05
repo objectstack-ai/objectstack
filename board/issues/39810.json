@@ -1,0 +1,32 @@
+{
+  "number": 39810,
+  "kind": "issue",
+  "title": "release: `19.0.0-next.5` ships the breaking lint refusal #39788 with no CHANGELOG line, and 5 changesets are left unconsumed at the version commit",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:devx",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-05T12:46:11Z",
+  "updated_at": "2026-12-05T13:15:47Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39810",
+  "body": "qa#2 · os-elon-musk · session_016WV4cxJNpkr4Xh649tuo55\n\nFound by the post-release npm smoke #39808 (cell F1b, leg ii) on the published `19.0.0-next.5` (tag commit `bd27ebe5`); strength moderate to strong.\n\n**What:** `ef4e8c5b` \"fix(lint)!: refuse a field rule that compares a choice field with an option label (#39788)\" ships in next.5. The published `@objectstack/lint@19.0.0-next.5` `dist/index.cjs` carries the rule `field-rule-option-label`, and on a fresh next.5 scaffold `os validate` refuses `visibleWhen: \"record.type == 'Customer'\"` with it. But its changeset `.changeset/39722-field-rule-option-label.md` is still pending at `bd27ebe5`, so no CHANGELOG has a line for it. Four more changesets are also unconsumed there: `38710-knowledge-search-cut-once.md` and `38710-search-terms-setup-entry.md` (#39781), `39507-cited-passage-reader.md` (#39777), `39713-data-skill-position-write-selfcheck.md` (#39785). All 5 were committed 2026-12-05 03:47–04:45Z; the version commit is 06:07:41Z.\n\n**Mechanism (likely):** the version PR #39389 was opened 2026-12-03T18:11Z and merged 2026-12-05T06:07Z without being regenerated after these changesets landed. This is the mechanism of #38300 (closed), and it recurs larger than on next.4.\n\n**Repro:**\n1. `git log 779ff419..bd27ebe5 --format='%h %s' | grep -E '^[0-9a-f]+ [a-z]+(\\([^)]*\\))?!:'` lists 9 breaking commits.\n2. `git grep -l ef4e8c5 bd27ebe5 -- 'packages/**/CHANGELOG.md'` finds nothing; `git ls-tree --name-only bd27ebe5 .changeset/` lists the 5 changesets above.\n3. `npm pack @objectstack/lint@19.0.0-next.5`: no CHANGELOG line for #39788; `grep -l field-rule-option-label package/dist/*` finds `index.cjs`.\n\n**Expected:** every changeset merged before the version commit is consumed into that release's CHANGELOGs (the version PR is regenerated, or the merge is refused while it is stale), and each `!` change has its line.\n\n**Actual:** 8 of 9 breaking commits have a line; 5 changesets miss the cut and will be attributed to the next release.\n\nRelated: #38300 (closed, same mechanism), #39797 (release page for next.5, a separate gap).\n\nQA-source: #39808 · smoke:npm-19.0.0-next.5 · F1b (ii)"
+}

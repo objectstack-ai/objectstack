@@ -1,0 +1,32 @@
+{
+  "number": 39803,
+  "kind": "issue",
+  "title": "knowledge contract suite: countKeywordMatches counts only the active generation (case under implements.generations)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "bug",
+    "domain:server",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-05T10:33:04Z",
+  "updated_at": "2026-12-05T11:14:08Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39803",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxjHbaJSwcu6suJxbB\n\nCategory: Bug (test coverage owed by ADR-0161 K8 rule 1)\nGrade: p2. A store that keeps several generations of a source could count passages of an inactive generation, and the administrator's preview would then show wrong numbers.\nReader: whoever claims it after PR #39796 merges.\nDedupe: `countKeywordMatches generations` → PR #39796 only (seat posts only).\n\n## Business rationale\n\nPR #39796 (#38710 step 3) adds `IKnowledgeAdapter.countKeywordMatches`, which counts passages of a source's **active generation** only. L1-a N3 (7436487510) notes that the shared contract suite (`service-knowledge/src/testing.ts`) pins the member, but has no case under `implements.generations`. Nothing in the suite therefore proves that a store with generations leaves the inactive ones out. A wrong count misleads the administrator who decides from it what to make a stop word.\n\n## Expected\n\nOne contract-suite case under `implements.generations`: build a source in two generations, activate the second, and assert that `countKeywordMatches` counts only the active one. It should run for every store that declares generations (turso, pgvector via the live-PG lane, and memory if it declares them).\n\nBlocked-by: #38710\n\nRequest: triage (first-touch audit)."
+}

@@ -1,0 +1,32 @@
+{
+  "number": 39802,
+  "kind": "issue",
+  "title": "Setup first-run on a fresh instance: copy, Chinese wording and small layout defects an admin meets in company info, language and region, marketplace install and first sign-in",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-05T09:53:45Z",
+  "updated_at": "2026-12-05T10:17:23Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39802",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## Summary\n\nFirst-run walkthrough of Setup on a freshly reset local instance (objectstack `main` @ 56bed06636, verified again on 425f170b39, UI zh-CN), as the admin of a Chinese company. Grouped small defects; each is independent.\n\n## Sign-in and getting started\n- The login page greets a brand-new instance with 「欢迎回来」.\n- Getting-started copy points to 「系统设置 → AI 与向量化」; the menu item is 「AI 模型服务」 (the 知识库 settings card says 「AI 模型服务 → 向量化」).\n- Forced first-login password change asks again for the temporary password the user has just typed.\n\n## Company info / 语言与区域\n- 公司信息 does not prefill the legal name from the org name.\n- The phone help says E.164 but any format is accepted.\n- Help text uses jargon (BCP-47, ISO 4217, IANA) and half-width punctuation in Chinese.\n- On the app-showcase host the default currency is **already locked to USD** on a fresh instance (「已被 1 个对象（Invoice）和 4 条汇率使用」 — the showcase's own sample rows), so a Chinese company cannot pick CNY and every HotCRM amount shows `US$`. The lock should not count demo/sample rows, or the message should say how to clear them. (The env-lock tooltip in English is #39710.)\n- A mistyped settings URL renders the raw English `No settings manifest registered for namespace 'organization'.`\n\n## Layout / a11y\n- The sticky 「? 项未保存的更改」 bar overlaps the sidebar account footer.\n- Toast close buttons are announced as \"Close toast\".\n\n## Packages and marketplace\n- The page title is 「软件包」 while the menu says 「已安装应用」; the admin view uses developer wording.\n- The uninstall dialog shows the package id, and the destructive button is not styled as destructive.\n- Marketplace listing and detail are English-only in a zh-CN UI; a listing card is a DIV, not a link (no open-in-new-tab, no keyboard focus).\n- The install dialog shows the raw 「crm_user」, and the sample count says only 「取决于安装时使用的语言」.\n- Install takes ~20–40 s with only 「处理中…」.\n- The result shows a technical `engines.protocol` warning and the raw object name `sys_activity (4)`.\n\n## Done when\nEach bullet is fixed or split into its own card with a reason."
+}

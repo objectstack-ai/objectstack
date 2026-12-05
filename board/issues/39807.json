@@ -1,0 +1,36 @@
+{
+  "number": 39807,
+  "kind": "pull_request",
+  "title": "test(plugin-dev): mock @objectstack/plugin-sharing as absent in the 7 suites that mock plugin-security",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-05T12:07:53Z",
+  "updated_at": "2026-12-05T13:12:05Z",
+  "closed_at": "2026-12-05T13:12:03Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-05T13:12:03Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39807",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao57ZbVqsFAWkNUv6EQqWtSB)_\nFixes #39795\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户无感:只改开发插件的单元测试,产品行为前后不变。\n- 为什么做:主干每四小时一次的全量测试变红,开发插件的测试超时,同时挡住了本席位另一个排队中的合并。\n- 出错会怎样:最坏是这些测试少测一个可选依赖的真实加载,可直接撤回,不影响任何用户。\n- 要你做什么:无;席位需先把一份测试台账文件补进本卡认领的文件范围,本单才能全绿。\n\n## What changes\n\nDevPlugin.init gained `await import('@objectstack/plugin-sharing')` in c6ce49b7 (#39789). No plugin-dev suite mocked that package, so the first init in each suite loaded plugin-sharing's whole source graph inside vitest's 5 s clock and timed out on CI. This adds one `vi.mock('@objectstack/plugin-sharing', ...)`, thrown as absent (ERR_MODULE_NOT_FOUND), to each of the 7 suites that already mock `@objectstack/plugin-security` the same way. `dev-plugin-security-enforcement-warning.test.ts` keeps both real, unchanged. Test-only: 7 added lines, no product code.\n\nRead first: `packages/plugins/plugin-dev/src/dev-plugin.test.ts` (the suite that timed out twice on main), then `dev-plugin-optional-load-failure.test.ts` (the other red one, whose own assertions about absent vs failed packages must still hold).\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-dev test` should print `Tests 91 passed (91)`.\n\n## Tests\n\n<details><summary>Before: main's scheduled CI run 47497129671 at 425f170b, red</summary>\n\n`@objectstack/plugin-dev:test: Tests 3 failed | 88 passed (91)`; `Error: Test timed out in 5000ms` at `dev-plugin.test.ts:69` (should init with mocked context and handle missing deps gracefully) and `dev-plugin-optional-load-failure.test.ts:159`.\n</details>\n\n<details><summary>After: plugin-dev test + typecheck at d9c359497e</summary>\n\n`pnpm --filter @objectstack/plugin-dev test`: `Test Files 10 passed (10)`, `Tests 91 passed (91)`, tests 1.79s. `pnpm --filter @objectstack/plugin-dev typecheck` exit 0 (its tsconfig.test.json includes `src/**/*.test.ts`). Dependency closure built first (`pnpm --filter '@objectstack/plugin-dev^...' build`, exit 0).\n</details>\n\n## Acceptance notes\n\n- Not published: plugin-dev ships `dist`, README.md, CHANGELOG.md; after build, the mock string has 0 hits there, the positive control `DevPlugin` has 4 files, and dist holds 0 test files. Hence `skip-changeset`.\n- **Known red on this head: `check:test-source-alias`** flags `dev-plugin-organization-record-page.test.ts`, because editing it puts it in that gate's scope, and the suite reaches `dev-plugin.ts`'s lazy `import('@objectstack/driver-memory')` without mocking it. The gate's two remedies both add a driver-memory binding, and `check:driver-memory-census` then requires an entry in `scripts/driver-memory-census.ledger.json`, which is outside this card's claimed file surface. So this branch stops there. The sibling-shaped fix (absent mock plus a `mock-replacement` ledger entry, 2 files, +7 lines) is pushed, verified, on backup branch `claude/issue-39795-wip` at 4a91b44a68: both gates exit 0, plugin-dev 91/91. Once the claim's surface is amended, fast-forwarding this branch to that sha completes it. A module-top import was tried (6cc575ac2d) and reverted (b57f52fe6d): census red, and it loads nothing the test reaches, since DevPlugin imports `@objectstack/runtime` first and the suite mocks that absent.\n- The same CI run also timed out `packages/types/src/studio-review-links.callers.test.ts:148` (test:repo). Not touched here; it is outside this card's file surface and may be load-related.\n\n## Verification\n\n<details><summary>Derived gates: 54 of 54 run on tree ca2cca6 (= head b57f52fe6d, identical tree to d9c359497e)</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands --repo objectstack-ai/objectstack` gave 54 commands; `--ran` reconciliation: 54 derived, 54 run, 0 UNRUN. Exit codes: 52 exit 0; `pnpm check:test-source-alias` exit 1 (the known red above); `pnpm check:dual-build-cjs-loads` exit 3 = PREREQUISITE NOT MET (needs a whole-workspace build), NOT MEASURED locally, left to CI. The 12 changeset-pending families do not apply (`skip-changeset`). Whole-tree families, type-check lanes and path-scheduled CI jobs are CI's.\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibvqcHrQpENbRP7eLfU\n"
+}

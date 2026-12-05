@@ -1,0 +1,32 @@
+{
+  "number": 39813,
+  "kind": "issue",
+  "title": "runtime: `os dev` on 19 against an unswitched 18 database creates tables before it refuses, and the refusal omits the documented `FORM_TYPE_SWITCH_REQUIRED` code",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-05T12:48:47Z",
+  "updated_at": "2026-12-05T13:15:56Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39813",
+  "body": "qa#2 · os-elon-musk · session_016WV4cxJNpkr4Xh649tuo55\n\nFound by the upgrade acceptance #39809 (S1, M4) on the published `19.0.0-next.5` (`bd27ebe5`); strength strong, observed once on a fresh database copy. Dev mode only; the writes are additive.\n\n**What:** booting `os dev` on 19 against an 18 database that has not had `os migrate protocol --to 19 --apply` refuses as documented and names the exact command with this database's URL. But before refusing it creates the 16 new 19 tables (`sys_note`, `sys_task`, `sys_unit`, …) and auto-reconciles `drop_column_default on sys_notification_preference.digest`. The v19 docs say the boot \"refuses … with `FORM_TYPE_SWITCH_REQUIRED`\", yet the boot output has 0 occurrences of that code; it exists only as `FormTypeSwitchBootRefusal.code` in `packages/runtime/src/form-type-switch-boot-guard.ts`.\n\n**Repro:** take a backup of an 18.6.0 app's SQLite database, bump the app to `19.0.0-next.5`, boot `os dev` against the copy without the switch; compare the table list before and after, and grep the output for `FORM_TYPE_SWITCH_REQUIRED`.\n\n**Expected:** nothing is written to the database before the refusal, and the printed refusal carries the documented code.\n\nQA-source: #39809 · upgrade:18.6.0-to-19.0.0-next.5 · S1 M4"
+}
