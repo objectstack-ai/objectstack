@@ -4837,6 +4837,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           both: "Ambas"
         }
       },
+      term_key: {
+        label: "Chave do termo",
+        help: "O termo como é comparado: formas de largura total e meia largura unificadas, sem espaços nas pontas, em minúsculas. Escrito pela plataforma; uma entrada por chave e fonte de conhecimento."
+      },
       knowledge_source: {
         label: "Fonte de conhecimento",
         help: "A única fonte de conhecimento à qual o termo se aplica, como quem a chama a nomeia: NAMESPACE-NAME para a fonte de um pacote, o nome simples caso contrário. Vazio: todas as fontes de conhecimento da implantação."

@@ -4837,6 +4837,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           both: "両方"
         }
       },
+      term_key: {
+        label: "用語キー",
+        help: "比較に使う用語の形：全角・半角を統一し、前後の空白を除き、小文字にしたもの。プラットフォームが書き込みます。キーとナレッジソースの組ごとに 1 件です。"
+      },
       knowledge_source: {
         label: "ナレッジソース",
         help: "この語を適用する 1 つのナレッジソース。呼び出し側が使う名前で指定します：パッケージのソースは NAMESPACE-NAME、それ以外は名前のみ。空の場合：デプロイメントのすべてのナレッジソース。"

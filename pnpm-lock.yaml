@@ -734,6 +734,9 @@ importers:
       '@objectstack/service-record-context':
         specifier: workspace:*
         version: link:../services/service-record-context
+      '@objectstack/service-segmenter':
+        specifier: workspace:*
+        version: link:../services/service-segmenter
       '@objectstack/service-settings':
         specifier: workspace:*
         version: link:../services/service-settings
@@ -3291,6 +3294,9 @@ importers:
       '@objectstack/service-queue':
         specifier: workspace:*
         version: link:../service-queue
+      '@objectstack/service-segmenter':
+        specifier: workspace:*
+        version: link:../service-segmenter
       '@types/node':
         specifier: ^26.6.5
         version: 26.6.5
@@ -3920,6 +3926,9 @@ importers:
       '@objectstack/service-record-context':
         specifier: workspace:*
         version: link:../services/service-record-context
+      '@objectstack/service-segmenter':
+        specifier: workspace:*
+        version: link:../services/service-segmenter
       '@objectstack/service-settings':
         specifier: workspace:*
         version: link:../services/service-settings

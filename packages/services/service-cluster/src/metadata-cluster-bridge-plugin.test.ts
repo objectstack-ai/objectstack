@@ -76,6 +76,11 @@ interface HarnessOptions {
     settings?: 'none' | 'bare' | 'real';
     /** When true, the settings seam throws on attach. */
     settingsAttachThrows?: boolean;
+    /**
+     * [#38710] The `knowledge` slot: `'none'` (the default), `'bare'` (no
+     * attachSearchTermChangePubSub), or `'real'` (exposes it and its resync seam).
+     */
+    knowledge?: 'none' | 'bare' | 'real';
 }
 
 function makeHarness(opts: HarnessOptions = {}) {
@@ -84,6 +89,7 @@ function makeHarness(opts: HarnessOptions = {}) {
         datasourceAdmin = 'none', datasourceAttachThrows = false,
         automation = 'none', automationAttachThrows = false,
         settings = 'none', settingsAttachThrows = false,
+        knowledge = 'none',
     } = opts;
 
     const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
@@ -108,6 +114,10 @@ function makeHarness(opts: HarnessOptions = {}) {
         if (settingsAttachThrows) throw new Error('settings attach exploded');
         return detachSettings;
     });
+
+    const detachSearchTerms = vi.fn();
+    const attachSearchTerms = vi.fn((_pubsub: unknown, _nodeId: string) => detachSearchTerms);
+    const resyncSearchTerms = vi.fn();
 
     const pubsub = { publish: vi.fn(), subscribe: vi.fn(), close: vi.fn() };
     const cluster =
@@ -135,6 +145,11 @@ function makeHarness(opts: HarnessOptions = {}) {
         settings === 'none' ? undefined
         : settings === 'bare' ? { get: vi.fn(), subscribe: vi.fn() }
         : { attachSettingsChangePubSub: attachSettings };
+
+    const knowledgeService =
+        knowledge === 'none' ? undefined
+        : knowledge === 'bare' ? { search: vi.fn() }
+        : { attachSearchTermChangePubSub: attachSearchTerms, resyncSearchTermChangePubSub: resyncSearchTerms };
 
     const hooks = new Map<string, Array<() => Promise<void> | void>>();
     const ctx = {
@@ -169,6 +184,10 @@ function makeHarness(opts: HarnessOptions = {}) {
                 if (!settingsService) throw new Error('service not found: settings');
                 return settingsService;
             }
+            if (name === 'knowledge') {
+                if (!knowledgeService) throw new Error('service not found: knowledge');
+                return knowledgeService;
+            }
             throw new Error(`service not found: ${name}`);
         },
     } as unknown as PluginContext;
@@ -183,6 +202,7 @@ function makeHarness(opts: HarnessOptions = {}) {
         attachDatasource, detachDatasource,
         attachCredential, detachCredential,
         attachSettings, detachSettings,
+        attachSearchTerms, detachSearchTerms, resyncSearchTerms,
     };
 }
 
@@ -542,6 +562,35 @@ describe('[#27428] lane 4 — the automation service’s connector-credential.mu
         // Idempotent: a second shutdown does not detach twice.
         await h.fire('kernel:shutdown');
         expect(h.detachCredential).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('[#38710] lane 6 — the knowledge service’s search-term.changed fan-out', () => {
+    it('⭐ attaches on a cross-process driver with the cluster’s pubsub and node id, reports it, and detaches on shutdown', async () => {
+        const h = makeHarness({ driver: 'redis', metadata: 'none', protocol: 'none', knowledge: 'real' });
+        await new MetadataClusterBridgePlugin().init(h.ctx);
+        await h.fire('kernel:ready');
+
+        expect(h.attachSearchTerms).toHaveBeenCalledTimes(1);
+        expect(h.attachSearchTerms).toHaveBeenCalledWith(h.pubsub, 'node-a');
+        expect(infoLines(h)).toContain(
+            'MetadataClusterBridgePlugin: bridged search-term.changed → cluster.pubsub (node=node-a)',
+        );
+        await h.fire('kernel:shutdown');
+        await h.fire('kernel:shutdown');
+        expect(h.detachSearchTerms).toHaveBeenCalledTimes(1);
+    });
+
+    it('skips the in-process driver, and a knowledge service without the seam, saying nothing above debug', async () => {
+        for (const [driver, knowledge] of [['memory', 'real'], ['redis', 'bare'], ['redis', 'none']] as const) {
+            const h = makeHarness({ driver, knowledge });
+            await new MetadataClusterBridgePlugin().init(h.ctx);
+            await h.fire('kernel:ready');
+
+            expect(h.attachSearchTerms).not.toHaveBeenCalled();
+            expect(h.logger.error).not.toHaveBeenCalled();
+            expect(infoLines(h).some((l) => l.includes('search-term.changed'))).toBe(false);
+        }
     });
 });
 

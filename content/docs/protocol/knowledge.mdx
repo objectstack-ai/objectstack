@@ -643,6 +643,16 @@ about a call and reads no vector: the question is embedded at most once for
 each adapter instance in a search, by the adapter. An adapter without
 `embedQuery` is handed nothing and embeds the question on every call, as
 before.
+`AdapterSearchOptions.keywordTerms` is the question already cut into the
+words a keyword or hybrid search matches (ADR-0161, the dated note of
+2026-12-05 under K8). The service cuts the question once per source face with
+the platform segmenter, the Chinese dictionary plus the search words and stop
+words an administrator keeps under Setup → Search Terms, and hands the same
+words to every adapter. An adapter that receives the member matches those
+words; an empty list means the question has no word worth matching, and the
+keyword side then finds nothing. When the member is absent (no segmenter is
+running, or the segmenter failed), the adapter cuts the question itself, as
+before. A search under `vector` is never handed it.
 `listDocuments` lists the documents the
 adapter holds for a source, a page of at most `limit` entries at a time, each
 with the `docHash` it was stored with; `nextCursor` is absent once the
