@@ -378,7 +378,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       delegator_id: {
         label: "Delegator",
-        help: "不在になるユーザーです。委任できるのは自分の承認だけなので、常にあなた自身です。最初からあなたが設定され、ほかのユーザーは選べません。有効な間、その人に個別に割り当てられた承認者枠は振り替えられます。"
+        help: "不在になるユーザーです。委任できるのは自分の承認だけなので、常にあなた自身です。委任を保存するとあなたが設定され、変更できません。有効な間、その人に個別に割り当てられた承認者枠は振り替えられます。"
       },
       delegate_id: {
         label: "Delegate",
@@ -386,11 +386,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       valid_from: {
         label: "Valid From",
-        help: "この時点より前はルールが無効です。空欄 = 直ちに有効。承認がルーティングされるたびに確認されるため、スケジュールされたジョブなしで予定どおりに有効になります。"
+        help: "この日時からルールが有効になります。ローカル時刻で入力し、正確な時点として保存されます。空欄 = 直ちに有効。承認がルーティングされるたびに確認されるため、スケジュールされたジョブなしで予定どおりに有効になります。"
       },
       valid_until: {
         label: "Valid Until",
-        help: "The rule stops applying at this time (UTC). Leave empty for no end date."
+        help: "この日時でルールが無効になります。ローカル時刻で入力し、正確な時点として保存されます。空欄のままにすると終了日はありません。"
       },
       reason: {
         label: "Reason",
@@ -422,6 +422,74 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       delegate_not_delegator: {
         message: "Delegate must be someone other than the Delegator. A delegation hands your approvals to another user while you are away, so naming yourself as the delegate never reroutes an approval."
+      }
+    }
+  },
+  sys_approval_approver: {
+    label: "承認待ちの承認者",
+    pluralLabel: "承認待ちの承認者",
+    description: "受信箱をインデックスで検索するための、承認待ちの承認者の正規化レコード",
+    fields: {
+      id: {
+        label: "行 ID"
+      },
+      display_title: {
+        label: "タイトル",
+        help: "レコードのタイトル：承認者の識別子とそのリクエスト（読み取り時に計算）"
+      },
+      organization_id: {
+        label: "組織",
+        help: "このレコードを所有するテナント（親リクエストと同じ）"
+      },
+      request_id: {
+        label: "リクエスト"
+      },
+      approver: {
+        label: "承認者",
+        help: "承認待ちの承認者 1 件：ユーザー ID、メールアドレス、または position:/team: リテラル"
+      },
+      created_at: {
+        label: "作成日時"
+      }
+    }
+  },
+  sys_approval_token: {
+    label: "承認アクショントークン",
+    pluralLabel: "承認アクショントークン",
+    description: "そのまま承認できるリンクの背後にある使い捨てトークン",
+    fields: {
+      id: {
+        label: "トークン ID"
+      },
+      organization_id: {
+        label: "組織"
+      },
+      token_hash: {
+        label: "トークンハッシュ",
+        help: "元のトークンの SHA-256 の 16 進値。元の値は保存されません"
+      },
+      request_id: {
+        label: "リクエスト"
+      },
+      action: {
+        label: "アクション",
+        options: {
+          approve: "承認",
+          reject: "却下"
+        }
+      },
+      approver_id: {
+        label: "承認者",
+        help: "トークンに紐づく識別子。判断はこの承認者として監査されます"
+      },
+      expires_at: {
+        label: "有効期限"
+      },
+      consumed_at: {
+        label: "使用日時"
+      },
+      created_at: {
+        label: "作成日時"
       }
     }
   }

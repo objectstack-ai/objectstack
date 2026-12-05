@@ -25,18 +25,18 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "名前",
-        help: "snake_case 名（組織ごとに一意）— ログおよび監査で参照"
+        help: "組織内で一意となるこの Webhook の名前。英小文字・数字・アンダースコアのみ使用できます。ログと監査証跡でこの Webhook を識別するために使われます。"
       },
       label: {
         label: "表示名"
       },
       object_name: {
         label: "オブジェクト",
-        help: "このウェブフックを発火するレコードイベント（create/update/delete）のオブジェクト短縮名"
+        help: "レコードが変更されたときにこの Webhook を送信するオブジェクト。"
       },
       triggers: {
         label: "トリガー",
-        help: "このウェブフックを発火するレコードイベント。bulk_update / bulk_delete は述語による一括書き込みで発火し、レコードではなく件数を配信します。",
+        help: "この Webhook を送信するレコードの変更。一括のオプションは多数のレコードをまとめて更新または削除したときに発生し、レコードそのものではなく変更された件数を送信します。",
         options: {
           create: "作成",
           update: "更新",
@@ -47,7 +47,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       url: {
         label: "ターゲット URL",
-        help: "POST を受信する外部エンドポイント"
+        help: "各配信を受け取る外部システムのアドレス。"
       },
       method: {
         label: "HTTP メソッド",
@@ -64,23 +64,23 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "有効",
-        help: "無効にするとディスパッチャにスキップされます"
+        help: "無効な Webhook は何も送信しません。"
       },
       definition_json: {
         label: "定義",
-        help: "シリアライズされた Webhook JSON（@objectstack/spec/automation/webhook 参照）— タイムアウトなど、作成されたエンベロープの残りの設定。認証情報はここには保存されません。署名シークレットは暗号化された `signing_secret` フィールドに、カスタムヘッダーは暗号化された `headers_secret` フィールドに保存されます。"
+        help: "任意の詳細設定（リクエストのタイムアウトなど）を JSON で記述します。空のままにすると既定値が使われます。パスワード、トークン、カスタムヘッダーはここに書かず、「カスタムヘッダー」と「署名シークレット」を使ってください。"
       },
       headers_secret: {
         label: "カスタムヘッダー",
-        help: "各配信で送信するカスタム HTTP ヘッダー。JSON オブジェクト形式（{\"Authorization\": \"Bearer …\"}）。保存時は sys_secret に暗号化され、読み取りではマスクのみが返りヘッダーは返りません。マスクをそのままにすると現在の値が維持されます。"
+        help: "すべての配信に付ける追加の HTTP ヘッダーを JSON で記述します（例: {\"Authorization\": \"Bearer …\"}）。暗号化して保存され、保存後は表示されません。マスクされた値をそのままにすると現在のヘッダーが保持されます。"
       },
       signing_secret: {
         label: "署名シークレット",
-        help: "配信の署名に使う HMAC-SHA256 キー（X-Objectstack-Signature）。保存時は sys_secret に暗号化され、読み取りではマスクのみが返りキーは返りません。マスクをそのままにすると現在の値が維持されます。"
+        help: "各配信に署名するための共有シークレット。受信側のシステムは、配信があなたから送られたことをこれで確認できます。暗号化して保存され、保存後は表示されません。マスクされた値をそのままにすると現在のシークレットが保持されます。"
       },
       managed_by: {
         label: "管理元",
-        help: "レコードの出所: admin = Setup または API で作成 / package = 廃止された 18.0 の起動時シーダーが書き込んだ、コード宣言 webhook のコピー（現在は何も書き込みません。宣言された webhook はメタデータレジストリから読み取られ、行ではありません）/ platform = 予約済み。",
+        help: "この Webhook の出どころ: 管理者 = Setup または API で作成 / パッケージ = 旧バージョンが残した、アプリ組み込み Webhook のコピー（現在は作成されません）/ プラットフォーム = 予約済み。",
         options: {
           platform: "プラットフォーム",
           package: "パッケージ",
@@ -89,7 +89,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       customized: {
         label: "カスタマイズ済み",
-        help: "管理者が package 行（廃止された 18.0 の起動時シーダーが書き込んだコピー）を編集すると設定されます。所有権セレモニーがこれを読み取り、宣言名の下で編集されたコピーはクローンとして保持し、未編集のコピーは削除します。admin 行では意味を持ちません。"
+        help: "アプリからコピーされた Webhook（管理元が「パッケージ」）を誰かが編集したときに設定されます。アップグレード時、編集済みのコピーは独立した Webhook として残り、未編集のコピーは削除されます。その他の Webhook では使われません。"
       },
       created_at: {
         label: "作成日時"

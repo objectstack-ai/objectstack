@@ -54,8 +54,11 @@ export const entry: SemanticMigration = {
     + 'still carrying the shape is refused with one message naming the fan-out node and each pausing branch '
     + '(`Node \\`start\\` fans out to concurrent branches that each reach a node that parks the run — edge '
     + '\\`f1\\` (\\`start\\` → \\`a_review\\`) reaches \\`a_review\\` (\\`approval\\`); …`), anchored at the '
-    + 'edge that opens the second pausing branch. A stored flow carrying the shape no longer registers until '
-    + 'it is rewritten. Behaviour to re-check after the rewrite, because it changes on purpose: chained steps '
+    + 'edge that opens the second pausing branch. A flow already published or stored that carries the shape '
+    + 'still LOADS (an installed package, a stored row, a published version a marketplace install reads): it '
+    + 'is armed and runs, with a finding naming this entry, the node and the edge on the loading door and on '
+    + 'the engine\'s registration status, and the run-time guard fails a run whose second branch parks after '
+    + 'the first; only its next save or publish is refused until it is rewritten. Behaviour to re-check after the rewrite, because it changes on purpose: chained steps '
     + 'now open their requests one after the other, and a single `unanimous` step opens one request for all '
     + 'approver groups.',
   relevantWhen: { kind: 'stack-declares', keys: ['flows'] },

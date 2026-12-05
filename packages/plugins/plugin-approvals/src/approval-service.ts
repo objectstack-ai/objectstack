@@ -8,9 +8,6 @@ import {
   canonicalApproverType,
   normalizeDecisionOutputs,
   type ApprovalNodeConfig,
-  // [#16433] The canonical run-status vocabulary, imported for its TYPE so the
-  // liveness classification below is checked against it member for member.
-  type ExecutionStatus,
 } from '@objectstack/spec/automation';
 import {
   ExpressionEngine,
@@ -30,7 +27,7 @@ import {
   type ObjectSchemaReadDelegate,
   type RecordOrganizationResolver,
 } from '@objectstack/metadata-core';
-import { declaredUserMessage, isObjectAbsentError, keysetWalk, strandedDecisionFailure, type StrandedDecisionDetails } from '@objectstack/types';
+import { declaredUserMessage, isObjectAbsentError, keysetWalk, strandedDecisionFailure } from '@objectstack/types';
 // [#15981 / #16166] Every built-in identity NAME is deliberately absent here:
 // both arms of `isOverrideActor` read an ADR-0095 capability rung, never a name.
 // `BUILTIN_IDENTITY_PLATFORM_ADMIN` went with the platform arm's name read and
@@ -57,7 +54,6 @@ import type {
   ApprovalStatus,
   ApprovalCancelReason,
   ResumeFailureReport,
-  ISecurityService,
   SecurityContext,
 } from '@objectstack/spec/contracts';
 // [#7135] The full `resolveAuthzContext` envelope — what `IApprovalService`
@@ -70,7 +66,6 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { FlowInnerRefusalSchema } from '@objectstack/spec/api';
 import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
 import { DecisionAdmissions } from './decision-admission.js';
-import type { IOwnershipQueueService } from '@objectstack/spec/contracts';
 import type { IWorkCalendarService } from '@objectstack/spec/contracts';
 import {
   canServeApiOperation, isFileIdToken, referenceTargetOf, SINGLE_OPTION_TYPES, MULTI_OPTION_TYPES,
@@ -186,6 +181,12 @@ import { enMessages } from './translations/messages.js';
 import { closedValuesOf, judgeApprovalOpening, type OpeningFlow } from './approval-opening-check.js';
 import { approvalStepLabels, flowBodyReadable, openBranchAtEnd, openBranchWhy, runFlowBody } from './approval-fanout-judge.js';
 import { gapsAreAboutTheField, openingRefusalText } from './approval-opening-refusal.js';
+import { closeRequestForEndedRun, type EndedRunCloseAnswer, type EndedRunStatus } from './approval-ended-run-close.js';
+import {
+  APPROVER_ORIGIN_LABELS_SNAPSHOT_KEY, APPROVER_ORIGINS_SNAPSHOT_KEY, approverOriginRef, approverOriginsOnSlate,
+  originLabelsFor, pendingApproverOriginLabelsOf, pendingApproverOriginsOf, recordApproverOrigin, recordOriginLabel,
+  resolveQueueOriginLabel,
+} from './approver-origins.js';
 import {
   approvalMessageKey,
   approvalNotificationText,
@@ -194,442 +195,63 @@ import {
   type ApprovalNotificationText,
   type ApprovalSubjectParams,
 } from './approval-notification-text.js';
-
-/**
- * Node-era approval runtime (ADR-0019).
- *
- * Approval is no longer a standalone engine — it is a **flow node**. A flow's
- * Approval node opens a request via {@link ApprovalService.openNodeRequest} and
- * the run suspends; a human decision via {@link ApprovalService.decide}
- * finalises the request and resumes the owning run down the matching
- * `approve` / `reject` edge.
- *
- * This service owns the durable approval *state* — `sys_approval_request` /
- * `sys_approval_action`, approver resolution (team / department / position /
- * role / manager graph), and the optional status-field mirror — plus the decision
- * API. It does not author processes, submit, or walk multi-step machinery
- * anymore; that orchestration lives on the one automation engine.
- */
-export interface ApprovalEngine {
-  find(object: string, options?: any): Promise<any[]>;
-  insert(object: string, data: any, options?: any): Promise<any>;
-  update(object: string, idOrData: any, dataOrOptions?: any, options?: any): Promise<any>;
-  delete(object: string, options?: any): Promise<any>;
-  /**
-   * [#10101] Registered object definition for a name — what the shared
-   * platform-row organization resolver (`@objectstack/metadata-core`) reads to
-   * answer "which column carries this object's own organization". Optional so
-   * an in-memory test double without it degrades to the acting-context
-   * fallback rather than failing the write (the same best-effort posture the
-   * resolver itself takes).
-   */
-  getSchema?(objectName: string): unknown;
-  /**
-   * The package registry, read by the `platform_admin` approver's origin gate
-   * ({@link ApprovalService.platformAdminApproverRefusal}): the row the
-   * registering door wrote for a package, with its `source`. Optional so a
-   * double without it answers "origin unknown", and the gate refuses.
-   */
-  registry?: {
-    getPackage?(id: string): { source?: unknown } | undefined;
-    /**
-     * [ADR-0162 Execution item 7] Every registered object, read by the check
-     * when an approval opens ({@link ApprovalService.judgeOpening}) to learn
-     * whether any object declares `closedStates`: in an application where
-     * none does, nothing is read and no approval is refused. Optional: absent,
-     * the check reads the approval whenever its own record's object declares
-     * the key.
-     */
-    getAllObjects?(): unknown[];
-  };
-  /**
-   * `ObjectQL.residualOwnerSource`: the registering door's statement for an
-   * artifact residual's owner id, which has no registry row. Read by the same
-   * gate; absent, a residual owner's origin is unknown and the gate refuses.
-   */
-  residualOwnerSource?(ownerId: string): 'code' | 'marketplace' | undefined;
-}
-
-/**
- * [#23637] The single member of the security service's contract a lookup
- * target's title consults before the target is read as the reader: the
- * OBJECT-level read admission (`ISecurityService.canReadObject`, the engine
- * middleware's own object-level read gate, arm for arm). Optional on the
- * contract, so its absence is handled by construction.
- */
-export type ObjectReadAdmission = Pick<ISecurityService, 'canReadObject'>;
-
-/**
- * [#23637] Resolves the security service on every read: the security plugin
- * may register after the approvals plugin, and a resolver captured once would
- * pin "no service" for the life of the process.
- */
-export type ObjectReadAdmissionSource = () => ObjectReadAdmission | null | undefined;
-
-export interface ApprovalClock { now(): Date }
-
-/**
- * Minimal automation surface the service uses to resume a suspended flow run
- * once a decision finalises a node-driven request. Optional — attached by the
- * plugin when an automation engine is present (see `approval-node.ts`).
- */
-export interface ApprovalResumeSurface {
-  resume?(runId: string, signal?: {
-    output?: Record<string, unknown>;
-    branchLabel?: string;
-    /**
-     * The person whose approve / reject decision this resume carries
-     * (`ResumeSignal.resumedBy`, ruling A on `FlowSchema.runAs`): the same
-     * person the verdict mirror writes as ({@link actingUserId}). The engine
-     * runs a `runAs: 'user'` flow's nodes after the decision as them,
-     * resolving their own grants, and a `runAs: 'system'` flow's with them as
-     * the attribution user of its unchanged elevation; absent when no human
-     * decided (the SLA sweep), and then the run keeps the identity it had.
-     */
-    resumedBy?: string;
-    /**
-     * The administrator impersonating {@link resumedBy} when the decision came
-     * from an impersonation session (`ResumeSignal.impersonatedBy`), read off
-     * the decision request's context ({@link impersonatorOf}); the engine
-     * stamps it on the decider's segment. Absent when the decider acted in
-     * their own name, and never sent without `resumedBy`.
-     */
-    impersonatedBy?: string;
-    /**
-     * #3801: the engine refuses a resume of an `approval` suspension unless
-     * the signal carries this marker — the proof that the resume is the tail
-     * of a decision THIS service already authorized and recorded, not a raw
-     * `POST …/runs/:runId/resume` around it. Every resume below stamps it via
-     * {@link ApprovalService.serviceResume}.
-     */
-    [RESUME_AUTHORITY_SERVICE]?: true;
-  }): Promise<unknown>;
-  /** Flow definition lookup, used to derive step-progress display data. */
-  getFlow?(name: string): Promise<any | null>;
-  /**
-   * [ADR-0150 D3] The package whose OWN body the engine runs for the flow
-   * `name` — the shipping package when the armed body is the loader's, and
-   * `undefined` for a declared `.custom` override or any other
-   * environment-authored body, and for a flow authored in this deployment.
-   * Read by {@link ApprovalService.flowPackageOf}: an approval step is written
-   * in the body that runs, so the queue an approver names is read from that
-   * body's package, and an override's step from no package (ADR-0150 D3: a
-   * reference in an overlay is the environment's).
-   *
-   * ⚠️ Declares a method `AutomationEngine` implements publicly
-   * (`armedFlowPackage`, the reader its own subflow addressing reads); it
-   * widens no engine surface. Optional: absent, every step reads its queue
-   * names environment-wide, as before.
-   */
-  armedFlowPackage?(name: string): string | undefined;
-  /**
-   * [ADR-0150 D4, D8 row R7, #31696] A flow name's slots, each slot's key and
-   * body, and the body filed under a run's key: how a request reads its flow
-   * once two packages hold the name ({@link ApprovalService.requestFlow}).
-   * ⚠️ Methods `AutomationEngine` implements publicly. Optional: absent, every
-   * flow is read by its bare name.
-   */
-  getFlowSlots?(name: string): ReadonlyArray<{ packageId: string | null }>;
-  flowSlotKey?(packageId: string | null, name: string): string | undefined;
-  getFlowSlot?(packageId: string | null, name: string): any | null;
-  getRunFlow?(run: { flowName: string }): any | null;
-  /**
-   * [ADR-0162 Execution item 7] The action descriptor a node type publishes
-   * (ADR-0018), or `undefined` where it publishes none: how the check when an
-   * approval opens reads whether a node between two steps can pause the run
-   * of itself (`supportsPause`), following `aliasOf` as the engine's own
-   * pause gate does. ⚠️ Declares a method `AutomationEngine` ALREADY
-   * implements publicly (`getActionDescriptor`); it widens no engine surface.
-   * Optional: absent, every node type but the structural ones counts as one
-   * that can pause.
-   */
-  getActionDescriptor?(type: string): { supportsPause?: unknown; aliasOf?: unknown } | undefined;
-  /**
-   * The content checksum of the body a run ran, off its durable row, and of
-   * a body the engine holds now. Read by {@link ApprovalService.attachFlowRoute}
-   * to tell whether a run ran the body armed now (`ranArmedBody`,
-   * `./run-body-witness.ts`). Methods `AutomationEngine` implements publicly.
-   * Optional: absent, no request is served "ended".
-   */
-  getRunFlowChecksum?(runId: string): Promise<string | undefined>;
-  getFlowBodyChecksum?(flow: unknown): string | undefined;
-  /**
-   * Terminally cancel a suspended run (ADR-0044). Used when a recall lands
-   * during a revision window — the run is paused at the revise-window node,
-   * which has no reject edge to resume down.
-   */
-  cancelRun?(runId: string, reason?: string): Promise<unknown>;
-  /**
-   * Look up a run's recorded outcome (#3456). Used by the dead-run sweep to ask
-   * "is the run behind this pending request still alive?".
-   *
-   * The contract that makes the sweep safe is the answer for a run that is
-   * merely SUSPENDED (the normal state of a run waiting on an approval): the
-   * engine writes no execution-log entry until a run reaches a terminal state,
-   * so a suspended run resolves to `null`, never to a status. The sweep
-   * therefore acts only on an explicit terminal-failure status and treats
-   * `null` — unknown run, evicted log, no durable store, no automation engine —
-   * as "still alive".
-   *
-   * [ADR-0162 Execution item 8] Its step log is read too
-   * (`ExecutionLogEntry.steps`, which the engine already answers): the door
-   * that judges an approval places where the run stopped, and a failure the
-   * flow routed, against the set the approval's requests carry. A step inside
-   * a region names its container (`parentNodeId`). A delegating step names
-   * the child runs it started (`childRunIds`), which the door reads in turn,
-   * and a run names the record it carries (`trigger`). The door reads with
-   * `strict`: a store that does not answer throws, so that it is not taken
-   * for a run with no row (an engine that does not know the option reads as
-   * before).
-   */
-  getRun?(runId: string, options?: { strict?: boolean }): Promise<{
-    status?: string;
-    flowName?: string;
-    startedAt?: string;
-    completedAt?: string;
-    trigger?: { object?: string; recordId?: string };
-    steps?: ReadonlyArray<{
-      nodeId?: string; nodeType?: string; status?: string; parentNodeId?: string; startedAt?: string;
-      childRunIds?: readonly string[];
-      /**
-       * [seat ruling 7258590209 on #37767] The engine names at most 200 child
-       * runs on a step, and sets this where the step's execution started
-       * more. The door reads such a step as cannot tell ({@link stepLogCut}).
-       */
-      childRunIdsTruncated?: boolean;
-    }>;
-    /**
-     * The run's summary (`ExecutionLog.summary`), folded from every step the
-     * run logged before its history row bounds the step log: how the door
-     * tells a step log its row cut short ({@link stepLogCut}).
-     */
-    summary?: { nodes?: ReadonlyArray<{ runs?: number; skipped?: number }>; detailOmitted?: boolean };
-  } | null>;
-  /**
-   * Whether a suspension still exists for `runId` — the pre-flight that keeps
-   * a decision from being recorded against a run that can never advance
-   * (#4420). Read-only; it never consumes the suspension.
-   *
-   * Still distinct from {@link getRun}, but no longer on the axis this comment
-   * used to name: since #8050 `getRun` also sees a run suspended by a PREVIOUS
-   * process (it resolved `null` there before, unable to tell "waiting for a
-   * human" from "dead"). The difference that remains is the one a pre-flight
-   * turns on — this asks the suspension store and REJECTS when it cannot be
-   * read, where `getRun` degrades an outage to `null`. A caller about to WRITE
-   * must not accept a degraded read.
-   *
-   * Rejects when the durable store cannot be read — existence is then
-   * unknown, and callers must not read an outage as a dead run. Optional: an
-   * engine that does not implement it simply gets no pre-flight.
-   */
-  hasSuspendedRun?(runId: string): Promise<boolean>;
-  /**
-   * [#26477] Why a suspension that DOES exist can never be resumed — its flow
-   * is no longer registered, or the node it parked on was edited away — as
-   * the cause the engine's resume would answer `RUN_NOT_FOUND` with; or
-   * `undefined` when it can continue (or when no suspension exists, which is
-   * {@link hasSuspendedRun}'s answer). The second half of the pre-flight in
-   * {@link ApprovalService.assertRunResumable}: a parked row outlives its
-   * flow, so {@link hasSuspendedRun} alone answered `true` for a run whose
-   * flow was deleted, and the decision was recorded before the resume failed.
-   *
-   * ⚠️ Declares a method `AutomationEngine` implements publicly
-   * (`unresumableSuspensionCause`). Read-only, and rejects when the store
-   * cannot be read, as {@link hasSuspendedRun} does. Optional: an engine
-   * without it gets the existence check alone.
-   */
-  unresumableSuspensionCause?(runId: string): Promise<string | undefined>;
-  /**
-   * [#15389] Where each suspended run is currently parked, durable-first.
-   *
-   * ⚠️ Declares a method `AutomationEngine` ALREADY implements publicly
-   * (`listSuspendedRunsDurable`); it widens no engine surface. [#28271]
-   * {@link ApprovalService.continueRestoredRun} no longer reads it: on a
-   * DB-backed store it is one capped page, and it now asks
-   * {@link suspensionOf} for the one run instead.
-   */
-  listSuspendedRunsDurable?(): Promise<Array<{ runId: string; flowName: string; nodeId: string; correlation?: string }>>;
-  /**
-   * [#15389, #28271] Where the run `runId` is parked, or `undefined` when it
-   * is not suspended. Read by {@link ApprovalService.continueRestoredRun} to
-   * prove the pause it was asked to continue is the one THIS request's
-   * recorded outcome was issued at, and not merely some live pause on the
-   * same run — `hasSuspendedRun` answers a boolean and cannot tell the two
-   * apart. Which node that is depends on the signal, not only on the row:
-   * see {@link ApprovalService.expectedPauseNode}.
-   *
-   * ⚠️ Declares the method `AutomationEngine` implements publicly
-   * (`suspensionOf`): one keyed read of the store, so it sees a pause parked
-   * by another replica or before a restart however many runs are parked
-   * ahead of it — where {@link listSuspendedRunsDurable}, which this proof
-   * read until #28271, is one capped page of a DB-backed store. Read-only;
-   * rejects when the store cannot be read.
-   *
-   * Optional, and its absence is FAIL-CLOSED: a caller that cannot prove node
-   * identity refuses the continuation rather than proceeding on the weaker
-   * check.
-   *
-   * [#37763] Also read by {@link ApprovalService.cancelForDeletedRecord}, one
-   * hop at a time, to walk the chain of parked runs a voided request's run
-   * sits at the bottom of (each parent's correlation names its child). Absent,
-   * that door cancels the request's own run alone.
-   */
-  suspensionOf?(runId: string): Promise<{ runId: string; flowName: string; nodeId: string; correlation?: string } | undefined>;
-  /**
-   * [#28230] The run parked at a `map` node on the item run `itemRunId`, or
-   * `undefined` when there is none. Read by
-   * {@link ApprovalService.recall}'s revise-window branch BEFORE it cancels
-   * the item, so it can wake the batch above it afterwards: the engine
-   * answers from the item's own `$parentRunId` linkage with keyed reads,
-   * where {@link listSuspendedRunsDurable} reads one capped page of a
-   * DB-backed store and can miss the batch.
-   *
-   * ⚠️ Declares the method `AutomationEngine` implements publicly
-   * (`suspendedMapParentOf`). Read-only; rejects when the store cannot be
-   * read. Optional: without it no batch is woken, as before #28183.
-   */
-  suspendedMapParentOf?(itemRunId: string): Promise<BatchParent | undefined>;
-  /**
-   * [#15358] Whether the consumed suspension behind a `failed` run SURVIVES —
-   * i.e. whether the engine's `restoreConsumedSuspension` would re-arm it.
-   * Read by {@link ApprovalService.inspectStrandedRequests}, for `failed` rows
-   * only, to tell a run whose consumed pause the engine still holds from one
-   * whose it does not. ⚠️ [#15222] A cascade-failed ancestor is no longer
-   * automatically the second of those: `failSuspendedRun` now journals the
-   * pause it consumes whenever the descendant that cascaded into it is itself
-   * repairable, and the restore verb re-arms that whole chain as one unit. So
-   * this member is asked per run and its answer taken as given — ⛔ never
-   * inferred from the run's position in a subflow tree. {@link getRun} answers
-   * `status: 'failed'` for both: the discriminator is deliberately NOT on
-   * `ExecutionLogEntry`, which `GET /automation/:name/runs/:runId` serves
-   * verbatim. Ruled B′ on #15358 (2026-09-07): it is published as a dedicated
-   * read-only engine member, never on the wire.
-   *
-   * ⚠️ Declares a method `AutomationEngine` ALREADY implements publicly
-   * (`inspectConsumedSuspension`); it widens no engine surface. It answers
-   * from the same two witnesses the restore verb reads — this process's hot
-   * journal and the durable row — so what it calls repairable IS what that
-   * verb restores. The three negatives are distinct on purpose (see
-   * {@link StrandedRunState}); the middle one, `'SNAPSHOT_DROPPED'`, is a
-   * strand the store could not persist, repairable only by the process that
-   * stranded it while that process lives.
-   *
-   * Optional, and its absence is FAIL-CLOSED for a report: a `failed` row the
-   * engine cannot be asked about is reported as today's undifferentiated
-   * `'failed'` — ⛔ never as `'unrepairable'` (that calls the repairable row
-   * dead: the #15555 false-negative harm, one surface over) and ⛔ never
-   * skipped (that hides the row). Absence of the discriminator is not
-   * evidence of anything. Rejects when a store cannot be read; the inspection
-   * counts such a row `undetermined` — but ⛔ unlike a thrown
-   * {@link hasSuspendedRun} it does NOT drop the row, because this oracle is
-   * asked only WHICH shape a row already known to be stranded is (commit 8c7cca1ce).
-   * A host that resolves a malformed verdict is treated the same way, and
-   * costs no OTHER row its answer.
-   */
-  inspectConsumedSuspension?(runId: string): Promise<
-    | { repairable: true }
-    | { repairable: false; reason: 'RUN_SUSPENDED' | 'SNAPSHOT_DROPPED' | 'NO_CONSUMED_SUSPENSION' }
-  >;
-  /**
-   * [#15556; the #16472 family ruling] The subflow PARENT strand that
-   * `childRunId`'s own completion bubbled into, if the engine's up-bubble
-   * hit the `'stranded'` exit — read, and CLEARED, by
-   * {@link ApprovalService.resumeRecordedOutcome} (and, since #15970, by
-   * {@link ApprovalService.recall}, which resumes directly) right after a
-   * resume it issued reports success, so a decision or a withdrawal whose OWN
-   * run advanced can still tell the caller a run further up the chain did not.
-   *
-   * ⚠️ Declares a method `AutomationEngine` ALREADY implements publicly
-   * (`takeSubflowParentStrand`); it widens no wire surface — the engine's
-   * generic `resume()` / `AutomationResult` answer is UNCHANGED by this
-   * member's existence, which is exactly why a caller must ask for it by
-   * name instead of finding it riding the resume result.
-   *
-   * `runId` here is the PARENT's — never `childRunId` itself, and never the
-   * run a caller of `decide`/`resumeRecordedOutcome` was resuming. Optional:
-   * an engine that predates this member simply never reports a bubbled
-   * strand, exactly as before this card.
-   *
-   * [#34638] `innerRefusal` / `userMessage` are the refusal the PARENT's
-   * downstream step met, when it met one — carried onto
-   * {@link ResumeFailureReport} so the strand is told with its reason.
-   */
-  takeSubflowParentStrand?(childRunId: string): SubflowParentStrandReport | undefined;
-}
-
-/** The subflow-parent strand {@link ApprovalResumeSurface.takeSubflowParentStrand} hands back. */
-type SubflowParentStrandReport = { runId: string; repairable: boolean; error: string } & ResumeRefusal;
-
-/** A run parked at a `map` node on one item, as {@link ApprovalResumeSurface.suspendedMapParentOf} answers it. */
-type BatchParent = { runId: string; flowName: string; nodeId: string; correlation?: string };
-
-/** What the revise-window recall read about the batch above its item before cancelling it. */
-type BatchLookup = { parent?: BatchParent } | { lookupFailure: unknown };
-
-/** What {@link ApprovalResumeSurface.inspectConsumedSuspension} answers. */
-type ConsumedSuspensionVerdict =
-  Awaited<ReturnType<NonNullable<ApprovalResumeSurface['inspectConsumedSuspension']>>>;
-
-/**
- * Optional messaging surface (ADR-0012 `messaging` service). When attached,
- * thread interactions (reassign / remind / request-info / comment) notify the
- * affected users; without it they degrade to audit-only.
- */
-export interface ApprovalMessagingSurface {
-  emit(input: {
-    topic: string;
-    audience: string[];
-    payload?: Record<string, unknown>;
-    severity?: string;
-    dedupKey?: string;
-    source?: { object: string; id: string };
-    actorId?: string;
-    /**
-     * [#23284] The organization the notification belongs to — the request's
-     * (`EmitInput.organizationId` of the messaging service, which stamps it on
-     * `sys_notification` and every row below it). Absent only for a request
-     * stored with none.
-     */
-    organizationId?: string;
-    /**
-     * [#24978] The text as catalog keys (`EmitInput.keyedText` of the
-     * messaging service), rendered per recipient at delivery in that
-     * recipient's language. `payload.title` / `payload.body` stay the literal
-     * fallback beside it.
-     */
-    keyedText?: ApprovalKeyedText;
-    /**
-     * [#30509] The channels to fan out to (`EmitInput.channels` of the
-     * messaging service). Absent, messaging delivers to the in-app inbox only.
-     */
-    channels?: string[];
-  }): Promise<unknown>;
-  /**
-   * [#30509] Declare code-level notification templates
-   * (`MessagingService.registerBuiltinTemplates`): rendered beneath an
-   * organization's own `sys_notification_template` row, never stored.
-   * Optional — a messaging service without it renders the e-mail from the
-   * notification's title and body alone.
-   */
-  registerBuiltinTemplates?(templates: readonly ApprovalBuiltinTemplate[]): void;
-  /**
-   * [#34730] The channel mounted under `id` right now
-   * (`MessagingService.getChannel`), or `undefined`. Read to ask for `slack`
-   * only while the composition mounts it. Optional — a messaging service
-   * without it is never asked for `slack`.
-   */
-  getChannel?(id: string): unknown;
-}
-
-/** [#30509] One code-declared notification template, as the messaging service takes it. */
-export interface ApprovalBuiltinTemplate {
-  readonly topic: string;
-  readonly channel: string;
-  readonly locale: string;
-  readonly subject?: string;
-  readonly body?: string;
-  readonly format?: 'markdown' | 'html' | 'text' | 'mjml';
-}
+import type {
+  ApprovalClock,
+  ApprovalEngine,
+  ApprovalMessagingSurface,
+  ApprovalResumeSurface,
+  ApprovalServiceOptions,
+  ApproverQueueSource,
+  BatchLookup,
+  ObjectReadAdmission,
+  ObjectReadAdmissionSource,
+  ResumeRefusal,
+  SubflowParentStrandReport,
+} from './approval-service/options.js';
+import {
+  ESCALATION_ENABLED_FLIP_CUTOFF_MS,
+  REMIND_COOLDOWN_MS,
+  SLA_ACTOR_ID,
+} from './approval-service/sla-constants.js';
+import {
+  type ApprovalContinuationResult,
+  classifyStrandedRunState,
+  CONTINUATIONS_A_STATUS_CAN_ISSUE,
+  refineFailedRunState,
+  STRANDABLE_REQUEST_STATUSES,
+  STRANDED_CONTINUATION_KEY,
+  type StrandedApprovalRequest,
+  type StrandedContinuationSignal,
+  type StrandedRunState,
+  TERMINAL_RUN_STATUSES,
+} from './approval-service/run-liveness.js';
+export { RUN_STATUS_LIVENESS, REQUEST_STATUS_STRANDABILITY } from './approval-service/run-liveness.js';
+export type {
+  StrandedRunState,
+  StrandedContinuationSignal,
+  ApprovalContinuationResult,
+  StrandedApprovalRequest,
+} from './approval-service/run-liveness.js';
+export {
+  REMIND_COOLDOWN_MS,
+  ESCALATION_JOB_NAME,
+  ESCALATION_SCAN_INTERVAL_MS,
+  SLA_ACTOR_ID,
+  ESCALATION_ENABLED_FLIP_CUTOFF_MS,
+} from './approval-service/sla-constants.js';
+// The collaborator surfaces and the options bag live in their own leaf module;
+// every name this file exported before is still exported from here.
+export type {
+  ApprovalEngine,
+  ObjectReadAdmission,
+  ObjectReadAdmissionSource,
+  ApprovalClock,
+  ApprovalResumeSurface,
+  ApprovalMessagingSurface,
+  ApprovalBuiltinTemplate,
+  ApprovalServiceOptions,
+  ApproverQueueSource,
+} from './approval-service/options.js';
 
 /**
  * What an approval notification hands to the messaging service: the
@@ -707,531 +329,6 @@ type ApprovalNoticeInput =
     readonly payload?: never;
     readonly keyedText?: never;
   };
-
-/** Minimum time between submitter reminders on one request. */
-export const REMIND_COOLDOWN_MS = 4 * 60 * 60 * 1000;
-
-/** Named job under which the SLA escalation scan is registered (ADR-0042). */
-export const ESCALATION_JOB_NAME = 'approvals-sla-escalation';
-/** Default interval between SLA escalation scans. */
-export const ESCALATION_SCAN_INTERVAL_MS = 5 * 60 * 1000;
-/**
- * The SLA sweep's ACTING identity — what it names as `actorId` when it
- * auto-decides through `decide()` under {@link SYSTEM_CTX}, because the
- * system-context arm of `resolveActor` requires an explicit actor.
- *
- * ⛔ It is never RECORDED. Every actor column the sweep writes — the
- * `escalate` row, the auto-decision it then takes, `sys_notification.actor_id`
- * through `notify` — is a `sys_user` lookup, and under ADR-0118 D1 such a
- * column holds a user id or `null`, never a sentinel: a machine has no
- * `sys_user` id, so it records `null` ({@link recordedActor}). That the sweep
- * acted is the row's own kind (`escalate`, with the configured action in its
- * comment), and its auto-decision is the `approve` / `reject` the same
- * request records right after it. Rows stored before this rule carried this
- * string in `actor_id`; the boot-time `backfillActionSlots` nulls them.
- */
-export const SLA_ACTOR_ID = 'system:sla';
-/**
- * Read-side legacy window for the #12278 `escalation.enabled` default flip
- * (maintainer ruling 2026-08-27, Option C).
- *
- * Until the flip, `ApprovalEscalationSchema` declared `enabled` with
- * `.default(false)` while this sweep never read the key — and the
- * approval-node executor parses node config through that schema before
- * `openNodeRequest` snapshots it onto the request row. Every request opened
- * from a flow that OMITTED `enabled` therefore stores a MATERIALIZED
- * `enabled: false` in `node_config_json`, byte-identical to an authored
- * `false`, and every such stored row is escalating today (measured basis on
- * the ruling: the console inspector cannot author a `timeoutHours` without
- * toggling the switch on, so no stored `false + timeoutHours` row carries an
- * enforceable off-intent that today's runtime honours).
- *
- * The sweep's `enabled === false ⇒ skip` gate below therefore applies only to
- * snapshots created at/after this cutoff (written by post-flip code, where
- * `false` survives the parse only when an author wrote it). Older snapshots
- * keep today's behaviour — they escalate — and the window retires itself as
- * those pending requests drain; no tenant row is ever rewritten.
- *
- * Known, deliberate bound (recorded on #12278): an install that upgrades LONG
- * after this date has pending requests created between the cutoff and its
- * upgrade whose materialized `false` post-dates the cutoff; those honour the
- * declared off. The alternative (a per-install marker or a stored-data
- * normalization) buys that edge back at the price of new machinery or tenant
- * writes — both rejected as the more expensive option under the ruling's
- * "pick the cheaper transition" instruction.
- */
-export const ESCALATION_ENABLED_FLIP_CUTOFF_MS = Date.parse('2026-08-28T00:00:00Z');
-/** How the dead-run sweep must treat one `ExecutionStatus` member. */
-type RunLiveness = 'terminal' | 'live';
-
-/**
- * EVERY `ExecutionStatus` member (`@objectstack/spec`), classified for the
- * dead-run sweep: `'terminal'` means the run has stopped and will never resume,
- * so a request still pending on it is orphaned (#3456); `'live'` means it may
- * still move, and the sweep must leave it strictly alone.
- *
- * ## Why a total MAP and not a list of the terminal ones (#16433)
- *
- * This was a hand-copied FOUR-member subset — `completed`, `failed`,
- * `cancelled`, `timed_out` — written when `ExecutionStatus` had eight members
- * and correct on the day it was written. #14945 then appended `refused`
- * ("Terminal, never resumed"), and this subset did not grow with it: the sweep
- * `continue`d past a refused run, so a pending approval on it read ALIVE and
- * was never released. Nothing went red, because a subset that is missing a
- * member is still a valid subset.
- *
- * ⚠️ Note what #14945's author DID do, directly above that member: *"Appended
- * last so every reader that indexes `.options` keeps its positions."* That is a
- * real precaution, taken with downstream readers genuinely in mind — but it
- * protects readers that index the enum BY POSITION. **This reader hand-copied
- * a subset, which lives by CONTENT, and position-safety does nothing for it.**
- * ⇒ Enum-growth compatibility reasoning points naturally at order and index;
- * the copies that rot are the ones keyed on membership, and they rot silently.
- *
- * So the repair is not "add `refused`" — that produces a five-member hand-copy
- * with the identical trap re-armed for the tenth member. It is not "derive the
- * terminal set from the enum" either: `running` and `paused` are obviously not
- * terminal, and a wholesale derivation would make every FUTURE member terminal
- * by default — the same silent default pointing the other way, and pointing at
- * the worse outcome (releasing approvals out from under live runs).
- *
- * What this map is instead: a TOTAL function over the enum, so growth forces a
- * decision. `satisfies Record<ExecutionStatus, RunLiveness>` is exhaustive in
- * both directions — a tenth member added to `ExecutionStatus` with no entry
- * here fails to compile, and an entry for a member the enum dropped fails too.
- * `run-status-liveness.test.ts` asserts the same totality at RUNTIME against
- * `ExecutionStatus.options` and drives every member through the real sweep, so
- * the classification and the behaviour cannot drift apart either.
- *
- * ⛔ Terminality is NOT declared machine-readably in the SPEC — `refused`'s
- * terminality lives in a COMMENT beside the enum member, and a comment is not a
- * gate. The `TERMINAL_RUN_STATUSES` exported by `@objectstack/service-automation`
- * is a DIFFERENT vocabulary (which terminal states a run may be RECORDED in,
- * tied to `sys_automation_run.status`' options), and that package is only a
- * devDependency here. Hence a local total map rather than a shared import; see
- * the card for the spec-level proposal.
- *
- * [#15788] That list used to exclude `refused` on purpose — nothing could write
- * the value — and now includes it, because the `end` executor produces it. The
- * two vocabularies AGREE about `refused` today; they are still not the same
- * question, so this map stays the authority for THIS sweep. ⛔ Do not replace it
- * with an import on the strength of one member currently matching.
- *
- * `completed` is classified terminal alongside the failure states. The approval
- * node only writes a request row on the path where it also suspends the run,
- * and every in-band transition (decide / recall / send-back / resubmit)
- * finalises the request *before* it resumes the run — so a completed run with a
- * still-pending request means the run was resumed out of band and left the
- * request behind.
- *
- * `pending` / `running` / `paused` / `retrying` are live. `paused` especially:
- * that is a run waiting on its own approval, the normal case.
- */
-export const RUN_STATUS_LIVENESS = {
-  pending:   'live',       // queued, has not started
-  running:   'live',       // executing right now
-  paused:    'live',       // parked at a wait/checkpoint — usually THIS approval
-  retrying:  'live',       // failed and will run again
-  completed: 'terminal',   // finished; a pending request means an out-of-band resume
-  failed:    'terminal',   // terminated with an error
-  cancelled: 'terminal',   // cancelled by hand
-  timed_out: 'terminal',   // exceeded its budget
-  // [#14945 / #16433] The flow reached an `end` node declaring
-  // `outcome: 'refused'` — a successful evaluation that said no. The enum
-  // documents it "Terminal, never resumed"; this is that sentence made
-  // machine-readable for the one reader that has to act on it.
-  refused:   'terminal',
-  // A scheduled due time that passed while no kernel was ticking: recorded
-  // once, never started, never resumed.
-  missed:    'terminal',
-} as const satisfies Record<ExecutionStatus, RunLiveness>;
-
-/**
- * Run statuses that mean "this run will never resume" — DERIVED from
- * {@link RUN_STATUS_LIVENESS}, never re-typed (#16433).
- *
- * Still a closed set at the point of use, and deliberately so: the sweep treats
- * every other answer — a live status, an unknown status, or no answer at all —
- * as alive, so an unrecognised state can never cost someone a live approval.
- */
-const TERMINAL_RUN_STATUSES: ReadonlySet<string> = new Set(
-  Object.entries(RUN_STATUS_LIVENESS)
-    .filter(([, liveness]) => liveness === 'terminal')
-    .map(([status]) => status),
-);
-
-/** Whether one {@link ApprovalStatus} can leave a zombie behind (#4469). */
-type RequestStrandability = 'strandable' | 'not-strandable';
-
-/**
- * EVERY {@link APPROVAL_STATUSES} member, classified for the stranded-request
- * scan: `'strandable'` are the terminal states a decision reaches only by ALSO
- * resuming the owning run (#4469), so a row sitting in one with its run still
- * parked is a zombie.
- *
- * ## The same construction as {@link RUN_STATUS_LIVENESS}, for the same reason
- *
- * [#16433] This was the second hand-copied subset of a growing enum in this
- * file, and the card that fixed the first one asked for a reading of it rather
- * than an assumption. The reading: `APPROVAL_STATUSES` gained `cancelled`
- * (#13568) AFTER this subset was written, and `cancelled` is correctly outside
- * it — {@link ApprovalService.cancelForDeletedRecord} does NOT resume
- * the run (it cancels it since #37763, and names any it could not cancel in
- * its own `warn`), and reporting those here would bury the real findings
- * under expected ones, exactly the `recalled` argument. ⇒ the VALUE was right; only the MECHANISM was the
- * hand-copy, and nothing recorded that `cancelled` had been considered at all,
- * so the next reader could not tell "weighed and excluded" from "written before
- * it existed".
- *
- * The derived list below is byte-identical to the four-year-old literal
- * (`['approved', 'rejected', 'returned']`, in that order, which the `$in` at
- * the call site depends on). What changed is that a SEVENTH approval status now
- * fails to compile until someone classifies it.
- *
- * `recalled` is deliberately not strandable: a recall ABANDONS the request on
- * purpose, and {@link ApprovalService.recall} explicitly tolerates a run it
- * cannot resume (the withdrawal and the lock release are the point).
- * `pending` is not terminal at all.
- */
-export const REQUEST_STATUS_STRANDABILITY = {
-  pending:   'not-strandable',   // not terminal — still awaiting a decision
-  approved:  'strandable',       // a decision that should have resumed the run
-  rejected:  'strandable',       // idem
-  recalled:  'not-strandable',   // deliberate abandonment; tolerates an unresumable run
-  returned:  'strandable',       // send-back resumes down the `revise` edge
-  cancelled: 'not-strandable',   // [#13568] platform void; never resumes (cancels the run, #37763)
-} as const satisfies Record<ApprovalStatus, RequestStrandability>;
-
-/**
- * The strandable statuses, DERIVED from {@link REQUEST_STATUS_STRANDABILITY}
- * and never re-typed (#16433). Declaration order follows `APPROVAL_STATUSES`.
- */
-const STRANDABLE_REQUEST_STATUSES: readonly ApprovalStatus[] = Object.entries(
-  REQUEST_STATUS_STRANDABILITY,
-)
-  .filter(([, strandability]) => strandability === 'strandable')
-  .map(([status]) => status as ApprovalStatus);
-
-/**
- * Where {@link ApprovalService.journalStrandedContinuation} keeps the signal a
- * stranded resume carried (#15389), inside `node_config_json`.
- *
- * A private side-channel on an existing JSON column, exactly like
- * `__decisionOutputs` beside it — not a new column and not authored node
- * config. `parseJson` is a plain parse with no schema, and every reader of that
- * JSON reads named fields, so an extra underscore key is inert for all of them.
- */
-const STRANDED_CONTINUATION_KEY = '__strandedContinuation';
-
-/**
- * Which continuations a request's CURRENT status can have issued (#15389) —
- * the compatibility the journal is checked against before it is replayed.
- *
- * ## Why the journal alone is not enough
- *
- * {@link STRANDED_CONTINUATION_KEY} records what the LAST failed resume was
- * carrying. It is written when that resume strands and it is never rewritten by
- * anything that moves the row on afterwards — so a signal can outlive the state
- * that issued it. Measured, with no injected failure beyond the strand itself:
- * a `resubmit` strands and journals `resubmit`; the submitter then recalls, and
- * a real `cancelRun` on an already-stranded run answers `false`, so the recall
- * marks the row `recalled` and leaves the run parked; `restoreConsumedSuspension`
- * re-arms the pause; and the verb replays the stale `resubmit`, opening a fresh
- * `pending` round on a request somebody deliberately withdrew — statuses
- * `["recalled","pending"]`. Every step is an ordinary operator or submitter
- * action answering ordinarily.
- *
- * ⛔ Clearing the journal after a successful replay does NOT close this: the
- * offending replay is the FIRST replay of that journal, so a clear that fires
- * after a replay succeeds can never run before the advance it would prevent.
- * Measured — with such a clear in place, both limbs still reach `resumed: true`.
- * The check has to happen BEFORE the journal is returned, which is where it is.
- *
- * ## Reading the table
- *
- * Each row is "what a row in this status can have issued", not "how many
- * writers the status has" — the two are different questions and only this one
- * gates a replay. `returned` carries two issuers by construction (`sendBack`
- * writes it and resumes down `revise`; a later `resubmit` on that same row
- * resumes down `resubmit` and writes NO status, so the row still reads
- * `returned`), so both signals are compatible with it and the journal says
- * which one actually stranded. `recalled` admits `recall` alone: a recall
- * stranded by a build that HAS the journal replays exactly, and that is the one
- * population a `recalled` row is replayable for.
- *
- * ⛔ A status absent from this table (`pending`, `cancelled`, anything new)
- * admits NOTHING, deliberately: a status whose replayable continuations nobody
- * has enumerated is not a status this verb may guess at.
- */
-const CONTINUATIONS_A_STATUS_CAN_ISSUE: Readonly<Record<string, readonly string[]>> = {
-  approved: ['approve'],
-  rejected: ['reject'],
-  returned: ['revise', 'resubmit'],
-  recalled: ['recall'],
-};
-
-/**
- * The second oracle's verdict: which unrecoverable shape this run is in, or
- * `undefined` for every run that must NOT be reported (#13909).
- *
- * Written as an explicit switch, not `status !== 'completed'`, because the
- * negatives are the load-bearing half — a widening that reports everything the
- * old `if (terminal) continue` used to skip would bury the finding it exists to
- * surface. Each skip below is a distinct reason, and each is pinned by its own
- * test.
- *
- * The engine writes exactly four run statuses (`paused`, `completed`, `failed`,
- * `cancelled`); the spec's `ExecutionStatus` vocabulary is wider (`timed_out`,
- * `retrying`, …) and nothing in the engine writes the rest today. The `default`
- * arm therefore stays SILENT rather than reporting: a status this code does not
- * recognise is not evidence a decision was stranded, and condemning on it would
- * make every future status a false positive until someone noticed.
- */
-function classifyStrandedRunState(run: { status?: string } | null | undefined): StrandedRunState | undefined {
-  // No history row at all — the #4469 shape this inspection was built for.
-  if (!run) return 'missing';
-  switch (run.status) {
-    // A terminal `failed` row. Reported — and, when the engine can be asked,
-    // refined by the third oracle ({@link refineFailedRunState}) into which of
-    // the three `failed` shapes it is. This arm alone cannot tell them apart:
-    // the row reads identically for a resume that consumed the pause and
-    // threw downstream and for an ancestor `failAncestors` cascade-failed —
-    // and [#15222] which of THOSE is repairable is itself no longer decided by
-    // the shape: an ancestor whose descendant is repairable is journalled and
-    // re-armed with it. `'failed'` here means "reported, undifferentiated".
-    case 'failed':
-      return 'failed';
-
-    // ── The negatives, each for its own reason ──────────────────────────────
-    // The decision advanced the flow and the flow finished. Healthy.
-    case 'completed':
-      return undefined;
-    // Deliberately terminated by an operator (`cancelRun`, ADR-0044). The run
-    // stopping is the intended outcome, exactly as `recalled` is on the request
-    // side — reporting it would bury the real findings under expected ones.
-    case 'cancelled':
-      return undefined;
-    // The history's last row says `paused` while the suspension store says no
-    // live pause. That is AMBIGUOUS, and the ambiguity is not resolvable from
-    // one scan: a resume in flight right now has consumed the suspension and
-    // not yet written its terminal row, and reads exactly like a process that
-    // died in the same window. Condemning it would name every concurrently
-    // resuming approval — so this stays SKIPPED, the conservative arm this
-    // whole method is built on.
-    case 'paused':
-      return undefined;
-    default:
-      return undefined;
-  }
-}
-
-/**
- * [#15358] The third oracle's verdict over a `failed` row — which of the three
- * differentiated shapes it is, read from the engine's own consumed-suspension
- * witnesses — or `undefined` for the one answer that means the row is not
- * stranded after all.
- *
- * ⛔ Absence of the discriminator is NOT an input here, on purpose: this runs
- * only when the engine answered. A surface without the member never reaches
- * it and the row stays `'failed'` (see {@link StrandedRunState}) — reading
- * "the engine could not be asked" as "not a strand" would call the repairable
- * row dead, which is #15555's false negative one surface over.
- */
-function refineFailedRunState(verdict: ConsumedSuspensionVerdict): StrandedRunState | undefined {
-  if (verdict.repairable) return 'repairable';
-  switch (verdict.reason) {
-    // The strand happened; the store could not keep the snapshot, and the
-    // engine asked holds no hot copy. Its own class — see the type below.
-    case 'SNAPSHOT_DROPPED':
-      return 'snapshot_dropped';
-    // Neither witness holds anything: never paused, the snapshot is no longer
-    // held, or [#15222] a cascade whose own descendant was beyond repair — the
-    // one cascade shape that is still journalled nothing, deliberately, so the
-    // report never promises a chain repair that could not be completed.
-    case 'NO_CONSUMED_SUSPENSION':
-      return 'unrepairable';
-    // Re-armed between the two reads (an operator's restore landed while this
-    // scan was running): the run is alive and resumable, which is what the
-    // first oracle would have said a moment later. Not stranded.
-    case 'RUN_SUSPENDED':
-      return undefined;
-    // An answer this build does not know (an engine ahead of this plugin).
-    // Fail-closed exactly as an absent member: reported, undifferentiated —
-    // never condemned on a word this code cannot read.
-    default:
-      return 'failed';
-  }
-}
-
-/**
- * WHY a terminal request's run is unrecoverable — the shapes the inspection
- * reports, which have different causes and different remedies (#13909;
- * split three ways by the #15358 B′ ruling, 2026-09-07).
- *
- *  - `missing` — `getRun` finds no history row at all (#4469's original shape):
- *    the run was lost before it could record anything, typically a pause that
- *    never reached a durable store and did not survive a restart.
- *
- * The other four all describe a run that DID record a terminal `failed` row.
- * The engine consumes a suspension *before* running the downstream nodes
- * (`AutomationEngine.resumeInternal`: `forgetSuspendedRun(run, 'resumed')`
- * precedes `traverseNext`), so a downstream node that merely THREW threw with
- * the pause already gone — the catch arm recorded `failed` and there is no
- * suspension left to resume. The decision is durable and the flow stopped
- * mid-continuation. What differs is whether anything can put the pause back,
- * and `status` alone cannot say — the three differentiated members come from
- * the engine's own consumed-suspension witnesses
- * ({@link ApprovalResumeSurface.inspectConsumedSuspension}):
- *
- *  - `repairable` — the engine holds the consumed suspension (in its journal
- *    or on the durable row): the #13909 strand. `restoreConsumedSuspension`
- *    re-arms it and {@link ApprovalService.continueRestoredRun} re-issues the
- *    decision. The remedy is a repair.
- *  - `snapshot_dropped` — the run DID strand, but the store could not persist
- *    the snapshot (over its row budget) and the engine asked holds no hot
- *    copy. Repairable only by the process that stranded it, while that process
- *    lives; the restore verb refuses it elsewhere naming the budget. ⛔ Not
- *    folded into either neighbour: as `repairable` it over-reports, as
- *    `unrepairable` it is #15555's false negative. Reported as what it is.
- *  - `unrepairable` — the engine holds NO consumed suspension: the run never
- *    paused at all; or it did strand and its snapshot is no longer held (the
- *    journal evicted a copy whose write never landed; the run was restored and
- *    then finished; a store class without `loadTerminal`, after a restart); or
- *    it was cascade-failed by a descendant that was ITSELF beyond repair —
- *    the engine's `NO_CONSUMED_SUSPENSION` covers all three and does not say
- *    which. The label is faithful to the verb: nothing re-arms it; the remedy
- *    is a new run, not a restore.
- *    ⚠️ [#15222] A cascade-failed ancestor is NOT this label by default any
- *    more. `failSuspendedRun` journals the pause it consumes whenever the
- *    descendant that cascaded into it is repairable, and the restore verb
- *    re-arms leaf and ancestors as one unit — so those ancestors report
- *    `repairable`, and restoring any member of the chain repairs all of it.
- *  - `failed` — the engine COULD NOT BE ASKED which of the three it is, or
- *    was asked and could not answer. Three ways in: the attached surface has
- *    no `inspectConsumedSuspension` (an engine build older than this plugin,
- *    or a test double); the read THREW (a store outage); or the host resolved
- *    a malformed verdict, violating its own declared surface (commit 8c7cca1ce). Today's
- *    undifferentiated label, kept on purpose as the fail-closed fallback
- *    (#15358 ruling, item 1): a failure to differentiate is not evidence, so
- *    the row is reported and its repairability left unstated — ⛔ never
- *    `unrepairable`, ⛔ never dropped from the report.
- *
- * ⚠️ This names the shapes for the REPORT only. It is not a run state: the
- * engine's own vocabulary is still `'completed' | 'paused' | 'failed'`
- * (`AutomationResult.status`) and nothing persists or queries "stranded".
- * Giving the condition a platform-level name is #13909's own deliverable.
- */
-export type StrandedRunState = 'missing' | 'failed' | 'repairable' | 'snapshot_dropped' | 'unrepairable';
-
-/**
- * The continuation an approvals door already issued once, kept so it can be
- * issued AGAIN after an operator re-arms the pause it was refused on (#15389).
- *
- * Stashed under `__strandedContinuation` in `sys_approval_request`
- * `node_config_json` — the same private side-channel `__decisionOutputs`
- * already uses, rather than a new column: this is recovery bookkeeping for a
- * rare failure path, not part of the authored node config, and every reader of
- * that JSON reads named fields.
- */
-export interface StrandedContinuationSignal {
-  /** The `approve` / `reject` / `revise` / `resubmit` edge the outcome walks. */
-  branchLabel?: string;
-  /** The exact flow-variable payload the original resume carried. */
-  output?: Record<string, unknown>;
-  /** Outcome label for the {@link strandedDecisionFailure} envelope. */
-  decision: string;
-  /** How the original door described the outcome in prose, e.g. `the reject decision`. */
-  what: string;
-  /**
-   * The decider the original resume carried ({@link ApprovalResumeSurface}'s
-   * `resumedBy`), so a replay continues the nodes after the decision as the
-   * person who decided, never as the run's trigger user. Absent when the
-   * original carried none.
-   */
-  resumedBy?: string;
-  /**
-   * The administrator the original resume named as impersonating
-   * {@link resumedBy} (`ResumeSignal.impersonatedBy`), so a replay stamps the
-   * decider's segment exactly as the decision did. Absent when the original
-   * carried none.
-   */
-  impersonatedBy?: string;
-}
-
-/**
- * Outcome of {@link ApprovalService.continueRestoredRun} (#15389).
- *
- * ⚠️ Deliberately its own shape rather than a reuse of `ApprovalDecisionResult`:
- * the #16472 family ruling settled that contract for `decide` (#15556) and
- * `recall` (#15970) by name, and this repair-replay verb is neither of those
- * doors — reusing their shape here would answer a question nobody asked.
- * Nothing here changes what `decide` answers.
- */
-export interface ApprovalContinuationResult {
-  /** True when the restored pause was consumed and the flow moved on. */
-  resumed: boolean;
-  /** The run this continued — the one the request has always named. */
-  runId: string;
-  /** The outcome that was replayed, exactly as it was first recorded. */
-  decision: string;
-  /** The edge it walked. */
-  branchLabel?: string;
-  /**
-   * Where the replayed signal came from, so a caller can tell an EXACT replay
-   * from an inferred one:
-   *
-   * - `journal` — the failing door stashed the literal signal it sent, so this
-   *   is a byte-for-byte re-issue.
-   * - `reconstructed` — no stash (the strand predates that journalling, or its
-   *   write failed), so the signal was rebuilt from the row's recorded outcome.
-   *   Exact for every status this verb accepts; the one shape it CANNOT rebuild
-   *   is refused rather than guessed (see the method's `AMBIGUOUS_RECORDED_OUTCOME`).
-   */
-  source: 'journal' | 'reconstructed';
-  /** Set only on the tolerated non-failure: a concurrent resume already had it. */
-  resumeError?: string;
-}
-
-/**
- * One terminal request whose owning flow run is unrecoverable (#4469) — the
- * decision was recorded and the flow never moved. Reporting shape only: the
- * sweep never rewrites these rows (see
- * {@link ApprovalService.inspectStrandedRequests}).
- */
-export interface StrandedApprovalRequest {
-  requestId: string;
-  /** Terminal status the request reached — the decision that WAS recorded. */
-  status: string;
-  /**
-   * The `flow_run_id` that resolves to no live suspension and no recoverable
-   * run — see `runState`: no history row at all (`missing`), or a terminal
-   * `failed` row (`repairable` / `snapshot_dropped` / `unrepairable`, or
-   * `failed` when the engine could not say which).
-   */
-  runId: string;
-  /**
-   * Which unrecoverable shape this is — see {@link StrandedRunState}. Carried
-   * because the shapes need different remedies: a `missing` run has no history
-   * to read; a `repairable` one is put back by `restoreConsumedSuspension` and
-   * continued by {@link ApprovalService.continueRestoredRun} — and [#15222]
-   * that restore re-arms every run of a nested chain, so a `repairable` row
-   * may be repaired by restoring a DIFFERENT row of the same tree; an
-   * `unrepairable` one is refused by that verb and needs a new run. An
-   * operator reading `'failed'` has to ask the engine directly.
-   */
-  runState: StrandedRunState;
-  flowName?: string;
-  /** Approval node the run should have continued from. */
-  nodeId?: string;
-  objectName: string;
-  recordId: string;
-  organizationId?: string | null;
-  completedAt?: string;
-  /** `config.approvalStatusField`, when the node mirrors status onto the record. */
-  mirrorField?: string;
-  /** What that mirror field currently reads — usually the stale value an operator sees. */
-  mirroredStatus?: string;
-}
 
 /** Default lifetime of an actionable-link token (ADR-0043). */
 export const ACTION_TOKEN_TTL_MS = 72 * 60 * 60 * 1000;
@@ -2663,6 +1760,10 @@ function rowFromRequest(row: any): ApprovalRequestRow {
   // snapshot (`__flowLabel` / `__nodeLabel`), else the humanized machine name.
   const cfg = parseJson<any>(row.node_config_json, undefined);
   const labels = requestDisplayLabels(row);
+  // [#34218] The slate as every door reads it ({@link pendingSlateOf}).
+  const pending = pendingSlateAsDoorsRead(row.pending_approvers, platformAdminSlotOpened(cfg));
+  const origins = pendingApproverOriginsOf(cfg, pending);
+  const originLabels = pendingApproverOriginLabelsOf(cfg, origins);
   return {
     id: String(row.id),
     organization_id: row.organization_id ?? undefined,
@@ -2678,8 +1779,7 @@ function rowFromRequest(row: any): ApprovalRequestRow {
     cancel_reason: (row.cancel_reason as ApprovalCancelReason) ?? undefined,
     current_step: row.current_step ?? undefined,
     current_step_index: row.current_step_index ?? undefined,
-    // [#34218] The slate as every door reads it ({@link pendingSlateOf}).
-    pending_approvers: pendingSlateAsDoorsRead(row.pending_approvers, platformAdminSlotOpened(cfg)),
+    pending_approvers: pending,
     payload: parseJson(row.payload_json, undefined),
     flow_run_id: row.flow_run_id ?? undefined,
     flow_node_id: row.flow_node_id ?? undefined,
@@ -2706,6 +1806,10 @@ function rowFromRequest(row: any): ApprovalRequestRow {
     // locked — which mislabels every `lockRecord: false` node as locked and
     // hides an edit the server would have accepted.
     lock_record: nodeConfigLocksRecord(cfg),
+    // The queue or position each still-pending slot was expanded from at node
+    // entry (`approver-origins.ts`), off the same open-time snapshot.
+    ...(origins ? { pending_approver_origins: origins } : {}),
+    ...(originLabels ? { pending_approver_origin_labels: originLabels } : {}),
     // #3447 P2: the node's author-declared decision outputs, surfaced so a
     // decision UI can render input fields for them and POST `outputs` on
     // approve/reject. Per-request (each node declares its own), which is why
@@ -2859,126 +1963,6 @@ function rowFromAction(row: any): ApprovalActionRow {
   };
 }
 
-export interface ApprovalServiceOptions {
-  engine: ApprovalEngine;
-  clock?: ApprovalClock;
-  logger?: { info?: (msg: any, ...rest: any[]) => void; warn: (msg: any, ...rest: any[]) => void; error?: (msg: any, ...rest: any[]) => void; debug?: (msg: any, ...rest: any[]) => void };
-  /**
-   * Optional automation surface used to resume a suspended flow run when a
-   * decision finalises a request. Usually attached after construction via
-   * {@link ApprovalService.attachAutomation} once the automation engine is
-   * available.
-   */
-  automation?: ApprovalResumeSurface;
-  /** Optional messaging service for thread notifications. */
-  messaging?: ApprovalMessagingSurface;
-  /**
-   * Absolute origin prefixed onto actionable links (ADR-0043), e.g.
-   * `https://app.example.com`. Defaults to relative URLs, which work inside
-   * the Console and IM webviews; outbound email needs the absolute form.
-   */
-  publicBaseUrl?: string;
-  /**
-   * [#34862] The auth service's Console page composer (`getConsoleUrl`,
-   * `${origin}${uiBasePath}${path}`), read for the Console's MOUNT only: the
-   * approval e-mail's link and the action-link pages' inbox link open a
-   * Console page under {@link publicBaseUrl} plus that mount
-   * (`consolePageLink`). Absent, or answering nothing, they carry no mount.
-   */
-  getConsoleUrl?: ConsolePageComposer;
-  /**
-   * [ADR-0105 D9] The tenancy posture in force. Cross-organization approver
-   * targeting is a `group`-posture capability; the resolver refuses the
-   * declaration under any other posture rather than silently ignoring it.
-   * Absent (a stack booted with no tenancy service) reads as "unknown" and the
-   * guard stands down.
-   */
-  tenancyPosture?: () => string | undefined;
-  /**
-   * [#10749] Field-visibility authority used to redact the payload snapshot at
-   * serve time. Usually attached after construction via
-   * {@link ApprovalService.attachFieldVisibility}, because the security plugin
-   * may register after this one. Absent ⇒ snapshots are served unredacted,
-   * exactly as before this seam landed.
-   */
-  fieldVisibility?: FieldVisibilitySource;
-  /**
-   * [#8652] Objects on which a user holding READ access to the target business
-   * record may also see that record's approval requests and action history —
-   * read-only. This is the HOST's half of the opt-in; the other half is the
-   * object's own declaration, `enable.approvalsVisibleToReaders: true`, which
-   * the service reads from the live registry on every call (#22560). Either
-   * source turns the tier on for an object. Empty or absent here, with no
-   * object declaring the flag (the default), leaves visibility exactly as it
-   * was. See {@link ApprovalService.addRecordReaderVisibleIds} for the rule and
-   * its boundaries.
-   */
-  recordReaderVisibleObjects?: string[];
-  /**
-   * [#11993] Deployment i18n lookup for user-facing refusal copy — an
-   * `II18nService.t`-compatible function, resolved LAZILY per refusal for the
-   * same reason {@link ApprovalServiceOptions.tenancyPosture} is: the i18n
-   * service is registered by another plugin (ADR-0029 D8) which may start
-   * after this one, and a lookup captured at construction would pin
-   * `undefined` for the life of the process.
-   *
-   * Absent (or resolving to `undefined`) is a supported stack, not a
-   * degraded one: the built-in catalog still renders the caller's locale.
-   * What it adds is the override address the catalog documents —
-   * `errors.approval_recall_not_submitter` — so a deployment's own
-   * `translation` metadata wins over the built-in sentence.
-   */
-  messageTranslator?: () => ValidationMessageTranslator | undefined;
-  /**
-   * [#24863] The deployment's `i18n` service, through which the approvals door
-   * serves a request's flow, step and object labels in the READER's locale
-   * (`reader-locale-labels.ts`). Resolved LAZILY per read, for the reason
-   * {@link ApprovalServiceOptions.messageTranslator} is: the provider is
-   * another plugin's and may start after this one.
-   *
-   * Absent (or resolving to `undefined`) serves the labels as stored, the
-   * authored text the request snapshotted when it opened.
-   */
-  i18nServiceSource?: () => ReaderLabelI18n | undefined;
-  /**
-   * [#35418] A position's declared `label`, by its name: what a timeline note
-   * names an unheld position by when the reader's language pack holds no
-   * `positions.<name>.label`. The plugin answers it from the `metadata`
-   * service (`get('position', name)`), read per call for the reason
-   * {@link ApprovalServiceOptions.i18nServiceSource} is.
-   *
-   * Absent, or answering `undefined`, the note names the position by its
-   * name, as before.
-   */
-  positionLabelSource?: (positionName: string) => Promise<string | undefined>;
-  /**
-   * [ADR-0142 D6] The `ownership-queue` service, through which a `queue`
-   * approver expands to the queue's members at node entry. Resolved LAZILY
-   * per expansion, for the reason {@link ApprovalServiceOptions.tenancyPosture}
-   * is: plugin-sharing registers it and may start after this plugin.
-   *
-   * Absent (or resolving to `undefined`), a `queue` approver expands to nobody
-   * and says so — it contributes no slot, and the node's `onEmptyApprovers`
-   * decides a slate it leaves empty.
-   */
-  ownershipQueues?: () => ApproverQueueSource | undefined;
-  /**
-   * [ADR-0157 D5] The working-calendar service (`WORK_CALENDAR_SERVICE`) a
-   * `clock: 'working_time'` escalation counts its hours through. Resolved
-   * LAZILY per deadline, for the reason {@link ApprovalServiceOptions.tenancyPosture}
-   * is: `@objectstack/objectql` registers it and may start after this plugin.
-   *
-   * Absent (or resolving to `undefined`), a `working_time` deadline is refused
-   * as an unresolved calendar, exactly as a kernel without the calendar object
-   * refuses it: the request does not escalate and its read says why (D9) —
-   * never a wall-clock answer (D2).
-   */
-  workCalendar?: () => Pick<IWorkCalendarService, 'addWorkingHours'> | undefined;
-}
-
-/** [ADR-0142 D6] The slice of the queue service a `queue` approver reads. */
-export type ApproverQueueSource = Pick<IOwnershipQueueService, 'expandMembers'>;
-
 /**
  * The stored row request `requestId` names inside `tenantOrg` (every
  * organization when `null`), read as the system — the one read a by-id serve
@@ -3066,12 +2050,6 @@ export function slotLabelSourceOf(service: ApprovalService): SlotLabelSource {
   }
   return source;
 }
-
-/**
- * [#34579] The refusal half of a failed resume, as {@link ApprovalService}
- * carries it from the engine's answer to the stranded-decision envelope.
- */
-type ResumeRefusal = Pick<StrandedDecisionDetails, 'innerRefusal' | 'userMessage'>;
 
 /**
  * [#22559] The visibility source the read gate consumes for `service`: the
@@ -3984,6 +2962,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       now?: number;
       substitutions?: OooSubstitution[];
       groups?: Record<string, string[]>;
+      /**
+       * Collector: the `queue` / `position` reference each expanded slot came
+       * from (`approver-origins.ts`), snapshotted as the request opens.
+       */
+      origins?: Record<string, string[]>;
+      /** Collector: the label each queue origin resolved to for the step (`approver-origins.ts`). */
+      originLabels?: Record<string, string | null>;
       /** #3447 P2: `trigger`/`vars` roots for `expression` approvers. */
       exprCtx?: ApproverExpressionContext;
       /**
@@ -4082,9 +3067,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       for (const u of ids) {
         if (!u) continue;
         tag(u, groupKey);
+        recordApproverOrigin(opts?.origins, canonicalApproverType(String(a.type)), a.value, u);
         if (named.has(u)) continue;
         named.add(u);
         out.push(u);
+      }
+      if (opts?.originLabels && canonicalApproverType(String(a.type)) === 'queue' && ids.some((u) => !!u && !u.includes(':'))) {
+        recordOriginLabel(opts.originLabels, approverOriginRef('queue', a.value), await resolveQueueOriginLabel(
+          this.queueSource(), String(a.value), (await this.directoryOrgFor(a, organizationId)) ?? null, opts.callerPackageId ?? null,
+        ));
       }
     }
     return out.filter(Boolean);
@@ -7916,6 +6907,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // per_group finalization is decided against the slate resolved at OPEN time
     // (OOO-substituted), not re-resolved live at each decision.
     const groups: Record<string, string[]> = {};
+    // The queue / position each expanded slot came from, kept for the slots
+    // the request opens on (`approver-origins.ts`).
+    const origins: Record<string, string[]> = {};
+    const originLabels: Record<string, string | null> = {};
     // #3447: resolve approvers against the record's LIVE state at node entry, not
     // the trigger snapshot carried in `input.record`. This is the whole fix — an
     // earlier step may have written the field this node routes on.
@@ -7986,7 +6981,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // slate with the node's declared fallback approvers.
     let approvers = withoutSubmitter(await this.expandApprovers(
       { approvers: input.config.approvers }, liveRecord, requestOrg, {
-        now: nowDate.getTime(), substitutions, groups,
+        now: nowDate.getTime(), substitutions, groups, origins, originLabels,
         exprCtx,
         resolvedFrom,
         callerPackageId,
@@ -8049,7 +7044,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           const fallbackResolvedFrom: Record<string, unknown> = {};
           const fallbackApprovers = withoutSubmitter(await this.expandApprovers(
             { approvers: declared }, liveRecord, requestOrg, {
-              now: nowDate.getTime(), substitutions, groups,
+              now: nowDate.getTime(), substitutions, groups, origins, originLabels,
               exprCtx,
               resolvedFrom: fallbackResolvedFrom,
               callerPackageId,
@@ -8212,6 +7207,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (input.config.behavior && input.config.behavior !== 'first_response') {
       configSnapshot.__approverGroups = groups;
     }
+    // Every behavior: the origin of each slot the request opens on, for display.
+    delete configSnapshot[APPROVER_ORIGINS_SNAPSHOT_KEY];
+    delete configSnapshot[APPROVER_ORIGIN_LABELS_SNAPSHOT_KEY];
+    const slotOrigins = approverOriginsOnSlate(origins, approvers);
+    if (slotOrigins) configSnapshot[APPROVER_ORIGINS_SNAPSHOT_KEY] = slotOrigins;
+    const slotOriginLabels = originLabelsFor(originLabels, slotOrigins);
+    if (slotOriginLabels) configSnapshot[APPROVER_ORIGIN_LABELS_SNAPSHOT_KEY] = slotOriginLabels;
     // #3447 P2: snapshot what the dynamic approver sources resolved FROM (the
     // live routing-field value / the expression's intermediate values) so the
     // audit trail answers "why these people" — the resolution INPUT, pairing
@@ -12916,6 +11918,26 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       object: latest.object_name, record: latest.record_id,
     });
     return 'abandoned';
+  }
+
+  /**
+   * [#39032] Close the still-pending request whose run the engine failed or
+   * cancelled while its approval step was parked, as the dead-run sweep
+   * closes one. Called by the approval node's `onSuspensionReleased`; the
+   * body and its answers live in `approval-ended-run-close.ts`.
+   */
+  closeForEndedRun(input: {
+    requestId: string; runId: string; runStatus: EndedRunStatus;
+  }): Promise<EndedRunCloseAnswer> {
+    return closeRequestForEndedRun({
+      readRequest: async (requestId) => {
+        const rows = await this.engine.find('sys_approval_request', {
+          where: { id: requestId }, limit: 1, context: SYSTEM_CTX,
+        });
+        return Array.isArray(rows) ? rows[0] : undefined;
+      },
+      abandonForDeadRun: (raw, runId, runStatus) => this.abandonForDeadRun(raw, runId, runStatus),
+    }, input);
   }
 
   /** Execute the configured escalation action for one overdue request. */

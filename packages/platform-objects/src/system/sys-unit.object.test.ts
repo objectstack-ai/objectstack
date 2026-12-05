@@ -63,6 +63,14 @@ describe('sys_unit — declaration (ADR-0158 U3)', () => {
     expect(SysUnit.pluralLabel).toBe('Units of Measure');
   });
 
+  it('is titled by its label, the human name, never by its code (ADR-0079)', () => {
+    // The toast on create and every face that shows a record title read the
+    // declared title field: a unit 斤 coded JIN1 must read 斤 there.
+    expect(SysUnit.nameField).toBe('label');
+    expect(SysUnit.displayNameField).toBe('label');
+    expect(fields.label.required).toBe(true);
+  });
+
   describe('uniqueness', () => {
     const uniqueIndexes = (SysUnit.indexes ?? []).filter((i: any) => i.unique);
 

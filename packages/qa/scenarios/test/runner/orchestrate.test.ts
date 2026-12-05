@@ -2488,6 +2488,31 @@ describe('runHalf — a replay re-sends the turn\'s recorded writes before the r
     ]);
   });
 
+  it('a recorded create_record and run_action answer the CLI followed with its schema note still names the created row, so replay remaps it', async () => {
+    // The agent CLI appends this note after the door's JSON when the agent called a tool without loading its schema first.
+    const NOTE = `\n\nThis tool's input schema was not in your prompt when you called it, so its argument names were guessed. Load it first: ToolSearch {"query": "select:run_action"}.`;
+    const replay = new RecordedDriver({
+      driver: { driver: 'claude-code-cli', apiBilled: false },
+      turns: {
+        'c/scratch/run/a/p': turnOf(
+          call('create_record', { objectName: 'claim', data: {} }, '{"id":"rec-1"}' + NOTE),
+          call('run_action', { actionName: 'file_claim', params: { trip: 't1' } }, actionAnswer('file_claim', { id: 'cl-rec', name: 'EC-0007' }) + NOTE),
+          call('update_record', { objectName: 'claim', recordId: 'rec-1', data: { note: 'cl-rec' } }, '{"id":"rec-1"}'),
+          call('run_action', { actionName: 'submit_claim', recordId: 'cl-rec' }, refusal('HOOK_ABORTED'), true),
+        ),
+      },
+      files: {},
+    });
+    const { sent, callTool } = claimDoor();
+    await replay.ask(task('a', callTool));
+    expect(sent).toEqual([
+      ['create_record', { objectName: 'claim', data: {} }],
+      ['run_action', { actionName: 'file_claim', params: { trip: 't1' } }],
+      ['update_record', { objectName: 'claim', recordId: 'new-0', data: { note: 'cl-live-1' } }],
+      ['run_action', { actionName: 'submit_claim', recordId: 'cl-live-1' }],
+    ]);
+  });
+
   it('⛔ a recorded write with no recorded answer (a turn cut short): nothing of the turn is re-sent, and the turn is not faithful', async () => {
     const t = turnOf(call('create_record', { objectName: 'o', data: {} }, '{"id":"r1"}'), call('update_record', { objectName: 'o', recordId: 'r1', data: {} }));
     const replay = new RecordedDriver({ driver: { driver: 'x', apiBilled: false }, turns: { 'c/scratch/run/a/p': t }, files: {} });

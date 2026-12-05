@@ -23,14 +23,17 @@
  * now).
  */
 
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { toast } from 'sonner';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { buildAddViewSpec } from './objectViewTabs.js';
-import { saveAndPublishRuntimeMetadata, viewEnvelope } from './runtime-metadata-persistence.js';
+import { saveAndPublishRuntimeMetadata, unwrapDraftBody, viewEnvelope } from './runtime-metadata-persistence.js';
+import { designModeItemKey, useDesignModeActive, useDesignModeChange, useDesignModeRefusal } from '../layout/designMode.js';
 import { reportViewNotSaved } from './objectViewViewCrud.js';
 import type { RuntimeCreateApp, RuntimePersistCtx } from './runtime-metadata-persistence.js';
 import { viewSaveRefusalText } from './viewSaveRefusal.js';
+import { publishedPinAt } from './inPlacePublishPin.js';
+import type { DraftPin } from './metadata-admin/draftVersionGuard.js';
 
 type TFn = ReturnType<typeof useObjectTranslation>['t'];
 
@@ -120,3 +123,128 @@ export function useViewSharing({
 
     return { createShared };
 }
+
+/**
+ * objectstack#39377 — the key the design mode stages a list's shared view
+ * under: the whole item, `view/OBJECT.KEY` (`designModeItemKey`), the
+ * spelling the menu's `references` name a view by (`menuTargets`: a view is
+ * named `OBJECT.KEY`). `null` for a view that is not a shared view the mode
+ * can hold (none open, one of the reader's own views, a view built in).
+ */
+export function sharedViewItemKey(objectName: string, viewId: string | null | undefined): string | null {
+    if (!viewId) return null;
+    return designModeItemKey('view', viewId.includes('.') ? viewId : `${objectName}.${viewId}`);
+}
+
+/** The sentences a shared view refused under the mode is said with. */
+export interface SharedViewRefusalTexts {
+    /** The view's package is read-only. */
+    readonly notWritable: string;
+    /** A draft of the view is pending (in Studio). */
+    readonly pendingDraft: string;
+}
+
+/**
+ * objectstack#39377 — whether the open shared view may be changed under the
+ * design mode, asked when it is selected (the epic's invariant 3), and the
+ * act that stages a change to it. A shared view's STRUCTURE (its type, the
+ * columns and their order, its grouping, a board's lanes and cards, its
+ * default filter and sort) is the mode's: what the view settings and the
+ * list's 「Update view」 change is staged here, under {@link sharedViewItemKey},
+ * and 「Save」 on the bar commits it. What is the reader's own (column widths,
+ * an ad-hoc filter or sort, what is collapsed) is never staged.
+ *
+ * Refused at selection, never at 「Save」 alone: a view whose package is
+ * read-only, and a view with a pending draft (that draft is never published
+ * on its saver's behalf, ruling record 7058616478). While the package list is
+ * unread, the view is `checking`, and nothing is offered. Outside the mode, or
+ * for a view the reader may not change (`mayChange`), nothing is selected.
+ *
+ * objectstack#39372 — the selection's check also reads the view's published
+ * row (`layered`, at the address its commit publishes to), and the commit is
+ * handed the pin read when the view was first staged: when another admin
+ * published the view since, its publish is refused, nothing is written over
+ * theirs, and it stays staged.
+ */
+export interface SharedViewStaging {
+    /** The mode is on and the open view is a shared view the reader may change through it. */
+    readonly selected: boolean;
+    /** It may be staged now: selected, checked and not refused. */
+    readonly stageable: boolean;
+    /** Why it may not be (shown where the view's settings are), or `null`. */
+    readonly reason: string | null;
+    /** Stage `view`, the whole view body, for the bar's 「Save」; `label` names it in the save's result list. */
+    readonly stage: (view: Record<string, any>, label: string) => void;
+}
+
+/**
+ * objectstack#39372 — the published-row pin each staged shared view was
+ * first staged over, keyed by the staged value itself (the mode holds it,
+ * so it outlives the list page that staged it).
+ */
+const STAGED_VIEW_PINS = new WeakMap<object, DraftPin | null>();
+
+export function useSharedViewStaging({
+    itemKey,
+    viewId,
+    mayChange,
+    packageSaveRead,
+    metadataClient,
+    commit,
+    texts,
+}: {
+    /** {@link sharedViewItemKey} of the open view. */
+    itemKey: string | null;
+    viewId: string | undefined;
+    /** The reader may change the open shared view (an admin with metadata authoring, a stored shared view). */
+    mayChange: boolean;
+    /** Whether the view's package takes saves (`usePackageSaveRead`). */
+    packageSaveRead: 'unread' | 'refuses' | 'takes';
+    metadataClient:
+        | {
+              getDraft?: (type: string, name: string) => Promise<unknown>;
+              layered?: (type: string, name: string, options?: { packageId?: string }) => Promise<unknown>;
+          }
+        | null
+        | undefined;
+    /**
+     * The write 「Save」 makes: save and publish the view, its publish pinned
+     * to `publishPin` (the published row read when it was first staged,
+     * objectstack#39372; `null`, unpinned); throws, with the reason, when it
+     * is not saved.
+     */
+    commit: (view: Record<string, any>, publishPin: DraftPin | null) => Promise<void>;
+    texts: SharedViewRefusalTexts;
+}): SharedViewStaging {
+    const item = mayChange && itemKey && viewId ? itemKey : null;
+    const pendingDraft = texts.pendingDraft;
+    // objectstack#39372 — the published row the selection read, for the first stage of the view.
+    const selectionPin = useRef<{ item: string; pin: DraftPin | null } | null>(null);
+    const check = useCallback(async (): Promise<string | null> => {
+        if (!viewId || typeof metadataClient?.getDraft !== 'function') return null;
+        const [draft, layers] = await Promise.all([
+            metadataClient.getDraft('view', viewId),
+            typeof metadataClient.layered === 'function' ? metadataClient.layered('view', viewId).catch(() => undefined) : undefined,
+        ]);
+        if (item) selectionPin.current = { item, pin: layers === undefined ? null : publishedPinAt(layers) };
+        return unwrapDraftBody(draft) ? pendingDraft : null;
+    }, [metadataClient, viewId, pendingDraft, item]);
+    const refusal = useDesignModeRefusal(item, check);
+    const change = useDesignModeChange<Record<string, any>>(itemKey ?? '');
+    const changeStage = change.stage;
+    const staged = change.value;
+    const selected = useDesignModeActive() && item !== null;
+    const reason = !selected ? null : packageSaveRead === 'refuses' ? texts.notWritable : refusal.reason;
+    const stageable = selected && packageSaveRead === 'takes' && !refusal.checking && reason === null;
+    const stage = useCallback((view: Record<string, any>, label: string) => {
+        if (!stageable) return;
+        // The pin of the view's first stage travels with every later one.
+        const pin = staged && STAGED_VIEW_PINS.has(staged)
+            ? STAGED_VIEW_PINS.get(staged) ?? null
+            : selectionPin.current?.item === item ? selectionPin.current.pin : null;
+        STAGED_VIEW_PINS.set(view, pin);
+        changeStage(view, (value) => commit(value, pin), { label });
+    }, [stageable, changeStage, commit, staged, item]);
+    return { selected, stageable, reason, stage };
+}
+

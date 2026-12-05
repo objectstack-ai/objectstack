@@ -8,8 +8,11 @@
  * does. What this module serves is the way out, so the person who installed it
  * can start for real without hunting for it:
  *
- * - {@link sampleRecordsLoaded} reads the install answer's own count, so the
- *   install note says how many sample records the app now holds.
+ * - {@link sampleRecordsLoaded} reads the install answer's own count of the
+ *   sample records the app holds after it, kept below for the clear and the
+ *   banner; {@link sampleDataOutcome} reads what the run itself did, so the
+ *   install note says what it wrote, what it left as it was, and what did not
+ *   load.
  * - The session record below keeps that count, per installed package, for the
  *   rest of this console session. The package page's clear confirm reads it
  *   back, and the banner that follows the installer to the app's own pages
@@ -23,20 +26,107 @@
  * read began (an install, a reseed or a clear) is fresher and is kept.
  */
 
-import type { LocalInstallSeeded } from './marketplaceApi.js';
+import type { LocalInstallSeeded, LocalInstallSeededObject } from './marketplaceApi.js';
 
 /**
- * How many sample records an install left in place, from its answer's
- * `seeded`: `inserted + updated + skipped` of an `inline` run (its `skipped`
- * are records whose row was already there). `null` when the install ran no
- * seed now (`skipped`, `refused`, `replayer`), sent no report, or its run left
- * no record in place, so the note says nothing about sample data.
+ * How many sample records an install left in place, at most, from its
+ * answer's `seeded`. With the answer's per-object report (`objects`,
+ * objectstack#39681): the package's own objects' `inserted + updated +
+ * existing`, the rows the sample-data count and the clear count too. Rows
+ * written to an object the package does not define (a platform object's
+ * timeline pointers) are not its sample records, and a skipped row that
+ * landed on no row is not in place. Without that report (an older runtime):
+ * `inserted + updated + skipped` of the run, an upper bound. It is what the
+ * clear and the banner count, not what the run wrote ({@link sampleDataOutcome}).
+ * `null` when the install ran no seed now (`skipped`, `refused`, `replayer`),
+ * sent no report, or its run left no record in place, so the note says
+ * nothing about sample data.
  */
 export function sampleRecordsLoaded(answer: { seeded?: LocalInstallSeeded }): number | null {
   const seeded = answer.seeded;
   if (!seeded || seeded.mode !== 'inline') return null;
-  const count = (seeded.inserted ?? 0) + (seeded.updated ?? 0) + (seeded.skipped ?? 0);
+  const objects = packageObjectsOf(seeded);
+  const count = objects
+    ? objects.reduce((n, o) => n + num(o.inserted) + num(o.updated) + num(o.existing), 0)
+    : num(seeded.inserted) + num(seeded.updated) + num(seeded.skipped);
   return count > 0 ? count : null;
+}
+
+/** A non-negative count, `0` for anything else. */
+const num = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0);
+
+/** The answer's per-object report, when it sent one. */
+const objectsOf = (seeded: LocalInstallSeeded): LocalInstallSeededObject[] | null =>
+  Array.isArray(seeded.objects) ? seeded.objects.filter((o) => o && typeof o.object === 'string') : null;
+
+/** The report's objects the package defines, when it sent one. */
+const packageObjectsOf = (seeded: LocalInstallSeeded): LocalInstallSeededObject[] | null =>
+  objectsOf(seeded)?.filter((o) => o.inPackage !== false) ?? null;
+
+/** One object named with a count, as the install note lists them. */
+export interface SampleDataObjectCount {
+  object: string;
+  count: number;
+}
+
+/**
+ * What an install's sample-data run did, as its answer says it: the sample
+ * records it wrote (`written`), the ones it did not write because their row
+ * was already there or a person deleted it after an earlier load (`kept`),
+ * the rows it wrote to objects the package does not define (`outside`, by
+ * object), the updates that found no record to change (`noRowToUpdate`, by
+ * object), and its problems: `problems` counts them (`errors`), and `details`
+ * names each one the answer lists (`errorList`, or `errorSample` when it lists
+ * none). Without the per-object report (an older runtime) every written row
+ * is a sample record and every skipped one is `kept`.
+ */
+export interface SampleDataOutcome {
+  written: number;
+  kept: number;
+  outside: SampleDataObjectCount[];
+  noRowToUpdate: SampleDataObjectCount[];
+  problems: number;
+  details: string[];
+}
+
+/**
+ * {@link SampleDataOutcome} of an install answer. `null` when the install ran
+ * no seed now (`skipped`, `refused`, `replayer`), sent no report, or its run
+ * wrote, kept and failed nothing, so the note says nothing about sample data.
+ */
+export function sampleDataOutcome(answer: { seeded?: LocalInstallSeeded }): SampleDataOutcome | null {
+  const seeded = answer.seeded;
+  if (!seeded || seeded.mode !== 'inline') return null;
+  const objects = objectsOf(seeded);
+  let written: number;
+  let kept: number;
+  let outside: SampleDataObjectCount[] = [];
+  let noRowToUpdate: SampleDataObjectCount[] = [];
+  if (objects) {
+    const own = objects.filter((o) => o.inPackage !== false);
+    written = own.reduce((n, o) => n + num(o.inserted) + num(o.updated), 0);
+    kept = own.reduce((n, o) => n + num(o.existing) + num(o.withdrawn), 0);
+    outside = objects
+      .filter((o) => o.inPackage === false)
+      .map((o) => ({ object: o.object, count: num(o.inserted) + num(o.updated) }))
+      .filter((o) => o.count > 0);
+    noRowToUpdate = objects
+      .map((o) => ({ object: o.object, count: num(o.noRowToUpdate) }))
+      .filter((o) => o.count > 0);
+  } else {
+    written = num(seeded.inserted) + num(seeded.updated);
+    kept = num(seeded.skipped);
+  }
+  const listed = Array.isArray(seeded.errorList)
+    ? seeded.errorList
+      .map((e) => (e && typeof e.message === 'string' ? e.message.trim() : ''))
+      .filter((m) => m.length > 0)
+    : [];
+  const sample = typeof seeded.errorSample === 'string' ? seeded.errorSample.trim() : '';
+  const details = listed.length > 0 ? listed : sample.length > 0 ? [sample] : [];
+  const problems = Math.max(seeded.errors ?? 0, details.length);
+  if (written === 0 && kept === 0 && problems === 0 && outside.length === 0 && noRowToUpdate.length === 0) return null;
+  return { written, kept, outside, noRowToUpdate, problems, details };
 }
 
 /** One installed package's sample data, as this session learned it. */

@@ -41,6 +41,7 @@ import {
   type KnowledgeFieldSecurity,
   declaredFields,
   documentTitleField,
+  selectingFieldsOf,
 } from './knowledge-source-admission.js';
 import type { KnowledgeBuildLock, KnowledgeBuildRecord } from './knowledge-build.js';
 import type { KnowledgeSyncStateStore } from './knowledge-sync-state.js';
@@ -107,8 +108,8 @@ export interface KnowledgeServiceOptions {
    * [ADR-0161 K8, the dated note on item 12] The runtime composed this
    * service, so it is enabled by configuration: until the boot's reading
    * settles it ({@link KnowledgeService.settleEnablement}), the service hands
-   * out no tool definition, and once settled it either serves or holds its
-   * sources. `KnowledgeServicePlugin` sets it from its `runtimeComposed`
+   * out no tool definition and a record sync waits for the reading, calling
+   * no store, and once settled it either serves or holds its sources. `KnowledgeServicePlugin` sets it from its `runtimeComposed`
    * option. Omitted (a host that mounts the service itself), the service
    * serves from the start, as it always has.
    */
@@ -228,20 +229,25 @@ export const AUTHORED_SOURCE_DOOR_WORDING: Readonly<
 /** The `os validate` rule ids the save door's "does not exist" arm reports (`@objectstack/lint`, `validate-knowledge-source.ts`). */
 export const KNOWLEDGE_SOURCE_OBJECT_UNKNOWN = 'knowledge-source-object-unknown';
 export const KNOWLEDGE_SOURCE_FIELD_UNKNOWN = 'knowledge-source-field-unknown';
+export const KNOWLEDGE_SOURCE_WHERE_FIELD_UNKNOWN = 'knowledge-source-where-field-unknown';
 
-/** A saved source's reference to nothing: its object, or a member naming no field of it. */
+/** A saved source's reference to nothing: its object, a member naming no field of it, or a field its `where` reads. */
 export type AbsentSourceReference =
   | { kind: 'object' }
-  | { kind: 'field'; field: string; key: 'content' | 'contentFields' | 'metadataFields' };
+  | { kind: 'field'; field: string; key: 'content' | 'contentFields' | 'metadataFields' }
+  | { kind: 'where-field'; field: string };
 
 /**
  * [ADR-0161 K4, row 4] What a saved source names that does not exist, judged
  * as `os validate` judges it (`knowledge-source-object-unknown`,
- * `knowledge-source-field-unknown`): its `source.object` is no object the
- * registry defines, or a `content` / `contentFields` / `metadataFields`
- * member is neither a field the object declares nor `id` or a system column
- * the registry injects on it (`resolveInjectedSystemColumns`). The fields a
- * `where` reads are not judged here (the CLI rule does not judge them either).
+ * `knowledge-source-field-unknown`, `knowledge-source-where-field-unknown`):
+ * its `source.object` is no object the registry defines, a `content` /
+ * `contentFields` / `metadataFields` member, or a field its `where` reads
+ * ({@link selectingFieldsOf}: a condition key or a `{ $field }` comparand, by
+ * its first segment), is neither a field the object declares nor `id` or a
+ * system column the registry injects on it (`resolveInjectedSystemColumns`).
+ * A `where` key that is no logical key and no field is reported the same
+ * way: an operator the filter grammar does not know is not a pass.
  *
  * Decided from the object's registered DEFINITION alone, never from a
  * permission answer: every door that asks this verdict admits only a
@@ -274,6 +280,9 @@ export function absentSourceReference(
     for (const member of members) {
       if (typeof member === 'string' && member !== '' && !known.has(member)) return { kind: 'field', field: member, key };
     }
+  }
+  for (const field of selectingFieldsOf(objSource)) {
+    if (!known.has(field)) return { kind: 'where-field', field };
   }
   return undefined;
 }

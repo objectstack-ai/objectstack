@@ -123,6 +123,7 @@ export const ptBR: TranslationData = {
         nav_sessions: { label: 'Sessões ativas', keywords: ['Sessões'] },
         nav_audit_logs: { label: 'Log de auditoria' },
         nav_notifications: { label: 'Registro de envios', keywords: ['Notificações'] },
+        nav_notification_events: { label: 'Eventos de notificação' },
 
         // Integrations — contributed at RUNTIME by the owning capability
         // plugins (ADR-0029 K2), so no static walk of SETUP_APP can see them.

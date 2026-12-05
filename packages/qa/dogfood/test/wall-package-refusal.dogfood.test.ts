@@ -51,6 +51,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildShapedArtifact } from './build-shaped-artifact.js';
+import { ensurePair } from './customization-pair.js';
 
 const SYS = { isSystem: true, positions: [], permissions: [] };
 const INSTALL_LOCAL = '/marketplace/install-local';
@@ -131,7 +132,9 @@ async function boot(posture: 'isolated' | 'group' | 'single'): Promise<Harness> 
   h.userA = await idOf(`w2-a-${posture}@wall.test`);
   h.userB = await idOf(`w2-b-${posture}@wall.test`);
 
-  const saved = await stack.apiAs(operator, 'PUT', `/meta/permission/${META_AUTHOR}`, set(META_AUTHOR, ['manage_metadata']));
+  // [#38174] A new item is created into a writable package (ADR-0070 D1): the CRM's `.custom` pair.
+  const pair = await ensurePair(stack, operator, 'com.example.crm');
+  const saved = await stack.apiAs(operator, 'PUT', `/meta/permission/${META_AUTHOR}?package=${pair}`, set(META_AUTHOR, ['manage_metadata']));
   expect(saved.status, await saved.clone().text()).toBe(200);
   const installed = await stack.apiAs(operator, 'POST', INSTALL_LOCAL, packageBody(OP_PKG, '1.0.0', { permissions: [set(OP_SET, [])] }));
   expect(installed.status, await installed.clone().text()).toBe(200);

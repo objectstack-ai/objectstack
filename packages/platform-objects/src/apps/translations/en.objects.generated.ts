@@ -519,6 +519,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       user_agent: {
         label: "User Agent"
       },
+      device: {
+        label: "Device",
+        help: "The browser and system the session was signed in from, read from the user agent (computed on read); the raw user agent when either is not recognised."
+      },
       impersonated_by: {
         label: "Impersonated By",
         help: "User id of the admin that started this impersonation session, if any."
@@ -678,7 +682,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       name: {
         label: "Name",
-        help: "The organization's own name. Change it with Rename Organization at the top of this record. The product name the console shows is a different setting, set in Settings → Branding."
+        help: "The organization's own name. Change it with Rename Organization at the top of this record. The product name the console shows is a different setting, set in Setup → Company Settings → Branding."
       },
       slug: {
         label: "Slug",
@@ -693,11 +697,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       require_mfa: {
         label: "Require Multi-Factor Auth (retired)",
-        help: "Retired. Set this organization's multi-factor requirement in Settings → Access policy. A value that was on here was moved there as \"everyone\" and cleared."
+        help: "Retired. Set this organization's multi-factor requirement in Setup → Login & Security → Access policy. A value that was on here was moved there as \"everyone\" and cleared."
       },
       timezone: {
         label: "Timezone",
-        help: "IANA time zone (e.g. UTC, Asia/Shanghai), kept as the root default for business units without a zone of their own. It does not change any date calculation today: formulas, reports and displayed dates use Settings → Localization → Default timezone."
+        help: "IANA time zone (e.g. UTC, Asia/Shanghai), kept as the root default for business units without a zone of their own. It does not change any date calculation today: formulas, reports and displayed dates use Setup → Company Settings → Language & Region → Default timezone."
       },
       parent_organization_id: {
         label: "Parent Organization",
@@ -1184,7 +1188,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       timezone: {
         label: "Timezone",
-        help: "IANA time zone (e.g. Asia/Shanghai) kept for this unit; leave it empty to take the parent unit's, then the organization's. It does not change any date calculation today: formulas, reports and displayed dates use Settings → Localization → Default timezone."
+        help: "IANA time zone (e.g. Asia/Shanghai) kept for this unit; leave it empty to take the parent unit's, then the organization's. It does not change any date calculation today: formulas, reports and displayed dates use Setup → Company Settings → Language & Region → Default timezone."
       },
       organization_id: {
         label: "Organization",
@@ -1375,7 +1379,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     _actions: {
       create_api_key: {
         label: "Create Key",
-        description: "Create a key for a script or integration. The key acts as you, with your access, in the organization you are working in now.",
+        description: "Create a key for a script or integration. The key acts as you, with your access, in the organization you are working in now. For a system that must keep working without you, create a user for it holding only the permission sets it needs, and create the key while signed in as that user.",
         params: {
           expires_at: {
             helpText: "Leave empty for the default lifetime set under Setup → Login & Security → Sign-in Methods → API keys (Default key lifetime, 90 days unless changed). A date later than the Maximum key lifetime there is refused."
@@ -4589,7 +4593,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       timezone: {
         label: "Time Zone",
-        help: "IANA time zone the working periods are local to, such as Asia/Shanghai. The create form opens with the organization's time zone (Settings → Localization), and a create that leaves it out takes the same zone."
+        help: "IANA time zone the working periods are local to, such as Asia/Shanghai. The create form opens with the organization's time zone (Setup → Company Settings → Language & Region), and a create that leaves it out takes the same zone."
       },
       is_default: {
         label: "Default",

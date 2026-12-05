@@ -54,6 +54,7 @@ import { resolveKnowledgeServiceForSave } from '../knowledge-service-lookup.js';
 import { canonicalMetaUrlType } from '@objectstack/spec/shared';
 import { isMissingTableError } from '@objectstack/types';
 import { readEffectiveTenancyPosture } from './activation-gate.js';
+import { packagePatchBodyKeyRefusal } from './package-patch-body-keys.js';
 // [#21727] ADR-0087 D1's protocol handshake and the brand predicate for its
 // refusal. The install branch asks the predicate ahead of its generic catch,
 // and its no-protocol fallback runs the same handshake.
@@ -627,6 +628,15 @@ async function knowledgeSourceInPackageReach(
  * package's objects, and the renamed object carries the same fields, so the
  * source's own object is the one whose rules the caller can be asked about
  * before the copy exists.
+ *
+ * Where no knowledge service is registered the predicate answers nothing
+ * for this door (ADR-0161 K8, the dated note of 2026-12-03): nothing on that
+ * deployment can answer the service's verdict (the caller's permission, the
+ * adapter, the retrieval mode), so the sources are copied unserved, as
+ * they are in the package they are copied from. The capability gate ahead of
+ * this one is still asked there. A knowledge service that is registered and
+ * serves no instance in the request's scope, or cannot be resolved, refuses
+ * as before.
  *
  * Fail direction: closed, as the predicate's is. A listing that throws
  * refuses `503`; a protocol with no per-package listing holds nothing to
@@ -4377,6 +4387,8 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // installed is writable by the predicate's own rule, so it still
             // reaches the 404 below.
             const readOnly = requireWritablePackage(deps, qlService, id, 'edit'); if (readOnly) return readOnly;
+            // [#39576] A key the door does not read is refused, never dropped.
+            const unreadKeys = packagePatchBodyKeyRefusal(body); if (unreadKeys) return { handled: true, response: deps.error(unreadKeys, 400, { code: 'VALIDATION_ERROR' }) };
             const wrapped = Boolean(body?.manifest && typeof body.manifest === 'object');
             const src = (wrapped ? body.manifest : body) ?? {};
             const patch: {
@@ -5190,13 +5202,19 @@ context: HttpProtocolContext,
     // registering under a type of its own — so the pair is stated here, where
     // the item is read back out as the collection entry it is.
     const EXTENSIONS_KEY = 'objectExtensions';
+    // [#39536] …and its twin: a package's `picklist_extension` items travel as
+    // its `picklistExtensions`, the collection a pair install writes back as
+    // items and `registerApp` hands to the registry.
+    const PICKLIST_EXTENSIONS_KEY = 'picklistExtensions';
     const singularOf = (plural: string): string =>
-        plural === EXTENSIONS_KEY ? 'object_extension' : PLURAL_TO_SINGULAR[plural];
+        plural === EXTENSIONS_KEY ? 'object_extension'
+            : plural === PICKLIST_EXTENSIONS_KEY ? 'picklist_extension'
+                : PLURAL_TO_SINGULAR[plural];
 
     const manifest: Record<string, any> = {};
     let total = 0;
     const perPackageLayer = typeof protocol.getMetaItemsPerPackage === 'function';
-    for (const plural of [...exportPluralKeys, EXTENSIONS_KEY]) {
+    for (const plural of [...exportPluralKeys, EXTENSIONS_KEY, PICKLIST_EXTENSIONS_KEY]) {
         const singular = singularOf(plural);
         let items: any[] = [];
         try {

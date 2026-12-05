@@ -95,7 +95,7 @@ export const SysWorkCalendar = ObjectSchema.create({
       valueDomain: 'iana_time_zone',
       trackHistory: true,
       description:
-        "IANA time zone the working periods are local to, such as Asia/Shanghai. The create form opens with the organization's time zone (Settings → Localization), and a create that leaves it out takes the same zone.",
+        "IANA time zone the working periods are local to, such as Asia/Shanghai. The create form opens with the organization's time zone (Setup → Company Settings → Language & Region), and a create that leaves it out takes the same zone.",
       group: 'Calendar',
     }),
 

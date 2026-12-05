@@ -881,6 +881,10 @@ const TYPE_COUNT: Readonly<Record<string, (t: Translate, count: number) => strin
   // objectstack#29704 — what customizing a base package's object writes (ADR-0146 D10).
   object_extension: (t, count) =>
     t('preview.changes.typeCount.object_extension', { count, defaultValue: '{{count}} object extensions' }),
+  // objectstack#39536 — its twin for a shared option list: the values a
+  // package adds to a picklist another package owns (ADR-0146 D2 / D10).
+  picklist_extension: (t, count) =>
+    t('preview.changes.typeCount.picklist_extension', { count, defaultValue: '{{count}} picklist extensions' }),
   // A Studio-authored dataset publishes in the same batch as the report or
   // dashboard that reads it; without a row it read as the raw type name.
   dataset: (t, count) => t('preview.changes.typeCount.dataset', { count, defaultValue: '{{count}} datasets' }),

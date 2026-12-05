@@ -389,7 +389,11 @@ describe('[#38985] an approval step opens no request on a run that has already e
     await loggedTo('i_unread', 'second');
     await sleep(50);
 
-    expect(await steps('i_unread'), 'opened as before the refusal existed').toEqual(['first:approved', 'second:pending']);
+    // Opened, not refused: a refused step writes no request row at all. The
+    // engine then releases the pause the failed run dropped unstored
+    // (#39465), so the request it opened is closed at once, as the dead-run
+    // sweep would close it, never left pending.
+    expect(await steps('i_unread'), 'opened as before the refusal existed, then closed for the ended run').toEqual(['first:approved', 'second:recalled']);
     expect(told('approver2')).toBe(1);
   });
 });

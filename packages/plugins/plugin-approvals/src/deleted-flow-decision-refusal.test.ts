@@ -210,6 +210,11 @@ describe('a decision on a run whose flow is gone is refused before it is recorde
   });
 
   it('contrast — run cancelled first: the 409 RESUME_TARGET_LOST it already answered, nothing recorded', async () => {
+    // [#39032] A cancel now closes the request the run parked on, through the
+    // approval node's release. This population is the run gone while that
+    // best-effort close did not land (here: it fails), the request left
+    // `pending` for the dead-run sweep: the door still answers the lost run.
+    vi.spyOn(service, 'closeForEndedRun').mockRejectedValue(new Error('approvals store unavailable'));
     expect(await automation.cancelRun(runId, 'operator cancelled')).toBe(true);
 
     const err = await approve();

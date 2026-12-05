@@ -151,6 +151,9 @@ async function boot(execCtx: unknown, opts: { authServiceProvider?: any } = {}) 
     engine.registry.registerObject(SysMetadata as any, TEST_PACKAGE_ID);
     engine.registry.registerObject(SysMetadataHistoryObject as any, TEST_PACKAGE_ID);
     engine.registry.registerObject(SysMetadataAuditObject as any, TEST_PACKAGE_ID);
+    // [#38174] The probe views are saved into an installed, writable package:
+    // a package-less create is refused (ADR-0070 D1).
+    engine.registry.installPackage({ id: TEST_PACKAGE_ID, name: TEST_PACKAGE_ID, version: '1.0.0' } as any, 'code');
     // Real DDL — the audit and history tables the assertions read are
     // physically there, with their real column types.
     await engine.syncSchemas();
@@ -178,7 +181,7 @@ async function boot(execCtx: unknown, opts: { authServiceProvider?: any } = {}) 
 const putMeta = async (route: any, name: string, headers: Record<string, unknown> = {}) => {
     const res = makeRes();
     await route.handler(
-        { params: { type: 'view', name }, query: {}, headers, body: VIEW(name) } as any,
+        { params: { type: 'view', name }, query: { package: TEST_PACKAGE_ID }, headers, body: VIEW(name) } as any,
         res,
     );
     return res;

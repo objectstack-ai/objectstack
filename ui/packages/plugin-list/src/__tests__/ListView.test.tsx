@@ -370,12 +370,16 @@ describe('ListView', () => {
     expect(exportButton).toBeInTheDocument();
   });
 
-  it('should not render export button when exportOptions not configured', () => {
+  it('should not render export button when exportOptions turns every format off', () => {
+    // An absent block offers the default formats (objectstack#39475); the
+    // wide toolbar draws the Export button only while some format is offered.
     const schema: ListViewSchema = {
       type: 'list-view',
       objectName: 'contacts',
       viewType: 'grid',
       fields: ['name', 'email'],
+      compactToolbar: false,
+      exportOptions: { formats: [] },
     };
 
     renderWithProvider(<ListView schema={schema} />);

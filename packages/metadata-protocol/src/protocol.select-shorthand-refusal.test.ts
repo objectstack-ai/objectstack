@@ -20,6 +20,8 @@ import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, assertEngineFin
 import { Field } from '@objectstack/spec/data';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 
+const TEST_PKG = 'test_pkg';
+
 /** The engine surface the repository write path touches (as the container-issue-descent harness). */
 function makeProtocol() {
     const rows = new Map<string, Record<string, unknown>>();
@@ -41,7 +43,8 @@ function makeProtocol() {
             assertEngineDeleteDispatch(opts);
             return { deleted: 0 };
         },
-        registry: { registerItem: () => {}, registerObject: () => {} },
+        // [#38174] a create names an installed writable package (ADR-0070 D1).
+        registry: { registerItem: () => {}, registerObject: () => {}, getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined) },
     };
     const protocol: any = new ObjectStackProtocolImplementation(engine, () => new Map());
     return { protocol, rows };
@@ -68,7 +71,7 @@ describe('#25013 the save door refuses a shorthand option that is no system iden
         const { protocol, rows } = makeProtocol();
 
         const err = await rejection(protocol.saveMetaItem({
-            type: 'object', name: 'ticket', item: objectWith(Field.select(['open', 'no-overlay'])),
+            type: 'object', name: 'ticket', packageId: TEST_PKG, item: objectWith(Field.select(['open', 'no-overlay'])),
         }));
 
         expect(err.code).toBe('INVALID_METADATA');
@@ -81,10 +84,10 @@ describe('#25013 the save door refuses a shorthand option that is no system iden
 
     it('the explicit `{ value: \'no-overlay\' }` meets the identical refusal — one refusal set, not two', async () => {
         const shorthand = await rejection(makeProtocol().protocol.saveMetaItem({
-            type: 'object', name: 'ticket', item: objectWith(Field.select(['open', 'no-overlay'])),
+            type: 'object', name: 'ticket', packageId: TEST_PKG, item: objectWith(Field.select(['open', 'no-overlay'])),
         }));
         const explicit = await rejection(makeProtocol().protocol.saveMetaItem({
-            type: 'object', name: 'ticket',
+            type: 'object', name: 'ticket', packageId: TEST_PKG,
             item: objectWith(Field.select({ options: ['open', { label: 'no-overlay', value: 'no-overlay' }] })),
         }));
 
@@ -96,7 +99,7 @@ describe('#25013 the save door refuses a shorthand option that is no system iden
         const { protocol, rows } = makeProtocol();
 
         const result = await protocol.saveMetaItem({
-            type: 'object', name: 'ticket', item: objectWith(Field.select(['Open', 'In Progress'])),
+            type: 'object', name: 'ticket', packageId: TEST_PKG, item: objectWith(Field.select(['Open', 'In Progress'])),
         });
 
         expect(result.success).toBe(true);
@@ -109,7 +112,7 @@ describe('a one-character option value saves at the object door', () => {
         const { protocol, rows } = makeProtocol();
 
         const result = await protocol.saveMetaItem({
-            type: 'object', name: 'ticket', item: objectWith(Field.select(['A', 'B', 'C'])),
+            type: 'object', name: 'ticket', packageId: TEST_PKG, item: objectWith(Field.select(['A', 'B', 'C'])),
         });
 
         expect(result.success).toBe(true);
@@ -123,7 +126,7 @@ describe('a one-character option value saves at the object door', () => {
         const { protocol, rows } = makeProtocol();
 
         const err = await rejection(protocol.saveMetaItem({
-            type: 'object', name: 'ticket',
+            type: 'object', name: 'ticket', packageId: TEST_PKG,
             item: objectWith({ type: 'select', options: [{ label: 'A', value: 'a' }, { label: 'X', value }] }),
         }));
 

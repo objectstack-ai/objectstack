@@ -21,6 +21,16 @@
  * The builder replaces the page, so its header is the page's top bar: the
  * shell's button group (help, 「Ask AI」, objectstack#37858) ends it.
  *
+ * Under the shell's design mode (objectstack#39374) the buffer is not the
+ * host's: the report page hands in the report as staged with the mode
+ * (`staged`), every edit goes to the staging area, and the builder draws no
+ * Save, Discard or Close of its own, since the mode's bar is the one
+ * Save/Cancel. The new-report page keeps its own buffer and its own buttons.
+ *
+ * The new-report page also hands in New dataset (`reportSourceNewDataset.tsx`,
+ * objectstack#39413): its data source leads with the app's datasets and, while
+ * none reads one of the app's objects, explains and offers to create one.
+ *
  * @module
  */
 
@@ -36,20 +46,38 @@ import { shownLabel, writtenLabel, servedLabelNote, useLabelLanguage } from './m
 import { tFormat, useMetadataLocale } from './metadata-admin/i18n.js';
 import type { ServedReportText } from './studio-design/servedReportText.js';
 import { useShellPageActionsSlot } from '../layout/shellPageActionsSlot.js';
+import { useReportSource, type ReportNewDatasetDoor } from './reportSourceNewDataset.js';
 
 export interface ReportBuilderHostProps {
   /** The report as the builder opens on it: the authored buffer, or a new report's seed. */
   initial: ReportDraft;
   /** The served text of the report's name and description; `null` for a new report. */
   servedText?: ServedReportText | null;
-  /** Write the report. `true` when it was saved; the host then closes the builder. */
-  onSave: (report: ReportDraft) => Promise<boolean>;
-  /** Leave the builder without saving. `dirty`: the builder holds edits that leaving drops. */
-  onClose: (left: { dirty: boolean }) => void;
+  /** Write the report. `true` when it was saved; the host then closes the builder. Not used with `staged`. */
+  onSave?: (report: ReportDraft) => Promise<boolean>;
+  /** Leave the builder without saving. `dirty`: the builder holds edits that leaving drops. Not used with `staged`. */
+  onClose?: (left: { dirty: boolean }) => void;
+  /**
+   * The report as staged with the design mode, and the way to change it
+   * (objectstack#39374): the builder edits it in place of a buffer of its own,
+   * and draws no Save, Discard or Close.
+   */
+  staged?: {
+    draft: ReportDraft;
+    update: (fn: (draft: ReportDraft) => ReportDraft) => void;
+  };
+  /** The host's controls at the header's end, before the shell's group (the way back to a Studio list). */
+  headerActions?: React.ReactNode;
   /** A notice above the preview (the pending-draft bar). */
   banner?: React.ReactNode;
   dataSource?: DataSource;
   onDrill?: (args: DatasetDrillArgs) => void;
+  /**
+   * The new-report page's New dataset (objectstack#39413): the app's datasets
+   * lead the data source, and while none reads one of the app's objects the
+   * builder explains and offers New dataset on them. Absent, the catalog as served.
+   */
+  newDataset?: ReportNewDatasetDoor;
 }
 
 function Note({ note, locale, testId }: { note: ReturnType<typeof servedLabelNote>; locale: string; testId: string }) {
@@ -65,13 +93,34 @@ function Note({ note, locale, testId }: { note: ReturnType<typeof servedLabelNot
   );
 }
 
-export function ReportBuilderHost({ initial, servedText, onSave, onClose, banner, dataSource, onDrill }: ReportBuilderHostProps) {
-  const [draft, setDraft] = React.useState<ReportDraft>(initial);
+export function ReportBuilderHost({
+  initial,
+  servedText,
+  onSave,
+  onClose,
+  staged,
+  headerActions,
+  banner,
+  dataSource,
+  onDrill,
+  newDataset,
+}: ReportBuilderHostProps) {
+  const [ownDraft, setOwnDraft] = React.useState<ReportDraft>(initial);
+  const draft = staged ? staged.draft : ownDraft;
+  const stagedUpdate = staged?.update;
+  const setDraft = React.useCallback(
+    (next: React.SetStateAction<ReportDraft>) => {
+      if (stagedUpdate) stagedUpdate((d) => (typeof next === 'function' ? next(d) : next));
+      else setOwnDraft(next);
+    },
+    [stagedUpdate],
+  );
   const [saving, setSaving] = React.useState(false);
   const locale = useMetadataLocale();
   const language = useLabelLanguage(locale);
 
   const catalog = useDatasetCatalog();
+  const source = useReportSource(catalog, newDataset, locale);
   const dataset = typeof draft.dataset === 'string' ? draft.dataset : '';
   const semantics = useDatasetSemantics(dataset || undefined, catalog);
   const members = React.useMemo(
@@ -104,6 +153,7 @@ export function ReportBuilderHost({ initial, servedText, onSave, onClose, banner
   const dirty = React.useMemo(() => JSON.stringify(draft) !== JSON.stringify(initial), [draft, initial]);
 
   const handleSave = React.useCallback(async () => {
+    if (!onSave) return;
     setSaving(true);
     try {
       await onSave(draft);
@@ -115,10 +165,15 @@ export function ReportBuilderHost({ initial, servedText, onSave, onClose, banner
   return (
     <ReportBuilder
       headerEnd={
-        renderShellGroup ? (
+        headerActions || renderShellGroup ? (
           <>
-            <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border" data-testid="report-builder-shell-divider" />
-            {renderShellGroup({})}
+            {headerActions}
+            {renderShellGroup && (
+              <>
+                <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border" data-testid="report-builder-shell-divider" />
+                {renderShellGroup({})}
+              </>
+            )}
           </>
         ) : undefined
       }
@@ -139,8 +194,9 @@ export function ReportBuilderHost({ initial, servedText, onSave, onClose, banner
           }),
         note: <Note note={servedLabelNote(draft.description, servedText?.description, language)} locale={locale} testId="report-builder-description-note" />,
       }}
-      datasets={catalog.datasets}
-      datasetsLoading={catalog.loading}
+      datasets={source.datasets}
+      datasetsLoading={catalog.loading || source.loading}
+      emptySource={source.emptySource}
       members={members}
       membersLoading={!!dataset && semantics.loading}
       catalogError={catalog.error ?? semantics.error ?? undefined}
@@ -162,9 +218,10 @@ export function ReportBuilderHost({ initial, servedText, onSave, onClose, banner
           />
         ) : undefined
       }
-      onSave={handleSave}
-      onDiscard={() => setDraft(initial)}
-      onClose={() => onClose({ dirty })}
+      // Under the design mode the bar saves, cancels and ends the edit.
+      onSave={staged ? undefined : handleSave}
+      onDiscard={staged ? undefined : () => setDraft(initial)}
+      onClose={staged || !onClose ? undefined : () => onClose({ dirty })}
       dirty={dirty}
       saving={saving}
       banner={banner}

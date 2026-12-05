@@ -49,11 +49,15 @@
  * ⛔ It does NOT create cleartext, and does not migrate it out either: it
  * preserves what is already at rest. Getting stored cleartext OUT of the store
  * is #8081 item 3's migration and is deliberately not attempted here — with
- * ONE exception the redactor itself declares. A position it names in
- * `notCarriedForwardKeys` (#28640 ②B, ruling 6566912252: a connector's
- * undeclared `auth` keys, which no door accepts and nothing reads) is never
- * re-grafted, so a save of the served form drops it from the row, and the
- * save names each dropped position on its answer
+ * TWO exceptions, both declared in `@objectstack/spec/kernel`, never named
+ * here. A position the redactor names in `notCarriedForwardKeys` (#28640 ②B,
+ * ruling 6566912252: a connector's undeclared `auth` keys, which no door
+ * accepts and nothing reads), and a position the type's carry-forward
+ * retirement names for the INCOMING body (`getMetadataTypeCarryForwardRetirement`,
+ * ruling record 7416154891: a datasource's inline credential slot once the
+ * body binds `external.credentialsRef`, which the connect path then never
+ * reads), are never re-grafted, so a save of the served form drops them from
+ * the row, and the save names each dropped position on its answer
  * ({@link carryForwardRedactedValuesReportingDrops}).
  *
  * ## Why nothing is stamped on the wire
@@ -73,7 +77,7 @@
  */
 
 import { createHmac, randomBytes } from 'node:crypto';
-import { getMetadataTypeRedactor } from '@objectstack/spec/kernel';
+import { getMetadataTypeCarryForwardRetirement, getMetadataTypeRedactor } from '@objectstack/spec/kernel';
 import type { MetadataTypeRedactor } from '@objectstack/spec/kernel';
 // [#21120] The family-wide stored-metadata-body primitives — the object set,
 // the object predicate, the column names and the body redactor — live in
@@ -103,6 +107,11 @@ export { isStoredMetadataBodyObject };
  */
 function redactorFor(type: string): MetadataTypeRedactor | undefined {
     return getMetadataTypeRedactor(PLURAL_TO_SINGULAR[type] ?? type);
+}
+
+/** The type's carry-forward retirement, resolved through the same spelling as {@link redactorFor}. */
+function carryForwardRetirementFor(type: string) {
+    return getMetadataTypeCarryForwardRetirement(PLURAL_TO_SINGULAR[type] ?? type);
 }
 
 /**
@@ -617,7 +626,11 @@ function planCarryForward<T>(type: string, incoming: T, stored: unknown): { out:
     // [#28640 ②B] The withheld positions the redactor marks NOT carried
     // forward: never re-grafted, so the save drops each one the stored row
     // holds and the incoming body does not — and reports it (`dropped`).
-    const notCarriedForward = new Set(served.notCarriedForwardKeys ?? []);
+    // [ruling record 7416154891] …and the ones the type's retirement names for
+    // what the INCOMING body declares (a bound credentials reference), which
+    // the stored body alone cannot say on a first bind.
+    const retiredByIncoming = carryForwardRetirementFor(type)?.(incoming as Record<string, unknown>) ?? [];
+    const notCarriedForward = new Set([...(served.notCarriedForwardKeys ?? []), ...retiredByIncoming]);
     const dropped: string[] = [];
     const unchanged = { out: incoming, landed: [] as string[], dropped };
 

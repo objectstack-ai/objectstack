@@ -52,6 +52,7 @@ import showcaseStack, { onEnable } from '@objectstack/example-showcase';
 import { registerDatasourceAdminRoutes } from '@objectstack/service-datasource';
 import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
+import { ensurePair } from './customization-pair.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -201,7 +202,9 @@ describe('[#21922 / #21944] a stored datasource row never displaces a code datas
   });
 
   it('control: a runtime datasource still saves through the /meta door', async () => {
-    const saved = await call('PUT', `/meta/datasource/${META_RUNTIME}`, {
+    // [#38174] A new item is created into a writable package (ADR-0070 D1): the showcase's `.custom` pair.
+    const pkg = await ensurePair(stack, token, 'com.example.showcase');
+    const saved = await call('PUT', `/meta/datasource/${META_RUNTIME}?package=${pkg}`, {
       name: META_RUNTIME, label: 'Meta Runtime 21944', driver: 'sqlite', config: { filename: join(dir, 'meta-rt.db') },
     });
     expect(saved.status, JSON.stringify(saved.json)).toBe(200);
@@ -210,8 +213,10 @@ describe('[#21922 / #21944] a stored datasource row never displaces a code datas
 
   it('after a restart over a stored row under each code name: the admin door serves code, refuses the edit, and no pool opens from a row', async () => {
     // A runtime datasource with no code twin, created before the restart.
+    // [#39398, ADR-0070 D1] A create names the package it is saved in.
     const created = await call('POST', '/datasources', {
       name: RUNTIME, label: 'Runtime 21922', driver: 'sqlite', config: { filename: join(dir, 'rt.db') },
+      package: await ensurePair(stack, token, 'com.example.showcase'),
     });
     expect(created.status, JSON.stringify(created.json)).toBe(201);
 

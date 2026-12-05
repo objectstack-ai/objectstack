@@ -121,6 +121,7 @@ export const zhHant: TranslationData = {
         nav_sessions: { label: '線上工作階段', keywords: ['工作階段'] },
         nav_audit_logs: { label: '稽核日誌' },
         nav_notifications: { label: '傳送記錄', keywords: ['通知'] },
+        nav_notification_events: { label: '通知事件' },
 
         // Integrations — contributed at RUNTIME by the owning capability
         // plugins (ADR-0029 K2), so no static walk of SETUP_APP can see them.

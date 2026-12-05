@@ -182,10 +182,19 @@ function makeStubEngine() {
             ...NO_PACKAGE_SCOPED_READS,
             registerItem: () => {},
             registerObject: () => {},
+            // [#38174] installs {@link TEST_PKG}: a new item is saved into a
+            // writable package (ADR-0070 D1).
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
+            // The objects the saves here name, held by that package, so its
+            // closure reaches them.
+            listItems: (type: string) => (type === 'object' ? [{ name: 'lead', label: 'lead', _packageId: TEST_PKG, fields: {} }, { name: 'case', label: 'case', _packageId: TEST_PKG, fields: {} }] : []),
         },
     };
     return { engine, rows };
 }
+
+/** The writable package a NEW item here is saved into. */
+const TEST_PKG = 'test_pkg';
 
 function makeProtocol(services: Map<string, any> = new Map()) {
     const { engine, rows } = makeStubEngine();
@@ -309,7 +318,7 @@ describe('saveMetaItem canonicalizes flow bodies (#4542)', () => {
         );
         const body = flowBody({ objectName: 'lead', filter: { status: 'stale' } });
 
-        await save(protocol, body);
+        await save(protocol, body, { packageId: TEST_PKG });
 
         expect(spy).toHaveBeenCalledTimes(1);
         expect(storedFlow(rows)!.body).toEqual(body);
@@ -536,6 +545,7 @@ describe('saveMetaItem canonicalizes flow bodies (#4542)', () => {
             name: 'case_grid',
             // [#7741] carries the object binding the inline arm now requires.
             item: { name: 'case_grid', type: 'grid', label: 'Cases', columns: ['id', 'title'], object: 'case', viewKind: 'list' },
+            packageId: TEST_PKG,
         });
         expect(spy).not.toHaveBeenCalled();
     });
@@ -594,7 +604,7 @@ describe('saveMetaItem canonicalizes flow bodies (#4542)', () => {
                 const { protocol, rows } = makeProtocol(services());
                 const body = flowBody({ objectName: 'lead', filter: { status: 'stale' } });
 
-                const result = await save(protocol, body);
+                const result = await save(protocol, body, { packageId: TEST_PKG });
 
                 expect(result.success).toBe(true);
                 expect(storedFlow(rows)!.body).toEqual(body);
@@ -627,7 +637,7 @@ describe('saveMetaItem canonicalizes flow bodies (#4542)', () => {
             const { protocol, engine } = makeProtocol(new Map([['automation', { canonicalizeStoredFlow: spy }]]));
             const body = flowBody({ objectName: 'lead', filter: { status: 'stale' } });
 
-            await save(protocol, body);
+            await save(protocol, body, { packageId: TEST_PKG });
             expect(spy.mock.lastCall?.[2]).toEqual({ includeRetired: false });
 
             await seedStoredFlow(engine, legacyBody(), 'draft');
@@ -650,7 +660,9 @@ describe('saveMetaItem canonicalizes flow bodies (#4542)', () => {
             it(`a server-stated write (\`${writeFace}\`) carries a body at rest: judged in the full chain on a host with no automation service, as an engine host's caller canonicalizes it`, async () => {
                 const { protocol, rows } = makeProtocol(new Map());
 
-                const result = await save(protocol, legacyBody(), { writeFace });
+                // [#38174] Both faces write into a named target package, as
+                // their one door (`protocol-package-commits.ts`) states it.
+                const result = await save(protocol, legacyBody(), { writeFace, packageId: TEST_PKG });
 
                 expect(result.success).toBe(true);
                 expect(storedFlow(rows)!.body.nodes[0].config).toHaveProperty('filters');

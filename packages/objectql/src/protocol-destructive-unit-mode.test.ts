@@ -53,7 +53,7 @@ describe('ObjectStackProtocolImplementation - unit_code_field_declared and unit_
     };
     /** The save under test. `sharingModel` set, so a save the detector admits is admitted for real. */
     const save = (name: string, fields: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
-        protocol.saveMetaItem({ type: 'object', name, ...extra, item: { name, label: name, sharingModel: 'private', fields } } as any);
+        protocol.saveMetaItem({ type: 'object', name, packageId: 'pkg', ...extra, item: { name, label: name, sharingModel: 'private', fields } } as any);
     /** The refusal a save raised, or null when it was admitted. */
     const refusalOf = (p: Promise<unknown>): Promise<any> => p.then(() => null, (e: unknown) => e);
     /** The finding codes a save raised: `[]` when it was admitted. */
@@ -78,6 +78,9 @@ describe('ObjectStackProtocolImplementation - unit_code_field_declared and unit_
 
     beforeEach(() => {
         registry = new SchemaRegistry({ multiTenant: false });
+        // [#38174] A package-less create is refused (ADR-0070 D1): `pkg`, which
+        // holds every object here, is an installed writable package the saves name.
+        registry.installPackage({ id: 'pkg', name: 'pkg', version: '1.0.0' } as any, 'authored');
         for (const [name, fields] of Object.entries(STORED)) register(name, fields);
         mockEngine = {
             registry,

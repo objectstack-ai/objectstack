@@ -21,6 +21,10 @@ import { bootShowcase } from './showcase-boot.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { ensurePair } from './customization-pair.js';
+
+/** [#38174] The writable package this file's new items are created in. */
+const PAIR_PKG = 'com.example.showcase.custom';
 
 /** A datasource name with no stored row, written through the doors below. */
 const FRESH = 'dogfood_fresh_ds_22835';
@@ -51,6 +55,8 @@ describe('[#22835] the datasource-admin plugin reads environment rows only (show
   const boot = async () => {
     stack = await bootShowcase({ databaseFile: join(dir, 'showcase.db'), extraPlugins: [routes()] });
     token = await stack.signIn();
+    // [#38174] New items are created into a writable package (ADR-0070 D1): the showcase's `.custom` pair.
+    await ensurePair(stack, token, 'com.example.showcase');
   };
   const ql = () => stack.kernel.getService('objectql') as {
     find(object: string, query: unknown): Promise<Row[]>;
@@ -131,8 +137,9 @@ describe('[#22835] the datasource-admin plugin reads environment rows only (show
   it('the writes\' by-name reads address the environment\'s rows', async () => {
     // An admin create writes an environment row; its remove takes that row
     // away again.
+    // [#39398, ADR-0070 D1] A create names the package it is saved in.
     const created = await call('POST', '/datasources', {
-      name: FRESH, label: 'Admin create 22835', driver: 'sqlite', config: { filename: join(dir, 'admin.db') },
+      name: FRESH, label: 'Admin create 22835', driver: 'sqlite', config: { filename: join(dir, 'admin.db') }, package: PAIR_PKG,
     });
     expect(created.status, JSON.stringify(created.json)).toBe(201);
     expect(await environmentRows(FRESH)).toHaveLength(1);
@@ -140,7 +147,7 @@ describe('[#22835] the datasource-admin plugin reads environment rows only (show
     expect(await environmentRows(FRESH)).toHaveLength(0);
 
     // A `/meta` save under the name: the admin door serves the saved body.
-    const saved = await call('PUT', `/meta/datasource/${FRESH}`, {
+    const saved = await call('PUT', `/meta/datasource/${FRESH}?package=${PAIR_PKG}`, {
       name: FRESH, label: 'Meta save 22835', driver: 'sqlite', config: { filename: join(dir, 'meta.db') },
     });
     expect(saved.status, JSON.stringify(saved.json)).toBe(200);

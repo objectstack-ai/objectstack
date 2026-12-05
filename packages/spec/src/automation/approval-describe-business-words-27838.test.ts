@@ -69,3 +69,36 @@ describe('approval describe text opens in business words', () => {
     expect(offenders).toEqual([]);
   });
 });
+
+/** The text with every parenthesised aside removed. */
+function withoutAsides(text: string): string {
+  return text.replace(/\([^()]*\)/g, '');
+}
+
+/**
+ * The expression roots an approver expression reads and the organization
+ * symbols an approver column takes. An admin reading the help sees what each
+ * one means in words; the spelling an author must type appears only as the
+ * example in parentheses after it.
+ */
+const EXPRESSION_NAMES = /`|\bcurrent\.|\btrigger\.|\bvars\.|\$root|\$parent/;
+
+describe('approval help names expressions only as examples', () => {
+  it('the controls still name each expression, inside an aside', () => {
+    const value = collected.find((d) => /properties\.value$/.test(d.path) && /current\./.test(d.text));
+    const organization = collected.find((d) => d.path.endsWith('properties.organization'));
+    expect(value?.text).toMatch(/\([^()]*`current\.[^()]*\)/);
+    expect(value?.text).toMatch(/\([^()]*`trigger\.[^()]*\)/);
+    expect(value?.text).toMatch(/\([^()]*`vars\.[^()]*\)/);
+    expect(organization?.text).toMatch(/\([^()]*`\$root`[^()]*\)/);
+    expect(organization?.text).toMatch(/\([^()]*`\$parent`[^()]*\)/);
+  });
+
+  it('no description names an expression root or organization symbol outside an aside', () => {
+    const offenders = collected
+      .filter((d) => /\bcurrent\.|\btrigger\.|\bvars\.|\$root|\$parent/.test(d.text))
+      .filter((d) => EXPRESSION_NAMES.test(withoutAsides(d.text)))
+      .map((d) => ({ path: d.path, outside: withoutAsides(d.text) }));
+    expect(offenders).toEqual([]);
+  });
+});

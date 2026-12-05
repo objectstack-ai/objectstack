@@ -1,5 +1,130 @@
 # @object-ui/plugin-grid
 
+## 19.0.0-next.4
+
+### Patch Changes
+
+- a4902cc: fix(plugin-grid): in design mode, a grid's row menus preview the staged record action order, as the record header does
+  
+  Clause-②: yes (widening) — new exports only: `StagedActionLayoutProvider`, `useStagedActionLayout` and the types `StagedActionLayout`, `StagedActionLayouts`, `StagedActionLayoutProviderProps` on `@object-ui/plugin-grid`, and the same five on its new side-effect-free subpath `@object-ui/plugin-grid/core` (a new `./core` entry in the `exports` map); nothing removed or renamed
+  Metadata-protocol: none
+  
+  An administrator who rearranges an object's record actions in the Console's design mode saw the staged order in the record header at once, while the grid's row "⋮" menu and its right-click menu kept the saved order until the change was saved. Both row menus now list in the staged order while the change is staged, and go back to the saved order when it is cancelled.
+  
+  `@object-ui/plugin-grid` (and its side-effect-free `@object-ui/plugin-grid/core` subpath, which registers nothing and reaches no grid renderer) exports `StagedActionLayoutProvider`, a context a host fills with the arrangements it has staged, by object name, and `useStagedActionLayout(objectName)`, which reads one. The grid reads the staged arrangement ahead of the object's served `actionLayout.record`. A staged value replaces the served one whole, as the record header reads it. With no provider, or nothing staged for the object, the grid lists by the served arrangement exactly as before. The Console mounts the provider once around its pages, fed by the design mode's staged changes, so every grid under it (list pages, related lists, split panes) previews the same order. The Console imports it from the `/core` subpath, so the grid itself stays out of the first load. The package's ESM build now emits `dist/index.js` and `dist/core.js` from one pass with one file per source module, so both entries share the one context; the UMD build is unchanged.
+- 5064289: fix(console): a closed row in a grid reads as closed, not as in approval, and a save that closes a master writes its lines first
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The grid and the line grid now ask the data layer's one lock read (`POST /api/v1/data/{object}/locks`, on the first cell or row selection) for the edit and delete affordances of a row, and word the reason from its `lockReason`. They no longer ask the approvals lock read for this.
+  
+  - A closed row (`lockReason: 'closed_state'`, its own state or its master's) opens no cell editor, and the cell says "This record is closed, so it can't be changed." Its row menu offers neither Edit nor Delete, for either `lockSource`. A row that is closed and also held by an approval reads as closed.
+  - A row held by an approval behaves as before: its own approval keeps Delete, and a line of a held master does not.
+  - The answer is read above the caller's field permissions, so a reader who may not see the state field still gets the closed wording.
+  - A master-detail edit save that sets a closing state on the header (a value its object lists in `closedStates`) writes every line first and the header last, in one batch, so the save is not refused against the record it is closing. A save that does not close keeps the header first.
+  - New string `grid.readOnlyReason.closedLocked` in every console locale.
+  
+  The grid's lock read is gated on the `data` route in discovery, not on the approvals service, and makes the same number of requests as before. The record page is unchanged here.
+- d38006b: fix(plugin-grid): a list on a deployment with no approvals service sends no batch lock read, so the browser logs no 501 error
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The list's approval lock read (`POST /api/v1/approvals/records/:object/locks`, sent on the first cell or row selection) is no longer sent once discovery has answered without `routes.approvals`. Discovery leaves that key out exactly when the server runs no approvals service. The read used to go out and come back 501. The hook latched that answer, but the browser had already logged the failed request as a red console error on every page load. Until discovery answers, the read goes out as before, and the latched 501 stays as the fallback. `@object-ui/react` exports `isRouteWithheld(discovery, key)`, the shared check: it is true only when a discovery document with a `routes` map has answered without the key.
+- 878aebd: fix(plugin-grid, plugin-detail): on a phone, a related tab's cards follow the relationship's columns and leave out the reference back to the page's record
+  
+  Clause-②: yes (widening) — new optional member only: `ObjectGridComponentProps.cardFields` on `@object-ui/plugin-grid`; nothing removed or renamed
+  Metadata-protocol: none
+  
+  On a phone, a record page's related tab draws each row as a card. Since 19.0.0-next.3 the card body read the child object's `highlightFields`, so the relationship's own `relatedListColumns` were ignored. The card also drew the lookup back to the record the page is showing: the same value on every card, and one the list never expands, so it showed as a raw id or an unresolved reference. A product's opportunity lines, for example, showed the product on every card and never the deal.
+  
+  The card body now reads the relationship's `relatedListColumns` when they are declared, and the child's `highlightFields` otherwise. This is the same order the tab's table follows. The reference back to the page's record is left out. A lookup on the card is one the list expands, so it shows the record's name. Other lists keep the `highlightFields` card, and the desktop table is unchanged. No metadata change is needed.
+- Updated dependencies [c7478b3]
+- Updated dependencies [a8fddca]
+- Updated dependencies [be2df75]
+- Updated dependencies [0f2778c]
+- Updated dependencies [3c617a2]
+- Updated dependencies [f42afe7]
+- Updated dependencies [1de73c0]
+- Updated dependencies [6f82fd0]
+- Updated dependencies [7d6742a]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [7b68db9]
+- Updated dependencies [5064289]
+- Updated dependencies [67d87f3]
+- Updated dependencies [9da8804]
+- Updated dependencies [babd67f]
+- Updated dependencies [e542b7b]
+- Updated dependencies [f13adae]
+- Updated dependencies [8338d07]
+- Updated dependencies [58695bb]
+- Updated dependencies [5704d13]
+- Updated dependencies [3872243]
+- Updated dependencies [d7d4605]
+- Updated dependencies [44d0f88]
+- Updated dependencies [d38006b]
+- Updated dependencies [1095535]
+- Updated dependencies [dbf6d27]
+- Updated dependencies [878aebd]
+- Updated dependencies [7f72b49]
+- Updated dependencies [a294369]
+- Updated dependencies [d79520c]
+- Updated dependencies [4374517]
+- Updated dependencies [fb32a1c]
+- Updated dependencies [84d209d]
+- Updated dependencies [77d1564]
+- Updated dependencies [444dce6]
+- Updated dependencies [1fe9c62]
+- Updated dependencies [1f92981]
+- Updated dependencies [dc4a2cd]
+- Updated dependencies [93e0354]
+- Updated dependencies [3dfffef]
+- Updated dependencies [cef9a80]
+- Updated dependencies [f7c791f]
+- Updated dependencies [53ca731]
+- Updated dependencies [3818f27]
+- Updated dependencies [06d5dff]
+- Updated dependencies [0c45d66]
+- Updated dependencies [b98173c]
+- Updated dependencies [b706ec6]
+- Updated dependencies [1f95c61]
+- Updated dependencies [1536c07]
+- Updated dependencies [08255e0]
+- Updated dependencies [93a189f]
+- Updated dependencies [69061e8]
+- Updated dependencies [599a005]
+- Updated dependencies [6a3e3ac]
+- Updated dependencies [1a66d75]
+- Updated dependencies [4b1be66]
+- Updated dependencies [2b06762]
+- Updated dependencies [724b369]
+- Updated dependencies [9743edf]
+- Updated dependencies [8c023b2]
+- Updated dependencies [cf90b4b]
+- Updated dependencies [1b8349f]
+- Updated dependencies [291563f]
+- Updated dependencies [6b2e596]
+- Updated dependencies [c99c8a5]
+- Updated dependencies [ad4984f]
+- Updated dependencies [a5e49ac]
+- Updated dependencies [398a798]
+- Updated dependencies [dabe860]
+- Updated dependencies [5a0bb8d]
+  - @objectstack/spec@19.0.0-next.4
+  - @object-ui/i18n@19.0.0-next.4
+  - @object-ui/components@19.0.0-next.4
+  - @object-ui/core@19.0.0-next.4
+  - @object-ui/types@19.0.0-next.4
+  - @object-ui/react@19.0.0-next.4
+  - @object-ui/plugin-detail@19.0.0-next.4
+  - @object-ui/permissions@19.0.0-next.4
+  - @object-ui/fields@19.0.0-next.4
+  - @object-ui/mobile@19.0.0-next.4
+
 ## 19.0.0-next.3
 
 ### Minor Changes

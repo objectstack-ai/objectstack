@@ -96,6 +96,7 @@ import { packagelessHolderRefusal } from './protocol-save.js';
 import { withRefusalAudit } from './protocol-refusal-audit.js';
 import type { ProtocolHost } from './protocol-host.js';
 import type { ImportUnmanagedPackageAnswer, InstallPackageStoredRowHook, StoredPackageRow } from './protocol-package-install.js';
+import { refuseAmbiguousPicklistExtensionRollback } from './protocol-picklist-extension-item.js';
 
 /**
  * [#30319] The grant keys of a stored permission set's `objects` map: what a
@@ -633,6 +634,17 @@ export class ProtocolPackageCommitsFacet {
                 if (singular === 'permission' && rewritten.packageId === request.sourcePackageId) {
                     rewritten.packageId = request.targetPackageId;
                 }
+                // [#39341] A seed is addressed by its row name alone: its body
+                // has no `name`, and the strict `SeedSchema` refuses one. The
+                // rename engine names every copied body `newName`, so the copy
+                // of each seed was refused at the save door ("Unrecognized
+                // key(s) on this seed: name") and every duplicate of a package
+                // that ships seed data answered `success: false` without it.
+                // The key the engine stamped is taken back off the copy, and the
+                // seed schema stays as strict as it is. The copy's `object`
+                // still follows the copied object (the engine's reference
+                // rewrite).
+                if (singular === 'seed') delete rewritten.name;
             }
             try {
                 // [#32369] The copy's own address before it writes there: what an
@@ -2185,6 +2197,8 @@ export class ProtocolPackageCommitsFacet {
         // `(package, name)` only; on any other type it is refused first,
         // never accepted and dropped ({@link historySlotOf}).
         refusePackageSelectorOutsideSlottedTypes(singularType, request.packageId);
+        // [#39536, L2 S2] A `picklist_extension` name two packages hold.
+        await refuseAmbiguousPicklistExtensionRollback(host, singularType, request.name);
         if (!host.isOverlayAllowed(singularType)
             && !host.isRuntimeCreateAllowed(singularType)) {
             const err: any = new Error(

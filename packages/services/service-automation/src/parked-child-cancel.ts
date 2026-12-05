@@ -22,9 +22,31 @@
  *
  * ⛔ The caller throws its refusal exactly as it would have: a failed
  * cancellation is logged here, never put in the refusal's place.
+ *
+ * ## The suspension itself is released too (#39465)
+ *
+ * Every place a refusal drops a suspension the run will never store calls
+ * {@link cancelParkedChild} with it, so this is also where that suspension's
+ * node is told its pause is over: `NodeExecutor.onSuspensionReleased`,
+ * reason `failed`, through the engine's own `releaseSuspension`, as for a
+ * stored pause the run gives up. A stored pause is released by the engine's
+ * one consumption choke point (`forgetSuspendedRun`) and never here: the
+ * suspension is told apart by {@link noteRaisedSuspension}, noted where its
+ * node raised it, and {@link noteSuspensionStored}, said by the late-branch
+ * watch every place that stores a pause arms. Measured before: an approval
+ * beside a `subflow` whose child parks on a timer, its suspension arriving
+ * after the run had stored the `subflow` one, left its request `pending` when
+ * the run failed, its decision answering `RESUME_TARGET_LOST` until the
+ * dead-run sweep.
+ *
+ * The note lives in process memory beside the signal, as the late branches
+ * do (`branch-suspension-refusal.ts`); a suspension raised before it existed
+ * is dropped unreleased, as it always was.
  */
 
 import type { DagTraversalHost } from './dag-traversal.js';
+import { releaseSuspension } from './dispatch-claims.js';
+import type { SuspendedRun } from './engine.js';
 import { nestedChildRunId } from './engine-run-log.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 
@@ -34,12 +56,66 @@ export interface ParkedChildSuspension {
     readonly nodeId: string;
     /** The suspend signal's correlation; only `subflow:` / `map:` name a child run. */
     readonly correlation?: string;
+    /** Registry type of the node that suspended: the executor its release goes to. */
+    readonly nodeType?: string;
+}
+
+/** The run a suspension was raised in, noted where its node raised it: what releasing it unstored takes. */
+export interface RaisedSuspension {
+    readonly runId: string;
+    readonly flowName: string;
+    readonly nodeExecutors: DagTraversalHost['nodeExecutors'];
+}
+
+/** Suspensions raised and neither stored nor released yet, keyed by the signal that carries them. */
+const UNSTORED_SUSPENSIONS = new WeakMap<ParkedChildSuspension, RaisedSuspension>();
+
+/** The node raising `suspension` notes the run it was raised in (`executeNode`). */
+export function noteRaisedSuspension(suspension: ParkedChildSuspension, raised: RaisedSuspension): void {
+    UNSTORED_SUSPENSIONS.set(suspension, raised);
+}
+
+/** The run stored `suspension` as its pause: the engine's consumption choke point releases it from now on. */
+export function noteSuspensionStored(suspension: ParkedChildSuspension): void {
+    UNSTORED_SUSPENSIONS.delete(suspension);
 }
 
 /**
- * Cancel the child run `suspension` parked, and every run that child is parked
- * on, deepest first. A no-op when the suspension parked no child run.
+ * Tell the node that raised `suspension` its pause is over, reason `failed`,
+ * once: a no-op for a suspension the run stored, already released, or never
+ * noted. A throw from the executor is logged by `releaseSuspension`, never
+ * passed to the caller.
+ */
+async function releaseUnstoredSuspension(
+    host: Pick<DagTraversalHost, 'logger'>,
+    suspension: ParkedChildSuspension,
+): Promise<void> {
+    const raised = UNSTORED_SUSPENSIONS.get(suspension);
+    if (raised === undefined) return;
+    UNSTORED_SUSPENSIONS.delete(suspension);
+    // `releaseSuspension` reads the run's id, flow, node and correlation, and
+    // routes by the type `resolveSuspendedNodeType` answers: the signal's own.
+    const run = {
+        runId: raised.runId,
+        flowName: raised.flowName,
+        nodeId: suspension.nodeId,
+        ...(suspension.correlation !== undefined ? { correlation: suspension.correlation } : {}),
+    } satisfies Pick<SuspendedRun, 'runId' | 'flowName' | 'nodeId' | 'correlation'>;
+    await releaseSuspension.call(
+        { resolveSuspendedNodeType: () => suspension.nodeType, nodeExecutors: raised.nodeExecutors, logger: host.logger },
+        run as SuspendedRun,
+        'failed',
+    );
+}
+
+/**
+ * Release `suspension` when the run never stored it (see the module
+ * docblock), then cancel the child run it parked, and every run that child is
+ * parked on, deepest first. The cancel is a no-op when the suspension parked
+ * no child run.
  *
+ * @param suspension - the suspend signal itself: the note its release reads
+ *   is keyed by it, so a copy of its fields is cancelled and not released.
  * @param where - completes "node 'X' suspended …" in the log line, e.g.
  *   `inside region 'box'`.
  * @param reason - the reason each cancelled run's terminal record carries.
@@ -50,6 +126,7 @@ export async function cancelParkedChild(
     where: string,
     reason: string,
 ): Promise<void> {
+    await releaseUnstoredSuspension(host, suspension);
     const childRunId = nestedChildRunId(suspension.correlation);
     if (childRunId === undefined) return;
     try {

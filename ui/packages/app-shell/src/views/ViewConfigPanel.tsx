@@ -130,6 +130,25 @@ export interface ViewConfigPanelProps {
      * and no draft publish or discard, only Close.
      */
     readOnly?: boolean;
+    /**
+     * objectstack#39377 — one sentence said above the configuration: why the
+     * view is read-only here, or where it is changed.
+     */
+    notice?: string | null;
+    /**
+     * objectstack#39377 — the design mode holds this edit-mode panel's view
+     * (a shared view's structure is the mode's): the buffer is what is staged
+     * for it (`value`, else the stored view), each edit stages the whole
+     * buffer (`stage`, the runtime view shape the host's list draws) and is
+     * relayed to the host no other way, and the panel draws no Save, Discard
+     * or draft publish of its own, only Close: 「Save」 and 「Cancel」 on the
+     * mode's bar are the only ones (the epic's invariant 1). Closing keeps what
+     * is staged.
+     */
+    staged?: {
+        readonly value: Record<string, any> | undefined;
+        readonly stage: (view: Record<string, any>) => void;
+    };
 }
 
 /**
@@ -170,7 +189,7 @@ export function mapObjectFields(objectDef: ViewConfigPanelProps['objectDef']): O
     });
 }
 
-export function ViewConfigPanel({ open, onClose, mode = 'edit', activeView, objectDef, onViewUpdate, onSave, onCreate, metadataClient, dataSource, onAfterChange, readOnly = false }: ViewConfigPanelProps) {
+export function ViewConfigPanel({ open, onClose, mode = 'edit', activeView, objectDef, onViewUpdate, onSave, onCreate, metadataClient, dataSource, onAfterChange, readOnly = false, notice = null, staged }: ViewConfigPanelProps) {
     const { t } = useObjectTranslation();
     const panelRef = useRef<HTMLDivElement>(null);
     const locale = useMetadataLocale();
@@ -299,6 +318,18 @@ export function ViewConfigPanel({ open, onClose, mode = 'edit', activeView, obje
         })();
         return () => { cancelled = true; };
     }, [open, readsAuthored, activeView.id, metadataClient, authoredReads]); // eslint-disable-line react-hooks/exhaustive-deps
+    // objectstack#39377 — the panel is staged only while the mode holds it
+    // and it is not read-only. When the mode lets go (its 「Save」 may have
+    // published the view, its 「Cancel」 dropped what was staged), the stored
+    // view is read again.
+    const stagedEdit = mode === 'edit' && !readOnly ? staged : undefined;
+    const isStaged = !!stagedEdit;
+    const wasStagedRef = useRef(isStaged);
+    useEffect(() => {
+        const letGo = wasStagedRef.current && !isStaged;
+        wasStagedRef.current = isStaged;
+        if (letGo) setAuthoredReads((n) => n + 1);
+    }, [isStaged]);
     const seedFor = readsAuthored && seed?.for === activeView.id ? seed : null;
     const authoredView = seedFor?.state === 'ready' ? seedFor.view : null;
     // While the stored view is read, or when it cannot be, there is no buffer:
@@ -322,9 +353,25 @@ export function ViewConfigPanel({ open, onClose, mode = 'edit', activeView, obje
     // The buffer the inspector edits and Save sends: the stored view when one
     // was read (objectstack#35054), else the opening view (create mode, or a
     // host with no metadata client, which saves nothing).
+    //
+    // objectstack#39377 — under the mode, what is staged for the view seeds the
+    // buffer, so an edit staged before survives a closed panel and a page
+    // change, and one staged elsewhere (the list's 「Update view」) is the
+    // buffer's too. What this panel staged itself never re-seeds it: it is
+    // the buffer already. Keyed on the staged value's own object, which the
+    // mode hands back as it was staged.
+    const ownStagedRef = useRef<Record<string, any> | undefined>(undefined);
+    const stagedSeedRef = useRef<Record<string, any> | undefined>(undefined);
+    const stagedValue = isStaged ? stagedEdit?.value : undefined;
+    if (stagedValue === undefined || stagedValue !== ownStagedRef.current) stagedSeedRef.current = stagedValue;
+    const stagedSeed = stagedSeedRef.current;
     const initialDraft = useMemo<InspectorViewDraft>(
-        () => (authoredView ? runtimeViewToInspectorDraft(authoredView, objectDef.name) : openingDraft),
-        [authoredView, openingDraft, objectDef.name],
+        () => (stagedSeed
+            ? runtimeViewToInspectorDraft({ ...stagedSeed, id: activeView.id } as RuntimeView, objectDef.name)
+            : authoredView
+                ? runtimeViewToInspectorDraft(authoredView, objectDef.name)
+                : openingDraft),
+        [authoredView, openingDraft, objectDef.name, stagedSeed], // eslint-disable-line react-hooks/exhaustive-deps
     );
     const [draft, setDraft] = useState<InspectorViewDraft>(initialDraft);
     const [isDirty, setIsDirty] = useState(false);
@@ -385,6 +432,15 @@ export function ViewConfigPanel({ open, onClose, mode = 'edit', activeView, obje
         const next: InspectorViewDraft = { ...draftRef.current, ...(patch as Partial<InspectorViewDraft>) };
         draftRef.current = next;
         setDraft(next);
+        // objectstack#39377 — under the mode the edit is staged, whole, and
+        // reaches the host's list through what is staged: nothing is dirty
+        // here and nothing is relayed.
+        if (stagedEdit) {
+            const view = inspectorDraftToRuntimeView(next) as Record<string, any>;
+            ownStagedRef.current = view;
+            stagedEdit.stage(view);
+            return;
+        }
         setIsDirty(true);
         if (onViewUpdate) {
             const flat = inspectorDraftToRuntimeView(next);
@@ -396,7 +452,7 @@ export function ViewConfigPanel({ open, onClose, mode = 'edit', activeView, obje
                 onViewUpdate(field, value);
             }
         }
-    }, [onViewUpdate, readOnly]);
+    }, [onViewUpdate, readOnly, stagedEdit]);
 
     const handleSave = useCallback(async () => {
         const flat = inspectorDraftToRuntimeView(draft);
@@ -494,6 +550,11 @@ export function ViewConfigPanel({ open, onClose, mode = 'edit', activeView, obje
             className="flex h-full flex-col"
         >
             <div className="min-h-0 flex-1 overflow-auto">
+                {notice ? (
+                    <p data-testid="view-config-notice" className="border-b px-4 py-2.5 text-sm text-muted-foreground">
+                        {notice}
+                    </p>
+                ) : null}
                 {awaitingAuthored ? (
                     seedFor?.state === 'refused' ? (
                         <p role="alert" data-testid="view-config-authored-refused" className="p-4 text-sm text-destructive">
@@ -522,7 +583,7 @@ export function ViewConfigPanel({ open, onClose, mode = 'edit', activeView, obje
                 data-testid="view-config-footer"
                 className="flex items-center justify-end gap-2 border-t px-4 py-2.5"
             >
-                {mode === 'edit' && !readOnly && (
+                {mode === 'edit' && !readOnly && !isStaged && (
                     <RuntimeDraftBar
                         type="view"
                         name={activeView.id}
@@ -538,7 +599,7 @@ export function ViewConfigPanel({ open, onClose, mode = 'edit', activeView, obje
                         onAfterChange={handleAfterChange}
                     />
                 )}
-                {readOnly ? (
+                {readOnly || isStaged ? (
                     <Button
                         variant="ghost"
                         size="sm"

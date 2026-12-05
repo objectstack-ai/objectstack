@@ -11,7 +11,7 @@ license: Apache-2.0
 compatibility: Requires @objectstack/spec 19.x (Zod v4 schemas)
 metadata:
   author: objectstack-ai
-  version: "19.0.0-next.3"
+  version: "19.0.0-next.4"
   domain: i18n
   tags: i18n, translation, locale, l10n, bundle, coverage
 ---
@@ -89,7 +89,7 @@ objects.{object}: label, pluralLabel, description
   _tabs.{tab}.label, _relatedLists.{list}.label
   _milestones.{field}.{value}.summary, _validations.{rule}.message
 globalActions.{action}: the _actions keys (an action with no objectName)
-apps.{app}: label, description, navigation.{id}.label
+apps.{app}: label, description, navigation.{id}.{label,keywords[]} (at least one)
 picklists.{picklist}: label, options.{value}
 reports, positions, datasets, permissions (as the stack's permissions[]):
   {name}.label, {name}.description

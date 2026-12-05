@@ -62,7 +62,20 @@ import { type Dict, isDict } from '../shared.js';
  *   package's action, a misspelling), or its object cannot be told;
  * - lists the same actions in an order another list of the object contradicts;
  * - needs `actionLayout.selection` on an object the stack does not declare, or
- *   on one that already has a `selection` arm.
+ *   on one that already has a different `selection` arm.
+ *
+ * An object whose `selection` arm already keeps the lists' order needs
+ * nothing more: its lists move and the arm is left as declared. It keeps it
+ * when it names every action the lists merge to, and its order (`pinned`,
+ * then `more`) restricted to those names is theirs. Which names are buttons
+ * is read from the arm as declared, never recomputed from one list: the
+ * merge below already lets a list's names fall in `more`. So an arm the
+ * source half merged from several lists keeps the order of each of them, and
+ * the stored half rewrites each Studio-saved row against it. For a list not
+ * in the default order, any other arm (a name missing, another order, not an
+ * arm) is the author's arrangement: it is never overwritten, nor read as
+ * agreeing. (A list already in the default order moves before any arm is
+ * read.)
  *
  * A list left as stored is refused by the protocol-19 schema until it is
  * moved by hand.
@@ -299,23 +312,54 @@ function planObject(
     .filter((n, i, all) => all.indexOf(n) === i);
   if (byDefault.join('\u0000') === plan.names.join('\u0000')) return plan;
 
+  const pinned = plan.names.slice(0, OBJECT_SELECTION_ACTIONS_LIMIT);
+  const more = plan.names.slice(OBJECT_SELECTION_ACTIONS_LIMIT);
+  const arm = more.length > 0 ? { pinned, more } : { pinned };
   const objects = Array.isArray(stack.objects) ? stack.objects : [];
   const oi = objects.findIndex((o) => isDict(o) && o.name === object);
   const target = oi >= 0 ? (objects[oi] as Dict) : undefined;
   const layout = target?.actionLayout;
-  if (!target || (isDict(layout) && layout.selection !== undefined)) {
+  const declaredArm = isDict(layout) ? layout.selection : undefined;
+  // The declared arm already draws this order (the source half wrote it, from
+  // these lists or from more of the object's lists): there is nothing to write.
+  if (target && declaredArm !== undefined && armKeepsOrder(declaredArm, plan.names)) return plan;
+  if (!target || declaredArm !== undefined) {
     plan.todo = `The selection bar of object \`${object}\` drew its actions in the order its list views name `
-      + `them (${plan.names.map((n) => `\`${n}\``).join(', ')}), which is not their default order, and keeping it `
-      + `needs the object's \`actionLayout.selection\`, which ${target ? 'it already declares' : 'this metadata does not declare the object to carry'}. `
-      + 'Left as stored; add `\'selection\'` to the `locations` of each action they name, write the order as '
-      + 'the object\'s `actionLayout.selection`, and delete the key on each view.';
+      + `them (${plan.names.map((n) => `\`${n}\``).join(', ')}), which is not their default order. Keeping it needs `
+      + 'the object\'s `actionLayout.selection` to name them all in that order (`pinned`, then `more`), '
+      + `as ${JSON.stringify(arm)} does, which `
+      + `${target ? `the arm it declares, ${JSON.stringify(declaredArm)}, is not` : 'this metadata does not declare the object to carry'}. `
+      + 'Left as stored; add `\'selection\'` to the `locations` of each action they name, write the order you '
+      + 'keep as the object\'s `actionLayout.selection`, and delete the key on each view.';
     return plan;
   }
-  const pinned = plan.names.slice(0, OBJECT_SELECTION_ACTIONS_LIMIT);
-  const more = plan.names.slice(OBJECT_SELECTION_ACTIONS_LIMIT);
-  plan.arm = more.length > 0 ? { pinned, more } : { pinned };
+  plan.arm = arm;
   plan.objectPath = `objects[${oi}]`;
   return plan;
+}
+
+/** The string entries of a declared arm part, or `undefined` when it is not an array of strings. */
+function armPart(part: unknown): string[] | undefined {
+  if (part === undefined) return [];
+  return Array.isArray(part) && part.every((n) => typeof n === 'string') ? part : undefined;
+}
+
+/**
+ * Whether a declared `selection` arm already keeps `names` in their order:
+ * every name is in the arm, and the arm's order (`pinned`, then `more`)
+ * restricted to the names is `names`. Which of them are buttons is the arm's
+ * own split, as declared: the multi-list merge above lets a list's names land
+ * in `more` too, so an arm the source half built from several lists keeps the
+ * order of each of them read alone. Any other arm (a name missing, another
+ * order, not an arm) is the author's arrangement, never read as agreeing.
+ */
+function armKeepsOrder(declared: unknown, names: readonly string[]): boolean {
+  if (!isDict(declared)) return false;
+  const pinned = armPart(declared.pinned);
+  const more = armPart(declared.more);
+  if (!pinned || !more) return false;
+  const drawn = [...pinned, ...more].filter((n) => names.includes(n));
+  return drawn.join('\u0000') === names.join('\u0000');
 }
 
 /** The TODO path of one list. */

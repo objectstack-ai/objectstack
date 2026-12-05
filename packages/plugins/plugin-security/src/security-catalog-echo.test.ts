@@ -204,6 +204,17 @@ async function publishThroughPackageDoor(protocol: any, packageId: string, body:
   expect(published, JSON.stringify(published)).toMatchObject({ outcome: 'published', failed: [] });
 }
 
+/**
+ * [#38174] A package-less CREATE is refused (ADR-0070 D1): an environment's
+ * loose row is laid straight into the store, and the door's package-less save
+ * of it then runs in place.
+ */
+const layLoose = (engine: { insert(table: string, data: Record<string, unknown>, opts?: unknown): Promise<unknown> }, type: string, name: string, body: unknown) =>
+  engine.insert('sys_metadata', {
+    type, name, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge',
+    state: 'active', version: 1, metadata: JSON.stringify(body),
+  }, { context: { isSystem: true } });
+
 const suggestionRows = (engine: ReturnType<typeof makeEngine>, set: string) =>
   (engine.tables.sys_audience_binding_suggestion ?? []).filter((row) => row.permission_set_name === set);
 
@@ -290,6 +301,7 @@ describe('#23233 — controls: the owner is carried, never invented', () => {
 
   it('a set saved with no package stays unowned — no binding, no owner, no suggestion (ADR-0086 D3)', async () => {
     const { engine, protocol, catalog } = boot();
+    await layLoose(engine, 'permission', 'org_member_default', { ...runtimeDefault(), name: 'org_member_default' });
     await protocol.saveMetaItem({ type: 'permission', name: 'org_member_default', item: { ...runtimeDefault(), name: 'org_member_default' } });
 
     expect((await protocol.getMetaItem({ type: 'permission', name: 'org_member_default' })).item._packageId).toBeUndefined();
@@ -550,7 +562,8 @@ describe('positions are echoed too', () => {
   });
 
   it('a position saved through the real environment protocol resolves in the catalog', async () => {
-    const { protocol, catalog } = boot();
+    const { engine, protocol, catalog } = boot();
+    await layLoose(engine, 'position', 'field_lead', position({ permissionSets: [CODE_SET] }));
     await protocol.saveMetaItem({ type: 'position', name: 'field_lead', item: position({ permissionSets: [CODE_SET] }) });
     expect(await catalog.resolve('position', 'field_lead')).toMatchObject({ source: 'metadata', definition: { permissionSets: [CODE_SET] } });
   });
@@ -839,7 +852,8 @@ describe('[#31698] one package\'s save never moves, drops or deletes another pac
   });
 
   it('the doors name the package a set\'s row lands in: publish into a package, delete there, save naming none', async () => {
-    const { protocol } = boot();
+    const { engine, protocol } = boot();
+    await layLoose(engine, 'permission', 'org_member_default', { ...runtimeDefault(), name: 'org_member_default' });
     const events: Array<{ state?: string; packageId?: unknown }> = [];
     protocol.registerMutationProjector('permission', async (evt: any) => { events.push({ state: evt.state, packageId: evt.packageId }); });
 

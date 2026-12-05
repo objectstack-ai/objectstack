@@ -133,7 +133,7 @@ afterEach(() => {
 describe('#19925 leg 1: each reader answers `packages: null` the way the real resolver does', () => {
   // The live verdict, taken once. Its absent answer holds the probe itself.
   const probe = { packages: null };
-  const verdict = outcomeOf(() => realResolver(probe));
+  const verdict = outcomeOf(() => realResolver(probe, { posture: 'strict' }));
 
   it('the resolver answers `null` either as absent or with the non-array refusal', () => {
     if (verdict.kind === 'answered') {
@@ -157,14 +157,14 @@ describe('#19925 leg 1: each reader answers `packages: null` the way the real re
 
 describe('#19925 leg 2: with a resolver that refuses `null`, every reader refuses it', () => {
   it.each(READERS)('$name', ({ onNull }) => {
-    vi.mocked(resolveArtifactPackageOrder).mockImplementation((artifact: unknown) => {
+    vi.mocked(resolveArtifactPackageOrder).mockImplementation((artifact: unknown, options) => {
       if ((artifact as { packages?: unknown } | null | undefined)?.packages === null) {
         throw Object.assign(new Error('packages is null (the resolver double)'), {
           code: 'INVALID_ARTIFACT_PACKAGES',
           status: 422,
         });
       }
-      return realResolver(artifact);
+      return realResolver(artifact, options);
     });
 
     expect(outcomeOf(onNull)).toEqual({ kind: 'refused', code: 'INVALID_ARTIFACT_PACKAGES', status: 422 });

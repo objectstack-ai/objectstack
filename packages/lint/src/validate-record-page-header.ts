@@ -175,6 +175,18 @@ function primaryOf(sorted: readonly AnyRec[]): string | undefined {
 const list = (names: readonly string[]): string => names.map((n) => `"${n}"`).join(', ');
 
 /**
+ * The name a USER sentence shows for a page, object or field
+ * (`validate-record-page-header.user-text.ts`): its stored `label` when that is
+ * a non-blank string, else `fallback`, the API name. Only `userTextParams`
+ * read it; `where`, `message` and `hint` keep the API names (ruling of record
+ * on analysis 7397883558, option B).
+ */
+function userTextName(doc: unknown, fallback: string): string {
+  const label = doc && typeof doc === 'object' ? (doc as AnyRec).label : undefined;
+  return typeof label === 'string' && label.trim() !== '' ? label : fallback;
+}
+
+/**
  * Warn on every full record page header whose title or action order differs
  * from what the standard page draws for the same record. Returns findings
  * (empty = clean); never an `error`.
@@ -198,6 +210,8 @@ export function validateRecordPageHeader(stack: AnyRec): RecordPageHeaderFinding
     if (!object) continue;
     const pageName = strName(page.name) ?? `(page ${i})`;
     const where = `page "${pageName}"`;
+    const pageShown = userTextName(page, pageName);
+    const objectShown = userTextName(object, objectName);
 
     for (const walked of walkPageComponents(page, `pages[${i}]`)) {
       if (walked.component.type !== 'page:header') continue;
@@ -222,7 +236,11 @@ export function validateRecordPageHeader(stack: AnyRec): RecordPageHeaderFinding
               `Delete the header's title (or set it to '${token}'); to change the record's name everywhere, ` +
               `set nameField on "${objectName}"; for a header that should differ on every surface, use a ` +
               `kind: 'slotted' page's header slot`,
-            userTextParams: { page: pageName, object: objectName, field: titleField },
+            userTextParams: {
+              page: pageShown,
+              object: objectShown,
+              field: userTextName(recordsOf(object.fields).find((f) => f.name === titleField), titleField),
+            },
           });
         }
       }
@@ -267,7 +285,7 @@ export function validateRecordPageHeader(stack: AnyRec): RecordPageHeaderFinding
           `Declare the order on the actions themselves: an order number on each (lower first) and ` +
           `variant: 'primary' on the main one, so every surface sorts them alike; the header list then only ` +
           `chooses which actions the full page draws`,
-        userTextParams: { page: pageName, object: objectName },
+        userTextParams: { page: pageShown, object: objectShown },
       });
     }
   }

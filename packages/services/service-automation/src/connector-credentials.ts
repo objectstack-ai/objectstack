@@ -528,7 +528,7 @@ export function isSuppliedByEnv(chain: ConnectorCredentialChain, ref: string): b
  * never a value — there is none.
  */
 export function missingCredentialReason(ref: string, vaultWired: boolean): string {
-    return `credential '${ref}' is not set. Set it under Setup → Connector credentials `
+    return `credential '${ref}' is not set. Set it under Setup → Integrations & Developer → Connector Credentials `
         + `(PUT /api/v1/automation/connectors/credential-refs/${encodeURIComponent(ref)}) or as the environment variable `
         + `'${ref}'${vaultWired ? ", or in the host's credential resolver" : ''}; the instance materializes once it is set, `
         + 'with no restart';

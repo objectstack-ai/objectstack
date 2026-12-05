@@ -96,6 +96,11 @@ function matchesWhere(r: Record<string, unknown>, where: Record<string, unknown>
     return true;
 }
 
+/** The writable package `case_grid` is created in. */
+const TEST_PKG = 'test_pkg';
+/** The registry's objects: the one `case_grid` binds, unpackaged. */
+const listCaseObject = (type: string) => (type === 'object' ? [{ name: 'case', label: 'Case', fields: {} }] : []);
+
 function makeEngine(opts: { provider?: boolean } = {}) {
     const rows = new Map<string, Row>();
     const historyRows: Array<Record<string, unknown>> = [];
@@ -162,7 +167,13 @@ function makeEngine(opts: { provider?: boolean } = {}) {
         async transaction<T>(cb: (ctx: any, info: { owned: boolean }) => Promise<T>): Promise<T> {
             return cb(undefined, { owned: true });
         },
-        registry: { registerItem: () => {}, registerObject: () => {}, getPackage: () => undefined },
+        registry: {
+            registerItem: () => {}, registerObject: () => {},
+            // [#38174] installs {@link TEST_PKG}, and lists the object the view
+            // binds, so a new view saved into that package resolves it.
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
+            listItems: listCaseObject,
+        },
     };
     if (opts.provider !== false) engine.getKeyedDigest = () => keyedDigest;
     return { engine, rows, historyRows, auditRows };
@@ -177,6 +188,12 @@ const viewBody = (label: string) => ({
     viewKind: 'list',
 });
 const ref = { type: 'view', name: 'case_grid', actor: 'admin' } as const;
+/**
+ * [#38174] The first save of `case_grid` creates it, and a package-less create
+ * is refused (ADR-0070 D1): it names {@link TEST_PKG}. Later saves naming no
+ * package write that holder's row.
+ */
+const created = { ...ref, packageId: TEST_PKG } as const;
 
 /** Every stored content hash the double holds, active rows and history alike. */
 function storedHashes(h: ReturnType<typeof makeEngine>): Set<string> {
@@ -222,7 +239,7 @@ describe('[#21207] /meta receipts serve the keyed form of the stored content has
         const h = makeEngine();
         const p = new ObjectStackProtocolImplementation(h.engine);
 
-        const first: any = await p.saveMetaItem({ ...ref, item: viewBody('v1') } as any);
+        const first: any = await p.saveMetaItem({ ...created, item: viewBody('v1') } as any);
         const stored1 = activeHash(h);
         expect(first.version).toMatch(KEYED);
         expect(first.version).not.toBe(stored1);
@@ -243,7 +260,7 @@ describe('[#21207] /meta receipts serve the keyed form of the stored content has
         const h = makeEngine();
         const p = new ObjectStackProtocolImplementation(h.engine);
 
-        await p.saveMetaItem({ ...ref, item: viewBody('v1') } as any);
+        await p.saveMetaItem({ ...created, item: viewBody('v1') } as any);
         await p.saveMetaItem({ ...ref, item: viewBody('staged'), mode: 'draft' } as any);
         const published: any = await p.publishMetaItem({ ...ref } as any);
         expect(published.version).toMatch(KEYED);
@@ -261,7 +278,7 @@ describe('[#21207] the history read serves keyed hashes per event', () => {
     it('every event hash and parent hash is keyed, none is stored, and two reads agree', async () => {
         const h = makeEngine();
         const p = new ObjectStackProtocolImplementation(h.engine);
-        const v1: any = await p.saveMetaItem({ ...ref, item: viewBody('v1') } as any);
+        const v1: any = await p.saveMetaItem({ ...created, item: viewBody('v1') } as any);
         await p.saveMetaItem({ ...ref, item: viewBody('v2'), parentVersion: v1.version } as any);
 
         const read1 = await p.historyMetaItem({ type: 'view', name: 'case_grid' });
@@ -283,7 +300,7 @@ describe('[#21207] inbound version tokens are compared in keyed form', () => {
     it('save door: the served token is accepted, the raw stored hash is refused (METADATA_CONFLICT / 409)', async () => {
         const h = makeEngine();
         const p = new ObjectStackProtocolImplementation(h.engine);
-        const v1: any = await p.saveMetaItem({ ...ref, item: viewBody('v1') } as any);
+        const v1: any = await p.saveMetaItem({ ...created, item: viewBody('v1') } as any);
         const raw = activeHash(h);
 
         const refused = await rejection(() =>
@@ -300,7 +317,7 @@ describe('[#21207] inbound version tokens are compared in keyed form', () => {
     it('save door: a stale keyed token is refused, and the refusal carries the keyed value or none', async () => {
         const h = makeEngine();
         const p = new ObjectStackProtocolImplementation(h.engine);
-        const v1: any = await p.saveMetaItem({ ...ref, item: viewBody('v1') } as any);
+        const v1: any = await p.saveMetaItem({ ...created, item: viewBody('v1') } as any);
         const v2: any = await p.saveMetaItem({ ...ref, item: viewBody('v2'), parentVersion: v1.version } as any);
 
         const stale = await rejection(() =>
@@ -317,7 +334,7 @@ describe('[#21207] inbound version tokens are compared in keyed form', () => {
     it('the decision-audit note of a refused write names no hash, stored or keyed', async () => {
         const h = makeEngine();
         const p = new ObjectStackProtocolImplementation(h.engine);
-        const v1: any = await p.saveMetaItem({ ...ref, item: viewBody('v1') } as any);
+        const v1: any = await p.saveMetaItem({ ...created, item: viewBody('v1') } as any);
         await p.saveMetaItem({ ...ref, item: viewBody('v2'), parentVersion: v1.version } as any);
         await rejection(() => p.saveMetaItem({ ...ref, item: viewBody('lost'), parentVersion: v1.version } as any));
 
@@ -332,7 +349,7 @@ describe('[#21207] inbound version tokens are compared in keyed form', () => {
     it('reset door: the served token is accepted, the raw stored hash is refused', async () => {
         const h = makeEngine();
         const p = new ObjectStackProtocolImplementation(h.engine);
-        const v1: any = await p.saveMetaItem({ ...ref, item: viewBody('v1') } as any);
+        const v1: any = await p.saveMetaItem({ ...created, item: viewBody('v1') } as any);
 
         const refused = await rejection(() =>
             p.deleteMetaItem({ ...ref, parentVersion: activeHash(h) } as any));
@@ -349,7 +366,7 @@ describe('[#21207] no crypto provider: tokens keyed under a process-scoped ephem
     it('receipts and history serve a keyed token: never empty, never stored, distinct per content, stable', async () => {
         const h = makeEngine({ provider: false });
         const p = new ObjectStackProtocolImplementation(h.engine);
-        const v1: any = await p.saveMetaItem({ ...ref, item: viewBody('v1') } as any);
+        const v1: any = await p.saveMetaItem({ ...created, item: viewBody('v1') } as any);
         const stored1 = activeHash(h);
         expect(v1.version).toMatch(KEYED);
         expect(v1.version).not.toBe(stored1);
@@ -373,7 +390,7 @@ describe('[#21207] no crypto provider: tokens keyed under a process-scoped ephem
     it('the served token is accepted on both doors; a stale, raw, empty or withheld token is refused (METADATA_CONFLICT / 409)', async () => {
         const h = makeEngine({ provider: false });
         const p = new ObjectStackProtocolImplementation(h.engine);
-        const v1: any = await p.saveMetaItem({ ...ref, item: viewBody('v1') } as any);
+        const v1: any = await p.saveMetaItem({ ...created, item: viewBody('v1') } as any);
         const v2: any = await p.saveMetaItem({ ...ref, item: viewBody('v2'), parentVersion: v1.version } as any);
         expect(v2.success).toBe(true);
         const raw = activeHash(h);
@@ -399,7 +416,7 @@ describe('[#21207] no crypto provider: tokens keyed under a process-scoped ephem
         const h = makeEngine({ provider: false });
         const first = new ObjectStackProtocolImplementation(h.engine);
         const second = new ObjectStackProtocolImplementation(h.engine);
-        const v1: any = await first.saveMetaItem({ ...ref, item: viewBody('v1') } as any);
+        const v1: any = await first.saveMetaItem({ ...created, item: viewBody('v1') } as any);
         const v2: any = await second.saveMetaItem({ ...ref, item: viewBody('v2'), parentVersion: v1.version } as any);
         expect(v2.success).toBe(true);
     });
@@ -407,7 +424,7 @@ describe('[#21207] no crypto provider: tokens keyed under a process-scoped ephem
     it('a provider registered later moves the tokens: the held token is refused once, the next served one is accepted', async () => {
         const h = makeEngine({ provider: false });
         const p = new ObjectStackProtocolImplementation(h.engine);
-        const before: any = await p.saveMetaItem({ ...ref, item: viewBody('v1') } as any);
+        const before: any = await p.saveMetaItem({ ...created, item: viewBody('v1') } as any);
 
         h.engine.getKeyedDigest = () => keyedDigest;
         const refused = await rejection(() =>
@@ -429,7 +446,7 @@ describe('[#21207] a sent token is never read as no pin', () => {
     it('an empty or withheld token is refused on both doors with a provider registered (METADATA_CONFLICT / 409)', async () => {
         const h = makeEngine();
         const p = new ObjectStackProtocolImplementation(h.engine);
-        await p.saveMetaItem({ ...ref, item: viewBody('v1') } as any);
+        await p.saveMetaItem({ ...created, item: viewBody('v1') } as any);
         const raw = activeHash(h);
         for (const token of ['', '(withheld)']) {
             for (const run of [
@@ -449,7 +466,7 @@ describe('[#21207] a change note that quotes a stored hash', () => {
     it('the publish door writes a note that quotes no hash', async () => {
         const h = makeEngine();
         const p = new ObjectStackProtocolImplementation(h.engine);
-        await p.saveMetaItem({ ...ref, item: viewBody('staged'), mode: 'draft' } as any);
+        await p.saveMetaItem({ ...created, item: viewBody('staged'), mode: 'draft' } as any);
         await p.publishMetaItem({ ...ref } as any);
         const notes = h.historyRows.map((r) => r.change_note).filter((n) => typeof n === 'string') as string[];
         expect(notes.length).toBeGreaterThan(0);
@@ -460,7 +477,7 @@ describe('[#21207] a change note that quotes a stored hash', () => {
         for (const provider of [true, false]) {
             const h = makeEngine({ provider });
             const p = new ObjectStackProtocolImplementation(h.engine);
-            const saved: any = await p.saveMetaItem({ ...ref, item: viewBody('v1') } as any);
+            const saved: any = await p.saveMetaItem({ ...created, item: viewBody('v1') } as any);
             const stored = activeHash(h);
             // A row written before the publish door stated its own message.
             for (const row of h.historyRows) row.change_note = `publish draft (hash ${stored})`;
@@ -710,7 +727,7 @@ function withReadRegistry(h: ReturnType<typeof makeEngine>): ReturnType<typeof m
         ...h.engine.registry,
         getItem: () => undefined,
         getArtifactItem: () => undefined,
-        listItems: () => [],
+        listItems: listCaseObject,
         getObject: () => undefined,
         isPackageDisabled: () => false,
         applyNavContributions: (app: unknown) => app,
@@ -724,7 +741,7 @@ describe('[#22114] the item read serves the version token the save door accepts'
     it('active and draft: the read\'s `version` is the receipt\'s token, keyed, never the stored hash — and it pins the next save', async () => {
         const h = withReadRegistry(makeEngine());
         const p = new ObjectStackProtocolImplementation(h.engine);
-        const active: any = await p.saveMetaItem({ ...ref, item: viewBody('v1') } as any);
+        const active: any = await p.saveMetaItem({ ...created, item: viewBody('v1') } as any);
         const draft: any = await p.saveMetaItem({ ...ref, item: viewBody('staged'), mode: 'draft' } as any);
 
         const readActive: any = await p.getMetaItem({ ...READ });
@@ -743,7 +760,7 @@ describe('[#22114] the item read serves the version token the save door accepts'
     it('a `previewDrafts` read publishes no `version` — it serves two lifecycles', async () => {
         const h = withReadRegistry(makeEngine());
         const p = new ObjectStackProtocolImplementation(h.engine);
-        await p.saveMetaItem({ ...ref, item: viewBody('v1') } as any);
+        await p.saveMetaItem({ ...created, item: viewBody('v1') } as any);
         const withoutDraft: any = await p.getMetaItem({ ...READ, previewDrafts: true });
         expect(withoutDraft).not.toHaveProperty('version');
         await p.saveMetaItem({ ...ref, item: viewBody('staged'), mode: 'draft' } as any);
@@ -755,7 +772,7 @@ describe('[#22114] the item read serves the version token the save door accepts'
     it('the conflict refusal states `currentVersion`: the keyed head the next read serves, or `null` with no row', async () => {
         const h = withReadRegistry(makeEngine());
         const p = new ObjectStackProtocolImplementation(h.engine);
-        const v1: any = await p.saveMetaItem({ ...ref, item: viewBody('v1') } as any);
+        const v1: any = await p.saveMetaItem({ ...created, item: viewBody('v1') } as any);
         const v2: any = await p.saveMetaItem({ ...ref, item: viewBody('v2'), parentVersion: v1.version } as any);
 
         const stale = await rejection(() =>
@@ -776,7 +793,7 @@ describe('[#22114] the item read serves the version token the save door accepts'
 
         // No row in either lifecycle: the head is `null`, stated as such.
         const noRow = await rejection(() =>
-            p.saveMetaItem({ ...ref, name: 'never_saved', item: { ...viewBody('n'), name: 'never_saved' }, mode: 'draft', parentVersion: v2.version } as any));
+            p.saveMetaItem({ ...created, name: 'never_saved', item: { ...viewBody('n'), name: 'never_saved' }, mode: 'draft', parentVersion: v2.version } as any));
         expect(noRow.code).toBe('METADATA_CONFLICT');
         expect(noRow.status).toBe(409);
         expect(noRow).toHaveProperty('currentVersion', null);
@@ -798,7 +815,7 @@ describe('[#37628] a first draft pinned with the published version a read served
     it('accepted the first time: the draft is written over the unchanged published row', async () => {
         const h = withReadRegistry(makeEngine());
         const p = new ObjectStackProtocolImplementation(h.engine);
-        await p.saveMetaItem({ ...ref, item: viewBody('v1') } as any);
+        await p.saveMetaItem({ ...created, item: viewBody('v1') } as any);
         const published = activeHash(h);
         const read: any = await p.getMetaItem({ ...READ, state: 'active' });
         expect(read.version).toMatch(KEYED);
@@ -817,7 +834,7 @@ describe('[#37628] a first draft pinned with the published version a read served
     it('refused when the published row changed after the read, naming the current version — which is then accepted', async () => {
         const h = withReadRegistry(makeEngine());
         const p = new ObjectStackProtocolImplementation(h.engine);
-        await p.saveMetaItem({ ...ref, item: viewBody('v1') } as any);
+        await p.saveMetaItem({ ...created, item: viewBody('v1') } as any);
         const read: any = await p.getMetaItem({ ...READ, state: 'active' });
         const moved: any = await p.saveMetaItem({ ...ref, item: viewBody('v2'), parentVersion: read.version } as any);
 
@@ -837,7 +854,7 @@ describe('[#37628] a first draft pinned with the published version a read served
     it('refused when another caller saved a draft after the read, naming that draft\'s version', async () => {
         const h = withReadRegistry(makeEngine());
         const p = new ObjectStackProtocolImplementation(h.engine);
-        await p.saveMetaItem({ ...ref, item: viewBody('v1') } as any);
+        await p.saveMetaItem({ ...created, item: viewBody('v1') } as any);
         const read: any = await p.getMetaItem({ ...READ, state: 'active' });
         const theirs: any = await p.saveMetaItem({ ...ref, item: viewBody('theirs'), mode: 'draft' } as any);
 
@@ -851,7 +868,7 @@ describe('[#37628] a first draft pinned with the published version a read served
     it('a draft written between the head read and the write is still refused by the repository\'s lock', async () => {
         const h = withReadRegistry(makeEngine());
         const p = new ObjectStackProtocolImplementation(h.engine);
-        await p.saveMetaItem({ ...ref, item: viewBody('v1') } as any);
+        await p.saveMetaItem({ ...created, item: viewBody('v1') } as any);
         const read: any = await p.getMetaItem({ ...READ, state: 'active' });
 
         // The other caller's draft lands after this save read its heads and
@@ -904,7 +921,7 @@ describe('[#23406] a refused first-write pin is told what it asserted', () => {
     it('draft: a first draft over a pending draft — the sentence states the assertion; code, status and keyed fields unchanged', async () => {
         const h = makeEngine();
         const p = new ObjectStackProtocolImplementation(h.engine);
-        const first: any = await p.saveMetaItem({ ...ref, item: viewBody('first'), parentVersion: null, mode: 'draft' } as any);
+        const first: any = await p.saveMetaItem({ ...created, item: viewBody('first'), parentVersion: null, mode: 'draft' } as any);
 
         const refused = await rejection(() =>
             p.saveMetaItem({ ...ref, item: viewBody('second'), parentVersion: null, mode: 'draft' } as any));
@@ -919,7 +936,7 @@ describe('[#23406] a refused first-write pin is told what it asserted', () => {
     it('active: a first write of the live row over an existing one — the same, naming the active lifecycle', async () => {
         const h = makeEngine();
         const p = new ObjectStackProtocolImplementation(h.engine);
-        const first: any = await p.saveMetaItem({ ...ref, item: viewBody('first'), parentVersion: null } as any);
+        const first: any = await p.saveMetaItem({ ...created, item: viewBody('first'), parentVersion: null } as any);
 
         const refused = await rejection(() =>
             p.saveMetaItem({ ...ref, item: viewBody('second'), parentVersion: null } as any));
@@ -932,7 +949,7 @@ describe('[#23406] a refused first-write pin is told what it asserted', () => {
     it('control: a conflict that is no first-write pin (a stale token) keeps the door\'s own sentence', async () => {
         const h = makeEngine();
         const p = new ObjectStackProtocolImplementation(h.engine);
-        const v1: any = await p.saveMetaItem({ ...ref, item: viewBody('v1') } as any);
+        const v1: any = await p.saveMetaItem({ ...created, item: viewBody('v1') } as any);
         const v2: any = await p.saveMetaItem({ ...ref, item: viewBody('v2'), parentVersion: v1.version } as any);
 
         const stale = await rejection(() =>

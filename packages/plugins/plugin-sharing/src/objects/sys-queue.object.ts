@@ -41,6 +41,14 @@ export const QUEUE_NAME_PATTERN = '^[a-z][a-z0-9_]*$';
  * one-namespace half (a declared queue's name) stays in `queue-hooks.ts`,
  * because only the runtime registry can answer it.
  *
+ * ## Titled by the display name
+ *
+ * The record's title (`nameField`) is `label`: the save message ("Queue
+ * "After sales" created"), the record page heading and every place that names
+ * a queue record read the name people gave it, never the API name. The API
+ * name stays the identity every reference uses, and the record page shows it
+ * in its highlights strip under the heading.
+ *
  * @namespace sys
  */
 export const SysQueue = ObjectSchema.create({
@@ -52,8 +60,8 @@ export const SysQueue = ObjectSchema.create({
   isSystem: true,
   managedBy: 'config',
   description: 'A named group of people that unassigned records can wait in until one of them takes the record.',
-  displayNameField: 'name',
-  nameField: 'name',
+  displayNameField: 'label',
+  nameField: 'label',
   highlightFields: ['name', 'label'],
 
   listViews: {

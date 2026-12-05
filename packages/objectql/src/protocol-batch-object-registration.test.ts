@@ -297,6 +297,94 @@ describe('duplicatePackage: a copy the registry refuses is reported failed, and 
     });
 });
 
+// [#38749] The flow-plan close (#38685) takes back a copied object whose inline
+// flow action runs a planned flow the duplicate did not write, and drops that
+// row from the object settle's list, so the settle never judges, registers or
+// undoes it a second time. On a partial engine double the settle never runs,
+// so this pin lives on the real registry.
+describe('duplicatePackage: an object the flow-plan close took back is not settled again (#38749)', () => {
+    const P = 'com.qa.fcsrc';
+    const Q = 'com.qa.fcdst';
+
+    /** A flow with one `start` node. */
+    const flow = (name: string) => ({
+        name, label: name, type: 'autolaunched', status: 'active',
+        nodes: [{ id: 'start', type: 'start', label: 'Start' }],
+        edges: [],
+    });
+    /** An object whose inline flow action runs the package's `fcsrc_child`. */
+    const withRunAction = <T extends Record<string, unknown>>(body: T) => ({
+        ...body,
+        actions: [{ name: 'run_child', label: 'Run child', type: 'flow', target: 'fcsrc_child' }],
+    });
+
+    /** The source: the flow, then the objects naming it (the copy writes them in this order). */
+    async function sourcePackage(h: Harness, objects: Array<Record<string, unknown> & { name: string }>): Promise<void> {
+        await h.protocol.installPackage({ manifest: { id: P, name: 'Source', type: 'app' } });
+        await h.protocol.saveMetaItem({ type: 'flow', name: 'fcsrc_child', packageId: P, item: flow('fcsrc_child') });
+        for (const item of objects) await h.protocol.saveMetaItem({ type: 'object', name: item.name, packageId: P, item });
+    }
+
+    /** The copy's write of `fcdst_child` fails, so every copied item naming it is withdrawn. */
+    function failTheFlowCopy(h: Harness): void {
+        const save = h.protocol.saveMetaItem.bind(h.protocol);
+        vi.spyOn(h.protocol, 'saveMetaItem').mockImplementation(async (...a: any[]) => {
+            if (a[0]?.type === 'flow' && a[0]?.name === 'fcdst_child') throw new Error('injected: the copy of the flow is refused');
+            return save(...a);
+        });
+    }
+
+    const failedKeys = (res: any): string[] => res.failed.map((f: any) => `${f.type}/${f.name}`).sort();
+
+    it('CONTROL: nothing fails, so the copy\'s object is settled: stored, registered, its action running the copy\'s flow', async () => {
+        const h = await boot();
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        await sourcePackage(h, [withRunAction(invoice('fcsrc'))]);
+
+        const res = await h.protocol.duplicatePackage({ sourcePackageId: P, targetPackageId: Q });
+
+        expect(res.failed).toEqual([]);
+        expect(res.copied).toEqual(expect.arrayContaining([{ type: 'object', name: 'fcdst_invoice' }, { type: 'flow', name: 'fcdst_child' }]));
+        expect(bodyOf(activeRow(h, 'object', 'fcdst_invoice', Q))?.actions?.[0]?.target).toBe('fcdst_child');
+        expect(registered(h, 'fcdst_invoice')).toBeDefined();
+    });
+
+    it('an admitted object taken back by the close is not registered again by the settle: neither stored nor served', async () => {
+        const h = await boot();
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        await sourcePackage(h, [withRunAction(invoice('fcsrc'))]);
+        failTheFlowCopy(h);
+
+        const res = await h.protocol.duplicatePackage({ sourcePackageId: P, targetPackageId: Q });
+
+        expect(failedKeys(res)).toEqual(['flow/fcsrc_child', 'object/fcsrc_invoice']);
+        expect(res.failed.find((f: any) => f.name === 'fcsrc_invoice').error).toContain("runs flow 'fcdst_child'");
+        expect(res.copied.map((c: any) => c.name)).not.toContain('fcdst_invoice');
+        expect(activeRow(h, 'object', 'fcdst_invoice', Q), 'the copy is taken back').toBeUndefined();
+        // Left in the settle's list, the registry admits the row's body and serves an object no row stores.
+        expect(registered(h, 'fcdst_invoice'), 'the settle does not register it again').toBeUndefined();
+    });
+
+    it('a refused object taken back by the close is reported once: the settle neither refuses nor undoes it again', async () => {
+        const h = await boot();
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        // The line follows the invoice's TEXT field: the settle refuses it when it judges it.
+        await sourcePackage(h, [invoice('fcsrc'), withRunAction(followingLine('fcsrc', 'bad_line', 'invoice.title'))]);
+        failTheFlowCopy(h);
+
+        const res = await h.protocol.duplicatePackage({ sourcePackageId: P, targetPackageId: Q });
+
+        expect(failedKeys(res)).toEqual(['flow/fcsrc_child', 'object/fcsrc_bad_line']);
+        expect(res.failed.find((f: any) => f.name === 'fcsrc_bad_line').error).toContain("runs flow 'fcdst_child'");
+        expect(res).toMatchObject({ failedCount: 2 });
+        expect(activeRow(h, 'object', 'fcdst_bad_line', Q)).toBeUndefined();
+        expect(registered(h, 'fcdst_bad_line')).toBeUndefined();
+        // The invoice, which names no flow, is settled as before.
+        expect(res.copied).toContainEqual({ type: 'object', name: 'fcdst_invoice' });
+        expect(registered(h, 'fcdst_invoice')).toBeDefined();
+    });
+});
+
 describe('importUnmanagedPackage: a refused object refuses the import and nothing of the package stays (#32369)', () => {
     const SOURCE = 'com.vendor.billing';
     const Q = 'com.qa.billing-copy';
@@ -421,7 +509,9 @@ describe('publishPackageDrafts: a promoted unit the registry refuses refuses the
 describe('the external-import face saves one object, so it asks against the registry (#32369)', () => {
     it('answers 422 for a pair the follow door refuses, and stores nothing', async () => {
         const h = await boot();
-        await h.protocol.saveMetaItem({ type: 'object', name: 'ext_invoice', item: invoice('ext') });
+        // [#38174] A package-less create is refused (ADR-0070 D1) unless it is an
+        // external import: the invoice arrives through the same face as its line.
+        await h.protocol.saveMetaItem({ type: 'object', name: 'ext_invoice', item: invoice('ext'), writeFace: 'external-import' });
         let error: any;
         try {
             await h.protocol.saveMetaItem({

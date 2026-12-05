@@ -16,7 +16,12 @@
  *
  * Params, set at the push site in `validate-retired-permission-residue.ts`:
  * `permissionSet`, `object` and `key` (`allowRestore` or `allowPurge`, written
- * as the author wrote it; the residue value is always `false`).
+ * as the author wrote it; the residue value is always `false`). The
+ * permission set and the object are named by their stored labels, falling back
+ * to the API name where there is no label, it is not a plain string, or the
+ * object is not in the stack checked, as `finding-user-text.ts`
+ * (`UserTextParams`) states for every catalogue. The key keeps its name: it is
+ * the line the sentence asks the reader to delete.
  *
  * `finding-user-text.connector-permission-form.test.ts` renders it from the rule's
  * real findings in every platform locale.

@@ -209,11 +209,13 @@ export type DocTargetChecker = (target: DocNavTarget) => boolean;
  * `@objectstack/spec` 17.5.0 made a nav entry's `label` optional with a
  * declared semantic: absent ⇒ the entry shows, at RENDER time, the CURRENT label
  * of what it opens — the view's label when it names a view and that view is
- * labelled, else the object's / dashboard's label. These are the three targets
- * that sentence names; `resolveNavItemLabel` walks them in that order and asks a
+ * labelled, else the object's / dashboard's / report's / page's label. Those
+ * are the targets the spec's `label` describe names (view, object and dashboard
+ * by the September ruling; report and page added by objectstack#39426's
+ * ruling); `resolveNavItemLabel` walks them in that order and asks a
  * {@link NavTargetLabelResolver} about each one.
  *
- * `reportIndex` is the fourth: a `report` entry with no `reportName` opens the
+ * `reportIndex` is the odd one: a `report` entry with no `reportName` opens the
  * app's report index, which no metadata record names, so the host answers its
  * own wording for that page (objectstack#27525).
  */
@@ -221,12 +223,15 @@ export type NavLabelTarget =
   | { kind: 'view'; objectName: string; viewName: string }
   | { kind: 'object'; objectName: string }
   | { kind: 'dashboard'; dashboardName: string }
+  | { kind: 'report'; reportName: string }
+  | { kind: 'page'; pageName: string }
   | { kind: 'reportIndex' };
 
 /**
  * Answers the CURRENT display label of a nav target from the host's metadata —
- * the object schema's `label`, the named view's `label`, the dashboard's
- * `label` — or `undefined` when the target carries none (or is not loaded).
+ * the object schema's `label`, the named view's `label`, the dashboard's,
+ * report's or page's `label` — or `undefined` when the target carries none (or
+ * is not loaded).
  *
  * This layer holds no metadata, so the host supplies it: the console shell
  * reads the metadata cache it already loads (`useNavTargetLabel` in
@@ -674,7 +679,9 @@ function isKeyedLabel(label: unknown): label is KeyedI18nLabel {
  *  - `object` naming a view → the VIEW's label, else the OBJECT's label, else
  *    the `viewName` it names;
  *  - `object` → the object's label, else `objectName`;
- *  - `dashboard` → the dashboard's label, else `dashboardName`.
+ *  - `dashboard` → the dashboard's label, else `dashboardName`;
+ *  - `report` naming a report → the report's label, else `reportName`;
+ *  - `page` → the page's label, else `pageName`.
  *
  * The labels come from `targetLabel` — the host's metadata; this layer holds
  * none. The final rung is the MACHINE-NAME backstop: an entry always shows text
@@ -682,10 +689,12 @@ function isKeyedLabel(label: unknown): label is KeyedI18nLabel {
  * before the host's metadata has loaded and in a host that supplies no
  * resolver.
  *
- * The ruling names inheritance for those three targets only. Every other entry
- * type shows its target's machine name — `pageName`, `reportName`, `url`,
+ * The spec's describe names inheritance for those five targets (view, object
+ * and dashboard by the September ruling; report and page by objectstack#39426's
+ * ruling). Every other entry type shows its target's machine name — `url`,
  * `componentRef`, `actionDef.actionName`, a `doc` entry's `doc` else its
- * `book` — and an entry with no target of its
+ * `book` — until the card that first meets one extends the describe under that
+ * same ruling; and an entry with no target of its
  * own (a `group`), or with its target missing, shows its `id`, which the
  * validator requires of every entry. A `report` entry with no `reportName` is
  * the app's report index: it shows the host's `reportIndex` answer, else its
@@ -714,10 +723,10 @@ function inheritedNavItemLabel(
       if (!item.dashboardName) break;
       return ask({ kind: 'dashboard', dashboardName: item.dashboardName }) ?? item.dashboardName;
     case 'page':
-      if (item.pageName) return item.pageName;
-      break;
+      if (!item.pageName) break;
+      return ask({ kind: 'page', pageName: item.pageName }) ?? item.pageName;
     case 'report':
-      if (item.reportName) return item.reportName;
+      if (item.reportName) return ask({ kind: 'report', reportName: item.reportName }) ?? item.reportName;
       // No `reportName`: the app's report index (objectstack#27525).
       return ask({ kind: 'reportIndex' }) ?? item.id;
     case 'url':

@@ -37,11 +37,11 @@
  *    the cache does not hold — one a user
  *    saved for themself — is drawn as the list it opens: the object's, as an
  *    object entry is;
- *  - a page or a report: the same rule for that kind — the page's / report's
- *    cached metadata `label` as served, else `useObjectLabel`'s `pageLabel` /
- *    `reportLabel` under its name. `useNavTargetLabel` has no page or report
- *    target because the navigation ruling names none, so the rule is composed
- *    here from the same two helpers it uses;
+ *  - a page or a report (objectstack#39426): {@link useNavTargetLabel} — the
+ *    text the sidebar shows for an unlabelled navigation entry that opens the
+ *    same page or report (the served label as given, read by name; the
+ *    `pageLabel` / `reportLabel` bundle lookup only when the read carries
+ *    none);
  *  - a Studio package (objectui#11863): the `name` its row in `packages` has —
  *    the package list the rendering surface loaded, as the Studio landing does
  *    with `fetchPackages()`. A package has no metadata cache behind it, so the
@@ -64,16 +64,14 @@ import { useMemo } from 'react';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import type { RecentItem } from '../context/RecentItemsProvider.js';
 import { useMetadata } from '../providers/MetadataProvider.js';
-import { bundledFirst, useBundledReads } from '../providers/bundledReads.js';
 import {
   findByName,
-  metadataText,
   servedObjectPluralLabel,
   useNavTargetLabel,
   type LabelledRecord,
   type NavTargetLabelOptions,
 } from './useNavTargetLabel.js';
-import { readObjectsByName, useReadItemsByName } from './useObjectPresence.js';
+import { readObjectsByName } from './useObjectPresence.js';
 
 const BY_NAME: NavTargetLabelOptions = { byName: true };
 
@@ -96,11 +94,7 @@ export function useRecentItemLabel(
   // whole registry: a few recent entries, on Home before anything else asks it.
   const targetLabel = useNavTargetLabel(BY_NAME);
   const metadata = useMetadata();
-  // objectstack#29235 — a page or report row reads its item by name, never its
-  // type's whole list (a dashboard row does too, through `targetLabel`).
-  const readItemsByName = useReadItemsByName(metadata);
-  const bundledReads = useBundledReads();
-  const { objectPluralLabel, pageLabel, reportLabel } = useObjectLabel();
+  const { objectPluralLabel } = useObjectLabel();
   const { language } = useObjectTranslation();
 
   return useMemo<RecentItemLabelResolver>(
@@ -119,27 +113,18 @@ export function useRecentItemLabel(
           return targetLabel({ kind: 'view', objectName: item.object, viewName: item.name }) ?? listTitle(item.object);
         case 'dashboard':
           return targetLabel({ kind: 'dashboard', dashboardName: item.name }) ?? item.name;
-        // A served page's or report's label is already translated
-        // (objectstack#30244): drawn as given, the bundle asked only when the
-        // read carries none.
-        case 'page': {
-          const pages = () => readItemsByName('page', [item.name], () => metadata.pages);
-          return metadataText(bundledFirst(bundledReads, 'page', item.name, pages)?.label, language)
-            ?? nonEmpty(pageLabel({ name: item.name, label: '' }))
-            ?? item.name;
-        }
-        case 'report': {
-          const reports = readItemsByName('report', [item.name], () => metadata.reports);
-          return metadataText(findByName(reports, item.name)?.label, language)
-            ?? nonEmpty(reportLabel({ name: item.name, label: '' }))
-            ?? item.name;
-        }
+        // objectstack#29235 — a page, report or dashboard row reads its item
+        // by name, never its type's whole list: `targetLabel` is `byName`.
+        case 'page':
+          return targetLabel({ kind: 'page', pageName: item.name }) ?? item.name;
+        case 'report':
+          return targetLabel({ kind: 'report', reportName: item.name }) ?? item.name;
         case 'package':
           return nonEmpty(packages?.find((p) => p.id === item.name)?.name) ?? item.name;
         default:
           return item.label;
       }
     },
-    [targetLabel, metadata, readItemsByName, bundledReads, objectPluralLabel, pageLabel, reportLabel, language, packages],
+    [targetLabel, metadata, objectPluralLabel, language, packages],
   );
 }

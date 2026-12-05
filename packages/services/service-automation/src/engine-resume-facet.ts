@@ -296,7 +296,9 @@ export class ResumeFacet {
         if (body === null || body === undefined) return undefined;
         let parsed: FlowParsed;
         try {
-            parsed = this.canonicalizeFlow(name, body).parsed;
+            // [#39282] The version a run started on is a body at rest: loaded
+            // past an at-rest-tolerated rule, so the run can still resume on it.
+            parsed = this.canonicalizeFlow(name, body, { posture: 'at-rest' }).parsed;
         } catch (err) {
             this.logger.warn(
                 `[automation] the stored version of flow '${name}' with checksum ${checksum} no longer parses, so a ` +

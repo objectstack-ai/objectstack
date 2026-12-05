@@ -8,12 +8,13 @@
  * may fetch records, validate, etc.).
  *
  * Always disabled and stateless. Switches on `type` to render the
- * appropriate shape (text input, switch, picklist, star row, …). Any
+ * appropriate shape (text input, checkbox or switch, picklist, star row, …). Any
  * unknown type falls back to a generic input + type badge.
  */
 
 import * as React from 'react';
-import { Input, Switch, Badge } from '@object-ui/components';
+import { Input, Switch, Checkbox, Badge } from '@object-ui/components';
+import { resolveBooleanControl } from '@object-ui/fields';
 import {
   Calendar, Clock, Link2, Image as ImageIcon, Paperclip, MapPin, Star, ChevronDown, Search, Hash, Phone, AtSign, Globe, Lock, Palette,
 } from 'lucide-react';
@@ -33,6 +34,11 @@ interface FieldStubProps {
   formula?: string;
   /** Active UI locale (illustrative placeholder text is localized). */
   locale?: string;
+  /**
+   * The field's authored `widget`. A boolean face (`checkbox` / `switch`)
+   * overrides the type default, exactly as on the record form.
+   */
+  widget?: unknown;
 }
 
 export function FieldStub(props: FieldStubProps) {
@@ -65,18 +71,25 @@ export function FieldStub(props: FieldStubProps) {
     case 'code':
       return <TextareaStub {...props} mono={type === 'json' || type === 'code'} />;
     case 'boolean':
-    case 'toggle':
+    case 'toggle': {
+      // The record form's own answer (`BooleanField` reads the same helper):
+      // `boolean` draws a checkbox, `toggle` a switch, and a boolean `widget`
+      // on the field overrides either. This stub used to draw a switch for
+      // both, so the canvas showed a control the form never draws.
+      const control = resolveBooleanControl({ type, widget: props.widget });
       return (
-        <div className="flex items-center gap-2 h-8">
-          <Switch disabled />
+        <div className="flex items-center gap-2 h-8" data-boolean-control={control}>
+          {control === 'checkbox' ? <Checkbox disabled /> : <Switch disabled />}
           <span className="text-xs text-muted-foreground">{props.placeholder ?? t('designer.stub.off', locale)}</span>
         </div>
       );
+    }
     case 'select':
-    case 'radio':
       return <PicklistStub {...props} single />;
-    case 'multiselect':
+    case 'radio':
     case 'checkboxes':
+      return <ChoiceListStub {...props} round={type === 'radio'} />;
+    case 'multiselect':
     case 'tags':
       return <PicklistStub {...props} single={false} />;
     case 'lookup':
@@ -217,6 +230,30 @@ function PicklistStub({ options, placeholder, single, locale }: FieldStubProps &
       {renderable.length > visible.length && (
         <span className="text-[10px] text-muted-foreground">+{renderable.length - visible.length}</span>
       )}
+    </div>
+  );
+}
+
+/**
+ * The record form draws `radio` and `checkboxes` as a vertical list with every
+ * choice visible (`RadioField`, `CheckboxesField`), never as a dropdown or a
+ * chip box, so the stub lists them too: a round mark per choice for `radio`, a
+ * square one for `checkboxes`. With no choices declared there is nothing to list.
+ */
+function ChoiceListStub({ options, round }: FieldStubProps & { round: boolean }) {
+  const renderable = (options ?? []).filter((o) => o.value || o.label);
+  if (renderable.length === 0) return <div className="h-8 border rounded bg-background" />;
+  return (
+    <div className="grid gap-2 py-1" data-choice-control={round ? 'radio' : 'checkbox'}>
+      {renderable.map((o, i) => (
+        <div key={i} className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
+          <span
+            aria-hidden="true"
+            className={'h-4 w-4 shrink-0 border border-muted-foreground/40 ' + (round ? 'rounded-full' : 'rounded-sm')}
+          />
+          <span className="truncate">{o.label || o.value}</span>
+        </div>
+      ))}
     </div>
   );
 }

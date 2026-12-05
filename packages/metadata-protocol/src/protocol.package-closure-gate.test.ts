@@ -213,8 +213,18 @@ function makeStubEngine() {
 
 function makeProtocol() {
     const { engine, rows, packages } = makeStubEngine();
-    return { protocol: new ObjectStackProtocolImplementation(engine, () => new Map(), 'env_test') as any, rows, packages };
+    return { protocol: new ObjectStackProtocolImplementation(engine, () => new Map(), 'env_test') as any, rows, packages, engine };
 }
+
+/**
+ * [#38174] A package-less CREATE is refused (ADR-0070 D1), so a write that
+ * names no package is a save of a loose row that already exists: seeded here
+ * directly through the engine, then saved in place.
+ */
+const seedLooseFlow = (engine: any, item: any) => engine.insert('sys_metadata', {
+    type: 'flow', name: item.name, organization_id: null, package_id: null, state: 'active',
+    metadata: JSON.stringify(item), checksum: 'sha256:seed',
+});
 
 const save = (protocol: any, item: any, extra: Record<string, unknown> = {}) =>
     protocol.saveMetaItem({ type: 'flow', name: item.name, item, ...extra });
@@ -341,7 +351,8 @@ describe('the write package closure reaches the gate (#9612)', () => {
         // less. The identical body that is refused above is silent here,
         // because the gate is handed the whole collection exactly as before
         // #9612.
-        const { protocol } = makeProtocol();
+        const { protocol, engine } = makeProtocol();
+        await seedLooseFlow(engine, flowOn('crm_on_stranger', 'other_widget'));
 
         const result = await save(protocol, flowOn('crm_on_stranger', 'other_widget'));
 
@@ -352,7 +363,8 @@ describe('the write package closure reaches the gate (#9612)', () => {
         // [#24669] The overlay door states no closure, so the hedge stands:
         // advised on a 2xx, never refused, at both positions.
         for (const body of [flowOn('crm_on_ghost', 'nosuch_obj'), sweepOf('crm_sweep_ghost', 'nosuch_obj')]) {
-            const { protocol } = makeProtocol();
+            const { protocol, engine } = makeProtocol();
+            await seedLooseFlow(engine, body);
             const result = await save(protocol, body);
             expect(result.success, body.name).toBe(true);
             expect(triggerAdvisories(result), body.name).toEqual(['flow-trigger-unknown-object']);

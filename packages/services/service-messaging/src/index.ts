@@ -147,6 +147,12 @@ export type {
     RenderInput,
     NotificationTemplateStoreOptions,
 } from './template-renderer.js';
+// The descriptor a sending feature hands `MessagingService.registerNotificationTopics`.
+export type {
+    NotificationTopicDescriptor,
+    NotificationTopicText,
+    NotificationTopicVariable,
+} from './notification-topic-registry.js';
 export type {
     MessagingChannel,
     MessagingChannelContext,

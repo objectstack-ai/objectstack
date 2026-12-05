@@ -3,7 +3,7 @@
 import type { RuleExplanation } from '../rule-explanations.js';
 
 // ── Publish-time refusals of metadata that parses and does nothing ──────────
-// (`validate-flow-node-executors.ts`, `lint-flow-patterns.ts`,
+// (`validate-flow-node-executors.ts`, `validate-flow-notify-channels.ts`, `lint-flow-patterns.ts`,
 // `validate-inert-object-declarations.ts`, `validate-action-object-binding.ts`)
 
 export const FLOW_NODE_TYPE_NO_EXECUTOR_EXPLANATION: RuleExplanation = {
@@ -19,6 +19,21 @@ export const FLOW_NODE_TYPE_NO_EXECUTOR_EXPLANATION: RuleExplanation = {
       '"no executor" would be a verdict the boot can contradict. The CLI commands therefore judge nothing here: ' +
       'which plugins a deployment loads is not part of the stack. The publish door of a running server judges ' +
       'every node, region bodies included, and its message lists the types that deployment runs.',
+  ],
+};
+
+export const FLOW_NOTIFY_CHANNEL_UNREGISTERED_EXPLANATION: RuleExplanation = {
+  rule: 'flow-notify-channel-unregistered',
+  covers: 'which channels a notify node may name',
+  paragraphs: [
+    'A `notify` node\'s `channels` names the messaging channels it delivers on. A channel is code a plugin ' +
+      'registers, never data an administrator adds later, so a name no plugin registers is a typo or a missing ' +
+      'plugin: the flow publishes and arms, and every delivery on that channel fails at run time.',
+    'The rule judges against the channels the deployment\'s messaging service knows, and only once the boot has ' +
+      'settled, because plugins register channels while it runs. A channel whose transport is not configured yet ' +
+      '(`email` with no email service) is known and is never refused for it. The CLI commands judge nothing here: ' +
+      'which plugins a deployment loads is not part of the stack. Every flow write door of a running server asks ' +
+      'the same question, region bodies included, and its message lists the channels that deployment registers.',
   ],
 };
 
@@ -79,6 +94,28 @@ export const FLOW_CONDITION_OPTION_LABEL_EXPLANATION: RuleExplanation = {
     'Everywhere, a label quoted elsewhere, such as the comparand of another field, is not reported, and a ' +
       'label that is also some option\'s value never is. Fields whose options come from a shared picklist are ' +
       'not judged: the stack does not hold that list.',
+  ],
+};
+
+export const VALIDATION_CONDITION_OPTION_LABEL_EXPLANATION: RuleExplanation = {
+  rule: 'validation-condition-option-label',
+  covers: 'why validation rule conditions use option values',
+  paragraphs: [
+    'A select, radio, multiselect or checkboxes field stores the option\'s `value`, never its `label`, and a ' +
+      'validation rule\'s condition is evaluated against the stored record as written. A rule that compares the ' +
+      'field with a quoted label (`record.priority == \'Urgent\'` where the option is ' +
+      '`{ value: \'urgent\', label: \'Urgent\' }`) is false on every record, so the rule never refuses a write. ' +
+      'Written with `!=` or a negated `in`, it is true on every record, so the rule refuses every write.',
+    'Reported in a rule\'s `condition` and in a conditional rule\'s `when`, its `then` and `otherwise` branches ' +
+      'included, on the object\'s own rules and on the rules an object extension adds. Only when the label is ' +
+      'the comparand of that field: `F == \'L\'`, `F != \'L\'`, `\'L\' == F`, `\'L\' != F`, or a member of ' +
+      '`F in [...]`, with `F` read as `record.F` or `previous.F`. The membership spelling `\'L\' in F` on a ' +
+      'multiselect or checkboxes field is not read.',
+    'Not reported: a label that is also some option\'s value, a literal that is neither a label nor a value ' +
+      '(a stored value may lie outside the options), a readonly field, a field whose options come from a shared ' +
+      'picklist or that two object extensions both declare, a label holding a quote or a backslash, a predicate ' +
+      'in a dialect other than CEL, and a rule switched off with `active: false`. Write the option\'s value in ' +
+      'place of the label.',
   ],
 };
 

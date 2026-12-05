@@ -111,6 +111,7 @@ export const jaJP: TranslationData = {
         nav_sessions: { label: 'アクティブなセッション', keywords: ['セッション'] },
         nav_audit_logs: { label: '監査ログ' },
         nav_notifications: { label: '送信履歴', keywords: ['通知'] },
+        nav_notification_events: { label: '通知イベント' },
 
         // Integrations — contributed at RUNTIME by the owning capability
         // plugins (ADR-0029 K2); gated by `pnpm check:app-nav-i18n` (#5750).

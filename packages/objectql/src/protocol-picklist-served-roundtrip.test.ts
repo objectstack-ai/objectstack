@@ -142,6 +142,8 @@ function makeStubDriver() {
 }
 
 
+const AUTHORED_PKG = 'test_pkg';
+
 describe('picklist — the protocol object read and the authoring door', () => {
     let engine: ObjectQL;
     let protocol: ObjectStackProtocolImplementation;
@@ -164,11 +166,17 @@ describe('picklist — the protocol object read and the authoring door', () => {
             picklists: [{ name: 'industry', label: 'Industry', options: [{ label: 'Tech', value: 'tech' }] }],
         });
         engine.registerApp({ id: 'com.test.more', name: 'more', picklistExtensions: [{ extend: 'industry', options: [{ label: 'Health', value: 'health' }] }] });
+        // [#38174] A package-less create is refused (ADR-0070 D1): the object is
+        // authored into a writable package that depends on the picklist's packages.
+        engine.registry.installPackage({
+            id: AUTHORED_PKG, name: AUTHORED_PKG, version: '1.0.0',
+            dependencies: { 'com.test.lists': '^1.0.0', 'com.test.more': '^1.0.0' },
+        } as any, 'authored');
         protocol = new ObjectStackProtocolImplementation(engine);
     });
 
     it('an authored body (`picklist`, no `options`) saves, and the read serves the resolved options beside `picklist`', async () => {
-        await expect(protocol.saveMetaItem({ type: 'object', name: 'pp_obj', item: authored } as any)).resolves.toMatchObject({ success: true });
+        await expect(protocol.saveMetaItem({ type: 'object', name: 'pp_obj', item: authored, packageId: AUTHORED_PKG } as any)).resolves.toMatchObject({ success: true });
         const served: any = await protocol.getMetaItem({ type: 'object', name: 'pp_obj' } as any);
         expect(served.item.fields.industry).toMatchObject({
             picklist: 'industry',
@@ -177,7 +185,7 @@ describe('picklist — the protocol object read and the authoring door', () => {
     });
 
     it('writing the SERVED body back is refused 422 INVALID_METADATA, naming the two keys — never stripped silently', async () => {
-        await protocol.saveMetaItem({ type: 'object', name: 'pp_obj', item: authored } as any);
+        await protocol.saveMetaItem({ type: 'object', name: 'pp_obj', item: authored, packageId: AUTHORED_PKG } as any);
         const served: any = await protocol.getMetaItem({ type: 'object', name: 'pp_obj' } as any);
         const err: any = await protocol.saveMetaItem({ type: 'object', name: 'pp_obj', item: served.item } as any).then(() => undefined, (e) => e);
         expect(err).toMatchObject({ code: 'INVALID_METADATA', status: 422 });

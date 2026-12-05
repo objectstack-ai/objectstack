@@ -51,8 +51,13 @@ vi.mock('../../layout/ConsoleLayout', () => ({
   ConsoleLayout: ({ children }: { children?: React.ReactNode }) => <div data-testid="console-layout">{children}</div>,
 }));
 vi.mock('../../chrome/CommandPalette', () => ({ CommandPalette: () => null }));
-// `useStudioEntryGate`: the dashboard page's Edit button reads it (objectstack#36372).
-vi.mock('../../hooks/useStudioDesignGate', () => ({ useStudioDesignGate: () => null, useStudioEntryGate: () => null }));
+// `useStudioEntryGate`: the dashboard page's Edit button reads it (objectstack#36372);
+// `useStudioEntryGateRead`: the dashboard's gate with its read (objectstack#39459).
+vi.mock('../../hooks/useStudioDesignGate', () => ({
+  useStudioDesignGate: () => null,
+  useStudioEntryGate: () => null,
+  useStudioEntryGateRead: () => null,
+}));
 vi.mock('../../chrome/KeyboardShortcutsDialog', () => ({ KeyboardShortcutsDialog: () => null }));
 vi.mock('../../chrome/OnboardingWalkthrough', () => ({ OnboardingWalkthrough: () => null }));
 vi.mock('@object-ui/i18n', async (importOriginal) => ({

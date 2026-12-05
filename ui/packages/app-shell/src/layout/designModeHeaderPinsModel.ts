@@ -23,6 +23,7 @@ import {
   type ObjectActionLayoutScope,
 } from '@objectstack/spec/data';
 import { actionRendersAt, readActionLayoutArm, type ActionLayoutArm } from '@object-ui/types';
+import { objectChangeName, type ObjectChange } from './designModeObjectChange.js';
 
 /**
  * The scopes this panel arranges: the two HEADERS. The object's third arm,
@@ -56,27 +57,20 @@ export interface PinCandidate {
 /** The most a header pins (`OBJECT_ACTION_LAYOUT_PINNED_LIMIT`, 3). */
 export const PIN_LIMIT = OBJECT_ACTION_LAYOUT_PINNED_LIMIT;
 
-const PINS_KEY_PREFIX = 'object-pins:';
-
-/** The design mode's key for the arrangement of `objectName`: one staged change per object, both scopes in it. */
-export function pinsChangeKey(objectName: string): string {
-  return `${PINS_KEY_PREFIX}${objectName}`;
-}
-
 /**
- * The arrangements staged among the mode's `changes`, by object name: each
- * change under a {@link pinsChangeKey} key, its value as staged (the same
- * object, so an unchanged arrangement reads the same). Every other change
- * (the app's menu, …) is left out. Feeds the row menus' preview
+ * The arrangements staged among the mode's `changes`, by object name: the pins
+ * part of each object's one change (`objectChangeKey`, objectstack#39376), its
+ * value as staged (the same object, so an unchanged arrangement reads the
+ * same). Every other change (the app's menu, …) and every object change that
+ * stages no pins are left out. Feeds the row menus' preview
  * (objectstack#36820), as `useObjectPins` feeds the header's.
  */
 export function stagedPinsByObject(changes: ReadonlyMap<string, { readonly value: unknown }>): ReadonlyMap<string, ObjectPins> {
   const byObject = new Map<string, ObjectPins>();
   for (const [key, change] of changes) {
-    if (!key.startsWith(PINS_KEY_PREFIX)) continue;
-    const name = key.slice(PINS_KEY_PREFIX.length);
-    const value = change.value;
-    if (name && value && typeof value === 'object') byObject.set(name, value as ObjectPins);
+    const name = objectChangeName(key);
+    const pins = (change.value as Partial<ObjectChange> | null | undefined)?.pins?.pins;
+    if (name && pins && typeof pins === 'object') byObject.set(name, pins);
   }
   return byObject;
 }
@@ -279,4 +273,45 @@ export function headerReadsPins(page: unknown): boolean {
     const props = (h.properties ?? {}) as Record<string, unknown>;
     return (h.placedActions ?? props.placedActions) === true && (h.actions ?? props.actions) === undefined;
   });
+}
+
+/** One arm as written: its `pinned`, and its `more` (action names only, a built-in being only ever pinned) when it has one. */
+function armValue(arm: PinArm): PinArm {
+  const more = arm.more?.filter((name) => !name.startsWith('$'));
+  return more ? { pinned: [...arm.pinned], more } : { pinned: [...arm.pinned] };
+}
+
+const SCOPES: readonly PinPage[] = ['list', 'record'];
+
+/** One arm as compared: absent and a value are different arrangements. */
+function armKey(arm: PinArm | undefined): string {
+  return arm ? JSON.stringify(armValue(arm)) : '';
+}
+
+/** The scopes whose arm `pins` stages differently from the arm the object is served with. */
+export function changedScopes(pins: ObjectPins, served: unknown): PinPage[] {
+  const before = servedPins(served);
+  return SCOPES.filter((scope) => armKey(pins[scope]) !== armKey(before[scope]));
+}
+
+/**
+ * The `actionLayout` the target document is written with: the one it holds,
+ * with each changed scope's arm as staged (taken off where the staged value
+ * has none). `undefined` when it then arranges nothing. Only the changed arms
+ * are written, so the served arm of the base or of another layer is never
+ * copied in, where it would mask a later change of its owner.
+ */
+export function actionLayoutValue(
+  held: unknown,
+  pins: ObjectPins,
+  changed: readonly PinPage[],
+): Record<string, PinArm> | undefined {
+  const out: Record<string, unknown> =
+    held && typeof held === 'object' && !Array.isArray(held) ? { ...(held as Record<string, unknown>) } : {};
+  for (const scope of changed) {
+    const arm = pins[scope];
+    if (arm) out[scope] = armValue(arm);
+    else delete out[scope];
+  }
+  return Object.keys(out).length > 0 ? (out as Record<string, PinArm>) : undefined;
 }

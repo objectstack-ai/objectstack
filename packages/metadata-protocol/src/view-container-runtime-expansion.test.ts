@@ -136,6 +136,24 @@ async function plantEnvRow(engine: any, name: string, item: unknown): Promise<{ 
     return { success: true };
 }
 
+/**
+ * [#38174] A package-less CREATE is refused (ADR-0070 D1). A case whose subject
+ * is a package-less, environment-wide save seeds the loose row first, directly
+ * through the engine with the system context (no `organization_id`, as this
+ * double's store writes none), so the save runs in place over it. The
+ * placeholder body is what that save replaces; a name already stored is left
+ * as it is.
+ */
+async function seedLooseRow(engine: any, name: string, type = 'view'): Promise<void> {
+    if ((await engine.find('sys_metadata', { where: { type, name } })).length > 0) return;
+    await engine.insert('sys_metadata', {
+        type, name, package_id: null, state: 'active', metadata: JSON.stringify({ name }),
+    }, { context: { isSystem: true } });
+}
+
+/** The engine a protocol under test writes through. */
+const engineOf = (protocol: unknown): unknown => (protocol as { engine: unknown }).engine;
+
 /** The card's repro body: a `defineView` container, as `defineView` emits it. */
 const leadContainer = {
     list: {
@@ -163,6 +181,7 @@ describe('#7736 a runtime-authored view container is served', () => {
         const { engine } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
 
+        await seedLooseRow(engine, 'crm_lead');
         await protocol.saveMetaItem({ type: 'view', name: 'crm_lead', item: leadContainer });
 
         const list: any = await protocol.getMetaItems({ type: 'view' });
@@ -180,6 +199,7 @@ describe('#7736 a runtime-authored view container is served', () => {
         const { engine } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
 
+        await seedLooseRow(engine, 'crm_lead');
         await protocol.saveMetaItem({ type: 'view', name: 'crm_lead', item: leadContainer });
         const list: any = await protocol.getMetaItems({ type: 'view' });
         const byName = Object.fromEntries(list.items.map((v: any) => [v.name, v]));
@@ -196,6 +216,7 @@ describe('#7736 a runtime-authored view container is served', () => {
         const { engine } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
 
+        await seedLooseRow(engine, 'crm_lead');
         await protocol.saveMetaItem({ type: 'view', name: 'crm_lead', item: leadContainer });
         const list: any = await protocol.getMetaItems({ type: 'view' });
 
@@ -220,6 +241,7 @@ describe('#7736 a runtime-authored view container is served', () => {
 
             // A container authored for crm_lead must not make crm_account —
             // an object nobody authored a view for — start answering non-empty.
+            await seedLooseRow(engine, 'crm_lead');
             await protocol.saveMetaItem({ type: 'view', name: 'crm_lead', item: leadContainer });
 
             const list: any = await protocol.getMetaItems({ type: 'view' });
@@ -251,6 +273,7 @@ describe('#7736 a runtime-authored view container is served', () => {
                 name: 'crm_lead.mine', object: 'crm_lead', viewKind: 'list', label: 'My Leads',
                 config: { type: 'grid', data: { provider: 'object', object: 'crm_lead' }, columns: [{ field: 'name' }] },
             };
+            await seedLooseRow(engine, 'crm_lead.mine');
             await protocol.saveMetaItem({ type: 'view', name: 'crm_lead.mine', item: record });
 
             const list: any = await protocol.getMetaItems({ type: 'view' });
@@ -268,6 +291,7 @@ describe('#7736 a runtime-authored view container is served', () => {
             // OWD-less custom object once #8310 declares `object` in
             // `runtimeTypes`; this case pins byte-identical storage, not that.
             const authored = { name: 'crm_invoice', label: 'Invoice', sharingModel: 'private', fields: { amount: { type: 'currency', label: 'Amount' } } };
+            await seedLooseRow(engine, 'crm_invoice', 'object');
             await protocol.saveMetaItem({ type: 'object', name: 'crm_invoice', item: authored });
 
             const stored = Array.from(rows.values()).find((r) => r.name === 'crm_invoice')!;
@@ -278,6 +302,7 @@ describe('#7736 a runtime-authored view container is served', () => {
             const { engine, rows } = makeStubEngine();
             const protocol = new ObjectStackProtocolImplementation(engine);
 
+            await seedLooseRow(engine, 'crm_lead');
             await protocol.saveMetaItem({ type: 'view', name: 'crm_lead', item: leadContainer });
 
             // Exactly ONE row: the container as authored (plus the `name` the
@@ -327,6 +352,7 @@ describe('#13407 environment-scoped runtime containers are served', () => {
             object: 'crm_lead',
             list: { label: 'All Leads', type: 'grid', columns: [{ field: 'name' }] },
         };
+        await seedLooseRow(engine, 'lead_views');
         await protocol.saveMetaItem({ type: 'view', name: 'lead_views', item: bound });
 
         const list: any = await protocol.getMetaItems({ type: 'view' });
@@ -381,6 +407,7 @@ describe('#13407 environment-scoped runtime containers are served', () => {
         // constructs the OTHER real shape.
         const protocol = new ObjectStackProtocolImplementation(engine, undefined, 'env_prod_1');
 
+        await seedLooseRow(engine, 'crm_lead');
         await protocol.saveMetaItem({ type: 'view', name: 'crm_lead', item: leadContainer });
         const list: any = await protocol.getMetaItems({ type: 'view' });
         const served = switcherMatches(list.items, 'crm_lead').map((v: any) => v.name).sort();
@@ -741,10 +768,14 @@ describe('#21334 a container on another package\'s object never takes that packa
      * row it can only be on protocol 19 ({@link seedStoredContainer}).
      */
     const save = async (
-        harness: { protocol: Protocol; rows: Map<string, Row> }, name: string, item: Record<string, unknown>,
+        harness: { protocol: Protocol; rows: Map<string, Row>; engine: unknown }, name: string, item: Record<string, unknown>,
         c: (typeof CONTAINERS)[number],
     ) => {
-        if (!holdsForm(item)) return saveThroughTheDoor(harness.protocol, name, item, c);
+        if (!holdsForm(item)) {
+            // [#38174] The package-less arm saves in place over its loose row.
+            if (!c.packageId) await seedLooseRow(harness.engine, name);
+            return saveThroughTheDoor(harness.protocol, name, item, c);
+        }
         await expectFormMemberRefused(harness, name, item, c);
         seedStoredContainer(harness.rows, name, item, c);
         return { success: true };
@@ -1503,6 +1534,11 @@ describe('#21334 a container on another package\'s object never takes that packa
             protocol: Protocol, name: string, item: unknown, organizationId?: string, mode?: 'draft' | 'publish',
         ) => protocol.saveMetaItem({ type: 'view', name, item, ...scoped(organizationId), ...(mode ? { mode } : {}) } as any);
         const saved = async (write: Promise<unknown>) => expect(((await write) as any)?.success).toBe(true);
+        /** [#38174] An accepted environment-wide save, in place over its seeded loose row. */
+        const savedLoose = async (protocol: Protocol, name: string, item: unknown, organizationId?: string) => {
+            await seedLooseRow(engineOf(protocol), name);
+            await saved(saveIn(protocol, name, item, organizationId));
+        };
         const refusalOf = (write: Promise<unknown>) => write.then(() => null, (e: any) => e);
         const leadDoor = async (protocol: Protocol, organizationId?: string) =>
             switcherMatches(((await protocol.getMetaItems({ type: 'view', ...scoped(organizationId) } as any)) as any).items, LEAD);
@@ -1560,7 +1596,7 @@ describe('#21334 a container on another package\'s object never takes that packa
                                 await expectFormMemberRefused(harness, FIRST, firstBody, { packageId: undefined });
                                 seedStoredContainer(rows, FIRST, firstBody, { packageId: undefined });
                             } else {
-                                await saved(saveIn(protocol, FIRST, firstBody, organizationId));
+                                await savedLoose(protocol, FIRST, firstBody, organizationId);
                             }
 
                             expectRefused(await refusalOf(saveIn(protocol, name, secondKeyed(name), organizationId)), name, FIRST);
@@ -1585,7 +1621,7 @@ describe('#21334 a container on another package\'s object never takes that packa
                     it(`${scope}: the card's save — '${LEAD}' stored with listViews.pipeline, then a second container saved as ${LEAD}.pipeline — is refused in publish and draft mode, with or without a body \`name\``, async () => {
                         const { protocol, rows, registry } = showcaseHarness(environmentId);
                         const first = { name: LEAD, object: LEAD, list: leadList('All Leads'), listViews: { pipeline: leadList('Lead Pipeline') } };
-                        await saved(saveIn(protocol, LEAD, first, organizationId));
+                        await savedLoose(protocol, LEAD, first, organizationId);
 
                         const PIPELINE = `${LEAD}.pipeline`;
                         expectRefused(await refusalOf(saveIn(protocol, PIPELINE, second(PIPELINE), organizationId)), PIPELINE, LEAD);
@@ -1623,11 +1659,11 @@ describe('#21334 a container on another package\'s object never takes that packa
 
                     it(`${scope}: CONTROL — a container under its object's name saves and expands as before, beside a sibling, and re-saves`, async () => {
                         const { protocol } = showcaseHarness(environmentId);
-                        await saved(saveIn(protocol, 'lead_hot_views', { name: 'lead_hot_views', object: LEAD, listViews: { hot: leadList('Hot Leads') } }, organizationId));
+                        await savedLoose(protocol, 'lead_hot_views', { name: 'lead_hot_views', object: LEAD, listViews: { hot: leadList('Hot Leads') } }, organizationId);
                         const own = { name: LEAD, object: LEAD, list: leadList('All Leads'), listViews: { pipeline: leadList('Lead Pipeline') } };
-                        await saved(saveIn(protocol, LEAD, own, organizationId));
+                        await savedLoose(protocol, LEAD, own, organizationId);
                         // Its own row is the row a re-save replaces, never a sibling.
-                        await saved(saveIn(protocol, LEAD, { ...own, list: leadList('All Leads, edited') }, organizationId));
+                        await savedLoose(protocol, LEAD, { ...own, list: leadList('All Leads, edited') }, organizationId);
                         await expectServed(protocol, `${LEAD}.default`, organizationId, 'All Leads, edited');
                         await expectServed(protocol, `${LEAD}.pipeline`, organizationId, 'Lead Pipeline');
                         await expectServed(protocol, `${LEAD}.hot`, organizationId, 'Hot Leads');
@@ -1635,17 +1671,17 @@ describe('#21334 a container on another package\'s object never takes that packa
 
                     it(`${scope}: CONTROL — a view item saved under a sibling's expanded name saves, as that name's sanctioned override`, async () => {
                         const { protocol } = showcaseHarness(environmentId);
-                        await saved(saveIn(protocol, LEAD, { name: LEAD, object: LEAD, listViews: { pipeline: leadList('Lead Pipeline') } }, organizationId));
+                        await savedLoose(protocol, LEAD, { name: LEAD, object: LEAD, listViews: { pipeline: leadList('Lead Pipeline') } }, organizationId);
                         const PIPELINE = `${LEAD}.pipeline`;
                         const item = { name: PIPELINE, object: LEAD, viewKind: 'list', label: 'ByNameRow', config: { type: 'grid', data: leadData, columns: [{ field: 'name' }] } };
-                        await saved(saveIn(protocol, PIPELINE, item, organizationId));
+                        await savedLoose(protocol, PIPELINE, item, organizationId);
                         await expectServed(protocol, PIPELINE, organizationId, 'ByNameRow');
                     });
 
                     it(`${scope}: CONTROL (the census) — a container saved under a name of its own, neither its object's nor a sibling's expansion, still saves and serves`, async () => {
                         const { protocol } = showcaseHarness(environmentId);
-                        await saved(saveIn(protocol, LEAD, { name: LEAD, object: LEAD, list: leadList('All Leads'), listViews: { pipeline: leadList('Lead Pipeline') } }, organizationId));
-                        await saved(saveIn(protocol, 'lead_hot_views', { object: LEAD, listViews: { hot: leadList('Hot Leads') } }, organizationId));
+                        await savedLoose(protocol, LEAD, { name: LEAD, object: LEAD, list: leadList('All Leads'), listViews: { pipeline: leadList('Lead Pipeline') } }, organizationId);
+                        await savedLoose(protocol, 'lead_hot_views', { object: LEAD, listViews: { hot: leadList('Hot Leads') } }, organizationId);
                         await expectServed(protocol, `${LEAD}.hot`, organizationId, 'Hot Leads');
                         await expectServed(protocol, `${LEAD}.pipeline`, organizationId, 'Lead Pipeline');
                     });
@@ -1653,7 +1689,7 @@ describe('#21334 a container on another package\'s object never takes that packa
 
                 it('the prescription names the sibling container that expands the name and never prescribes a save under it — in the card\'s pair the object\'s own name IS that sibling', async () => {
                     const { protocol, rows, registry } = showcaseHarness(environmentId);
-                    await saved(saveIn(protocol, LEAD, { name: LEAD, object: LEAD, listViews: { pipeline: leadList('Lead Pipeline') } }));
+                    await savedLoose(protocol, LEAD, { name: LEAD, object: LEAD, listViews: { pipeline: leadList('Lead Pipeline') } });
                     const PIPELINE = `${LEAD}.pipeline`;
                     const error = await refusalOf(saveIn(protocol, PIPELINE, second(PIPELINE)));
                     // The envelope, and the sibling named as the container that expands the name.
@@ -1977,6 +2013,11 @@ describe('#21334 a container on another package\'s object never takes that packa
                 ...(mode ? { mode } : {}),
             } as any);
         };
+        /** [#38174] An accepted write: one naming no package runs in place over its seeded loose row. */
+        const writeLoose = async (protocol: Protocol, write: Write, callerOrganizationId: string | undefined) => {
+            if (!write.packageId) await seedLooseRow(engineOf(protocol), write.name);
+            return writeIn(protocol, write, callerOrganizationId);
+        };
         const refusalOf = (write: Promise<unknown>) => write.then(() => null, (e: any) => e);
         const viewRowsOf = (rows: Map<string, Row>) =>
             [...rows.values()].filter((r) => r.type === 'view').map((r) => [r.name, r.state, r.metadata]).sort();
@@ -2003,10 +2044,10 @@ describe('#21334 a container on another package\'s object never takes that packa
                         it(`${scope}: ${row.shape} — ${row.refused ? 'REFUSED' : 'ALLOWED'}`, async () => {
                             const { protocol, rows, registry } = collisionHarness(environmentId);
                             for (const given of row.given ?? []) {
-                                expect(((await writeIn(protocol, given, organizationId)) as any)?.success, `${given.name} is stored first`).toBe(true);
+                                expect(((await writeLoose(protocol, given, organizationId)) as any)?.success, `${given.name} is stored first`).toBe(true);
                             }
                             if (row.allowed) {
-                                expect(((await writeIn(protocol, row.save, organizationId)) as any)?.success, 'the save is accepted').toBe(true);
+                                expect(((await writeLoose(protocol, row.save, organizationId)) as any)?.success, 'the save is accepted').toBe(true);
                                 for (const served of row.allowed.serves) await expectServed(protocol, served, organizationId);
                                 return;
                             }
@@ -2157,9 +2198,11 @@ describe('#21334 a container on another package\'s object never takes that packa
  * too, and a container under its object's name still saves.
  */
 describe('#21558 a container under its own expanded name, on a runtime-authored object', () => {
-    async function saveCrm(name: string, item: unknown) {
+    async function saveCrm(name: string, item: unknown, seedLoose = false) {
         const harness = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(harness.engine);
+        // [#38174] An accepted package-less save runs in place over its loose row.
+        if (seedLoose) await seedLooseRow(harness.engine, name);
         const error = await protocol.saveMetaItem({ type: 'view', name, item }).then(() => null, (e: any) => e);
         const viewRows = Array.from(harness.rows.values()).filter((r) => r.type === 'view');
         return { ...harness, protocol, error, viewRows };
@@ -2193,7 +2236,7 @@ describe('#21558 a container under its own expanded name, on a runtime-authored 
     });
 
     it('CONTROL: the same container under its object\'s name saves, and its expansion fills crm_lead.default', async () => {
-        const { error, protocol } = await saveCrm('crm_lead', { name: 'crm_lead', object: 'crm_lead', list });
+        const { error, protocol } = await saveCrm('crm_lead', { name: 'crm_lead', object: 'crm_lead', list }, true);
         expect(error).toBeNull();
         const listed: any = await protocol.getMetaItems({ type: 'view' });
         expect(switcherMatches(listed.items, 'crm_lead').map((v: any) => [v.name, v.label])).toEqual([['crm_lead.default', 'All Leads']]);
@@ -2227,9 +2270,11 @@ describe('#21412 the save door refuses a container whose own name disagrees with
     /** No binding but whatever `name` it carries. */
     const unbound = { list: { label: 'All', type: 'grid', columns: [{ field: 'name' }] } };
 
-    async function save(name: string, item: unknown) {
+    async function save(name: string, item: unknown, seedLoose = false) {
         const harness = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(harness.engine);
+        // [#38174] An accepted package-less save runs in place over its loose row.
+        if (seedLoose) await seedLooseRow(harness.engine, name);
         let error: any = null;
         try {
             await protocol.saveMetaItem({ type: 'view', name, item });
@@ -2292,7 +2337,7 @@ describe('#21412 the save door refuses a container whose own name disagrees with
     });
 
     it('P2: a `name` equal to the row passes though the container binds elsewhere — one key, the row\'s', async () => {
-        const outcome = await save('lead_views', named('lead_views', objectBound));
+        const outcome = await save('lead_views', named('lead_views', objectBound), true);
         expect(outcome.error).toBeNull();
         expect(outcome.viewRows.map((r) => [r.name, JSON.parse(r.metadata).name])).toEqual([['lead_views', 'lead_views']]);
         expect(outcome.containerKeys).toEqual(['lead_views']);
@@ -2301,7 +2346,7 @@ describe('#21412 the save door refuses a container whose own name disagrees with
     });
 
     it('P2b: an absent `name` passes and is stamped with the row name — and the stamped body passes when sent back', async () => {
-        const outcome = await save('lead_views', named(undefined, objectBound));
+        const outcome = await save('lead_views', named(undefined, objectBound), true);
         expect(outcome.error).toBeNull();
         expect(outcome.viewRows.map((r) => JSON.parse(r.metadata).name)).toEqual(['lead_views']);
         expect(outcome.containerKeys).toEqual(['lead_views']);
@@ -2313,7 +2358,7 @@ describe('#21412 the save door refuses a container whose own name disagrees with
     });
 
     it('CONTROL: a `name` equal to the row and the binding passes, under one key', async () => {
-        const outcome = await save('crm_lead', named('crm_lead', leadContainer));
+        const outcome = await save('crm_lead', named('crm_lead', leadContainer), true);
         expect(outcome.error).toBeNull();
         expect(outcome.containerKeys).toEqual(['crm_lead']);
     });

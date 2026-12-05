@@ -90,6 +90,24 @@ function matchesWhere(r: Row, where: Record<string, unknown>): boolean {
     return true;
 }
 
+/**
+ * [#38174] A package-less CREATE is refused (ADR-0070 D1): a runtime-authored
+ * object is saved into this installed writable package. The cases that pin a
+ * PACKAGE-LESS row's address seed that loose row instead ({@link seedLooseObject}),
+ * and their package-less save runs in place.
+ */
+const TEST_PKG = 'test_pkg';
+
+/** [#38174] A loose (package-less) object row, as the store writes it. */
+function seedLooseObject(store: ReturnType<typeof makeSharedStore>, name: string): void {
+    const row = {
+        type: 'object', name, organization_id: null, package_id: null, state: 'active',
+        metadata: JSON.stringify(objectBody(name, 'Seeded')), checksum: 'sha256:seeded', version: 1,
+    };
+    store.nextId.value += 1;
+    store.rows.set(keyOf(row), { ...row, id: `r_${store.nextId.value}` });
+}
+
 /** The SHARED database — what every replica of the deployment reads. */
 function makeSharedStore() {
     return {
@@ -231,7 +249,8 @@ function makeReplica(store: ReturnType<typeof makeSharedStore>) {
             listItems: () => [],
             getItem: () => undefined,
             getObject: () => undefined,
-            getPackage: () => undefined,
+            // [#38174] a new item is saved into an installed writable package (ADR-0070 D1).
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
             getArtifactItem: () => undefined,
         },
     };
@@ -307,7 +326,7 @@ describe('[#13331] ⭐ two-arm: peer registry convergence is the bridge’s doin
         const { writer, peer } = makeCluster({ attach: true });
 
         const res = await writer.protocol.saveMetaItem({
-            type: 'object', name: 'gadget', item: objectBody('gadget'), mode: 'publish',
+            type: 'object', name: 'gadget', packageId: TEST_PKG, item: objectBody('gadget'), mode: 'publish',
         });
         expect(res.success).toBe(true);
 
@@ -325,7 +344,7 @@ describe('[#13331] ⭐ two-arm: peer registry convergence is the bridge’s doin
         const { writer, peer } = makeCluster({ attach: false });
 
         const res = await writer.protocol.saveMetaItem({
-            type: 'object', name: 'gadget', item: objectBody('gadget'), mode: 'publish',
+            type: 'object', name: 'gadget', packageId: TEST_PKG, item: objectBody('gadget'), mode: 'publish',
         });
         expect(res.success).toBe(true);
         await settle();
@@ -341,7 +360,8 @@ describe('[#13331] ⭐ two-arm: peer registry convergence is the bridge’s doin
 
 describe('[#13331] the payload is a signal, never content', () => {
     it('publishes the row ADDRESS only — no body rides the channel', async () => {
-        const { writer, published } = makeCluster({ attach: true });
+        const { store, writer, published } = makeCluster({ attach: true });
+        seedLooseObject(store, 'gadget');
 
         await writer.protocol.saveMetaItem({
             type: 'object', name: 'gadget', item: objectBody('gadget'), mode: 'publish',
@@ -368,7 +388,7 @@ describe('[#13331] the payload is a signal, never content', () => {
         const { writer, peer, published } = makeCluster({ attach: true });
 
         const res = await writer.protocol.saveMetaItem({
-            type: 'object', name: 'gadget', item: objectBody('gadget'), mode: 'draft',
+            type: 'object', name: 'gadget', packageId: TEST_PKG, item: objectBody('gadget'), mode: 'draft',
         });
         expect(res.success).toBe(true);
         await settle();
@@ -383,7 +403,7 @@ describe('[#13331] loopback and idempotency', () => {
         const { writer } = makeCluster({ attach: true });
 
         await writer.protocol.saveMetaItem({
-            type: 'object', name: 'gadget', item: objectBody('gadget'), mode: 'publish',
+            type: 'object', name: 'gadget', packageId: TEST_PKG, item: objectBody('gadget'), mode: 'publish',
         });
         await settle();
 
@@ -395,7 +415,7 @@ describe('[#13331] loopback and idempotency', () => {
     it('duplicate delivery converges to the same state (at-least-once is harmless)', async () => {
         const { writer, peer, bus, published } = makeCluster({ attach: true });
         await writer.protocol.saveMetaItem({
-            type: 'object', name: 'gadget', item: objectBody('gadget'), mode: 'publish',
+            type: 'object', name: 'gadget', packageId: TEST_PKG, item: objectBody('gadget'), mode: 'publish',
         });
         await vi.waitFor(() => expect(peer.registeredObjects).toEqual(['gadget']));
 
@@ -421,7 +441,7 @@ describe('[#13331] loopback and idempotency', () => {
     it('after detach, deliveries are no longer applied', async () => {
         const { writer, peer, bus, published } = makeCluster({ attach: true });
         await writer.protocol.saveMetaItem({
-            type: 'object', name: 'gadget', item: objectBody('gadget'), mode: 'publish',
+            type: 'object', name: 'gadget', packageId: TEST_PKG, item: objectBody('gadget'), mode: 'publish',
         });
         await vi.waitFor(() => expect(peer.registeredObjects).toEqual(['gadget']));
 
@@ -437,7 +457,7 @@ describe('[#13331] delete fan-out — the peer heals from its own read', () => {
     it('a delete on the writer retires the peer’s registry entry', async () => {
         const { writer, peer } = makeCluster({ attach: true });
         await writer.protocol.saveMetaItem({
-            type: 'object', name: 'gadget', item: objectBody('gadget'), mode: 'publish',
+            type: 'object', name: 'gadget', packageId: TEST_PKG, item: objectBody('gadget'), mode: 'publish',
         });
         await vi.waitFor(() => expect(peer.registeredObjects).toEqual(['gadget']));
 
@@ -454,10 +474,10 @@ describe('[#13331] delete fan-out — the peer heals from its own read', () => {
     it('a draft DISCARD leaves the peer’s active registration standing', async () => {
         const { writer, peer } = makeCluster({ attach: true });
         await writer.protocol.saveMetaItem({
-            type: 'object', name: 'gadget', item: objectBody('gadget'), mode: 'publish',
+            type: 'object', name: 'gadget', packageId: TEST_PKG, item: objectBody('gadget'), mode: 'publish',
         });
         await writer.protocol.saveMetaItem({
-            type: 'object', name: 'gadget', item: objectBody('gadget', 'Draft rename'), mode: 'draft',
+            type: 'object', name: 'gadget', packageId: TEST_PKG, item: objectBody('gadget', 'Draft rename'), mode: 'draft',
         });
         await vi.waitFor(() => expect(peer.registeredObjects).toEqual(['gadget']));
 
@@ -474,7 +494,8 @@ describe('[#13331] delete fan-out — the peer heals from its own read', () => {
 
 describe('[#13331] listener replay — boot-cached consumers hear remote mutations', () => {
     it('the peer’s onMetadataMutation listeners receive the remote event, once, after convergence', async () => {
-        const { writer, peer } = makeCluster({ attach: true });
+        const { store, writer, peer } = makeCluster({ attach: true });
+        seedLooseObject(store, 'gadget');
         const writerSeen: MetadataMutationEvent[] = [];
         const peerSeen: MetadataMutationEvent[] = [];
         writer.protocol.onMetadataMutation((evt: MetadataMutationEvent) => { writerSeen.push(evt); });
@@ -524,7 +545,7 @@ describe('[#31722] cluster.resync — the peer re-converges what a lost hint wou
     }
 
     const save = (replica: ReturnType<typeof makeReplica>, name: string, label?: string) =>
-        replica.protocol.saveMetaItem({ type: 'object', name, item: objectBody(name, label), mode: 'publish' });
+        replica.protocol.saveMetaItem({ type: 'object', name, packageId: TEST_PKG, item: objectBody(name, label), mode: 'publish' });
 
     it('⭐ an object authored while the hint was lost is served by the peer after its resync', async () => {
         const { writer, peer, outage } = makeLossyCluster();
@@ -667,7 +688,8 @@ describe('[#31722] cluster.resync — the peer re-converges what a lost hint wou
             expect(report).toMatchObject({ rows: 0, deleted: 0, kept: 2 });
             const lines = error.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('metadata.mutated resync'));
             expect(lines).toHaveLength(1);
-            expect(lines[0]).toContain('could not re-read 2 stored item(s) (object/gadget, object/widget)');
+            // [#38174] The items are saved into `TEST_PKG`, so each address names its package.
+            expect(lines[0]).toContain(`could not re-read 2 stored item(s) (object/gadget (package '${TEST_PKG}'), object/widget (package '${TEST_PKG}'))`);
         } finally {
             error.mockRestore();
         }
@@ -692,7 +714,7 @@ describe('[#31722] cluster.resync — the peer re-converges what a lost hint wou
     it('CONTROL — no transport attached (a single node): the seam reads nothing and does nothing', async () => {
         const store = makeSharedStore();
         const solo = makeReplica(store);
-        await solo.protocol.saveMetaItem({ type: 'object', name: 'gadget', item: objectBody('gadget'), mode: 'publish' });
+        await solo.protocol.saveMetaItem({ type: 'object', name: 'gadget', packageId: TEST_PKG, item: objectBody('gadget'), mode: 'publish' });
         solo.readFault.mode = 'all';
 
         await expect(solo.protocol.resyncMetadataMutationPubSub()).resolves.toBeUndefined();
@@ -1016,7 +1038,8 @@ describe('[#32451] the peer converges a slotted item at the package the signal n
     });
 
     it('the writer stamps the package its write resolved, on the local event and the wire alike', async () => {
-        const { writer, published } = makeCluster({ attach: true });
+        const { store, writer, published } = makeCluster({ attach: true });
+        seedLooseObject(store, 'gadget');
         const seen: MetadataMutationEvent[] = [];
         writer.protocol.onMetadataMutation((evt: MetadataMutationEvent) => { seen.push({ ...evt }); });
         vi.spyOn(writer.protocol, 'applyRegistryWriteThrough').mockResolvedValue(undefined);

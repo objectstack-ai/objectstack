@@ -12,6 +12,7 @@ import { describe, it, expect, vi } from 'vitest';
 import '@objectstack/lint';
 import '@objectstack/formula';
 import {
+  datasetPublishFor,
   filtersSectionLabel,
   openDashboardForEdit,
   withAddedWidget,
@@ -44,6 +45,8 @@ describe('openDashboardForEdit', () => {
       target: { kind: 'package', packageId: 'crm' },
       doc: stored,
       shipped: { name: 'exec' },
+      // objectstack#39372: a read serving no `overlayVersion` pins nothing.
+      publishPin: null,
     });
     expect(client.getDraft).toHaveBeenCalledWith('dashboard', 'exec', { packageId: 'crm' });
   });
@@ -60,6 +63,8 @@ describe('openDashboardForEdit', () => {
       target: { kind: 'customization', base: 'crm', basedOn: '3.0.0', pair: null },
       doc: stored,
       shipped: stored,
+      // objectstack#39372: no pair holds it yet, so its publish pins no row there.
+      publishPin: { ifNoneMatch: '*' },
     });
     expect(client.getDraft).not.toHaveBeenCalled();
     expect(client.layered).toHaveBeenCalledTimes(1);
@@ -182,5 +187,31 @@ describe('the page\'s own buffer edits', () => {
 
   it('finds the panel section that edits the page filters', () => {
     expect(filtersSectionLabel('en-US')).toBe('Filters');
+  });
+});
+
+describe('where a card\'s New dataset publishes in the design mode (objectstack#39630)', () => {
+  it('a writable owning package: the dataset is published there', async () => {
+    const publish = datasetPublishFor({ kind: 'package', packageId: 'crm' });
+    expect(publish?.packageId).toBe('crm');
+    await expect(publish!.pickPackage()).resolves.toBe('crm');
+  });
+
+  it('a dashboard an app\'s customization pair owns is a writable package like any other', async () => {
+    const publish = datasetPublishFor({ kind: 'package', packageId: 'crm.custom' });
+    expect(publish?.packageId).toBe('crm.custom');
+    await expect(publish!.pickPackage()).resolves.toBe('crm.custom');
+  });
+
+  it('an installed (read-only) app\'s dashboard, saved as an override in its pair: no entry, listed pair or not', () => {
+    // Its cards read as the installed package, whose closure does not reach the pair (ADR-0150 D3).
+    expect(datasetPublishFor({ kind: 'customization', base: 'crm', basedOn: '3.0.0', pair: null })).toBeNull();
+    expect(datasetPublishFor({ kind: 'customization', base: 'crm', basedOn: '3.0.0', pair: 'crm.custom' })).toBeNull();
+  });
+
+  it('no package to name, or nothing open: no entry', () => {
+    expect(datasetPublishFor({ kind: 'unbound' })).toBeNull();
+    expect(datasetPublishFor(null)).toBeNull();
+    expect(datasetPublishFor(undefined)).toBeNull();
   });
 });
