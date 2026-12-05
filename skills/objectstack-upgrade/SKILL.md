@@ -64,7 +64,7 @@ metadata:
 ## Quickstart
 
 ```bash
-# 0 · preflight — the authored major (the floor: '^18' → 18), the control
+# 0 · preflight — the authored major (its floor), the control
 grep -rn "protocol" objectstack.config.ts package.json | head
 mkdir -p .upgrade
 os validate > .upgrade/validate-before.txt 2>&1 || true  # before the pins move
@@ -78,7 +78,7 @@ os migrate meta --from 18 --out .upgrade/migrated.stack.json
 # 2 · semantic residue — harvest the prescriptions, then work each item
 cp node_modules/@objectstack/spec/spec-changes.json .upgrade/
 
-# 3 · acceptance — all four, then the reverse check (reference 3.5)
+# 3 · acceptance — all four, then the reverse check (3.5)
 os validate   # green (compare against validate-before.txt)
 tsc --noEmit  # tombstones type the retired keys as `never`
 os migrate meta --from 18 --to 19 --json  # `applied` [] and no `replayedNothing` (trap 2)
@@ -100,8 +100,8 @@ os migrate meta --stored  # then --stored --apply --yes
    the edits it prints, or only lists; then replay (trap 2).
 2. **A green `validate` does not mean the chain has nothing left.** A
    migration-chain-only conversion (a default flip) has no tombstone, so the old
-   shape validates. Replay the range you ported (Quickstart, step 3).
-   `--from <target-major>` names an empty range and proves nothing.
+   shape validates. Replay the range you ported, `--from <floor> --to <target>`
+   (Quickstart step 3). `--from <target>` names an empty range and proves nothing.
 3. **Stored `sys_metadata` rows are rewritten only at read**, by
    `applyConversionsToStoredItem`, and only while the installed release carries
    their conversions: 18.3 drops those retired at or below 16.x. ⛔ Before you
