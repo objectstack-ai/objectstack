@@ -4875,6 +4875,40 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
             terms: "Terms",
             stopWords: "Dropped as Stop Words",
             passages: "Passages in the Source",
+            stopWordCandidates: "Offered as Stop Words",
+            note: "Note"
+          },
+          columns: {
+            terms: {
+              term: "Term",
+              passages: "Passages Matched"
+            }
+          }
+        }
+      },
+      add_stop_word: {
+        label: "Add as Stop Word",
+        params: {
+          question: {
+            label: "Question",
+            helpText: "The question you previewed, as Preview Terms was given it."
+          },
+          knowledge_source: {
+            label: "Knowledge Source",
+            helpText: "The knowledge source you previewed it in. The stop word applies to that source only."
+          },
+          term: {
+            label: "Term",
+            helpText: "One term the preview offered as a stop word: more than half of the passages of the source hold it."
+          }
+        },
+        resultDialog: {
+          title: "Add as Stop Word",
+          acknowledge: "Done",
+          fields: {
+            message: "Result",
+            terms: "Terms",
+            stopWords: "Dropped as Stop Words",
             note: "Note"
           },
           columns: {

@@ -4875,6 +4875,40 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
             terms: "Termos",
             stopWords: "Removidas como palavras vazias",
             passages: "Trechos na fonte",
+            stopWordCandidates: "Sugeridas como palavras vazias",
+            note: "Observação"
+          },
+          columns: {
+            terms: {
+              term: "Termo",
+              passages: "Trechos encontrados"
+            }
+          }
+        }
+      },
+      add_stop_word: {
+        label: "Adicionar como palavra vazia",
+        params: {
+          question: {
+            label: "Pergunta",
+            helpText: "A pergunta que você pré-visualizou, como foi digitada em Pré-visualizar termos."
+          },
+          knowledge_source: {
+            label: "Fonte de conhecimento",
+            helpText: "A fonte de conhecimento em que você a pré-visualizou. A palavra vazia vale apenas para essa fonte."
+          },
+          term: {
+            label: "Termo",
+            helpText: "Um termo que a pré-visualização sugeriu como palavra vazia: mais da metade dos trechos da fonte o contém."
+          }
+        },
+        resultDialog: {
+          title: "Adicionar como palavra vazia",
+          acknowledge: "Concluído",
+          fields: {
+            message: "Resultado",
+            terms: "Termos",
+            stopWords: "Removidas como palavras vazias",
             note: "Observação"
           },
           columns: {

@@ -665,6 +665,10 @@ passage total (ADR-0161, the second dated note of 2026-12-05 under K8). It
 counts only what the adapter holds and reads no passage text; an adapter
 without the member answers the terms uncounted. The cut comes from the
 segmenter's optional `cut`, the same call the search's terms come from.
+A term held by more than half of the counted passages is offered as a stop
+word, and **Add as Stop Word** writes it, on the administrator's click alone,
+as one enabled entry scoped to that source; the hint covers only the questions
+the administrator tried, never every term the source holds.
 `listDocuments` lists the documents the
 adapter holds for a source, a page of at most `limit` entries at a time, each
 with the `docHash` it was stored with; `nextCursor` is absent once the
