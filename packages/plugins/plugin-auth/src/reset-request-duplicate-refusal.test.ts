@@ -22,6 +22,8 @@ import { memoizeScrypt } from './__tests__/scrypt-memo.testkit';
 import 'better-auth';
 import 'better-auth/api';
 import 'better-auth/plugins';
+// Paid at collection, not inside a clocked case (`check:test-source-alias`).
+import '@objectstack/core/egress';
 
 const BASE = 'http://localhost:3000';
 const AUTH = `${BASE}/api/v1/auth`;
