@@ -264,7 +264,8 @@ export interface SearchTermHookService {
  * Bind the knowledge service's hooks on `sys_search_term`: every write drops
  * the service's cache (and tells the peers) once it commits, and a record
  * naming a knowledge source no registered source answers to is refused with
- * `400 VALIDATION_FAILED`, since it would apply to no search. Answers
+ * `400 VALIDATION_ERROR` (ADR-0112), naming the field, since it would apply to
+ * no search. Answers
  * whether the engine takes hooks.
  */
 export function bindSearchTermHooks(engine: SearchTermHookEngine | undefined, service: SearchTermHookService): boolean {
@@ -281,7 +282,7 @@ export function bindSearchTermHooks(engine: SearchTermHookEngine | undefined, se
       `No knowledge source is named '${source}', so this search word would apply to no search. ` +
       `Name one of the registered sources${faces.length > 0 ? ` (${faces.join(', ')})` : ''}, or leave Knowledge Source empty to apply it to every source.`;
     throw Object.assign(new Error(message), {
-      code: 'VALIDATION_FAILED',
+      code: 'VALIDATION_ERROR',
       status: 400,
       fields: [{ field: 'knowledge_source', code: 'invalid_reference', message }],
     });

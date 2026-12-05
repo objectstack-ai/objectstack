@@ -149,7 +149,7 @@ export const SysSearchTerm = ObjectSchema.create({
       maxLength: 255,
       description:
         "The one knowledge source the term applies to, as callers name it: NAMESPACE-NAME for a package's source, the bare name otherwise. " +
-        'Empty: every knowledge source of the deployment. A name no registered source answers to is refused.',
+        'Empty: every knowledge source of the deployment.',
       group: 'Term',
     }),
 

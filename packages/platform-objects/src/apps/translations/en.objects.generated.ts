@@ -4837,6 +4837,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           both: "Both"
         }
       },
+      term_key: {
+        label: "Term Key",
+        help: "The term as it is compared: full-width and half-width forms folded, trimmed, lower case. Written by the platform; one entry per key and knowledge source."
+      },
       knowledge_source: {
         label: "Knowledge Source",
         help: "The one knowledge source the term applies to, as callers name it: NAMESPACE-NAME for a package's source, the bare name otherwise. Empty: every knowledge source of the deployment."

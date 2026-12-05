@@ -4837,6 +4837,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           both: "两者"
         }
       },
+      term_key: {
+        label: "词条键",
+        help: "词条用于比较的形式：全角半角统一、去掉首尾空格、转为小写。由平台写入；每个键与知识源只能有一条。"
+      },
       knowledge_source: {
         label: "知识源",
         help: "词条只适用的那一个知识源，按调用方的叫法：包内知识源为 NAMESPACE-NAME，否则为裸名称。为空：部署中的所有知识源。"

@@ -4837,6 +4837,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           both: "Ambas"
         }
       },
+      term_key: {
+        label: "Clave del término",
+        help: "El término tal como se compara: formas de ancho completo y medio unificadas, sin espacios en los extremos, en minúsculas. Lo escribe la plataforma; una entrada por clave y fuente de conocimiento."
+      },
       knowledge_source: {
         label: "Fuente de conocimiento",
         help: "La única fuente de conocimiento a la que se aplica el término, tal como la nombran quienes la llaman: NAMESPACE-NAME para la fuente de un paquete, el nombre sin más en otro caso. Vacío: todas las fuentes de conocimiento de la implementación."

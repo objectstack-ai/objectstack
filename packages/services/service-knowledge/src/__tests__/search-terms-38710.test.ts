@@ -182,7 +182,7 @@ describe('knowledge search: the keyword terms are cut once by the service and ha
       () => null,
       (e: unknown) => e as Record<string, unknown>,
     );
-    expect(refusal).toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
+    expect(refusal).toMatchObject({ code: 'VALIDATION_ERROR', status: 400, fields: [expect.objectContaining({ field: 'knowledge_source' })] });
     // A source that existed when the entry was written, and is gone since.
     one.svc.registerSource(source('retired'));
     await write(st, { term: '明规条款', kind: 'word', knowledge_source: 'retired' });
