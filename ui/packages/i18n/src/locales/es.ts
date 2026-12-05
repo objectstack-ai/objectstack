@@ -2631,7 +2631,7 @@ const es = {
       sourceBadgeModified: "Modificado",
       defaultValueHint: "Predeterminado: {{value}}",
       envLockBadge: "Bloqueado por el entorno",
-      envLockBadgeTitle: "Fijado por una variable de entorno: no se puede editar desde la interfaz.",
+      envLockBadgeTitle: "Fijado por el administrador de la plataforma: no se puede cambiar aquí.",
       savedBeneathPin: "También hay un valor guardado aquí. El valor de la variable de entorno sigue vigente; el guardado vuelve a aplicarse si se quita la variable.",
       clearSaved: "Borrar el valor guardado",
       clearSavedConfirm: "Se borra el valor guardado aquí, por lo que no vuelve a aplicarse al quitar la variable de entorno. El valor de la variable de entorno sigue vigente.",

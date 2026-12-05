@@ -2557,7 +2557,7 @@ const de = {
       sourceBadgeModified: "Geändert",
       defaultValueHint: "Standard: {{value}}",
       envLockBadge: "Per Umgebung gesperrt",
-      envLockBadgeTitle: "Durch eine Umgebungsvariable festgelegt — kann nicht in der Oberfläche bearbeitet werden.",
+      envLockBadgeTitle: "Vom Plattformadministrator festgelegt — kann hier nicht geändert werden.",
       savedBeneathPin: "Hier ist zusätzlich ein Wert gespeichert. Der Wert der Umgebungsvariable bleibt wirksam; der gespeicherte gilt wieder, sobald die Variable entfernt wird.",
       clearSaved: "Gespeicherten Wert leeren",
       clearSavedConfirm: "Der hier gespeicherte Wert wird geleert und gilt nicht wieder, wenn die Umgebungsvariable entfernt wird. Der Wert der Umgebungsvariable bleibt wirksam.",
