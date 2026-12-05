@@ -22,6 +22,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import zhHans from '@object-ui/i18n/locales/zh-Hans';
+import zhHant from '@object-ui/i18n/locales/zh-Hant';
 
 /** The term the navigation retired for this entry; it stays a search keyword. */
 const RETIRED_TERM = '持有人';
@@ -55,5 +56,32 @@ describe('the position people page uses the navigation term (objectstack#39408)'
     const copy = sectionZhCopy();
     expect(copy).toContain(`title: '${term}',`);
     expect(copy).not.toContain(RETIRED_TERM);
+  });
+});
+
+/**
+ * The two Setup assignment pages are titled with their navigation entries'
+ * labels in both Chinese packs.
+ *
+ * The navigation labels live in the platform's zh-CN and zh-Hant app packs
+ * (`nav_position_holders`, `nav_permission_set_assignment`); the page titles
+ * are `setupAssignments.positionsTitle` / `setsTitle` in the console's
+ * zh-Hans and zh-Hant packs. The menu took 「权限集授权」 / 「權限集授權」 and
+ * 「職位成員」 when Setup's navigation was renamed while the pages kept
+ * 「权限集分配」 / 「權限集分配」 and 「崗位成員」. The labels are written out
+ * below for the reason the header above gives; a rename of a menu label
+ * changes {@link MENU_LABELS} in the same edit.
+ */
+const MENU_LABELS = {
+  'zh-Hans': { positionsTitle: '岗位成员', setsTitle: '权限集授权' },
+  'zh-Hant': { positionsTitle: '職位成員', setsTitle: '權限集授權' },
+} as const;
+
+describe('the Setup assignment pages are titled with their navigation labels', () => {
+  const packs = { 'zh-Hans': zhHans, 'zh-Hant': zhHant } as const;
+
+  it.each(Object.keys(MENU_LABELS) as Array<keyof typeof MENU_LABELS>)('%s: both page titles read as the menu', (pack) => {
+    const { positionsTitle, setsTitle } = packs[pack].setupAssignments;
+    expect({ pack, positionsTitle, setsTitle }).toEqual({ pack, ...MENU_LABELS[pack] });
   });
 });
