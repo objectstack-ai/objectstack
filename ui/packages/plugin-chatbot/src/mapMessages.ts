@@ -290,12 +290,10 @@ function citationsFromToolResults(parts: readonly AnyPart[]): unknown {
     const p = parts[i];
     const toolName = p.type === 'dynamic-tool' ? p.toolName : p.type?.replace(/^tool-/, '');
     if (toolName !== 'cite_records') continue;
-    let envelope = parseResultEnvelope(p.output ?? p.result);
-    // A stored tool row keeps its output as the model message part does:
-    // `{ type: 'text', value: '<the JSON the tool returned>' }`.
-    if (envelope && envelope.type === 'text' && typeof envelope.value === 'string') {
-      envelope = parseResultEnvelope(envelope.value);
-    }
+    // A stored tool row keeps its output as the model message part does,
+    // `{ type: 'text', value: '<the JSON the tool returned>' }`, which
+    // `parseResultEnvelope` peels.
+    const envelope = parseResultEnvelope(p.output ?? p.result);
     if (Array.isArray(envelope?.citations)) return envelope.citations;
   }
   return undefined;
