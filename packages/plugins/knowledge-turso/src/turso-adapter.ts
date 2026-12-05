@@ -6,6 +6,7 @@ import type {
   AdapterContext,
   AdapterEmbeddingDescriptor,
   AdapterIndexStatus,
+  AdapterKeywordCounts,
   AdapterListDocumentsOptions,
   AdapterListDocumentsPage,
   AdapterSearchOptions,
@@ -17,15 +18,12 @@ import {
   GENERATION_TABLE,
   METADATA_VALUE_JSON,
   SCOPE_SCALAR_TYPES,
-  TRIGRAM_MIN_CHARS,
   type KeywordIndexShape,
   type TableShape,
   type VectorIndexShape,
   tableShape,
   assertSourceId,
-  containsPattern,
   dropKeywordIndexDdl,
-  ftsPhrase,
   generationDdl,
   generationTable,
   keywordIndexDdl,
@@ -44,6 +42,7 @@ import {
   vectorLiteral,
 } from './sql.js';
 import { keywordTerms } from '@objectstack/core';
+import { keywordCountStatement, keywordMatchSql, readKeywordCounts } from './keyword-counts.js';
 import { onClientQueue, type QueueSide } from './reader-writer-queue.js';
 import { timedClient, timedQueueEntry, timedSearch } from './search-timing.js';
 
@@ -854,17 +853,9 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
     if (vectorLeg) legs.push('SELECT chunk_id, pos AS vpos, NULL AS kpos FROM vec');
     if (terms.length > 0) {
       // A term's match: the trigram index for three characters or more, LIKE
-      // over the rows in scope below that.
-      const { map, fts } = keywordNames(tableName);
-      const matches = terms.map((term) => {
-        if ([...term].length >= TRIGRAM_MIN_CHARS) {
-          args.push(ftsPhrase(term));
-          return `(chunk_id IN (SELECT k.chunk_id FROM ${quoted(fts)} JOIN ${quoted(map)} k ON k.id = ${quoted(fts)}.rowid
-                     WHERE ${quoted(fts)} MATCH ?${args.length}))`;
-        }
-        args.push(containsPattern(term));
-        return `(content LIKE ?${args.length} ESCAPE '\\')`;
-      });
+      // over the rows in scope below that. One expression with the count
+      // (`keyword-counts.ts`), so the administrator's preview counts what this matches.
+      const matches = terms.map((term) => keywordMatchSql(tableName, term, args));
       const idf = matches
         .map((_, i) => `h${i} * ln(1.0 + (stats.n - stats.d${i} + 0.5) / (stats.d${i} + 0.5))`)
         .join(' + ');
@@ -1014,6 +1005,35 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
     if (active?.recipeHash != null) status.recipeHash = active.recipeHash;
     if (building !== undefined) status.building = true;
     return status;
+  }
+
+  /**
+   * Each term's passages in the source's active generation, matched as the
+   * keyword leg of {@link search} matches it, and the generation's passages
+   * (ADR-0161, the second dated note of 2026-12-05 under K8;
+   * `keyword-counts.ts`). A source with no generation counts 0; one that holds
+   * only a table of before generations is refused as {@link search} refuses it.
+   */
+  async countKeywordMatches(ctx: AdapterContext, terms: readonly string[]): Promise<AdapterKeywordCounts> {
+    const client = this.requireClient();
+    assertSourceId(ctx.source.name);
+    await this.ready();
+    const { active, building } = await this.queued(client, 'shared', () => this.generations(ctx.source.name));
+    if (!active) {
+      if (await this.queued(client, 'shared', () => this.hasLegacy(ctx.source.name))) {
+        throw rebuildRequired(ctx.source.name, building !== undefined);
+      }
+      return readKeywordCounts(undefined, terms.length);
+    }
+    const tableName = generationTable(ctx.source.name, active.generation);
+    if (terms.length > 0 && !this.keyed.has(tableName)) {
+      await this.queued(client, 'exclusive', async () => {
+        const now = await this.generations(ctx.source.name);
+        if (now.active?.generation === active.generation) await this.ensureKeywordIndex(tableName);
+      });
+    }
+    const answered = await this.queued(client, 'shared', () => client.execute(keywordCountStatement(tableName, terms)));
+    return readKeywordCounts(answered.rows[0], terms.length);
   }
 
   async beginBuild(ctx: AdapterContext): Promise<void> {

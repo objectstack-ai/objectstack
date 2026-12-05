@@ -47,6 +47,7 @@ import {
 } from './knowledge-record-sync-queue.js';
 import { KnowledgeSourceLoader } from './knowledge-source-loader.js';
 import { SEARCH_TERM_HOOK_PACKAGE, bindSearchTermHooks } from './knowledge-search-terms.js';
+import { registerTermPreviewAction } from './knowledge-term-preview.js';
 import { KNOWLEDGE_SOURCE_TYPE } from './knowledge-source-registry.js';
 import { contributeKnowledgeSettings } from './knowledge-settings-contribution.js';
 import { SysKnowledgeSyncState } from '@objectstack/platform-objects/system';
@@ -744,6 +745,14 @@ export class KnowledgeServicePlugin implements Plugin {
     const hookEngine = recordHookEngineOf(engine);
     if (bindSearchTermHooks(hookEngine, this.service)) {
       this.unsubscribes.push(() => hookEngine?.unregisterHooksByPackage?.(SEARCH_TERM_HOOK_PACKAGE));
+    }
+    // [#38710 step 3] The handler of `sys_search_term.preview_terms` (Setup →
+    // Search Terms → Preview Terms), which the segmenter's object declares and
+    // the platform action door gates on `manage_platform_settings`: it reads
+    // through this service's own cut and the stores' counts.
+    const actionEngine = engine as { registerAction?: (o: string, n: string, h: (ctx: never) => unknown, p?: string) => void } | undefined;
+    if (typeof actionEngine?.registerAction === 'function') {
+      registerTermPreviewAction(actionEngine as Parameters<typeof registerTermPreviewAction>[0], this.service, this.name);
     }
 
     // The knowledge settings page, the `ai` embedder section, both test
