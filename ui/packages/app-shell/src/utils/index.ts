@@ -24,7 +24,6 @@ export type {
   ObjectDefinitionForNavigation,
   RecordFormTarget,
   ObjectDefinitionForRecordForm,
-  FormViewDefinition,
   RecordFormModalLayout,
 } from './recordFormNavigation.js';
 

@@ -407,7 +407,8 @@ older `required` field; for those fields this amendment changes nothing on creat
 **Not in scope.** Only the object field's own `visibleWhen`. A field group's
 `visibleWhen`, a form view's field or section predicate, a hidden tab and static
 `hidden` are not read: the validator does not consume view metadata (ruled on
-#13252; Studio's gated-section fence covers the section case at authoring).
+#13252; Studio fences no section case at authoring, so a required field in a gated
+section is answered by this contract at the record save).
 
 **Which server answer is canonical.** Three server sites answer "required, but
 hidden". For the **record write contract** this rule is canonical; it is the

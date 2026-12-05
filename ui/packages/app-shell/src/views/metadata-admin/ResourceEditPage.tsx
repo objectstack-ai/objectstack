@@ -3151,8 +3151,9 @@ function MetadataResourceEditPageImpl({
   const saveTitle = saving
     ? t('engine.edit.saving', locale)
     : inspectorBlocking > 0
-      // Neutral: the inspector channel carries CEL faults AND the
-      // objectui#6900 required-field refusal (ruling 5831744213).
+      // Neutral: the inspector channel carries more than CEL faults (a
+      // dataset dimension with no field, for one), so the title names no one
+      // kind (objectui#6900, ruling 5831744213).
       ? t('perm.inspector.saveBlocked', locale)
       : refusalBlocking > 0
         ? tFormat('engine.validation.serverRefused', locale, {

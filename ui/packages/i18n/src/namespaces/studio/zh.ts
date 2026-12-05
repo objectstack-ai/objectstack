@@ -1308,13 +1308,6 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.inspector.view.type': '视图类型',
   'engine.inspector.view.object': '对象',
   'engine.inspector.view.noSchema': 'spec 模式不可用 —— 仅显示基础属性。',
-  // objectui#6900 — 见英文表同名条目。
-  'engine.inspector.view.gatedRequired.title': '保存已被拦截：必填字段位于条件区块中。',
-  'engine.inspector.view.gatedRequired.issue': '字段“{fieldLabel}”（{field}）在对象“{object}”上是必填的，但它位于区块“{section}”中，而该区块仅在 {predicate} 时显示。服务端从不计算这个条件，因此区块被隐藏时表单无法完成——保存记录会被拒绝，报错指向一个用户看不到的字段。',
-  'engine.inspector.view.gatedRequired.remedies': '可用以下三种方式之一修复：',
-  'engine.inspector.view.gatedRequired.remedyMove': '把“{fieldLabel}”移到没有 visibleWhen 的区块中。',
-  'engine.inspector.view.gatedRequired.remedyDrop': '去掉区块“{section}”上的 visibleWhen。',
-  'engine.inspector.view.gatedRequired.remedyUnrequire': '在对象“{object}”上把“{fieldLabel}”改为非必填。',
   // 条件格式化编辑器（列表/表格视图）
   'engine.inspector.view.cf.title': '条件格式化',
   'engine.inspector.view.cf.add': '添加规则',
@@ -3031,7 +3024,6 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.datasetPreview.ratioAxis': '比率度量（{measures}）使用右侧坐标轴。',
   'engine.viewPreview.schemaFailed': '该视图的 `type` 可能尚未注册，或缺少必填字段。',
   'engine.viewPreview.noObject': '此视图尚未绑定对象。请在右侧面板中设置绑定的 {object}，以获取实时数据和字段选项。',
-  'engine.viewPreview.formFailed': '表单视图引用了无法解析的对象或字段。',
   'engine.viewPreview.listFailed': '视图引用了无法解析的对象或字段。',
   'engine.viewPreview.listHeldForColumns': '列表预览已暂停：只要有列引用了对象中不存在的字段，服务器就会拒绝它的查询。修正或移除上方的列后即可预览列表。',
   'engine.reportPreview.renderFailed': '报表引用了无法解析的数据集/度量，或其配置不完整。',
