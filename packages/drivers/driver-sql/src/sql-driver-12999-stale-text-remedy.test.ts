@@ -145,15 +145,26 @@ describe('unkeyable TEXT column: the upgrade path names the real remedy (#12999)
     // The remedy, in full. Each clause is separately load-bearing: an operator
     // who converts the column without restating NOT NULL / DEFAULT on MySQL
     // ends up WORSE off than the no-op, having silently dropped the default.
-    expect(message).toMatch(/backup taken first/);
-    expect(message).toMatch(/restating the FULL column definition on MySQL/);
-    expect(message).toMatch(/MODIFY drops a NOT NULL or DEFAULT you do not repeat/);
+    // The remedy is the migration door, whose apply arm restates the whole
+    // column definition from the catalog, so the message names that door and
+    // what it keeps.
+    expect(message).toMatch(/run "os migrate plan", then "os migrate apply"/);
+    expect(message).toMatch(/keeping NOT NULL and DEFAULT/);
+    expect(message).toMatch(/refuses with the rows named/);
     expect(message).toContain('varchar(64)');
-    expect(message).toMatch(/next boot create this index/);
+    expect(message).toMatch(/next boot then creates this index/);
 
-    // ⛔ And it does NOT quietly become an instruction the driver will carry out
-    // itself: the rewrite needs an exclusive metadata lock, so it stays manual.
-    expect(message).toMatch(/does NOT rewrite the column for you/);
+    // ⛔ And no manual path is left in it: the operator is not handed a
+    // hand-written MODIFY, the statement that drops a NOT NULL or DEFAULT it
+    // does not repeat. A manual path reintroduced here must bring back its
+    // backup-first and restate-everything guidance, and this pin says so.
+    expect(message).not.toMatch(/ALTER TABLE/i);
+    expect(message).not.toMatch(/\bMODIFY\b/i);
+    expect(message).not.toMatch(/by hand/i);
+
+    // ⛔ The plain boot sync still does not rewrite the column itself: the
+    // rewrite needs an exclusive metadata lock, so it runs at the migration door.
+    expect(message).toMatch(/plain boot sync does not convert the column itself/);
     expect(message).toMatch(/exclusive metadata lock/);
 
     // ⛔ The CREATE-path advice must be GONE from this message — its presence is
@@ -236,7 +247,7 @@ describe('unkeyable TEXT column: the upgrade path names the real remedy (#12999)
 
     // The stale half gets the conversion remedy…
     expect(message).toMatch(/"slug" \(declares `maxLength: 64`\)/);
-    expect(message).toMatch(/restating the FULL column definition on MySQL/);
+    expect(message).toMatch(/"os migrate apply": it converts the column\(s\) to varchar\(n\), keeping NOT NULL and DEFAULT/);
     // …and the genuinely unbounded half is still told to declare a bound, so a
     // composite key does not send the operator down one route for both columns.
     expect(message).toMatch(/Column\(s\) "note" in the same key declare no usable bound and DO need `maxLength`/);
