@@ -260,8 +260,8 @@ describe('#39441 — a stored object the publish door already holds', () => {
  * them against the stored row merged with the payload (`rule-validator.ts`),
  * where a choice field holds the option VALUE, so a label comparand never
  * equals it. Same module and registry entry as the validation-rule check; the
- * protocol-level half is
- * `packages/metadata-protocol/src/protocol.field-rule-option-label-gate.test.ts`.
+ * protocol-level half is the #39722 block of
+ * `packages/metadata-protocol/src/protocol.runtime-authoring-gate.test.ts`.
  */
 describe('#39722 — a field rule comparing a choice field with an option label', () => {
   const PRIORITY = {
