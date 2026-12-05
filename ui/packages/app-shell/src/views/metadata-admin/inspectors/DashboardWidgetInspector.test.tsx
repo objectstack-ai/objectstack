@@ -12,13 +12,18 @@
  */
 
 import * as React from 'react';
-import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-library/react';
 
-// Network-free catalog.
+// Network-free catalog. `catalogStub.datasets` is the list the hook serves;
+// a case that needs other datasets swaps it and restores it after.
+const catalogStub = vi.hoisted(() => {
+  const initial = [{ name: 'sales_pipeline', label: 'Sales Pipeline', dimensions: [], measures: [] }];
+  return { initial, datasets: initial as Array<Record<string, unknown>> };
+});
 vi.mock('../previews/useDatasetCatalog', () => ({
   useDatasetCatalog: () => ({
-    datasets: [{ name: 'sales_pipeline', label: 'Sales Pipeline', dimensions: [], measures: [] }],
+    datasets: catalogStub.datasets,
     loading: false,
     error: null,
   }),
@@ -33,8 +38,8 @@ vi.mock('../previews/useDatasetCatalog', () => ({
 // Pay the dynamic `@objectstack/formula` / `@objectstack/lint` load at collection, never inside a case's
 // clocked window (`check:test-source-alias`).
 import '@objectstack/formula';
-import '@objectstack/lint';
-import { DashboardWidgetInspector } from './DashboardWidgetInspector';
+import { validateWidgetBindings, WIDGET_DIMENSION_UNKNOWN, WIDGET_MEASURE_UNKNOWN } from '@objectstack/lint';
+import { DashboardWidgetInspector, datasetSwitchPatch } from './DashboardWidgetInspector';
 // The inspector's `engine.inspector.*` rows live in `@object-ui/i18n`'s `studio`
 // namespace, whose `zh` catalogue is fetched on demand (objectstack#25922).
 // Resident before any case, so the zh rows below read synchronously.
@@ -137,6 +142,110 @@ describe('DashboardWidgetInspector — dataset binding', () => {
     const combos = screen.getAllByRole('combobox');
     expect(combos.length).toBeGreaterThan(0);
     combos.forEach((c) => expect(c).toBeDisabled());
+  });
+});
+
+/**
+ * ADR-0021 D1/D3 — a widget picks its dimensions and values BY NAME from the
+ * dataset it binds, so switching the dataset re-validates them against the new
+ * one. The switch used to patch `dataset` alone: the old dataset's names rode
+ * along and the save was refused with `422 INVALID_METADATA`
+ * (`widget-dimension-unknown`, `widget-measure-unknown`). "The save" below is
+ * the server's own binding rule (`validateWidgetBindings`, which the authoring
+ * gate runs on every dashboard save) judging the body the inspector wrote.
+ */
+describe('DashboardWidgetInspector — switching the dataset re-validates its picks', () => {
+  const SALES = {
+    name: 'sales_pipeline',
+    label: 'Sales Pipeline',
+    object: 'opportunity',
+    dimensions: [{ name: 'stage' }, { name: 'owner' }],
+    measures: [{ name: 'revenue', aggregate: 'sum', field: 'amount' }, { name: 'record_count', aggregate: 'count' }],
+  };
+  const SUPPORT = {
+    name: 'support_cases',
+    label: 'Support Cases',
+    object: 'opportunity',
+    dimensions: [{ name: 'owner' }, { name: 'priority' }],
+    measures: [{ name: 'record_count', aggregate: 'count' }, { name: 'case_count', aggregate: 'count' }],
+  };
+  /** Listed by name only, as a summary list endpoint answers it. */
+  const NAMES_ONLY = { name: 'churn_risk', label: 'Churn Risk', dimensions: [], measures: [] };
+  const BOUND = { dataset: 'sales_pipeline', dimensions: ['stage', 'owner'], values: ['revenue', 'record_count'] };
+
+  const datasetDocs = [SALES, SUPPORT].map(({ name, label, object, dimensions, measures }) => ({
+    name,
+    label,
+    object,
+    dimensions: dimensions.map((d) => ({ ...d, field: d.name })),
+    measures,
+  }));
+  /** The server's binding verdict on a saved board carrying `w`. */
+  const bindingRefusals = (w: Record<string, unknown>) =>
+    validateWidgetBindings({
+      objects: [
+        {
+          name: 'opportunity',
+          fields: { stage: { type: 'text' }, owner: { type: 'text' }, priority: { type: 'text' }, amount: { type: 'number' } },
+        },
+      ],
+      datasets: datasetDocs,
+      dashboards: [{ name: 'sales', label: 'Sales', widgets: [w] }],
+    })
+      .filter((f) => f.rule === WIDGET_DIMENSION_UNKNOWN || f.rule === WIDGET_MEASURE_UNKNOWN)
+      .map((f) => f.rule);
+
+  async function switchTo(option: RegExp) {
+    const onPatch = vi.fn();
+    renderWidget(BOUND, { onPatch });
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Data source' }), { key: 'ArrowDown' });
+    await waitFor(() => expect(screen.queryAllByRole('option').length).toBeGreaterThan(0));
+    fireEvent.click(screen.getByRole('option', { name: option }));
+    expect(onPatch).toHaveBeenCalledTimes(1);
+    return (onPatch.mock.calls[0][0] as { widgets: Array<Record<string, unknown>> }).widgets[0];
+  }
+
+  beforeEach(() => {
+    catalogStub.datasets = [SALES, SUPPORT, NAMES_ONLY];
+  });
+  afterEach(() => {
+    catalogStub.datasets = catalogStub.initial;
+  });
+
+  it('switch then save: keeps the picks the new dataset offers, drops the rest, and the save is accepted', async () => {
+    // The firing control: the body the old switch wrote — `dataset` alone —
+    // is refused by the same rule, for the dimension and the measure.
+    expect(bindingRefusals(widget({ ...BOUND, dataset: 'support_cases' }))).toEqual([
+      WIDGET_DIMENSION_UNKNOWN,
+      WIDGET_MEASURE_UNKNOWN,
+    ]);
+
+    const written = await switchTo(/Support Cases/);
+    expect(written).toEqual(
+      widget({ dataset: 'support_cases', dimensions: ['owner'], values: ['record_count'] }),
+    );
+    expect(bindingRefusals(written)).toEqual([]);
+  });
+
+  it('a dataset listed without its members clears every pick, leaving the inputs for the author to fill', async () => {
+    const written = await switchTo(/Churn Risk/);
+    expect(written).toEqual(widget({ dataset: 'churn_risk', dimensions: [], values: [] }));
+  });
+
+  it('re-picking the bound dataset keeps every pick', () => {
+    expect(datasetSwitchPatch('sales_pipeline', BOUND, [SALES, SUPPORT])).toEqual({ dataset: 'sales_pipeline' });
+  });
+
+  it('clearing the dataset clears its picks; a list the widget never carried is not added', () => {
+    expect(datasetSwitchPatch(undefined, BOUND, [SALES, SUPPORT])).toEqual({
+      dataset: undefined,
+      dimensions: [],
+      values: [],
+    });
+    expect(datasetSwitchPatch('support_cases', { dataset: 'sales_pipeline', values: ['record_count'] }, [SALES, SUPPORT])).toEqual({
+      dataset: 'support_cases',
+      values: ['record_count'],
+    });
   });
 });
 
