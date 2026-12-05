@@ -78,7 +78,6 @@ export const ReassignLeadAction = defineAction({
   submitText: 'Reassign',
   undoable: true,
   successMessage: 'Lead {{ record.name }} reassigned.',
-  errorMessage: "Couldn't reassign this lead.",
 });
 ```
 
@@ -99,9 +98,8 @@ export const ConvertLeadAction = defineAction({
   icon: 'arrow-right-circle',
   type: 'flow',
   target: 'crm_lead_conversion',
-  visible: P`record.status == "qualified" && record.is_converted == false`,
+  visible: P`record.status == "qualified"`,
   confirmText: 'Convert this lead?',
-  successMessage: 'Lead converted.',
   onSuccess: { navigate: '/apps/crm_enterprise/opportunity/record/${result.output.opportunity_id}' },
   refreshAfter: true,
 });
@@ -123,23 +121,24 @@ export const AddToCampaignAction = defineAction({
     language: 'js',
     source: `
       await ctx.api.object('campaign_member').insert({
-        campaign_id: input.campaign_id, lead_id: ctx.recordId, status: 'sent',
+        campaign_id: input.campaign_id, lead_id: ctx.recordId,
       });
     `,
     capabilities: ['api.write'],
-    timeoutMs: 10000,
   },
 });
 ```
 
 ### Action body context (`ctx`)
 
-A server-side `body` or registered `handler` receives `ctx` with `input` (the dialog params), `record` (the target row when a
-`recordId` is in scope), `api` (scoped cross-object CRUD) and the caller. Read
+A `body` or registered `handler` receives `ctx`: `input` (the dialog params), `record` (the row a
+`recordId` names), `api` (cross-object CRUD) and the caller. Read
 the active organization as `ctx.user?.organizationId ?? ctx.session?.organizationId`.
 Bodies execute **trusted** (`ctx.api` /
 `ctx.engine` bypass RLS/FLS); an identity-assignment write is refused
-(objectstack-automation → Elevation stops at identity assignment). `ctx.session.positions` (absent when the caller holds none) is
+(objectstack-automation → Elevation stops at identity assignment). A record id in the action's own params (a lookup
+param, a handler's custom key) is input: only `recordId` and `_selectedIds` are read as the
+caller, so the body checks it against `ctx.user` before acting on it. `ctx.session.positions` (absent when the caller holds none) is
 **not an authorization input** — ask the security service for privilege (ADR-0095).
 
 ### Refusing by code (`refusals`)
@@ -214,8 +213,8 @@ export const OpenInvoicePdfAction = defineAction({
 
 > A printable document (an invoice) is a page that declares `print` — [Print pages](./pages.md#print-pages).
 
-> ⚠️ **Never express new-tab behavior via `params`**, which is **user input**
-> only: `params: [{ name: 'newTab', type: 'checkbox' }]` draws a checkbox.
+> ⚠️ **Never express new-tab behavior via `params`** (**user input** only):
+> `params: [{ name: 'newTab', type: 'checkbox' }]` draws a checkbox.
 
 ## Action Parameter Patterns
 
@@ -263,7 +262,7 @@ export const AddInvoiceLineAction = defineAction({
 });
 ```
 
-Lines also written past the action (API, an agent, an import — one with
+Lines written past the action (API, an agent, an import; one with
 automations off skips hooks) get the price from a `beforeInsert` hook on the
 line (objectstack-data → Lifecycle Hooks), `runAs: 'system'` when the
 writer cannot read it.
