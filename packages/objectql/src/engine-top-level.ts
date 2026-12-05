@@ -4183,15 +4183,21 @@ export interface OperationContext {
    * the bag carries at that moment that ask beyond the scope the engine
    * projects for the call (its active organization; under `group`, its
    * memberships) or clear it. Keys inside that scope are handed to the
-   * driver unjudged.
+   * driver unjudged — except on an insert's landing (the build that names
+   * where its rows land), where a check that opts in
+   * (`judgesEveryExplicitKey: true`) is asked about every explicit key.
    *
-   * Set by an enforcement layer's middleware, and only by it: the security
-   * plugin sets it for an app-authored elevation that runs for a caller, and
-   * for every write of a non-system caller it admits, so neither one's driver
-   * scope ever reaches past that caller's organization wall; a write's keys
-   * beyond the wall are refused, never narrowed. ABSENT where no enforcement
-   * layer judged the operation (a system context, a stack with no security
-   * layer), and the engine never invents one.
+   * Set by an enforcement layer's middleware, and only by it. The security
+   * plugin sets one for an app-authored elevation that runs for a caller
+   * (it does not opt in), and one for an ordinary write — insert, update,
+   * delete, purge — of a non-system caller it admits, whose wall bounds
+   * anything (it opts in); that one refuses a key the caller's wall does not
+   * admit, never narrowing it. ABSENT where no enforcement layer judged the
+   * operation (a system context, a stack with no security layer), where the
+   * caller's wall bounds nothing (a platform operator crossing on a
+   * posture-permitting object, an object outside the tenancy machinery, the
+   * `single` posture), and on every other operation; the engine never
+   * invents one.
    */
   driverTenantScopeCheck?: DriverTenantScopeCheck;
   /**
@@ -4258,9 +4264,10 @@ export interface OperationContext {
  * carries. `judge` receives the tenant keys the option bag carries when the
  * engine builds a driver bag for the operation — called only when one of
  * them asks beyond the scope the engine projects for the call, or clears
- * it — and answers the keys the driver is to be
- * handed in their place: the same, narrowed, or `undefined` for a key the
- * operation's own scope is to fill. It refuses by throwing.
+ * it, and on an insert's landing for every explicit key when the check
+ * carries `judgesEveryExplicitKey: true` — and answers the keys the driver
+ * is to be handed in their place: the same, narrowed, or `undefined` for a
+ * key the operation's own scope is to fill. It refuses by throwing.
  */
 export interface DriverTenantScopeCheck {
   judge(asked: { tenantId?: unknown; tenantIds?: unknown }): { tenantId?: unknown; tenantIds?: unknown };
