@@ -93,7 +93,7 @@ async function deployment() {
   expect(signedUp.status, await signedUp.clone().text()).toBe(200);
   sends.length = 0;
   consoleErrors.mockClear();
-  return { engine, manager, sends, logged, consoleErrors };
+  return { engine, driver, manager, sends, logged, consoleErrors };
 }
 
 /** What a caller of the door can observe: status, media type and body. */
@@ -127,9 +127,10 @@ describe('a reset link the store refuses as a duplicate answers the uniform rese
     const refused = await requestReset(d.manager, EMAIL);
     const nobody = await requestReset(d.manager, NOBODY);
 
-    // The refusal really happened: the store holds one link row, not two.
-    const rows = await d.engine.find(SystemObjectName.VERIFICATION);
-    expect((rows as Array<{ identifier: string }>).filter((r) => r.identifier.startsWith('reset-password:'))).toHaveLength(1);
+    // The refusal really happened: the store holds one link row, not two
+    // (read off the table itself; the engine strips `identifier` on read).
+    const linkRows = await d.driver.getKnex()(SystemObjectName.VERIFICATION).where('identifier', 'like', 'reset-password:%');
+    expect(linkRows).toHaveLength(1);
 
     expect(first.status).toBe(200);
     expect(refused).toEqual(first);
