@@ -353,6 +353,10 @@ export function AppAskPage() {
           // objectstack#38463 — an answer's links open in a new tab, so the
           // question asked here stays on the page (ruling 7302940124).
           openLinksInNewTab
+          // A record opened for a cited passage opens beside the conversation, its body alone
+          // (RecordReaderDrawer.tsx); on a phone there is no reader, and a record
+          // opens as it always has.
+          recordReaderSide={phone ? undefined : 'right'}
           presentation={presentation}
           historyOpen={phone && historyOver}
           onHistoryOpenChange={phone ? setHistoryOver : undefined}

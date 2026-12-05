@@ -275,9 +275,30 @@ export function detectAnswerSource(result: unknown): AnswerSource | undefined {
  */
 export function extractRecordCitations(parts: readonly AnyPart[]): RecordCitationParsed[] | undefined {
   const part = parts.filter((p) => p.type === RECORD_CITATIONS_PART_TYPE).pop();
-  if (!part) return undefined;
-  const parsed = RecordCitationsSchema.safeParse(part.data);
+  // A stored message keeps the tool turn and no data part: the verified list
+  // is read back off the last `cite_records` result, which carries the same
+  // list the part did (cloud `tools/record-context-tools.ts`).
+  const data = part ? part.data : citationsFromToolResults(parts);
+  if (data === undefined) return undefined;
+  const parsed = RecordCitationsSchema.safeParse(data);
   return parsed.success && parsed.data.length > 0 ? parsed.data : undefined;
+}
+
+/** The verified list the message's last `cite_records` result carried, if any. */
+function citationsFromToolResults(parts: readonly AnyPart[]): unknown {
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const p = parts[i];
+    const toolName = p.type === 'dynamic-tool' ? p.toolName : p.type?.replace(/^tool-/, '');
+    if (toolName !== 'cite_records') continue;
+    let envelope = parseResultEnvelope(p.output ?? p.result);
+    // A stored tool row keeps its output as the model message part does:
+    // `{ type: 'text', value: '<the JSON the tool returned>' }`.
+    if (envelope && envelope.type === 'text' && typeof envelope.value === 'string') {
+      envelope = parseResultEnvelope(envelope.value);
+    }
+    if (Array.isArray(envelope?.citations)) return envelope.citations;
+  }
+  return undefined;
 }
 
 /**
