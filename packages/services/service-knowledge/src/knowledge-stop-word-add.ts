@@ -112,8 +112,8 @@ export function stopWordAddActionHandler(service: Pick<KnowledgeService, 'previe
     const key = termKeyOf(term);
     const [existing] = (await engine.find(
       SEARCH_TERM_OBJECT,
-      { where: { term_key: key, knowledge_source: source }, limit: 1 } as never,
-      { context: caller } as never,
+      { where: { term_key: key, knowledge_source: source }, limit: 1 },
+      { context: caller },
     )) as Array<Record<string, unknown>>;
     if (existing !== undefined) {
       const kind = existing.kind === 'stop_word' ? 'a stop word' : 'a custom word';
@@ -138,7 +138,7 @@ export function stopWordAddActionHandler(service: Pick<KnowledgeService, 'previe
         knowledge_source: source,
         note: `Added from Preview Terms: held by ${counted ?? '?'} of the ${before.passages ?? '?'} passages of '${source}'.`,
       },
-      { context: caller } as never,
+      { context: caller },
     );
     const after = await previewAgain();
     return {
