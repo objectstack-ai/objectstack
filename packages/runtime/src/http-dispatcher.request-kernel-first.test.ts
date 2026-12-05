@@ -32,6 +32,10 @@
 // is `./domains/door-own-kernel.test.ts`.
 
 import { describe, it, expect } from 'vitest';
+// Paid during collection, not inside a case's clock: the dispatcher reaches
+// `standalone-stack.ts`, whose dynamic `@objectstack/metadata` import would
+// otherwise load inside the first case that gets that far (check:test-source-alias).
+import '@objectstack/metadata';
 
 import { ObjectKernel, ServiceLifecycle } from '@objectstack/core';
 import { recordNotFoundError } from '@objectstack/metadata-protocol';

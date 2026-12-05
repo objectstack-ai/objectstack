@@ -26,6 +26,10 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+// Paid during collection, not inside a case's clock: the dispatcher reaches
+// `standalone-stack.ts`, whose dynamic `@objectstack/metadata` import would
+// otherwise load inside the first case that gets that far (check:test-source-alias).
+import '@objectstack/metadata';
 
 import { ObjectKernel, ServiceLifecycle } from '@objectstack/core';
 import { KNOWLEDGE_SOURCE_ADMISSION_SERVICE } from '@objectstack/metadata-core';
@@ -44,6 +48,9 @@ const ENV_ID = 'env_request';
 const bareKernel = (): ObjectKernel => new ObjectKernel({ gracefulShutdown: false, skipSystemValidation: true });
 
 const depsOf = (d: HttpDispatcher): DomainHandlerDeps => (d as any).domainDeps;
+
+/** The tag of a value {@link tagged} built, read off a slot's contract type without erasing it. */
+const tagOf = (value: unknown): string | undefined => (value as { __tag?: string } | null | undefined)?.__tag;
 
 /** A value tagged with the kernel that registered it; `registry` makes it pass `getObjectQL`'s shape check. */
 const tagged = (tag: string) => ({ __tag: tag, registry: {} });
@@ -101,8 +108,8 @@ describe('a dispatcher door reads its service only from the request\'s own kerne
                 expect((await deps.resolveService(context, slot, ENV_ID))?.__tag).toBe('own');
                 expect((await deps.resolveServiceOrLoud(context, slot, ENV_ID))?.__tag).toBe('own');
                 const classified = await deps.classifyServiceOrLoud!(context, slot, ENV_ID);
-                expect(classified.outcome === 'resolved' ? (classified.value as any).__tag : classified.outcome).toBe('own');
-                if (slot === 'objectql') expect(((await deps.getObjectQL(context, ENV_ID)) as any)?.__tag).toBe('own');
+                expect(classified.outcome === 'resolved' ? tagOf(classified.value) : classified.outcome).toBe('own');
+                if (slot === 'objectql') expect(tagOf(await deps.getObjectQL(context, ENV_ID))).toBe('own');
             });
         }
     }
@@ -183,7 +190,7 @@ describe('what reads as before', () => {
         const dispatcher = new HttpDispatcher(host as never);
         const deps = depsOf(dispatcher);
 
-        expect(((await deps.resolveService({} as HttpProtocolContext, 'security', ENV_ID)) as any)?.__tag).toBe('host');
+        expect(tagOf(await deps.resolveService({} as HttpProtocolContext, 'security', ENV_ID))).toBe('host');
         expect((await deps.resolveServiceOrLoud({ kernel: host } as unknown as HttpProtocolContext, 'security', ENV_ID))?.__tag).toBe('host');
     });
 
@@ -202,7 +209,7 @@ describe('what reads as before', () => {
     it('the HTTP transport slot is the host\'s: a tenant kernel owns no socket', async () => {
         const { deps, context } = twoKernels({ 'http.server': tagged('host') });
 
-        expect(((await deps.resolveService(context, 'http.server', ENV_ID)) as any)?.__tag).toBe('host');
+        expect(tagOf(await deps.resolveService(context, 'http.server', ENV_ID))).toBe('host');
     });
 
     it('the identity step reads the request kernel first, then the host kernel', async () => {
@@ -262,7 +269,7 @@ describe('the net: no member of the deps object reads a slot off the host kernel
                 }
             }
             expect(asked.filter((n) => n === PROBE || n === 'objectql'), `deps.${name} asked the host kernel for a slot`).toEqual([]);
-            expect(answers.some((a) => (a as any)?.__tag === 'host'), `deps.${name} answered the host kernel's service`).toBe(false);
+            expect(answers.some((a) => tagOf(a) === 'host'), `deps.${name} answered the host kernel's service`).toBe(false);
         }
 
         // Positive control: the declared exception is seen by the recorder.
