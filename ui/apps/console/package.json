@@ -101,7 +101,7 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "^6.0.5",
     "@vitest/ui": "^4.1.10",
-    "happy-dom": "^20.11.2",
+    "happy-dom": "^21.0.4",
     "lucide-react": "^1.43.0",
     "postcss": "^8.5.32",
     "react": "19.3.0",
