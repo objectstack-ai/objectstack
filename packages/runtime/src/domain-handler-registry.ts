@@ -298,10 +298,13 @@ export interface DomainHandlerDeps {
     /**
      * The `auth` service the request's identity is judged with: the one the
      * identity step read the session with and admission judged an API key's
-     * lifecycle by (`HttpDispatcher.resolveIdentityAuth`). The request's own
-     * kernel answers when it registers `auth`; one registered and failing is
-     * re-raised as the authorization-store outage, never answered by another
-     * kernel; a request kernel with none is answered by the host kernel's.
+     * lifecycle by (`HttpDispatcher.resolveIdentityAuth`). For a request on a
+     * kernel of its own, that kernel answers when it registers `auth`; one
+     * registered and failing is re-raised as the authorization-store outage,
+     * never answered by another kernel; a request kernel with none, or with no
+     * instance in the request's scope, is answered by the host kernel's. Any
+     * other request reads as it always has; `faultIsOutage` keeps a caller that
+     * answered a failing lookup as the outage on every host doing so.
      *
      * For a door that decides something identity is later judged by (the
      * `/keys` signing policy), so the two cannot disagree. Every other door
@@ -309,7 +312,7 @@ export interface DomainHandlerDeps {
      * before it existed still compiles; a door reading a deps without it reads
      * {@link resolveServiceOrLoud}.
      */
-    resolveIdentityAuth?(context: HttpProtocolContext): Promise<any>;
+    resolveIdentityAuth?(context: HttpProtocolContext, options?: { faultIsOutage?: boolean }): Promise<any>;
     /**
      * Unscoped service lookup on the current kernel, typed by the slot.
      *

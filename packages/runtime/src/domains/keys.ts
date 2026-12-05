@@ -290,7 +290,8 @@ export async function handleKeysRequest(
     //
     // The same source the key-admission seam judges with — the `auth` the
     // request's identity is judged with (`deps.resolveIdentityAuth`), read the
-    // same way — so the life a key is signed with and the life it is admitted
+    // same way, with a failing lookup the outage on every host — so the life a
+    // key is signed with and the life it is admitted
     // under cannot disagree. With no `auth` service there is no auth configuration: the signing
     // then keeps its pre-policy behaviour (no default, no ceiling). An `auth`
     // service that is registered and FAILED to build is the outage it is —
@@ -301,7 +302,7 @@ export async function handleKeysRequest(
     try {
         const source = apiKeyLifecyclePolicySourceOf(
             deps.resolveIdentityAuth
-                ? await deps.resolveIdentityAuth(context)
+                ? await deps.resolveIdentityAuth(context, { faultIsOutage: true })
                 : await deps.resolveServiceOrLoud(context, 'auth', context.environmentId),
         );
         policy = source ? await source() : undefined;

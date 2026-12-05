@@ -416,6 +416,26 @@ describe('identity is judged with one auth per request', () => {
         });
     });
 
+    it('a request kernel auth registered with no instance in the request\'s scope reads as a miss: the host kernel\'s answers', async () => {
+        const hostAuth = sessionAuth(false);
+        const { dispatcher, context, own } = placedRequest({ auth: hostAuth.service });
+        own.registerServiceFactory('auth', () => undefined, ServiceLifecycle.SCOPED);
+
+        await dispatcher.resolveRequestScope(context, '/data/crm_lead');
+
+        expect(hostAuth.getSession).toHaveBeenCalled();
+        expect(context.executionContext?.userId).toBe('u_1');
+    });
+
+    it('environment membership: a session no credential admitted is read with the identity auth', async () => {
+        const { dispatcher, context } = placedRequest({ auth: sessionAuth(false).service });
+        const identity = vi.spyOn(dispatcher, 'resolveIdentityAuth');
+        Object.assign(context, { environmentId: ENV_ID, kernel: bareKernel(), request: { method: 'GET', headers: {} } });
+
+        expect(await (dispatcher as any).judgeEnvironmentMembership(context)).toBeNull();
+        expect(identity).toHaveBeenCalledWith(context);
+    });
+
     it('the call sites that cross kernels are exactly the identity auth and the transport slot', () => {
         const root = fileURLToPath(new URL('..', import.meta.url));
         const sites: string[] = [];
@@ -439,6 +459,54 @@ describe('identity is judged with one auth per request', () => {
             "http-dispatcher.ts: name === HOST_TRANSPORT_SLOT ? 'host-fallback' : 'own-kernel'),",
             "http-dispatcher.ts: return this.resolveService(kernel, 'auth', context.environmentId, 'host-fallback');",
         ]);
+    });
+});
+
+/**
+ * A host with one kernel, and a request no resolver placed, read the identity
+ * `auth` exactly as before: a lookup that faults answers no service, so the
+ * request resolves with no caller and is not an outage. The signing door,
+ * which answered a failing lookup as the outage on every host, still does.
+ */
+describe('identity on a host with one kernel reads as before', () => {
+    function oneKernel(register: (host: ObjectKernel) => void, resolver?: { resolveKernel: () => Promise<undefined> }) {
+        const host = bareKernel();
+        register(host);
+        const dispatcher = new HttpDispatcher(host as never, undefined, (resolver ? { kernelResolver: resolver } : {}) as never);
+        const context = { request: { method: 'GET', headers: { 'x-user': 'u_1' } } } as unknown as HttpProtocolContext;
+        return { dispatcher, context };
+    }
+    const throwingAuth = (host: ObjectKernel) => host.registerServiceFactory('auth', () => { throw new Error('auth store unreachable'); });
+    const scopedAuth = (host: ObjectKernel) => host.registerServiceFactory('auth', () => sessionAuth(true, ['u_1']).service, ServiceLifecycle.SCOPED);
+
+    for (const [shape, register, resolver] of [
+        ['an auth factory that throws', throwingAuth, undefined],
+        ['a scoped auth reached by a request with no environment', scopedAuth, undefined],
+        ['an auth factory that throws, on a resolver host that placed nothing', throwingAuth, { resolveKernel: async () => undefined }],
+    ] as const) {
+        it(`${shape}: the request resolves with no caller, and the authentication gate does not refuse it`, async () => {
+            const { dispatcher, context } = oneKernel(register, resolver);
+
+            await dispatcher.resolveRequestScope(context, '/data/crm_lead');
+
+            expect(context.executionContext?.userId).toBeUndefined();
+            expect(await (dispatcher as any).enforceAuthGate(context, '/data/crm_lead', 'GET')).toBeNull();
+        });
+    }
+
+    it('signing door: an auth factory that throws is the outage, as before', async () => {
+        const insert = vi.fn(async () => ({ id: 'key_1' }));
+        const { dispatcher } = oneKernel((host) => {
+            throwingAuth(host);
+            host.registerService('objectql', { registry: {}, insert, find: vi.fn(async () => []) });
+        });
+        const context = {
+            admission: { credential: 'session' },
+            executionContext: { userId: 'u_1', isSystem: false, positions: [], permissions: [] },
+        } as unknown as HttpProtocolContext;
+
+        await expect(handleKeysRequest(depsOf(dispatcher), 'POST', { name: 'ci' }, context)).rejects.toMatchObject(outage);
+        expect(insert).not.toHaveBeenCalled();
     });
 });
 

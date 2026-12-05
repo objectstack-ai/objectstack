@@ -612,7 +612,7 @@ export class HttpDispatcher {
                 name === HOST_TRANSPORT_SLOT ? 'host-fallback' : 'own-kernel'),
         // The `auth` a request's identity is judged with, for a door that
         // signs a credential under the same policy admission judges it by.
-        resolveIdentityAuth: (context: HttpProtocolContext) => this.resolveIdentityAuth(context),
+        resolveIdentityAuth: (context: HttpProtocolContext, options?: { faultIsOutage?: boolean }) => this.resolveIdentityAuth(context, options),
         // [#15900] The classified lookup, reachable from a DOMAIN gate. The
         // identity step has read `tenancy` this way since #15366/PR #15909; the
         // two gates that decide a mint and an install-wide activation write ask
@@ -1915,7 +1915,9 @@ export class HttpDispatcher {
             // project scoping on, which is where the flag defaults to true.
             // Anonymous callers were still denied elsewhere (#2567/#3963), so
             // this was specifically the signed-in non-member case.
-            const authService = await this.resolveService(this.requestKernel(context), CoreServiceName.enum.auth);
+            // The `auth` the identity step judged this request with
+            // (`resolveIdentityAuth`): one `auth` per request.
+            const authService = await this.resolveIdentityAuth(context);
             const api = authService?.api ?? (typeof authService?.getApi === 'function' ? await authService.getApi() : undefined);
             // [#22258] The in-process session-read rule, as in `enforceAuthGate`.
             // [#24222] Typed as `AuthSessionApi` declares the answer, not `any`.
@@ -3019,18 +3021,30 @@ export class HttpDispatcher {
      * The `auth` service a request's identity is judged with, read per caller
      * and never recorded: the identity step's session read and the API-key
      * lifecycle policy admission judges a key by, the authentication gate,
-     * the `/keys` signing door (so a key is signed under the policy it is
-     * admitted under) and the declarative-endpoint step (so "who is calling"
-     * has one answer per request).
+     * the environment-membership check's own session read, the `/keys`
+     * signing door (so a key is signed under the policy it is admitted under)
+     * and the declarative-endpoint step (so "who is calling" has one answer
+     * per request).
      *
-     * The request's own kernel answers when it registers `auth`. One that is
-     * registered and fails to resolve is the authorization-store outage
-     * (`503`), ⛔ never answered by another kernel. A request kernel that
-     * registers none is answered by the host kernel's (`ServiceReach` ①);
+     * For a request placed on a kernel of its own, that kernel answers when it
+     * registers `auth`; one that is registered and fails to resolve is the
+     * authorization-store outage (`503`), ⛔ never answered by another kernel.
+     * A request kernel that registers none, or has no instance in the
+     * request's scope, is answered by the host kernel's (`ServiceReach` ①);
      * `undefined` when neither does.
+     *
+     * Any other request (a host with one kernel, or a request no resolver
+     * placed) reads exactly as before: the probe chain, where a lookup that
+     * faults answers no service. `faultIsOutage` is for the one caller that
+     * already answered such a fault as the outage on every host (the signing
+     * door's policy read), which keeps it.
      */
-    async resolveIdentityAuth(context: HttpProtocolContext): Promise<any> {
+    async resolveIdentityAuth(context: HttpProtocolContext, options?: { faultIsOutage?: boolean }): Promise<any> {
         const kernel = this.requestKernel(context);
+        if (!this.ownsKernel(kernel) && !options?.faultIsOutage) {
+            // No kernel of its own: the host kernel is this request's own.
+            return this.resolveService(kernel, 'auth', context.environmentId);
+        }
         // The request's own kernel, classified: a fault is the outage, and it
         // is raised before any other kernel is asked.
         let own: ClassifiedServiceLookup;
