@@ -1,7 +1,10 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import type { Plugin, PluginContext } from '@objectstack/core';
+import type { RecordCitationParsed } from '@objectstack/spec/ai';
+import type { RecordContextDoor } from './door.js';
 import { createRecordContextTools, type RecordContextTools } from './record-context-tools.js';
+import { verifyRecordCitations } from './verify-citations.js';
 
 /** The service name the record-context service registers under, and the name the MCP doors resolve. */
 export const RECORD_CONTEXT_SERVICE = 'record-context' as const;
@@ -13,6 +16,12 @@ export const RECORD_CONTEXT_SERVICE = 'record-context' as const;
  */
 export interface RecordContextService {
   recordContextTools(): RecordContextTools;
+  /**
+   * [ADR-0160 D9] The citations of an answer that survive, judged once as the
+   * door's caller ({@link verifyRecordCitations}): what a producer persists
+   * with the answer.
+   */
+  verifyCitations(citations: unknown, door: RecordContextDoor): Promise<RecordCitationParsed[]>;
 }
 
 /**
@@ -56,7 +65,10 @@ export class RecordContextServicePlugin implements Plugin {
 
   async init(ctx: PluginContext): Promise<void> {
     const tools = createRecordContextTools();
-    const service: RecordContextService = { recordContextTools: () => tools };
+    const service: RecordContextService = {
+      recordContextTools: () => tools,
+      verifyCitations: (citations, door) => verifyRecordCitations(citations, door),
+    };
     ctx.registerService(RECORD_CONTEXT_SERVICE, service);
   }
 }

@@ -1,5 +1,125 @@
 # @objectstack/service-knowledge
 
+## 19.0.0-next.4
+
+### Patch Changes
+
+- 58695bb: perf(knowledge): a knowledge search embeds its question at most once for each adapter, the refill round included
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Widened (ADR-0161, the dated note of 2026-12-01 under K8): `IKnowledgeAdapter` (`@objectstack/spec/contracts`) gains an optional `embedQuery(query)`, which embeds a question exactly as the adapter's `search` does (its embedder and its query prefix), and `AdapterSearchOptions` gains an optional `queryVector: () => Promise<readonly number[]>`, a function the adapter calls where its `search` embeds the query. An adapter handed it calls it in place of that embedding call, after every refusal it answers first, checks the answer's width as it checks one its embedder answered, and never changes the array.
+  
+  For each search, the knowledge service hands every `search` call to an adapter instance that has `embedQuery` one function: its first call asks that instance's `embedQuery`, and every later call in the search answers the same promise, a failed one too. A search whose first round leaves fewer than `topK` records or groups after the permission re-check (a narrowed caller, `granularity: 'record'` or `groupBy`) asks the adapter again with a larger `topK`; that second round used to embed the question a second time, about one embedding request per refilled search. Several sources on one adapter instance now share the one embedding call too. Because the adapter asks only where it embeds, a `keyword` search, a search that ranks nothing and a source the adapter refuses make no embedding call, and the adapter's own refusal (`KNOWLEDGE_REBUILD_REQUIRED` 409 for an index that needs a rebuild) is the one answered even when the embedder would fail. A failed embedding call fails each `search` call that asked for the vector, with the code and wording it had before.
+  
+  `knowledge-turso` and `knowledge-pgvector` implement both members. An adapter without `embedQuery`, such as `knowledge-memory`, is handed nothing and is searched as before, embedding on every call. The adapter contract suite (`@objectstack/service-knowledge/testing`) gains an optional `implements.embedQuery` declaration and one case for it.
+- 4d9d12a: fix(service-knowledge): a host-mounted knowledge service with no embedder answers a search 503 naming the settings to save
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When a host mounts `KnowledgeServicePlugin` itself and no embedder is configured, the plugin registers a stand-in embedder. Its refusal now carries ADR-0112 `SERVICE_UNAVAILABLE` (503), the code the held path already answers, on both of its uses: reading `dimensions` and `embed()`. A search on such a host is refused 503 with the stand-in's own sentence, which names the `ai.embedder_*` settings to save under Settings → AI & Embedder and the restart. Before, a store that embeds inside `search` was refused 503 under a platform sentence that named no remedy, so a missing setting read as an outage; a store whose `embedding` descriptor reads the embedder's dimensions threw an error with no code at all while the search was planned. No error code, settings key or contract member is added.
+- 712b102: feat(knowledge): one timing line per knowledge search
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Every knowledge search (each `search_knowledge` call, on every door) now logs one structured line when it ends: message `[knowledge] search timing`, its object under the meta field `knowledgeSearchTiming`. It goes out at `info` on a cloud-hosted runtime (`OS_CLOUD_MANAGED=1`) and at `debug` everywhere else; there is no switch.
+  
+  The line carries numbers, flags and source ids only, never the question, a record id or a passage: each source searched (its id as an answer names it, the retrieval mode, and its record scope counted as kind, term count and id count), `topK`, whether the search grouped, the hits answered, the sources refused, whether the refill round ran, whether the search threw, the store's database request count, and milliseconds for `total`, `embed` (the query's one embedding), `queue_wait`, `statements` (the store's requests, summed), `visible_ids` (the caller's readable records, read before ranking) and `permission_recheck`. Each segment is a sum over the search; one that did not run is `null`.
+  
+  `queue_wait` and `statements` come from the store. `@objectstack/knowledge-turso` reports them: the time each of a search's calls waited on the client's in-process queue before its work started, and its requests to the database. No adapter contract field carries them; the store publishes them per search call on a Node diagnostics channel the service reads, and publishes nothing while no service listens. A store that reports nothing (today `@objectstack/knowledge-pgvector`) leaves those two `null`; every other segment is measured by the service for any store. The line costs a few clock reads per search, no database read and no embedding call.
+  
+  Nothing a caller is answered changes, and the turso store's queue keeps its order.
+- eb8895f: Setup entries contributed by capability packages name the new group ids; the Approvals Inbox leaves Setup
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Setup's navigation was regrouped into ten groups (#39050). The entries these packages contribute now name the new group ids directly, so a boot carrying them draws no `nav_contribution_group_renamed` notice. Where a retired group was split, each entry names the group the regrouping put it in:
+  
+  - **Access & Sharing:** Position Holders and Permission Set Assignment (`@objectstack/plugin-security`, formerly in People & Organization) after Positions and Permissions, then Sharing Rules and Record Shares (`@objectstack/plugin-sharing`).
+  - **Apps & AI:** Browse Marketplace (`@objectstack/cloud-connection`) right after Installed Apps; Knowledge and Knowledge Sync Status (`@objectstack/service-knowledge`) before AI Model Service; Connect an AI Assistant (`@objectstack/mcp`) last.
+  - **Routing & Approvals:** Requests, Action History and Delegations (`@objectstack/plugin-approvals`), then Assignment Rules, Queues and Queue Members (`@objectstack/plugin-sharing`). Moving these three does not change who sees them. Each already carries the `manage_platform_settings` gate that Routing & Approvals requires, so a Setup user without that permission was not shown them before and is not shown them now.
+  - **Audit & Data:** the Audit Log (`@objectstack/plugin-audit`) first.
+  - **Company Settings:** Branding (`@objectstack/service-settings`) first.
+  - **Notifications:** Notification Templates first and Notification Preferences after the email and SMS channels (`@objectstack/service-messaging`).
+  - **Login & Security:** SSO Providers and SCIM Credentials (`@objectstack/plugin-auth`), when wired.
+  - **Integrations & Developer:** Datasources (`@objectstack/service-datasource`), Cloud Connection (`@objectstack/cloud-connection`), Webhooks and HTTP Deliveries (`@objectstack/plugin-webhooks`), Slack (`@objectstack/service-messaging`).
+  
+  Connect an AI Assistant keeps its Setup audience: it sat in a group gated on `manage_platform_settings`, and Apps & AI carries no gate, so the entry now carries that gate itself. A Setup user without `manage_platform_settings` still does not see it; everyone keeps the Account app's entry.
+  
+  The Approvals Inbox entry (`nav_approvals_inbox`) is no longer in Setup. It opened the caller's own approval inbox, the page the personal app's inbox opens; Setup keeps the administrator's entries (Requests, Action History, Delegations). A request opened from Requests is its record page, where the decision is taken. The inbox's own address is unchanged.
+  
+  No action needed: nothing an app author writes changes.
+- Updated dependencies [c7478b3]
+- Updated dependencies [be2df75]
+- Updated dependencies [3c617a2]
+- Updated dependencies [f42afe7]
+- Updated dependencies [1de73c0]
+- Updated dependencies [6f82fd0]
+- Updated dependencies [7d6742a]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [7b68db9]
+- Updated dependencies [9da8804]
+- Updated dependencies [babd67f]
+- Updated dependencies [e542b7b]
+- Updated dependencies [f13adae]
+- Updated dependencies [8338d07]
+- Updated dependencies [58695bb]
+- Updated dependencies [5704d13]
+- Updated dependencies [3872243]
+- Updated dependencies [d7d4605]
+- Updated dependencies [44d0f88]
+- Updated dependencies [1095535]
+- Updated dependencies [dbf6d27]
+- Updated dependencies [7f72b49]
+- Updated dependencies [a294369]
+- Updated dependencies [4374517]
+- Updated dependencies [fb32a1c]
+- Updated dependencies [84d209d]
+- Updated dependencies [77d1564]
+- Updated dependencies [f28c39f]
+- Updated dependencies [7341b89]
+- Updated dependencies [1fe9c62]
+- Updated dependencies [93e0354]
+- Updated dependencies [3dfffef]
+- Updated dependencies [cef9a80]
+- Updated dependencies [f7c791f]
+- Updated dependencies [afc64fc]
+- Updated dependencies [eb8895f]
+- Updated dependencies [3497d8e]
+- Updated dependencies [0c45d66]
+- Updated dependencies [b706ec6]
+- Updated dependencies [1f95c61]
+- Updated dependencies [1536c07]
+- Updated dependencies [08255e0]
+- Updated dependencies [93a189f]
+- Updated dependencies [69061e8]
+- Updated dependencies [1a66d75]
+- Updated dependencies [2b06762]
+- Updated dependencies [724b369]
+- Updated dependencies [8c023b2]
+- Updated dependencies [c99c8a5]
+- Updated dependencies [ad4984f]
+- Updated dependencies [a5e49ac]
+- Updated dependencies [398a798]
+- Updated dependencies [dabe860]
+- Updated dependencies [5a0bb8d]
+- Updated dependencies [05e645b]
+  - @objectstack/spec@19.0.0-next.4
+  - @objectstack/core@19.0.0-next.4
+  - @objectstack/platform-objects@19.0.0-next.4
+  - @objectstack/service-settings@19.0.0-next.4
+  - @objectstack/embedder-openai@19.0.0-next.4
+  - @objectstack/types@19.0.0-next.4
+
 ## 19.0.0-next.3
 
 ### Minor Changes

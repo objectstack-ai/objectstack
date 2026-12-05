@@ -46,6 +46,9 @@ as source you own:
   `src/views/article.view.ts` — a grid of every article.
 - `src/apps/main.app.ts` — the menu: Companies, Contacts, Articles, Tasks and
   Notes.
+- `src/knowledge/articles.knowledge-source.ts` — a knowledge source over the
+  published help articles, each `##` section one passage: see
+  [Search the help articles](#search-the-help-articles).
 
 **Tasks and Notes are the platform's own objects** (`sys_task`, `sys_note`),
 which every environment carries. This project declares no copy of them: the
@@ -54,8 +57,9 @@ a note never changes who may see the record it is about.
 
 Change any of it freely: rename a field, add one, or replace both objects with
 your own. To remove companies and contacts entirely (help articles go the same
-way: their object, view, menu entry, `src/data/articles.ts`, and its entry in
-`data` in `objectstack.config.ts`):
+way: their object, view, menu entry, `src/data/articles.ts` and its entry in
+`data`, and `src/knowledge/articles.knowledge-source.ts` and its entry in
+`knowledgeSources`, both in `objectstack.config.ts`):
 
 1. Delete `src/objects/company.object.ts` and `src/objects/contact.object.ts`
    and their export lines in `src/objects/index.ts`.
@@ -67,6 +71,28 @@ way: their object, view, menu entry, `src/data/articles.ts`, and its entry in
    imports `Company`, `Contact` and `Article`, so it stops compiling until you
    do.
 4. Run `pnpm validate` and `pnpm test`.
+
+## Search the help articles
+
+`src/knowledge/articles.knowledge-source.ts` makes the published articles
+searchable by meaning, through the `search_knowledge` tool AI clients see on
+your app's MCP server. It is served only where knowledge retrieval is enabled:
+with no embedder configured (as after scaffolding, in `pnpm dev` and in
+`pnpm test`) the source is held. Nothing is indexed or sent anywhere, no
+`search_knowledge` tool is listed, and the boot says so in one `info` line.
+
+To enable it on a self-hosted deployment:
+
+1. In the Console, open Settings, then **AI → Embedder**, and save a provider
+   and its API key.
+2. Restart the server. The embedder is read when the server starts, so a saved
+   change takes effect only after a restart.
+
+At that start the published articles are indexed, and each time one changes
+afterwards. **The body of every published article is sent to the embedding
+provider you saved**, and only the body (which opens with the title): drafts
+and the other fields are not. To send another field, list it in the source's
+`content`.
 
 ## The Console
 
@@ -114,6 +140,9 @@ for OAuth, API keys, and which objects/actions become tools.
 - `src/apps/` — the app, `main.app.ts`, described in
   [The Console](#the-console); `src/views/` — the companies', contacts' and
   articles' list views
+- `src/knowledge/` — the knowledge source over the help articles, listed by
+  name in `knowledgeSources`, described in
+  [Search the help articles](#search-the-help-articles)
 - `src/data/` — sample rows, seeded on each boot. `objectstack generate` writes
   no seed, so the config lists each one by name in `data`: list a new one there
   too

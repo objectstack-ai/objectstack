@@ -65,7 +65,12 @@ import {
  * before any gate this file pins is reached. Each answers a manifest that
  * declares no dependencies, as an authored base does.
  */
-const INSTALLED_PACKAGES: ReadonlySet<string> = new Set(['app.fx', 'com.example.pages']);
+const INSTALLED_PACKAGES: ReadonlySet<string> = new Set(['app.fx', 'com.example.pages', 'test_pkg']);
+/**
+ * [#38174] The package a save of a NEW item names: the kernel refuses a
+ * package-less create (ADR-0070 D1), so this file's creates name this one.
+ */
+const TEST_PKG = 'test_pkg';
 const installedPackage = (id: string) => (INSTALLED_PACKAGES.has(id) ? { manifest: { id } } : undefined);
 
 
@@ -231,7 +236,7 @@ const flowRows = (rows: Map<string, Row>) =>
     Array.from(rows.values()).filter((r) => r.type === 'flow');
 
 const save = (protocol: any, item: unknown, extra: Record<string, unknown> = {}) =>
-    protocol.saveMetaItem({ type: 'flow', name: 'leave_approval', item, ...extra });
+    protocol.saveMetaItem({ packageId: TEST_PKG, type: 'flow', name: 'leave_approval', item, ...extra });
 
 /** [#24371] One `where` value as the store reads it: `{ $in: [...] }` (the by-name read's both-spellings `type`) or equality. */
 const whereValueMatches = (actual: unknown, want: unknown): boolean =>
@@ -357,7 +362,7 @@ describe('runtime authoring gate on saveMetaItem (#4463)', () => {
         // has to SAY SO — this is the one posture in the matrix below that
         // may skip all 26 rules.
         const { protocol, rows } = makeProtocolOn(undefined, 'package-author');
-        const result = await protocol.saveMetaItem({
+        const result = await protocol.saveMetaItem({ packageId: TEST_PKG,
             type: 'flow',
             name: 'leave_approval',
             item: brokenApprovalFlow(),
@@ -404,7 +409,7 @@ describe('runtime authoring gate on saveMetaItem (#4463)', () => {
         // here: `runtime-gate.test.ts` pins `runtimeAuthoringRulesFor` on an
         // undeclared type returning [], at the layer that owns dispatch.
         const { protocol } = makeProtocol();
-        const result = await protocol.saveMetaItem({
+        const result = await protocol.saveMetaItem({ packageId: TEST_PKG,
             type: 'object',
             name: 'leave_request',
             item: {
@@ -426,13 +431,13 @@ describe('runtime authoring gate on saveMetaItem (#4463)', () => {
         const protocol = new ObjectStackProtocolImplementation(engine, () => new Map(), 'env_test') as any;
 
         await expect(
-            protocol.saveMetaItem({ type: 'flow', name: 'leave_approval', item: validApprovalFlow() }),
+            protocol.saveMetaItem({ packageId: TEST_PKG, type: 'flow', name: 'leave_approval', item: validApprovalFlow() }),
         ).resolves.toMatchObject({ success: true });
         expect(flowRows(rows).length).toBe(1);
 
         // …and the refusal still happens without that context.
         const err = await protocol
-            .saveMetaItem({ type: 'flow', name: 'other_flow', item: { ...brokenApprovalFlow(), name: 'other_flow' } })
+            .saveMetaItem({ packageId: TEST_PKG, type: 'flow', name: 'other_flow', item: { ...brokenApprovalFlow(), name: 'other_flow' } })
             .catch((e: any) => e);
         expect(err.status).toBe(422);
     });
@@ -516,7 +521,7 @@ describe('#6710 — gate activation is keyed on the declared authoring channel',
         it(label, async () => {
             const { protocol, rows } = makeProtocolOn(environmentId, channel);
             const outcome = await protocol
-                .saveMetaItem({ type: 'flow', name: 'leave_approval', item: brokenApprovalFlow() })
+                .saveMetaItem({ packageId: TEST_PKG, type: 'flow', name: 'leave_approval', item: brokenApprovalFlow() })
                 .then((r: any) => ({ ok: true as const, r }))
                 .catch((e: any) => ({ ok: false as const, e }));
 
@@ -546,7 +551,7 @@ describe('#6710 — gate activation is keyed on the declared authoring channel',
         // must accept the valid flow.
         for (const environmentId of [undefined, 'env_test']) {
             const { protocol, rows } = makeProtocolOn(environmentId, undefined);
-            const result = await protocol.saveMetaItem({
+            const result = await protocol.saveMetaItem({ packageId: TEST_PKG,
                 type: 'flow', name: 'leave_approval', item: validApprovalFlow(),
             });
             expect(result.success, `environmentId=${String(environmentId)}`).toBe(true);
@@ -563,7 +568,7 @@ describe('#6710 — gate activation is keyed on the declared authoring channel',
         process.env.OS_ALLOW_UNLINTED_METADATA_WRITES = '1';
         const { protocol, rows } = makeProtocolOn(undefined, undefined);
 
-        const result = await protocol.saveMetaItem({
+        const result = await protocol.saveMetaItem({ packageId: TEST_PKG,
             type: 'flow', name: 'leave_approval', item: brokenApprovalFlow(),
         });
         expect(result.success).toBe(true);
@@ -629,7 +634,7 @@ describe('#6710 — gate activation is keyed on the declared authoring channel',
         // #3050 dispatch alone: a broken body would be refused upstream on the
         // two `'environment'` rows and the gate would never be reached, which
         // would make the two keys look identical again.
-        await protocol.saveMetaItem({ type: 'flow', name: 'leave_approval', item: validApprovalFlow() });
+        await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'flow', name: 'leave_approval', item: validApprovalFlow() });
 
         expect(seen).toEqual(gated ? ['flow/leave_approval'] : []);
     });
@@ -647,7 +652,7 @@ describe('#6710 — gate activation is keyed on the declared authoring channel',
         const host = makeProtocolOn(undefined);
         host.protocol.registerAuthoringGate('flow', gate);
         const err = await host.protocol
-            .saveMetaItem({ type: 'flow', name: 'leave_approval', item: brokenApprovalFlow() })
+            .saveMetaItem({ packageId: TEST_PKG, type: 'flow', name: 'leave_approval', item: brokenApprovalFlow() })
             .catch((e: any) => e);
         expect(err.status).toBe(422);
         expect(err.code).toBe('INVALID_METADATA');
@@ -656,7 +661,7 @@ describe('#6710 — gate activation is keyed on the declared authoring channel',
         // …and the same host config, given a body the rules accept, runs the
         // #3050 gate and stores the row. "Gated" must not mean "refuses
         // everything".
-        await host.protocol.saveMetaItem({ type: 'flow', name: 'leave_approval', item: validApprovalFlow() });
+        await host.protocol.saveMetaItem({ packageId: TEST_PKG, type: 'flow', name: 'leave_approval', item: validApprovalFlow() });
         expect(seen).toEqual(['flow/leave_approval']);
         expect(flowRows(host.rows)).toHaveLength(1);
     });
@@ -688,7 +693,7 @@ describe('runtime authoring gate on OBJECT writes (#4716)', () => {
         Array.from(rows.values()).filter((r) => r.type === 'object');
 
     const saveObject = (protocol: any, item: unknown, extra: Record<string, unknown> = {}) =>
-        protocol.saveMetaItem({ type: 'object', name: 'task', item, ...extra });
+        protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'task', item, ...extra });
 
     /**
      * Zod-green at the per-type parse, broken only where `lintAutonumberFormats`
@@ -876,7 +881,7 @@ describe('runtime authoring gate on PERMISSION writes — retired lifecycle resi
     });
 
     const savePermission = (protocol: any, item: unknown, extra: Record<string, unknown> = {}) =>
-        protocol.saveMetaItem({ type: 'permission', name: 'sales_team', item, ...extra });
+        protocol.saveMetaItem({ packageId: TEST_PKG, type: 'permission', name: 'sales_team', item, ...extra });
 
     it('advises on a residue write, in the door\'s existing envelope, and STILL PUBLISHES', async () => {
         const { protocol, rows } = makeProtocol();
@@ -979,7 +984,7 @@ describe('runtime authoring gate on PERMISSION writes — retired lifecycle resi
         // spent that key — a dedupe working exactly as designed, misread as a
         // missing log.
         const { protocol } = makeProtocol();
-        await protocol.saveMetaItem({
+        await protocol.saveMetaItem({ packageId: TEST_PKG,
             type: 'permission',
             name: 'audit_team',
             item: { ...residuePermissionSet(), name: 'audit_team' },
@@ -1051,7 +1056,7 @@ describe('runtime authoring gate on PERMISSION writes — the engine judge (#201
     it('probes the host engine for `judgeFilter` and hands it through, BOUND to that engine', async () => {
         const { engine, rows, calls, protocol } = hostWithJudge({ ok: true });
 
-        const result = await protocol.saveMetaItem({
+        const result = await protocol.saveMetaItem({ packageId: TEST_PKG,
             type: 'permission', name: 'sales_team', item: policySet('owner == current_user.id'),
         });
 
@@ -1068,7 +1073,7 @@ describe('runtime authoring gate on PERMISSION writes — the engine judge (#201
     it('a judge refusal refuses the publish in the gate\'s own 422 envelope, the engine\'s sentence verbatim', async () => {
         const { rows, protocol } = hostWithJudge(REFUSAL);
 
-        const err = await protocol.saveMetaItem({
+        const err = await protocol.saveMetaItem({ packageId: TEST_PKG,
             type: 'permission', name: 'sales_team', item: policySet("owner == '{current_user_id}'"),
         }).then(() => null, (e: unknown) => e);
 
@@ -1087,7 +1092,7 @@ describe('runtime authoring gate on PERMISSION writes — the engine judge (#201
         const { engine, rows } = makeStubEngine();
         expect(typeof engine.judgeFilter).toBe('undefined');
         const protocol = new ObjectStackProtocolImplementation(engine, () => new Map(), 'env_test') as any;
-        const kept = await protocol.saveMetaItem({
+        const kept = await protocol.saveMetaItem({ packageId: TEST_PKG,
             type: 'permission', name: 'sales_team', item: policySet("owner == '{current_user_id}'"),
         });
         expect(kept.success).toBe(true);
@@ -1095,7 +1100,7 @@ describe('runtime authoring gate on PERMISSION writes — the engine judge (#201
 
         // …while the rule itself now runs at this door: a predicate that does
         // not parse as CEL was ACCEPTED here before this crossing.
-        const err = await protocol.saveMetaItem({
+        const err = await protocol.saveMetaItem({ packageId: TEST_PKG,
             type: 'permission', name: 'audit_team',
             item: { ...policySet("owner = 'x' AND owner = 'y'"), name: 'audit_team' },
         }).then(() => null, (e: unknown) => e);
@@ -1107,7 +1112,7 @@ describe('runtime authoring gate on PERMISSION writes — the engine judge (#201
 
     it('a DRAFT save is not judged (D1 unchanged)', async () => {
         const { calls, protocol } = hostWithJudge(REFUSAL);
-        const result = await protocol.saveMetaItem({
+        const result = await protocol.saveMetaItem({ packageId: TEST_PKG,
             type: 'permission', name: 'sales_team', item: policySet("owner == '{current_user_id}'"), mode: 'draft',
         });
         expect(result.success).toBe(true);
@@ -1151,7 +1156,7 @@ describe('html page source compiled at the save door against the SDUI manifest (
         return row ? JSON.parse(row.metadata) : undefined;
     };
     const savePage = (protocol: any, item: unknown, extra: Record<string, unknown> = {}) =>
-        protocol.saveMetaItem({ type: 'page', name: 'landing', item, ...extra });
+        protocol.saveMetaItem({ packageId: TEST_PKG, type: 'page', name: 'landing', item, ...extra });
     const refusal = (e: any) => ({ code: e?.code, status: e?.status });
 
     let warn: ReturnType<typeof vi.spyOn>;
@@ -1351,7 +1356,7 @@ describe('stored html page `requires` at load and at draft promotion (#20312)', 
         return row ? JSON.parse(row.metadata) : undefined;
     };
     const savePage = (protocol: any, item: unknown, extra: Record<string, unknown> = {}) =>
-        protocol.saveMetaItem({ type: 'page', name: 'landing', item, ...extra });
+        protocol.saveMetaItem({ packageId: TEST_PKG, type: 'page', name: 'landing', item, ...extra });
     const loadReports = (warn: ReturnType<typeof vi.spyOn>) =>
         (warn.mock.calls as unknown[][]).map((c) => String(c[0])).filter((m) => m.includes('[page_requires_plugin_absent]'));
 
@@ -1559,7 +1564,7 @@ describe('public-form intake advisory on save and publish (#21476)', () => {
     }
 
     const put = (protocol: any, extra: Record<string, unknown> = {}) =>
-        protocol.saveMetaItem({ type: 'form', name: FORM, item: contactForm(), ...extra });
+        protocol.saveMetaItem({ packageId: TEST_PKG, type: 'form', name: FORM, item: contactForm(), ...extra });
     const publish = async (protocol: any) => {
         await expect(put(protocol, { mode: 'draft' })).resolves.toMatchObject({ success: true });
         return protocol.publishMetaItem({ type: 'form', name: FORM });
@@ -1603,7 +1608,7 @@ describe('public-form intake advisory on save and publish (#21476)', () => {
 
     it('[ADR-0159 D7] the same form held by a `view` container is refused at `formViews` on a walled posture, with no advisory and no row', async () => {
         const { protocol, rows } = hostOn('isolated');
-        const err = await protocol.saveMetaItem({ type: 'view', name: NAME, item: contactContainer() }).catch((e: any) => e);
+        const err = await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'view', name: NAME, item: contactContainer() }).catch((e: any) => e);
         expect({ code: err?.code, status: err?.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
         expect(err.issues.map((i: any) => i.path)).toContain('formViews');
         expect(rows.size).toBe(0);
@@ -1701,7 +1706,7 @@ describe('runtime authoring gate on OBJECT writes — the formula field verdict 
         const { protocol, rows } = makeProtocol();
 
         const err = await protocol
-            .saveMetaItem({ type: 'object', name: 'fx_sqrt', item: fxSqrt(UNREGISTERED) })
+            .saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_sqrt', item: fxSqrt(UNREGISTERED) })
             .catch((e: any) => e);
 
         expect(err, 'the save resolved — the door still accepts an unregistered function').toBeInstanceOf(Error);
@@ -1723,7 +1728,7 @@ describe('runtime authoring gate on OBJECT writes — the formula field verdict 
         const { protocol } = makeProtocol();
         // A draft save is never gated (#4463 D1): the author may keep a half-finished object.
         await expect(
-            protocol.saveMetaItem({ type: 'object', name: 'fx_sqrt', item: fxSqrt(UNREGISTERED), mode: 'draft' }),
+            protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_sqrt', item: fxSqrt(UNREGISTERED), mode: 'draft' }),
         ).resolves.toMatchObject({ success: true });
 
         const err = await protocol.publishMetaItem({ type: 'object', name: 'fx_sqrt' }).catch((e: any) => e);
@@ -1738,7 +1743,7 @@ describe('runtime authoring gate on OBJECT writes — the formula field verdict 
     it('(b) a registered call — `floor(record.amount)` — still saves, and the row lands', async () => {
         const { protocol, rows } = makeProtocol();
 
-        const result = await protocol.saveMetaItem({ type: 'object', name: 'fx_sqrt', item: fxSqrt(REGISTERED) });
+        const result = await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_sqrt', item: fxSqrt(REGISTERED) });
 
         expect(result.success).toBe(true);
         expect(fxRows(rows).map((r) => r.state)).toEqual(['active']);
@@ -1747,7 +1752,7 @@ describe('runtime authoring gate on OBJECT writes — the formula field verdict 
     it('(d) the door and `os build` give the SAME finding for the same expression', async () => {
         const { protocol } = makeProtocol();
         const err = await protocol
-            .saveMetaItem({ type: 'object', name: 'fx_sqrt', item: fxSqrt(UNREGISTERED) })
+            .saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_sqrt', item: fxSqrt(UNREGISTERED) })
             .catch((e: any) => e);
         const atDoor = (err.issues ?? []).filter((i: any) => i.rule === EXPRESSION_INVALID);
 
@@ -1842,7 +1847,7 @@ describe('runtime authoring gate on OBJECT writes — the validation-rule verdic
             const { protocol, rows } = makeProtocol();
 
             const err = await protocol
-                .saveMetaItem({ type: 'object', name: 'fx_rule', item: fxRule(condition) })
+                .saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_rule', item: fxRule(condition) })
                 .catch((e: any) => e);
 
             expect(err, 'the save resolved — the door still accepts the rule').toBeInstanceOf(Error);
@@ -1865,7 +1870,7 @@ describe('runtime authoring gate on OBJECT writes — the validation-rule verdic
         const { protocol } = makeProtocol();
         // A draft save is never gated (#4463 D1): the author may keep a half-finished object.
         await expect(
-            protocol.saveMetaItem({ type: 'object', name: 'fx_rule', item: fxRule(REFUSED[0].condition), mode: 'draft' }),
+            protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_rule', item: fxRule(REFUSED[0].condition), mode: 'draft' }),
         ).resolves.toMatchObject({ success: true });
 
         const err = await protocol.publishMetaItem({ type: 'object', name: 'fx_rule' }).catch((e: any) => e);
@@ -1882,7 +1887,7 @@ describe('runtime authoring gate on OBJECT writes — the validation-rule verdic
         for (const { condition } of REFUSED) {
             const { protocol } = makeProtocol();
             await expect(
-                protocol.saveMetaItem({ type: 'object', name: 'fx_rule', item: fxRule(condition), mode: 'draft' }),
+                protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_rule', item: fxRule(condition), mode: 'draft' }),
             ).resolves.toMatchObject({ success: true });
 
             const read: any = await protocol.getMetaItem({ type: 'object', name: 'fx_rule', state: 'draft' });
@@ -1898,7 +1903,7 @@ describe('runtime authoring gate on OBJECT writes — the validation-rule verdic
     it('(b) a valid, guarded `condition` still saves, and the row lands', async () => {
         const { protocol, rows } = makeProtocol();
 
-        const result = await protocol.saveMetaItem({ type: 'object', name: 'fx_rule', item: fxRule(VALID) });
+        const result = await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_rule', item: fxRule(VALID) });
 
         expect(result.success).toBe(true);
         expect(ruleRows(rows).map((r) => r.state)).toEqual(['active']);
@@ -1908,7 +1913,7 @@ describe('runtime authoring gate on OBJECT writes — the validation-rule verdic
         for (const { condition } of REFUSED) {
             const { protocol } = makeProtocol();
             const err = await protocol
-                .saveMetaItem({ type: 'object', name: 'fx_rule', item: fxRule(condition) })
+                .saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_rule', item: fxRule(condition) })
                 .catch((e: any) => e);
             const atDoor = (err.issues ?? []).filter((i: any) => i.rule === EXPRESSION_INVALID);
 
@@ -2015,7 +2020,7 @@ describe('runtime authoring gate on OBJECT writes — the field-rule-slot verdic
             const { protocol, rows } = makeProtocol();
 
             const err = await protocol
-                .saveMetaItem({ type: 'object', name: 'fx_field', item: fxField(slots) })
+                .saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_field', item: fxField(slots) })
                 .catch((e: any) => e);
 
             expect(err, 'the save resolved — the door still accepts the slot').toBeInstanceOf(Error);
@@ -2038,7 +2043,7 @@ describe('runtime authoring gate on OBJECT writes — the field-rule-slot verdic
         const { protocol } = makeProtocol();
         // A draft save is never gated (#4463 D1): the author may keep a half-finished object.
         await expect(
-            protocol.saveMetaItem({ type: 'object', name: 'fx_field', item: fxField(REFUSED[0].slots), mode: 'draft' }),
+            protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_field', item: fxField(REFUSED[0].slots), mode: 'draft' }),
         ).resolves.toMatchObject({ success: true });
 
         const err = await protocol.publishMetaItem({ type: 'object', name: 'fx_field' }).catch((e: any) => e);
@@ -2069,7 +2074,7 @@ describe('runtime authoring gate on OBJECT writes — the field-rule-slot verdic
     it('(b) valid predicates on the three slots still save, and the row lands', async () => {
         const { protocol, rows } = makeProtocol();
 
-        const result = await protocol.saveMetaItem({ type: 'object', name: 'fx_field', item: fxField(VALID) });
+        const result = await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_field', item: fxField(VALID) });
 
         expect(result.success).toBe(true);
         expect(fieldRows(rows).map((r) => r.state)).toEqual(['active']);
@@ -2079,7 +2084,7 @@ describe('runtime authoring gate on OBJECT writes — the field-rule-slot verdic
         for (const { slots } of REFUSED) {
             const { protocol } = makeProtocol();
             const err = await protocol
-                .saveMetaItem({ type: 'object', name: 'fx_field', item: fxField(slots) })
+                .saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_field', item: fxField(slots) })
                 .catch((e: any) => e);
             const atDoor = (err.issues ?? []).filter((i: any) => i.rule === EXPRESSION_INVALID);
 
@@ -2197,7 +2202,7 @@ describe('runtime authoring gate on OBJECT writes — the option visibleWhen ver
             const { protocol, rows } = makeProtocol();
 
             const err = await protocol
-                .saveMetaItem({ type: 'object', name: 'fx_option', item: fxOption(body) })
+                .saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_option', item: fxOption(body) })
                 .catch((e: any) => e);
 
             expect(err, 'the save resolved — the door still accepts the option predicate').toBeInstanceOf(Error);
@@ -2220,7 +2225,7 @@ describe('runtime authoring gate on OBJECT writes — the option visibleWhen ver
         const { protocol } = makeProtocol();
         // A draft save is never gated (#4463 D1): the author may keep a half-finished object.
         await expect(
-            protocol.saveMetaItem({ type: 'object', name: 'fx_option', item: fxOption(REFUSED[0].body), mode: 'draft' }),
+            protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_option', item: fxOption(REFUSED[0].body), mode: 'draft' }),
         ).resolves.toMatchObject({ success: true });
 
         const err = await protocol.publishMetaItem({ type: 'object', name: 'fx_option' }).catch((e: any) => e);
@@ -2251,7 +2256,7 @@ describe('runtime authoring gate on OBJECT writes — the option visibleWhen ver
     it("(b) the showcase's cascade and its `current_user` role gate still save, and the row lands", async () => {
         const { protocol, rows } = makeProtocol();
 
-        const result = await protocol.saveMetaItem({ type: 'object', name: 'fx_option', item: fxOption(CASCADE) });
+        const result = await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_option', item: fxOption(CASCADE) });
 
         expect(result.success).toBe(true);
         expect(optionRows(rows).map((r) => r.state)).toEqual(['active']);
@@ -2261,7 +2266,7 @@ describe('runtime authoring gate on OBJECT writes — the option visibleWhen ver
         for (const { body } of REFUSED) {
             const { protocol } = makeProtocol();
             const err = await protocol
-                .saveMetaItem({ type: 'object', name: 'fx_option', item: fxOption(body) })
+                .saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_option', item: fxOption(body) })
                 .catch((e: any) => e);
             const atDoor = (err.issues ?? []).filter((i: any) => i.rule === EXPRESSION_INVALID);
 
@@ -2345,7 +2350,7 @@ describe('runtime authoring gate on OBJECT writes — an option visibleWhen read
     const lineRows = (rows: Map<string, Row>) =>
         Array.from(rows.values()).filter((r) => r.type === 'object' && r.name === 'fx_line');
     const saveLine = (protocol: any, item: unknown, extra: Record<string, unknown> = {}) =>
-        protocol.saveMetaItem({ type: 'object', name: 'fx_line', item, ...extra });
+        protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_line', item, ...extra });
     const buildFindings = (obj: unknown) => {
         const stack = { objects: [header, obj] };
         return runAuthoringRules('build', { normalized: stack, parsed: stack })
@@ -2482,7 +2487,7 @@ describe('runtime authoring gate on OBJECT writes — an option visibleWhen read
     const itemRows = (rows: Map<string, Row>) =>
         Array.from(rows.values()).filter((r) => r.type === 'object' && r.name === 'fx_item');
     const save = (protocol: any, visibleWhen: unknown) =>
-        protocol.saveMetaItem({ type: 'object', name: 'fx_item', item: item(visibleWhen) });
+        protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_item', item: item(visibleWhen) });
     const buildFindings = (visibleWhen: unknown) => {
         const stack = { objects: [item(visibleWhen)] };
         return runAuthoringRules('build', { normalized: stack, parsed: stack })
@@ -2601,7 +2606,7 @@ describe('runtime authoring gate on OBJECT writes — an option visibleWhen read
     const itemRows = (rows: Map<string, Row>) =>
         Array.from(rows.values()).filter((r) => r.type === 'object' && r.name === 'fx_item');
     const save = (protocol: any, visibleWhen: unknown) =>
-        protocol.saveMetaItem({ type: 'object', name: 'fx_item', item: item(visibleWhen) });
+        protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_item', item: item(visibleWhen) });
     const buildFindings = (visibleWhen: unknown) => {
         const stack = { objects: [item(visibleWhen)] };
         return runAuthoringRules('build', { normalized: stack, parsed: stack })
@@ -2728,7 +2733,7 @@ describe('runtime authoring gate on OBJECT writes — the stored-self baseline (
     const masterRows = (rows: Map<string, Row>) =>
         Array.from(rows.values()).filter((r) => r.type === 'object' && r.name === 'fx_master');
     const saveMaster = (protocol: any, item: unknown) =>
-        protocol.saveMetaItem({ type: 'object', name: 'fx_master', item });
+        protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_master', item });
 
     for (const [label, detail] of [
         ['an unknown `lookupColumns` entry on a detail', pickerDetail(['nope_col'])],
@@ -2872,7 +2877,7 @@ describe('runtime authoring gate on OBJECT writes — a conditional rule\'s nest
             const { protocol, rows } = makeProtocol();
 
             const err = await protocol
-                .saveMetaItem({ type: 'object', name: 'fx_nested', item: fxNested(rule) })
+                .saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_nested', item: fxNested(rule) })
                 .catch((e: any) => e);
 
             expect(err, 'the save resolved — the door still accepts the nested predicate').toBeInstanceOf(Error);
@@ -2896,7 +2901,7 @@ describe('runtime authoring gate on OBJECT writes — a conditional rule\'s nest
         const { protocol } = makeProtocol();
         // A draft save is never gated (#4463 D1): the author may keep a half-finished object.
         await expect(
-            protocol.saveMetaItem({ type: 'object', name: 'fx_nested', item: fxNested(REFUSED[0].rule), mode: 'draft' }),
+            protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_nested', item: fxNested(REFUSED[0].rule), mode: 'draft' }),
         ).resolves.toMatchObject({ success: true });
 
         const err = await protocol.publishMetaItem({ type: 'object', name: 'fx_nested' }).catch((e: any) => e);
@@ -2911,7 +2916,7 @@ describe('runtime authoring gate on OBJECT writes — a conditional rule\'s nest
     it('(b) valid nested predicates — both branches, two levels down — still save, and the row lands', async () => {
         const { protocol, rows } = makeProtocol();
 
-        const result = await protocol.saveMetaItem({ type: 'object', name: 'fx_nested', item: fxNested(VALID) });
+        const result = await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_nested', item: fxNested(VALID) });
 
         expect(result.success).toBe(true);
         expect(nestedRows(rows).map((r) => r.state)).toEqual(['active']);
@@ -2921,7 +2926,7 @@ describe('runtime authoring gate on OBJECT writes — a conditional rule\'s nest
         for (const { label, rule } of REFUSED) {
             const { protocol } = makeProtocol();
             const err = await protocol
-                .saveMetaItem({ type: 'object', name: 'fx_nested', item: fxNested(rule) })
+                .saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_nested', item: fxNested(rule) })
                 .catch((e: any) => e);
             const atDoor = (err.issues ?? []).filter((i: any) => i.rule === EXPRESSION_INVALID);
 
@@ -3041,7 +3046,7 @@ describe('runtime authoring gate on OBJECT writes — the object action predicat
             const { protocol, rows } = makeProtocol();
 
             const err = await protocol
-                .saveMetaItem({ type: 'object', name: 'fx_action', item: bodyFor(refused) })
+                .saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_action', item: bodyFor(refused) })
                 .catch((e: any) => e);
 
             expect(err, 'the save resolved — the door still accepts the action predicate').toBeInstanceOf(Error);
@@ -3063,7 +3068,7 @@ describe('runtime authoring gate on OBJECT writes — the object action predicat
         const { protocol } = makeProtocol();
         // A draft save is never gated (#4463 D1): the author may keep a half-finished object.
         await expect(
-            protocol.saveMetaItem({ type: 'object', name: 'fx_action', item: bodyFor(REFUSED[0]), mode: 'draft' }),
+            protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_action', item: bodyFor(REFUSED[0]), mode: 'draft' }),
         ).resolves.toMatchObject({ success: true });
 
         const err = await protocol.publishMetaItem({ type: 'object', name: 'fx_action' }).catch((e: any) => e);
@@ -3094,7 +3099,7 @@ describe('runtime authoring gate on OBJECT writes — the object action predicat
         it(`(b) a shipped action shape still saves, and the row lands (#${i}: ${JSON.stringify(item.actions[0].visible)})`, async () => {
             const { protocol, rows } = makeProtocol();
 
-            const result = await protocol.saveMetaItem({ type: 'object', name: 'fx_action', item });
+            const result = await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_action', item });
 
             expect(result.success).toBe(true);
             expect(actionRows(rows).map((r) => r.state)).toEqual(['active']);
@@ -3111,7 +3116,7 @@ describe('runtime authoring gate on OBJECT writes — the object action predicat
         engine.registry.listItems = (type: string) => (type === 'object' ? [sibling] : []);
         const protocol = new ObjectStackProtocolImplementation(engine, () => new Map(), 'env_test') as any;
 
-        const result = await protocol.saveMetaItem({ type: 'object', name: 'fx_action', item: fxAction(OPEN) });
+        const result = await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_action', item: fxAction(OPEN) });
 
         expect(result.success).toBe(true);
         expect(actionRows(rows).map((r) => r.state)).toEqual(['active']);
@@ -3121,7 +3126,7 @@ describe('runtime authoring gate on OBJECT writes — the object action predicat
         for (const refused of REFUSED) {
             const { protocol } = makeProtocol();
             const err = await protocol
-                .saveMetaItem({ type: 'object', name: 'fx_action', item: bodyFor(refused) })
+                .saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_action', item: bodyFor(refused) })
                 .catch((e: any) => e);
             const atDoor = (err.issues ?? []).filter((i: any) => i.rule === EXPRESSION_INVALID);
 
@@ -3195,7 +3200,7 @@ describe('runtime authoring gate on OBJECT writes — a relationship into a stor
                 const { protocol, rows } = makeProtocol();
 
                 const err = await protocol
-                    .saveMetaItem({ type: 'object', name: 'fx_ref', item: fxRef(type, target) })
+                    .saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_ref', item: fxRef(type, target) })
                     .catch((e: any) => e);
 
                 expect(err, 'the save resolved — the door still accepts the reference').toBeInstanceOf(Error);
@@ -3216,7 +3221,7 @@ describe('runtime authoring gate on OBJECT writes — a relationship into a stor
     it("(a) REFUSES the same body on a draft's PROMOTION — the draft door is not a bypass", async () => {
         const { protocol, rows } = makeProtocol();
         await expect(
-            protocol.saveMetaItem({ type: 'object', name: 'fx_ref', item: fxRef('master_detail', 'sys_metadata'), mode: 'draft' }),
+            protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_ref', item: fxRef('master_detail', 'sys_metadata'), mode: 'draft' }),
         ).resolves.toMatchObject({ success: true });
 
         const err = await protocol.publishMetaItem({ type: 'object', name: 'fx_ref' }).catch((e: any) => e);
@@ -3231,7 +3236,7 @@ describe('runtime authoring gate on OBJECT writes — a relationship into a stor
         it(`(b) the control: a \`${type}\` to an ordinary platform table (\`sys_user\`) still saves, and the row lands`, async () => {
             const { protocol, rows } = makeProtocol();
 
-            const result = await protocol.saveMetaItem({ type: 'object', name: 'fx_ref', item: fxRef(type, 'sys_user') });
+            const result = await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_ref', item: fxRef(type, 'sys_user') });
 
             expect(result.success).toBe(true);
             expect(refRows(rows).map((r) => r.state)).toEqual(['active']);
@@ -3241,7 +3246,7 @@ describe('runtime authoring gate on OBJECT writes — a relationship into a stor
     it('(d) the door and `os build` give the SAME finding for the same field', async () => {
         const { protocol } = makeProtocol();
         const err = await protocol
-            .saveMetaItem({ type: 'object', name: 'fx_ref', item: fxRef('lookup', 'sys_metadata') })
+            .saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_ref', item: fxRef('lookup', 'sys_metadata') })
             .catch((e: any) => e);
         const atDoor = (err.issues ?? []).filter((i: any) => i.rule === EXPRESSION_INVALID && i.where === WHERE);
 
@@ -3280,7 +3285,7 @@ describe('runtime authoring gate on PAGE writes — the component props and type
     const reservedTypePage = () => page([{ type: 'page:headr', properties: { title: 'Deals' } }]);
 
     const savePage = (protocol: any, item: unknown, extra: Record<string, unknown> = {}) =>
-        protocol.saveMetaItem({ type: 'page', name: 'deals_home', item, ...extra });
+        protocol.saveMetaItem({ packageId: TEST_PKG, type: 'page', name: 'deals_home', item, ...extra });
     const activePageRows = (rows: Map<string, Row>) =>
         Array.from(rows.values()).filter((r) => r.type === 'page' && r.state === 'active');
 
@@ -3427,7 +3432,7 @@ describe('runtime authoring gate on PAGE writes — the component visibleWhen ve
     ];
 
     const savePage = (protocol: any, item: unknown, extra: Record<string, unknown> = {}) =>
-        protocol.saveMetaItem({ type: 'page', name: 'pipeline_home', item, ...extra });
+        protocol.saveMetaItem({ packageId: TEST_PKG, type: 'page', name: 'pipeline_home', item, ...extra });
     const activePageRows = (rows: Map<string, Row>) =>
         Array.from(rows.values()).filter((r) => r.type === 'page' && r.state === 'active');
     /** The build's error findings for one page, through the build's own entry. */
@@ -3583,7 +3588,7 @@ describe('runtime authoring gate on APP and PAGE writes — nav `visible` syntax
         const { protocol, rows } = makeProtocol();
         const item = app("'org_owner' in");
 
-        const err = await protocol.saveMetaItem({ type: 'app', name: 'qa_app', item }).catch((e: any) => e);
+        const err = await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'app', name: 'qa_app', item }).catch((e: any) => e);
 
         expect(err, 'the save resolved — the door still accepts the nav predicate').toBeInstanceOf(Error);
         expect({ code: err.code, status: err.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
@@ -3601,7 +3606,7 @@ describe('runtime authoring gate on APP and PAGE writes — nav `visible` syntax
         const { protocol, rows } = makeProtocol();
         const item = app(Array.from({ length: 90 }, () => 'features.cloudManaged != true').join(' || '));
 
-        const err = await protocol.saveMetaItem({ type: 'app', name: 'qa_app', item }).catch((e: any) => e);
+        const err = await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'app', name: 'qa_app', item }).catch((e: any) => e);
 
         expect(err, 'the save resolved — the door still accepts the over-budget nav predicate').toBeInstanceOf(Error);
         expect({ code: err.code, status: err.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
@@ -3619,7 +3624,7 @@ describe('runtime authoring gate on APP and PAGE writes — nav `visible` syntax
         const { protocol, rows } = makeProtocol();
         const item = app(Array.from({ length: 51 }, () => 'features.cloudManaged != true').join(' || '));
 
-        await expect(protocol.saveMetaItem({ type: 'app', name: 'qa_app', item })).resolves.toMatchObject({ success: true });
+        await expect(protocol.saveMetaItem({ packageId: TEST_PKG, type: 'app', name: 'qa_app', item })).resolves.toMatchObject({ success: true });
 
         expect(activeRows(rows, 'app')).toHaveLength(1);
     });
@@ -3628,7 +3633,7 @@ describe('runtime authoring gate on APP and PAGE writes — nav `visible` syntax
         const { protocol, rows } = makeProtocol();
 
         await expect(
-            protocol.saveMetaItem({ type: 'app', name: 'qa_app', item: app("'org_owner' in current_user.positions") }),
+            protocol.saveMetaItem({ packageId: TEST_PKG, type: 'app', name: 'qa_app', item: app("'org_owner' in current_user.positions") }),
         ).resolves.toMatchObject({ success: true });
 
         expect(activeRows(rows, 'app')).toHaveLength(1);
@@ -3643,7 +3648,7 @@ describe('runtime authoring gate on APP and PAGE writes — nav `visible` syntax
             const { protocol, rows } = makeProtocol();
 
             const err = await protocol
-                .saveMetaItem({ type: 'page', name: 'vars_page', item: page([...variables]) })
+                .saveMetaItem({ packageId: TEST_PKG, type: 'page', name: 'vars_page', item: page([...variables]) })
                 .catch((e: any) => e);
 
             expect({ code: err?.code, status: err?.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
@@ -3655,7 +3660,7 @@ describe('runtime authoring gate on APP and PAGE writes — nav `visible` syntax
     it('a page with clean variables saves, and the row lands', async () => {
         const { protocol, rows } = makeProtocol();
 
-        await expect(protocol.saveMetaItem({
+        await expect(protocol.saveMetaItem({ packageId: TEST_PKG,
             type: 'page',
             name: 'vars_page',
             item: page([{ name: 'count', type: 'number', defaultValue: 0 }, { name: 'picked', type: 'record_id' }]),
@@ -3680,7 +3685,7 @@ describe('runtime authoring gate on APP and PAGE writes — nav `visible` syntax
         it(`[#28725] REFUSES an active page save carrying [${rule}], located at the reference; nothing stored`, async () => {
             const { protocol, rows } = makeProtocol();
 
-            const err = await protocol.saveMetaItem({ type: 'page', name: 'vars_page', item }).catch((e: any) => e);
+            const err = await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'page', name: 'vars_page', item }).catch((e: any) => e);
 
             expect({ code: err?.code, status: err?.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
             expect(err.issues.filter((i: any) => i.rule === rule).map((i: any) => i.path)).toEqual([path]);
@@ -3693,7 +3698,7 @@ describe('runtime authoring gate on APP and PAGE writes — nav `visible` syntax
     it('[#28725] a page whose `source` names its picker and whose predicate reads a declared variable saves', async () => {
         const { protocol, rows } = makeProtocol();
 
-        await expect(protocol.saveMetaItem({
+        await expect(protocol.saveMetaItem({ packageId: TEST_PKG,
             type: 'page', name: 'vars_page', item: referencing('project_picker', "page.picked != ''"),
         })).resolves.toMatchObject({ success: true });
 
@@ -3744,7 +3749,7 @@ describe('runtime authoring gate on PAGE writes — a props-bag CEL slot over th
     });
 
     const savePage = (protocol: any, item: unknown, extra: Record<string, unknown> = {}) =>
-        protocol.saveMetaItem({ type: 'page', name: 'deal_home', item, ...extra });
+        protocol.saveMetaItem({ packageId: TEST_PKG, type: 'page', name: 'deal_home', item, ...extra });
     const activePageRows = (rows: Map<string, Row>) =>
         Array.from(rows.values()).filter((r) => r.type === 'page' && r.state === 'active');
 
@@ -3842,7 +3847,7 @@ describe('runtime authoring gate on PAGE writes — a component `data` naming th
         ...extra,
     });
     const savePage = (protocol: any, item: unknown) =>
-        protocol.saveMetaItem({ type: 'page', name: 'partner_page', item });
+        protocol.saveMetaItem({ packageId: TEST_PKG, type: 'page', name: 'partner_page', item });
     const activePageRows = (rows: Map<string, Row>) =>
         Array.from(rows.values()).filter((r) => r.type === 'page' && r.state === 'active');
     const retirementIssues = (err: any) =>
@@ -4247,6 +4252,16 @@ describe('runtime authoring gate on VIEW writes that name no package — the who
 
     const saveView = (protocol: any, item: { name: string }, extra: Record<string, unknown> = {}) =>
         protocol.saveMetaItem({ type: 'view', name: item.name, item, ...extra });
+    /**
+     * [#38174] A package-less create is refused (ADR-0070 D1), so a package-less
+     * save this block admits runs in place over a loose row seeded straight into
+     * the store, as (e) seeds its stored view.
+     */
+    const seedLooseView = (rows: Map<string, Row>, body: { name: string; [key: string]: unknown }, state: 'active' | 'draft' = 'active') =>
+        rows.set(keyOf({ type: 'view', name: body.name, organization_id: null, state }), {
+            id: `r_seed_${state}`, type: 'view', name: body.name, organization_id: null, state,
+            metadata: JSON.stringify(body),
+        });
     const activeViewRows = (rows: Map<string, Row>) =>
         Array.from(rows.values()).filter((r) => r.type === 'view' && r.state === 'active');
     const rulesOf = (findings: any[] | undefined) => (findings ?? []).map((f: any) => f.rule);
@@ -4282,6 +4297,7 @@ describe('runtime authoring gate on VIEW writes that name no package — the who
     it('(a) the control: a binding that resolves is admitted — package, stranger, platform and stored overlay objects', async () => {
         for (const bound of ['crm_account', 'showcase_task', 'sys_widget_log', 'tenant_ticket']) {
             const { protocol, rows } = makeOverlayProtocol();
+            seedLooseView(rows, { ...listView(bound, ['title']), label: 'seeded' });
 
             const result = await saveView(protocol, listView(bound, ['title']));
 
@@ -4305,6 +4321,7 @@ describe('runtime authoring gate on VIEW writes that name no package — the who
 
     it('(c) a DRAFT save of the same body is not gated; its promotion is judged and refused', async () => {
         const { protocol, rows } = makeOverlayProtocol();
+        seedLooseView(rows, { ...listView('nosuch_obj'), label: 'seeded' }, 'draft');
 
         await expect(saveView(protocol, listView('nosuch_obj'), { mode: 'draft' })).resolves.toMatchObject({ success: true });
         const promoted = await protocol
@@ -4410,7 +4427,7 @@ describe('runtime authoring gate on OBJECT writes — a validations[] predicate 
     const lineRows = (rows: Map<string, Row>) =>
         Array.from(rows.values()).filter((r) => r.type === 'object' && r.name === 'fx_line');
     const saveLine = (protocol: any, item: unknown, extra: Record<string, unknown> = {}) =>
-        protocol.saveMetaItem({ type: 'object', name: 'fx_line', item, ...extra });
+        protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_line', item, ...extra });
 
     it('(a) REFUSES an active save with a 422 carrying the build\'s located finding, and nothing lands', async () => {
         const { protocol, rows } = hostWithHeader();
@@ -4530,7 +4547,7 @@ describe('runtime authoring gate on VIEW writes — a bulk confirmText template 
         return { protocol, rows };
     }
     const saveView = (protocol: any, item: unknown, extra: Record<string, unknown> = {}) =>
-        protocol.saveMetaItem({ type: 'view', name: NAME, item, ...extra });
+        protocol.saveMetaItem({ packageId: TEST_PKG, type: 'view', name: NAME, item, ...extra });
     const activeViewRows = (rows: Map<string, Row>) =>
         Array.from(rows.values()).filter((r) => r.type === 'view' && r.state === 'active');
     const confirmIssues = (issues: any[] | undefined) =>
@@ -4657,7 +4674,7 @@ describe('runtime authoring gate on PAGE and ACTION writes — an action\'s copy
         ] }],
     });
     const savePage = (protocol: any, item: unknown, extra: Record<string, unknown> = {}) =>
-        protocol.saveMetaItem({ type: 'page', name: NAME, item, ...extra });
+        protocol.saveMetaItem({ packageId: TEST_PKG, type: 'page', name: NAME, item, ...extra });
     const activePageRows = (rows: Map<string, Row>) =>
         Array.from(rows.values()).filter((r) => r.type === 'page' && r.state === 'active');
     const copyIssues = (issues: any[] | undefined) =>
@@ -4697,7 +4714,7 @@ describe('runtime authoring gate on PAGE and ACTION writes — an action\'s copy
         const { protocol, rows } = makeProtocol();
         const action = { name: 'invite', label: 'Invite', type: 'api', target: '/api/v1/invite', successMessage: 'Sent to {{ owner.email }}' };
 
-        const err = await protocol.saveMetaItem({ type: 'action', name: 'invite', item: action }).catch((e: any) => e);
+        const err = await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'action', name: 'invite', item: action }).catch((e: any) => e);
 
         expect({ code: err?.code, status: err?.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
         expect(copyIssues(err.issues)).toHaveLength(1);
@@ -4800,7 +4817,7 @@ describe('runtime authoring gate on PERMISSION writes — membership-key ownersh
         const { engine, rows } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine, services as any, 'env_test') as any;
         const saved = protocol
-            .saveMetaItem({ type: 'permission', name: 'portal_team', item: policySet() })
+            .saveMetaItem({ packageId: TEST_PKG, type: 'permission', name: 'portal_team', item: policySet() })
             .then((r: unknown) => ({ result: r, err: null }), (e: unknown) => ({ result: null, err: e }));
         return { rows, saved };
     };
@@ -4901,7 +4918,7 @@ describe('runtime authoring gate on FORM writes — a public form declaring a fi
         return { protocol, rows };
     }
     const saveView = (protocol: any, item: unknown, extra: Record<string, unknown> = {}) =>
-        protocol.saveMetaItem({ type: 'form', name: FORM, item, ...extra });
+        protocol.saveMetaItem({ packageId: TEST_PKG, type: 'form', name: FORM, item, ...extra });
     const activeViewRows = (rows: Map<string, Row>) =>
         Array.from(rows.values()).filter((r) => r.type === 'form' && r.state === 'active');
 
@@ -4963,7 +4980,7 @@ describe('runtime authoring gate on FORM writes — a public form declaring a fi
     it('[ADR-0159 D7] the same form held by a `view` container is refused at `formViews`, file field or none, and nothing is stored', async () => {
         for (const fields of [[{ field: 'company' }, { field: 'certificate' }], [{ field: 'company' }]]) {
             const { protocol, rows } = viewProtocol();
-            const err = await protocol.saveMetaItem({ type: 'view', name: NAME, item: container(fields) }).catch((e: any) => e);
+            const err = await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'view', name: NAME, item: container(fields) }).catch((e: any) => e);
             expect({ code: err?.code, status: err?.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
             expect(err.issues.map((i: any) => i.path)).toContain('formViews');
             expect(rows.size).toBe(0);
@@ -5012,7 +5029,7 @@ describe('runtime authoring gate on PERMISSION writes — hierarchy scope withou
 
     it('no resolver, publish: refused 422 INVALID_METADATA naming the grant, and nothing is written', async () => {
         const { protocol, rows } = permissionProtocol(NO_RESOLVER);
-        const { err } = await settle(protocol.saveMetaItem({ type: 'permission', name: 'sales_manager', item: managerSet() }));
+        const { err } = await settle(protocol.saveMetaItem({ packageId: TEST_PKG, type: 'permission', name: 'sales_manager', item: managerSet() }));
         expect({ code: err?.code, status: err?.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
         const findings = hierarchyFindings(err.issues);
         expect(findings).toEqual([expect.objectContaining({
@@ -5025,9 +5042,9 @@ describe('runtime authoring gate on PERMISSION writes — hierarchy scope withou
 
     it('no resolver, draft: saved (200) with the same finding as a warning advisory; publishing it is refused', async () => {
         const { protocol, rows } = permissionProtocol(NO_RESOLVER);
-        const refused = await settle(protocol.saveMetaItem({ type: 'permission', name: 'sales_manager', item: managerSet() }));
+        const refused = await settle(protocol.saveMetaItem({ packageId: TEST_PKG, type: 'permission', name: 'sales_manager', item: managerSet() }));
         const { result, err } = await settle(
-            protocol.saveMetaItem({ type: 'permission', name: 'sales_manager', item: managerSet(), mode: 'draft' }),
+            protocol.saveMetaItem({ packageId: TEST_PKG, type: 'permission', name: 'sales_manager', item: managerSet(), mode: 'draft' }),
         );
         expect(err).toBeNull();
         expect(result).toMatchObject({ success: true, state: 'draft' });
@@ -5044,11 +5061,11 @@ describe('runtime authoring gate on PERMISSION writes — hierarchy scope withou
     it('a resolver mounted: the same grant publishes, and neither door says anything about it', async () => {
         const { protocol, rows } = permissionProtocol(RESOLVER);
         const draft = await settle(
-            protocol.saveMetaItem({ type: 'permission', name: 'sales_manager', item: managerSet(), mode: 'draft' }),
+            protocol.saveMetaItem({ packageId: TEST_PKG, type: 'permission', name: 'sales_manager', item: managerSet(), mode: 'draft' }),
         );
         expect(draft.err).toBeNull();
         expect(hierarchyFindings(draft.result.advisories)).toEqual([]);
-        const live = await settle(protocol.saveMetaItem({ type: 'permission', name: 'sales_manager', item: managerSet() }));
+        const live = await settle(protocol.saveMetaItem({ packageId: TEST_PKG, type: 'permission', name: 'sales_manager', item: managerSet() }));
         expect(live.err).toBeNull();
         expect(live.result).toMatchObject({ success: true, state: 'active' });
         expect(hierarchyFindings(live.result.advisories)).toEqual([]);
@@ -5114,7 +5131,7 @@ describe('runtime authoring gate on OBJECT writes — the field group visibleWhe
         const { protocol, rows } = makeProtocol();
 
         const err = await protocol
-            .saveMetaItem({ type: 'object', name: 'qa_fg_probe', item: fxGroup(CARD_BODY) })
+            .saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'qa_fg_probe', item: fxGroup(CARD_BODY) })
             .catch((e: any) => e);
 
         expect(err, 'the save resolved — the door still accepts the group predicate').toBeInstanceOf(Error);
@@ -5133,7 +5150,7 @@ describe('runtime authoring gate on OBJECT writes — the field group visibleWhe
     it("(a) REFUSES the card's probe on a draft's PROMOTION — the draft door is not a bypass", async () => {
         const { protocol, rows } = makeProtocol();
         await expect(
-            protocol.saveMetaItem({ type: 'object', name: 'qa_fg_probe', item: fxGroup(CARD_BODY), mode: 'draft' }),
+            protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'qa_fg_probe', item: fxGroup(CARD_BODY), mode: 'draft' }),
         ).resolves.toMatchObject({ success: true });
 
         const err = await protocol.publishMetaItem({ type: 'object', name: 'qa_fg_probe' }).catch((e: any) => e);
@@ -5148,7 +5165,7 @@ describe('runtime authoring gate on OBJECT writes — the field group visibleWhe
     it('(b) a group whose predicate reads a declared field still saves, and the row lands', async () => {
         const { protocol, rows } = makeProtocol();
 
-        const result = await protocol.saveMetaItem({ type: 'object', name: 'qa_fg_probe', item: fxGroup(VALID) });
+        const result = await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'qa_fg_probe', item: fxGroup(VALID) });
 
         expect(result.success).toBe(true);
         expect(groupRows(rows).map((r) => r.state)).toEqual(['active']);
@@ -5160,7 +5177,7 @@ describe('runtime authoring gate on OBJECT writes — the field group visibleWhe
         const atBuild = buildFindings(fxGroup(CARD_BODY));
 
         const err = await protocol
-            .saveMetaItem({ type: 'object', name: 'qa_fg_probe', item: fxGroup(CARD_BODY) })
+            .saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'qa_fg_probe', item: fxGroup(CARD_BODY) })
             .catch((e: any) => e);
 
         // Non-vacuous: the build refuses it.
@@ -5199,7 +5216,7 @@ describe('the object save door judges related-list names against the live regist
     };
     const quoteRows = (rows: Map<string, Row>) =>
         Array.from(rows.values()).filter((r) => r.type === 'object' && r.name === 'rl_quote');
-    const save = (protocol: any, item: unknown) => protocol.saveMetaItem({ type: 'object', name: 'rl_quote', item });
+    const save = (protocol: any, item: unknown) => protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'rl_quote', item });
 
     it('REFUSES a relatedLists entry naming a registry child with no FK to the object, with the 422 envelope', async () => {
         const { protocol, rows } = hostWith([line({})]);
@@ -5292,7 +5309,7 @@ describe('the connector save door carries connector-credential-literal as an adv
     });
 
     const saveConnector = (protocol: any, item: { name: string }, extra: Record<string, unknown> = {}) =>
-        protocol.saveMetaItem({ type: 'connector', name: item.name, item, ...extra });
+        protocol.saveMetaItem({ packageId: TEST_PKG, type: 'connector', name: item.name, item, ...extra });
 
     const connectorRows = (rows: Map<string, Row>) =>
         Array.from(rows.values()).filter((r) => r.type === 'connector');
@@ -5371,7 +5388,7 @@ describe('runtime authoring gate — a stored sort on a `sortable: false` field 
         columns: [{ field: 'subject' }], sort,
     });
     const saveView = (protocol: any, item: unknown) =>
-        protocol.saveMetaItem({ type: 'view', name: 'ticket_inbox', item });
+        protocol.saveMetaItem({ packageId: TEST_PKG, type: 'view', name: 'ticket_inbox', item });
 
     /** One page per stored page slot, each sorting by `field`. */
     const pages = (field: string): Array<[slot: string, page: Record<string, unknown>]> => [
@@ -5407,7 +5424,7 @@ describe('runtime authoring gate — a stored sort on a `sortable: false` field 
         'app page record.sort': 'pages[0].record.sort[0]',
     };
     const savePage = (protocol: any, item: unknown) =>
-        protocol.saveMetaItem({ type: 'page', name: 'ticket_page', item });
+        protocol.saveMetaItem({ packageId: TEST_PKG, type: 'page', name: 'ticket_page', item });
 
     let warn: ReturnType<typeof vi.spyOn>;
     beforeEach(() => {
@@ -5492,7 +5509,7 @@ describe('runtime authoring gate — a stored page sort naming an unknown field 
     const activePages = (rows: Map<string, Row>) =>
         Array.from(rows.values()).filter((r) => r.type === 'page' && r.state === 'active');
     const savePage = (protocol: any, item: unknown) =>
-        protocol.saveMetaItem({ type: 'page', name: 'ticket_page', item });
+        protocol.saveMetaItem({ packageId: TEST_PKG, type: 'page', name: 'ticket_page', item });
 
     /** One page per stored page slot, each sorting by `field`. */
     const pages = (field: string): Array<[slot: string, path: string, page: Record<string, unknown>]> => [
@@ -5590,7 +5607,7 @@ describe('runtime authoring gate — an object list view sort the list door refu
         },
     });
     const saveTicket = (protocol: any, field: string) =>
-        protocol.saveMetaItem({ type: 'object', name: OBJECT, item: ticket(field) });
+        protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: OBJECT, item: ticket(field) });
     const sortIssues = (err: any) => (err?.issues ?? []).filter((i: any) => String(i.rule).startsWith('sort-field-'));
     const activeObjects = (rows: Map<string, Row>) =>
         Array.from(rows.values()).filter((r) => r.type === 'object' && r.state === 'active');
@@ -5693,11 +5710,21 @@ describe('ai_context author defects at save (ADR-0160 D1)', () => {
     });
 
     const savePack = (protocol: any, item: unknown, extra: Record<string, unknown> = {}) =>
-        protocol.saveMetaItem({ type: 'ai_context', name: 'policy_document', item, ...extra });
+        protocol.saveMetaItem({ packageId: TEST_PKG, type: 'ai_context', name: 'policy_document', item, ...extra });
 
     const packRows = (rows: Map<string, Row>) => Array.from(rows.values()).filter((r) => r.type === 'ai_context');
 
     /** What `os validate` prints for the same pack over the same objects: the CLI command's own entry. */
+    /**
+     * [#38174] A package-less create is refused (ADR-0070 D1): a runtime-created
+     * (package-less) pack is saved in place over a loose row seeded into the store.
+     */
+    const seedLoosePack = (rows: Map<string, Row>) =>
+        rows.set(keyOf({ type: 'ai_context', name: 'policy_document', organization_id: null, state: 'active' }), {
+            id: 'r_seed_pack', type: 'ai_context', name: 'policy_document', organization_id: null, state: 'active',
+            metadata: JSON.stringify({ ...pack(), label: 'seeded' }),
+        });
+
     const validateFindings = (item: Record<string, unknown>) =>
         runAuthoringRules('validate', { normalized: { objects: POLICY_OBJECTS, aiContexts: [item] } })
             .filter((f) => f.rule.startsWith('ai-context-'))
@@ -5713,8 +5740,9 @@ describe('ai_context author defects at save (ADR-0160 D1)', () => {
     for (const [what, item, rule] of FAMILIES) {
         it(`a runtime-created pack with ${what} is saved and told ${rule}, in os validate's words`, async () => {
             const { protocol, rows } = makePackProtocol();
+            seedLoosePack(rows);
 
-            const result = await savePack(protocol, item);
+            const result = await savePack(protocol, item, { packageId: undefined });
 
             expect(result.success).toBe(true);
             expect(packRows(rows)).toHaveLength(1);
@@ -5750,9 +5778,10 @@ describe('ai_context author defects at save (ADR-0160 D1)', () => {
     });
 
     it('with no package, an unknown object keeps the os validate words', async () => {
-        const { protocol } = makePackProtocol();
+        const { protocol, rows } = makePackProtocol();
+        seedLoosePack(rows);
         const item = pack({ related: [{ object: 'polcy_revision' }] });
-        const result = await savePack(protocol, item);
+        const result = await savePack(protocol, item, { packageId: undefined });
         const advisories = (result.advisories ?? []) as Array<Record<string, unknown>>;
         expect(advisories.map((a) => ({ rule: a.rule, where: a.where, message: a.message, hint: a.hint })))
             .toEqual(validateFindings(item));
@@ -5840,7 +5869,7 @@ describe('runtime authoring gate on a subflow call to an unknown flow (#35143)',
         return { protocol: protocol as any, rows, namesReads };
     };
     const publish = (protocol: any, item: { name: string; [key: string]: unknown }) =>
-        protocol.saveMetaItem({ type: 'flow', name: item.name, item });
+        protocol.saveMetaItem({ packageId: TEST_PKG, type: 'flow', name: item.name, item });
 
     it('refuses an active save calling a flow nothing in the deployment holds', async () => {
         const { protocol, rows } = protocolWith(['child'], ['packaged_child']);
@@ -5859,7 +5888,7 @@ describe('runtime authoring gate on a subflow call to an unknown flow (#35143)',
         const { protocol } = protocolWith(['engine_child'], ['packaged_child']);
         expect((await publish(protocol, calling('a', 'engine_child'))).success).toBe(true);
         expect((await publish(protocol, calling('b', 'packaged_child'))).success).toBe(true);
-        await protocol.saveMetaItem({ type: 'flow', name: 'draft_child', item: calling('draft_child', 'a'), mode: 'draft' });
+        await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'flow', name: 'draft_child', item: calling('draft_child', 'a'), mode: 'draft' });
         expect((await publish(protocol, calling('c', 'draft_child'))).success).toBe(true);
         // …and a flow published earlier is a stored active row.
         expect((await publish(protocol, calling('d', 'a'))).success).toBe(true);
@@ -5940,5 +5969,127 @@ describe('runtime authoring gate on a subflow call to an unknown flow (#35143)',
         });
         expect(((judge().error as any)?.issues ?? []).map((i: { rule: string }) => i.rule)).toContain('flow-subflow-unknown');
         expect(judge({ flows: [{ name: 'batch_child' }] }).error).toBeNull();
+    });
+});
+
+/**
+ * [#39441] The object save door refuses a validation rule that compares a
+ * choice field with an option LABEL, naming the value to write
+ * (`validation-condition-option-label`, `@objectstack/lint`
+ * `validate-validation-rule-option-labels.ts`). No code here moves: the rule
+ * declares `object` and `object_extension` in the registry this door filters.
+ * The rule's reach (negated comparands, `when`, nested branches, extensions,
+ * what is not judged) is pinned beside it in `@objectstack/lint`; this block
+ * pins the real door's envelope.
+ *
+ * ⚠️ This package reaches `@objectstack/lint` through its built `dist/`.
+ */
+describe('runtime authoring gate on OBJECT writes — a validation rule comparing an option label (#39441)', () => {
+    const RULE_ID = 'validation-condition-option-label';
+    const fxTicket = (condition: string) => ({
+        name: 'fx_ticket',
+        label: 'Ticket',
+        sharingModel: 'private',
+        fields: {
+            name: { type: 'text', label: 'Name' },
+            priority: {
+                type: 'select',
+                label: 'Priority',
+                options: [{ label: 'Urgent', value: 'urgent' }, { label: 'Low', value: 'low' }],
+            },
+        },
+        validations: [{ name: 'urgent_needs_name', type: 'script', condition, message: 'Name the urgent ticket.' }],
+    });
+    const ticketRows = (rows: Map<string, Row>) =>
+        Array.from(rows.values()).filter((r) => r.type === 'object' && r.name === 'fx_ticket');
+
+    it('REFUSES an active save comparing the label, 422 INVALID_METADATA naming the value, and nothing lands', async () => {
+        const { protocol, rows } = makeProtocol();
+
+        const err = await protocol
+            .saveMetaItem({
+                packageId: TEST_PKG,
+                type: 'object',
+                name: 'fx_ticket',
+                item: fxTicket("record.priority == 'Urgent' && record.name == null"),
+            })
+            .catch((e: any) => e);
+
+        expect(err, 'the save resolved — the door still accepts the label').toBeInstanceOf(Error);
+        expect(err.status).toBe(422);
+        expect(err.code).toBe('INVALID_METADATA');
+        const issue = err.issues.find((i: any) => i.rule === RULE_ID);
+        expect(issue, `issues: ${JSON.stringify(err.issues)}`).toBeDefined();
+        expect(issue.severity).toBe('error');
+        expect(issue.path).toBe('objects.fx_ticket.validations.urgent_needs_name.condition');
+        expect(issue.hint).toContain("write 'urgent' in place of 'Urgent'");
+        expect(ticketRows(rows)).toEqual([]);
+    });
+
+    it('the same rule written with the option VALUE saves, and the row lands', async () => {
+        const { protocol, rows } = makeProtocol();
+
+        const result = await protocol.saveMetaItem({
+            packageId: TEST_PKG,
+            type: 'object',
+            name: 'fx_ticket',
+            item: fxTicket("record.priority == 'urgent' && record.name == null"),
+        });
+
+        expect(result.success).toBe(true);
+        expect(ticketRows(rows).map((r) => r.state)).toEqual(['active']);
+    });
+
+    /**
+     * A stored object already carrying the label rule (written before the
+     * check, by hand or by MCP). The door's standing mode (`runtime-gate.ts`,
+     * "Re-saving a row is writing it"): its next publish is judged even when
+     * the edit is unrelated; `active: false` on the rule is the exit that
+     * needs no value written; a draft is never judged (#4463 D1).
+     */
+    describe('a stored object the door already holds with the label rule', () => {
+        const LABEL_RULE = "record.priority == 'Urgent' && record.name == null";
+        const hostWith = (objects: unknown[]) => {
+            const { engine, rows } = makeStubEngine();
+            engine.registry.listItems = (type: string) => (type === 'object' ? objects : []);
+            const protocol = new ObjectStackProtocolImplementation(engine, () => new Map(), 'env_test') as any;
+            return { protocol, rows };
+        };
+        const relabelled = (rule: Record<string, unknown> = {}) => {
+            const item = fxTicket(LABEL_RULE);
+            return { ...item, label: 'Support Ticket', validations: [{ ...item.validations[0], ...rule }] };
+        };
+        const saveTicket = (protocol: any, item: unknown, extra: Record<string, unknown> = {}) =>
+            protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_ticket', item, ...extra });
+
+        it('an unrelated publish (a relabel) is REFUSED on the unchanged rule, and nothing lands', async () => {
+            const { protocol, rows } = hostWith([fxTicket(LABEL_RULE)]);
+
+            const err = await saveTicket(protocol, relabelled()).catch((e: any) => e);
+
+            expect({ code: err?.code, status: err?.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
+            const issue = err.issues.find((i: any) => i.rule === RULE_ID);
+            expect(issue, `issues: ${JSON.stringify(err.issues)}`).toBeDefined();
+            expect(issue.path).toBe('objects.fx_ticket.validations.urgent_needs_name.condition');
+            expect(ticketRows(rows)).toEqual([]);
+        });
+
+        it('the same publish with `active: false` on the rule lands, without the value written', async () => {
+            const { protocol, rows } = hostWith([fxTicket(LABEL_RULE)]);
+
+            const result = await saveTicket(protocol, relabelled({ active: false }));
+
+            expect(result.success).toBe(true);
+            expect(ticketRows(rows).map((r) => r.state)).toEqual(['active']);
+        });
+
+        it('a DRAFT save of the unchanged rule is not judged', async () => {
+            const { protocol, rows } = hostWith([fxTicket(LABEL_RULE)]);
+
+            const result = await saveTicket(protocol, relabelled(), { mode: 'draft' });
+
+            expect(result.success).toBe(true);
+            expect(ticketRows(rows).map((r) => r.state)).toEqual(['draft']);
+        });
     });
 });

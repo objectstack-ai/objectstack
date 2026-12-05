@@ -14,6 +14,21 @@ import { test, expect, type APIRequestContext, type Dialog } from '@playwright/t
 const API = process.env.LIVE_API_URL || 'http://localhost:3000';
 const SHIPPED_PAGE = 'showcase_project_workspace';
 
+/**
+ * A new page names a writable package (objectstack ADR-0070 D1): each test
+ * authors one of its own, named from the page, and deletes it at the end.
+ */
+const packageOf = (name: string) => `com.e2e.${name.replace(/_/g, '')}`;
+
+async function authorPackage(request: APIRequestContext, name: string): Promise<string> {
+  const pkgId = packageOf(name);
+  const res = await request.post(`${API}/api/v1/packages`, {
+    data: { manifest: { id: pkgId, name: `E2E ${name}`, version: '0.1.0', type: 'app' } },
+  });
+  expect(res.ok(), await res.text()).toBeTruthy();
+  return pkgId;
+}
+
 async function authorEditablePage(request: APIRequestContext): Promise<{ name: string; firstRegionBlocks: number }> {
   const res = await request.get(`${API}/api/v1/meta/page/${SHIPPED_PAGE}`);
   expect(res.ok(), await res.text()).toBeTruthy();
@@ -21,7 +36,8 @@ async function authorEditablePage(request: APIRequestContext): Promise<{ name: s
   const body = Object.fromEntries(Object.entries(shipped).filter(([k]) => !k.startsWith('_')));
   const firstRegionBlocks = ((body.regions as { components?: unknown[] }[])[0].components ?? []).length;
   const name = `e2e_save_at_once_${Date.now()}`;
-  const put = await request.put(`${API}/api/v1/meta/page/${name}`, {
+  const pkgId = await authorPackage(request, name);
+  const put = await request.put(`${API}/api/v1/meta/page/${name}?package=${pkgId}`, {
     data: { ...body, name, label: `E2E Save At Once ${name.slice(-6)}` },
   });
   expect(put.ok(), await put.text()).toBeTruthy();
@@ -99,6 +115,7 @@ test('Save makes the edit live at once, and an unsaved edit is guarded on × but
       expect(asked).toEqual([]);
     });
   } finally {
-    await request.delete(`${API}/api/v1/meta/page/${name}`);
+    await request.delete(`${API}/api/v1/meta/page/${name}?package=${packageOf(name)}`);
+    await request.delete(`${API}/api/v1/packages/${packageOf(name)}`);
   }
 });

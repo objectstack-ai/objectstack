@@ -29,8 +29,11 @@
 import { describe, expect, it } from 'vitest';
 // [#5619] The producer's own dispatch decisions, so the stub cannot accept a call ObjectQL refuses.
 import { assertEngineFindOnePredicate, assertEngineUpdateDispatch, hashSpec } from '@objectstack/metadata-core';
+import { getMetadataTypeRedactor } from '@objectstack/spec/kernel';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 import type { MetadataWriteFace } from './protocol.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/lint';
 
 interface Row {
     id: string;
@@ -55,6 +58,8 @@ const matches = (r: Row, where: Record<string, unknown>): boolean =>
 
 const keyOf = (w: Record<string, unknown>) =>
     `${w.type}|${w.name}|${w.organization_id ?? '__env__'}|${w.state ?? 'active'}|${w.package_id ?? '__nopkg__'}`;
+
+const TEST_PKG = 'test_pkg';
 
 /** A stub engine over one `sys_metadata` map, logging every write it is asked for. */
 function makeStubEngine() {
@@ -102,7 +107,8 @@ function makeStubEngine() {
             getItem: () => undefined,
             registerItem: () => {},
             registerObject: () => {},
-            getPackage: () => undefined,
+            // [#38174] a new item is saved into an installed writable package (ADR-0070 D1).
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
         },
     };
     return { engine, rows, writes };
@@ -257,7 +263,7 @@ describe('[#27762] datasource `external.credentialsRef`: a non-system save may o
 
         it('a body that names no reference saves as before', async () => {
             const s = session();
-            await s.protocol.saveMetaItem({ type: 'datasource', name: 'fresh', item: datasourceBody('fresh', 'Fresh') });
+            await s.protocol.saveMetaItem({ type: 'datasource', name: 'fresh', packageId: TEST_PKG, item: datasourceBody('fresh', 'Fresh') });
             expect(rowOf(s.rows, 'fresh')).toBeDefined();
             expect(storedRefOf(s.rows, 'fresh')).toBeUndefined();
         });
@@ -269,5 +275,241 @@ describe('[#27762] datasource `external.credentialsRef`: a non-system save may o
             });
             expect(storedRefOf(s.rows, 'plain')).toBe(OTHER_REF);
         });
+    });
+});
+
+/** A reference the datasource admin door has just minted: no stored row holds it. */
+const MINTED_REF = 'sys_secret:minted_39398';
+
+describe('[ADR-0070 D1, ruling record 7408558495 (A2)] the admin door\'s minted reference, stated by server code', () => {
+    describe('accepted: the body names exactly the stated reference and no other stored row holds it', () => {
+        it('a create into a package stores the minted reference with the row', async () => {
+            const s = session();
+            await s.protocol.saveMetaItem({
+                type: 'datasource', name: 'fresh', packageId: TEST_PKG, parentVersion: null,
+                item: { ...datasourceBody('fresh', 'Fresh', MINTED_REF), origin: 'runtime' }, mintedCredentialsRef: MINTED_REF,
+            });
+            expect(rowOf(s.rows, 'fresh')?.package_id).toBe(TEST_PKG);
+            expect(storedRefOf(s.rows, 'fresh')).toBe(MINTED_REF);
+            expect(JSON.parse(rowOf(s.rows, 'fresh')!.metadata).origin).toBe('runtime');
+        });
+
+        it('an edit of a row holding its old reference, and a first bind on a row holding none', async () => {
+            const s = session();
+            await s.protocol.saveMetaItem({
+                type: 'datasource', name: 'ledger', item: datasourceBody('ledger', 'Ledger', MINTED_REF), mintedCredentialsRef: MINTED_REF,
+            });
+            expect(storedRefOf(s.rows, 'ledger')).toBe(MINTED_REF);
+            const second = 'sys_secret:minted_39398_b';
+            await s.protocol.saveMetaItem({
+                type: 'datasource', name: 'plain', item: datasourceBody('plain', 'Plain', second), mintedCredentialsRef: second,
+            });
+            expect(storedRefOf(s.rows, 'plain')).toBe(second);
+        });
+    });
+
+    describe('every other judge still runs, and nothing is written', () => {
+        it('a create naming no package is still 422 WRITABLE_PACKAGE_REQUIRED', async () => {
+            const s = session();
+            const r = await refused(s, {
+                type: 'datasource', name: 'fresh', parentVersion: null,
+                item: datasourceBody('fresh', 'Fresh', MINTED_REF), mintedCredentialsRef: MINTED_REF,
+            });
+            expect({ code: r.code, status: r.status }, r.message).toEqual({ code: 'WRITABLE_PACKAGE_REQUIRED', status: 422 });
+        });
+
+        it('a body reference other than the stated one is still 400', async () => {
+            const s = session();
+            expectRuleRefusal(await refused(s, {
+                type: 'datasource', name: 'fresh', packageId: TEST_PKG,
+                item: datasourceBody('fresh', 'Fresh', UNHELD_REF), mintedCredentialsRef: MINTED_REF,
+            }));
+            expectRuleRefusal(await refused(s, {
+                type: 'datasource', name: 'ledger', item: datasourceBody('ledger', 'Ledger', OTHER_REF), mintedCredentialsRef: MINTED_REF,
+            }));
+        });
+
+        it('(A2) a stated reference another stored datasource row holds is refused 400, as an unstated one is', async () => {
+            const s = session();
+            expectRuleRefusal(await refused(s, {
+                type: 'datasource', name: 'fresh', packageId: TEST_PKG,
+                item: datasourceBody('fresh', 'Fresh', OTHER_REF), mintedCredentialsRef: OTHER_REF,
+            }));
+            expectRuleRefusal(await refused(s, {
+                type: 'datasource', name: 'plain', item: datasourceBody('plain', 'Plain', OWN_REF), mintedCredentialsRef: OWN_REF,
+            }));
+        });
+
+        it('the reference written into the body, not stated by the caller, passes nothing', async () => {
+            const s = session();
+            const before = snapshot(s.rows);
+            const caught: any = await s.protocol.saveMetaItem({
+                type: 'datasource', name: 'fresh', packageId: TEST_PKG,
+                item: { ...datasourceBody('fresh', 'Fresh', UNHELD_REF), mintedCredentialsRef: UNHELD_REF },
+            }).then(() => undefined, (err: unknown) => err);
+            expect(caught, 'the save was accepted').toBeDefined();
+            expect([caught.code, caught.status], String(caught.message)).toEqual(['INVALID_METADATA', 422]);
+            expect(snapshot(s.rows)).toBe(before);
+        });
+
+        it('(A2) a reference only a draft row holds is held', async () => {
+            const s = session();
+            const draftRef = 'sys_secret:held_by_a_draft_39398';
+            await s.protocol.saveMetaItem({
+                type: 'datasource', name: 'vault', mode: 'draft', item: datasourceBody('vault', 'Vault', draftRef), mintedCredentialsRef: draftRef,
+            });
+            expect(storedRefOf(s.rows, 'vault', 'draft')).toBe(draftRef);
+            expectRuleRefusal(await refused(s, {
+                type: 'datasource', name: 'fresh', packageId: TEST_PKG,
+                item: datasourceBody('fresh', 'Fresh', draftRef), mintedCredentialsRef: draftRef,
+            }));
+        });
+    });
+});
+
+/**
+ * A row stored before #8078: cleartext in `config` under the canonical key, a
+ * former alias spelling and a URL userinfo password, each refused by the
+ * datasource schema today.
+ */
+const LEGACY_CONFIG = {
+    host: 'db.internal',
+    database: 'legacy',
+    username: 'app',
+    password: 'hunter2',
+    passwd: 'alias-secret',
+    url: 'postgresql://app:url-secret@db.internal/legacy',
+};
+const legacyBody = () => ({ name: 'legacy', label: 'Legacy', driver: 'postgres', origin: 'runtime', config: { ...LEGACY_CONFIG } });
+
+function legacySession() {
+    const s = session();
+    const where = { type: 'datasource', name: 'legacy', organization_id: null, package_id: null, state: 'active' };
+    const body = legacyBody();
+    s.rows.set(keyOf(where), { id: 'r_seed_legacy', ...where, metadata: JSON.stringify(body), checksum: hashSpec(body), version: 1 });
+    return s;
+}
+
+const storedBodyOf = (rows: Map<string, Row>, name: string) => JSON.parse(rowOf(rows, name)!.metadata);
+
+describe('[#39398 M1] the admin door\'s edit of a legacy row: the served form, saved on the real save', () => {
+    it('control: the at-rest body itself, with a new label, is refused 422 INVALID_METADATA and nothing is written', async () => {
+        const s = legacySession();
+        const before = snapshot(s.rows);
+        const caught: any = await s.protocol.saveMetaItem({
+            type: 'datasource', name: 'legacy', item: { ...legacyBody(), label: 'Legacy (edited)' },
+        }).then(() => undefined, (err: unknown) => err);
+        expect(caught, 'the save was accepted').toBeDefined();
+        expect([caught.code, caught.status], String(caught.message)).toEqual(['INVALID_METADATA', 422]);
+        expect(snapshot(s.rows)).toBe(before);
+    });
+
+    it('the door\'s served form is what a read serves for the row', async () => {
+        const s = legacySession();
+        const { _diagnostics, ...served }: any = (await s.protocol.getMetaItem({ type: 'datasource', name: 'legacy' })).item;
+        expect(getMetadataTypeRedactor('datasource')!(legacyBody()).item).toEqual(served);
+        expect(Object.keys(served.config).sort()).toEqual(['database', 'host', 'url', 'username']);
+    });
+
+    const edits: Array<[string, Record<string, unknown>]> = [
+        ['a label edit', { label: 'Legacy (edited)' }],
+        ['`active: false`', { active: false }],
+    ];
+    for (const [edit, patch] of edits) {
+        it(`${edit} saves, and every credential the row holds is carried forward`, async () => {
+            const s = legacySession();
+            const servedForm = getMetadataTypeRedactor('datasource')!(legacyBody()).item;
+            await s.protocol.saveMetaItem({ type: 'datasource', name: 'legacy', item: { ...servedForm, ...patch } });
+            const stored = storedBodyOf(s.rows, 'legacy');
+            expect(stored).toMatchObject(patch);
+            expect(stored.config).toEqual(LEGACY_CONFIG);
+        });
+    }
+});
+
+/** Seeds one package-less runtime row under `name` with exactly `body`. */
+function seedBody(rows: Map<string, Row>, name: string, body: Record<string, unknown>) {
+    const where = { type: 'datasource', name, organization_id: null, package_id: null, state: 'active' };
+    rows.set(keyOf(where), { id: `r_seed_${name}`, ...where, metadata: JSON.stringify(body), checksum: hashSpec(body), version: 1 });
+}
+
+/** The positions an answer names as dropped (`withheld-key-dropped`), in the advisory's own path spelling. */
+const droppedOn = (answer: unknown) =>
+    (((answer as { advisories?: Array<{ rule?: string; path?: string }> })?.advisories) ?? [])
+        .filter((a) => a.rule === 'withheld-key-dropped')
+        .map((a) => a.path);
+
+const servedFormOf = (body: Record<string, unknown>) => getMetadataTypeRedactor('datasource')!(body).item;
+
+describe('[ruling record 7416154891, F1 A] a body that binds a credentials reference does not get the inline credential slot carried forward', () => {
+    const bothBody = () => ({ ...legacyBody(), name: 'both', external: { credentialsRef: OWN_REF } });
+
+    it('/meta GET → edit → PUT of a row holding a reference and an inline copy: the copy is dropped and named; the aliases and the URL password are carried', async () => {
+        const s = session();
+        seedBody(s.rows, 'both', bothBody());
+        const served: any = (await s.protocol.getMetaItem({ type: 'datasource', name: 'both' })).item;
+        const { _diagnostics, ...item } = served;
+
+        const answer = await s.protocol.saveMetaItem({ type: 'datasource', name: 'both', item: { ...item, label: 'Both (edited)' } });
+
+        const stored = storedBodyOf(s.rows, 'both');
+        const { password: _dropped, ...kept } = LEGACY_CONFIG;
+        expect(stored.config).toEqual(kept);
+        expect(stored.external).toEqual({ credentialsRef: OWN_REF });
+        expect(rowOf(s.rows, 'both')!.metadata).not.toContain('hunter2');
+        expect(droppedOn(answer)).toEqual(['datasources[0].config.password']);
+    });
+
+    it('the credential migration\'s body (served form, the minted reference bound and stated): the stored row holds the reference and no inline password', async () => {
+        const s = legacySession();
+        const { password: _bound, ...rest } = LEGACY_CONFIG;
+        const migrated = { ...legacyBody(), config: rest, external: { credentialsRef: MINTED_REF } };
+
+        const answer = await s.protocol.saveMetaItem({
+            type: 'datasource', name: 'legacy', item: servedFormOf(migrated), mintedCredentialsRef: MINTED_REF,
+        });
+
+        const stored = storedBodyOf(s.rows, 'legacy');
+        expect(stored.config).toEqual(rest);
+        expect(stored.external).toEqual({ credentialsRef: MINTED_REF });
+        expect(rowOf(s.rows, 'legacy')!.metadata).not.toContain('hunter2');
+        expect(droppedOn(answer)).toEqual(['datasources[0].config.password']);
+
+        // A restart reads the row at rest: a fresh save door serves it clean.
+        const restarted = new ObjectStackProtocolImplementation(s.engine);
+        const { _diagnostics, ...reread }: any = (await restarted.getMetaItem({ type: 'datasource', name: 'legacy' })).item;
+        expect(reread).toEqual(servedFormOf(stored));
+        expect(reread.external).toEqual({ credentialsRef: MINTED_REF });
+    });
+
+    it('control: the same body with no reference bound keeps the inline credential, and names no drop', async () => {
+        const s = legacySession();
+        const answer = await s.protocol.saveMetaItem({ type: 'datasource', name: 'legacy', item: { ...servedFormOf(legacyBody()), label: 'Legacy (edited)' } });
+        expect(storedBodyOf(s.rows, 'legacy').config).toEqual(LEGACY_CONFIG);
+        expect(droppedOn(answer)).toEqual([]);
+    });
+});
+
+describe('[ruling record 7416154891, F2 A] a row the schema refuses for a non-credential key saves once the edit sends the config corrected', () => {
+    const residueBody = () => ({ ...legacyBody(), name: 'residue', config: { ...LEGACY_CONFIG, legacyOption: 'x' } });
+
+    it('`active: false` alone is refused; with the config sent without the refused key it saves, and the credentials are carried forward', async () => {
+        const s = session();
+        seedBody(s.rows, 'residue', residueBody());
+        const served = servedFormOf(residueBody()) as { config: Record<string, unknown> };
+
+        const before = snapshot(s.rows);
+        const caught: any = await s.protocol.saveMetaItem({ type: 'datasource', name: 'residue', item: { ...served, active: false } })
+            .then(() => undefined, (err: unknown) => err);
+        expect([caught?.code, caught?.status], String(caught?.message)).toEqual(['INVALID_METADATA', 422]);
+        expect(String(caught.message)).toContain('legacyOption');
+        expect(snapshot(s.rows)).toBe(before);
+
+        const { legacyOption: _refused, ...corrected } = served.config;
+        await s.protocol.saveMetaItem({ type: 'datasource', name: 'residue', item: { ...served, config: corrected, active: false } });
+
+        const stored = storedBodyOf(s.rows, 'residue');
+        expect(stored.active).toBe(false);
+        expect(stored.config).toEqual(LEGACY_CONFIG);
     });
 });

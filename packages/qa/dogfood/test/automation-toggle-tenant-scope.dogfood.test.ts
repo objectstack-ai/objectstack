@@ -212,8 +212,10 @@ describe('#10243 — POST /automation/:name/toggle demands `manage_metadata`', (
     expect(meta.status).toBe(403);
     expect(((await meta.json()) as { error?: { code?: string } }).error?.code).toBe('FORBIDDEN');
 
-    for (const [method, path] of [['POST', '/automation'], ['DELETE', `/automation/${FLOW}`]] as const) {
-      const body = method === 'POST'
+    // [#38174] `POST /automation` (the create door) is retired; the gated
+    // definition write a member could attempt is `PUT /automation/:name`.
+    for (const [method, path] of [['PUT', '/automation/probe_flow_10243'], ['DELETE', `/automation/${FLOW}`]] as const) {
+      const body = method === 'PUT'
         ? { name: 'probe_flow_10243', label: 'Probe', type: 'autolaunched', nodes: [], edges: [] }
         : undefined;
       const res = await stack.apiAs(tenantAToken, method, path, body);

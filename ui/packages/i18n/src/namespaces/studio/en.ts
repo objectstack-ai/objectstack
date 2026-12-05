@@ -178,7 +178,7 @@ const STUDIO_EN: Record<string, string> = {
   'perm.tabs.remove': 'Remove tab',
   'perm.tabs.vis.visible': 'Visible',
   'perm.tabs.vis.hidden': 'Hidden',
-  'perm.tabs.vis.default_on': 'Default on',
+  'perm.tabs.vis.default_on': 'Opens by default',
   'perm.tabs.vis.default_off': 'Default off',
   'perm.admin.title': 'Delegated Admin Scope',
   'perm.admin.help':
@@ -383,6 +383,8 @@ const STUDIO_EN: Record<string, string> = {
   'designer.field.label': 'Label',
   // objectui#11782 — under the Label input: the label a translation shows instead.
   'designer.field.labelTranslated': 'Shown as “{label}” in {language}: the app’s translation bundle overrides this label.',
+  'designer.field.translatedIn': 'Shown only in {language}. Other languages keep their own text.',
+  'designer.field.translationPendingDraft': 'A draft of this field’s translation is already pending. Publish or discard it first.',
   'designer.field.type': 'Type',
   'designer.field.required': 'Required',
   'designer.field.requiredCbpMaster':
@@ -1502,6 +1504,12 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.condition.previousField': '{field} (before the change)',
   'engine.inspector.condition.remove': 'Remove condition',
   'engine.inspector.condition.valuePlaceholder': 'value',
+  // objectstack#39405 — a choice subject's value cell is a picker over its
+  // options; a literal that is not an option value is warned under the row.
+  'engine.inspector.condition.optionPlaceholder': 'Pick an option',
+  'engine.inspector.condition.optionLabelLiteral': 'Records store the option value "{value}", not its label "{label}": as written, this comparison never tells one record from another.',
+  'engine.inspector.condition.optionUnknownLiteral': '"{value}" is not one of this field\'s option values. Records hold an option value, so as written this comparison never tells one record from another.',
+  'engine.inspector.condition.optionUseValue': 'Use {value}',
   'engine.inspector.condition.add': 'Add condition',
   'engine.inspector.condition.op.equals': 'equals',
   'engine.inspector.condition.op.notEquals': 'not equals',
@@ -2332,7 +2340,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.externalDatasource.import.source': 'Generated source',
   'engine.externalDatasource.import.importing': 'Importing…',
   'engine.externalDatasource.import.writable': 'Allow writes to this object (read-only otherwise)',
-  'engine.studio.data.tab.advanced': 'Advanced',
+  'engine.studio.data.tab.more': 'More',
   'engine.studio.data.nameLabel': 'Object name',
   'engine.studio.data.idLabel': 'Identifier',
   'engine.studio.auto.nameLabel': 'Automation name',
@@ -2682,8 +2690,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.data.newFieldLabel': 'New field',
   'engine.studio.data.nameFieldLabel': 'Name',
   // objectstack#36748 — a new object joins its package's one app menu.
-  'engine.studio.data.appMenu.failed': '“{object}” was created, but it could not be added to the menu of “{app}”: {reason} You can add it in the app’s Design layout.',
-  'engine.studio.data.appMenu.failedNoApp': '“{object}” was created, but it could not be added to its app’s menu: {reason} You can add it in the app’s Design layout.',
+  'engine.studio.data.appMenu.failed': '“{object}” was created, but it could not be added to the menu of “{app}”: {reason} You can add it in the app’s Design mode.',
+  'engine.studio.data.appMenu.failedNoApp': '“{object}” was created, but it could not be added to its app’s menu: {reason} You can add it in the app’s Design mode.',
   'engine.studio.data.appMenu.pendingDraft': 'The app has unpublished changes in App Studio.',
   'engine.studio.data.appMenu.unreadable': 'The app’s menu could not be read.',
   'engine.studio.data.fieldCount': '{count} fields',
@@ -2752,6 +2760,10 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.publicForms.afterSubmit': 'After submitting',
   'engine.studio.publicForms.thankYouTitle': 'Heading',
   'engine.studio.publicForms.thankYouMessage': 'Message',
+  'engine.studio.publicForms.notServed': 'Not on the public form',
+  'engine.studio.publicForms.notServedHint': "The form's public address never shows this field (a lookup, a user field or a field the system fills), so a visitor cannot fill it in.",
+  'engine.studio.publicForms.requiredNotServed': 'The object requires {fields}, which a public form never shows, so the form does not ask for it. A visitor cannot fill it in: unless a rule, hook or default sets it, every submission is refused.',
+  'engine.studio.publicForms.thankYouDefault': 'Left blank, a visitor sees “{title}” and “{message}” after submitting.',
   'engine.studio.publicForms.deleteShipped': 'This form comes with the installed app and cannot be deleted. To stop it taking submissions, switch it off in Setup → Public forms.',
   'engine.studio.publicForms.deleteConfirm': 'Delete “{name}”? Its address will stop working. Records already submitted are kept.',
   'engine.studio.publicForms.delete': 'Delete form',
@@ -3849,6 +3861,10 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.rules.none': 'No validation rules yet.',
   'engine.studio.rules.newButton': 'New validation rule',
   'engine.studio.rules.noMessage': '(no message)',
+  // objectstack#39471 — an installed object's own rules, beside the customer's.
+  'engine.studio.rules.fromPackage': 'From the package',
+  'engine.studio.rules.packageRuleReadOnly': 'This rule comes with the installed package and is read-only. A rule you create here is saved to your customizations.',
+  'engine.studio.rules.nameTakenByPackage': 'The package already has a rule named {name}. Choose another name.',
   'engine.studio.rules.notSaved': 'Not saved — needs a condition',
   'engine.studio.rules.notSavedField': 'Not saved — needs a field',
   'engine.studio.rules.notSavedMessage': 'Not saved — needs a message',
@@ -3991,6 +4007,18 @@ const STUDIO_EN: Record<string, string> = {
     'A dataset with the identifier “{name}” already exists. Choose another identifier.',
   'engine.studio.interfaces.newDataset.noPackageDatasets':
     'No dataset reads this package’s objects yet. Reports and charts show the measures of a dataset: create one with New dataset.',
+  // objectstack#39413 — the report builder's data source, while no dataset reads one of the app's objects.
+  'engine.studio.interfaces.newDataset.reportSourceHint':
+    'A report reads its data from a dataset, and none reads this app’s objects yet. Create one for the object you want to report on; it is picked for this report.',
+  'engine.studio.interfaces.newDataset.openOn': 'New dataset on {object}',
+  'engine.studio.interfaces.newDataset.publishDescription':
+    'Saved in this app and available to everyone at once. It counts the records of the object it reads; the report shows its measures, grouped by the fields you pick.',
+  'engine.studio.interfaces.newDataset.publishTitle': 'New dataset',
+  // objectstack#39630 — the dashboard widget's New dataset in the app's design mode.
+  'engine.studio.interfaces.newDataset.publishWidgetDescription':
+    'Saved in this app and available to everyone at once. It counts the records of the object it reads; the chart shows its measures, grouped by the fields you pick.',
+  'engine.studio.interfaces.newDataset.noAppDatasets':
+    'No dataset reads this app’s objects yet. Charts show the measures of a dataset: create one with New dataset.',
   'engine.studio.interfaces.create.page': 'New page',
   'engine.studio.interfaces.create.pageNameLabel': 'Page name',
   'engine.studio.interfaces.create.pageNamePlaceholder': 'Page name (e.g. Team handbook)',
@@ -4058,8 +4086,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.designer.group.collapseExpanded': 'Collapsible · expanded by default',
   'engine.studio.designer.group.collapseCollapsed': 'Collapsible · collapsed by default',
   'engine.studio.designer.group.collapseHint': 'Controls how this group appears in the actual form (see Preview).',
-  'engine.studio.designer.group.relatedListLabel': 'Place a related table here (relatedList)',
-  'engine.studio.designer.group.relatedListNone': 'None — a section of fields',
+  'engine.studio.designer.group.relatedListLabel': 'Place a related table here',
+  'engine.studio.designer.group.relatedListNone': 'None (this group holds fields)',
   'engine.studio.designer.group.relatedListHint': 'The group then stands for that related list\'s table, drawn at this position in the record\'s details column. Only body tables are offered: a relationship marked Primary (in body), or an inline-edited master-detail child. A group that places a table holds no fields.',
   'engine.studio.designer.group.relatedListNotBody': '“{entry}” is not a body table (a side card or a hidden list), so the record page draws nothing here and publishing refuses it. Mark that relationship Primary (in body), or pick None.',
   'engine.studio.designer.group.relatedListHasFields': 'Move this group\'s fields to another group first: a group that places a related table holds no fields.',

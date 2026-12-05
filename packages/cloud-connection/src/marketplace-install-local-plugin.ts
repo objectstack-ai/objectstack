@@ -390,8 +390,9 @@ import {
 } from './marketplace-install-rename-planner.js';
 import type {
     AudienceBindingSuggestion, AuthSessionApi, ConnectorCredentialRef, IAuthService, IAutomationService, IHttpServer,
-    IMetadataService, IObjectQLEngine, ISecurityService,
+    IFieldFileService, IMetadataService, IObjectQLEngine, ISecurityService,
 } from '@objectstack/spec/contracts';
+import { FIELD_FILE_SERVICE } from '@objectstack/spec/contracts';
 import { EVERYONE_POSITION } from '@objectstack/spec/identity';
 import type {
     DeletePackageRequest,
@@ -427,6 +428,14 @@ import {
 } from '@objectstack/metadata-protocol';
 import { resolveThrownHttpError, type ThrownHttpError } from '@objectstack/types';
 import { unknownQueryParamRefusalMessage } from '@objectstack/rest';
+import {
+    describeSeedTally,
+    packageObjectNames,
+    resolveSeedLocaleForPreview,
+    SEED_LOCALE_QUERY_PARAMS,
+    tallySeedObjects,
+    type SeedObjectTally,
+} from './marketplace-install-seed-report.js';
 import { composedClusterDriver, declaresMultiReplicaOnRedis, MULTI_REPLICA_PACKAGE_CHANGE_REFUSED } from '@objectstack/service-cluster';
 
 /** What the auth service's in-process session read answers, as `AuthSessionApi` declares it. */
@@ -2131,9 +2140,12 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             const reseedHandler = async (c: any) => this.handleReseed(c, ctx);
             const purgeHandler = async (c: any) => this.handlePurge(c, ctx);
             const sampleDataCountHandler = async (c: any) => this.handleSampleDataCount(c, ctx);
+            const seedLocaleHandler = async (c: any) => this.handleSeedLocale(c, ctx);
 
             if (typeof rawApp.post === 'function') rawApp.post(ROUTE_BASE, postHandler);
             if (typeof rawApp.get === 'function') rawApp.get(ROUTE_BASE, getHandler);
+            // [#39681] Before `/:manifestId` routes, so `seed-locale` is never read as a manifest id.
+            if (typeof rawApp.get === 'function') rawApp.get(`${ROUTE_BASE}/seed-locale`, seedLocaleHandler);
             if (typeof rawApp.get === 'function') rawApp.get(`${ROUTE_BASE}/:manifestId/sample-data`, sampleDataCountHandler);
             if (typeof rawApp.delete === 'function') rawApp.delete(`${ROUTE_BASE}/:manifestId`, deleteHandler);
             if (typeof rawApp.post === 'function') {
@@ -7156,6 +7168,49 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      *     `count: 0` for a copy made without the sample data, the purge's
      *     `503` for a receipt that was not read.
      */
+    /**
+     * [#39681] `GET …/install-local/seed-locale?appDefaultLocale=` — the
+     * language an install run now would load locale-scoped sample data in,
+     * and which rung chose it, so the install confirm names it before the
+     * install. The same resolver and the same inputs as the install's own
+     * seed (`runInlineSeed`): the caller's active organization, the caller,
+     * and the package's declared default, which the confirm reads off the
+     * body it is about to install. Behind the install's gate; it writes
+     * nothing. A settings or user read that throws is a `500`, never a guess.
+     */
+    private handleSeedLocale = async (c: any, ctx: PluginContext): Promise<Response> => {
+        const admission = await this.requireInstallCapability(c, ctx, 'Reading the sample-data language');
+        if (!admission.ok) return admission.response;
+        const query = typeof c.req?.query === 'function' ? c.req.query() : undefined;
+        const queryRefusal = unknownQueryParamRefusalMessage(query, SEED_LOCALE_QUERY_PARAMS);
+        if (queryRefusal) {
+            return c.json({ success: false, error: { code: 'VALIDATION_ERROR', message: queryRefusal } }, 400);
+        }
+        const appDefault = typeof query?.appDefaultLocale === 'string' ? query.appDefaultLocale : undefined;
+        // The organization the install's rows would land in: the active one
+        // under a wall, none otherwise (the settings service's own reach).
+        let organizationId: string | undefined;
+        if (organizationWallActive(ctx)) organizationId = (await this.resolveActiveOrgId(c, ctx)) ?? undefined;
+        try {
+            const data = await resolveSeedLocaleForPreview(ctx, {
+                organizationId,
+                userId: admission.userId,
+                appDefaultLocale: appDefault,
+            });
+            return c.json({ success: true, data }, 200);
+        } catch (err: any) {
+            ctx.logger?.warn?.(`[MarketplaceInstallLocal] the sample-data language could not be read: ${err?.message ?? err}`);
+            return c.json({
+                success: false,
+                error: {
+                    code: 'INTERNAL_ERROR',
+                    message: `The sample-data language could not be read: ${err?.message ?? err}. The organization's language `
+                        + 'setting or your own language may exist and was not read, so no language is named.',
+                },
+            }, 500);
+        }
+    };
+
     private handleSampleDataCount = async (c: any, ctx: PluginContext): Promise<Response> => {
         const admission = await this.requireInstallCapability(c, ctx, 'Counting sample data');
         if (!admission.ok) return admission.response;
@@ -7919,7 +7974,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         ctx: PluginContext,
         manifest: any,
         opts: { seedNow: boolean; c?: any; door?: Exclude<SampleDataDoor, 'purge'>; userId?: string },
-    ): Promise<{ translationsLoaded: number; seeded: { mode: 'inline' | 'replayer' | 'skipped' | 'refused'; inserted?: number; updated?: number; skipped?: number; errors?: number; reason?: string; errorSample?: string } }> => {
+    ): Promise<{ translationsLoaded: number; seeded: { mode: 'inline' | 'replayer' | 'skipped' | 'refused'; inserted?: number; updated?: number; skipped?: number; errors?: number; reason?: string; errorSample?: string; errorList?: any[]; droppedRefs?: number; objects?: SeedObjectTally[] } }> => {
         const appId = String(manifest?.id ?? 'unknown');
         let translationsLoaded = 0;
         let seedSummary: any = { mode: 'skipped', reason: 'no-datasets' };
@@ -8075,8 +8130,24 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                             door: opts.door ?? 'install',
                             none: 'the request names no person',
                         });
-                        seedSummary = { mode: 'inline', ...s };
-                        ctx.logger?.info?.(`[MarketplaceInstallLocal] inline seed for ${appId}${organizationId ? ` (org=${organizationId})` : ''}: inserted=${s.inserted} updated=${s.updated} skipped=${s.skipped} errors=${s.errors}`);
+                        // The whole run, failures included: the console's install
+                        // result lists `errorList` (each record or link that did
+                        // not load) beside the `errors` and `droppedRefs` counts.
+                        // [#39681] `objects` says which rows are the package's
+                        // records and which were written to other objects (a
+                        // platform object's timeline pointers), and why each
+                        // skipped row was not written, so the install result
+                        // can agree with the sample-data count and name them.
+                        // The rows already landed, so an unreadable object list
+                        // leaves the tally as the loader gave it, never the run.
+                        let own: Set<string> | undefined;
+                        try { own = packageObjectNames(resolveStackCollection(manifest, 'objects')); } catch { /* tally as loaded */ }
+                        // A run with no per-object report (a stand-in seed) reports none.
+                        const tallied = Array.isArray(s.objects) ? s.objects : [];
+                        const objects = own ? tallied.map((t) => ({ ...t, inPackage: own.has(t.object) })) : tallied;
+                        seedSummary = { mode: 'inline', ...s, objects };
+                        const tally = describeSeedTally(objects);
+                        ctx.logger?.info?.(`[MarketplaceInstallLocal] inline seed for ${appId}${organizationId ? ` (org=${organizationId})` : ''}: inserted=${s.inserted} updated=${s.updated} skipped=${s.skipped} errors=${s.errors}${tally ? ` — ${tally}` : ''}`);
                     }
                 }
             } catch (err: any) {
@@ -8198,7 +8269,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         organizationId?: string,
         localeFrom: { userId?: string; app?: unknown } = {},
         owner: SeedOwnerOfLoad = { userId: null, door: 'seed', none: 'no person named' },
-    ): Promise<{ inserted: number; updated: number; skipped: number; errors: number; errorList: any[]; droppedRefs: number; errorSample?: string }> => {
+    ): Promise<{ inserted: number; updated: number; skipped: number; errors: number; errorList: any[]; droppedRefs: number; errorSample?: string; objects: SeedObjectTally[] }> => {
         const ql: any = ctx.getService('objectql');
         let metadata: any;
         try { metadata = ctx.getService('metadata'); } catch { /* none */ }
@@ -8212,7 +8283,20 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             appDefaultLocale: appDefaultSeedLocale(localeFrom.app),
         });
         ctx.logger?.info?.(`[MarketplaceInstallLocal] seed locale${organizationId ? ` for org ${organizationId}` : ''}: ${describeSeedLocale(seedLocale)}`);
-        const seedLoader = new (SeedLoaderService as any)(ql, metadata, ctx.logger, { landedKeys });
+        // A seed file (`seedFile(path)` in a file field) is stored through the
+        // kernel's `field-files` service, resolved when a dataset loads, as the
+        // runtime's boot seed resolves it (`AppPlugin`). Built without it, the
+        // loader refuses every row naming a seed file, and every reference to
+        // that row stays empty, on a server that composes the storage service.
+        // A kernel without one answers none, and the loader refuses the row by name.
+        const getFieldFiles = (): IFieldFileService | undefined => {
+            try {
+                return ctx.getService<IFieldFileService>(FIELD_FILE_SERVICE);
+            } catch {
+                return undefined;
+            }
+        };
+        const seedLoader = new (SeedLoaderService as any)(ql, metadata, ctx.logger, { landedKeys, getFieldFiles });
         // [#34613] `loadStored`: a stored dataset declaring a retired `mode`
         // is refused alone, as an error of the result; the rest load.
         const result = await seedLoader.loadStored({
@@ -8251,6 +8335,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             // report WHY nothing landed (e.g. a locked DB, a missing table,
             // a failed validation) instead of a bare "0 rows".
             errorSample: result.errors[0]?.message,
+            // [#39681] The run by object, and why each skipped row was not
+            // written. Which objects are the package's is the caller's to say.
+            objects: tallySeedObjects(result?.results),
         };
     };
 

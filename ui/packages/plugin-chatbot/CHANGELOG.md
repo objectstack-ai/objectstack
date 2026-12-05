@@ -1,5 +1,183 @@
 # @object-ui/plugin-chatbot
 
+## 19.0.0-next.4
+
+### Patch Changes
+
+- 84d209d: feat(console): the chat's draft review card publishes a draft, pinned to the version the turn saved
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  Widened: `DraftReviewItemSchema` (`@objectstack/spec/ai`, the row of the `data-draft-review` stream part) gains the optional `version`, the draft's version token as the turn's last save of it wrote it (the save receipt's `version`). `DraftReviewCardProps` and `ChatbotEnhancedProps` gain the optional `onPublishDraft`, and `@object-ui/plugin-chatbot` exports the type `DraftReviewPublishResult`; the card's Publish strings are added to every shipped locale pack.
+  
+  The contract that nothing is published from the chat changes. The review card under an ask turn's answer now carries a Publish button per draft: one click publishes that one draft as the signed-in person, through the item's own publish (`POST /meta/:type/:name/publish?package=`), with the row's `version` sent as the body's `draftVersion`. A draft changed after the turn saved it is refused `409 METADATA_CONFLICT`, nothing is published, and the row says the draft changed since the turn. Any other refusal (a member who may not publish gets `PERMISSION_DENIED`) is shown on the row with the platform's code and sentence. Publish is offered only on a row that carries a `version` and whose verdict is `publishable`; a refused, withheld or unversioned row shows it disabled with the reason and is published in Studio through the review links, as before. The agent is given no publish: the click is always the person's. Nothing is discarded from the chat.
+  
+  `verdictWithheld`'s description now also covers a draft the door left unjudged under a bound such as `MAX_RECORDS_EXCEEDED`, not only a verdict the person may not read; its shape is unchanged.
+  
+  A host that fills the `data-draft-review` part must state each row's `version` for the button to be enabled; a part without it draws the card as before, with Publish disabled.
+  
+  Why the protocol line reads added: `DraftReviewItem` is on the authorable surface the ratchet records (`packages/spec/authorable-surface/ai.json`), and `version` is a key that enters it. Nothing a released version accepts is refused now.
+- 06d5dff: feat(chatbot): a mermaid block in a chat answer is drawn as a diagram the reader can enlarge, reorient and download
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A fenced `mermaid` block in an assistant answer used to show as a code box of arrow syntax. It is now drawn by `AnswerDiagram`, registered for the `mermaid` language through streamdown's `plugins.renderers` in `CHAT_MARKDOWN_PLUGINS`:
+  
+  - A flowchart reads left to right when the answer column is at least 560px wide and top to bottom when it is narrower, whatever direction the model wrote; a control beside the diagram switches it by hand.
+  - The inline view is capped at `min(180px, 25vh)` and fades out when cropped; a click, Enter or Space opens the full diagram in a dialog. The wheel and a drag still scroll the conversation.
+  - Download saves a PNG in the light theme on white at 2x, named after the diagram's `accTitle` when it has one.
+  - Mermaid loads on the first diagram and renders with `securityLevel: "strict"`. A source it cannot parse shows its text under a short notice; an incomplete block while the answer streams shows a placeholder.
+  - An answer that carries a diagram takes the full column width.
+  
+  `@object-ui/plugin-chatbot` now depends on `mermaid` directly. Its strings are the new `chatbot.answer.diagram*` keys, added to every shipped locale pack.
+- 1d82054: fix(plugin-chatbot): a long link in an assistant answer wraps in place instead of dropping below its list bullet
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  With link safety on, streamdown draws every link in an answer as a `<button>`, and a browser lays a button out as one unbreakable inline-block whatever its `display` says. A link longer than the rest of its line (a long policy or record title in a list of sources) dropped below the bullet onto a line of its own, and the text after it moved down a line too. The answer now gives a link button `display: contents`, so its label flows and wraps as ordinary inline text after the bullet. The color, underline and click handling are unchanged.
+- 55f73f0: fix(app-shell): the first question box on an app's AI inquiry page (`ai:chat`) takes attachments
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The question box an app's AI inquiry page shows before its first question now takes the same files as the conversation composer: any image, PDF, Word (.doc, .docx), text (.txt) and spreadsheet (.csv, .tsv, .xlsx, .xlsm) files, up to 10 MiB each. A file can be pasted (a screenshot from the clipboard), dropped on the box, or picked with the new attach button beside the send button. The attached files show in the box before the send, each with a remove button, and are sent with the first question, a suggested question included. A question made of a file alone can be sent, as in the conversation. A file the box refuses is named in the same notice the conversation composer shows, with the accepted types or the size limit.
+  
+  Before, the box took text only: a pasted image was dropped with nothing said, and the only way to send a file was to ask something first and attach it in the conversation.
+  
+  `@object-ui/plugin-chatbot` exports what its composer accepts and how it refuses a file, for a host that draws its own question box from `AIElements.PromptInput`: `CHAT_COMPOSER_ACCEPTED_FILE_TYPES`, `CHAT_COMPOSER_MAX_FILE_SIZE`, `useAttachmentRefusalNotice`, `AttachmentRefusedNotice` and `promptMessageFiles`. `ChatbotEnhanced` uses the same ones, and its defaults and refusal wording are unchanged. `ChatDockConversation`'s `renderEmptyState` hands the host an `ask` that also takes the files.
+  
+  Nothing to migrate.
+- 1b8349f: fix(console): the AI chat user bubble shows the person's words and the files they attached, not the note written for the model
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A turn sent with attachments used to draw, in the person's own bubble, the line written for the model (`(Files the user attached (1): image.png — sent as files with this message.)`, or its Chinese form), and drew no sign of the files themselves; an image sent with no words showed only that line.
+  
+  The bubble now draws only what the person typed, plus the turn's files: a stored image as a thumbnail and any other stored file as a chip with its name, each opening the stored file in a new tab. A spreadsheet read in the page is a chip with no link (its bytes never leave the page). A file that was not sent (over the size cap, of a type the chat does not read, or whose upload failed) is a muted chip, with one sentence per reason in the console's language; a spreadsheet that could not be read says so the same way.
+  
+  What the model is sent is unchanged in substance. A file that was sent is no longer named in the turn's text, because the chat route names each file part to the model itself. The spreadsheet brief and the lines about files that were not sent ride the turn as a separate text part marked as a model note (`MODEL_NOTE_PROVIDER_METADATA`), which the server joins to the turn's text like any other text part and the bubble does not draw.
+  
+  `@object-ui/plugin-chatbot`: `useObjectChat().sendMessage` takes an optional fourth argument, `ChatTurnExtras` (`modelNote`, `localAttachments`), and a turn with no words now sends when it carries a file part or a model note. `ChatbotEnhancedMessage` gains the optional `attachments` and `localAttachments`. New exports: `MODEL_NOTE_PROVIDER_METADATA`, `LOCAL_ATTACHMENTS_PART_TYPE`, and the types `ChatTurnExtras`, `ChatLocalAttachment`, `ChatLocalAttachmentState`, `ChatMessageAttachment`. `@object-ui/i18n` adds `chatbot.attachment.uploadFailed` and `chatbot.attachment.notRead` to every shipped locale pack.
+  
+  A reloaded conversation still shows the stored text of the user's turn, which the server keeps as the text parts joined plus one reference line per file; that half is not changed here.
+- 291563f: fix(console): the chat's record-write card names the files on a file or image field, and a kept file no longer reads as removed
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The card the chat shows before it creates or updates one record drew a file or image field as raw data. A new value read as the bare file id, and on an update the stored value read as struck-through JSON followed by the new ids, so files the write keeps looked removed. The card now reads the field type it carries and draws each file by name on both sides, in the same form. On an update, a file present on both sides reads plainly, only a file the write removes is struck through, and a file it adds is marked. A file the card cannot name, such as a fresh attachment the proposal holds only as an id, reads as a neutral label and never as the id. When the proposed value already carries a file's name, that name is used. Other fields still read old → new.
+  
+  `ChatbotEnhancedProps` gains the optional `recordWriteUnnamedFileLabel` (default "Attached file"). The console passes `console.ai.recordWriteUnnamedFileLabel`, which is added to every shipped locale pack.
+- 211c1aa: fix(console): the chat's record-write card header badge says what the card says about the decision, not "Awaiting approval" after a Confirm
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  After a person confirmed the record the chat proposed and the write succeeded, the card body read "Written" with a link to the record, but the badge in the card header still read "Awaiting approval" until the page was reloaded. The badge followed the tool call's pending state, which a Confirm or Cancel on the card does not change. The badge now reads the same decision the body reads: "Writing…" while the Confirm or Cancel is being sent, "Written" after a successful write, and "Cancelled" after a Cancel or "Open the full form". A write held for another approver reads "Waiting for approval", a lapsed one "Expired", and a refused one "Error", with the reason in the body. Before any decision, the badge still reads "Awaiting approval". No new strings: the badge uses the card's existing labels.
+- 279d3e6: fix(plugin-chatbot): on the app AI page, the "Response failed" banner and the composer's other notices line up with the input
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On the plain surface (the app's `ai:chat` page) the composer is a centred, width-capped column, but the notices above it — the "Response failed / Retry" banner, the "message not sent" notice and the refused-attachment notice — spanned the whole panel from its left edge. They now sit in the composer's centred column, edge to edge with the input. The rail keeps its full-width notices, and a pane with no notice draws no extra column.
+- 303dfb0: fix(app-shell): the app AI page's first question box offers the model picker
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When two or more AI models are offered, the conversation composer shows a model picker, but the first question box on an app's AI page (`componentRef: 'ai:chat'`) did not, so the first question always went to the default model. The box now shows the same picker under the same rule (no picker for a single model), and the model picked there is the one the conversation that follows keeps. `@object-ui/plugin-chatbot` now exports `ModelPicker` and the `ChatbotModelOption` type, and `ChatDockConversation`'s `renderEmptyState` receives the held model choice as a second argument.
+- f808641: fix(plugin-chatbot): a user turn's images are drawn whole, above the bubble, and open in a preview
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A user turn's images were cropped to a fixed 96×96 square, framed inside the message bubble (an empty bubble for a turn that was only files), and a click opened them in a new browser tab. Now:
+  
+  - an image is drawn whole at its own proportions: one image up to 240px tall, several as a row of smaller tiles (up to 112px tall) that wraps;
+  - the files sit above the bubble, and a turn that was only files draws no bubble;
+  - a plain click on an image opens a preview over the page (Esc or a click outside closes it); a modified click still opens a tab, and other files (a PDF) keep opening in a tab.
+- Updated dependencies [c7478b3]
+- Updated dependencies [a8fddca]
+- Updated dependencies [be2df75]
+- Updated dependencies [0f2778c]
+- Updated dependencies [3c617a2]
+- Updated dependencies [f42afe7]
+- Updated dependencies [1de73c0]
+- Updated dependencies [6f82fd0]
+- Updated dependencies [7d6742a]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [7b68db9]
+- Updated dependencies [5064289]
+- Updated dependencies [67d87f3]
+- Updated dependencies [9da8804]
+- Updated dependencies [babd67f]
+- Updated dependencies [e542b7b]
+- Updated dependencies [f13adae]
+- Updated dependencies [8338d07]
+- Updated dependencies [58695bb]
+- Updated dependencies [5704d13]
+- Updated dependencies [3872243]
+- Updated dependencies [d7d4605]
+- Updated dependencies [44d0f88]
+- Updated dependencies [d38006b]
+- Updated dependencies [1095535]
+- Updated dependencies [dbf6d27]
+- Updated dependencies [7f72b49]
+- Updated dependencies [a294369]
+- Updated dependencies [d79520c]
+- Updated dependencies [4374517]
+- Updated dependencies [fb32a1c]
+- Updated dependencies [84d209d]
+- Updated dependencies [77d1564]
+- Updated dependencies [1fe9c62]
+- Updated dependencies [1f92981]
+- Updated dependencies [dc4a2cd]
+- Updated dependencies [93e0354]
+- Updated dependencies [3dfffef]
+- Updated dependencies [cef9a80]
+- Updated dependencies [f7c791f]
+- Updated dependencies [53ca731]
+- Updated dependencies [3818f27]
+- Updated dependencies [06d5dff]
+- Updated dependencies [0c45d66]
+- Updated dependencies [b98173c]
+- Updated dependencies [b706ec6]
+- Updated dependencies [1f95c61]
+- Updated dependencies [1536c07]
+- Updated dependencies [08255e0]
+- Updated dependencies [93a189f]
+- Updated dependencies [69061e8]
+- Updated dependencies [599a005]
+- Updated dependencies [6a3e3ac]
+- Updated dependencies [1a66d75]
+- Updated dependencies [2b06762]
+- Updated dependencies [724b369]
+- Updated dependencies [9743edf]
+- Updated dependencies [8c023b2]
+- Updated dependencies [cf90b4b]
+- Updated dependencies [1b8349f]
+- Updated dependencies [291563f]
+- Updated dependencies [6b2e596]
+- Updated dependencies [c99c8a5]
+- Updated dependencies [ad4984f]
+- Updated dependencies [a5e49ac]
+- Updated dependencies [398a798]
+- Updated dependencies [dabe860]
+- Updated dependencies [5a0bb8d]
+  - @objectstack/spec@19.0.0-next.4
+  - @object-ui/i18n@19.0.0-next.4
+  - @object-ui/components@19.0.0-next.4
+  - @object-ui/core@19.0.0-next.4
+  - @object-ui/types@19.0.0-next.4
+  - @object-ui/react@19.0.0-next.4
+
 ## 19.0.0-next.3
 
 ### Patch Changes

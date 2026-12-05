@@ -1497,6 +1497,13 @@ export function operatorsForField(
  * an unmounted operator draws a BLANK trigger (objectui#4768 / #7561), and
  * nothing here rewrites a stored spelling (objectui#9306 folds spellings,
  * never predicates).
+ *
+ * That holds on EVERY branch, the type bucket included: a field whose bucket
+ * moved after the row was stored — a `radio` column saved with `contains`
+ * before it joined the select bucket — keeps its text operator mounted as an
+ * extra entry under its own label, so opening and saving the rule never
+ * changes it. What a FRESH choice is offered is unchanged: the extra entry
+ * exists only on the row that already holds it.
  */
 function offeredOperatorsForRow(
   field: FilterFieldStorageFacts | undefined,
@@ -1504,15 +1511,14 @@ function offeredOperatorsForRow(
   rowOperator: string,
 ): ReadonlyArray<{ value: string; label: string }> {
   const held = normalizeFilterBuilderOperator(rowOperator)
-  if (jsonColumnFilterOperators(field)) {
-    const offered = operatorsForField(field, extraOperators)
-    return defaultOperators.filter(
-      (op) => op.value === held || offered.some((o) => o.value === op.value),
-    )
-  }
-  const drawable = operatorsForFieldType(field?.type, extraOperators)
-  if (emptyCheckArm(field) !== "null_only") return drawable
-  return drawable.filter((op) => !NULLNESS_PAIR.has(op.value) || op.value === held)
+  const offered = jsonColumnFilterOperators(field)
+    ? operatorsForField(field, extraOperators)
+    : operatorsForFieldType(field?.type, extraOperators).filter(
+        (op) => emptyCheckArm(field) !== "null_only" || !NULLNESS_PAIR.has(op.value),
+      )
+  return defaultOperators.filter(
+    (op) => op.value === held || offered.some((o) => o.value === op.value),
+  )
 }
 
 /**

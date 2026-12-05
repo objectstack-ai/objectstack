@@ -166,8 +166,8 @@ const FLOW_EXECUTOR_KEYS = ['type', 'actionType'] as const;
  *    `<object>.<field>` while every site holds the bare field name — an
  *    object's own `fields` record among them);
  *  - a property the index lists under two targets: one value cannot be
- *    renamed as two types, so it is renamed as neither (no such property
- *    today; `package-namespace-rename-opening-sites-38644.test.ts` pins that).
+ *    renamed as two types, so it is renamed as neither here — and is read off
+ *    the ITEM'S OWN TYPE instead ({@link REFERENCE_PROPERTY_TARGETS_BY_TYPE}).
  */
 const REFERENCE_PROPERTY_TARGETS: ReadonlyMap<string, string> = (() => {
     const targetsOf = new Map<string, Set<string>>();
@@ -187,6 +187,46 @@ const REFERENCE_PROPERTY_TARGETS: ReadonlyMap<string, string> = (() => {
     return out;
 })();
 
+/**
+ * [#38945] A property the index lists under TWO targets, resolved by the type
+ * of the item being copied: source type → property → the one target that type's
+ * own sites give it. Today exactly one property: `pages` names `page` items on
+ * a translation (its `pages` keys) and `doc` items on a book (a group's
+ * `pages`, declared so by the producer's `xReference: 'doc'`). The property-wide
+ * map above must drop it, or a book's doc pins would be renamed as pages; read
+ * by the item's type, each copy renames its own pins as what they name.
+ *
+ * Only properties ambiguous across the whole index land here, so a property
+ * with one target keeps its "wherever it occurs, in any item" reach exactly as
+ * before; and a type whose own sites still give a property two targets, or
+ * none, renames it as nothing — the exclusion above, narrowed to that type.
+ */
+const REFERENCE_PROPERTY_TARGETS_BY_TYPE: ReadonlyMap<string, ReadonlyMap<string, string>> = (() => {
+    const unanswerable = new Set(REFERENCE_SITES.unanswerableTargetTypes);
+    const targetsOf = new Map<string, Set<string>>();
+    const byType = new Map<string, Map<string, Set<string>>>();
+    for (const [target, sites] of REFERENCE_SITES.byTarget) {
+        for (const { fromType, property } of sites) {
+            targetsOf.set(property, (targetsOf.get(property) ?? new Set<string>()).add(target));
+            const props = byType.get(fromType) ?? new Map<string, Set<string>>();
+            props.set(property, (props.get(property) ?? new Set<string>()).add(target));
+            byType.set(fromType, props);
+        }
+    }
+    const out = new Map<string, Map<string, string>>();
+    for (const [fromType, props] of byType) {
+        for (const [property, targets] of props) {
+            if ((targetsOf.get(property)?.size ?? 0) < 2) continue;
+            const [only] = targets;
+            if (targets.size !== 1 || only === undefined || unanswerable.has(only)) continue;
+            const own = out.get(fromType) ?? new Map<string, string>();
+            own.set(property, only);
+            out.set(fromType, own);
+        }
+    }
+    return out;
+})();
+
 /** The metadata type a reference site names (`'object'`, `'flow'`, `'dashboard'`, …), for the rename engine. */
 type ReferenceSiteNoun = string;
 
@@ -196,8 +236,10 @@ type ReferenceSiteNoun = string;
  * {@link flowReferencesOf} both read, so the duplicate's close withdraws
  * exactly what the rename rewrote as a flow name, never a second list.
  *
- * In order: a property of the derived index ({@link REFERENCE_PROPERTY_TARGETS});
- * then the `name` of an entry under a site (`inherited`), which names what the
+ * In order: a property of the derived index ({@link REFERENCE_PROPERTY_TARGETS}),
+ * or, for a property it lists under two targets, the one target the copied
+ * item's own type gives it ({@link REFERENCE_PROPERTY_TARGETS_BY_TYPE}, read
+ * only when `itemType` is passed); then the `name` of an entry under a site (`inherited`), which names what the
  * site names; then the two hand-written flow sites.
  *
  * ⚠️ THE HAND-WRITTEN FLOW SITES, each keyed on a declared shape and nothing
@@ -213,8 +255,10 @@ type ReferenceSiteNoun = string;
  */
 function referenceSiteAt(
     node: Record<string, unknown>, key: string, inherited: ReferenceSiteNoun | undefined,
+    itemType?: string,
 ): ReferenceSiteNoun | undefined {
-    const derived = REFERENCE_PROPERTY_TARGETS.get(key);
+    const derived = REFERENCE_PROPERTY_TARGETS.get(key)
+        ?? (itemType === undefined ? undefined : REFERENCE_PROPERTY_TARGETS_BY_TYPE.get(itemType)?.get(key));
     if (derived !== undefined) return derived;
     if (inherited !== undefined && key === 'name') return inherited;
     if (key === 'target' && typeof node.target === 'string'
@@ -653,8 +697,11 @@ export function planNamespaceRename(input: NamespaceRenameInput): NamespaceRenam
     // The site of `node[key]` — {@link referenceSiteAt}, the one answer
     // `flowReferencesOf` reads too (the hand-written flow sites included) —
     // with the renames it applies.
+    // [#38945] The type of the item `rewrite` is walking, so a property the
+    // index lists under two targets resolves by that type's own sites.
+    let rewritingType: string | undefined;
     const siteOf = (node: Record<string, unknown>, key: string, inherited: ReferenceSiteRename | undefined): ReferenceSiteRename | undefined => {
-        const noun = referenceSiteAt(node, key, inherited?.noun);
+        const noun = referenceSiteAt(node, key, inherited?.noun, rewritingType);
         return noun === undefined ? undefined : siteFor(noun);
     };
 
@@ -808,8 +855,14 @@ export function planNamespaceRename(input: NamespaceRenameInput): NamespaceRenam
     // An `object_extension` row is named by its target (`listSlotNameOf`), so
     // its copy name is its target's copy name, read off the same map
     // `rewrite` maps `extend` through: the row and its `extend` never part.
+    // [#39536] A `picklist_extension` row is named by its target LIST, which is
+    // always another package's (a stored package holds no `picklist`: the type
+    // is not runtime-creatable), so the copy extends the same list under the
+    // same name: the row and its `extend` never part.
     const copyName = (type: string, name: string): string =>
-        type === 'object' || (PLURAL_TO_SINGULAR[String(type)] ?? String(type)) === 'object_extension'
+        (PLURAL_TO_SINGULAR[String(type)] ?? String(type)) === 'picklist_extension'
+            ? name
+            : type === 'object' || (PLURAL_TO_SINGULAR[String(type)] ?? String(type)) === 'object_extension'
             ? (renameMap.get(name) ?? name)
             : isCapabilityType(type)
                 ? (capabilityRenames.get(name) ?? name)
@@ -870,7 +923,9 @@ export function planNamespaceRename(input: NamespaceRenameInput): NamespaceRenam
             // Every call starts its own count, so a throw from an earlier one leaves nothing behind.
             const named = new Set<string>();
             capabilitiesNamed = named;
+            rewritingType = singular;
             const rewritten = deepRewrite(item, collisions);
+            rewritingType = undefined;
             capabilitiesNamed = undefined;
             const sharedNamed = [...named].find((cap) => sharedCapabilities.has(cap));
             if (sharedNamed !== undefined) {
@@ -895,7 +950,10 @@ export function planNamespaceRename(input: NamespaceRenameInput): NamespaceRenam
                 // `protocol-object-extension-item.ts` reads the row's identity
                 // off `extend`). Setting it here refused every copied
                 // extension at the save door, for a key nobody wrote.
-                if (singular !== 'object_extension') rewritten.name = copyName(type, name);
+                // [#39536] …and so is its twin, a `picklist_extension` body
+                // (`PicklistExtensionSchema` is strict; `name` is a refused
+                // alias of `extend` there).
+                if (singular !== 'object_extension' && singular !== 'picklist_extension') rewritten.name = copyName(type, name);
                 // ⭐ A COPIED EXTENSION FOLLOWS THE COPIED OBJECT. `extend` names
                 // the object the extension merges into; when that object is one
                 // this copy renames, the copy's extension extends the copy's

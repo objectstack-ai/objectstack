@@ -502,6 +502,9 @@ async function warmUpFirstLoads(): Promise<void> {
 // At module scope, never in a hook: vitest clocks a hook as it clocks a test.
 await warmUpFirstLoads();
 
+/** [#38174] The writable package the runtime-authored items are saved into. */
+const AUTHORED_PKG = 'com.pin.reader21454.authored';
+
 beforeAll(async () => {
   prevNodeEnv = process.env.NODE_ENV;
   process.env.NODE_ENV = 'development'; // the dev-admin seed, as `objectstack dev` / bootStack arm it
@@ -514,8 +517,16 @@ beforeAll(async () => {
   adminToken = await signIn(ADMIN);
   memberToken = await signUpMember();
 
+  // [#38174] A new item is saved into an installed, writable package (ADR-0070 D1):
+  // the pin app's code package is a read-only base, so the runtime-authored
+  // items go into this one, which depends on it (its `pin_note` binds them).
+  (await kernel.getServiceAsync('objectql')).registry.installPackage(
+    { id: AUTHORED_PKG, name: 'Reader pin authored', version: '1.0.0', type: 'app', dependencies: { 'com.pin.reader21454': '*' } },
+    'authored',
+  );
+
   // The stored credential, written by the production writer as the administrator.
-  const save = await as(adminToken, 'PUT', `/meta/datasource/${DS_NAME}`, {
+  const save = await as(adminToken, 'PUT', `/meta/datasource/${DS_NAME}?package=${AUTHORED_PKG}`, {
     name: DS_NAME,
     label: 'Pin datasource',
     driver: 'mongodb',
@@ -663,7 +674,7 @@ describe('[#21594] ① a sandboxed body may not read the family: every read is r
   });
 
   it('an action body authored at runtime through /meta: refused, for administrator and member', async () => {
-    const authored = await as(adminToken, 'PUT', '/meta/action/authored_reads_family', {
+    const authored = await as(adminToken, 'PUT', `/meta/action/authored_reads_family?package=${AUTHORED_PKG}`, {
       name: 'authored_reads_family',
       label: 'Authored read',
       objectName: 'pin_note',
@@ -777,7 +788,7 @@ describe('[#21594] ① an action body is not handed a family row as its subject 
   });
 
   it('an action declared on a family table through the /meta door is refused once bound', async () => {
-    const authored = await as(adminToken, 'PUT', '/meta/action/authored_family_bound_reads_record', {
+    const authored = await as(adminToken, 'PUT', `/meta/action/authored_family_bound_reads_record?package=${AUTHORED_PKG}`, {
       name: 'authored_family_bound_reads_record',
       label: 'Authored family-bound body',
       objectName: 'sys_metadata',

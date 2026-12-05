@@ -296,8 +296,8 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_queue: {
-    label: "대기열",
-    pluralLabel: "대기열",
+    label: "작업 대기열",
+    pluralLabel: "작업 대기열",
     description: "배정되지 않은 레코드가 그중 한 사람이 가져갈 때까지 대기하는, 이름이 있는 사람들의 그룹입니다.",
     fields: {
       label: {
@@ -360,12 +360,8 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
   sys_assignment_rule: {
     label: "배정 규칙",
     pluralLabel: "배정 규칙",
-    description: "조건에 맞는 각 새 레코드를 대기열 또는 한 사람에게 보냅니다.",
+    description: "조건에 맞는 각 새 레코드를 대기열 또는 한 사람에게 보냅니다. 소유자 없이 생성된 레코드(예: 공개 양식이나 연동에서 생성된 레코드)만 배정되며, 사용자가 직접 만든 레코드는 그 사용자에게 남습니다.",
     fields: {
-      organization_id: {
-        label: "조직",
-        help: "이 규칙이 속한 조직입니다."
-      },
       name: {
         label: "이름",
         help: "규칙을 식별합니다. 영문 소문자, 숫자, 밑줄만 쓸 수 있으며, 설치된 앱이 제공하는 규칙의 이름은 쓸 수 없습니다."
@@ -378,7 +374,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "객체",
-        help: "이 규칙이 새 레코드를 보내는 대상 객체입니다. 레코드에 소유자가 있는 객체만 배정할 수 있습니다."
+        help: "이 규칙이 새 레코드를 보내는 대상 객체입니다. 레코드에 소유자가 있는 객체만 배정할 수 있습니다. 소유자 없이 생성된 레코드(예: 공개 양식이나 연동에서 생성된 레코드)만 배정되며, 사용자가 직접 만든 레코드는 그 사용자에게 남습니다."
       },
       criteria: {
         label: "조건",

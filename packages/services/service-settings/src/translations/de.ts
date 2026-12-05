@@ -716,7 +716,7 @@ export const de: PlatformTranslationData = {
     },
     knowledge: {
       title: 'Wissen',
-      description: 'Vektorspeicher-Backend für RAG und Wissensquellen.',
+      description: 'Standardwerte für die Indizierung von Wissensquellen. Der Embedding-Anbieter wird unter KI-Modelldienst → Embedder festgelegt; ein gespeicherter Anbieter gilt nach einem Neustart des Servers. Wissensquellen selbst werden in App Studio → KI → Wissensquellen angelegt.',
       groups: {
         indexing: {
           title: 'Standardwerte für die Indexierung',

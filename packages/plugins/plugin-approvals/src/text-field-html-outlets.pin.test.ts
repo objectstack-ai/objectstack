@@ -75,6 +75,9 @@ const NOT_OUTLETS: Readonly<Record<string, NotOutletEntry>> = {
   'approval-service.ts': {
     why: 'wraps a page action-link-pages.ts rendered in a text/html Response; renders no value itself',
   },
+  'approval-service/options.ts': {
+    why: "declares the 'html' member of a notification template's format union (ApprovalBuiltinTemplate); renders no value",
+  },
   'approvals-plugin.ts': {
     why: 'serves a page action-link-pages.ts rendered with a text/html content type; renders no value itself',
   },

@@ -172,11 +172,11 @@ returned in full by `GET /api/v1/data/sys_webhook`.
 | `label`           | text      | Optional display label.                                                            |
 | `object_name`     | text      | Short object name whose record events fire this webhook.                           |
 | `triggers`        | select    | Multi-select of `create` / `update` / `delete` plus the opt-in bulk pair `bulk_update` / `bulk_delete` ([see below](#bulk-writes-bulk_update-and-bulk_delete)), stored as an array (the enqueuer also accepts a legacy comma-separated string). |
-| `url`             | text      | External endpoint that receives the POST.                                          |
+| `url`             | text      | External endpoint that receives each delivery, sent with the row's `method`.       |
 | `method`          | select    | HTTP method — one of `POST` / `PUT` / `PATCH` / `DELETE`. Default `POST`. No `GET`: every delivery carries the event as its body ([see below](#stored-get-webhooks-are-parked)). |
 | `description`     | textarea  | Free-text description.                                                              |
 | `active`          | boolean   | Inactive webhooks are skipped by the dispatcher. Default `true`.                    |
-| `definition_json` | textarea  | Serialised `Webhook` JSON (`WebhookSchema` from `@objectstack/spec/automation`) — the per-attempt `timeoutMs` and the rest of the authored envelope. **Not** the signing secret and **not** the custom headers: each has its own encrypted column below. |
+| `definition_json` | textarea  | Optional. Serialised `Webhook` JSON (`WebhookSchema` from `@objectstack/spec/automation`) — the per-attempt `timeoutMs` and the rest of the authored envelope; an absent or empty value is read as `{}`. **Not** the signing secret and **not** the custom headers: each has its own encrypted column below. |
 | `headers_secret`  | secret    | Custom HTTP headers sent with every delivery, authored as a JSON object of string values (`{"Authorization": "Bearer …"}`) — a `Field.secret`, the same channel as `signing_secret`. Encrypted on write into `sys_secret`; the row keeps only an opaque ref and every read path returns a mask, so the headers are not recoverable over the data API. Leave the mask untouched when editing to keep the current value. A plaintext that is not a flat map of string values is refused at the write door (`VALIDATION_ERROR` / `400`), not at the next delivery. |
 | `signing_secret`  | secret    | The HMAC-SHA256 key (`Field.secret`). Encrypted on write into `sys_secret`; the row keeps only an opaque ref and every read path returns a mask, so the key is not recoverable over the data API. Leave the mask untouched when editing to keep the current value. |
 | `created_at`      | datetime  | Standard audit columns.                                                            |
@@ -296,7 +296,7 @@ privileged accessor, when it claims the row for sending.
 | `timeout_ms`      | number   | Per-attempt timeout.                                                         |
 | `payload_json`    | textarea | The full payload that will be POSTed.                                        |
 | `partition_key`   | number   | `hash(ref_id) mod partitionCount`, precomputed for cheap `WHERE`.           |
-| `status`          | text     | `pending` / `in_flight` / `success` / `failed` / `dead`.                     |
+| `status`          | select   | Stored as `pending` / `in_flight` / `success` / `failed` / `dead`; Setup shows the translated labels Waiting to send / Sending / Delivered / Failed / Given up. The stored values are what filters and the API read. |
 | `attempts`        | number   | Count of HTTP requests issued.                                              |
 | `claimed_by`      | text     | Node id holding the row.                                                     |
 | `claimed_at`      | number   | When the claim was taken (epoch ms).                                         |

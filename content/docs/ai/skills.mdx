@@ -81,14 +81,14 @@ Traditional AI code assistants generate generic code. They don't understand:
 
 ## Skill Architecture
 
-Each skill ships `SKILL.md` plus a generated `references/` index, and richer skills layer optional `rules/` and `evals/` directories on top — up to four distinct parts. Only `SKILL.md` is required:
+Each skill ships `SKILL.md` plus a generated `references/` index, and richer skills layer an optional `rules/` directory on top. In the repository a skill also keeps an `evals/` directory, the cases its maintainers score it with; the `@objectstack/skills` package leaves that directory out, so an installed skill holds up to three of these four parts. Only `SKILL.md` is required:
 
 | Layer | File | Required | Purpose |
 | :--- | :--- | :--- | :--- |
 | **Overview** | `SKILL.md` | Yes | High-level guide with decision trees and quick-start examples |
 | **References** | `references/_index.md` | Generated | Pointers into the published `@objectstack/spec` Zod sources (present in every skill except Formula) |
 | **Rules** | `rules/*.md` | Optional | Detailed implementation rules with ✅ correct / ❌ incorrect code examples (today: Data, Platform, Query) |
-| **Evaluations** | `evals/*.md` | Optional | Test cases to validate AI assistant understanding (mostly planned — `objectstack-automation` ships the first worked example; other skills' `evals/` directories are still placeholders) |
+| **Evaluations** | `evals/` (cases in `*.json`) | Repository only | The cases the maintainers score the skill with: a prompt, the expected answer and the assertions an answer is graded on. Not in the `@objectstack/skills` package |
 
 ### SKILL.md — The Entry Point
 
@@ -147,8 +147,8 @@ The same package also carries **`objectui`**, the skill for the `@object-ui/*` R
 packages rather than for metadata: rendering JSON schemas with `SchemaRenderer`, writing
 renderer plugins, data-source integration, and testing, i18n and mobile layout in a React host.
 Its source is [`skills/objectui/`](https://github.com/objectstack-ai/objectstack/tree/main/skills/objectui):
-a `SKILL.md` entry point, `rules/` the agent always applies, `guides/` it loads per task, and an
-`evals/` prompt per guide that catches regressions in agent behaviour. Its frontmatter defers
+a `SKILL.md` entry point, `rules/` the agent always applies, `guides/` it loads per task, and, in
+the repository only, an `evals/` file per guide that catches regressions in agent behaviour. Its frontmatter defers
 data modelling, APIs, automation, formulas and agents to the domain skills above, so the two
 coexist in one agent. It installs and updates with the rest of `@objectstack/skills`.
 
@@ -249,7 +249,7 @@ Each skill maps directly to an ObjectStack protocol domain. The schema skill tea
 
 ### 4. Testable
 
-The `evals/` directory in each skill is reserved for test cases that validate an AI assistant correctly understands the protocol — analogous to test suites for runtime code, but for AI comprehension. Most skills' `evals/` directories are still placeholders; `objectstack-automation` ships the first worked example (`evals/approvals/test-revise-loop.md`).
+The `evals/` directory beside each skill in the repository holds test cases that validate an AI assistant correctly understands the protocol — analogous to test suites for runtime code, but for AI comprehension. Like a test suite, it stays in the repository: the `@objectstack/skills` package you install leaves it out, and the maintainers run the cases against each skill with `skill-evals` from a checkout.
 
 ---
 

@@ -227,7 +227,7 @@ describe('ADR-0130 D5 — the ordering behaviours are INHERITED from resolvePlug
           { manifest: { id: 'com.acme.a', name: 'a', version: '1.0.0', type: 'module', dependencies: { 'com.acme.b': '1.0.0' } } },
           { manifest: { id: 'com.acme.b', name: 'b', version: '1.0.0', type: 'module', dependencies: { 'com.acme.a': '1.0.0' } } },
         ],
-      }),
+      }, { posture: 'strict' }),
     ).toThrow(/Circular dependency/);
   });
 
@@ -243,7 +243,7 @@ describe('ADR-0130 D5 — the ordering behaviours are INHERITED from resolvePlug
       packages: [
         { manifest: { id: 'com.acme.a', name: 'a', version: '1.0.0', type: 'module', dependencies: { '@steedos/plugin-auth': '^2.0.0' } } },
       ],
-    }) as PackageBody[];
+    }, { posture: 'strict' }) as PackageBody[];
     expect(ordered.map((m) => m.id)).toEqual(['com.acme.a']);
   });
 
@@ -253,7 +253,7 @@ describe('ADR-0130 D5 — the ordering behaviours are INHERITED from resolvePlug
         { manifest: { id: 'com.acme.z', name: 'z', version: '1.0.0', type: 'module' } },
         { manifest: { id: 'com.acme.a', name: 'a', version: '1.0.0', type: 'module' } },
       ],
-    }) as PackageBody[];
+    }, { posture: 'strict' }) as PackageBody[];
     expect(ordered.map((m) => m.id)).toEqual(['com.acme.z', 'com.acme.a']);
   });
 });
@@ -268,7 +268,7 @@ describe('ADR-0130 D4 — the entry is refused from its one declaration', () => 
     try {
       resolveArtifactPackageOrder({
         packages: [{ id: 'com.acme.a', name: 'a', version: '1.0.0', type: 'module' }],
-      });
+      }, { posture: 'strict' });
     } catch (e) { caught = e as Error & { code?: string; status?: number }; }
     expect(caught).toBeDefined();
     expect(caught?.code).toBe('INVALID_ARTIFACT_PACKAGE_ENTRY');
@@ -284,7 +284,7 @@ describe('ADR-0130 D4 — the entry is refused from its one declaration', () => 
           { manifest: { id: 'com.acme.a', name: 'a', version: '1.0.0', type: 'module' } },
           { manifest: { id: 'com.acme.a', name: 'a-again', version: '1.0.0', type: 'module' } },
         ],
-      });
+      }, { posture: 'strict' });
     } catch (e) { caught = e as Error & { code?: string; status?: number }; }
     expect(caught).toBeDefined();
     expect(caught?.code).toBe('DUPLICATE_ARTIFACT_PACKAGE');
@@ -300,7 +300,7 @@ describe('ADR-0130 D4 — the entry is refused from its one declaration', () => 
     // parsed and THIS payload is what it was declared to accept.
     const ordered = resolveArtifactPackageOrder({
       packages: [{ manifest: basePackage() }],
-    }) as PackageBody[];
+    }, { posture: 'strict' }) as PackageBody[];
     expect(ordered).toHaveLength(1);
     expect(ordered[0].objects?.[0]?.name).toBe('crm_account');
   });
@@ -313,7 +313,7 @@ describe('ADR-0130 D4 — the entry is refused from its one declaration', () => 
     try {
       resolveArtifactPackageOrder({
         packages: [{ manifest: { ...basePackage(), objects: ['./src/objects/*.object.ts'] } }],
-      });
+      }, { posture: 'strict' });
     } catch (e) { caught = e as Error & { code?: string; status?: number }; }
     expect(caught).toBeDefined();
     expect(caught?.code).toBe('INVALID_ARTIFACT_PACKAGE_ENTRY');
@@ -334,7 +334,7 @@ describe('ADR-0130 D4 — the entry is refused from its one declaration', () => 
     try {
       resolveArtifactPackageOrder({
         packages: [{ manifest: { ...basePackage(), objects: [{ label: 'no name' }] } }],
-      });
+      }, { posture: 'strict' });
     } catch (e) { caught = e as Error & { code?: string; status?: number }; }
     expect(caught?.code).toBe('INVALID_ARTIFACT_PACKAGE_ENTRY');
     expect(caught?.status).toBe(422);
@@ -346,7 +346,7 @@ describe('ADR-0130 D4 — the entry is refused from its one declaration', () => 
     // declare. Registering that instead of the authored body is what would make
     // the `packages` branch and the `manifest` branch disagree (D7).
     const body = basePackage();
-    const ordered = resolveArtifactPackageOrder({ packages: [{ manifest: body }] }) as PackageBody[];
+    const ordered = resolveArtifactPackageOrder({ packages: [{ manifest: body }] }, { posture: 'strict' }) as PackageBody[];
     expect(ordered[0]).toBe(body);
     expect(ordered[0].defaultDatasource).toBeUndefined();
     expect(ordered[0].scope).toBeUndefined();
@@ -440,7 +440,7 @@ describe('ADR-0130 D7 — an existing single-`manifest` artifact registers bit-i
 
   it('reads a bare manifest through the singular branch by reference, unchanged', () => {
     const payload = basePackage();
-    const ordered = resolveArtifactPackageOrder(payload) as PackageBody[];
+    const ordered = resolveArtifactPackageOrder(payload, { posture: 'strict' }) as PackageBody[];
     expect(ordered).toHaveLength(1);
     // Identity, not deep equality: the D4 fallback must not copy, normalize or
     // re-validate the body every artifact built to date carries.

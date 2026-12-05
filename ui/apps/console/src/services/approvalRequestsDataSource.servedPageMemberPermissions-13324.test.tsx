@@ -19,12 +19,17 @@
  * (objectstack-ai/objectstack#25228).
  *
  * The control mounts the same page through the routed adapter WITHOUT
- * `ApprovalRecordReads`, under the same answer, and pins that blank page: it is
- * what proves the member answer here is one that strips, so the first test can
- * only pass because `ApprovalRecordReads` scopes the field-read gate.
+ * `ApprovalRecordReads`, under the same answer. Since objectstack#39709 the
+ * record page itself leaves the reads of its OWN object to the server once the
+ * server served the row and the answer grants no read on it, so the request's
+ * own fields are drawn there too. What the control pins is what only
+ * `ApprovalRecordReads` opens: the Timeline, a related list of the other
+ * approval object (`sys_approval_action`), draws no row without it. That is
+ * what proves the member answer here is one that strips, so the Timeline test
+ * can only pass because `ApprovalRecordReads` scopes the read gate.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, within, waitFor, act } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import type { ReactNode } from 'react';
 
@@ -328,28 +333,37 @@ describe('the served request page for a non-admin approver, under the real MePer
     fireEvent.click(tab);
     expect(await screen.findByText('Budget checked', undefined, { timeout: 8000 })).toBeTruthy();
     expect(screen.getByText('Please review the laptop order')).toBeTruthy();
+    // The rows came from the actions route, not the data API.
+    expect(timelineGets().length).toBeGreaterThan(0);
   });
 
-  it('control: the same answer strips the served row to its id when the routed reads are mounted without ApprovalRecordReads', async () => {
+  it("control: without ApprovalRecordReads the page draws its own served row (objectstack#39709), and the Timeline's other approval object stays dark", async () => {
     openAsMember(routedReadsOnly);
-    // The page is up and the approvals get answered: the tab strip is drawn
-    // and the heading names the request by its object label and id, the
-    // title's last rung, as the blank page the report describes does.
     await screen.findByRole('tab', { name: /Details/ }, { timeout: 8000 });
     await waitFor(() => expect(requestGets().length).toBeGreaterThan(0), { timeout: 8000 });
-    await screen.findByRole('heading', { level: 1, name: /^Approval Request req_/ }, { timeout: 8000 });
-    expect(screen.queryByTestId('declared-action-approval_approve')).toBeNull();
-    expect(screen.queryByTestId('declared-action-approval_reject')).toBeNull();
-    expect(pageText()).not.toContain('Invoice Approval');
-    expect(pageText()).not.toContain('Manager Review');
+    // The record page leaves the reads of ITS OWN object to the server once
+    // the server served the row and the answer grants no read on it
+    // (objectstack#39709, rulings on objectstack#26180 and #39485): the
+    // request's own fields are drawn without the console's scope.
+    await screen.findByRole('heading', { level: 1, name: 'Invoice Approval' }, { timeout: 8000 });
+    expect(pageText()).toContain('Manager Review');
+    // Reads only: the scope moves no write verdict, so the page offers no
+    // edit control for the request (header Edit, nor an inline-edit pencil).
+    expect(screen.queryByRole('button', { name: /^Edit$/ })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: /^Edit$/ })).toBeNull();
+    expect(document.querySelector('[data-record-page-root] svg.lucide-pencil')).toBeNull();
+    // ...but nothing else: `sys_approval_action` is another object, which the
+    // member may not read by the data API's answer, so the Timeline draws no
+    // row. Only `ApprovalRecordReads` opens it (the Timeline test above).
     const tab = screen.getByRole('tab', { name: /Timeline/ });
     fireEvent.mouseDown(tab);
     fireEvent.click(tab);
     await waitFor(() => expect(tab.getAttribute('aria-selected')).toBe('true'), { timeout: 8000 });
-    // The member may not read `sys_approval_action` by the data API's answer,
-    // so the Timeline's related list is not drawn and never reads the route.
-    expect(timelineGets()).toEqual([]);
+    await act(async () => {
+      for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
+    });
     expect(pageText()).not.toContain('Budget checked');
+    expect(pageText()).not.toContain('Please review the laptop order');
   });
 });
 

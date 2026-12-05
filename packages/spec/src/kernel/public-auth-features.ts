@@ -245,8 +245,12 @@ export const PUBLIC_AUTH_FEATURES = {
     semantics: 'opt-in',
     exempt: {
       reason:
-        'Login-surface only: objectui LoginForm hides the password form and ' +
-        'self-registration (break-glass link remains). No spec input to gate.',
+        'Login-surface consumption: objectui LoginForm hides the password form and ' +
+        'self-registration (break-glass link remains). No spec input is gated on it ' +
+        'as a whole: sys_user.actions.set_user_password reads it only to hide the ' +
+        'rows its door refuses under SSO-only mode (IdP-provisioned, not the ' +
+        "caller's own), a row-scoped read booked in platform-objects' " +
+        'feature-gate guard (ROW_SCOPED_HIDES), not here (#34225).',
     },
   },
   directSignIn: {

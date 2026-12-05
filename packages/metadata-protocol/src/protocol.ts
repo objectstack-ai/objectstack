@@ -273,6 +273,7 @@ import {
     restoredBodyWriter,
     runAuthoringGate,
     sealedFlowNodeTypeVocabulary,
+    settledNotifyChannelRoster,
 } from './protocol-authoring-gate.js';
 // [#25467 cut 9] The credential carry-forward and the credential channel lookup.
 import {
@@ -944,9 +945,13 @@ export class ObjectStackProtocolImplementation implements
      * one ({@link flowSaveReplaysRetired}); every other caller canonicalizes a
      * row or an artifact at rest and passes none, so the chain it gets replays
      * the retired entries, as before.
+     *
+     * [#39282] `posture` is handed through the same way: the stored-migration
+     * pass reads a stored row `'at-rest'`, as the engine arms it; every write
+     * door passes none, which the engine reads as strict.
      */
     private resolveFlowCanonicalizer():
-        ((name: string, body: unknown, options?: { includeRetired?: boolean }) => StoredFlowCanonicalization) | undefined {
+        ((name: string, body: unknown, options?: { includeRetired?: boolean; posture?: 'strict' | 'at-rest' }) => StoredFlowCanonicalization) | undefined {
         // [#25467 cut 27] The body moved to `protocol-automation-flow-reads.ts` (see `AutomationFlowReadsHost`).
         const readGetServicesRegistry = () => this.getServicesRegistry;
         const host: ThisParameterType<typeof resolveFlowCanonicalizer> = {
@@ -1627,7 +1632,9 @@ export class ObjectStackProtocolImplementation implements
      */
     private restoredBodyWriter(type: string, name: string, binding: string | null, source: string): (historyBody: unknown) => Promise<unknown> {
         // [#25467 cut 8] The body moved to `protocol-authoring-gate.ts` (see `AuthoringGateHost`).
+        const engine = this.engine;
         const host: ThisParameterType<typeof restoredBodyWriter> = {
+            engine,
             formRestoreRefusal: (...a) => this.formRestoreRefusal(...a),
             objectExtensionItemRefusal: (...a) => this.objectExtensionItemRefusal(...a),
             refuseRestoredBodyTheSaveDoorRefuses: (...a) => this.refuseRestoredBodyTheSaveDoorRefuses(...a),
@@ -1932,6 +1939,7 @@ export class ObjectStackProtocolImplementation implements
             resolveWritePackageScope: (...a) => this.resolveWritePackageScope(...a),
             rlsMembershipResolverKeys: (...a) => this.rlsMembershipResolverKeys(...a),
             sealedFlowNodeTypeVocabulary: (...a) => this.sealedFlowNodeTypeVocabulary(...a),
+            settledNotifyChannelRoster: (...a) => this.settledNotifyChannelRoster(...a),
             tenancyPostureInForce: (...a) => this.tenancyPostureInForce(...a),
             servicesRegistry: () => this.getServicesRegistry,
         };
@@ -2237,6 +2245,15 @@ export class ObjectStackProtocolImplementation implements
             get getServicesRegistry() { return readGetServicesRegistry(); },
         };
         return sealedFlowNodeTypeVocabulary.call(host);
+    }
+
+    /** [#38174] The messaging service's known channels once the boot has settled; the body's docblock is its contract. */
+    private settledNotifyChannelRoster(): readonly string[] | undefined {
+        const readGetServicesRegistry = () => this.getServicesRegistry;
+        const host: ThisParameterType<typeof settledNotifyChannelRoster> = {
+            get getServicesRegistry() { return readGetServicesRegistry(); },
+        };
+        return settledNotifyChannelRoster.call(host);
     }
 
     /**

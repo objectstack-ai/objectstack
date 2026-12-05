@@ -40,9 +40,9 @@ import { installDefaultOrganization } from './default-organization.testkit.js';
 
 /** The saved surface these tests drive: `ObjectStackProtocolImplementation`'s write doors. */
 interface MetadataWriteDoors {
-    saveMetaItem(request: { type: string; name: string; item: unknown; mode?: 'draft' | 'publish' }): Promise<unknown>;
-    publishMetaItem(request: { type: string; name: string }): Promise<unknown>;
-    deleteMetaItem(request: { type: string; name: string }): Promise<unknown>;
+    saveMetaItem(request: { type: string; name: string; item: unknown; mode?: 'draft' | 'publish'; packageId?: string }): Promise<unknown>;
+    publishMetaItem(request: { type: string; name: string; packageId?: string }): Promise<unknown>;
+    deleteMetaItem(request: { type: string; name: string; packageId?: string }): Promise<unknown>;
 }
 
 const TICKET = 'qa_ticket';
@@ -103,6 +103,9 @@ function objectqlRecordTrigger(ql: ObjectQL) {
     return { trigger, fired };
 }
 
+/** The writable package each new flow is saved into (ADR-0070 D1). */
+const PKG = 'com.qa.flow-save-arming';
+
 describe('a flow saved through the metadata API is armed on the running engine (#21725)', () => {
     let kernel: ObjectKernel;
     let ql: ObjectQL;
@@ -137,13 +140,17 @@ describe('a flow saved through the metadata API is armed on the running engine (
         // A real `single` install's Default Organization: the system writes below
         // derive it (ADR-0131 D9), as a fresh NOT NULL tenant column requires (D1).
         await installDefaultOrganization(ql);
+        // A new flow names a writable package (ADR-0070 D1); it depends on the
+        // package `ticket` ships in, so a flow on `ticket` is inside its closure.
+        (ql.registry as unknown as { installPackage(m: unknown, kind: string): unknown })
+            .installPackage({ id: PKG, name: PKG, version: '1.0.0', dependencies: { 'qa-21725': '*' } }, 'authored');
 
         const rec = objectqlRecordTrigger(ql);
         automation.registerTrigger(rec.trigger);
         fired = rec.fired;
     }
 
-    const saveActive = (name: string, item: unknown) => protocol.saveMetaItem({ type: 'flow', name, item });
+    const saveActive = (name: string, item: unknown) => protocol.saveMetaItem({ type: 'flow', name, item, packageId: PKG });
     const insertTicket = (title: string) => ql.insert(TICKET, { title }, { context: SYS } as never);
     const runtimeState = (name: string) => automation.getFlowRuntimeStates().find((s) => s.name === name);
 
@@ -154,7 +161,7 @@ describe('a flow saved through the metadata API is armed on the running engine (
         await boot();
         const saved = await saveActive('qa_meta_flow', plainFlow('qa_meta_flow'));
         // The card's step 2, as the door answers it.
-        expect((saved as { message?: string }).message).toContain("Saved flow 'qa_meta_flow' (env-wide, state=active)");
+        expect((saved as { message?: string }).message).toContain("Saved flow 'qa_meta_flow' (env-wide, package=");
 
         await vi.waitFor(async () => {
             expect(await automation.getFlow('qa_meta_flow'), 'GET /automation/:name reads this').not.toBeNull();
@@ -196,7 +203,7 @@ describe('a flow saved through the metadata API is armed on the running engine (
         await saveActive('ticket_created', ticketCreatedFlow('ticket_created'));
         await vi.waitFor(() => expect(runtimeState('ticket_created')?.bound).toBe(true));
 
-        await protocol.deleteMetaItem({ type: 'flow', name: 'ticket_created' });
+        await protocol.deleteMetaItem({ type: 'flow', name: 'ticket_created', packageId: PKG });
         await vi.waitFor(async () => {
             expect(await automation.getFlow('ticket_created'), 'GET /automation/:name answers 404 again').toBeNull();
         });
@@ -207,7 +214,7 @@ describe('a flow saved through the metadata API is armed on the running engine (
     it('a draft save arms nothing: the live row is unchanged', async () => {
         await boot();
         const register = vi.spyOn(automation, 'registerFlow');
-        await protocol.saveMetaItem({ type: 'flow', name: 'drafted', item: plainFlow('drafted'), mode: 'draft' });
+        await protocol.saveMetaItem({ type: 'flow', name: 'drafted', item: plainFlow('drafted'), mode: 'draft', packageId: PKG });
         await settleFlowSync();
 
         expect(register.mock.calls.filter(([name]) => name === 'drafted')).toEqual([]);
@@ -217,10 +224,10 @@ describe('a flow saved through the metadata API is armed on the running engine (
     it('the per-item publish door (#10219) still arms the published flow exactly once', async () => {
         await boot();
         const register = vi.spyOn(automation, 'registerFlow');
-        await protocol.saveMetaItem({ type: 'flow', name: 'ticket_created', item: ticketCreatedFlow('ticket_created'), mode: 'draft' });
+        await protocol.saveMetaItem({ type: 'flow', name: 'ticket_created', item: ticketCreatedFlow('ticket_created'), mode: 'draft', packageId: PKG });
         // The door awaits its `metadata:reloaded` announce, which runs behind the
         // mutation sync the same publish raised — both are done when it answers.
-        await protocol.publishMetaItem({ type: 'flow', name: 'ticket_created' });
+        await protocol.publishMetaItem({ type: 'flow', name: 'ticket_created', packageId: PKG });
 
         expect(register.mock.calls.filter(([name]) => name === 'ticket_created')).toHaveLength(1);
         await insertTicket('after publish');
@@ -232,8 +239,15 @@ describe('a flow saved through the metadata API is armed on the running engine (
         const register = vi.spyOn(automation, 'registerFlow');
         // `registerAndSaveFlow`'s order (runtime `domains/automation.ts`): the
         // engine first, then the metadata door's own save.
+        // [#38174] That door now only updates a flow that exists (its create,
+        // `POST /automation`, is retired), and its save names no package: the
+        // existing loose row is laid straight into the store first.
+        await ql.insert('sys_metadata', {
+            type: 'flow', name: 'door_flow', namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge',
+            state: 'active', version: 1, metadata: JSON.stringify(plainFlow('door_flow')),
+        }, { context: SYS } as never);
         automation.registerFlow('door_flow', plainFlow('door_flow'));
-        await saveActive('door_flow', plainFlow('door_flow'));
+        await protocol.saveMetaItem({ type: 'flow', name: 'door_flow', item: plainFlow('door_flow') });
         await settleFlowSync();
 
         expect(register.mock.calls.filter(([name]) => name === 'door_flow')).toHaveLength(1);

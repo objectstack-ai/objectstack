@@ -98,6 +98,7 @@ import { createAuthenticatedFetch } from '@object-ui/auth';
 import { useMetadataClient } from '../useMetadata.js';
 import { t, tFormat, useMetadataLocale, type SupportedLocale } from '../i18n.js';
 import { humanizeKey } from '../inspectors/json-schema-to-fields.js';
+import { DatasourceLandingPick, datasourceLandingRefusal, type DatasourceLanding } from './DatasourceLandingPick.js';
 // objectui#7265 — this page used to re-describe the introspection row as a
 // module-local `interface RemoteTable { name; schema?; columnCount? }`. It is
 // the SAME wire shape `GET /datasources/:name/remote-tables` returns, and the
@@ -598,6 +599,8 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
   const [savingEditor, setSavingEditor] = React.useState(false);
   const [testMsg, setTestMsg] = React.useState<({ ok: boolean } & InlineRefusal) | null>(null);
   const [testingDraft, setTestingDraft] = React.useState(false);
+  /** A create refused for want of a package (objectstack#39398), shown as a pick of the writable packages. */
+  const [landing, setLanding] = React.useState<DatasourceLanding | null>(null);
 
   const ensureDrivers = React.useCallback(async (): Promise<DriverEntry[]> => {
     if (drivers.length) return drivers;
@@ -626,6 +629,7 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
     setEditing(null);
     setHasSecret(false);
     setTestMsg(null);
+    setLanding(null);
     setForm({
       name: '',
       label: '',
@@ -647,6 +651,7 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
       setEditing(row.name);
       setHasSecret(Boolean(ds.hasSecret));
       setTestMsg(null);
+      setLanding(null);
       setForm({
         name: ds.name ?? row.name,
         label: ds.label ?? '',
@@ -737,21 +742,28 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
     }
   };
 
-  const saveEditor = async () => {
+  /** Save the editor; a create is saved in `intoPackage` when the administrator picked one (objectstack#39398). */
+  const saveEditor = async (intoPackage?: string) => {
     if (!form) return;
     setSavingEditor(true);
+    setLanding(null);
     try {
       if (editing) {
         await api(`/api/v1/datasources/${encodeURIComponent(editing)}`, { method: 'PATCH', body: JSON.stringify(draftBody(form)) });
         toast.success(tFormat('engine.datasource.updated', locale, { name: editing }));
       } else {
-        await api('/api/v1/datasources', { method: 'POST', body: JSON.stringify({ name: form.name, ...draftBody(form) }) });
+        await api('/api/v1/datasources', {
+          method: 'POST',
+          body: JSON.stringify({ name: form.name, ...draftBody(form), ...(intoPackage ? { package: intoPackage } : {}) }),
+        });
         toast.success(tFormat('engine.datasource.created', locale, { name: form.name }));
       }
       setEditorOpen(false);
       void load();
     } catch (err) {
-      refusalToast(tFormat('engine.datasource.saveFailed', locale, { error: (err as Error).message }), err);
+      const refusedLanding = editing ? undefined : datasourceLandingRefusal(err);
+      if (refusedLanding) setLanding(refusedLanding);
+      else refusalToast(tFormat('engine.datasource.saveFailed', locale, { error: (err as Error).message }), err);
     } finally {
       setSavingEditor(false);
     }
@@ -1057,6 +1069,10 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
                   </div>
                   <RefusalHint hint={testMsg.hint} />
                 </div>
+              )}
+
+              {landing && (
+                <DatasourceLandingPick landing={landing} locale={locale} busy={savingEditor} onPick={(id) => void saveEditor(id)} />
               )}
             </div>
           )}

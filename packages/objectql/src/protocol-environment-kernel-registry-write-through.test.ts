@@ -201,8 +201,14 @@ async function makeEngine(stores: Stores): Promise<ObjectQL> {
         engine.registry.registerObject(o as any, 'test-package');
     }
     engine.registerApp(crmManifest());
+    // [#38174] A package-less create is refused (ADR-0070 D1): the items the
+    // saves below author live in this writable package, which depends on the
+    // CRM package whose object they reference. Installed on every boot.
+    engine.registry.installPackage({ id: AUTHORED_PKG, name: AUTHORED_PKG, version: '1.0.0', dependencies: { [PKG]: '^1.0.0' } } as any, 'authored');
     return engine;
 }
+
+const AUTHORED_PKG = 'env_authored';
 
 /**
  * One environment kernel over `stores`, booted as `ObjectQLPlugin.start()`
@@ -239,7 +245,7 @@ describe('#23298 — an environment kernel that hydrates its own store takes the
     it('a narrowed permission set\'s next resolution reads the new body, with no rebuild — the body a rebuild reads', async () => {
         const stores: Stores = new Map();
         const first = await bootEnvironmentKernel(stores);
-        expect(await first.protocol.saveMetaItem({ type: 'permission', name: SET, item: wideSet() }))
+        expect(await first.protocol.saveMetaItem({ packageId: AUTHORED_PKG, type: 'permission', name: SET, item: wideSet() }))
             .toMatchObject({ success: true });
 
         // The kernel the administrator works on: its boot put the wide body
@@ -250,7 +256,7 @@ describe('#23298 — an environment kernel that hydrates its own store takes the
         expect(before?.definition).toMatchObject({ objects: { crm_account: { allowDelete: true } } });
         expect(before?.definition).not.toHaveProperty('isDefault', true);
 
-        expect(await kernel.protocol.saveMetaItem({ type: 'permission', name: SET, item: narrowedSet(), mode: 'publish' }))
+        expect(await kernel.protocol.saveMetaItem({ packageId: AUTHORED_PKG, type: 'permission', name: SET, item: narrowedSet(), mode: 'publish' }))
             .toMatchObject({ success: true });
 
         const after = await kernel.catalog.resolve('permission', SET);
@@ -265,14 +271,14 @@ describe('#23298 — an environment kernel that hydrates its own store takes the
     it('a published view reaches the registry with no rebuild — the body a rebuild reads', async () => {
         const stores: Stores = new Map();
         const first = await bootEnvironmentKernel(stores);
-        expect(await first.protocol.saveMetaItem({ type: 'view', name: VIEW, item: viewBody(VIEW, 'Accounts') }))
+        expect(await first.protocol.saveMetaItem({ packageId: AUTHORED_PKG, type: 'view', name: VIEW, item: viewBody(VIEW, 'Accounts') }))
             .toMatchObject({ success: true });
 
         const kernel = await bootEnvironmentKernel(stores);
         expect(kernel.engine.registry.getItem('view', VIEW), 'anti-vacuity: the boot-time body')
             .toMatchObject({ label: 'Accounts' });
 
-        expect(await kernel.protocol.saveMetaItem({ type: 'view', name: VIEW, item: viewBody(VIEW, 'Accounts (admin)') }))
+        expect(await kernel.protocol.saveMetaItem({ packageId: AUTHORED_PKG, type: 'view', name: VIEW, item: viewBody(VIEW, 'Accounts (admin)') }))
             .toMatchObject({ success: true });
         const after = kernel.engine.registry.getItem('view', VIEW) as Row | undefined;
         expect(after).toMatchObject({ label: 'Accounts (admin)' });
@@ -288,11 +294,11 @@ describe('#23298 — an environment kernel that hydrates its own store takes the
         const kernel = await bootEnvironmentKernel(stores, metadata);
         expect(kernel.engine.registry.getItem('view', BASELINE_VIEW), 'precondition: no package ships it').toBeUndefined();
 
-        expect(await kernel.protocol.saveMetaItem({ type: 'view', name: BASELINE_VIEW, item: viewBody(BASELINE_VIEW, 'Saved accounts') }))
+        expect(await kernel.protocol.saveMetaItem({ packageId: AUTHORED_PKG, type: 'view', name: BASELINE_VIEW, item: viewBody(BASELINE_VIEW, 'Saved accounts') }))
             .toMatchObject({ success: true });
         expect(kernel.engine.registry.getItem('view', BASELINE_VIEW)).toMatchObject({ label: 'Saved accounts' });
 
-        await kernel.protocol.deleteMetaItem({ type: 'view', name: BASELINE_VIEW });
+        await kernel.protocol.deleteMetaItem({ type: 'view', name: BASELINE_VIEW, packageId: AUTHORED_PKG });
         expect(Array.from(stores.get('sys_metadata')?.values() ?? []).filter((r) => r.name === BASELINE_VIEW && r.state === 'active'))
             .toEqual([]);
         // Not the deleted body: the baseline, as a rebuild serves it.
@@ -322,9 +328,9 @@ describe('#23298 — a shared registry never receives a project-scoped row', () 
     it('a permission set and a view published by the environment protocol stay out of the shared registry', async () => {
         const { stores, engine, environment } = await sharedRegistry();
 
-        expect(await environment.saveMetaItem({ type: 'permission', name: SET, item: wideSet(), mode: 'publish' }))
+        expect(await environment.saveMetaItem({ packageId: AUTHORED_PKG, type: 'permission', name: SET, item: wideSet(), mode: 'publish' }))
             .toMatchObject({ success: true });
-        expect(await environment.saveMetaItem({ type: 'view', name: VIEW, item: viewBody(VIEW, 'Accounts'), mode: 'publish' }))
+        expect(await environment.saveMetaItem({ packageId: AUTHORED_PKG, type: 'view', name: VIEW, item: viewBody(VIEW, 'Accounts'), mode: 'publish' }))
             .toMatchObject({ success: true });
 
         // Anti-vacuity: both writes landed and are live.
@@ -337,7 +343,7 @@ describe('#23298 — a shared registry never receives a project-scoped row', () 
     it('CONTROL: the control-plane protocol\'s own publish reaches the same registry', async () => {
         const { engine, controlPlane } = await sharedRegistry();
 
-        expect(await controlPlane.saveMetaItem({ type: 'permission', name: SET, item: wideSet(), mode: 'publish' }))
+        expect(await controlPlane.saveMetaItem({ packageId: AUTHORED_PKG, type: 'permission', name: SET, item: wideSet(), mode: 'publish' }))
             .toMatchObject({ success: true });
         expect(engine.registry.getItem('permission', SET)).toMatchObject({ name: SET });
     });

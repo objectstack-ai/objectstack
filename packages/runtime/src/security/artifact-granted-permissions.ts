@@ -128,7 +128,8 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
  * actually registers under.
  */
 export function carriedPackageIds(artifact: unknown): string[] {
-    const bodies = resolveArtifactPackageOrder(artifact) as Array<Record<string, unknown> | null | undefined>;
+    // [#39282] A loaded artifact: read at rest (`ArtifactPackageReadOptions`).
+    const bodies = resolveArtifactPackageOrder(artifact, { posture: 'at-rest' }) as Array<Record<string, unknown> | null | undefined>;
     const out: string[] = [];
     for (const body of bodies) {
         const sys = (body as { manifest?: unknown } | null | undefined)?.manifest ?? body;

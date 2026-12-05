@@ -509,6 +509,23 @@ async function readEveryPage(
  * bounds the rows one answer holds, not the reactions a batch of comments has.
  * Rows come oldest first, so each comment's emoji keep the order they were
  * first given in.
+ *
+ * The pages are one logical read, as the record page payload reads them
+ * (`readReactions` in `@objectstack/rest`, which counts every id chunk's rows
+ * against the deployment's row budget, `OS_DATA_QUERY_ROW_BUDGET`): the
+ * budget bounds the thread's reaction rows together, not each page's. Each
+ * page is its own query to the data door, which counts from its own offset 0,
+ * so the door judged each page alone. When more than one page answered rows,
+ * the door is asked its own rule of the whole walk: a read of the last such
+ * page at `$skip` one short of every row read and `$top` 1, which the door
+ * refuses, never runs, exactly when the rows together are past the budget
+ * (its window, `$skip` plus `$top`, is their count). The budget is not served
+ * to this client and is never inferred here: its refusal rejects the read, as
+ * a page past it does, and the caller shows the comments without reactions,
+ * as the payload's refused `reactions` part does. The row that read answers is
+ * not used. A refusal for any other reason (a `400` that is not the budget's)
+ * leaves the rows read standing, as a later page's does in
+ * {@link readEveryPage}; a failure rejects.
  */
 async function readCommentReactionRows(
   dataSource: Pick<DataSource<Record<string, unknown>>, 'find'>,
@@ -518,10 +535,25 @@ async function readCommentReactionRows(
   for (let i = 0; i < commentIds.length; i += REACTION_READ_COMMENT_IDS) {
     pages.push(commentIds.slice(i, i + REACTION_READ_COMMENT_IDS));
   }
+  const filters = pages.map((ids) => ({ comment_id: { $in: ids } }));
   const answers = await Promise.all(
-    pages.map((ids) => readEveryPage(dataSource, COMMENT_REACTION_OBJECT, { comment_id: { $in: ids } })),
+    filters.map(($filter) => readEveryPage(dataSource, COMMENT_REACTION_OBJECT, $filter)),
   );
-  return answers.flat();
+  const rows = answers.flat();
+  const answering = answers.map((answer, i) => (answer.length > 0 ? i : -1)).filter((i) => i >= 0);
+  if (answering.length > 1) {
+    try {
+      await dataSource.find(COMMENT_REACTION_OBJECT, {
+        $filter: filters[answering[answering.length - 1]],
+        $orderby: { created_at: 'asc', id: 'asc' },
+        $top: 1,
+        $skip: rows.length - 1,
+      });
+    } catch (err) {
+      if (feedReadVerdictOf(err) !== 'answered') throw err;
+    }
+  }
+  return rows;
 }
 
 /**

@@ -1,0 +1,447 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * objectstack#39377 — a shared list view's structure is changed through the
+ * design mode; outside it, a shared view offers only 「Reset」 and 「Save as
+ * my view」.
+ *
+ * The card's acceptance, one block each:
+ *
+ * 1. Outside the mode there is no way to update a shared view's structure:
+ *    the list's draft offers no save into it (its menu holds 「Save as my
+ *    view」 alone, and the options menu's Save is not wired), and the view
+ *    settings open read-only, saying where the view is changed; nothing is
+ *    written, whatever is pressed.
+ * 2. Inside the mode, an ad-hoc filter does not light the bar's 「Save」;
+ *    changing the columns does, in the view settings (each edit staged) or on
+ *    the list through 「Update view」 (which stages the list); the bar's
+ *    「Save」 publishes the view.
+ * 3. The reader's own views behave as before, under the mode or not: their
+ *    「Save to this view」 writes at once and stages nothing.
+ *
+ * What runs: the real `ObjectView`, `ListDraftActions`, `ViewConfigPanel` and
+ * design mode with its bar, on a stub data source and a stub `/meta` client.
+ * `ListView` is a stand-in that records the props it is handed and draws the
+ * condition row's end; the panel's spec inspector is reduced to one edit of
+ * the columns; Manage views is reduced to the button that opens the panel on
+ * the shared view. No i18n provider is mounted, so copy reads as its key.
+ */
+
+import * as React from 'react';
+import '@testing-library/jest-dom/vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, cleanup, act, waitFor, screen, fireEvent } from '@testing-library/react';
+import { MemoryRouter, Routes, Route } from 'react-router-dom';
+// `ObjectView` reaches a dynamic `import('@objectstack/lint')`: pay its load at
+// collection, never inside a case's clocked window (`check:test-source-alias`).
+import '@objectstack/lint';
+
+vi.mock('@object-ui/permissions', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@object-ui/permissions')>();
+  // Stable identities: `ListView` names `perms` in its fetch dependencies.
+  const perms = {
+    check: () => ({ allowed: true }),
+    checkField: () => true,
+    getFieldPermissions: () => [],
+    getRowFilter: () => undefined,
+    getObjectApiOperations: () => undefined,
+    roles: [],
+    isLoaded: false,
+    hasCapabilities: () => true,
+    can: () => true,
+    cannot: () => false,
+  };
+  const fieldPerms = { canRead: () => true, canWrite: () => true, permissions: [] };
+  return { ...actual, usePermissions: () => perms, useFieldPermissions: () => fieldPerms };
+});
+
+vi.mock('@object-ui/auth', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useAuth: () => ({ user: { id: 'u1', name: 'Ada' }, activeOrganization: { id: 'org1', name: 'Acme' } }),
+  // The shared view's structure is an administrator's to change.
+  useWorkspaceAdminStatus: () => ({ isAdmin: true, isResolved: true }),
+  createAuthenticatedFetch: () => vi.fn(),
+}));
+
+vi.mock('@object-ui/collaboration', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useRealtimeSubscription: () => ({ lastMessage: null }),
+  useConflictResolution: () => ({ hasConflicts: false, resolveAllConflicts: () => {} }),
+}));
+
+vi.mock('sonner', () => ({
+  toast: Object.assign(vi.fn(), {
+    success: vi.fn(), error: vi.fn(), info: vi.fn(),
+    warning: vi.fn(), loading: vi.fn(), dismiss: vi.fn(),
+  }),
+}));
+
+vi.mock('./MetadataInspector', () => ({
+  MetadataPanel: () => null,
+  useMetadataInspector: () => ({ showDebug: false, toggle: () => {} }),
+}));
+vi.mock('./RecordDetailView', () => ({ RecordDetailView: () => null }));
+
+/** The props the list was last handed. */
+const listProps = vi.hoisted(() => ({ current: null as Record<string, any> | null }));
+vi.mock('@object-ui/plugin-list', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@object-ui/plugin-list')>()),
+  ListView: (props: any) => {
+    listProps.current = props;
+    // The condition row's end: Reset and Update view while the list holds a draft.
+    return <div data-testid="list-stand-in">{props.conditionRowEnd}</div>;
+  },
+}));
+
+const OBJECT = 'showcase_task';
+const CUSTOM_PACKAGE = 'com.example.showcase.custom';
+const SHARED_NAME = `${OBJECT}.team_tasks`;
+
+// Manage views, reduced to the door that opens the view settings on the shared view.
+vi.mock('@object-ui/plugin-view', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@object-ui/plugin-view')>()),
+  ManageViewsDialog: (props: any) => (
+    <button type="button" data-testid="stub-config" onClick={() => props.onConfigView?.(SHARED_NAME)}>config</button>
+  ),
+}));
+
+// The view settings' spec inspector, reduced to one edit: the columns.
+vi.mock('./metadata-admin/inspectors/ViewVariantInspector', () => ({
+  ViewVariantInspector: ({ onPatch, draft }: any) => (
+    <button
+      type="button"
+      data-testid="stub-inspector-columns"
+      onClick={() => onPatch({ config: { ...(draft?.config ?? {}), columns: ['amount', 'name'] } })}
+    >
+      columns
+    </button>
+  ),
+}));
+
+/** The shared view as stored and served. */
+const SHARED = {
+  name: SHARED_NAME, object: OBJECT, label: 'Team tasks', type: 'grid',
+  columns: ['name', 'amount'], _packageId: CUSTOM_PACKAGE,
+};
+/** The reader's own view (`sys_personal_view`). */
+const PERSONAL = {
+  id: 'pv_mine', user_id: 'u1', object_name: OBJECT, label: 'My tasks',
+  config: { type: 'grid', columns: ['name', 'amount'], data: { provider: 'object', object: OBJECT } },
+};
+const PACKAGES = [{ id: CUSTOM_PACKAGE, name: 'Showcase (custom)', writable: true, namespace: 'showcase' }];
+
+/** The `/meta` client the view's reads and saves go through. */
+const meta = vi.hoisted(() => ({
+  client: {
+    save: vi.fn(async () => ({})),
+    publish: vi.fn(async () => ({})),
+    reset: vi.fn(async () => ({})),
+    get: vi.fn(async () => null),
+    list: vi.fn(async () => []),
+    getDraft: vi.fn(async () => null),
+    layered: vi.fn(async () => null),
+  } as Record<string, any>,
+}));
+vi.mock('./metadata-admin/useMetadata', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useMetadataClient: () => meta.client,
+}));
+
+/** The session-held package list, as `GET /api/v1/packages` answers it (parsed). */
+vi.mock('./studio-design/packages-io', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  fetchSessionPackages: vi.fn(async () => PACKAGES),
+}));
+
+import { ObjectView } from './ObjectView';
+import { ExpressionProvider } from '../providers/ExpressionProvider';
+import { resetListDraftStoreForTests } from './listDraftStore';
+import { resetListLayoutStoreForTests } from './listLayoutStore';
+import { DesignModeProvider, useDesignModeController } from '../layout/designMode';
+import { DesignModeBar } from '../layout/DesignModeBar';
+
+/** The shell's design mode, entered for the app on mount, with its bar drawn above the page. */
+function DesignModeOn({ children }: { children: React.ReactNode }) {
+  const mode = useDesignModeController({ appName: 'demo', appBasePath: '/apps/demo', enabled: true });
+  const { enter } = mode;
+  React.useEffect(() => {
+    enter();
+  }, [enter]);
+  return (
+    <DesignModeProvider value={mode}>
+      {mode.active && <DesignModeBar mode={mode} />}
+      {children}
+    </DesignModeProvider>
+  );
+}
+
+function mount(viewId: string, { designMode }: { designMode: boolean }) {
+  const dataSource = {
+    find: vi.fn(async (resource: string) =>
+      resource === 'sys_personal_view' ? { data: [PERSONAL], total: 1 } : { data: [], total: 0 }),
+    findOne: vi.fn(async () => null),
+    create: vi.fn(async () => ({})),
+    update: vi.fn(async () => ({})),
+    delete: vi.fn(async () => ({})),
+    getObjectSchema: vi.fn(async () => ({ name: OBJECT, fields: {} })),
+    listViews: vi.fn(async () => [SHARED]),
+    updateView: vi.fn(async () => ({})),
+  };
+  const Shell = designMode ? DesignModeOn : React.Fragment;
+  render(
+    <ExpressionProvider user={{ id: 'u1', name: 'Ada', profile: 'admin' }}>
+      <MemoryRouter initialEntries={[`/apps/demo/${OBJECT}/view/${encodeURIComponent(viewId)}`]}>
+        <Shell>
+          <Routes>
+            <Route
+              path="/apps/:appName/:objectName/view/:viewId"
+              element={
+                <ObjectView
+                  dataSource={dataSource as never}
+                  objects={[{
+                    name: OBJECT,
+                    label: 'Task',
+                    fields: { name: { type: 'text', label: 'Name' }, amount: { type: 'number', label: 'Amount' } },
+                  }]}
+                  onEdit={() => {}}
+                />
+              }
+            />
+          </Routes>
+        </Shell>
+      </MemoryRouter>
+    </ExpressionProvider>,
+  );
+  return { dataSource };
+}
+
+const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 300)));
+
+/** An ad-hoc filter on the list: the draft holds it and the list reports the part. */
+async function filterByName() {
+  await act(async () => {
+    listProps.current?.onFilterChange?.({ id: 'root', logic: 'and', conditions: [{ field: 'name', operator: 'contains', value: 'a' }] });
+    listProps.current?.onPersonalizationChange?.(['filters']);
+  });
+  await settle();
+}
+
+/** A column hidden on the list: the draft holds it and the list reports the part. */
+async function hideAmount() {
+  await act(async () => {
+    listProps.current?.onHiddenFieldsChange?.(['amount']);
+    listProps.current?.onPersonalizationChange?.(['hiddenFields']);
+  });
+  await settle();
+}
+
+/** Open the draft's save menu (the wide face's 「Update view ▾」). */
+async function openSaveMenu() {
+  fireEvent.pointerDown(await screen.findByTestId('list-draft-save'), { button: 0, ctrlKey: false, pointerType: 'mouse' });
+  return screen.findByTestId('list-draft-save-menu');
+}
+
+const barSave = () => screen.getByTestId('design-mode-save') as HTMLButtonElement;
+
+/** Open the view settings on the shared view. */
+async function openViewSettings() {
+  fireEvent.click(await screen.findByTestId('stub-config'));
+  await screen.findByTestId('stub-inspector-columns');
+}
+
+beforeEach(() => {
+  listProps.current = null;
+  localStorage.clear();
+  resetListDraftStoreForTests();
+  resetListLayoutStoreForTests();
+  meta.client.save.mockReset().mockResolvedValue({});
+  meta.client.publish.mockReset().mockResolvedValue({});
+  meta.client.reset.mockReset().mockResolvedValue({});
+  meta.client.getDraft.mockReset().mockResolvedValue(null);
+  meta.client.layered.mockReset().mockResolvedValue({ code: null, overlay: SHARED, overlayScope: 'env', effective: SHARED, draft: null });
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe('objectstack#39377 — outside the design mode there is no way to update a shared view\'s structure', () => {
+  it('the list\'s draft offers 「Reset」 and 「Save as my view」 alone, and the options menu\'s Save is not wired', async () => {
+    mount(SHARED_NAME, { designMode: false });
+    await settle();
+    await waitFor(() => expect(listProps.current).not.toBeNull());
+    await hideAmount();
+    await filterByName();
+
+    expect(screen.getByTestId('list-draft-discard')).toBeInTheDocument();
+    expect(screen.getByTestId('list-draft-save')).toHaveTextContent('draft.saveAsMyView');
+    const menu = await openSaveMenu();
+    expect(menu.querySelector('[data-testid="list-draft-save-to-view"]')).toBeNull();
+    expect(menu.querySelector('[data-testid="list-draft-save-as"]')).not.toBeNull();
+    expect(listProps.current?.onSaveView).toBeUndefined();
+    expect(meta.client.save).not.toHaveBeenCalled();
+  });
+
+  it('the view settings open read-only, say where the view is changed, and an edit writes nothing', async () => {
+    const { dataSource } = mount(SHARED_NAME, { designMode: false });
+    await settle();
+    await openViewSettings();
+    expect(screen.getByTestId('view-config-notice')).toHaveTextContent('designMode.outsideMode');
+    expect(screen.queryByTestId('view-config-save')).toBeNull();
+    expect(screen.queryByTestId('view-config-discard')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('stub-inspector-columns'));
+    await settle();
+    expect(listProps.current?.schema.columns).toEqual(['name', 'amount']);
+    expect(meta.client.save).not.toHaveBeenCalled();
+    expect(meta.client.publish).not.toHaveBeenCalled();
+    expect(dataSource.updateView).not.toHaveBeenCalled();
+  });
+});
+
+describe('objectstack#39377 — inside the design mode, an ad-hoc filter does not light the bar\'s Save; changing the columns does', () => {
+  it('a filter is the reader\'s own: the bar\'s Save stays off, and nothing is staged', async () => {
+    mount(SHARED_NAME, { designMode: true });
+    await settle();
+    await waitFor(() => expect(screen.getByTestId('design-mode-bar')).toBeInTheDocument());
+    await filterByName();
+    expect(screen.getByTestId('list-draft')).toBeInTheDocument();
+    await settle();
+    expect(barSave()).toBeDisabled();
+    expect(screen.queryByTestId('design-mode-not-kept')).toBeNull();
+  });
+
+  it('a column change in the view settings is staged: the bar\'s Save lights, the panel draws no Save of its own, and Save publishes the view', async () => {
+    mount(SHARED_NAME, { designMode: true });
+    await settle();
+    await waitFor(() => expect(screen.getByTestId('design-mode-bar')).toBeInTheDocument());
+    await openViewSettings();
+    await waitFor(() => expect(screen.queryByTestId('view-config-notice')).toBeNull());
+    expect(screen.queryByTestId('view-config-save')).toBeNull();
+    expect(screen.queryByTestId('view-config-discard')).toBeNull();
+    expect(barSave()).toBeDisabled();
+
+    fireEvent.click(screen.getByTestId('stub-inspector-columns'));
+    await waitFor(() => expect(barSave()).toBeEnabled());
+    // Staged, not written; the list draws what is staged.
+    expect(meta.client.save).not.toHaveBeenCalled();
+    await waitFor(() => expect(listProps.current?.schema.columns).toEqual(['amount', 'name']));
+
+    await act(async () => {
+      fireEvent.click(barSave());
+    });
+    await waitFor(() => expect(meta.client.publish).toHaveBeenCalledWith('view', SHARED_NAME));
+    const [type, name, body, options] = meta.client.save.mock.calls[0] as any[];
+    expect([type, name]).toEqual(['view', SHARED_NAME]);
+    expect(options).toEqual({ mode: 'draft', ifNoneMatch: '*' });
+    expect(body.config.columns).toEqual(['amount', 'name']);
+    await waitFor(() => expect(screen.queryByTestId('design-mode-bar')).toBeNull());
+  });
+
+  it('a column hidden on the list is staged by 「Update view」, which says it applies to the view; the bar\'s Cancel drops it unwritten', async () => {
+    mount(SHARED_NAME, { designMode: true });
+    await settle();
+    await waitFor(() => expect(screen.getByTestId('design-mode-bar')).toBeInTheDocument());
+    await hideAmount();
+    expect(barSave()).toBeDisabled();
+    const menu = await openSaveMenu();
+    const stageItem = menu.querySelector('[data-testid="list-draft-save-to-view"]') as HTMLElement;
+    expect(stageItem).toHaveTextContent('draft.stageToView');
+    fireEvent.click(stageItem);
+    await settle();
+    expect(barSave()).toBeEnabled();
+    expect(meta.client.save).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('design-mode-cancel'));
+    });
+    await settle();
+    expect(screen.queryByTestId('design-mode-bar')).toBeNull();
+    expect(meta.client.save).not.toHaveBeenCalled();
+    expect(meta.client.publish).not.toHaveBeenCalled();
+  });
+
+  it('a view with a pending draft is refused when it is selected: its settings say why, and nothing lights the bar\'s Save', async () => {
+    const pending = { item: { ...SHARED, columns: ['amount'] } };
+    meta.client.getDraft.mockResolvedValue(pending);
+    meta.client.layered.mockResolvedValue({ code: null, overlay: SHARED, overlayScope: 'env', effective: SHARED, draft: pending.item });
+    mount(SHARED_NAME, { designMode: true });
+    await settle();
+    fireEvent.click(await screen.findByTestId('stub-config'));
+    await waitFor(() => expect(screen.getByTestId('view-config-notice')).toHaveTextContent('designMode.viewPendingDraft'));
+    const inspector = screen.queryByTestId('stub-inspector-columns');
+    if (inspector) fireEvent.click(inspector);
+    await settle();
+    expect(barSave()).toBeDisabled();
+    expect(meta.client.save).not.toHaveBeenCalled();
+  });
+});
+
+describe('objectstack#39377 — the reader\'s own views behave as before, under the design mode or not', () => {
+  it.each([false, true])('design mode %s: 「Save to this view」 writes the reader\'s own view at once and stages nothing', async (designMode) => {
+    const { dataSource } = mount(PERSONAL.id, { designMode });
+    await settle();
+    await waitFor(() => expect(listProps.current).not.toBeNull());
+    await hideAmount();
+    const menu = await openSaveMenu();
+    const item = menu.querySelector('[data-testid="list-draft-save-to-view"]') as HTMLElement;
+    expect(item).toHaveTextContent('draft.saveToView');
+    fireEvent.click(item);
+    await waitFor(() => expect(dataSource.update).toHaveBeenCalledTimes(1));
+    expect(dataSource.update.mock.calls[0].slice(0, 2)).toEqual(['sys_personal_view', PERSONAL.id]);
+    expect(meta.client.save).not.toHaveBeenCalled();
+    if (designMode) expect(barSave()).toBeDisabled();
+  });
+});
+
+/**
+ * objectstack#39372 — two admins editing the same shared view: the commit's
+ * publish is pinned to the published row the view's selection read, kept from
+ * its first stage, so another admin's publish since refuses it. Nothing is
+ * written over theirs, the draft this save wrote is taken back, and the edit
+ * stays staged with the reason in the result list.
+ */
+describe('objectstack#39372 — a shared view published by someone else since it was staged is refused at Save, and stays staged', () => {
+  it('change the published view after staging, then save: refused, nothing overwritten, the edit still staged', async () => {
+    let live = 'live-1';
+    meta.client.layered.mockImplementation(async () => ({
+      code: null, overlay: SHARED, overlayScope: 'env', effective: SHARED, draft: null, overlayVersion: live,
+    }));
+    meta.client.save.mockResolvedValue({ version: 'draft-1' });
+    meta.client.publish.mockImplementation(async (_t: string, _n: string, options?: { ifMatch?: string }) => {
+      if (options?.ifMatch !== live) {
+        throw Object.assign(new Error('the version token sent is not the current version'), {
+          status: 409,
+          code: 'METADATA_CONFLICT',
+          body: { error: 'conflict', code: 'METADATA_CONFLICT', currentVersion: live },
+        });
+      }
+      return { version: 'live-9' };
+    });
+    mount(SHARED_NAME, { designMode: true });
+    await settle();
+    await waitFor(() => expect(screen.getByTestId('design-mode-bar')).toBeInTheDocument());
+    await openViewSettings();
+    await waitFor(() => expect(screen.queryByTestId('view-config-notice')).toBeNull());
+    fireEvent.click(screen.getByTestId('stub-inspector-columns'));
+    await waitFor(() => expect(barSave()).toBeEnabled());
+    // Another admin publishes the view after this edit was staged.
+    live = 'live-2';
+    await act(async () => {
+      fireEvent.click(barSave());
+    });
+
+    const line = await screen.findByTestId(`design-mode-result-view/${SHARED_NAME}`);
+    expect(line).toHaveAttribute('data-outcome', 'failed');
+    expect(line).toHaveTextContent('Changed by someone else since you opened it');
+    // Pinned to the row the selection read, beside the draft it wrote.
+    expect(meta.client.publish).toHaveBeenCalledTimes(1);
+    expect(meta.client.publish).toHaveBeenCalledWith('view', SHARED_NAME, { ifMatch: 'live-1', draftVersion: 'draft-1' });
+    // Nothing went live over theirs; the draft this save wrote is taken back, pinned to itself.
+    expect(meta.client.reset).toHaveBeenCalledWith('view', SHARED_NAME, { state: 'draft', ifMatch: 'draft-1' });
+    // Still in the mode, the edit still staged and drawn.
+    expect(screen.getByTestId('design-mode-bar')).toBeInTheDocument();
+    expect(barSave()).toBeEnabled();
+    expect(listProps.current?.schema.columns).toEqual(['amount', 'name']);
+  });
+});

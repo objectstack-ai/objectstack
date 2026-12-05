@@ -93,6 +93,7 @@ export const MetadataTypeSchema = lazySchema(() => z.enum([
   'seed',        // Seed/fixture data — runtime-draftable; publishing applies it (SeedSchema)
   'mapping',     // Import/export field mappings (MappingSchema) — consumed by POST /data/:object/import via mappingName (#2611); promoted to a kind per the ADR-0088 admission test once the consumer landed
   'picklist',    // Shared option list that select fields reference by name (PicklistSchema)
+  'picklist_extension', // Values a package adds to a picklist another package owns (PicklistExtensionSchema; ruling 7406020670 on #39536)
 
   // UI Protocol
   'view',        // List/form views (ViewSchema)
@@ -942,12 +943,39 @@ export const DEFAULT_METADATA_TYPE_REGISTRY: MetadataTypeRegistryEntryParsed[] =
   // both runtime doors are closed: `allowRuntimeCreate: false` refuses a
   // runtime create with 403 `not_creatable` and reads the prescription back
   // from `filePatterns[0]`, and `allowEnvironmentOverlay: false` refuses an
-  // environment overlay of a packaged picklist — a deployment appending values
-  // is a later phase with its own admission (ADR-0005, additive only), not
-  // declared here. Another package
-  // adds values through `picklistExtensions`, on the artifact route.
+  // environment overlay of a packaged picklist. A list is EXTENDED, never
+  // replaced (ADR-0146 D2 / D10, as amended 2026-12-04): another package adds
+  // values to it, in one body shape (`PicklistExtensionSchema`), on one of
+  // two routes. A code package declares `picklistExtensions`, on the artifact
+  // route. A writable package (a base's paired `.custom`, or any writable
+  // package whose dependency closure holds the list) writes a stored
+  // `picklist_extension` item, the twin of `object_extension`: one item per
+  // package per list, stored under the list's name, every value it adds
+  // ending in `__c` (the label stays free text). No organization appends
+  // values: the per-organization axis stays ruled out (the note under D10).
   // `loadOrder: 8` — before `object` (10), whose fields reference it.
   { type: 'picklist', label: 'Picklist', description: 'Shared option list that select fields reference by name', filePatterns: ['**/*.picklist.ts', '**/*.picklist.yml', '**/*.picklist.json'], supportsOverlay: false, allowEnvironmentOverlay: false, allowRuntimeCreate: false, supportsVersioning: false, executionPinned: false, loadOrder: 8, domain: 'data' },
+  // [#39536, ruling 7406020670] `picklist_extension`: values a package adds to
+  // a picklist another package owns, stored as an item of the writing package —
+  // the twin of `object_extension`. A code package's `picklistExtensions` are
+  // never stored as items of this type: `registerApp` hands each entry to the
+  // registry. This type's items are the rows the `/api/v1/meta` doors write, so
+  // a customer adds a value to an installed package's list in the base's paired
+  // `.custom` package, with draft, publish, history and export. One item per
+  // package per target list, stored under the list's name; the body is
+  // `PicklistExtensionSchema` (`extend`, `options`, no `name`), judged by the
+  // metadata-protocol doors, and every value it adds ends in `__c`. Never
+  // overlaid: a package changes its own item. `loadOrder: 9` — after
+  // `picklist` (8), before `object` (10), whose fields resolve the list.
+  //
+  // `filePatterns`: the `*.picklist-extension.ts` file name a code package
+  // may give a `PicklistExtensionSchema` body, by the twin's `*.extension.ts`
+  // convention. Nothing in the tree writes one yet, and a file of that name
+  // registers nothing: the metadata file loader globs it and skips a body
+  // with no `name`, as an extension body has none. A code package declares
+  // its extensions in `picklistExtensions`, which `registerApp` registers;
+  // this type's items are the stored rows the `/api/v1/meta` doors write.
+  { type: 'picklist_extension', label: 'Picklist Extension', description: 'Values a package adds to a picklist another package owns', filePatterns: ['**/*.picklist-extension.ts'], supportsOverlay: false, allowEnvironmentOverlay: false, allowRuntimeCreate: true, supportsVersioning: true, executionPinned: false, loadOrder: 9, domain: 'data' },
   { type: 'mapping', label: 'Import Mapping', description: 'Reusable import/export field mapping (rename + transforms), referenced by name at import', filePatterns: ['**/*.mapping.ts', '**/*.mapping.yml', '**/*.mapping.json'], supportsOverlay: false, allowEnvironmentOverlay: false, allowRuntimeCreate: true, supportsVersioning: true, executionPinned: false, loadOrder: 96, domain: 'data' },
 
   // UI Protocol

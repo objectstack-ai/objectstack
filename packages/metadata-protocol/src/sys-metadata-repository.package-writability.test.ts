@@ -1203,13 +1203,13 @@ describe('#8361 — the create-side hatch clause reaches saveMetaItem', () => {
     );
   }, 30_000);
 
-  it('a package-less runtime-only create still lands, bound to NO package', async () => {
-    // The other admitted direction: D1's `packageId != null` limb is untouched.
+  it('a package-less runtime-only create is refused, and nothing is stored', async () => {
+    // [#38174] a package-less create is refused (ADR-0070 D1)
     openHatch('permission');
     const { engine, protocol } = boot();
-    expect(await createPermission(protocol)).toBeNull();
-    expect(metaRowsOf(engine)).toContainEqual(
-      expect.objectContaining({ name: 'runtime_reviewer', package_id: null }),
+    expect(await createPermission(protocol)).toMatchObject({ code: 'WRITABLE_PACKAGE_REQUIRED', status: 422 });
+    expect(metaRowsOf(engine)).not.toContainEqual(
+      expect.objectContaining({ name: 'runtime_reviewer' }),
     );
   }, 30_000);
 

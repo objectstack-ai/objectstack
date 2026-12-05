@@ -341,20 +341,36 @@ describe('[#23350] the `--package` flag `os meta register` declares', () => {
 // ---------------------------------------------------------------------------
 
 describe('[#23350] `os meta register --package` against the real save door', () => {
-  it('UNFLAGGED, an item with no package: an ACTIVE save, with no query string — the request this command always sent', async () => {
+  it('[#38174] UNFLAGGED, a NEW item: the save is refused 422 WRITABLE_PACKAGE_REQUIRED, the exit is non-zero, the server\'s sentence is printed, and nothing is stored', async () => {
     const { engine, saveRequests, wire } = await bootDoor();
 
-    const run = await runCli(['view', '--data', dataFile(VIEW('plain_probe', 'A'))]);
+    const run = await runCli(['view', '--data', dataFile(VIEW('plain_probe', 'A')), '--format', 'json']);
+
+    expect(run.exitCode).toBe(1);
+    const payload = JSON.parse(run.out);
+    expect(payload.success).toBe(false);
+    expect(payload.code).toBe('WRITABLE_PACKAGE_REQUIRED');
+    expect(payload.httpStatus).toBe(422);
+    // The kernel's own sentence (ADR-0070 D1), naming the CLI remedy and the writable packages.
+    expect(String(payload.error)).toContain('Cannot create view/plain_probe with no package');
+    expect(String(payload.error)).toContain('--package PKG');
+    expect(String(payload.error)).toContain(PKG);
+    // The request this command always sent: ACTIVE, no `?mode=draft`, no `?package=`.
+    const sent = wire.filter((w) => w.method === 'PUT').at(-1)!;
+    expect(sent.pathname).toBe('/api/v1/meta/view/plain_probe');
+    expect(sent.search).toBe('');
+    expect(saveRequests.at(-1)).not.toHaveProperty('packageId');
+    expect(await labelsByPackage(engine, 'plain_probe')).toEqual({});
+  }, 60_000);
+
+  it('[#38174] CONTROL — the same new item with `--package P` is saved into P', async () => {
+    const { engine } = await bootDoor();
+
+    const run = await runCli(['view', '--data', dataFile(VIEW('plain_probe', 'A')), '--package', PKG]);
 
     expect(run.exitCode).toBe(0);
     expect(run.out).toContain('Metadata registered: view/plain_probe');
-    const sent = wire.filter((w) => w.method === 'PUT').at(-1)!;
-    expect(sent.pathname).toBe('/api/v1/meta/view/plain_probe');
-    // No `?mode=draft` and no `?package=`: the save is the active one.
-    expect(sent.search).toBe('');
-    expect(Object.keys(sent.headers).sort()).toEqual(['content-type']);
-    expect(saveRequests.at(-1)).not.toHaveProperty('packageId');
-    expect(await labelsByPackage(engine, 'plain_probe')).toEqual({ '': { label: 'A', state: 'active' } });
+    expect(await labelsByPackage(engine, 'plain_probe')).toEqual({ [PKG]: { label: 'A', state: 'active' } });
   }, 60_000);
 
   it('UNFLAGGED, an item TWO packages hold: the active save is refused 409 RESOURCE_CONFLICT, and nothing is written', async () => {

@@ -378,7 +378,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       delegator_id: {
         label: "위임자",
-        help: "자리를 비울 사용자입니다. 자신의 승인만 위임할 수 있으므로 항상 본인입니다. 본인으로 시작하며 다른 사람은 고를 수 없습니다. 규칙이 활성인 동안 개인에게 배정된 승인자 슬롯이 다른 곳으로 넘어갑니다."
+        help: "자리를 비울 사용자입니다. 자신의 승인만 위임할 수 있으므로 항상 본인입니다. 위임을 저장하면 본인으로 설정되며 변경할 수 없습니다. 규칙이 활성인 동안 개인에게 배정된 승인자 슬롯이 다른 곳으로 넘어갑니다."
       },
       delegate_id: {
         label: "대리인",
@@ -386,11 +386,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       valid_from: {
         label: "유효 시작",
-        help: "이 시각 전에는 규칙이 적용되지 않습니다. 비워 두면 즉시 적용됩니다. 승인을 배정할 때마다 확인하므로 예약 작업 없이 제시간에 시작됩니다."
+        help: "규칙이 이 시각부터 적용됩니다. 현지 시간으로 입력하며 정확한 시점으로 저장됩니다. 비워 두면 즉시 적용됩니다. 승인을 배정할 때마다 확인하므로 예약 작업 없이 제시간에 시작됩니다."
       },
       valid_until: {
         label: "유효 종료",
-        help: "규칙이 이 시각(UTC)에 적용을 멈춥니다. 비워 두면 종료일이 없습니다."
+        help: "규칙이 이 시각에 적용을 멈춥니다. 현지 시간으로 입력하며 정확한 시점으로 저장됩니다. 비워 두면 종료일이 없습니다."
       },
       reason: {
         label: "사유",
@@ -422,6 +422,74 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       delegate_not_delegator: {
         message: "Delegate must be someone other than the Delegator. A delegation hands your approvals to another user while you are away, so naming yourself as the delegate never reroutes an approval."
+      }
+    }
+  },
+  sys_approval_approver: {
+    label: "대기 중인 승인자",
+    pluralLabel: "대기 중인 승인자",
+    description: "인덱스로 받은 편지함을 조회하기 위한 대기 중인 승인자의 정규화된 레코드",
+    fields: {
+      id: {
+        label: "행 ID"
+      },
+      display_title: {
+        label: "제목",
+        help: "레코드 제목: 승인자 식별자와 해당 요청(읽을 때 계산)"
+      },
+      organization_id: {
+        label: "조직",
+        help: "이 레코드를 소유한 테넌트(상위 요청과 동일)"
+      },
+      request_id: {
+        label: "요청"
+      },
+      approver: {
+        label: "승인자",
+        help: "대기 중인 승인자 하나: 사용자 ID, 이메일 또는 position:/team: 리터럴"
+      },
+      created_at: {
+        label: "생성 일시"
+      }
+    }
+  },
+  sys_approval_token: {
+    label: "승인 작업 토큰",
+    pluralLabel: "승인 작업 토큰",
+    description: "바로 승인할 수 있는 링크에 쓰이는 일회용 토큰",
+    fields: {
+      id: {
+        label: "토큰 ID"
+      },
+      organization_id: {
+        label: "조직"
+      },
+      token_hash: {
+        label: "토큰 해시",
+        help: "원본 토큰의 SHA-256 16진수 값. 원본 값은 저장되지 않습니다"
+      },
+      request_id: {
+        label: "요청"
+      },
+      action: {
+        label: "작업",
+        options: {
+          approve: "승인",
+          reject: "반려"
+        }
+      },
+      approver_id: {
+        label: "승인자",
+        help: "토큰이 연결된 식별자. 결정은 이 승인자로 감사 기록됩니다"
+      },
+      expires_at: {
+        label: "만료 일시"
+      },
+      consumed_at: {
+        label: "사용 일시"
+      },
+      created_at: {
+        label: "생성 일시"
       }
     }
   }

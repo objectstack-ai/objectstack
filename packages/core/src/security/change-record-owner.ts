@@ -186,6 +186,21 @@ async function writeOwner(engine: ChangeOwnerEngine, object: string, id: string,
 export const CHANGE_OWNER_NOTIFICATION_TOPIC = 'record.owner_changed';
 
 /**
+ * {@link CHANGE_OWNER_NOTIFICATION_TOPIC} as the messaging service's topic
+ * registry describes it to an administrator picking a topic: the name and the
+ * one sentence on when it fires, each a `{ fallback }` text. This package
+ * cannot depend on `@objectstack/service-messaging` (which depends on it), so
+ * `MessagingServicePlugin` registers this constant beside its own topics, the
+ * way its bundle already carries {@link CHANGE_OWNER_NOTIFICATION_TEXT}; that
+ * call is where its shape is checked against the registry's descriptor.
+ */
+export const CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR = {
+  topic: CHANGE_OWNER_NOTIFICATION_TOPIC,
+  label: { fallback: 'Record handed to a new owner' },
+  description: { fallback: 'Someone used Change Owner to make a person the owner of one or more records; the new owner is told.' },
+} as const;
+
+/**
  * The new owner's notification title, as catalog ids of the `messages` face and
  * their English text. The notice rides `keyedText`, so the messaging service
  * renders it per recipient, in the new owner's own language, at delivery; the

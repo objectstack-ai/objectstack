@@ -3,7 +3,9 @@
 import type { SharingRuleService } from './sharing-rule-service.js';
 import type { SharingRuleRow } from '@objectstack/spec/contracts';
 import { isMatchAllCriteria, SharingCriteriaValidationError, SharingRuleObjectNotEnforcedError } from './rule-criteria.js';
+import { optionLabelCriteriaRefusal, sameCriteria, type OptionLabelSchemaSource } from './rule-criteria-option-label.js';
 import type { SharingService } from './sharing-service.js';
+import { isSummaryRecomputeRefusal, validationFailure } from '@objectstack/types';
 import {
   RULE_RECOMPUTE_ROW_CAP,
   RuleRegrantQueue,
@@ -32,6 +34,9 @@ export const RULE_CRITERIA_GUARD_PACKAGE = 'plugin-sharing:rule-criteria-guard';
 
 /** Package id of {@link bindRuleObjectEnforcementGuard}'s hooks. */
 export const RULE_OBJECT_ENFORCEMENT_GUARD_PACKAGE = 'plugin-sharing:rule-object-enforcement-guard';
+
+/** Package id of {@link bindRuleRecipientGuard}'s hooks. */
+export const RULE_RECIPIENT_GUARD_PACKAGE = 'plugin-sharing:rule-recipient-guard';
 
 /*
  * RETIRED — the `isSystem` materialisation skip, and with it the INFO line that
@@ -73,6 +78,12 @@ interface MinimalEngine {
   }): void;
   unregisterHooksByPackage(packageId: string): number;
   /**
+   * How a recycle-bin restore is heard ({@link bindRuleRestoreRecompute}).
+   * Optional: an engine without it leaves a restored record's grants to the
+   * next edit or the boot backfill.
+   */
+  registerMiddleware?(fn: (opCtx: any, next: () => Promise<void>) => Promise<void>): void;
+  /**
    * [#4779] Needed to resolve a predicate write's row set in the `before`
    * hook. Optional so a caller holding only the hook-registry surface still
    * type-checks; absent, every predicate write is treated as unbounded — the
@@ -109,6 +120,91 @@ interface MinimalLogger {
  * rebinds. Exported for tests to await; production code never does.
  */
 export const ruleRegrantQueue = new RuleRegrantQueue();
+
+/**
+ * The objects the rule hooks are bound on now, per engine: what
+ * {@link bindRuleHooks} last bound, emptied by {@link unbindAllRuleHooks}.
+ * The restore middleware reads it, so a restore re-evaluates exactly the
+ * objects an insert would.
+ */
+const boundRuleObjects = new WeakMap<object, ReadonlySet<string>>();
+
+/** The engines {@link bindRuleRestoreRecompute} has registered its middleware on. */
+const restoreWatchedEngines = new WeakSet<object>();
+
+/** The engine operation a recycle-bin restore is dispatched as (`OperationContext.operation`). */
+const RESTORE_OPERATION = 'restore';
+
+/** The rows a restore wrote back, read off `RecycleBinRestoreResult.rows`; `[]` for anything else. */
+function restoredRowsOf(result: unknown): Array<{ object: string; id: string }> {
+  const rows = (result as { rows?: unknown } | null | undefined)?.rows;
+  if (!Array.isArray(rows)) return [];
+  const out: Array<{ object: string; id: string }> = [];
+  for (const row of rows) {
+    const object = (row as { object?: unknown } | null)?.object;
+    const id = (row as { id?: unknown } | null)?.id;
+    if (typeof object !== 'string' || object === '') continue;
+    if ((typeof id === 'string' && id !== '') || (typeof id === 'number' && Number.isFinite(id))) {
+      out.push({ object, id: String(id) });
+    }
+  }
+  return out;
+}
+
+/**
+ * Re-evaluate the sharing rules of every row a recycle-bin restore writes
+ * back, before the restore returns.
+ *
+ * A restore writes its rows back through the driver and runs no hook (a
+ * restore is never a create, ADR-0148 D2), and the `data.record.restored`
+ * events it publishes reach only a composed `realtime` service. The delete
+ * had already taken the record's grants (`record-share-cascade.ts`), so
+ * without this a restored record came back with none of the grants its rules
+ * imply until somebody edited it. The restore is heard as the engine
+ * operation it is dispatched as: one middleware for every object, which
+ * passes every other operation straight through and, once a `restore` has
+ * answered, runs each restored row on a rule-bound object through the same
+ * `evaluateAllForRecord` an insert runs. A restore that refuses or fails
+ * re-evaluates nothing; one that landed with a stale roll-up
+ * (`ERR_SUMMARY_RECOMPUTE`, its rows written) re-evaluates them and rethrows.
+ * A failed evaluation logs and never fails the restore, as a hook's does.
+ *
+ * Registered once per engine: the engine has no per-middleware unregister, so
+ * the object set it acts on is read live from the last {@link bindRuleHooks}.
+ */
+export function bindRuleRestoreRecompute(
+  engine: MinimalEngine,
+  service: Pick<SharingRuleService, 'evaluateAllForRecord'>,
+  logger?: MinimalLogger,
+): boolean {
+  if (typeof engine.registerMiddleware !== 'function') return false;
+  if (restoreWatchedEngines.has(engine)) return true;
+  const regrant = async (result: unknown): Promise<void> => {
+    const bound = boundRuleObjects.get(engine);
+    if (!bound || bound.size === 0) return;
+    for (const row of restoredRowsOf(result)) {
+      if (!bound.has(row.object)) continue;
+      try {
+        await service.evaluateAllForRecord(row.object, row.id, SYSTEM_CTX as any);
+      } catch (err: any) {
+        logger?.warn?.('[sharing-rule] restore re-evaluation failed — the restored record\'s rule grants land on its ' +
+          'next edit or the next restart', { object: row.object, recordId: row.id, error: err?.message });
+      }
+    }
+  };
+  engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
+    if (opCtx?.operation !== RESTORE_OPERATION) return next();
+    try {
+      await next();
+    } catch (err) {
+      if (isSummaryRecomputeRefusal(err)) await regrant(err.written);
+      throw err;
+    }
+    await regrant(opCtx.result);
+  });
+  restoreWatchedEngines.add(engine);
+  return true;
+}
 
 /**
  * Bind the sharing-rule recompute hooks for every distinct object_name in
@@ -176,6 +272,7 @@ export function bindRuleHooks(
     if (!r.object_name) continue;
     objects.add(r.object_name);
   }
+  boundRuleObjects.set(engine, new Set(objects));
 
   for (const objectName of objects) {
     const opts = { object: objectName, packageId: SHARING_RULE_HOOK_PACKAGE, priority: 180 };
@@ -340,6 +437,7 @@ export async function rebindRuleHooks(
 }
 
 export function unbindAllRuleHooks(engine: MinimalEngine): number {
+  boundRuleObjects.delete(engine);
   return engine.unregisterHooksByPackage(SHARING_RULE_HOOK_PACKAGE);
 }
 
@@ -366,8 +464,21 @@ export function unbindAllRuleHooks(engine: MinimalEngine): number {
  * names the offending shape instead of saying "required". Defense in depth on
  * the null cases costs one property check and keeps this guard's better
  * message on paths where hooks fire before validation.
+ *
+ * [#39434] The same guard refuses a criteria that compares a choice field with
+ * one of its option LABELS where the records hold the value
+ * ({@link optionLabelCriteriaRefusal}, `defineRule`'s own sentence):
+ * `VALIDATION_FAILED` under `criteria_json`. Judged on an insert, and on an
+ * update only when the supplied criteria differs from the stored one, so a
+ * rule saved with a label can still be switched off. Like the match-all check
+ * above it, and unlike the object and recipient guards, it judges system
+ * writes too: what it refuses depends on the criteria alone, never on who
+ * writes it, and `defineRule` makes the same check for every caller.
  */
-export function bindRuleCriteriaGuard(engine: MinimalEngine, logger?: MinimalLogger): void {
+export function bindRuleCriteriaGuard(
+  engine: MinimalEngine & OptionLabelSchemaSource,
+  logger?: MinimalLogger,
+): void {
   if (typeof engine.registerHook !== 'function') return;
   if (typeof engine.unregisterHooksByPackage === 'function') {
     engine.unregisterHooksByPackage(RULE_CRITERIA_GUARD_PACKAGE);
@@ -377,8 +488,16 @@ export function bindRuleCriteriaGuard(engine: MinimalEngine, logger?: MinimalLog
     if (!data || typeof data !== 'object' || Array.isArray(data)) return;
     const supplied = Object.prototype.hasOwnProperty.call(data, 'criteria_json');
     if (!insert && !supplied) return;
-    if (!isMatchAllCriteria(data.criteria_json)) return;
-    throw new SharingCriteriaValidationError();
+    if (isMatchAllCriteria(data.criteria_json)) throw new SharingCriteriaValidationError();
+    const previous = !insert && ctx?.previous && typeof ctx.previous === 'object'
+      ? ctx.previous as Record<string, unknown>
+      : undefined;
+    if (previous && sameCriteria(previous.criteria_json, data.criteria_json)) return;
+    const object = data.object_name !== undefined ? data.object_name : previous?.object_name;
+    const refusal = optionLabelCriteriaRefusal(engine, object, data.criteria_json);
+    if (refusal) {
+      throw validationFailure(refusal, [{ field: 'criteria_json', code: 'invalid_option', message: refusal }]);
+    }
   };
   const opts = { object: 'sys_sharing_rule', packageId: RULE_CRITERIA_GUARD_PACKAGE, priority: 100 };
   engine.registerHook('beforeInsert', guard(true), opts);
@@ -424,6 +543,75 @@ export function bindRuleObjectEnforcementGuard(
     if (refusal) throw new SharingRuleObjectNotEnforcedError(object, refusal);
   };
   const opts = { object: 'sys_sharing_rule', packageId: RULE_OBJECT_ENFORCEMENT_GUARD_PACKAGE, priority: 100 };
+  engine.registerHook('beforeInsert', guard(true), opts);
+  engine.registerHook('beforeUpdate', guard(false), opts);
+}
+
+/**
+ * [#38254] Refuse a `sys_sharing_rule` write whose `user` recipient names no
+ * user the rule could share with.
+ *
+ * `SharingRuleService.defineRule` refuses such a recipient (#33912), but the
+ * Setup sharing-rule form writes through the `/data` door, a plain write on
+ * this table that never reaches that method. Before this guard that door
+ * stored the rule: it granted no one access, and the author was told it
+ * saved. The verdict and the sentence are `defineRule`'s own
+ * ({@link SharingService.userRecipientRefusal}, subject `rule`), so the two
+ * doors cannot disagree, and the refusal is `VALIDATION_FAILED` (400) under
+ * `recipient_id`.
+ *
+ * Judged in the organization the write leaves the rule in: the
+ * `organization_id` the write supplies (on an update, a re-point the tenant
+ * wall admitted), else the stored row's, else the caller's active
+ * organization (the one the engine stamps on a new row; the Setup form
+ * posts none). An id that names no
+ * user and a user of another organization are answered alike, so the door
+ * is no oracle for who exists in another tenant. With no organization under
+ * a wall the verdict stands aside, as it does for `defineRule`: the engine
+ * refuses that insert for every recipient alike.
+ *
+ * An insert with a `user` recipient is judged. An update is judged only when
+ * it leaves a `user` recipient that differs from the pre-image (type or id),
+ * so a rule whose user has since left can still be switched off or edited
+ * otherwise. System writes pass, as with the object guard: `defineRule`
+ * judges its own non-system callers, and the remaining system writers are
+ * the platform's own machinery.
+ */
+export function bindRuleRecipientGuard(
+  engine: MinimalEngine,
+  sharing: Pick<SharingService, 'userRecipientRefusal'>,
+): void {
+  if (typeof engine.registerHook !== 'function') return;
+  if (typeof engine.unregisterHooksByPackage === 'function') {
+    engine.unregisterHooksByPackage(RULE_RECIPIENT_GUARD_PACKAGE);
+  }
+  const present = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 ? v : null);
+  const guard = (insert: boolean) => async (ctx: any) => {
+    if ((ctx?.session as any)?.isSystem) return;
+    const data = ctx?.input?.data;
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return;
+    const previous = !insert && ctx?.previous && typeof ctx.previous === 'object'
+      ? ctx.previous as Record<string, unknown>
+      : undefined;
+    // A key present with the value `undefined` leaves the column alone (the tenant wall reads it the same way), so
+    // it is not a supplied value: the stored one stands and is the one judged.
+    const has = (key: string) => Object.prototype.hasOwnProperty.call(data, key) && data[key] !== undefined;
+    if (!insert && !has('recipient_type') && !has('recipient_id')) return;
+    const recipientType = has('recipient_type') ? data.recipient_type : previous?.recipient_type;
+    if (recipientType !== 'user') return;
+    const recipientId = present(has('recipient_id') ? data.recipient_id : previous?.recipient_id);
+    // A missing id is the record validator's to answer (`required`), not this guard's.
+    if (!recipientId) return;
+    if (previous && previous.recipient_type === 'user' && previous.recipient_id === recipientId) return;
+    const organizationId = present(data.organization_id)
+      ?? present(previous?.organization_id)
+      ?? present(ctx?.session?.organizationId);
+    const refusal = await sharing.userRecipientRefusal(recipientId, organizationId, 'rule');
+    if (refusal) {
+      throw validationFailure(refusal, [{ field: 'recipient_id', code: 'invalid_value', message: refusal }]);
+    }
+  };
+  const opts = { object: 'sys_sharing_rule', packageId: RULE_RECIPIENT_GUARD_PACKAGE, priority: 100 };
   engine.registerHook('beforeInsert', guard(true), opts);
   engine.registerHook('beforeUpdate', guard(false), opts);
 }

@@ -378,7 +378,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       delegator_id: {
         label: "المفوِّض",
-        help: "المستخدم الذي سيغيب. لا يمكنك تفويض إلا موافقاتك، لذا فهذا أنت دائمًا: يبدأ بك ولا يعرض أحدًا غيرك. تُعاد توجيه خانات الموافِق المسندة إليه شخصيًا ما دامت القاعدة نشطة."
+        help: "المستخدم الذي سيغيب. لا يمكنك تفويض إلا موافقاتك، لذا فهذا أنت دائمًا: يُعيَّن إليك عند حفظ التفويض ولا يمكن تغييره. تُعاد توجيه خانات الموافِق المسندة إليه شخصيًا ما دامت القاعدة نشطة."
       },
       delegate_id: {
         label: "المفوَّض",
@@ -386,11 +386,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       valid_from: {
         label: "صالح من",
-        help: "القاعدة غير نشطة قبل هذه اللحظة. القيمة الفارغة = نشطة فورًا. يُتحقق منها في كل مرة تُوجَّه فيها موافقة، فتبدأ القاعدة في موعدها دون أي مهمة مجدولة."
+        help: "تبدأ القاعدة في السريان في هذا الوقت، ويُدخَل بتوقيتك المحلي ويُحفظ كلحظة زمنية دقيقة. اتركه فارغًا لتسري فورًا. يُتحقق منها في كل مرة تُوجَّه فيها موافقة، فتبدأ القاعدة في موعدها دون أي مهمة مجدولة."
       },
       valid_until: {
         label: "صالح حتى",
-        help: "تتوقف القاعدة عن السريان في هذا الوقت (UTC). اتركه فارغًا لعدم تحديد تاريخ انتهاء."
+        help: "تتوقف القاعدة عن السريان في هذا الوقت، ويُدخَل بتوقيتك المحلي ويُحفظ كلحظة زمنية دقيقة. اتركه فارغًا لعدم تحديد تاريخ انتهاء."
       },
       reason: {
         label: "السبب",
@@ -422,6 +422,74 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       delegate_not_delegator: {
         message: "Delegate must be someone other than the Delegator. A delegation hands your approvals to another user while you are away, so naming yourself as the delegate never reroutes an approval."
+      }
+    }
+  },
+  sys_approval_approver: {
+    label: "معتمد معلّق",
+    pluralLabel: "المعتمدون المعلّقون",
+    description: "صفوف موحّدة للمعتمدين المعلّقين للاستعلام عن صندوق الوارد عبر الفهرس",
+    fields: {
+      id: {
+        label: "معرّف الصف"
+      },
+      display_title: {
+        label: "العنوان",
+        help: "عنوان السجل: هوية المعتمد وطلبه (يُحسب عند القراءة)"
+      },
+      organization_id: {
+        label: "المؤسسة",
+        help: "المستأجر الذي يملك هذا الصف (مثل الطلب الأصلي)"
+      },
+      request_id: {
+        label: "الطلب"
+      },
+      approver: {
+        label: "المعتمد",
+        help: "هوية معتمد معلّق واحدة: معرّف مستخدم أو بريد إلكتروني أو قيمة حرفية position:/team:"
+      },
+      created_at: {
+        label: "تاريخ الإنشاء"
+      }
+    }
+  },
+  sys_approval_token: {
+    label: "رمز إجراء الموافقة",
+    pluralLabel: "رموز إجراء الموافقة",
+    description: "رموز تُستخدم مرة واحدة خلف روابط الموافقة المباشرة",
+    fields: {
+      id: {
+        label: "معرّف الرمز"
+      },
+      organization_id: {
+        label: "المؤسسة"
+      },
+      token_hash: {
+        label: "تجزئة الرمز",
+        help: "قيمة SHA-256 الست عشرية للرمز الخام؛ لا تُخزَّن القيمة الخام أبدًا"
+      },
+      request_id: {
+        label: "الطلب"
+      },
+      action: {
+        label: "الإجراء",
+        options: {
+          approve: "موافقة",
+          reject: "رفض"
+        }
+      },
+      approver_id: {
+        label: "المعتمد",
+        help: "الهوية المرتبط بها الرمز؛ يُسجَّل القرار في التدقيق باسم هذا المعتمد"
+      },
+      expires_at: {
+        label: "تاريخ الانتهاء"
+      },
+      consumed_at: {
+        label: "تاريخ الاستخدام"
+      },
+      created_at: {
+        label: "تاريخ الإنشاء"
       }
     }
   }

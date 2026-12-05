@@ -40,13 +40,13 @@
  *   object+resource  -> queries `object`; `resource` inert  (unchanged)
  *   neither          -> NOT queried; the view reports it    (unchanged)
  *
- * and, on the second limb, which object the config panel's field list is
- * derived from. Both limbs are measured in every shape, so a fix applied to
- * only one of them fails here.
+ * The second limb, the field list the view derived for the config panel, went
+ * with objectstack#39374: the panel (the spec-driven report inspector) never
+ * read it, and the view no longer derives one.
  *
  * Non-vacuity: the `resource`-only cases put a REAL object (`acct`, with real
- * fields) behind the non-contract spelling, so "no query" and "fallback
- * fields" prove the spelling was not read — not that there was nothing to
+ * fields) behind the non-contract spelling, so "no query" proves the
+ * spelling was not read — not that there was nothing to
  * read.
  */
 
@@ -54,8 +54,8 @@ import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, waitFor } from '@testing-library/react';
 
-/** Props the (stubbed) report renderer and config panel were handed. */
-const cap = vi.hoisted(() => ({ renderer: null as any, panel: null as any }));
+/** Props the (stubbed) report renderer was handed. */
+const cap = vi.hoisted(() => ({ renderer: null as any }));
 
 vi.mock('@object-ui/plugin-report', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -67,12 +67,6 @@ vi.mock('@object-ui/plugin-report', async (importOriginal) => ({
 vi.mock('@object-ui/plugin-dashboard', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   DrillDownDrawer: () => null,
-}));
-vi.mock('./ReportConfigPanel', () => ({
-  ReportConfigPanel: (props: any) => {
-    cap.panel = props;
-    return null;
-  },
 }));
 
 const meta = vi.hoisted(() => ({ value: null as any }));
@@ -108,6 +102,9 @@ vi.mock('@object-ui/i18n', async (importOriginal) => ({
 }));
 
 import { ReportView } from './ReportView';
+// The report inspector reaches a dynamic `import('@objectstack/lint')`: pay its load at
+// collection, never inside a case's clocked window (`check:test-source-alias`).
+import '@objectstack/lint';
 
 /** A REAL object with REAL fields — what a read of `resource` would find. */
 const ACCT_OBJECT = {
@@ -124,8 +121,7 @@ const OTHER_OBJECT = {
 
 /**
  * Mount the view over a report whose `dataSource` is exactly `ds`, and hand
- * back the two live measurements: what the adapter was asked to query, and
- * which field list the config panel was handed.
+ * back the live measurement: what the adapter was asked to query.
  */
 async function mountReport(ds: Record<string, unknown>) {
   const find = vi.fn(
@@ -148,7 +144,7 @@ async function mountReport(ds: Record<string, unknown>) {
   };
 
   render(<ReportView dataSource={{ find } as any} />);
-  await waitFor(() => expect(cap.panel).not.toBeNull());
+  await waitFor(() => expect(cap.renderer).not.toBeNull());
   // The fetch effect is async; let it settle before reading the spy.
   await waitFor(() => expect(find.mock.calls.length >= 0).toBe(true));
   await new Promise((r) => setTimeout(r, 0));
@@ -156,8 +152,6 @@ async function mountReport(ds: Record<string, unknown>) {
   return {
     /** First argument of the adapter query, or null when never queried. */
     queried: find.mock.calls.length ? find.mock.calls[0][0] : null,
-    /** Field values the config panel got, e.g. ['industry'] or the fallbacks. */
-    fieldValues: (cap.panel.availableFields as any[]).map((f) => f.value),
   };
 }
 
@@ -165,7 +159,6 @@ let warn: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   cap.renderer = null;
-  cap.panel = null;
   warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 afterEach(() => {
@@ -178,28 +171,25 @@ const warnText = () =>
   warn.mock.calls.map((c: unknown[]) => c.join(' ')).join('\n');
 
 describe('ReportView — `dataSource.object` is the only spelling (objectui#5116)', () => {
-  it('object only: queries that object, and derives the field list from it', async () => {
-    const { queried, fieldValues } = await mountReport({ object: 'acct' });
+  it('object only: queries that object', async () => {
+    const { queried } = await mountReport({ object: 'acct' });
 
     expect(queried).toBe('acct');
-    expect(fieldValues).toEqual(['industry']);
     expect(warnText()).not.toContain('dataSource missing');
   });
 
   it('resource only: NOT queried — the undeclared spelling is not a binding', async () => {
-    const { queried, fieldValues } = await mountReport({ resource: 'acct' });
+    const { queried } = await mountReport({ resource: 'acct' });
 
     // `acct` is a real object with real fields; it stays unread all the same.
     expect(queried).toBeNull();
-    expect(fieldValues).not.toContain('industry');
     expect(warnText()).toContain('ReportView: dataSource missing object property');
   });
 
   it('object + resource: `object` wins and `resource` is inert', async () => {
-    const { queried, fieldValues } = await mountReport({ object: 'acct', resource: 'other' });
+    const { queried } = await mountReport({ object: 'acct', resource: 'other' });
 
     expect(queried).toBe('acct');
-    expect(fieldValues).toEqual(['industry']);
     expect(warnText()).not.toContain('dataSource missing');
   });
 

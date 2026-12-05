@@ -8,8 +8,10 @@
  * started on an empty report: the preview says 「Choose a data source」 and
  * that picker opens by itself. Save writes the report and publishes it in the
  * same press (the maintainer's ruling on epic #36510 — see `ReportView`), then
- * lands on the report's page. Admin only, as the Edit is: a report is shared
- * by every member of the workspace.
+ * lands on the report's page. Gated as the report's Edit is, the dashboard's
+ * gate (objectstack#39374, epic objectstack#39368 decision 1): a workspace
+ * admin holding metadata authoring, since a report is shared by every member
+ * of the workspace.
  *
  * The report's identifier is derived from the name the author typed (Chinese
  * romanised, as the Studio inspector derives it) and made unique against the
@@ -17,9 +19,11 @@
  *
  * Opened from the reports index's 「New report」 (objectstack#36692): a report
  * is made from its own entry, never from the design mode, whose menu only
- * links reports that exist. The builder's Save and Close in its own header
- * are the screen's one Save/Cancel set: while the builder is open it holds
- * the design mode out (`useHoldDesignModeOut`), so entering the mode refuses.
+ * links reports that exist; an existing report is designed inside the mode
+ * (objectstack#39374), a new one is not (the epic's decision 3 keeps this
+ * flow). The builder's Save and Close in its own header are the screen's one
+ * Save/Cancel set: while the builder is open it holds the design mode out
+ * (`useHoldDesignModeOut`), so entering the mode refuses.
  * The address can still be reached with the mode already on (the browser's
  * Back from a page of the app the mode was entered on), so while the mode is
  * on the page draws a prompt in place of the builder, and the builder opens
@@ -40,6 +44,7 @@ import type { DataSource } from '@object-ui/types';
 import type { ReportDraft } from '@object-ui/plugin-report';
 import { ReportBuilderHost } from './ReportBuilderHost.js';
 import { useDesignModeActive, useHoldDesignModeOut } from '../layout/designMode.js';
+import { useCanAuthorMetadata } from '../hooks/useCanAuthorMetadata.js';
 import {
   isRuntimeCreateNotSaved,
   pickRuntimeCreatePackage,
@@ -102,7 +107,10 @@ export function ReportNewPage({ dataSource }: { dataSource?: DataSource }) {
   const navigate = useNavigate();
   const metadataClient = useMetadataClient();
   const { reports, apps, loading, refresh } = useMetadata();
-  const { isAdmin, isResolved } = useWorkspaceAdminStatus();
+  const { isAdmin: isWorkspaceAdmin, isResolved } = useWorkspaceAdminStatus();
+  // objectstack#39374 — the dashboard's gate: an admin who may author metadata.
+  const canAuthorMetadata = useCanAuthorMetadata();
+  const isAdmin = isWorkspaceAdmin && canAuthorMetadata;
   const designing = useDesignModeActive();
   // The builder is open whenever this page draws it (objectstack#36692).
   useHoldDesignModeOut(isResolved && isAdmin && !designing);
@@ -133,12 +141,46 @@ export function ReportNewPage({ dataSource }: { dataSource?: DataSource }) {
   const { ask: askPackage, dialog: packageAskDialog } = usePackageCreateAsk();
   const metadataLocale = useMetadataLocale();
 
+  // objectstack#39413 — one package pick for the page: a dataset made with the
+  // builder's New dataset and the report saved after it land in the same
+  // package, and an author asked for one is asked once. A pick that is
+  // cancelled or refused is not kept, so the next write asks again.
+  const picked = React.useRef<{ appPackageId: string | null; pick: Promise<string> } | null>(null);
+  const pickPackage = React.useCallback((): Promise<string> => {
+    if (picked.current && picked.current.appPackageId === appPackageId) return picked.current.pick;
+    const pick = pickRuntimeCreatePackage({ packageId: appPackageId, askPackage }, 'report');
+    const entry = { appPackageId, pick };
+    picked.current = entry;
+    pick.catch(() => {
+      if (picked.current === entry) picked.current = null;
+    });
+    return pick;
+  }, [appPackageId, askPackage]);
+  const newDataset = React.useMemo(
+    () => ({
+      appPackageId,
+      // The dataset's package is the report's: a cancelled ask writes nothing,
+      // and a refusal is said in the dataset dialog in the report's words.
+      pickPackage: async (): Promise<string | null> => {
+        try {
+          return await pickPackage();
+        } catch (err) {
+          if (!isRuntimeCreateNotSaved(err)) throw err;
+          const refusal = runtimeCreateRefusalText(err, 'report', metadataLocale);
+          if (!refusal) return null;
+          throw Object.assign(new Error(refusal), { cause: err });
+        }
+      },
+    }),
+    [appPackageId, pickPackage, metadataLocale],
+  );
+
   const handleSave = React.useCallback(
     async (draft: ReportDraft): Promise<boolean> => {
       if (!metadataClient) return false;
       let packageId: string;
       try {
-        packageId = await pickRuntimeCreatePackage({ packageId: appPackageId, askPackage }, 'report');
+        packageId = await pickPackage();
       } catch (err) {
         if (!isRuntimeCreateNotSaved(err)) throw err;
         const refusal = runtimeCreateRefusalText(err, 'report', metadataLocale);
@@ -183,7 +225,7 @@ export function ReportNewPage({ dataSource }: { dataSource?: DataSource }) {
       });
       return true;
     },
-    [metadataClient, reports, language, dataSource, refresh, navigate, appName, t, studioReturn, appPackageId, askPackage, metadataLocale],
+    [metadataClient, reports, language, dataSource, refresh, navigate, appName, t, studioReturn, pickPackage, metadataLocale],
   );
 
   if (loading || !isResolved) {
@@ -224,6 +266,7 @@ export function ReportNewPage({ dataSource }: { dataSource?: DataSource }) {
         onSave={handleSave}
         onClose={backToReports}
         dataSource={dataSource}
+        newDataset={newDataset}
       />
       {packageAskDialog}
     </>

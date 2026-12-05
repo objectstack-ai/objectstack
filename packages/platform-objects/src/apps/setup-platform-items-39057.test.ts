@@ -88,6 +88,10 @@ const platformItem = (id: string): NavItem | undefined =>
 // contributes, in the table's order. Users & Organization ends with the
 // active organization's page (`nav_organization`, 当前组织), which the table
 // does not list: it stays in the group it was in, after the listed entries.
+// Notifications ends with the notification event list (`nav_notification_events`,
+// 通知事件), which the table does not list either: the plan keeps every page
+// as its own entry, and once Delivery Log opened the delivery list (#39439)
+// the event list, with its Send In-App Message action, needed its own.
 const TABLE: ReadonlyArray<readonly [string, readonly string[], readonly string[]]> = [
   ['group_users_org', ['nav_settings_company', 'nav_users', 'nav_invitations', 'nav_teams', 'nav_business_units', 'nav_organizations', 'nav_organization'], ['公司信息', '用户', '邀请', '团队', '业务单元', '所有组织', '当前组织']],
   ['group_access_sharing', ['nav_access_directory'], ['岗位与权限']],
@@ -96,7 +100,7 @@ const TABLE: ReadonlyArray<readonly [string, readonly string[], readonly string[
   ['group_audit_data', ['nav_recycle_bin', 'nav_settings_lifecycle', 'nav_settings_storage'], ['回收站', '数据保留', '文件存储']],
   ['group_company', ['nav_settings_localization', 'nav_work_calendars', 'nav_work_calendar_exceptions'], ['语言与区域', '工作日历', '节假日与调休']],
   ['group_currency_units', ['nav_exchange_rates', 'nav_units_of_measure', 'nav_standard_unit_settings'], ['汇率', '计量单位', '标准单位小数位']],
-  ['group_notifications', ['nav_settings_mail', 'nav_settings_sms', 'nav_notifications'], ['邮件通道', '短信通道', '发送记录']],
+  ['group_notifications', ['nav_settings_mail', 'nav_settings_sms', 'nav_notifications', 'nav_notification_events'], ['邮件通道', '短信通道', '发送记录', '通知事件']],
   ['group_login_security', ['nav_settings_auth', 'nav_settings_access_policy', 'nav_sessions'], ['登录方式', '访问策略', '在线会话']],
   ['group_integrations_dev', ['nav_api_keys', 'nav_oauth_apps', 'nav_public_forms'], ['API 密钥', 'OAuth 应用', '对外表单']],
 ];
@@ -174,8 +178,10 @@ const SOURCE_KEYWORDS: Record<string, string[]> = {
   nav_settings_ai: ['AI & Embedder'],
   nav_settings_lifecycle: ['Data Lifecycle'],
   // The literal said "Notification Events" while the English bundle served
-  // "Notifications": both were names an administrator read.
-  nav_notifications: ['Notification Events', 'Notifications'],
+  // "Notifications": both were names an administrator read. "Notification
+  // Events" is the name of the event list's own entry now (#39439), so a
+  // search for it finds that entry, not the Delivery Log.
+  nav_notifications: ['Notifications'],
   nav_sessions: ['Sessions'],
 };
 
@@ -234,6 +240,7 @@ describe('Setup platform-owned entries: groups, order, names and aliases (#39057
     // between them and the Delivery Log.
     expect(priorities('group_notifications', 'nav_settings_mail')).toBe(200);
     expect(priorities('group_notifications', 'nav_notifications')).toBe(400);
+    expect(priorities('group_notifications', 'nav_notification_events')).toBe(400);
     // Public Forms last, after the integrations other packages contribute.
     expect(priorities('group_integrations_dev', 'nav_api_keys')).toBe(100);
     expect(priorities('group_integrations_dev', 'nav_public_forms')).toBe(500);
@@ -268,6 +275,26 @@ describe('Setup platform-owned entries: groups, order, names and aliases (#39057
       }
     });
   }
+
+  it('Notification Events: its own entry after Delivery Log, named in every locale, and the only one that name finds', () => {
+    // The event list (`sys_notification`), whose toolbar carries Send In-App
+    // Message, gated on that action's capability (#39439).
+    expect(platformItem('nav_notification_events')).toMatchObject({
+      type: 'object', label: 'Notification Events', objectName: 'sys_notification', viewName: 'recent',
+      requiresObject: 'sys_notification', requiredPermissions: ['setup.write'],
+    });
+    const EVENTS: Record<Locale, string> = {
+      'en': 'Notification Events', 'zh-CN': '通知事件', 'zh-Hant': '通知事件', 'ja-JP': '通知イベント', 'ko': '알림 이벤트',
+      'es-ES': 'Eventos de notificación', 'fr': 'Événements de notification', 'pt-BR': 'Eventos de notificação',
+      'ru': 'События уведомлений', 'de': 'Benachrichtigungsereignisse', 'ar': 'أحداث الإشعارات',
+    };
+    for (const locale of LOCALES) {
+      expect({ locale, node: bundleNode(locale, 'nav_notification_events') }).toEqual({ locale, node: { label: EVENTS[locale] } });
+    }
+    // No other entry keeps the name as a search alias.
+    const all = SETUP_NAV_CONTRIBUTIONS.flatMap((c) => c.items as NavItem[]);
+    expect(all.filter((i) => (i.keywords ?? []).includes('Notification Events')).map((i) => i.id)).toEqual([]);
+  });
 
   it('Business Units keeps its name and carries 部门 / 组织架构 / 事业部 (ruling D4)', () => {
     const item = platformItem('nav_business_units');

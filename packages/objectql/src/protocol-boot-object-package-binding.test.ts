@@ -198,14 +198,18 @@ const owner = (registry: SchemaRegistry, name: string) => registry.getObjectOwne
  */
 async function persistThenRestart(opts: { name: string; packageId?: string }) {
     const first = makeSession();
+    // [#38174] A package-less create is refused (ADR-0070 D1): a package-less
+    // row is written through the real path into APP_PKG and then unbound, so
+    // every other column is still the repository's own spelling.
     const res = await first.protocol.saveMetaItem({
         type: 'object',
         name: opts.name,
-        ...(opts.packageId ? { packageId: opts.packageId } : {}),
+        packageId: opts.packageId || APP_PKG,
         item: objectBody(opts.name),
     });
     expect(res.success).toBe(true);
-    const persisted = Array.from(first.rows.values());
+    const persisted = Array.from(first.rows.values())
+        .map((r) => (opts.packageId ? r : { ...r, package_id: null }));
     return {
         persisted,
         reboot: () => makeSession({ rows: persisted, history: first.historyRows }),

@@ -794,47 +794,34 @@ describe('#19403 round 7 — the provenance table agrees these leaves are now au
 });
 
 describe('#19403 round 7 — the population, DERIVED from the registry and a shape', () => {
-  it('⭐ the registry and the catalog describe the same 35 metadata types', () => {
+  it('⭐ the registry and the catalog describe the same metadata types', () => {
     // The ratchet's anchor. The catalog is GENERATED from this registry, so a
     // new metadata type arrives in both at once — which is what makes the bare
     // class below pick up a future unauthored display pair without anybody
     // adding it to a list.
-    // 27 → 28: `picklist` joined the registry, a bare type (no form) with a description.
-    // 28 → 29: `sharing_rule` joined it (ADR-0131 D6), bare with a description too.
-    // 29 → 31: `queue` and `assignment_rule` joined it (ADR-0142 D1/D5), both bare
-    // with a description, and both authored in the three locales on arrival.
-    // 31 → 32: `object_extension` joined it (ADR-0146 D10, #28574), bare with a
-    // description, authored in the three locales on arrival.
-    // 32 → 33: `ai_context` joined it (ADR-0160 D1, #37140), bare with a label
-    // and no description, authored in the three locales on arrival.
-    // 33 → 34: `form` joined it (ADR-0159 card ②, #37086), bare with a label
-    // and no description (no designer until card ③), authored on arrival.
-    // 34 → 35: `knowledge_source` joined it (ADR-0161 K4, #37304), bare with a
-    // label and no description, authored in every locale on arrival.
-    expect(REGISTRY_TYPES.length).toBe(35);
+    // No count pin: a type count moves with ordinary development, so it is
+    // deleted rather than synced (AGENTS.md, "Volatile counts are deleted, not
+    // synced"). The set equality below is the anchor.
+    expect(REGISTRY_TYPES.length).toBeGreaterThan(0);
     expect([...REGISTRY_TYPES].sort()).toEqual(Object.keys(enMetadataForms as Record<string, any>).sort());
   });
 
   it('the BARE predicate splits that population, and is read off the SHAPE not a name list', () => {
-    // Lit.
-    // 16 / 17 → 15 / 18: `ai_context` gained its form (ADR-0160 D1 clause 2,
-    // #37143), so it is a panel type now.
-    // 15 → 16: `form` joined bare (ADR-0159 card ②, #37086).
-    // 16 / 18 → 17 / 18: `knowledge_source` arrives bare (#37304).
-    // 17 / 18 → 16 / 19: `knowledge_source` gained its form (ADR-0161 K4
-    // clause 2, #37309), so it is a panel type now.
-    expect(BARE_TYPES.length).toBe(16);
-    expect(PANEL_TYPES.length).toBe(19);
+    // Lit, without a count pin (AGENTS.md, "Volatile counts are deleted, not
+    // synced"): both halves are non-empty and they add up to the registry.
+    expect(BARE_TYPES.length).toBeGreaterThan(0);
+    expect(PANEL_TYPES.length).toBeGreaterThan(0);
     expect(BARE_TYPES.length + PANEL_TYPES.length).toBe(REGISTRY_TYPES.length);
-    for (const type of ['seed', 'mapping', 'api', 'doc', 'book', 'capability', 'picklist', 'sharing_rule', 'queue', 'assignment_rule', 'object_extension']) {
+    for (const type of ['seed', 'mapping', 'api', 'doc', 'book', 'capability', 'picklist', 'sharing_rule', 'queue', 'assignment_rule', 'object_extension', 'picklist_extension']) {
       expect(BARE_TYPES, `${type} is bare`).toContain(type);
     }
     for (const type of AUTHORED_BARE_TYPES) expect(BARE_TYPES, `${type} is bare`).toContain(type);
-    // 27 leaves: sixteen labels, and a description on the eleven that carry one
-    // (`knowledge_source`, label only, left the class with its form, #37309).
-    expect(BARE_LEAVES.length).toBe(27);
-    expect(BARE_LEAVES.filter((l) => l.prop === 'label').length).toBe(16);
-    expect(BARE_LEAVES.filter((l) => l.prop === 'description').length).toBe(11);
+    // One label per bare type, and a description on each bare type whose
+    // registry entry carries one — derived, not counted.
+    const describedBare = BARE_TYPES.filter((t) => typeof registryEntry(t)?.description === 'string');
+    expect(BARE_LEAVES.filter((l) => l.prop === 'label').length).toBe(BARE_TYPES.length);
+    expect(BARE_LEAVES.filter((l) => l.prop === 'description').length).toBe(describedBare.length);
+    expect(BARE_LEAVES.length).toBe(BARE_TYPES.length + describedBare.length);
     expect(BARE_LEAVES.every((l) => ['label', 'description'].includes(l.prop))).toBe(true);
   });
 
@@ -853,8 +840,8 @@ describe('#19403 round 7 — the population, DERIVED from the registry and a sha
     expect(registryEntry('dataset')?.description, 'dataset carries a registry description like the six').toBeTruthy();
     expect(isBare('dataset')).toBe(false);
     const described = REGISTRY_TYPES.filter((t) => typeof registryEntry(t)?.description === 'string');
-    expect([...described].sort()).toEqual(['api', 'assignment_rule', 'book', 'capability', 'dataset', 'doc', 'mapping', 'object_extension', 'picklist', 'queue', 'seed', 'sharing_rule']);
-    expect(described.filter(isBare).sort()).toEqual(['api', 'assignment_rule', 'book', 'capability', 'doc', 'mapping', 'object_extension', 'picklist', 'queue', 'seed', 'sharing_rule']);
+    expect([...described].sort()).toEqual(['api', 'assignment_rule', 'book', 'capability', 'dataset', 'doc', 'mapping', 'object_extension', 'picklist', 'picklist_extension', 'queue', 'seed', 'sharing_rule']);
+    expect(described.filter(isBare).sort()).toEqual(['api', 'assignment_rule', 'book', 'capability', 'doc', 'mapping', 'object_extension', 'picklist', 'picklist_extension', 'queue', 'seed', 'sharing_rule']);
     // And no panel type's own display pair echoes — the exclusion removes only
     // leaves that are already decided elsewhere or already authored.
     const panelEchoes: string[] = [];
@@ -915,13 +902,13 @@ describe('#19403 round 7 — the population, DERIVED from the registry and a sha
     expect(flagged.length).toBe(BARE_LEAVES.length);
   });
 
-  it('⭐ this class is now DONE — zero of its 27 leaves echoes in all three locales', () => {
+  it('⭐ this class is now DONE — zero of its leaves echoes in all three locales', () => {
     const echoing = BARE_LEAVES.filter((l) =>
       TRANSLATED_LOCALES.every(([, forms]) => forms[l.type]?.[l.prop] === l.en),
     );
     expect(echoing.map((l) => `${l.type}.${l.prop}`)).toEqual([]);
     // Lit — and it really walked the class, which a zero alone would not show.
-    expect(BARE_LEAVES.length).toBe(27);
+    expect(BARE_LEAVES.length).toBeGreaterThan(0);
   });
 });
 

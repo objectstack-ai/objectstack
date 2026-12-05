@@ -97,7 +97,7 @@ import {
 } from './validate-hook-body-writes.js';
 import { indexUnprovisionedAnchors, unprovisionedAnchorFix } from './system-fields.js';
 import { walkFlowNodes, flowNodeLabel } from './flow-walk.js';
-import { indexServedObjectGraph, recordsOf, type ObjectGraph } from './object-graph.js';
+import { indexServedObjectGraph, objectsAsServed, recordsOf, type ObjectGraph } from './object-graph.js';
 import { indexSelectOptions, type SelectOptions } from './flow-select-options.js';
 import type { UserTextParams } from './finding-user-text.js';
 
@@ -234,6 +234,27 @@ function readLiteralObjectName(config: AnyRec): string | undefined {
 const COVERED_TYPES: ReadonlySet<string> = new Set(FLOW_WRITE_NODE_TYPES);
 
 /**
+ * The name a USER sentence (`validate-flow-node-writes.user-text.ts`) shows for
+ * a flow or an object: its stored `label` when that is a non-blank string,
+ * else `fallback`, the API name (a blank label or an inline locale map falls
+ * back). Only `userTextParams` read it; `where`, `message` and `hint` keep the
+ * API names (ruling of record on analysis 7397883558, option B).
+ */
+function userTextName(doc: unknown, fallback: string): string {
+  const label = isRec(doc) ? doc.label : undefined;
+  return typeof label === 'string' && label.trim() !== '' ? label : fallback;
+}
+
+/** object API name → its {@link userTextName}, over the objects as served. */
+function indexShownObjectNames(stack: AnyRec): Map<string, string> {
+  const shown = new Map<string, string>();
+  for (const obj of objectsAsServed(stack).objects) {
+    if (typeof obj.name === 'string' && !shown.has(obj.name)) shown.set(obj.name, userTextName(obj, obj.name));
+  }
+  return shown;
+}
+
+/**
  * Validate flow write-node `fields` keys against the target object's declared
  * fields. Pure `(stack) => Finding[]` (ADR-0019); safe on pre- or post-parse
  * stacks.
@@ -252,6 +273,8 @@ export function validateFlowNodeWrites(stack: AnyRec): FlowNodeWriteFinding[] {
   // [#35143] The value verdicts' two indexes, also built on first use.
   let selectOptions: ReadonlyMap<string, ReadonlyMap<string, SelectOptions>> | null = null;
   let graph: ObjectGraph | null = null;
+  // The user sentence's object names, built on the first advisory.
+  let shownObjects: Map<string, string> | null = null;
 
   flows.forEach((flow, flowIndex) => {
     const flowName = typeof flow.name === 'string' && flow.name ? flow.name : `#${flowIndex}`;
@@ -321,7 +344,14 @@ export function validateFlowNodeWrites(stack: AnyRec): FlowNodeWriteFinding[] {
             path: `${nodePath}.config.fields.${fieldName}`,
             message: unprovisionedAnchorWriteVerdict(objectName, fieldName, `this ${node.type} write`),
             hint: unprovisionedAnchorFix(objectName, fieldName),
-            userTextParams: { flow: flowName, node: nodeName, field: fieldName, object: objectName },
+            // The flow and the object by their labels; the field is a column
+            // the platform injects, with no label of its own.
+            userTextParams: {
+              flow: userTextName(flow, flowName),
+              node: nodeName,
+              field: fieldName,
+              object: (shownObjects ??= indexShownObjectNames(stack)).get(objectName) ?? objectName,
+            },
           });
           continue;
         }
