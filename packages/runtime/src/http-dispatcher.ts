@@ -427,6 +427,37 @@ function withSeedReading<T extends { status: string }>(
 }
 
 /**
+ * Which kernels may answer a service lookup made for a request.
+ *
+ * - `'own-kernel'` (the default everywhere): the request's own kernel alone.
+ *   On a host with one kernel that kernel is the host kernel, so its scoped
+ *   lookup is the request's own and is asked as it always was. On a
+ *   `kernel-resolver` host a request placed on a kernel of its own is served
+ *   by that kernel and no other: a slot that kernel lacks reads as absent, and
+ *   the door gives the answer it gives for an absent service.
+ * - `'host-fallback'`: the request's own kernel first, then the host kernel's
+ *   scoped lookup. Passed by name, by exactly these callers:
+ *   ① the identity step ({@link HttpDispatcher.resolveRequestScope}) and the
+ *   auth gate that judges the principal it resolved, which establish WHO is
+ *   calling before any door serves anything; ② {@link HOST_TRANSPORT_SLOT},
+ *   the transport a same-origin forward is injected into.
+ *
+ * Every member of {@link DomainHandlerDeps} reads `'own-kernel'` (bar ②), so
+ * no dispatcher door has a host-fallback lookup to reach for; the domain
+ * tests in `./domains/door-own-kernel.test.ts` hold that, per member.
+ */
+type ServiceReach = 'own-kernel' | 'host-fallback';
+
+/**
+ * The one slot a door's lookup reads with `'host-fallback'` reach: the HTTP
+ * transport. It is no environment's service — a tenant kernel owns no socket
+ * and registers none — and a same-origin `type: 'api'` forward is injected
+ * into the host's raw app, which places it in the request's environment
+ * ({@link resolverPlacedEnvironmentOf}) like any request it receives.
+ */
+const HOST_TRANSPORT_SLOT = 'http.server';
+
+/**
  * [#32887] The environment a host's {@link KernelResolver} placed each request
  * in, kept beside the request and readable only through
  * {@link resolverPlacedEnvironmentOf}.
@@ -568,8 +599,14 @@ export class HttpDispatcher {
         // parameter. This object is built once and shared by every request the
         // host serves, so it cannot hold "the kernel of the request in flight"
         // — there is no such thing here. The request carries its own.
+        //
+        // Every kernel-reading member below reads the request's OWN kernel
+        // alone (`ServiceReach` 'own-kernel'): a door is served only by the
+        // kernel the request was placed on. The transport slot is the one
+        // name read with host reach (`HOST_TRANSPORT_SLOT` says why).
         resolveService: (context: HttpProtocolContext, name: string, environmentId?: string) =>
-            this.resolveService(this.requestKernel(context), name, environmentId),
+            this.resolveService(this.requestKernel(context), name, environmentId,
+                name === HOST_TRANSPORT_SLOT ? 'host-fallback' : 'own-kernel'),
         // [#15900] The classified lookup, reachable from a DOMAIN gate. The
         // identity step has read `tenancy` this way since #15366/PR #15909; the
         // two gates that decide a mint and an install-wide activation write ask
@@ -724,9 +761,11 @@ export class HttpDispatcher {
                 // "registered and failed to build" (re-raised, so the door
                 // answers 503 instead of admitting on a posture it could not
                 // read). Every other name keeps the probe.
+                // The identity step reads with host reach (`ServiceReach` ①):
+                // the request's own kernel first, then the host's scoped lookup.
                 getService: (n: string) => n === 'tenancy'
-                    ? this.resolveServiceOrLoud(this.requestKernel(context), n, context.environmentId)
-                    : this.resolveService(this.requestKernel(context), n, context.environmentId),
+                    ? this.resolveServiceOrLoud(this.requestKernel(context), n, context.environmentId, 'host-fallback')
+                    : this.resolveService(this.requestKernel(context), n, context.environmentId, 'host-fallback'),
                 // Resolve ObjectQL from the per-request kernel DIRECTLY. The scoped
                 // `resolveService('objectql', envId)` factory can return a different
                 // instance that doesn't see THIS env's rows (the gotcha
@@ -745,7 +784,7 @@ export class HttpDispatcher {
                         const ql = await k.getServiceAsync('objectql').catch(() => undefined);
                         if (ql && (ql.registry || typeof ql.find === 'function')) return ql;
                     }
-                    return this.getObjectQLService(this.requestKernel(context), context.environmentId);
+                    return this.getObjectQLService(this.requestKernel(context), context.environmentId, 'host-fallback');
                 },
                 request: context.request,
                 // OAuth 2.1 access tokens are honoured ONLY on the MCP
@@ -1646,7 +1685,9 @@ export class HttpDispatcher {
             // — the whole auth gate turns on it — but IAuthService never declared
             // it. `packages/rest` probes it the same way, so two independent
             // callers agree on a member the contract does not mention.
-            const authService = await this.resolveService(this.requestKernel(context), 'auth', context.environmentId);
+            // The identity step's reach (`ServiceReach` ①): this gate judges
+            // the principal that step resolved, off the same `auth`.
+            const authService = await this.resolveService(this.requestKernel(context), 'auth', context.environmentId, 'host-fallback');
             if (!authService || typeof authService.isAuthGateActive !== 'function' || !authService.isAuthGateActive()) {
                 return null;
             }
@@ -2713,18 +2754,27 @@ export class HttpDispatcher {
      * REST-owned routes never had this — `RestServer.resolveProtocol` takes the
      * environment kernel's own `protocol`. A request with no kernel of its own
      * (single-environment hosts, SharedProjectPlugin) resolves exactly as before.
+     *
+     * A request with a kernel of its own is served by that kernel alone: the
+     * host kernel's scoped lookup is a leg of this chain only where it IS the
+     * request kernel's own (no kernel of its own), or where the caller passes
+     * `reach: 'host-fallback'` — see {@link ServiceReach}, which names the
+     * callers that may and why. Default `'own-kernel'`, so a caller that says
+     * nothing never reads a service off another kernel.
      */
-    private async resolveService(kernel: any, name: string, scopeId?: string) {
-        if (kernel && kernel !== this.defaultKernel && typeof kernel.getServiceAsync === 'function') {
+    private async resolveService(kernel: any, name: string, scopeId?: string, reach: ServiceReach = 'own-kernel') {
+        const ownsKernel = this.ownsKernel(kernel);
+        if (ownsKernel && typeof kernel.getServiceAsync === 'function') {
             try {
                 const svc = await kernel.getServiceAsync(name, scopeId);
                 if (svc != null) return svc;
             } catch {
-                // Not on the request's own kernel — fall through to the host's scoped lookup
+                // Not on the request's own kernel — fall through to the rest of its own chain
             }
         }
-        // Prefer scoped lookup on defaultKernel when scopeId is given (shared-kernel / multi-environment mode)
-        if (scopeId && typeof this.defaultKernel.getServiceAsync === 'function') {
+        // Prefer scoped lookup on defaultKernel when scopeId is given (shared-kernel / multi-environment mode).
+        // For a request with a kernel of its own this leg reads ANOTHER kernel, so it runs only on an explicit reach.
+        if (scopeId && (!ownsKernel || reach === 'host-fallback') && typeof this.defaultKernel.getServiceAsync === 'function') {
             try {
                 const svc = await this.defaultKernel.getServiceAsync(name, scopeId);
                 if (svc != null) return svc;
@@ -2782,19 +2832,17 @@ export class HttpDispatcher {
      *    re-raised unbranded, for the resolver to answer as
      *    `AuthzStoreUnavailableError` (503).
      *
-     * The chain order is scoped lookup on the host kernel first, then the
-     * request's own kernel — `resolveService`'s order before #22944 — so WHICH
-     * registry answers is unchanged; only what a rejection MEANS is. ⚠️ #22944
-     * moved the probe's order on a `kernel-resolver` host (the request's own
-     * kernel first) and deliberately NOT this one: this lookup decides which
-     * kernel's `tenancy` answers the identity step, which is a separate
-     * question from where a data-plane row is read. A host with no async accessor
+     * The chain order is the probe's: a request with a kernel of its own asks
+     * that kernel first, and only that kernel unless the caller passes
+     * `reach: 'host-fallback'` ({@link ServiceReach}); a request without one
+     * asks the host kernel's scoped lookup and then the host kernel, which are
+     * its own. Only what a rejection MEANS differs from the probe. A host with no async accessor
      * (`KernelBase`-shaped, e.g. `LiteKernel`) supports no service factories,
      * so "not registered" is the only fault it can report — it keeps the quiet
      * probe, which is the same classification rather than a second collapse.
      */
-    private async resolveServiceOrLoud(kernel: any, name: string, scopeId?: string): Promise<any> {
-        const classified = await this.classifyService(kernel, name, scopeId);
+    private async resolveServiceOrLoud(kernel: any, name: string, scopeId?: string, reach: ServiceReach = 'own-kernel'): Promise<any> {
+        const classified = await this.classifyService(kernel, name, scopeId, reach);
         return classified.outcome === 'resolved' ? classified.value : undefined;
     }
 
@@ -2874,6 +2922,7 @@ export class HttpDispatcher {
         kernel: any,
         name: string,
         scopeId?: string,
+        reach: ServiceReach = 'own-kernel',
     ): Promise<ClassifiedServiceLookup> {
         /**
          * One registry read, split three ways. A value is the answer; the
@@ -2902,10 +2951,23 @@ export class HttpDispatcher {
             if (answer.outcome === 'no-instance-in-scope') miss = answer;
         };
 
-        if (scopeId && typeof this.defaultKernel.getServiceAsync === 'function') {
+        // The host kernel's scoped lookup. For a request with no kernel of its
+        // own it is that request's own scoped slot, asked first as it always
+        // was; for a request with a kernel of its own it is ANOTHER kernel, so
+        // it runs after that kernel, and only on an explicit reach.
+        const ownsKernel = this.ownsKernel(kernel);
+        const hostScoped = async (): Promise<ClassifiedServiceLookup | undefined> => {
+            if (!scopeId || typeof this.defaultKernel.getServiceAsync !== 'function') return undefined;
             const scoped = await read(() => this.defaultKernel.getServiceAsync(name, scopeId));
             if (scoped.outcome === 'resolved') return scoped;
             remember(scoped);
+            return undefined;
+        };
+        const hostReached = !ownsKernel || reach === 'host-fallback';
+
+        if (!ownsKernel) {
+            const scoped = await hostScoped();
+            if (scoped) return scoped;
         }
         if (typeof kernel?.getServiceAsync === 'function') {
             // ⭐ [#16402] `scopeId` — the whole repair. Dropped here, this leg
@@ -2913,23 +2975,41 @@ export class HttpDispatcher {
             const own = await read(() => kernel.getServiceAsync(name, scopeId));
             if (own.outcome === 'resolved') return own;
             remember(own);
+            if (ownsKernel && hostReached) {
+                const scoped = await hostScoped();
+                if (scoped) return scoped;
+            }
             return miss;
+        }
+        if (ownsKernel && hostReached) {
+            const scoped = await hostScoped();
+            if (scoped) return scoped;
         }
         // A `KernelBase`-shaped host (e.g. `LiteKernel`) supports no service
         // factories, so it has no scoped registrations and "not registered" is
         // the only miss it can produce — the quiet probe, unchanged.
-        const probed = await this.resolveService(kernel, name, scopeId);
+        const probed = await this.resolveService(kernel, name, scopeId, reach);
         return probed != null ? { outcome: 'resolved', value: probed } : miss;
+    }
+
+    /**
+     * Whether `kernel` is a request kernel of its own: a `kernel-resolver`
+     * host placed the request on a kernel that is not this dispatcher's host
+     * kernel. Such a request is served by its own kernel alone unless a caller
+     * passes `reach: 'host-fallback'` ({@link ServiceReach}).
+     */
+    private ownsKernel(kernel: any): boolean {
+        return kernel != null && kernel !== this.defaultKernel;
     }
 
     /**
      * Get the ObjectQL service which provides access to SchemaRegistry.
      * Tries multiple access patterns since kernel structure varies.
      */
-    private async getObjectQLService(kernel: any, scopeId?: string): Promise<IObjectQLEngine | null> {
+    private async getObjectQLService(kernel: any, scopeId?: string, reach: ServiceReach = 'own-kernel'): Promise<IObjectQLEngine | null> {
         // 1. Try via resolveService (handles scoped, async factories, sync, context, and map)
         try {
-            const svc = await this.resolveService(kernel, 'objectql', scopeId);
+            const svc = await this.resolveService(kernel, 'objectql', scopeId, reach);
             if (svc?.registry) return svc;
         } catch { /* service not available */ }
         return null;

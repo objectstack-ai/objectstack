@@ -179,6 +179,15 @@ export interface DomainHandlerDeps {
      * Environment-scoped service resolution (per-request kernel aware), typed
      * by the slot when the slot is a core one.
      *
+     * ⭐ A door is served only by the request's own kernel. On a host whose
+     * `kernel-resolver` placed the request on a kernel of its own, this member
+     * (and {@link resolveServiceOrLoud}, {@link classifyServiceOrLoud} and
+     * {@link getObjectQL}, given an environment id or not) reads that kernel
+     * alone: a slot it lacks answers `undefined`, ⛔ never another kernel's
+     * service. On a host with one kernel, its scoped lookup is the request's
+     * own and is read as before. The one exception is the HTTP transport slot
+     * (`http.server`), which is no environment's service.
+     *
      * [#4127 batch 2] `getService` got this treatment first because every one of
      * its call sites already passed a `CoreServiceName`. This one is mixed, and
      * the overloads split it exactly where the evidence does:
