@@ -436,7 +436,8 @@ describe('@objectstack/platform-objects', () => {
       const revoke = (SysSession.actions ?? []).find((a) => a.name === 'revoke_session');
       expect(revoke).toBeDefined();
       expect(revoke?.type).toBe('api');
-      expect(revoke?.locations).toEqual(['record_row']);
+      // `record`: each list row AND the record page / side preview.
+      expect(revoke?.locations).toEqual(['record']);
       expect(revoke?.target).toBe('/api/v1/auth/sys-session/revoke');
       expect(revoke?.recordIdParam).toBe('sessionId');
       // The row field that seeds `recordIdParam` defaults to `id` — the one
@@ -669,7 +670,13 @@ describe('@objectstack/platform-objects', () => {
       // `requiresObject`), so nothing here can read their `enable`. Named
       // rather than skipped: a NEW unresolvable target must be classified by
       // hand instead of silently dropping out of this gate's coverage.
-      const FOREIGN_NAV_OBJECTS = new Set(['sys_notification']);
+      // `sys_notification_delivery` is `@objectstack/service-messaging`'s (Setup's
+      // Delivery Log, #39439); `service-messaging`'s
+      // `notification-delivery-log-39439.test.ts` pins that it lists.
+      // `sys_notification` (Setup's Notification Events) is declared here but
+      // registered by `@objectstack/service-messaging` too, behind the same
+      // `requiresObject`.
+      const FOREIGN_NAV_OBJECTS = new Set(['sys_notification', 'sys_notification_delivery']);
 
       const objectEntries = (): Array<{ id: string; objectName: string }> => {
         const out: Array<{ id: string; objectName: string }> = [];

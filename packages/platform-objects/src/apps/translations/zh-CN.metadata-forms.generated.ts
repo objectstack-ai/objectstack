@@ -1343,6 +1343,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       }
     }
   },
+  picklist_extension: {
+    label: "共享选项集扩展",
+    description: "一个软件包向另一个软件包拥有的共享选项集添加的值"
+  },
   mapping: {
     label: "导入映射",
     description: "可复用的导入/导出字段映射（重命名 + 转换），在导入时按名称引用",
@@ -3143,7 +3147,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       name: {
         label: "名称",
-        helpText: "创建权限集时由显示名称中的拉丁字母和数字自动填写；显示名称不含这些字符时（如全为中文）请自行输入。snake_case"
+        helpText: "创建权限集时根据显示名称自动填写：保留拉丁字母和数字，中文转为拼音。无法自动填写时（如显示名称含日文假名）请自行输入。snake_case"
       },
       description: {
         label: "描述",

@@ -27,13 +27,19 @@
  * nothing. It refuses an `--out` directory that already holds files, so an
  * export is never mixed into an older one.
  *
+ * A package's directory is one path segment directly inside `--out`: every
+ * entry's directory is placed and checked (`exportedPackagePath`) for the whole
+ * read before anything is written, and an entry whose id is not one such
+ * segment is refused and nothing is written. The id's grammar is not judged
+ * here: the install doors judge it.
+ *
  * No credential value travels: the runtime withholds credential positions on
  * this read as on every served metadata read, and a connector's
  * `credentialRef` stays the reference it is.
  */
 
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
-import { join, resolve as resolvePath } from 'node:path';
+import { basename, dirname, join, resolve as resolvePath } from 'node:path';
 import { Command, Flags } from '@oclif/core';
 import { printHeader, printKV, printSuccess, printWarning, printError, printStep, isExitSignal } from '../../utils/format.js';
 import { createApiClient, requireAuth } from '../../utils/api-client.js';
@@ -45,6 +51,31 @@ export const EXPORTED_PACKAGE_FILE = 'objectstack.json';
 export function exportedPackageDirectory(index: number, total: number, id: string): string {
   const width = Math.max(2, String(total).length);
   return `${String(index + 1).padStart(width, '0')}-${id}`;
+}
+
+/**
+ * Where a package is written: `outDir` resolved, joined with its `NN-ID`
+ * directory. Throws when the id is not one path segment — it contains `/`, a
+ * backslash or NUL, or is `.` or `..` as a whole — or when the resolved
+ * directory is not a direct child of the resolved `outDir` whose name is
+ * exactly `NN-ID`.
+ */
+export function exportedPackagePath(outDir: string, index: number, total: number, id: string): string {
+  const name = exportedPackageDirectory(index, total, id);
+  const root = resolvePath(outDir);
+  const dir = resolvePath(root, name);
+  if (
+    /[\\/\u0000]/.test(id)
+    || id === '.'
+    || id === '..'
+    || dirname(dir) !== root
+    || basename(dir) !== name
+  ) {
+    throw new Error(
+      `Entry ${index + 1} of the export does not name one directory inside ${root}. Nothing was written.`,
+    );
+  }
+  return dir;
 }
 
 export default class PackageExport extends Command {
@@ -129,12 +160,15 @@ export default class PackageExport extends Command {
         return;
       }
 
+      // Every directory is placed before the first one is made, so a refusal still writes nothing.
+      const planned = packages.map((entry, index) => ({
+        entry,
+        dir: exportedPackagePath(outDir, index, packages.length, (entry as { id: string }).id),
+      }));
       await mkdir(outDir, { recursive: true });
       const written: string[] = [];
-      for (const [index, entry] of packages.entries()) {
-        const id = (entry as { id: string }).id;
-        const dir = join(outDir, exportedPackageDirectory(index, packages.length, id));
-        await mkdir(dir, { recursive: true });
+      for (const { entry, dir } of planned) {
+        await mkdir(dir);
         const file = join(dir, EXPORTED_PACKAGE_FILE);
         await writeFile(file, `${JSON.stringify(entry, null, 2)}\n`, 'utf-8');
         written.push(file);

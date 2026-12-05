@@ -1,7 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import type { Plugin, PluginContext } from '@objectstack/core';
-import { hashSpec, readLegacyOrganizationRows } from '@objectstack/metadata-core';
+import { readLegacyOrganizationRows } from '@objectstack/metadata-core';
 import { applyConversionsToStoredItem } from '@objectstack/spec';
 import { registerMetadataTypeActions } from '@objectstack/spec/kernel';
 import { resolveDriverId } from '@objectstack/spec/data';
@@ -28,6 +28,7 @@ import type { IDataEngine, IObjectQLEngine } from '@objectstack/spec/contracts';
 import { CONNECTOR_CREDENTIAL_SOURCE_SERVICE, type IConnectorCredentialSource } from '@objectstack/types';
 import { borrowConnectorCredential, borrowedConnectorOf } from './datasource-connector-credential.js';
 import { resolveDatasourceEnvCredentialsSwitch } from './datasource-env-credential.js';
+import { saveDatasourceRecord, withoutPositions, type MetadataSaveDoorLike } from './datasource-record-save.js';
 
 /**
  * Minimal metadata-service surface used for datasource persistence + the
@@ -89,13 +90,14 @@ interface MetadataDoorMutation {
 }
 
 /**
- * Durable persistence for runtime datasource records via the `sys_metadata`
- * table — the same store runtime objects use (the protocol writes objects there
- * directly). `MetadataManager.register()` alone is in-memory unless a writable
- * `datasource:` loader is wired, which standalone `serve` does not do; so a
- * UI-created datasource vanished on restart. These helpers persist on write and
- * the plugin restores them into the registry on boot before rehydrating pools.
- * Credential cleartext is never stored — only the opaque `external.credentialsRef`.
+ * Durable runtime datasource records live in the `sys_metadata` table, the
+ * store runtime objects use. `MetadataManager.register()` alone is in-memory
+ * unless a writable `datasource:` loader is wired, which standalone `serve`
+ * does not do, so the plugin restores the stored rows into the registry on
+ * boot before rehydrating pools. [ADR-0070 D1] A record is WRITTEN through the
+ * kernel save alone (`datasource-record-save.ts`); the helpers below read the
+ * rows, and delete one. Credential cleartext is never stored — only the opaque
+ * `external.credentialsRef`.
  */
 const DS_META_TYPE = 'datasource';
 const SYS_METADATA = 'sys_metadata';
@@ -110,12 +112,6 @@ const SYS_METADATA = 'sys_metadata';
  * principal-less hand-off, which ADR-0096 D5 closes.
  */
 const SYSTEM_CTX = { isSystem: true } as const;
-
-function newMetaId(): string {
-  return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-    ? crypto.randomUUID()
-    : `meta_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-}
 
 /**
  * [#22835 · ADR-0131 D6] The environment's active `datasource` rows — every
@@ -142,44 +138,6 @@ async function findEnvironmentRows(
   // cannot answer throws — never "every row is the environment's".
   const legacy = await readLegacyOrganizationRows(engine.getDriverForObject?.(SYS_METADATA));
   return rows.filter((row) => !legacy.has(String(row.id)));
-}
-
-/**
- * [#21923] Write a runtime datasource's durable row — WITH the `checksum` the
- * metadata door's repository stamps on every row it writes
- * (`SysMetadataRepository.put`: `hashSpec(body, ref.type)`, the one
- * computation, imported rather than re-spelled). That column is the `/meta`
- * door's optimistic lock: its reads hand out the row's checksum as the version
- * a `PUT` / `DELETE` names as its parent, and its writes compare that parent
- * against the stored column. A row written here without one could never be
- * matched, so every `/meta` edit or removal of an admin-created datasource
- * answered `409 METADATA_CONFLICT` — the two doors disagreeing on one record.
- */
-async function persistDatasourceRow(engine: DataEngineLike | undefined, record: { name: string }): Promise<void> {
-  if (!engine?.insert || !engine.find) return; // no durable store — in-memory only
-  const now = new Date().toISOString();
-  const checksum = hashSpec(record, DS_META_TYPE);
-  const [existing] = await findEnvironmentRows(engine, record.name);
-  if (existing) {
-    await engine.update?.(
-      SYS_METADATA,
-      { metadata: JSON.stringify(record), checksum, updated_at: now, version: ((existing.version as number) || 0) + 1, state: 'active' },
-      { where: { id: existing.id }, context: SYSTEM_CTX },
-    );
-  } else {
-    await engine.insert(SYS_METADATA, {
-      id: newMetaId(),
-      name: record.name,
-      type: DS_META_TYPE,
-      scope: 'platform',
-      metadata: JSON.stringify(record),
-      checksum,
-      state: 'active',
-      version: 1,
-      created_at: now,
-      updated_at: now,
-    }, { context: SYSTEM_CTX });
-  }
 }
 
 async function deleteDatasourceRow(engine: DataEngineLike | undefined, name: string): Promise<void> {
@@ -314,6 +272,15 @@ export class DatasourceAdminServicePlugin implements Plugin {
   optionalDependencies: string[] = ['com.objectstack.engine.objectql'];
 
   private service?: DatasourceAdminService;
+  /**
+   * [ADR-0070 D1] The names this door is saving right now through the kernel
+   * save. The save's projector ({@link applyMetadataDoorWrite}) registers
+   * their metadata slot and leaves their pool to this door, which opens or
+   * rebuilds it around the save as before: a convergence inside the save would
+   * open it first, and the door's own open would then read `already-registered`
+   * for the pool its write just opened.
+   */
+  private readonly doorWritesInFlight = new Set<string>();
   private config?: DatasourceAdminServiceConfig;
   /** Shared "definition → live driver" path (ADR-0062 D1); also exposed as the `'datasource-connection'` service. */
   private connection?: DatasourceConnectionService;
@@ -490,15 +457,41 @@ export class DatasourceAdminServicePlugin implements Plugin {
         return row ? { ...row, origin: servedOrigin(ctx, name) } : undefined;
       },
 
-      putDatasourceRecord: async (record) => {
+      // [ADR-0070 D1, ruling record 7408558495] One write, through the kernel
+      // save (`saveDatasourceRecord`): never a row written here directly. The
+      // save runs the datasource mutation projector
+      // ({@link applyMetadataDoorWrite}), which registers the stored row; while
+      // this write is in flight it leaves the pool to this door
+      // (`doorWritesInFlight`), which settles it around the save as before, so
+      // the door's own pool verdict is the one recorded (`connected` for a
+      // create, pinned in `datasource-create-packageless-39398.test.ts`). The
+      // slot is registered here too, as before, for a save that ran no
+      // projector.
+      putDatasourceRecord: async (record, write) => {
         const metadata = metadataOf();
         if (!metadata?.register) {
           throw new Error('Metadata service is unavailable; cannot persist datasource.');
         }
-        // In-memory registry (immediate visibility) + durable sys_metadata row
-        // (survives restart; restored on boot by restoreRuntimeDatasources).
-        await metadata.register('datasource', record.name, record);
-        await persistDatasourceRow(engineOf(), record);
+        this.doorWritesInFlight.add(record.name);
+        let saved: Awaited<ReturnType<typeof saveDatasourceRecord>>;
+        try {
+          saved = await saveDatasourceRecord({
+            protocol: safeGetService<Partial<MetadataSaveDoorLike>>(ctx, 'protocol'),
+            storedPackageOf: async (name) => {
+              const [row] = await findEnvironmentRows(engineOf(), name);
+              const packageId = (row as { package_id?: unknown } | undefined)?.package_id;
+              return typeof packageId === 'string' && packageId !== '' ? packageId : undefined;
+            },
+            record,
+            write,
+          });
+        } finally {
+          this.doorWritesInFlight.delete(record.name);
+        }
+        // The slot holds what the row holds: a position the save dropped is
+        // not registered back from the record in hand.
+        await metadata.register('datasource', record.name, withoutPositions(record, saved.droppedWithheldKeys));
+        return saved;
       },
 
       deleteDatasourceRecord: async (name) => {
@@ -803,6 +796,9 @@ export class DatasourceAdminServicePlugin implements Plugin {
       if (row) await metadata.register(DS_META_TYPE, name, row);
       else await metadata.unregister(DS_META_TYPE, name);
     }
+    // [ADR-0070 D1] This door's own write: the door settles the pool itself,
+    // around the save (an update rebuilds BEFORE it stores, #29879).
+    if (this.doorWritesInFlight.has(name)) return;
     await this.convergePool(ctx, name, engineOf);
   }
 

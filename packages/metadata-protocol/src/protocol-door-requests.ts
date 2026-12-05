@@ -29,6 +29,18 @@ type SaveMetaItemRequest = {
      */
     inheritedGrantObjects?: readonly string[],
     /**
+     * [ADR-0070 D1, ruling record 7408558495 (A2)] The `external.credentialsRef`
+     * the datasource admin door has just minted for this write by sealing a
+     * secret (`POST /api/v1/datasources`, its `PATCH` with a secret, and the
+     * credential migration). Read by the own-reference judge alone
+     * ({@link datasourceCredentialsRefSaveRefusal}): a `datasource` body naming
+     * exactly this reference passes when no other stored datasource row holds
+     * it. Every other judge still runs, the package-less create judgment
+     * included, and `source` stays unset. Set by server code only; no HTTP or
+     * MCP door forwards it.
+     */
+    mintedCredentialsRef?: string,
+    /**
      * [#38174, ruling 7380917604 (A)] The fifth named exemption from the
      * package-less create refusal: a create the organization-ownership
      * ceremony (`os migrate organization-ownership --apply`) makes when it

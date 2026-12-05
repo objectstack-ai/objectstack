@@ -84,6 +84,7 @@ import type { RowlessExpandedView } from './protocol-stored-overlay-types.js';
 import { type ServedOverrideRow, isServedOverrideRowOf } from './served-override.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import { declaredMemberOverrideAddressOf, isAnotherHoldersCopy, rowHeldBaseAddressOf, servedAddressJudgment } from './protocol-meta-item-face.js';
+import { servesEnvironmentRowBesideShippers } from './protocol-environment-row-beside-shippers.js';
 import { packagelessAddressAmbiguityRefusal } from './sys-metadata-repository.js';
 
 /** The body of `ObjectStackProtocolImplementation#packagelessLayeredReadRefusal`; the method's docblock there is its contract. */
@@ -341,7 +342,14 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
     // below as they were. [contract review S1] Stored-row holders are not
     // this judgment's: the door refuses them through
     // {@link packagelessLayeredReadRefusal}, its step 1c.
-    if (!request.packageId && host.engine?.registry?.readsByPackage?.(request.type) === true) {
+    // [#34348, ruling 6942981052 (b)] …except the environment's own
+    // package-unbound row of a name two or more enabled packages ship, which
+    // the plain read serves ({@link servesEnvironmentRowBesideShippers}): it
+    // is no package's item, so it has no code layer, and the row is its
+    // overlay and effective layer, read at no package's address.
+    const environmentRow = !request.packageId
+        && await servesEnvironmentRowBesideShippers(host, request.type, request.name, member);
+    if (!request.packageId && !environmentRow && host.engine?.registry?.readsByPackage?.(request.type) === true) {
         host.engine.registry.resolveItem(request.type, request.name, null, member);
     }
 
@@ -354,11 +362,13 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
     try {
         // ADR-0048 — package-scope the code layer so a same-name
         // collision resolves to the requested package's artifact.
-        const fromService = await host.readItemFromMetadataService(
-            request.type,
-            request.name,
-            request.packageId,
-        );
+        const fromService = environmentRow
+            ? { data: undefined, degraded: false, errors: [] as string[] }
+            : await host.readItemFromMetadataService(
+                request.type,
+                request.name,
+                request.packageId,
+            );
         // [#32365] …unless a bare action read's judged answer says it is
         // another holder's ({@link serviceAnswerFitsBareAction}), [#32560]
         // or a disabled package's customization ({@link servedFromDisabledHolder}),
@@ -413,7 +423,7 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
             if (answer !== undefined) code = answer.item;
         }
     }
-    if (code === null) {
+    if (code === null && !environmentRow) {
         // Prefer the artifact-only lookup so an overlay row hydrated
         // into the registry's plain key can't masquerade as the "code
         // default" layer; fall back to getItem for runtime-only items.
@@ -587,7 +597,7 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
     // lock stays at the request's address, as the `_lock` gate judges it.
     // Asked outside the `try` below: its own failed read already answers
     // the #5532 envelope, with the driver's error as `cause`.
-    const contentPackageId = request.packageId || await host.packagelessReadAddress(request.type, request.name, member);
+    const contentPackageId = request.packageId || (environmentRow ? null : await host.packagelessReadAddress(request.type, request.name, member));
     try {
         // ADR-0048 prefer-local. [#21716] The ONE served-row resolution
         // {@link getMetaItem} calls too — see {@link findServedOverlayRow}.
@@ -650,6 +660,14 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
         // and first boot still renders the code layer.
         // See {@link rethrowUnlessMetadataStoreUnprovisioned}.
         host.rethrowUnlessMetadataStoreUnprovisioned(error, 'sys_metadata');
+    }
+    // [#34348 contract review S1] Judged to serve the environment's own
+    // package-unbound row, the layered read must have read it at no
+    // package's address. Where it did not, it answers the resolver's refusal
+    // naming the shippers, as before the judgment, never three empty layers.
+    if (environmentRow && overlay == null) {
+        host.engine.registry.resolveItem(request.type, request.name, null, member);
+        throw new Error(`the environment's row of ${request.type} '${request.name}' was judged served and was not read`);
     }
 
     // ── [ADR-0150 D4, #32407] The stored row at an exact address ──

@@ -28,6 +28,7 @@ import { enObjects } from '../translations/en.objects.generated.js';
 import { zhCNObjects } from '../translations/zh-CN.objects.generated.js';
 import { jaJPObjects } from '../translations/ja-JP.objects.generated.js';
 import { esESObjects } from '../translations/es-ES.objects.generated.js';
+import { SharingTranslations } from '../translations/index.js';
 
 /** The design-record vocabulary an admin-facing string must not carry. */
 const DESIGN_RECORD_VOCABULARY: ReadonlyArray<readonly [string, RegExp]> = [
@@ -111,5 +112,61 @@ describe('sharing objects: admin-facing copy carries no design-record vocabulary
     leafStrings(OBJECT_BUNDLES[locale as keyof typeof OBJECT_BUNDLES], 'objects', strings);
     expect(strings.length).toBeGreaterThan(100);
     expect(offenders(strings)).toEqual([]);
+  });
+});
+
+/**
+ * Which records an assignment rule routes, said where the admin reads it.
+ *
+ * The engine evaluates a rule only for a new record whose owner and queue are
+ * both still empty (`packages/objectql/src/assignment-rules.ts`): a record a
+ * signed-in user creates is stamped with that user as its owner first, so no
+ * rule ever routes it, while a record from a public form or an integration
+ * arrives without an owner and is routed. An admin who tries a rule by
+ * creating a record themselves sees nothing happen, so the scope is stated in
+ * the sentence under the Assignment Rules page title (the object's
+ * `description`) and in the help under the rule form's Object input
+ * (`object_name`), in every locale the package serves.
+ *
+ * What is held is the named subject, a record created without an owner, in
+ * each locale's own words, read from the bundle the package serves (a
+ * translation left on the former sentence fails here); the rest of each
+ * sentence is free to change.
+ */
+const OWNERLESS: Readonly<Record<string, string>> = {
+  'en': 'without an owner',
+  'zh-CN': '没有所有者',
+  'zh-Hant': '沒有擁有者',
+  'ja-JP': '所有者なし',
+  'ko': '소유자 없이',
+  'es-ES': 'sin propietario',
+  'fr': 'sans propriétaire',
+  'pt-BR': 'sem proprietário',
+  'ru': 'без владельца',
+  'de': 'ohne Besitzer',
+  'ar': 'بلا مالك',
+};
+
+describe('sys_assignment_rule: the rule list and form say which records a rule routes', () => {
+  type RuleCopy = { description?: string; fields?: { object_name?: { help?: string } } };
+  const served = (locale: string): RuleCopy =>
+    ((SharingTranslations[locale] as { objects?: Record<string, RuleCopy> } | undefined)?.objects ?? {}).sys_assignment_rule ?? {};
+
+  it('every served locale is in the table, and only those', () => {
+    expect(Object.keys(OWNERLESS).sort()).toEqual(Object.keys(SharingTranslations).sort());
+  });
+
+  it('the source object states it on the page and on the Object input', () => {
+    const def = (SharingObjects as Record<string, unknown>).SysAssignmentRule as {
+      description?: string; fields: { object_name: { description?: string } };
+    };
+    expect(def.description ?? '').toContain(OWNERLESS.en);
+    expect(def.fields.object_name.description ?? '').toContain(OWNERLESS.en);
+  });
+
+  it.each(Object.keys(OWNERLESS))('%s: the served page sentence and Object help state it', (locale) => {
+    const copy = served(locale);
+    expect({ locale, description: copy.description?.includes(OWNERLESS[locale]!) }).toEqual({ locale, description: true });
+    expect({ locale, help: copy.fields?.object_name?.help?.includes(OWNERLESS[locale]!) }).toEqual({ locale, help: true });
   });
 });

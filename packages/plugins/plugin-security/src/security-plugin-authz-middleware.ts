@@ -122,6 +122,7 @@ import {
 } from './flow-system-identity-write-refusal.js';
 import { applyAppAutomationOrganizationWall, RunCallerFactsMemo } from './app-automation-organization-wall.js';
 import { delegatedUnitReadScope, isUnreadableAddressedRowRefusal } from './delegated-admin-gate.js';
+import { pendingApproverReadAdmission } from './pending-approver-read-admission.js';
 import { isRowWriteProbe, logGateRefusal, type AuthzMiddlewareFn } from './record-row-write-probe.js';
 import {
   intersectDelegatedScope,
@@ -1316,7 +1317,13 @@ export function registerAuthzMiddleware(
     // answers the `id IN <covered units>` scope step 3 ANDs into the read, or
     // null — and null keeps the refusal below. Every condition and why it is
     // no wider is on that function.
+    //
+    // [#39485 · ruling 7402324742] And a second, of the same shape: the
+    // pending approver reads the records a pending step waits on them for,
+    // confined to `id IN <the ids the approvals service vouches for>`
+    // (`pendingApproverReadAdmission`, where every condition is).
     let delegatedUnitScope: Record<string, unknown> | null = null;
+    let pendingApproverScope: Record<string, unknown> | null = null;
     if (!referentialFieldClearWrite) {
       const allowed = this.permissionEvaluator.checkObjectPermission(
         opCtx.operation,
@@ -1326,9 +1333,15 @@ export function registerAuthzMiddleware(
       );
       if (!allowed) {
         delegatedUnitScope = await delegatedUnitReadScope(this.delegatedAdminGate, opCtx, permissionSets, delegatorSets);
+        // Step 3 ANDs the scope into the query, so a read carrying none is not admitted.
+        if (!delegatedUnitScope && opCtx.ast) {
+          pendingApproverScope = (await pendingApproverReadAdmission(
+            this.resolveKernelService, opCtx.object, opCtx.operation, opCtx.context, delegatorSets,
+          ))?.scope ?? null;
+        }
       }
 
-      if (!allowed && !delegatedUnitScope) {
+      if (!allowed && !delegatedUnitScope && !pendingApproverScope) {
         // [#7414] TWO messages, two audiences — the split #7307 made for
         // `DELETE_RESTRICTED`, reached from the authorization side and through
         // the SAME catalog.
@@ -2951,6 +2964,9 @@ export function registerAuthzMiddleware(
       // [ADR-0090 D12] The delegated unit read admitted at step 2 sees the
       // units its scopes cover, and only those.
       if (delegatedUnitScope) extra.push(delegatedUnitScope);
+      // [#39485] The pending approver's read admitted at step 2 sees the
+      // records the approvals service vouches for, and only those.
+      if (pendingApproverScope) extra.push(pendingApproverScope);
       let tenantLayer0Verdict = layered.tenantLayer0Verdict;
       // ADR-0055: a controlled_by_parent object derives its read scope from the
       // master record — `masterFK IN (<the master ids this caller may read>)`,
@@ -3177,13 +3193,17 @@ export function idsOfReadableScope(scope: Record<string, unknown>): (string | nu
  * 1. The floor must be in play for this write class at all (the provenance
  *    test {@link resolvePreImageFloorDrop} applies). If not, `null`.
  * 2. The Layer 1 the by-id write of a row composes once its floor is
- *    replaced: `computeLayeredRlsFilter` with `dropPlatformOwnershipFloor`.
- *    If that is not `null`, an authored write-class policy remains, and
- *    `null` is answered with no verdict asked. Policies compose by `$or` only
- *    (`rls-compiler.ts`), and a replacement keeps the floor's term in an OR
- *    an authored term stands in ([#35917]), so the by-id write of every
- *    matched row is held to `floored` itself: replacing the floor adds no
- *    row there and removes none, so nothing is asked.
+ *    replaced (`replaced`): `computeLayeredRlsFilter` with
+ *    `dropPlatformOwnershipFloor`. `null` where the floor was the OR's last
+ *    term. Where an authored write-class policy remains, a replacement keeps
+ *    the floor's term in the OR the authored term stands in ([#35917]), so
+ *    `replaced` is the same tree as `floored` and `null` is answered with no
+ *    verdict asked: replacing the floor adds no row there and removes none.
+ *    [ruling of record 7403225870, route A] The one composition where the
+ *    two differ is a Modify All holder's delete beside an authored delete
+ *    policy: `replaced` there carries the holder's owner term beside the
+ *    floor (`modify-all-owner-delete-term.ts`), which the by-id write of an
+ *    owned row is admitted by, so step 4 asks it.
  * 3. The rows `floored` already admits are read once, under the caller's
  *    context, and set aside: they are matched today whatever any verdict says,
  *    so nothing is asked about them and the check they are held to does not
@@ -3191,11 +3211,14 @@ export function idsOfReadableScope(scope: Record<string, unknown>): (string | nu
  *    than the floor when the question could not be asked.
  * 4. Every other matched row gets the by-id decision for that row,
  *    {@link predicateWriteFloorDropIds} — `resolvePreImageFloorDrop` itself.
+ *    Where `replaced` is not `null`, the by-id write of a row whose floor is
+ *    replaced is still held to `replaced`, so only the rows `replaced` admits
+ *    (one more read, under the caller's context, refused ⇒ `null`) are asked.
  *
  * The answer is `floored OR id IN dropIds`. It only ever adds rows to
  * `floored`, and each row it adds is one the by-id pre-image gate admits for
- * the same caller: the floor is the only Layer 1 term the by-id write of it
- * would have been held to, and its verdict replaced it. The sharing
+ * the same caller: its verdict replaced the floor, and the Layer 1 the by-id
+ * write of it is then held to (`replaced`, or none) admits it. The sharing
  * middleware's own bulk scope (the owner/depth set, the `edit` shares and the
  * queue on update only) is ANDed in by that middleware as before, and the
  * readable scope beside this one still binds.
@@ -3222,13 +3245,18 @@ async function predicateWriteFloorRelief(
       dropPlatformOwnershipFloor: true,
     })
   ).layer1;
-  if (replaced) return null;
   // A fresh compile for the read, so nothing the read pipeline does to its
   // own query reaches the tree the write runs with. Marked `'policy'` like the
   // by-id re-read's: the read's caller-predicate guard judges `{ id }`, not a
   // row-level predicate on a field the caller may not query.
   const probe = (await this.computeLayeredRlsFilter(permissionSets, opCtx.object, opCtx.operation, opCtx.context)).layer1;
   if (!probe) return null;
+  // Step 2: an authored term remains and the replacement changed nothing, so
+  // no row's by-id write is held to anything but `floored`. Compared as the
+  // compiled trees: both come from the same compile of the same inputs, so an
+  // unchanged collection is the same tree. A spurious difference only costs
+  // the step-4 read, whose answer stays the by-id one.
+  if (replaced && JSON.stringify(replaced) === JSON.stringify(probe)) return null;
   const admitted = await readUnlessRefused(() =>
     this.ql.find(opCtx.object, {
       where: { $and: [{ id: { $in: [...readableIds] } }, markFilterSubtreeProvenance({ $and: [probe] }, 'policy')] },
@@ -3245,8 +3273,28 @@ async function predicateWriteFloorRelief(
   );
   // A falsy id is no row address (`resolveEngineUpdateDispatch`), so it is
   // never one the floor is replaced for.
-  const candidates = readableIds.filter((id) => !!id && !admittedIds.has(id));
+  let candidates = readableIds.filter((id) => !!id && !admittedIds.has(id));
   if (candidates.length === 0) return null;
+  // Step 4's bound where the floor's replacement leaves a Layer 1: the rows it
+  // admits, and no other, can be admitted by their by-id verdict.
+  if (replaced) {
+    const reach = await readUnlessRefused(() =>
+      this.ql.find(opCtx.object, {
+        where: { $and: [{ id: { $in: [...candidates] } }, markFilterSubtreeProvenance({ $and: [replaced] }, 'policy')] },
+        fields: ['id'],
+        limit: candidates.length + 1,
+        context: withoutOperationPrivateKeys((opCtx.context ?? {}) as Record<string, unknown>),
+      }),
+    );
+    if (reach.refused) return null;
+    const reached = new Set<unknown>(
+      (Array.isArray(reach.value) ? reach.value : []).map((r: unknown) =>
+        r && typeof r === 'object' ? (r as { id?: unknown }).id : undefined,
+      ),
+    );
+    candidates = candidates.filter((id) => reached.has(id));
+    if (candidates.length === 0) return null;
+  }
   const dropIds = await predicateWriteFloorDropIds.call(
     this,
     rlsOperation,

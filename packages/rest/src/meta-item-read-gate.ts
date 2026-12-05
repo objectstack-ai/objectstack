@@ -2899,7 +2899,8 @@ export const META_LIST_QUERY_PARAMS: readonly string[] = Object.freeze([
  * The bracketed spellings (`param[`…) the list judges with its own located
  * sentence, by the type whose step reads `param`: `package` on every type, at
  * the door's arity step ({@link metaBracketedFilterRefusal}); `id` on `app` and
- * `object` on `view`, in the chain ({@link refuseBracketedListFilter}).
+ * `object` on `view` and [#39612] `form`, in the chain
+ * ({@link refuseBracketedListFilter}).
  * Recognition leaves exactly these to that sentence, which names the one
  * spelling the filter takes; every other bracketed key — `names[]`, `id[]` on a
  * type that reads no `id` — is a name the list does not read, refused here.
@@ -2907,7 +2908,7 @@ export const META_LIST_QUERY_PARAMS: readonly string[] = Object.freeze([
 function bracketedKeyJudgedByList(metaType: string, key: string): boolean {
     if (key.startsWith('package[')) return true;
     if (metaType === 'app' && key.startsWith('id[')) return true;
-    return metaType === 'view' && key.startsWith('object[');
+    return (metaType === 'view' || metaType === 'form') && key.startsWith('object[');
 }
 
 /**
@@ -4633,27 +4634,28 @@ export type MetaListAnswer =
 
 /**
  * [#28548] The list chain's answer to a narrowing filter sent EMPTY — `?id=`
- * on the app list, `?object=` on the view list. Each was read as absent, so a
+ * on the app list, `?object=` on the view list and [#39612] the form list. Each was read as absent, so a
  * caller whose name came out blank — who asked for ONE app, or for the views
  * of ONE object — was answered every item it may see: the #27484 class (a
  * blank `$searchFields` read as absent), refused the way that fix refuses it —
  * `400 VALIDATION_ERROR` naming the parameter, so the caller learns its request
  * named nothing instead of reading a plausible wrong list.
  *
- * Asked by steps 3 and 4 of {@link createMetaListAnswer}, AFTER the per-caller
+ * Asked by steps 3, 4 and 4a of {@link createMetaListAnswer}, AFTER the per-caller
  * gate (step 2), which keeps its place. Only the empty string: a value that
  * names nothing real (`' '`, `nope`) still narrows to the empty list. THROWS,
  * so each transport's own `catch` shapes it (`RestServer`'s `handleRouteError`,
  * the dispatcher's `errorFromThrown`), as {@link refuseUnknownMetaListType} does.
  */
-function refuseEmptyListFilter(param: 'id' | 'object', names: 'app' | 'object', lists: 'app' | 'view'): never {
+function refuseEmptyListFilter(param: 'id' | 'object', names: 'app' | 'object', lists: 'app' | 'view' | 'form'): never {
     throwListFilterRefusal(param, param, names, lists, 'got ""', `an empty ${names} name`);
 }
 
 /**
  * The list chain's answer to a BRACKETED spelling of a one-name filter —
  * `?id[]=NAME` or `?id[0]=NAME` on the app list (step 3), `?object[]=NAME` or
- * `?object[0]=NAME` on the view list (step 4): any key that opens `param[`. A
+ * `?object[0]=NAME` on the view list (step 4) and [#39612] the form list
+ * (step 4a): any key that opens `param[`. A
  * client that serialises arrays qs-style sends it; every adapter hands the key
  * through as spelled (`readQuery` in `plugin-hono-server`, `readDispatchQuery`
  * in `@objectstack/hono`), so the step, which reads `query[param]`, never saw
@@ -4671,7 +4673,7 @@ function refuseBracketedListFilter(
     query: Readonly<Record<string, unknown>> | undefined,
     param: 'id' | 'object',
     names: 'app' | 'object',
-    lists: 'app' | 'view',
+    lists: 'app' | 'view' | 'form',
 ): void {
     const key = bracketedKeyOf(query, param);
     if (key === undefined) return;
@@ -4705,7 +4707,7 @@ function throwListFilterRefusal(
     param: 'id' | 'object',
     key: string,
     names: 'app' | 'object',
-    lists: 'app' | 'view',
+    lists: 'app' | 'view' | 'form',
     got: string,
     notAFilter: string,
 ): never {
@@ -4866,6 +4868,9 @@ async function describeMetaPositionList(sources: MetaListAnswerSources, list: an
  *     object, sorted by `order` then `name` (the switcher); [#28548] an EMPTY
  *     value is refused (`400 VALIDATION_ERROR`), never read as absent, as is a
  *     bracketed key (`?object[]=`, `?object[0]=`), never read as no filter.
+ *  4a. `form` — `?object=<object>` keeps the forms bound to that object,
+ *     sorted by `name` (ADR-0159 D2); [#39612] an EMPTY value or a bracketed
+ *     key is refused as step 4 refuses it.
  *  5. `doc` — the ADR-0046 locale collapse (the request's own preference; the
  *     `translations` map is dropped whatever the locale).
  *  6. `doc` — the ADR-0046 content slim, unless `?include=content`.
@@ -4970,6 +4975,25 @@ export function createMetaListAnswer(
                     .sort((a: any, b: any) =>
                         ((a.order ?? 0) as number) - ((b.order ?? 0) as number) ||
                         String(a.name).localeCompare(String(b.name))));
+            }
+        }
+
+        // 4a. `?object=<object>` on `form` — [ADR-0159 D2] a form item is bound
+        // to one object by `object` (named `OBJECT.KEY`), so the filter keeps
+        // the forms of that object, as step 4 keeps a view's: an object no form
+        // names answers the empty list. Without it the form list answered every
+        // form with `200`, which a caller cannot tell from a filter that matched.
+        // [#39612] An EMPTY one, and a bracketed spelling of the key, are
+        // refused as step 4 refuses them, never read as no filter.
+        if (metaType === 'form') refuseBracketedListFilter(query, 'object', 'object', 'form');
+        if (metaType === 'form' && query?.object === '') refuseEmptyListFilter('object', 'object', 'form');
+        if (metaType === 'form' && query?.object) {
+            const obj = String(query.object);
+            const list = listItemsOf(visible);
+            if (list) {
+                visible = withItems(visible, list
+                    .filter((f: any) => f && typeof f === 'object' && f.object === obj)
+                    .sort((a: any, b: any) => String(a.name).localeCompare(String(b.name))));
             }
         }
 

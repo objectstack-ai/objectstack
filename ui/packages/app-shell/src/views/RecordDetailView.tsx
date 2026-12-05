@@ -16,7 +16,7 @@ import { unresolvedThreadCount } from '@object-ui/plugin-detail';
 import { Empty, EmptyTitle, EmptyDescription, Button, PageHeaderActions, PageHeaderPhoneContext, PageHeaderTrailingContext, PanelToggles, ObjectIconTile, RecordHeaderBarContext, RecordHeaderStateContext, RecordTopBar, RecordTopBarButton, cn, useRecordStepKeys, type PanelToggleItem, type RecordHeaderBar, type RecordHeaderGroupParts, type RecordHeaderState, type RecordTopBarStepper } from '@object-ui/components';
 import { isActingApprover } from '../utils/approvalDecisionFold.js';
 import { useAuth, createAuthenticatedFetch } from '@object-ui/auth';
-import { usePermissions } from '@object-ui/permissions';
+import { ServerReadScope, usePermissions } from '@object-ui/permissions';
 import { useDisplayLocale, useLocalization, pickLocalized } from '@object-ui/i18n';
 import { ActionProvider, useObjectTranslation, useObjectLabel, useActionTextLocalizer, usePageAssignment, isRecordPageOf, useMetadata, RecordContextProvider, SchemaRenderer, DiscussionContextProvider, HighlightFieldsProvider, InlineEditProvider, resolveApprovalLock, useGlobalUndo, useDataInvalidation, notifyDataChanged, subscribeDataChanges, dataChangeMatches, useRowPredicate, usePredicateScope, classifyLoadError, answeredLoadFailure, extractWriteErrorMessage, isExternalWriteRefusal } from '@object-ui/react';
 import type { AnsweredLoadFailure } from '@object-ui/react';
@@ -454,6 +454,9 @@ export function resolveRecordHeaderActionGates(
     delete: resolveAffordance('recordDelete', source).allowed,
   };
 }
+
+/** `ServerReadScope`'s object list on a record page the server reads no record for (objectstack#39709): one identity, so the scope's value is cached once. */
+const NO_SERVER_READ_OBJECTS: readonly string[] = Object.freeze([]);
 
 /** Gated copies of served rows, keyed on the served row object itself. */
 const READABLE_ROWS = new WeakMap<object, { kept: string; row: unknown }>();
@@ -1347,7 +1350,27 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // comes back. When something is, the gated copy is cached outside React on
   // the served row (`readableRow`), NOT on a `useMemo` (AGENTS.md #10), so a
   // re-render never republishes an equal row as a new object to the page.
-  const readablePageRecord = readableRow(pageRecord, perms, objectName);
+  //
+  // objectstack#39709 — except where the server read the record through a door
+  // the permissions answer does not describe: a pending approver with no object
+  // read reads the one record the request is about while their step waits (the
+  // rulings on objectstack#26180 and objectstack#39485). The data API served
+  // the row, stripped by the reader's own field rules; the answer, which
+  // describes the data API's standing rule, grants no read on the object, so
+  // both read mirrors fail closed and the page drew nothing it was served.
+  // There the page draws the row as served, and its body reads under
+  // `ServerReadScope` for this object (`pageTree` below). Keyed on the server's
+  // answer alone (the row is held for this route, and the loaded answer grants
+  // no read), never on the client's reading of who approves what. A reader
+  // whose answer grants the read keeps the mirror above unchanged.
+  const serverReadsRecord =
+    !!objectName
+    && perms.isLoaded
+    && pageRecordFor === routeRecordKey
+    && !!pageRecord
+    && typeof pageRecord === 'object'
+    && !perms.check(objectName, 'read').allowed;
+  const readablePageRecord = serverReadsRecord ? pageRecord : readableRow(pageRecord, perms, objectName);
 
   // objectstack#35415 — on an approval request's page, what the page's own
   // reads of a record learned (`recordReadReport.ts`): the title links to the
@@ -4482,23 +4505,21 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
               destructive: true,
             }))
           ) return;
-          // ADR-0148 — the toast offers Undo when the delete wrote a
-          // recycle-bin entry and the caller may restore its own deletes on
-          // the object; the undo restores the entry and comes back here.
+          // ADR-0148 — the delete always asks for the recycle-bin entry id:
+          // when one arrives the toast says the record went to the recycle
+          // bin, for every caller, and offers Undo when the caller may also
+          // restore its own deletes on the object; the undo restores the
+          // entry and comes back here.
           const restore = recycleBinRestoreOf(dataSource, objectName!, perms.effectiveObjects);
           const baseAppUrl = appName ? `/apps/${appName}` : '';
           const recordUrl = `${location.pathname}${location.search}`;
           try {
             let entryId: string | undefined;
-            if (restore) {
-              await dataSource.delete(objectName!, pureRecordId!, {
-                onRecycleBinEntry: (id: string) => {
-                  entryId = id;
-                },
-              });
-            } else {
-              await dataSource.delete(objectName!, pureRecordId!);
-            }
+            await dataSource.delete(objectName!, pureRecordId!, {
+              onRecycleBinEntry: (id: string) => {
+                entryId = id;
+              },
+            });
             recordDelete.successToast(
               {
                 ...deleteDeps,
@@ -5048,7 +5069,16 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         attachments: !!(filesEnabled && !hasAttachments && pureRecordId),
       });
   const pageTree = (
-    // objectstack#35892 — a related tab draws the list page's condition row.
+    // objectstack#39709 — the record's own object, while the server reads this
+    // record for a reader the answer grants no read on (`serverReadsRecord`):
+    // the page's blocks draw the row and its fields as served. Only the two
+    // READ verdicts move, for this object only; writes, export, actions,
+    // related lists of other objects and every other page keep the enclosing
+    // answer. Mounted on every record page with no object named otherwise, so
+    // the tree keeps its shape and the page's blocks are not remounted when
+    // the read lands or is read again.
+    <ServerReadScope objects={serverReadsRecord && objectName ? [objectName] : NO_SERVER_READ_OBJECTS}>
+    {/* objectstack#35892 — a related tab draws the list page's condition row. */}
     <RelatedListConditionsSlotContext.Provider value={renderRelatedListConditions}>
     <RecordHeaderBarContext.Provider value={headerBarForRecord}>
     <RecordHeaderStateContext.Provider value={recordHeaderState}>
@@ -5615,6 +5645,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     </RecordHeaderStateContext.Provider>
     </RecordHeaderBarContext.Provider>
     </RelatedListConditionsSlotContext.Provider>
+    </ServerReadScope>
   );
   // A drawer draws this view embedded and is its own host. A page is the host
   // of the drawer its related rows and lookups open over it

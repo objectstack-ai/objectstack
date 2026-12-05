@@ -515,14 +515,8 @@ const PROJECTION_KEYS: ReadonlySet<string> = new Set(['fields', 'select', 'colum
 /** A tool output that refused or failed, so nothing was served. */
 function isRefusal(output: unknown, text: string): boolean {
   if (/^\s*\[Security\]/.test(text) || /Field read denied|Access denied|not readable by the caller|PERMISSION_DENIED/.test(text)) return true;
-  let parsed: unknown = output;
-  if (typeof output === 'string') {
-    try {
-      parsed = JSON.parse(output);
-    } catch {
-      return false;
-    }
-  }
+  // The shared reading (`outputJson`): a coded body the CLI followed with its schema note is still that body.
+  const parsed = outputJson(output);
   return parsed !== null && typeof parsed === 'object' && 'error' in parsed;
 }
 

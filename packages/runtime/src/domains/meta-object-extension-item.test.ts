@@ -196,11 +196,11 @@ describe('[#28574] a writable pair saves and publishes an extension of the base\
         // [#33154] `record.`-scoped, as a rule declared on the account must be:
         // the door now judges an extension's rules by the object's own rule
         // pass, which refuses the bare `region__c` this fixture used to carry.
-        const rule = { name: 'region_required', type: 'script', condition: 'record.region__c == null', message: 'Region is required', events: ['insert'] };
+        const rule = { name: 'region_required__c', type: 'script', condition: 'record.region__c == null', message: 'Region is required', events: ['insert'] };
         await rig.saveAndPublish(PAIR, regionBody({ validations: [rule] }));
 
         const names = ((rig.engine.registry.getObject(TARGET) as any)?.validations ?? []).map((v: any) => v?.name);
-        expect(names).toContain('region_required');
+        expect(names).toContain('region_required__c');
     }, 60_000);
 
     it('a boot re-reads the stored row and registers it the same way', async () => {
@@ -644,7 +644,7 @@ describe('[#33216] the publish door judges the one-hop leaf through a lookup the
         extend: TARGET,
         fields: { ...MANAGER },
         validations: [{
-            name: 'long_day', type: 'conditional', message: 'Refused.',
+            name: 'long_day__c', type: 'conditional', message: 'Refused.',
             when: 'record.manager__c != null',
             then: { name: 'hours', type: 'script', condition: `record.manager__c.${leaf} > 12`, message: 'Refused.' },
         }],
@@ -669,7 +669,7 @@ describe('[#33216] the publish door judges the one-hop leaf through a lookup the
         [
             'a rule',
             ruleBody,
-            "object 'crm_account' · objectExtensions[0] · validation rule 'long_day' then → 'hours'",
+            "object 'crm_account' · objectExtensions[0] · validation rule 'long_day__c' then → 'hours'",
             'objectExtensions[0].validations[0].then.condition',
         ],
         [
@@ -817,8 +817,8 @@ describe('[#33217] the publish door judges an extension\'s `format` regex and `j
         fields: { code__c: { type: 'text', label: 'Code' }, config__c: { type: 'json', label: 'Config' } },
         validations: [rule],
     });
-    const BAD_REGEX = { name: 'code_shape', type: 'format', field: 'code__c', regex: '([', message: 'Refused.' };
-    const BAD_SCHEMA = { name: 'config_shape', type: 'json_schema', field: 'config__c', schema: { type: 'not-a-type' }, message: 'Refused.' };
+    const BAD_REGEX = { name: 'code_shape__c', type: 'format', field: 'code__c', regex: '([', message: 'Refused.' };
+    const BAD_SCHEMA = { name: 'config_shape__c', type: 'json_schema', field: 'config__c', schema: { type: 'not-a-type' }, message: 'Refused.' };
     const ARTIFACT_IDS = ['validation-rule-regex-uncompilable', 'validation-rule-json-schema-uncompilable'];
     const atBuild = (item: unknown) => {
         const stack = { objects: baseManifest().objects, objectExtensions: [item] };
@@ -855,14 +855,14 @@ describe('[#33217] the publish door judges an extension\'s `format` regex and `j
 
     it('⭐ CONTROL — a valid regex and a valid schema publish and are served on the account', async () => {
         const body = {
-            ...ruleBody({ name: 'code_ok', type: 'format', field: 'code__c', regex: '^[A-Z]{3}$', message: 'Refused.' }),
+            ...ruleBody({ name: 'code_ok__c', type: 'format', field: 'code__c', regex: '^[A-Z]{3}$', message: 'Refused.' }),
         };
-        body.validations.push({ name: 'config_ok', type: 'json_schema', field: 'config__c', schema: { type: 'object' }, message: 'Refused.' } as any);
+        body.validations.push({ name: 'config_ok__c', type: 'json_schema', field: 'config__c', schema: { type: 'object' }, message: 'Refused.' } as any);
         expect(atBuild(body)).toEqual([]);
 
         const rig = await boot();
         await rig.saveAndPublish(PAIR, body);
-        expect(servedRules(rig)).toEqual(expect.arrayContaining(['code_ok', 'config_ok']));
+        expect(servedRules(rig)).toEqual(expect.arrayContaining(['code_ok__c', 'config_ok__c']));
         expect(await rig.rows()).toEqual([{ name: TARGET, package_id: PAIR, state: 'active' }]);
     }, 60_000);
 });
@@ -1067,5 +1067,38 @@ describe('an unchanged owner object re-saved at the public door while an extensi
         const issues = (res.response?.body?.error?.details?.issues ?? []).map((i: any) => `${i.code}:${i.field}`);
         expect(issues).toEqual(['field_removed:score']);
         expect(await rig.stored(), 'nothing was written').toEqual(['score', 'title']);
+    }, 60_000);
+});
+
+describe('[ADR-0146 D10] a validation rule in the pair\'s extension runs on record save, and outlasts a reinstall and a restart', () => {
+    // Studio's Validations tab of an installed object writes a customer's rule
+    // here (`pairValidations.ts` in app-shell): the pair's extension, never the base.
+    const RULE = { name: 'no_blocked__c', type: 'script', condition: "record.name == 'Blocked'", message: 'Blocked is not a name', events: ['insert', 'update'] };
+    const insert = async (engine: ObjectQL, name: string) => {
+        try {
+            await engine.insert(TARGET, { name, organization_id: 'org_1' }, { context: { isSystem: true } });
+            return { ok: true };
+        } catch (err: any) {
+            return { ok: false, code: err?.code, message: err?.message };
+        }
+    };
+    const refused = { ok: false, code: 'VALIDATION_FAILED', message: RULE.message };
+
+    it('refuses a matching insert and lets another through, then keeps refusing after the base registers again and after a reboot read', async () => {
+        const rig = await boot();
+        await rig.saveAndPublish(PAIR, { extend: TARGET, validations: [RULE] });
+        expect(await insert(rig.engine, 'Blocked')).toEqual(refused);
+        expect(await insert(rig.engine, 'Acme')).toEqual({ ok: true });
+
+        // A reinstall of the base replays its manifest; the pair's rule stays.
+        rig.engine.registerApp(baseManifest());
+        expect(await insert(rig.engine, 'Blocked')).toEqual(refused);
+
+        // A restart: the registry forgets the pair, and the boot reads the stored row back.
+        (rig.engine.registry as any).withdrawObjectExtension?.(TARGET, PAIR);
+        rig.engine.registry.unregisterObjectsByPackage(PAIR, true);
+        expect(await insert(rig.engine, 'Blocked')).toEqual({ ok: true });
+        expect((await rig.protocol.loadMetaFromDb()).errors).toBe(0);
+        expect(await insert(rig.engine, 'Blocked')).toEqual(refused);
     }, 60_000);
 });

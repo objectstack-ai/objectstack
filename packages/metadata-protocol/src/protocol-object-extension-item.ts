@@ -35,8 +35,8 @@
  */
 
 import { z } from 'zod';
-import { ObjectExtensionSchema } from '@objectstack/spec/data';
-import { MetadataProtectionFields } from '@objectstack/spec/kernel';
+import { EXTENSION_FIELD_SUFFIX, ObjectExtensionSchema, isExtensionFieldName } from '@objectstack/spec/data';
+import { MetadataProtectionFields, isCustomizationPackage } from '@objectstack/spec/kernel';
 import { closureDependencyRemedy, narrowObjectsToPackageClosure } from '@objectstack/lint/runtime';
 import type { RuntimePackageScope } from '@objectstack/lint/runtime';
 import { judgeExtensionFieldSuffix, extensionFieldSuffixRefusalError } from './protocol-extension-field-suffix.js';
@@ -91,6 +91,10 @@ export function listSlotNameOf(canonicalType: string, item: unknown): unknown {
     if (!isRecord(item)) return undefined;
     if ('name' in item) return item.name;
     if (canonicalType === OBJECT_EXTENSION_TYPE && typeof item.extend === 'string') return item.extend;
+    // [#39536] …and its twin, a `picklist_extension` body, slotted under the
+    // list it extends (`PICKLIST_EXTENSION_TYPE`, spelled here to keep this
+    // module free of an import cycle with `protocol-picklist-extension-item.ts`).
+    if (canonicalType === 'picklist_extension' && typeof item.extend === 'string') return item.extend;
     return undefined;
 }
 
@@ -174,6 +178,12 @@ export interface ObjectExtensionItemSubject {
  *     target's pairs (`pairsOf` of the owner `getObjectOwner` answers, over
  *     the registry's installed manifests), it is refused naming the pair. A
  *     registry without `getObjectOwner` leaves the pair unasked.
+ *  9. Ruling 7411414171 (B): in a `.custom` package, a validation rule the
+ *     extension adds may not carry the name of a rule another package ships
+ *     for the target (the owner's and every other contributor's, as
+ *     `getObjectContributors` lists them), and its name ends in `__c`
+ *     ({@link judgePairValidationRuleNames}). The suffix needs no registry;
+ *     the package rules are read where the registry lists the contributors.
  *
  * Whether the package is writable is the door's own refusal
  * (`WRITABLE_PACKAGE_REQUIRED`), asked before any of this.
@@ -272,7 +282,168 @@ export function objectExtensionItemRefusal(
     })
         .map((r) => ({ ...r, path: r.path.slice('objectExtensions[0].'.length) }));
     if (arrangement.length > 0) return extensionArrangementRefusalError(arrangement);
+
+    // 9.
+    const ruleNames = judgePairValidationRuleNames({
+        packageId: binding,
+        objectExtensions: [item],
+        packageRulesOf: () => packageRuleHolders(registry?.getObjectContributors?.(target), binding),
+        ownsObject: () => (ownerContributor?.packageId ?? owner) === binding,
+    }).map((r) => ({ ...r, path: r.path.slice('objectExtensions[0].'.length) }));
+    if (ruleNames.length > 0) return pairValidationRuleNameRefusalError(ruleNames);
     return undefined;
+}
+
+/**
+ * The rules other packages ship for an object, by name, each with the package
+ * that holds it: every contributor's `validations` (in the registry's order)
+ * except the writing package's own and a `.custom` package's, which are the
+ * customer's layer, not a package's.
+ */
+function packageRuleHolders(
+    contributors: ReadonlyArray<{ packageId: string; definition?: unknown }> | undefined,
+    binding: string,
+): ReadonlyMap<string, string> {
+    const out = new Map<string, string>();
+    for (const contributor of contributors ?? []) {
+        if (contributor.packageId === binding || isCustomizationPackage(contributor.packageId)) continue;
+        const rules = isRecord(contributor.definition) ? contributor.definition.validations : undefined;
+        if (!Array.isArray(rules)) continue;
+        for (const rule of rules) {
+            const name = isRecord(rule) ? rule.name : undefined;
+            if (typeof name === 'string' && name !== '' && !out.has(name)) out.set(name, contributor.packageId);
+        }
+    }
+    return out;
+}
+
+/** Why a validation rule a `.custom` package's extension adds is refused. */
+export type PairValidationRuleNameRule = 'held_by_package' | 'unsuffixed_in_pair';
+
+/** One refused rule name, located. */
+export interface PairValidationRuleNameRefusal {
+    rule: PairValidationRuleNameRule;
+    /** Where the name sits in the judged body, e.g. `objectExtensions[0].validations[1].name`. */
+    path: string;
+    /** The extension's `extend` target. */
+    object: string;
+    /** The rule name as written. */
+    name: string;
+    /** The package the body is written into. */
+    packageId: string;
+    /** `held_by_package`: the package whose rule holds the name, when known. */
+    holder?: string;
+    /** The door's sentence: what is wrong, then the prescription. */
+    message: string;
+}
+
+/** What a door hands {@link judgePairValidationRuleNames}. */
+export interface PairValidationRuleNameSubject {
+    /** The package the body is written into. Not a `.custom` package id ⇒ not judged. */
+    packageId: string | null | undefined;
+    /** The package's `objectExtensions` entries. */
+    objectExtensions?: unknown;
+    /**
+     * The rules other packages ship for `object`, by name, each with the
+     * package that holds it. Absent, or answering `undefined` ⇒ only the
+     * suffix is judged.
+     */
+    packageRulesOf?: (object: string) => ReadonlyMap<string, string | undefined> | undefined;
+    /** Whether the package owns `object`: an extension of its own object adds the package's own rules, not judged. */
+    ownsObject?: (object: string) => boolean;
+    /** Prefix of every reported path, e.g. `packages[1].manifest.`. */
+    at?: string;
+}
+
+/** `held_by_package`'s sentence. Prescription first: a 4xx message crosses the REST boundary capped at 500 characters. */
+function heldByPackageMessage(name: string, object: string, packageId: string, holder: string | undefined): string {
+    const fix = isExtensionFieldName(name)
+        ? `give it a name of its own ending in \`${EXTENSION_FIELD_SUFFIX}\``
+        : `name it '${name}${EXTENSION_FIELD_SUFFIX}'`;
+    return `Validation rule '${name}' on object '${object}' in package '${packageId}': ${fix}. The name is held by `
+        + `${holder ? `a rule of package '${holder}'` : 'a package rule'}, and a customer rule never replaces or `
+        + 'switches off a package rule.';
+}
+
+/** `unsuffixed_in_pair`'s sentence. */
+function unsuffixedInPairMessage(name: string, object: string, packageId: string): string {
+    return `Validation rule '${name}' on object '${object}' in package '${packageId}': name it `
+        + `'${name}${EXTENSION_FIELD_SUFFIX}'. A rule a \`.custom\` package adds ends in \`${EXTENSION_FIELD_SUFFIX}\`, `
+        + 'so a package\'s next version can never take its name.';
+}
+
+/**
+ * Ruling 7411414171 (B) — the names of the validation rules a customer's
+ * `.custom` package adds to another package's object, judged. The ONE judge:
+ * the `object_extension` save, publish and restore gate
+ * ({@link objectExtensionItemRefusal}) and `os validate` / `os build`
+ * (`@objectstack/cli`) ask it, so every door says the same sentence.
+ *
+ * In a `.custom` package ({@link isCustomizationPackage}), for each rule an
+ * `objectExtensions` entry adds to an object the package does not own:
+ *
+ *   - `held_by_package` — the name is one
+ *     {@link PairValidationRuleNameSubject.packageRulesOf} lists: refused,
+ *     since the registry fold never lets a customer rule replace or switch off
+ *     a package rule (the package's rule runs, and this one would not);
+ *   - `unsuffixed_in_pair` — the name does not end in `__c`
+ *     (`EXTENSION_FIELD_SUFFIX`, the customer suffix of extension fields and
+ *     picklist values): refused, so a package's next version can never take
+ *     it.
+ *
+ * One row per refused rule, `held_by_package` when both hold. A package that
+ * is not `.custom`, a body bound to no package, and a rule with no string
+ * name are not judged. Pure: no I/O, no throw.
+ */
+export function judgePairValidationRuleNames(subject: PairValidationRuleNameSubject): PairValidationRuleNameRefusal[] {
+    const { packageId } = subject;
+    if (typeof packageId !== 'string' || !isCustomizationPackage(packageId)) return [];
+    const extensions = subject.objectExtensions;
+    if (!Array.isArray(extensions)) return [];
+    const at = subject.at ?? '';
+    const out: PairValidationRuleNameRefusal[] = [];
+    extensions.forEach((extension, i) => {
+        if (!isRecord(extension) || typeof extension.extend !== 'string') return;
+        const object = extension.extend;
+        if (subject.ownsObject?.(object) === true) return;
+        const rules = extension.validations;
+        if (!Array.isArray(rules)) return;
+        const held = subject.packageRulesOf?.(object);
+        rules.forEach((rule, j) => {
+            const name = isRecord(rule) ? rule.name : undefined;
+            if (typeof name !== 'string' || name === '') return;
+            const path = `${at}objectExtensions[${i}].validations[${j}].name`;
+            if (held?.has(name)) {
+                const holder = held.get(name);
+                out.push({
+                    rule: 'held_by_package', path, object, name, packageId,
+                    ...(holder ? { holder } : {}),
+                    message: heldByPackageMessage(name, object, packageId, holder),
+                });
+            } else if (!isExtensionFieldName(name)) {
+                out.push({
+                    rule: 'unsuffixed_in_pair', path, object, name, packageId,
+                    message: unsuffixedInPairMessage(name, object, packageId),
+                });
+            }
+        });
+    });
+    return out;
+}
+
+/** The active doors' envelope for {@link judgePairValidationRuleNames}' rows: `VALIDATION_ERROR` / 400, one issue per rule. */
+export function pairValidationRuleNameRefusalError(
+    refusals: readonly PairValidationRuleNameRefusal[],
+): Error & { code: 'VALIDATION_ERROR'; status: 400; issues: MetadataIssueEntry[] } {
+    const [first] = refusals;
+    const more = refusals.length - 1;
+    const err = new Error(
+        `${first!.message}${more > 0 ? ` (${more} more rule${more === 1 ? '' : 's'} in \`issues\`.)` : ''}`,
+    ) as Error & { code: 'VALIDATION_ERROR'; status: 400; issues: MetadataIssueEntry[] };
+    err.code = 'VALIDATION_ERROR';
+    err.status = 400;
+    err.issues = refusals.map((r) => ({ path: r.path, message: r.message, code: 'custom' }));
+    return err;
 }
 
 /**

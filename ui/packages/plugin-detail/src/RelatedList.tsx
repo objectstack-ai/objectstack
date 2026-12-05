@@ -3843,6 +3843,10 @@ export const RelatedList: React.FC<RelatedListProps> = ({
         ),
         showSearch: false,
         showPagination: false,
+        // objectstack#39475 — a grid over an object offers export unasked;
+        // this list's own toolbar keeps the related list's export door, so
+        // the grid draws none.
+        exportOptions: { formats: [] },
         // objectstack#35892 — cell editing as on the list page
         // (objectstack#35683): where the reader may edit the child object.
         ...(tabList ? { editable: tabInlineEdit } : {}),
@@ -4754,7 +4758,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
                   'text-xs font-normal h-5 px-1.5',
                   recordCount === 0 && 'bg-muted text-muted-foreground'
                 )}
-                aria-label={`${recordCount} records`}
+                aria-label={tabRecordCountLead(recordCount)}
               >
                 {recordCount}
               </Badge>

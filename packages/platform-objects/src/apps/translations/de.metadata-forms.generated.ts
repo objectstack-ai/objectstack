@@ -1343,6 +1343,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       }
     }
   },
+  picklist_extension: {
+    label: "Auswahllisten-Erweiterung",
+    description: "Werte, die ein Paket einer Auswahlliste hinzufügt, die einem anderen Paket gehört"
+  },
   mapping: {
     label: "Importzuordnung",
     description: "Wiederverwendbare Feldzuordnung für Import/Export (Umbenennung + Transformationen), beim Import per Name referenziert",
@@ -3143,7 +3147,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       name: {
         label: "Name",
-        helpText: "Wird beim Anlegen des Satzes aus den lateinischen Buchstaben und Ziffern der Bezeichnung ausgefüllt; enthält die Bezeichnung keine, geben Sie ihn selbst ein. snake_case"
+        helpText: "Wird beim Anlegen des Satzes aus der Bezeichnung ausgefüllt: Lateinische Buchstaben und Ziffern bleiben erhalten, Chinesisch wird in Pinyin geschrieben. Lässt sich nichts ausfüllen, etwa bei einer Bezeichnung mit japanischen Kana, geben Sie ihn selbst ein. snake_case"
       },
       description: {
         label: "Beschreibung",

@@ -74,7 +74,7 @@ import {
     type CancelHost,
     type LateBranches,
 } from './branch-suspension-refusal.js';
-import { cancelParkedChild, type ParkedChildSuspension } from './parked-child-cancel.js';
+import { cancelParkedChild, noteSuspensionStored, type ParkedChildSuspension } from './parked-child-cancel.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 
 /**
@@ -203,6 +203,9 @@ export interface LateBranchHost extends CancelHost {
  * `error` here.
  */
 export function watchLateBranches(this: LateBranchHost, runId: string, signal: FlowSuspendSignal): Promise<void> {
+    // [#39465] Stored: from here on the engine's consumption choke point
+    // releases this pause, never the drop a refusal makes of it.
+    noteSuspensionStored(signal);
     const fault = (err: unknown): void => {
         // #4632 verdict: DURABILITY, `error`: a run that had to be failed may
         // still read paused, and a late child may still be parked.

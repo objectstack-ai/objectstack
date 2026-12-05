@@ -1343,6 +1343,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       }
     }
   },
+  picklist_extension: {
+    label: "Extension de liste de sélection",
+    description: "Valeurs qu’un package ajoute à une liste de sélection appartenant à un autre package"
+  },
   mapping: {
     label: "Mappage d’import",
     description: "Mappage de champs d’import/export réutilisable (renommage + transformations), référencé par son nom lors de l’import",
@@ -3143,7 +3147,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       name: {
         label: "Nom",
-        helpText: "Rempli à partir des lettres latines et des chiffres du libellé lorsque vous créez l’ensemble ; si le libellé n’en contient aucun, saisissez-le vous-même. snake_case"
+        helpText: "Rempli à partir du libellé lorsque vous créez l’ensemble : les lettres latines et les chiffres sont conservés et le chinois est écrit en pinyin. Si rien ne peut être rempli, par exemple avec un libellé contenant des kana japonais, saisissez-le vous-même. snake_case"
       },
       description: {
         label: "Description",

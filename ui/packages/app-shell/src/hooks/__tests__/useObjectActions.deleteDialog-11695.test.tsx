@@ -60,6 +60,7 @@ type Pack = {
     deleteConfirm: string;
     deleteConfirmQuestion: string;
     deletedNamed: string;
+    movedToRecycleBinNamed: string;
     restoredNamed: string;
     restoreFailed: string;
     deleteConfirmTitle: string;
@@ -158,7 +159,7 @@ describe.each(['en', 'zh'] as const)('console list Delete in %s (objectui#11695)
     expect(dataSource.delete).not.toHaveBeenCalled();
 
     fireEvent.click(confirm);
-    await waitFor(() => expect(dataSource.delete).toHaveBeenCalledWith('crm_product', 'p1'));
+    await waitFor(() => expect(dataSource.delete).toHaveBeenCalledWith('crm_product', 'p1', { onRecycleBinEntry: expect.any(Function) }));
   });
 
   it('a selection counts the batch in the title, with the same destructive Delete', async () => {
@@ -252,13 +253,14 @@ const MAY_NOT_RESTORE = grants({ crm_product: { allowRead: true, allowDelete: tr
 describe.each(['en', 'zh'] as const)('console list Delete undo in %s (objectstack#30239)', (language) => {
   const pack = PACKS[language];
   const deleted = fill(pack.objectActions.deletedNamed, { label: 'Product', name: 'QA Widget 0' });
+  const recycled = fill(pack.objectActions.movedToRecycleBinNamed, { label: 'Product', name: 'QA Widget 0' });
 
   it('round trip: Undo restores the entry the delete wrote, never re-creates, and names the record', async () => {
     const dataSource = mountBin(language, MAY_RESTORE, { entryId: 'rb1' });
     await confirmRowDelete(pack);
     await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
     const [message, data] = (toast.success as any).mock.calls[0];
-    expect(message).toBe(deleted);
+    expect(message).toBe(recycled);
     expect(data.action.label).toBe(pack.actions.undo);
 
     data.action.onClick();
@@ -285,12 +287,12 @@ describe.each(['en', 'zh'] as const)('console list Delete undo in %s (objectstac
     });
   });
 
-  it('control: without allowRestoreOwnDeleted the toast is today\'s, and no entry id is asked for', async () => {
+  it('without allowRestoreOwnDeleted no Undo is offered (objectstack#39439: the toast still says where the record went)', async () => {
     const dataSource = mountBin(language, MAY_NOT_RESTORE, { entryId: 'rb1' });
     await confirmRowDelete(pack);
     await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
-    expect((toast.success as any).mock.calls[0]).toEqual([deleted]);
-    expect(dataSource.delete.mock.calls).toEqual([['crm_product', 'p1']]);
+    expect((toast.success as any).mock.calls[0]).toEqual([recycled]);
+    expect(dataSource.delete.mock.calls).toEqual([['crm_product', 'p1', { onRecycleBinEntry: expect.any(Function) }]]);
   });
 
   it('control: an answer with no recycle-bin entry keeps today\'s toast', async () => {
@@ -298,5 +300,50 @@ describe.each(['en', 'zh'] as const)('console list Delete undo in %s (objectstac
     await confirmRowDelete(pack);
     await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
     expect((toast.success as any).mock.calls[0]).toEqual([deleted]);
+  });
+});
+
+/**
+ * objectstack#39439 item 11 — the console list's one-record Delete, on the
+ * real chain and the shipped packs: the toast says the record went to the
+ * recycle bin whenever the delete's answer carries an entry, whoever deletes;
+ * Undo stays with a holder of `allowRestoreOwnDeleted`; an answer with none
+ * keeps today's toast byte for byte. The recycle-bin sentence is the pack's
+ * own row, distinct from today's, so a host that dropped it reads red.
+ */
+describe.each(['en', 'zh'] as const)('the list delete toast names the recycle bin in %s (objectstack#39439)', (language) => {
+  const pack = PACKS[language];
+  const deleted = fill(pack.objectActions.deletedNamed, { label: 'Product', name: 'QA Widget 0' });
+  const recycled = fill(pack.objectActions.movedToRecycleBinNamed, { label: 'Product', name: 'QA Widget 0' });
+
+  it('the two sentences differ, so the pins below can tell them apart', () => {
+    expect(recycled).not.toBe(deleted);
+  });
+
+  it('a caller who may not restore reads the recycle-bin sentence, with no Undo', async () => {
+    mountBin(language, MAY_NOT_RESTORE, { entryId: 'rb1' });
+    await confirmRowDelete(pack);
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+    expect((toast.success as any).mock.calls[0]).toEqual([recycled]);
+  });
+
+  it('a caller who may restore reads the same sentence, with Undo', async () => {
+    mountBin(language, MAY_RESTORE, { entryId: 'rb1' });
+    await confirmRowDelete(pack);
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+    const [message, data] = (toast.success as any).mock.calls[0];
+    expect(message).toBe(recycled);
+    expect(data.action.label).toBe(pack.actions.undo);
+  });
+
+  it('CONTROL: an answer with no entry keeps today\'s toast byte for byte, for either caller', async () => {
+    for (const permissions of [MAY_NOT_RESTORE, MAY_RESTORE]) {
+      mountBin(language, permissions, {});
+      await confirmRowDelete(pack);
+      await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+      expect((toast.success as any).mock.calls[0]).toEqual([deleted]);
+      cleanup();
+      vi.clearAllMocks();
+    }
   });
 });

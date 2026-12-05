@@ -161,6 +161,7 @@ import { validateActionBodyCapabilities } from './validate-action-body-capabilit
 import { validateSeedRecordKeys } from './validate-seed-record-keys.js';
 import { validateHookAndJobBodyCompiles } from './validate-hook-body-compiles.js';
 import { validateRuleSchemaFormats } from './validate-rule-schema-formats.js';
+import { validateValidationRuleOptionLabels } from './validate-validation-rule-option-labels.js';
 import { validateActionLocations } from './validate-action-locations.js';
 import { validateObjectActionLayout } from './validate-object-action-layout.js';
 import { validateActionObjectBinding } from './validate-action-object-binding.js';
@@ -3496,6 +3497,30 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['object', 'object_extension'],
     run: (stack) => validateRuleSchemaFormats(stack),
+  },
+  // [#39441] A validation rule's `condition` / `when` that compares a choice
+  // field with one of its option LABELS where the record holds the VALUE: the
+  // rule never fires (`==`, `in`) or refuses every write (`!=`, a negated
+  // `in`). Refused under the sharing-rule sibling's ruling (record
+  // 7403149741, option A: the label comparand only, the value named), at the
+  // flow rule's tier for the same mistake (`flow-condition-option-label`,
+  // `error`), with that rule's label reading (`flow-select-options.ts`) and
+  // the compile rule's validation-rule walk, so neither is a second copy.
+  //
+  // Runtime publish gate on `object` and `object_extension`, as its walk's
+  // other readers: the door judges the rules the written object or entry
+  // carries, and the target's own rules the door's live objects carry are
+  // judged in the baseline too, so an extension write is charged with its
+  // entry's rules alone. A rule switched off (`active: false`) is not judged.
+  {
+    name: 'validateValidationRuleOptionLabels',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-validation-rule-option-labels.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['object', 'object_extension'],
+    run: (stack) => validateValidationRuleOptionLabels(stack),
   },
   // [#25189] The email half of #25082 (ruling `6335348115`, F1 A2): a hole an
   // email template's `bodyHtml` places where the mail renderer cannot encode

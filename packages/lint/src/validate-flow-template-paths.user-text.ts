@@ -22,6 +22,14 @@
  * flow's own record, or a record a node bound to a variable), which decides
  * the remedy as the rule's hint does.
  *
+ * The flow and the object are named by their stored labels, falling back to
+ * the API name where there is no label or it is not a plain string, as
+ * `finding-user-text.ts` (`UserTextParams`) states for every catalogue. The
+ * field is named by its label only where the object declares it (the
+ * relationship field of `flow-template-lookup-traversal`); the unknown head
+ * and the injected anchor keep their API names, the names the sentence asks
+ * the reader to check or add. `reference` is the placeholder as written.
+ *
  * `finding-user-text.test.ts` renders every entry from
  * the rule's real findings in every platform locale.
  */

@@ -585,6 +585,20 @@ const en = {
       replace: 'Set a time range',
       zoneNotInList: '{{zone}} (not in the list)',
     },
+    notificationTemplatePreview: {
+      title: 'Preview',
+      intro: 'The saved template, rendered by the server that sends it. Save the template to refresh it.',
+      samples: 'Sample values',
+      noPlaceholders: 'This template has no placeholders.',
+      render: 'Preview with these values',
+      loading: 'Rendering…',
+      subject: 'Subject',
+      body: 'Body',
+      refused: 'Not rendered: {{message}} ({{code}})',
+      failed: 'Not rendered: {{message}}',
+      unsaved: 'Save the template to preview it.',
+      unavailable: 'The preview is not available here.',
+    },
     recipient: {
       selectTypeFirst: 'Select a recipient type first.',
       loading: 'Loading…',
@@ -2274,6 +2288,10 @@ const en = {
       // any retired key that returns.
       panelTitle: 'Edit report',
     },
+    // objectstack#39374 — a report designed in place under the design mode.
+    inPageEdit: {
+      pendingDraft: 'This report has unpublished changes in App Studio. Publish or discard them there, then edit it here.',
+    },
     // objectstack#36374 — the report builder's 「Computed values」 fold under the chart.
     computedValues: 'Computed values',
     // objectstack#36374 — the report builder (`ReportBuilder`, `ReportNewPage`).
@@ -2509,6 +2527,7 @@ const en = {
       noPackage: 'This dashboard cannot be saved here: its app has no package this account can customize.',
       walled: "On this deployment, only the platform operator can customize an installed app's dashboard.",
       noVersion: 'The package list does not say which version of this app is installed, so its dashboard cannot be customized here.',
+      notChecked: 'Could not check whether this dashboard can be edited.',
       resizeCard: 'Resize card',
       panelTitle: 'Properties',
     },
@@ -2903,6 +2922,7 @@ const en = {
       // A `json` setting stored as text by the console before objectstack#31241:
       // the page puts that text in the draft so one Save stores it as an object.
       jsonStoredAsText: 'This value is stored as text, not as a JSON object. Save to store it as an object; the page has marked it as an unsaved change.',
+      calendarZoneDiffers: 'The default working calendar "{{calendar}}" uses {{calendarZone}}, while the organization\'s time zone is {{orgZone}}. Business hours and SLA due dates that name no calendar run on {{calendarZone}}.',
       // The address the server judges beside Allowed IP ranges (objectstack#30313),
       // one whole sentence per state of `GET /api/v1/auth/admin/client-address`:
       // `trustProxy` off, on, and no address the server can establish.
@@ -3496,11 +3516,15 @@ const en = {
         saveAsMyView: 'Save as my view',
         copyName: '{{name}} copy',
         saved: 'Saved',
-        saveToViewConfirmTitle: 'Save to this view?',
-        saveToViewConfirm: 'Everyone who uses “{{name}}” will see these changes.',
-        saveToViewConfirmButton: 'Save for everyone',
-        savedForEveryone: 'Saved, visible to everyone',
-        pendingDraft: 'This view has unpublished changes. Publish or discard them in the view settings first.',
+        // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
+        stageToView: 'Apply to this view',
+      },
+      // objectstack#39377 — a shared view's structure is changed under the design mode.
+      designMode: {
+        viewItem: 'View: {{name}}',
+        outsideMode: 'Shared views are changed in {{mode}}. Turn it on from the app menu to change this view.',
+        viewPendingDraft: 'This view has unpublished changes in App Studio. Publish or discard them there, then change it here.',
+        viewNotWritable: 'This view comes from a read-only package, so it cannot be changed here. Save the list as your own view instead.',
       },
       linkFilterRefused: 'This link’s filter was not applied. It names a field you can’t filter on here, so the list shows the view without it.',
       personalizedParts: {
@@ -4309,6 +4333,10 @@ const en = {
   designMode: {
     title: 'Design mode',
     leaveUnsaved: 'Leave Design mode? Your unsaved changes will be lost.',
+    pageInStudio: {
+      hint: 'This custom page is designed in App Studio.',
+      open: 'Design this page in Studio',
+    },
     saveFailed: 'Some changes were not saved: {{reason}}',
     editorOpen: 'Save or cancel your dashboard or report changes before entering Design mode.',
     menu: {
@@ -4353,6 +4381,10 @@ const en = {
       storedUnread: 'This app\'s saved menu could not be read, so nothing was saved.',
       publishedMoved: 'Someone published this app\'s menu while you were saving, so nothing was saved. Save again to apply your changes over theirs.',
       translationPendingDraft: 'This app\'s menu names in this language have unpublished changes in App Studio. Publish or discard them there, then save again.',
+      refusedNotListed: 'This app\'s package is not listed, so its menu cannot be changed here.',
+      refusedPendingDraft: 'This app has unpublished changes in App Studio. Publish or discard them there to change its menu here.',
+      refusedWalled: 'This app is installed and you may not customize its package, so its menu cannot be changed here.',
+      refusedNotWritable: 'This app\'s customization package cannot be written, so its menu cannot be changed here.',
       keyboardHint: 'Drag an item to move it, or focus it and press Space, then the arrow keys. Enter opens it.',
       newDashboard: 'New dashboard…',
       newDashboardTitle: 'New dashboard',
@@ -4381,11 +4413,13 @@ const en = {
       saved: 'Saved',
       failed: 'Not saved: {{reason}}',
       notSent: 'Not sent: still staged for the next save.',
+      changedElsewhere: 'Changed by someone else since you opened it, so your changes were not saved over theirs. They are still staged.',
       waited: 'Not sent: it points at {{name}}, which was not saved.',
       dismiss: 'Dismiss',
       pins: 'Header buttons: {{name}}',
       tabs: 'Tabs: {{name}}',
       dashboard: 'Dashboard: {{name}}',
+      report: 'Report: {{name}}',
       other: 'Another change',
       object: 'Layout: {{name}}',
       fields: 'Field layout: {{name}}',
@@ -4400,9 +4434,6 @@ const en = {
       unpin: 'Move {{name}} to More',
       drag: 'Drag {{name}} to reorder',
       full: 'At most {{cap}} buttons are pinned to the header. Unpin one first.',
-      notListed: 'This object\'s package is not listed, so its header buttons cannot be saved.',
-      pendingDraft: 'This object has unpublished changes in App Studio. Publish or discard them there, then save again.',
-      pairNotWritable: 'This app\'s customization package cannot be written, so its header buttons cannot be saved.',
       unknown: '"{{name}}" is no longer an action of this object. Unpin it, then save again.',
       notPlaced: '"{{name}}" is no longer offered on this page. Unpin it, then save again.',
       stale: 'No longer offered here, left out when you save: {{names}}',
@@ -4412,13 +4443,7 @@ const en = {
       refusedNotWritable: 'This app\'s customization package cannot be written, so its header buttons cannot be changed here.',
     },
     recordTabs: {
-      entry: 'Configure tabs',
       title: 'Configure tabs',
-      leaveUnsaved: 'Leave without saving? Your tab changes will be lost.',
-      saveFailed: 'The tabs were not saved: {{reason}}',
-      notListed: 'This object\'s package is not listed, so its tabs cannot be saved.',
-      pendingDraft: 'This object has unpublished changes in App Studio. Publish or discard them there, then save again.',
-      notWritable: 'This object\'s package cannot be written, so its tabs cannot be saved here.',
       name: 'Tab name',
       rename: 'Rename {{name}}',
       drag: 'Move {{name}}',
@@ -4430,8 +4455,6 @@ const en = {
       contributed: 'Another package adds this tab. It is placed there.',
       renameSourceOnly: 'Tab names are changed in the app\'s source language',
       builtinFixed: 'The platform draws this tab last, under its own name.',
-      adjustFieldGroups: 'Adjust field groups',
-      pairNotWritable: 'This app\'s customization package cannot be written, so its tabs cannot be saved.',
       builtinMoves: 'A built-in tab can be moved, not hidden or renamed.',
       sourceBase: 'Original package',
       sourcePackage: 'From {{name}}',
@@ -4446,6 +4469,10 @@ const en = {
       refusedPendingDraft: 'This object has unpublished changes in App Studio. Publish or discard them there to change its field layout here.',
       refusedWalled: 'This object is installed and you may not customize its package, so its field layout cannot be changed here.',
       refusedNotWritable: 'This app\'s customization package cannot be written, so its field layout cannot be changed here.',
+      tabsRefusedNotListed: 'This object\'s package is not listed, so its tabs cannot be changed here.',
+      tabsRefusedPendingDraft: 'This object has unpublished changes in App Studio. Publish or discard them there to change its tabs here.',
+      tabsRefusedWalled: 'This object is installed and you may not customize its package, so its tabs cannot be changed here.',
+      tabsRefusedNotWritable: 'This app\'s customization package cannot be written, so this object\'s tabs cannot be changed here.',
     },
     fieldLayout: {
       button: 'Field layout',
@@ -4866,6 +4893,9 @@ const en = {
         object_extension: '{{count}} object extensions',
         object_extension_one: '{{count}} object extension',
         object_extension_other: '{{count}} object extensions',
+        picklist_extension: '{{count}} picklist extensions',
+        picklist_extension_one: '{{count}} picklist extension',
+        picklist_extension_other: '{{count}} picklist extensions',
         dataset: '{{count}} datasets',
         dataset_one: '{{count}} dataset',
         dataset_other: '{{count}} datasets',
@@ -5096,6 +5126,11 @@ const en = {
     bulkDeletePartial: '{{succeeded}} deleted, {{failed}} failed',
     bulkDeleteRefusedNamed: '{{names}}: {{reason}}',
     bulkDeleteMoreReasons: 'And {{more}} more',
+    // ADR-0148 D4 — the one-record delete toast when the delete's answer
+    // carries a recycle-bin entry: the record was kept. No entry keeps
+    // `deletedNamed` / `deleteSuccess` above.
+    movedToRecycleBinNamed: '{{label}} "{{name}}" moved to the recycle bin',
+    movedToRecycleBin: '{{label}} moved to the recycle bin',
   },
   objectViewActions: {
     renameFailed: 'Failed to rename view',
@@ -5460,6 +5495,12 @@ const en = {
       derivedPlatformAdmin: 'Configured platform administrator',
       derivedAiAccess: 'AI access turned on',
     },
+  },
+  // The mark beside a share recipient whose permission sets grant no read on the
+  // shared object (objectstack#39419). `{{object}}` is the object's label.
+  shareRecipientAccess: {
+    cannotOpen: 'Cannot open {{object}}',
+    remedy: 'This user cannot open any {{object}} record: none of their permission sets grants read on {{object}}, so sharing records with them has no effect. Assign them a permission set that grants read on {{object}}.',
   },
   // `cloud:workspace-timezone-notice` — the Cloud welcome page's line naming the
   // timezone a workspace was seeded with at creation (objectui#11930). `{{zone}}`

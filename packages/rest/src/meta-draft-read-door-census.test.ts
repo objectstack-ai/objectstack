@@ -208,6 +208,14 @@ const LEDGER: readonly LedgerRow[] = [
         disposition: 'read',
         door: 'POST /analytics/dataset/query?preview=draft (and /batch?preview=draft) — the same switch, spelled on the query',
     },
+    {
+        // [#39566, ruling 7407899642] The email-template preview door: the
+        // pending draft of each locale member, handed to the mail service's
+        // render (`RenderTemplateInput.previewDrafts`), never to a send.
+        site: 'POST ${basePath}/email/render » body.previewDrafts',
+        disposition: 'read',
+        door: 'POST /email/render previewDrafts — the email template\'s pending draft, rendered by the send-time renderer',
+    },
 ];
 
 // ─────────────────────────────────────────────────────────────────────────────

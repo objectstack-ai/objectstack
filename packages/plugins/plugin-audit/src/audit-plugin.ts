@@ -45,6 +45,7 @@ import { SysAuditLogDetailPage } from './sys-audit-log.page.js';
 // @objectstack/service-storage for the same ownership reason (ADR-0052 §3: a
 // file↔record link belongs with storage, not the compliance ledger).
 import { installAuditWriters, type AuditActorSnapshot, type AuditI18nSurface, type MessagingEmitSurface } from './audit-writers.js';
+import { registerCollabNotificationTopics } from './collab-notification-topics.js';
 import { MENTION_EMAIL_TEMPLATES, REPLY_EMAIL_TEMPLATES } from './mention-email.js';
 import { createAppActivityWriter } from './app-activity-door.js';
 import { installReadAuditWriter, type ReadAuditWriterHandle } from './read-audit.js';
@@ -699,6 +700,9 @@ export class AuditPlugin implements Plugin {
           });
         }
       }
+      // The two topics' names and when they fire, for the topic pickers
+      // (`collab-notification-topics.ts`).
+      registerCollabNotificationTopics(messagingAtReady, ctx.logger);
       const auditWriters = installAuditWriters(engine as any, this.name, {
         getMessaging,
         getI18n,

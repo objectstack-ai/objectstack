@@ -412,6 +412,20 @@ const es = {
       replace: "Definir un intervalo horario",
       zoneNotInList: "{{zone}} (no está en la lista)",
     },
+    notificationTemplatePreview: {
+      title: "Vista previa",
+      intro: "La plantilla guardada, generada por el servidor que la envía. Guarda la plantilla para actualizarla.",
+      samples: "Valores de ejemplo",
+      noPlaceholders: "Esta plantilla no tiene marcadores de posición.",
+      render: "Vista previa con estos valores",
+      loading: "Generando…",
+      subject: "Asunto",
+      body: "Cuerpo",
+      refused: "No se generó: {{message}} ({{code}})",
+      failed: "No se generó: {{message}}",
+      unsaved: "Guarda la plantilla para ver la vista previa.",
+      unavailable: "La vista previa no está disponible aquí.",
+    },
     recipient: {
       selectTypeFirst: "Selecciona primero un tipo de destinatario.",
       loading: "Cargando…",
@@ -1955,6 +1969,7 @@ const es = {
       noPackage: "Este panel de control no se puede guardar aquí: su aplicación no tiene un paquete que esta cuenta pueda personalizar.",
       walled: "En esta implementación, solo el operador de la plataforma puede personalizar el panel de control de una aplicación instalada.",
       noVersion: "La lista de paquetes no indica qué versión de esta aplicación está instalada, así que su panel de control no se puede personalizar aquí.",
+      notChecked: 'No se pudo comprobar si este panel de control se puede editar.',
       resizeCard: "Cambiar el tamaño de la tarjeta",
       panelTitle: "Propiedades",
     },
@@ -2639,6 +2654,7 @@ const es = {
       invalidPhone: "Introduzca un número de teléfono solo con dígitos, espacios y + ( ) - .",
       invalidColor: "Introduzca un color hexadecimal, como #1a2b3c",
       jsonStoredAsText: "Este valor está guardado como texto, no como objeto JSON. Guarde para almacenarlo como objeto; la página lo ha marcado como cambio sin guardar.",
+      calendarZoneDiffers: "El calendario laboral predeterminado «{{calendar}}» usa {{calendarZone}}, mientras que la zona horaria de la organización es {{orgZone}}. El horario laboral y los vencimientos de SLA sin calendario propio se calculan en {{calendarZone}}.",
       clientAddressDirect: "Su dirección, tal como la juzga el servidor: {{address}}. Una lista que no la incluya no se puede guardar desde aquí. Este servidor no confía en los encabezados de proxy, así que detrás de un proxy esta es la dirección del proxy.",
       clientAddressViaProxy: "Su dirección, tal como la juzga el servidor: {{address}}, leída de los encabezados reenviados por el proxy en el que confía este servidor. Una lista que no la incluya no se puede guardar desde aquí.",
       clientAddressUnknown: "El servidor no puede determinar su dirección, así que desde aquí no se puede guardar una lista que no esté vacía.",
@@ -2933,11 +2949,15 @@ const es = {
         saveAsMyView: "Guardar como mi vista",
         copyName: "{{name}} (copia)",
         saved: "Guardado",
-        saveToViewConfirmTitle: "¿Guardar en esta vista?",
-        saveToViewConfirm: "Todas las personas que usan «{{name}}» verán estos cambios.",
-        saveToViewConfirmButton: "Guardar para todos",
-        savedForEveryone: "Guardado, visible para todos",
-        pendingDraft: "Esta vista tiene cambios sin publicar. Publícalos o descártalos primero en la configuración de la vista.",
+        // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
+        stageToView: "Aplicar a esta vista",
+      },
+      // objectstack#39377 — a shared view's structure is changed under the design mode.
+      designMode: {
+        viewItem: "Vista: {{name}}",
+        outsideMode: "Las vistas compartidas se cambian en {{mode}}. Actívalo desde el menú de la aplicación para cambiar esta vista.",
+        viewPendingDraft: "Esta vista tiene cambios sin publicar en App Studio. Publícalos o descártalos allí y luego cámbiala aquí.",
+        viewNotWritable: "Esta vista viene de un paquete de solo lectura, así que no se puede cambiar aquí. Guarda la lista como tu propia vista.",
       },
       linkFilterRefused: 'No se aplicó el filtro de este enlace. Incluye un campo por el que no puede filtrar aquí, así que la lista muestra la vista sin él.',
       personalizedParts: {
@@ -3673,6 +3693,10 @@ const es = {
   designMode: {
     title: 'Modo de diseño',
     leaveUnsaved: '¿Salir del modo de diseño? Se perderán los cambios no guardados.',
+    pageInStudio: {
+      hint: 'Esta página personalizada se diseña en App Studio.',
+      open: 'Diseñar esta página en Studio',
+    },
     saveFailed: 'Algunos cambios no se guardaron: {{reason}}',
     editorOpen: 'Guarda o descarta los cambios del panel de control o del informe antes de entrar en el modo de diseño.',
     menu: {
@@ -3717,6 +3741,10 @@ const es = {
       storedUnread: 'No se pudo leer el menú guardado de esta aplicación, así que no se guardó nada.',
       publishedMoved: 'Alguien publicó el menú de esta aplicación mientras guardabas, así que no se guardó nada. Vuelve a guardar para aplicar tus cambios sobre los suyos.',
       translationPendingDraft: 'Los nombres del menú de esta aplicación en este idioma tienen cambios sin publicar en App Studio. Publícalos o descártalos allí y vuelve a guardar.',
+      refusedNotListed: 'El paquete de esta aplicación no está en la lista, así que su menú no se puede cambiar aquí.',
+      refusedPendingDraft: 'Esta aplicación tiene cambios sin publicar en App Studio. Publícalos o descártalos allí para cambiar su menú aquí.',
+      refusedWalled: 'Esta aplicación está instalada y no puedes personalizar su paquete, así que su menú no se puede cambiar aquí.',
+      refusedNotWritable: 'El paquete de personalización de esta aplicación no se puede escribir, así que su menú no se puede cambiar aquí.',
       keyboardHint: 'Arrastra un elemento para moverlo, o enfócalo y pulsa Espacio y luego las flechas. Intro lo abre.',
       newDashboard: 'Nuevo panel…',
       newDashboardTitle: 'Nuevo panel',
@@ -3745,11 +3773,13 @@ const es = {
       saved: 'Guardado',
       failed: 'No guardado: {{reason}}',
       notSent: 'No enviado: sigue pendiente para el próximo guardado.',
+      changedElsewhere: 'Otra persona lo cambió desde que lo abriste, así que tus cambios no se guardaron encima de los suyos. Siguen pendientes.',
       waited: 'No enviado: apunta a {{name}}, que no se guardó.',
       dismiss: 'Cerrar',
       pins: 'Botones de encabezado: {{name}}',
       tabs: 'Pestañas: {{name}}',
       dashboard: 'Panel de control: {{name}}',
+      report: 'Informe: {{name}}',
       other: 'Otro cambio',
       object: 'Diseño: {{name}}',
       fields: 'Diseño de campos: {{name}}',
@@ -3764,9 +3794,6 @@ const es = {
       unpin: 'Mover {{name}} a Más',
       drag: 'Arrastra {{name}} para reordenar',
       full: 'Se fijan como máximo {{cap}} botones en el encabezado. Desfija uno primero.',
-      notListed: 'El paquete de este objeto no está en la lista, así que sus botones del encabezado no se pueden guardar.',
-      pendingDraft: 'Este objeto tiene cambios sin publicar en App Studio. Publícalos o descártalos allí y vuelve a guardar.',
-      pairNotWritable: 'No se puede escribir en el paquete de personalización de esta app, así que sus botones del encabezado no se pueden guardar.',
       unknown: '"{{name}}" ya no es una acción de este objeto. Desfíjala y vuelve a guardar.',
       notPlaced: '"{{name}}" ya no se ofrece en esta página. Desfíjala y vuelve a guardar.',
       stale: 'Ya no se ofrece aquí; se omite al guardar: {{names}}',
@@ -3776,13 +3803,7 @@ const es = {
       refusedNotWritable: 'El paquete de personalización de esta aplicación no se puede escribir, así que sus botones de encabezado no se pueden cambiar aquí.',
     },
     recordTabs: {
-      entry: 'Configurar pestañas',
       title: 'Configurar pestañas',
-      leaveUnsaved: '¿Salir sin guardar? Se perderán los cambios en las pestañas.',
-      saveFailed: 'No se guardaron las pestañas: {{reason}}',
-      notListed: 'El paquete de este objeto no está en la lista, así que sus pestañas no se pueden guardar.',
-      pendingDraft: 'Este objeto tiene cambios sin publicar en App Studio. Publícalos o descártalos allí y vuelve a guardar.',
-      notWritable: 'El paquete de este objeto no admite escritura, así que sus pestañas no se pueden guardar aquí.',
       name: 'Nombre de la pestaña',
       rename: 'Cambiar el nombre de {{name}}',
       drag: 'Mover {{name}}',
@@ -3794,8 +3815,6 @@ const es = {
       contributed: 'Otro paquete añade esta pestaña y la coloca allí.',
       renameSourceOnly: 'Los nombres de las pestañas se cambian en el idioma de origen de la app',
       builtinFixed: 'La plataforma muestra esta pestaña al final, con su propio nombre.',
-      adjustFieldGroups: 'Ajustar grupos de campos',
-      pairNotWritable: 'No se puede escribir en el paquete de personalización de esta app, así que sus pestañas no se pueden guardar.',
       builtinMoves: 'Una pestaña integrada se puede mover, pero no ocultar ni renombrar.',
       sourceBase: 'Paquete original',
       sourcePackage: 'De {{name}}',
@@ -3810,6 +3829,10 @@ const es = {
       refusedPendingDraft: 'Este objeto tiene cambios sin publicar en App Studio. Publícalos o descártalos allí para cambiar aquí su diseño de campos.',
       refusedWalled: 'Este objeto está instalado y no puedes personalizar su paquete, así que su diseño de campos no se puede cambiar aquí.',
       refusedNotWritable: 'El paquete de personalización de esta aplicación no se puede escribir, así que su diseño de campos no se puede cambiar aquí.',
+      tabsRefusedNotListed: 'El paquete de este objeto no está en la lista, así que sus pestañas no se pueden cambiar aquí.',
+      tabsRefusedPendingDraft: 'Este objeto tiene cambios sin publicar en App Studio. Publícalos o descártalos allí para cambiar sus pestañas aquí.',
+      tabsRefusedWalled: 'Este objeto está instalado y no puedes personalizar su paquete, así que sus pestañas no se pueden cambiar aquí.',
+      tabsRefusedNotWritable: 'El paquete de personalización de esta aplicación no se puede escribir, así que las pestañas de este objeto no se pueden cambiar aquí.',
     },
     fieldLayout: {
       button: 'Diseño de campos',
@@ -4204,6 +4227,11 @@ const es = {
     bulkDeletePartial: "{{succeeded}} eliminados, {{failed}} fallidos",
     bulkDeleteRefusedNamed: "{{names}}: {{reason}}",
     bulkDeleteMoreReasons: "Y {{more}} más",
+    // ADR-0148 D4 — the one-record delete toast when the delete's answer
+    // carries a recycle-bin entry: the record was kept. No entry keeps
+    // `deletedNamed` / `deleteSuccess` above.
+    movedToRecycleBinNamed: '{{label}} "{{name}}" movido a la papelera',
+    movedToRecycleBin: '{{label}} movido a la papelera',
   },
   objectViewActions: {
     renameFailed: "No se pudo renombrar la vista",
@@ -4250,6 +4278,10 @@ const es = {
     },
     editor: {
       panelTitle: "Editar informe",
+    },
+    // objectstack#39374 — a report designed in place under the design mode.
+    inPageEdit: {
+      pendingDraft: 'Este informe tiene cambios sin publicar en App Studio. Publícalos o descártalos allí y luego edítalo aquí.',
     },
     // objectstack#36374 — the report builder's 「Computed values」 fold under the chart.
     computedValues: "Valores calculados",
@@ -4643,6 +4675,12 @@ const es = {
       derivedPlatformAdmin: 'Administrador de plataforma configurado',
       derivedAiAccess: 'Acceso a IA activado',
     },
+  },
+  // The mark beside a share recipient whose permission sets grant no read on the
+  // shared object (objectstack#39419). `{{object}}` is the object's label.
+  shareRecipientAccess: {
+    cannotOpen: 'No puede abrir {{object}}',
+    remedy: 'Este usuario no puede abrir ningún registro de {{object}}: ninguno de sus conjuntos de permisos concede lectura sobre {{object}}, así que compartir registros con él no tiene efecto. Asígnele un conjunto de permisos que conceda lectura sobre {{object}}.',
   },
   cloudWorkspaceTimezoneNotice: {
     seeded: "La zona horaria del entorno se configuró en {{zone}} a partir de su navegador al crearlo. Puede cambiarla en Configuración → Localización.",
@@ -5472,6 +5510,10 @@ const es = {
         object_extension_one: '{{count}} extensión de objeto',
         object_extension_many: '{{count}} de extensiones de objeto',
         object_extension_other: '{{count}} extensiones de objeto',
+        picklist_extension: '{{count}} extensiones de lista de selección',
+        picklist_extension_one: '{{count}} extensión de lista de selección',
+        picklist_extension_many: '{{count}} de extensiones de lista de selección',
+        picklist_extension_other: '{{count}} extensiones de lista de selección',
         dataset: '{{count}} conjuntos de datos',
         dataset_one: '{{count}} conjunto de datos',
         dataset_many: '{{count}} de conjuntos de datos',

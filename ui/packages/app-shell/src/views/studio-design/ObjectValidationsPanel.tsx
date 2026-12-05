@@ -80,6 +80,22 @@
  * fills its condition from the object's fields is written at once, and one that
  * leaves it empty is held, and opens with the condition editor focused. A preset
  * whose fields the object lacks is listed disabled, saying what it needs.
+ *
+ * ## An installed object: the package's rules, and the customer's (objectstack#39471)
+ *
+ * On an object of a read-only package the Data pillar mounts this panel with
+ * the customer's rules as `draft.validations` (the object's extension in the
+ * base's paired `.custom` package, `pairValidations.ts`) and the package's
+ * own rules as `packageRules`. The package's rules are listed first, marked as
+ * the package's, and open read-only, whatever `disabled` says. A new rule, a
+ * derived name or a typed one never takes a name a package rule holds, and a
+ * name the panel derives ends in `__c` (objectstack#39661): the extension door
+ * refuses a customer rule under a package rule's name or without the suffix,
+ * and the registry never lets one replace or switch off a package rule. A
+ * customer rule already stored under a package rule's name is held, not run:
+ * it is listed beside the package's rule, named as taken, and stays editable so
+ * it can be renamed or deleted. The two share a name, so a package rule is
+ * selected by a key of its own ({@link PACKAGE_RULE_KEY}).
  */
 
 import React from 'react';
@@ -108,6 +124,10 @@ import { ScriptValidationSchema, type ScriptValidationParsed } from '@objectstac
 import { VALIDATION_PRESETS, type PresetPlan, type ValidationPreset } from './validationPresets.js';
 import { romanizeHan, useWhenRomanizerLands } from '../metadata-admin/romanizeHan.js';
 import { StudioEmptyState, StudioEmptyStateAction } from './StudioEmptyState.js';
+import { customerRuleSuffix } from './pairValidations.js';
+
+/** objectstack#39661 — the selection key of a package rule is its name behind this prefix, never a rule name's spelling. */
+const PACKAGE_RULE_KEY = 'package:';
 
 /**
  * objectui#11781 — the look a disabled control takes: the pair the
@@ -347,11 +367,11 @@ function readRules(input: unknown): ValidationRuleDraft[] {
   return input.filter((r): r is ValidationRuleDraft => !!r && typeof r === 'object');
 }
 
-function nextRuleName(existing: string[]): string {
+function nextRuleName(existing: string[], suffix = ''): string {
   let i = existing.length + 1;
-  let name = `validation_${i}`;
+  let name = `validation_${i}${suffix}`;
   const taken = new Set(existing);
-  while (taken.has(name)) name = `validation_${++i}`;
+  while (taken.has(name)) name = `validation_${++i}${suffix}`;
   return name;
 }
 
@@ -367,11 +387,11 @@ const DERIVED_RULE_NAME_MAX = 48;
  * romanisation, or a Chinese message typed before the dictionary landed,
  * keeps the minted name here.
  */
-function ruleNameFromMessage(message: string, taken: ReadonlySet<string>): string | null {
+function ruleNameFromMessage(message: string, taken: ReadonlySet<string>, suffix = ''): string | null {
   const base = toFieldNameOrEmpty(romanizeHan(message)).slice(0, DERIVED_RULE_NAME_MAX).replace(/_+$/, '');
   if (!base) return null;
-  let name = base;
-  for (let i = 2; taken.has(name); i++) name = `${base}_${i}`;
+  let name = `${base}${suffix}`;
+  for (let i = 2; taken.has(name); i++) name = `${base}_${i}${suffix}`;
   return name;
 }
 
@@ -945,10 +965,17 @@ export function ObjectValidationsPanel({
   onBlockingIssuesChange,
   onCelVerdictsChange,
   focus,
+  packageRules,
 }: {
   draft: Record<string, unknown>;
   onPatch: (patch: Record<string, unknown>) => void;
   disabled?: boolean;
+  /**
+   * objectstack#39471 — an installed object's own rules, as its package ships
+   * them: listed before `draft.validations` and always read-only. Their names
+   * are taken (see the header).
+   */
+  packageRules?: readonly unknown[];
   /**
    * Report how many BLOCKING author-time issues the panel is showing — rule
    * guards whose CEL does not parse (objectui#4527). This panel owns no Save;
@@ -975,7 +1002,16 @@ export function ObjectValidationsPanel({
   // edited here, and NOT in the draft (see "A new rule waits for its condition"
   // in the header). The first edit that gives one its guard writes it.
   const [unsaved, setUnsaved] = React.useState<ValidationRuleDraft[]>([]);
-  const listed = React.useMemo(() => [...rules, ...unsaved], [rules, unsaved]);
+  // objectstack#39471 — the package's rules, read-only, and the names they hold.
+  const locked = React.useMemo(() => readRules(packageRules), [packageRules]);
+  const lockedNames = React.useMemo(() => new Set(locked.map((r) => r.name ?? '')), [locked]);
+  // objectstack#39661 — a customer rule under a package rule's name is held: the package's runs.
+  const isHeld = (r: ValidationRuleDraft) => !locked.includes(r) && lockedNames.has(r.name ?? '');
+  const keyOf = (r: ValidationRuleDraft) => (locked.includes(r) ? `${PACKAGE_RULE_KEY}${r.name ?? ''}` : (r.name ?? null));
+  // objectstack#39661 — on an installed object every derived name ends in `__c`.
+  const suffix = customerRuleSuffix(packageRules !== undefined);
+  const [nameTaken, setNameTaken] = React.useState<string | null>(null);
+  const listed = React.useMemo(() => [...locked, ...rules, ...unsaved], [locked, rules, unsaved]);
   const [selected, setSelected] = React.useState<string | null>(() => focus?.name ?? null);
   const [focusSeen, setFocusSeen] = React.useState(focus);
   if (focus !== focusSeen) {
@@ -986,7 +1022,7 @@ export function ObjectValidationsPanel({
   // Default to the first rule so the detail pane isn't a dead "pick one" empty
   // state whenever rules already exist. Falls back automatically when `selected`
   // no longer matches the current rule list (deleted, or the object switched).
-  const effectiveSelected = listed.some((r) => r.name === selected) ? selected : (listed[0]?.name ?? null);
+  const effectiveSelected = listed.some((r) => keyOf(r) === selected) ? selected : (listed[0] ? keyOf(listed[0]) : null);
 
   const fields = React.useMemo<FieldOpt[]>(
     () =>
@@ -1125,7 +1161,7 @@ export function ObjectValidationsPanel({
   const derivedNames = React.useRef(new Set<string>());
   const patchMessage = (name: string, message: string) => {
     const next = derivedNames.current.has(name)
-      ? ruleNameFromMessage(message, new Set(listed.map((r) => r.name ?? '').filter((n) => n !== name)))
+      ? ruleNameFromMessage(message, new Set(listed.map((r) => r.name ?? '').filter((n) => n !== name)), suffix)
       : null;
     if (!next || next === name) {
       patchRule(name, { message });
@@ -1158,7 +1194,7 @@ export function ObjectValidationsPanel({
   };
 
   const addRule = (type: RuleType) => {
-    placeNewRule(newRule(type, nextRuleName(listed.map((r) => r.name ?? '')), firstField));
+    placeNewRule(newRule(type, nextRuleName(listed.map((r) => r.name ?? ''), suffix), firstField));
   };
 
   /**
@@ -1169,7 +1205,7 @@ export function ObjectValidationsPanel({
   const addPreset = (preset: ValidationPreset, plan: Extract<PresetPlan, { ready: true }>) => {
     const taken = listed.map((r) => r.name ?? '');
     const rule: ValidationRuleDraft = {
-      ...newRule(preset.type, ruleNameFromMessage(plan.message, new Set(taken)) ?? nextRuleName(taken), firstField),
+      ...newRule(preset.type, ruleNameFromMessage(plan.message, new Set(taken), suffix) ?? nextRuleName(taken, suffix), firstField),
       message: plan.message,
     };
     if (plan.fields) rule.fields = plan.fields;
@@ -1184,7 +1220,11 @@ export function ObjectValidationsPanel({
     if (selected === name) setSelected(null);
   };
 
-  const sel = listed.find((r) => r.name === effectiveSelected) ?? null;
+  const sel = listed.find((r) => keyOf(r) === effectiveSelected) ?? null;
+  // objectstack#39471 — a package rule opens read-only, whatever `disabled` says.
+  const selLocked = sel !== null && locked.includes(sel);
+  const selHeld = sel !== null && isHeld(sel);
+  const editorDisabled = disabled || selLocked;
   const selType = (typeof sel?.type === 'string' ? sel.type : 'script') as RuleType;
   const selUnsaved = sel !== null && isUnsaved(sel.name);
   const selMissing = selUnsaved && sel ? missingPart(sel) : null;
@@ -1196,7 +1236,7 @@ export function ObjectValidationsPanel({
   useWhenRomanizerLands(() => {
     if (disabled || !sel?.name || !sel.message || !derivedNames.current.has(sel.name)) return;
     const taken = new Set(listed.map((r) => r.name ?? '').filter((n) => n !== sel.name));
-    const next = ruleNameFromMessage(sel.message, taken);
+    const next = ruleNameFromMessage(sel.message, taken, suffix);
     if (next && next !== sel.name) patchMessage(sel.name, sel.message);
   }, sel?.message ?? '');
 
@@ -1204,7 +1244,7 @@ export function ObjectValidationsPanel({
   // type-specific keys — a state_machine's `transitions`, a format's `regex` —
   // don't linger on the new shape) while carrying the shared fields across.
   const changeType = (name: string, nextType: RuleType) => {
-    const cur = listed.find((r) => r.name === name);
+    const cur = [...rules, ...unsaved].find((r) => r.name === name);
     if (!cur) return;
     const unsavedRule = isUnsaved(name);
     // An existing rule is reshaped into a VALID skeleton (it is in the draft);
@@ -1352,8 +1392,8 @@ export function ObjectValidationsPanel({
   // nor focus, and Tab skipped the whole editor). One trigger for the editor
   // rather than one per control: the reason is the same for all of them.
   const ruleEditorBody = (content: React.ReactNode) => {
-    if (!disabled) return <div className={EDITOR_BODY}>{content}</div>;
-    const reason = t('engine.studio.pkg.readonlyHint', locale);
+    if (!editorDisabled) return <div className={EDITOR_BODY}>{content}</div>;
+    const reason = t(disabled ? 'engine.studio.pkg.readonlyHint' : 'engine.studio.rules.packageRuleReadOnly', locale);
     return (
       <TooltipProvider delayDuration={200}>
         <Tooltip>
@@ -1400,12 +1440,15 @@ export function ObjectValidationsPanel({
         <div className="min-h-0 flex-1 overflow-auto">
           {listed.map((r) => (
             <button
-              key={r.name}
+              key={keyOf(r) ?? undefined}
               type="button"
-              onClick={() => setSelected(r.name ?? null)}
+              onClick={() => {
+                setSelected(keyOf(r));
+                setNameTaken(null);
+              }}
               className={
                 'flex w-full items-start gap-2 border-b px-3 py-2 text-left text-[12px] ' +
-                (effectiveSelected === r.name ? 'bg-muted' : 'hover:bg-muted/50')
+                (effectiveSelected === keyOf(r) ? 'bg-muted' : 'hover:bg-muted/50')
               }
             >
               <span className="min-w-0 flex-1">
@@ -1413,6 +1456,16 @@ export function ObjectValidationsPanel({
                 <span className="block truncate text-[11px] text-muted-foreground">
                   {r.message || t('engine.studio.rules.noMessage', locale)}
                 </span>
+                {locked.includes(r) && (
+                  <span data-testid="rule-from-package" className="block truncate text-[11px] text-muted-foreground">
+                    {t('engine.studio.rules.fromPackage', locale)}
+                  </span>
+                )}
+                {isHeld(r) && (
+                  <span data-testid="rule-held-by-package" className="block truncate text-[11px] text-destructive">
+                    {tFormat('engine.studio.rules.nameTakenByPackage', locale, { name: r.name ?? '' })}
+                  </span>
+                )}
                 {isUnsaved(r.name) && (
                   <span data-testid="rule-unsaved" className="block truncate text-[11px] italic text-muted-foreground">
                     {t(MISSING_WORDING[missingPart(r) ?? 'rule'].mark, locale)}
@@ -1445,12 +1498,21 @@ export function ObjectValidationsPanel({
                 })}
               </p>
             )}
+            {selHeld && (
+              <p
+                data-testid="rule-held-copy"
+                role="status"
+                className="rounded-md border border-destructive/40 px-3 py-1.5 text-[11px] text-destructive"
+              >
+                {tFormat('engine.studio.rules.nameTakenByPackage', locale, { name: sel.name ?? '' })}
+              </p>
+            )}
             <label className="block">
               <span className="mb-1 block text-[11px] text-muted-foreground">{t('engine.studio.rules.type', locale)}</span>
               <RulePicker
                 testId="rule-type"
                 value={selType}
-                disabled={disabled}
+                disabled={editorDisabled}
                 onPick={(v) => changeType(sel.name!, v as RuleType)}
                 className={PICKER_FULL}
                 options={RULE_TYPES.map((rt) => ({ value: rt.value, label: t(rt.labelKey, locale) }))}
@@ -1460,9 +1522,15 @@ export function ObjectValidationsPanel({
               <span className="mb-1 block text-[11px] text-muted-foreground">{t('engine.studio.rules.nameLabel', locale)}</span>
               <input
                 value={sel.name ?? ''}
-                disabled={disabled}
+                disabled={editorDisabled}
                 onChange={(e) => {
                   const name = e.target.value;
+                  // objectstack#39471 — a package rule's name is refused, not written.
+                  if (lockedNames.has(name)) {
+                    setNameTaken(name);
+                    return;
+                  }
+                  setNameTaken(null);
                   derivedNames.current.delete(sel.name!);
                   patchRule(sel.name!, { name });
                   setSelected(name);
@@ -1470,11 +1538,16 @@ export function ObjectValidationsPanel({
                 className={`w-full rounded border bg-background px-2 py-1 text-[12px] ${DISABLED_LOOK}`}
               />
             </label>
+            {nameTaken !== null && !selLocked && (
+              <p data-testid="rule-name-taken" role="alert" className="text-[11px] text-destructive">
+                {tFormat('engine.studio.rules.nameTakenByPackage', locale, { name: nameTaken })}
+              </p>
+            )}
             <label className="block">
               <span className="mb-1 block text-[11px] text-muted-foreground">{t('engine.studio.rules.label', locale)}</span>
               <input
                 value={sel.label ?? ''}
-                disabled={disabled}
+                disabled={editorDisabled}
                 onChange={(e) => patchRule(sel.name!, { label: e.target.value || undefined })}
                 className={`w-full rounded border bg-background px-2 py-1 text-[12px] ${DISABLED_LOOK}`}
               />
@@ -1484,7 +1557,7 @@ export function ObjectValidationsPanel({
                 <span className="mb-1 block text-[11px] text-muted-foreground">{t('engine.studio.rules.messageLabel', locale)}</span>
                 <input
                   value={sel.message ?? ''}
-                  disabled={disabled}
+                  disabled={editorDisabled}
                   onChange={(e) => patchMessage(sel.name!, e.target.value)}
                   placeholder={t('engine.studio.rules.messagePlaceholder', locale)}
                   className={`w-full rounded border bg-background px-2 py-1 text-[12px] ${DISABLED_LOOK}`}
@@ -1498,9 +1571,12 @@ export function ObjectValidationsPanel({
               rule={sel}
               fields={fields}
               patch={(p) => patchRule(sel.name!, p)}
-              disabled={disabled}
+              disabled={editorDisabled}
               locale={locale}
-              onBlockingIssuesChange={(count) => reportCel(sel.name!, count)}
+              // A package rule's verdict is not the customer's, though a held copy shares its name.
+              onBlockingIssuesChange={(count) => {
+                if (!selLocked) reportCel(sel.name!, count);
+              }}
               missing={selMissing}
               guardRef={guardRef}
               // The raw list, as the verdict indexes it: a non-rule member
@@ -1517,7 +1593,7 @@ export function ObjectValidationsPanel({
                     <input
                       type="checkbox"
                       checked={ruleRunsOn(sel).includes(ev)}
-                      disabled={disabled}
+                      disabled={editorDisabled}
                       onChange={(e) => patchRule(sel.name!, { events: writeRunsOn(sel, ev, e.target.checked) })}
                     />
                     {t(`engine.studio.rules.event.${ev}`, locale)}
@@ -1532,7 +1608,7 @@ export function ObjectValidationsPanel({
                 <RulePicker
                   testId="rule-severity"
                   value={sel.severity ?? 'error'}
-                  disabled={disabled}
+                  disabled={editorDisabled}
                   onPick={(v) => patchRule(sel.name!, { severity: v as ValidationRuleDraft['severity'] })}
                   className="h-6 w-auto gap-1.5 px-1.5 py-0.5 text-[12px]"
                   options={[
@@ -1547,7 +1623,7 @@ export function ObjectValidationsPanel({
                 <input
                   type="number"
                   value={typeof sel.priority === 'number' ? sel.priority : ''}
-                  disabled={disabled}
+                  disabled={editorDisabled}
                   onChange={(e) =>
                     patchRule(sel.name!, { priority: e.target.value === '' ? undefined : Number(e.target.value) })
                   }
@@ -1558,12 +1634,12 @@ export function ObjectValidationsPanel({
                 <input
                   type="checkbox"
                   checked={sel.active !== false}
-                  disabled={disabled}
+                  disabled={editorDisabled}
                   onChange={(e) => patchRule(sel.name!, { active: e.target.checked })}
                 />
                 {t('engine.studio.rules.enabled', locale)}
               </label>
-              {!disabled && (
+              {!editorDisabled && (
                 <button
                   type="button"
                   data-testid="rule-delete"

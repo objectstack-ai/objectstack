@@ -5,8 +5,9 @@
  * the design mode navigates to the new dashboard with this in the navigation
  * state, and the dashboard's page enters the design mode on arrival with that
  * dashboard selected, editable in place (objectstack#39371), as its Edit
- * button does. A dashboard opened from a Studio list lands the same way
- * (objectstack#36906, `StudioAreaAppOpen`). Below it, the arrival that enters
+ * button does. A dashboard opened from a Studio list rides the shell's
+ * select arrival instead (objectstack#39375, `designModeSelectArrival`).
+ * Below it, the arrival that enters
  * the mode on the menu's 「Add menu item」 picker (objectstack#36907).
  *
  * Navigation state, not a URL parameter: it is a one-time instruction, not a

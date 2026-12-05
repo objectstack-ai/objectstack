@@ -498,7 +498,7 @@ export const zhHant: PlatformTranslationData = {
     },
     knowledge: {
       title: '知識庫',
-      description: 'RAG／知識來源使用的向量儲存後端。',
+      description: '知識來源的索引預設值。向量化提供者在「AI 模型服務 → Embedder」中設定，儲存後重新啟動伺服器才生效。知識來源本身在「應用搭建 → AI → 知識來源」中建立。',
       groups: {
         indexing: { title: '索引預設值', description: '在知識來源本身設定的值優先於這些預設值。' },
       },

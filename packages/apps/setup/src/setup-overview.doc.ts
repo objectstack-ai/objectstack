@@ -13,9 +13,15 @@ import type { Doc } from '@objectstack/spec/system';
  * images/MDX, per ADR-0046 §3.4.
  *
  * Principle (from the HotCRM reference docs): document only the *invisible*
- * rules, not what the Setup UI already shows. Deliberately three short bullets —
- * the Users/Roles/Permission-set screens cover the rest; this page exists for
- * the handful of behaviours those screens don't reveal.
+ * rules, not what the Setup UI already shows. Deliberately a few short bullets:
+ * the Users, Business Units, Position Holders and Permission Set Assignment
+ * screens cover the rest, and the three pages this one links to (go-live,
+ * access, install and upgrade) carry the detail.
+ *
+ * The vocabulary is the platform's: permission set = capability, position =
+ * who gets which sets (flat, no parent), business unit = the one hierarchy.
+ * `manual-claims-docs.test.ts` holds every Setup menu path named here to the
+ * app's own labels, in both languages.
  *
  * `translations` carries per-locale variants (ADR-0046 i18n); the REST layer
  * collapses the doc to the request's `Accept-Language` and serves one body.
@@ -23,47 +29,60 @@ import type { Doc } from '@objectstack/spec/system';
 export const SETUP_OVERVIEW_DOC: Doc = {
   name: 'setup_overview',
   label: 'Setup overview',
-  description: 'The non-obvious rules behind Setup: identity vs access, additive permissions, and record visibility.',
+  description:
+    'The rules behind Setup that its screens do not show: identity vs access, additive permissions, flat positions, and record visibility.',
   content: `# Setup overview
 
-Setup is the administrator app. Its screens are mostly self-explanatory — these
-are the few rules behind them that the UI does not show. For everything else,
-see <https://objectstack.ai>.
+Setup is the administrator app. Its screens mostly explain themselves. These
+are the rules behind them that the screens do not show.
 
-- **A user is identity, not access.** Creating a \`sys_user\` lets someone sign
-  in; *what* they can do comes entirely from the roles and permission sets you
-  then assign. Deactivating a user revokes sign-in without deleting their
+- **A user is identity, not access.** A user record lets someone sign in. What
+  they can do comes from the positions they hold and the permission sets those
+  positions hand out. Banning a user blocks sign-in and moves none of their
   records, so ownership and history survive.
-- **Access is additive.** A user's effective permissions are the *union* of
-  every permission set granted to them — you grant capability, you never
-  subtract it.
-- **"Can't see a record" is almost always sharing, not permissions.**
-  Object-level permissions decide which *kinds* of records a user can touch;
-  sharing decides *which rows*. Visibility starts from the org-wide default and
-  is only ever widened by the role hierarchy and sharing rules — never silently
-  narrowed.
+- **Access is additive.** A user's access is the union of every permission set
+  they reach: through their positions, through direct grants, and through the
+  baseline every member gets. You grant access; nothing subtracts it.
+- **Positions are flat. The hierarchy is the business-unit tree.** A position
+  is a job function that hands out permission sets. It has no parent and no
+  reporting line. Company structure lives in **Setup → Users & Organization →
+  Business Units**.
+- **"Can't see a record" is usually about which records, not which objects.**
+  Object permissions decide which kinds of records a user works with. Which
+  records of that kind they reach starts from the object's
+  **Who can see which records** setting and is widened by sharing rules and
+  record shares.
 
-See <https://objectstack.ai> for the full security model.
+More in this manual:
+
+- [Going live: first-week setup](./setup_go_live.md)
+- [Who can see and do what](./setup_access.md)
+- [Installing and upgrading apps](./setup_install_upgrade.md)
 `,
   translations: {
     zh: {
-      label: 'Setup 概览',
-      description: 'Setup 背后看不见的几条规则:身份≠权限、权限叠加、记录可见性。',
-      content: `# Setup 概览
+      label: '系统设置概览',
+      description:
+        '系统设置背后、界面上看不到的规则：身份与访问、叠加的权限、扁平的岗位，以及记录可见性。',
+      content: `# 系统设置概览
 
-Setup 是管理员应用。它的界面大多一目了然——下面这几条是界面背后、UI 没有明说的
-规则。其余内容见 <https://objectstack.ai>。
+系统设置是管理员应用。它的界面大多一目了然。
+下面是界面背后、界面上看不到的规则。
 
-- **用户是身份,不是权限。** 创建一条 \`sys_user\` 只是让人能登录;他*能做什么*
-  完全由你随后分配的角色和权限集决定。停用用户会收回登录权,但不删除其记录,
-  归属与历史因此得以保留。
-- **权限是叠加的。** 用户的最终权限是其所有权限集的*并集*——你是在授予能力,
-  从不做减法。
-- **"看不到某条记录"几乎总是共享问题,不是权限问题。** 对象级权限决定用户能碰
-  *哪类*记录;共享决定*哪些行*。可见性从组织级默认出发,只会被角色层级和共享规则
-  *放宽*,绝不会被悄悄收窄。
+- **用户是身份，不是访问权限。** 用户记录让某人能够登录。他能做什么，取决于他所担任的岗位，以及这些岗位发放的权限集。
+  封禁用户会禁止登录，但不会转移他的任何记录，所以所有权和历史都得以保留。
+- **访问权限是叠加的。** 用户的访问权限是他能触及的所有权限集的并集：通过岗位、通过直接授权，以及通过每位成员都有的基线。
+  你只负责授予访问权限，没有任何东西会减去它。
+- **岗位是扁平的，层级是业务单元树。** 岗位是发放权限集的职能。它没有上级，也没有汇报关系。
+  公司结构位于**系统设置 → 用户与组织 → 业务单元**。
+- **「看不到记录」通常是哪些记录的问题，而不是哪些对象的问题。**
+  对象权限决定用户处理哪些种类的记录。他能触及该种类的哪些记录，从该对象的**谁能看到哪些记录**设置开始，并由共享规则和共享明细放宽。
 
-完整安全模型见 <https://objectstack.ai>。
+本手册中的更多内容：
+
+- [上线：第一周的设置](./setup_go_live.md)
+- [谁能看到什么、做什么](./setup_access.md)
+- [安装与升级应用](./setup_install_upgrade.md)
 `,
     },
   },

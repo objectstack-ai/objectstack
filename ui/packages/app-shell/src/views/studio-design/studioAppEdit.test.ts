@@ -15,6 +15,11 @@ import {
   studioAppEditSegment,
   type StudioAppTarget,
 } from './studioAppEdit.js';
+import {
+  designModeSelectArrival,
+  readDesignModeSelectArrival,
+  withoutDesignModeSelectArrival,
+} from '../../layout/designModeSelectArrival.js';
 import { studioBackTarget } from './StudioBackToApp.js';
 
 const one: StudioAppTarget[] = [{ name: 'crm_app', label: 'CRM' }];
@@ -93,5 +98,22 @@ describe('the app addresses', () => {
     expect(appItemPath('crm', 'dashboard', 'ops_board')).toBe('/apps/crm/dashboard/ops_board');
     expect(appItemPath('com.acme.crm', 'report', 'a b')).toBe('/apps/com.acme.crm/report/a%20b');
     expect(appNewReportPath('crm')).toBe('/apps/crm/reports/new');
+  });
+});
+
+/**
+ * objectstack#39375 — the arrival that carries a Studio list click's selection
+ * into the app's design mode: an item named by its type and name alone. Every
+ * `STUDIO_APP_EDIT_TYPES` kind opens this way (#39573, #39595).
+ */
+describe('the design mode select arrival (objectstack#39375)', () => {
+  it('carries the item by type and name, reads back only a well-formed one, and clears itself alone', () => {
+    const state = designModeSelectArrival({ type: 'report', name: 'pipeline' });
+    expect(readDesignModeSelectArrival(state)).toEqual({ type: 'report', name: 'pipeline' });
+    for (const malformed of [null, 'designModeSelect', {}, { designModeSelect: 'ops' }, { designModeSelect: { type: 'dashboard', name: '' } }, { designModeSelect: { type: '', name: 'ops' } }]) {
+      expect(readDesignModeSelectArrival(malformed)).toBeNull();
+    }
+    expect(withoutDesignModeSelectArrival({ ...state, usr: 1 })).toEqual({ usr: 1 });
+    expect(withoutDesignModeSelectArrival(state)).toBeNull();
   });
 });

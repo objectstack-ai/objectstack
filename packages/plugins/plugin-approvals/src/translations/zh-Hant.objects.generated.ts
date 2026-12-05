@@ -378,7 +378,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       delegator_id: {
         label: "委派人",
-        help: "即將不在的使用者。你只能委派自己的核准，所以這裡永遠是你：預設為你本人，不提供其他人選。規則生效期間，指派給其個人的核准人槽位會改派。"
+        help: "即將不在的使用者。你只能委派自己的核准，所以這裡永遠是你：儲存委派時自動設為你本人，無法變更。規則生效期間，指派給其個人的核准人槽位會改派。"
       },
       delegate_id: {
         label: "代理人",
@@ -386,11 +386,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       valid_from: {
         label: "生效時間",
-        help: "此時間之前規則不生效。留空即立即生效。每次分派核准時都會檢查，因此規則會準時生效，不需任何排程工作。"
+        help: "規則從此時間起生效，以你的當地時間填寫，並儲存為確切的時間點。留空即立即生效。每次分派核准時都會檢查，因此規則會準時生效，不需任何排程工作。"
       },
       valid_until: {
         label: "失效時間",
-        help: "規則在此時間（UTC）停止適用。留空則沒有結束日期。"
+        help: "規則在此時間停止適用，以你的當地時間填寫，並儲存為確切的時間點。留空則沒有結束日期。"
       },
       reason: {
         label: "原因",
@@ -422,6 +422,74 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       delegate_not_delegator: {
         message: "Delegate must be someone other than the Delegator. A delegation hands your approvals to another user while you are away, so naming yourself as the delegate never reroutes an approval."
+      }
+    }
+  },
+  sys_approval_approver: {
+    label: "待審批人",
+    pluralLabel: "待審批人",
+    description: "待審批人的正規化記錄，用於依索引查詢審批收件匣",
+    fields: {
+      id: {
+        label: "列 ID"
+      },
+      display_title: {
+        label: "標題",
+        help: "記錄標題：審批人身分及其所屬請求（讀取時計算）"
+      },
+      organization_id: {
+        label: "組織",
+        help: "擁有此記錄的租戶（與所屬請求一致）"
+      },
+      request_id: {
+        label: "請求"
+      },
+      approver: {
+        label: "審批人",
+        help: "一個待審批人身分：使用者 ID、電子郵件，或 position:/team: 字面值"
+      },
+      created_at: {
+        label: "建立時間"
+      }
+    }
+  },
+  sys_approval_token: {
+    label: "審批動作權杖",
+    pluralLabel: "審批動作權杖",
+    description: "可直接審批的連結背後的一次性權杖",
+    fields: {
+      id: {
+        label: "權杖 ID"
+      },
+      organization_id: {
+        label: "組織"
+      },
+      token_hash: {
+        label: "權杖雜湊",
+        help: "原始權杖的 SHA-256 十六進位摘要，原始值從不儲存"
+      },
+      request_id: {
+        label: "請求"
+      },
+      action: {
+        label: "動作",
+        options: {
+          approve: "核准",
+          reject: "駁回"
+        }
+      },
+      approver_id: {
+        label: "審批人",
+        help: "權杖綁定的身分；審批決定以此審批人的身分記入稽核"
+      },
+      expires_at: {
+        label: "到期時間"
+      },
+      consumed_at: {
+        label: "使用時間"
+      },
+      created_at: {
+        label: "建立時間"
       }
     }
   }

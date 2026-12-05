@@ -222,7 +222,7 @@ function withKey(
     };
 }
 
-/** The six doors, addressed with what each needs to act. */
+/** The seven doors, addressed with what each needs to act. */
 const IL_DOORS = [
     { route: `POST ${IL}`, body: { manifest: APP } },
     { route: `GET ${IL}`, body: {} },
@@ -230,6 +230,7 @@ const IL_DOORS = [
     { route: `POST ${IL}/:manifestId/reseed-sample-data`, body: {} },
     { route: `POST ${IL}/:manifestId/purge-sample-data`, body: {} },
     { route: `GET ${IL}/:manifestId/sample-data`, body: {} },
+    { route: `GET ${IL}/seed-locale`, body: {} },
 ] as const;
 
 let dir: string;
@@ -243,7 +244,7 @@ afterEach(() => {
 });
 
 describe('install-local doors — a key answers as its owner\'s session does (#23455, ruling C′)', () => {
-    it('REFUSES a key whose owner holds MFA_REQUIRED on all six doors, with the session\'s 403 code and message, before any effect', async () => {
+    it('REFUSES a key whose owner holds MFA_REQUIRED on all seven doors, with the session\'s 403 code and message, before any effect', async () => {
         const postures: Record<string, Posture[]> = {};
         const m = await mountInstallLocal(dir, postures);
         // Installed by the same key while its owner is not held, so the

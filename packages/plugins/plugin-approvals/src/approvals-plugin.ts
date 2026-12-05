@@ -52,6 +52,7 @@ import { backfillActionSlots } from './action-slot-backfill.js';
 import { backfillApprovalDisplayLabels } from './display-label-backfill.js';
 import { backfillProcessPackages, logProcessPackageBackfill, type FlowHolderSource } from './stored-process-package-backfill.js';
 import { APPROVAL_EMAIL_TEMPLATES } from './approval-email-templates.js';
+import { registerApprovalNotificationTopics } from './approval-notification-topics.js';
 import { consolePageLink, resolvePublicBaseUrl } from './public-base-url.js';
 
 export interface ApprovalsPluginOptions {
@@ -520,6 +521,9 @@ export class ApprovalsServicePlugin implements Plugin {
             });
           }
         }
+        // [#39641] Every topic the service sends, with its name and when it
+        // fires, for the topic pickers (`approval-notification-topics.ts`).
+        registerApprovalNotificationTopics(messaging, ctx.logger);
       }
     } catch { /* messaging not installed */ }
 

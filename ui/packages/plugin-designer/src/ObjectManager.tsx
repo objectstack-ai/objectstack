@@ -117,6 +117,9 @@ export function ObjectManager({
     searchableFields: ['name', 'label', 'description'],
     showSearch: true,
     operations: readOnly ? undefined : { create: true, update: true, delete: true },
+    // objectstack#39475 — a grid over an object offers export unasked; this
+    // designer table is a platform screen, so it declares none.
+    exportOptions: { formats: [] },
   }), [gridColumns, readOnly]);
 
   // Handlers

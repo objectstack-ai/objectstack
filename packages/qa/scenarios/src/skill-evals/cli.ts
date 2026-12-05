@@ -15,7 +15,8 @@
  *   --skills a,b          only these bundles (a touched skill); default every bundle with cases
  *   --skills-from SOURCE  `workspace` (default: this checkout's skills/) or an
  *                         `@objectstack/skills` version (`18.5.0`), packed from npm;
- *                         cases and bundles both come from SOURCE
+ *                         the bundles come from SOURCE, the cases always from this
+ *                         checkout's skills/BUNDLE/evals/ (the package carries none)
  *   --triggers-only       only the selected bundles' trigger cases (`should_trigger`), on
  *                         the with-skill arm; refused beside --regrade or --self-test
  *   --case KEY[,KEY]      only these cases, by the key the summary and each record print
@@ -164,14 +165,24 @@ function repoRoot(): string {
 }
 
 interface SkillsSource {
+  /** The bundles' tree. */
   root: string;
+  /** The cases' tree: always this checkout's `skills/`. */
+  casesRoot: string;
   label: string;
   cleanup: () => void;
 }
 
-/** `workspace` → this checkout's `skills/`; a version → `npm pack @objectstack/skills@VERSION`'s `dist/skills/`. */
+/** What a round over a published version says about its cases; a workspace round says nothing, its one source being both. */
+export const CHECKOUT_CASES_LABEL = 'workspace skills/';
+
+/**
+ * `workspace` → this checkout's `skills/`; a version → `npm pack @objectstack/skills@VERSION`'s `dist/skills/`.
+ * The cases come from this checkout's `skills/` either way: the published package leaves each skill's `evals/` out.
+ */
 function resolveSkillsSource(from: string, repo: string): SkillsSource {
-  if (from === 'workspace') return { root: join(repo, 'skills'), label: 'workspace skills/', cleanup: () => {} };
+  const casesRoot = join(repo, 'skills');
+  if (from === 'workspace') return { root: casesRoot, casesRoot, label: 'workspace skills/', cleanup: () => {} };
   if (!/^\d+\.\d+\.\d+(-[\w.]+)?$/.test(from)) throw new Error(`--skills-from takes \`workspace\` or an exact @objectstack/skills version (\`18.5.0\`), not \`${from}\``);
   const dir = mkdtempSync(join(tmpdir(), 'skill-evals-pack-'));
   try {
@@ -181,7 +192,7 @@ function resolveSkillsSource(from: string, repo: string): SkillsSource {
     rmSync(dir, { recursive: true, force: true });
     throw new Error(`could not pack @objectstack/skills@${from}: ${e instanceof Error ? e.message : String(e)}`);
   }
-  return { root: join(dir, 'package', 'dist', 'skills'), label: `published @objectstack/skills@${from}`, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  return { root: join(dir, 'package', 'dist', 'skills'), casesRoot, label: `published @objectstack/skills@${from}`, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
 function runnerSha(repo: string): string {
@@ -198,7 +209,8 @@ export interface RoundRecord {
   startedAt: string;
   finishedAt: string;
   wallMs: number;
-  skills: { source: string; bundles: string[]; allBundles: boolean };
+  /** `cases` is set when the cases came from another tree than the bundles (a round over a published version). */
+  skills: { source: string; cases?: string; bundles: string[]; allBundles: boolean };
   driver: {
     driver: 'claude-code-cli';
     version: string;
@@ -265,7 +277,7 @@ export function writeRoundOutputs(outDir: string, round: RoundRecord): void {
     title: `Skill evals · ${scope.selectedCases ? `${scope.selectedCases.length} named case(s) of ${round.skills.bundles.join(', ')}` : round.skills.allBundles ? 'all bundles' : round.skills.bundles.join(', ')} × ${scope.triggersOnly ? 'trigger cases × the with-skill arm' : scope.arms.length === 1 ? 'the with-skill arm' : '2 arms'} × ${scope.repeats} rep${scope.repeats === 1 ? '' : 's'}`,
     lines: [
       `runner: ${round.runner.repo} ${round.runner.sha}`,
-      `skills: ${round.skills.source}`,
+      `skills: ${round.skills.source}${round.skills.cases ? `; cases: ${round.skills.cases}` : ''}`,
       ...(scope.selectedCases ? [`cases: the ${scope.selectedCases.length} named by --case, alone: ${scope.selectedCases.map((k) => `\`${k}\``).join(', ')}`] : []),
       `driver: ${d.driver} ${d.version}, login \`${d.authMethod}\`, no API key; served ${d.servedModels.join(', ') || 'none'}; effort ${d.requestedEffort ?? 'CLI default'}`,
       `turns: ${scope.ranTurns} of ${scope.plannedTurns} ran (${turnsLine(round.summary.cases.length, round.summary.triggers?.cases.length ?? 0, scope.repeats)}), ${d.concurrency} at once, --max-turns ${d.maxTurns}`,
@@ -367,10 +379,11 @@ export async function main(argv: readonly string[]): Promise<number> {
   const pf = args.dryRun || args.regrade ? undefined : preflight(args.bin, process.env, undefined, args.effort);
   const source = resolveSkillsSource(args.skillsFrom, repo);
   try {
-    const catalog = loadSkillEvalCatalog(source.root);
+    const catalog = loadSkillEvalCatalog(source.root, source.casesRoot);
+    const splitSource = source.casesRoot !== source.root;
     if (catalog.refusals.length) {
       for (const r of catalog.refusals) console.error(`${r.path}: ${r.message}`);
-      throw new Error(`${catalog.refusals.length} eval file or case refused under ${source.root}; the runner grades only cases it can read whole`);
+      throw new Error(`${catalog.refusals.length} eval file or case refused under ${source.casesRoot}; the runner grades only cases it can read whole`);
     }
     const catalogView = { bundles: catalog.bundles, unlisted: catalog.unlistedBundles };
     if (args.regrade) return regradeRound(resolve(args.regrade), catalog, source.label);
@@ -385,6 +398,7 @@ export async function main(argv: readonly string[]): Promise<number> {
 
     if (args.dryRun) {
       console.log(`skills: ${source.label} (${source.root})`);
+      if (splitSource) console.log(`cases: ${CHECKOUT_CASES_LABEL} (${source.casesRoot}), for the bundles the published version holds`);
       for (const b of bundles) console.log(`  ${b}: ${cases.filter((c) => c.bundle === b).length} case(s)`);
       const triggers = cases.filter((c) => c.shouldTrigger !== undefined);
       for (const b of triggers.length ? (triggerField ?? []).filter((n) => !bundles.includes(n)) : []) console.log(`  ${b}: no case selected; a competitor in every trigger turn`);
@@ -414,6 +428,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     const exec = await executeRound(jobs, {
       bin: args.bin,
       skillsRoot: source.root,
+      casesRoot: source.casesRoot,
       catalog: catalogView,
       outDir,
       maxTurns: args.maxTurns,
@@ -433,7 +448,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       startedAt: startedAt.toISOString(),
       finishedAt: finishedAt.toISOString(),
       wallMs: finishedAt.getTime() - startedAt.getTime(),
-      skills: { source: source.label, bundles, allBundles: !args.cases && bundles.length === catalog.bundles.length },
+      skills: { source: source.label, ...(splitSource ? { cases: CHECKOUT_CASES_LABEL } : {}), bundles, allBundles: !args.cases && bundles.length === catalog.bundles.length },
       driver: {
         driver: 'claude-code-cli',
         version: pf.version,

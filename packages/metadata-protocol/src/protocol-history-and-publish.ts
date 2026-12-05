@@ -69,6 +69,8 @@ import { historySlotOf, refusePackageSelectorOutsideSlottedTypes } from './proto
 import { captureStoredExpressionChange, fillStoredExpressionChange, type StoredExpressionFillCapture } from './protocol-stored-expression-fill.js';
 import { OBJECT_REGISTRY_REFUSED, reportObjectRegistryRefusal } from './protocol-registry-hydration.js';
 import { OBJECT_EXTENSION_TYPE, registrableObjectExtension } from './protocol-object-extension-item.js';
+import { picklistExtensionItemRefusal } from './protocol-picklist-extension-item.js';
+import type { PicklistExtensionRegistry } from './protocol-picklist-extension-item.js';
 import { promotedObjectDraftSpecRefusal } from './protocol-promoted-draft-spec-refusal.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 
@@ -1216,6 +1218,18 @@ export class ProtocolHistoryAndPublishFacet {
                 singularType, draftForGate.body, request.name, promoteInto,
             );
             if (extensionRefusal) throw extensionRefusal;
+        }
+        // [#39536] …and a `picklist_extension` draft, judged against the list
+        // as it stands at publish: another package may have added one of its
+        // values since the draft was saved. See {@link picklistExtensionItemRefusal}.
+        if (draftForGate) {
+            const picklistRefusal = picklistExtensionItemRefusal(singularType, {
+                item: draftForGate.body,
+                name: request.name,
+                binding: promoteInto,
+                registry: (host.engine as { registry?: PicklistExtensionRegistry } | undefined)?.registry,
+            });
+            if (picklistRefusal) throw picklistRefusal;
         }
         // [ADR-0144 D2 and D6, amended; #33593 ruling R1] …and the follow
         // door the published save of the same body asks (`saveMetaItem`, the

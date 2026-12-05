@@ -67,7 +67,7 @@ import type { ExprValidationCode } from '@objectstack/formula';
 import { readPartialSteps } from './partial-steps.js';
 import { isRegionSuspensionRefusal, refuseRegionSuspension } from './region-suspension-refusal.js';
 import { drainLateBranches, isBranchSuspensionRefusal, runConcurrentBranches, runSequentialBranch } from './branch-suspension-refusal.js';
-import { cancelParkedChild } from './parked-child-cancel.js';
+import { cancelParkedChild, noteRaisedSuspension } from './parked-child-cancel.js';
 import { stampFlowRunSlot } from './flow-slots.js';
 import { stampRootRun } from './root-run.js';
 import { stampRunFlowChecksum } from './run-flow-checksum.js';
@@ -644,7 +644,17 @@ export async function executeNode(
         // up to execute()/resume(), which persists a continuation. Traversal
         // of this node's out-edges happens on resume, not now.
         if (result.suspend) {
-            throw new FlowSuspendSignal(node.id, result.correlation, result.screen, node.type);
+            const signal = new FlowSuspendSignal(node.id, result.correlation, result.screen, node.type);
+            // [#39465] The run this pause belongs to, noted on the signal: a
+            // refusal that drops it unstored releases it through that note
+            // (`parked-child-cancel.ts`). `$flowName`, not `flow.name`: a
+            // region body runs on a synthetic flow view with no name.
+            const runId = variables.get('$runId');
+            const flowName = variables.get('$flowName');
+            if (typeof runId === 'string' && typeof flowName === 'string') {
+                noteRaisedSuspension(signal, { runId, flowName, nodeExecutors: this.nodeExecutors });
+            }
+            throw signal;
         }
 
         // #3447 P2: an executor may pick its own out-edge without suspending
@@ -1007,9 +1017,11 @@ export async function runRegion(
             // `parked-child-cancel.ts`, which the branch refusal calls too
             // (#38876). ⛔ The refusal is thrown exactly as before: a failed
             // cancellation is logged, never put in its place.
+            // [#39465] The signal itself, not a copy of its fields: the node
+            // that raised it is released through the note it carries.
             await cancelParkedChild(
                 this,
-                { nodeId: err.nodeId, correlation: err.correlation },
+                err,
                 `inside region '${refusal.regionNodeId}'`,
                 `the run that started it failed at a region boundary: ${refusal.message}`,
             );

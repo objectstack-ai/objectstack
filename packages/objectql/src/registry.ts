@@ -181,7 +181,7 @@ import { PackagesFacet } from './registry-packages.js';
 // [#33949 codemod] Apps, navigation contributions and their diagnostics: the methods of the same names below hand the bodies what they read (`AppsHost`).
 import { AppsFacet } from './registry-apps.js';
 // [#33949 codemod] Plugins, kinds, shared picklists and reset: the methods of the same names below hand the bodies what they read (`PicklistsHost`).
-import { PicklistsFacet } from './registry-picklists.js';
+import { PicklistsFacet, type StoredPicklistExtensionAnswer, type StoredPicklistExtensionRequest } from './registry-picklists.js';
 import { installSchemaRegistryRevision, schemaRegistryRevisionOf } from './registry-revision.js';
 // [#33949 codemod] The facets' hosts, one per registry, which the static block at the end of the class builds.
 import {
@@ -204,7 +204,7 @@ export {
  *   - `validations` are merged BY NAME ({@link mergeValidationsByName},
  *     [ADR-0029 D9.2a, 2026-10-30 note]): rules of different names add, and a
  *     rule of a name already folded replaces it — with `tenantRules`, carrying
- *     the tenant's `message` and `active`, never the tenant's condition.
+ *     the tenant's `message` and `active`, never its condition (`packagedRuleNames`: see there).
  *   - The three {@link OBJECT_FOLD_SCALAR_KEYS} (`label`, `pluralLabel`,
  *     `description`) are overridden last-writer-wins, subject to the
  *     `tenantAuthored` yield rule below. [#30391] A `label` that renames the
@@ -267,7 +267,7 @@ function mergeObjectDefinitions(
   tenantAuthored?: ReadonlySet<ObjectFoldScalarKey>,
   tenantRules?: ReadonlyMap<string, TenantRuleSettings>,
   tenantPatched?: ReadonlySet<string>,
-  ownFields?: ReadonlySet<string>,
+  ownFields?: ReadonlySet<string>, packagedRuleNames?: ReadonlySet<string>,
 ): ServiceObject {
   const merged = { ...base };
 
@@ -281,7 +281,7 @@ function mergeObjectDefinitions(
     merged.validations = mergeValidationsByName(
       base.validations,
       extension.validations,
-      tenantRules,
+      tenantRules, packagedRuleNames,
     ) as ServiceObject['validations'];
   }
 
@@ -5615,6 +5615,7 @@ export class SchemaRegistry {
     return PicklistsFacet.registerPicklistExtension.call(picklistsHost.of(this), extension, packageId);
   }
 
+  /** [#39536] A stored `picklist_extension` row's `replace` / `refusal` / `withdraw` / `extenders` request of its package's contribution to a list (`PicklistsFacet.storedPicklistExtension`, whose docblock is the contract). */ storedPicklistExtension<R extends StoredPicklistExtensionRequest>(request: R): StoredPicklistExtensionAnswer<R> { return PicklistsFacet.storedPicklistExtension.call(picklistsHost.of(this), request) as StoredPicklistExtensionAnswer<R>; }
   /**
    * The resolved options of a picklist — its own, then every extension's, in
    * registration order — or `undefined` when the name reaches no list.

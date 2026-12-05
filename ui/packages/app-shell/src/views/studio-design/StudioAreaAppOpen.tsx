@@ -1,8 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * A dashboard or a report opened from a Studio list opens in the app's own
- * edit state (objectstack#36906, epic #36890), a report's New opens the
+ * A dashboard or a report opened from a Studio list opens in its app
+ * (objectstack#36906, epic #36890), in the app's design mode with it selected
+ * (objectstack#39375, #39573, epic #39368). A report's New opens the
  * app's new-report page (decision 13), and a dashboard's New opens the app in
  * its design mode, the 「Add menu item」 picker open on its dashboards
  * (objectstack#36907, the maintainer's 「新建跳到设计模式加菜单」: a dashboard
@@ -21,10 +22,13 @@
  *     `studioAppCreateSegment`), by the same rule over the base's apps on the
  *     pair leg.
  *  3. It replaces the Studio address with the app's. A dashboard or a report
- *     carries its arrival in the navigation state, so the page opens the
- *     dashboard's edit state or the report's builder as its Edit does, and
- *     the address carries the Studio list (`?studio=`, decision 15), so the
- *     page's × goes back to the list, after a reload too. A dashboard's New
+ *     carries its arrival in the navigation state
+ *     (`designModeSelectArrival`, every `STUDIO_APP_EDIT_TYPES` kind):
+ *     it enters the app's design mode with it selected, and the bar's × goes
+ *     back to the list. The
+ *     address carries the Studio list (`?studio=`, decision 15), so the
+ *     page's × goes back to the list once the mode is off, after a reload
+ *     too. A dashboard's New
  *     opens the app's root with the arrival that enters the design mode
  *     (`designModeAddDashboardArrival`), which carries the list instead: the
  *     dashboard created there opens with it in its address
@@ -51,8 +55,8 @@ import * as React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { readAppReturnPage, type AppReturnPage } from '../../utils/appReturnPage.js';
 import { usePhoneViewport } from '../../hooks/usePhoneViewport.js';
-import { dashboardEditArrival, designModeAddDashboardArrival } from '../../layout/designModeArrival.js';
-import { reportBuilderArrival } from '../reportBuilderArrival.js';
+import { designModeAddDashboardArrival } from '../../layout/designModeArrival.js';
+import { designModeSelectArrival } from '../../layout/designModeSelectArrival.js';
 import { useMetadataClient } from '../metadata-admin/useMetadata.js';
 import { ITEM_ONLY_PARAMS, detailListHref } from '../metadata-admin/ResourceDetailHeader.js';
 import { useMetadataAreaHost } from '../metadata-admin/metadataAreaHost.js';
@@ -244,7 +248,7 @@ export function StudioAreaAppOpen({
       if (target.kind === 'item') {
         setAnswer({
           to: withStudioReturn(appItemPath(segment, type, name), list),
-          state: type === 'dashboard' ? dashboardEditArrival(name) : reportBuilderArrival(name),
+          state: designModeSelectArrival({ type, name }),
         });
       } else {
         setAnswer({ to: withStudioReturn(appNewReportPath(segment), list), state: null });

@@ -17,7 +17,8 @@
  *    before they pass;
  * 2. the item is created, empty, and published in that package
  *    (`saveDashboardInPlace`), so everyone the menu shows it to finds it,
- *    never a missing one;
+ *    never a missing one; its toast leaves out the reminder that it is empty
+ *    ({@link NEW_ITEM_SEED_FINDING});
  * 3. the menu is written and published (`writeAppMenu`), the new entry and
  *    every other staged menu edit with it;
  * 4. when the menu is refused, the item made in step 2 is removed again
@@ -32,6 +33,7 @@
  */
 
 import { emitMetadataRefresh } from '../assistant/assistantBus.js';
+import { withExpectedAdvisory } from '../providers/saveAdvisoryToast.js';
 import { slugify } from '../views/metadata-admin/createDerive.js';
 import { loadHanRomanizer, romanizeHan, romanizerPending } from '../views/metadata-admin/romanizeHan.js';
 import { saveDashboardInPlace } from '../views/runtime-metadata-persistence.js';
@@ -119,6 +121,17 @@ export function newItemBody(item: NewMenuItem): Record<string, unknown> {
 }
 
 /**
+ * The one finding the empty body causes when it is published: the runtime
+ * authoring gate's reminder that a dashboard has no card
+ * (`@objectstack/lint`'s `DASHBOARD_WITHOUT_WIDGETS`). The create opens the
+ * dashboard in edit on that empty canvas, so its publish does not toast it
+ * (objectstack#39427, ruling record 7406157162). The door still returns it,
+ * and a later publish of the dashboard while it is still empty (the on-page
+ * editor's Save, an API, CLI or AI publish) still reports it.
+ */
+export const NEW_ITEM_SEED_FINDING = 'dashboard-without-widgets';
+
+/**
  * Create `item`, then save the menu edits that turned `served` into
  * `navigation` (the new item's entry among them), in that order and in the
  * same package; when the menu is refused, the item is removed again.
@@ -130,11 +143,15 @@ export async function saveAppMenuWithNewItem(
 ): Promise<void> {
   const { item } = input;
   const prepared = await prepareAppMenuSave(input, texts, doors);
-  const outcome = await saveDashboardInPlace(
-    item.name,
-    newItemBody(item),
-    { kind: 'package', packageId: prepared.target },
-    { metadataClient: doors.client },
+  const outcome = await withExpectedAdvisory(
+    { door: 'publish', type: item.kind, name: item.name, rule: NEW_ITEM_SEED_FINDING },
+    () =>
+      saveDashboardInPlace(
+        item.name,
+        newItemBody(item),
+        { kind: 'package', packageId: prepared.target },
+        { metadataClient: doors.client },
+      ),
   );
   if (outcome === 'pending-draft') throw new Error(texts.itemPendingDraft);
   try {

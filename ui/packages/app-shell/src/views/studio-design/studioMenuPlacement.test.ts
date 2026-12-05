@@ -78,7 +78,7 @@ describe('the menu placement table holds the ruled order and tiers (objectstack#
 
   it("高级: every other type, in the proposal's order", () => {
     expect(STUDIO_MENU_PLACEMENT.filter((row) => row.tier === 'advanced').map((row) => row.type)).toEqual([
-      'picklist', 'hook', 'mapping', 'object_extension', 'seed',
+      'picklist', 'hook', 'mapping', 'object_extension', 'seed', 'picklist_extension',
       'view', 'action',
       'job',
       'doc', 'book', 'email_template', 'translation', 'api', 'external_catalog',
@@ -205,10 +205,11 @@ describe('the groups the 2026-11-26 placements touch read as ADR-0084 lists them
     expect(DOMAIN_OF.get('report')).toBe('ui');
   });
 
-  it('数据 Data: object · dataset | picklist · hook · mapping · object_extension · seed', () => {
+  // objectstack#39536 — `picklist_extension`, registered after the ruling, last in its group (ADR-0084 item 6).
+  it('数据 Data: object · dataset | picklist · hook · mapping · object_extension · seed · picklist_extension', () => {
     expect(groupTiers('data')).toEqual({
       common: ['object', 'dataset'],
-      advanced: ['picklist', 'hook', 'mapping', 'object_extension', 'seed'],
+      advanced: ['picklist', 'hook', 'mapping', 'object_extension', 'seed', 'picklist_extension'],
     });
   });
 

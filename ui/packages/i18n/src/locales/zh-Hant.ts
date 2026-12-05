@@ -413,6 +413,20 @@ const zhHant = {
       replace: '設定時間段',
       zoneNotInList: '{{zone}}（不在列表中）',
     },
+    notificationTemplatePreview: {
+      title: '預覽',
+      intro: '已儲存的模板，由傳送它的伺服器渲染。儲存模板即可重新整理預覽。',
+      samples: '示例值',
+      noPlaceholders: '此模板沒有佔位符。',
+      render: '用這些值預覽',
+      loading: '正在渲染…',
+      subject: '主題',
+      body: '正文',
+      refused: '未能渲染：{{message}}（{{code}}）',
+      failed: '未能渲染：{{message}}',
+      unsaved: '儲存模板後即可預覽。',
+      unavailable: '此處無法預覽。',
+    },
     recipient: {
       selectTypeFirst: '請先選擇接收方型別。',
       loading: '載入中…',
@@ -1908,6 +1922,10 @@ const zhHant = {
     editor: {
       panelTitle: '編輯報表',
     },
+    // objectstack#39374 — a report designed in place under the design mode.
+    inPageEdit: {
+      pendingDraft: '這個報表在應用搭建裡有未釋出的改動。請先在那裡釋出或放棄，再在這裡編輯。',
+    },
     // objectstack#36374 — the report builder's 「Computed values」 fold under the chart.
     computedValues: '計算值',
     // objectstack#36374 — the report builder (`ReportBuilder`, `ReportNewPage`).
@@ -2138,6 +2156,7 @@ const zhHant = {
       noPackage: '這個儀表盤不能在這裡儲存：它所在的應用沒有這個賬號能定製的軟體包。',
       walled: "在此部署中，只有平台運營方可以定製已安裝應用的儀表盤。",
       noVersion: "軟體包列表沒有給出此應用已安裝的版本，因此無法在此定製它的儀表盤。",
+      notChecked: '無法確認這個儀表盤能否編輯。',
       resizeCard: '調整卡片大小',
       panelTitle: '屬性',
     },
@@ -2462,6 +2481,7 @@ const zhHant = {
       invalidPhone: '請輸入僅由數字、空格和 + ( ) - . 組成的電話號碼',
       invalidColor: '請輸入十六進位制顏色，例如 #1a2b3c',
       jsonStoredAsText: '該值以文本形式儲存，而不是 JSON 物件。儲存後將改存為物件；頁面已將其標記為未儲存的更改。',
+      calendarZoneDiffers: '預設工作日曆“{{calendar}}”使用 {{calendarZone}}，而組織時區為 {{orgZone}}。未指定日曆的工作時間與 SLA 到期時間按 {{calendarZone}} 計算。',
       clientAddressDirect: '伺服器判定的你的地址：{{address}}。不包含該地址的列表無法在此儲存。此伺服器不信任代理轉發頭，若部署在代理之後，這裡顯示的是代理的地址。',
       clientAddressViaProxy: '伺服器判定的你的地址：{{address}}，取自此伺服器所信任代理的轉發頭。不包含該地址的列表無法在此儲存。',
       clientAddressUnknown: '伺服器無法確定你的地址，因此無法在此儲存非空的列表。',
@@ -2995,11 +3015,15 @@ const zhHant = {
         saveAsMyView: '另存為我的檢視',
         copyName: '{{name}} 副本',
         saved: '已儲存',
-        saveToViewConfirmTitle: '儲存到這個檢視？',
-        saveToViewConfirm: '所有用「{{name}}」的人都會看到這些改動。',
-        saveToViewConfirmButton: '儲存，所有人可見',
-        savedForEveryone: '已儲存，所有人可見',
-        pendingDraft: '這個檢視有未釋出的修改，請先在檢視設定裡釋出或放棄。',
+        // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
+        stageToView: '應用到此檢視',
+      },
+      // objectstack#39377 — a shared view's structure is changed under the design mode.
+      designMode: {
+        viewItem: '檢視：{{name}}',
+        outsideMode: '共享檢視在「{{mode}}」中修改。請從應用選單開啟它，再修改此檢視。',
+        viewPendingDraft: '這個檢視在應用搭建裡有未釋出的改動。請先在那裡釋出或丟棄，再在這裡修改。',
+        viewNotWritable: '這個檢視來自只讀的包，不能在這裡修改。可以把列表另存為你自己的檢視。',
       },
       linkFilterRefused: '此連結的篩選條件未應用：其中包含你在此處無法篩選的欄位，因此列表按檢視本身顯示。',
       personalizedParts: {
@@ -3723,6 +3747,10 @@ const zhHant = {
   designMode: {
     title: '設計模式',
     leaveUnsaved: '離開設計模式？未儲存的改動將會丟失。',
+    pageInStudio: {
+      hint: '這個自定義頁面在 App Studio 中設計。',
+      open: '在 Studio 中設計此頁面',
+    },
     saveFailed: '部分改動沒有儲存：{{reason}}',
     editorOpen: '請先儲存或取消儀表盤、報表的修改，再進入設計模式。',
     menu: {
@@ -3767,6 +3795,10 @@ const zhHant = {
       storedUnread: '無法讀取這個應用已儲存的選單，所以沒有儲存任何內容。',
       publishedMoved: '儲存期間有人釋出了這個應用的選單，所以沒有儲存任何內容。再次儲存即可把你的修改應用在他們的修改之上。',
       translationPendingDraft: '這個應用在當前語言下的選單名稱在應用搭建裡有未釋出的改動。請先在那裡釋出或放棄，再儲存。',
+      refusedNotListed: '這個應用的軟體包未被列出，無法在這裡修改它的選單。',
+      refusedPendingDraft: '這個應用在應用搭建裡有未釋出的改動。請先在那裡釋出或放棄，才能在這裡修改它的選單。',
+      refusedWalled: '這個應用是已安裝的，你無權定製它的軟體包，無法在這裡修改它的選單。',
+      refusedNotWritable: '這個應用的定製軟體包不可寫入，無法在這裡修改它的選單。',
       keyboardHint: '拖動選單項即可移動；也可以聚焦後按空格鍵，再用方向鍵移動。按回車鍵開啟。',
       newDashboard: '新建儀表盤…',
       newDashboardTitle: '新建儀表盤',
@@ -3795,11 +3827,13 @@ const zhHant = {
       saved: '已儲存',
       failed: '沒有儲存：{{reason}}',
       notSent: '沒有傳送：仍保留，等下次儲存。',
+      changedElsewhere: '你開啟之後已被其他人修改，所以你的更改沒有覆蓋他們的更改，仍保留著。',
       waited: '沒有傳送：它指向的「{{name}}」沒有儲存。',
       dismiss: '關閉',
       pins: '頁頭按鈕：{{name}}',
       tabs: '標籤頁：{{name}}',
       dashboard: '儀表盤：{{name}}',
+      report: '報表：{{name}}',
       other: '其他改動',
       object: '佈局：{{name}}',
       fields: '欄位佈局：{{name}}',
@@ -3814,9 +3848,6 @@ const zhHant = {
       unpin: '把 {{name}} 移到「更多」',
       drag: '拖動 {{name}} 調整順序',
       full: '頁頭最多固定 {{cap}} 個按鈕，請先取消固定一個。',
-      notListed: '這個物件所在的包不在列表中，頁頭按鈕無法儲存。',
-      pendingDraft: '這個物件在應用搭建裡有未釋出的改動。請先在那裡釋出或丟棄，再儲存。',
-      pairNotWritable: '這個應用的定製包不可寫，頁頭按鈕無法儲存。',
       unknown: '「{{name}}」已不是這個物件的動作。請取消固定後再儲存。',
       notPlaced: '「{{name}}」已不在這個頁面上。請取消固定後再儲存。',
       stale: '已不在這個頁面上，儲存時會去掉：{{names}}',
@@ -3826,13 +3857,7 @@ const zhHant = {
       refusedNotWritable: '這個應用的定製軟體包不可寫入，無法在這裡修改它的頁頭按鈕。',
     },
     recordTabs: {
-      entry: '配置頁籤',
       title: '配置頁籤',
-      leaveUnsaved: '尚未儲存，確定離開？對頁籤的改動將丟失。',
-      saveFailed: '頁籤未儲存：{{reason}}',
-      notListed: '此物件所在的軟體包不在列表中，無法儲存頁籤。',
-      pendingDraft: '此物件在應用搭建中有未釋出的改動。請先在那裡釋出或丟棄，再儲存。',
-      notWritable: '此物件所在的軟體包不可寫，無法在這裡儲存頁籤。',
       name: '頁簽名稱',
       rename: '重新命名{{name}}',
       drag: '移動{{name}}',
@@ -3844,8 +3869,6 @@ const zhHant = {
       contributed: '此頁籤由另一個軟體包新增，在那裡擺放。',
       renameSourceOnly: '頁簽名稱只能在應用的源語言下修改',
       builtinFixed: '此頁籤由平台繪製，固定在最後，名稱不可改。',
-      adjustFieldGroups: '調整欄位分組',
-      pairNotWritable: '這個應用的定製包不可寫，頁籤無法儲存。',
       builtinMoves: '內建頁籤可以移動，不能隱藏或改名。',
       sourceBase: '原始包',
       sourcePackage: '來自{{name}}',
@@ -3860,6 +3883,10 @@ const zhHant = {
       refusedPendingDraft: '這個物件在應用工作室裡有未釋出的改動。請先在那裡釋出或丟棄，再在這裡修改它的欄位佈局。',
       refusedWalled: '這個物件來自已安裝的軟體包，你無權定製該軟體包，無法在這裡修改它的欄位佈局。',
       refusedNotWritable: '這個應用的定製軟體包不可寫入，無法在這裡修改它的欄位佈局。',
+      tabsRefusedNotListed: '這個物件的軟體包未被列出，無法在這裡修改它的標籤頁。',
+      tabsRefusedPendingDraft: '這個物件在應用搭建裡有未釋出的改動。請先在那裡釋出或放棄，才能在這裡修改它的標籤頁。',
+      tabsRefusedWalled: '這個物件是已安裝的，你無權定製它的軟體包，無法在這裡修改它的標籤頁。',
+      tabsRefusedNotWritable: '這個應用的定製軟體包不可寫入，無法在這裡修改這個物件的標籤頁。',
     },
     fieldLayout: {
       button: '欄位佈局',
@@ -4250,6 +4277,9 @@ const zhHant = {
         object_extension: '物件擴充 {{count}}',
         object_extension_one: '物件擴充 {{count}}',
         object_extension_other: '物件擴充 {{count}}',
+        picklist_extension: '共享選項集擴充 {{count}}',
+        picklist_extension_one: '共享選項集擴充 {{count}}',
+        picklist_extension_other: '共享選項集擴充 {{count}}',
         dataset: '資料集 {{count}}',
         dataset_one: '資料集 {{count}}',
         dataset_other: '資料集 {{count}}',
@@ -4457,6 +4487,11 @@ const zhHant = {
     bulkDeletePartial: '成功 {{succeeded}} 條，失敗 {{failed}} 條',
     bulkDeleteRefusedNamed: '{{names}}：{{reason}}',
     bulkDeleteMoreReasons: '另有 {{more}} 個原因',
+    // ADR-0148 D4 — the one-record delete toast when the delete's answer
+    // carries a recycle-bin entry: the record was kept. No entry keeps
+    // `deletedNamed` / `deleteSuccess` above.
+    movedToRecycleBinNamed: '{{label}}“{{name}}”已移入回收站',
+    movedToRecycleBin: '{{label}} 已移入回收站',
   },
   objectViewActions: {
     renameFailed: '重新命名檢視失敗',
@@ -4801,6 +4836,12 @@ const zhHant = {
       derivedPlatformAdmin: '配置的平台管理員',
       derivedAiAccess: '已開啟 AI 訪問',
     },
+  },
+  // The mark beside a share recipient whose permission sets grant no read on the
+  // shared object (objectstack#39419). `{{object}}` is the object's label.
+  shareRecipientAccess: {
+    cannotOpen: '無法開啟{{object}}',
+    remedy: '此使用者無法開啟任何{{object}}記錄：其權限集均未授予{{object}}的檢視權限，因此共享給他的記錄不起作用。請為其分配一個授予{{object}}檢視權限的權限集。',
   },
   cloudWorkspaceTimezoneNotice: {
     seeded: '環境時區在建立時已按你的瀏覽器設為 {{zone}}，可在「設定 → 本地化」中修改。',

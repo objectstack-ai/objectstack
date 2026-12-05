@@ -425,6 +425,20 @@ const ar = {
       replace: "تعيين نطاق زمني",
       zoneNotInList: "{{zone}} (ليست في القائمة)",
     },
+    notificationTemplatePreview: {
+      title: "معاينة",
+      intro: "القالب المحفوظ كما يعرضه الخادم الذي يرسله. احفظ القالب لتحديث المعاينة.",
+      samples: "قيم نموذجية",
+      noPlaceholders: "لا يحتوي هذا القالب على عناصر نائبة.",
+      render: "معاينة بهذه القيم",
+      loading: "جارٍ العرض…",
+      subject: "الموضوع",
+      body: "النص",
+      refused: "لم يتم العرض: {{message}} ({{code}})",
+      failed: "لم يتم العرض: {{message}}",
+      unsaved: "احفظ القالب لمعاينته.",
+      unavailable: "المعاينة غير متاحة هنا.",
+    },
     recipient: {
       selectTypeFirst: "اختر نوع المستلم أولاً.",
       loading: "جارٍ التحميل…",
@@ -2133,6 +2147,7 @@ const ar = {
       noPackage: "لا يمكن حفظ لوحة القيادة هذه هنا: لا يملك تطبيقها حزمة يمكن لهذا الحساب تخصيصها.",
       walled: "في هذا النشر، يمكن لمشغّل المنصة وحده تخصيص لوحة قيادة تطبيق مثبّت.",
       noVersion: "لا تذكر قائمة الحزم الإصدار المثبّت من هذا التطبيق، لذا لا يمكن تخصيص لوحة القيادة الخاصة به هنا.",
+      notChecked: 'تعذّر التحقق مما إذا كان يمكن تحرير لوحة القيادة هذه.',
       resizeCard: "تغيير حجم البطاقة",
       panelTitle: "الخصائص",
     },
@@ -2853,6 +2868,7 @@ const ar = {
       invalidPhone: "أدخل رقم هاتف يتكون من الأرقام والمسافات و + ( ) - . فقط",
       invalidColor: "أدخل لونًا سداسيًا عشريًا، مثل #1a2b3c",
       jsonStoredAsText: "هذه القيمة محفوظة كنص وليس ككائن JSON. احفظ لتخزينها ككائن؛ وقد علّمتها الصفحة كتغيير غير محفوظ.",
+      calendarZoneDiffers: "يستخدم تقويم العمل الافتراضي \"{{calendar}}\" المنطقة الزمنية {{calendarZone}}، بينما المنطقة الزمنية للمؤسسة هي {{orgZone}}. تُحسب ساعات العمل ومواعيد SLA التي لا تحدد تقويمًا وفق {{calendarZone}}.",
       clientAddressDirect: "عنوانك كما يحدده الخادم: {{address}}. لا يمكن حفظ قائمة لا تتضمنه من هنا. لا يثق هذا الخادم بترويسات الوكيل، لذا خلف وكيل يكون هذا عنوان الوكيل.",
       clientAddressViaProxy: "عنوانك كما يحدده الخادم: {{address}}، مقروءًا من ترويسات التمرير للوكيل الذي يثق به هذا الخادم. لا يمكن حفظ قائمة لا تتضمنه من هنا.",
       clientAddressUnknown: "لا يستطيع الخادم تحديد عنوانك، لذا لا يمكن حفظ قائمة غير فارغة من هنا.",
@@ -3153,11 +3169,15 @@ const ar = {
         saveAsMyView: "حفظ كعرض خاص بي",
         copyName: "نسخة من {{name}}",
         saved: "تم الحفظ",
-        saveToViewConfirmTitle: "حفظ في هذا العرض؟",
-        saveToViewConfirm: "سيرى كل من يستخدم \"{{name}}\" هذه التغييرات.",
-        saveToViewConfirmButton: "حفظ للجميع",
-        savedForEveryone: "تم الحفظ، مرئي للجميع",
-        pendingDraft: "يحتوي هذا العرض على تغييرات غير منشورة. انشرها أو تجاهلها أولاً في إعدادات العرض.",
+        // objectstack#39377 — under the design mode, 「Update view」 stages the list for the bar.
+        stageToView: "تطبيق على هذا العرض",
+      },
+      // objectstack#39377 — a shared view's structure is changed under the design mode.
+      designMode: {
+        viewItem: "العرض: {{name}}",
+        outsideMode: "تُغيَّر العروض المشتركة في {{mode}}. شغّله من قائمة التطبيق لتغيير هذا العرض.",
+        viewPendingDraft: "لهذا العرض تغييرات غير منشورة في App Studio. انشرها أو تجاهلها هناك، ثم غيّره هنا.",
+        viewNotWritable: "يأتي هذا العرض من حزمة للقراءة فقط، لذا لا يمكن تغييره هنا. احفظ القائمة كعرض خاص بك بدلاً من ذلك.",
       },
       linkFilterRefused: 'لم يُطبَّق عامل التصفية في هذا الرابط، لأنه يذكر حقلًا لا يمكنك التصفية حسبه هنا، لذا تعرض القائمة طريقة العرض دونه.',
       personalizedParts: {
@@ -3914,6 +3934,10 @@ const ar = {
   designMode: {
     title: 'وضع التصميم',
     leaveUnsaved: 'هل تريد مغادرة وضع التصميم؟ ستفقد التغييرات غير المحفوظة.',
+    pageInStudio: {
+      hint: 'تُصمَّم هذه الصفحة المخصصة في App Studio.',
+      open: 'صمّم هذه الصفحة في Studio',
+    },
     saveFailed: 'لم يتم حفظ بعض التغييرات: {{reason}}',
     editorOpen: 'احفظ تغييرات لوحة القيادة أو التقرير أو تجاهلها قبل الدخول إلى وضع التصميم.',
     menu: {
@@ -3958,6 +3982,10 @@ const ar = {
       storedUnread: 'تعذّرت قراءة القائمة المحفوظة لهذا التطبيق، لذا لم يُحفظ شيء.',
       publishedMoved: 'نشر شخص آخر قائمة هذا التطبيق أثناء الحفظ، لذا لم يُحفظ شيء. احفظ مرة أخرى لتطبيق تغييراتك فوق تغييراته.',
       translationPendingDraft: 'لأسماء قائمة هذا التطبيق بهذه اللغة تغييرات غير منشورة في App Studio. انشرها أو تجاهلها هناك، ثم احفظ مرة أخرى.',
+      refusedNotListed: 'حزمة هذا التطبيق غير مدرجة، لذا لا يمكن تغيير قائمته هنا.',
+      refusedPendingDraft: 'لهذا التطبيق تغييرات غير منشورة في App Studio. انشرها أو تجاهلها هناك لتغيير قائمته هنا.',
+      refusedWalled: 'هذا التطبيق مثبّت ولا يمكنك تخصيص حزمته، لذا لا يمكن تغيير قائمته هنا.',
+      refusedNotWritable: 'لا يمكن الكتابة في حزمة التخصيص لهذا التطبيق، لذا لا يمكن تغيير قائمته هنا.',
       keyboardHint: 'اسحب عنصرًا لنقله، أو ركّز عليه واضغط مفتاح المسافة ثم مفاتيح الأسهم. يفتحه مفتاح Enter.',
       newDashboard: 'لوحة معلومات جديدة…',
       newDashboardTitle: 'لوحة معلومات جديدة',
@@ -3986,11 +4014,13 @@ const ar = {
       saved: 'تم الحفظ',
       failed: 'لم يتم الحفظ: {{reason}}',
       notSent: 'لم يُرسل: يبقى معلقًا حتى الحفظ التالي.',
+      changedElsewhere: 'غيّره شخص آخر منذ أن فتحته، لذلك لم تُحفظ تغييراتك فوق تغييراته. ولا تزال معلّقة.',
       waited: 'لم يُرسل: يشير إلى {{name}} الذي لم يتم حفظه.',
       dismiss: 'إغلاق',
       pins: 'أزرار الرأس: {{name}}',
       tabs: 'علامات التبويب: {{name}}',
       dashboard: 'لوحة القيادة: {{name}}',
+      report: 'التقرير: {{name}}',
       other: 'تغيير آخر',
       object: 'التخطيط: {{name}}',
       fields: 'تخطيط الحقول: {{name}}',
@@ -4005,9 +4035,6 @@ const ar = {
       unpin: 'نقل {{name}} إلى «المزيد»',
       drag: 'اسحب {{name}} لإعادة الترتيب',
       full: 'يُثبَّت في الترويسة {{cap}} أزرار على الأكثر. ألغِ تثبيت أحدها أولًا.',
-      notListed: 'حزمة هذا الكائن غير مدرجة، لذا لا يمكن حفظ أزرار ترويسته.',
-      pendingDraft: 'لهذا الكائن تغييرات غير منشورة في App Studio. انشرها أو تجاهلها هناك، ثم احفظ مرة أخرى.',
-      pairNotWritable: 'لا يمكن الكتابة في حزمة التخصيص لهذا التطبيق، لذا لا يمكن حفظ أزرار ترويسته.',
       unknown: 'لم يعد «{{name}}» إجراءً لهذا الكائن. ألغِ تثبيته ثم احفظ مرة أخرى.',
       notPlaced: 'لم يعد «{{name}}» معروضًا في هذه الصفحة. ألغِ تثبيته ثم احفظ مرة أخرى.',
       stale: 'لم يعد معروضًا هنا، ويُحذف عند الحفظ: {{names}}',
@@ -4017,13 +4044,7 @@ const ar = {
       refusedNotWritable: 'لا يمكن الكتابة في حزمة التخصيص لهذا التطبيق، لذا لا يمكن تغيير أزرار رأسه هنا.',
     },
     recordTabs: {
-      entry: 'تكوين علامات التبويب',
       title: 'تكوين علامات التبويب',
-      leaveUnsaved: 'المغادرة دون حفظ؟ ستفقد تغييرات علامات التبويب.',
-      saveFailed: 'لم يتم حفظ علامات التبويب: {{reason}}',
-      notListed: 'حزمة هذا الكائن غير مدرجة، لذا لا يمكن حفظ علامات تبويبه.',
-      pendingDraft: 'لهذا الكائن تغييرات غير منشورة في App Studio. انشرها أو تجاهلها هناك، ثم احفظ مرة أخرى.',
-      notWritable: 'حزمة هذا الكائن غير قابلة للكتابة، لذا لا يمكن حفظ علامات تبويبه هنا.',
       name: 'اسم علامة التبويب',
       rename: 'إعادة تسمية {{name}}',
       drag: 'نقل {{name}}',
@@ -4035,8 +4056,6 @@ const ar = {
       contributed: 'تضيف حزمة أخرى علامة التبويب هذه وتضعها هناك.',
       renameSourceOnly: 'تُغيَّر أسماء علامات التبويب بلغة المصدر للتطبيق',
       builtinFixed: 'تعرض المنصة علامة التبويب هذه أخيرًا باسمها الخاص.',
-      adjustFieldGroups: 'ضبط مجموعات الحقول',
-      pairNotWritable: 'لا يمكن الكتابة في حزمة التخصيص لهذا التطبيق، لذا لا يمكن حفظ علاماته.',
       builtinMoves: 'يمكن نقل علامة التبويب المضمنة، لكن لا يمكن إخفاؤها أو إعادة تسميتها.',
       sourceBase: 'الحزمة الأصلية',
       sourcePackage: 'من {{name}}',
@@ -4051,6 +4070,10 @@ const ar = {
       refusedPendingDraft: 'لهذا الكائن تغييرات غير منشورة في App Studio. انشرها أو تجاهلها هناك لتغيير تخطيط حقوله هنا.',
       refusedWalled: 'هذا الكائن مثبت ولا يُسمح لك بتخصيص حزمته، لذا لا يمكن تغيير تخطيط حقوله هنا.',
       refusedNotWritable: 'لا يمكن الكتابة في حزمة التخصيص لهذا التطبيق، لذا لا يمكن تغيير تخطيط حقوله هنا.',
+      tabsRefusedNotListed: 'حزمة هذا الكائن غير مدرجة، لذا لا يمكن تغيير علامات تبويبه هنا.',
+      tabsRefusedPendingDraft: 'لهذا الكائن تغييرات غير منشورة في App Studio. انشرها أو تجاهلها هناك لتغيير علامات تبويبه هنا.',
+      tabsRefusedWalled: 'هذا الكائن مثبّت ولا يمكنك تخصيص حزمته، لذا لا يمكن تغيير علامات تبويبه هنا.',
+      tabsRefusedNotWritable: 'لا يمكن الكتابة في حزمة التخصيص لهذا التطبيق، لذا لا يمكن تغيير علامات التبويب لهذا الكائن هنا.',
     },
     fieldLayout: {
       button: 'تخطيط الحقول',
@@ -4472,6 +4495,11 @@ const ar = {
     bulkDeletePartial: "تم حذف {{succeeded}}، فشل {{failed}}",
     bulkDeleteRefusedNamed: "{{names}}: {{reason}}",
     bulkDeleteMoreReasons: "و{{more}} أخرى",
+    // ADR-0148 D4 — the one-record delete toast when the delete's answer
+    // carries a recycle-bin entry: the record was kept. No entry keeps
+    // `deletedNamed` / `deleteSuccess` above.
+    movedToRecycleBinNamed: 'تم نقل {{label}} "{{name}}" إلى سلة المحذوفات',
+    movedToRecycleBin: 'تم نقل {{label}} إلى سلة المحذوفات',
   },
   objectViewActions: {
     renameFailed: "تعذر إعادة تسمية العرض",
@@ -4518,6 +4546,10 @@ const ar = {
     },
     editor: {
       panelTitle: "تعديل التقرير",
+    },
+    // objectstack#39374 — a report designed in place under the design mode.
+    inPageEdit: {
+      pendingDraft: 'لهذا التقرير تغييرات غير منشورة في App Studio. انشرها أو تجاهلها هناك، ثم حرّره هنا.',
     },
     // objectstack#36374 — the report builder's 「Computed values」 fold under the chart.
     computedValues: "القيم المحسوبة",
@@ -4929,6 +4961,12 @@ const ar = {
       derivedPlatformAdmin: 'مسؤول منصة مُكوَّن',
       derivedAiAccess: 'الوصول إلى الذكاء الاصطناعي مُفعَّل',
     },
+  },
+  // The mark beside a share recipient whose permission sets grant no read on the
+  // shared object (objectstack#39419). `{{object}}` is the object's label.
+  shareRecipientAccess: {
+    cannotOpen: 'لا يمكنه فتح {{object}}',
+    remedy: 'لا يمكن لهذا المستخدم فتح أي سجل من {{object}}: لا تمنح أي من مجموعات أذوناته صلاحية القراءة على {{object}}، لذا لا تأثير لمشاركة السجلات معه. عيّن له مجموعة أذونات تمنح القراءة على {{object}}.',
   },
   cloudWorkspaceTimezoneNotice: {
     seeded: "تم تعيين المنطقة الزمنية للبيئة إلى {{zone}} وفقًا لمتصفحك عند إنشائها. يمكنك تغييرها من الإعدادات → التوطين.",
@@ -5857,6 +5895,13 @@ const ar = {
         object_extension_few: 'امتدادات كائنات {{count}}',
         object_extension_many: 'امتدادات كائنات {{count}}',
         object_extension_other: 'امتدادات كائنات {{count}}',
+        picklist_extension: 'امتدادات قوائم الاختيار {{count}}',
+        picklist_extension_zero: 'امتدادات قوائم الاختيار {{count}}',
+        picklist_extension_one: 'امتداد قائمة الاختيار {{count}}',
+        picklist_extension_two: 'امتدادات قوائم الاختيار {{count}}',
+        picklist_extension_few: 'امتدادات قوائم الاختيار {{count}}',
+        picklist_extension_many: 'امتدادات قوائم الاختيار {{count}}',
+        picklist_extension_other: 'امتدادات قوائم الاختيار {{count}}',
         dataset: 'مجموعات بيانات {{count}}',
         dataset_zero: 'مجموعات بيانات {{count}}',
         dataset_one: 'مجموعة بيانات {{count}}',

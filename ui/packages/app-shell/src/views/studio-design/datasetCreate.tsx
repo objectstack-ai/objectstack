@@ -6,9 +6,8 @@
  *
  * A report and a dashboard widget are dataset-bound (ADR-0021), and Studio's
  * pickers offered only the datasets that already existed, the platform's own
- * included, with no way to make one. The entry here sits beside both pickers
- * (the New report dialog's `ReportCreateFields` and the widget inspector's
- * dataset combo) and creates a `dataset` the way every other Studio item is
+ * included, with no way to make one. The entry here sits beside the widget
+ * inspector's dataset combo and creates a `dataset` the way every other Studio item is
  * created: a draft of the existing metadata type, saved in this package
  * through the draft door, published with the package. The picker then binds
  * the new dataset. No second report data source, and nothing is derived
@@ -21,15 +20,21 @@
  * the author's name, label and object, one dimension per picked group-by
  * field and one `sum` measure per picked number field.
  *
- * Studio only: the pillar provides {@link StudioDatasetAuthoringContext}, and
- * a picker outside the Studio (Setup's editors) has no entry.
+ * Where the entry is: Studio's All-metadata area (`StudioMetadataArea`)
+ * provides {@link StudioDatasetAuthoringContext} on a writable package (a
+ * draft, published with the package), and the app's design mode
+ * (`DashboardInPageEditor`, objectstack#39630) provides
+ * {@link DatasetPublishAuthoringContext} where the dashboard's own package is
+ * writable (saved and published at once, as the dashboard's own Save is). A
+ * picker under neither (Setup's editors, a read-only package, an installed
+ * app's dashboard in the design mode) has no entry.
  *
  * Internal to app-shell: not exported from the package root.
  */
 
 import * as React from 'react';
 import { Plus } from 'lucide-react';
-import { getMetadataCreateSeed } from '@objectstack/spec/kernel';
+import { customizationBasePackageId, getMetadataCreateSeed } from '@objectstack/spec/kernel';
 import type { Dataset } from '@objectstack/spec/ui';
 import { Button } from '@object-ui/components';
 import { t, tFormat, type SupportedLocale } from '../metadata-admin/i18n.js';
@@ -43,6 +48,9 @@ import type { UseDatasetCatalogResult } from '../metadata-admin/previews/useData
 import { CreateItemDialog } from './CreateItemDialog.js';
 import { plainRefusal } from './metadataError.js';
 import { isStudioHiddenSystemField } from './studioHiddenSystemField.js';
+import { draftReceiptVersion } from '../metadata-admin/draftVersionGuard.js';
+import { takeBackOwnDraft } from '../inPlacePublishPin.js';
+import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
 
 /** What a dataset create needs from the Studio: where to save, and whom to tell. */
 export interface StudioDatasetAuthoring {
@@ -53,7 +61,8 @@ export interface StudioDatasetAuthoring {
 }
 
 /**
- * Provided by the Interfaces pillar. Its presence is also what makes a dataset
+ * Provided by Studio's All-metadata area (`StudioMetadataArea`) on a writable
+ * package. Its presence is also what makes a dataset
  * picker read the draft-overlaid catalog: an item created in the Studio is a
  * draft until the package publishes.
  */
@@ -142,6 +151,94 @@ export function buildDatasetSkeleton(
   };
 }
 
+/**
+ * objectstack#39413 — where the report builder's New dataset writes: the
+ * package the new report is saved in, asked when the author presses Create
+ * (the report page's own pick, `pickRuntimeCreatePackage`, shared with the
+ * report's Save so both land in one package). `null`: the author cancelled
+ * the package ask, and nothing is written. A refusal rejects with the
+ * sentence to show.
+ */
+export interface DatasetPublishTarget {
+  pickPackage: () => Promise<string | null>;
+}
+
+/**
+ * objectstack#39630 — the app's design mode's New dataset, beside a dashboard
+ * widget's dataset picker: saved and published at once in the dashboard's own
+ * writable package ({@link DatasetPublishTarget}), so the dashboard the author
+ * then saves reads a published dataset.
+ */
+export interface DatasetPublishAuthoring extends DatasetPublishTarget {
+  /**
+   * The dashboard's package: its datasets lead the picker, and its objects
+   * are the app's objects the dialog opens on and the hint reads (with its
+   * base's, when it is an app's customization pair).
+   */
+  packageId: string;
+}
+
+/**
+ * Provided by the design mode's dashboard panel where the dashboard has a
+ * package to save in. Unlike {@link StudioDatasetAuthoringContext} it changes
+ * no picker's world: a dataset made here is published, so the catalog stays
+ * the published one.
+ */
+export const DatasetPublishAuthoringContext = React.createContext<DatasetPublishAuthoring | null>(null);
+
+export function useDatasetPublishAuthoring(): DatasetPublishAuthoring | null {
+  return React.useContext(DatasetPublishAuthoringContext);
+}
+
+/** The three metadata doors {@link saveAndPublishDataset} writes through. */
+export interface DatasetPublishClient {
+  save(type: string, name: string, body: unknown, options: Record<string, unknown>): Promise<unknown>;
+  publish(type: string, name: string, options: Record<string, unknown>): Promise<unknown>;
+  reset(type: string, name: string, options: Record<string, unknown>): Promise<unknown>;
+}
+
+/**
+ * objectstack#39413 — the report builder's write of a new dataset: saved as a
+ * draft in `packageId` and published from it in the same act, the rule the
+ * new report itself follows (a confirmed save is published at once, ruling
+ * record 7058616478), so the report the author is building can bind it and
+ * every member who opens that report can read it.
+ *
+ * The draft carries the first-write pin (`ifNoneMatch: '*'`), so nothing is
+ * written over a draft somebody left at that name; the publish is pinned to
+ * the draft this call wrote (its receipt's version). A refused publish takes
+ * that draft back, pinned to the same version, and the refusal is rethrown as
+ * the server sent it: a refusal leaves nothing behind.
+ */
+export async function saveAndPublishDataset(
+  client: DatasetPublishClient,
+  name: string,
+  body: Dataset,
+  packageId: string,
+): Promise<void> {
+  const draftVersion = draftReceiptVersion(
+    await client.save('dataset', name, body, { mode: 'draft', packageId, ifNoneMatch: '*', surface: 'studio' }),
+  );
+  try {
+    await client.publish('dataset', name, { packageId, ...(draftVersion ? { draftVersion } : {}) });
+  } catch (err) {
+    await takeBackOwnDraft(
+      { reset: (type, item, options) => client.reset(type, item, { ...options, packageId }) },
+      'dataset',
+      name,
+      draftVersion,
+    );
+    throw err;
+  } finally {
+    // The pending-drafts ledger reads again: a draft was written, then promoted or taken back.
+    try {
+      emitMetadataRefresh();
+    } catch (announceErr) {
+      console.warn('[studio] metadata refresh announcement failed:', announceErr);
+    }
+  }
+}
+
 /** One checklist of the dialog: the fields a pick adds to the dataset. */
 function FieldChecklist({
   title,
@@ -190,22 +287,37 @@ function toggled(set: ReadonlySet<string>, name: string, on: boolean): Set<strin
 }
 
 /**
+ * How the dialog writes: the Studio's draft in `authoring`'s package,
+ * published with the package, or (objectstack#39413, the report builder;
+ * objectstack#39630, a dashboard widget in the design mode) saved and
+ * published at once in the package `publishTo` picks.
+ */
+export type NewDatasetWrite =
+  | { authoring: StudioDatasetAuthoring; publishTo?: undefined }
+  | { authoring?: undefined; publishTo: DatasetPublishTarget };
+
+/**
  * The New dataset dialog: the shared create form (name and identifier), the
  * object the dataset reads and the fields it groups and totals. `onCreated`
- * receives the saved name once the draft has landed.
+ * receives the saved name once the draft has landed, or, with `publishTo`,
+ * once the dataset is published. Nothing is written before the author names
+ * the dataset and presses Create.
  */
 export function NewDatasetDialog({
   open,
   onOpenChange,
   authoring,
+  publishTo,
   initialObject,
   knownObjects,
   locale,
   onCreated,
-}: {
+  readBy = 'report',
+}: NewDatasetWrite & {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  authoring: StudioDatasetAuthoring;
+  /** What will read the published dataset, as its description says: a report, or a dashboard widget's chart. */
+  readBy?: 'report' | 'widget';
   /** The object the dialog opens on, when the picker knows it. */
   initialObject?: string;
   /** The objects the server serves: a name outside them is refused here. */
@@ -265,14 +377,21 @@ export function NewDatasetDialog({
         candidates.groupBy.filter((f) => groupBy.has(f.name)),
         candidates.totals.filter((f) => totals.has(f.name)),
       );
-      // The first-write pin refuses a draft that lands between the check above and this save.
-      await client.save('dataset', name, body, {
-        mode: 'draft',
-        packageId: authoring.packageId,
-        ifNoneMatch: '*',
-        surface: 'studio',
-      });
-      authoring.onDraftSaved?.({ type: 'dataset', name });
+      if (publishTo) {
+        // The report's package, asked only now that the author has named the dataset.
+        const packageId = await publishTo.pickPackage();
+        if (!packageId) return;
+        await saveAndPublishDataset(client, name, body, packageId);
+      } else {
+        // The first-write pin refuses a draft that lands between the check above and this save.
+        await client.save('dataset', name, body, {
+          mode: 'draft',
+          packageId: authoring.packageId,
+          ifNoneMatch: '*',
+          surface: 'studio',
+        });
+        authoring.onDraftSaved?.({ type: 'dataset', name });
+      }
       onOpenChange(false);
       onCreated(name);
     } catch (e) {
@@ -283,79 +402,107 @@ export function NewDatasetDialog({
   };
 
   const noFields = !objectFields.loading && candidates.groupBy.length === 0 && candidates.totals.length === 0;
-  return (
+  // The fields the dialog asks for, and the props both of its writes share.
+  const fieldsForm = (
+    <div className="space-y-3">
+      <ObjectPicker
+        label={t('engine.studio.interfaces.newDataset.object', locale)}
+        value={object}
+        onCommit={pickObject}
+        locale={locale}
+      />
+      {object &&
+        (objectFields.loading ? (
+          <p className="text-xs text-muted-foreground">{t('engine.studio.loading', locale)}</p>
+        ) : noFields ? (
+          <p className="text-xs text-muted-foreground" data-testid="new-dataset-no-fields">
+            {t('engine.studio.interfaces.newDataset.noFields', locale)}
+          </p>
+        ) : (
+          <>
+            <FieldChecklist
+              title={t('engine.studio.interfaces.newDataset.groupBy', locale)}
+              hint={t('engine.studio.interfaces.newDataset.groupByHint', locale)}
+              fields={candidates.groupBy}
+              picked={groupBy}
+              onToggle={(name, on) => setGroupBy((s) => toggled(s, name, on))}
+              testId="new-dataset-group-by"
+            />
+            <FieldChecklist
+              title={t('engine.studio.interfaces.newDataset.totals', locale)}
+              hint={t('engine.studio.interfaces.newDataset.totalsHint', locale)}
+              fields={candidates.totals}
+              picked={totals}
+              onToggle={(name, on) => setTotals((s) => toggled(s, name, on))}
+              testId="new-dataset-totals"
+            />
+          </>
+        ))}
+    </div>
+  );
+  const shared = {
+    open,
+    onOpenChange,
+    labelFieldLabel: t('engine.studio.interfaces.newDataset.nameLabel', locale),
+    labelPlaceholder: t('engine.studio.interfaces.newDataset.namePlaceholder', locale),
+    idFieldLabel: t('engine.studio.interfaces.create.idLabel', locale),
+    idPlaceholder: t('engine.studio.interfaces.newDataset.idPlaceholder', locale),
+    submittingLabel: t('engine.studio.creating', locale),
+    busy,
+    error,
+    locale,
+    onSubmit: ({ label, name }: { label: string; name: string }) => void create(label, name),
+    extra: fieldsForm,
+  };
+  // One dialog per write, each saying what its Create does (objectui#11787):
+  // the report builder's and the design mode's are published at once and say
+  // Create; the Studio's is a draft and says Save as draft.
+  return publishTo ? (
     <CreateItemDialog
-      open={open}
-      onOpenChange={onOpenChange}
+      {...shared}
+      title={t('engine.studio.interfaces.newDataset.publishTitle', locale)}
+      description={t(
+        readBy === 'widget'
+          ? 'engine.studio.interfaces.newDataset.publishWidgetDescription'
+          : 'engine.studio.interfaces.newDataset.publishDescription',
+        locale,
+      )}
+      submitLabel={t('engine.studio.createLive', locale)}
+    />
+  ) : (
+    <CreateItemDialog
+      {...shared}
       title={t('engine.studio.interfaces.newDataset.title', locale)}
       description={t('engine.studio.interfaces.newDataset.description', locale)}
-      labelFieldLabel={t('engine.studio.interfaces.newDataset.nameLabel', locale)}
-      labelPlaceholder={t('engine.studio.interfaces.newDataset.namePlaceholder', locale)}
-      idFieldLabel={t('engine.studio.interfaces.create.idLabel', locale)}
-      idPlaceholder={t('engine.studio.interfaces.newDataset.idPlaceholder', locale)}
       submitLabel={t('engine.studio.createDraft', locale)}
-      submittingLabel={t('engine.studio.creating', locale)}
-      busy={busy}
-      error={error}
-      locale={locale}
-      onSubmit={({ label, name }) => void create(label, name)}
-      extra={
-        <div className="space-y-3">
-          <ObjectPicker
-            label={t('engine.studio.interfaces.newDataset.object', locale)}
-            value={object}
-            onCommit={pickObject}
-            locale={locale}
-          />
-          {object &&
-            (objectFields.loading ? (
-              <p className="text-xs text-muted-foreground">{t('engine.studio.loading', locale)}</p>
-            ) : noFields ? (
-              <p className="text-xs text-muted-foreground" data-testid="new-dataset-no-fields">
-                {t('engine.studio.interfaces.newDataset.noFields', locale)}
-              </p>
-            ) : (
-              <>
-                <FieldChecklist
-                  title={t('engine.studio.interfaces.newDataset.groupBy', locale)}
-                  hint={t('engine.studio.interfaces.newDataset.groupByHint', locale)}
-                  fields={candidates.groupBy}
-                  picked={groupBy}
-                  onToggle={(name, on) => setGroupBy((s) => toggled(s, name, on))}
-                  testId="new-dataset-group-by"
-                />
-                <FieldChecklist
-                  title={t('engine.studio.interfaces.newDataset.totals', locale)}
-                  hint={t('engine.studio.interfaces.newDataset.totalsHint', locale)}
-                  fields={candidates.totals}
-                  picked={totals}
-                  onToggle={(name, on) => setTotals((s) => toggled(s, name, on))}
-                  testId="new-dataset-totals"
-                />
-              </>
-            ))}
-        </div>
-      }
     />
   );
 }
 
 /**
- * The entry a dataset picker shows in the Studio: a line saying no dataset
- * reads this package's objects yet, while that is so (whatever else the
- * catalog holds), and the New dataset button with its dialog. The dialog opens
- * on the package's object when it has exactly one. A create reloads the
- * picker's catalog, then hands the new name to `onCreated` for the picker to
- * bind.
+ * How a picker's entry writes: the Studio's draft (`authoring`), or saved and
+ * published at once in the design mode's target (`publishTo`, objectstack#39630).
+ */
+export type DatasetCreateEntryWrite =
+  | { authoring: StudioDatasetAuthoring; publishTo?: undefined }
+  | { authoring?: undefined; publishTo: DatasetPublishAuthoring };
+
+/**
+ * The entry a dataset picker shows in the Studio, or in the app's design
+ * mode: a line saying no dataset reads this package's (the app's) objects
+ * yet, while that is so (whatever else the catalog holds), and the New
+ * dataset button with its dialog. The dialog opens on the package's object
+ * when it has exactly one. A create reloads the picker's catalog, then hands
+ * the new name to `onCreated` for the picker to bind.
  */
 export function DatasetCreateEntry({
   authoring,
+  publishTo,
   catalog,
   onCreated,
   locale,
   testId,
-}: {
-  authoring: StudioDatasetAuthoring;
+}: DatasetCreateEntryWrite & {
   catalog: UseDatasetCatalogResult;
   onCreated: (name: string) => void;
   locale: SupportedLocale;
@@ -363,19 +510,31 @@ export function DatasetCreateEntry({
 }): React.ReactElement {
   const objects = useObjectCatalog();
   const [open, setOpen] = React.useState(false);
+  const packageId = authoring ? authoring.packageId : publishTo.packageId;
   const served = objects.status === 'loaded' ? objects.data : null;
   const knownObjects = React.useMemo(() => new Set((served ?? []).map((o) => o.name)), [served]);
+  // In the design mode a dashboard may be owned by an app's customization
+  // pair (`<base>.custom`): the app's objects are its base's, and the pair's
+  // own. The Studio reads the package it is in, as before.
+  const basePackageId = publishTo ? customizationBasePackageId(packageId) : null;
   const packageObjects = React.useMemo(
-    () => (served ?? []).filter((o) => o.packageId === authoring.packageId && !o.isSystem).map((o) => o.name),
-    [served, authoring.packageId],
+    () =>
+      (served ?? [])
+        .filter((o) => (o.packageId === packageId || (basePackageId !== null && o.packageId === basePackageId)) && !o.isSystem)
+        .map((o) => o.name),
+    [served, packageId, basePackageId],
   );
   const unread =
     served !== null && !catalog.loading && !readsAnyObject(catalog.datasets, new Set(packageObjects));
+  // The Studio says "this package"; the app's design mode, where a package is not named, says "this app".
+  const hint = authoring
+    ? 'engine.studio.interfaces.newDataset.noPackageDatasets'
+    : 'engine.studio.interfaces.newDataset.noAppDatasets';
   return (
     <div className="space-y-1.5">
       {unread && (
         <p className="text-xs text-muted-foreground" data-testid={`${testId}-hint`}>
-          {t('engine.studio.interfaces.newDataset.noPackageDatasets', locale)}
+          {t(hint, locale)}
         </p>
       )}
       <Button
@@ -392,7 +551,7 @@ export function DatasetCreateEntry({
       <NewDatasetDialog
         open={open}
         onOpenChange={setOpen}
-        authoring={authoring}
+        {...(authoring ? { authoring } : { publishTo, readBy: 'widget' as const })}
         initialObject={packageObjects.length === 1 ? packageObjects[0] : undefined}
         knownObjects={knownObjects}
         locale={locale}

@@ -296,8 +296,8 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_queue: {
-    label: "Queue",
-    pluralLabel: "Queues",
+    label: "Cola de trabajo",
+    pluralLabel: "Colas de trabajo",
     description: "A named group of people that unassigned records can wait in until one of them takes the record.",
     fields: {
       label: {
@@ -360,12 +360,8 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
   sys_assignment_rule: {
     label: "Regla de asignación",
     pluralLabel: "Reglas de asignación",
-    description: "Envía cada registro nuevo que cumple una condición a una cola o a una persona.",
+    description: "Envía cada registro nuevo que cumple una condición a una cola o a una persona. Solo se asignan los registros creados sin propietario, por ejemplo desde un formulario público o una integración; un registro que crea un usuario sigue siendo de ese usuario.",
     fields: {
-      organization_id: {
-        label: "Organización",
-        help: "La organización a la que pertenece esta regla."
-      },
       name: {
         label: "Nombre",
         help: "Identifica la regla. Solo letras minúsculas, dígitos y guiones bajos, y no puede ser el nombre de una regla que proporcione una aplicación instalada."
@@ -378,7 +374,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "Objeto",
-        help: "El objeto cuyos registros nuevos envía esta regla. Solo se pueden asignar los objetos cuyos registros tienen propietario."
+        help: "El objeto cuyos registros nuevos envía esta regla. Solo se pueden asignar los objetos cuyos registros tienen propietario. Solo se asignan los registros creados sin propietario, por ejemplo desde un formulario público o una integración; un registro que crea un usuario sigue siendo de ese usuario."
       },
       criteria: {
         label: "Condición",

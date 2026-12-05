@@ -126,6 +126,7 @@ export const ptBRSourceHashes: Readonly<Record<string, string>> = {
   'apps.setup.navigation.nav_sessions.label': '05a759e3a230615e',
   'apps.setup.navigation.nav_audit_logs.label': 'b2fad40733012b18',
   'apps.setup.navigation.nav_notifications.label': '6cdb0d37e6bea5d0',
+  'apps.setup.navigation.nav_notification_events.label': 'c6b63aaeb1aed3ae',
   'apps.setup.navigation.nav_webhooks.label': '8fdd81bc76459a6a',
   'apps.setup.navigation.nav_http_deliveries.label': '340f81dc6ea64987',
   'apps.setup.navigation.nav_datasources.label': '2f0648ce23158e6f',

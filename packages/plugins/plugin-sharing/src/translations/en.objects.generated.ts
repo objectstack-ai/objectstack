@@ -360,12 +360,8 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
   sys_assignment_rule: {
     label: "Assignment Rule",
     pluralLabel: "Assignment Rules",
-    description: "Sends each new record that matches a condition to a queue or a person.",
+    description: "Sends each new record that matches a condition to a queue or a person. Only records created without an owner are routed, for example from a public form or an integration; a record a user creates stays with that user.",
     fields: {
-      organization_id: {
-        label: "Organization",
-        help: "The organization this rule belongs to."
-      },
       name: {
         label: "Name",
         help: "Identifies the rule. Lowercase letters, digits and underscores only, and not the name of a rule an installed app provides."
@@ -378,7 +374,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "Object",
-        help: "The object whose new records this rule sends somewhere. Only objects whose records have an owner can be assigned."
+        help: "The object whose new records this rule sends somewhere. Only objects whose records have an owner can be assigned. The rule routes only records created without an owner, for example from a public form or an integration; a record a user creates stays with that user."
       },
       criteria: {
         label: "Condition",

@@ -725,7 +725,7 @@ export const fr: PlatformTranslationData = {
     },
     knowledge: {
       title: 'Connaissances',
-      description: 'Backend de stockage vectoriel pour le RAG et les sources de connaissances.',
+      description: 'Valeurs d’indexation par défaut des sources de connaissances. Le fournisseur d’embeddings se configure dans Service de modèles d’IA → Embedder ; un fournisseur enregistré s’applique après un redémarrage du serveur. Les sources de connaissances se créent dans App Studio → IA → Sources de connaissances.',
       groups: {
         indexing: {
           title: 'Valeurs d’indexation par défaut',

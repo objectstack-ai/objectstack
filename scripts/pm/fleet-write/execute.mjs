@@ -416,6 +416,20 @@
  * marker in each, and finds the marker in no line, row, summary or
  * annotation, nor in the opened plaintext.
  *
+ * ## The Dependabot alerts listing — `dependabot_list`, the same path, its own module (`dependabotListAction`)
+ *
+ * `dependabot.mjs` spells the row's gate, its ONE walk of the open alerts on
+ * the platform's cursor, the fences, the projection, the pad, the seal and
+ * every sentence, and its header is the authority on them; this file hands it
+ * `rest` and prints what it returns exactly as the listing's: the row's call
+ * is `dependabotListCall` (its one state, never a cursor), its status the last
+ * page's, its result `DEPENDABOT_LIST_LANDED` or one fixed failure, and its
+ * notes the ten notice parts titled `fleet-write dependabot_list`. Its token
+ * carries `vulnerability-alerts: read` for this stroke alone. ⛔ Never an
+ * alert number, a package, a manifest, a severity, an advisory id, a count, a
+ * cursor or a page number on any line; the self-test serves alerts carrying a
+ * marker in every field that does not cross and finds it nowhere.
+ *
  * ## The note — `advisory_note`, opened here, appended once and read back (`advisoryNoteAction`)
  *
  * The relay's key first: the private half (the repository secret the workflow
@@ -851,6 +865,23 @@ import {
   subIssueReadBack,
   transferRemedy,
 } from './ops.mjs';
+import {
+  DEPENDABOT_LIST_ACCESS_REMEDY,
+  DEPENDABOT_LIST_CAP_HIT,
+  DEPENDABOT_LIST_CURSOR_REFUSED,
+  DEPENDABOT_LIST_FIELDS,
+  DEPENDABOT_LIST_LANDED,
+  DEPENDABOT_LIST_OVER_CAP,
+  DEPENDABOT_LIST_PADDED_BYTES,
+  DEPENDABOT_LIST_PAGE_CAP,
+  DEPENDABOT_LIST_REPEATED,
+  DEPENDABOT_LIST_SENDER_REFUSED,
+  DEPENDABOT_LIST_SHORT_PAGE_NEXT,
+  DEPENDABOT_LIST_UNREACHED,
+  dependabotListAction,
+  dependabotListCall,
+  dependabotListPagePath,
+} from './dependabot.mjs';
 import { EVENT_PATH_ENV, readEventPayload, refusalText, tokenRepositoriesOf, validatePayload } from './validate.mjs';
 
 const SELF_PATH = fileURLToPath(import.meta.url);
@@ -2761,6 +2792,24 @@ export async function executeFleetWrite({ payload: raw, sender, token, api = DEF
         }
         continue;
       }
+      // The Dependabot alerts listing (header): `dependabot.mjs`'s gate, walk, projection, pad and seal on this file's
+      // transport — and nothing of it printed, not even a count.
+      if (req.dependabotList) {
+        const call = dependabotListCall(payload.repo);
+        const listed = await dependabotListAction(req, { payload, index: i + 1, api, t, rest, ...(deps.dependabotList ?? {}) });
+        rows.push({ action: i + 1, op: action.op, call, status: listed.status, result: listed.ok ? scrub(listed.result, [token]) : `FAILED: ${scrub(listed.why, [token])}` });
+        if (!listed.ok) {
+          stoppedAt = { action: i + 1, op: action.op, why: scrub(listed.why, [token]) };
+          log(`  ✗ action ${i + 1} ${action.op}: ${call} -> ${stoppedAt.why}`);
+          break;
+        }
+        log(`  ✓ action ${i + 1} ${action.op}: ${call} -> HTTP ${listed.status} · ${rows[rows.length - 1].result}`);
+        for (const note of listed.notes) {
+          annotations.push(note);
+          log(annotationCommand(note));
+        }
+        continue;
+      }
       // The note (header): the key, two fenced reads, the open and the mask, ONE PATCH and its byte read-back — nothing of
       // the note or the description printed; its notice names the action, the section's byte count and a keyed digest.
       if (req.advisoryNote) {
@@ -2941,6 +2990,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   "an issue_create's title and body on a private repository: they reach no log line, row, step summary or annotation when the stroke lands, when the platform refuses it with a message quoting either — the row keeps the status, withholds that message and prints one that quotes nothing —, when the transport fails, or when the payload is refused for an over-cap or ill-typed body — the refusal names the key and the byte count alone": 8,
   "advisory_read: ONE GET after the sender gate and nothing written; the read, advisory and sender fences judged on that answer — target-write by the maintainer's ruling, a sender off the advisory's collaborators sealed for, one without write refused before the GET, any other gate closed — then the answer sealed to the seat's key and emitted as notice parts the reader parses back, opening byte for byte for that key and read alone; a failed or unsealed seal and an over-cap answer FAILED with nothing emitted; ⛔ the marker in the summary, description and vulnerabilities, and the advisory's id, reach no log line, row, step summary or annotation, and the sealed answer alone carries no marker": 18,
   "advisory_list: the row's gate before any request, then one walk per listed state on the platform's own cursor, nothing written; a short page or a full one with no next link ends a walk; a refused, unreached or off-shape page, a next link off this API's collection, a repeated advisory, the page cap and the channel's cap each FAILED with nothing emitted; each advisory projected to five fields, the JSON padded and sealed to the seat's key as exactly ten notice parts the reader parses back and opens; ⛔ the marker, every listed id, the cursor and the count reach no log line, row, step summary or annotation, and the row reads the same whatever the count": 27,
+  "dependabot_list: the row's gate before any request, then ONE walk of the open alerts on the platform's own cursor, nothing written; a short page or a full one with no next link ends the walk; a refused, unreached or off-shape page, a next link off this API's alerts collection, a repeated alert, the page cap and the channel's cap each FAILED with nothing emitted; each alert projected to ten fields, the JSON padded and sealed to the seat's key as exactly ten notice parts the reader parses back and opens; ⛔ the marker, every alert number, package, manifest path and GHSA id, the cursor and the count reach no log line, row, step summary, annotation or pace line, and the row reads the same whatever the count": 21,
   "advisory_note: the relay's key judged against the committed half before any request; the advisory's GET and its fences, the open, the section judged again and the mask (sparing the note's own notice), a second GET immediately before ONE PATCH of { description } — the text read, byte for byte, the separator and the section — then that PATCH's answer and a GET after it read back byte for byte; a key, fence, open, section, race, cap, refusal or read-back failure each FAILED with no write or no second one, and no byte of the note, the description or the key on any line, row, summary, annotation, pace line or real process's output": 25,
   "advisory_rewrite: the note's key judged first; the advisory's GET and the rewrite's fences — a published or withdrawn advisory refused, triage, draft and closed landing; the open under the rewrite's own associated data, so a note's seal never opens as one; the text judged again and masked; a second GET immediately before ONE PATCH of exactly the fields sealed, byte for byte; the read-back of each field sent and of the one not sent; ONE notice whose keyed digest is of the text the advisory stores, read back by the seat's parser; and no byte of the new text or the old on any line, row, summary, annotation or pace line": 16,
   "advisory_severity: the advisory read first and its fences judged — a published or withdrawn advisory, another advisory, an unread one and one carrying a CVSS vector refused with nothing sent; triage, draft and closed landing on ONE PATCH of exactly { severity }; the read-back landing only on an answer storing the severity sent, still unpublished, and FAILED otherwise, never re-sent; a refusal naming its cause; the validator's gate before any request; and the marker on no channel and the severity word on no row, summary or annotation": 7,
@@ -2949,8 +2999,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
 // hierarchy link battery, 20 → 21 with the advisory rows' battery, 21 → 22 with advisory_read's, 22 → 23 with the mailbox
 // branch delete's, 23 → 24 with the private-repository issue body's, 24 → 25 with advisory_list's, 25 → 26 with
 // pr_enqueue_front's, 26 → 27 with the cloud staging deploy's, 27 → 28 with advisory_note's: one battery, one row;
-// 28 → 30 with the jump's SIZE lift and pr_dequeue's; 30 → 31 with advisory_rewrite's; 31 → 32 with advisory_severity's.
-const SELF_TEST_BATTERY_FLOOR = 32;
+// 28 → 30 with the jump's SIZE lift and pr_dequeue's; 30 → 31 with advisory_rewrite's; 31 → 32 with advisory_severity's;
+// 32 → 33 with dependabot_list's.
+const SELF_TEST_BATTERY_FLOOR = 33;
 const SEVERITY_BATTERY = "advisory_severity: the advisory read first and its fences judged — a published or withdrawn advisory, another advisory, an unread one and one carrying a CVSS vector refused with nothing sent; triage, draft and closed landing on ONE PATCH of exactly { severity }; the read-back landing only on an answer storing the severity sent, still unpublished, and FAILED otherwise, never re-sent; a refusal naming its cause; the validator's gate before any request; and the marker on no channel and the severity word on no row, summary or annotation";
 const REWRITE_BATTERY = "advisory_rewrite: the note's key judged first; the advisory's GET and the rewrite's fences — a published or withdrawn advisory refused, triage, draft and closed landing; the open under the rewrite's own associated data, so a note's seal never opens as one; the text judged again and masked; a second GET immediately before ONE PATCH of exactly the fields sealed, byte for byte; the read-back of each field sent and of the one not sent; ONE notice whose keyed digest is of the text the advisory stores, read back by the seat's parser; and no byte of the new text or the old on any line, row, summary, annotation or pace line";
 const UNATTRIBUTED_BATTERY = '(unattributed)';
@@ -4832,7 +4883,7 @@ export async function selfTest() {
       })();
       t('⭐ the seat\'s key opens the parts to the GET answer BYTE FOR BYTE — the summary, the description and the vulnerabilities as the platform answered them, CJK, an emoji, a newline, a quote and a backslash among them', [opened === picked(served.json), Buffer.compare(Buffer.from(opened, 'utf8'), Buffer.from(picked(served.json), 'utf8')), ['summary', 'description', 'vulnerabilities'].map((f) => JSON.stringify(openedJson?.[f]) === JSON.stringify(served.json[f])), Object.keys(openedJson ?? {})], [true, 0, [true, true, true], [...ADVISORY_READ_FIELDS]]);
       const parsedBack = notices(landed).map((l) => parseRelayAdvisoryReadAnnotation(l.slice(l.indexOf('::', 2) + 2)));
-      t("the parts are notice commands titled `fleet-write advisory_read`, the reader's own parser reads back exactly what was emitted, and each message is inside the runner's 4,096-character cut", [notices(landed).map((l) => l.slice(0, l.indexOf('::', 2) + 2)), parsedBack, notices(landed).every((l) => l.length - l.indexOf('::', 2) - 2 <= 4096), ADVISORY_READ_OPS], [Array(10).fill('::notice title=fleet-write advisory_read::'), landed.annotations, true, ['advisory_read', 'advisory_list']]);
+      t("the parts are notice commands titled `fleet-write advisory_read`, the reader's own parser reads back exactly what was emitted, and each message is inside the runner's 4,096-character cut", [notices(landed).map((l) => l.slice(0, l.indexOf('::', 2) + 2)), parsedBack, notices(landed).every((l) => l.length - l.indexOf('::', 2) - 2 <= 4096), ADVISORY_READ_OPS], [Array(10).fill('::notice title=fleet-write advisory_read::'), landed.annotations, true, ['advisory_read', 'advisory_list', 'dependabot_list']]);
       const sealedText = sealedOf(landed);
       t('⛔ the sealed answer ALONE carries none of the marker — not in its characters, not in its decoded bytes — though the text it opens to does (the positive control)', [sealedText.includes('ADVISORY'), Buffer.from(sealedText, 'base64url').includes(Buffer.from('ADVISORY MARKER')), opened.includes('ADVISORY MARKER')], [false, false, true]);
       t("⛔ it opens for the seat's key and THIS read alone: another key pair, another action index and another advisory id are each refused", [opens(landed, { key: pair().privateKey }), opens(landed, { action: 2 }), opens(landed, { ghsaId: OTHER })].map((x) => x.startsWith('refused: ')), [true, true, true]);
@@ -5114,6 +5165,168 @@ export async function selfTest() {
       const leaks = emitted.map((text, i) => (text.includes('ADVISORY MARKER') || ids.some((id) => text.includes(id)) || text.includes(CURSOR) || text.includes(encodeURIComponent(CURSOR)) ? i : null)).filter((i) => i !== null);
       t("⛔ THE MARKER TEST: across every run of this battery — landed, paged, exact, short-with-next, any-case relation, field-fenced, null-dated, empty and large, capped, off-link with its shape, the real numeric shape, another id, an unread or unreached repository id, repeated, over-cap, fenced, unreached, gated, unsealed, refused — the marker, every listed advisory's id and the cursor reach NO log line, row, step summary, annotation or pace-log line", [swept.length, leaks], [46, []], leaks.map((i) => emitted[i].split('\n').find((l) => l.includes('ADVISORY MARKER') || ids.some((id) => l.includes(id)) || l.includes(CURSOR))).join(' | '));
       t('…positive control: the answers served carried the marker, the ids and the cursor, the cursor reached the platform on the second page — where it belongs — and the generic row printer, given a served item, WOULD print the marker and its id', [JSON.stringify(served).includes('ADVISORY MARKER') && JSON.stringify(served).includes(idOf(1)), paged.seen.some((s) => s.call.includes(encodeURIComponent(CURSOR))), resultOf({}, item(1, 'draft')).includes('ADVISORY MARKER') && resultOf({}, item(1, 'draft')).includes(idOf(1))], [true, true, true]);
+    }
+
+    // ── dependabot_list ────────────────────────────────────────────────────
+    battery("dependabot_list: the row's gate before any request, then ONE walk of the open alerts on the platform's own cursor, nothing written; a short page or a full one with no next link ends the walk; a refused, unreached or off-shape page, a next link off this API's alerts collection, a repeated alert, the page cap and the channel's cap each FAILED with nothing emitted; each alert projected to ten fields, the JSON padded and sealed to the seat's key as exactly ten notice parts the reader parses back and opens; ⛔ the marker, every alert number, package, manifest path and GHSA id, the cursor and the count reach no log line, row, step summary, annotation or pace line, and the row reads the same whatever the count");
+    {
+      const { generateKeyPairSync } = await import('node:crypto');
+      // Spaces and punctuation: prose, never a number's, a package's or a cursor's shape.
+      const MARKER = 'DEPENDABOT MARKER: how the alert was dismissed, never to be logged';
+      const CURSOR = 'Y3Vyc29yOnYyOpK0+Zm9v/YmFy==';
+      const API = 'https://api.test';
+      const CALL = dependabotListCall(REPO);
+      const pair = () => {
+        const k = generateKeyPairSync('x25519');
+        return { privateKey: k.privateKey, spki: k.publicKey.export({ format: 'der', type: 'spki' }).toString('base64') };
+      };
+      const SEAT = pair();
+      const dl = (extra = {}) => ({ op: 'dependabot_list', public_key: SEAT.spki, ...extra });
+      const pageKey = (after = null) => `GET ${dependabotListPagePath(REPO, after)}`;
+      const REPO_ID_NUMBER = 4242;
+      const REPO_READ = `GET /repos/${REPO}`;
+      const ownRepo = { [REPO_READ]: { status: 200, json: { id: REPO_ID_NUMBER, full_name: REPO, description: MARKER } } };
+      // Made-up alerts: an eight-digit number no other line carries, a package and manifest path of their own, a made-up GHSA id.
+      const numberOf = (k) => 91370000 + k;
+      const packageOf = (k) => `dep-marker-pkg-${k}`;
+      const manifestOf = (k) => `apps/dep-marker-app-${k}/package.json`;
+      const idOf = (k) => `GHSA-${k.toString(36).padStart(4, '0')}-2345-wxyz`;
+      const alert = (k, extra = {}) => ({
+        number: numberOf(k), state: 'open', url: `${API}/repos/${REPO}/dependabot/alerts/${numberOf(k)}`, html_url: `https://github.test/${REPO}/security/dependabot/${numberOf(k)}#${MARKER}`,
+        dependency: { package: { ecosystem: 'npm', name: packageOf(k) }, manifest_path: manifestOf(k), scope: 'runtime' },
+        security_advisory: { ghsa_id: idOf(k), cve_id: MARKER, summary: `${MARKER} — the summary`, description: `${MARKER} — the description`, severity: 'high', references: [{ url: MARKER }] },
+        security_vulnerability: { package: { ecosystem: 'npm', name: packageOf(k) }, severity: 'high', vulnerable_version_range: '< 9.9.9', first_patched_version: { identifier: '9.9.9' } },
+        created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-02T00:00:00Z', dismissed_by: null, dismissed_reason: null, dismissed_comment: MARKER, auto_dismissed_at: null,
+        ...extra,
+      });
+      const alerts = (from, n) => Array.from({ length: n }, (_, j) => alert(from + j));
+      const pageOf = (json, link = null) => ({ status: 200, json, ...(link ? { headers: { link } } : {}) });
+      const nextLink = (after) => `<${API}/repos/${REPO}/dependabot/alerts?state=open&per_page=100&after=${encodeURIComponent(after)}>; rel="next"`;
+      const realLink = (after, id = String(REPO_ID_NUMBER)) => `<${API}/repositories/${id}/dependabot/alerts?per_page=100&state=open&after=${encodeURIComponent(after)}&page=2>; rel="next"`;
+      const sealedOf = (r) => (r.annotations ?? []).filter((n) => n.op === 'dependabot_list').sort((a, b) => a.part - b.part).map((n) => n.sealed).join('');
+      const opens = (r, { key = SEAT.privateKey, aad = advisorySealAad({ requestId: 'fw-test-1', action: 1, op: 'dependabot_list' }) } = {}) => {
+        try {
+          return openAdvisoryRead({ sealed: sealedOf(r), privateKey: key, aad });
+        } catch (e) {
+          return `refused: ${e.message}`;
+        }
+      };
+      const countOf = (r) => {
+        try {
+          return JSON.parse(opens(r)).count;
+        } catch {
+          return null;
+        }
+      };
+      const notices = (r) => r.logs.filter((l) => l.startsWith('::notice '));
+      const queried = (answers, seen) => {
+        const served = new Map();
+        return async (url, init) => {
+          const u = new URL(url);
+          const call = `${init?.method ?? 'GET'} ${u.pathname}${u.search}`;
+          seen.push({ call, body: init?.body ? JSON.parse(init.body) : null, auth: init?.headers?.authorization ?? '' });
+          const declared = answers[call];
+          const nth = served.get(call) ?? 0;
+          served.set(call, nth + 1);
+          const a = (Array.isArray(declared) ? declared[Math.min(nth, declared.length - 1)] : declared) ?? { status: 404, json: { message: 'Not Found' } };
+          if (a.throws) throw new Error(a.throws);
+          return { status: a.status, headers: new Headers({ 'x-ratelimit-remaining': '4999', ...(a.headers ?? {}) }), json: async () => a.json };
+        };
+      };
+      const swept = [];
+      const dlRun = async (actions, answers, { sender = 'os-support-ai', ...extra } = {}) => {
+        const seen = [];
+        const logs = [];
+        const paceLines = [];
+        const file = join(dir, `pace-dependabot-${paceCase++}.jsonl`);
+        const r = await executeFleetWrite({ payload: base(actions), sender, token: TOKEN, api: API }, { fetch: queried(answers, seen), pace: { ...paceFor(file), log: (l) => paceLines.push(l) }, log: (l) => logs.push(l), ...extra });
+        const out = { ...r, seen, logs };
+        swept.push({ r: out, paceLines });
+        return out;
+      };
+      // ⭐ Landed: one walk, one short page.
+      const served = { ...allowed, [pageKey()]: pageOf(alerts(1, 4)) };
+      const landed = await dlRun([dl()], served);
+      t("⭐ a listing is the sender gate, then ONE GET of the open alerts under the App token — ZERO writes, exit 0; its row prints the call with the state, status 200 and the one fixed landed sentence", [landed.exit, landed.seen.map((x) => x.call), landed.seen.every((x) => x.auth === `Bearer ${TOKEN}`), writes(landed.seen).length, landed.rows.map((x) => [x.op, x.call, x.status, x.result])], [EXIT_OK, [PERM, pageKey()], true, 0, [['dependabot_list', CALL, 200, DEPENDABOT_LIST_LANDED]]]);
+      const opened = opens(landed);
+      const openedJson = (() => {
+        try {
+          return JSON.parse(opened);
+        } catch {
+          return null;
+        }
+      })();
+      t("⭐ the seat's key opens the parts to the padded listing, exactly the channel's size: the count beside every alert in walk order, each exactly the ten fields as the platform answered them, the patched version as its identifier — and the marker NOWHERE in it; the display alone trims the pad", [Buffer.byteLength(opened, 'utf8'), openedJson?.count, openedJson?.alerts?.map((a) => Object.keys(a).join(',')), openedJson?.alerts?.[0], opened.includes('DEPENDABOT MARKER'), JSON.stringify(openedJson) === advisoryListDisplay(opened)], [DEPENDABOT_LIST_PADDED_BYTES, 4, Array.from({ length: 4 }, () => DEPENDABOT_LIST_FIELDS.join(',')), { number: numberOf(1), state: 'open', severity: 'high', ecosystem: 'npm', package: packageOf(1), manifest_path: manifestOf(1), scope: 'runtime', vulnerable_version_range: '< 9.9.9', first_patched_version: '9.9.9', ghsa_id: idOf(1) }, false, true]);
+      const parsedBack = notices(landed).map((l) => parseRelayAdvisoryReadAnnotation(l.slice(l.indexOf('::', 2) + 2)));
+      t("the parts are exactly ten notice commands titled `fleet-write dependabot_list`, each 4,000 characters, numbered 1..10 of 10, read back exactly by the reader's own parser", [notices(landed).length, [...new Set(notices(landed).map((l) => l.slice(0, l.indexOf('::', 2) + 2)))], landed.annotations.map((n) => n.sealed.length), landed.annotations.map((n) => `${n.part}/${n.of}`), parsedBack], [ADVISORY_READ_MAX_PARTS, ['::notice title=fleet-write dependabot_list::'], Array.from({ length: 10 }, () => 4000), Array.from({ length: 10 }, (_, k) => `${k + 1}/10`), landed.annotations]);
+      t("⛔ it opens for the seat's key and THIS listing alone: another key pair, another action index, and the advisory listing's associated data are each refused", [opens(landed, { key: pair().privateKey }), opens(landed, { aad: advisorySealAad({ requestId: 'fw-test-1', action: 2, op: 'dependabot_list' }) }), opens(landed, { aad: advisorySealAad({ requestId: 'fw-test-1', action: 1, op: 'advisory_list' }) })].map((x) => x.startsWith('refused: ')), [true, true, true]);
+      // The walk on the platform's cursor.
+      const paged = await dlRun([dl()], { ...allowed, [pageKey()]: pageOf(alerts(10, 100), nextLink(CURSOR)), [pageKey(CURSOR)]: pageOf(alerts(110, 5)) });
+      t("⭐ a full page whose Link names this collection's next page is followed on its cursor alone, re-spelled on the relay's own path — and the walk ends on the short page: 105 listed, the repository never read", [paged.exit, paged.seen.map((x) => x.call), countOf(paged)], [EXIT_OK, [PERM, pageKey(), pageKey(CURSOR)], 105]);
+      const exact = await dlRun([dl()], { ...allowed, [pageKey()]: pageOf(alerts(10, 100)) });
+      t('a full page whose Link names no next page ends the walk too: 100 listed, no second GET', [exact.exit, exact.seen.map((x) => x.call), countOf(exact)], [EXIT_OK, [PERM, pageKey()], 100]);
+      const real = await dlRun([dl()], { ...allowed, ...ownRepo, [pageKey()]: pageOf(alerts(10, 100), realLink(CURSOR)), [pageKey(CURSOR)]: pageOf(alerts(110, 7)) });
+      t("⭐ the numeric next-link shape is followed once the repository's own id, read ONCE, equals the link's: a second page on the relay's own path, 107 listed, zero writes", [real.exit, real.seen.map((x) => x.call), countOf(real), writes(real.seen).length], [EXIT_OK, [PERM, pageKey(), REPO_READ, pageKey(CURSOR)], 107, 0]);
+      const shortNext = await dlRun([dl()], { ...allowed, [pageKey()]: pageOf(alerts(10, 5), nextLink(CURSOR)), [pageKey(CURSOR)]: pageOf(alerts(15, 5)) });
+      t('⛔ a SHORT page whose Link still names a next page is FAILED — no second page asked, nothing sealed, no part', [shortNext.exit, shortNext.seen.map((x) => x.call), shortNext.annotations.length, notices(shortNext).length, shortNext.rows[0]?.result], [EXIT_ACTION_FAILED, [PERM, pageKey()], 0, 0, `FAILED: ${DEPENDABOT_LIST_SHORT_PAGE_NEXT}`]);
+      // ⭐ One sealed size whatever the count — the row and the log read the same.
+      const none = await dlRun([dl()], { ...allowed, [pageKey()]: pageOf([]) });
+      const unnoticed = (r) => [...r.logs.filter((l) => !l.startsWith('::notice ')), JSON.stringify(r.rows), r.summary].join('\n');
+      t("⭐ zero, four and 105 alerts seal to ONE length in ten parts each — and every line, row and summary but the ciphertext is byte-identical across the three: nothing on the run says how many", [[none, landed, paged].map((r) => [r.exit, sealedOf(r).length, r.annotations.length, countOf(r)]), unnoticed(none) === unnoticed(landed) && unnoticed(none) === unnoticed(paged)], [[[EXIT_OK, 40000, 10, 0], [EXIT_OK, 40000, 10, 4], [EXIT_OK, 40000, 10, 105]], true]);
+      // ⛔ The page cap, the cursor's fences, a repeated alert, the channel's cap.
+      const capped = await dlRun([dl()], { ...allowed, [pageKey()]: pageOf(alerts(10, 100), nextLink('AAAA')), [pageKey('AAAA')]: pageOf(alerts(110, 100), nextLink('BBBB')), [pageKey('BBBB')]: pageOf(alerts(210, 100), nextLink('CCCC')), [pageKey('CCCC')]: pageOf(alerts(310, 1)) });
+      t('⛔ a walk still pending after its 3-page cap is FAILED — exactly 3 pages read, nothing sealed, no part — never a truncated listing', [capped.exit, capped.seen.filter((x) => x.call.includes('/dependabot/alerts')).length, capped.annotations.length, notices(capped).length, capped.rows[0]?.result], [EXIT_ACTION_FAILED, DEPENDABOT_LIST_PAGE_CAP, 0, 0, `FAILED: ${DEPENDABOT_LIST_CAP_HIT}`]);
+      const offLinks = [`<https://evil.test/repos/${REPO}/dependabot/alerts?state=open&per_page=100&after=${encodeURIComponent(CURSOR)}>; rel="next"`, realLink(CURSOR, '4243'), nextLink(CURSOR).replace('state=open', 'state=dismissed'), nextLink(`${CURSOR} ${MARKER}`), nextLink(CURSOR).replace('/dependabot/alerts?', `/dependabot/alerts/${numberOf(1)}?`)];
+      const off = [];
+      for (const link of offLinks) {
+        const r = await dlRun([dl()], { ...allowed, ...ownRepo, [pageKey()]: pageOf(alerts(10, 100), link) });
+        off.push([r.exit, r.seen.filter((x) => x.call.includes('/dependabot/alerts')).length, r.annotations.length, r.rows[0]?.result?.startsWith(`FAILED: ${DEPENDABOT_LIST_CURSOR_REFUSED}; link shape: 1 rel="next" link(s); `)]);
+      }
+      t("⛔ a next link off this API's alerts collection — another host, another repository's numeric id, another state, a cursor outside its shape, one alert's path — is FAILED with the one sentence and the link's shape: no second page asked, nothing sealed, no part", off, offLinks.map(() => [EXIT_ACTION_FAILED, 1, 0, true]));
+      const twice = await dlRun([dl()], { ...allowed, [pageKey()]: pageOf(alerts(10, 100), nextLink(CURSOR)), [pageKey(CURSOR)]: pageOf(alerts(109, 5)) });
+      t('⛔ an alert listed twice across the pages is FAILED — the walk is not one listing — nothing sealed, no part', [twice.exit, twice.annotations.length, twice.rows[0]?.result], [EXIT_ACTION_FAILED, 0, `FAILED: ${DEPENDABOT_LIST_REPEATED}`]);
+      const longAlert = (k) => alert(k, { dependency: { package: { ecosystem: 'npm', name: `${packageOf(k)}-${'p'.repeat(200)}` }, manifest_path: `${manifestOf(k)}/${'m'.repeat(300)}`, scope: 'development' } });
+      const huge = await dlRun([dl()], { ...allowed, [pageKey()]: pageOf(Array.from({ length: 100 }, (_, j) => longAlert(10 + j)), nextLink('AAAA')), [pageKey('AAAA')]: pageOf(Array.from({ length: 5 }, (_, j) => longAlert(110 + j))) });
+      t("⛔ a listing over the channel's cap (105 alerts carrying long package names and manifest paths) is FAILED with the cap sentence alone — every page read, nothing sealed, no part, ⛔ never a cut list", [huge.exit, huge.seen.length, huge.annotations.length, notices(huge).length, huge.rows[0]?.result], [EXIT_ACTION_FAILED, 3, 0, 0, `FAILED: ${DEPENDABOT_LIST_OVER_CAP}`]);
+      // ⛔ A page's fences, and a GET that never reached the platform.
+      const forbidden = await dlRun([dl()], { ...allowed, [pageKey()]: { status: 403, json: { message: 'Resource not accessible by integration', documentation_url: MARKER } } });
+      const dismissed = await dlRun([dl()], { ...allowed, [pageKey()]: pageOf([alert(1), alert(2, { state: 'dismissed' })]) });
+      const offField = await dlRun([dl()], { ...allowed, [pageKey()]: pageOf([alert(1), alert(2, { security_vulnerability: { ...alert(2).security_vulnerability, severity: MARKER, vulnerable_version_range: null } })]) });
+      t("⛔ fence page: a 403 (the platform's known message and the grant remedy, no further page), a dismissed alert, and a field off its shape — each FAILED, naming the status or the field alone, nothing sealed, no part", [[forbidden, dismissed, offField].map((r) => [r.exit, r.annotations.length, r.rows[0]?.status]), forbidden.seen.length, forbidden.rows[0]?.result, dismissed.rows[0]?.result, offField.rows[0]?.result], [[[EXIT_ACTION_FAILED, 0, 403], [EXIT_ACTION_FAILED, 0, 200], [EXIT_ACTION_FAILED, 0, 200]], 2, `FAILED: REFUSED at the relay's fence on the listing, nothing sealed or emitted — a page of the listing answered HTTP 403 (the platform: Resource not accessible by integration); ${DEPENDABOT_LIST_ACCESS_REMEDY}`, "FAILED: REFUSED at the relay's fence on the listing, nothing sealed or emitted — a page of the listing lists an item that is not an alert in the state the page asked for", "FAILED: REFUSED at the relay's fence on the listing, nothing sealed or emitted — a page of the listing lists an alert whose severity and vulnerable_version_range are not of the fields' declared shapes"]);
+      const unreached = await dlRun([dl()], { ...allowed, [pageKey()]: { throws: `fetch failed for ${dependabotListPagePath(REPO, CURSOR)} holding ${MARKER}` } });
+      const unreachedText = [...unreached.logs, unreached.summary ?? '', JSON.stringify(unreached.rows)].join('\n');
+      t("⛔ a page that never reached the platform is FAILED saying so — status `not reached`, no grant remedy, nothing sealed, and the exception's message printed nowhere", [unreached.exit, unreached.rows.map((x) => [x.status, x.result]), unreached.annotations.length, unreachedText.includes('fetch failed'), unreachedText.includes(DEPENDABOT_LIST_ACCESS_REMEDY)], [EXIT_ACTION_FAILED, [[ADVISORY_READ_UNREACHED_STATUS, `FAILED: ${DEPENDABOT_LIST_UNREACHED}`]], 0, false, false]);
+      // ⛔ The row's gate: judged before the first GET; and the stroke's own gate first.
+      const gates = [];
+      for (const senderGate of ['anyone', 'collaborator', 'toString', '']) {
+        const r = await dlRun([dl()], { ...allowed, [pageKey()]: pageOf(alerts(1, 2)) }, { dependabotList: { senderGate } });
+        gates.push([r.exit, r.seen.map((x) => x.call), r.annotations.length, r.rows[0]?.result]);
+      }
+      t('⛔ any gate but target-write is refused BEFORE the first GET — a made-up one, the retired collaborator, a prototype key, empty: the permission read alone, nothing sealed, no part', gates, gates.map(() => [EXIT_ACTION_FAILED, [PERM], 0, `FAILED: ${DEPENDABOT_LIST_SENDER_REFUSED}`]));
+      const PERM_B = `GET /repos/${REPO}/collaborators/os-dev-b/permission`;
+      const triageB = await dlRun([dl()], { [PERM_B]: { status: 200, json: { permission: 'read', role_name: 'triage', user: { login: 'os-dev-b' } } }, [pageKey()]: pageOf(alerts(1, 2)) }, { sender: 'os-dev-b' });
+      t("⛔ …and the stroke's own gate first: a sender with triage on the target is refused before any listing GET — exit 4, no row, no part", [triageB.exit, triageB.seen.map((x) => x.call), triageB.rows.length, (triageB.annotations ?? []).length], [EXIT_SENDER_REFUSED, [PERM_B], 0, 0]);
+      // ⛔ A failed seal.
+      const seals = [];
+      for (const seal of [() => { throw new Error(`seal blew up holding ${MARKER}`); }, ({ plaintext }) => plaintext, () => 'A'.repeat(4000), () => 'A'.repeat(40_001)]) {
+        const r = await dlRun([dl()], served, { dependabotList: { seal } });
+        seals.push([r.exit, r.annotations.length, notices(r).length, r.rows[0]?.result]);
+      }
+      t("⛔ a seal that throws, hands back the plaintext, or returns ciphertext of any length but the channel's is FAILED with the one fixed sentence — no part, no notice", seals, seals.map(() => [EXIT_ACTION_FAILED, 0, 0, `FAILED: ${ADVISORY_READ_SEAL_FAILED}`]));
+      // ⛔ Refused before any request.
+      const gated = [];
+      for (const actions of [[dl({ state: 'dismissed' })], [dl({ after: CURSOR })], [dl({ public_key: MARKER })], [dl(), { op: 'comment', issue: 1, body: 'x' }], [dl(), dl({ public_key: pair().spki })], [dl(), { op: 'advisory_list', public_key: SEAT.spki }], [{ op: 'dependabot_list' }]]) {
+        const r = await dlRun(actions, served);
+        gated.push([r.exit, r.seen.length]);
+      }
+      t('⛔ refused before ANY request, the sender gate included: a state, a cursor, a key that is prose, a listing beside a comment, two listings, one beside the advisory listing, and a listing with no key — exit 2', gated, gated.map(() => [EXIT_REFUSED, 0]));
+      // ⛔ The sweep: every run above, every channel this file emits on.
+      const emitted = swept.map(({ r, paceLines }) => [...(r.logs ?? []), ...(r.lines ?? []), r.summary ?? '', JSON.stringify(r.rows ?? []), ...(r.annotations ?? []).map((n) => relayAdvisoryReadAnnotationMessage(n)), ...paceLines].join('\n'));
+      const values = Array.from({ length: 420 }, (_, k) => [String(numberOf(k)), packageOf(k), manifestOf(k), idOf(k)]).flat();
+      const leakOf = (text) => text.includes('DEPENDABOT MARKER') || text.includes('dep-marker-') || text.includes(CURSOR) || text.includes(encodeURIComponent(CURSOR)) || text.includes('9.9.9') || values.some((v) => text.includes(v));
+      const leaks = emitted.map((text, i) => (leakOf(text) ? i : null)).filter((i) => i !== null);
+      t("⛔ THE MARKER TEST — no alert field reaches any log line: across every run of this battery — landed, paged, exact, numeric, short-with-next, empty, capped, off-link, repeated, over-cap, fenced, unreached, gated, unsealed, refused — the marker, every alert's number, package, manifest path, GHSA id and patched version, and the cursor reach NO log line, row, step summary, annotation or pace-log line", [swept.length, leaks], [34, []], leaks.map((i) => emitted[i].split('\n').find((l) => leakOf(l))).join(' | '));
+      t('…positive control: the answers served carried the marker and every field, the cursor reached the platform on the second page — where it belongs — and the generic row printer, given a served alert, WOULD print the marker and its package', [JSON.stringify(served).includes('DEPENDABOT MARKER') && JSON.stringify(served).includes(packageOf(1)) && JSON.stringify(served).includes(String(numberOf(1))), paged.seen.some((x) => x.call.includes(encodeURIComponent(CURSOR))), resultOf({}, alert(1)).includes('DEPENDABOT MARKER') || resultOf({}, alert(1)).includes(String(numberOf(1)))], [true, true, true]);
     }
 
     // ── advisory_note ───────────────────────────────────────────────────────

@@ -5,12 +5,13 @@
  * install door reads that body (objectstack#30325): every package body of the
  * shapes the door accepts, `objects` as a list or a map, `permissions` only as
  * a LIST of sets (the manifest-stage capability grant is an object), sample
- * records from the top-level `data[]` the seed step loads, and each
- * `isDefault: true` set as an Everyone suggestion.
+ * records from the `data[]` the seed step loads (the top level's, otherwise
+ * every package body's), and each `isDefault: true` set as an Everyone
+ * suggestion.
  */
 
 import { describe, expect, it } from 'vitest';
-import { installPreviewOf } from '../installPreview';
+import { extensionsBeyondPackage, installPreviewOf } from '../installPreview';
 
 const records = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `r${i}` }));
 
@@ -27,7 +28,8 @@ describe('installPreviewOf (objectstack#30325)', () => {
         { object: 'crm_account', externalId: 'name', records: records(4) },
         { object: 'crm_contact', externalId: 'email', records: records(3) },
       ],
-    })).toEqual({ objects: 3, permissionSets: 2, sampleRecords: 7, sampleRecordsAtMost: false, suggestedGrants: ['crm_user'], objectExtensions: [] });
+    })).toEqual({ objects: 3, permissionSets: 2, sampleRecords: 7, sampleRecordsAtMost: false, sampleRecordsByLanguage: false, suggestedGrants: ['crm_user'], objectExtensions: [],
+      definedObjects: ['crm_account', 'crm_contact', 'crm_lead'] });
   });
 
   it('a flat body whose only `permissions` is the capability grant counts no permission set', () => {
@@ -35,7 +37,8 @@ describe('installPreviewOf (objectstack#30325)', () => {
       id: 'com.acme.tool', version: '1.0.0', type: 'plugin',
       permissions: { network: { hosts: ['x.test'] } },
       objects: { tool_item: { label: 'Item' }, tool_tag: { label: 'Tag' } },
-    })).toEqual({ objects: 2, permissionSets: 0, sampleRecords: 0, sampleRecordsAtMost: false, suggestedGrants: [], objectExtensions: [] });
+    })).toEqual({ objects: 2, permissionSets: 0, sampleRecords: 0, sampleRecordsAtMost: false, sampleRecordsByLanguage: false, suggestedGrants: [], objectExtensions: [],
+      definedObjects: ['tool_item', 'tool_tag'] });
   });
 
   it('a multi-package artifact: objects and sets of every package body', () => {
@@ -45,16 +48,47 @@ describe('installPreviewOf (objectstack#30325)', () => {
         { manifest: { id: 'app.acme.suite', type: 'app', objects: [{ name: 'a_one' }], permissions: [{ name: 'suite_user', isDefault: true }] } },
         { manifest: { id: 'app.acme.suite.extra', type: 'module', objects: [{ name: 'b_one' }, { name: 'b_two' }] } },
       ],
-    })).toEqual({ objects: 3, permissionSets: 1, sampleRecords: 0, sampleRecordsAtMost: false, suggestedGrants: ['suite_user'], objectExtensions: [] });
+    })).toEqual({ objects: 3, permissionSets: 1, sampleRecords: 0, sampleRecordsAtMost: false, sampleRecordsByLanguage: false, suggestedGrants: ['suite_user'], objectExtensions: [],
+      definedObjects: ['a_one', 'b_one', 'b_two'] });
   });
 
-  it('a dataset scoped by environment or locale makes the count an upper bound', () => {
+  it('a dataset scoped by environment makes the count an upper bound', () => {
     const env = installPreviewOf({ id: 'x', data: [{ object: 'o', env: ['dev'], records: records(2) }, { object: 'p', records: records(1) }] });
-    expect(env).toMatchObject({ sampleRecords: 3, sampleRecordsAtMost: true });
-    const locale = installPreviewOf({ id: 'x', data: [{ object: 'o', locale: ['zh-CN'], records: records(2) }] });
-    expect(locale).toMatchObject({ sampleRecords: 2, sampleRecordsAtMost: true });
+    expect(env).toMatchObject({ sampleRecords: 3, sampleRecordsAtMost: true, sampleRecordsByLanguage: false });
     const everywhere = installPreviewOf({ id: 'x', data: [{ object: 'o', env: ['prod', 'dev', 'test'], records: records(2) }] });
-    expect(everywhere).toMatchObject({ sampleRecords: 2, sampleRecordsAtMost: false });
+    expect(everywhere).toMatchObject({ sampleRecords: 2, sampleRecordsAtMost: false, sampleRecordsByLanguage: false });
+  });
+
+  it('a dataset scoped by locale: the count depends on the language the install picks, so it is not known before it', () => {
+    // One story per language market, the same rows in other words: summing
+    // both read as twice what any install loads.
+    const twins = installPreviewOf({ id: 'x', data: [
+      { object: 'o', locale: ['en', 'ja-JP'], records: records(3) },
+      { object: 'o', locale: ['zh-CN'], records: records(3) },
+    ] });
+    expect(twins).toMatchObject({ sampleRecordsByLanguage: true, sampleRecordsAtMost: false });
+    const withEnv = installPreviewOf({ id: 'x', data: [{ object: 'o', locale: ['zh-CN'], env: ['dev'], records: records(2) }] });
+    expect(withEnv).toMatchObject({ sampleRecordsByLanguage: true, sampleRecordsAtMost: false });
+  });
+
+  it('a multi-package artifact: the datasets of every package body, which is where it carries them', () => {
+    const preview = installPreviewOf({
+      manifest: { id: 'app.acme.suite', version: '1.0.0', type: 'app' },
+      packages: [
+        { manifest: { id: 'app.acme.suite', type: 'app', objects: [{ name: 'a_one' }], data: [{ object: 'a_one', records: records(4) }] } },
+        { manifest: { id: 'app.acme.suite.extra', type: 'module', objects: [{ name: 'b_one' }], data: [{ object: 'b_one', records: records(5) }] } },
+      ],
+    });
+    expect(preview).toMatchObject({ sampleRecords: 9, sampleRecordsAtMost: false, sampleRecordsByLanguage: false });
+  });
+
+  it('a top-level `data` wins over the package bodies\' (it already is their union), as the install reads it', () => {
+    const preview = installPreviewOf({
+      id: 'app.acme.suite',
+      data: [{ object: 'a_one', records: records(2) }],
+      packages: [{ manifest: { id: 'app.acme.suite', type: 'app', data: [{ object: 'a_one', records: records(2) }] } }],
+    });
+    expect(preview).toMatchObject({ sampleRecords: 2 });
   });
 
   it('skips data entries the seed step skips: no object, or no records list', () => {
@@ -110,5 +144,47 @@ describe('installPreviewOf reads what a package extends (objectstack#31542)', ()
 
   it('a body that extends nothing: `[]`, never `null`', () => {
     expect(installPreviewOf({ id: 'x', objects: [{ name: 'x_one' }] })?.objectExtensions).toEqual([]);
+  });
+});
+
+describe('installPreviewOf leaves out what the package extends of its own objects (objectstack#39437)', () => {
+  it('one module extends another module\'s object: no existing object is changed, `[]`', () => {
+    const preview = installPreviewOf({
+      manifest: { id: 'app.acme.suite', version: '1.0.0', type: 'app' },
+      packages: [
+        { manifest: { id: 'app.acme.suite.sales', type: 'module', objects: [{ name: 'crm_sales_order' }, { name: 'crm_account' }] } },
+        { manifest: { id: 'app.acme.suite.finance', type: 'module', objects: { crm_billing_milestone: { label: 'Milestone' } },
+          objectExtensions: [
+            { extend: 'crm_sales_order', fields: { invoiced_amount: {} }, validations: [{ name: 'reconfirm_total_below_received' }] },
+            { extend: 'crm_account', fields: { credit_limit: {} } },
+          ] } },
+      ],
+    });
+    expect(preview?.definedObjects).toEqual(['crm_sales_order', 'crm_account', 'crm_billing_milestone']);
+    expect(preview?.objectExtensions).toEqual([]);
+  });
+
+  it('CONTROL: a platform object and another package\'s object are still listed beside an own one', () => {
+    const preview = installPreviewOf({
+      id: 'app.acme.ticket', version: '1.0.0', type: 'app',
+      objects: [{ name: 'ext_ticket' }],
+      objectExtensions: [
+        { extend: 'ext_ticket', fields: { a: {} } },
+        { extend: 'hr_employee', fields: { ticket_count: {} } },
+        { extend: 'sys_user', fields: { b: {} } },
+      ],
+    });
+    expect(preview?.objectExtensions.map((e) => e.object)).toEqual(['sys_user', 'hr_employee']);
+  });
+});
+
+describe('extensionsBeyondPackage (objectstack#39437)', () => {
+  const ext = (object: string) => ({ object, platform: object.startsWith('sys_') });
+  it('drops the targets the package defines and keeps the order of the rest', () => {
+    expect(extensionsBeyondPackage([ext('sys_user'), ext('crm_account'), ext('hr_employee')], ['crm_account']))
+      .toEqual([ext('sys_user'), ext('hr_employee')]);
+  });
+  it('a package that defines nothing keeps every target', () => {
+    expect(extensionsBeyondPackage([ext('crm_account')], [])).toEqual([ext('crm_account')]);
   });
 });

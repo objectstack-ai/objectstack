@@ -95,6 +95,7 @@ type Pack = {
     deleteConfirmTitle: string;
     deleteConfirmButton: string;
     deletedNamed: string;
+    movedToRecycleBinNamed: string;
     deleteSuccess: string;
   };
   console: { objectView: { bulkDeleteConfirm: string } };
@@ -287,7 +288,7 @@ describe('record page Delete asks through the in-app confirm dialog (objectui#11
     fireEvent.click(within(dialog).getByRole('button', { name: EN.objectActions.deleteConfirmButton }));
 
     await waitFor(() => expect(dataSource.delete).toHaveBeenCalledTimes(1));
-    expect(dataSource.delete).toHaveBeenCalledWith(OBJECT_NAME, RECORD_ID);
+    expect(dataSource.delete).toHaveBeenCalledWith(OBJECT_NAME, RECORD_ID, { onRecycleBinEntry: expect.any(Function) });
     await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
     // objectstack-ai/objectstack#27823 — the toast names the deleted record the
     // way the confirm title did, not a generic "Record deleted".
@@ -333,7 +334,7 @@ describe('record page Delete names the record in zh too (objectui#11695)', () =>
     expect(confirm.className).toContain('bg-destructive');
 
     fireEvent.click(confirm);
-    await waitFor(() => expect(dataSource.delete).toHaveBeenCalledWith(OBJECT_NAME, RECORD_ID));
+    await waitFor(() => expect(dataSource.delete).toHaveBeenCalledWith(OBJECT_NAME, RECORD_ID, { onRecycleBinEntry: expect.any(Function) }));
   });
 });
 
@@ -352,7 +353,7 @@ describe('record page Delete never re-reads the deleted record', () => {
     const dialog = await screen.findByRole('alertdialog');
     fireEvent.click(within(dialog).getByRole('button', { name: EN.objectActions.deleteConfirmButton }));
 
-    await waitFor(() => expect(dataSource.delete).toHaveBeenCalledWith(OBJECT_NAME, RECORD_ID));
+    await waitFor(() => expect(dataSource.delete).toHaveBeenCalledWith(OBJECT_NAME, RECORD_ID, { onRecycleBinEntry: expect.any(Function) }));
     await waitFor(() => expect(currentPath()).toBe(`/${OBJECT_NAME}`));
     await act(async () => {
       for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0));
@@ -370,5 +371,45 @@ describe('record page Delete never re-reads the deleted record', () => {
 
     await waitFor(() => expect(dataSource.findOne.mock.calls.length).toBeGreaterThan(readsBefore));
     expect(currentPath()).toBe(START_PATH);
+  });
+});
+
+/**
+ * objectstack#39439 item 11 — the record page's own delete call asks for the
+ * recycle-bin entry id whoever deletes, and the toast says the record went to
+ * the recycle bin when the answer carries one. This caller cannot restore (the
+ * data source offers no restore), so no Undo rides on it; an answer with no
+ * entry keeps today's toast byte for byte.
+ */
+describe('record page Delete says the record went to the recycle bin (objectstack#39439)', () => {
+  const ASK = { onRecycleBinEntry: expect.any(Function) };
+  async function deleteFromHeader(dataSource: ReturnType<typeof makeDataSource>) {
+    await mountRecordPage('en', dataSource);
+    await chooseHeaderDelete();
+    const dialog = await screen.findByRole('alertdialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: EN.objectActions.deleteConfirmButton }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+  }
+
+  it('an answer with an entry reads the recycle-bin sentence, with no Undo for a caller who cannot restore', async () => {
+    const dataSource = makeDataSource();
+    dataSource.delete = vi.fn(async (_r: string, _id: string, o?: { onRecycleBinEntry?: (id: string) => void }) => {
+      o?.onRecycleBinEntry?.('rb1');
+      return true;
+    });
+    await deleteFromHeader(dataSource);
+    expect(dataSource.delete.mock.calls).toEqual([[OBJECT_NAME, RECORD_ID, ASK]]);
+    expect((toast.success as any).mock.calls[0]).toEqual([
+      fill(EN.objectActions.movedToRecycleBinNamed, { label: 'Call', name: 'Intro call' }),
+    ]);
+  });
+
+  it('CONTROL: an answer with no entry keeps today\'s toast byte for byte', async () => {
+    const dataSource = makeDataSource();
+    await deleteFromHeader(dataSource);
+    expect(dataSource.delete.mock.calls).toEqual([[OBJECT_NAME, RECORD_ID, ASK]]);
+    expect((toast.success as any).mock.calls[0]).toEqual([
+      fill(EN.objectActions.deletedNamed, { label: 'Call', name: 'Intro call' }),
+    ]);
   });
 });

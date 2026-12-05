@@ -162,6 +162,7 @@ import { fieldLayoutSourcesOf } from './fieldLayoutSources.js';
 import { isStudioHiddenSystemField } from './studioHiddenSystemField.js';
 import { ObjectGroupInspector } from './ObjectGroupInspector.js';
 import { ObjectValidationsPanel } from './ObjectValidationsPanel.js';
+import { rulesByName, usePairRules } from './pairValidations.js';
 import { ObjectSettingsPanel } from './ObjectSettingsPanel.js';
 import { ObjectApiPanel } from './ObjectApiPanel.js';
 import { ObjectHooksPanel } from './ObjectHooksPanel.js';
@@ -188,6 +189,10 @@ import {
   BaseFieldDisplayPatchContext,
 } from './StudioCustomizeControls.js';
 import { SavedToCustomizationNote } from '../../preview/savedToCustomization.js';
+import {
+  FieldDisplayTranslationContext,
+  useFieldDisplayTranslationBuffer,
+} from '../metadata-admin/inspectors/fieldDisplayTranslation.js';
 import { toast } from 'sonner';
 
 /**
@@ -348,6 +353,8 @@ export function DataPillar({
     for: string;
     body: ObjectExtensionBody;
     published: ReadonlySet<string>;
+    /** objectstack#39471 — the rules the published extension declares, by name. */
+    publishedRules: ReadonlyMap<string, unknown>;
   } | null>(null);
   const [extDirty, setExtDirty] = React.useState(false);
   const [extHasDraft, setExtHasDraft] = React.useState(false);
@@ -368,6 +375,16 @@ export function DataPillar({
     () => (extOpen ? foldObjectExtension(objDraft, extOpen.body, extOpen.published) : objDraft),
     [objDraft, extOpen],
   );
+  // objectstack#39471 — an installed object's Validations: the package's rules
+  // read-only, the customer's written into this extension buffer.
+  const pairRules = usePairRules({
+    open: extOpen,
+    writable: extWritable,
+    served: objDraft,
+    shown: shownDraft,
+    setBuffer: setExt,
+    setDirty: setExtDirty,
+  });
   // The served object's own fields: the ones a base-field patch addresses.
   const baseOwnedFields = React.useMemo(
     () => (extOpen ? baseOwnedFieldNames(objDraft, extOpen.body, extOpen.published) : null),
@@ -919,7 +936,12 @@ export function DataPillar({
         }
         if (refreshOnly) refreshInstalledRef.current = true;
         extReadAtRef.current = { name, pair };
-        setExt({ for: name, body: draft ?? published ?? { extend: name }, published: new Set(extensionFieldNames(published)) });
+        setExt({
+          for: name,
+          body: draft ?? published ?? { extend: name },
+          published: new Set(extensionFieldNames(published)),
+          publishedRules: rulesByName(published?.validations),
+        });
         setExtHasDraft(draft !== null);
       } catch (e) {
         if (!cancelled) setError(plainRefusal(e));
@@ -1557,6 +1579,17 @@ export function DataPillar({
         }
       : null,
   );
+  // objectstack#39470 — a base field's label typed outside the source
+  // language, staged as that language's translation in the pair and written
+  // by the same Save, after the extension.
+  const fieldTranslations = useFieldDisplayTranslationBuffer({
+    active: !!current && extendsBase && extWritable,
+    label: current ? current.label || current.name : '',
+    order: 2,
+    pairFor: () => (customization ? extPairFor(customization) : Promise.reject(new Error('no customization pair'))),
+    client,
+    locale,
+  });
   // objectstack#36511 — the Hooks tab's buffer lives here, not in its panel,
   // so an edit outlives a tab switch and the top bar's Save still sends it.
   const hooksBuffer = useObjectHooksBuffer({
@@ -2213,12 +2246,15 @@ export function DataPillar({
                   <span className="font-mono text-xs">{current.name}</span>
                 </div>
               ) : viewMode === 'rules' ? (
-                <DraftVerdictContext.Provider value={objVerdict}>
-                  <DraftVerdictBodyContext.Provider value={objVerdictBody}>
+                // objectstack#39471 — the object's served verdict indexes its
+                // served rules, not the extension's, so none is handed down there.
+                <DraftVerdictContext.Provider value={pairRules ? undefined : objVerdict}>
+                  <DraftVerdictBodyContext.Provider value={pairRules ? undefined : objVerdictBody}>
                     <ObjectValidationsPanel
-                      draft={objDraft}
-                      onPatch={onPatch}
-                      disabled={readOnly}
+                      draft={pairRules ? pairRules.draft : objDraft}
+                      onPatch={pairRules ? pairRules.onPatch : onPatch}
+                      disabled={pairRules ? pairRules.disabled : readOnly}
+                      packageRules={pairRules?.packageRules}
                       focus={ruleFocus}
                       onCelVerdictsChange={reportPanelVerdicts}
                     />
@@ -2607,6 +2643,7 @@ export function DataPillar({
                   // the pair's extension: its own fields whole, a base field
                   // within the display-property whitelist only.
                   <BaseFieldDisplayPatchContext.Provider value={selectedBaseField}>
+                    <FieldDisplayTranslationContext.Provider value={fieldTranslations.sink}>
                     <InspectorShellHostProvider value={{ onSelectionChange: setFieldSel, headerActionsTarget: fieldHeaderSlot }}>
                     {React.createElement(inspector, {
                       type: 'object',
@@ -2622,6 +2659,7 @@ export function DataPillar({
                       locale,
                     })}
                     </InspectorShellHostProvider>
+                    </FieldDisplayTranslationContext.Provider>
                   </BaseFieldDisplayPatchContext.Provider>
                 ) : (
                   /* No field inspector registered. ⛔ Not "loading…": the read

@@ -102,12 +102,25 @@ export interface ReportBuilderProps {
    * only while a data source is bound; absent, the builder offers no filter.
    */
   filter?: React.ReactNode;
-  /** Save: resolves once the host has written (or refused) the report. */
-  onSave: () => void | Promise<unknown>;
-  /** Discard: put the report back as it was when the builder opened. */
-  onDiscard: () => void;
-  /** Close the builder. */
-  onClose: () => void;
+  /**
+   * The host's block under the data source picker while the catalog offers no
+   * source the host can recommend (objectstack#39413): the console explains
+   * datasets there and offers to create one. `pickSource` binds a data source
+   * as a pick in the picker does. While it is drawn, the data source picker
+   * does not open by itself over it.
+   */
+  emptySource?: (pickSource: (dataset: string) => void) => React.ReactNode;
+  /**
+   * Save: resolves once the host has written (or refused) the report. Absent,
+   * with `onDiscard` and `onClose`, where a host saves the report elsewhere (the
+   * console's design mode, whose bar is the one Save/Cancel, objectstack#39374):
+   * the header then draws none of the three.
+   */
+  onSave?: () => void | Promise<unknown>;
+  /** Discard: put the report back as it was when the builder opened. Absent, no Discard is drawn. */
+  onDiscard?: () => void;
+  /** Close the builder. Absent, no close button is drawn. */
+  onClose?: () => void;
   /** Whether the report differs from where it started (Discard is off when not). */
   dirty?: boolean;
   saving?: boolean;
@@ -164,6 +177,7 @@ export function ReportBuilder({
   membersLoading,
   catalogError,
   filter,
+  emptySource,
   onSave,
   onDiscard,
   onClose,
@@ -191,12 +205,27 @@ export function ReportBuilder({
   // next piece goes missing.
   const [openPicker, setOpenPicker] = React.useState<ReportBuilderSection | 'grouping2' | null>(null);
   const missingKey = missing ? `${missing.section}:${missing.reason}` : '';
+  const sourceExplained = !!emptySource;
   React.useEffect(() => {
     if (!missing) return;
     if (missing.reason === 'noMeasures') return;
+    // The host's explanation under the source picker is read first: the
+    // picker stays shut over it, and one it opened by itself is shut.
+    if (missing.section === 'source' && sourceExplained) {
+      setOpenPicker((open) => (open === 'source' ? null : open));
+      return;
+    }
     setOpenPicker(missing.section);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [missingKey]);
+  }, [missingKey, sourceExplained]);
+  // A source the host's block creates is bound to the report as it stands
+  // then, not as it stood when the block was drawn.
+  const reportRef = React.useRef(report);
+  reportRef.current = report;
+  const pickSource = React.useCallback(
+    (next: string) => onChange(pickDataset(reportRef.current, next, undefined)),
+    [onChange],
+  );
   const pickerProps = (section: ReportBuilderSection | 'grouping2') => ({
     open: openPicker === section,
     onOpenChange: (open: boolean) => setOpenPicker(open ? section : null),
@@ -231,8 +260,9 @@ export function ReportBuilder({
       data-testid="report-builder"
       data-report-name={typeof report.name === 'string' ? report.name : undefined}
     >
-      {/* Header: close, the name and its description, then Discard / Save and the host's end controls. */}
+      {/* Header: close, the name and its description, then Discard / Save and the host's end controls (the first three only where the host hands them in). */}
       <header className="flex items-start gap-3 border-b px-4 py-3">
+        {onClose && (
         <Button
           type="button"
           variant="ghost"
@@ -244,6 +274,7 @@ export function ReportBuilder({
         >
           <X className="h-4 w-4" />
         </Button>
+        )}
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <Input
             value={name.value}
@@ -265,6 +296,7 @@ export function ReportBuilder({
           {description.note}
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          {onDiscard && (
           <Button
             type="button"
             variant="outline"
@@ -275,6 +307,8 @@ export function ReportBuilder({
           >
             {tt('report.builder.discard', 'Discard')}
           </Button>
+          )}
+          {onSave && (
           <Button
             type="button"
             size="sm"
@@ -285,6 +319,7 @@ export function ReportBuilder({
             {saving ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
             {tt('report.builder.save', 'Save')}
           </Button>
+          )}
           {headerEnd}
         </div>
       </header>
@@ -368,6 +403,7 @@ export function ReportBuilder({
               </SelectContent>
             </Select>
             {catalogError ? <p className="text-xs text-destructive">{catalogError}</p> : null}
+            {emptySource ? <div data-testid="report-builder-empty-source">{emptySource(pickSource)}</div> : null}
             {dataset && filter ? <div data-testid="report-builder-filter">{filter}</div> : null}
           </Section>
 

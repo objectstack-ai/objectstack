@@ -119,6 +119,19 @@ const INPUT_ROUTE =
   "Give the connector's `connectors:` entry `auth: { type: 'bearer' | 'api-key' | 'basic', credentialRef }` " +
   'and drop the credential from `input`';
 
+/**
+ * The name a USER sentence (`lint-flow-credential-literals.user-text.ts`) shows
+ * for a flow or a node: its stored `label` when that is a non-blank string,
+ * else `fallback` (the flow's API name, the node's id; a blank label or an
+ * inline locale map falls back). Only `userTextParams` read it; `where`,
+ * `message` and `hint` keep the names (ruling of record on analysis
+ * 7397883558, option B).
+ */
+function userTextName(doc: AnyRec, fallback: string): string {
+  const label = doc.label;
+  return typeof label === 'string' && label.trim() !== '' ? label : fallback;
+}
+
 /** A config-path segment for a map key: `.key` when it is an identifier, `["x-key"]` otherwise. */
 function keySegment(key: string): string {
   return /^[A-Za-z_$][\w$]*$/.test(key) ? `.${key}` : `[${JSON.stringify(key)}]`;
@@ -162,6 +175,8 @@ export function lintFlowCredentialLiterals(stack: AnyRec): FlowCredentialLiteral
     for (const { node, path, regionTrail } of walkFlowNodes(flow, `flows[${flowIndex}]`)) {
       const nodeId = typeof node.id === 'string' && node.id ? node.id : '(unnamed node)';
       const nodeType = typeof node.type === 'string' && node.type ? node.type : 'node';
+      // The flow and the node by their labels, for the user sentence only.
+      const shown = { flow: userTextName(flow, flowName), node: userTextName(node, nodeId) };
       const where = regionTrail
         ? `flow '${flowName}' · ${regionTrail} · node '${nodeId}' (${nodeType})`
         : `flow '${flowName}' · node '${nodeId}' (${nodeType})`;
@@ -182,7 +197,7 @@ export function lintFlowCredentialLiterals(stack: AnyRec): FlowCredentialLiteral
           // `os explain flow-credential-literal`.
           message: `${what} holds a credential-shaped literal, ${SERVED}; ${steer}`,
           hint: route,
-          userTextParams: { flow: flowName, node: nodeId, name: entry.name, position: entry.position },
+          userTextParams: { ...shown, name: entry.name, position: entry.position },
         });
       };
 
