@@ -130,7 +130,7 @@ export const CEILINGS = new Map([
   ['.claude/skills/pm-dispatch/references/lanes/security.md', 4241], // raised 4194 → 4241 (+47) by ruling record 7121202500 (N4 → B: 「以上都同意」): the low-severity advisory batch is not counted against the default fold's ≤5 cap and is bounded by the release-line and PR-size line alone
   ['.claude/skills/pm-dispatch/references/lanes/director.md', 6951],
   ['.claude/skills/pm-dispatch/references/lanes/triage.md', 2637], // lowered 2530 → 2526 by the fold/sweep/size rule PR's own edit; raised 2526 → 2637 (+111) by ruling record 7107018094 (the topic board in the repo: 「看板代码要放进仓库，立卡派发」, 「接，按普通顺序派」): the 3-hourly board rebuild line
-  ['.claude/skills/pm-dispatch/references/lanes/l2-review.md', 1444],
+  ['.claude/skills/pm-dispatch/references/lanes/l2-review.md', 1505], // raised 1444 → 1505 (+61, the landed bytes) by ruling record 7429185198 (option C of analysis 7382083024, the maintainer's tap 「C 转给能用最高档的座位」), whose words name the L2 seat as the first hand-off for an analysis that cannot get the tier: the seat's boundary line now admits an at-tier decision analysis handed over under `decision-analysis.md`
   ['.claude/skills/pm-dispatch/references/lanes/review.md', 115],
   ['.claude/skills/pm-dispatch/references/lanes/qa.md', 2227],
   ['.claude/skills/pm-dispatch/references/lanes/eval.md', 2684],
