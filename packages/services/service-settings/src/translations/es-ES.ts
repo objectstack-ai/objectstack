@@ -584,7 +584,7 @@ export const esES: PlatformTranslationData = {
 
     knowledge: {
       title: 'Conocimiento',
-      description: 'Backend de almacén de vectores para RAG / fuentes de conocimiento.',
+      description: 'Valores predeterminados de indexación de las fuentes de conocimiento. El proveedor de embeddings se configura en Servicio de modelos de IA → Embedder; un proveedor guardado se aplica tras reiniciar el servidor. Las fuentes de conocimiento se crean en App Studio → IA → Fuentes de conocimiento.',
       groups: {
         indexing: { title: 'Valores predeterminados de indexación',
           description: 'Un valor definido en la propia fuente de conocimiento prevalece sobre estos valores predeterminados.' },

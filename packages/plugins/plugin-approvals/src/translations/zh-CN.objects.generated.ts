@@ -378,7 +378,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       delegator_id: {
         label: "委派人",
-        help: "即将不在岗的用户。你只能委派自己的审批，所以这里始终是你：默认填入你本人，不提供其他人选。规则生效期间，路由到其个人的审批人槽位将被改派。"
+        help: "即将不在岗的用户。你只能委派自己的审批，所以这里始终是你：保存委派时自动设为你本人，不可更改。规则生效期间，路由到其个人的审批人槽位将被改派。"
       },
       delegate_id: {
         label: "候补人",
@@ -386,11 +386,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       valid_from: {
         label: "生效时间",
-        help: "此刻之前规则不生效。留空 = 立即生效。每次路由审批时都会检查，因此规则会按时生效，无需任何定时任务。"
+        help: "规则从此时间起生效，按你的本地时间填写，保存为确切的时间点。留空 = 立即生效。每次路由审批时都会检查，因此规则会按时生效，无需任何定时任务。"
       },
       valid_until: {
         label: "失效时间",
-        help: "规则到此时间即失效（按 UTC 计）。留空 = 永不过期。"
+        help: "规则到此时间即失效，按你的本地时间填写，保存为确切的时间点。留空 = 永不过期。"
       },
       reason: {
         label: "原因",
@@ -422,6 +422,74 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       delegate_not_delegator: {
         message: "候补人必须是委派人以外的人。委派是在你不在岗期间把你的审批交给另一位用户，把自己设为候补人永远不会改派任何审批。"
+      }
+    }
+  },
+  sys_approval_approver: {
+    label: "待审批人",
+    pluralLabel: "待审批人",
+    description: "待审批人的规范化记录，用于按索引查询审批收件箱",
+    fields: {
+      id: {
+        label: "行 ID"
+      },
+      display_title: {
+        label: "标题",
+        help: "记录标题：审批人身份及其所属请求（读取时计算）"
+      },
+      organization_id: {
+        label: "组织",
+        help: "拥有此记录的租户（与所属请求一致）"
+      },
+      request_id: {
+        label: "请求"
+      },
+      approver: {
+        label: "审批人",
+        help: "一个待审批人身份：用户 ID、邮箱，或 position:/team: 字面值"
+      },
+      created_at: {
+        label: "创建时间"
+      }
+    }
+  },
+  sys_approval_token: {
+    label: "审批操作令牌",
+    pluralLabel: "审批操作令牌",
+    description: "可直接审批的链接背后的一次性令牌",
+    fields: {
+      id: {
+        label: "令牌 ID"
+      },
+      organization_id: {
+        label: "组织"
+      },
+      token_hash: {
+        label: "令牌哈希",
+        help: "原始令牌的 SHA-256 十六进制摘要，原始值从不存储"
+      },
+      request_id: {
+        label: "请求"
+      },
+      action: {
+        label: "操作",
+        options: {
+          approve: "批准",
+          reject: "驳回"
+        }
+      },
+      approver_id: {
+        label: "审批人",
+        help: "令牌绑定的身份；审批决定以该审批人的身份记入审计"
+      },
+      expires_at: {
+        label: "过期时间"
+      },
+      consumed_at: {
+        label: "使用时间"
+      },
+      created_at: {
+        label: "创建时间"
       }
     }
   }

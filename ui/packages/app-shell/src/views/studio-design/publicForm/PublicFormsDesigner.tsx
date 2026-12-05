@@ -32,12 +32,14 @@ import { ArrowDown, ArrowUp, GripVertical, Loader2, Plus, Trash2, X } from 'luci
 import type { MetadataClient } from '@object-ui/data-objectstack';
 import { ObjectForm } from '@object-ui/plugin-form';
 import { SchemaRendererProvider, useAdapter, useMetadata } from '@object-ui/react';
+import { pickLocalized, useObjectTranslation } from '@object-ui/i18n';
 import { emitMetadataRefresh } from '../../../assistant/assistantBus.js';
 import { t, tFormat, useMetadataLocale } from '../../metadata-admin/i18n.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import { useMetadataAreaHost } from '../../metadata-admin/metadataAreaHost.js';
 import { declaredOverrideOf, overrideDraftBody } from '../customizeOverride.js';
 import { formPreviewSource } from '../DataPillarHelpers.js';
+import { useWhenRomanizerLands } from '../../metadata-admin/romanizeHan.js';
 import { authorableForm } from '../../setup/publicForms.js';
 import { fetchListedPackageManifests, type ListedPackageManifest } from '../packages-io.js';
 import type { StudioBaseCustomization, StudioSavedDraft } from '../StudioPillarKit.js';
@@ -45,16 +47,18 @@ import {
   addressHolderShownName,
   addressProblem,
   type AddressHolder,
-  fieldsOnForm,
+  fieldsNotServedOn,
   fillableFields,
   missingRequiredFields,
   newPublicFormModel,
   newPublicFormName,
+  offerableFields,
   previewSectionsOf,
   publicFormItemOf,
   publicFormModelOf,
   publicFormShownName,
   removeFieldRefusal,
+  requiredOnForm,
   slugFromTitle,
   takenAddresses,
   withField,
@@ -165,9 +169,21 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
   const objectName = open?.model.object ?? creating?.object ?? '';
   const fields = React.useMemo(() => fillableFields(objectDef), [objectDef]);
   const fieldLabel = React.useMemo(() => new Map(fields.map((f) => [f.name, f.label])), [fields]);
-  const requiredByObject = React.useMemo(
-    () => new Set(fields.filter((f) => f.objectRequired).map((f) => f.name)),
-    [fields],
+  // A new form is public; an open one is as its address says.
+  const formIsPublic = open ? open.model.public : true;
+  const requiredByObject = React.useMemo(() => requiredOnForm(fields, formIsPublic), [fields, formIsPublic]);
+  /** Fields the object requires that a public address never serves: the form cannot hold them, and the editor says how they are filled. */
+  const requiredUnserved = React.useMemo(() => fields.filter((f) => f.objectRequired && f.notServedPublicly), [fields]);
+  /** The object's fields a public address never serves (objectstack#39422). */
+  const notServed = React.useMemo(() => new Set(fields.filter((f) => f.notServedPublicly).map((f) => f.name)), [fields]);
+  // The live public page's own texts (the same pack keys it reads), so the
+  // preview's button and the after-submit hint say what a visitor sees.
+  const { t: tLive, language } = useObjectTranslation();
+  // A Chinese title derives its address through pinyin once the dictionary
+  // lands; an address the author typed is kept.
+  useWhenRomanizerLands(
+    () => setCreating((c) => (c && !c.slugTouched ? { ...c, slug: slugFromTitle(c.title) } : c)),
+    creating?.title ?? '',
   );
 
   // The environment's forms: the addresses they hold and the names they use,
@@ -278,6 +294,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
 
   const edit = (next: PublicFormModel) => setOpen((o) => (o ? { ...o, model: next, dirty: true } : o));
 
+  const hiddenOnPublic = open ? new Set(fieldsNotServedOn(open.model, notServed)) : new Set<string>();
   const problem = open?.model.public ? addressProblem(open.model.slug, open.model.name, taken) : null;
   const missing = open ? missingRequiredFields(open.model, requiredByObject) : [];
   const isNew = open !== null && open.base === null;
@@ -464,7 +481,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
   React.useEffect(() => {
     setOpen((o) => {
       if (!o || o.base !== null || o.hasDraft || !objectDef) return o;
-      const required = fillableFields(objectDef).filter((f) => f.objectRequired).map((f) => f.name);
+      const required = [...requiredOnForm(fillableFields(objectDef), o.model.public)];
       let model = o.model;
       for (const field of required) model = withField(model, field, null, new Set(required));
       return model === o.model ? o : { ...o, model };
@@ -652,6 +669,13 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
                   </button>
                 </div>
               )}
+              {open.model.public && requiredUnserved.length > 0 && (
+                <p className="rounded-md border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs" data-testid="public-form-required-not-served">
+                  {tFormat('engine.studio.publicForms.requiredNotServed', locale, {
+                    fields: requiredUnserved.map((f) => f.label).join(', '),
+                  })}
+                </p>
+              )}
               {missing.length > 0 && (
                 <p className="rounded-md border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs" data-testid="public-form-missing-required">
                   {tFormat('engine.studio.publicForms.missingRequired', locale, {
@@ -720,7 +744,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
                   )}
                 </div>
                 {open.model.sections.map((section, si) => {
-                  const offered = fields.filter((f) => !fieldsOnForm(open.model).includes(f.name));
+                  const offered = offerableFields(open.model, fields);
                   return (
                     <div
                       key={section.key}
@@ -796,6 +820,15 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
                             >
                               {editable && <GripVertical className="h-3.5 w-3.5 shrink-0 cursor-grab text-muted-foreground" aria-hidden="true" />}
                               <span className="flex-1 truncate">{fieldLabel.get(entry.field) ?? entry.field}</span>
+                              {hiddenOnPublic.has(entry.field) && (
+                                <span
+                                  className="shrink-0 rounded bg-amber-500/10 px-1.5 py-0.5 text-[11px] text-amber-700 dark:text-amber-400"
+                                  title={t('engine.studio.publicForms.notServedHint', locale)}
+                                  data-testid={`public-form-not-served-${entry.field}`}
+                                >
+                                  {t('engine.studio.publicForms.notServed', locale)}
+                                </span>
+                              )}
                               <label
                                 className="inline-flex items-center gap-1 text-xs text-muted-foreground"
                                 title={locked ? t('engine.studio.publicForms.requiredLockedHint', locale) : undefined}
@@ -872,18 +905,34 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
                 <h3 className="text-xs font-semibold text-muted-foreground">{t('engine.studio.publicForms.afterSubmit', locale)}</h3>
                 <label className="block space-y-1">
                   <span className="text-xs font-medium">{t('engine.studio.publicForms.thankYouTitle', locale)}</span>
-                  <input className={input} value={open.model.thankYouTitle} disabled={!editable} onChange={(e) => edit({ ...open.model, thankYouTitle: e.target.value })} data-testid="public-form-thank-you-title" />
+                  <input
+                    className={input}
+                    value={open.model.thankYouTitle}
+                    placeholder={open.model.public ? tLive('publicForm.thankYouTitle') : undefined}
+                    disabled={!editable}
+                    onChange={(e) => edit({ ...open.model, thankYouTitle: e.target.value })}
+                    data-testid="public-form-thank-you-title"
+                  />
                 </label>
                 <label className="block space-y-1">
                   <span className="text-xs font-medium">{t('engine.studio.publicForms.thankYouMessage', locale)}</span>
                   <textarea
                     className={`${input} h-16 py-1`}
                     value={open.model.thankYouMessage}
+                    placeholder={open.model.public ? tLive('publicForm.thankYouMessage') : undefined}
                     disabled={!editable}
                     onChange={(e) => edit({ ...open.model, thankYouMessage: e.target.value })}
                     data-testid="public-form-thank-you-message"
                   />
                 </label>
+                {open.model.public && !open.model.thankYouTitle.trim() && !open.model.thankYouMessage.trim() && (
+                  <p className="text-[11px] leading-4 text-muted-foreground" data-testid="public-form-thank-you-default">
+                    {tFormat('engine.studio.publicForms.thankYouDefault', locale, {
+                      title: tLive('publicForm.thankYouTitle'),
+                      message: tLive('publicForm.thankYouMessage'),
+                    })}
+                  </p>
+                )}
               </div>
 
               {canWrite && !isNew && (
@@ -936,7 +985,16 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
                       type: 'object-form',
                       objectName: open.model.object,
                       mode: 'create',
-                      sections: previewSectionsOf(open.model),
+                      sections: previewSectionsOf(open.model, notServed),
+                      // The live page names its button by the form's own label,
+                      // else Submit, and draws no Cancel at a public address; a
+                      // form an action opens draws Cancel unless it hides it.
+                      showCancel: !open.model.public && !(isDoc(open.base?.buttons?.cancel) && open.base.buttons.cancel.show === false),
+                      ...(!open.model.public && isDoc(open.base?.buttons?.cancel) && pickLocalized(open.base.buttons.cancel.label, language)
+                        ? { cancelText: pickLocalized(open.base.buttons.cancel.label, language) }
+                        : {}),
+                      showSubmit: !(isDoc(open.base?.buttons?.submit) && open.base.buttons.submit.show === false),
+                      submitText: pickLocalized(isDoc(open.base?.buttons?.submit) ? open.base.buttons.submit.label : undefined, language) || tLive('publicForm.submit'),
                     } as never
                   }
                   dataSource={props.previewDataSource as never}

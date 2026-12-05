@@ -274,6 +274,18 @@ export const CLOUD_CONNECTION_ROUTE_LEDGER: readonly CloudConnectionRouteLedgerE
             + 'takes no query parameter. Behind `manage_metadata`, the purge\'s gate, since it exists to tell an operator '
             + 'what a purge would remove; no `@objectstack/client` method builds this URL, for the reason purge has none.',
     },
+    {
+        route: 'GET /api/v1/marketplace/install-local/seed-locale',
+        family: 'marketplace-install-local',
+        mountedIn: 'marketplace-install-local-plugin.ts',
+        disposition: 'server-only',
+        note:
+            'the read-only language an install would load locale-scoped sample data in, and which rung chose it '
+            + '(the runtime\'s `resolveSeedLocaleForLoad`, the install\'s own resolver), so the Console\'s install confirm '
+            + 'names it before the install. Its one query parameter is the package\'s declared default locale. Behind '
+            + '`manage_metadata`, the install\'s gate, and writes nothing; no `@objectstack/client` method builds it, for the '
+            + 'reason the install has none.',
+    },
 
     // ── marketplace browse passthrough ─────────────────────────────────
     {

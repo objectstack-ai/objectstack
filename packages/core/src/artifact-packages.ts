@@ -141,6 +141,7 @@
 
 import { PluginOrderCycleError, resolvePluginOrder, type OrderablePlugin } from './plugin-order.js';
 import { ArtifactPackageSchema, type ArtifactPackageSource } from '@objectstack/spec';
+import { parseWithPosture, type AtRestFinding, type ParsePosture } from '@objectstack/spec/automation';
 
 /**
  * Refusals raised by {@link resolveArtifactPackageOrder}, as ADR-0112 envelopes
@@ -270,6 +271,35 @@ export interface ArtifactPackageRegistration {
    * registering door owns the default, so an absent value stays absent.
    */
   source?: ArtifactPackageSource;
+  /**
+   * [#39282] The at-rest-tolerated rules this entry was loaded past
+   * (`AT_REST_TOLERATED_RULES`, `@objectstack/spec/automation`), one per hit,
+   * each path relative to the entry (`manifest.flows.2.edges.12`). Present
+   * only under the `at-rest` posture and only when a rule hit — absent, never
+   * an empty array. The body is still registered: these are what its owner
+   * must rewrite before the next publish, which refuses them. A host reads
+   * them to report the package (the cloud control plane's install status);
+   * `describeAtRestFinding` words one.
+   */
+  findings?: readonly AtRestFinding[];
+}
+
+/**
+ * [#39282] How an artifact is read — REQUIRED on every call, so each door
+ * states it rather than inheriting one.
+ *
+ * - `strict` — the publish posture: every rule refuses, as a save or a publish
+ *   does. Validation doors (`os validate`, a CLI reading the stack it is
+ *   building, a publish route checking what it is about to store) read this.
+ * - `at-rest` — the load posture: the artifact was already published (an
+ *   installed package, a stored version, a built artifact a host boots), so an
+ *   entry is loaded past the rules of `AT_REST_TOLERATED_RULES` with
+ *   {@link ArtifactPackageRegistration.findings}, never dropped for them. Every
+ *   other refusal stands: a structural error still refuses the entry. Maintainer
+ *   ruling on #39282 (2026-12-03): a host pin move never drops an installed app.
+ */
+export interface ArtifactPackageReadOptions {
+  readonly posture: ParsePosture;
 }
 
 /** The ordering-relevant projection of one artifact package. */
@@ -285,11 +315,12 @@ interface ArtifactPackageNode extends OrderablePlugin, ArtifactPackageRegistrati
  *
  * @param artifact - A release artifact (`{ packages: [...] }`), or a bare
  *   manifest / single-`manifest` artifact — both shapes are read.
+ * @param options - The read posture ({@link ArtifactPackageReadOptions}), required.
  * @returns The manifest bodies to register, in the order to register them.
  * @throws As {@link resolveArtifactPackageEntries}.
  */
-export function resolveArtifactPackageOrder(artifact: unknown): unknown[] {
-  return resolveArtifactPackageEntries(artifact).map((entry) => entry.manifest);
+export function resolveArtifactPackageOrder(artifact: unknown, options: ArtifactPackageReadOptions): unknown[] {
+  return resolveArtifactPackageEntries(artifact, options).map((entry) => entry.manifest);
 }
 
 /**
@@ -303,7 +334,10 @@ export function resolveArtifactPackageOrder(artifact: unknown): unknown[] {
  *
  * @param artifact - A release artifact (`{ packages: [...] }`), or a bare
  *   manifest / single-`manifest` artifact — both shapes are read.
- * @returns The packages to register, in the order to register them.
+ * @param options - The read posture ({@link ArtifactPackageReadOptions}),
+ *   required: `at-rest` on a load path, `strict` at a validation or publish door.
+ * @returns The packages to register, in the order to register them, each
+ *   carrying the findings an `at-rest` read loaded it past.
  * @throws An ADR-0112 envelope (`code` + `status: 422`):
  *   `INVALID_ARTIFACT_PACKAGES` for a `packages` that is present but is not an
  *   array (`null` included), `INVALID_ARTIFACT_PACKAGE_ENTRY` for a malformed entry, and
@@ -312,7 +346,10 @@ export function resolveArtifactPackageOrder(artifact: unknown): unknown[] {
  *   cycle, with `details.cycle` naming the package ids along it (each depends
  *   on the next, the first repeated last).
  */
-export function resolveArtifactPackageEntries(artifact: unknown): ArtifactPackageRegistration[] {
+export function resolveArtifactPackageEntries(
+  artifact: unknown,
+  options: ArtifactPackageReadOptions,
+): ArtifactPackageRegistration[] {
   const declared = (artifact as { packages?: unknown } | null | undefined)?.packages;
 
   // D4, second branch: no `packages` key → the artifact carries one package and
@@ -351,7 +388,13 @@ export function resolveArtifactPackageEntries(artifact: unknown): ArtifactPackag
     // wrapped as `{ manifest: { … } }` — and a malformed BODY, most sharply a
     // manifest still carrying authoring-time glob patterns where the assembled
     // stage carries definitions.
-    const verdict = ArtifactPackageSchema.safeParse(entry);
+    //
+    // [#39282] Under the caller's posture: `at-rest` loads an entry already
+    // published past the rules of `AT_REST_TOLERATED_RULES` and carries each
+    // hit as a finding on its registration, instead of refusing the entry —
+    // and with it, all or nothing, the whole artifact. Anything else refuses
+    // exactly as the strict parse does.
+    const verdict = parseWithPosture(ArtifactPackageSchema, entry, options.posture);
     if (!verdict.success) {
       // Capped: a body whose whole `objects` array is the wrong shape raises one
       // issue per element, and a refusal nobody can read is a refusal nobody
@@ -423,6 +466,7 @@ export function resolveArtifactPackageEntries(artifact: unknown): ArtifactPackag
       // Read off the PARSED entry: the gate above admitted only a declared
       // origin, so this is never an unchecked value. Absent stays absent.
       ...(verdict.data.source !== undefined ? { source: verdict.data.source } : {}),
+      ...(verdict.findings.length > 0 ? { findings: verdict.findings } : {}),
     });
   });
 
@@ -444,5 +488,9 @@ export function resolveArtifactPackageEntries(artifact: unknown): ArtifactPackag
       { cycle },
     );
   }
-  return ordered.map(({ manifest, source }) => (source !== undefined ? { manifest, source } : { manifest }));
+  return ordered.map(({ manifest, source, findings }) => ({
+    manifest,
+    ...(source !== undefined ? { source } : {}),
+    ...(findings !== undefined ? { findings } : {}),
+  }));
 }

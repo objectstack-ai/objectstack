@@ -428,7 +428,10 @@ export const en: PlatformTranslationData = {
     },
     knowledge: {
       title: 'Knowledge',
-      description: 'Vector-store backend for RAG / knowledge sources.',
+      description:
+        'Indexing defaults for knowledge sources. The embedding provider is set in AI Model Service → Embedder; ' +
+        'a saved provider takes effect after a server restart. ' +
+        'Knowledge sources themselves are created in App Studio → AI → Knowledge Sources.',
       groups: {
         indexing: { title: 'Indexing defaults',
           description: 'A value set on a knowledge source itself wins over these defaults.' },

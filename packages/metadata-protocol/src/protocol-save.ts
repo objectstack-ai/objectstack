@@ -39,6 +39,7 @@ import {
     translatedEchoNotices,
 } from './protocol-translated-echo.js';
 import { PROTOCOL_VERSION, stripReadDecorations } from '@objectstack/spec/kernel';
+import { describeAtRestFinding } from '@objectstack/spec/automation';
 import { collectDecisionModeReview, collectViewAllFieldsReview } from './stored-migration.js';
 import { judgeStoredViewBulkActions, servedInvalidOf } from './protocol-stored-view-selection.js';
 import type {
@@ -87,9 +88,12 @@ import { captureStoredExpressionChange, fillStoredExpressionChange } from './pro
 import { reportObjectRegistryRefusal } from './protocol-registry-hydration.js';
 import type { MutationProjectionOutcome } from './protocol-mutation-events.js';
 import type { ProtocolHost } from './protocol-host.js';
+import { packagelessCreateRefusal } from './protocol-packageless-create.js';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 import { saveRegistryQuestion } from './registry-question.js';
 import { OBJECT_EXTENSION_TYPE, registrableObjectExtension } from './protocol-object-extension-item.js';
+import { PICKLIST_EXTENSION_TYPE, picklistExtensionItemRefusal } from './protocol-picklist-extension-item.js';
+import type { PicklistExtensionRegistry } from './protocol-picklist-extension-item.js';
 import { rowHeldBaseAddressOf, servedAddressJudgment } from './protocol-meta-item-face.js';
 import { overlayMemberValue } from './migrations/overlay-index.js';
 import { packagelessContentPackage, shippingPackageIds } from './protocol-environment-rows.js';
@@ -1481,6 +1485,21 @@ export class ProtocolSaveFacet {
                     }
                 }
             }
+            // [#39536] …and a `picklist_extension` body against its address and
+            // the list it extends, on the same binding and with the same
+            // envelope: a package's item, its row name its target list, every
+            // value it adds ending in `__c`, the list reachable from the package
+            // and no value the list already carries. Draft and publish alike.
+            // See {@link picklistExtensionItemRefusal}.
+            if (singularType === PICKLIST_EXTENSION_TYPE) {
+                const picklistRefusal = picklistExtensionItemRefusal(singularType, {
+                    item: request.item,
+                    name: request.name,
+                    binding: await host.saveWriteBinding(singularType, request, mode),
+                    registry: (host.engine as { registry?: PicklistExtensionRegistry } | undefined)?.registry,
+                });
+                if (picklistRefusal) throw picklistRefusal;
+            }
             // [harden] …and a permission set whose NAME another owner already
             // holds, with `NAMESPACE_CONFLICT` / 422: a set's name is its
             // identity across the deployment, and a grant resolves it by that
@@ -1950,7 +1969,7 @@ export class ProtocolSaveFacet {
             const repo = host.getOverlayRepo();
             const credentialsRefRefusal = await datasourceCredentialsRefSaveRefusal({
                 headAt: (...a) => repo.headAt(...a), type: singularType, name: request.name, item: request.item,
-                mode, packageId: request.packageId, source: request.source,
+                mode, packageId: request.packageId, source: request.source, mintedCredentialsRef: request.mintedCredentialsRef, engine: host.engine,
             });
             if (credentialsRefRefusal) throw credentialsRefRefusal;
         }
@@ -2158,6 +2177,21 @@ export class ProtocolSaveFacet {
         const intent: 'override-artifact' | 'runtime-only' = artifactBacked && !declaredOverride
             ? 'override-artifact'
             : 'runtime-only';
+        // [#38174, ADR-0070 D1, ruling 7184753035] A package-less CREATE is
+        // refused before anything is written: a save that still names no
+        // package after its address resolved, of an item no package holds
+        // (an action keyed at the body's object, ADR-0150 D4), that no loose
+        // row (active or draft) carries and, in draft mode, that no package's
+        // draft binds. In-place saves of an existing
+        // loose row, a holder's customization (ADR-0150 D4), the kernel-item
+        // overlay (W3), the external import (W4), the binding-preserving
+        // migrations (W12) and the organization-ownership ceremony's
+        // conversions (W5, ruling 7380917604) keep their answers. See
+        // {@link packagelessCreateRefusal}.
+        const createRefusal = await packagelessCreateRefusal(
+            host, request, singularTypeForRepo, itemDiscriminator(singularTypeForRepo, request.item), intent, mode,
+        );
+        if (createRefusal) throw createRefusal;
         // D1 (ADR-0070) — a brand-new, DB-only ("runtime-only") metadata
         // item MUST resolve to a WRITABLE base. Binding it to a read-only
         // code/installed package makes it read back as "code-provided" and
@@ -2179,9 +2213,10 @@ export class ProtocolSaveFacet {
         //     taken.
         //   • a project-scoped base, or a bare ADR-0048 authoring-workspace
         //     id — both are writable; `isWritablePackage` returns true.
-        // A `null` packageId is still accepted here (legacy org-overlay
-        // destination); ADR-0070 D5 retires it once the surfaces always
-        // resolve a base and the orphan migration has run.
+        // A `null` packageId never reaches here for a create: the
+        // package-less create was refused just above (#38174). What still
+        // arrives with none is an in-place save of a loose row, a holder's
+        // customization, or one of the named exemptions.
         //
         // [#8361] THE SENTENCE IS THE REPOSITORY'S, the predicate is still
         // D1's. `SysMetadataRepository.readOnlyBaseCreateError` is CALLED, not
@@ -2680,7 +2715,17 @@ export class ProtocolSaveFacet {
              */
             canonicalizeFlow?: (name: string, body: unknown) => StoredFlowCanonicalization;
         } = {}): Promise<StoredMigrationReport> {
-        const canonicalizeFlow = request.canonicalizeFlow ?? host.resolveFlowCanonicalizer();
+        // [#39282] A stored row is data AT REST: the engine arms it past the
+        // at-rest-tolerated rules (the two durable-pause rules), so this pass
+        // reads it the same way — the row is listed with a TODO naming the
+        // rule's D3 entry instead of `failed` as a row that "cannot register",
+        // and its other conversions are still previewed. A rewrite (`--apply`)
+        // still goes through the save door, which refuses the shape.
+        const hostCanonicalizer = host.resolveFlowCanonicalizer();
+        const canonicalizeFlow = request.canonicalizeFlow
+            ?? (hostCanonicalizer
+                ? (name: string, body: unknown) => hostCanonicalizer(name, body, { posture: 'at-rest' })
+                : undefined);
         const apply = request.apply === true;
         // [#8957] Folded with the URL/registry map, exactly like the per-row
         // fold below — and the two MUST move together. An operator who reaches
@@ -2962,7 +3007,30 @@ export class ProtocolSaveFacet {
             // datasource the save door reads for it, so the listing names the
             // row exactly when that door refuses its next save.
             const converted = flowResult
-                ? { item: flowResult.storable, notices: flowResult.notices, todos: flowResult.todos ?? [] }
+                ? {
+                    item: flowResult.storable,
+                    notices: flowResult.notices,
+                    todos: [
+                        ...(flowResult.todos ?? []),
+                        // [#39282] Each at-rest-tolerated rule the row was read
+                        // past: a D3 TODO, since the rewrite is a graph rewrite
+                        // whose intended shape no artifact records.
+                        ...(flowResult.findings ?? []).map((finding) => ({
+                            conversionId: finding.ruleId,
+                            surface: 'flow.edges',
+                            from: 'a durable pause where the run cannot continue as written',
+                            path: finding.path.map(String).join('.'),
+                            reason: 'no lossless rewrite exists: whether every branch should run or only one is not '
+                                + 'recorded (ADR-0087 D3). The row is armed and runs as stored; its next save or '
+                                + 'publish is refused until it is rewritten',
+                            message: describeAtRestFinding({
+                                ruleId: finding.ruleId as Parameters<typeof describeAtRestFinding>[0]['ruleId'],
+                                path: finding.path,
+                                message: finding.message,
+                            }),
+                        })),
+                    ],
+                }
                 : host.convertStoredItemDetailed(
                     singular, body, undefined, await host.storedRowKnownDatasources(singular, body),
                 );

@@ -179,7 +179,8 @@ export function stackDeclaresTranslations(stack: unknown): boolean {
   const packages = asBag(stack)?.packages;
   if (packages === undefined) return false;
 
-  for (const body of resolveArtifactPackageOrder(stack)) {
+  // [#39282] The dev host loads the stack it serves: at rest (`ArtifactPackageReadOptions`).
+  for (const body of resolveArtifactPackageOrder(stack, { posture: 'at-rest' })) {
     if (declaresTranslationArray(body)) return true;
   }
   return false;

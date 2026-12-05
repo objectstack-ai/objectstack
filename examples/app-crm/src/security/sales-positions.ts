@@ -40,14 +40,21 @@ export const FinanceApproverPosition = definePosition({
  * Example permission set — base permissions on CRM objects for sales users.
  *
  * Note: `objects` is a Record keyed by object name, not an array.
+ *
+ * `allowExport` — every CRM role holds this set, and a sales team exports the
+ * records it works (pipeline reviews, call lists, account plans), so export is
+ * granted on each object the set already reads. No built-in set grants export
+ * (`member_default` and the admin sets carry none), so an app that wants an
+ * Export button states who may export in its own role set. Export is
+ * `read ∧ allowExport`: the read grant beside it is what makes it count.
  */
 export const SalesUserPermissionSet = definePermissionSet({
   name: 'crm_sales_user',
   label: 'CRM Sales User',
   objects: {
-    crm_account: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false },
-    crm_contact: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false },
-    crm_opportunity: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false },
+    crm_account: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false, allowExport: true },
+    crm_contact: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false, allowExport: true },
+    crm_opportunity: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false, allowExport: true },
     // [#8164] crm_opportunity_line_item is a master-detail CHILD of
     // crm_opportunity (sharingModel: 'controlled_by_parent') — its RECORD
     // scope always follows the parent (ADR-0055), but object-level CRUD is a
@@ -55,9 +62,9 @@ export const SalesUserPermissionSet = definePermissionSet({
     // Grant shape matches the master exactly: same set, same bits, so the
     // line-item grid on the Opportunity form (its `lines` field group) opens for
     // the same users who can already work the parent record.
-    crm_opportunity_line_item: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false },
-    crm_lead: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false },
-    crm_activity: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false },
+    crm_opportunity_line_item: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false, allowExport: true },
+    crm_lead: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false, allowExport: true },
+    crm_activity: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false, allowExport: true },
   },
 });
 

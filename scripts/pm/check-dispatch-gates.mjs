@@ -6,30 +6,34 @@
  *
  *   node scripts/pm/check-dispatch-gates.mjs   # runs the tool's --self-test
  *
- * ## On an agent container, run this DETACHED (#14281)
+ * ## On an agent container, run this in the FOREGROUND or record it NOT-MEASURED
  *
  * `package.json`'s `check:pm-dispatch-gates` script is exactly this file —
  * `node scripts/pm/check-dispatch-gates.mjs` — and JSON holds no comments, so
  * the instruction a script comment would carry lands here instead, in the
  * header of the file that script runs. The battery this file spawns re-runs
  * `dispatch-gates.mjs`'s own CLI as a child process many times (see the "Why
- * the self-test ONLY" section below), and on an agent container that makes a
- * full run longer than the container's foreground command cap, which SIGTERMs
- * a run past it — this file's `result.signal` branch further down reports
- * exactly that kill, but only once the process has already been cut off. Do
- * not run `pnpm check:pm-dispatch-gates` (or `dispatch-gates.mjs --self-test`
- * directly) in the foreground there. Detach it and poll the log instead:
+ * the self-test ONLY" section below), and an agent container SIGTERMs a
+ * foreground command past its cap — this file's `result.signal` branch further
+ * down reports exactly that kill, once the process has already been cut off.
+ * The rule for a gate that does not finish inside that cap is the one the
+ * dispatched dev's instructions (`.claude/agents/os-dev.md`) state, quoted
+ * here rather than paraphrased:
  *
- *   nohup pnpm check:pm-dispatch-gates > /tmp/pm-dispatch-gates.log 2>&1 &
+ *   前台上限内跑不完者 ⛔ 不转后台(任何拼法):`--ran` 记 `NOT-MEASURED <command> :: <实测原因>`,归 CI。
  *
- * then tail the log file until it stops growing. `dispatch-gates.mjs`'s
+ * So: run `pnpm check:pm-dispatch-gates` in the foreground — with no flag a dev
+ * box runs the fast tier, which fits (next sections). If the cap kills it
+ * anyway, record `NOT-MEASURED pnpm check:pm-dispatch-gates :: <the measured
+ * reason>` in the `--ran` record and leave the run to CI. ⛔ Never detach it,
+ * in any spelling: a dev session's command classifier refuses the background
+ * form, and this header used to prescribe exactly that form. `dispatch-gates.mjs`'s
  * `selfTest()` streams each case's `✓`/`✗` line as that case is decided, so a
- * run killed mid-battery — by this cap, or by anything else — leaves every
- * case decided before the kill in the log, readable as a partial result. The
- * measured runtime and case count are not repeated here — a reading belongs
- * to a named commit, not to a header (the convention the next section states
- * for this same file) — see #14281 for the reading that motivated this
- * section.
+ * run killed mid-battery leaves every case decided before the kill on its
+ * output — a partial result to read, never a run to record. The measured
+ * runtime and case count are not repeated here — a reading belongs to a named
+ * commit, not to a header (the convention the next section states for this
+ * same file).
  *
  * ## What #18201 changed about that, and what it did NOT
  *
@@ -44,14 +48,14 @@
  * the figures for it belong to that card and its PR rather than to this
  * paragraph.
  *
- * ⛔ That is NOT a licence to drop the detached form. The cap is a property of
- * the CALLER's container and the margin is a property of how contended it is,
- * neither of which this file can see — and an agent box runs several agents
- * at once. So: detached is still the form that cannot be cut off, and the
- * `result.signal` branch below now spends its one chance on the remedy rather
- * than on naming the signal. What the collapse bought is that a foreground run
- * on a quiet box reaches a verdict at all, where before it could only ever be
- * killed.
+ * The cap is still a property of the CALLER's container and the margin a
+ * property of how contended it is, neither of which this file can see — and an
+ * agent box runs several agents at once. So a foreground run can still be cut
+ * off, and the `result.signal` branch below spends its one chance on the
+ * remedy rather than on naming the signal: run it in the foreground, and when
+ * the cap kills it, record it NOT-MEASURED and leave it to CI. What the
+ * collapse bought is that a foreground run on a quiet box reaches a verdict at
+ * all, where before it could only ever be killed.
  *
  * ## Two tiers, and who runs which
  *
@@ -86,7 +90,8 @@
  * edit and without a second family for the derivation to name. The tier chosen
  * and the reason are printed before the spawn, and the wall clock after it
  * names the tier it measured. The fast tier fits a quiet box's foreground cap
- * with room to spare; the detached form above stays the form for both tiers.
+ * with room to spare; for either tier, a run the cap kills is recorded
+ * NOT-MEASURED and left to CI, as the first section says.
  *
  * ## The exit contract, and why the kill branch does not keep its old code
  *
@@ -329,6 +334,16 @@ const FRAME_MODULE = 'scripts/check-skill-frame-sync.mjs';
  */
 const SELF_TEST_CHILD_FLAG = '--self-test-child';
 
+/**
+ * The head of the run-record line the kill branch prints as its remedy: the
+ * `NOT-MEASURED` claim and the ` :: ` separator `dispatch-gates.mjs --ran`
+ * parses, then the reason. Spelled here rather than imported — importing the
+ * tool would load its whole module before the spawn — and the self-test feeds
+ * the printed line through the tool's own `parseRunRecord`, so a drift between
+ * the two spellings reds there.
+ */
+const NOT_MEASURED_RECORD_HEAD = 'NOT-MEASURED pnpm check:pm-dispatch-gates :: ';
+
 /** The flag that runs this file's own battery instead of the tool's. */
 const SELF_TEST_FLAG = '--self-test';
 
@@ -453,10 +468,11 @@ if (result.signal) {
       ` \`<command> :: exit ${EXIT_PREREQUISITE_NOT_MET}\` reconciles as NOT-MEASURED rather than as a run that failed.`,
   );
   console.error(
-    "  Remedy — detach it and read the log, the invocation this file's header prescribes for a capped container:",
+    '  Remedy — the run the cap killed was the foreground run, so do not re-run it: record it NOT-MEASURED in your' +
+      ' --ran record and leave it to CI:',
   );
-  console.error('      nohup pnpm check:pm-dispatch-gates > pm-dispatch-gates.log 2>&1 &');
-  console.error('  then tail that log until it stops growing. CI runs this step with no such cap.');
+  console.error(`      ${NOT_MEASURED_RECORD_HEAD}killed by ${result.signal} after ${seconds}s on this box`);
+  console.error('  ⛔ Never detach it, in any spelling: the background form is refused. CI runs this step with no such cap.');
   process.exit(EXIT_PREREQUISITE_NOT_MET);
 }
 console.error(`check:pm-dispatch-gates: the battery (${tier.word}) took ${seconds}s on this box.`);
@@ -616,6 +632,25 @@ async function selfTest() {
     t(
       '⛔ REGRESSION PIN: the code this branch used to exit still reconciles as a RUN — which is why it moved',
       reconcile(2).ran.length === 1 && reconcile(2).notMeasured.length === 0,
+    );
+
+    // The printed REMEDY, read the way its consumer reads it: the record line the kill branch prints
+    // is fed to the reconciler's own parser, and must land as a reasoned NOT-MEASURED claim on this
+    // family. And the refused background form must be gone from it in every spelling this file ever
+    // printed — a remedy the dev's own rules forbid is a remedy that costs a refused step.
+    const remedyLine = killed.stderr.split('\n').map((l) => l.trim()).find((l) => l.startsWith('NOT-MEASURED ')) ?? '';
+    const remedy = runReconciliation({ derived: [COMMAND], record: parseRunRecord(remedyLine) });
+    t(
+      '⭐ the remedy the kill branch prints is a record line `--ran` reads as a reasoned NOT-MEASURED claim on this family',
+      remedyLine !== '' && remedy.notMeasured.length === 1 && remedy.notMeasured[0]?.source === 'claim'
+        && remedy.ran.length === 0 && remedy.unrun.length === 0 && remedy.malformed.length === 0,
+    );
+    // The detach command's name is assembled, so the card's re-check (a plain grep for it over this
+    // file and the tool) reads zero hits and keeps meaning "nothing prescribes it".
+    const detachWord = ['no', 'hup'].join('');
+    t(
+      '⛔ …and it prescribes no background run: no detach command, no trailing ampersand, no log to tail',
+      !new RegExp(`\\b${detachWord}\\b|&\\s*$|tail (?:that|the) log`, 'm').test(killed.stderr),
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });

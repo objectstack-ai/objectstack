@@ -337,6 +337,10 @@
  *     padded listing (`ops.mjs`, "The one row that LISTS advisories"); the
  *     open stays byte for byte on it, and `--reveal` alone prints it with its
  *     padding trimmed (`advisoryListDisplay`), that op's display alone;
+ *   - `dependabot_list` is the same path again, derived the same way: its
+ *     plaintext is the padded listing of the repository's open Dependabot
+ *     alerts (`dependabot.mjs`), sealed under its own op's associated data,
+ *     and `--reveal` prints it with the listing's display, the pad trimmed;
  *   - `advisory_note` travels the other way and has NO byte read-back here
  *     either: the seat cannot read the advisory it appends to. This file reads
  *     the note from the file `note_file` names, composes its section — the
@@ -1384,6 +1388,7 @@ export const RUN_READ_BACK_WINDOW_MS = 60_000;
 // read-back is the seat opening the sealed answer the run's notices carry with the key only this process holds
 // (`openRunAdvisoryReads`); an answer that does not open is `unverified` (header, "How the callers").
 // ⛔ Nor for `advisory_list`, the same shape: it writes nothing; opening its sealed listing is its read-back.
+// ⛔ Nor for `dependabot_list`, the same shape again: it writes nothing; opening its sealed listing is its read-back.
 // ⛔ No locator for `advisory_report`, on purpose — nor for `advisory_create`, the same shape: its prose rides `summary`
 // and `description`, never `body`, so it is not in `BODY_OPS`, and a byte-for-byte read-back cannot apply to it — the seat cannot read a private report before it
 // is a collaborator, and the executor must not print the answer that holds the stored bytes. Its confirmation is the
@@ -2792,6 +2797,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   "retired lane aliases at the seat's door: a domain:engine / services / cli / rest label on labels_add, issue_create or pr_create is written as domain:server and said on stderr, a dry run included; a live domain:* label, a non-lane label and labels_remove pass untouched; the rewrite never refuses": 13,
   "advisory_read at the seat: the key pair made in this process per read — its public half in the action, its private half a KeyObject never exported, written or printed, and a key from the file refused; no byte read-back, said where the read-back is decided; the run's notice parts read back exactly, reassembled 1..n once each and opened with that key byte for byte, end to end through the real executor; what does not open is UNVERIFIED (6) with nothing printed; the text reaches this process's stdout on --reveal alone, never stderr or --json": 17,
   "advisory_list at the seat: derived from the table into the sealed-read path, so its key pair is made here and a key from the file refused, with no byte read-back, said where the read-back is decided; the real executor's ten notice parts read back, reassembled and opened under the listing's own associated data — never a read's — byte for byte on the padded plaintext; what does not open is UNVERIFIED (6) with nothing printed; --reveal alone prints it, its pad trimmed for that op's display alone, never on stderr or --json": 9,
+  "dependabot_list at the seat: derived from the table into the sealed-read path, so its key pair is made here and a key from the file refused, with no byte read-back, said where the read-back is decided; the real executor's ten notice parts read back, reassembled and opened under the listing's own associated data — never the advisory listing's — byte for byte on the padded plaintext; what does not open is UNVERIFIED (6) with nothing printed; --reveal alone prints it, its pad trimmed, never on stderr or --json": 8,
   "advisory_note at the seat: the note read from the file note_file names, composed under the seat's signature line and this door's own stamp, judged, then sealed HERE with a one-time digest key to the relay's committed half under the stroke's request id — the payload carrying the seal alone; a seal from the file, a file inside any git repository, and a missing, unreadable or unjudged one refused and a null committed half a prerequisite, all before anything is sent; the run's ONE notice confirmed against the byte count and keyed digest only this process holds, anything else UNVERIFIED, exit 6 — and no byte of the note on any line the seat prints": 23,
   "advisory_rewrite at the seat: the summary and/or description read from the files summary_file and description_file name, each placed outside every git repository by the note's own check, spelled as one JSON object with no signature or stamp and judged — an empty description refused — then sealed HERE through the note's path with a one-time digest key under the rewrite's own associated data, the payload carrying the seal alone; the real executor's ONE notice confirmed against that digest, a mismatch UNVERIFIED, exit 6 — and no byte of either text on any line the seat prints": 12,
 });
@@ -2799,8 +2805,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
 // hierarchy link seat battery, 24 → 25 with the pull request body battery, 25 → 26 with the advisory rows' seat
 // battery, 26 → 27 with advisory_read's seat battery, 27 → 28 with the retired lane aliases battery, 29 → 30 with
 // advisory_list's seat battery, 30 → 31 with advisory_note's seat battery, 32 → 33 with the record tier's seat
-// battery: one battery, one row; 33 → 34 with advisory_rewrite's seat battery.
-const SELF_TEST_BATTERY_FLOOR = 34;
+// battery: one battery, one row; 33 → 34 with advisory_rewrite's seat battery; 34 → 35 with dependabot_list's.
+const SELF_TEST_BATTERY_FLOOR = 35;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
 const REWRITE_SEAT_BATTERY = "advisory_rewrite at the seat: the summary and/or description read from the files summary_file and description_file name, each placed outside every git repository by the note's own check, spelled as one JSON object with no signature or stamp and judged — an empty description refused — then sealed HERE through the note's path with a one-time digest key under the rewrite's own associated data, the payload carrying the seal alone; the real executor's ONE notice confirmed against that digest, a mismatch UNVERIFIED, exit 6 — and no byte of either text on any line the seat prints";
 
@@ -3755,7 +3761,7 @@ export async function selfTest() {
       t("⛔ a public_key already in the actions file is REFUSED, never used — a key made elsewhere means a private key kept elsewhere — and the refusal never echoes it", [supplied.refused.length, supplied.keys.size, supplied.refused[0]?.includes('actions[0].public_key is set in the actions file'), supplied.refused.some((l) => l.includes('ADVISORY MARKER'))], [1, 0, true, false]);
       // Derived from the table.
       const stroke = packRequest({ repo: REPO, session: SESSION, actions: [armed.actions[0]], requestId: 'fw-test-1' }).payload;
-      t('derived from the table: advisory_read and advisory_list are the ops whose answer comes back sealed — the read no body op, no run op, no content, no card or advisory annotation, no read-back locator or target, and ZERO writes in its stroke', [ADVISORY_READ_OPS, [BODY_OPS, RUN_OPS, CONTENT_CREATING_OPS, ADVISORY_ANNOTATED_OPS].map((list) => list.includes('advisory_read')), Object.hasOwn(ANNOTATED_OPS, 'advisory_read'), 'advisory_read' in READ_BACK_LOCATORS, readBackTargets(stroke), strokePacing(stroke).writes], [['advisory_read', 'advisory_list'], [false, false, false, false], false, false, [], 0]);
+      t('derived from the table: advisory_read, advisory_list and dependabot_list are the ops whose answer comes back sealed — the read no body op, no run op, no content, no card or advisory annotation, no read-back locator or target, and ZERO writes in its stroke', [ADVISORY_READ_OPS, [BODY_OPS, RUN_OPS, CONTENT_CREATING_OPS, ADVISORY_ANNOTATED_OPS].map((list) => list.includes('advisory_read')), Object.hasOwn(ANNOTATED_OPS, 'advisory_read'), 'advisory_read' in READ_BACK_LOCATORS, readBackTargets(stroke), strokePacing(stroke).writes], [['advisory_read', 'advisory_list', 'dependabot_list'], [false, false, false, false], false, false, [], 0]);
       const at = own.indexOf('export const READ_BACK_LOCATORS');
       t("⛔ that advisory_read has NO byte read-back is said WHERE the read-back is decided, and in the header's account of the callers", [own.slice(Math.max(0, at - 1200), at).includes('No locator for `advisory_read`: it has NO byte read-back, because it writes nothing'), own.includes('`advisory_read` has NO byte read-back either, and needs none: it writes')], [true, true]);
       // The parts: one spelling, read back exactly.
@@ -3957,6 +3963,102 @@ export async function selfTest() {
       t('⛔ the CLI without --reveal: exit 0, ONE --json line whose advisory_reads carry the op, the state, the padded byte count, ten parts and the field names alone — no listed id anywhere, stdout or stderr', [quiet.code, quiet.out.length, quietJson?.advisory_reads?.map((r) => [r.op, r.state, r.bytes, r.parts, r.fields]), [...quiet.out, ...quiet.errs].some((l) => [1, 2, 3].some((k) => l.includes(idOf(k))))], [EXIT_OK, 1, [['advisory_list', 'opened', ADVISORY_LIST_PADDED_BYTES, 10, ['count', 'advisories']]], false]);
       const loud = await cli([...base, '--reveal']);
       t("⭐ the CLI with --reveal: THIS process's stdout is the listing's JSON with its pad trimmed — exactly the projected listing, not one trailing space — and never a stderr line", [loud.code, loud.out, advisoryListDisplay(padded) === listed, loud.errs.some((l) => l.includes(idOf(2)))], [EXIT_OK, [listed], true, false]);
+    }
+
+    // ── dependabot_list at the seat ─────────────────────────────────────────
+    battery("dependabot_list at the seat: derived from the table into the sealed-read path, so its key pair is made here and a key from the file refused, with no byte read-back, said where the read-back is decided; the real executor's ten notice parts read back, reassembled and opened under the listing's own associated data — never the advisory listing's — byte for byte on the padded plaintext; what does not open is UNVERIFIED (6) with nothing printed; --reveal alone prints it, its pad trimmed, never on stderr or --json");
+    {
+      const REPO = 'objectstack-ai/objectstack';
+      const MARKER = 'DEPENDABOT MARKER: never in a seat line';
+      const { executeFleetWrite } = await import('./execute.mjs');
+      const { ADVISORY_READ_OPEN_FAILED, advisoryListPadded, advisoryReadParts, sealAdvisoryRead } = await import('./ops.mjs');
+      const { DEPENDABOT_LIST_PADDED_BYTES, dependabotListPagePath, dependabotListPlaintext } = await import('./dependabot.mjs');
+      const DL = { op: 'dependabot_list' };
+      // Made-up alerts: an eight-digit number, a package and a GHSA id of their own, naming nothing real.
+      const pkgOf = (k) => `seat-marker-pkg-${k}`;
+      const alert = (k) => ({
+        number: 81370000 + k, state: 'open', html_url: MARKER,
+        dependency: { package: { ecosystem: 'npm', name: pkgOf(k) }, manifest_path: 'pnpm-lock.yaml', scope: 'runtime' },
+        security_advisory: { ghsa_id: `GHSA-${k.toString(36).padStart(4, '0')}-2345-wxyz`, summary: MARKER, description: MARKER },
+        security_vulnerability: { severity: 'medium', vulnerable_version_range: '< 2.0.0', first_patched_version: { identifier: '2.0.0' } },
+      });
+      const listedAlerts = [alert(1), alert(2), alert(3)];
+      const listed = dependabotListPlaintext(listedAlerts);
+      const padded = advisoryListPadded(listed);
+      const armed = armAdvisoryReads([DL]);
+      t('the key pair is made HERE for a Dependabot listing too — derived from the table, because the row requires a public_key: the listing gains a key the validator accepts, the private half a KeyObject in the map; a key from the file is refused', [ADVISORY_READ_OPS.includes('dependabot_list'), Object.keys(armed.actions[0]), validatePayload({ request_id: 'fw-test-1', repo: REPO, session: SESSION, actions: armed.actions }).ok, [...armed.keys.keys()], armed.keys.get(1)?.asymmetricKeyType, armAdvisoryReads([{ ...DL, public_key: MARKER }]).refused.length], [true, ['op', 'public_key'], true, [1], 'x25519', 1]);
+      const stroke = packRequest({ repo: REPO, session: SESSION, actions: armed.actions, requestId: 'fw-test-1' }).payload;
+      const own = readReal(SELF_PATH, 'utf8');
+      const at = own.indexOf('export const READ_BACK_LOCATORS');
+      t("no body op, no run op, no content, no annotation, no locator or read-back target, ZERO writes — and that it has no byte read-back is said WHERE the read-back is decided and in the header's account of the callers", [[BODY_OPS, RUN_OPS, CONTENT_CREATING_OPS, ADVISORY_ANNOTATED_OPS].map((l) => l.includes('dependabot_list')), Object.hasOwn(ANNOTATED_OPS, 'dependabot_list'), 'dependabot_list' in READ_BACK_LOCATORS, readBackTargets(stroke), strokePacing(stroke).writes, own.slice(Math.max(0, at - 1400), at).includes('Nor for `dependabot_list`, the same shape again: it writes nothing'), own.includes('`dependabot_list` is the same path again')], [[false, false, false, false], false, false, [], 0, true, true]);
+      t("its part is the read's one spelling under its own op, read back exactly", parseRelayAdvisoryReadAnnotation(relayAdvisoryReadAnnotationMessage({ action: 1, op: 'dependabot_list', part: 7, of: 10, sealed: 'AA' })), { action: 1, op: 'dependabot_list', part: 7, of: 10, sealed: 'AA' });
+      // ⭐ End to end: the REAL executor walks, projects, pads and seals; its notices become the run's annotations.
+      const PERM_A = `GET /repos/${REPO}/collaborators/os-dev-a/permission`;
+      const executed = async (payload) => {
+        const lines = [];
+        const answers = { [PERM_A]: { status: 200, json: { permission: 'write', role_name: 'write' } }, [`GET ${dependabotListPagePath(REPO)}`]: { status: 200, json: listedAlerts } };
+        const r = await executeFleetWrite({ payload, sender: 'os-dev-a', token: TOKEN }, {
+          fetch: async (url, init) => {
+            const u = new URL(url);
+            const a = answers[`${init?.method ?? 'GET'} ${u.pathname}${u.search}`] ?? { status: 404, json: { message: 'Not Found' } };
+            return { status: a.status, headers: new Headers({ 'x-ratelimit-remaining': '4999' }), json: async () => a.json };
+          },
+          log: (l) => lines.push(l),
+        });
+        const notes = lines.filter((l) => l.startsWith('::notice ')).map((l) => ({ path: '.github', annotation_level: 'notice', title: 'fleet-write dependabot_list', message: l.slice(l.indexOf('::', 2) + 2) }));
+        return { ...r, notes, lines };
+      };
+      const relayed = await executed(stroke);
+      const runOf = (notes, keys = armed.keys) => drive({ runs: () => [RUN('completed', 'success')], notes: () => notes }, { stroke, keys });
+      const ok = await runOf({ status: 200, json: [RUNNER_NOTICE, ...relayed.notes] });
+      const leaky = (l) => l.includes('DEPENDABOT MARKER') || l.includes('seat-marker-pkg-') || l.includes('8137000');
+      t("⭐ END TO END — the real executor's ten parts opened by the key this process made: success, exit 0, the plaintext BYTE FOR BYTE the padded listing, its fields count and alerts, and no marker in it", [relayed.exit, relayed.notes.length, ok.state, exitForResult(ok), ok.reads?.map((r) => [r.action, r.op, r.state, r.parts, r.bytes, r.fields]), ok.reads?.[0]?.plaintext === padded, ok.reads?.[0]?.plaintext.includes('DEPENDABOT MARKER')], [EXIT_OK, 10, 'success', EXIT_OK, [[1, 'dependabot_list', 'opened', 10, DEPENDABOT_LIST_PADDED_BYTES, ['count', 'alerts']]], true, false]);
+      t("⛔ …and no line either side prints an alert field: the relay's job log and the seat's lines say the counts and the field names — never the marker, a package or an alert number", [ok.logs.some((l) => l.includes("action 1 dependabot_list's sealed answer in 10 part(s)") && l.includes('fields count, alerts')), [...ok.logs, ...relayed.lines.filter((l) => !l.startsWith('::notice '))].some(leaky)], [true, false]);
+      // ⛔ Its own associated data — never the advisory listing's.
+      const asAdvisoryList = (() => {
+        const sealed = sealAdvisoryRead({ plaintext: padded, publicKey: armed.actions[0].public_key, aad: advisorySealAad({ requestId: 'fw-test-1', action: 1, op: 'advisory_list' }) });
+        return advisoryReadParts(sealed).map((chunk, k) => ({ path: '.github', annotation_level: 'notice', title: 'fleet-write dependabot_list', message: relayAdvisoryReadAnnotationMessage({ action: 1, op: 'dependabot_list', part: k + 1, of: 10, sealed: chunk }) }));
+      })();
+      const stranger = armAdvisoryReads([DL]);
+      const otherSeal = await executed(packRequest({ repo: REPO, session: SESSION, actions: stranger.actions, requestId: 'fw-test-1' }).payload);
+      const tampered = relayed.notes.map((n, k) => (k === 6 ? { ...n, message: n.message.replace(/sealed=(.)/, (m, c) => `sealed=${c === 'A' ? 'B' : 'A'}`) } : n));
+      const unread = [await runOf({ status: 200, json: asAdvisoryList }), await runOf({ status: 200, json: tampered }), await runOf({ status: 200, json: otherSeal.notes }), await runOf({ status: 200, json: relayed.notes }, new Map()), await runOf({ status: 200, json: relayed.notes.slice(1) })];
+      t("⛔ UNVERIFIED, exit 6, nothing printed: the listing sealed under the ADVISORY listing's associated data, a part tampered with, parts sealed to another seat's key, no key in this process, and a part missing — the first three with the one sentence an answer that does not open earns", [unread.map((r) => [r.state, exitForResult(r), r.reads?.[0]?.state, r.reads?.[0]?.plaintext ?? null, r.logs.some(leaky)]), unread.slice(0, 3).map((r) => r.reads[0].why)], [unread.map(() => ['unverified', EXIT_UNCONFIRMED, 'unverified', null, false]), [ADVISORY_READ_OPEN_FAILED, ADVISORY_READ_OPEN_FAILED, ADVISORY_READ_OPEN_FAILED]]);
+      // The CLI: --reveal alone prints it, the pad trimmed.
+      writeFileSync(join(dir, 'dependabot-list.json'), JSON.stringify([DL]), 'utf8');
+      const cli = async (args) => {
+        let nowMs = T0;
+        const clock = { now: () => nowMs, elapsed: () => nowMs - T0 };
+        const seen = [];
+        const notes = () => {
+          const sent = seen.find((x) => x.call === DISPATCH)?.body?.client_payload;
+          const action = sent?.actions?.[0];
+          if (!action?.public_key) return { status: 200, json: [] };
+          const sealed = sealAdvisoryRead({ plaintext: padded, publicKey: action.public_key, aad: advisorySealAad({ requestId: sent.request_id, action: 1, op: 'dependabot_list' }) });
+          return { status: 200, json: advisoryReadParts(sealed).map((chunk, k) => ({ path: '.github', annotation_level: 'notice', title: 'fleet-write dependabot_list', message: relayAdvisoryReadAnnotationMessage({ action: 1, op: 'dependabot_list', part: k + 1, of: 10, sealed: chunk }) })) };
+        };
+        const out = [];
+        const errs = [];
+        const [log, err] = [console.log, console.error];
+        console.log = (l) => out.push(String(l));
+        console.error = (l) => errs.push(String(l));
+        let code;
+        try {
+          code = await main(args, {
+            env: { GITHUB_TOKEN: TOKEN, [SESSION_ENV]: SESSION },
+            send: { fetch: platform({ runs: () => [RUN('completed', 'success')], notes }, seen, clock), pace: paceFor(join(dir, `pace-cli-${paceCase++}.jsonl`)), now: clock.now, sleep: async (ms) => { nowMs += ms; }, log: (l) => errs.push(String(l)), ceilings: { startMs: 90_000, ceilingMs: 300_000, pollMs: 5_000, notes: [] } },
+          });
+        } finally {
+          [console.log, console.error] = [log, err];
+        }
+        return { code, out, errs, seen };
+      };
+      const base = ['--repo', REPO, '--actions-file', join(dir, 'dependabot-list.json'), '--request-id', 'fw-test-1'];
+      const quiet = await cli([...base, '--json']);
+      const quietJson = quiet.out.length ? JSON.parse(quiet.out[quiet.out.length - 1]) : null;
+      t('⛔ the CLI without --reveal: exit 0, ONE --json line whose advisory_reads carry the op, the state, the padded byte count, ten parts and the field names alone — no alert field anywhere, stdout or stderr', [quiet.code, quiet.out.length, quietJson?.advisory_reads?.map((r) => [r.op, r.state, r.bytes, r.parts, r.fields]), [...quiet.out, ...quiet.errs].some(leaky)], [EXIT_OK, 1, [['dependabot_list', 'opened', DEPENDABOT_LIST_PADDED_BYTES, 10, ['count', 'alerts']]], false]);
+      const loud = await cli([...base, '--reveal']);
+      t("⭐ the CLI with --reveal: THIS process's stdout is the listing's JSON with its pad trimmed — exactly the projected listing, not one trailing space — and never a stderr line", [loud.code, loud.out, loud.errs.some(leaky)], [EXIT_OK, [listed], false]);
     }
 
     // ── advisory_note at the seat ───────────────────────────────────────────
@@ -5025,6 +5127,7 @@ const USAGE = [
   '  node scripts/pm/fleet-write/dispatch.mjs --repo owner/name --actions-file actions.json --dry-run',
   '  node scripts/pm/fleet-write/dispatch.mjs --repo owner/name --actions-file read.json [--reveal]   # one advisory_read: { op, ghsa_id }',
   '  node scripts/pm/fleet-write/dispatch.mjs --repo owner/name --actions-file list.json [--reveal]   # one advisory_list: { op }',
+  '  node scripts/pm/fleet-write/dispatch.mjs --repo owner/name --actions-file alerts.json [--reveal] # one dependabot_list: { op }',
   '  node scripts/pm/fleet-write/dispatch.mjs --route        # ONE JSON line: the transport this environment resolves to, and why',
   '  node scripts/pm/fleet-write/dispatch.mjs --self-test',
   '',
@@ -5043,7 +5146,8 @@ const USAGE = [
   '  the sealed answer with the private half, which never leaves memory. An answer over one page is read page by page,',
   '  each its own stroke and key, and joined before anything prints. --reveal prints the opened text to stdout, and',
   '  nothing else ever prints it; a public_key or a page in the actions file is refused (2). An advisory_list names nothing at all',
-  '  and is sealed and opened the same way: the triage, draft and closed advisories, five fields each.',
+  '  and is sealed and opened the same way: the triage, draft and closed advisories, five fields each. A dependabot_list',
+  '  names nothing either: the open Dependabot alerts, ten fields each, sealed, opened and printed the same way.',
   '  An advisory_note names ghsa_id and note_file: the file lies outside every git repository and opens with your',
   "  signature line; this process adds the UTC stamp and seals the section to the relay's committed key, so the note's",
   '  text never enters the payload. A sealed_note in the actions file, or a note file inside a repository, is refused',
@@ -5284,7 +5388,7 @@ export async function main(argv, deps = {}) {
   const result = await pageAdvisoryRead(await sendOne(packed.payload, armed.keys), { payload: packed.payload, session, send: sendOne, log: (l) => console.error(l) });
   // ⛔ The opened text reaches THIS process's stdout, and only on --reveal — never stderr, a log, a file or --json.
   // A listing's opened text is padded to the channel's size: its display alone trims the pad (`advisoryListDisplay`).
-  if (opts.reveal) for (const r of result.reads ?? []) if (r.state === 'opened' && typeof r.plaintext === 'string') console.log(r.op === 'advisory_list' ? advisoryListDisplay(r.plaintext) : r.plaintext);
+  if (opts.reveal) for (const r of result.reads ?? []) if (r.state === 'opened' && typeof r.plaintext === 'string') console.log(r.op === 'advisory_list' || r.op === 'dependabot_list' ? advisoryListDisplay(r.plaintext) : r.plaintext);
   if (!result.ok && (result.state === 'no-run' || result.state === 'timeout')) console.error(unconfirmedText(result, tool));
   if (result.notStored) console.error(notStoredText(result, tool));
   if (result.state === 'unverified') console.error(unverifiedText(result, tool));

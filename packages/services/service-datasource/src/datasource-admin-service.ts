@@ -99,6 +99,14 @@ const PROBE_DRAFT_NAME = 'connection_test_draft';
  * it out of service (`active: false`) must stay possible on a row stored before
  * a gate landed. Every other patched key, and any supplied secret, is a change
  * to what the record binds, and the record is judged whole.
+ *
+ * That exemption is this door's own judgement. The kernel save every edit is
+ * stored through judges the body a read serves (`servedForm`), so the
+ * credential material a read withholds never reaches its schema and is carried
+ * forward after it (#8154); any OTHER at-rest content that schema refuses is
+ * refused there, whatever the patch touches — the narrowing's second arm
+ * (ruling record 7416154891, F2 A): the refusal names the key, and the same
+ * edit sending the corrected block saves.
  */
 const RECORD_JUDGE_EXEMPT_PATCH_KEYS: ReadonlySet<string> = new Set(['label', 'active']);
 
@@ -307,6 +315,52 @@ export interface ReregisterPoolOutcome {
 }
 
 /**
+ * [ADR-0070 D1] What a datasource write states beside the record it stores.
+ */
+export interface DatasourceRecordWrite {
+  /**
+   * The installed, writable package a CREATE is saved into: the request's
+   * `package`. Absent on a create, the kernel save refuses it
+   * (`422 WRITABLE_PACKAGE_REQUIRED`). Never stated on an update, which saves
+   * the row where it is stored.
+   */
+  packageId?: string;
+  /** True for a create: the save may write only where no row of the name exists. */
+  create?: boolean;
+  /**
+   * [ruling record 7408558495 (A2)] The `external.credentialsRef` this write
+   * has just minted by sealing a secret, stated to the kernel save so its
+   * own-reference judge lets exactly this reference through.
+   */
+  mintedCredentialsRef?: string;
+  /**
+   * Send the kernel save the body a READ serves, not the record at rest: the
+   * kernel's credential carry-forward (#8154) restores the withheld material
+   * after its gates. Stated by an edit, so a row holding cleartext stored
+   * before #8078 is judged on what the author wrote and keeps its credential,
+   * and by the credential migration, whose bound reference retires the inline
+   * slot at the save instead (ruling record 7416154891).
+   */
+  servedForm?: boolean;
+}
+
+/**
+ * [ruling record 7416154891] What one record save reports back: the withheld
+ * positions the kernel save did not carry forward, dotted (`config.password`),
+ * sorted; `[]` when it dropped none.
+ */
+export interface DatasourceRecordSaved {
+  droppedWithheldKeys: string[];
+}
+
+/**
+ * [ADR-0070 D1] Where a create lands: the request's `package`.
+ */
+export interface DatasourceCreateLanding {
+  package?: string;
+}
+
+/**
  * Injected dependencies. The plugin supplies real implementations backed by the
  * driver registry, `IMetadataService` (runtime store), and the secret store;
  * tests supply fakes.
@@ -318,8 +372,17 @@ export interface DatasourceAdminServiceConfig {
   listDatasourceRecords: () => Promise<StoredDatasource[]>;
   /** Read one datasource record by name. */
   getDatasourceRecord: (name: string) => Promise<StoredDatasource | undefined>;
-  /** Persist a runtime datasource record into the runtime metadata store. */
-  putDatasourceRecord: (record: StoredDatasource) => Promise<void>;
+  /**
+   * Persist a runtime datasource record into the runtime metadata store.
+   *
+   * [ADR-0070 D1, ruling record 7408558495] The plugin's implementation saves
+   * through the kernel's metadata save (`saveMetaItem`), so every judge of that
+   * save answers this write: a create naming no writable package is refused
+   * `422 WRITABLE_PACKAGE_REQUIRED` with nothing stored. `write` carries what
+   * the door states beside the record: the package a CREATE lands in, and the
+   * credentials reference this very write has just minted.
+   */
+  putDatasourceRecord: (record: StoredDatasource, write?: DatasourceRecordWrite) => Promise<DatasourceRecordSaved | void>;
   /** Remove a runtime datasource record from the runtime metadata store. */
   deleteDatasourceRecord: (name: string) => Promise<void>;
   /** Encrypt + store a secret, returning an opaque `credentialsRef`. */
@@ -949,7 +1012,11 @@ export class DatasourceAdminService implements IDatasourceAdminService {
     }
   }
 
-  async createDatasource(input: DatasourceDraft, secret?: SecretInput): Promise<DatasourceSummary> {
+  async createDatasource(
+    input: DatasourceDraft,
+    secret?: SecretInput,
+    landing?: DatasourceCreateLanding,
+  ): Promise<DatasourceSummary> {
     this.assertValidName(input?.name);
     assertSecretNotEmpty(`Invalid datasource '${input.name}'.`, secret);
     this.assertNoDraftCredentialsRef(input);
@@ -991,12 +1058,27 @@ export class DatasourceAdminService implements IDatasourceAdminService {
     // source can lend leaves nothing behind.
     await this.assertConnectorLendable(record);
 
+    let mintedRef: string | undefined;
     if (secret) {
-      const credentialsRef = await this.config.writeSecret(secret, { name: input.name });
-      record.external = { ...(record.external ?? {}), credentialsRef };
+      mintedRef = await this.config.writeSecret(secret, { name: input.name });
+      record.external = { ...(record.external ?? {}), credentialsRef: mintedRef };
     }
 
-    await this.config.putDatasourceRecord(record);
+    // [ADR-0070 D1, ruling record 7408558495] One write through the kernel
+    // save, in the package the request names, stating the reference just
+    // minted. A save it refuses (no package named, a package that is not
+    // writable, a name taken meanwhile) stores nothing, so the secret sealed
+    // for it has no referrer and is taken back out rather than orphaned.
+    try {
+      await this.config.putDatasourceRecord(record, {
+        create: true,
+        ...(landing?.package !== undefined ? { packageId: landing.package } : {}),
+        ...(mintedRef !== undefined ? { mintedCredentialsRef: mintedRef } : {}),
+      });
+    } catch (err) {
+      if (mintedRef !== undefined) await this.tryRemoveSecret(mintedRef);
+      throw err;
+    }
     // [#13804] A record born `active: false` gets no live pool. Every other
     // lifecycle path already reads the flag this way — `connectDeclared` skips
     // `active === false` at boot, and boot rehydration filters on
@@ -1123,6 +1205,12 @@ export class DatasourceAdminService implements IDatasourceAdminService {
     // (scope item 3) and is deliberately not attempted here — a write path that
     // quietly dropped a credential the operator still depends on would be the
     // destructive sweep that decision is reserved for.
+    //
+    // The same split holds at the kernel save the record is stored through:
+    // it is sent the body a read serves (`servedForm`, below), so its schema
+    // judges what the author wrote and its own carry-forward puts the withheld
+    // material back after every gate. This restore is what the POOL is built
+    // from; the kernel's is what is stored.
     if (patch.config !== undefined && merged.driver === existing.driver) {
       merged.config = restoreRedactedConfig(existing.driver, merged.config, existing.config);
     }
@@ -1172,6 +1260,7 @@ export class DatasourceAdminService implements IDatasourceAdminService {
     // write path: the record is stored once, after the pool settles, and the
     // working secret is retired only after that write.
     const rebuildNeeded = secret !== undefined || datasourceConnectivityChanged(existing, merged);
+    let rebuilt = false;
     if (merged.active !== false && rebuildNeeded) {
       const { previousPoolKept } = await this.tryReregisterPool(existing, merged);
       if (previousPoolKept) {
@@ -1179,11 +1268,27 @@ export class DatasourceAdminService implements IDatasourceAdminService {
         // Nothing was stored, so there is nothing for a peer to converge on.
         return this.toSummary(existing);
       }
+      rebuilt = true;
     }
 
+    let dropped: string[] = [];
     try {
-      await this.config.putDatasourceRecord(merged);
+      // The body a read serves, so the kernel save judges what the author
+      // wrote and carries the withheld credential material forward after its
+      // gates (#8154); `merged`, credential included, is what the pool above
+      // was built from. [ruling record 7416154891] A body binding a credentials
+      // reference has the driver's inline credential slot dropped instead, and
+      // the save names it, so this answer does too.
+      const saved = await this.config.putDatasourceRecord(merged, {
+        servedForm: true,
+        ...(newRef !== undefined ? { mintedCredentialsRef: newRef } : {}),
+      });
+      dropped = saved?.droppedWithheldKeys ?? [];
     } catch (err) {
+      // [#29879] The stored record is still `existing`, so the pool serves it
+      // again: a pool left on the configuration the save refused would serve
+      // what no record declares, on a secret removed just below.
+      if (rebuilt) await this.convergePoolToStored(existing, merged);
       // The stored record still names the working secret; the one sealed for
       // this write has no referrer, so take it back out rather than orphan it.
       if (newRef && newRef !== prevRef) await this.tryRemoveSecret(newRef);
@@ -1200,7 +1305,8 @@ export class DatasourceAdminService implements IDatasourceAdminService {
     // signal, decides whether anything connectivity-bearing changed, by the
     // same `datasourceConnectivityChanged` reading this door just applied.
     this.publishDatasourceMutation(name);
-    return this.toSummary(merged);
+    const summary = this.toSummary(merged);
+    return dropped.length > 0 ? { ...summary, droppedWithheldKeys: dropped } : summary;
   }
 
   /**
@@ -1396,7 +1502,10 @@ export class DatasourceAdminService implements IDatasourceAdminService {
             + 'replaces the unresolvable reference; the inline copy can then be removed.',
         );
       }
-      await this.config.putDatasourceRecord(withoutConfigKey(existing, plan.key));
+      // [ruling record 7416154891] The served form: the bound reference
+      // retires the inline slot at the kernel save, and every other withheld
+      // key (the `remaining` aliases) is carried forward after its gates.
+      await this.config.putDatasourceRecord(withoutConfigKey(existing, plan.key), { servedForm: true });
       this.logger?.info?.(
         `datasource '${name}': dropped inline 'config.${plan.key}' — the credential is already bound`,
       );
@@ -1431,7 +1540,7 @@ export class DatasourceAdminService implements IDatasourceAdminService {
       external: { ...(existing.external ?? {}), credentialsRef },
     };
     try {
-      await this.config.putDatasourceRecord(migrated);
+      await this.config.putDatasourceRecord(migrated, { servedForm: true, mintedCredentialsRef: credentialsRef });
     } catch (err) {
       // The record still holds the cleartext and still works; the secret we
       // just minted has no referrer, so remove it rather than orphan it.
@@ -1741,6 +1850,24 @@ export class DatasourceAdminService implements IDatasourceAdminService {
       await this.config.registerPool?.(record);
     } catch (err) {
       this.logger?.warn(`registerPool('${record.name}') failed`, err);
+    }
+  }
+
+  /**
+   * Put the live pool back on the stored record after a save refused the one
+   * it was just rebuilt from. Through the host's `convergePool`, which reads
+   * the stored row (still `stored`) and rebuilds, keeps or evicts by the same
+   * decision table a peer's write converges with; a host without that seam
+   * gets the same answer from the record in hand. Degrade-not-throw: the
+   * refusal is what the caller rethrows.
+   */
+  private async convergePoolToStored(stored: StoredDatasource, refused: StoredDatasource): Promise<void> {
+    try {
+      if (this.config.convergePool) await this.config.convergePool(stored.name);
+      else if (stored.active === false) await this.tryUnregisterPool(stored.name);
+      else await this.tryReregisterPool(refused, stored);
+    } catch (err) {
+      this.logger?.warn(`convergePool('${stored.name}') after a refused save failed`, err);
     }
   }
 

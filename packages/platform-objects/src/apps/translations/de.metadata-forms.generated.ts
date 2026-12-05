@@ -1343,6 +1343,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       }
     }
   },
+  picklist_extension: {
+    label: "Auswahllisten-Erweiterung",
+    description: "Werte, die ein Paket einer Auswahlliste hinzufügt, die einem anderen Paket gehört"
+  },
   mapping: {
     label: "Importzuordnung",
     description: "Wiederverwendbare Feldzuordnung für Import/Export (Umbenennung + Transformationen), beim Import per Name referenziert",
@@ -2127,17 +2131,20 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case, eindeutig"
       },
       label: {
-        label: "Bezeichnung"
+        label: "Bezeichnung",
+        helpText: "Der Name, den Benutzer für diese App im App-Umschalter und in der Seitenleiste sehen"
       },
       description: {
-        label: "Beschreibung"
+        label: "Beschreibung",
+        helpText: "Ein Satz dazu, wofür diese App da ist"
       },
       icon: {
         label: "Symbol",
         helpText: "Name des Lucide-Symbols (z. B. „users“, „briefcase“)"
       },
       active: {
-        label: "Aktiv"
+        label: "Aktiv",
+        helpText: "Ausschalten, um diese App aus dem App-Umschalter, der Seitenleiste und dem Launcher zu nehmen. Nur Navigation: Eine inaktive App öffnet sich weiterhin über eine direkte URL, und sie bleibt erhalten und wird nicht gelöscht."
       },
       isDefault: {
         label: "Ist Standard",
@@ -3140,7 +3147,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       name: {
         label: "Name",
-        helpText: "Wird beim Anlegen des Satzes aus den lateinischen Buchstaben und Ziffern der Bezeichnung ausgefüllt; enthält die Bezeichnung keine, geben Sie ihn selbst ein. snake_case"
+        helpText: "Wird beim Anlegen des Satzes aus der Bezeichnung ausgefüllt: Lateinische Buchstaben und Ziffern bleiben erhalten, Chinesisch wird in Pinyin geschrieben. Lässt sich nichts ausfüllen, etwa bei einer Bezeichnung mit japanischen Kana, geben Sie ihn selbst ein. snake_case"
       },
       description: {
         label: "Beschreibung",

@@ -16,8 +16,8 @@
  *
  * ## What runs
  *
- * The real `ReportView`, the real `ReportConfigPanel`, the real
- * `RuntimeDraftBar` and the real persistence seam, over a metadata client
+ * The real `ReportView`, the real `ReportConfigPanel` and the real
+ * persistence seam, over a metadata client
  * double: its served reads (the list, `get(…, { state: 'draft' })`) answer the
  * translated report, its layered read the stored source. The panel's spec
  * inspector is reduced to one edit of `description` that also shows the label
@@ -27,6 +27,12 @@
  * (the unmodified tree) the first two cases go RED on the stored labels, and
  * the description control stays GREEN; with the panel's draft-bar resume
  * restored, the pending-draft case goes RED.
+ *
+ * objectstack#39374 — the panel is drawn inside the shell's design mode, and
+ * the mode's bar saves: the page is mounted in the mode's real controller and
+ * bar, Edit enters the mode, and a draft already pending where the save would
+ * land is refused when the report is selected (drawn read-only with the
+ * reason) instead of opening on it.
  */
 
 import * as React from 'react';
@@ -91,16 +97,27 @@ const client = vi.hoisted(() => ({ value: null as any }));
 vi.mock('./metadata-admin/useMetadata', () => ({ useMetadataClient: () => client.value }));
 vi.mock('../providers/AdapterProvider', () => ({ useAdapter: () => ({}) }));
 vi.mock('../providers/ExpressionProvider', () => ({ useExpressionContext: () => ({ app: undefined }) }));
-vi.mock('@object-ui/auth', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  useWorkspaceAdminStatus: () => ({ isAdmin: true, isResolved: true }),
-}));
+// objectstack#39374 — the report is designed by whom the dashboard's gate lets in.
+vi.mock('../hooks/useStudioDesignGate', () => ({ useStudioEntryGate: () => ({ path: '/studio/com.qa.tr', posture: 'edit' }) }));
 
 // `ReportView` reaches a dynamic `import('@objectstack/lint')` (through the panel's
 // inspector): pay its load at collection, never inside a case's clocked window
 // (`check:test-source-alias`).
 import '@objectstack/lint';
 import { ReportView } from './ReportView';
+import { DesignModeProvider, useDesignModeController } from '../layout/designMode';
+import { DesignModeBar } from '../layout/DesignModeBar';
+
+/** The app shell's hold on the design mode, with its bar. */
+function Shell({ children }: { children: React.ReactNode }) {
+  const mode = useDesignModeController({ appName: 'com.qa.tr', appBasePath: '/apps/com.qa.tr', enabled: true });
+  return (
+    <DesignModeProvider value={mode}>
+      {mode.active && <DesignModeBar mode={mode} />}
+      {children}
+    </DesignModeProvider>
+  );
+}
 
 const PKG = 'com.qa.tr';
 
@@ -148,7 +165,11 @@ function mountReport() {
     getItemsByType: () => [],
     getTypeStatus: () => 'ready',
   };
-  render(<ReportView dataSource={{ find: vi.fn(async () => ({ data: [] })) } as any} />);
+  render(
+    <Shell>
+      <ReportView dataSource={{ find: vi.fn(async () => ({ data: [] })) } as any} />
+    </Shell>,
+  );
 }
 
 /** A client whose served reads translate and whose layered read is the stored row. */
@@ -169,13 +190,11 @@ function makeClient({ draft }: { draft: typeof SOURCE | null }) {
 async function openEditAndSave() {
   fireEvent.click(await screen.findByTestId('report-edit-button'));
   await screen.findByTestId('report-config-panel');
-  // Let the draft bar's read settle, so a resume (if any) has landed first.
-  // The draft bar's read (`getDraft(type, name)`; the editor's names its package).
-  await waitFor(() => expect(client.value.getDraft).toHaveBeenCalledWith('report', 'task_overview'));
   await act(async () => {});
   fireEvent.click(screen.getByTestId('stub-report-edit'));
+  // objectstack#39374 — the mode's bar is the one Save.
   await act(async () => {
-    fireEvent.click(screen.getByTestId('report-config-save'));
+    fireEvent.click(screen.getByTestId('design-mode-save'));
   });
   await waitFor(() => expect(client.value.save).toHaveBeenCalledTimes(1));
   return client.value.save.mock.calls[0];
@@ -213,17 +232,17 @@ describe('the report quick edit edits the authored report (objectstack#35008, Re
     expect(toast.error).not.toHaveBeenCalled();
   });
 
-  it('a pending draft is edited as stored: the draft bar does not resume the served (translated) draft over it', async () => {
+  it('a pending draft where the save would land is refused when the report is selected: no draft, served or stored, is opened (objectstack#39374)', async () => {
     const pending = { ...SOURCE, description: 'Draft description' };
     client.value = makeClient({ draft: pending });
     mountReport();
-    const [, , body] = await openEditAndSave();
+    fireEvent.click(await screen.findByTestId('report-edit-button'));
 
-    expect(body.label).toBe(SOURCE.label);
-    expect(body.blocks.map((b: any) => b.label)).toEqual(['Open Tasks', 'Completed Tasks']);
-    expect(body.description).toBe('Edited description');
-    // The draft bar still reads the draft, for its indicator and Publish.
-    expect(client.value.getDraft).toHaveBeenCalledWith('report', 'task_overview');
+    const refused = await screen.findByTestId('report-design-refused');
+    expect(refused.textContent).toContain(`unpublished changes in ${PKG}`);
+    expect(client.value.getDraft).toHaveBeenCalledWith('report', 'task_overview', { packageId: PKG });
+    expect(screen.queryByTestId('report-config-panel')).toBeNull();
+    expect(client.value.save).not.toHaveBeenCalled();
   });
 
   it('a pending draft whose stored copy the layers do not serve opens no editor (objectstack#35054)', async () => {
@@ -236,7 +255,8 @@ describe('the report quick edit edits the authored report (objectstack#35008, Re
     mountReport();
     fireEvent.click(await screen.findByTestId('report-edit-button'));
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    // objectstack#39374 — refused when the report is selected, drawn read-only with the reason.
+    await screen.findByTestId('report-design-refused');
     // Read at the address the layers were read at.
     expect(client.value.getDraft).toHaveBeenCalledWith('report', 'task_overview', { packageId: PKG });
     expect(screen.queryByTestId('report-config-panel')).toBeNull();
@@ -252,6 +272,7 @@ describe('the report quick edit edits the authored report (objectstack#35008, Re
     fireEvent.click(await screen.findByTestId('report-edit-button'));
 
     await screen.findByTestId('report-config-panel');
+    expect(screen.queryByTestId('report-design-refused')).toBeNull();
     expect(toast.error).not.toHaveBeenCalled();
   });
 
@@ -265,8 +286,8 @@ describe('the report quick edit edits the authored report (objectstack#35008, Re
     mountReport();
     fireEvent.click(await screen.findByTestId('report-edit-button'));
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
-    expect(String(vi.mocked(toast.error).mock.calls[0][0])).toContain('Layered read refused');
+    const refused = await screen.findByTestId('report-design-refused');
+    expect(refused.textContent).toContain('Layered read refused');
     expect(screen.queryByTestId('report-config-panel')).toBeNull();
     expect(client.value.save).not.toHaveBeenCalled();
   });

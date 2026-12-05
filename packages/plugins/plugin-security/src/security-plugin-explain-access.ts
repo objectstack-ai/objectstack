@@ -76,6 +76,7 @@ import { absentUnderCallerRead, readUnlessRefused, requiredCapsForOperation, unr
 import { ExplainUserNotFoundError, PermissionDeniedError } from './errors.js';
 import { grantRowPolicySpeaks } from './external-owd-grant-stamp.js';
 import { delegatedUnitReadAdmission } from './delegated-admin-gate.js';
+import { pendingApproverReadAdmission } from './pending-approver-read-admission.js';
 import { rlsOperationForVerb } from './lifecycle-verb-rls-operation.js';
 import { computedFieldsNotServedWhole, foldComputedFieldReads } from './field-masker.js';
 import {
@@ -480,6 +481,11 @@ export async function explainAccessForCaller(
       // beside the grant, asked through the door's own judgment.
       delegatedUnitReadScope: (sets, o, engineOp, c, delSets) =>
         delegatedUnitReadAdmission(this.delegatedAdminGate, o, engineOp, c, sets as any, delSets as any),
+      // [#39485 · ruling 7402324742] The second admission beside the grant —
+      // the pending approver's read — asked through the same judgment the
+      // read door, `canReadObject` and `getReadFilter` ask.
+      pendingApproverReadScope: (o, engineOp, c, delSets) =>
+        pendingApproverReadAdmission(this.resolveKernelService, o, engineOp, c, delSets as any),
       // ── record-grained deps (only consulted when recordId is present) ──
       computeLayeredRlsFilter: async (sets, o, engineOp, c) =>
         this.computeLayeredRlsFilter(

@@ -20,6 +20,10 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
+import { ensurePair } from './customization-pair.js';
+
+/** [#38174] The writable package this file's new items are created in. */
+const PAIR_PKG = 'com.example.showcase.custom';
 
 const OBJECT = 'showcase_project';
 const SAVED = 'os30773_project_by_formula';
@@ -43,6 +47,8 @@ describe('dogfood: a dataset dimension over a formula field is refused at author
   beforeAll(async () => {
     stack = await bootShowcase();
     token = await stack.signIn();
+    // [#38174] New items are created into a writable package (ADR-0070 D1): the showcase's `.custom` pair.
+    await ensurePair(stack, token, 'com.example.showcase');
   }, 180_000);
 
   afterAll(async () => {
@@ -55,7 +61,7 @@ describe('dogfood: a dataset dimension over a formula field is refused at author
   }
 
   it('PUT /meta/dataset: the save is refused 422, naming dimension-virtual-field-refused at the dimension', async () => {
-    const res = await call('PUT', `/meta/dataset/${SAVED}`, dataset(SAVED, true));
+    const res = await call('PUT', `/meta/dataset/${SAVED}?package=${PAIR_PKG}`, dataset(SAVED, true));
     expect(res.status, JSON.stringify(res.body)).toBe(422);
     const text = JSON.stringify(res.body);
     expect(text).toContain('dimension-virtual-field-refused');
@@ -64,7 +70,7 @@ describe('dogfood: a dataset dimension over a formula field is refused at author
   });
 
   it('CONTROL PUT /meta/dataset: the same dataset over a stored dimension saves', async () => {
-    const res = await call('PUT', `/meta/dataset/${SAVED_CONTROL}`, dataset(SAVED_CONTROL, false));
+    const res = await call('PUT', `/meta/dataset/${SAVED_CONTROL}?package=${PAIR_PKG}`, dataset(SAVED_CONTROL, false));
     expect(res.status, JSON.stringify(res.body)).toBe(200);
   });
 

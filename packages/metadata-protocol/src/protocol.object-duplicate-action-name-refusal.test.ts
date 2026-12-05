@@ -18,6 +18,8 @@ import { ObjectStackProtocolImplementation } from './protocol.js';
 // Paid at collection, not inside a clocked case (check:test-source-alias).
 import '@objectstack/lint';
 
+const TEST_PKG = 'test_pkg';
+
 /** The engine surface the repository write path touches (as the container-issue-descent harness). */
 function makeProtocol() {
     const rows = new Map<string, Record<string, unknown>>();
@@ -39,7 +41,11 @@ function makeProtocol() {
             assertEngineDeleteDispatch(opts);
             return { deleted: 0 };
         },
-        registry: { registerItem: () => {}, registerObject: () => {} },
+        // [#38174] a new item is saved into an installed writable package (ADR-0070 D1).
+        registry: {
+            registerItem: () => {}, registerObject: () => {},
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
+        },
     };
     const protocol: any = new ObjectStackProtocolImplementation(engine, () => new Map());
     return { protocol, rows };
@@ -85,7 +91,7 @@ describe('#26725 the save door refuses an object that declares one action name t
         const { protocol, rows } = makeProtocol();
 
         const result = await protocol.saveMetaItem({
-            type: 'object', name: 'dup_item', item: itemWith([act('dup', 'Dup A'), act('dup_b', 'Dup B')]),
+            type: 'object', name: 'dup_item', packageId: TEST_PKG, item: itemWith([act('dup', 'Dup A'), act('dup_b', 'Dup B')]),
         });
 
         expect(result.success).toBe(true);

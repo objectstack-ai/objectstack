@@ -163,6 +163,7 @@ export const en: TranslationData = {
         // the page's former id `nav_audit_log_browser` is tombstoned (#23890).
         nav_audit_logs: { label: 'Audit Log' },
         nav_notifications: { label: 'Delivery Log' },
+        nav_notification_events: { label: 'Notification Events' },
 
         // Integrations — every entry here is contributed at RUNTIME by the
         // capability plugin that owns the object (ADR-0029 K2), so it exists on

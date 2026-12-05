@@ -79,6 +79,12 @@
  * composition that registers no `sys_member` — the picker keeps its whole
  * list, as the server does.
  *
+ * Either way it leaves out the people who already hold the set, directly or
+ * through a position (objectstack#39439): Add skips a holder, so offering one
+ * offered a pick that does nothing. The picker's title says they are not
+ * listed, and when every member already holds the set it stays shut and says
+ * so.
+ *
  * ## A set outside a delegated scope (objectstack#34741, ADR-0090 D6/D12)
  *
  * The server's delegated-administration gate decides every grant write, and
@@ -141,6 +147,13 @@ import {
 /** The object a permission set's direct grants are rows of: ADD creates one, REMOVE deletes one. */
 const GRANT_OBJECT = 'sys_user_permission_set';
 
+/**
+ * The add picker's hard filter: the organization's members who do not hold the
+ * set yet, or — where the server judges no membership — everyone but the
+ * holders (`$nin`). `undefined` when there is nothing to leave out.
+ */
+type PickerFilter = MemberFilter | { id: { $nin: string[] } };
+
 export interface AssignedUsersSectionProps {
   /** The permission set's machine name (e.g. `ai_seat`, `admin_full_access`). */
   permissionSetName: string;
@@ -198,10 +211,11 @@ function useCopy() {
             emptyAddHint: '点击「添加用户」来分配。',
             sentenceGap: '',
             loading: '加载中…',
-            pickTitle: '选择要分配的组织成员',
+            pickTitle: '选择要分配的组织成员（已持有此权限集的人不在列表中）',
             nameColumn: '姓名',
             emailColumn: '邮箱',
             noMembers: '本组织还没有可分配的成员。',
+            allMembersHold: '本组织的成员都已持有此权限集。',
             membersFailed: '无法读取本组织的成员。',
             removeTitle: (who: string) => `将 ${who} 从此权限集移除？`,
             removeBody: (who: string) =>
@@ -231,10 +245,11 @@ function useCopy() {
             emptyAddHint: 'Click "Add user" to assign.',
             sentenceGap: ' ',
             loading: 'Loading…',
-            pickTitle: 'Select organization members to assign',
+            pickTitle: 'Select organization members to assign (people who already hold this set are not listed)',
             nameColumn: 'Name',
             emailColumn: 'Email',
             noMembers: 'This organization has no members to assign yet.',
+            allMembersHold: 'Every member of this organization already holds this permission set.',
             membersFailed: 'Could not read the members of this organization.',
             removeTitle: (who: string) => `Remove ${who} from this permission set?`,
             removeBody: (who: string) =>
@@ -489,11 +504,12 @@ export function AssignedUsersSection({ permissionSetName, onHoldersRead, holding
   /** The direct grant whose Remove is being confirmed, or `null` while no confirm is open. */
   const [pendingRemove, setPendingRemove] = React.useState<AssignedRow | null>(null);
   /**
-   * The picker's hard filter: the active organization's members, by user id,
-   * or `undefined` where the server judges no membership (see the module note).
+   * The picker's hard filter: the active organization's members who do not
+   * hold the set yet, by user id, or — where the server judges no membership
+   * (see the module note) — everyone but the holders ({@link PickerFilter}).
    * Read when the picker opens, so a member added or removed since is counted.
    */
-  const [memberFilter, setMemberFilter] = React.useState<MemberFilter | undefined>(undefined);
+  const [memberFilter, setMemberFilter] = React.useState<PickerFilter | undefined>(undefined);
   const [openingPicker, setOpeningPicker] = React.useState(false);
   const auth = useAuth();
   const activeOrganizationId = auth.activeOrganization?.id ?? null;
@@ -757,8 +773,12 @@ export function AssignedUsersSection({ permissionSetName, onHoldersRead, holding
    */
   const openPicker = React.useCallback(async () => {
     setError(null);
+    // objectstack#39439 — the picker offers only people who do not hold the
+    // set yet: a holder (direct or through a position) is one the add skips,
+    // so listing them offered a pick that does nothing.
+    const holders = [...assignedIds];
     if (!memberOrganization) {
-      setMemberFilter(undefined);
+      setMemberFilter(holders.length > 0 ? { id: { $nin: holders } } : undefined);
       setPickerOpen(true);
       return;
     }
@@ -769,14 +789,19 @@ export function AssignedUsersSection({ permissionSetName, onHoldersRead, holding
         setError(c.noMembers);
         return;
       }
-      setMemberFilter({ id: { $in: ids } });
+      const offered = ids.filter((id) => !assignedIds.has(id));
+      if (offered.length === 0) {
+        setError(c.allMembersHold);
+        return;
+      }
+      setMemberFilter({ id: { $in: offered } });
       setPickerOpen(true);
     } catch (err) {
       setError(refusalSentence(err) || c.membersFailed);
     } finally {
       setOpeningPicker(false);
     }
-  }, [adapter, memberOrganization, c]);
+  }, [adapter, memberOrganization, assignedIds, c]);
 
   const removeUser = React.useCallback(
     async (grantId: string) => {

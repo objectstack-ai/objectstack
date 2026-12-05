@@ -71,7 +71,12 @@ const LIVE_LABEL = "t('engine.studio.createLive', locale)";
  * objectstack#36905 — the Access pillar's went with the pillar: a permission
  * set is created from its type's list.
  */
-const LIVE_TITLES = ['engine.studio.data.newObject', 'engine.studio.auto.newTitle'];
+const LIVE_TITLES = [
+  'engine.studio.data.newObject',
+  'engine.studio.auto.newTitle',
+  // objectstack#39413 — the report builder's New dataset saves and publishes at once.
+  'engine.studio.interfaces.newDataset.publishTitle',
+];
 
 const titleKeyOf = (site: Site): string | undefined => site.props.match(/title=\{t\('([^']+)'/)?.[1];
 

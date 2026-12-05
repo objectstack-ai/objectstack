@@ -65,9 +65,6 @@ Built-in (plugins register more; a `type` none runs is refused at a server's pub
 | `connector_action` | A declared connector's action or a plugin's. `connectorConfig.input` is a value-slot map like `subflow` `input`. Evaluated, it is judged against the action's `inputSchema` (`required`, `type`, `items`, a key outside listed `properties`) before dispatch: a breach fails the step `VALIDATION_ERROR` (`fault`-routable); `os validate` does not judge that fit yet. Retried after a record change: drop the retry, or run the flow on demand / on a schedule |
 | `screen` | `config.fields[]`: `{ name, label, type, required, options, defaultValue }`, `type` an open widget hint; `'file'` renders the upload widget and resumes with the `sys_file` id bound to `name` — a later `create_record` / `update_record` writes it into a `file` field, which claims the file: collect first, write after the last screen. `'record_link'` (never `'record'`, an object field type) takes no input — it shows the `reference` record whose id `defaultValue` evaluates to, by display name, as a link to its record page: the result screen of a flow that created records, `{ name: 'account_link', type: 'record_link', reference: 'crm_account', defaultValue: { dialect: 'cel', source: 'account.id' } }` over a `create_record` `outputVariable: 'account'`. Both keys required; `required` / `options` / `placeholder` / `min` / `max` refused; a resume value under its name refused (`400 INVALID_SCREEN_INPUT`). A completed `end` `message` is refused and a markdown link in a screen `description` renders literally. Next / Submit and "Step N of M" are not authored: the engine reads the graph when the screen pauses and serves `progress`, which alone labels the button and draws the counter. A `decision`, `fault` edge, loop back, non-screen pause (`approval`, `wait`) or `subflow` after a screen means "Next", no count. `progress` in a node `config` is refused |
 
-`approval` routes a record for human sign-off:
-[state-machines-and-approvals.md](./state-machines-and-approvals.md).
-
 ## `notify` — the rest
 
 An undeclared key is a named parse error. **RAW** keys are read as written:
@@ -109,19 +106,14 @@ A recipient string, written or evaluated, may be an audience selector:
 > `os validate` / `os build` fail a `runAs:'user'` `update_record` writing one
 > (`readonlyWhen`: a warning). A button, an action, an endpoint or the trigger
 > route does not let a user start an `autolaunched`, `record_change` or
-> `schedule` flow declared `runAs: 'system'` (403 `PERMISSION_DENIED`), so for a
-> flow a user starts from a button the elevated routes are a `screen` or `api`
-> flow declared `runAs: 'system'`, or a user-run flow whose `subflow` node calls
-> the elevated flow.
+> `schedule` flow declared `runAs: 'system'` (403 `PERMISSION_DENIED`).
 
-> **Elevate the write, not the flow.** Prefer the `subflow` route — raising a
-> whole `screen` flow silently elevates every other write in it, and an `api`
-> flow adds a webhook secret and an inbound endpoint a button never uses.
+> **Elevate the write, not the flow.** Prefer `SKILL.md`'s `subflow` route:
+> raising a `screen` flow silently elevates every other write in it, and an
+> `api` flow adds a webhook secret and an inbound endpoint a button never uses.
 >
 > **A `runAs: 'system'` identity write** is refused on every operation, insert
-> through purge, a system subflow included. Positions and permission sets granted from a
-> `runAs: 'user'` flow are judged by the delegated-administration gate as that
-> user, who is recorded as `granted_by`; invitations and memberships change
+> through purge, a system subflow included. Invitations and memberships change
 > through the organization endpoints (row 1b, https://objectstack.ai/docs/permissions/system-context#1-authorization-and-scoping).
 >
 > **A `runAs: 'system'` sweep**: system context has no trigger user; filter on
@@ -129,8 +121,7 @@ A recipient string, written or evaluated, may be an audience selector:
 
 > **`requiredPermissions`**: the four entrances above refuse a non-system caller
 > missing any named capability with `403 PERMISSION_DENIED`; an action starting
-> the flow inherits the list, a `subflow` node is not an entrance. Gate an
-> elevated `screen` / `api` flow here.
+> the flow inherits the list, a `subflow` node is not an entrance.
 
 > **A hook elevates itself with `runAs`, never with `sudo`.** An object hook
 > (objectstack-data) declares its own `runAs: 'system' | 'user' | 'inherit'` —
@@ -207,9 +198,8 @@ A recipient string, written or evaluated, may be an audience selector:
    'RESOURCE_CONFLICT'` in a `try_catch`); a flow door's `innerRefusal` names
    each holder. Fix: declare the dependency, or rename.
 
-   **A flow `function` does NOT read/write the database.** One that writes
-   where the platform cannot see declares `effect: 'writes'`, so the run
-   reports "cannot say" rather than `acted: 0`.
+   **A flow `function` does NOT read/write the database.** With
+   `effect: 'writes'` declared, the run reports "cannot say" rather than `acted: 0`.
 
 3. **`select`** (item 4). The request says "Lost"; the row stores `lost`.
    A start or edge `condition: "record.status == 'Lost'"`, or `filter` /
@@ -218,9 +208,6 @@ A recipient string, written or evaluated, may be an audience selector:
    holding the label takes a CEL envelope operand. Read the field's `options`.
 
 ## Triggers — Event-Driven Automation
-
-There is **no standalone trigger
-object and no top-level `trigger` / `event` key**.
 
 ### Prerequisite — declare the capabilities your nodes need
 
@@ -284,9 +271,19 @@ export const caseIntake = defineAssignmentRule({
 
 `strategy` is for a queue target only; `assignTo: { type: 'user', value: '<id>' }`
 names one owner, who holds the row only while an active member of its organization
-(else ownerless). Queues are declared in `queues` (objectstack-data); an approval
-for the same people is a `queue` approver ([Approver Types](./state-machines-and-approvals.md#approver-types)).
-⛔ Never a `beforeInsert` hook that picks an owner, nor a round-robin counter field.
+(else ownerless). Queues are declared in `queues` (objectstack-data); the `queue`
+approver: [Approver Types](./state-machines-and-approvals.md#approver-types).
+
+**A rule tells nobody**: it writes `owner_id` and `queue`, and no rule key
+notifies. The person it picked is told by a flow on creation, which runs after
+the write and sees that owner. Start `config`
+`{ objectName: 'crm_case', triggerType: 'record-after-create', condition: '!isBlank(record.owner_id) && record.owner_id != record.created_by' }`,
+then the `notify` of `SKILL.md` § `notify`, whose `recipients` already reads
+`record.owner_id`. `!isBlank(…)`: a parked record (no `strategy`, or a queue
+nobody staffs) has no owner, so nobody is told. The other half: a signed-in
+creator owns what they file, the rule leaves it alone, and they are not told of
+it. Whole flow:
+https://objectstack.ai/docs/automation/queues-and-assignment-rules#tell-the-person-who-received-it
 
 **A packaged rule's queue** is its package's own, else the one holder
 in its `dependencies` closure plus `sys`: `acme.helpdesk` naming `acme.crm`'s queue

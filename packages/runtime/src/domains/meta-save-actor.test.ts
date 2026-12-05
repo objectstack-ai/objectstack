@@ -37,11 +37,15 @@ import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protoco
 import { SysMetadata, SysMetadataHistoryObject, SysMetadataAuditObject } from '@objectstack/platform-objects/metadata';
 import { RestServer } from '@objectstack/rest';
 import { HttpDispatcher } from '../http-dispatcher.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/metadata';
 
 const PREFIX = '/api/v1';
 const META = `${PREFIX}/meta`;
 /** `registry.registerObject` requires a package id (see the sibling real-stack tests). */
 const TEST_PACKAGE_ID = 'objectstack-test';
+/** [#38174] A new item is saved into an installed, writable package (ADR-0070 D1). */
+const PKG = 'test_pkg';
 
 interface Caller { userId?: string; isSystem: boolean; systemPermissions?: string[] }
 /** Authors: `manage_metadata` saves, on both doors. */
@@ -87,11 +91,13 @@ async function bootStore() {
         useNullAsDefault: true,
     }), true);
     await engine.init();
-    engine.registry.registerObject(TASK as any, TEST_PACKAGE_ID);
+    // [#38174] `task` belongs to the package the views are saved into, so it is inside that package's closure.
+    engine.registry.registerObject(TASK as any, PKG);
     engine.registry.registerObject(SysMetadata as any, TEST_PACKAGE_ID);
     engine.registry.registerObject(SysMetadataHistoryObject as any, TEST_PACKAGE_ID);
     engine.registry.registerObject(SysMetadataAuditObject as any, TEST_PACKAGE_ID);
     await engine.syncSchemas();
+    engine.registry.installPackage({ id: PKG, name: PKG, version: '1.0.0', type: 'app' } as any, 'authored');
     const protocol = new ObjectStackProtocolImplementation(engine as any);
     const recorded = async (name: string): Promise<Recorded> => {
         const rows = await engine.find('sys_metadata', { where: { type: 'view', name } });
@@ -137,12 +143,12 @@ async function bootDispatcher(): Promise<Door> {
         save: async (caller, name, label) => {
             (dispatcher as any).timedResolveExecutionContext = async () => clone(caller);
             const body = view(name, label);
-            const request = new Request(`http://localhost${META}/view/${name}`, {
+            const request = new Request(`http://localhost${META}/view/${name}?package=${PKG}`, {
                 method: 'PUT',
                 headers: { 'content-type': 'application/json' },
                 body: JSON.stringify(body),
             });
-            const res = await dispatcher.dispatch('PUT', `/meta/view/${name}`, body, {}, { request }, PREFIX);
+            const res = await dispatcher.dispatch('PUT', `/meta/view/${name}`, body, { package: PKG }, { request }, PREFIX);
             return res.response?.status ?? 0;
         },
     };
@@ -164,7 +170,7 @@ async function bootRestServer(): Promise<Door> {
             const res = makeRes();
             await route.handler({
                 method: 'PUT', path: `${META}/view/${name}`, params: { type: 'view', name },
-                headers: {}, query: {}, body: view(name, label),
+                headers: {}, query: { package: PKG }, body: view(name, label),
             }, res);
             return res.statusCode;
         },

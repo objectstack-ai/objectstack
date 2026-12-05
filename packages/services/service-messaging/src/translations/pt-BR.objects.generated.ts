@@ -194,6 +194,15 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "Atualizado em"
       }
+    },
+    _views: {
+      recent: {
+        label: "Recentes",
+        emptyState: {
+          title: "Nenhum envio",
+          message: "Nada foi enviado a ninguém ainda."
+        }
+      }
     }
   },
   sys_notification_preference: {
@@ -278,11 +287,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       subject: {
         label: "Assunto / Título",
-        help: "O assunto do e-mail; um SMS só o envia quando o corpo está vazio. Aceita {{ payload.x }}."
+        help: "O assunto do e-mail; um SMS só o envia quando o corpo está vazio. Variáveis: {{ title }} e {{ body }} (o título e o texto da própria notificação), {{ topic }} e {{ payload.<key> }} para qualquer outro valor que o tópico envie."
       },
       body: {
         label: "Corpo",
-        help: "Corpo do modelo. Aceita {{ payload.x }}. Interpretado conforme `format`."
+        help: "Corpo do modelo, interpretado conforme `format`. Variáveis: {{ title }} e {{ body }} (o título e o texto da própria notificação), {{ topic }} e {{ payload.<key> }} para qualquer outro valor que o tópico envie."
       },
       format: {
         label: "Formato do corpo",
@@ -375,7 +384,14 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "Status",
-        help: "pending | in_flight | success | failed | dead"
+        help: "Em que ponto está esta entrega. Aguardando envio também inclui uma nova tentativa após uma falha; Abandonada significa que não haverá mais tentativas, e o erro diz por quê.",
+        options: {
+          pending: "Aguardando envio",
+          in_flight: "Enviando",
+          success: "Entregue",
+          failed: "Falhou",
+          dead: "Abandonada"
+        }
       },
       attempts: {
         label: "Tentativas",

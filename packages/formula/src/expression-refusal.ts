@@ -338,6 +338,30 @@ export interface ExpressionRefusalParams {
    */
   'date-text-ordering': { readonly operands: string; readonly operator: string; readonly reference?: string };
   /**
+   * [#39099] ERROR: a flow condition that orders (`<` `<=` `>` `>=`) a date,
+   * a date-time or a duration computed from one against a number
+   * (`due_date > 5`), in every spelling the condition reads the field by — the
+   * bare name, `record.<field>` / `previous.<field>`, `record['<field>']` and a
+   * macro variable ranging over the field. The run holds a date field as its
+   * text and no overload orders that text, a Timestamp or a Duration against a
+   * number, so the condition faults on every row and fails the run.
+   * `run-fails` where the run is proven to hold the field there
+   * (`faultOutcome: 'run-fails'`); `operands` are the CEL operand types,
+   * `operator` the ordering, and `reference` the field as written, when known.
+   */
+  'date-number-ordering-run-fails': { readonly operands: string; readonly operator: string; readonly reference?: string };
+  /**
+   * [#39099] ERROR: `date-number-ordering` in any other flow condition — it
+   * faults, and so fails the run, wherever the name holds the field's date
+   * when the condition runs; what the run binds under the name is not proven
+   * there.
+   */
+  'date-number-ordering-run-may-fail': {
+    readonly operands: string;
+    readonly operator: string;
+    readonly reference?: string;
+  };
+  /**
    * WARNING, never an error: a bare identifier in a flattened condition that
    * is one typo away from a field. Absent `objectName` reads "the trigger object".
    */
@@ -441,6 +465,8 @@ const CODE_TABLE = {
   'type-mismatch-fail-open': true,
   'type-mismatch-run-may-fail': true,
   'date-text-ordering': true,
+  'date-number-ordering-run-fails': true,
+  'date-number-ordering-run-may-fail': true,
   'field-near-miss': true,
   'traversal-bare-and-traversed': true,
   'traversal-multi-hop': true,

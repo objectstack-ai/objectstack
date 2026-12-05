@@ -8,6 +8,7 @@ import type {
   SendTemplateInput,
   RenderTemplateInput,
   RenderTemplateResult,
+  RenderedTemplateVersion,
   NormalizedEmailMessage,
   EmailAddress,
   EmailDeliveryStatus,
@@ -708,6 +709,14 @@ export interface TemplateLoader {
 export interface TemplateLoadOptions {
   /** The package the send is made from; absent or `null`, a caller with no package (ADR-0150 D3). */
   callerPackageId?: string | null;
+  /**
+   * [#39566] Read each locale member's PENDING DRAFT where one exists
+   * (`RenderTemplateInput.previewDrafts`). Passed by `renderTemplate` alone,
+   * never by `sendTemplate`: a send reads the published template only. The
+   * row answered from a draft carries `draft: true`. A loader that cannot read
+   * drafts answers the published row, unmarked.
+   */
+  previewDrafts?: boolean;
 }
 
 /**
@@ -723,6 +732,22 @@ export const TEMPLATE_BUNDLE_LOCALES = Symbol('@objectstack/plugin-email:templat
 
 /** What the built-in loader answers under {@link TEMPLATE_BUNDLE_LOCALES}. */
 export type TemplateBundleLocales = (name: string, options?: TemplateLoadOptions) => Promise<string[]>;
+
+/**
+ * [#39566] The built-in registry loader's second private capability, kept off
+ * {@link TemplateLoader} like {@link TEMPLATE_BUNDLE_LOCALES}: under this key it
+ * answers the publish verdict of the pending draft of `(name, locale)` that a
+ * `previewDrafts` load read — the metadata draft read's `_diagnostics`. Asked
+ * only for a row marked `draft`, after it rendered.
+ */
+export const TEMPLATE_DRAFT_VERDICT = Symbol('@objectstack/plugin-email:template-draft-verdict');
+
+/** What the built-in loader answers under {@link TEMPLATE_DRAFT_VERDICT}. */
+export type TemplateDraftVerdict = (
+  name: string,
+  locale: string,
+  options?: TemplateLoadOptions,
+) => Promise<RenderedTemplateVersion['publishVerdict']>;
 
 /**
  * What the loader answers: the render input of one resolved `email_template`
@@ -741,6 +766,11 @@ export interface EmailTemplateRow {
   reply_to?: string | null;
   active?: boolean;
   variables_json?: string | null;
+  /**
+   * [#39566] `true` when the row is the member's pending draft, read only under
+   * {@link TemplateLoadOptions.previewDrafts}; absent for a published row.
+   */
+  draft?: boolean;
 }
 
 export interface EmailServiceOptions {
@@ -1673,6 +1703,7 @@ export class EmailService implements IEmailService {
    */
   private async resolveAndRenderTemplate(
     input: RenderTemplateInput,
+    readsDrafts = false,
   ): Promise<{ row: EmailTemplateRow; rendered: RenderTemplateResult }> {
     if (!input?.template) {
       throw new Error('VALIDATION_FAILED: template name is required');
@@ -1699,9 +1730,13 @@ export class EmailService implements IEmailService {
     const bundleLocales = (loader as { [TEMPLATE_BUNDLE_LOCALES]?: TemplateBundleLocales })[TEMPLATE_BUNDLE_LOCALES];
     // [ADR-0150 D3, #31699] The package the send is made from: the name
     // resolves from it, on every rung. Absent, the bare-name meaning.
-    const loadOptions: TemplateLoadOptions | undefined = typeof input.callerPackageId === 'string' && input.callerPackageId !== ''
+    // [#39566] …and the draft switch, from `readsDrafts` alone — never read off
+    // `input`, which `sendTemplate` hands over whole: a send whose input object
+    // carries a stray `previewDrafts` still reads the published template.
+    const callerOptions: TemplateLoadOptions | undefined = typeof input.callerPackageId === 'string' && input.callerPackageId !== ''
       ? { callerPackageId: input.callerPackageId }
       : undefined;
+    const loadOptions: TemplateLoadOptions | undefined = readsDrafts ? { ...callerOptions, previewDrafts: true } : callerOptions;
     const locales = preferred && typeof bundleLocales === 'function'
       ? await bundleLocales.call(loader, input.template, loadOptions)
       : undefined;
@@ -1848,8 +1883,21 @@ export class EmailService implements IEmailService {
    * format filters included).
    */
   async renderTemplate(input: RenderTemplateInput): Promise<RenderTemplateResult> {
-    const { rendered } = await this.resolveAndRenderTemplate(input);
-    return rendered;
+    // [#39566, ruling 7407899642] The draft switch is this method's alone; the
+    // answer names the version and locale it rendered, and a draft's publish
+    // verdict, read after the render so a refused render reads nothing more.
+    const readsDrafts = input?.previewDrafts === true;
+    const { row, rendered } = await this.resolveAndRenderTemplate(input, readsDrafts);
+    const resolved: RenderedTemplateVersion = { version: row.draft === true ? 'draft' : 'published', locale: row.locale };
+    if (resolved.version === 'draft') {
+      const verdictOf = (this.options.templateLoader as { [TEMPLATE_DRAFT_VERDICT]?: TemplateDraftVerdict } | undefined)?.[TEMPLATE_DRAFT_VERDICT];
+      const options: TemplateLoadOptions = typeof input.callerPackageId === 'string' && input.callerPackageId !== ''
+        ? { callerPackageId: input.callerPackageId, previewDrafts: true }
+        : { previewDrafts: true };
+      const verdict = typeof verdictOf === 'function' ? await verdictOf(input.template, row.locale, options) : undefined;
+      if (verdict) resolved.publishVerdict = verdict;
+    }
+    return { ...rendered, resolved };
   }
 
   /**

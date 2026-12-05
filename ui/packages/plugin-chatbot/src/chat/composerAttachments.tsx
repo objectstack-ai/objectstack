@@ -24,8 +24,10 @@ import { ComposerNotice, formatSizeLimit } from './composerNotices';
  * are included (cloud#797 WS3): the chat parses .xlsx/.xlsm/.csv/.tsv
  * attachments locally and briefs the agent, and an accept list without them
  * made that whole flow unreachable (the type filter refused the file first).
+ * Images are the only files uploaded and sent to the model; PDF and Word are
+ * not offered, and a dropped or pasted one is refused by this filter.
  */
-export const CHAT_COMPOSER_ACCEPTED_FILE_TYPES = 'image/*,.pdf,.doc,.docx,.txt,.csv,.tsv,.xlsx,.xlsm';
+export const CHAT_COMPOSER_ACCEPTED_FILE_TYPES = 'image/*,.txt,.csv,.tsv,.xlsx,.xlsm';
 
 /** The composer's per-file size limit: 10 MiB. */
 export const CHAT_COMPOSER_MAX_FILE_SIZE = 10 * 1024 * 1024;

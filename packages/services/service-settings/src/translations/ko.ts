@@ -556,7 +556,7 @@ export const ko: PlatformTranslationData = {
     },
     knowledge: {
       title: '지식',
-      description: 'RAG / 지식 소스용 벡터 저장소 백엔드입니다.',
+      description: '지식 소스의 인덱싱 기본값입니다. 임베딩 공급자는 AI 모델 서비스 → Embedder에서 설정하며, 저장한 공급자는 서버를 다시 시작한 후 적용됩니다. 지식 소스 자체는 App Studio → AI → 지식 소스에서 만듭니다.',
       groups: {
         indexing: { title: '인덱싱 기본값', description: '지식 소스 자체에 설정한 값이 이 기본값보다 우선합니다.' },
       },

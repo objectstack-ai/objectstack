@@ -2,17 +2,26 @@
 
 /**
  * objectstack#35955 — 「Save to this view」 on a shared view (ruling record
- * 7058616478): offered to a reader who may edit the view, asked once (everyone
- * using the view sees it), then saved and published at once. A view with a
- * pending draft is not saved: that draft is never published on its saver's
- * behalf. The reader's row height is never written into the view.
+ * 7058616478): offered to a reader who may edit the view, saved and published
+ * at once. A view with a pending draft is not saved: that draft is never
+ * published on its saver's behalf. The reader's row height is never written
+ * into the view.
+ *
+ * objectstack#39377 — a shared view's structure is changed under the design
+ * mode only. Outside it the list's draft offers no save into a shared view
+ * (Reset and Save as my view alone). Under it, the same save STAGES the list
+ * for the bar under the view's item key (`view/OBJECT.KEY`), with no confirm
+ * of its own, and 「Save」 on the bar commits it as above; a pending draft
+ * refuses the view when it is selected, and a draft pending by the time of
+ * 「Save」 fails that item and keeps it staged.
  *
  * What runs: the real `ObjectView` on a stub data source and a stub `/meta`
- * client. `ListView` is a stand-in that records the props it is handed, so a
- * sort is told through its `onSortChange` / `onPersonalizationChange`, and
- * Save is pressed through its `onSaveView` (the options menu's Save, wired to
- * the same handler as the condition row's Save to this view). No i18n
- * provider is mounted, so copy reads as its key.
+ * client, under the real design mode and its bar. `ListView` is a stand-in
+ * that records the props it is handed, so a sort is told through its
+ * `onSortChange` / `onPersonalizationChange`, and the save is pressed through
+ * its `onSaveView` (the options menu's Save, wired to the same handler as the
+ * condition row's Save to this view). No i18n provider is mounted, so copy
+ * reads as its key.
  */
 
 import * as React from 'react';
@@ -69,9 +78,9 @@ vi.mock('./MetadataInspector', () => ({
 }));
 vi.mock('./RecordDetailView', () => ({ RecordDetailView: () => null }));
 
-// The harness has no i18n provider, so `t` answers keys. The confirm's
-// question also carries the name it was handed, so the name can be read back
-// (objectstack#35955 L1-b S1).
+// The harness has no i18n provider, so `t` answers keys. The name the save's
+// result list calls the staged view also carries the name it was handed, so
+// the name can be read back (objectstack#35955 L1-b S1).
 vi.mock('@object-ui/i18n', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@object-ui/i18n')>();
   const React = await import('react');
@@ -81,7 +90,7 @@ vi.mock('@object-ui/i18n', async (importOriginal) => {
       const bound = actual.useObjectTranslation(...args);
       const t = React.useMemo(() => ((key: string, options?: Record<string, unknown>) => {
         const out = (bound.t as (k: string, o?: unknown) => unknown)(key, options);
-        return key === 'console.objectView.draft.saveToViewConfirm' ? `${String(out)} [${String(options?.name)}]` : out;
+        return key === 'console.objectView.designMode.viewItem' ? `${String(out)} [${String(options?.name)}]` : out;
       }) as typeof bound.t, [bound.t]);
       return { ...bound, t };
     },
@@ -106,6 +115,8 @@ const meta = vi.hoisted(() => ({
     reset: vi.fn(async () => ({})),
     get: vi.fn(async () => null),
     list: vi.fn(async () => []),
+    // objectstack#39377 — the selection-time check: no draft is pending.
+    getDraft: vi.fn(async () => null),
   } as Record<string, any>,
 }));
 vi.mock('./metadata-admin/useMetadata', async (importOriginal) => ({
@@ -125,6 +136,23 @@ import { ExpressionProvider } from '../providers/ExpressionProvider';
 import { toast } from 'sonner';
 import { resetListDraftStoreForTests } from './listDraftStore';
 import { listLayoutStorageKey, resetListLayoutStoreForTests } from './listLayoutStore';
+import { DesignModeProvider, useDesignModeController } from '../layout/designMode';
+import { DesignModeBar } from '../layout/DesignModeBar';
+
+/** The shell's design mode, entered for the app on mount, with its bar drawn above the page. */
+function DesignModeOn({ children }: { children: React.ReactNode }) {
+  const mode = useDesignModeController({ appName: 'demo', appBasePath: '/apps/demo', enabled: true });
+  const { enter } = mode;
+  React.useEffect(() => {
+    enter();
+  }, [enter]);
+  return (
+    <DesignModeProvider value={mode}>
+      {mode.active && <DesignModeBar mode={mode} />}
+      {children}
+    </DesignModeProvider>
+  );
+}
 
 const OBJECT = 'showcase_task';
 const CUSTOM_PACKAGE = 'com.example.showcase.custom';
@@ -145,7 +173,8 @@ const PACKAGES = [
   { id: CUSTOM_PACKAGE, name: 'Showcase (custom)', writable: true, namespace: 'showcase' },
 ];
 
-function mount(viewId: string) {
+function mount(viewId: string, { designMode = true } = {}) {
+  const Shell = designMode ? DesignModeOn : React.Fragment;
   const dataSource = {
     find: vi.fn(async () => ({ data: [], total: 0 })),
     findOne: vi.fn(async () => null),
@@ -159,6 +188,7 @@ function mount(viewId: string) {
   const utils = render(
     <ExpressionProvider user={{ id: 'u1', name: 'Ada', profile: 'admin' }}>
       <MemoryRouter initialEntries={[`/apps/demo/${OBJECT}/view/${encodeURIComponent(viewId)}`]}>
+        <Shell>
         <Routes>
           <Route
             path="/apps/:appName/:objectName/view/:viewId"
@@ -179,6 +209,7 @@ function mount(viewId: string) {
             }
           />
         </Routes>
+        </Shell>
       </MemoryRouter>
     </ExpressionProvider>,
   );
@@ -196,7 +227,7 @@ async function sortByAmount() {
   await settle();
 }
 
-/** The options menu's Save (the condition row's Save to this view takes the same handler). */
+/** The options menu's Save (the condition row's Save to this view takes the same handler): under the mode, it stages. */
 async function pressSave() {
   await act(async () => {
     listProps.current?.onSaveView?.();
@@ -204,13 +235,18 @@ async function pressSave() {
   await settle();
 }
 
-async function confirmSave() {
-  const button = await screen.findByRole('button', { name: 'console.objectView.draft.saveToViewConfirmButton' });
+/** 「Save」 on the design mode's bar. */
+async function saveDesignMode() {
+  const button = screen.getByTestId('design-mode-save') as HTMLButtonElement;
+  await waitFor(() => expect(button.disabled).toBe(false));
   await act(async () => {
     fireEvent.click(button);
   });
   await settle();
 }
+
+/** The design mode's key for the shared view: the whole item, `view/OBJECT.KEY`. */
+const ITEM_KEY = `view/${OBJECT}.team_tasks`;
 
 /**
  * objectstack#36395 — a board the reader switches to asks the object-level
@@ -234,6 +270,7 @@ beforeEach(() => {
   meta.client.save.mockReset().mockResolvedValue({});
   meta.client.publish.mockReset().mockResolvedValue({});
   meta.client.reset.mockReset().mockResolvedValue({});
+  meta.client.getDraft.mockReset().mockResolvedValue(null);
   vi.mocked(toast.success).mockClear();
   vi.mocked(toast.error).mockClear();
 });
@@ -242,22 +279,38 @@ afterEach(() => {
   cleanup();
 });
 
-describe('objectstack#35955 — Save to this view on a shared view: confirm, then save and publish at once', () => {
-  it('an admin confirms: the draft is written over no pending draft and published; the reader\'s row height stays theirs', async () => {
+describe('objectstack#39377 — outside the design mode, a shared view offers no save into it', () => {
+  it('after a sort on the list, no save into the shared view is offered, and nothing is written', async () => {
+    mount(SHARED.name, { designMode: false });
+    await settle();
+    await waitFor(() => expect(listProps.current).not.toBeNull());
+    await sortByAmount();
+    expect(listProps.current?.onSaveView).toBeUndefined();
+    expect(meta.client.save).not.toHaveBeenCalled();
+    expect(meta.client.publish).not.toHaveBeenCalled();
+  });
+});
+
+describe('objectstack#35955 + objectstack#39377 — under the design mode, the list\'s save stages the shared view, and the bar\'s Save publishes it', () => {
+  it('staged, not written: the bar\'s Save writes the draft over no pending draft and publishes; the reader\'s row height stays theirs', async () => {
     // The reader's own row height (their layout in this browser, never a draft) differs from the view's.
     localStorage.setItem(listLayoutStorageKey('u1', OBJECT)!, JSON.stringify({ perView: { [SHARED.name]: { rowHeight: 'tall' } } }));
     mount(SHARED.name);
     await settle();
     await waitFor(() => expect(listProps.current).not.toBeNull());
     expect(listProps.current?.onSaveView).toBeUndefined();
+    expect((screen.getByTestId('design-mode-save') as HTMLButtonElement).disabled).toBe(true);
 
     await sortByAmount();
-    expect(typeof listProps.current?.onSaveView).toBe('function');
+    await waitFor(() => expect(typeof listProps.current?.onSaveView).toBe('function'));
     await pressSave();
-    // Nothing is written before the confirm.
+    // Staged: nothing is written, no confirm is asked, and the list's draft is the staged view now.
     expect(meta.client.save).not.toHaveBeenCalled();
-    await confirmSave();
+    expect(screen.queryByRole('button', { name: 'console.objectView.draft.saveToViewConfirmButton' })).toBeNull();
+    await waitFor(() => expect(listProps.current?.onSaveView).toBeUndefined());
+    expect(listProps.current?.schema.sort).toEqual([{ field: 'amount', order: 'desc' }]);
 
+    await saveDesignMode();
     await waitFor(() => expect(meta.client.publish).toHaveBeenCalledWith('view', SHARED.name));
     expect(meta.client.save).toHaveBeenCalledTimes(1);
     const [type, name, body, options] = meta.client.save.mock.calls[0] as any[];
@@ -269,9 +322,8 @@ describe('objectstack#35955 — Save to this view on a shared view: confirm, the
     expect(body.config.rowHeight).toBe('short');
     expect(meta.client.save.mock.invocationCallOrder[0]).toBeLessThan(meta.client.publish.mock.invocationCallOrder[0]);
     expect(meta.client.reset).not.toHaveBeenCalled();
-    expect(toast.success).toHaveBeenCalledWith('console.objectView.draft.savedForEveryone');
-    // The draft is the view now: Discard and Save go.
-    await waitFor(() => expect(listProps.current?.onSaveView).toBeUndefined());
+    // Every staged change saved: the mode is left.
+    await waitFor(() => expect(screen.queryByTestId('design-mode-bar')).toBeNull());
   });
 
   it.each([
@@ -280,70 +332,91 @@ describe('objectstack#35955 — Save to this view on a shared view: confirm, the
     ['no label', undefined, `${OBJECT}.team_tasks`],
     ['a label given as a locale map', { en: 'Team list', 'zh-CN': '团队列表' }, 'Team list'],
     ['CONTROL: a plain label', 'Team tasks', 'Team tasks'],
-  ])('the confirm names the view as its tab does when it has %s (L1-b S1)', async (_case, label, expected) => {
+  ])('the save\'s result list names the staged view as its tab does when it has %s (L1-b S1)', async (_case, label, expected) => {
     const view = SHARED as Record<string, unknown>;
     const authored = view.label;
     if (label === undefined) delete view.label;
     else view.label = label;
+    meta.client.publish.mockRejectedValue(Object.assign(new Error('Publish refused'), { status: 400 }));
     try {
       mount(SHARED.name);
       await settle();
       await sortByAmount();
+      await waitFor(() => expect(typeof listProps.current?.onSaveView).toBe('function'));
       await pressSave();
+      await saveDesignMode();
+      const row = await screen.findByTestId(`design-mode-result-${ITEM_KEY}`);
       // Never 「“”」 or 「[object Object]」.
-      expect(await screen.findByText(`console.objectView.draft.saveToViewConfirm [${expected}]`)).toBeInTheDocument();
+      expect(row.textContent).toContain(`console.objectView.designMode.viewItem [${expected}]`);
     } finally {
       view.label = authored;
     }
   });
 
-  it('cancelling the confirm writes nothing and keeps the draft', async () => {
+  it('the bar\'s Cancel drops what was staged and writes nothing', async () => {
     mount(SHARED.name);
     await settle();
     await sortByAmount();
+    await waitFor(() => expect(typeof listProps.current?.onSaveView).toBe('function'));
     await pressSave();
-    const cancel = await screen.findByRole('button', { name: 'console.objectView.cancel' });
     await act(async () => {
-      fireEvent.click(cancel);
+      fireEvent.click(screen.getByTestId('design-mode-cancel'));
     });
     await settle();
     expect(meta.client.save).not.toHaveBeenCalled();
     expect(meta.client.publish).not.toHaveBeenCalled();
-    expect(typeof listProps.current?.onSaveView).toBe('function');
+    expect(screen.queryByTestId('design-mode-bar')).toBeNull();
+    // The list is the view as stored again.
+    expect(listProps.current?.schema.sort).toBeUndefined();
   });
 
-  it('a view with a pending draft is not saved: nothing is published, the reader is sent to the view settings, the draft stays', async () => {
+  it('a view with a pending draft is refused when it is selected: no save into it is offered, and nothing is written', async () => {
+    meta.client.getDraft.mockResolvedValue({ item: { name: SHARED.name, type: 'grid' } });
+    mount(SHARED.name);
+    await settle();
+    await sortByAmount();
+    await settle();
+    expect(meta.client.getDraft).toHaveBeenCalledWith('view', SHARED.name);
+    expect(listProps.current?.onSaveView).toBeUndefined();
+    expect(meta.client.save).not.toHaveBeenCalled();
+  });
+
+  it('a draft pending by the time of Save: nothing is published, the item fails with the reason, and stays staged', async () => {
     meta.client.save.mockRejectedValue(metaConflict());
     mount(SHARED.name);
     await settle();
     await sortByAmount();
+    await waitFor(() => expect(typeof listProps.current?.onSaveView).toBe('function'));
     await pressSave();
-    await confirmSave();
+    await saveDesignMode();
     await waitFor(() => expect(meta.client.save).toHaveBeenCalledTimes(1));
     expect(meta.client.publish).not.toHaveBeenCalled();
     expect(meta.client.reset).not.toHaveBeenCalled();
-    expect(toast.error).toHaveBeenCalledWith('console.objectView.draft.pendingDraft');
-    expect(toast.success).not.toHaveBeenCalled();
-    expect(typeof listProps.current?.onSaveView).toBe('function');
+    const row = await screen.findByTestId(`design-mode-result-${ITEM_KEY}`);
+    expect(row.getAttribute('data-outcome')).toBe('failed');
+    expect(row.textContent).toContain('console.objectView.designMode.viewPendingDraft');
+    // Still staged, the mode still on: Save can be pressed again.
+    expect((screen.getByTestId('design-mode-save') as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it('a refused publish discards the draft this save wrote and keeps the list\'s draft', async () => {
+  it('a refused publish discards the draft this save wrote and keeps the view staged', async () => {
     meta.client.publish.mockRejectedValue(Object.assign(new Error('Publish refused'), { status: 400 }));
     mount(SHARED.name);
     await settle();
     await sortByAmount();
+    await waitFor(() => expect(typeof listProps.current?.onSaveView).toBe('function'));
     await pressSave();
-    await confirmSave();
+    await saveDesignMode();
     await waitFor(() => expect(meta.client.reset).toHaveBeenCalledWith('view', SHARED.name, { state: 'draft' }));
-    expect(toast.success).not.toHaveBeenCalled();
-    expect(toast.error).toHaveBeenCalled();
-    expect(typeof listProps.current?.onSaveView).toBe('function');
+    expect((await screen.findByTestId(`design-mode-result-${ITEM_KEY}`)).getAttribute('data-outcome')).toBe('failed');
+    expect((screen.getByTestId('design-mode-save') as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('a view a read-only package ships is offered no save into it (Save as my view stays the reader\'s)', async () => {
     mount(SHIPPED.name);
     await settle();
     await sortByAmount();
+    await settle();
     expect(listProps.current?.onSaveView).toBeUndefined();
   });
 });
@@ -368,6 +441,8 @@ describe('objectstack#35955 — the layout and the row colour the reader picks a
     expect(listProps.current?.schema.rowColor).toEqual({ field: 'status', colors: {} });
     expect(listProps.current?.viewDefaults).toMatchObject({ viewType: 'grid', rowColor: undefined });
     expect('rowColor' in (listProps.current?.viewDefaults ?? {})).toBe(true);
+    // A pick under the mode stages nothing by itself.
+    expect((screen.getByTestId('design-mode-save') as HTMLButtonElement).disabled).toBe(true);
 
     // The list page unmounts while a record is open as a page, and mounts again on Back.
     cleanup();
@@ -394,12 +469,13 @@ describe('objectstack#35955 — the layout and the row colour the reader picks a
     expect(listProps.current?.schema.rowColor).toBeUndefined();
   });
 
-  it('Save to this view keeps them: the view is retyped (its kanban lists the columns) and coloured', async () => {
+  it('staged and saved, they are kept: the view is retyped (its kanban lists the columns) and coloured', async () => {
     mount(SHARED.name);
     await settle();
     await pickKanbanAndColour();
+    await waitFor(() => expect(typeof listProps.current?.onSaveView).toBe('function'));
     await pressSave();
-    await confirmSave();
+    await saveDesignMode();
     await waitFor(() => expect(meta.client.publish).toHaveBeenCalledTimes(1));
     const body = (meta.client.save.mock.calls[0] as any[])[2];
     expect(body.config.type).toBe('kanban');
@@ -408,8 +484,8 @@ describe('objectstack#35955 — the layout and the row colour the reader picks a
   });
 });
 
-describe('objectstack#36194 + objectstack#36195 — a shared view\'s Save to this view carries the footer calculations, and waits for the package list', () => {
-  it('a footer calculation picked is a part of the draft, saved into the view with no write of its own; the reader\'s row height stays theirs', async () => {
+describe('objectstack#36194 + objectstack#36195 — a shared view\'s save carries the footer calculations, and waits for the package list', () => {
+  it('a footer calculation picked is a part of the draft, staged and saved into the view with no write of its own; the reader\'s row height stays theirs', async () => {
     localStorage.setItem(listLayoutStorageKey('u1', OBJECT)!, JSON.stringify({ perView: { [SHARED.name]: { rowHeight: 'tall' } } }));
     mount(SHARED.name);
     await settle();
@@ -423,17 +499,17 @@ describe('objectstack#36194 + objectstack#36195 — a shared view\'s Save to thi
     // The pick writes nothing: it is the draft's, and the list draws it.
     expect(meta.client.save).not.toHaveBeenCalled();
     expect(listProps.current?.schema.columns).toEqual([{ field: 'name' }, { field: 'amount', summary: 'sum' }]);
-    expect(typeof listProps.current?.onSaveView).toBe('function');
+    await waitFor(() => expect(typeof listProps.current?.onSaveView).toBe('function'));
 
     await pressSave();
-    await confirmSave();
+    await saveDesignMode();
     await waitFor(() => expect(meta.client.publish).toHaveBeenCalledWith('view', SHARED.name));
     const body = (meta.client.save.mock.calls[0] as any[])[2];
     expect(body.config.columns).toEqual([{ field: 'name' }, { field: 'amount', summary: 'sum' }]);
     expect(body.config.rowHeight).toBe('short');
   });
 
-  it('while the package list is unread, Save to this view is not offered; it is once the list says the package takes saves', async () => {
+  it('while the package list is unread, the save is not offered; it is once the list says the package takes saves', async () => {
     // Every reader of the package list waits on the same answer.
     const waiting: Array<(list: any[]) => void> = [];
     packageList.answer = () => new Promise<any[]>((resolve) => { waiting.push(resolve); });

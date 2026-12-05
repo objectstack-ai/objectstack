@@ -19,12 +19,14 @@
  * the context the panel reads, is a separate seam and stays GREEN.
  *
  * Harness: `ReportView.authoredEditBuffer-35008.test.tsx`'s, unchanged but for
- * the stub inspector.
+ * the stub inspector. Since objectstack#39374 the panel is drawn inside the
+ * shell's design mode: the page is mounted in the mode's real controller,
+ * and Edit enters it.
  */
 
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, fireEvent, act, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
 
 vi.mock('sonner', () => ({
   toast: Object.assign(vi.fn(), {
@@ -90,16 +92,21 @@ const client = vi.hoisted(() => ({ value: null as any }));
 vi.mock('./metadata-admin/useMetadata', () => ({ useMetadataClient: () => client.value }));
 vi.mock('../providers/AdapterProvider', () => ({ useAdapter: () => ({}) }));
 vi.mock('../providers/ExpressionProvider', () => ({ useExpressionContext: () => ({ app: undefined }) }));
-vi.mock('@object-ui/auth', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  useWorkspaceAdminStatus: () => ({ isAdmin: true, isResolved: true }),
-}));
+// objectstack#39374 — the report is designed by whom the dashboard's gate lets in.
+vi.mock('../hooks/useStudioDesignGate', () => ({ useStudioEntryGate: () => ({ path: '/studio/com.qa.tr', posture: 'edit' }) }));
 
 // `ReportView` reaches a dynamic `import('@objectstack/lint')` (through the panel's
 // inspector): pay its load at collection, never inside a case's clocked window
 // (`check:test-source-alias`).
 import '@objectstack/lint';
 import { ReportView } from './ReportView';
+import { DesignModeProvider, useDesignModeController } from '../layout/designMode';
+
+/** The app shell's hold on the design mode. */
+function Shell({ children }: { children: React.ReactNode }) {
+  const mode = useDesignModeController({ appName: 'com.qa.tr', appBasePath: '/apps/com.qa.tr', enabled: true });
+  return <DesignModeProvider value={mode}>{children}</DesignModeProvider>;
+}
 
 const PKG = 'com.qa.tr';
 
@@ -147,7 +154,11 @@ function mountReport() {
     getItemsByType: () => [],
     getTypeStatus: () => 'ready',
   };
-  render(<ReportView dataSource={{ find: vi.fn(async () => ({ data: [] })) } as any} />);
+  render(
+    <Shell>
+      <ReportView dataSource={{ find: vi.fn(async () => ({ data: [] })) } as any} />
+    </Shell>,
+  );
 }
 
 /** A client whose served reads translate and whose layered read is the stored row. */
@@ -168,8 +179,6 @@ function makeClient({ draft }: { draft: typeof SOURCE | null }) {
 async function openEditor() {
   fireEvent.click(await screen.findByTestId('report-edit-button'));
   await screen.findByTestId('report-config-panel');
-  // The draft bar's read (`getDraft(type, name)`; the editor's names its package).
-  await waitFor(() => expect(client.value.getDraft).toHaveBeenCalledWith('report', 'task_overview'));
   await act(async () => {});
 }
 

@@ -403,9 +403,18 @@ describe('agent, skill and tool names held per namespace, on a booted showcase',
     const DOWN = 'qa_row_tool_down';
 
     beforeAll(async () => {
+      // [#38174] No door creates a package-less row any more (ADR-0070 D1):
+      // the legacy row this pin judges is seeded directly, with the system context.
+      const ql = (await stack.kernel.getServiceAsync('objectql')) as unknown as {
+        insert(object: string, data: Record<string, unknown>, options?: unknown): Promise<unknown>;
+      };
+      const now = new Date().toISOString();
       for (const name of [UP, DOWN]) {
-        const saved = await stack.apiAs(admin, 'PUT', `/meta/tool/${name}`, tool('env', name));
-        expect(saved.status, await saved.text()).toBeLessThan(300);
+        await ql.insert('sys_metadata', {
+          type: 'tool', name, package_id: null, scope: 'platform',
+          state: 'active', version: 1, checksum: null, created_at: now, updated_at: now,
+          metadata: JSON.stringify(tool('env', name)),
+        }, { context: { isSystem: true, positions: [], permissions: [] } });
       }
       for (const [p, tools] of [['kappa', [UP]], ['lambda', [UP, DOWN]], ['iota', [DOWN]]] as const) {
         const { status, body } = await installLocal(inline(p, { tools: tools.map((n) => tool(p, n)) }));

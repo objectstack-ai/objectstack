@@ -583,7 +583,7 @@ export const jaJP: PlatformTranslationData = {
 
     knowledge: {
       title: 'ナレッジ',
-      description: 'RAG / ナレッジソース用のベクトルストアバックエンド。',
+      description: 'ナレッジソースのインデックス既定値です。埋め込みプロバイダーは「AI モデルサービス → Embedder」で設定し、保存後にサーバーを再起動すると有効になります。ナレッジソース自体は「App Studio → AI → ナレッジソース」で作成します。',
       groups: {
         indexing: { title: 'インデックスのデフォルト値',
           description: 'ナレッジソース自体に設定した値が、これらの既定値より優先されます。' },

@@ -374,7 +374,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           },
           expires_at: {
             label: "Expira em",
-            helpText: "Deixe em branco para usar a validade padrão definida em Configuração → Autenticação → Chaves de API (Validade padrão da chave, 90 dias se não for alterada). Uma data posterior à Validade máxima da chave definida lá é recusada."
+            helpText: "Deixe em branco para usar a validade padrão definida em Configuração → Login e segurança → Métodos de login → Chaves de API (Validade padrão da chave, 90 dias se não for alterada). Uma data posterior à Validade máxima da chave definida lá é recusada."
           }
         },
         resultDialog: {
@@ -518,6 +518,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       user_agent: {
         label: "Agente do usuário"
+      },
+      device: {
+        label: "Dispositivo",
+        help: "O navegador e o sistema usados para entrar nesta sessão, lidos do agente do usuário na leitura; o agente do usuário original quando algum deles não é reconhecido."
       },
       impersonated_by: {
         label: "Personificado por",
@@ -678,7 +682,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       name: {
         label: "Nome",
-        help: "O nome próprio da organização. Altere-o com Renomear organização no topo deste registro. O nome do produto que o console exibe é outra configuração, definida em Configurações → Identidade visual."
+        help: "O nome próprio da organização. Altere-o com Renomear organização no topo deste registro. O nome do produto que o console exibe é outra configuração, definida em Configuração → Configurações da empresa → Identidade visual."
       },
       slug: {
         label: "Slug",
@@ -693,11 +697,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       require_mfa: {
         label: "Exigir autenticação multifator (desativado)",
-        help: "Desativado. Defina a exigência de multifator desta organização em Configurações → Política de acesso. Um valor que estava ativado aqui foi movido para lá como \"todos\" e limpo."
+        help: "Desativado. Defina a exigência de multifator desta organização em Configuração → Login e segurança → Política de acesso. Um valor que estava ativado aqui foi movido para lá como \"todos\" e limpo."
       },
       timezone: {
         label: "Fuso horário",
-        help: "Fuso horário IANA (por exemplo UTC, Asia/Shanghai), mantido como padrão raiz para as unidades de negócios sem fuso próprio. Hoje ele não altera nenhum cálculo de data: fórmulas, relatórios e datas exibidas usam Configurações → Localização → Fuso horário padrão."
+        help: "Fuso horário IANA (por exemplo UTC, Asia/Shanghai), mantido como padrão raiz para as unidades de negócios sem fuso próprio. Hoje ele não altera nenhum cálculo de data: fórmulas, relatórios e datas exibidas usam Configuração → Configurações da empresa → Idioma e região → Fuso horário padrão."
       },
       parent_organization_id: {
         label: "Organização pai",
@@ -1184,7 +1188,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       timezone: {
         label: "Fuso horário",
-        help: "Fuso horário IANA (por exemplo Asia/Shanghai) mantido para esta unidade; deixe em branco para usar o da unidade pai e, depois, o da organização. Hoje ele não altera nenhum cálculo de data: fórmulas, relatórios e datas exibidas usam Configurações → Localização → Fuso horário padrão."
+        help: "Fuso horário IANA (por exemplo Asia/Shanghai) mantido para esta unidade; deixe em branco para usar o da unidade pai e, depois, o da organização. Hoje ele não altera nenhum cálculo de data: fórmulas, relatórios e datas exibidas usam Configuração → Configurações da empresa → Idioma e região → Fuso horário padrão."
       },
       organization_id: {
         label: "Organização",
@@ -1375,10 +1379,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     _actions: {
       create_api_key: {
         label: "Criar chave",
-        description: "Crie uma chave para um script ou integração. A chave age como você, com o seu acesso, na organização em que você está trabalhando agora.",
+        description: "Crie uma chave para um script ou integração. A chave age como você, com o seu acesso, na organização em que você está trabalhando agora. Para um sistema que precisa continuar funcionando sem você, crie um usuário para ele com apenas os conjuntos de permissões necessários e crie a chave conectado como esse usuário.",
         params: {
           expires_at: {
-            helpText: "Deixe em branco para usar a validade padrão definida em Configuração → Autenticação → Chaves de API (Validade padrão da chave, 90 dias se não for alterada). Uma data posterior à Validade máxima da chave definida lá é recusada."
+            helpText: "Deixe em branco para usar a validade padrão definida em Configuração → Login e segurança → Métodos de login → Chaves de API (Validade padrão da chave, 90 dias se não for alterada). Uma data posterior à Validade máxima da chave definida lá é recusada."
           }
         },
         resultDialog: {
@@ -4589,7 +4593,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       timezone: {
         label: "Fuso horário",
-        help: "Fuso horário IANA em que os períodos de trabalho valem, por exemplo Asia/Shanghai. O formulário de criação abre com o fuso horário da organização (Configurações → Localização), e uma criação que o omite recebe o mesmo fuso."
+        help: "Fuso horário IANA em que os períodos de trabalho valem, por exemplo Asia/Shanghai. O formulário de criação abre com o fuso horário da organização (Configuração → Configurações da empresa → Idioma e região), e uma criação que o omite recebe o mesmo fuso."
       },
       is_default: {
         label: "Padrão",

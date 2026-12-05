@@ -37,6 +37,7 @@ import showcaseStack, { onEnable } from '@objectstack/example-showcase';
 import { ExternalDatasourceServicePlugin } from '@objectstack/service-datasource';
 import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
+import { ensurePair } from './customization-pair.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -46,7 +47,8 @@ const DATASOURCE = 'showcase_external';
 /** The two objects the showcase binds to it in code (`data/objects/external/`). */
 const CODE_DEFINED = ['showcase_ext_customer', 'showcase_ext_order'];
 /** Saved at runtime through the metadata door, bound to the remote `customers` table. */
-const SAVED = 'dogfood_ext_cust_21842';
+// [#38174] Created into the showcase's writable `.custom` pair (ADR-0070 D1), so it carries the pair's prefix.
+const SAVED = 'showcase_custom_dogfood_ext_cust_21842';
 /** A column the saved object declares and the remote `customers` table does not have. */
 const MISSING = 'loyalty_tier';
 /** Imported at runtime from the remote `orders` table. */
@@ -113,7 +115,8 @@ describe('external validate lists a federated object saved at runtime, with no r
   });
 
   it('lists an object saved through PUT /meta/object/:name with a real verdict, and still the code-defined ones', async () => {
-    const saved = await call('PUT', `/meta/object/${SAVED}`, {
+    const pair = await ensurePair(stack, token, 'com.example.showcase');
+    const saved = await call('PUT', `/meta/object/${SAVED}?package=${pair}`, {
       name: SAVED,
       label: 'Dogfood External Customer',
       sharingModel: 'public_read_write',

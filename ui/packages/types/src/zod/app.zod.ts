@@ -287,9 +287,9 @@ const NavigationItemObject = z.looseObject({
   // clean here and been thrown away. Spec: the nav base's `keywords`
   // (objectstack#39052), read by the command palette (objectstack#39055);
   // nothing in objectui reads it yet. The spec's accept set, restated (each
-  // trimmed, non-empty, at most 60 characters; at most 20), so `objectui
+  // trimmed, non-empty, at most 60 characters; at least 1 and at most 20), so `objectui
   // validate` refuses what the platform's save door refuses.
-  keywords: z.array(z.string().max(60).regex(/^\S(?:.*\S)?$/u)).max(20).optional().describe('Search aliases: other words a person may type to find this entry, such as its old name after a rename (spec field name)'),
+  keywords: z.array(z.string().max(60).regex(/^\S(?:.*\S)?$/u)).min(1).max(20).optional().describe('Search aliases: other words a person may type to find this entry, such as its old name after a rename (spec field name)'),
 
   // Type-specific target fields
   objectName: z.string().optional().describe('Target object name (type: object)'),

@@ -111,6 +111,13 @@ export interface DatasourceSummary {
   definedIn?: string;
   /** True when a runtime row is shadowed by a code definition of the same name. */
   conflictsWithCode?: boolean;
+  /**
+   * [ruling record 7416154891] On an update's answer only: the withheld
+   * positions the save did not carry forward and so removed from the stored
+   * row, dotted (`config.password`): the driver's inline credential slot once
+   * the record binds a credentials reference. Absent when it removed none.
+   */
+  droppedWithheldKeys?: string[];
 }
 
 /**
@@ -173,8 +180,13 @@ export interface IDatasourceAdminService {
    * Rejects when a code-defined datasource of the same name exists, and rejects
    * a draft that names `external.credentialsRef`: the only reference a create
    * stores is the one a supplied `secret` is bound under.
+   *
+   * [ADR-0070 D1, #39398] Saved through the kernel save into `landing.package`,
+   * a writable package; with none named the save refuses `422
+   * WRITABLE_PACKAGE_REQUIRED`, nothing stored, and the secret bound for it is
+   * removed again.
    */
-  createDatasource(input: DatasourceDraft, secret?: SecretInput): Promise<DatasourceSummary>;
+  createDatasource(input: DatasourceDraft, secret?: SecretInput, landing?: { package?: string }): Promise<DatasourceSummary>;
 
   /**
    * Patch an existing runtime datasource. Rejects for code-defined datasources.

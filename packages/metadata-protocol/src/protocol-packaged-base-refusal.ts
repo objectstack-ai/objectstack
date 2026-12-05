@@ -46,6 +46,7 @@ import {
 } from './packaged-base-regime.js';
 import { SysMetadataRepository } from './sys-metadata-repository.js';
 import { OBJECT_EXTENSION_TYPE } from './protocol-object-extension-item.js';
+import { PICKLIST_EXTENSION_TYPE } from './protocol-picklist-extension-item.js';
 import { customizationPairEnsureRefusal, kernelPackageScope, type PairRegistry } from './protocol-customization-package.js';
 import { resolveOverlaySchema } from './protocol-meta-type-schema.js';
 import { resolvePackageClosure } from '@objectstack/lint/runtime';
@@ -1231,6 +1232,13 @@ export function judgeOverrideWrite(
             return refuse('declared_type_not_overridable',
                 `${item} carries \`overrides\`, but an object extension takes no override (ADR-0146 D10): it adds to the `
                 + `object it extends and is stored under that object's name. Remove \`overrides\` and edit the object_extension '${name}' itself.`);
+        }
+        if (type === PICKLIST_EXTENSION_TYPE) {
+            // [#39536] Its twin: a picklist extension adds values to the list
+            // it names and is stored under that name, so "a new name" is no remedy.
+            return refuse('declared_type_not_overridable',
+                `${item} carries \`overrides\`, but a picklist extension takes no override (ADR-0146 D10): it adds values to `
+                + `the list it extends and is stored under that list's name. Remove \`overrides\` and edit the picklist_extension '${name}' itself.`);
         }
         if (row?.disposition !== 'overridable') {
             // [#30062] The citation is the type's own basis, and the remedy one that works for the type.

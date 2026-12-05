@@ -2,8 +2,10 @@
 
 /**
  * Where a dashboard or a report that the author opens from a Studio list opens:
- * the app's own edit state (objectstack#36906, epic #36890), not Studio's
- * generic item page.
+ * the app (objectstack#36906, epic #36890), not Studio's generic item page.
+ * Every {@link STUDIO_APP_EDIT_TYPES} kind opens in the app's design mode with
+ * the item selected (objectstack#39375, #39573, #39595, epic #39368): both
+ * pages take the mode's selection, so no kind keeps an edit state of its own.
  *
  * The app it opens in (decision 6), first match wins ({@link studioAppEditSegment}):
  *

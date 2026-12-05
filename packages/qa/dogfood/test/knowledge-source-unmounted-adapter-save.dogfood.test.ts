@@ -33,6 +33,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { MCPServerPlugin } from '@objectstack/mcp';
 import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
+import { ensurePair } from './customization-pair.js';
 
 const OPERATOR = { email: 'admin@objectos.ai', password: 'admin123' };
 const AGENT_SCOPE = 'openid profile email offline_access metadata:write actions:execute';
@@ -102,8 +103,8 @@ describe('[ADR-0161 K4] a knowledge_source naming an adapter the deployment does
   let agent = '';
   const priorOidc = process.env.OS_OIDC_PROVIDER_ENABLED;
 
-  const put = async (name: string, body: unknown) => {
-    const res = await stack.apiAs(admin, 'PUT', `/meta/knowledge_source/${name}`, body);
+  const put = async (name: string, body: unknown, pkg?: string) => {
+    const res = await stack.apiAs(admin, 'PUT', `/meta/knowledge_source/${name}${pkg ? `?package=${pkg}` : ''}`, body);
     const json: any = await res.json().catch(() => ({}));
     return { status: res.status, error: json?.error, json };
   };
@@ -170,8 +171,11 @@ describe('[ADR-0161 K4] a knowledge_source naming an adapter the deployment does
   });
 
   it('CONTROL: a source naming the mounted store, and one leaving `adapter` out, save at both doors', async () => {
+    // [#38174] A new item is created into a writable package (ADR-0070 D1): the
+    // showcase's `.custom` pair, whose closure holds the source's object.
+    const pair = await ensurePair(stack, admin, 'com.example.showcase');
     for (const [name, adapter] of [['ks_named_store', 'memory'], ['ks_omitted_store', undefined]] as const) {
-      const saved = await put(name, sourceBody(name, adapter));
+      const saved = await put(name, sourceBody(name, adapter), pair);
       expect(saved.status, JSON.stringify(saved.json)).toBe(200);
       const drafted = await saveDraft(`${name}_draft`, sourceBody(`${name}_draft`, adapter));
       expect(drafted.isError, drafted.text).toBe(false);

@@ -24,6 +24,7 @@ import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SysOrganization } from '@objectstack/platform-objects/identity';
 import { PageSchema, ComponentPropsMap } from '@objectstack/spec/ui';
+import { provisionPrimary } from '@objectstack/spec/data';
 import { SysQueue, SysQueueMember } from './objects/index.js';
 import { SysQueueDetailPage } from './sys-queue.page.js';
 import { OwnershipQueueService } from './ownership-queue-service.js';
@@ -152,5 +153,28 @@ describe('sys_queue record page — the members list on a real engine', () => {
     expect(resolved?.source).toBe('authored');
     const listed = (await listedOn(billing)).map((m) => `${m.recipient_type}:${m.recipient_id}`).sort();
     expect((resolved?.members ?? []).map((m) => `${m.type}:${m.value}`).sort()).toEqual(listed);
+  });
+});
+
+/**
+ * A queue record is titled by its display name. The save message
+ * ("Queue "After sales" created"), the record page heading and every other
+ * place that names a queue record read the object's served title pointer
+ * (`nameField`, ADR-0079); pointing it at `name` made all of them show the
+ * API name an admin typed for the machine, such as `after_sales`. The pointer
+ * is read as the registry serves it (`provisionPrimary`, the designate-only
+ * pass `SchemaRegistry.registerObject` runs), and the API name stays on the
+ * page in the highlights strip, the object's `highlightFields` minus the title.
+ */
+describe('sys_queue record title — the display name, with the API name under it', () => {
+  it('the served title pointer is `label`, so a queue is named as people named it', () => {
+    const served = provisionPrimary(structuredClone(SysQueue) as never, { synthesize: false }) as { nameField?: string };
+    expect(served.nameField).toBe('label');
+    const row: AnyRec = { id: 'q_1', name: 'after_sales', label: 'After sales' };
+    expect(row[served.nameField!]).toBe('After sales');
+  });
+
+  it('the API name is still on the page, in the highlights strip', () => {
+    expect(nodeOf('record:highlights').properties.fields).toEqual(['name']);
   });
 });

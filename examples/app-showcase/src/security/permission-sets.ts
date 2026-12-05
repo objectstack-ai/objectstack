@@ -20,6 +20,16 @@
  *     `showcase_guest_portal`
  *   • delegated administration (`adminScope`, ADR-0090 D12) —
  *     `showcase_field_ops_delegate`
+ *   • who may EXPORT (`allowExport`) — the roles that take data out in a
+ *     real business: contributors their own work, managers and executives
+ *     the pipeline they oversee, auditors their evidence, back-office ops the
+ *     records it reconciles. No built-in set grants export, so without these
+ *     grants nobody sees an Export button. Export is `read ∧ allowExport`, so
+ *     each grant sits beside a read on the same object. Withheld on purpose:
+ *     the executive's org-wide read of private notes (oversight, not bulk
+ *     extraction), the client liaison (budget-masked, publishes by share
+ *     link), the delegate admin (assignments, not business data), and the
+ *     `everyone` / `guest` anchor sets, which may not carry it at all.
  *
  * DEPTH vs VAMA, in one line: depth widens a grant along the org geometry
  * (BU tree + manager chain) and still flows through sharing/RLS; VAMA
@@ -35,8 +45,8 @@ export const ContributorPermissionSet = definePermissionSet({
   name: 'showcase_contributor',
   label: 'Showcase Contributor',
   objects: {
-    showcase_project: { allowRead: true, allowCreate: false, allowEdit: true, allowDelete: false },
-    showcase_task: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false },
+    showcase_project: { allowRead: true, allowCreate: false, allowEdit: true, allowDelete: false, allowExport: true },
+    showcase_task: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false, allowExport: true },
     showcase_account: { allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false },
     // Invoice graph: contributors fully manage invoices + their lines. Read/write
     // is scoped by the owner RLS below (invoice) and DERIVED for the lines, which
@@ -160,8 +170,8 @@ export const ManagerPermissionSet = definePermissionSet({
   name: 'showcase_manager',
   label: 'Showcase Manager',
   objects: {
-    showcase_inquiry: { allowRead: true, allowEdit: true, readScope: 'org', writeScope: 'own' },
-    showcase_contact: { allowRead: true, readScope: 'org' },
+    showcase_inquiry: { allowRead: true, allowEdit: true, allowExport: true, readScope: 'org', writeScope: 'own' },
+    showcase_contact: { allowRead: true, allowExport: true, readScope: 'org' },
   },
 });
 
@@ -175,7 +185,7 @@ export const ExecutivePermissionSet = definePermissionSet({
   label: 'Showcase Executive',
   objects: {
     showcase_private_note: { allowRead: true, readScope: 'org' },
-    showcase_inquiry: { allowRead: true, readScope: 'org' },
+    showcase_inquiry: { allowRead: true, allowExport: true, readScope: 'org' },
   },
 });
 
@@ -194,10 +204,10 @@ export const AuditorPermissionSet = definePermissionSet({
   name: 'showcase_auditor',
   label: 'Showcase Auditor',
   objects: {
-    showcase_private_note: { allowRead: true, viewAllRecords: true, viewAllFields: true },
-    showcase_inquiry: { allowRead: true, viewAllRecords: true, viewAllFields: true },
-    showcase_invoice: { allowRead: true, viewAllRecords: true, viewAllFields: true },
-    showcase_invoice_line: { allowRead: true, viewAllRecords: true, viewAllFields: true },
+    showcase_private_note: { allowRead: true, allowExport: true, viewAllRecords: true, viewAllFields: true },
+    showcase_inquiry: { allowRead: true, allowExport: true, viewAllRecords: true, viewAllFields: true },
+    showcase_invoice: { allowRead: true, allowExport: true, viewAllRecords: true, viewAllFields: true },
+    showcase_invoice_line: { allowRead: true, allowExport: true, viewAllRecords: true, viewAllFields: true },
   },
 });
 
@@ -224,23 +234,23 @@ export const OpsPermissionSet = definePermissionSet({
   name: 'showcase_ops',
   label: 'Showcase Operations',
   objects: {
-    showcase_announcement: { allowRead: true, allowCreate: true, allowEdit: true, modifyAllRecords: true, viewAllFields: true },
-    showcase_inquiry: { allowRead: true, allowEdit: true, readScope: 'org', writeScope: 'org' },
-    showcase_invoice: { allowRead: true },
+    showcase_announcement: { allowRead: true, allowCreate: true, allowEdit: true, allowExport: true, modifyAllRecords: true, viewAllFields: true },
+    showcase_inquiry: { allowRead: true, allowEdit: true, allowExport: true, readScope: 'org', writeScope: 'org' },
+    showcase_invoice: { allowRead: true, allowExport: true },
     // Shared reference data — the org geometry and the tagging tree every
     // member READS from the baseline set below, and that back-office CURATES
     // here. The split is the point: nav-wide readability is a baseline
     // question, authorship is a persona question, and they are different
     // grants on the same objects.
-    showcase_team: { allowRead: true, allowCreate: true, allowEdit: true },
-    showcase_category: { allowRead: true, allowCreate: true, allowEdit: true },
-    showcase_business_unit: { allowRead: true, allowCreate: true, allowEdit: true },
+    showcase_team: { allowRead: true, allowCreate: true, allowEdit: true, allowExport: true },
+    showcase_category: { allowRead: true, allowCreate: true, allowEdit: true, allowExport: true },
+    showcase_business_unit: { allowRead: true, allowCreate: true, allowEdit: true, allowExport: true },
     // `showcase_project_membership` is the team↔project junction — a detail of
     // `showcase_team` (its FIRST master_detail field), granted here beside that
     // master for the ADR-0055 reason above. `allowDelete` is what un-staffs a
     // team, and is also why the junction cannot live on the `everyone` baseline:
     // delete is a high-privilege bit the D7 anchor gate refuses there.
-    showcase_project_membership: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true },
+    showcase_project_membership: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true, allowExport: true },
   },
   // `setup.access` is a platform capability; `showcase.export_data` is a
   // PACKAGE capability this app DECLARES via defineCapability (see

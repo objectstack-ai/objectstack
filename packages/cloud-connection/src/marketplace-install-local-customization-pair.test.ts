@@ -126,4 +126,29 @@ describe('planCustomizationPairInstall — the items of an exported pair', () =>
         if (plan.ok) return;
         expect(plan.problems).toEqual(['`objectExtensions[0]` has no name']);
     });
+
+    // [#39536] The pair's `picklist_extension` items travel as its
+    // `picklistExtensions`; the install writes each one back as that item,
+    // named by the list it extends, before the objects whose fields resolve it.
+    it('reads a picklist extension as a `picklist_extension` item named by its list', () => {
+        const entry = { extend: 'lead_source', options: [{ label: 'Trade show', value: 'trade_show__c' }] };
+        const plan = planCustomizationPairInstall(exportedPair({
+            picklistExtensions: [entry],
+            objectExtensions: [{ extend: 'showcase_task', fields: { showcase_custom_flag: { type: 'boolean' } } }],
+        }));
+        expect(plan.ok, JSON.stringify(plan)).toBe(true);
+        if (!plan.ok) return;
+        expect(plan.items.map((i) => [i.type, i.name, i.path]).slice(0, 2)).toEqual([
+            ['picklist_extension', 'lead_source', 'picklistExtensions[0]'],
+            ['object_extension', 'showcase_task', 'objectExtensions[0]'],
+        ]);
+        expect(plan.items[0]!.item).toEqual(entry);
+    });
+
+    it('refuses a picklist extension that names no list', () => {
+        const plan = planCustomizationPairInstall(exportedPair({ picklistExtensions: [{ options: [{ label: 'X', value: 'x__c' }] }] }));
+        expect(plan.ok).toBe(false);
+        if (plan.ok) return;
+        expect(plan.problems).toEqual(['`picklistExtensions[0]` has no name']);
+    });
 });

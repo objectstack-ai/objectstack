@@ -290,7 +290,7 @@ export function scopeCheck(terms: readonly AdapterScopeTerm[]): (hit: KnowledgeH
  * number matches when `String(value)` is one of them, a list when any element
  * does (a `multiple: true` lookup), anything else never.
  */
-function valueInIds(value: unknown, ids: ReadonlySet<string>): boolean {
+export function valueInIds(value: unknown, ids: ReadonlySet<string>): boolean {
   if (Array.isArray(value)) return value.some((element) => scalarInIds(element, ids));
   return scalarInIds(value, ids);
 }

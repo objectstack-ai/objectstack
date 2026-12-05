@@ -193,7 +193,7 @@ const NAV_GROUP_ALIASES_GUIDANCE =
 /**
  * The accept set of one search alias, shared by a nav item's `keywords` and a
  * translation bundle node's `keywords` (`system/translation.zod.ts` restates
- * the same three numbers and rule; `app-nav-keywords.test.ts` holds the two
+ * the same numbers and rule; `app-nav-keywords.test.ts` holds the two
  * doors to the same verdicts). The rule is the dataset synonym's (ADR-0149 D1),
  * the repo's precedent for match-input words: one word or short phrase as a
  * person types it, refused rather than trimmed, so what is stored is what was
@@ -205,6 +205,9 @@ const NAV_KEYWORD_NOT_TRIMMED =
   'a navigation keyword is one word or phrase as a person types it in search: not empty, no leading or '
   + 'trailing whitespace, no line break. The schema refuses rather than trims it, so what is stored is '
   + 'what was written.';
+const NAV_KEYWORDS_EMPTY =
+  'a navigation entry\'s `keywords` list is never empty — give at least one word a person would type to '
+  + 'find the entry, or leave the key out.';
 const navKeywordsSchema = () => z.array(
   z.string()
     .max(NAV_KEYWORD_MAX_LENGTH, {
@@ -212,7 +215,7 @@ const navKeywordsSchema = () => z.array(
         + 'phrase a person would type to find the entry.',
     })
     .regex(/^\S(?:.*\S)?$/u, { error: () => NAV_KEYWORD_NOT_TRIMMED }),
-).max(NAV_KEYWORDS_MAX, {
+).min(1, { error: () => NAV_KEYWORDS_EMPTY }).max(NAV_KEYWORDS_MAX, {
   error: () => `an entry takes at most ${NAV_KEYWORDS_MAX} keywords — keep the words people actually use for it.`,
 });
 
@@ -372,8 +375,9 @@ const BaseNavItemSchema = z.object({
    *     map's value for that locale, else the text as authored;
    *  3. else (absent) the CURRENT label of what the entry opens, **at render
    *     time** — the view's label when it names a view and that view is
-   *     labelled, else the object's / dashboard's label — localized by the
-   *     target's own translation.
+   *     labelled, else the object's / dashboard's / report's / page's label
+   *     (report and page by the objectstack#39426 ruling, extending the
+   *     letter-A ladder) — localized by the target's own translation.
    *
    * A present label is never replaced by its target's label and never
    * translated by matching its text (pinned in
@@ -391,7 +395,8 @@ const BaseNavItemSchema = z.object({
     + "applies it at the `/meta` boundary, over the app's `navigation` tree (not `areas`); (2) else a present label "
     + "as authored — its inline locale map's value for that locale, else its text; (3) else (absent) the CURRENT "
     + "label of what the entry opens, at render time — the view's label when it names a labelled view, else the "
-    + "object's / dashboard's label — localized by the target's own translation. A present label is never replaced "
+    + "object's / dashboard's / report's / page's label — localized by the target's own translation. A present label "
+    + "is never replaced "
     + "by its target's label and never translated by matching its text. Every real destination must have identity "
     + 'and text: identity is the target, text is inherited at render. No stored inherited flag; nothing is '
     + 'materialised for the absent case.',
@@ -434,7 +439,7 @@ const BaseNavItemSchema = z.object({
     + 'name after a rename. Source-language strings as authored; another locale\'s aliases come from the '
     + "translation bundle entry `apps.<app>.navigation.<id>.keywords`, keyed by this entry's `id`. Search only: "
     + 'never shown as the entry\'s text, never a route, never a gate. Each trimmed, non-empty, at most 60 '
-    + 'characters; at most 20. The command palette reads it on the eight leaf kinds, object, dashboard, '
+    + 'characters; at least 1, at most 20. The command palette reads it on the eight leaf kinds, object, dashboard, '
     + 'page, report, component, url, doc and action entries (an action hit is drawn apart and runs the action), '
     + 'and on a group, whose keywords find the entries under it.',
   ),

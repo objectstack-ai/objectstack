@@ -124,6 +124,13 @@
  *     `state`, a `per_page`, an `after`, a `ghsa_id` — is refused by name. Its
  *     walk, the cursor's fences, the projection and the pad are the
  *     executor's (`ops.mjs`, "The one row that LISTS advisories");
+ *   - a stroke carrying `dependabot_list` carries exactly that one action
+ *     too, and its token carries `vulnerability-alerts: read`, its `grant`.
+ *     It names `public_key` ALONE, judged the same way: no state, severity,
+ *     package, page, cursor or other query, each refused by name. Its walk
+ *     of the open alerts, the fences, the projection and the pad are the
+ *     executor's (`dependabot.mjs`; `ops.mjs`, "The one row that LISTS
+ *     Dependabot alerts");
  *   - a `pr_create` may carry `assignees` and `labels`, the typed lists
  *     `assign` and `labels_add` take — judged here as every list is — and the
  *     op table turns each into a later request of the SAME action, sent by
@@ -144,14 +151,16 @@
  * line, `permission_repository_advisories=write` for a stroke carrying one of
  * them and empty for every other — and `permission_repository_advisories=read`
  * for an `advisory_read` or `advisory_list` stroke, the two rows whose `grant`
- * is lower than `PERMISSIONS` holds. One more line marks an `advisory_note`
+ * is lower than `PERMISSIONS` holds. The fourth such line is
+ * `permission_vulnerability_alerts=read`, for a `dependabot_list` stroke
+ * alone and empty for every other. One more line marks an `advisory_note`
  * or `advisory_rewrite` stroke — the two rows sealed to the relay's note key —
  * `advisory_note=yes`, and is empty for every other: the execute step reads it
  * to carry the relay's note key for that stroke alone (`ops.mjs`, "The one row
  * that APPENDS to an advisory" and "The one row that REPLACES"). The
  * workflow reads those outputs and never the payload, and `--self-test` pins
- * the list to ONE name for every other op, two for a transfer, the grant to
- * those two rows alone, and the workflow lines that read both.
+ * the list to ONE name for every other op, two for a transfer, each grant to
+ * its own rows alone, and the workflow lines that read both.
  *
  * A refusal is the WHOLE list of reasons, not the first one: a seat fixing a
  * payload reads every problem in one pass, and the runner's step summary
@@ -174,6 +183,32 @@ import { fileURLToPath } from 'node:url';
 
 import { isEntrypoint } from '../../invoked-as.mjs';
 import { GOVERNED_REPOS } from '../check-governed-merges.mjs';
+import {
+  DEPENDABOT_LIST_ACCESS_REMEDY,
+  DEPENDABOT_LIST_CAP_HIT,
+  DEPENDABOT_LIST_CURSOR_REFUSED,
+  DEPENDABOT_LIST_FIELD_SHAPES,
+  DEPENDABOT_LIST_FIELDS,
+  DEPENDABOT_LIST_LANDED,
+  DEPENDABOT_LIST_OVER_CAP,
+  DEPENDABOT_LIST_PADDED_BYTES,
+  DEPENDABOT_LIST_PAGE_CAP,
+  DEPENDABOT_LIST_REPEATED,
+  DEPENDABOT_LIST_SCOPES,
+  DEPENDABOT_LIST_SENDER_REFUSED,
+  DEPENDABOT_LIST_SEVERITIES,
+  DEPENDABOT_LIST_SHORT_PAGE_NEXT,
+  DEPENDABOT_LIST_STRING_CAPS,
+  DEPENDABOT_LIST_UNREACHED,
+  dependabotListCall,
+  dependabotListFieldSentence,
+  dependabotListLinkShape,
+  dependabotListNextCursor,
+  dependabotListPageFailure,
+  dependabotListPagePath,
+  dependabotListPlaintext,
+  dependabotListProjection,
+} from './dependabot.mjs';
 import {
   ALLOWED_MUTATIONS,
   CLIENT_PAYLOAD_MAX_BYTES,
@@ -272,6 +307,9 @@ import {
   ADVISORY_LIST_LANDED,
   ADVISORY_LIST_OVER_CAP,
   ADVISORY_LIST_PADDED_BYTES,
+  DEPENDABOT_LIST_PAGE_PATH_SHAPE,
+  DEPENDABOT_LIST_PAGE_SIZE,
+  DEPENDABOT_LIST_STATE,
   ADVISORY_LIST_PAGE_CAP,
   ADVISORY_LIST_PAGE_PATH_SHAPE,
   ADVISORY_LIST_PAGE_SIZE,
@@ -1186,6 +1224,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   "the advisory rows: advisory_report, advisory_create, advisory_collaborators_add, advisory_versions and advisory_state — closed keys, a malformed id, package or versions entry refused before any request, a refusal that names the key and the byte count and never echoes a value, published reached by advisory_state alone, from draft alone and through the versions fence; one request each, the draft's and the versions' bodies naming no state and the two other PATCH bodies left to the executor; each a stroke of its own, repository-advisories write minted for it and EMPTY for every other; the bare collection reached by the draft's POST alone and every other security-advisories path refused; the fences, the transitions, the merge and the five read-backs, printing nothing of an answer but the id, the state, the logins and counts": 91,
   "advisory_read: ghsa_id and public_key alone — the key its own kind, an X25519 key in base64 SPKI DER; a malformed key or id refused before any request and never echoed; ONE GET of one advisory; a stroke of its own whose token alone carries repository-advisories READ; the seal opening byte for byte for its own read and key alone, the parts inside the runner's caps, the sender gate's one setting with every other closed, and the fences, printing no id, state or field": 28,
   "advisory_list: public_key alone — no state, page, cursor or query the caller can pass; a stroke of its own whose token alone carries repository-advisories READ under the read's sender gate; the listing page's one path shape per listed state; the next cursor taken only from one rel=next link on this API's collection and this state, in its closed shape; each page fenced; each advisory projected to five fields before the seal; the JSON padded to one constant sealed size, ten parts, whatever the count, and one more advisory than fits refused; the shared associated data, advisory_read's byte for byte; and no id, count, state or cursor in any sentence": 28,
+  "dependabot_list: public_key alone — no state, page, cursor or query the caller can pass; a stroke of its own whose token alone carries vulnerability-alerts READ under the target-write sender gate, spelled permission_vulnerability_alerts=read and EMPTY on every other op's stroke, minted by the workflow from that output alone; the open state alone at 100 a page under a 3-page cap; the next cursor taken only from one rel=next link on this API's alerts collection and the open state; each page fenced; each alert projected to ten fields before the seal; the JSON padded to the listing's one sealed size; its own associated data; every other dependabot path refused; and no number, package, cursor or marker in any sentence": 23,
   "advisory_note: ghsa_id and sealed_note alone — the note its own kind, ciphertext of a capped length in canonical base64url, refused before any request and never echoed or opened here; ONE PATCH of one advisory whose body is the executor's; a stroke of its own minting repository-advisories write and marked advisory_note=yes, EMPTY for every other; the workflow handing the relay's note key to the execute step for that stroke alone, and no artifact; the seal opening for its own request, action, advisory and key alone and never as a read; the key judged against the committed half; the fences, the description, the read-back and the keyed digest, printing no byte of either text": 22,
   "advisory_rewrite: ghsa_id and sealed_note alone — the note's field, seal, key and mark, so the workflow hands it the relay's note key unchanged; ONE PATCH of one advisory whose fields are the executor's; alone; a payload carrying no plaintext and no file key; the rewrite's own associated data, so a note never opens as a rewrite; the fences refusing a published or withdrawn advisory; the text judged, an empty description refused; the read-back and the round-trip keyed digest over the stored text, printing no byte of either field": 14,
   "advisory_severity: ghsa_id and severity alone — severity the report's own quiet enum of GitHub's four, one copy; a missing or malformed id, a missing severity, a value outside the four and any other key each refused before any request, naming the key and echoing no value; ONE PATCH of one advisory whose body is exactly { severity }; alone; repository-advisories write minted for its stroke; the fences refusing a published or withdrawn advisory and one carrying a CVSS vector; the read-back landing only on the severity sent, and no sentence carrying the severity word": 17,
@@ -1194,8 +1233,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
 // file's battery and the advisory rows' battery, 15 → 16 with advisory_read's, 16 → 17 with mailbox_branch_delete's,
 // 17 → 18 with advisory_list's, 18 → 19 with pr_enqueue_front's: one battery, one row; 19 → 20 with the workflow
 // table's repository key; 20 → 21 with advisory_note's; 21 → 22 with pr_dequeue's; 22 → 23 with advisory_rewrite's;
-// 23 → 24 with advisory_severity's.
-const SELF_TEST_BATTERY_FLOOR = 24;
+// 23 → 24 with advisory_severity's; 24 → 25 with dependabot_list's.
+const SELF_TEST_BATTERY_FLOOR = 25;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
 const SEVERITY_BATTERY = "advisory_severity: ghsa_id and severity alone — severity the report's own quiet enum of GitHub's four, one copy; a missing or malformed id, a missing severity, a value outside the four and any other key each refused before any request, naming the key and echoing no value; ONE PATCH of one advisory whose body is exactly { severity }; alone; repository-advisories write minted for its stroke; the fences refusing a published or withdrawn advisory and one carrying a CVSS vector; the read-back landing only on the severity sent, and no sentence carrying the severity word";
 const REWRITE_BATTERY = "advisory_rewrite: ghsa_id and sealed_note alone — the note's field, seal, key and mark, so the workflow hands it the relay's note key unchanged; ONE PATCH of one advisory whose fields are the executor's; alone; a payload carrying no plaintext and no file key; the rewrite's own associated data, so a note never opens as a rewrite; the fences refusing a published or withdrawn advisory; the text judged, an empty description refused; the read-back and the round-trip keyed digest over the stored text, printing no byte of either field";
@@ -1214,7 +1253,7 @@ let selfTestReachedVerdict = false;
  * dispatch derivation reads every separator-bearing literal in this module's
  * body as a path this gate declares, and a slug names no tracked file, so a
  * bare `owner/name` here is a dead declaration `check:declared-population-live`
- * refuses. This gate's real population is the relay's four files, inherited
+ * refuses. This gate's real population is the relay's five files, inherited
  * from `RELAY_FILES` in `ops.mjs` and checked on disk by the self-test below.
  */
 export function fixturePayload(overrides = {}) {
@@ -1366,6 +1405,7 @@ export async function selfTest() {
       advisory_state: { ghsa_id: GHSA, advisory_state: 'draft' },
       advisory_read: { ghsa_id: GHSA, public_key: READER.spki },
       advisory_list: { public_key: READER.spki },
+      dependabot_list: { public_key: READER.spki },
       advisory_note: { ghsa_id: GHSA, sealed_note: NOTE_SEALED },
       advisory_rewrite: { ghsa_id: GHSA, sealed_note: REWRITE_SEALED },
       advisory_severity: { ghsa_id: GHSA, severity: 'high' },
@@ -1414,7 +1454,7 @@ export async function selfTest() {
     const gitTails = ['refs', 'refs/heads/main', 'refs/heads/claude/project-thread-x', 'refs/heads/mailbox/os-zhuang/triage-1', 'refs/heads/claude/mailbox-ui-3/x', 'refs/heads/claude/mailbox-', 'refs/heads/claude/mailbox-UI-3', 'refs/heads/claude/mailbox-a..b', 'refs/tags/claude/mailbox-ui-3', 'ref/heads/claude/mailbox-ui-3', 'matching-refs/heads/claude', 'trees', 'blobs', 'commits', 'tags'];
     t('positive control: every other /git/ path — a ref create, another or a nested ref, a tag, a tree, blob or commit — and /contents/ are still caught, while the one mailbox ref is caught by none', [gitTails.filter((tail) => !REFUSED_PATH_FAMILIES.some((re) => re.test(`/repos/o/r/git/${tail}`))), REFUSED_PATH_FAMILIES.some((re) => re.test('/repos/o/r/contents/a')), REFUSED_PATH_FAMILIES.filter((re) => re.test('/repos/o/r/git/refs/heads/claude/mailbox-ui-3')).length], [[], true, 0]);
     t('⛔ the table\'s one PUT is pr_update_branch\'s update-branch, an action endpoint — no PUT reaches /labels or /assignees, the whole-set replaces', [everyRequest.filter((r) => r.verb === 'PUT').map((r) => `${r.op} ${r.path}`), everyRequest.some((r) => r.verb === 'PUT' && /\/(labels|assignees)$/.test(r.path))], [[`pr_update_branch /repos/${TARGET_OWNER}/objectstack/pulls/7/update-branch`], false]);
-    t("every verb is one of POST, PATCH, PUT, DELETE — but advisory_read's GET of one advisory and advisory_list's GET of the collection, the two GETs any row sends, which write nothing", [everyRequest.filter((r) => r.verb !== 'GET').every((r) => ['POST', 'PATCH', 'PUT', 'DELETE'].includes(r.verb)), everyRequest.filter((r) => r.verb === 'GET').map((r) => `${r.op} ${r.path}`)], [true, [`advisory_read /repos/${TARGET_OWNER}/objectstack/security-advisories/${GHSA}`, `advisory_list /repos/${TARGET_OWNER}/objectstack/security-advisories`]]);
+    t("every verb is one of POST, PATCH, PUT, DELETE — but advisory_read's GET of one advisory, advisory_list's GET of the collection and dependabot_list's GET of the open Dependabot alerts, the three GETs any row sends, which write nothing", [everyRequest.filter((r) => r.verb !== 'GET').every((r) => ['POST', 'PATCH', 'PUT', 'DELETE'].includes(r.verb)), everyRequest.filter((r) => r.verb === 'GET').map((r) => `${r.op} ${r.path}`)], [true, [`advisory_read /repos/${TARGET_OWNER}/objectstack/security-advisories/${GHSA}`, `advisory_list /repos/${TARGET_OWNER}/objectstack/security-advisories`, `dependabot_list /repos/${TARGET_OWNER}/objectstack/dependabot/alerts`]]);
     t('pr_update_branch spends pull-requests — where GitHub\'s ledger lists update-branch, server-to-server, no additional permission — and carries the sha in its body', [OPS.pr_update_branch.permission, OPS.pr_update_branch.requests({ op: 'pr_update_branch', pull: 7, expected_head_sha: SHA }, 'o/r')[0].body], ['pull-requests', { expected_head_sha: SHA }]);
     t('every GraphQL descriptor names an allowed mutation and its query spells that name', everyRequest.filter((r) => r.graphql).every((r) => ALLOWED_MUTATIONS.includes(r.graphql.mutation) && r.graphql.query.includes(r.graphql.mutation)));
     t('pr_create forces draft: true whatever the action said', OPS.pr_create.requests({ op: 'pr_create', title: 't', head: 'h', base: 'b' }, 'o/r')[0].body.draft, true);
@@ -1434,9 +1474,9 @@ export async function selfTest() {
     // mailbox_branch_delete's one ref DELETE spends it (comment 6674408912) — no file write. `workflows: write`
     // is the maintainer's ruling (comment 6104822731): a literal grant on every stroke, spent by the
     // `automerge_enable` row alone (`alsoSpends`) when the pull it arms changes a workflow file.
-    t('the map is exactly issues/pull-requests/contents/workflows/actions/repository-advisories/merge-queues write and metadata read', PERMISSIONS, { issues: 'write', 'pull-requests': 'write', contents: 'write', workflows: 'write', metadata: 'read', actions: 'write', 'repository-advisories': 'write', 'merge-queues': 'write' });
+    t('the map is exactly issues/pull-requests/contents/workflows/actions/repository-advisories/merge-queues write and metadata and vulnerability-alerts read', PERMISSIONS, { issues: 'write', 'pull-requests': 'write', contents: 'write', workflows: 'write', metadata: 'read', actions: 'write', 'repository-advisories': 'write', 'merge-queues': 'write', 'vulnerability-alerts': 'read' });
     t('workflows is spent by the two enqueuing rows alone, automerge_enable and pr_enqueue_front, as alsoSpends, and is no row\'s permission', [OP_NAMES.filter((op) => (OPS[op].alsoSpends ?? []).includes('workflows')), OP_NAMES.filter((op) => OPS[op].permission === 'workflows')], [['automerge_enable', 'pr_enqueue_front'], []]);
-    t('nothing wider: every PERMISSIONS key but metadata (the sender gate\'s read) is spent by some row as its permission or an alsoSpends, and the two sets are exactly actions/contents/issues/merge-queues/pull-requests/repository-advisories/workflows', [Object.keys(PERMISSIONS).filter((name) => name !== 'metadata').sort(), [...new Set(OP_NAMES.flatMap((op) => [OPS[op].permission, ...(OPS[op].alsoSpends ?? [])]))].sort()], [['actions', 'contents', 'issues', 'merge-queues', 'pull-requests', 'repository-advisories', 'workflows'], ['actions', 'contents', 'issues', 'merge-queues', 'pull-requests', 'repository-advisories', 'workflows']]);
+    t('nothing wider: every PERMISSIONS key but metadata (the sender gate\'s read) is spent by some row as its permission or an alsoSpends, and the two sets are exactly actions/contents/issues/merge-queues/pull-requests/repository-advisories/vulnerability-alerts/workflows', [Object.keys(PERMISSIONS).filter((name) => name !== 'metadata').sort(), [...new Set(OP_NAMES.flatMap((op) => [OPS[op].permission, ...(OPS[op].alsoSpends ?? [])]))].sort()], [['actions', 'contents', 'issues', 'merge-queues', 'pull-requests', 'repository-advisories', 'vulnerability-alerts', 'workflows'], ['actions', 'contents', 'issues', 'merge-queues', 'pull-requests', 'repository-advisories', 'vulnerability-alerts', 'workflows']]);
     t('the two auto-merge rows spend contents', [OPS.automerge_enable.permission, OPS.automerge_disable.permission], ['contents', 'contents']);
     t('⛔ …and beside them mailbox_branch_delete alone: contents reaches the two auto-merge mutations and one ref DELETE', OP_NAMES.filter((op) => OPS[op].permission === 'contents').sort(), ['automerge_disable', 'automerge_enable', 'mailbox_branch_delete']);
     t('every row spending contents is a GraphQL auto-merge mutation but mailbox_branch_delete, whose one REST request is a DELETE of a head ref', OP_NAMES.filter((op) => OPS[op].permission === 'contents').map((op) => OPS[op].requests({ op, pull: 1, branch: 'claude/mailbox-x' }, 'o/r').map((r) => (r.graphql ? /PullRequestAutoMerge$/.test(r.graphql.mutation) : `${r.verb} ${r.path}`))), [[true], [true], ['DELETE /repos/o/r/git/refs/heads/claude/mailbox-x']]);
@@ -1517,7 +1557,7 @@ export async function selfTest() {
     for (const f of ['missing.json', 'notjson.json', 'event-no-payload.json', 'event-list.json']) unfit.push((await drive(['--from-event'], { [EVENT_PATH_ENV]: f })).code);
     t('--from-event on an unreadable event file, one that is not JSON, one with no client_payload and one whose client_payload is not an object: each exit 3', unfit, [EXIT_PREREQUISITE, EXIT_PREREQUISITE, EXIT_PREREQUISITE, EXIT_PREREQUISITE]);
     const env = await drive(['--from-event', '--github-output'], { [EVENT_PATH_ENV]: 'event.json', GITHUB_OUTPUT: '/out.txt' });
-    t('--from-event --github-output judges the event file\'s client_payload and writes repositories, request_id, action_count, session and an EMPTY permission_actions, permission_repository_advisories, permission_merge_queues and advisory_note to $GITHUB_OUTPUT for a comment', [env.code, env.appended[0]?.file, env.appended[0]?.text], [EXIT_OK, '/out.txt', 'repositories=objectstack\nrequest_id=fw-20260922T090000Z-abc123\naction_count=1\nsession=session_01ABCDEFGHJKMNPQRSTVWXYZ\npermission_actions=\npermission_repository_advisories=\npermission_merge_queues=\nadvisory_note=\n']);
+    t('--from-event --github-output judges the event file\'s client_payload and writes repositories, request_id, action_count, session and an EMPTY permission_actions, permission_repository_advisories, permission_merge_queues, permission_vulnerability_alerts and advisory_note to $GITHUB_OUTPUT for a comment', [env.code, env.appended[0]?.file, env.appended[0]?.text], [EXIT_OK, '/out.txt', 'repositories=objectstack\nrequest_id=fw-20260922T090000Z-abc123\naction_count=1\nsession=session_01ABCDEFGHJKMNPQRSTVWXYZ\npermission_actions=\npermission_repository_advisories=\npermission_merge_queues=\npermission_vulnerability_alerts=\nadvisory_note=\n']);
     t('--github-output without GITHUB_OUTPUT is exit 3', (await drive(['--from-event', '--github-output'], { [EVENT_PATH_ENV]: 'event.json' })).code, EXIT_PREREQUISITE);
     t('⛔ --from-env, the old route through a step\'s logged env, is gone: an unknown flag, usage, nothing judged', [(await drive(['--from-env'], { FLEET_WRITE_PAYLOAD: good })).code, KNOWN_FLAGS.includes('--from-env')], [EXIT_REFUSED, false]);
     t('--json prints the normalised payload as one line after the OK line', JSON.parse((await drive(['--file', 'good.json', '--json'])).out.split('\n')[1]).request_id, 'fw-20260922T090000Z-abc123');
@@ -1562,6 +1602,7 @@ export async function selfTest() {
       advisory_report: { summary: 's', description: 'd' }, advisory_create: { summary: 's', description: 'd', packages: ['p'] }, advisory_collaborators_add: { ghsa_id: GHSA, collaborators: ['u'] }, advisory_versions: { ghsa_id: GHSA, versions: [VERSION] }, advisory_state: { ghsa_id: GHSA, advisory_state: 'draft' },
       advisory_read: { ghsa_id: GHSA, public_key: READER.spki },
       advisory_list: { public_key: READER.spki },
+      dependabot_list: { public_key: READER.spki },
       advisory_note: { ghsa_id: GHSA, sealed_note: NOTE_SEALED },
       advisory_rewrite: { ghsa_id: GHSA, sealed_note: REWRITE_SEALED },
       advisory_severity: { ghsa_id: GHSA, severity: 'high' },
@@ -1607,12 +1648,12 @@ export async function selfTest() {
     t('an inputs key on a file whose entry is null is refused BY NAME — the relay sends none there', refuses(one(start({ inputs: { reason: true } })), `actions[0].inputs: ${FILE} declares no inputs`));
     t('⛔ a workflow_dispatch beside any other op is refused — the stroke carries that one action alone', refuses(fixturePayload({ actions: [start(), { op: 'comment', issue: 7, body: 'x' }] }), 'actions[1] is `comment` in a stroke that carries a `workflow_dispatch`'));
     t('⛔ two workflow_dispatch in one stroke are refused too', refuses(fixturePayload({ actions: [start(), start()] }), 'a stroke carries exactly ONE `workflow_dispatch` and nothing else'));
-    t('the only rows that travel alone or widen the token: pr_enqueue_front, pr_dequeue, workflow_dispatch, run_rerun_failed and the ten advisory rows (alone) and transfer (second repository)', [OP_NAMES.filter((op) => OPS[op].alone), OP_NAMES.filter((op) => OPS[op].secondRepo)], [['pr_enqueue_front', 'pr_dequeue', 'workflow_dispatch', 'run_rerun_failed', 'advisory_report', 'advisory_create', 'advisory_collaborators_add', 'advisory_versions', 'advisory_state', 'advisory_read', 'advisory_list', 'advisory_note', 'advisory_rewrite', 'advisory_severity'], ['transfer']]);
+    t('the only rows that travel alone or widen the token: pr_enqueue_front, pr_dequeue, workflow_dispatch, run_rerun_failed, the ten advisory rows and dependabot_list (alone) and transfer (second repository)', [OP_NAMES.filter((op) => OPS[op].alone), OP_NAMES.filter((op) => OPS[op].secondRepo)], [['pr_enqueue_front', 'pr_dequeue', 'workflow_dispatch', 'run_rerun_failed', 'advisory_report', 'advisory_create', 'advisory_collaborators_add', 'advisory_versions', 'advisory_state', 'advisory_read', 'advisory_list', 'dependabot_list', 'advisory_note', 'advisory_rewrite', 'advisory_severity'], ['transfer']]);
     t('…and actions is spent by the workflow_dispatch and run_rerun_failed rows and NOTHING else — each of them alone in its stroke', [OP_NAMES.filter((op) => OPS[op].permission === 'actions'), OP_NAMES.filter((op) => OPS[op].permission === 'actions').every((op) => OPS[op].alone === true)], [['workflow_dispatch', 'run_rerun_failed'], true]);
     const plain = validatePayload(fixturePayload()).payload;
     const run = validatePayload(one(start())).payload;
     t('the token grants: a comment stroke carries the five literal grants and no actions; a workflow_dispatch stroke adds actions write', [tokenPermissionsOf(plain), tokenPermissionsOf(run)], [{ issues: 'write', 'pull-requests': 'write', contents: 'write', workflows: 'write', metadata: 'read' }, { issues: 'write', 'pull-requests': 'write', contents: 'write', workflows: 'write', metadata: 'read', actions: 'write' }]);
-    t('…and the GitHub output spells that as permission_actions=write for the run stroke, EMPTY for every other — the mint action skips an empty input', [outputLine(run, 'permission_actions'), outputLine(plain, 'permission_actions'), [...STROKE_SCOPED_PERMISSIONS]], ['permission_actions=write', 'permission_actions=', ['actions', 'repository-advisories', 'merge-queues']]);
+    t('…and the GitHub output spells that as permission_actions=write for the run stroke, EMPTY for every other — the mint action skips an empty input', [outputLine(run, 'permission_actions'), outputLine(plain, 'permission_actions'), [...STROKE_SCOPED_PERMISSIONS]], ['permission_actions=write', 'permission_actions=', ['actions', 'repository-advisories', 'merge-queues', 'vulnerability-alerts']]);
     // The fence on the grant: every path every row can spell, against the actions families — the dispatch call is the ONE
     // actions path reached; and a POSITIVE CONTROL that the families would catch what actions: write otherwise reaches.
     const filled = { issue: 7, pull: 7, comment_id: 7, body: 'b', title: 't', head: 'h', base: 'main', labels: ['a'], assignees: ['u'], reviewers: ['u'], team_reviewers: ['t'], state: 'closed', state_reason: 'completed', expected_head_sha: SHA, target_repo: `${TARGET_OWNER}/objectui`, workflow: FILE, ref: WORKFLOW_DISPATCH_REF, run_id: 7, sub_issue: 8, ghsa_id: GHSA, collaborators: ['u'], summary: 's', description: 'd', severity: 'low', cwe_ids: ['CWE-79'], advisory_state: 'closed', packages: ['p'], versions: [VERSION] };
@@ -1771,6 +1812,7 @@ export async function selfTest() {
       advisory_report: { summary: 's', description: 'd' }, advisory_create: { summary: 's', description: 'd', packages: ['p'] }, advisory_collaborators_add: { ghsa_id: GHSA, collaborators: ['u'] }, advisory_versions: { ghsa_id: GHSA, versions: [VERSION] }, advisory_state: { ghsa_id: GHSA, advisory_state: 'draft' },
       advisory_read: { ghsa_id: GHSA, public_key: READER.spki },
       advisory_list: { public_key: READER.spki },
+      dependabot_list: { public_key: READER.spki },
       advisory_note: { ghsa_id: GHSA, sealed_note: NOTE_SEALED },
       advisory_rewrite: { ghsa_id: GHSA, sealed_note: REWRITE_SEALED },
       advisory_severity: { ghsa_id: GHSA, severity: 'high' },
@@ -2160,6 +2202,7 @@ export async function selfTest() {
       automerge_enable: { pull: 1 }, automerge_disable: { pull: 1 }, pr_enqueue_front: { pull: 1, expected_head_sha: SHA }, pr_dequeue: { pull: 1, expected_head_sha: SHA, cause: 'conflict', reason: 'r' }, mailbox_branch_delete: { pull: 1, branch: 'claude/mailbox-ui-3' }, transfer: { issue: 1, target_repo: `${TARGET_OWNER}/objectui` },
       sub_issue_add: { issue: 1, sub_issue: 2 }, sub_issue_remove: { issue: 1, sub_issue: 2 },
       workflow_dispatch: { workflow: WORKFLOW_DISPATCH_ALLOWLIST[0], ref: WORKFLOW_DISPATCH_REF }, run_rerun_failed: { run_id: 1 },
+      dependabot_list: { public_key: READER.spki },
     };
     const others = OP_NAMES.filter((op) => !ADVISORY_OPS.includes(op));
     t('…the ledger of every other op, no more and no less', Object.keys(minimalOf).sort(), [...others].sort());
@@ -2318,7 +2361,7 @@ export async function selfTest() {
     const PREFIX = 'MCowBQYDK2VuAyEA';
     // The row, its fields and its one request.
     t('the row: ghsa_id and public_key, and page alone optional; it spends repository-advisories at READ (its grant), travels alone, widens nothing else; public_key is its own kind, ghsa_id the existing one, and page a quiet integer capped at the page count', [OPS.advisory_read.required, OPS.advisory_read.optional, OPS.advisory_read.permission, OPS.advisory_read.grant, OPS.advisory_read.alone, OPS.advisory_read.alsoSpends ?? null, OPS.advisory_read.secondRepo ?? null, FIELDS.public_key, FIELDS.ghsa_id, FIELDS.page], [['ghsa_id', 'public_key'], ['page'], 'repository-advisories', 'read', true, null, null, { kind: 'x25519' }, { kind: 'ghsa' }, { kind: 'int', max: ADVISORY_READ_MAX_PAGES, quiet: true }]);
-    t("⚖ the sender gate, by the maintainer's ruling: ONE setting, target-write — write, maintain or admin on the target, the gate every other row keeps — on advisory_read and advisory_list, the two rows carrying one, whose grant stays read", [Object.keys(ADVISORY_READ_SENDER_GATES), OPS.advisory_read.senderGate, OP_NAMES.filter((op) => OPS[op].senderGate !== undefined), OPS.advisory_read.grant], [['target-write'], 'target-write', ['advisory_read', 'advisory_list'], 'read']);
+    t("⚖ the sender gate, by the maintainer's ruling: ONE setting, target-write — write, maintain or admin on the target, the gate every other row keeps — on advisory_read, advisory_list and dependabot_list, the three rows carrying one, whose grant stays read", [Object.keys(ADVISORY_READ_SENDER_GATES), OPS.advisory_read.senderGate, OP_NAMES.filter((op) => OPS[op].senderGate !== undefined), OPS.advisory_read.grant], [['target-write'], 'target-write', ['advisory_read', 'advisory_list', 'dependabot_list'], 'read']);
     const asked = OPS.advisory_read.requests(read(), REPO);
     t("its one request is a GET of one advisory's path — no body, no write — carrying the id and the key to the executor, and reaching no refused family", [asked.length, asked[0].verb, asked[0].path, 'body' in asked[0], asked[0].advisoryRead, ADVISORY_PATH_SHAPE.test(asked[0].path), REFUSED_PATH_FAMILIES.filter((re) => re.test(asked[0].path)).length, OPS.advisory_read.requests(read({ page: 3 }), REPO)[0].advisoryRead.page], [1, 'GET', `/repos/${REPO}/security-advisories/${GHSA}`, false, { ghsaId: GHSA, publicKey: READER.spki, page: 1 }, true, 0, 3]);
     // The page: a quiet integer, 1..ADVISORY_READ_MAX_PAGES — judged before any request, ⛔ never echoed.
@@ -2352,7 +2395,7 @@ export async function selfTest() {
     const readStroke = validatePayload(one(read())).payload;
     const addStroke = validatePayload(one(add)).payload;
     t("⭐ fence grant: a read's stroke mints the five literal grants plus repository-advisories READ — never write, never actions — for ONE repository, and the GitHub output spells it permission_repository_advisories=read; a writing row's stroke still mints write", [tokenPermissionsOf(readStroke), tokenRepositoriesOf(readStroke), outputLine(readStroke, 'permission_repository_advisories'), outputLine(readStroke, 'permission_actions'), tokenPermissionsOf(addStroke)['repository-advisories']], [{ issues: 'write', 'pull-requests': 'write', contents: 'write', workflows: 'write', metadata: 'read', 'repository-advisories': 'read' }, [REPO], 'permission_repository_advisories=read', 'permission_actions=', 'write']);
-    t('⛔ the grant ledger: advisory_read and advisory_list alone name a grant, on a stroke-scoped permission, at a level no higher than PERMISSIONS holds — so no row can mint a grant the table does not carry', [OP_NAMES.filter((op) => OPS[op].grant !== undefined), OP_NAMES.filter((op) => OPS[op].grant !== undefined).every((op) => STROKE_SCOPED_PERMISSIONS.includes(OPS[op].permission) && (OPS[op].grant === 'read' || (OPS[op].grant === 'write' && PERMISSIONS[OPS[op].permission] === 'write')))], [['advisory_read', 'advisory_list'], true]);
+    t('⛔ the grant ledger: advisory_read, advisory_list and dependabot_list alone name a grant, on a stroke-scoped permission, at a level no higher than PERMISSIONS holds — so no row can mint a grant the table does not carry', [OP_NAMES.filter((op) => OPS[op].grant !== undefined), OP_NAMES.filter((op) => OPS[op].grant !== undefined).every((op) => STROKE_SCOPED_PERMISSIONS.includes(OPS[op].permission) && (OPS[op].grant === 'read' || (OPS[op].grant === 'write' && PERMISSIONS[OPS[op].permission] === 'write')))], [['advisory_read', 'advisory_list', 'dependabot_list'], true]);
     // The seal.
     const aad = advisoryReadAad({ requestId: 'fw-20261102T000000Z-abc123', action: 1, ghsaId: GHSA });
     const TEXT = JSON.stringify({ ghsa_id: GHSA, summary: `${PROSE} — 漢字, é, 🎉, a quote " and a backslash \\`, description: 'line one\nline two and a separator', vulnerabilities: [{ package: { ecosystem: 'npm', name: 'p' } }] });
@@ -2566,6 +2609,149 @@ export async function selfTest() {
     // The sentences.
     const sentences = [ADVISORY_LIST_LANDED, ADVISORY_LIST_OVER_CAP, ADVISORY_LIST_CAP_HIT, ADVISORY_LIST_REPEATED, ADVISORY_LIST_SENDER_REFUSED, ADVISORY_LIST_UNREACHED, ADVISORY_LIST_CURSOR_REFUSED, ADVISORY_LIST_SHORT_PAGE_NEXT, ...pageFails.filter(Boolean), ...fieldFails.filter(Boolean)];
     t('⛔ every sentence a listing prints names no id, no state word, no severity, no digit but its own caps and statuses, and no marker — the landed row says it landed and nothing more', [sentences.filter((x) => /GHSA|\b(?:triage|draft|closed|published|critical|high|medium|low)\b|ADVISORY LIST MARKER/.test(x)), ADVISORY_LIST_LANDED, sentences.flatMap((x) => x.match(/\d+/g) ?? []).filter((d) => !['3', '29939', '10', '200', '404', '403'].includes(d))], [[], "sealed the listing to the seat's one-time key, padded to the run's full notice size so its length says nothing — only that seat's process opens it", []]);
+  }
+
+  // ── dependabot_list: the one row that lists Dependabot alerts, sealed the listing's way ─────────────
+  battery("dependabot_list: public_key alone — no state, page, cursor or query the caller can pass; a stroke of its own whose token alone carries vulnerability-alerts READ under the target-write sender gate, spelled permission_vulnerability_alerts=read and EMPTY on every other op's stroke, minted by the workflow from that output alone; the open state alone at 100 a page under a 3-page cap; the next cursor taken only from one rel=next link on this API's alerts collection and the open state; each page fenced; each alert projected to ten fields before the seal; the JSON padded to the listing's one sealed size; its own associated data; every other dependabot path refused; and no number, package, cursor or marker in any sentence");
+  {
+    const REPO = `${TARGET_OWNER}/objectstack`;
+    const API = 'https://api.github.com';
+    const dl = (extra = {}) => ({ op: 'dependabot_list', public_key: READER.spki, ...extra });
+    const one = (action) => fixturePayload({ actions: [action] });
+    const errorsOf = (action) => validatePayload(one(action)).errors;
+    const MARKER = 'DEPENDABOT LIST MARKER';
+    // The row and its one request.
+    t('the row: public_key alone, nothing optional; vulnerability-alerts at READ, alone, the target-write gate; no second repository, no alsoSpends, no closed inputs', [OPS.dependabot_list.required, OPS.dependabot_list.optional, OPS.dependabot_list.permission, OPS.dependabot_list.grant, OPS.dependabot_list.alone, OPS.dependabot_list.senderGate, OPS.dependabot_list.secondRepo ?? null, OPS.dependabot_list.alsoSpends ?? null, OPS.dependabot_list.closedInputs ?? null], [['public_key'], [], 'vulnerability-alerts', 'read', true, 'target-write', null, null, null]);
+    const asked = OPS.dependabot_list.requests(dl(), REPO);
+    t('its one request is a GET of the bare alerts collection — no body, no write — carrying the key alone to the executor, which spells the pages; it reaches no refused family', [asked.length, asked[0].verb, asked[0].path, 'body' in asked[0], asked[0].dependabotList, REFUSED_PATH_FAMILIES.filter((re) => re.test(asked[0].path)).length], [1, 'GET', `/repos/${REPO}/dependabot/alerts`, false, { publicKey: READER.spki }, 0]);
+    // The validator.
+    const accepted = validatePayload(one(dl()));
+    t('accepted: one listing with a fresh key, normalised to exactly what was sent', [accepted.ok, accepted.payload?.actions[0]], [true, dl()], accepted.errors.join(' | '));
+    const takes = 'is not a key `dependabot_list` takes (it takes public_key)';
+    t('⛔ refused BY NAME beside a listing: a state, a severity, an ecosystem, a package, a manifest, a scope, a page size, a page, a cursor either way, a sort, a direction, an alert number, a private key and a body — the caller names nothing but the key', ['state', 'severity', 'ecosystem', 'package', 'manifest', 'scope', 'per_page', 'page', 'after', 'before', 'sort', 'direction', 'number', 'alert_number', 'private_key', 'body'].filter((key) => !refuses(one(dl({ [key]: 'x' })), `actions[0].${key} ${takes}`)), []);
+    t("⛔ refused: the key missing, and a malformed key — judged as the read's, never echoed", [refuses(one({ op: 'dependabot_list' }), 'actions[0].public_key is required by `dependabot_list`'), refuses(one(dl({ public_key: MARKER })), 'actions[0].public_key must be one X25519 public key'), errorsOf(dl({ public_key: MARKER })).some((e) => e.includes(MARKER))], [true, true, false]);
+    t('⛔ fence alone, refused: a listing beside a comment, beside the advisory listing either way, and two listings', [refuses(fixturePayload({ actions: [dl(), { op: 'comment', issue: 7, body: 'x' }] }), 'actions[1] is `comment` in a stroke that carries a `dependabot_list` — its token carries vulnerability-alerts read'), refuses(fixturePayload({ actions: [dl(), { op: 'advisory_list', public_key: keyPair().spki }] }), 'actions[1] is `advisory_list` in a stroke that carries a `dependabot_list`'), refuses(fixturePayload({ actions: [{ op: 'advisory_list', public_key: keyPair().spki }, dl()] }), 'in a stroke that carries a `advisory_list`'), refuses(fixturePayload({ actions: [dl(), dl({ public_key: keyPair().spki })] }), 'a stroke carries exactly ONE `dependabot_list` and nothing else')], [true, true, true, true]);
+    // ⭐ The grant: minted for this stroke alone, never for another.
+    const stroke = validatePayload(one(dl())).payload;
+    t("⭐ fence grant: a listing's stroke mints the five literal grants plus vulnerability-alerts READ — never write, and no repository-advisories — for ONE repository, spelled permission_vulnerability_alerts=read through its own input", [tokenPermissionsOf(stroke), tokenRepositoriesOf(stroke), outputLine(stroke, 'permission_vulnerability_alerts'), outputLine(stroke, 'permission_repository_advisories'), outputLine(stroke, 'permission_actions'), outputLine(stroke, 'permission_merge_queues')], [{ issues: 'write', 'pull-requests': 'write', contents: 'write', workflows: 'write', metadata: 'read', 'vulnerability-alerts': 'read' }, [REPO], 'permission_vulnerability_alerts=read', 'permission_repository_advisories=', 'permission_actions=', 'permission_merge_queues=']);
+    const minimalOf = {
+      comment: { issue: 1, body: 'b' }, comment_edit: { comment_id: 1, body: 'b' }, labels_add: { issue: 1, labels: ['a'] }, labels_remove: { issue: 1, labels: ['a'] },
+      assign: { issue: 1, assignees: ['u'] }, unassign: { issue: 1, assignees: ['u'] }, issue_patch: { issue: 1, state: 'closed' }, issue_create: { title: 't', body: 'b' },
+      pr_create: { title: 't', head: 'h', base: 'main' }, pr_request_reviewers: { pull: 1, reviewers: ['u'] }, pr_update_branch: { pull: 1, expected_head_sha: SHA }, pr_ready: { pull: 1 }, pr_draft: { pull: 1 },
+      automerge_enable: { pull: 1 }, automerge_disable: { pull: 1 }, pr_enqueue_front: { pull: 1, expected_head_sha: SHA }, pr_dequeue: { pull: 1, expected_head_sha: SHA, cause: 'conflict', reason: 'r' }, mailbox_branch_delete: { pull: 1, branch: 'claude/mailbox-ui-3' }, transfer: { issue: 1, target_repo: `${TARGET_OWNER}/objectui` },
+      workflow_dispatch: { workflow: WORKFLOW_DISPATCH_ALLOWLIST[0], ref: WORKFLOW_DISPATCH_REF }, run_rerun_failed: { run_id: 1 }, sub_issue_add: { issue: 1, sub_issue: 2 }, sub_issue_remove: { issue: 1, sub_issue: 2 },
+      advisory_report: { summary: 's', description: 'd' }, advisory_create: { summary: 's', description: 'd', packages: ['p'] }, advisory_collaborators_add: { ghsa_id: GHSA, collaborators: ['u'] }, advisory_versions: { ghsa_id: GHSA, versions: [VERSION] }, advisory_state: { ghsa_id: GHSA, advisory_state: 'draft' },
+      advisory_read: { ghsa_id: GHSA, public_key: READER.spki }, advisory_list: { public_key: READER.spki },
+      advisory_note: { ghsa_id: GHSA, sealed_note: NOTE_SEALED }, advisory_rewrite: { ghsa_id: GHSA, sealed_note: REWRITE_SEALED }, advisory_severity: { ghsa_id: GHSA, severity: 'high' },
+    };
+    const others = OP_NAMES.filter((op) => op !== 'dependabot_list');
+    t('…the ledger of every other op is every op but this one, no more and no less', Object.keys(minimalOf).sort(), [...others].sort());
+    const vaLine = (actions) => {
+      const v = validatePayload(fixturePayload({ actions }));
+      return v.ok ? [outputLine(v.payload, 'permission_vulnerability_alerts'), 'vulnerability-alerts' in tokenPermissionsOf(v.payload)] : `refused: ${v.errors.join(' | ')}`;
+    };
+    t("⛔ NO OTHER STROKE'S MINT GAINS IT: every other op writes an EMPTY permission_vulnerability_alerts and its token map lacks vulnerability-alerts — each alone in its stroke, and the stroke of them all that shares one token", [others.filter((op) => JSON.stringify(vaLine([{ op, ...minimalOf[op] }])) !== JSON.stringify(['permission_vulnerability_alerts=', false])), vaLine(others.filter((op) => !OPS[op].secondRepo && !OPS[op].alone).map((op) => ({ op, ...minimalOf[op] })))], [[], ['permission_vulnerability_alerts=', false]]);
+    const repoRoot = resolve(SELF_PATH, '../../../..');
+    const workflowText = readFileSync(resolve(repoRoot, '.github/workflows/fleet-write.yml'), 'utf8');
+    t("⛔ the workflow mints permission-vulnerability-alerts ONCE, from the validator's permission_vulnerability_alerts output — never as a literal, which would mint it for every stroke — and names no alert path", [[...workflowText.matchAll(/^\s+permission-vulnerability-alerts:\s*\$\{\{\s*steps\.validate\.outputs\.permission_vulnerability_alerts\s*\}\}\s*$/gm)].length, [...workflowText.matchAll(/^\s+permission-vulnerability-alerts:/gm)].length, /^\s+permission-vulnerability-alerts:\s*(read|write)\s*$/m.test(workflowText), workflowText.includes('dependabot/alerts?')], [1, 1, false, false]);
+    // The pages.
+    t('the state is open alone at 100 a page, under a cap of 3 pages', [DEPENDABOT_LIST_STATE, DEPENDABOT_LIST_PAGE_SIZE, DEPENDABOT_LIST_PAGE_CAP], ['open', 100, 3]);
+    t("each page's path is the alerts collection, the open state, the page size and at most one encoded cursor — in the page shape, caught by no refused family; the call prints the state, never a cursor", [dependabotListPagePath(REPO), dependabotListPagePath(REPO, 'Y3Vy+c29y/OnYy=='), [dependabotListPagePath(REPO), dependabotListPagePath(REPO, 'A'.repeat(ADVISORY_LIST_CURSOR_MAX_CHARS)), dependabotListPagePath(REPO, 'Y3Vy+c29y/OnYy==')].every((path) => DEPENDABOT_LIST_PAGE_PATH_SHAPE.test(path) && !REFUSED_PATH_FAMILIES.some((re) => re.test(path))), dependabotListCall(REPO)], [`/repos/${REPO}/dependabot/alerts?state=open&per_page=100`, `/repos/${REPO}/dependabot/alerts?state=open&per_page=100&after=Y3Vy%2Bc29y%2FOnYy%3D%3D`, true, `GET /repos/${REPO}/dependabot/alerts?state=open&per_page=100`]);
+    // ⛔ Every other Dependabot path stays refused: the family's negative lookahead admits the collection and its page shape alone.
+    const tails = ['alerts/7', 'alerts/7/', 'alerts?state=dismissed&per_page=100', 'alerts?state=open', 'alerts?state=open&per_page=100&after=a b', 'alerts?state=open&per_page=100&page=2', 'alerts/', 'secrets', 'secrets/public-key', 'secrets/X', 'alerts?state=open&per_page=100&after=abc&x=1'];
+    t('⛔ every other Dependabot path is caught by a refused family — one alert, its PATCH path, another state, no page size, a cursor off its shape, a page number, a trailing slash, the secrets endpoints and a tail — while the collection and its page shape are caught by none', [tails.filter((tail) => !REFUSED_PATH_FAMILIES.some((re) => re.test(`/repos/${REPO}/dependabot/${tail}`))), [`/repos/${REPO}/dependabot/alerts`, dependabotListPagePath(REPO), dependabotListPagePath(REPO, 'abc')].map((path) => REFUSED_PATH_FAMILIES.filter((re) => re.test(path)).length), DEPENDABOT_LIST_PAGE_PATH_SHAPE.test(`/repos/${REPO}/dependabot/alerts?state=dismissed&per_page=100`)], [[], [0, 0, 0], false]);
+    // The cursor.
+    const own = (after) => `${API}/repos/${REPO}/dependabot/alerts?state=open&per_page=100&after=${encodeURIComponent(after)}`;
+    const REPO_ID = '4242';
+    const ctx = { api: API, repo: REPO, repoId: REPO_ID };
+    t('⭐ the next cursor: from the one rel="next" link on this API\'s alerts collection and the open state, decoded — and no rel="next", an empty header or none at all ends the walk', [dependabotListNextCursor(`<${own('Y3Vy+c29y/OnYy==')}>; rel="next", <${API}/repos/${REPO}/dependabot/alerts?state=open&per_page=100>; rel="first"`, ctx), dependabotListNextCursor(`<${own('abc')}>; rel="prev"`, ctx), dependabotListNextCursor('', ctx), dependabotListNextCursor(null, ctx), dependabotListNextCursor(`<${own('abc')}>; REL="Next"`, ctx)], [{ after: 'Y3Vy+c29y/OnYy==' }, { after: null }, { after: null }, { after: null }, { after: 'abc' }]);
+    const refusedLinks = [
+      `<${own('abc').replace('https://api.github.com', 'https://evil.test')}>; rel="next"`,
+      `<${own('abc').replace('https://', 'http://')}>; rel="next"`,
+      `<https://api.github.com/repositories/1/dependabot/alerts?state=open&per_page=100&after=abc>; rel="next"`,
+      `<https://api.github.com/repositories/${REPO_ID}/dependabot/alerts/?state=open&per_page=100&after=abc>; rel="next"`,
+      `<https://api.github.com/repositories/${REPO_ID}/security-advisories?state=open&per_page=100&after=abc>; rel="next"`,
+      `<https://api.github.com/repositories/0${REPO_ID}/dependabot/alerts?state=open&per_page=100&after=abc>; rel="next"`,
+      `<https://api.github.com/repositories/${REPO_ID}/dependabot/alerts?state=dismissed&per_page=100&after=abc>; rel="next"`,
+      `<https://api.github.com/repositories/${REPO_ID}/dependabot/alerts?state=open&per_page=100&page=2>; rel="next"`,
+      `<${own('abc').replace(`/repos/${REPO}/`, `/repos/${TARGET_OWNER}/objectui/`)}>; rel="next"`,
+      `<${own('abc').replace('alerts?', 'alerts/7?')}>; rel="next"`,
+      `<${API}/repos/${REPO}/dependabot/alerts?per_page=100&after=abc>; rel="next"`,
+      `<${own('abc')}&state=fixed>; rel="next"`,
+      `<${API}/repos/${REPO}/dependabot/alerts?state=open&per_page=100>; rel="next"`,
+      `<${own('abc')}&after=def>; rel="next"`,
+      `<${own('a'.repeat(ADVISORY_LIST_CURSOR_MAX_CHARS + 1))}>; rel="next"`,
+      `<${own(`${MARKER} x`)}>; rel="next"`,
+      `<${own('abc')}>; rel="next", <${own('def')}>; rel="next"`,
+      `<not a url>; rel="next"`,
+    ];
+    t('⛔ every other next link is FAILED, with the one sentence: another host, plain http, ANOTHER repository id, a trailing slash, another collection, a leading zero, another state, a page with no cursor, another repository, one alert, no state, two states, no cursor, two cursors, an over-long cursor, a cursor outside its shape, two next links, an unparsable URL and a header that is no string', [...refusedLinks, 17].map((link) => dependabotListNextCursor(link, ctx)), [...refusedLinks, 17].map(() => ({ fail: DEPENDABOT_LIST_CURSOR_REFUSED })));
+    const CURSOR_REAL = 'Y3Vyc29yOnYyOpK0+Zm9v/YmFy==';
+    const realNext = `<https://api.github.com/repositories/${REPO_ID}/dependabot/alerts?per_page=100&state=open&after=${encodeURIComponent(CURSOR_REAL)}&page=2>; rel="next"`;
+    const noId = { api: API, repo: REPO };
+    t("⭐ the numeric next link — the collection by the repository's id — is followed on its decoded cursor when the id is the repository's own; with no id read the rule asks for it, and never takes the link's; off the state or the cursor shape it is refused outright, no read", [dependabotListNextCursor(realNext, ctx), dependabotListNextCursor(realNext, noId), dependabotListNextCursor(realNext, { ...ctx, repoId: '4243' }), dependabotListNextCursor(realNext.replace('state=open', 'state=fixed'), noId), dependabotListNextCursor(realNext.replace(/after=[^&]*/, 'after=a%20b'), noId)], [{ after: CURSOR_REAL }, { needsRepoId: true }, { fail: DEPENDABOT_LIST_CURSOR_REFUSED }, { fail: DEPENDABOT_LIST_CURSOR_REFUSED }, { fail: DEPENDABOT_LIST_CURSOR_REFUSED }]);
+    const shapeLinks = [...refusedLinks, realNext.replace(/after=[^&]*/, `after=${encodeURIComponent(`${MARKER} ${CURSOR_REAL}`)}`), realNext.replace('&page=2', `&${encodeURIComponent(MARKER)}=1`), 17, '', null];
+    const shapes = shapeLinks.map((link) => dependabotListLinkShape(link, ctx));
+    const [owner, name] = REPO.split('/');
+    const leaks = shapes.filter((text) => [CURSOR_REAL, encodeURIComponent(CURSOR_REAL), 'abc', 'def', REPO_ID, owner, name, 'objectui', 'evil.test', 'api.github.com', 'dismissed', 'fixed', MARKER, 'aaaa'].some((v) => text.includes(v)));
+    t('⛔ the refusal diagnostic prints the SHAPE alone — no cursor, id, owner, name, host, state or marker — and pinned on the real numeric shape', [shapes.length, leaks, dependabotListLinkShape(realNext, { ...ctx, repoId: '4243' })], [shapeLinks.length, [], 'link shape: 1 rel="next" link(s); on the relay\'s API origin; path /repositories/ID/dependabot/alerts (ID another repository\'s); query names [per_page,state,after,page]; state the walk\'s; after in its shape'], leaks.join(' | '));
+    // A page's fences.
+    const alert = (extra = {}) => ({
+      number: 7, state: 'open', html_url: `https://github.test/${MARKER}`, url: MARKER,
+      dependency: { package: { ecosystem: 'npm', name: 'left-pad' }, manifest_path: 'pnpm-lock.yaml', scope: 'runtime' },
+      security_advisory: { ghsa_id: GHSA, cve_id: MARKER, summary: MARKER, description: MARKER, severity: 'high' },
+      security_vulnerability: { package: { ecosystem: 'npm', name: 'left-pad' }, severity: 'high', vulnerable_version_range: '< 1.3.1', first_patched_version: { identifier: '1.3.1' } },
+      created_at: '2026-11-01T00:00:00Z', dismissed_reason: MARKER, dismissed_comment: MARKER,
+      ...extra,
+    });
+    const page = (json, status = 200) => ({ status, json });
+    const ITEM = 'a page of the listing lists an item that is not an alert in the state the page asked for';
+    const pageFails = [page([alert()]), page([]), page({ message: 'Not Found' }, 404), page({ message: 'Resource not accessible by integration' }, 403), page({}), page(null), page([alert({ state: 'dismissed' })]), page([alert({ state: 'fixed' })]), page([alert({ number: 0 })]), page([alert({ number: '7' })]), page([alert({ number: undefined })]), page(['x']), page([[alert()]])].map((pg) => dependabotListPageFailure(pg));
+    t('⛔ a page holds only as 200 with a list of open alerts each carrying a positive integer number — an empty list among them; a refusal, a non-list, a dismissed or fixed alert, a zero, string or missing number and an item that is no object each fail, naming the status alone', pageFails, [null, null, 'a page of the listing answered HTTP 404', 'a page of the listing answered HTTP 403', 'a page of the listing answered HTTP 200 with no list', 'a page of the listing answered HTTP 200 with no list', ...Array.from({ length: 7 }, () => ITEM)]);
+    const sv = (patch) => alert({ security_vulnerability: { ...alert().security_vulnerability, ...patch } });
+    const dep = (patch) => alert({ dependency: { ...alert().dependency, ...patch } });
+    const pkg = (patch) => dep({ package: { ...alert().dependency.package, ...patch } });
+    const fieldCases = [
+      [sv({ severity: 'critical' }), null], [dep({ scope: null }), null], [dep({ scope: undefined }), null], [sv({ first_patched_version: null }), null],
+      [sv({ severity: 'HIGH' }), ['severity']], [sv({ severity: { level: MARKER } }), ['severity']], [sv({ severity: null }), ['severity']],
+      [pkg({ ecosystem: '' }), ['ecosystem']], [pkg({ name: 'x'.repeat(DEPENDABOT_LIST_STRING_CAPS.package + 1) }), ['package']], [pkg({ name: 7 }), ['package']],
+      [dep({ manifest_path: ['a'] }), ['manifest_path']], [dep({ scope: 'optional' }), ['scope']], [sv({ vulnerable_version_range: null }), ['vulnerable_version_range']],
+      [sv({ first_patched_version: '1.3.1' }), ['first_patched_version']], [sv({ first_patched_version: { identifier: null } }), ['first_patched_version']],
+      [alert({ security_advisory: { ghsa_id: MARKER } }), ['ghsa_id']], [alert({ security_advisory: null }), ['ghsa_id']],
+      [alert({ dependency: null }), ['ecosystem', 'package', 'manifest_path']],
+      [alert({ security_vulnerability: undefined }), ['severity', 'vulnerable_version_range', 'first_patched_version']],
+    ];
+    const fieldFails = fieldCases.map(([it]) => dependabotListPageFailure(page([alert(), it])));
+    t("⛔ a page holds only when every alert's fields are of their declared shapes — a severity of the platform's four, a capped non-empty ecosystem, package and manifest path, a scope of development, runtime, null or absent, a capped range, a patched version null or an object with a capped identifier, a GHSA id in its shape; each failure names EVERY failing field in the declared order and echoes no value", [DEPENDABOT_LIST_FIELD_SHAPES.map((x) => x.field), [...DEPENDABOT_LIST_SEVERITIES], [...DEPENDABOT_LIST_SCOPES], fieldFails, fieldFails.some((x) => x !== null && /DEPENDABOT LIST MARKER|HIGH|optional|left-pad|1\.3\.1|xxxx/.test(x))], [['severity', 'ecosystem', 'package', 'manifest_path', 'scope', 'vulnerable_version_range', 'first_patched_version', 'ghsa_id'], ['critical', 'high', 'medium', 'low'], ['development', 'runtime'], fieldCases.map(([, want]) => (want === null ? null : dependabotListFieldSentence(want))), false]);
+    // The projection.
+    const json = dependabotListPlaintext([alert(), alert({ number: 9, dependency: { package: { ecosystem: 'pip', name: 'requests' }, manifest_path: 'requirements.txt' } }), sv({ first_patched_version: null })]);
+    t("⭐ projected BEFORE the seal: exactly the ten fields, in order, as the platform answered them — no URL, CVE, summary, description, dismissal or date, and the marker nowhere in the plaintext; the patched version crosses as its identifier or null; an absent scope stays absent, never invented; the count beside the alerts", [[...DEPENDABOT_LIST_FIELDS], Object.keys(dependabotListProjection(alert())), json.includes(MARKER), JSON.parse(json)], [['number', 'state', 'severity', 'ecosystem', 'package', 'manifest_path', 'scope', 'vulnerable_version_range', 'first_patched_version', 'ghsa_id'], ['number', 'state', 'severity', 'ecosystem', 'package', 'manifest_path', 'scope', 'vulnerable_version_range', 'first_patched_version', 'ghsa_id'], false, { count: 3, alerts: [{ number: 7, state: 'open', severity: 'high', ecosystem: 'npm', package: 'left-pad', manifest_path: 'pnpm-lock.yaml', scope: 'runtime', vulnerable_version_range: '< 1.3.1', first_patched_version: '1.3.1', ghsa_id: GHSA }, { number: 9, state: 'open', severity: 'high', ecosystem: 'pip', package: 'requests', manifest_path: 'requirements.txt', vulnerable_version_range: '< 1.3.1', first_patched_version: '1.3.1', ghsa_id: GHSA }, { number: 7, state: 'open', severity: 'high', ecosystem: 'npm', package: 'left-pad', manifest_path: 'pnpm-lock.yaml', scope: 'runtime', vulnerable_version_range: '< 1.3.1', first_patched_version: null, ghsa_id: GHSA }] }]);
+    // The pad: one sealed size whatever the count, the advisory listing's own.
+    const typical = (k) => alert({ number: 100000 + k, dependency: { package: { ecosystem: 'npm', name: `@objectstack/package-${k}` }, manifest_path: 'packages/some-package/package.json', scope: 'development' } });
+    let fits = 0;
+    while (advisoryListPadded(dependabotListPlaintext(Array.from({ length: fits + 1 }, (_, k) => typical(k)))) !== null) fits++;
+    const aad = advisorySealAad({ requestId: 'fw-20261204T000000Z-abc123', action: 1, op: 'dependabot_list' });
+    const sealedFor = (n) => sealAdvisoryRead({ plaintext: advisoryListPadded(dependabotListPlaintext(Array.from({ length: n }, (_, k) => typical(k)))), publicKey: READER.spki, aad });
+    const sizes = [0, 1, fits].map((n) => {
+      const sealed = sealedFor(n);
+      return [sealed.length, advisoryReadParts(sealed)?.length, JSON.parse(openAdvisoryRead({ sealed, privateKey: READER.privateKey, aad })).count];
+    });
+    t(`⭐ the pad: zero, one and the most that fit (${fits} of a typical fake alert, ${Buffer.byteLength(JSON.stringify(dependabotListProjection(typical(0))))} bytes each) seal to ONE length — 40,000 characters in 10 parts — opening to their own count; one more is refused, so nothing is emitted; the size is the advisory listing's`, [DEPENDABOT_LIST_PADDED_BYTES, sizes, fits >= 100], [ADVISORY_LIST_PADDED_BYTES, [[40000, 10, 0], [40000, 10, 1], [40000, 10, fits]], true]);
+    // The associated data.
+    const RID = 'fw-20261204T000000Z-abc123';
+    const opensUnder = (sealed, under) => {
+      try {
+        openAdvisoryRead({ sealed, privateKey: READER.privateKey, aad: under });
+        return 'opened';
+      } catch (e) {
+        return e.message === ADVISORY_READ_OPEN_FAILED ? 'refused' : `threw: ${e.message}`;
+      }
+    };
+    const sealedOne = sealedFor(1);
+    t("⛔ its own associated data binds the request id, the action and the op: it opens under its own, and never under another request, another action, or the advisory listing's for the same request and action", [advisorySealAad({ requestId: RID, action: 2, op: 'dependabot_list' }).toString('utf8'), opensUnder(sealedOne, aad), opensUnder(sealedOne, advisorySealAad({ requestId: 'fw-20261204T000000Z-abc124', action: 1, op: 'dependabot_list' })), opensUnder(sealedOne, advisorySealAad({ requestId: RID, action: 2, op: 'dependabot_list' })), opensUnder(sealedOne, advisorySealAad({ requestId: RID, action: 1, op: 'advisory_list' }))], [`fleet-write:advisory_read:v1 request=${RID} action=2 op=dependabot_list`, 'opened', 'refused', 'refused', 'refused']);
+    // The sentences.
+    const sentences = [DEPENDABOT_LIST_LANDED, DEPENDABOT_LIST_OVER_CAP, DEPENDABOT_LIST_CAP_HIT, DEPENDABOT_LIST_REPEATED, DEPENDABOT_LIST_SENDER_REFUSED, DEPENDABOT_LIST_UNREACHED, DEPENDABOT_LIST_CURSOR_REFUSED, DEPENDABOT_LIST_SHORT_PAGE_NEXT, DEPENDABOT_LIST_ACCESS_REMEDY, ...pageFails.filter(Boolean), ...fieldFails.filter(Boolean)];
+    t('⛔ every sentence a listing prints names no GHSA id, no package, no severity word, no digit but its own caps and statuses, and no marker — the landed row says it landed and nothing more', [sentences.filter((x) => /GHSA|left-pad|\b(?:critical|high|medium|low|dismissed|fixed)\b|DEPENDABOT LIST MARKER/.test(x)), DEPENDABOT_LIST_LANDED, sentences.flatMap((x) => x.match(/\d+/g) ?? []).filter((d) => !['3', '29939', '10', '200', '404', '403'].includes(d))], [[], "sealed the Dependabot alerts listing to the seat's one-time key, padded to the run's full notice size so its length says nothing — only that seat's process opens it", []]);
   }
 
   // ── advisory_note: the one row that appends to an advisory, sealed inbound ─────────────

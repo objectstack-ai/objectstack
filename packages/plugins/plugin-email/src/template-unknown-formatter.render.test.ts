@@ -79,6 +79,8 @@ describe('a hole whose formatter the whitelist does not name', () => {
       body_text: 'Due {{ due | date:iso }}',
     })]);
     expect(await svc.renderTemplate({ template: 'invoice.due', data }))
-      .toEqual({ subject: 'Due €1,234.50', html: '<p>€1,234.50</p>', text: 'Due 2026-10-28' });
+      .toEqual({
+        subject: 'Due €1,234.50', html: '<p>€1,234.50</p>', text: 'Due 2026-10-28', resolved: { version: 'published', locale: 'en-US' },
+      });
   });
 });

@@ -58,8 +58,10 @@ describe('security-cross-set-field-reopen · the two-set shape fires', () => {
     expect(f!.message).toContain('"field_reader"');
     expect(f!.message).toContain("'deal.margin'");
     expect(f!.message).toContain('viewAllFields on objects.deal');
+    // The user sentence names the object and field by their labels; the sets
+    // declare none, so they keep their API names.
     expect(f!.userTextParams).toEqual({
-      permissionSet: 'consultant', otherSet: 'field_reader', field: 'deal.margin', object: 'deal',
+      permissionSet: 'consultant', otherSet: 'field_reader', field: 'Deal.Margin', object: 'Deal',
     });
     // The ruled steering for a high-sensitivity field.
     expect(f!.hint).toContain('requiredPermissions');

@@ -1039,9 +1039,15 @@ export interface LocalManagedInstallResult {
  * deployment's session named no active organization to seed into. `replayer`
  * is in the door's declared vocabulary and carries no counts.
  *
- * `skipped` inside an `inline` run counts records whose row was already in the
- * database (a reinstall over live sample data), so `inserted + updated +
- * skipped` is the number of sample records the run left in place.
+ * `skipped` inside an `inline` run counts records the run did not write: their
+ * row was already in the database (a reinstall over live sample data), or a
+ * person deleted it after an earlier load and the load keeps it out. So
+ * `inserted + updated` is what this run wrote, and `inserted + updated +
+ * skipped` is at most the number of sample records the app now holds.
+ *
+ * The run's failures: `errors` counts the loader's problems, each a record
+ * that did not load or a link between records left empty; `errorList` names
+ * each one (`message`), and `errorSample` is the first one's message.
  */
 export interface LocalInstallSeeded {
   mode: 'inline' | 'replayer' | 'skipped' | 'refused';
@@ -1050,6 +1056,81 @@ export interface LocalInstallSeeded {
   skipped?: number;
   errors?: number;
   reason?: string;
+  errorSample?: string;
+  errorList?: LocalInstallSeedProblem[];
+  /**
+   * objectstack#39681 — the run by object ({@link LocalInstallSeededObject}).
+   * Absent from a runtime that predates it; the counts above still add up the
+   * whole run.
+   */
+  objects?: LocalInstallSeededObject[];
+}
+
+/**
+ * One object's share of an `inline` seed run (objectstack#39681): whether the
+ * package defines the object (`inPackage: false` is a platform object, such as
+ * the timeline's `sys_activity`, whose rows are not the package's records and
+ * are not what the sample-data count and the clear count), what it wrote, and
+ * why each skipped row was not written: already there and left as it is
+ * (`existing`), removed by a person after an earlier load (`withdrawn`), or an
+ * update whose record was not found (`noRowToUpdate`).
+ */
+export interface LocalInstallSeededObject {
+  object: string;
+  inPackage: boolean;
+  inserted: number;
+  updated: number;
+  existing: number;
+  withdrawn: number;
+  noRowToUpdate: number;
+  errors: number;
+}
+
+/**
+ * objectstack#39681 — the language an install now would load locale-scoped
+ * sample data in, and which rung chose it: the organization's language
+ * setting, the installing user's language, or the app's declared default.
+ * `null`: no rung answers, so every dataset loads.
+ */
+export interface SeedLocalePreview {
+  locale: string | null;
+  source: 'organization-setting' | 'user' | 'app-default' | null;
+}
+
+/**
+ * `GET /api/v1/marketplace/install-local/seed-locale` — asked by the install
+ * confirm before the install, with the package's declared default locale
+ * (`appDefaultLocale`), so it can name the language. The runtime answers from
+ * the install's own resolver. `null` when the answer could not be read (an
+ * older runtime, a refusal, a failed read): the confirm then names no language.
+ */
+export async function getSeedLocalePreview(appDefaultLocale: string | undefined): Promise<SeedLocalePreview | null> {
+  try {
+    const qs = appDefaultLocale ? `?appDefaultLocale=${encodeURIComponent(appDefaultLocale)}` : '';
+    const res = await serverFetch(`${API_BASE}/install-local/seed-locale${qs}`, {
+      credentials: 'include',
+      headers: { 'Accept': 'application/json' },
+    });
+    if (!res.ok) return null;
+    const payload: any = await res.json().catch(() => ({}));
+    const data: any = payload?.data;
+    if (!data || typeof data !== 'object') return null;
+    const source = data.source;
+    return {
+      locale: typeof data.locale === 'string' && data.locale.length > 0 ? data.locale : null,
+      source: source === 'organization-setting' || source === 'user' || source === 'app-default' ? source : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** One problem of a seed run: the loader's reference-resolution error, as the install answer carries it. */
+export interface LocalInstallSeedProblem {
+  sourceObject?: string;
+  field?: string;
+  recordIndex?: number;
+  message?: string;
 }
 
 /**

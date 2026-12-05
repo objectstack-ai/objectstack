@@ -712,7 +712,7 @@ export const ptBR: PlatformTranslationData = {
     },
     knowledge: {
       title: 'Conhecimento',
-      description: 'Back-end de armazenamento vetorial para RAG e fontes de conhecimento.',
+      description: 'Padrões de indexação das fontes de conhecimento. O provedor de embeddings é definido em Serviço de modelos de IA → Embedder; um provedor salvo passa a valer após reiniciar o servidor. As fontes de conhecimento são criadas no App Studio → IA → Fontes de conhecimento.',
       groups: {
         indexing: {
           title: 'Padrões de indexação',

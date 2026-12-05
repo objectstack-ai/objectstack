@@ -29,8 +29,10 @@ import {
 import { EmptyValue, LazyIcon } from '@object-ui/components';
 import { isEmptyValue } from '@object-ui/core';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
+import { ShieldAlert } from 'lucide-react';
 import { servedObjectLabel } from '../../hooks/servedObjectLabel.js';
 import { useObjectRefLabel, useRecipientLabel } from './refLabelDirectory.js';
+import { useRecipientObjectDenied } from './recipientObjectAccess.js';
 
 /**
  * The stored value the directory could NOT name: raw and muted, never a blank,
@@ -77,18 +79,62 @@ export function ObjectRefCellFace({ value, field }: CellRendererProps) {
  * Which of those it names is the row's `recipient_type`, so the face reads
  * `dependentValues`; without them it draws the stored text as the text cell
  * does.
+ *
+ * On a sharing grant to a named user (a record share, or a sharing rule) whose
+ * user the access-explain door positively denies read on the shared object,
+ * the face draws {@link RecipientNoObjectAccessMark} beside the name
+ * (`./recipientObjectAccess.ts` says which rows ask and what counts). Any other
+ * answer, or none, draws the face exactly as without it.
  */
 export function RecipientCellFace({ value, field, dependentValues }: CellRendererProps) {
   const ref = useRecipientLabel(value, dependentValues);
+  const denied = useRecipientObjectDenied(value, dependentValues);
   const safe = coerceToSafeValue(value);
   if (isEmptyValue(safe)) return <EmptyValue />;
-  if (ref.state === 'resolved') {
-    return (
+  const face = ref.state === 'resolved'
+    ? (
       <span className="block max-w-full truncate" title={ref.label}>
         {ref.label}
       </span>
-    );
-  }
-  if (ref.state === 'unresolved') return <Unresolved text={String(safe)} />;
-  return <TextCellRenderer value={value} field={field} />;
+    )
+    : ref.state === 'unresolved'
+      ? <Unresolved text={String(safe)} />
+      : <TextCellRenderer value={value} field={field} />;
+  if (!denied) return face;
+  return (
+    <span className="inline-flex max-w-full items-center gap-1.5">
+      <span className="min-w-0 truncate">{face}</span>
+      <RecipientNoObjectAccessMark objectName={String(dependentValues?.object_name ?? '')} />
+    </span>
+  );
+}
+
+/**
+ * The mark beside a share recipient who cannot open the shared object at all:
+ * the object by its label (never the door's prose, which names the api name),
+ * and the remedy, a permission set that grants read on it.
+ */
+function RecipientNoObjectAccessMark({ objectName }: { objectName: string }) {
+  const ref = useObjectRefLabel(objectName);
+  const { objectLabel } = useObjectLabel();
+  const { t, language } = useObjectTranslation();
+  const label = servedObjectLabel(
+    { name: objectName, label: ref.state === 'resolved' ? ref.label : undefined },
+    language,
+    objectLabel,
+    objectName,
+  );
+  const sentence = t('shareRecipientAccess.remedy', { object: label });
+  return (
+    <span
+      className="inline-flex shrink-0 items-center gap-1 rounded-sm bg-destructive/10 px-1.5 py-0.5 text-xs text-destructive"
+      title={sentence}
+      aria-label={sentence}
+      role="img"
+      data-slot="recipient-no-object-access"
+    >
+      <ShieldAlert className="size-3 shrink-0" aria-hidden="true" />
+      <span className="truncate" aria-hidden="true">{t('shareRecipientAccess.cannotOpen', { object: label })}</span>
+    </span>
+  );
 }
