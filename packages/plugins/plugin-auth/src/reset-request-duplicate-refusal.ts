@@ -28,6 +28,22 @@
  * account differently from an unknown address — an account-existence oracle
  * the uniform answer exists to close. Every other write keeps the refusal it
  * had.
+ *
+ * ## What this seam does not cover, and why it need not
+ *
+ * - **A host `secondaryStorage`** (`storeInDatabase: true`, see
+ *   `auth-manager-auth-instance.ts`): better-auth still writes the cache copy
+ *   of a vetoed row and treats it as created, so the request mails a link
+ *   that lives in the cache only. The answer is the same uniform `200`, so the
+ *   door still says nothing about the account; only the row is missing.
+ * - **The phone reset door** (`/phone-number/request-password-reset`) writes
+ *   `phone-number-reset-PHONE` rows whose `value` is a random code, deletes
+ *   the phone's earlier row first, and writes for unknown numbers too — so a
+ *   repeat does not collide on `value`, and a concurrent pair colliding on the
+ *   row's derived id is already recovered by better-auth's
+ *   `createOrFindVerification` (it reads the driver error the engine keeps as
+ *   `cause`). Its identifier does not carry `reset-password:`, so this seam
+ *   leaves it untouched.
  */
 
 import { SystemObjectName } from '@objectstack/spec/system';
@@ -67,7 +83,7 @@ export async function insertOrVetoResetLink<R>(
     console.warn(
       '[auth] a password-reset link was not issued: the verification store refused its row as a duplicate. '
       + 'The request answers the uniform reset answer and no mail is sent. A unique index on '
-      + `${SystemObjectName.VERIFICATION}.value is the usual cause; the platform declares none there (#11701).`,
+      + `${SystemObjectName.VERIFICATION}.value left by an older schema is the usual cause: the platform declares no index there, so drop it.`,
     );
     return null;
   }

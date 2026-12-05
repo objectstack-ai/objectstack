@@ -96,9 +96,10 @@ async function deployment() {
   return { engine, manager, sends, logged, consoleErrors };
 }
 
+/** What a caller of the door can observe: status, media type and body. */
 async function requestReset(manager: AuthManager, email: string) {
   const res = await post(manager, '/request-password-reset', { email, redirectTo: `${BASE}/reset` });
-  return { status: res.status, body: await res.text() };
+  return { status: res.status, contentType: res.headers.get('content-type'), body: await res.text() };
 }
 
 describe('a reset link the store refuses as a duplicate answers the uniform reset answer (#32645)', () => {
@@ -119,15 +120,35 @@ describe('a reset link the store refuses as a duplicate answers the uniform rese
     expect(d.consoleErrors).not.toHaveBeenCalled();
   }, 60_000);
 
-  it('answers a refused account the same as an address with no account', async () => {
+  it('answers a refused account exactly as a first request and an address with no account (no existence oracle)', async () => {
     const d = await deployment();
-    await requestReset(d.manager, EMAIL);
 
+    const first = await requestReset(d.manager, EMAIL);
     const refused = await requestReset(d.manager, EMAIL);
     const nobody = await requestReset(d.manager, NOBODY);
 
+    // The refusal really happened: the store holds one link row, not two.
+    const rows = await d.engine.find(SystemObjectName.VERIFICATION);
+    expect((rows as Array<{ identifier: string }>).filter((r) => r.identifier.startsWith('reset-password:'))).toHaveLength(1);
+
+    expect(first.status).toBe(200);
+    expect(refused).toEqual(first);
     expect(refused).toEqual(nobody);
     await vi.waitFor(() => expect(d.sends).toHaveLength(1));
+  }, 60_000);
+
+  it('a burst of five concurrent requests for one account answers the uniform 200 every time and logs no error', async () => {
+    const d = await deployment();
+    const nobody = await requestReset(d.manager, NOBODY);
+
+    const burst = await Promise.all(Array.from({ length: 5 }, () => requestReset(d.manager, EMAIL)));
+
+    for (const answer of burst) expect(answer).toEqual(nobody);
+    expect(nobody.status).toBe(200);
+    // The index admits one live link per user: one row, one mail.
+    await vi.waitFor(() => expect(d.sends).toHaveLength(1));
+    expect(d.logged).toEqual([]);
+    expect(d.consoleErrors).not.toHaveBeenCalled();
   }, 60_000);
 });
 
