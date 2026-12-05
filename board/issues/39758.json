@@ -1,0 +1,29 @@
+{
+  "number": 39758,
+  "kind": "issue",
+  "title": "专题：客户定制已安装的软件包——在 HotCRM 这类包上加选项、改规则、加字段，升级不冲突",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "tracking"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-05T00:56:08Z",
+  "updated_at": "2026-12-05T00:56:08Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39758",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\n立卡门类别：专题父单（`tracking`，无 pm 状态，不派发；子卡各自定级派发）。维护者 2026-12-05 看完分诊对 p2/p3 的业务归类后说：「同意，14 个专题都开，内部卡并清扫卡」。\n\n## 目标\n客户装了厂商的软件包（比如 HotCRM）之后，能在不改包本身的前提下做自己的定制：给选项列表加值、加自己的校验规则、扩展对象加字段、改提示语。厂商升级包时，客户的定制保留且不冲突；Studio 里清楚标出哪些是厂商的、哪些是自己的。\n\n## 完成标准\n- 选项列表扩展、对象扩展、客户规则都有存储入口和界面入口，Studio 显示\"只读\"与实际能否保存一致。\n- 客户规则与厂商规则重名时按已裁定的方式处理（#39661 决策）。\n- 重新安装和升级时的提示语说清楚定制会怎样。\n\n## 子卡\n分诊按归类结果挂为子卡（GitHub 子卡列表即准）。\n\n## 待维护者定的\n- #39661：定制包里客户验证规则与厂商规则重名怎么处理。"
+}

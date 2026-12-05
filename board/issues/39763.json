@@ -1,0 +1,35 @@
+{
+  "number": 39763,
+  "kind": "pull_request",
+  "title": "fix(ci): pin the snapshot-next stable-lane self-test to a fixed clock",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-05T01:18:40Z",
+  "updated_at": "2026-12-05T02:04:35Z",
+  "closed_at": "2026-12-05T02:04:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-05T02:04:33Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39763",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao57ZbVqsFAWkNUv6EQqWtSB)_\nFixes #39756\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:只改发布流水线自检里的测试夹具时钟,发布行为一字未动。\n- 为什么做:主干因自检用例随日期过期而转红,合并队列里的每个 PR 都被退回。\n- 出错会怎样:只影响这条自检本身,改坏了会在自检里直接转红,可直接撤回。\n- 要你做什么:无。\n\n## What changes\n\n`scripts/ci/snapshot-next.mjs`, self-test section only. The live stable-lane cases called `stableLane` without `now`, so `collectWaitingRuns`' 30-day read-back (`WAITING_READ_BACK_DAYS`) was judged against the wall clock and dropped the fixture run dated 2026-11-05 once the date passed 2026-12-05.\n\n- Every live lane case now passes a fixed `LANE_NOW` (2026-11-15T00:00:00Z, after the fixtures' 2026-11-05 runs and 2026-11-14 walk rows).\n- Each lane case is registered through `laneT`; a new pin re-runs all 10 of them with `Date.now` skewed to 2030 and names any case that goes red, so a case reading the wall clock can never expire silently again.\n- No release logic changed; `scripts/release-pending-publish.mjs` untouched.\n\nRead first: the `laneT` / `LANE_NOW` block and the 2030 pin at the end of the stable-lane battery (the `Date.now` stub is restored in `finally`).\n\nTwo-minute check: `node scripts/ci/snapshot-next.mjs --self-test` prints `snapshot-next: self-test OK -- 198 case(s) across 23 batteries`.\n\n## Tests\n\n<details><summary>Red on origin/main 56bed0663 (2026-12-05)</summary>\n\n```\nsnapshot-next self-test FAILED (1):\n  - [the stable lane: ...] ⛔ live: an older version commit's push run in flight, found by the waiting reader alone -> ...\n```\n</details>\n\n<details><summary>Green at d7e68b4541</summary>\n\n```\nsnapshot-next: self-test OK -- 198 case(s) across 23 batteries   (exit 0)\n```\n</details>\n\n<details><summary>Ablation</summary>\n\nRemoving `now: LANE_NOW` from the older-version-commit case: exit 1, two failures, that case and the 2030 pin (`red at 2030: ⛔ live: an older version commit's push run ...`). Restored, exit 0.\n</details>\n\n## Acceptance notes\n\n- The dispatch's mechanism hypothesis about the walk rows (2026-11-14, expiring around 2026-12-15 against `RUN_WALK_DAYS`) does not hold for the current fixtures: the walk's page holds 2 rows, so `walkRunList` returns at \"the start of history\" before it consults the 31-day bound. Removing `now` from the shared `lane` helper therefore stays green today, even under the 2030 pin. The walk cases still pass `LANE_NOW` and are covered by the pin, so a future full-page walk fixture is held too.\n- No script imports from `snapshot-next.mjs`, so no other self-test is affected.\n- No changeset: the root package is private, and the script ships in no published package's `files`.\n\n## Verification\n\n`node scripts/pm/dispatch-gates.mjs --repo objectstack-ai/objectstack --commands` derived 31 commands at d7e68b4541. All 31 ran locally and exited 0, and `--ran` reconciled them: 31 derived, 31 run, 0 NOT-MEASURED, 0 UNRUN.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibvqcHrQpENbRP7eLfU\n"
+}

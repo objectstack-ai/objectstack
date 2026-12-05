@@ -2,8 +2,8 @@
   "number": 39119,
   "kind": "issue",
   "title": "cli: the nightly json-stdout-purity family roster lacks `migrate protocol`, so its family-coverage assertion fails",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "duplicate",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,21 @@
     "area:fleet",
     "bug",
     "domain:server",
-    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-02T10:13:54Z",
-  "updated_at": "2026-12-04T06:54:03Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-05T01:40:00Z",
+  "closed_at": "2026-12-05T01:40:00Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39119",
   "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhPdWmTd47Fi2bKYZS\n\nFiling gate: ② a card thread's class-c out-of-scope finding (#39081, PR #39110, contract review 7341537444), filed by the carrier seat. Grading: area:fleet · domain:server · Bug · p2 · reach: the nightly CLI e2e tier is red on `main` for a reason unrelated to any change, so a real nightly failure is easier to miss. · evidence: read by the card thread on `main`.\nDedupe: `json-stdout-purity migrate protocol` → none open.\n\n## What happens\n\n- `packages/cli/test/json-stdout-purity.e2e.test.ts` runs only with `OS_TEST_TIERS=nightly`. Its `FAMILY` roster has no `migrate protocol` entry, so the family-coverage assertion fails in the nightly CLI e2e tier.\n\n## Done when\n\n- `migrate protocol` is in the roster, and its `--json` stdout is pinned pure like the other families. If its `--json` output is not pure, fix that instead of exempting it.\n- The nightly tier runs green for this file."

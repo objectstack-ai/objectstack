@@ -13,19 +13,20 @@
   "labels": [
     "area:ai",
     "pm:awaiting-merge",
+    "pm:dispatched",
     "priority:p1"
   ],
   "assignees": [
-    "os-bob"
+    "os-elon-musk"
   ],
   "milestone": null,
   "type": null,
   "created_at": "2026-12-04T06:00:41Z",
-  "updated_at": "2026-12-04T08:28:21Z",
+  "updated_at": "2026-12-05T00:52:42Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39507",
   "body": "属于专题 objectstack-ai/objectstack#39505。\n\n**做什么**\n- `plugin-chatbot`：\n  - 新增 `CitedAnswer`：回答写完后，把答复里出现的引用原文标为可点；点哪段打开哪段；回答里没写出来的引用留作下方卡片；一轮的引用只在最终答复下显示；\n  - 卡片和回调带上 `quote`、`context`、`siblingQuotes`；\n  - 刷新后从 `cite_records` 的结果还原引用。\n- `app-shell`：\n  - 新增 `RecordReaderDrawer`：按资料包的 `body.field` 挑正文字段，找不到时再从长文本字段里挑；按「只比文字和数字」定位原文并高亮，同一份记录的其他引用浅色标出；平滑滚动；可以拖动宽度；换页关闭；\n  - `ChatDockConversation` 增加 `recordReaderSide`：问询页传 right，AI 抽屉窄栏传 left、全屏时传 right，手机不传；\n  - `ChatPane` 只在带引用的点击时打开抽屉。\n- `i18n`：11 种语言的 `chatbot.recordReader.*`、`toolCalls.cite_records`。\n- 修订引用打开方式的记录：写入专题里已定的 ②。\n\n**验收**\n- 依据里的原文可点；点了以后侧边只显示正文，滚到那一段并高亮。\n- 普通记录链接、`open_record` 卡片的打开方式不变。\n- 多语言 key 齐全；相关已有测试通过。\n"

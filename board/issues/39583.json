@@ -2,8 +2,8 @@
   "number": 39583,
   "kind": "issue",
   "title": "docs: sharing-rules.mdx does not list the save-time refusal of a criteria that compares a choice field with an option label",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "duplicate",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,21 @@
   "labels": [
     "area:data",
     "domain:docs",
-    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-04T08:54:17Z",
-  "updated_at": "2026-12-04T09:21:39Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-05T01:30:58Z",
+  "closed_at": "2026-12-05T01:30:58Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39583",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czHUJLmdQAqm4fdDs9\n\nFiling gate: ② a follow-up that an L1 ACCEPT names (PR #39543, L1-b verdict 7406558663, which makes filing this card its condition for landing). Source: fleet (the os-dev report on #39434, 7404804159, out-of-scope finding 1).\n\n## What\n\nPR #39543 (#39434, maintainer ruling 7403149741, option A) refuses a sharing-rule criteria literal that is an option **label** rather than any option's **value**. It applies to a select, radio, multiselect or checkboxes field with inline options that is not readonly and not bound to a picklist. The refusal is `VALIDATION_FAILED` (400) at both save doors. Setup's form and the `/data` door answer with a `fields` entry under `criteria_json` (code `invalid_option`), and `POST /api/v1/sharing/rules` answers the same sentence without `fields`. A literal is judged on insert, and on an update only when the criteria change, so a rule saved earlier with a label can still be switched off.\n\n`content/docs/permissions/sharing-rules.mdx` lists every other save-time refusal on these doors, for example the unreachable-object refusal and the `user` recipient refusal near line 188–211. It does not list this one, so an author meets a 400 the docs never mention.\n\n## Owed\n\n- Add one paragraph to `content/docs/permissions/sharing-rules.mdx`, next to the criteria `condition` paragraph (around line 258). It should state:\n  - the refused shape (which field types and which operators: bare, `$eq`, `$ne`, `$in`, `$nin`, and `$contains`/`$notContains` on multi-value fields, at any depth),\n  - the exclusions (a picklist-bound or readonly field; a label that is also some option's value; a literal that is neither),\n  - the answer each door gives, and that an untouched update still saves.\n- Spell everything from the merged code in `packages/plugins/plugin-sharing/src/rule-criteria-option-label.ts`, not from this card.\n- This is docs only, with no code change. `Clause-②: no`.\n\nBlocked until PR #39543 merges, because the paragraph describes its behaviour.\n\nResponsibility: platform docs in this repo; customer reach: every author who writes a sharing-rule criteria on a choice field.\n\nGrade: `area:workflow · domain:docs · Task · p3 · reach: sharing-rule authors meeting an undocumented 400 · evidence: read (L1-b, PR #39543)`\n\nRe-check: `grep -n \"invalid_option\\|option label\" content/docs/permissions/sharing-rules.mdx`"

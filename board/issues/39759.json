@@ -1,0 +1,29 @@
+{
+  "number": 39759,
+  "kind": "issue",
+  "title": "专题：中文界面一致——中文环境里不出现英文和内部代号，同一个东西只有一个名字",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "tracking"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-05T00:56:35Z",
+  "updated_at": "2026-12-05T00:56:35Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39759",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\n立卡门类别：专题父单（`tracking`，无 pm 状态，不派发；子卡各自定级派发）。维护者 2026-12-05 看完分诊对 p2/p3 的业务归类后说：「同意，14 个专题都开，内部卡并清扫卡」。\n\n## 目标\n用户和管理员在中文环境（zh-CN）下使用控制台、Studio、系统设置、市场和 AI 助手时，看到的都是中文业务名称：不出现英文标题、机器名（如 `dashboard · system_overview`）、原始标识；同一个对象、报表类型或字段组只有一个叫法。\n\n## 完成标准\n- 各入口的新建表单、徽标、步骤标题、菜单项、市场列表都有中文。\n- 改名后的菜单项与页面标题一致。\n- 有一项检查在新增界面文案缺少翻译时报出（能自动查的部分）。\n\n## 子卡\n分诊按归类结果挂为子卡（GitHub 子卡列表即准）。\n\n## 待维护者定的\n暂无。"
+}

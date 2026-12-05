@@ -1,0 +1,29 @@
+{
+  "number": 39761,
+  "kind": "issue",
+  "title": "专题：多包同名时元数据读写一致——多个包、同名项、重启之后，读、列、改说法一致",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "tracking"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-05T00:58:02Z",
+  "updated_at": "2026-12-05T00:58:02Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39761",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\n立卡门类别：专题父单（`tracking`，无 pm 状态，不派发；子卡各自定级派发）。维护者 2026-12-05 看完分诊对 p2/p3 的业务归类后说：「同意，14 个专题都开，内部卡并清扫卡」。\n\n## 目标\n一个环境装了多个软件包、包与环境里有同名的元数据项、或者停用包和重启之后，单个读取、列表、保存、删除、回滚对\"这一项是谁的、能不能改\"给出同一个答案，按已有裁定执行（裁定 6942962369：环境自己的项优先；只有包持有时拒绝并列出全部候选）。触发较少，但答案不一致会让管理员找错地方、改错对象。\n\n## 完成标准\n- 列表与单个读取对归属和锁定的说法一致。\n- 拒绝信息列出全部候选包，顺序稳定，重启前后一致。\n- 停用包的残留（选项扩展等）不再出现在服务结果里。\n- 列表接口对不支持的筛选参数明确拒绝，不悄悄忽略。\n\n## 子卡\n分诊按归类结果挂为子卡（GitHub 子卡列表即准）。\n\n## 待维护者定的\n暂无。"
+}

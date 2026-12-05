@@ -2,8 +2,8 @@
   "number": 38467,
   "kind": "issue",
   "title": "ADR-0087 registration gate: at a protocol move, refuse an unreleased migration entry left below the new major, and judge a rename to a lower major",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "duplicate",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:fleet",
     "domain:devx",
-    "pm:queue",
     "priority:p3",
     "tooling"
   ],
@@ -21,11 +20,15 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-11-29T03:42:00Z",
-  "updated_at": "2026-11-30T11:15:01Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-05T01:43:57Z",
+  "closed_at": "2026-12-05T01:43:57Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38467",
   "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5oPfjnm2yWHEwkiYrn\n\nFiling gate: ① (a) a follow-up two reviews agreed is real, filed at landing. Source: PR #38436 (`Fixes #38240`), \"The rule's reach\" and \"Possible follow-up (not filed, the seat's call)\"; L1-a ACCEPT 7249085688 names it a residual the seat files or declines; contract L2 7249162118 ③ finds both notes real (delta L2 7250195970 PASS on the landing head), adds shapes 3 and 4, and suggests one tree-state rule. Area o5-fleet.\n\n## 维护者速读\n- 问题：#38240 的检查只拦“新加的”迁移条目放错了版本号。有两种情况它拦不到：一是协议版本号往上升的那一刻，之前已登记但还没发布的条目会被留在旧版本号下（#38256 那 34 条就是这样卡住的）；二是把条目改名挪到更低的版本号，因为改名不算“新加”。\n- 做什么：在协议版本号上升的那个 PR 上加一次检查，凡是任何已发布 tag 里都没有的条目，不许留在新版本号之下；同时把“改名挪到更低版本号”也拦下。\n- 出错会怎样：只影响 CI 的一个检查；最坏是协议升版的 PR 多被要求挪几个文件。\n- 要你做什么：无。\n\n## What happens (read on origin/main after #38436)\n- `scripts/check-adr-0087-registration.mjs` refuses an *added* migration entry whose prefix is below `PROTOCOL_MAJOR` (#38436). Added-ness is decided by key against the merge base, so an R100 rename is not added and is not judged (pins EM-G3, EM-G6).\n- Shape 1, the protocol move: the 34 `semantic/18.*` entries #38256 carries were each filed while `PROTOCOL_MAJOR` read 18. When the major moved to 19 they stayed at 18 though no released tag held them. The added-entry rule cannot see this, because nothing is added at the move.\n- Shape 2, a downward rename: `19.X.ts` renamed to `18.X.ts` keeps its key, so it passes.\n- Shape 3, a stale PR: `pr-automation.yml` runs on `pull_request` events only, so a PR whose last run predates a protocol move and lands after it is never re-judged.\n- Shape 4, remedy drift: `build-schemas.ts` names the package major (`CURRENT_MAJOR`) in its registration remedies, while `protocol-version.ts` says `PROTOCOL_MAJOR` may run ahead of the package. In that window a file named as the remedy says is refused by #38436. Today both read 19.\n\n## Ask\nThe L2 suggests one rule on the tree's state covers shapes 1 to 3: every entry below `PROTOCOL_MAJOR` stands, under the same name, in a released tag of its major. Two more diff rules would each leave the other's gap. Consider that before items 1 and 2.\n1. On a diff that raises `PROTOCOL_MAJOR`, list every migration entry (all three entry directories, judged by key as #38436 does) whose key appears in no released tag, and refuse any whose prefix is below the new major. The refusal names each file and gives the `git mv`. Reuse #38436's backfill line as the one escape.\n2. Judge an R100 rename whose new prefix is lower than its old one the same way as an added entry below the major.\n3. Make the `build-schemas.ts` registration remedy name the same major the gate reads (shape 4).\n4. Prose and listing (L2 7249162118 N2, N3): the entries README's \"Adding an entry\" and ADR-0087 name the below-major refusal and the `adr-0087-backfill` line, and `--list` prints the backfill declarations.\n5. Two nits left in the gate (delta L2 7250195970 N1, N5): the `retired-defs/` refusal still states the tombstone-aging cost, but `retired-defs/` has no tombstone clock (set membership only), so give it its own reason; and the placeholder clause refuses any reason containing `PATCH`, `MINOR` or `WHY` in capitals, so narrow it to the printed example's placeholders.\n6. Self-test fixtures: a major bump that leaves an unreleased entry below (red), one where every below-major entry is in a released tag (green), and a downward rename (red).\n\n## Done when\nReplaying the commit that moved `PROTOCOL_MAJOR` from 18 to 19 reds and names the stranded entries; the self-test pins the three fixtures.\n\nDedupe: `is:issue is:open adr-0087 protocol move unreleased entry` and `is:issue is:open migration entry lower major rename` return no card for this (#38256 is the 34-entry cleanup, not the check).\nSuggested-grade: p2 · a gate gap whose last instance stranded 34 entries; no runtime effect.\nDepends on: the reach note's amendment (7237892858) and the answer to #38277 (which major a late note for an 18.x change belongs to). By #38142's body a new check may need the maintainer to name it.\nClause-②: no · Metadata-protocol: none"

@@ -2,8 +2,8 @@
   "number": 38561,
   "kind": "issue",
   "title": "metadata-protocol activation-ledger live-dialects test is never handed a live server: its path matches neither CI selector `live-mysql live-postgres`",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "duplicate",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:fleet",
     "domain:devx",
-    "pm:queue",
     "priority:p3",
     "tooling"
   ],
@@ -21,11 +20,15 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-11-29T09:44:08Z",
-  "updated_at": "2026-11-29T10:30:59Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-05T01:43:18Z",
+  "closed_at": "2026-12-05T01:43:18Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38561",
   "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5oPfjnm2yWHEwkiYrn\n\nFiling gate: ① (b) out-of-scope finding, class a, reach: named producer. Source: the os-dev report 7253935760 on #38528 (PR #38560). Filed by seat repo:objectstack#5's area o5-fleet, at the seat's request. No existing card covers it. Not claimed.\n\n## 维护者速读\n- 问题：元数据迁移有一个在真实 PostgreSQL 和 MySQL 上验证的测试（激活台账的无包索引），CI 从来没有给它数据库，所以这两个真实数据库的用例在任何地方都没跑过，只是「跳过」。\n- 原因：CI 用文件名里的 `live-mysql` 或 `live-postgres` 来挑测试，这个文件叫 `live-dialects`，两个都对不上。\n- 出错会怎样：这个索引在 MySQL/MariaDB 上的特殊建法（不可见生成列上的唯一键）如果坏了，合并前不会被发现。\n- 要你做什么：无。\n\n## What happens\n- `.github/workflows/ci.yml` step \"Run the metadata-protocol migration statements against live MySQL and PostgreSQL\" runs `pnpm --filter @objectstack/metadata-protocol exec vitest run live-mysql live-postgres`. Its positionals are substring selectors, OR-ed (the comment above the step says so).\n- `packages/metadata-protocol/src/migrations/activation-ledger-packageless-index.live-dialects.test.ts` reads `OS_TEST_POSTGRES_URL` and `OS_TEST_MYSQL_URL` (`describe.skipIf` on each). Its path carries neither substring, so that step never selects it.\n- Every other CI step runs it without the URLs, so both live cells are named skips. The `OS_EXPECT_LIVE_DIALECT_MATRIX=1` guard in the file never fires, because the step that sets it never loads the file.\n- Measured by the #38528 dev on #38560's head `ac3dc229a4`; re-read on `main` for this filing.\n\n## Ask\n1. Make the step select this file, so both live cells run against the servers the job already provisions. Either add a selector that names it exactly, or rename the file into the existing convention. Say which, and keep the step's comment true: it currently says which files the selectors pick.\n2. Check the other `*live-dialects*` files (two in driver-sql today) are selected by their own steps. If any is not, include it here or say why.\n3. If the change adds a workspace source to the live closure, `scripts/check-temporal-live-filter.mjs` (from #38560, once merged) must stay green.\n\n## Done when\nA CI run of the temporal-conformance job shows the activation-ledger file's PostgreSQL and MySQL cells executed, not skipped.\n\nDedupe: `is:issue is:open live-dialects` and `is:issue is:open activation-ledger live` in objectstack-ai/objectstack return no card on this.\nSuggested-grade: p2 · a live data-repair path whose two live cells run nowhere; a regression there merges unseen."

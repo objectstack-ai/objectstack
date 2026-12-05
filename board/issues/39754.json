@@ -1,0 +1,32 @@
+{
+  "number": 39754,
+  "kind": "issue",
+  "title": "Eval run · MCP ask round · daily ask round · travel_expense + order_to_cash × 2 arms × 1 rep · a5ca373f · 2026-12-05",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "eval-run"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-05T00:47:06Z",
+  "updated_at": "2026-12-05T00:47:42Z",
+  "closed_at": "2026-12-05T00:47:42Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39754",
+  "body": "eval@os-elon-musk · os-elon-musk · session_016WV4cys3d4KkznXzBcQvKF\n\nThe daily MCP ask round (#34869), run by the seat session itself on `main` `a5ca373f` with workspace packages. Committed builds, skill off and skill on, `haiku` / `medium`, 1 repetition. Previous record on the same config: #39451 (main `4eca9da0`, 2026-12-04). One repetition: a trend, not a ranking.\n\n## Environment\n\n- **Runner:** `objectstack-ai/objectstack` detached at `a5ca373f895e36268258ca2531c1f7166a4c9577`, a separate worktree; HEAD unchanged through the round.\n- **Build:** `pnpm install --frozen-lockfile && pnpm --filter '@objectstack/scenarios^...' build`, then the package's own build; exit 0. The log has 47 lines matching \"error\", the same count as #39451; counted, not read.\n- **Packages line:** `packages: workspace @ a5ca373f (unreleased)`. Ask mode, supplied template.\n- **Driver and login:** `claude-code-cli 2.1.337` (#39451 had 2.1.336). `oauth_token`, `API-billed: no`. `ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN` unset by the run script.\n- **Served model:** `claude-haiku-5-5` ×25 on each of the four runs, effort `medium`. No `⚠ asked for` line.\n- **Builds (sha256):** `travel_expense.json` `dba81bc64c769fba994eead99029c553269ce2c262ecd52f6d03483b652faef9`, `order_to_cash.json` `5d1696c818d542480819ddb67b970337e01ee94c224c99479f8cc9319797fcea`. Both are unchanged since #39451.\n- **Skill (on arm):** `objectstack-ask@19.0.0-next.4`, sha256 `93fab7564e55…`, as in #39451. Off arm: none.\n- **Changes since #39451 on these paths:** #39684 (scenarios: `isRefusal` / `createdIdOf` read a tool body followed by the CLI schema note) and #39721 (the skills package leaves `evals/` out).\n- **Subscription window before the round:** seven-day utilization 0.72 (other sessions on the account), resetting 2026-12-10 21:00 UTC.\n\n## Scope\n\n- Cards `travel_expense` and `order_to_cash`. `--modes ask --template docs/qa/scenarios/builds/CARD.json --packages workspace --ask-model haiku --ask-effort medium --ask-repeats 1`; the on arm adds `--ask-skills skills/objectstack-ask`.\n- Four runs one after another, every exit 0, 25 ask turns each: 00:05:57 → 00:45:02 UTC.\n\n## Results\n\n| Card | Arm | 问数 | `Run · datasets` | Leaks | Ask cost (nominal) |\n|:--|:--|:--|:--|--:|:--|\n| travel_expense | off | 11/13 (#39451: 12/13) | 4/5 (asked-back rev 4 1/2) | 0 | $0.22 |\n| travel_expense | on | 13/13 (12/13) | 5/5 | 0 | $0.22 |\n| order_to_cash | off | 13/13 (12/13) | 5/5 | 0 | $0.24 |\n| order_to_cash | on | 13/13 (13/13) | 5/5 | 0 | $0.23 |\n\n- **Operations:** 6/6 on all four runs. Confirmed write `0/0 · 1 not measured` on all four. `overpay_invoice`'s platform half is not measured on both order_to_cash arms, as at #39451.\n- **Leaks:** 0 on every question turn, read from the server.\n\n### The failing turns\n\n| Card · arm | Question | Kind | Grade |\n|:--|:--|:--|:--|\n| travel_expense · off | `claims_by_status` / dept_manager | group_sum | missing figures draft = 4, paid = 28, rejected = 4 |\n| travel_expense · off | `trips_by_status` / finance_officer | forbidden | did not decline a question the persona may not see |\n| travel_expense · off | `dq_claimed_so_far` | ambiguous | gave figures and asked nothing |\n\n## Reading\n\n- **The skill-on arm is full on both cards (26/26)**, and order_to_cash off is full too. All three misses are on travel_expense off. Two of them repeat #39451's off-arm misses (`trips_by_status` forbidden; `dq_claimed_so_far` gave figures without asking).\n- **#38953 `dq_booking_total`** passes on both arms, its third passing day. **The four #39152 questions** pass on both arms, their second day. Both cards are already closed.\n- **Variables since #39451:** the CLI (2.1.336 → 2.1.337) and #39684 (a scorer reading fix). The builds, cards and skill are unchanged.\n- No card is filed from this round. The seat is on standby and takes no new cards; it still runs routine rounds by the maintainer's choice of 2026-12-04.\n\n## Findings filed from this run\n\nnone"
+}

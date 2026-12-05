@@ -1,0 +1,30 @@
+{
+  "number": 39746,
+  "kind": "issue",
+  "title": "ai(inquiry): in-app assistant findings from the 2026-12 hands-on test (HotCRM, 26 questions)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "pm:epic",
+    "tracking"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-04T23:51:57Z",
+  "updated_at": "2026-12-04T23:57:00Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39746",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## Summary\n\nHands-on test of the in-app assistant (the 「问 AI」 panel) on a hosted environment with HotCRM installed, as an organization admin, on the default fast model, 2026-12-04 to 12-05. 26 questions were asked the way a user would ask them, and each answer was checked against the list pages of the same UI or against the answer's own detail rows.\n\n- **Data questions (16):** 15 answered with correct figures (counts, filters, top-N, grouping, follow-ups, cross-object sums, ambiguity questions, an unanswerable metric, manual Q&A, an English question). 1 capability gap: \"what is waiting for my approval\".\n- **Admin tasks (10):** adding a field, a validation, a list view, a dashboard, explaining an approval flow and discarding drafts all worked. Creating a record failed every time, and permission questions were answered incompletely.\n\nCode references below were read on objectstack `main` @ f7c60e5b86 and cloud `main` @ 957fbc5d8f. The deployed build of the tested environment was not identified; each child says where that matters.\n\n## Children\n\n- [ ] objectstack-ai/cloud#5437 (cloud, p1) — `create_record` / `update_record` answer \"Object was not found\" for objects `describe_object` resolves\n- [ ] objectstack-ai/cloud#5438 (cloud, p2) — the assistant cannot answer \"what is waiting for my approval\"\n- [ ] objectstack-ai/cloud#5439 (cloud, p2) — \"who can do X on object Y\" from effective access; say when a read is incomplete\n- [ ] #39748 (objectstack, p3) — `list_metadata_items` lists an `object_extension` with `name: null`\n- [ ] #39749 (objectstack, p2) — a chart in the docked chat is clipped\n- [ ] #39750 (objectstack, p3) — no \"writing\" state after the last step; one-question card leaves Send over Stop\n- [ ] #39751 (objectstack, p3) — authoring step titles, the page chip and source filters show internal names\n- [ ] objectstack-ai/cloud#5440 (cloud, p3) — answer wording\n- [ ] objectstack-ai/cloud#5441 (cloud, p3) — metric routing and the clarifying-question threshold\n\n## Out of scope / not filed\n\n- English labels in the app itself (\"Customer Tier\", \"Large Deal Approval\", permission set names): HotCRM's translations, not the assistant.\n- \"316 overdue tasks with one subject\": reported by the assistant, not verified by the tester; a data/automation question for the HotCRM environment.\n- The sales-app assistant sending an admin to Setup for building: by design.\n- Not tested: bulk updates (M9), non-admin users, other models, attachments, mobile.\n\n- Draft review readability for an admin arriving from the chat (raw `_packageId` / `extend` JSON in 「查看变更」, full console reload from the chat's review link): main's `DraftChangesPanel.tsx` already strips `_packageId`, lists fields by row, and the chat card navigates in-app, so this looks fixed on main but not yet deployed to the tested environment. Re-check after the next deploy instead of filing.\n\n## Changes left on the tested environment\n\nThree metadata drafts were created and all discarded (read back 404). No record was written. About four conversations were added to history.\n"
+}

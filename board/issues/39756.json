@@ -1,0 +1,36 @@
+{
+  "number": 39756,
+  "kind": "issue",
+  "title": "ci: snapshot-next self-test fixture expired (30-day waiting window), main Lint red since 2026-12-05T00:00Z",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-05T00:52:50Z",
+  "updated_at": "2026-12-05T02:05:41Z",
+  "closed_at": "2026-12-05T02:04:35Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39756",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxjHbaJSwcu6suJxbB\n\nCategory: Bug (main red, blocks every merge)\nGrade: p1. main has been red since 2026-12-05T00:00Z, and the merge queue dequeues every PR on the same failing case (PR #39729 twice: queue runs 47453537297 and 47456112074).\nReader: whoever claims it. The fix is in the self-test only.\nDedupe: `snapshot-next` → no open issue or PR.\n\n## Business rationale\n\nNothing merges while main's Lint lane is red. Approved customer fixes sit in the queue and are dequeued again and again: today that is #39661 / PR #39729, and every next PR after it.\n\n## Finding (measured)\n\n- **The failing check.** `node scripts/ci/snapshot-next.mjs --self-test` fails one case: `⛔ live: an older version commit's push run in flight, found by the waiting reader alone -> its jobs are read here, and its stable publish refuses (never merged as a run holding no job)` (`scripts/ci/snapshot-next.mjs:1992`).\n  - main push Lint run 47452564684 at 56bed066 fails it (job 145457811393).\n  - Reproduced locally at 56bed066, and also at the last green commit a5ca373f. The only commit between them is docs, so no code change broke it.\n- **Cause: a time bomb in the fixture.**\n  - `laneHttp` (`snapshot-next.mjs:1911`) dates every listed run `created_at: '2026-11-05T00:00:00Z'`.\n  - This case calls `stableLane` without `now`, so `now = Date.now()`.\n  - `collectWaitingRuns` keeps only runs younger than `WAITING_READ_BACK_DAYS = 30` (`scripts/release-pending-publish.mjs:1126`, cutoff at `:1185`).\n  - From 2026-12-05T00:00Z, the fixture's run 140 falls outside the window, so the waiting reader no longer finds it and the case fails.\n- **The next one.** The walk rows are dated `2026-11-14T00:00:00Z` (`:1918`) against `RUN_WALK_DAYS = 31`, so the walk cases go red around 2026-12-15.\n\n## Expected\n\nThe self-test is hermetic in time: every lane case passes a fixed `now` (near the fixture dates) to `stableLane` / `readStableLane`, or the fixture dates are derived from the `now` it passes. Pin it with a case run at a far-future `now`, so no fixture date can expire again. No change to the release logic.\n\nRequest: triage (first-touch audit)."
+}

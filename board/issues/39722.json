@@ -14,18 +14,20 @@
     "area:build",
     "bug",
     "domain:server",
-    "pm:queue",
-    "priority:p2"
+    "pm:dispatched",
+    "priority:p1"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-04T14:33:46Z",
-  "updated_at": "2026-12-04T15:17:04Z",
+  "updated_at": "2026-12-05T01:52:09Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39722",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxjHbaJSwcu6suJxbB\n\nCategory: Bug (same class as #39441)\nGrade: p2. A field rule that compares a select field to an option label silently never applies, so a field the customer meant to be required, read-only or hidden is not.\nReader: whoever claims it after the wind-down. Measure each predicate's door first.\nDedupe: `requiredWhen option label` → 2 hits, none on point (seat posts only); the class is #39441 (validation conditions, PR #39688).\n\n## Business rationale\n\n#39441 / PR #39688 refuses a validation-rule condition that compares a select field to an option label instead of its value, because such a rule saves and then never fires. Per L1-a REWORK 7414492078 and L2 7414461872 on PR #39688, `requiredWhen`, `readonlyWhen` and option `visibleWhen` carry the same trap. An admin or AI writes `status == '已关闭'` (the label), the predicate never matches, and the form never makes the field required, never locks it, or never shows or hides the option. Nobody is told. The customer believes a data rule is in force when it isn't.\n\n## Expected\n\nFor each of `requiredWhen`, `readonlyWhen` and option `visibleWhen`: a condition comparing a select field to an option label (not its value) is reported where the author saves or publishes, in the same finding family as `validation-condition-option-label`, with the value it should be. Measure first whether each door already judges the condition. Where refusing a stored predicate is a narrowing, declare it and owe the maintainer's word as #39688 does.\n\nBlocked-by: #39441\n\nRequest: triage (first-touch audit)."

@@ -1,0 +1,29 @@
+{
+  "number": 39757,
+  "kind": "issue",
+  "title": "专题：规则可信——校验规则、字段规则、流程条件和公式写错时保存即拒绝，不悄悄失效",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "tracking"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-05T00:55:37Z",
+  "updated_at": "2026-12-05T00:55:37Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39757",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\n立卡门类别：专题父单（`tracking`，无 pm 状态，不派发；子卡各自定级派发）。维护者 2026-12-05 看完分诊对 p2/p3 的业务归类后说：「同意，14 个专题都开，内部卡并清扫卡」。\n\n## 目标\n管理员或 AI 写的业务规则（校验规则、字段的必填/只读/显示条件、流程条件与表达式、公式、条件构建器）只要写错，就在**保存或发布那一刻**明确报出来，并告诉人怎么改。不允许规则存进去之后悄悄从不生效，或上线后每跑一行就报错。客户最怕的是\"以为规则在管着，其实没有\"。\n\n## 完成标准\n- 拿选项显示名代替选项值的比较，在校验规则、requiredWhen、readonlyWhen、选项 visibleWhen、条件构建器里一律在保存时拒绝，并给出正确写法。\n- 流程表达式里类型不匹配、日期文本运算这类上线后才报错的写法，发布时就判出来。\n- 每条拒绝都有对应的技能文本，AI 照着写不会反复撞墙。\n\n## 子卡\n分诊按归类结果挂为子卡（GitHub 子卡列表即准）。p1：#39722。\n\n## 待维护者定的\n暂无。"
+}

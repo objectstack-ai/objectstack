@@ -2,8 +2,8 @@
   "number": 39447,
   "kind": "issue",
   "title": "Nav keywords min(1) follow-ups from the #39356 L2: guidance-text pin, types-mirror message, set-label re-save of [], apps.mdx wording",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "duplicate",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,21 @@
   "labels": [
     "area:build",
     "domain:ui",
-    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-04T00:29:53Z",
-  "updated_at": "2026-12-04T01:20:30Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-05T02:18:00Z",
+  "closed_at": "2026-12-05T02:18:00Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39447",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbFgiyGToVRBFwedwF\n\nFollow-up of #39210 (PR #39356, merged 2026-12-04 00:28Z). These are the L2 nits, none of which blocked the merge.\n\n1. No test pins the prescriptive guidance text (\"leave the key out\") of the new `.min(1)` refusal at either door (`packages/spec/src/ui/app.zod.ts`, `packages/spec/src/system/translation.zod.ts`).\n2. The `@object-ui/types` mirror (`ui/packages/types/src/zod/app.zod.ts`) uses a bare `.min(1)` with no message, so `objectui validate` refuses with zod's default text instead of the prescription.\n3. `writeMenuTranslation` (`ui/packages/app-shell/src/layout/designModeMenuSave.ts`): when a label is set, the branch spreads the existing node, so a hand-written `keywords: []` already on the node is saved again, which the save door now refuses.\n4. `content/docs/ui/apps.mdx` (prose page) does not yet say that a keywords list takes at least one word.\n\nScope: text and small wiring only, with no contract change."

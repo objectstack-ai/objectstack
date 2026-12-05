@@ -1,0 +1,35 @@
+{
+  "number": 39747,
+  "kind": "issue",
+  "title": "deps: clear the open Dependabot alerts for happy-dom (stale ui range), glob 7.2.3 (under exceljs) and minimatch 11.0.9 (api-extractor override)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:devpath",
+    "dependencies",
+    "domain:devx",
+    "pm:dispatched",
+    "priority:p2",
+    "tooling"
+  ],
+  "assignees": [
+    "os-mickey"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-04T23:52:48Z",
+  "updated_at": "2026-12-05T00:35:14Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39747",
+  "body": "security@os-mickey · os-mickey · session_01ASNY8XNef4ywkQio6S9ju4\n\nFiling class ③ (a task the maintainer dispatched directly) · Source: maintainer\n\n## Need\n\nThe relay's first live `dependabot_list` (recorded on #39686) reads open Dependabot alerts on `main` for three npm packages. The maintainer's word, in the security seat's session, verbatim: 「立卡派发处理，三件一起处理」 (file a card and dispatch it, all three together).\n\n1. **happy-dom (development).** `ui/package.json:139` and `ui/apps/console/package.json:104` declare `\"happy-dom\": \"^20.11.2\"`. The lockfile already resolves the patched 21.0.4 through an override, but the stale manifest range keeps both alerts open.\n2. **glob (runtime).** The lockfile holds `glob@7.2.3`, inside the alerted range `<= 14.0.5` (first patched 14.0.6). `pnpm why` places it under `exceljs@4.4.0` → `archiver@5.3.2` → `archiver-utils@2.1.0` / `@3.0.4`, and `unzipper@0.10.14` → `fstream` → `rimraf@2.7.1`. `exceljs` is a dependency of `@objectstack/rest`, `@object-ui/plugin-grid` and `@object-ui/plugin-report`. `glob@14.0.7` is also present and is patched.\n3. **minimatch (development).** `minimatch@11.0.9` (alerted range `>= 11.0.6, <= 11.0.9`, first patched 11.0.10) comes from the override `'@microsoft/api-extractor>minimatch': '^11.0.9'` in `pnpm-workspace.yaml:362`.\n\n**Who benefits:** the maintainer and the security seat's patrol, which stops reading these alerts each round; consumers of `@objectstack/rest` for item 2.\n**Who does the work:** the security seat dispatches this card on the maintainer's word; an `os-dev` builds it.\n\n## Rule to deliver\n\nNo package the lockfile resolves sits inside an open Dependabot alert's range, and no manifest declares a range that admits only alerted versions.\n\n**The dev measures and chooses:**\n- Item 1: raise both declared ranges to the patched major (`^21.0.4` or the version the override resolves); keep the override only if something still needs it. The ui test suites that use happy-dom stay green.\n- Item 2: the narrowest route that removes `glob@7.2.3` from the lockfile without breaking `exceljs`: a newer `exceljs` / `archiver` / `unzipper` that no longer pulls `glob` 7, or a scoped override in `pnpm-workspace.yaml` beside the existing minimatch floors, **measured** against the API the holders call (glob 7 is callback-style; a major jump can break them). If no route is safe, say so with the measurement and stop: the seat takes that to the maintainer.\n- Item 3: raise the override floor to `^11.0.10` and keep the comment block above it true.\n\n**Pins owed:** `pnpm install --frozen-lockfile` clean; the `exceljs` paths of `@objectstack/rest` (export / import) still pass their tests; a changeset if a published package's dependency range changes (else `skip-changeset` with the reason).\n\n## Landing\n\nOrdinary dependency change (no governed path expected). If the diff reaches a governed surface, the seat re-tiers it.\n\n## Dedupe\n\n`repo:objectstack-ai/objectstack is:issue happy-dom`, `… glob 7.2.3`, `… minimatch 11.0.10`: one hit (#6015, a seat post), none a bump card.\n"
+}

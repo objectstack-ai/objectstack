@@ -1,0 +1,32 @@
+{
+  "number": 39752,
+  "kind": "issue",
+  "title": "notification mail: show the sender's avatar as an inline (CID) image, never a public file; off by default for recipients outside the organization",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:server",
+    "enhancement",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-05T00:10:33Z",
+  "updated_at": "2026-12-05T00:11:39Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39752",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nFiling gate: the maintainer's own need, stated to the triage seat on 2026-12-05 while ruling #39547 (「邮件通知的时候希望带上头像」, then 「头像卡开，对外默认不显示」) · Source: maintainer.\nGrading: area:ux · domain:server · Feature · p2 (UX-improving, maintainer-sourced) · reach: every recipient of a notification mail that has an actor.\nDedupe: searched `avatar email notification` and open issues with `avatar` in the title: no card covers this. Related: #39547 (branding logo, ruled D: logos are not made public either), #39641 (topic registry, closed) and #39651 (the template form lists a topic's variables).\n\n## 维护者速读\n\n- 要做什么：通知邮件里显示发送人（触发这条通知的人）的头像。\n- 怎么做：头像作为邮件的内嵌图片（CID）随信发出，不生成任何公开地址，员工照片不对外公开。\n- 对外：收件人不是本组织成员（直接写的邮箱地址）时，默认不显示头像，管理员可以打开。\n\n## Business rationale\n\nA notification mail names who acted (\"Alice approved your request\"), but shows no face. In-app, the same event shows the actor's avatar. Avatars are private files (`storage-routes.ts:454`: an unclaimed file is served only to signed-in members of its organization), so a mail client cannot load one by URL. Making avatars public was considered and rejected: an employee photo is personal data. A `data:` URI is blocked by major mail clients. Embedding the image in the message itself works in Gmail, Outlook and Apple Mail, works offline and on intranet deployments, and exposes no address.\n\n## What to build\n\n- **Render**: when an email delivery has an actor (`actor_id`), the email channel (`packages/services/service-messaging/src/email-channel.ts`) reads the actor's avatar file server-side, resizes it to about 96 px (a few KB), and attaches it inline with a `cid`. The transports already carry `cid`: `packages/plugins/plugin-email/src/transports/smtp.ts:378`, `transports/postmark.ts:69`, payload `sys-email-payload.ts:111`.\n- **Template variable**: a declared `sender_avatar` variable (an `<img src=\"cid:…\">` snippet, empty when not shown) on topics that have an actor, listed on the template form through the topic registry (#39651). The built-in templates show it.\n- **Fallback**: an actor with no avatar gets an initials circle, rendered as an inline PNG, or omitted. Never a broken image.\n- **Outside recipients**: a recipient given as a literal address with no `sys_user` row (`email-channel.ts:329`) counts as outside the organization, and so does a user who is not a member. For them the avatar is **off by default**. A setting under Setup turns it on (key and label are the implementer's choice, in the messaging or branding settings manifest).\n- **Never**: no change to `sys_file.acl`; no new anonymous door; no signed URL in the mail.\n- **Pins**:\n  - an inside recipient's mail carries one inline part whose `cid` the HTML references;\n  - an outside recipient's mail carries none by default, and does carry one once the setting is on;\n  - an actor with no avatar never yields a broken `<img>`;\n  - the avatar file stays `acl: 'private'`.\n\n`Clause-②: no` (no spec key, unless the implementer adds the setting key to a spec manifest, then `yes`). `Metadata-protocol: none`.\n\nRequest: triage (first-touch audit)."
+}

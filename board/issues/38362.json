@@ -2,8 +2,8 @@
   "number": 38362,
   "kind": "issue",
   "title": "dispatch-gates: whole-set key pins outside the served metadata types (ui spec-parity battery, TemplateManifestSchema, EmailServiceConfigSchema, CloneFlowRequestSchema, engine options, ExplainOperationSchema) derive no test when a key changes",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:fleet",
     "bug",
     "domain:skills",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-28T15:35:35Z",
-  "updated_at": "2026-12-04T14:22:48Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T23:35:02Z",
+  "closed_at": "2026-12-04T23:33:43Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 24,
+  "comments": 25,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38362",
   "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5oPfjnm2yWHEwkiYrn\n\nFiling gate: ① defect with a named location, same failure class as #37884 and #37064 · Source: fleet (os-dev report 7241556901 on #37884, out-of-scope findings 1 and 2, class a). One card for the family (both findings are the same miss: a key-set pin the derivation does not hold).\n\n## What happens\n\nPR #38361 (Fixes #37884) teaches `scripts/pm/dispatch-gates.mjs` the nested key sets of the served metadata types, found by a search over tests outside `packages/spec` (report 7241556901: 14746 tests, narrowed to 145 that import the spec and enumerate keys). The same search found whole-set pins that still derive nothing when a key changes. Read by the dev, not probed; not measured by the seat.\n\n1. The ui spec-parity battery under `ui/packages/types/src/__tests__` (zod-mirror-parity, list-view-spec-parity, page-app-dashboard-spec-parity, spec-subschema-parity, registry-inputs-spec-parity, and the per-schema mirror tests): a key added to one of the spec UI schemas they compare derives none of them.\n2. Pins over schemas that are not nested in a metadata type: `TemplateManifestSchema` (`packages/cli/test/package-publish-uncarried-manifest-keys.test.ts`), `EmailServiceConfigSchema` (plugin-email capability-arg config-parity), `CloneFlowRequestSchema` (runtime automation-flow-clone-custom-package), the engine option schemas (objectql engine-unknown-option), and the `ExplainOperationSchema` value set (plugin-security and dogfood explain tests).\n\n## Expected\n\nA diff that changes one of these key (or value) sets derives the test that pins it, read from the diff with the mechanism PR #38361 adds (`schema` / `schemas` / `within`), not by a path match. The taker first probes each member (key added ⇒ `dispatch-gates.mjs --commands` names the test or not) and lists the measured population; a member that already derives is dropped with the reading.\n\nSurface: `scripts/pm/dispatch-gates.mjs`, `.data.mjs`, `.self-test.mjs`. Guard instrument ⇒ Tier H.\nBusiness reason: each missed derivation costs a dev a wasted CI round on a red the brief never named.\nDedupe (2026-11-28, issues, open and closed): `spec-parity dispatch-gates`, `TemplateManifestSchema dispatch-gates`, `whole-set pin non-metadata schema` → 391, 15 and 19 hits; the open ones are #37884 (this card's parent class), #35237 (pm scripts carrier), #25921 (zero-consumer surface retirement), #12708 and #6015 (seat posts). No card on these pins' derivation.\nClause-②: no · Metadata-protocol: none\nGrade: area:fleet · Bug · a dev-tooling gap with CI as backstop, same class as #37884 → p2. Blocked-by: #37884 (its PR #38361 adds the mechanism; same files)."

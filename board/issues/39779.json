@@ -1,0 +1,32 @@
+{
+  "number": 39779,
+  "kind": "pull_request",
+  "title": "fix(plugin-security): a write's tenant options never reach past the caller's organization wall",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-05T02:12:33Z",
+  "updated_at": "2026-12-05T02:16:21Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39779",
+  "body": "Security-fix: seat-dispatched\nClause-②: no (narrowing)\nMetadata-protocol: none\nSkills-docs: none — no skill or doc teaches setting a write's tenant options; the rule binds the security layer's write door\n\n## 维护者速读\n\n- 用户无感:普通用户在多组织隔离部署下做新增、修改、删除时,写入只会落在自己能写的组织里;正常操作没有任何变化。\n- 替平台安全负责人收口一条组织隔离加固规则,由安全席位派发。\n- 若某个自定义自动化把写入指向调用者组织之外,该次写入会被拒绝并提示无权限,不写入任何数据;可直接撤回本改动恢复原行为。\n- 无\n\n## What changes\n\nA write's tenant options never reach past the caller's organization wall (ADR-0095 D1).\n\n- The security plugin's plain door now installs, on every non-system write it admits (insert, update, delete, purge), the bound the engine asks where it builds a driver's options (`OperationContext.driverTenantScopeCheck`). The app-automation elevation's wall keeps its own, and a plain-door bound composes after any bound another layer installed.\n- The bound is the caller's own Layer 0 verdict for the operation: the verdict the middleware recorded for a predicate write, else the caller's Layer 0 worked out over the permission sets the door already resolved, intersected with the delegator's for an on-behalf-of write.\n- Keys inside the wall pass. A key naming an organization outside it, or clearing the scope, refuses the whole write with `403 PERMISSION_DENIED` before any driver runs: refused, never narrowed.\n- Unchanged: system contexts, a platform operator on a posture-permitting object, objects outside the tenancy machinery, the `single` posture, the public-form grant door, and every write that sets no tenant option.\n- `@objectstack/objectql`: the `driverTenantScopeCheck` docblock names the second installer. Text only.\n\nFiles to read first, by risk:\n\n1. `packages/plugins/plugin-security/src/write-option-tenant-keys-wall.ts` — the judge (what counts as outside the wall or a cleared scope) and where the verdict comes from.\n2. `packages/plugins/plugin-security/src/security-plugin-authz-middleware.ts` — the one hunk before the final `next()`: which operations get the bound and with which principals.\n3. `packages/plugins/plugin-security/src/write-option-tenant-keys-wall.test.ts` — the refusal cells and the controls.\n\n## Tests\n\n<details><summary>New pins, real stack (head dfe2a17ee1a)</summary>\n\n`write-option-tenant-keys-wall.test.ts`: a real `ObjectQL` engine on driver-sql and driver-sqlite-wasm, the real `SecurityPlugin`, two organizations, the option bag set by a `before*` hook. 26 cells per run (13 per driver family).\n\n- Refusal cells (8 per driver): insert, insert whose payload names the caller's own organization, insert clearing the scope, by-id update, predicate update, by-id delete, predicate delete, `group` posture outside the membership set. Each asserts `PERMISSION_DENIED` / `403` and the table unchanged.\n- Controls (5 per driver): options inside the wall admitted on every verb; no option unchanged; platform operator on a private object, system context and `single` posture unaffected.\n- Green on the fix: 26 passed. With the installer ablated (`node scripts/ablation-replace.mjs`, anchor hit 1 to 0, restored blob equal to HEAD, `git diff HEAD` empty): 16 failed, 10 passed. All 16 refusal cells red, all 10 controls green both ways.\n- Pins, the elevation wall suite and the stored-row wall suite on the final head: 3 files, 124 passed.\n\n</details>\n\n<details><summary>Affected package suites</summary>\n\n- `pnpm --filter @objectstack/plugin-security exec vitest run --maxWorkers=2`: 295 files passed, 7489 passed, 52 skipped.\n- `pnpm --filter @objectstack/plugin-security typecheck` and `pnpm --filter @objectstack/objectql typecheck`: exit 0.\n\n</details>\n\n## Acceptance notes\n\n- The public-form grant door (anonymous form submission) is left as it was: its context has no organization of its own, and binding it is a separate decision.\n- A denied caller's delete whose options reach past the wall is refused here, where the elevation wall answers the same shape by narrowing. Recorded as a boundary, not changed in this PR.\n\n## Verification\n\n<details><summary>Derived gate families (dispatch-gates --commands, 80 families)</summary>\n\n- 76 run locally, reconciled with `--ran`: 0 UNRUN.\n- `node scripts/ci/snapshot-next.mjs --self-test` exited 1 on this tree. The diff does not touch `scripts/ci/`, so this self-test reads the same files as on `main`. CI reads it.\n- NOT MEASURED, family `check:dual-build-cjs-loads` and `check:i18n`, reason: PREREQUISITE NOT MET (the whole workspace `dist/` is not built in this worktree). CI runs both.\n- NOT MEASURED, family `check:query-options-erasure` and `check:type-check-debt`, reason: did not finish inside the local time box on the shared container (exit 124). CI runs both in Lint & Repo Gates.\n- `node scripts/check-nul-bytes.mjs`: OK.\n\n</details>\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-security exec vitest run --maxWorkers=2 src/write-option-tenant-keys-wall.test.ts` should print `Tests  26 passed (26)`.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ASNY8XNef4ywkQio6S9ju4)_\n"
+}

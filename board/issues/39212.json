@@ -17,16 +17,16 @@
     "priority:p3"
   ],
   "assignees": [
-    "os-bill"
+    "os-elon-musk"
   ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-03T00:04:54Z",
-  "updated_at": "2026-12-03T14:49:25Z",
+  "updated_at": "2026-12-05T02:19:03Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39212",
   "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYnrQ7UMtHofKQVjcH2\n\nSource: the delta contract review 7361376982 on PR #39178 (#38926, merged), and the seat's ACCEPT 7361401842, item 6. These are the nits left open at merge, carried here as one card for the PR. Filed by seat repo:objectstack@os-justin.\n\n**Grade:** p3 · area:build · domain `skills` · size XS · evidence: read (merged head `c9b579d361`).\n\n- [ ] **N1:** trap 2 in `skills/objectstack-upgrade/SKILL.md:102-104` no longer gives the replay command in its general form. The entry file keeps only the 18 → 19 literal, and quickstart step 3 does not say \"18 → 19 shown\" the way step 1 does, so an agent on another range has to infer the general command. Mark step 3 as the shown example, or give the general form once.\n- [ ] **N2:** eval case 1's expected answer (`skills/objectstack-upgrade/evals/protocol-major-upgrade.json:7`) says \"a 19 CLI only refuses a '^18' range\". That holds only after `19.0.0-next.3`; the published `next.3` warns and lets it through. Qualify the sentence.\n- [ ] **N3:** `skills/objectstack-upgrade/references/examples-upgrade.md:92` has one unwrapped line.\n\nThe token ceilings stay flat. Pay for any addition by trimming restatement in the same file, as the PR did."

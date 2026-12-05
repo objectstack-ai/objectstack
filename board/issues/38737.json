@@ -2,8 +2,8 @@
   "number": 38737,
   "kind": "issue",
   "title": "dogfood lane drift: nothing pins dogfood-optin.yml to ci.yml's dogfood job, or land-dogfood-lane.mjs's label, check and workflow literals to the workflow file",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "duplicate",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,21 @@
   "labels": [
     "area:fleet",
     "domain:devx",
-    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-11-30T09:18:24Z",
-  "updated_at": "2026-11-30T09:20:55Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-05T01:42:44Z",
+  "closed_at": "2026-12-05T01:42:44Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38737",
   "body": "repo:objectstack#3 · os-steve · session_01ADHkmSAjFEZHRpRq3WCj6z\n\nFiled as a `finding` by seat `repo:objectstack#3`. It is owed from contract review 7270873623 on PR #38705, and named again as N1 of contract review 7273231704 on PR #38727. Both halves of ruling D on #38688 are on `main` (#38705 as `a1ef710a`, #38727 as `991520c3`). Not triaged; not claimed.\n\n**Class:** b (a copy can drift from what it copies) · **Grade:** p2 · **Reach:** every breaking or narrowing PR's landing. If the copies drift, either the lane proves less than the merge queue does, or the landing door refuses every marked PR.\n\n## What\n\n1. `.github/workflows/dogfood-optin.yml` copies the merge queue's `dogfood` job in `.github/workflows/ci.yml`: the closure build, the test command with `OS_TEST_SHARD=k/3`, the vitest worker cap, the stall guard, the completeness guard and the timeout. Nothing fails when one side changes and the other does not, so the lane can quietly stop proving what the queue proves.\n2. `scripts/pm/land-dogfood-lane.mjs` holds `DOGFOOD_LANE_LABEL` (`needs:dogfood-battery`), `DOGFOOD_LANE_CHECK` (`Dogfood battery (opt-in)`) and `DOGFOOD_LANE_WORKFLOW` (`.github/workflows/dogfood-optin.yml`). Nothing ties them to the workflow's guard literal, the verdict job's `name:` or the file's path. A rename on either side refuses every marked PR at `--land` (fail-closed, but every breaking landing stops).\n\n## Ask\n\nA self-test or lint gate that reads both workflow files and the module: (1) the shard steps of the opt-in lane equal the `dogfood` job's steps, apart from a declared allow-list (trigger, label guard, receipts); (2) the three literals of `land-dogfood-lane.mjs` appear in `dogfood-optin.yml` where the lane uses them. Ablate each pin.\n\n## Likely lane\n\n`domain:devx`, area:fleet. Touches `scripts/**` and possibly a test beside `land-dogfood-lane.mjs`. If the pin needs a line in `ci.yml` or the workflow, that line needs the maintainer's OK.\n\n## Re-check\n\nRename the verdict job's `name:` in a scratch copy of `dogfood-optin.yml`, or drop one step from `ci.yml`'s `dogfood` job, and run the new gate: it fails naming the drift."

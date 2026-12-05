@@ -2,8 +2,8 @@
   "number": 39278,
   "kind": "issue",
   "title": "skills package: stop shipping evals/** in the published tree (packed tree = skills/** minus evals/), skill-evals reads cases from the checkout",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:ai",
     "domain:skills",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-03T07:05:45Z",
-  "updated_at": "2026-12-04T14:32:01Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T23:34:59Z",
+  "closed_at": "2026-12-04T23:33:43Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39278",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CaQsbKBMQtm6Tpsamd\n\nPart of #34770 · follow-up ordered by its ruling.\nRuling-ref: 7370568647 (#34770 Done-when line 2, option B: 「B 结卡+安装包不带题库」, maintainer's tap 2026-12-03T07:04Z). Analysis of record: 7367244433.\nGoverning text: ruling 7370568647, which changes card #22658's Done-when clause (the published tree no longer equals `skills/**` byte for byte; it equals it minus `evals/**`); ruling record 6513306068 on #27847, letter B (how fixtures are priced).\nFiling gate: ③ a follow-up the ruling orders the seat to file. Grading: area:ai · domain:skills · Task · p3.\n\n## What changes\n\n- The published skills package's copy step skips `evals/`. A check proves the packed tree equals `skills/**` minus `evals/`, and fails if any fixture is packed.\n- `skill-evals --skills-from VERSION` takes its cases from the checkout, not from the installed package.\n- Every document that lists `evals/` as shipped is corrected, and so is the skills token ratchet's \"whole shipped tree\" label.\n- A changeset.\n\n## Not in scope (ruled)\n\n- The `next` channel (install from main) is unchanged and still carries the fixtures.\n- The fixtures do not move out of `skills/**` (option D was not taken).\n- No reference file is cut, and no new gate is added (option E was not taken).\n\n## Premise to check first\n\nPremise 6 of 7367244433: nothing in a consumer install reads `evals/**`. If the dev finds a reader, it reports a fork. It does not fall back to option A and does not ship a partial filter.\n\nRe-check: `grep -rn \"evals\" packages/*/package.json scripts/*skills* | head`"

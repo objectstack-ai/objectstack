@@ -1,0 +1,31 @@
+{
+  "number": 39770,
+  "kind": "issue",
+  "title": "Sweep · area:workflow · week of 2026-12-01: small low-risk workflow fixes batched into one PR",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-05T01:24:01Z",
+  "updated_at": "2026-12-05T02:13:48Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39770",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nFiling gate: ③ maintainer-directed. Ruling-ref: the maintainer, 2026-12-05, verbatim: 「同意，14 个专题都开，内部卡并清扫卡」, on triage's proposal to fold internal engineering cards (no direct customer effect, small) into the weekly sweep cards; the sweep mechanism itself is the maintainer's 「同意」 of 2026-11-20 (see #35765). Replaces the empty week-of-2026-11-20 card for this area where one existed. ⛔ Not a claim.\n\n## 维护者速读\n- 是什么：流程、自动化与审批的本周扫尾卡。团队内部的小改动集中在这里，由本区座位每周认领、一个 PR 做完。\n- 为什么：每张小卡单独开发都要走一遍会话、测试、审核和排队；合起来走一次，省掉大部分固定开销。\n- 收什么：小、风险低、不急、对客户没有直接影响的 p3 和小 p2；不收 p1、错数据、安全项、每天碰到的问题、专题子卡和大改动。\n- 要你做什么：无（涉及受管文件时照常批）。\n\n## How it ships\n- Once a week the lane's seat claims this card and ships **one PR** of at most ~10 rows touching unrelated, low-risk spots. Rows it does not reach roll to next week's card of this name.\n- Each row names its source card; the source card was closed as folded (`duplicate` of this card) and its body stays the detail. The PR lists the rows it closes.\n- The card closes when its last row ships; rows left over roll forward.\n\n## Rows (10)\n- [ ] #39445 (p3) metadata-protocol: export the write door's DERIVED_PROVENANCE_KEYS so service-automation's run checksum strips\n- [ ] #39237 (p3) Follow-ups of PR #39144 (#38876): ConcurrentPauseRefusal name before GA, census row, engine sentence, connecto\n- [ ] #38841 (p3) record page lock: the composite parity pin reads the parsed answer, so a field the door drops is asserted on o\n- [ ] #38303 (p3) automation: on 19.0.0-next.2, the run-history overflow prune warns \"Record run_… not found in sys_automation_r\n- [ ] #36584 (p3) Flow decision branches: the engine reads the spec's default-branch label, and flowDecisionEdgeBranch's doc mat\n- [ ] #34555 (p3) spec: flow dry-run follow-ups from #34477 (canWriteObject on ISecurityService; unread-grants refusal sentence)\n- [ ] #34274 (p3) verify: flows.resume drops userMessage from a failed flow — a localized hook refusal can only be asserted over\n- [ ] #34243 (p3) service-messaging: redeliver on a parked dead row says the signing secret could not be resolved, even when the\n- [ ] #34151 (p3) service-automation: after the pull door started refusing undeclared input keys, three follow-ups remain (a fir\n- [ ] #33976 (p3) docs(automation): flows.mdx names every path and not-judged case of the unknown notify channel refusal"
+}

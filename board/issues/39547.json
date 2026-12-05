@@ -12,19 +12,20 @@
   },
   "labels": [
     "area:ux",
+    "domain:server",
     "enhancement",
-    "needs-user-decision",
-    "priority:p3"
+    "pm:queue",
+    "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-04T07:40:41Z",
-  "updated_at": "2026-12-04T08:13:48Z",
+  "updated_at": "2026-12-05T00:09:05Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39547",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibvMXrDPhCt3pGziYWE\n\nFiling gate: ② (a fleet `Feature` the maintainer decides) · Source: fleet · carries item 1 of #39429 (logo upload); #39429 keeps item 2 (the work-calendar / org time-zone hint), claimed next by zone ot-flow.\n\n## 维护者速读\n\n- 要做什么：系统设置「品牌」里的 Logo 能直接上传图片，而不是只能填网址。\n- 为什么难：Logo 在登录页、加载页和分享预览里都是未登录状态读取的，而现在所有上传文件都是私有的，只有组织成员登录后能看；照抄现有上传按钮会让登录页的 Logo 变成裂图，比现在更糟。要做就得开一条「可公开读」的上传路径，带图片类型和大小限制，这碰到既有裁定（#22443：上传不开公开门）。\n- 不做会怎样：管理员继续填一个公开网址作 Logo，功能照常。\n- 要你做什么：定要不要为 Logo 开公开读的上传路径。来源只有一次新公司走查；同类的 #33191 已在 11-15 的 p3 评审中按不做关闭。\n\n## Readings (scope review on #39429, origin/main e43597b1)\n\n- The console already has an org-logo uploader (`ui/packages/app-shell/src/console/organizations/manage/SettingsPage.tsx:292-374`), and the settings `url` grammar accepts `/api/v1/storage/files/<id>` (`packages/services/service-settings/src/settings-service.ts:673-678`).\n- Every upload is stored `acl: 'private'`; an unclaimed file is served only to signed-in members of the org (`packages/services/service-storage` `storage-routes.ts:454-492`). The ruling quoted at `storage-routes.ts:175-185` (#22443 triage) admits no upload door to anonymity.\n- The branding logo is read anonymously (sign-in page, loading screen, `og:image`).\n- A real fix: a sanctioned path to `public_read` gated by `setup.write`, with image type and size limits (SVG included), roughly 150–250 lines across service-settings and service-storage plus a security review. A settings field type for images would be a closed-enum `SpecifierType` change (ADR-0007 amendment, about 100 lines); hard-coding the key in the console avoids it.\n\n## Four facets\n\n- **Real business need:** one fleet walkthrough; no customer quote, North Star line or topic card. #33191 (URL-named logos outside the file lifecycle) was closed not planned on 2026-11-15.\n- **Long-term fit:** a public-read upload path is a new security surface; if built, one gated door for branding assets, not a general public upload.\n- **Keeping AI from writing it wrong:** no author-written metadata changes unless a new specifier type is added; a hard-coded console key is the narrower choice.\n- **Startup focus:** walkthrough-only pull against an existing ruling. Recommendation: do not build now; keep the URL field.\n\nDedupe: `logo upload` and `branding logo` issue searches; the only related card is #33191 (closed not planned). No open card covers this.\n\nReader: the maintainer decides; on a go, the seat routes it.\n\nGrading: area:ux · Feature · p3 · new-company admins setting branding · read (walkthrough on #39429) · Suggested-grade: p3."

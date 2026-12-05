@@ -2,8 +2,8 @@
   "number": 39243,
   "kind": "issue",
   "title": "Sharing: pin an org-less caller refused delete on another's public_read_write row, and tidy three owner-delete doc sentences",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "duplicate",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,21 @@
   "labels": [
     "area:data",
     "domain:server",
-    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-03T02:51:39Z",
-  "updated_at": "2026-12-03T04:06:16Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-05T01:31:33Z",
+  "closed_at": "2026-12-05T01:31:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39243",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYUove7YBXgHy4iEsr\n\nFiling gate: ② seat-filed, review follow-ups of PR #39216 (card #38517): delta L1 should-fix and contract-review nits accepted as deviations at the landing head. Source: fleet.\n\n## 维护者速读\n\n- 问题：#38517 的改动已复审通过，但还差一个测试和三处措辞：没有组织的会话删别人的记录被拒这一格只在服务层测过，没有在请求入口测；文档两处只说了无隔离部署，漏了带抑制开关的隔离部署；一处接口说明漏了「负责人的上级」也能删。\n- 修法：补一个测试，改三句话。\n- 要你做的：无。\n\n## What\n\n1. Test: a session with no organization (`{ userId, positions: [] }`, no tenant) is refused delete on another user's row of an owned `public_read_write` object at the door, with explain agreeing (ruling 7363759845 names org-less sessions; today only custom-role callers carrying a tenant are pinned at the door, `public-read-write-owner-delete.test.ts` ~:112/~:364).\n2. Test: explain's phantom-anchor exclusion (`describeOwdFor` with `isOwnerAnchorUnprovable`) has no direct pin; the sharing service's does.\n3. `content/docs/permissions/sharing-rules.mdx` (the Org admins sentence, ~:103-107) and the PR's summary name only the wall-less deployment; the no-bypass admin set is also granted on a walled one with `suppressUnbounded` (as the changeset says).\n4. `ISharingService.canDelete` JSDoc (packages/spec/src/contracts/sharing-service.ts): \"a non-owner below Modify All is refused\" omits the manager above the owner by write depth, which the sentence before admits.\n\n## Acceptance\n\n- Items 1-2 pinned with a red-first measurement; items 3-4 corrected; no behaviour change.\n\nBlocked-by: #39216"

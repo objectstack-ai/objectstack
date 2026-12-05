@@ -2,8 +2,8 @@
   "number": 38975,
   "kind": "issue",
   "title": "skills evals: more cases forbid a token their own expected_output contains, and check:skill-eval-tokens walks only skills/objectui in CI",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "duplicate",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,21 @@
     "area:ai",
     "bug",
     "domain:skills",
-    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-01T16:07:13Z",
-  "updated_at": "2026-12-01T17:04:07Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-05T01:38:18Z",
+  "closed_at": "2026-12-05T01:38:18Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38975",
   "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzeatqKfTRUzTJVa9jQ\n\n## 现象\n\n同一类评测缺陷（某题的 `must_not_contain` 词出现在该题自己的 `expected_output` 里，参考答案按字面判分会被自己判错）在 #38941 之外还有：\n\n- `skills/objectstack-ai/evals/skills-tools-knowledge.json` eval 11：`must_not_contain` 含 `aiReadable`，该题 `expected_output` 也含它。\n- `skills/objectstack-ui/evals/views-apps-actions-pages.json` eval 24：`must_not_contain` 含 `definePage`，该题 `expected_output` 也含它（承载卡 #38892）。\n- `skills/objectstack-ask/evals/metric-selection-fallback.json` eval 12、15：已单独立卡 #38944。\n\n## 为什么 CI 没发现\n\n`check:skill-eval-tokens` 有能判出这一类的判据（forbids-own-answer），但 CI 里只扫 `skills/objectui` 一个包，13 个 objectstack 技能包都不在扫描范围。#38941 的开发在本地对全部 14 个包跑了一遍（非 CI 用法）才看到上面两处。\n\n## 期望\n\n- 修好上面两题：把禁用词收窄成只有错误答案才会写出的形状，或改成 any-of（参照 #38941 / PR #38973 的做法，保持单调：原来通过的答案仍通过）。\n- 让 `check:skill-eval-tokens` 在 CI 里扫全部 `skills/*` 包，至少对 forbids-own-answer 这一项报红；若一次扫全包会带出其他历史红，先列清单再决定是一起修还是分批。\n\n## 注意\n\n#38941 的 i18n eval 12 改动在本会话被自动权限检查拒绝了三次（「Destructive or Unwanted Actions」「Undermining Oversight」），最终需要维护者明确放行。改 `skills/**/evals/*.json` 的同类修改可能遇到同样的拦截，接卡前先让维护者知情。\n\n## 来源\n\nPR #38973（#38941）开发报告 7316912232 的 out_of_scope_findings；座位要求立 p3 卡、不认领。"

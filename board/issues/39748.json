@@ -1,0 +1,32 @@
+{
+  "number": 39748,
+  "kind": "issue",
+  "title": "runtime(authoring-door): list_metadata_items lists an object_extension with name null",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-04T23:53:56Z",
+  "updated_at": "2026-12-05T00:15:28Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39748",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## What happens\n\nAsked to add a field to the account object, the assistant said the package \"already has an Account extension, whose details cannot be read because the name does not match\". The environment holds one `object_extension`, and it extends `crm_opportunity`. The draft it saved was clean; only the statement was wrong.\n\n## Where (objectstack `main` @ f7c60e5b86)\n\n- `packages/runtime/src/domains/mcp-authoring.ts:1636-1655` — `summaryOf()` answers `name: typeof item.name === 'string' ? item.name : null`.\n- `packages/metadata-protocol/src/protocol-object-extension-item.ts:90-95` — `listSlotNameOf()`: an `object_extension` body carries `extend` and no `name` (the schema refuses one); its slot name is its target.\n\n## Cause\n\n`list_metadata_items({ type: 'object_extension' })` answers `{ name: null, label: null, packageId }` for every extension. The caller is given no address for `get_metadata_item` and no target, so the model guessed both.\n\n## Expected\n\nEach listed extension carries the name `get_metadata_item` takes (its target) and says what it extends.\n\n## Acceptance\n\n- [ ] `summaryOf` names an item by `listSlotNameOf`; an `object_extension` summary also carries `extend`.\n- [ ] Test: list → take `name` → `get_metadata_item` round-trips for an `object_extension`, published and draft.\n- [ ] The same summary is checked on the MCP door, which shares the tool.\n\nPart of objectstack-ai/objectstack#39746 (AI inquiry epic)."
+}

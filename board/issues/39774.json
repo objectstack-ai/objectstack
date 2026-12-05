@@ -1,0 +1,33 @@
+{
+  "number": 39774,
+  "kind": "pull_request",
+  "title": "fix(cli): the hook-body bound-handle look-back crosses a line break or comment like the rule",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-05T01:48:14Z",
+  "updated_at": "2026-12-05T01:55:07Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39774",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DTtCLb2dbULoi7gkDfXXW6o)_\n\nFixes #38777\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:只有直接调用命令行工具里钩子正文提取入口的代码会看到变化,换行或注释拆开的句柄写法现在和单行写法得到同样的能力推断。\n- 为什么做:构建侧的能力推断比发布规则读得少,同一段正文换个排版就在发布时多出一条能力告警,这次把两边对齐。\n- 出错会怎样:最坏是某种写法被多推断出一项读写能力,只影响直接调用该入口的程序,撤回这一个提交即可复原。\n- 要你做什么:无。\n\n## What changes\n\n- `packages/cli/src/utils/extract-hook-body.ts`: the bound-handle look-back (`callsObjectLeafThroughHandle`) read the receiver chain between `=` and `.object(` with space and tab only, so `const repo = ctx.api` followed by `.object('x');` on the next line bound no handle, while the publish rule binds it. The chain now takes any whitespace (the rule's own step). The comment half rides on the comment-blanked copy the extractor already scans (`blankComments`), so `ctx.api // c` then a newline and `.object('x')` is read too.\n- `packages/cli/test/extract-hook-body-local-alias-38690.test.ts`: `gatedCalls` (the census that feeds ENUMERATION, PARITY and REBOUND) gains four bound-handle spellings for every `object-leaf` gate: one line, a line break, a line comment, a block comment. So both directions are pinned: the build infers the token (ENUMERATION) and the publish rule draws no capability finding on the lowered body (PARITY).\n- `.changeset/38777-hook-body-bound-handle-lookback.md`: `@objectstack/cli` patch.\n\nMetadata-protocol re-measured: `none` holds. The diff touches no file under `packages/spec` or `packages/lint`; the metadata schema and the publish rule accept and refuse exactly what they did. What moves is the build-side inference for direct callers of the published `./hook-body` entry; `os build` reprints handlers on one line through its bundler and is not reached.\n\n## Tests\n\n<details><summary>PARITY file, at 029f2904</summary>\n\n`pnpm --filter @objectstack/cli exec vitest run --maxWorkers=2 test/extract-hook-body-local-alias-38690.test.ts`\n\n```\n Test Files  1 passed (1)\n      Tests  284 passed (284)\n```\n</details>\n\n<details><summary>Ablation: the look-back put back to space and tab only</summary>\n\n`node scripts/ablation-replace.mjs --file packages/cli/src/utils/extract-hook-body.ts --anchor ... -- vitest run (same file)`; the test imports `../src/`, so no build sits between the mutation and the run.\n\n```\nablation-replace: ok mutation landed: anchor 1 -> 0, blob 957939c64737 -> 72ae4427a91b\n      Tests  66 failed | 218 passed (284)\n   28 ENUMERATION / 28 PARITY / 10 REBOUND\nablation-replace: ok restored: blob == HEAD (957939c64737) and `git diff HEAD` is empty\n```\n</details>\n\n## Acceptance notes\n\n- `node scripts/ci/snapshot-next.mjs --self-test` exits 1 locally on this tree, case \"live: an older version commit's push run in flight, found by the waiting reader alone\". `scripts/ci` is byte-identical to `origin/main` 56bed066 on this branch and the case is offline (mocked HTTP), so this diff does not reach it; reported to the seat.\n- The cli `typecheck` and the gates that read built declarations (`check:dts-closure`, `check:dual-build-cjs-loads`, `check:i18n*`) were not measured locally (the shared verify lock was held throughout); they are CI's, on this PR's checks.\n\n## Verification\n\nFiles to read first:\n1. `packages/cli/src/utils/extract-hook-body.ts`, the one-character-class hunk in `callsObjectLeafThroughHandle` (`[\\w$.? \\t]` to `[\\w$.?\\s]`): the risk is the look-back now crossing a line break into an unrelated earlier statement; the `^\\s*(?:;|\\n|$)` tail check on what follows `.object(...)` is unchanged.\n2. `packages/cli/test/extract-hook-body-local-alias-38690.test.ts`, `gatedCalls`.\n\nTwo-minute check: `pnpm --filter @objectstack/cli exec vitest run test/extract-hook-body-local-alias-38690.test.ts` reports 284 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cwiNRyb9B38wT2fjYj\n"
+}

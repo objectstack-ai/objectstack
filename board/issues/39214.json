@@ -2,8 +2,8 @@
   "number": 39214,
   "kind": "issue",
   "title": "spec(view): FormFieldSchema.precision still accepts 0 and has no write-side reader (declared, not enforced)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "duplicate",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,21 @@
   "labels": [
     "area:data",
     "domain:spec",
-    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-03T00:08:29Z",
-  "updated_at": "2026-12-03T01:09:23Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-05T01:33:13Z",
+  "closed_at": "2026-12-05T01:33:13Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39214",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYUove7YBXgHy4iEsr\n\nFiling gate: ② seat-filed from an out-of-scope finding of the #39173 card thread (PR #39211, report 7362773199). Source: fleet.\n\n## 维护者速读\n\n- 问题：表单视图里每个字段行也能写 `precision`，仍允许 0，而且运行时没有任何地方读它做校验（声明了但不生效）。\n- 修法：按「声明即强制」要么接上读取方并与字段定义一致（至少 1），要么退役这个键。\n- 要你做的：无，除非要保留它为新能力。\n\n## What\n\n`packages/spec/src/ui/view.zod.ts:4387` (read on `origin/main` 53ca7319): `FormFieldSchema.precision: z.number().int().min(0).optional()`, describe \"Total digits (non-negative integer; for number/currency)\"; pinned by `packages/spec/src/ui/view.test.ts` (~1773). PR #39211 narrows the object field's `precision` to `min(1)`; this form-row mirror keeps `min(0)`. The card thread found no write enforcement reader for the form-row key.\n\n## Acceptance\n\n- Enforce-or-remove (ADR-0049): either a reader enforces it on form writes with the field's bound (`≥ 1`), or the key is retired through the `spec-property-retirement` route; the liveness reading is attached.\n\nNot in scope: the object field bound (PR #39211)."

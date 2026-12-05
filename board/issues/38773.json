@@ -2,8 +2,8 @@
   "number": 38773,
   "kind": "issue",
   "title": "AGENTS.md item 9 prescribes a whole-workspace `pnpm build` after every merge of main, while .claude/agents/os-dev.md builds only the touched packages' dependency closure",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "duplicate",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:fleet",
     "domain:devx",
-    "pm:queue",
     "priority:p3",
     "tooling"
   ],
@@ -21,11 +20,15 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-11-30T13:37:06Z",
-  "updated_at": "2026-11-30T14:05:52Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-05T01:41:37Z",
+  "closed_at": "2026-12-05T01:41:37Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38773",
   "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhPdWmTd47Fi2bKYZS\n\nFiling gate: ① (class b: two instructions disagree; `finding`) · Source: fleet. Found by the contract review of PR #38768 (record 7280071521, ③ out-of-scope finding), card #38740. Not claimed.\n\n**Grade:** p3 · **Reach:** every agent thread that pulls `main` into a worktree before opening a PR. **Suggested-grade:** p3 · the merged practice (os-dev.md) already governs dev threads, and CI catches what a narrower build misses; the cost is wasted local build time and a rule an agent cannot obey under the foreground limit.\n\n## What\n\n- `AGENTS.md` Multi-agent discipline item 9 (lines ~539-542 on `main` 111ad632): after any `git merge origin/main`, `pnpm install --frozen-lockfile && pnpm build && rm -rf packages/runtime/.objectstack` — a whole-workspace build. Item 10 (as reworded by PR #38768) still says \"refresh build state (§9)\" before a PR opens.\n- `.claude/agents/os-dev.md` line ~94: 「定向,不扫全:只 build/test 受影响的包」, and its 本地验证范围 list ①: `pnpm --filter '<pkg>^...' build` (the dependency closure only; nothing when the diff touches no package).\n\n## Ask\n\nMake the two say one thing. The open design question (why this is a card, not a fix folded into #38768): whether a dependency-closure build cures the stale artefacts item 9 exists for (stale `dist/*.d.ts`, `packages/runtime/.objectstack`). If it does, item 9 is reworded to the closure build (Tier H, paid for in bytes: AGENTS.md has 2 bytes of headroom after #38768). If it does not, os-dev.md's list ① gains the missing step.\n\n## Dedupe\n\n`is:issue \"refresh build state\"`: 25 hits, none open on item 9 (#38740 is item 10; #38735 and #23390 closed).\n\n## Re-check\n\n`git grep -n \"pnpm install --frozen-lockfile && pnpm build\" AGENTS.md` and `git grep -n \"定向,不扫全\" .claude/agents/os-dev.md` on `main` read as one rule."

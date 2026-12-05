@@ -1,0 +1,31 @@
+{
+  "number": 39778,
+  "kind": "issue",
+  "title": "MCP: an agent answers app-process questions from general knowledge without opening the manual — make the manual-first rule reach business-phrased questions, then re-run the #38830 probe",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-05T02:05:15Z",
+  "updated_at": "2026-12-05T02:13:54Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39778",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nOpened on the maintainer's ruling on #38352 (recorded there): option A (meaning-match manual search) is closed as not planned, and this card takes the gap the agent probe measured instead.\n\n## What the probe measured\n\nEval-run #38830 (HotCRM v7 manual, haiku medium, 9 questions × 3, as a member without `system_admin`) passed 3 of 9 questions. **13 of the 14 missed turns never reached the manual**:\n\n- P3 「客户逾期不付钱，怎么催款？」, T2 and T4 made no tool call at all in 9 of 9 turns. The model answered with generic business advice, and in one turn it contradicted the page.\n- P4 r2 queried lead records instead of the manual.\n- No turn ran a search that came back empty, so the zero-hit `contents` list (#38445) never came into play.\n- The one search-quality miss is W1 r2: `prospect` hit the opportunities page. That case is out of scope here.\n\n## Why the existing rule did not fire\n\n`packageDocAnswerRule` (`packages/mcp/src/mcp-server-runtime.ts`) already says 「For a question about the apps installed here, read their manuals before you answer」. It is served in the initialize instructions wherever both doc tools register.\n\nThe missed questions are phrased as general business questions (\"how do I chase a late payment\"). The model did not read them as questions about the installed apps.\n\n## The work\n\n1. **Confirm what the probe's client received.** Check that the initialize text in #38830's configuration (MCP over `/mcp`, member token) carried the rule. If it did not, that is the bug, and the fix is serving it.\n2. **Widen the rule's trigger.** Make it read as follows: a question about how work is done here (customers, sales, approvals, collections, projects, tickets, budgets, who does what, what happens when) is a question about the installed apps, even when phrased as general business advice. Check the manuals before answering from general knowledge. Mirror the trigger in the lead sentence of the `search_package_docs` description (`packages/mcp/src/mcp-http-tools.ts`), since some clients drop server instructions.\n3. **Keep the pins true.** The barrel test `package-doc-answer-rule-barrel-35633.test.ts` pins the rule's text. Update it with the new wording, not around it.\n\n## Acceptance\n\n- [ ] The eval seat re-runs #38830's exact questions and config, against a build carrying this change, and records before/after on this card.\n- [ ] P3, T2 and T4 each reach the manual (`search_package_docs` or `read_package_doc` called) in at least 2 of 3 turns.\n- [ ] No regression on P1, P2 or T1.\n- [ ] T3 is replaced in the re-run by an unambiguous answer-in-text question. The page's \"the in-app assistant has no write tool\" is true of the in-app assistant but not of an MCP agent that holds `update_record`.\n\nWhere the re-run still misses, the misses go back to the maintainer with the turns. Meaning-match search is not reopened by this card."
+}

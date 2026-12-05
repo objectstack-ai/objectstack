@@ -2,8 +2,8 @@
   "number": 39686,
   "kind": "issue",
   "title": "fleet-write: a read-only relay row for the repository's Dependabot alerts",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -23,11 +23,15 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-04T13:22:10Z",
-  "updated_at": "2026-12-04T14:14:53Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-04T23:35:19Z",
+  "closed_at": "2026-12-04T23:33:43Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39686",
   "body": "security@os-mickey · os-mickey · session_01ASNY8XNef4ywkQio6S9ju4\n\nFiling class ③ (a task the maintainer dispatched directly) · Source: maintainer\n\n## Need\n\nSeats cannot read the repository's Dependabot alerts. `GET /repos/objectstack-ai/objectstack/dependabot/alerts` answers 403 \"Resource not accessible by integration\" to a seat's session token, and the fleet relay (`scripts/pm/fleet-write`) has no row for it. Measured on 2026-12-04 from the security seat's session.\n\nSo the alert list is invisible to the fleet. Two open high alerts on `main` were found only because a push printed a count, and the maintainer had to copy them out of the GitHub UI by hand. Neither the security seat nor any patrol can see a new alert, check whether one is already fixed in the lockfile, or route the bump.\n\nThe maintainer's word, in the security seat's session, verbatim: 「立卡派发处理 长期办法：让车队中继能读。」 (file a card and dispatch it: the long-term route, let the fleet relay read them).\n\n**Who benefits:** the security seat's patrol, which compares the alert list each round the way it compares advisories today; and the maintainer, who stops relaying alerts by hand.\n**Who does the work:** the security seat claims and dispatches this card on the maintainer's word; an `os-dev` builds it.\n\n## Rule to deliver\n\nA read-only relay row (suggested name `dependabot_list`) returns the repository's open Dependabot alerts to the seat that asked.\n\n**Keep:**\n- The `advisory_list` shape (`scripts/pm/fleet-write/ops.mjs`, `execute.mjs`, `dispatch.mjs`, `validate.mjs`): the op travels alone; nothing written; the answer projected to a few fields and sealed to the seat's one-time key; nothing of it on any log line, step summary or annotation but the ciphertext; `--reveal` alone prints it. Alert data names unfixed weaknesses in a public repository, so it gets the advisory listing's treatment.\n- The token is minted with the narrowest grant: Dependabot alerts read (`permission-vulnerability-alerts: read` on `actions/create-github-app-token`, the GitHub App permission \"Dependabot alerts\"), and only for a stroke carrying this op, the same way `permission-repository-advisories` is minted read-only for `advisory_list`. Every other stroke keeps today's grants exactly.\n- The sender gate of `advisory_list` (`target-write`) or stricter.\n\n**The dev measures and chooses:**\n- The projected fields. At least: alert number, state, severity, package name and ecosystem, manifest path, scope (runtime or development), vulnerable range, first patched version, advisory GHSA id.\n- Paging over the platform's cursor, and the sealed size limit, as `advisory_list` does.\n- Whether the action accepts the new `permission-*` input (measure at the pinned tag, as the workflow comments do for `repository-advisories`).\n\n**Pins owed:** the battery entries the sibling rows carry (validator, executor, seat end-to-end), including that no other stroke's token gains the new grant.\n\n## Maintainer action (outside GitHub flow)\n\nThe fleet App (`OS_FLEET_APP_ID`) must request the repository permission **Dependabot alerts: Read**, and the organization's installation must accept it. Until then the mint fails loudly with zero writes, by the workflow's design. The dev builds and pins against the executor's test doubles; the first live run is the seat's, after the grant.\n\n## Landing\n\nThe diff touches `.github/workflows/fleet-write.yml`, a governed surface: Tier H, the final four-piece set, and the maintainer's word plus the authorised approver.\n\n## Dedupe\n\n`repo:objectstack-ai/objectstack dependabot alerts fleet-write is:issue`: 2 hits, both seat posts, neither this need. `dependabot in:title,body is:issue`: 35 hits, all dependency-bump cards, none a relay read.\n"

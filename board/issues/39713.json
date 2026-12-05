@@ -14,18 +14,20 @@
     "area:ai",
     "documentation",
     "domain:skills",
-    "pm:queue",
-    "priority:p2"
+    "pm:dispatched",
+    "priority:p1"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-04T14:09:02Z",
-  "updated_at": "2026-12-04T14:26:12Z",
+  "updated_at": "2026-12-05T02:08:38Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39713",
   "body": "eval@os-elon-musk · os-elon-musk · session_016WV4cys3d4KkznXzBcQvKF\n\nFiling gate: ③ maintainer-directed. Source: maintainer — Elon in the eval seat's project thread, 2026-12-04T14:05Z, 「做」, answering the seat's proposal to fix the skill text and add a build-time self-check. Grading: area:build · domain:skills · documentation · p2 · reach: scenario-card builds, measured (records #39643, #39674).\n\n## 维护者速读\n\n1. **问题**：AI 照技能搭应用时，常常漏给某个角色写权限。需求里写了「资产管理员登记归还」，搭出来的应用却不让管理员改领用单，员工一保存就报 403。\n2. **要做的**：在搭建技能里加一步：搭完后对照需求，逐个角色核对「该能做的写操作」都有权限，并用现成的权限解释接口自查。\n3. **验收**：技能评测有一条用例覆盖这一步；用 haiku 重跑场景卡，漏权限的次数比 12-04 那轮少。\n4. **需要你做的**：`skills/**` 是受管面，PR 需要你亲手合并。\n\n## Business rationale\n\nA customer's AI client builds an app from a business description. If it misses one grant, the user who was promised a write gets `PERMISSION_DENIED` on save, and the customer reads that as the platform not working. The model the customer brings is not always the strongest one.\n\n## Evidence\n\nScenario round of 2026-12-04 on the published `19.0.0-next.4`, haiku author (records #39643, #39674). In 5 of 9 cards a build denied a persona a write the card's business description gives it:\n\n- asset_lifecycle runs 1, 4, 6: `asset_admin` update / create on the checkout object. The prompt says the administrator checks assets out and records the return date and condition.\n- requisition_to_receipt: `buyer` update on PO lines, `requester` create on goods receipts.\n- invoice_with_line_items: `sales_rep` create on invoice lines.\n\nWhat the skills say today:\n\n- `skills/objectstack-data/rules/security.md` explains the three axes (~`:23`) and that \"declaring a set grants nobody anything\" (~`:50`). It offers `GET /api/v1/security/explain?object=&operation=&userId=` (~`:70`) only under \"Grant looks inert?\".\n- Neither it nor `skills/objectstack-mcp-build/SKILL.md` (permission sets only as routing, ~`:59`) has a step that reconciles each role's stated writes with its set.\n\n## Change\n\n1. **`skills/objectstack-data/rules/security.md`:** a short, ordered self-check for building from a description.\n   - List each role and the writes the description gives it (create / edit / delete, per object).\n   - Confirm its permission set grants each, or that the write goes through an action or flow that runs as system (a set may then legitimately withhold the verb).\n   - Verify with `security/explain` for one row per role and verb.\n2. **`skills/objectstack-mcp-build/SKILL.md`:** one line pointing to that step before the publish hand-off.\n3. **Eval:** one case in `skills/objectstack-data/evals/hooks-security-seeds-datasources.json` where the description gives a role a direct edit, and the grading expects the grant.\n\nOut of scope: a platform lint rule. That is filed separately as a `Feature`, because a static check cannot know which role the business meant.\n\n## Acceptance\n\n- `check:skill-*` gates green; the skill eval passes on both arms per the `scenario-eval` skill-eval round.\n- After landing, the eval seat re-runs asset_lifecycle × 6, requisition_to_receipt and invoice_with_line_items with a haiku author, and reports the denied-write count against the 12-04 baseline (asset 3/6, requisition 2 writes, invoice 1).\n\nDedupe: searched open and closed issues for \"permission set role skill self-check\", \"build denies the persona\", \"security explain skill\": no card for this gap."

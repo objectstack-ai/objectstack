@@ -2,8 +2,8 @@
   "number": 38379,
   "kind": "issue",
   "title": "ADR-0087 runtime-member-retyped: predicate 1 compares a member type that rests on an unresolved name without leaving a trace (any counted, not placed; keyof/inference roads)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "duplicate",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:fleet",
     "domain:devx",
-    "pm:queue",
     "priority:p3",
     "tooling"
   ],
@@ -21,11 +20,15 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-11-28T18:33:56Z",
-  "updated_at": "2026-11-28T23:50:26Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-05T01:44:55Z",
+  "closed_at": "2026-12-05T01:44:55Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38379",
   "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5oPfjnm2yWHEwkiYrn\n\nFiling gate: ② a residual measured in a review, carried out of the PR that states it · Source: PR #38365 (cards #38328, #37447), contract-tier L2 delta record 7243871018 (S2, dev flag (a)) and L1 record 7243743753 (item 1).\n\n## What happens\n\nPredicate 1 of `runtime-member-retyped` (`scripts/check-adr-0087-registration.mjs`, `verifyRuntimeMemberRetyped`) refuses a member whose type rests on something the reader cannot resolve only when that leaves a trace: an unresolved name in the member's own declaration, an unresolved name in the printed type, or more `any` printed than the declarations write. A type can rest on an unresolved thing and leave none. It is then compared, and \"the SAME\" or \"differs\" is a reading of the reader's blindness. Roads named by the L2 record, read from code and the TypeScript 6.0.3 source:\n\n- **a. The `any` count is a count, not a position.** A written `any` that never prints (`keyof any`, a conditional over `any`, an overload's implementation signature, a setter beside its getter) leaves room for one produced `any`. The dev measured `(k: keyof any) => C`, with `C` a local alias of an unresolved value's return type, as verified (report 7243462155 on #38328). The L2 record adds an inferred road: `async connect(k: keyof any) { return createClient(); }` prints one `any` against one written.\n- **b. An operator consumes the unresolved thing behind a local alias.** `keyof` of an unresolved type is `string | number | symbol`; no name and no `any` prints. In reach: `packages/client/src/index.ts`, `export type ApiRouteType = keyof ApiRoutes` (`ApiRoutes` a bare import from `@objectstack/spec/api`) and `private getRoute(type: ApiRouteType): string` on the published `ObjectStackClient`. A conditional type over such keys goes the same way (measured; a mapped type behind a local alias prints the alias's own name and is compared as a name, by design, os-dev report 7244464363 on #38328). PR #38365 left this road stated, not closed, and pins it as a named compare (RMR-C1). Lead from that report: the checker types an unresolved reference, an unresolved call and such a `keyof` operand as an any-flagged intrinsic named `error`, against `any` for a written one, so the roads can be read on the types rather than on what is printed.\n- **c. Inference consumes it.** An unresolved value passed to a local overloaded function matches the first overload, and the member prints that overload's return type.\n\nPredicates 2 and 3 hold throughout, so no metadata prescription gets through; the reach is a wrong \"the SAME\" or a wrong admit of a retyping.\n\n## Done when\n\n- PR #38365's ADR text and gate header state what predicate 1 reads (traces only) and name these roads as compared; that is the contract until this card lands.\n- This card closes the roads a reader can close (a positional match of written against printed `any`; alias following, if #38365 left road b open), or records with a measured case why one stays open, and keeps the ADR's statement equal to what the gate does.\n\nClause-②: no · Metadata-protocol: none\n"
