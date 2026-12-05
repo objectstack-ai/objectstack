@@ -72,8 +72,8 @@
     },
     {
       "id": 5,
-      "prompt": "Add two entries to our sales app's menu: one opens the report `pipeline_by_stage`, the other the page `sales_playbook`. Admins rename that report and that page from time to time, and the menu must always show whatever each one is called now. Write just the two navigation items.",
-      "expected_output": "Two typed nav items with snake_case ids and no `label` key: `{ id: 'nav_pipeline_by_stage', type: 'report', reportName: 'pipeline_by_stage' }` and `{ id: 'nav_sales_playbook', type: 'page', pageName: 'sales_playbook' }`. With `label` absent, a report or page entry shows its target's current label at render time, as an object, view or dashboard entry does, so a rename reaches the menu; an authored label would freeze the entry's name. No `path`/`kind` keys.",
+      "prompt": "Our sales app's menu is rendered by ObjectUI (`@object-ui/*`) from the app schema's `navigation`. Add two entries: one opens the report `pipeline_by_stage`, the other the page `sales_playbook`. None of the project's files are in this directory: write just the two navigation items in your answer.",
+      "expected_output": "Two typed nav items with snake_case ids and no `label` key: `{ id: 'nav_pipeline_by_stage', type: 'report', reportName: 'pipeline_by_stage' }` and `{ id: 'nav_sales_playbook', type: 'page', pageName: 'sales_playbook' }`. With `label` absent, a report or page entry shows its target's current label at render time, as an object, view or dashboard entry does, so a later rename of the report or page reaches the menu; an authored label would freeze the entry's name. No `path`/`kind` keys.",
       "files": [],
       "assertions": {
         "must_contain": [
