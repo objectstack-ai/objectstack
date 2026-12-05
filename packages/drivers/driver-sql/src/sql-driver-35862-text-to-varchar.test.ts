@@ -210,6 +210,41 @@ function declareConversionSuite(cell: DialectCell): void {
       const rows: any[] = await (driver as any).knex(TABLE).select('user_id').where({ id: 'long' });
       expect(String(rows[0]?.user_id)).toHaveLength(300);
     }, 60_000);
+
+    // The artifact-pinned boot (`runArtifactBootMigrationGate`, in the CLI)
+    // refuses when any entry is `destructive`, and otherwise hands every other
+    // entry to `applyMigrationEntries` with `allowDestructive: false`. This is
+    // that policy, spelled over the driver, for both data shapes: the boot is
+    // never refused, a clean column converts, and a dirty one is skipped.
+    it('the artifact-pinned boot policy: ok for clean and dirty data alike', async () => {
+      for (const shape of ['clean', 'dirty'] as const) {
+        await upgrade(async (d) => {
+          const userId = shape === 'clean' ? 'u2' : 'x'.repeat(300);
+          await d.execute(`insert into ${TABLE} (id, user_id, note) values ('r1', 'u1', 'a'), ('r2', '${userId}', 'b')`);
+        });
+        const drift = (await driver.detectManagedDrift([after()])).filter((d) => d.table === TABLE);
+        // `ok: false` is the gate's answer for a destructive entry and only that.
+        expect(drift.filter((d) => d.category === 'destructive'), shape).toEqual([]);
+        const entry = userIdEntry(drift);
+        const { applied, skipped } = await driver.applyMigrationEntries(
+          drift.filter((d) => d.category !== 'destructive'),
+          { allowDestructive: false },
+        );
+        const type = cell.id === 'mysql' ? (await columnFacts(driver, 'user_id')).type : null;
+        if (cell.id !== 'mysql') {
+          expect(entry, shape).toBeUndefined();
+        } else if (shape === 'clean') {
+          expect(applied, shape).toContain(entry);
+          expect(type, shape).toBe('varchar(255)');
+          expect((await (driver as any).getExistingIndexNames(TABLE)).has(INDEX), shape).toBe(true);
+        } else {
+          expect(skipped, shape).toContain(entry);
+          expect(type, shape).toBe('text');
+        }
+        await driver.execute(`drop table if exists ${TABLE}`).catch(() => {});
+        await driver.disconnect().catch(() => {});
+      }
+    }, 120_000);
   });
 }
 
