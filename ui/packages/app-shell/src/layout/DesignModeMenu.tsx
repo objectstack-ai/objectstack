@@ -58,8 +58,9 @@
  * (objectstack#36364): it asks for a name, and on 「Create」 the dashboard is
  * created, empty, where the menu is saved, its entry takes the dashed row's
  * place, and the mode saves at once, every other staged change with it
- * (`saveAppMenuWithNewItem`); then the mode is left and the new dashboard
- * opens for editing (`dashboardEditArrival`). 「Cancel」 writes nothing.
+ * (`saveAppMenuWithNewItem`); then the new dashboard's page opens with the
+ * mode entered again and that dashboard selected, editable in place
+ * (`dashboardEditArrival`, objectstack#39371). 「Cancel」 writes nothing.
  * 「Reports」 lists only reports that exist (objectstack#36692, the
  * maintainer's ruling to keep report editing its own entry, as Twenty does):
  * a new report is made from the reports index, then linked here.
@@ -74,7 +75,13 @@
  * Every edit is staged with the mode (`useDesignModeChange`), under one key
  * for the app's menu: the mode's 「Save」 writes it (`saveAppMenu`), its
  * 「Cancel」 drops it. The menu drawn is the staged one, so it survives a page
- * change. Groups are not added, removed or renamed here, and nothing about
+ * change. The menu is staged naming the items its entries open
+ * (`menuReferences`), so a save commits any of them that is staged first and
+ * never publishes the menu over one that failed (objectstack#39369). What
+ * the save would refuse is asked when the editor is drawn (objectstack#39459,
+ * `designModeMenuRefusal.tsx`): while it reads, and when it refuses, the menu
+ * is drawn read-only, with the reason, and nothing is staged. Groups
+ * are not added, removed or renamed here, and nothing about
  * who sees an entry is changed: both stay in Studio.
  *
  * Each level is drawn in the order the sidebar draws it, `order` first
@@ -164,7 +171,7 @@ import {
   fetchListedPackageManifests,
   listedCustomizationPairOf,
 } from '../views/studio-design/packages-io.js';
-import { useDesignModeChange, useDesignModeOpening } from './designMode.js';
+import { isAddMenuItemOpening, useDesignModeChange, useDesignModeOpening } from './designMode.js';
 import {
   MENU_TARGET_KINDS,
   aiChatFormOf,
@@ -204,12 +211,14 @@ import {
   consoleAppMenuDoors,
   fetchDeploymentLocales,
   labelLanguageOf,
+  menuReferences,
   readStoredMenu,
   saveAppMenu,
   type DeploymentLocales,
 } from './designModeMenuSave.js';
 import { freeItemName, isNewMenuItemKind, saveAppMenuWithNewItem, type NewMenuItemKind } from './designModeMenuCreate.js';
 import { dashboardEditArrival } from './designModeArrival.js';
+import { DesignModeMenuRefused, useAppMenuRefusal } from './designModeMenuRefusal.js';
 import { withStudioReturn } from '../views/studio-design/studioAddress.js';
 
 /**
@@ -274,6 +283,10 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
     [app.navigation],
   );
   const staged = change.value ?? served;
+  // objectstack#39459 — what the save would refuse is asked first: while it
+  // reads, and when it refuses, the menu is drawn read-only and stages nothing.
+  const refusal = useAppMenuRefusal(app);
+  const locked = refusal.checking || refusal.reason !== null;
 
   const texts = React.useMemo(
     () => ({
@@ -311,7 +324,19 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
     [appName, packageId, served, labels, texts, client],
   );
   const stage = change.stage;
-  const update = React.useCallback((next: Menu) => stage(next, commit), [stage, commit]);
+  // The save's result list names the menu; it commits after the items it
+  // opens that are staged too (objectstack#39369).
+  const resultLabel = t('designMode.menu.resultLabel', { defaultValue: 'App menu' });
+  const stagedAs = React.useCallback(
+    (next: Menu) => ({ label: resultLabel, references: menuReferences(next) }),
+    [resultLabel],
+  );
+  const update = React.useCallback(
+    (next: Menu) => {
+      if (!locked) stage(next, commit, stagedAs(next));
+    },
+    [locked, stage, commit, stagedAs],
+  );
 
   const [addAt, setAddAt] = React.useState<AddAt | null>(null);
   const [renaming, setRenaming] = React.useState<string | null>(null);
@@ -482,25 +507,28 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
   };
 
   const startAdd = (at: AddAt) => {
+    if (locked) return;
     setAddAt({ parentId: at.parentId, index: Math.min(at.index, ownEndOf(menu, at.parentId)) });
   };
 
   // objectstack#36907 — what the mode arrived asking to open: the picker on
   // its 「Dashboards」, at the end of the top level, taken once. `arrivedFrom`
-  // is the Studio list it came from, kept while that picker is open.
-  const arrivalOpening = useDesignModeOpening();
+  // is the Studio list it came from, kept while that picker is open. An entry
+  // that selects an item is that item's page's to take (objectstack#39371).
+  const arrivalOpening = useDesignModeOpening(isAddMenuItemOpening);
   const [pickerKind, setPickerKind] = React.useState<MenuTargetKind | null>(null);
   const [arrivedFrom, setArrivedFrom] = React.useState<string | null>(null);
   const takeArrival = arrivalOpening.take;
   React.useEffect(() => {
-    if (!arrivalOpening.opening) return;
+    // Answered once the menu's check has: a refused menu takes the opening and opens nothing.
+    if (!arrivalOpening.opening || refusal.checking) return;
     const taken = takeArrival();
-    if (!taken) return;
+    if (!taken || refusal.reason !== null) return;
     startAdd({ parentId: null, index: menu.length });
     setPickerKind(taken.column);
     setArrivedFrom(taken.studioReturn);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- answered once per opening
-  }, [arrivalOpening.opening, takeArrival]);
+  }, [arrivalOpening.opening, takeArrival, refusal.checking, refusal.reason]);
   const closePicker = () => {
     setAddAt(null);
     setPickerKind(null);
@@ -544,12 +572,16 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
         name: label,
       }),
     };
-    const saved = await saveWith(insertEntry(menu, addAt.parentId, addAt.index, entry), (navigation) =>
-      saveAppMenuWithNewItem(
-        { appName, packageId, served, navigation, labels, item },
-        itemTexts,
-        consoleAppMenuDoors(client as never),
-      ),
+    const withNew = insertEntry(menu, addAt.parentId, addAt.index, entry);
+    const saved = await saveWith(
+      withNew,
+      (navigation) =>
+        saveAppMenuWithNewItem(
+          { appName, packageId, served, navigation, labels, item },
+          itemTexts,
+          consoleAppMenuDoors(client as never),
+        ),
+      stagedAs(withNew),
     );
     if (!saved) return false;
     const href = resolveHref(entry as unknown as NavigationItem, basePath).href;
@@ -570,8 +602,9 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
         label={labelOf(entry)}
         basePath={basePath}
         resolveTargetIcon={resolveTargetIcon}
-        fixed={contributed(id)}
+        fixed={locked || contributed(id)}
         actions={
+          locked ? null : (
           <EntryActions
             label={labelOf(entry)}
             fixed={contributed(id)}
@@ -599,6 +632,7 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
                 : undefined
             }
           />
+          )
         }
       />
     );
@@ -630,7 +664,8 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
     });
     if (addAt && addAt.parentId === parentId && addAt.index >= entries.length) rows.push(<Placeholder key="placeholder" depth={depth} />);
     // Another package's group takes no own entry: no 「Add menu item」, no drop at its end.
-    if (foreignGroup(parentId)) return rows;
+    // A menu read-only (checking, or refused) takes none either.
+    if (locked || foreignGroup(parentId)) return rows;
     rows.push(
       <AddRow
         key="add"
@@ -661,12 +696,16 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
   return (
     <SidebarGroup data-testid="design-mode-menu">
       <SidebarGroupLabel className={HIDDEN_ICON_LABEL_NOT_FOCUSABLE}>{t('designMode.menu.title', { defaultValue: 'Menu' })}</SidebarGroupLabel>
-      <p
-        className={cn('px-2 pb-1 text-xs text-sidebar-foreground/60', HIDDEN_ICON_LABEL_NOT_FOCUSABLE)}
-        data-testid="design-menu-keyboard-hint"
-      >
-        {keyboardHint}
-      </p>
+      {refusal.reason ? (
+        <DesignModeMenuRefused reason={refusal.reason} className={HIDDEN_ICON_LABEL_NOT_FOCUSABLE} />
+      ) : (
+        <p
+          className={cn('px-2 pb-1 text-xs text-sidebar-foreground/60', HIDDEN_ICON_LABEL_NOT_FOCUSABLE)}
+          data-testid="design-menu-keyboard-hint"
+        >
+          {keyboardHint}
+        </p>
+      )}
       <SidebarGroupContent>
         <DndContext
           sensors={sensors}

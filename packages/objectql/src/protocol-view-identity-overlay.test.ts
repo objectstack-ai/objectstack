@@ -42,6 +42,16 @@ const personalization = {
     sort: [{ id: '29200fa8-c416-471e-9ca3-913f9308ad89', field: 'estimate_hours', order: 'desc' }],
 };
 
+/**
+ * [#38174] A package-less create is refused (ADR-0070 D1), and this stub
+ * registry marks no entry a package artifact, so a save that must land runs in
+ * place over a package-less row laid down through the engine first (the
+ * personalization row's at-rest shape, as the 3777 repro stored it).
+ */
+const seedLooseView = (engine: any, name: string, body: Record<string, unknown>) => engine.insert('sys_metadata', {
+    type: 'view', name, organization_id: null, package_id: null, state: 'active', metadata: JSON.stringify(body),
+});
+
 interface Row {
     id: string;
     type: string;
@@ -140,6 +150,7 @@ describe('view overlay identity (#2555)', () => {
     it('write path: saveMetaItem inherits viewKind/object/label from the shadowed registry entry', async () => {
         const { engine, rows } = makeStubEngine({ 'showcase_task.default': flattened });
         const protocol = new ObjectStackProtocolImplementation(engine);
+        await seedLooseView(engine, 'showcase_task.default', { ...personalization, sort: [] });
         const result = await protocol.saveMetaItem({
             type: 'view',
             name: 'showcase_task.default',
@@ -228,6 +239,10 @@ describe('view overlay identity (#2555)', () => {
     it('write path accepts a well-formed ViewItem record', async () => {
         const { engine, rows } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
+        await seedLooseView(engine, 'crm_lead.all', {
+            name: 'crm_lead.all', object: 'crm_lead', viewKind: 'list', label: 'Seeded',
+            config: { type: 'grid', columns: ['name'], data: { provider: 'object', object: 'crm_lead' } },
+        });
         const result = await protocol.saveMetaItem({
             type: 'view',
             name: 'crm_lead.all',
@@ -326,6 +341,7 @@ describe('view overlay identity (#2555)', () => {
         // platform itself writes. `personalization` is the captured console PUT.
         const { engine, rows } = makeStubEngine({ 'showcase_task.default': flattened });
         const protocol = new ObjectStackProtocolImplementation(engine);
+        await seedLooseView(engine, 'showcase_task.default', { ...personalization, sort: [] });
         const result = await protocol.saveMetaItem({
             type: 'view',
             name: 'showcase_task.default',

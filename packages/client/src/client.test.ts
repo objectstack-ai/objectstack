@@ -1368,40 +1368,16 @@ describe('ObjectStackClient.automation', () => {
         expect(result.name).toBe('my_flow');
     });
 
-    // [#12206, inherited item ③] These two bodies used to be `{ label }`
+    // [#12206, inherited item ③] These bodies used to be `{ label }`
     // fragments — 400 against a real server (`registerFlow` runs
     // `FlowSchema.parse`), passing only because `fetch` is mocked. They are
     // now REGISTRABLE, and each test pins that with a real parse of the exact
     // wire body the SDK sends, so the fixture cannot silently rot again.
-    it('should create a flow (registrable body)', async () => {
-        const definition = {
-            label: 'New Flow',
-            type: 'autolaunched',
-            nodes: [
-                { id: 'start', type: 'start', label: 'Start' },
-                { id: 'end', type: 'end', label: 'End' },
-            ],
-            edges: [{ id: 'e1', source: 'start', target: 'end' }],
-        };
-        // `create` sends `{ name, ...definition }` — that merged object is
-        // what the engine parses; prove it is registrable.
-        expect(() => FlowSchema.parse({ name: 'new_flow', ...definition })).not.toThrow();
-
-        const { client, fetchMock } = createMockClient({
-            success: true,
-            data: FlowSchema.parse({ name: 'new_flow', ...definition }),
-        });
-
-        const result = await client.automation.create('new_flow', definition);
-        expect(fetchMock).toHaveBeenCalledWith(
-            'http://localhost:3000/api/v1/automation',
-            expect.objectContaining({ method: 'POST' }),
-        );
-        // The door answers the canonicalized parsed flow (#12206, Option A):
-        // schema defaults the caller never wrote are materialized.
-        expect(result.name).toBe('new_flow');
-        expect(result.version).toBe(1);
-        expect(result.status).toBe('draft');
+    // [#38174, Q-g C] The create door `POST /api/v1/automation` is retired: a
+    // flow is created with `meta.saveItem('flow', name, def, { packageId })`.
+    it('has no automation.create (the retired create door)', () => {
+        const { client } = createMockClient({ success: true, data: {} });
+        expect((client.automation as Record<string, unknown>).create).toBeUndefined();
     });
 
     it('should update a flow (registrable body)', async () => {

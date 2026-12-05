@@ -22,13 +22,77 @@
  * in `protocol-stored-overlay-reads.ts`. Its one caller keeps calling the
  * class method.
  *
- * The body reads none of `protocol.ts`'s module-level declarations and
- * imports nothing. Nothing re-exports this module, so the published surface
- * does not move.
+ * The body reads none of `protocol.ts`'s module-level declarations. Nothing
+ * re-exports this module, so the published surface does not move.
+ *
+ * ## A row beside one enabled holder names that holder's pair
+ *
+ * The delete the remedy used to prescribe is refused for most sealed types
+ * while a code package ships the name (`403 NOT_OVERRIDABLE`, sealed against
+ * removal; the step-18 entry `package-less-row-exact-address-by-type-class`
+ * declares it), so "delete the stored row" was advice no door takes. For a
+ * row of a type with a declared-override channel (ADR-0146) beside exactly
+ * one enabled read-only holder, {@link sealedOverlayRowOf} resolves the
+ * holder and its paired customization package (`pairOf`, ADR-0146 D3), and
+ * the line says where the change belongs: a declared override in that pair.
+ * The row stays at rest and served by no read, and the line prescribes no
+ * delete for it. Every other row keeps the remedy it had, word for word.
  */
 
+import { pairOf } from '@objectstack/metadata-core';
+import { isOverridableMetadataType } from '@objectstack/spec/kernel';
+import { installedManifestsOfEngine } from './installed-manifests.js';
+import { isWritablePackage } from './package-writability.js';
+import { shippingPackageIds } from './protocol-environment-rows.js';
+import { canonicalMetaType } from './protocol-meta-type-schema.js';
+import type { ProtocolHost } from './protocol-host.js';
+
+/**
+ * One row the census names. `holder` and `pair` are set together, only for a
+ * row {@link sealedOverlayRowOf} found beside one enabled read-only holder of
+ * an overridable type whose pair resolves; `basedOn` is that holder's
+ * manifest version when it declares one.
+ */
+export interface SealedOverlayRow {
+    type: string;
+    name: string;
+    holder?: string;
+    pair?: string;
+    basedOn?: string;
+}
+
+/**
+ * The census entry for the stored row `(type, name)`: its holder and that
+ * holder's paired customization package when the name has exactly ONE
+ * enabled holder (a disabled package holds no name, ADR-0150 D3), the holder
+ * is a read-only code package (a writable one is edited in place and has no
+ * pair, ADR-0146 D3), the type takes a declared override (ADR-0146 D2), and
+ * `pairOf` answers a pair. Otherwise the bare `{ type, name }`.
+ */
+export function sealedOverlayRowOf(
+    host: Pick<ProtocolHost, 'engine' | 'shippedArtifactsOf'>,
+    type: string,
+    name: string,
+): SealedOverlayRow {
+    const bare = { type, name };
+    if (!isOverridableMetadataType(canonicalMetaType(type))) return bare;
+    const registry = (host.engine as {
+        registry?: { isPackageDisabled?(id: string): boolean; getPackage?(id: string): { manifest?: { version?: unknown } } | undefined };
+    } | undefined)?.registry;
+    const enabled = [...shippingPackageIds(host.shippedArtifactsOf(type, name))]
+        .filter((id) => registry?.isPackageDisabled?.(id) !== true);
+    if (enabled.length !== 1) return bare;
+    const holder = enabled[0]!;
+    if (isWritablePackage(host.engine, holder)) return bare;
+    const installed = installedManifestsOfEngine(host.engine);
+    const pair = pairOf(holder, installed);
+    if (!pair.ok) return bare;
+    const version = registry?.getPackage?.(holder)?.manifest?.version;
+    return { ...bare, holder, pair: pair.value, ...(typeof version === 'string' && version !== '' ? { basedOn: version } : {}) };
+}
+
 /** The body of `ObjectStackProtocolImplementation#reportSealedOverlayRows`; the method's docblock there is its contract. */
-export function reportSealedOverlayRows(rows: ReadonlyArray<{ type: string; name: string }>): void {
+export function reportSealedOverlayRows(rows: ReadonlyArray<SealedOverlayRow>): void {
     if (rows.length === 0) return;
     const SAMPLE_PER_TYPE = 5;
     const byType = new Map<string, string[]>();
@@ -44,13 +108,28 @@ export function reportSealedOverlayRows(rows: ReadonlyArray<{ type: string; name
             return `${type}×${names.length} (${shown.join(', ')}${more})`;
         })
         .join('; ');
+    const paired = rows.filter((row) => typeof row.holder === 'string' && typeof row.pair === 'string');
+    const others = rows.length - paired.length;
+    const SAMPLE_PAIRED = 10;
+    const pairedShown = paired.slice(0, SAMPLE_PAIRED).map((row) =>
+        `${row.type} ${row.name} in ${row.pair} (overrides: { package: '${row.holder}'` +
+        `${row.basedOn ? `, basedOn: '${row.basedOn}'` : ''} })`);
+    const pairedMore = paired.length > pairedShown.length ? `; +${paired.length - pairedShown.length} more` : '';
+    const pairedRemedy = paired.length === 0 ? '' :
+        ` A row beside the one enabled package that ships its name is that package's customization: to keep ` +
+        `the change, save it as a declared override in the package's paired customization package — ` +
+        `${pairedShown.join('; ')}${pairedMore}. The stored row stays at rest, served by no read; no delete ` +
+        `is needed for it.`;
+    const othersRemedy = others === 0 ? '' :
+        `${paired.length === 0 ? '' : ' For every other row:'} To keep ` +
+        `the change, re-express it as a new item under a new ` +
+        `name (a linkage-free clone of the managed item), then delete the stored row; otherwise delete the ` +
+        `stored row.`;
     console.warn(
         `[Protocol] [metadata_sealed_overlay_unserved] ${rows.length} active environment sys_metadata row(s) ` +
         `overlay an item a managed package ships, on a type that is sealed against overlays (ADR-0131 D6): ` +
         `${detail}. No read serves them — the package's own definition is served. ` +
-        `Each row is kept at rest, untouched (an object's table and its columns stay as they are). To keep ` +
-        `the change, re-express it as a new item under a new ` +
-        `name (a linkage-free clone of the managed item), then delete the stored row; otherwise delete the ` +
-        `stored row.`,
+        `Each row is kept at rest, untouched (an object's table and its columns stay as they are).` +
+        `${pairedRemedy}${othersRemedy}`,
     );
 }

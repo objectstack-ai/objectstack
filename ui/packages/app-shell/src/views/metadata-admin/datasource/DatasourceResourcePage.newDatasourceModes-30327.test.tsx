@@ -36,6 +36,15 @@
  *    driver is chosen;
  *  - (j) CONTROL: an unmarked driver (PostgreSQL) still offers all three modes
  *    and shows no reason sentence.
+ *
+ * objectstack#39398 (ADR-0070 D1) — a create naming no package is refused
+ * `422 WRITABLE_PACKAGE_REQUIRED` with `details.writablePackages`:
+ *  - (k) the dialog shows the server's sentence with one button per package
+ *    it named, raises no toast, and stays open;
+ *  - (l) picking one sends the same create again with that `package`, and the
+ *    created datasource is reported;
+ *  - (m) no writable package: the sentence stands alone, nothing is chosen;
+ *  - (n) CONTROL: another refusal of the create is the toast it was.
  */
 
 import * as React from 'react';
@@ -134,7 +143,13 @@ const MSSQL = {
 
 interface Seen { method: string; url: string; body?: Record<string, unknown> }
 
-function renderPage(opts: { rows?: unknown[]; stored?: Record<string, unknown>; language?: string } = {}) {
+function renderPage(opts: {
+  rows?: unknown[];
+  stored?: Record<string, unknown>;
+  language?: string;
+  /** Answers a create in place of the default `201` (objectstack#39398). */
+  post?: (body: Record<string, unknown> | undefined) => Reply | undefined;
+} = {}) {
   const seen: Seen[] = [];
   state.fetch = (async (url: string, init?: RequestInit) => {
     const method = (init?.method ?? 'GET').toUpperCase();
@@ -142,7 +157,7 @@ function renderPage(opts: { rows?: unknown[]; stored?: Record<string, unknown>; 
     seen.push({ method, url, body });
     if (url === '/api/v1/datasources/drivers') return ok({ drivers: [SQLITE, POSTGRES, ORACLE, MSSQL] });
     if (url === '/api/v1/datasources' && method === 'GET') return ok({ datasources: opts.rows ?? [] });
-    if (url === '/api/v1/datasources' && method === 'POST') return ok({ datasource: { name: body?.name } }, 201);
+    if (url === '/api/v1/datasources' && method === 'POST') return opts.post?.(body) ?? ok({ datasource: { name: body?.name } }, 201);
     if (url === '/api/v1/datasources/test') return ok({ result: { ok: true } });
     if (opts.stored && url === `/api/v1/datasources/${String(opts.stored.name)}` && method === 'GET') {
       return ok({ datasource: opts.stored });
@@ -375,5 +390,63 @@ describe('A federation-only driver is offered the federation modes alone (object
     const key = 'engine.datasource.schemaModeFederationOnly';
     expect(t(key, ZH)).toMatch(/\p{Script=Han}/u);
     expect(t(key, ZH)).not.toBe(t(key, EN));
+  });
+});
+
+describe('New datasource — the package it is saved in (objectstack#39398, ADR-0070 D1)', () => {
+  const SENTENCE = "Cannot create datasource 'parts_db' with no package: name one with `package` in the request body. Nothing was saved.";
+  const landingRefusal = (writablePackages: string[]) =>
+    reply(422, { success: false, error: { code: 'WRITABLE_PACKAGE_REQUIRED', message: SENTENCE, details: { writablePackages } } });
+  /** Refuses a create naming no package; saves one naming a package. */
+  const landingDoor = (writablePackages: string[]) => (body: Record<string, unknown> | undefined) =>
+    body?.package === undefined ? landingRefusal(writablePackages) : ok({ datasource: { name: body?.name } }, 201);
+
+  async function createParts() {
+    const dialog = await openNew();
+    fireEvent.change(controlUnder('Name *'), { target: { value: 'parts_db' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: /Create datasource/ }));
+    return dialog;
+  }
+
+  it('(k) a create naming no package shows the server\'s sentence with one button per writable package', async () => {
+    const seen = renderPage({ post: landingDoor(['sales_pkg', 'ops_pkg']) });
+    const dialog = await createParts();
+    const pick = await within(dialog).findByTestId('datasource-landing-pick');
+
+    expect(within(pick).getByRole('alert').textContent).toBe(SENTENCE);
+    expect(within(pick).getAllByRole('button').map((b) => b.getAttribute('data-testid')))
+      .toEqual(['datasource-landing-ops_pkg', 'datasource-landing-sales_pkg']);
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(lastWrite(seen, 'POST', '/api/v1/datasources').package).toBeUndefined();
+  });
+
+  it('(l) picking a package sends the same create again into it', async () => {
+    const seen = renderPage({ post: landingDoor(['sales_pkg', 'ops_pkg']) });
+    const dialog = await createParts();
+    fireEvent.click(await within(dialog).findByTestId('datasource-landing-sales_pkg'));
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    const posts = seen.filter((r) => r.method === 'POST' && r.url === '/api/v1/datasources');
+    expect(posts.map((p) => p.body?.package)).toEqual([undefined, 'sales_pkg']);
+    expect({ ...posts[1].body, package: undefined }).toEqual({ ...posts[0].body, package: undefined });
+  });
+
+  it('(m) no writable package: the sentence stands alone and nothing is chosen', async () => {
+    const seen = renderPage({ post: landingDoor([]) });
+    const dialog = await createParts();
+    const pick = await within(dialog).findByTestId('datasource-landing-pick');
+
+    expect(within(pick).getByRole('alert').textContent).toBe(SENTENCE);
+    expect(within(pick).queryAllByRole('button')).toEqual([]);
+    expect(seen.filter((r) => r.method === 'POST' && r.url === '/api/v1/datasources')).toHaveLength(1);
+  });
+
+  it('(n) CONTROL: another refusal of the create is a toast, with no package pick', async () => {
+    renderPage({ post: () => reply(400, { success: false, error: { code: 'VALIDATION_ERROR', message: 'bad config' } }) });
+    const dialog = await createParts();
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(within(dialog).queryByTestId('datasource-landing-pick')).toBeNull();
   });
 });

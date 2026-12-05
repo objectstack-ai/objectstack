@@ -201,6 +201,10 @@ export {
 // Export raw Shadcn UI components
 export * from './ui';
 export * from './custom';
+// Named, so it takes precedence over the `Progress` the `./ui` star brings: the
+// synced primitive never hands `value` to the Radix root, so assistive technology
+// reads every bar as indeterminate. See `custom/progress.tsx`.
+export { Progress } from './custom/progress';
 
 // Export the notification surfaces — one per spec `displayType` (#3014).
 export * from './notifications';

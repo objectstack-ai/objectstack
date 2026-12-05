@@ -45,7 +45,7 @@ describe('sys_business_unit: the page says what the open edition gives and what 
   it("the timezone help says it changes no date calculation and that Localization's Default timezone wins", () => {
     const help = (SysBusinessUnit.fields as Record<string, { description?: string }>).timezone.description ?? '';
     expect(help).toMatch(/does not change any date calculation/);
-    expect(help).toMatch(/Settings → Localization → Default timezone/);
+    expect(help).toContain('Setup → Company Settings → Language & Region → Default timezone');
     expect(help).not.toMatch(/are computed in/);
   });
 });

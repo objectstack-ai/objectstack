@@ -1,6 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { ObjectSchema, Field } from '@objectstack/spec/data';
+import { F } from '@objectstack/spec/shared';
 
 /**
  * sys_session — System Session Object
@@ -101,7 +102,11 @@ export const SysSession = ObjectSchema.create({
       icon: 'log-out',
       variant: 'danger',
       mode: 'delete',
-      locations: ['record_row'],
+      // `record`, not `record_row`: a list page draws no control on its rows,
+      // so a row-only action is reached by right-click or a one-row selection
+      // alone. `record` also puts it on the record page and the side preview,
+      // where an administrator looking at one session expects to end it.
+      locations: ['record'],
       type: 'api',
       // Keyed on the row's `id` — every list row carries it — and resolved to
       // the session SERVER-side by plugin-auth's `sys-session/revoke` door, so
@@ -135,12 +140,15 @@ export const SysSession = ObjectSchema.create({
   // the fields would be written and still readable nowhere, which is the same
   // declared-≠-enforced gap one layer up.
   //
-  // Both session-listing views carry `user_agent` and `last_activity_at`: two
+  // Both session-listing views carry `device` and `last_activity_at`: two
   // sessions of one user otherwise read identically (same user, organization
   // and creation minute), and an administrator who cannot tell which device a
   // row is revokes both. The device and the last request are what tell them
-  // apart. The revoked view is an audit trail ordered by `revoked_at` and is
-  // left as it was.
+  // apart. `device` names the browser and the system in words; the raw
+  // `user_agent` it is read from stays on the record page, since a one-line
+  // cell cuts the user agent before the part that tells browsers apart. The
+  // revoked view is an audit trail ordered by `revoked_at` and is left as it
+  // was.
   listViews: {
     // [#21972] Declared FIRST on purpose: a route that names no view opens the
     // first declared list view, so a caller-scoped view (`mine`) is never
@@ -151,7 +159,7 @@ export const SysSession = ObjectSchema.create({
       name: 'all_sessions',
       label: 'All',
       data: { provider: 'object', object: 'sys_session' },
-      columns: ['user_id', 'user_agent', 'ip_address', 'last_activity_at', 'active_organization_id', 'created_at', 'expires_at'],
+      columns: ['user_id', 'device', 'ip_address', 'last_activity_at', 'active_organization_id', 'created_at', 'expires_at'],
       filter: [{ field: 'revoked_at', operator: 'is_null' }],
       sort: [{ field: 'created_at', order: 'desc' }],
       pagination: { pageSize: 50 },
@@ -161,7 +169,7 @@ export const SysSession = ObjectSchema.create({
       name: 'mine',
       label: 'My Sessions',
       data: { provider: 'object', object: 'sys_session' },
-      columns: ['user_agent', 'ip_address', 'last_activity_at', 'active_organization_id', 'created_at', 'expires_at'],
+      columns: ['device', 'ip_address', 'last_activity_at', 'active_organization_id', 'created_at', 'expires_at'],
       filter: [
         { field: 'user_id', operator: 'equals', value: '{current_user_id}' },
         { field: 'revoked_at', operator: 'is_null' },
@@ -301,6 +309,45 @@ export const SysSession = ObjectSchema.create({
       label: 'User Agent',
       required: false,
       group: 'Client',
+    }),
+
+    // [ruling 7406030545] The device in words ("Chrome · macOS"), read from
+    // `user_agent` on every read: no stored column, nothing to keep current.
+    // `user_agent` itself stays plain text with no `format` (ruling 6455478505):
+    // the reading is done here, in the data, never by a renderer face.
+    //
+    // Classified with `contains` alone, so the ORDER of each chain is the rule:
+    //  - system: an iPhone or iPad says "like Mac OS X", so iOS is asked before
+    //    macOS, which is asked by "Macintosh"; an Android phone says "Linux",
+    //    so Android is asked before Linux.
+    //  - browser: Edge says "Chrome" and "Safari", so it is asked first
+    //    ("Edg" covers Edg/, EdgA/ and EdgiOS/); Chrome says "Safari", so it
+    //    is asked before Safari; Firefox and Chrome on iOS say "FxiOS" and
+    //    "CriOS" and also "Safari". Safari is named only on an Apple system.
+    // A client either chain does not recognise (a script, an SDK, ChromeOS)
+    // reads as its raw user agent, never as "Unknown"; a session with no user
+    // agent reads empty. A Chromium browser that also says "Chrome" (Opera,
+    // Samsung Internet) reads as Chrome.
+    device: Field.formula({
+      label: 'Device',
+      returnType: 'text',
+      group: 'Client',
+      expression: F`cel.bind(ua, coalesce(record.user_agent, ''),
+        isBlank(trim(ua)) ? '' : cel.bind(platform,
+          contains(ua, 'like Mac OS X') ? 'iOS'
+          : contains(ua, 'Android') ? 'Android'
+          : contains(ua, 'Windows') ? 'Windows'
+          : contains(ua, 'Macintosh') ? 'macOS'
+          : contains(ua, 'Linux') ? 'Linux'
+          : '', cel.bind(browser,
+          contains(ua, 'Edg') ? 'Edge'
+          : contains(ua, 'Firefox') || contains(ua, 'FxiOS') ? 'Firefox'
+          : contains(ua, 'Chrome') || contains(ua, 'CriOS') ? 'Chrome'
+          : contains(ua, 'Safari') && (platform == 'iOS' || platform == 'macOS') ? 'Safari'
+          : '', platform == '' || browser == '' ? ua : browser + ' · ' + platform)))`,
+      description:
+        'The browser and system the session was signed in from, read from the user agent (computed on read); '
+        + 'the raw user agent when either is not recognised.',
     }),
 
     // ── Admin (managed by better-auth `admin` plugin) ────────────

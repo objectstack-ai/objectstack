@@ -104,6 +104,9 @@ async function boot() {
     engine.registry.registerObject(SysMetadata as any, TEST_PACKAGE_ID);
     engine.registry.registerObject(SysMetadataHistoryObject as any, TEST_PACKAGE_ID);
     engine.registry.registerObject(SysMetadataAuditObject as any, TEST_PACKAGE_ID);
+    // [#38174] A new flow is saved into an installed, writable package: a
+    // package-less create is refused (ADR-0070 D1).
+    engine.registry.installPackage({ id: TEST_PACKAGE_ID, name: TEST_PACKAGE_ID, version: '1.0.0' } as any, 'code');
     await engine.syncSchemas();
 
     const protocol = new ObjectStackProtocolImplementation(engine as any);
@@ -200,7 +203,7 @@ describe('[#23775] PUT /meta/flow/:name — a retired spelling on a NEW flow is 
     it('a new flow in the canonical spelling saves', async () => {
         const h = await boot();
 
-        ok(await h.save(canonical()));
+        ok(await h.save(canonical(), { package: TEST_PACKAGE_ID }));
 
         expect(await h.stored('active')).toEqual([canonical()]);
     });

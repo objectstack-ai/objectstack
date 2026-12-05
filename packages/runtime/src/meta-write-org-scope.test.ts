@@ -146,6 +146,12 @@ function matches(row: Row, where: Record<string, unknown> | undefined): boolean 
     return true;
 }
 
+/** [#38174] `crm_pkg`'s object the FLOW and VIEW specimens bind. */
+const TASK_OBJECT = {
+    name: 'task', label: 'Task', sharingModel: 'private', _packageId: 'crm_pkg',
+    fields: { name: { name: 'name', type: 'text', label: 'Name' } },
+};
+
 function makeEngine() {
     const tables = new Map<string, Row[]>();
     let nextId = 0;
@@ -154,7 +160,11 @@ function makeEngine() {
         if (!t) { t = []; tables.set(name, t); }
         return t;
     };
-    const registryItems = new Map<string, Map<string, unknown>>();
+    // [#38174] The specimens are saved into `crm_pkg`, so the `task` object the
+    // flow and the view bind is one of that package's objects (inside its closure).
+    const registryItems = new Map<string, Map<string, unknown>>([
+        ['object', new Map<string, unknown>([['task', TASK_OBJECT]])],
+    ]);
     const engine: any = {
         registry: {
             // A registry that reads no type by package (ADR-0150): every by-name read stays
@@ -171,7 +181,7 @@ function makeEngine() {
             // runtime-authored item, which is the tier the tenant scenario in
             // #6190 actually uses (`allowRuntimeCreate: true`).
             getArtifactItem: () => undefined,
-            getObject: () => undefined,
+            getObject: (name: string) => registryItems.get('object')?.get(name),
             // [#26708] The one package the specimens below save into is
             // installed: a save naming a package no installed package has is
             // refused before it is written.
@@ -310,6 +320,13 @@ const ctx = (activeOrganizationId?: string): any => ({
     },
 });
 
+/**
+ * [#38174] Every specimen PUT names the installed package `crm_pkg`: a new
+ * item is saved into a writable package (ADR-0070 D1). The subject here is the
+ * organization column, which a package does not change.
+ */
+const PKG_QUERY = { package: 'crm_pkg' };
+
 function makeStack(activeOrganizationId: string | undefined, metadataService?: unknown) {
     const engine = makeEngine();
     // `environmentId` set: an environment kernel, the topology ADR-0005's
@@ -400,7 +417,7 @@ describe('#7018 — the registry decides whether a metadata write carries the se
     it('a NON-overridable type lands env-wide even though the session has an active org', async () => {
         const { engine, dispatcher } = makeStack(ACTIVE_ORG);
 
-        const res = responseOf(await dispatcher.handleMetadata(`/flow/${FLOW.name}`, ctx(ACTIVE_ORG), 'PUT', FLOW));
+        const res = responseOf(await dispatcher.handleMetadata(`/flow/${FLOW.name}`, ctx(ACTIVE_ORG), 'PUT', FLOW, PKG_QUERY));
 
         expect(res.status).toBe(200);
         const row = metaRow(engine, 'flow', FLOW.name);
@@ -422,7 +439,7 @@ describe('#7018 — the registry decides whether a metadata write carries the se
             fields: { subject: { type: 'text', label: 'Subject' } },
         };
 
-        const res = responseOf(await dispatcher.handleMetadata(`/object/${OBJECT.name}`, ctx(ACTIVE_ORG), 'PUT', OBJECT));
+        const res = responseOf(await dispatcher.handleMetadata(`/object/${OBJECT.name}`, ctx(ACTIVE_ORG), 'PUT', OBJECT, PKG_QUERY));
 
         expect(res.status).toBe(200);
         expect('organization_id' in metaRow(engine, 'object', OBJECT.name)!).toBe(false);
@@ -437,8 +454,8 @@ describe('#7018 — the registry decides whether a metadata write carries the se
         const withOrg = makeStack(ACTIVE_ORG);
         const withoutOrg = makeStack(undefined);
 
-        const a = responseOf(await withOrg.dispatcher.handleMetadata(`/flow/${FLOW.name}`, ctx(ACTIVE_ORG), 'PUT', FLOW));
-        const b = responseOf(await withoutOrg.dispatcher.handleMetadata(`/flow/${FLOW.name}`, ctx(), 'PUT', FLOW));
+        const a = responseOf(await withOrg.dispatcher.handleMetadata(`/flow/${FLOW.name}`, ctx(ACTIVE_ORG), 'PUT', FLOW, PKG_QUERY));
+        const b = responseOf(await withoutOrg.dispatcher.handleMetadata(`/flow/${FLOW.name}`, ctx(), 'PUT', FLOW, PKG_QUERY));
 
         expect(a.status).toBe(200);
         expect(a.body.data).toEqual(b.body.data);
@@ -448,7 +465,7 @@ describe('#7018 — the registry decides whether a metadata write carries the se
     it('⭐ [ADR-0131 D6] an overlay-enabled type lands env-wide too, and the read serves it', async () => {
         const { engine, dispatcher } = makeStack(ACTIVE_ORG);
 
-        const res = responseOf(await dispatcher.handleMetadata(`/view/${VIEW.name}`, ctx(ACTIVE_ORG), 'PUT', VIEW));
+        const res = responseOf(await dispatcher.handleMetadata(`/view/${VIEW.name}`, ctx(ACTIVE_ORG), 'PUT', VIEW, PKG_QUERY));
 
         expect(res.status).toBe(200);
         // The per-organization overlay axis is retired: the Studio save of a
@@ -461,7 +478,7 @@ describe('#7018 — the registry decides whether a metadata write carries the se
     it('[ADR-0131 D6] the plural URL spelling of an overridable type lands env-wide the same way', async () => {
         const { engine, dispatcher } = makeStack(ACTIVE_ORG);
 
-        const res = responseOf(await dispatcher.handleMetadata(`/views/${VIEW.name}`, ctx(ACTIVE_ORG), 'PUT', VIEW));
+        const res = responseOf(await dispatcher.handleMetadata(`/views/${VIEW.name}`, ctx(ACTIVE_ORG), 'PUT', VIEW, PKG_QUERY));
 
         expect(res.status).toBe(200);
         expect('organization_id' in metaRow(engine, 'view', VIEW.name)!).toBe(false);
@@ -642,7 +659,7 @@ describe('#10503 · ADR-0131 D6 no spelling carries an organization through the 
             // receipted 200, served by nothing.
             const viaPlural = makeStack(ACTIVE_ORG);
             const resPlural = responseOf(
-                await viaPlural.dispatcher.handleMetadata(`/${plural}/${item.name}`, ctx(ACTIVE_ORG), 'PUT', item),
+                await viaPlural.dispatcher.handleMetadata(`/${plural}/${item.name}`, ctx(ACTIVE_ORG), 'PUT', item, PKG_QUERY),
             );
             expect(resPlural.status).toBe(200);
             const pluralRow = metaRow(viaPlural.engine, singular, item.name);
@@ -654,7 +671,7 @@ describe('#10503 · ADR-0131 D6 no spelling carries an organization through the 
             // must not have moved.
             const viaSingular = makeStack(ACTIVE_ORG);
             const resSingular = responseOf(
-                await viaSingular.dispatcher.handleMetadata(`/${singular}/${item.name}`, ctx(ACTIVE_ORG), 'PUT', item),
+                await viaSingular.dispatcher.handleMetadata(`/${singular}/${item.name}`, ctx(ACTIVE_ORG), 'PUT', item, PKG_QUERY),
             );
             expect(resSingular.status).toBe(200);
             const singularRow = metaRow(viaSingular.engine, singular, item.name);
@@ -670,10 +687,10 @@ describe('#10503 · ADR-0131 D6 no spelling carries an organization through the 
             const { engine, dispatcher } = makeStack(ACTIVE_ORG);
 
             expect(responseOf(
-                await dispatcher.handleMetadata(`/${plural}/${item.name}`, ctx(ACTIVE_ORG), 'PUT', item),
+                await dispatcher.handleMetadata(`/${plural}/${item.name}`, ctx(ACTIVE_ORG), 'PUT', item, PKG_QUERY),
             ).status).toBe(200);
             expect(responseOf(
-                await dispatcher.handleMetadata(`/${singular}/${item.name}`, ctx(ACTIVE_ORG), 'PUT', item),
+                await dispatcher.handleMetadata(`/${singular}/${item.name}`, ctx(ACTIVE_ORG), 'PUT', item, PKG_QUERY),
             ).status).toBe(200);
 
             const rows = engine.metaRows().filter(
@@ -689,7 +706,7 @@ describe('#10503 · ADR-0131 D6 no spelling carries an organization through the 
             const { engine, dispatcher } = makeStack(undefined);
 
             expect(responseOf(
-                await dispatcher.handleMetadata(`/${plural}/${item.name}`, ctx(), 'PUT', item),
+                await dispatcher.handleMetadata(`/${plural}/${item.name}`, ctx(), 'PUT', item, PKG_QUERY),
             ).status).toBe(200);
             expect('organization_id' in metaRow(engine, singular, item.name)!).toBe(false);
         });
@@ -711,7 +728,7 @@ describe('#10503 · ADR-0131 D6 no spelling carries an organization through the 
             fields: { subject: { type: 'text', label: 'Subject' } },
         };
 
-        const res = responseOf(await dispatcher.handleMetadata(`/objects/${OBJECT.name}`, ctx(ACTIVE_ORG), 'PUT', OBJECT));
+        const res = responseOf(await dispatcher.handleMetadata(`/objects/${OBJECT.name}`, ctx(ACTIVE_ORG), 'PUT', OBJECT, PKG_QUERY));
 
         expect(res.status).toBe(200);
         expect('organization_id' in metaRow(engine, 'object', OBJECT.name)!).toBe(false);

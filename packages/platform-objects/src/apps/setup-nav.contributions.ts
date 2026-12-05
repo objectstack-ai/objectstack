@@ -38,7 +38,7 @@
  *   group_currency_units     100
  *   group_notifications      200: Email / SMS Channel, after Notification
  *                                 Templates; 201–399 Notification Preferences;
- *                                 400: Delivery Log
+ *                                 400: Delivery Log, then Notification Events
  *   group_login_security     100
  *   group_integrations_dev   100: API Keys, OAuth Applications; 101–499 the
  *                                 plugins' integrations; 500: Public Forms last
@@ -274,11 +274,30 @@ export const SETUP_NAV_CONTRIBUTIONS: NavigationContribution[] = [
     // Last in the group, after Notification Preferences.
     priority: 400,
     items: [
-      // What was sent, to whom and whether it arrived (`sys_notification`'s
-      // `recent` list). Gated on `manage_platform_settings`, the gate the
-      // retired Diagnostics group gave it, so it is served to exactly the
-      // members it was before.
-      { id: 'nav_notifications', type: 'object', label: 'Delivery Log', objectName: 'sys_notification', viewName: 'recent', icon: 'bell', requiresObject: 'sys_notification', requiredPermissions: ['manage_platform_settings'], keywords: ['Notification Events', 'Notifications'] },
+      // What was sent, to whom and whether it arrived: the delivery outbox's
+      // `recent` list, one row per recipient and channel with its status
+      // (`sys_notification_delivery`, `@objectstack/service-messaging`). It
+      // opened the notification EVENT list (`sys_notification`) before, which
+      // carries no recipient, channel or outcome (#39439 item 5).
+      // `requiresObject` hides the entry where the messaging service, which
+      // registers the object, is not mounted. Gated on
+      // `manage_platform_settings`, the gate the retired Diagnostics group gave
+      // it, so it is served to exactly the members it was before.
+      { id: 'nav_notifications', type: 'object', label: 'Delivery Log', objectName: 'sys_notification_delivery', viewName: 'recent', icon: 'bell', requiresObject: 'sys_notification_delivery', requiredPermissions: ['manage_platform_settings'], keywords: ['Notifications'] },
+      // What was emitted: the notification EVENT list (`sys_notification`'s
+      // `recent` list, one row per `emit()`), and the list whose toolbar
+      // carries Send In-App Message, the Setup action an organization
+      // administrator sends an in-app message with (ruling 6810324463 on
+      // #32445; #39439). Delivery Log above answers who each event reached.
+      // Gated on `setup.write`, the capability that action and its door
+      // demand, so the entry is served to exactly the audience the action is
+      // for: organization administrators and the platform administrator.
+      // `manage_platform_settings` would withhold it from the organization
+      // administrator, who holds `setup.write` and is deliberately denied
+      // platform settings. Who reads the rows stays the object grant's call;
+      // who sends stays the door's. `requiresObject` hides the entry where the
+      // messaging service, which registers the object, is not mounted.
+      { id: 'nav_notification_events', type: 'object', label: 'Notification Events', objectName: 'sys_notification', viewName: 'recent', icon: 'bell-ring', requiresObject: 'sys_notification', requiredPermissions: ['setup.write'] },
     ],
   },
   {

@@ -1,5 +1,130 @@
 # Changelog — @objectstack/service-analytics
 
+## 19.0.0-next.4
+
+### Patch Changes
+
+- e542b7b: feat(service-analytics): a word that names the field a filtered measure candidate sums is answered from that field, not asked about
+  
+  Clause-②: yes (widening) — `DatasetToolsDeps` gains an optional `readFieldLabel`
+  Metadata-protocol: none
+  
+  `list_datasets` no longer offers, as a candidate to ask back about, a measure that carries a `filter` and whose aggregated base field the word names: the word equals, or is inside, that field's label or its name (ADR-0149 D3, the amendment note of 2026-12-01). "hours" beside a measure "Billable hours" that sums the field `hours` under a filter is now answered from the field: `nextStep.note` names the field (object and field name), says to answer it with the object query tools labelled as not from a governed metric, and mentions the measure as a narrower declared metric. The measure stays listed in its dataset's entry; it is only absent from `candidates` for that word.
+  
+  The decision values are unchanged and read as declared: a word left with no candidate is `no_measure`; a word left with dimension candidates stays `candidates_only`, with the field named and no question; a word left with another measure candidate is still asked about, and the field answers only if that question settles nothing. Unchanged, and still asked about: a measure with no `filter` over the named field, a measure over a relationship path, and a word that names different fields through different measures. The take-out runs before the per-word cap of candidates, so a measure taken out uses no slot.
+  
+  Field labels are read by a new optional `DatasetToolsDeps.readFieldLabel` (the authored label and the translation-bundle label for the answer's locale). Both MCP doors (HTTP and stdio) wire it from the object `describe_object` serves; a host that does not tests the field's name only, as the `list_datasets` description says. The `list_datasets` description and the MCP `initialize` selection rule carry the rule in the same sentence, and the `candidates` and `nextStep.note` descriptions in `@objectstack/spec` say it.
+- 7aaced0: fix(analytics): `list_datasets` offers a measure for a phrase whose head word it carries
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A phrase sent to `list_datasets` in `terms` that is near no member by itself is now read a second time, by its head word. A measure near the head word is offered in `candidates` for the phrase, as a possible reading, never as a match; a dimension near the head word is not, so a phrase whose head is near no measure still falls back as before. Asked "what is our booking total?", an assistant that sends the user's phrase `booking total` now gets `nextStep.decision: candidates_only` with a measure whose synonyms include `bookings`, and asks the user whether that is the number meant. Before this release the same call answered `no_measure`, and the assistant computed a figure from the object tools instead of offering the governed measure.
+  
+  - The head word is the last word of the phrase that names what is measured. Words that only say a number is totalled (`total`, `sum`, `overall`) and short joining words (`of`, `the`, `our`, `so far`) are skipped, and the phrase is cut before `by`, `per`, `for`, `to` and similar words: the head of `booking total by status` is `booking`. Words that say what kind of number (`amount`, `value`, `count`, `number`) are kept, so `booking count` is read as a count. A modifier is not the head: `sales orders` is read as `orders`, not `sales`.
+  - In Chinese and Japanese, where a phrase has no spaces, a total word at the end or the start (`合计`, `总计`, `总额` and their traditional and Japanese spellings) is cut off and the rest is read: `成交合计` is read as `成交`, which a synonym `成交额` contains.
+  - The second reading never adds to the first. A phrase near any member by itself is offered exactly the members it was offered before.
+  - What counts as a match is unchanged: only equality after normalization. The per-term limit on candidates applies as before.
+- f9d84a2: fix(service-analytics): a measure over a summary that declares its currency is priced
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A dataset measure that takes an amount aggregate (`sum`, `avg`, `min`, `max`) over a `summary` field now carries a currency on its result column when the summary declares `currencyConfig`. Before, only a `currency` field counted as money, so such a column came back bare. This affects `POST /analytics/dataset/query` and the dataset draft preview.
+  
+  - A summary declaring `currencyMode: 'dynamic'` (or a `currencyConfig` with no mode) rolls up amounts in the home currency, so its column takes the request's tenant currency, as a sum over its child field does. A derived `sum` / `difference` whose operands are all tenant amounts counts such a measure among them, so it is priced too (for example "planned minus actual cost").
+  - A summary declaring `currencyMode: 'fixed'` carries its code, as a `fixed` currency field does.
+  - Unchanged: a summary that declares no `currencyConfig` is still a number, whatever it rolls up, and so is a `count` over it. A `ratio` or `product` stays bare. The compile-time currency guards still judge `currency` fields, and fields of any type through a record-mode `currencyField`, as before; they read no summary's `dynamic` or `fixed` declaration, so every dataset that compiled before still compiles.
+  
+  **The widening.** `AnalyticsServiceConfig.sourceFieldMeta` may answer a new optional `currencyMode`, the field's declared `currencyConfig.currencyMode`, given only when a `currencyConfig` is declared. The plugin's own bridge answers it. A host that builds the service by hand and leaves it out keeps today's answer for summaries. `DeclaredCurrency`, the answer type of `DatasetCompileOptions.declaredCurrency` (re-exported from the package entry), gains the same optional `currencyMode?`; it has no effect at compile, because the guards do not read it.
+- 8d1a829: fix(analytics): `list_datasets` no longer reads a qualified phrase by its last word
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A phrase sent to `list_datasets` in `terms` that is near no member by itself is read a second time, and that second reading now only takes off the words that do not say which number is meant: total words (`total`, `sum`, `overall`, `合计`), short joining words (`of`, `the`, `our`, `so far`) and what follows `by`, `per`, `for`, `to` and similar words. What remains is tested whole. A phrase that keeps another word beside its noun is no longer read by that noun alone, so it has no entry in `candidates`; sent alone or beside a grouping word, the answer's `nextStep.note` sends it to the object tools, and the assistant gives the figure, says no governed metric was used, and asks nothing.
+  
+  Asked "how many sales orders are in each status?" or "what is the overdue balance by owner?", an assistant that sends `sales orders` or `overdue balance` used to get `candidates_only` with an order-count measure or two balance measures, and asked the user which measure was meant instead of giving a figure. Neither measure is the number asked for.
+  
+  - This corrects the earlier note for the second reading in this release. A phrase is not read by a "head word", its last word that names what is measured: `sales orders` is not read as `orders`, and `booking count` is not read as a count. Both keep both words and are offered nothing. The same holds for `paid claims`, `hotel spend`, `confirmed orders` and `total booking amount`.
+  - A phrase that carries only total, joining or `by` words beside its noun is read as before: `booking total`, `total booking`, `booking total by status`, `claimed so far` and `成交合计` are offered the same measure, and the assistant asks about it.
+  - A bare noun is unchanged: `balance` is still offered both balance measures and `orders` the order count, and the assistant asks. To have a phrase such as `sales orders` select a measure, declare it as one of the measure's `synonyms`.
+  - What remains after the total word is tested whole in every script: `open invoice total` is read as `open invoice`, as `未结发票合计` is read as `未结发票`.
+  - What counts as a match is unchanged: only equality after normalization.
+- 8c023b2: fix(analytics): `list_datasets` no longer asks about a measure whose dataset cannot give the grouping the question asks for
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When a word sent to `list_datasets` has a measure among its candidates, `nextStep.note` now carries one more sentence before the question about that word (ADR-0149 D3, the grouping note of 2026-12-03). The sentence lists, by label, the dimensions the datasets of those measures can be grouped by. It says that when the question asks for a breakdown or a ranking and no one of those datasets carries everything the question is split or ranked by, the word is not asked about: the object query tools (`query_records`, `aggregate_records`) answer, the answer says no governed metric was used, and each measure offered is mentioned as a declared metric that cannot be split that way. Asked "bookings by product category" beside a `Booked amount` measure whose dataset groups by order status only, an assistant now answers from the records with that label, where before this release it asked the user whether `Booked amount` was the number meant.
+  
+  - Nothing is selected and no key changes: `nextStep.decision`, `nextStep.terms`, `candidates` and `matches` are what they were. Only the text of `nextStep.note` changes, and only for a word with a measure among its candidates (`candidates_only`, and a word left out beside a matched measure).
+  - Whether the question groups by something the listed dimensions carry is the client's to judge. A question with no grouping, a grouping a listed dimension carries, and a grouping the client cannot place are still asked about as before.
+  - A date dimension is marked as one beside its label, with the calendar grains it can be grouped by (day, week, month, quarter, year), so "by month" beside it is a grouping the dataset carries.
+  - A question that groups by several things is read whole: one dataset must carry all of them.
+  - The sentence names only dimensions and datasets the answer lists for the caller. On a `partial: true` answer it is not written, and the word is asked about as before.
+  - The sentence is written in English, Simplified Chinese, Traditional Chinese and Japanese, like the rest of the note.
+  
+  The `list_datasets` description and the MCP `initialize` selection rule carry the rule in one shared sentence, and the descriptions of `candidates` and `nextStep.note` in `@objectstack/spec` say it. The `tools/list` payload grows from 38,940 to 39,291 bytes.
+- Updated dependencies [c7478b3]
+- Updated dependencies [be2df75]
+- Updated dependencies [3c617a2]
+- Updated dependencies [f42afe7]
+- Updated dependencies [1de73c0]
+- Updated dependencies [6f82fd0]
+- Updated dependencies [7d6742a]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [7b68db9]
+- Updated dependencies [9da8804]
+- Updated dependencies [babd67f]
+- Updated dependencies [e542b7b]
+- Updated dependencies [f13adae]
+- Updated dependencies [8338d07]
+- Updated dependencies [58695bb]
+- Updated dependencies [5704d13]
+- Updated dependencies [3872243]
+- Updated dependencies [d7d4605]
+- Updated dependencies [44d0f88]
+- Updated dependencies [1095535]
+- Updated dependencies [dbf6d27]
+- Updated dependencies [7f72b49]
+- Updated dependencies [a294369]
+- Updated dependencies [4374517]
+- Updated dependencies [fb32a1c]
+- Updated dependencies [84d209d]
+- Updated dependencies [77d1564]
+- Updated dependencies [f28c39f]
+- Updated dependencies [7341b89]
+- Updated dependencies [1fe9c62]
+- Updated dependencies [93e0354]
+- Updated dependencies [3dfffef]
+- Updated dependencies [cef9a80]
+- Updated dependencies [f7c791f]
+- Updated dependencies [0c45d66]
+- Updated dependencies [b706ec6]
+- Updated dependencies [1f95c61]
+- Updated dependencies [1536c07]
+- Updated dependencies [08255e0]
+- Updated dependencies [93a189f]
+- Updated dependencies [69061e8]
+- Updated dependencies [1a66d75]
+- Updated dependencies [2b06762]
+- Updated dependencies [724b369]
+- Updated dependencies [8c023b2]
+- Updated dependencies [c99c8a5]
+- Updated dependencies [ad4984f]
+- Updated dependencies [a5e49ac]
+- Updated dependencies [398a798]
+- Updated dependencies [dabe860]
+- Updated dependencies [5a0bb8d]
+  - @objectstack/spec@19.0.0-next.4
+  - @objectstack/core@19.0.0-next.4
+  - @objectstack/types@19.0.0-next.4
+
 ## 19.0.0-next.3
 
 ### Patch Changes

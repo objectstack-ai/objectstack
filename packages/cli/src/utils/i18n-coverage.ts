@@ -832,3 +832,43 @@ export function computeI18nCoverage(config: any, opts: CoverageOptions = {}): Co
     platformMetadataForms: { mode: platformMode, excludedKeys: excludedPlatformKeys },
   };
 }
+
+/**
+ * The translation gaps `os lint` reports as ONE summary instead of one issue
+ * each: every missing key in a locale other than the source locale.
+ *
+ * Translation completeness belongs to `os i18n check` (maintainer ruling on
+ * #38456, record 7378033089): a project that declares the eleven platform
+ * locales and writes its labels in the source language alone is a normal
+ * project, and listing every untranslated key in every other locale as a
+ * default lint finding buries the findings an author can act on now. What stays
+ * an issue is what is wrong today: a gap in the source locale itself (the text
+ * the runtime falls back to), and a bundle that references metadata which does
+ * not exist (`@objectstack/lint`'s translation-reference rules, which never pass
+ * through this report). `--i18n-strict` keeps every gap an issue.
+ */
+export interface UntranslatedSummary {
+  /** One row per non-source locale with at least one gap, in report order. */
+  locales: Array<{ locale: string; missing: number }>;
+  /** Sum of `locales[].missing`: (locale, key) pairs left out of `issues`. */
+  missing: number;
+}
+
+/** Accumulates `issue` into `summary`, keeping the locales in first-seen order. */
+export function addUntranslated(summary: UntranslatedSummary, issue: CoverageIssue): void {
+  const row = summary.locales.find((r) => r.locale === issue.locale);
+  if (row) row.missing += 1;
+  else summary.locales.push({ locale: issue.locale, missing: 1 });
+  summary.missing += 1;
+}
+
+/**
+ * The console line for a non-empty summary, or `null` when nothing was left
+ * out. Names the command that lists the keys, never the keys themselves.
+ */
+export function formatUntranslatedSummary(summary: UntranslatedSummary): string | null {
+  const n = summary.locales.length;
+  if (n === 0) return null;
+  const locales = n === 1 ? `1 locale has` : `${n} locales have`;
+  return `translations: ${locales} untranslated keys (${summary.missing} missing) — run \`os i18n check\` for the list`;
+}

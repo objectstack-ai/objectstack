@@ -23,12 +23,18 @@
  * public form may re-open), so a switch-off is never left in a `form` row the
  * pre-upgrade release does not read.
  *
+ * ⛔ Nor does it write a body the `form` schema refuses: where the census's
+ * verdict refuses one the run would write (`bodyRefusals`), the run throws
+ * before anything is written, naming each row, the site and the action.
+ *
  * ## The writes
  *
  *  1. The pairs the moves land in are ensured through the ensure door, the
  *     only creation path (ADR-0146 D3), before anything else is written.
  *  2. Each destination row is written: a `form` row with the served body as
- *     written (D7-a, D7-b), the withdrawal a folded row carries switched off
+ *     written (D7-a, D7-b), less a plain `data` object binding a `form` item
+ *     does not carry (D2; `protocol-stored-form-bodies.ts`, the source
+ *     conversion's own test), the withdrawal a folded row carries switched off
  *     on it (D7-d), and, at a base, the declared override of the base
  *     (`overrides: { package, basedOn }`); the pair's own `form` item
  *     (`pair_form`, maintainer ruling `7250977204`) declares none. A stored
@@ -60,11 +66,18 @@
  */
 
 import { engineCanRollBack } from '@objectstack/core';
-import { isAggregatedViewContainer, PROJECTED_FORM_SOURCE_KEY } from '@objectstack/spec/ui';
+import { isAggregatedViewContainer } from '@objectstack/spec/ui';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 import { oldShapeFormRowRemovals } from './protocol-form-writes.js';
 import { storedFormPlaces, storedViewRowHoldings, type StoredFormPlace } from './protocol-form-reads.js';
 import { protocolHost, type ProtocolHost } from './protocol-host.js';
+import {
+    placeOfStoredForm as placeOf,
+    plannedFormWrite,
+    servedFormBody,
+    storedFormBodyRefusalText,
+    type StoredFormRowKey,
+} from './protocol-stored-form-bodies.js';
 import {
     listStoredForms,
     type StoredFormAddressPlan,
@@ -76,11 +89,7 @@ import {
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 
 /** A stored row the ceremony wrote, re-saved or deleted, by its key. */
-export interface StoredFormRowKey {
-    readonly type: string;
-    readonly name: string;
-    readonly packageId?: string;
-}
+export type { StoredFormRowKey } from './protocol-stored-form-bodies.js';
 
 /** One `form` row the ceremony wrote (a move, or a carried withdrawal on a row already in place). */
 export interface StoredFormWritten {
@@ -126,67 +135,7 @@ export type StoredFormApplyHost = StoredFormCensusHost
         readonly ensurePair: (base: string) => Promise<void>;
     };
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-    !!value && typeof value === 'object' && !Array.isArray(value);
-
 const rowKeyOf = (type: string, name: string, packageId: string | undefined): string => `${type}\u0000${name}\u0000${packageId ?? ''}`;
-
-/** The stored row a reference names, among the places the census read. */
-function placeOf(places: readonly StoredFormPlace[], ref: StoredFormRowRef): StoredFormPlace {
-    const place = places.find((p) => p.entry.type === ref.type && p.entry.name === ref.name
-        && p.packageId === ref.packageId && p.grain === ref.grain && p.holds.has(ref.form));
-    if (place === undefined) {
-        throw new Error(`The stored ${ref.type} row '${ref.name}' the plan for '${ref.form}' names was not found again; nothing was written.`);
-    }
-    return place;
-}
-
-/**
- * The form body a row holds at `form`, as the read serves it, cleaned of the
- * read's envelope: the projection's source marker, and the provenance a
- * container's expansion wears from the package that ships the container
- * (`_packageId`, `_packageVersion`, `_provenance`). The destination row's
- * package is its own provenance; a base's stamp written into a pair's or a
- * package-less row would read as that base's shipped code.
- */
-function formBodyOf(place: StoredFormPlace, form: string): Record<string, unknown> {
-    const holding = place.holds.get(form);
-    if (holding?.kind !== 'form') throw new Error(`The stored ${place.entry.type} row '${place.entry.name}' holds no form at '${form}'.`);
-    const {
-        _packageId: _pkg, _packageVersion: _version, _provenance: _prov,
-        [PROJECTED_FORM_SOURCE_KEY]: _source, ...body
-    } = holding.item as Record<string, unknown>;
-    return { ...body, name: form };
-}
-
-/** The row a destination is, and the body written there. */
-function destinationRow(
-    destination: StoredFormDestination,
-    form: string,
-    body: Record<string, unknown>,
-): { key: StoredFormRowKey; packageId: string | null; body: Record<string, unknown> } {
-    const { overrides: _declared, ...undeclared } = body;
-    switch (destination.kind) {
-        case 'pair_override':
-            return {
-                key: { type: 'form', name: form, packageId: destination.pair },
-                packageId: destination.pair,
-                body: { ...undeclared, overrides: { package: destination.base, basedOn: destination.basedOn } },
-            };
-        case 'pair_form':
-            // [maintainer ruling 7250977204] The pair's own item: no `overrides`.
-            return { key: { type: 'form', name: form, packageId: destination.pair }, packageId: destination.pair, body: undeclared };
-        case 'package_form':
-            return { key: { type: 'form', name: form, packageId: destination.packageId }, packageId: destination.packageId, body: undeclared };
-        case 'environment_form':
-            return { key: { type: 'form', name: form }, packageId: null, body: undeclared };
-    }
-}
-
-/** The body with its `sharing` switched off, its link kept (the carried withdrawal, D7-d). */
-function switchedOff(body: Record<string, unknown>): Record<string, unknown> {
-    return { ...body, sharing: { ...(isRecord(body.sharing) ? body.sharing : {}), enabled: false } };
-}
 
 /**
  * [ADR-0159 D7; rulings 7142585849 (items 2 and 3), 7250977204, 7249158572,
@@ -199,6 +148,10 @@ export async function applyStoredForms(host: StoredFormApplyHost, request: { act
     const nothing = { census, pairsEnsured: [], written: [], removed: [], rowsChanged: [] };
     // All or nothing: a row that holds the upgrade holds every write.
     if (!census.precheck.canSwitch) return { applied: false, ...nothing };
+    // ⛔ Nor is a body the `form` schema refuses ever written: the runtime would
+    // serve it invalid (ADR-0159 D2). The switch command refuses before it asks.
+    const refused = (census.bodyRefusals ?? []).filter((r) => r.writes);
+    if (refused.length > 0) throw new Error(storedFormBodyRefusalText(refused));
 
     const places = await storedFormPlaces(host);
     const writes = new Map<string, { write: StoredFormWritten; packageId: string | null; body: Record<string, unknown> }>();
@@ -212,9 +165,9 @@ export async function applyStoredForms(host: StoredFormApplyHost, request: { act
         entry.forms.add(ref.form);
         goes.set(key, entry);
     };
-    const write = (plan: StoredFormAddressPlan & { outcome: 'keep' | 'move' }, body: Record<string, unknown>): void => {
-        const carried = plan.carries !== undefined ? switchedOff(body) : body;
-        const row = destinationRow(plan.destination, plan.form, carried);
+    const write = (plan: StoredFormAddressPlan & { outcome: 'keep' | 'move' }, place: StoredFormPlace): void => {
+        const row = plannedFormWrite(plan, place);
+        if (row === undefined) return;
         const key = rowKeyOf(row.key.type, row.key.name, row.key.packageId);
         if (writes.has(key)) {
             // The planner holds a slot more than one plan claims; reaching here is a planner defect, never a guess.
@@ -232,19 +185,15 @@ export async function applyStoredForms(host: StoredFormApplyHost, request: { act
 
     for (const plan of census.forms) {
         if (plan.outcome === 'move') {
-            write(plan, formBodyOf(placeOf(places, plan.served), plan.form));
+            write(plan, placeOf(places, plan.served));
             take(plan.served);
             for (const row of plan.behind) take(row);
         } else if (plan.outcome === 'keep') {
             // Already a stored `form` row at its destination: written again only to carry a withdrawal.
-            if (plan.carries !== undefined) {
-                const place = placeOf(places, plan.served);
-                const { _packageId: _pkg, ...stored } = place.entry.data as Record<string, unknown>;
-                write(plan, stored);
-            }
+            write(plan, placeOf(places, plan.served));
             for (const row of plan.behind) take(row);
         } else if (plan.outcome === 'remove') {
-            const body = formBodyOf(placeOf(places, plan.served), plan.form);
+            const body = servedFormBody(placeOf(places, plan.served), plan.form);
             removed.push({
                 form: plan.form, row: plan.served,
                 ...(plan.object !== undefined ? { object: plan.object } : {}),

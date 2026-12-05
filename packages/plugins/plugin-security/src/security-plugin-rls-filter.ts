@@ -87,6 +87,7 @@ import { RESERVED_RLS_MEMBERSHIP_KEYS } from '@objectstack/spec/contracts';
 import { isConfiguredPlatformAdminEmail, resolvePlatformAdminEmails } from '@objectstack/core';
 import { RLS_DENY_FILTER, policyDeclaresClause } from './rls-compiler.js';
 import { isPlatformOwnershipFloorPolicy } from './platform-ownership-policies.js';
+import { modifyAllOwnerDeleteTerm } from './modify-all-owner-delete-term.js';
 import { rlsOperationForVerb } from './lifecycle-verb-rls-operation.js';
 import { noteResolverStagedKeys, policiesReadCurrentUserKey, stageDeclaredMembershipKeys } from './object-membership-keys.js';
 import { stageKernelQueues } from './kernel-queue-membership.js';
@@ -439,9 +440,51 @@ export async function computeLayeredRlsFilter(
       ? collected.filter((p) => !isPlatformOwnershipFloorPolicy(p))
       : collected;
     let allRlsPolicies = withoutFloor;
+    // [ruling of record 7288570890 (C), beside ruling of record 7063130499
+    // (A)] The OR term the floor keeps beside an authored DELETE policy is
+    // the creator/owner term, and its owner half is the one the declared
+    // authority's `allow` speaks for. On `delete` that `allow` is ownership
+    // widened by write DEPTH, the Modify All bypass, or system context and
+    // nothing else (`ISharingService.checkDelete`: no share, no queue basis),
+    // so where the caller holds no Modify All on the object the `allow` IS
+    // ownership: the record's owner, someone above the owner by depth, a
+    // declared `writeScope: 'org'`. Ownership admits the row here exactly as
+    // it does where no authored term stands, so Layer 1 is null (the OR has
+    // a true term) and the authority's `allow` admits the row. Keeping only
+    // the `created_by` half refused the owner of a row they did not create on
+    // every row the authored policy does not admit — an authored widener
+    // narrowing the owner.
+    //
+    // Modify All stays OUT of the OR (ADR-0066 ①: it does not lift an
+    // authored write policy on a business object), so its holder keeps the
+    // composition above, floor and authored term both. An object with no
+    // owner column never gets an `allow` (the authority abstains there), so
+    // it keeps the `created_by` floor. Update is untouched: its `allow` also
+    // carries an `edit` share and the queue, which are not ownership.
+    // The predicate write reaches the same answer per row: its floor
+    // relief asks this composition with the floor replaced, finds it null,
+    // and hands each row its by-id verdict (`predicateWriteFloorRelief`).
+    //
+    // [ruling of record 7403225870, route A] The Modify All holder keeps the
+    // OWNER term, read off the row and nothing wider: the owner half the
+    // `allow` cannot speak for them is added to the OR beside the floor
+    // (`modify-all-owner-delete-term.ts`), and the bypass stays out. The
+    // predicate write asks each matched row this composition admits for its
+    // by-id verdict (`predicateWriteFloorRelief`, step 4).
+    const holdsModifyAllOnDelete =
+      !!opts?.dropPlatformOwnershipFloor &&
+      rlsOperation === 'delete' &&
+      this.permissionEvaluator.hasSuperuserWriteBypass(object, permissionSets, { isPrivate: meta.isPrivate });
+    const ownershipAllowAdmitsRow =
+      !!opts?.dropPlatformOwnershipFloor && rlsOperation === 'delete' && !holdsModifyAllOnDelete;
     if (withoutFloor.length < collected.length) {
       const rest = fieldExistencePassOne(withoutFloor);
-      if (rest.dropped > 0 || rest.compilable.some((p) => !!p.using)) allRlsPolicies = collected;
+      if (rest.dropped > 0 || rest.compilable.some((p) => !!p.using)) {
+        const ownerTerm = holdsModifyAllOnDelete
+          ? modifyAllOwnerDeleteTerm(object, this.ql?.getSchema?.(object), objectFields)
+          : null;
+        allRlsPolicies = ownershipAllowAdmitsRow ? [] : ownerTerm ? [...collected, ownerTerm] : collected;
+      }
     }
     if (allRlsPolicies.length > 0) {
       // Field-existence safety, in TWO passes that answer two different

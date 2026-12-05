@@ -37,7 +37,7 @@ interface MetadataReadDoors {
     /** The default door's producer: REST's cached branch serves `data` and `registration` from it. */
     getMetaItemCached(request: { type: string; name: string }): Promise<GetMetaItemCachedResponse>;
     getMetaItems(request: { type: string }): Promise<GetMetaItemsResponse>;
-    saveMetaItem(request: { type: string; name: string; item: unknown; mode?: 'draft' }): Promise<unknown>;
+    saveMetaItem(request: { type: string; name: string; item: unknown; mode?: 'draft'; packageId?: string }): Promise<unknown>;
 }
 
 const SYS = { isSystem: true } as const;
@@ -107,6 +107,13 @@ function storedFlowsPlugin(driver: SqlDriver, flows: ReadonlyArray<ReturnType<ty
             ctx.getService<AutomationEngine>('automation').registerNodeExecutor(stampExecutor());
         },
     };
+}
+
+/** The writable package each NEW flow below is saved into (ADR-0070 D1). */
+const PKG = 'com.qa.flow-refused-registration';
+function installAuthoredPackage(kernel: ObjectKernel): void {
+    (kernel.getService<ObjectQL>('objectql').registry as unknown as { installPackage(m: unknown, kind: string): unknown })
+        .installPackage({ id: PKG, name: PKG, version: '1.0.0' }, 'authored');
 }
 
 describe('a stored flow the engine refuses at boot is not served as running (#23316)', () => {
@@ -233,6 +240,7 @@ describe('a stored flow with no start node: refused at the bind, never at the bo
         const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
         await kernel.use(storedFlowsPlugin(driver, [startless('no_start', 'active'), stampFlow('valid', { count: 2 })]));
         await kernel.bootstrap();
+        installAuthoredPackage(kernel);
         return {
             protocol: kernel.getService<MetadataReadDoors>('protocol'),
             automation: kernel.getService<AutomationEngine>('automation'),
@@ -259,13 +267,13 @@ describe('a stored flow with no start node: refused at the bind, never at the bo
     it('the metadata save door refuses a live start-less save, and keeps a start-less draft with the finding', async () => {
         const { protocol, automation } = await boot();
         const refusal = await protocol
-            .saveMetaItem({ type: 'flow', name: 'draft_no_start', item: startless('draft_no_start', 'draft') })
+            .saveMetaItem({ type: 'flow', name: 'draft_no_start', item: startless('draft_no_start', 'draft'), packageId: PKG })
             .then(() => null, (e: unknown) => e as { code?: string; status?: number; issues?: Array<{ rule?: string }> });
         expect({ code: refusal?.code, status: refusal?.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
         expect((refusal?.issues ?? []).map((i) => i.rule)).toContain('flow-start-node-missing');
         expect(await automation.getFlow('draft_no_start')).toBeNull();
 
-        await protocol.saveMetaItem({ type: 'flow', name: 'draft_no_start', item: startless('draft_no_start', 'draft'), mode: 'draft' });
+        await protocol.saveMetaItem({ type: 'flow', name: 'draft_no_start', item: startless('draft_no_start', 'draft'), mode: 'draft', packageId: PKG });
         const read = await protocol.getMetaItem({ type: 'flow', name: 'draft_no_start', state: 'draft' });
         const diagnostics = (read.item as { _diagnostics?: { valid: boolean; errors?: Array<{ code?: string }> } })._diagnostics;
         expect(diagnostics?.valid).toBe(false);
@@ -328,6 +336,7 @@ describe('an after-save flow with a retried inline callout: refused at the bind 
             stampFlow('valid', { count: 2 }),
         ]));
         await kernel.bootstrap();
+        installAuthoredPackage(kernel);
         return {
             protocol: kernel.getService<MetadataReadDoors>('protocol'),
             automation: kernel.getService<AutomationEngine>('automation'),
@@ -352,13 +361,13 @@ describe('an after-save flow with a retried inline callout: refused at the bind 
     it('the metadata save door refuses a live save with 422 and the rule, and keeps a draft with the finding', async () => {
         const { protocol, automation } = await boot();
         const refusal = await protocol
-            .saveMetaItem({ type: 'flow', name: 'new_sync', item: afterSaveSync('new_sync', 'active') })
+            .saveMetaItem({ type: 'flow', name: 'new_sync', item: afterSaveSync('new_sync', 'active'), packageId: PKG })
             .then(() => null, (e: unknown) => e as { code?: string; status?: number; issues?: Array<{ rule?: string }> });
         expect({ code: refusal?.code, status: refusal?.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
         expect((refusal?.issues ?? []).map((i) => i.rule)).toContain('flow-after-save-inline-retry');
         expect(await automation.getFlow('new_sync')).toBeNull();
 
-        await protocol.saveMetaItem({ type: 'flow', name: 'new_sync', item: afterSaveSync('new_sync', 'active'), mode: 'draft' });
+        await protocol.saveMetaItem({ type: 'flow', name: 'new_sync', item: afterSaveSync('new_sync', 'active'), mode: 'draft', packageId: PKG });
         const read = await protocol.getMetaItem({ type: 'flow', name: 'new_sync', state: 'draft' });
         const diagnostics = (read.item as { _diagnostics?: { valid: boolean; errors?: Array<{ code?: string }> } })._diagnostics;
         expect(diagnostics?.valid).toBe(false);
@@ -367,7 +376,7 @@ describe('an after-save flow with a retried inline callout: refused at the bind 
 
     it('control: the same flow with `durable: true` saves and is armed', async () => {
         const { protocol, automation } = await boot();
-        await protocol.saveMetaItem({ type: 'flow', name: 'durable_sync', item: afterSaveSync('durable_sync', 'active', { durable: true }) });
+        await protocol.saveMetaItem({ type: 'flow', name: 'durable_sync', item: afterSaveSync('durable_sync', 'active', { durable: true }), packageId: PKG });
         await vi.waitFor(async () => {
             expect(await automation.getFlow('durable_sync'), 'the mutation sync registered the durable row').not.toBeNull();
         });

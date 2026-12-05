@@ -570,6 +570,11 @@ export function objectCatalogOf(obj: { fields?: Record<string, any> | Array<any>
       type: f?.type,
       ...(f?.multiple === true ? { multiple: true } : {}),
       ...(options ? { options } : {}),
+      // The platform's two marks, booleans only (the spec declares both
+      // `z.boolean()`): `field-multi` leaves a column carrying both out of its
+      // add picker (`isStudioHiddenSystemField`).
+      ...(f?.system === true ? { system: true } : {}),
+      ...(f?.hidden === true ? { hidden: true } : {}),
     };
   };
   const raw = obj?.fields;

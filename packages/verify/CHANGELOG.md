@@ -1,5 +1,179 @@
 # @objectstack/verify
 
+## 19.0.0-next.4
+
+### Minor Changes
+
+- c99c8a5: fix(automation)!: a flow already published or stored that carries a durable-pause shape loads with a warning instead of being refused; new saves still refuse it (#39282)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  Skills-docs: none — `skills/` describes the two durable-pause rules as authoring refusals, which they still are on every save and publish; what changes is only how an already-published or stored body is read on load
+  
+  The two rules that refuse a durable pause where the run cannot continue as written — `flow-sequential-branch-durable-pause-refused` (#38875) and `flow-concurrent-branch-durable-pause-refused` (#38838) — now judge a body differently by where it comes from:
+  
+  - **A save or a publish** (create, re-save, Studio draft, MCP `save_metadata_draft`, `registerFlow` from a write door, `os validate`, `defineFlow`) still refuses it, `422 INVALID_METADATA`, anchored at the edge, exactly as before.
+  - **A load** of a body already published or stored — an installed package's artifact (through the objectql plugin, or the metadata plugin's artifact source that `createStandaloneStack`, `os serve` and the verify harness boot through, whether the flow sits in a package, in a single-package artifact's top-level `flows`, or inside the environment-artifact envelope), a marketplace install of a published version, a stored `sys_metadata` row the engine arms at boot or on sync — loads it. The flow is armed and runs, and the load logs a finding (`[artifact_at_rest_finding]` on the artifact read, `[flow_at_rest_finding]` on arming) naming the rule, the node and the edge. The engine's registration status serves the same finding as `atRestFindings` on the `registered` state. The run-time guard still fails a run that would really drop a branch; a run whose conditions are complementary parks and resumes as written. The concurrent guard's watch lives in process memory, which the warning says.
+  - **`os migrate meta --stored`** previews such a stored row as pending, with its other conversions, and lists the rule as a TODO naming the node and the edge (it previously reported the row failed and skipped its other conversions). `--apply` still goes through the save door, so that row's rewrite is refused until it is rewritten by hand.
+  - **Copying a package (`duplicatePackage`) and an `unmanaged` import** write through the save door and stay strict: a package carrying the shape (HotCRM 7.0.1 among them) cannot be duplicated or imported unmanaged until the flow is rewritten. Installing it, from the marketplace too, and booting it are loads and are unaffected.
+  
+  Before this change one such flow (HotCRM 7.0.1's `quote_generation`) made the whole artifact fail its all-or-nothing read, so a framework pin move dropped every package of the installed app.
+  
+  New in `@objectstack/spec/automation`: `parseAtRest`, `parseWithPosture`, `ParsePosture`, `AtRestFinding`, `describeAtRestFinding`, `AT_REST_TOLERATED_RULES` and the two rule-id constants. `FlowRegistration`'s `registered` arm gains the optional `atRestFindings`.
+  
+  **BREAKING** for TypeScript callers of `@objectstack/core`'s `resolveArtifactPackageEntries` and `resolveArtifactPackageOrder`: the read posture is now a required second argument. FROM `resolveArtifactPackageEntries(artifact)` TO `resolveArtifactPackageEntries(artifact, { posture: 'at-rest' })` on a load path (an artifact already built and published) or `{ posture: 'strict' }` on a build, publish or CLI check, which behaves as before. A returned entry carries `findings` only when the at-rest read loaded past a tolerated rule. `AutomationEngine.registerFlow` and `canonicalizeStoredFlow` take an optional `{ posture }` that defaults to strict, so existing callers are unchanged. No metadata changes and no stored metadata is refused.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no key, value or metadata type is removed or renamed: an exported function gains a required argument, and a stored body is accepted on load where it was refused, which no metadata rewrite migrates -->
+
+### Patch Changes
+
+- Updated dependencies [c7478b3]
+- Updated dependencies [be2df75]
+- Updated dependencies [3c617a2]
+- Updated dependencies [f42afe7]
+- Updated dependencies [1de73c0]
+- Updated dependencies [6f82fd0]
+- Updated dependencies [7d6742a]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [7b68db9]
+- Updated dependencies [9da8804]
+- Updated dependencies [babd67f]
+- Updated dependencies [e542b7b]
+- Updated dependencies [00f97b3]
+- Updated dependencies [170f9f8]
+- Updated dependencies [ca26605]
+- Updated dependencies [f13adae]
+- Updated dependencies [ad83af4]
+- Updated dependencies [8338d07]
+- Updated dependencies [f3f3265]
+- Updated dependencies [828b6ec]
+- Updated dependencies [58695bb]
+- Updated dependencies [5704d13]
+- Updated dependencies [3872243]
+- Updated dependencies [d7d4605]
+- Updated dependencies [670bc89]
+- Updated dependencies [4d9d12a]
+- Updated dependencies [44d0f88]
+- Updated dependencies [d38006b]
+- Updated dependencies [38ab473]
+- Updated dependencies [1095535]
+- Updated dependencies [dbf6d27]
+- Updated dependencies [f037f1c]
+- Updated dependencies [0fff9ae]
+- Updated dependencies [7f72b49]
+- Updated dependencies [a294369]
+- Updated dependencies [355e8e3]
+- Updated dependencies [7aaced0]
+- Updated dependencies [4374517]
+- Updated dependencies [270d160]
+- Updated dependencies [3c3a154]
+- Updated dependencies [fb32a1c]
+- Updated dependencies [4a3b532]
+- Updated dependencies [84d209d]
+- Updated dependencies [d0bce70]
+- Updated dependencies [a0ee7d2]
+- Updated dependencies [57657df]
+- Updated dependencies [77d1564]
+- Updated dependencies [7814822]
+- Updated dependencies [f28c39f]
+- Updated dependencies [7341b89]
+- Updated dependencies [1fe9c62]
+- Updated dependencies [712b102]
+- Updated dependencies [8d4395b]
+- Updated dependencies [f927afa]
+- Updated dependencies [93e0354]
+- Updated dependencies [3dfffef]
+- Updated dependencies [cef9a80]
+- Updated dependencies [f7c791f]
+- Updated dependencies [afc64fc]
+- Updated dependencies [eb8895f]
+- Updated dependencies [3497d8e]
+- Updated dependencies [9a13387]
+- Updated dependencies [f9d84a2]
+- Updated dependencies [1e87dc1]
+- Updated dependencies [dffe83e]
+- Updated dependencies [0c45d66]
+- Updated dependencies [b706ec6]
+- Updated dependencies [1f95c61]
+- Updated dependencies [360820b]
+- Updated dependencies [1536c07]
+- Updated dependencies [08255e0]
+- Updated dependencies [93a189f]
+- Updated dependencies [3dc3983]
+- Updated dependencies [69061e8]
+- Updated dependencies [8d1a829]
+- Updated dependencies [1a66d75]
+- Updated dependencies [2b06762]
+- Updated dependencies [724b369]
+- Updated dependencies [8c023b2]
+- Updated dependencies [6810b2c]
+- Updated dependencies [d0c7b71]
+- Updated dependencies [c99c8a5]
+- Updated dependencies [68e76fa]
+- Updated dependencies [2417d66]
+- Updated dependencies [ad4984f]
+- Updated dependencies [a5e49ac]
+- Updated dependencies [398a798]
+- Updated dependencies [2ef8735]
+- Updated dependencies [dbf103d]
+- Updated dependencies [777da7f]
+- Updated dependencies [dabe860]
+- Updated dependencies [5a0bb8d]
+- Updated dependencies [05e645b]
+  - @objectstack/spec@19.0.0-next.4
+  - @objectstack/rest@19.0.0-next.4
+  - @objectstack/runtime@19.0.0-next.4
+  - @objectstack/plugin-auth@19.0.0-next.4
+  - @objectstack/service-automation@19.0.0-next.4
+  - @objectstack/plugin-approvals@19.0.0-next.4
+  - @objectstack/core@19.0.0-next.4
+  - @objectstack/objectql@19.0.0-next.4
+  - @objectstack/service-messaging@19.0.0-next.4
+  - @objectstack/service-storage@19.0.0-next.4
+  - @objectstack/platform-objects@19.0.0-next.4
+  - @objectstack/plugin-sharing@19.0.0-next.4
+  - @objectstack/plugin-security@19.0.0-next.4
+  - @objectstack/service-analytics@19.0.0-next.4
+  - @objectstack/mcp@19.0.0-next.4
+  - @objectstack/service-queue@19.0.0-next.4
+  - @objectstack/service-knowledge@19.0.0-next.4
+  - @objectstack/knowledge-pgvector@19.0.0-next.4
+  - @objectstack/service-package@19.0.0-next.4
+  - @objectstack/service-settings@19.0.0-next.4
+  - @objectstack/plugin-audit@19.0.0-next.4
+  - @objectstack/plugin-webhooks@19.0.0-next.4
+  - @objectstack/service-datasource@19.0.0-next.4
+  - @objectstack/metadata@19.0.0-next.4
+  - @objectstack/plugin-email@19.0.0-next.4
+  - @objectstack/plugin-hono-server@19.0.0-next.4
+  - @objectstack/plugin-pinyin-search@19.0.0-next.4
+  - @objectstack/service-cache@19.0.0-next.4
+  - @objectstack/service-job@19.0.0-next.4
+  - @objectstack/service-mailbox@19.0.0-next.4
+  - @objectstack/service-push@19.0.0-next.4
+  - @objectstack/service-realtime@19.0.0-next.4
+  - @objectstack/service-record-context@19.0.0-next.4
+  - @objectstack/service-sms@19.0.0-next.4
+  - @objectstack/trigger-api@19.0.0-next.4
+  - @objectstack/trigger-record-change@19.0.0-next.4
+  - @objectstack/trigger-schedule@19.0.0-next.4
+  - @objectstack/types@19.0.0-next.4
+
 ## 19.0.0-next.3
 
 ### Patch Changes

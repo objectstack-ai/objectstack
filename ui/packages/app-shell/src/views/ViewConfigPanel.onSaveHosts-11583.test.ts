@@ -28,28 +28,25 @@
  * and the return-type equation fails too. The runtime half (what the panel
  * does with each outcome) is pinned in `ViewConfigPanel.saveOutcome-11583.test.tsx`.
  *
- * `ReportConfigPanelProps.onSave` is unpublished, and is aligned to the same
- * shape in the same stroke, so it is held to the same rows.
+ * `ReportConfigPanelProps.onSave` was held to the same rows until
+ * objectstack#39374 removed it: the report panel is drawn only inside the
+ * design mode, whose bar saves, and has no save of its own.
  */
 
 import { describe, it, expect } from 'vitest';
 import type { ViewConfigPanelProps } from './ViewConfigPanel';
-import type { ReportConfigPanelProps } from './ReportConfigPanel';
 
 type Assert<T extends true> = T;
 type IsAny<T> = 0 extends 1 & T ? true : false;
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 
 type ViewOnSave = NonNullable<ViewConfigPanelProps['onSave']>;
-type ReportOnSave = ReportConfigPanelProps['onSave'];
 
 // Guard against the probe lying: were the prop `any`, every row below would
 // pass for the wrong reason.
 type _ViewOnSaveNotAny = Assert<Equal<IsAny<ViewOnSave>, false>>;
-type _ReportOnSaveNotAny = Assert<Equal<IsAny<ReportOnSave>, false>>;
 /** The ruled shape: the return is `unknown`, so no host's return is checked. */
 type _ViewOnSaveReturnsUnknown = Assert<Equal<ReturnType<ViewOnSave>, unknown>>;
-type _ReportOnSaveReturnsUnknown = Assert<Equal<ReturnType<ReportOnSave>, unknown>>;
 
 /** A host's own persistence call; never reaches a network. */
 const persist = async (_draft: Record<string, unknown>): Promise<void> => {};
@@ -64,19 +61,9 @@ const syncValueHost: ViewConfigPanelProps['onSave'] = (draft) => Object.keys(dra
 const voidHost: ViewConfigPanelProps['onSave'] = () => {};
 const signalHost: ViewConfigPanelProps['onSave'] = async () => false;
 
-const reportHosts: ReportOnSave[] = [
-  async (config) => {
-    await persist(config);
-  },
-  async (config) => ({ ...config, savedAt: 'now' }),
-  (config) => Object.keys(config).length,
-  () => {},
-  async () => false,
-];
-
 describe('ViewConfigPanelProps.onSave admits every host the void prop admitted (objectui#11583, contract review ①.1)', () => {
   it('each host is a callable the panel can await', async () => {
-    const hosts = [asyncVoidHost, recordHost, syncValueHost, voidHost, signalHost, ...reportHosts];
+    const hosts = [asyncVoidHost, recordHost, syncValueHost, voidHost, signalHost];
     for (const host of hosts) {
       expect(typeof host).toBe('function');
       await expect(Promise.resolve(host!({ label: 'x' }))).resolves.not.toBeInstanceOf(Error);

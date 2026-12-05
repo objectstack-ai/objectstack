@@ -19,6 +19,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
+import { ensurePair } from './customization-pair.js';
 import { defineStack } from '@objectstack/spec';
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 
@@ -99,19 +100,23 @@ describe('[#24410] a formula reading a field its lookup target does not declare'
   });
 
   it('the save door refuses the read, naming the field and the target object', async () => {
-    const saved = await call('PUT', '/meta/object/rhf_loan_saved', saveBody('rhf_loan_saved', UNDECLARED));
+    // [#38174] A new object is created into a writable package (ADR-0070 D1):
+    // the fixture's `.custom` pair, whose namespace prefix (`rhf_custom_`) it carries.
+    const pair = await ensurePair(stack, token, 'com.dogfood.formula-hop-undeclared');
+    const saved = await call('PUT', `/meta/object/rhf_custom_loan_saved?package=${pair}`, saveBody('rhf_custom_loan_saved', UNDECLARED));
     expect(saved.status, JSON.stringify(saved.json)).toBe(422);
     expect(saved.json?.code, JSON.stringify(saved.json)).toBe('INVALID_METADATA');
     const issues = (saved.json?.issues ?? []) as Row[];
     // The existing `EXPRESSION_INVALID` rule, located at the key the author edits.
     expect(issues.map((i) => [i.rule, i.where]), JSON.stringify(saved.json)).toEqual([
-      ['expression-invalid', "object 'rhf_loan_saved' · field 'summary' expression"],
+      ['expression-invalid', "object 'rhf_custom_loan_saved' · field 'summary' expression"],
     ]);
     expect(String(issues[0].message)).toMatch(/^unknown field `name` on `rhf_book`/);
   });
 
   it('control: the same object reading a declared field of the target saves', async () => {
-    const saved = await call('PUT', '/meta/object/rhf_loan_ok', saveBody('rhf_loan_ok', 'record.book.title'));
+    const pair = await ensurePair(stack, token, 'com.dogfood.formula-hop-undeclared');
+    const saved = await call('PUT', `/meta/object/rhf_custom_loan_ok?package=${pair}`, saveBody('rhf_custom_loan_ok', 'record.book.title'));
     expect(saved.status, JSON.stringify(saved.json)).toBe(200);
   });
 

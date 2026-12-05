@@ -95,7 +95,9 @@ export function declaredPackageEntries(packages: unknown): readonly unknown[] {
   if (Array.isArray(packages)) return packages;
   // Present and not an array, `null` included: the resolver decides.
   const probe = { packages };
-  const answer = resolveArtifactPackageOrder(probe);
+  // [#39282] The probe carries no entry to parse — only the non-array value
+  // the resolver refuses — so the posture changes nothing here; `strict` says so.
+  const answer = resolveArtifactPackageOrder(probe, { posture: 'strict' });
   // The resolver's ABSENT answer holds the probe itself, by reference.
   if (answer.length === 1 && answer[0] === probe) return [];
   // Reached only if the resolver answers a non-array with anything but a
@@ -124,7 +126,13 @@ export function declaredPackageEntries(packages: unknown): readonly unknown[] {
  */
 export function stackPackageBodies(stack: unknown): Array<Record<string, unknown>> {
   if (declaredPackageEntries(asBag(stack)?.packages).length === 0) return [];
-  return (resolveArtifactPackageOrder(stack) as unknown[])
+  // [#39282] `at-rest`: this is a COLLECTION reader, not a gate. Its callers
+  // include load doors (a marketplace install, a package upgrade, the boot's
+  // capability composition) that read a stack already published, which must
+  // not drop an installed app for an at-rest-tolerated rule
+  // (`AT_REST_TOLERATED_RULES`); an authored stack is refused for those rules
+  // by its own definition parse (`defineStack`, `os validate`), which is strict.
+  return (resolveArtifactPackageOrder(stack, { posture: 'at-rest' }) as unknown[])
     .map(asBag)
     .filter((b): b is Bag => b !== undefined);
 }

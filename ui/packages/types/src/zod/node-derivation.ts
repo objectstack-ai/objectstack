@@ -173,6 +173,9 @@ export const CARRIED_REGISTRY_META_KEYS: readonly string[] = Object.freeze([
   'externalVocabulary',
   'format',
   'xRef',
+  // objectstack#38945: the metadata type a property's names refer to (a book
+  // group's `pages` names docs). A fact about the field, so a derived node keeps it.
+  'xReference',
   'xExpression',
   'xEnumDeprecated',
   // objectstack#25036: `'value' | 'map'` marks a credential field (the webhook's

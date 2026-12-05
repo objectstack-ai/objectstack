@@ -47,6 +47,9 @@ const whereValueMatches = (actual: unknown, want: unknown): boolean =>
         ? (want as { $in: unknown[] }).$in.includes(actual)
         : actual === want;
 
+/** [#38174] A save of a new item names an installed writable package (ADR-0070 D1). */
+const TEST_PKG = 'test_pkg';
+
 const LIVE_OBJECTS = [{ name: 'crm_lead', fields: { name: { type: 'text' } } }];
 
 /** The app as the registry holds it: its own navigation only. */
@@ -131,7 +134,8 @@ function makeProtocol() {
             applyNavContributions: (app: any) =>
                 app?.name === 'crm' ? { ...app, navigation: [...app.navigation, CONTRIBUTED_ITEM] } : app,
             getItem: () => undefined,
-            getPackage: () => undefined,
+            // [#38174] the installed writable package a create names (ADR-0070 D1).
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
         },
     };
     const protocol = new ObjectStackProtocolImplementation(engine, () => new Map(), 'env_test');
@@ -141,7 +145,7 @@ function makeProtocol() {
 }
 
 const saveTranslation = (protocol: any, name: string, groups: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
-    protocol.saveMetaItem({ type: 'translation', name, item: { name, locale: 'zh-CN', ...groups }, ...extra });
+    protocol.saveMetaItem({ type: 'translation', name, packageId: TEST_PKG, item: { name, locale: 'zh-CN', ...groups }, ...extra });
 
 const REMOVED_NAV = { apps: { crm: { navigation: { nav_leads: { label: '线索' }, nav_zzz_gone: { label: '旧菜单' } } } } };
 const LIVE_NAV = {
@@ -209,6 +213,7 @@ describe('the metadata door judges a translation\'s apps keys against the served
         await protocol.saveMetaItem({
             type: 'permission',
             name: 'sales_rep',
+            packageId: TEST_PKG,
             item: { name: 'sales_rep', label: 'Sales Rep', objects: {} },
         });
         expect(listedTypes).not.toContain('app');

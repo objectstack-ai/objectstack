@@ -17,6 +17,10 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
+import { ensurePair } from './customization-pair.js';
+
+/** [#38174] The writable package this file's new items are created in. */
+const PAIR_PKG = 'com.example.showcase.custom';
 
 const SYSTEM = { isSystem: true, positions: [], permissions: [] };
 
@@ -80,10 +84,12 @@ describe('connector metadata read doors: root keys the entry does not declare ar
     stack = await bootShowcase({});
     ql = await stack.kernel.getServiceAsync<any>('objectql');
     admin = await stack.signIn();
+    // [#38174] New items are created into a writable package (ADR-0070 D1): the showcase's `.custom` pair.
+    await ensurePair(stack, admin, 'com.example.showcase');
     member = await stack.signUp('crk-member@connector-root-keys.test');
 
     // A clean save makes the row; the system context then writes the legacy body over it.
-    const put = await stack.apiAs(admin, 'PUT', `/meta/connector/${ROW}`, instance(ROW));
+    const put = await stack.apiAs(admin, 'PUT', `/meta/connector/${ROW}?package=${PAIR_PKG}`, instance(ROW));
     expect(put.status, await put.clone().text()).toBe(200);
     const [row] = await stored(ROW);
     await ql.update('sys_metadata', {
@@ -134,7 +140,7 @@ describe('connector metadata read doors: root keys the entry does not declare ar
     expectRootKeysAbsent(served, 'served');
 
     const body = Object.fromEntries(Object.entries(served).filter(([k]) => !k.startsWith('_')));
-    const resave = await stack.apiAs(admin, 'PUT', `/meta/connector/${ROW}`, { ...body, label: 'CRK root keys (edited)' });
+    const resave = await stack.apiAs(admin, 'PUT', `/meta/connector/${ROW}?package=${PAIR_PKG}`, { ...body, label: 'CRK root keys (edited)' });
     expect(resave.status, await resave.clone().text()).toBe(200);
 
     const atRest = bodyOf((await stored(ROW))[0]);
@@ -162,7 +168,7 @@ describe('connector metadata read doors: root keys the entry does not declare ar
   });
 
   it('a cleared undeclared root key is withheld so a plain read then save answers 200, not 422', async () => {
-    const put = await stack.apiAs(admin, 'PUT', `/meta/connector/crk_cleared`, instance('crk_cleared'));
+    const put = await stack.apiAs(admin, 'PUT', `/meta/connector/crk_cleared?package=${PAIR_PKG}`, instance('crk_cleared'));
     expect(put.status, await put.clone().text()).toBe(200);
     const [row] = await stored('crk_cleared');
     await ql.update('sys_metadata', {
@@ -176,12 +182,12 @@ describe('connector metadata read doors: root keys the entry does not declare ar
     expect(served).not.toHaveProperty('extra');
 
     const body = Object.fromEntries(Object.entries(served).filter(([k]) => !k.startsWith('_')));
-    const resave = await stack.apiAs(admin, 'PUT', `/meta/connector/crk_cleared`, { ...body, label: 'CRK cleared (edited)' });
+    const resave = await stack.apiAs(admin, 'PUT', `/meta/connector/crk_cleared?package=${PAIR_PKG}`, { ...body, label: 'CRK cleared (edited)' });
     expect(resave.status, await resave.clone().text()).toBe(200);
   });
 
   it('a withheld dot-spelled root key and a dot-spelled providerConfig URL survive a save of the served form', async () => {
-    const put = await stack.apiAs(admin, 'PUT', `/meta/connector/${DOTTED}`, instance(DOTTED));
+    const put = await stack.apiAs(admin, 'PUT', `/meta/connector/${DOTTED}?package=${PAIR_PKG}`, instance(DOTTED));
     expect(put.status, await put.clone().text()).toBe(200);
     const [row] = await stored(DOTTED);
     const dottedUrl = `https://svc:${PLACEHOLDERS.dottedUrl}@api.vendor.example/v1`;
@@ -200,7 +206,7 @@ describe('connector metadata read doors: root keys the entry does not declare ar
     expect(served.providerConfig).not.toHaveProperty('v1.url');
 
     const body = Object.fromEntries(Object.entries(served).filter(([k]) => !k.startsWith('_')));
-    const resave = await stack.apiAs(admin, 'PUT', `/meta/connector/${DOTTED}`, { ...body, label: 'CRK dotted (edited)' });
+    const resave = await stack.apiAs(admin, 'PUT', `/meta/connector/${DOTTED}?package=${PAIR_PKG}`, { ...body, label: 'CRK dotted (edited)' });
     expect(resave.status, await resave.clone().text()).toBe(200);
 
     const atRest = bodyOf((await stored(DOTTED))[0]);

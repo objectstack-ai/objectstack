@@ -74,6 +74,9 @@ function matches(row: Row, where: Record<string, unknown> = {}): boolean {
     return true;
 }
 
+/** [#38174] An installed writable package: a save of a NEW item names one (ADR-0070 D1). */
+const TEST_PKG = 'test_pkg';
+
 /**
  * A stub engine that keeps rows, and a registry holding what a code package's
  * loader registered: each artifact as `applyProtection` leaves it.
@@ -131,7 +134,8 @@ function makeProtocol(artifacts: Array<{ type: string; item: Record<string, unkn
             getItem: (type: string, name: string) => shipped(type, name)[0],
             listItems: (type: string) => artifacts.filter((a) => a.type === type).map((a) => a.item),
             getObject: () => undefined,
-            getPackage: () => undefined,
+            // [#38174] the installed writable package a create names (ADR-0070 D1).
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
             isPackageDisabled: () => false,
             applyNavContributions: (app: unknown) => app,
         },
@@ -224,7 +228,7 @@ for (const writeFace of AUTHOR_FACES) {
             expect(rows('app', name)).toEqual([]);
             expect(metadataWrites()).toEqual([]);
             // The same body without the family saves, and binds nothing.
-            expect((await protocol.saveMetaItem({ type: 'app', name, item: app(name), writeFace })).success).toBe(true);
+            expect((await protocol.saveMetaItem({ type: 'app', name, item: app(name), writeFace, packageId: TEST_PKG })).success).toBe(true);
             const read = await protocol.getMetaItem({ type: 'app', name });
             expect(read).toMatchObject({ lock: 'none', editable: true, deletable: true });
             expect((await protocol.saveMetaItem({ type: 'app', name, item: app(name, { label: 'Edited' }), writeFace })).success).toBe(true);
@@ -236,7 +240,7 @@ for (const writeFace of AUTHOR_FACES) {
         it('the add on an existing item with no lock — every lock state, and a lone prose key', async () => {
             const { protocol, storedFamily } = makeProtocol();
             const name = 'plain_app';
-            await protocol.saveMetaItem({ type: 'app', name, item: app(name), writeFace });
+            await protocol.saveMetaItem({ type: 'app', name, item: app(name), writeFace, packageId: TEST_PKG });
             for (const family of [{ _lock: 'full' }, { _lock: 'no-overlay' }, { _lock: 'no-delete' }, { _lock: 'none' }, { _lockReason: 'why' }]) {
                 const err = await refusalOf(() => protocol.saveMetaItem({ type: 'app', name, item: app(name, family), writeFace }));
                 // A lone prose key, or `none`, binds nothing: it adds keys, not a lock.
@@ -334,9 +338,9 @@ for (const writeFace of AUTHOR_FACES) {
 
         it("on a clone: an unlocked item's body saved under a new name is accepted; a clone carrying another item's lock is refused", async () => {
             const { protocol, storedFamily, rows } = makeProtocol();
-            await protocol.saveMetaItem({ type: 'app', name: 'source_open', item: app('source_open'), writeFace });
+            await protocol.saveMetaItem({ type: 'app', name: 'source_open', item: app('source_open'), writeFace, packageId: TEST_PKG });
             const open = await protocol.getMetaItem({ type: 'app', name: 'source_open' });
-            const ok = await protocol.saveMetaItem({ type: 'app', name: 'clone_open', item: { ...open.item, name: 'clone_open' }, writeFace });
+            const ok = await protocol.saveMetaItem({ type: 'app', name: 'clone_open', item: { ...open.item, name: 'clone_open' }, writeFace, packageId: TEST_PKG });
             expect(ok.success).toBe(true);
             expect(storedFamily('app', 'clone_open')).toEqual({});
 
@@ -354,7 +358,8 @@ for (const writeFace of AUTHOR_FACES) {
 describe('a lock a server face stamps still binds afterwards', () => {
     const faces = [
         { face: "`source: 'migrate-stored'`", extra: { source: 'migrate-stored', force: true } },
-        { face: "`writeFace: 'package-duplicate'`", extra: { writeFace: 'package-duplicate' } },
+        // The duplicate door always names its target package.
+        { face: "`writeFace: 'package-duplicate'`", extra: { writeFace: 'package-duplicate', packageId: TEST_PKG } },
     ] as const;
 
     for (const { face, extra } of faces) {
@@ -391,7 +396,7 @@ describe('CONTROLS — what the rule leaves as it was', () => {
         const { protocol, storedFamily } = makeProtocol();
         for (const writeFace of [...AUTHOR_FACES, undefined]) {
             const name = `plain_${writeFace ?? 'in_process'}`.replace(/-/g, '_');
-            expect((await protocol.saveMetaItem({ type: 'app', name, item: app(name), ...(writeFace ? { writeFace } : {}) })).success).toBe(true);
+            expect((await protocol.saveMetaItem({ type: 'app', name, item: app(name), packageId: TEST_PKG, ...(writeFace ? { writeFace } : {}) })).success).toBe(true);
             expect(storedFamily('app', name)).toEqual({});
             expect(await protocol.getMetaItem({ type: 'app', name })).toMatchObject({ lock: 'none', editable: true, deletable: true });
             expect((await protocol.deleteMetaItem({ type: 'app', name })).success).toBe(true);

@@ -43,6 +43,17 @@ import MigrateMeta from './meta.js';
 import '@objectstack/runtime';
 import '@objectstack/metadata-protocol';
 import '@objectstack/platform-objects/plugin';
+import '@objectstack/service-datasource';
+import '@objectstack/driver-turso';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/cloud-connection';
+import '@objectstack/metadata';
+import '@objectstack/plugin-hono-server';
+import '@objectstack/service-automation';
+import '@objectstack/service-settings';
+import '@objectstack/service-storage';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI_ROOT = resolve(HERE, '..', '..', '..');
@@ -241,9 +252,17 @@ async function onCeremonyBoot<T>(db: string, fn: (kernel: { getService(name: str
   }
 }
 
-/** The ceremony's `door.save` (`protocol.saveMetaItem`, no `source`): `null`, or what it threw. */
+/**
+ * The ceremony's `door.save` (`protocol.saveMetaItem`, no `source`): `null`, or what it threw.
+ * [#38174] As the template promotion calls it: a `LEFT_LOOSE` target, so the
+ * save states the ceremony's package-less create provenance (the kernel's
+ * fifth exemption from the WRITABLE_PACKAGE_REQUIRED refusal).
+ */
 const doorSave = (kernel: { getService(name: string): any }, type: string, name: string, item: unknown) =>
-  kernel.getService('protocol').saveMetaItem({ type, name, item, actor: 'os migrate organization-ownership' })
+  kernel.getService('protocol').saveMetaItem({
+    type, name, item, actor: 'os migrate organization-ownership',
+    packagelessCreateProvenance: 'organization-ownership-ceremony',
+  })
     .then(() => null, (error: unknown) => error);
 
 async function saveTemplateOnCeremonyBoot(db: string, subject: string): Promise<unknown> {

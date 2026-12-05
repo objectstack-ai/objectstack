@@ -49,6 +49,8 @@
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 import { permissionSetOwnerBindingRefusal, runtimeHookWithoutBodyRefusal } from './protocol.js';
 import { objectBodyExtensionFieldSuffixRefusal } from './protocol-extension-field-suffix.js';
+import { picklistExtensionItemRefusal } from './protocol-picklist-extension-item.js';
+import type { PicklistExtensionRegistry } from './protocol-picklist-extension-item.js';
 import { datasourceCredentialsRefSaveRefusal } from './protocol-datasource-credentials-ref.js';
 import { storedFlowVerdictBody } from './protocol-flow-save-replay.js';
 import { withoutPlatformOrigin } from '@objectstack/metadata';
@@ -111,6 +113,8 @@ export interface AuthoringGateHost {
     formRestoreRefusal: (type: string, item: unknown, name: string, binding: string | null) => Promise<Error | undefined>;
     /** [#34776] The automation engine's sealed node-type vocabulary ({@link sealedFlowNodeTypeVocabulary}). */
     sealedFlowNodeTypeVocabulary: () => readonly string[] | undefined;
+    /** [#38174] The messaging service's known channels, once the boot has settled ({@link settledNotifyChannelRoster}). */
+    settledNotifyChannelRoster: () => readonly string[] | undefined;
 }
 
 /** The body of `ObjectStackProtocolImplementation#restoredBodyDerivation`; the method's docblock there is its contract. */
@@ -123,7 +127,7 @@ export function restoredBodyDerivation(
 
 /** The body of `ObjectStackProtocolImplementation#restoredBodyWriter`; the method's docblock there is its contract. */
 export function restoredBodyWriter(
-    this: Pick<AuthoringGateHost, 'formRestoreRefusal' | 'objectExtensionItemRefusal' | 'refuseRestoredBodyTheSaveDoorRefuses' | 'restoredBodyDerivation'>,
+    this: Pick<AuthoringGateHost, 'engine' | 'formRestoreRefusal' | 'objectExtensionItemRefusal' | 'refuseRestoredBodyTheSaveDoorRefuses' | 'restoredBodyDerivation'>,
     type: string, name: string, binding: string | null, source: string): (historyBody: unknown) => Promise<unknown> {
     const derive = this.restoredBodyDerivation(type);
     return async (historyBody) => {
@@ -137,6 +141,12 @@ export function restoredBodyWriter(
         // [#28574] An `object_extension` version against its address, on the same binding.
         const extensionRefusal = this.objectExtensionItemRefusal(type, historyBody, name, binding);
         if (extensionRefusal) throw extensionRefusal;
+        // [#39536] …and a `picklist_extension` version, against the list as it stands now.
+        const picklistRefusal = picklistExtensionItemRefusal(PLURAL_TO_SINGULAR[type] ?? type, {
+            item: historyBody, name, binding,
+            registry: (this.engine as { registry?: PicklistExtensionRegistry } | undefined)?.registry,
+        });
+        if (picklistRefusal) throw picklistRefusal;
         // [ADR-0159 card ② items 5 and 7] …and the save door's two `form`-type
         // refusals: a package-less view whose restored body would store a list
         // at the name a read-only package authors as a `form`
@@ -342,7 +352,7 @@ export function withTargetFoldedWithout(
  * The members {@link judgeRuntimeAuthoringRules} reads: the host facts and
  * collections every judgement of the shared rules is made against.
  */
-type RuntimeRulesHost = Pick<AuthoringGateHost, 'authoringChannel' | 'engine' | 'foldStoredCollection' | 'hierarchyResolverMounted' | 'orgWallEnforced' | 'resolveSduiManifest' | 'resolveWritePackageScope' | 'rlsMembershipResolverKeys' | 'sealedFlowNodeTypeVocabulary' | 'tenancyPostureInForce'> & {
+type RuntimeRulesHost = Pick<AuthoringGateHost, 'authoringChannel' | 'engine' | 'foldStoredCollection' | 'hierarchyResolverMounted' | 'orgWallEnforced' | 'resolveSduiManifest' | 'resolveWritePackageScope' | 'rlsMembershipResolverKeys' | 'sealedFlowNodeTypeVocabulary' | 'settledNotifyChannelRoster' | 'tenancyPostureInForce'> & {
     /**
      * [#35143] The protocol's services registry reader, read per call and
      * recorded nowhere: {@link deploymentFlowNamesOf} asks its `automation`
@@ -672,6 +682,11 @@ export async function judgeRuntimeAuthoringRules(
     // flow write only, and passed in so the gate stays pure.
     const flowNodeTypeVocabulary = singular === 'flow' ? this.sealedFlowNodeTypeVocabulary() : undefined;
 
+    // [#38174] The channels the deployment's messaging service knows, stated
+    // only once the boot has settled — a host fact of the same kind, read here
+    // per publish, on a flow write only, and passed in so the gate stays pure.
+    const notifyChannelRoster = singular === 'flow' ? this.settledNotifyChannelRoster() : undefined;
+
     // [#35143] Every flow the deployment holds, by name, on a flow write whose
     // body calls another flow only: the universe a `subflow` / `map` call is
     // judged against, since the gate's own snapshot holds just the written
@@ -737,6 +752,8 @@ export async function judgeRuntimeAuthoringRules(
         ...(rlsMembershipResolverKeys !== undefined ? { rlsMembershipResolverKeys } : {}),
         // With it the gate refuses a flow node no executor of this deployment runs.
         ...(flowNodeTypeVocabulary !== undefined ? { flowNodeTypeVocabulary } : {}),
+        // [#38174] With it the gate refuses a notify node naming a channel no plugin registers.
+        ...(notifyChannelRoster !== undefined ? { notifyChannelRoster } : {}),
         // [#35143] With it the gate refuses a subflow / map call to a flow the deployment does not hold.
         ...(deploymentFlowNames !== undefined ? { deploymentFlowNames } : {}),
         // [#26188] With it the gate refuses a hierarchy scope no resolver enforces.
@@ -1169,4 +1186,50 @@ export function sealedFlowNodeTypeVocabulary(
     return Array.isArray(vocabulary) && vocabulary.length > 0 && vocabulary.every((t) => typeof t === 'string')
         ? (vocabulary as readonly string[])
         : undefined;
+}
+
+/**
+ * [#38174, ruling 6810493176 B] The channels the deployment's messaging
+ * service knows (`getKnownChannels()`), read per write: the roster the runtime
+ * publish gate refuses a `notify` node naming any other channel against
+ * (`flow-notify-channel-unregistered`), the predicate the `/automation`
+ * definition doors ask too.
+ *
+ * Stated only once the boot has SETTLED, because plugins register channels
+ * while it runs (the messaging plugin registers `email`, `sms` and `push` from
+ * its own `kernel:ready` handler), and "no plugin registers it" read earlier is
+ * a verdict the boot can contradict (AGENTS.md "Startup registry reads"). The
+ * settled signal is the automation engine's sealed node-type vocabulary
+ * ({@link sealedFlowNodeTypeVocabulary}): it is sealed at `kernel:bootstrapped`,
+ * which the kernel raises only after every `kernel:ready` handler has run, and
+ * a deployment with no automation engine runs no `notify` node at all.
+ *
+ * `undefined` (nothing judged) when the boot has not settled, when there is no
+ * messaging service or it cannot list its channels, or when the list is not a
+ * list of `{ id: string }`: an unreadable registry gives no verdict, as at the
+ * `/automation` doors.
+ */
+export function settledNotifyChannelRoster(
+    this: { readonly getServicesRegistry?: () => Map<string, any> },
+): readonly string[] | undefined {
+    if (sealedFlowNodeTypeVocabulary.call(this) === undefined) return undefined;
+    let messaging: unknown;
+    try {
+        messaging = this.getServicesRegistry?.().get('messaging');
+    } catch {
+        return undefined;
+    }
+    const read = (messaging as { getKnownChannels?: () => unknown } | undefined)?.getKnownChannels;
+    if (typeof read !== 'function') return undefined;
+    let listed: unknown;
+    try {
+        listed = read.call(messaging);
+    } catch {
+        return undefined;
+    }
+    if (!Array.isArray(listed)) return undefined;
+    const isChannel = (entry: unknown): entry is { id: string } =>
+        !!entry && typeof entry === 'object' && typeof (entry as { id?: unknown }).id === 'string';
+    if (!listed.every(isChannel)) return undefined;
+    return listed.map((entry) => entry.id);
 }

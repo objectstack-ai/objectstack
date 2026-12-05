@@ -1343,6 +1343,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       }
     }
   },
+  picklist_extension: {
+    label: "選択リスト拡張",
+    description: "パッケージが、別のパッケージの所有する選択リストに追加する値"
+  },
   mapping: {
     label: "インポートマッピング",
     description: "再利用可能なインポート／エクスポートのフィールドマッピング（リネーム + 変換）。インポート時に名前で参照します",
@@ -2127,17 +2131,20 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "snake_case、一意"
       },
       label: {
-        label: "表示名"
+        label: "表示名",
+        helpText: "アプリスイッチャーとサイドバーに表示されるこのアプリの名前"
       },
       description: {
-        label: "説明"
+        label: "説明",
+        helpText: "このアプリの用途を一文で"
       },
       icon: {
         label: "アイコン",
         helpText: "Lucide アイコン名（例: \"users\", \"briefcase\"）"
       },
       active: {
-        label: "有効"
+        label: "有効",
+        helpText: "オフにすると、このアプリはアプリスイッチャー、サイドバー、ランチャーから外れます。ナビゲーションだけの設定で、無効なアプリも直接 URL からは開けます。アプリは削除されず残ります。"
       },
       isDefault: {
         label: "既定",
@@ -3140,7 +3147,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       name: {
         label: "名前",
-        helpText: "作成時に表示名の英数字から自動入力されます。表示名に英数字がない場合（日本語のみなど）は手動で入力してください。snake_case"
+        helpText: "作成時に表示名から自動入力されます。英数字はそのまま使われ、中国語はピンインに変換されます。自動入力できない場合（かなを含む日本語の表示名など）は手動で入力してください。snake_case"
       },
       description: {
         label: "説明",

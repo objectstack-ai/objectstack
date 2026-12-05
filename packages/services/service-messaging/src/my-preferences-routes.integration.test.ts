@@ -112,6 +112,14 @@ function door(ql: ObjectQL, opts: { failFlows?: boolean } = {}) {
     };
     // inbox mounted; email known, its transport absent.
     const service = new MessagingService({ logger: silent, getData: () => ql as never, mandatoryTopics: MANDATORY });
+    // The topics the platform's sending features would register at boot.
+    service.registerNotificationTopics(
+        ['approval.comment', 'approval.reminder', 'approval.requested', 'security.access_upgrade'].map((topic) => ({
+            topic,
+            label: { fallback: topic },
+            description: { fallback: `When ${topic} fires.` },
+        })),
+    );
     service.registerChannel(channel('inbox'));
     service.registerChannelProvider('email', () => undefined);
 
@@ -136,6 +144,7 @@ function door(ql: ObjectQL, opts: { failFlows?: boolean } = {}) {
             if (opts.failFlows) throw new Error('the flow list could not be read');
             return [];
         },
+        registeredTopics: (locale) => service.notificationTopics.render(undefined, locale),
         effectivePreferences: (userId, organizationId, topics, channels) =>
             service.effectivePreferencesFor(userId, organizationId, topics, channels),
     });

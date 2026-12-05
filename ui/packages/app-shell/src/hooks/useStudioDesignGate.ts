@@ -183,11 +183,24 @@ function usePackagePostureRead(packageId: string | null): { posture: StudioPostu
  * `edit` into a writable package, `view` into a read-only one.
  */
 export function useStudioEntryGate(path: string | null | undefined): StudioEntry | null {
-  const { isAdmin } = useWorkspaceAdminStatus();
+  return useStudioEntryGateRead(path) ?? null;
+}
+
+/**
+ * objectstack#39459 — {@link useStudioEntryGate} with its read: `undefined`
+ * while the answer is not known yet (the package list for the path's package
+ * still being read, or the admin standing not resolved), else the same answer
+ * (`null` for everything the gate refuses). A surface that says WHY an item
+ * is refused reads this, so a gate still reading is never said as a refusal.
+ */
+export function useStudioEntryGateRead(path: string | null | undefined): StudioEntry | null | undefined {
+  const { isAdmin, isResolved } = useWorkspaceAdminStatus();
   const canAuthorMetadata = useCanAuthorMetadata();
   const packageId = isAdmin && canAuthorMetadata ? studioPathPackageId(path) : null;
-  const posture = usePackagePosture(packageId);
-  return posture && path ? { path, posture } : null;
+  const read = usePackagePostureRead(packageId);
+  if (packageId === null) return isAdmin || isResolved ? null : undefined;
+  if (read === undefined) return undefined;
+  return read.posture && path ? { path, posture: read.posture } : null;
 }
 
 /** `path` when this principal may design the package it opens, else `null`: the `edit` half of `useStudioEntryGate`. */

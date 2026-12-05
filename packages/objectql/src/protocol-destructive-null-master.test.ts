@@ -62,6 +62,10 @@ describe('[#28665] the controlled_by_parent master finding counts the rows with 
 
     function boot(stored: Record<string, unknown> = storedTask()) {
         registry = new SchemaRegistry({ multiTenant: false });
+        // [#38174] A package-less create is refused (ADR-0070 D1): `pkg`, which
+        // holds both objects, is an installed writable package the saves that
+        // land name.
+        registry.installPackage({ id: 'pkg', name: 'pkg', version: '1.0.0' } as any, 'authored');
         registry.registerObject({
             name: 'qow_project', label: 'Project', _provenance: 'org', sharingModel: 'private',
             fields: { name: { name: 'name', type: 'text' } },
@@ -155,7 +159,7 @@ describe('[#28665] the controlled_by_parent master finding counts the rows with 
     });
 
     it('force=true still saves, and asks the table nothing', async () => {
-        const saved = await protocol.saveMetaItem({ type: 'object', name: 'qow_task', item: controlledTask(), force: true });
+        const saved = await protocol.saveMetaItem({ type: 'object', name: 'qow_task', item: controlledTask(), force: true, packageId: 'pkg' });
         expect(saved).toMatchObject({ success: true });
         expect(mockEngine.count).not.toHaveBeenCalled();
     });
@@ -182,7 +186,7 @@ describe('[#28665] the controlled_by_parent master finding counts the rows with 
         });
 
         it('an ordinary save with no destructive change: no count', async () => {
-            const saved = await protocol.saveMetaItem({ type: 'object', name: 'qow_task', item: storedTask({ label: 'Tasks', _provenance: undefined }) });
+            const saved = await protocol.saveMetaItem({ type: 'object', name: 'qow_task', item: storedTask({ label: 'Tasks', _provenance: undefined }), packageId: 'pkg' });
             expect(saved).toMatchObject({ success: true });
             expect(mockEngine.count).not.toHaveBeenCalled();
         });

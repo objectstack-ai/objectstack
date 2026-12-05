@@ -19,6 +19,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
+import { ensurePair } from './customization-pair.js';
 
 const SYSTEM = { isSystem: true, positions: [], permissions: [] };
 
@@ -100,7 +101,9 @@ describe("a connector's failure text carries no credential part the connector me
     // saved disabled and clean, then the system context writes the seeded
     // form over it, and a save of the served form (the stored URL carried
     // forward) enables it, so the instance materializes from the stored URL.
-    const put = await stack.apiAs(admin, 'PUT', `/meta/connector/${SEEDED}`, instance(SEEDED, PLAIN_SPEC, { enabled: false }));
+    // [#38174] A new item is created into a writable package (ADR-0070 D1): the showcase's `.custom` pair.
+    const pkg = await ensurePair(stack, admin, 'com.example.showcase');
+    const put = await stack.apiAs(admin, 'PUT', `/meta/connector/${SEEDED}?package=${pkg}`, instance(SEEDED, PLAIN_SPEC, { enabled: false }));
     expect(put.status, await put.clone().text()).toBe(200);
     const [row] = await stored(SEEDED);
     await ql.update('sys_metadata', { id: row.id, metadata: JSON.stringify(instance(SEEDED, CREDENTIAL_SPEC)) }, { context: SYSTEM });
@@ -124,7 +127,7 @@ describe("a connector's failure text carries no credential part the connector me
       for (const spy of spies) spy.mockRestore();
     }
 
-    const plain = await stack.apiAs(admin, 'PUT', `/meta/connector/${PLAIN}`, instance(PLAIN, PLAIN_SPEC));
+    const plain = await stack.apiAs(admin, 'PUT', `/meta/connector/${PLAIN}?package=${pkg}`, instance(PLAIN, PLAIN_SPEC));
     expect(plain.status, await plain.clone().text()).toBe(200);
     await waitDegraded(PLAIN);
   }, 180_000);

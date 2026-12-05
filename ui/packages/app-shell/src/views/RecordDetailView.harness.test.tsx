@@ -4220,3 +4220,180 @@ describe('RecordDetailView.closedLock-37773', () => {
     expect(await overflowItems()).toContain('Delete');
   });
 });
+
+// ── RecordDetailView.approverServedRow-39709 ────────────────────────────────
+
+/**
+ * objectstack#39709 — a pending approver with no object read opens the record
+ * the request is about, and the record page draws the row the server served.
+ *
+ * The server admits that one read while the approver's step waits (the rulings
+ * on objectstack#26180 and objectstack#39485): the data API answers the record,
+ * stripped by the reader's own field rules. `/auth/me/permissions` describes
+ * the data API's standing rule, so it names no read on the object, and the
+ * page's two read mirrors (`check(object, 'read')`, `checkField(object, field,
+ * 'read')`) failed closed: no title, no field, a blank page for a record the
+ * server had just served.
+ *
+ * What is pinned, through the real record page and the real
+ * `MePermissionsProvider`:
+ *
+ *  - the served row's title and fields are drawn when the answer grants no
+ *    read on the object and the row was served;
+ *  - writes stay gated: no Edit in the header for that reader;
+ *  - CONTROLS: a reader whose answer names the object keeps today's field
+ *    mirror (a field it denies stays off the page, even when served), and a
+ *    record the server did not serve keeps the not-found state.
+ *
+ * Direction, written before the run: on `main` the approver case is RED (no
+ * title, no field) and every control is GREEN.
+ */
+
+describe('RecordDetailView.approverServedRow-39709', () => {
+  restoreAfterBlock();
+
+  const OBJECT = 'os_39709_contract';
+  const REC = 'CT-1';
+  const objectDef = {
+    name: OBJECT,
+    label: 'Contract',
+    managedBy: 'platform',
+    fields: {
+      id: { label: 'Id', type: 'text' },
+      name: { label: 'Name', type: 'text' },
+      terms: { label: 'Terms', type: 'text' },
+      secret_note: { label: 'Secret note', type: 'text' },
+    },
+  };
+  /** What the server serves the approver: its masker took `secret_note` out (that strip is the server's to pin). */
+  const SERVED = { id: REC, name: 'Supply contract', terms: 'Net 30 days' };
+
+  /** A `/me/permissions` answer naming `objects` and `fields`, as the server resolves it. */
+  function answer(
+    objects: MePermissionsAuthenticatedResponse['objects'],
+    fields: MePermissionsAuthenticatedResponse['fields'] = {},
+  ): MePermissionsAuthenticatedResponse {
+    return {
+      authenticated: true,
+      userId: 'u1',
+      tenantId: null,
+      positions: [],
+      hasAnyQueue: false,
+      objectsUsingQueues: [],
+      permissionSets: [],
+      objects,
+      fields,
+    };
+  }
+  /** The approver: the answer names another object and grants nothing on this one. */
+  const APPROVER = answer({ os_39709_other: { allowRead: true } });
+  const FULL = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true };
+
+  function makeMetadata() {
+    const pages: unknown[] = [];
+    return {
+      objects: [], pages, loading: false, error: null,
+      refresh: async () => {}, invalidate: () => {},
+      ensureType: async () => pages, getItem: async () => null,
+      getItemsByType: () => pages,
+    } as never;
+  }
+
+  function headerEdit(): HTMLButtonElement | null {
+    const bar = document.querySelector('[role="toolbar"]');
+    if (!bar) return null;
+    return (Array.from(bar.querySelectorAll('button'))
+      .find((b) => (b.textContent ?? '').trim().toLowerCase() === 'edit') as HTMLButtonElement | undefined) ?? null;
+  }
+
+  async function mountRecord(perms: MePermissionsResponse, served: Record<string, unknown> | null) {
+    const ds = {
+      find: vi.fn(async () => ({ data: [], total: 0, hasMore: false, pageSize: 50 })),
+      findOne: vi.fn(async () => (served ? { ...served } : null)),
+      create: vi.fn(async (_o: string, row: Record<string, unknown>) => row),
+      update: vi.fn(async () => ({})),
+      delete: vi.fn(async () => ({})),
+      getObjectSchema: async () => objectDef,
+    };
+    render(
+      <MemoryRouter initialEntries={[`/apps/crm/${OBJECT}/record/${REC}`]}>
+        <MetadataCtx.Provider value={makeMetadata()}>
+          <NavigationProvider>
+            <MePermissionsProvider initialPermissions={perms}>
+              <Routes>
+                <Route
+                  path="/apps/:appName/:objectName/record/:recordId"
+                  element={
+                    <RecordDetailView dataSource={ds as never} objects={[objectDef] as never} onEdit={() => {}} />
+                  }
+                />
+              </Routes>
+            </MePermissionsProvider>
+          </NavigationProvider>
+        </MetadataCtx.Provider>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(ds.findOne).toHaveBeenCalled());
+    return ds;
+  }
+
+  /** Let the page settle after the read, so an absence is read on a page that finished drawing. */
+  async function settle() {
+    await act(async () => {
+      for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));
+    });
+  }
+
+  beforeAll(() => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
+  });
+
+  beforeEach(() => {
+    // Unrelated chrome (approvals, row-level verdicts) reaches for the platform
+    // API; happy-dom would resolve those relative URLs to a real socket, which
+    // the repo's network-escape guard fails the file for (objectui#6640).
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ allowed: true, data: [] }),
+      text: async () => '{}',
+    })) as never);
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('draws the served title and fields for a reader the answer grants no read on the object', async () => {
+    await mountRecord(APPROVER, SERVED);
+    await waitFor(() => expect(document.querySelector('h1')?.textContent).toContain('Supply contract'));
+    await waitFor(() => expect(document.body.textContent).toContain('Net 30 days'));
+  });
+
+  it('keeps writes gated for that reader: no Edit in the header', async () => {
+    await mountRecord(APPROVER, SERVED);
+    await waitFor(() => expect(document.body.textContent).toContain('Net 30 days'));
+    await settle();
+    expect(headerEdit()).toBeNull();
+  });
+
+  it('CONTROL: a reader whose answer names the object keeps the field mirror, even for a served field', async () => {
+    // A backend that does not strip: the denied field rides the row, and the
+    // client mirror is what keeps it off the page for this reader.
+    await mountRecord(
+      answer({ [OBJECT]: FULL }, { [`${OBJECT}.secret_note`]: { readable: false, editable: false } }),
+      { ...SERVED, secret_note: 'Merger planned' },
+    );
+    await waitFor(() => expect(document.body.textContent).toContain('Net 30 days'));
+    await waitFor(() => expect(headerEdit()).not.toBeNull());
+    await settle();
+    expect(document.body.textContent).not.toContain('Merger planned');
+  });
+
+  it('CONTROL: a record the server did not serve keeps the not-found state', async () => {
+    await mountRecord(APPROVER, null);
+    await waitFor(() => expect(screen.getByTestId('record-not-found')).toBeTruthy());
+    expect(document.body.textContent).not.toContain('Supply contract');
+  });
+});

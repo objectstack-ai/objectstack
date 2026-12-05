@@ -378,7 +378,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       delegator_id: {
         label: "Vertretener",
-        help: "Der Benutzer, der abwesend sein wird. Sie können nur Ihre eigenen Genehmigungen vertreten lassen, daher sind das immer Sie: Das Feld beginnt mit Ihnen und bietet niemand anderen an. Seine persönlich zugewiesenen Genehmiger-Slots werden umgeleitet, solange die Regel aktiv ist."
+        help: "Der Benutzer, der abwesend sein wird. Sie können nur Ihre eigenen Genehmigungen vertreten lassen, daher sind das immer Sie: Beim Speichern der Vertretung wird das Feld auf Sie gesetzt und kann nicht geändert werden. Seine persönlich zugewiesenen Genehmiger-Slots werden umgeleitet, solange die Regel aktiv ist."
       },
       delegate_id: {
         label: "Vertretung",
@@ -386,11 +386,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       valid_from: {
         label: "Gültig ab",
-        help: "Vor diesem Zeitpunkt ist die Regel inaktiv. Leer = sofort aktiv. Wird bei jeder Weiterleitung einer Genehmigung geprüft, die Regel beginnt also pünktlich ohne geplanten Job."
+        help: "Die Regel gilt ab diesem Zeitpunkt, eingegeben in Ihrer Ortszeit und als exakter Zeitpunkt gespeichert. Leer lassen, damit sie sofort gilt. Wird bei jeder Weiterleitung einer Genehmigung geprüft, die Regel beginnt also pünktlich ohne geplanten Job."
       },
       valid_until: {
         label: "Gültig bis",
-        help: "Die Regel gilt ab diesem Zeitpunkt (UTC) nicht mehr. Leer lassen für kein Enddatum."
+        help: "Die Regel gilt ab diesem Zeitpunkt nicht mehr, eingegeben in Ihrer Ortszeit und als exakter Zeitpunkt gespeichert. Leer lassen für kein Enddatum."
       },
       reason: {
         label: "Grund",
@@ -422,6 +422,74 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       delegate_not_delegator: {
         message: "Delegate must be someone other than the Delegator. A delegation hands your approvals to another user while you are away, so naming yourself as the delegate never reroutes an approval."
+      }
+    }
+  },
+  sys_approval_approver: {
+    label: "Ausstehender Genehmiger",
+    pluralLabel: "Ausstehende Genehmiger",
+    description: "Normalisierte Zeilen ausstehender Genehmiger für indizierte Posteingangsabfragen",
+    fields: {
+      id: {
+        label: "Zeilen-ID"
+      },
+      display_title: {
+        label: "Titel",
+        help: "Datensatztitel: die Identität des Genehmigers und seine Anfrage (beim Lesen berechnet)"
+      },
+      organization_id: {
+        label: "Organisation",
+        help: "Mandant, dem diese Zeile gehört (wie die übergeordnete Anfrage)"
+      },
+      request_id: {
+        label: "Anfrage"
+      },
+      approver: {
+        label: "Genehmiger",
+        help: "Eine ausstehende Genehmiger-Identität: Benutzer-ID, E-Mail oder position:/team:-Literal"
+      },
+      created_at: {
+        label: "Erstellt am"
+      }
+    }
+  },
+  sys_approval_token: {
+    label: "Genehmigungsaktions-Token",
+    pluralLabel: "Genehmigungsaktions-Tokens",
+    description: "Einmal-Tokens hinter den Links, mit denen direkt genehmigt wird",
+    fields: {
+      id: {
+        label: "Token-ID"
+      },
+      organization_id: {
+        label: "Organisation"
+      },
+      token_hash: {
+        label: "Token-Hash",
+        help: "SHA-256-Hexwert des Roh-Tokens; der Rohwert wird nie gespeichert"
+      },
+      request_id: {
+        label: "Anfrage"
+      },
+      action: {
+        label: "Aktion",
+        options: {
+          approve: "Genehmigen",
+          reject: "Ablehnen"
+        }
+      },
+      approver_id: {
+        label: "Genehmiger",
+        help: "Identität, an die das Token gebunden ist; die Entscheidung wird als dieser Genehmiger protokolliert"
+      },
+      expires_at: {
+        label: "Läuft ab am"
+      },
+      consumed_at: {
+        label: "Verwendet am"
+      },
+      created_at: {
+        label: "Erstellt am"
       }
     }
   }

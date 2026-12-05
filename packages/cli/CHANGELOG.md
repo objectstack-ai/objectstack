@@ -1,5 +1,498 @@
 # @objectstack/cli
 
+## 19.0.0-next.4
+
+### Minor Changes
+
+- f42afe7: feat!: protocol 19 — a `view` holds lists only, and a form is its own `form` item (ADR-0159 D7)
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: `skills/objectstack-i18n/SKILL.md` sends a form's heading and thank-you panel to the `forms` group and drops `title` / `submitBehavior` from the `_views` row; `skills/objectstack-ui/rules/list-views.md` already teaches `forms:` and refuses a form inside a view
+  
+  **BREAKING — read this first: record New and Edit dialogs no longer read a form.** On protocol 19 a record's New and Edit dialogs lay out by the object's `fieldGroups` (and each field's `showOnCreate`), never by a form. A create or edit form that a view declared (the container's default `form`, `formViews.default`, `formViews.create`, an item marked `isDefault` or named `OBJECT.create`) stops applying: its sections, tabs, wizard steps, create defaults and form-level required rules no longer shape those dialogs, and nothing converts them into field groups. If your app relied on one, declare the object's `fieldGroups` (and `showOnCreate: false` on the fields a create should not ask for) before you upgrade. `os migrate meta --from 18` deletes such a form from your sources, and the upgrade command removes stored ones of that kind; its report carries each removed form's body and says, per object, whether the object declares field groups. A form that declares a public link (`sharing.publicLink`, switched on or off), one a `type: 'form'` action opens, and one that declares `overrides` is never deleted: it moves.
+  
+  **BREAKING — the three old form shapes are refused.** FROM a form authored inside a view TO a `form` item in the stack's `forms:`:
+  
+  | Old shape (protocol 18) | Protocol 19 |
+  |---|---|
+  | `defineView({ object, form: { … } })` | `defineForm({ name: 'OBJECT.form', object, … })` in `forms:` |
+  | `defineView({ object, formViews: { KEY: { … } } })` | `defineForm({ name: 'OBJECT.KEY', object, … })` in `forms:` |
+  | `defineViewItem({ name: 'OBJECT.KEY', viewKind: 'form', config: { … } })` | `defineForm({ name: 'OBJECT.KEY', object, … })`, the `config` body at the top level |
+  | `translation.objects.OBJECT._views.KEY.title` / `.submitBehavior` | `translation.forms['OBJECT.KEY'].title` / `.submitBehavior` |
+  
+  The one-line fix: run `os migrate meta --from 18 --write` and apply by hand the edits it lists but cannot prove. The form keeps the name it is served under, so a `type: 'form'` action and a public link keep reaching it. Each old shape is refused with that prescription at `os validate`, at `defineStack` and at the metadata save door: a `view` save that carries `form`, `formViews` or `viewKind: 'form'` answers `422 INVALID_METADATA`, located at that key, and writes nothing. For API callers this changes one error code: a `view` save that carried a form at a public link another form already holds used to answer `FORM_ADDRESS_TAKEN`; it now answers `422 INVALID_METADATA` for the shape, and `FORM_ADDRESS_TAKEN` is answered by `form` saves. `GetUiViewResponse` loses its `form` and `formViews` members the same way; `getUiView` for `type: 'form'` answers the form scaffold `{ object, form }`, typed `GetUiViewFormScaffold`.
+  
+  **What a `view` read serves.** A `view` list serves lists only: it drops the form members of a stored old-shape container, a stored `viewKind: 'form'` row answers no item by name, and a `form` read serves no form out of a stored old-shape row. The stored rows are neither refused nor rewritten by a read: a stored old-shape container is served by name as stored, and saving that body back through the `view` door is refused (`422`), so no stored state is lost. The Console follows: the list switcher, the Studio view editor and the view preview handle lists only (a view created in Studio is a list), and a form is edited as a `form` item.
+  
+  **Stored forms: convert, then switch.** A deployment's stored forms in an old shape move only through `os migrate protocol --to 19 --apply --yes`, all or nothing, after `os migrate protocol --to 19` (and `os migrate stored-forms`) previewed what moves and whether the deployment can switch (see *Check stored forms before the next major* in the deployment docs). On protocol 19, `os serve` (and so `os dev` and `os start`) refuses to start, with `FORM_TYPE_SWITCH_REQUIRED`, on a database an earlier release created until that command has recorded the switch; its refusal names the command. A database with no stored form runs it once too and finds nothing to move. A database the server creates from empty is recorded as switched at its first start. No variable or flag skips the refusal. A row that holds the switch is listed with the action for its cause, taken on the release you are running.
+  
+  **Withdrawn public forms stay closed.** A public form an administrator switched off before the upgrade stays switched off after it, and so does a form that one package ships over another package's object when its withdrawal is stored for that package. `os migrate organization-ownership --apply` carries an organization's public-form withdrawal onto the `form` item a package ships at protocol 19, saved into that package's writable pair when the package itself is not writable; a withdrawal it cannot carry blocks the step and nothing is opened.
+  
+  **Until the switch, a stored old-shape form is not served.** On protocol 19 a form held only in a stored old-shape row (a container's `form` / `formViews` member, or a `viewKind: 'form'` row) answers `404` on the `form` and `view` doors, whoever asks, until `os migrate protocol --to 19 --apply --yes` has moved it; once moved, it is served as a `form` item under the same name and link. This includes a pre-19 stored copy of a package's form saved open, which protocol 18 served at its link: on protocol 19 it opens nothing until the ceremony moves it, including on a host that assembles its own kernel without the boot guard. A withdrawal stored in such a row keeps its form closed before and after the move.
+  
+  **Fixes.** A form save into a package's writable pair no longer hangs on SQLite when legacy organization rows exist: the read of those rows joins the save's own transaction instead of waiting for a second connection. `os migrate packageless-overlays` now says that a view container it cannot move is deleted only after `os migrate protocol --to 19 --apply` has moved its form members.
+  
+  **Validators follow the `form` type.** The form rules now judge `form` saves and `forms:` items, not `view`: `validateFormLayout`, `validatePublicFormFileFields`, `validateThankYouRecordFields`, `validateVisibilityPredicates` and `validatePredicatePathRefs` list `form` where they listed `view`. A `form` save is now refused for a public form's file field (`public-form-file-field`), a thank-you panel's record field (`thank-you-record-field`) and the visibility-predicate family, and a `form` save and read carry the advisories `form-field-unknown` and `form-section-group-unknown`. A `view` save keeps `validateStackExpressions`, `validatePresetComparands` and `validateReferenceIntegrity`; `view-key-collision` judges list views only. `GET /api/v1/meta/form/NAME` serves a package's declared `.custom` override of a form, as the `form` list does.
+  
+  **Removed exports** (FROM → TO):
+  
+  - `@objectstack/spec` (`@objectstack/spec/ui`): the `formOverlay` member of `VIEW_METADATA_MEMBERS`, the `'formOverlay'` entry of `VIEW_METADATA_BRANCHES` and that value of the type `ViewMetadataBranch` → none; a flat `viewKind: 'form'` body is read by `VIEW_METADATA_MEMBERS.listOverlay`, whose `viewKind` answers the prescription above, and `selectViewMetadataBranch` names `'listOverlay'` for it.
+  - `@objectstack/lint`: `validateInternalFormViews`, `FORM_VIEW_INTERNAL_NOT_LOADED` and `InternalFormViewFinding` → none; the rule `form-view-internal-not-loaded` is retired, so the author-time rule count `os validate` prints drops by one. Its successor, the advisory `form-consumer-less`, reports a `form` item with no public link that no `type: 'form'` action opens.
+  
+  **New exports:** `@objectstack/spec` `ServedViewItem`, `expandServedViewContainer` and `isServedViewItem` (a container expanded to the list items a `view` read serves), `GetUiViewFormScaffold`, and the error code `FORM_TYPE_SWITCH_REQUIRED`; `@objectstack/runtime` `FormTypeSwitchBootGuardPlugin`, `FormTypeSwitchBirthMarkerPlugin`, `FORM_TYPE_SWITCH_BOOT_REFUSAL_CODE`, `isFormTypeSwitchBootRefusal` and their companions.
+  
+  <!-- adr-0087: not-required (already-registered view-forms-move-to-form-type, translation-form-tails-move-to-forms) the source conversions and their semantic entries shipped with the move; this change tombstones the shapes they convert, and the four tombstones are filed as 19.* retired-key entries -->
+- 1f95c61: feat!: an app's skills on the ask surface are capped at 8,000 characters, and os validate, the build and the metadata save door refuse an app over it; Studio's Skills page shows each app's total
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered app-skill-text-over-cap-refused -->
+  
+  **BREAKING** accept-set narrowing at `os validate`, `os build` and the metadata save door (`@objectstack/cli`, `@objectstack/metadata-protocol`), for an app (package) whose active skills with `surface` `ask` or `both` (or unset) add up to more than 8,000 characters: FROM the app building and its skill saves being stored TO `os validate` / `os build` failing it, and a skill save that raises its total refused `422 INVALID_METADATA`, each naming the total and the cap. The one-line fix: trim the app's ask skill text to 8,000 characters or fewer (shorten `description` / `instructions`, drop unneeded `tools`, set `surface: 'build'` on a skill the ask agent does not need, or set `active: false` on a skill the app does not need). No key is removed and no stored skill is rewritten.
+  
+  The hosted `ask` agent puts every skill an app (package) binds on the `ask` surface into its system prompt and caps that text per app. The cap and its one measure are now declared in the spec, and the three doors and Studio below count with them:
+  
+  - `@objectstack/spec/ai` exports `PACKAGE_SKILL_TEXT_CAP` (8,000), `PACKAGE_SKILL_TEXT_SURFACES` (`ask`, `both`), the `PackageSkillTextSource` type (the skill fields the measure reads), `composeSkillSection` (the section the runtime composes for one skill: `### {label} ({name})`, `description`, `instructions`, `Tools: …`), `packageSkillTextLength`, `packageSkillTextTotal`, `countsTowardPackageSkillText` (an active skill with `surface` `ask`, `both` or unset counts; `build` and `active: false` never do), `formatPackageSkillTextCount` and `packageSkillTextCapMessage`.
+  - `os validate` and `os build` fail an app whose total is over the cap, naming the app, its total and the cap (`8,520 / 8,000`); `--json` carries one `errors[]` row per app (`packageId`, `total`, `cap`, `message`), and `os build` writes no artifact.
+  - The metadata save door (Studio, `PUT /api/v1/meta/skill/:name`, an MCP draft save) refuses a `skill` save after which the app it lands in is over the cap and higher than before, `422 INVALID_METADATA`, naming the app's total and the cap. A save that lowers an over-cap app is accepted, so an app can be trimmed one skill at a time.
+  - Studio → AI → Skills shows each app's total against the cap, in red when over.
+  
+  **What an author changes.** An app that built and saved before and is over the cap now fails `os validate` / `os build`, and a save that adds skill text to it is refused. Shorten the skills' `description` or `instructions`, drop tools a skill does not need, set `surface: 'build'` on a skill the `ask` agent does not need, or set `active: false` on a skill the app does not need, until the total is within 8,000.
+- c99c8a5: fix(automation)!: a flow already published or stored that carries a durable-pause shape loads with a warning instead of being refused; new saves still refuse it (#39282)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  Skills-docs: none — `skills/` describes the two durable-pause rules as authoring refusals, which they still are on every save and publish; what changes is only how an already-published or stored body is read on load
+  
+  The two rules that refuse a durable pause where the run cannot continue as written — `flow-sequential-branch-durable-pause-refused` (#38875) and `flow-concurrent-branch-durable-pause-refused` (#38838) — now judge a body differently by where it comes from:
+  
+  - **A save or a publish** (create, re-save, Studio draft, MCP `save_metadata_draft`, `registerFlow` from a write door, `os validate`, `defineFlow`) still refuses it, `422 INVALID_METADATA`, anchored at the edge, exactly as before.
+  - **A load** of a body already published or stored — an installed package's artifact (through the objectql plugin, or the metadata plugin's artifact source that `createStandaloneStack`, `os serve` and the verify harness boot through, whether the flow sits in a package, in a single-package artifact's top-level `flows`, or inside the environment-artifact envelope), a marketplace install of a published version, a stored `sys_metadata` row the engine arms at boot or on sync — loads it. The flow is armed and runs, and the load logs a finding (`[artifact_at_rest_finding]` on the artifact read, `[flow_at_rest_finding]` on arming) naming the rule, the node and the edge. The engine's registration status serves the same finding as `atRestFindings` on the `registered` state. The run-time guard still fails a run that would really drop a branch; a run whose conditions are complementary parks and resumes as written. The concurrent guard's watch lives in process memory, which the warning says.
+  - **`os migrate meta --stored`** previews such a stored row as pending, with its other conversions, and lists the rule as a TODO naming the node and the edge (it previously reported the row failed and skipped its other conversions). `--apply` still goes through the save door, so that row's rewrite is refused until it is rewritten by hand.
+  - **Copying a package (`duplicatePackage`) and an `unmanaged` import** write through the save door and stay strict: a package carrying the shape (HotCRM 7.0.1 among them) cannot be duplicated or imported unmanaged until the flow is rewritten. Installing it, from the marketplace too, and booting it are loads and are unaffected.
+  
+  Before this change one such flow (HotCRM 7.0.1's `quote_generation`) made the whole artifact fail its all-or-nothing read, so a framework pin move dropped every package of the installed app.
+  
+  New in `@objectstack/spec/automation`: `parseAtRest`, `parseWithPosture`, `ParsePosture`, `AtRestFinding`, `describeAtRestFinding`, `AT_REST_TOLERATED_RULES` and the two rule-id constants. `FlowRegistration`'s `registered` arm gains the optional `atRestFindings`.
+  
+  **BREAKING** for TypeScript callers of `@objectstack/core`'s `resolveArtifactPackageEntries` and `resolveArtifactPackageOrder`: the read posture is now a required second argument. FROM `resolveArtifactPackageEntries(artifact)` TO `resolveArtifactPackageEntries(artifact, { posture: 'at-rest' })` on a load path (an artifact already built and published) or `{ posture: 'strict' }` on a build, publish or CLI check, which behaves as before. A returned entry carries `findings` only when the at-rest read loaded past a tolerated rule. `AutomationEngine.registerFlow` and `canonicalizeStoredFlow` take an optional `{ posture }` that defaults to strict, so existing callers are unchanged. No metadata changes and no stored metadata is refused.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no key, value or metadata type is removed or renamed: an exported function gains a required argument, and a stored body is accepted on load where it was refused, which no metadata rewrite migrates -->
+
+### Patch Changes
+
+- 14680d0: feat(cli): `os deploy` to ObjectOS Cloud and `os package publish --install` stop on an undeclared rename or a risky type change, print both ways forward, and take `--confirm-upgrade`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: a developer deploying to their ObjectOS Cloud environment with `os deploy` (or the `d` key in `os dev`), or publishing with `os package publish --install`.
+  
+  - **A plain upgrade is not interrupted.** The control plane judges the install inside the publish, before it stores anything, with the framework's own verdict. A version with only additions and renames declared with `renamedFrom` installs with no question, so the `d` key stays one key press.
+  - **An undeclared suspected rename or a type change that is not safe stops before anything is published.** The command prints each finding the control plane listed and the two ways forward: declare the old key in the new field's `renamedFrom` and deploy (or publish) again, or confirm the findings as listed with `os deploy --env <environment> --confirm-upgrade <token>` (or the same `os package publish` command with `--confirm-upgrade <token>`). It exits 1. The printed command always names the environment that refused, because the token confirms the findings and names no environment, and it never prints your API key: `--token` is left out, so pass the key again (or use `OS_CLOUD_API_KEY` or `os cloud login`). The control plane stores no version for a refused install, so the confirmed run publishes the same version. There is no `--rename` flag: a rename is declared in the package.
+  - **On a terminal**, `os deploy` (and so the `d` key) asks "Deploy anyway, accepting each finding as listed?" after the stop, as it already did for a self-hosted runtime. Yes publishes the same version again with the refusal's token; anything else deploys nothing and exits 1. Off a terminal or with `--json`, nothing is asked.
+  - **`--confirm-upgrade <token>`** is now accepted by `os deploy` on the ObjectOS Cloud target and is new on `os package publish`, where it needs `--install` (without it the command refuses before sending anything). The token is sent as the control plane's `confirm_schema_upgrade`.
+  - **`os deploy --json`** now works on the ObjectOS Cloud target too: the same one document, with `target: cloud`, the control plane's refusal verbatim in `refusal`, its findings in `wouldStop` and the confirming command in `confirm`. `plan` and `environment` are `null` there, because the control plane's refusal carries the findings and not the plan.
+  - **`os deploy --dry-run` stays refused on ObjectOS Cloud**, before anything is built or sent, now saying why: the control plane previews only a version it already stores, and a deploy publishes a new one.
+  - For code that runs the publish command in-process: `PackagePublishCommand` gains `refusal` (`status`, `code`, `message`, `details`, and `schemaUpgrade` when the refusal is a schema upgrade stop, set whenever the version POST is refused) and `retryCommand` (the command a schema upgrade stop names as its retry; unset, the run's own `os package publish` arguments without `--token` or `--confirm-upgrade`).
+- 3c617a2: feat: forms leave `view` — the protocol-19 form move and its switch command (ADR-0159 card ⑤b, part 1)
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  **Sources.** `os migrate meta --from 18` moves each form a stack authors in `views[]` — a container's `form`, a `formViews` entry, a `viewKind: 'form'` item — to `forms[]`, under the name it is served as today, its binding lifted to `object` and its body at the top level, with its `sharing` block, switch and `overrides` declaration as written (conversion `view-forms-to-form-items`). An internal record form (a record-form slot, no public link, no `type: 'form'` action that opens it, no `overrides`) is deleted: New and Edit lay a record out by the object's field groups. A form that declares a public link, switched on or off, is never deleted, and an item that declares `overrides` always moves. A container left with no member is removed. A translation bundle's `objects.OBJECT._views.KEY.title` and `.submitBehavior` move to `forms['OBJECT.KEY']` for each form that is a `forms[]` item after the move (conversion `translation-view-form-tails-to-forms`); `label` and `description` stay. What the move cannot decide — a form whose `data.object` disagrees with its container, a non-object `data` binding, a key a `form` item does not carry, a name `forms[]` already holds, an unreadable body, two forms on one public address, a moved override for `os validate`, the translation tails of a form left in `views[]` or named by no `forms[]` item, a translation tail `forms` already holds, a `_views` label of a moved form — is left in place or moved as written and listed per site by `os migrate meta`. The two semantic entries are `view-forms-move-to-form-type` and `translation-form-tails-move-to-forms`.
+  
+  **Stored rows are not rewritten by the conversions.** `view-forms-to-form-items` and `translation-view-form-tails-to-forms` are on the stored seam's `STORED_ROWS_NOT_REWRITTEN`: a stored `view` row keeps its forms, read through the projection, and a stored translation row keeps the `_views` tails those forms are read through. The artifact forward door (`@objectstack/metadata-core`) refuses both by id too, so an installed package keeps its forms in `views[]`, read through the projection, until the deployment switches.
+  
+  **`os migrate protocol --to 19`** is the deployment's switch. It previews by default (the stored-form census, and whether the deployment can switch; exit 1 when a row holds it, each row with the action for its cause). `--apply` runs the stored-form ceremony all or nothing, runs the census again, and only when nothing is left to move or remove records a verified `sys_migration` row, `adr-0159-form-type-switch` (`FORM_TYPE_SWITCH_MIGRATION_ID` in `@objectstack/spec/system`). A held run writes nothing, the marker included; a database whose driver cannot roll back is refused first.
+  
+  `form-view-modal-size-removed` now applies after the move (its result over sources is unchanged; its notice names the form's address on 19). `@objectstack/lint` adds `shippedFormNames` (what a package ships as `form`, in either type, through the projection) and D7-b's rule `form-override-base-ships-no-form` with its remedy, which `os validate` prints for an override of a form its base does not ship: remove the item, or correct the name.
+- 3872243: feat(platform-objects, service-segmenter): the 检索词条 object `sys_search_term`, the administrator's search words
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  `@objectstack/platform-objects` declares `sys_search_term` (检索词条, Search Term): one record per word an administrator adds to search, one set for the whole deployment (no organization column). Fields: `term`, `kind` (`word` custom word or `stop_word`), `purpose` (`knowledge`, `record_search` or `both`; default `knowledge`, the only one implemented), `knowledge_source` (one knowledge source; empty for every source), `enabled` (default on) and `note`. `term`, `kind`, `purpose` and `enabled` are the segmenter contract's `SegmenterEntry` one to one. The object is `system-data` with CSV import opted in, so New, Edit, Delete, Import, Export and record history are the platform's own; every operation, writes included, requires `manage_platform_settings`. A record that disables a platform word (年假, 脱密, 应急采购, …) is refused: those words live in the segmenter's read-only dictionary, so make one a stop word instead. A platform stop word can be disabled. The platform words move here as `PLATFORM_SEARCH_WORDS`, and the segmenter's `PLATFORM_WORDS` reads them, so the object and the service hold one list.
+  
+  `@objectstack/service-segmenter`: `SegmenterServicePlugin` registers `sys_search_term` on the manifest service (`SEARCH_TERM_BUNDLE_ID`), with no Setup entry. Nothing reads the records yet: the knowledge service passes them to the segmenter in a later release, and the object gets its Setup entry then.
+  
+  `@objectstack/spec` lists `sys_search_term` among the platform-provided object names. `@objectstack/cli` gives it a row in the organization-ownership inventory (no organization column to drop).
+- 30aee20: fix(cli): an inline action target whose parameters are not named `(input, ctx)` is lowered with them bound
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `os build` lowers an inline action `target` to a body that the runtime runs as `(async (input, ctx) => { … })`. A target that named its parameters anything else shipped those names unbound: `target: async (input, c) => { c.log.info('x') }` lowered to `c.log.info('x')` with no `log` capability, and every call of the action failed with `ReferenceError: 'c' is not defined` (`500` over REST). A renamed or destructured first parameter (`async (args, ctx) => …`, `async ({ note }, ctx) => …`) failed the same way.
+  
+  Each renamed parameter is now re-emitted as the body's first statement onto the binding at its position, as a hook handler's parameter already is: `async (input, c) => { … }` ships as `var c = ctx; …`, `async ({ note }, ctx) => { … }` as `var { note } = input; …`. A renamed second parameter is read as the context for capability inference, so `c.log.info(…)` infers `log` exactly as `ctx.log.info(…)` does, and `os lint` judges the lowered body the same way. A target whose first two parameters are each plainly `input` or `ctx` ships byte-identically to before.
+  
+  What cannot be re-emitted faithfully is refused at build with a warning naming the parameter, and the action gets no body: a default value or a rest parameter on a renamed parameter, `input` or `ctx` bound at the other position beside a renamed parameter (`(c, input)`, `(ctx, c)`, or a pattern binding either name), a body that declares a rebound name, `input` or `ctx` with `let` / `const` / `class` / `function`, and a destructured `log` / `crypto` / `email` / `activity` taken apart further than one plain name. The fix is to name the parameters `(input, ctx)`. Before, each of these shipped a body that threw or read the wrong value at its call.
+- 197e3ff: fix(cli, lint): `os build` and the body-capability rule count "declared once" the same way
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An inline hook or action handler can reach a gated `ctx` member through a local: a context root (`const c = ctx`, or a renamed handler parameter) or a member alias (`const l = c.log`, `const { log } = c`). Both `os build`, which infers the body's capabilities, and the `hook-body-capability-undeclared` / `action-body-capability-undeclared` / `action-body-write-capability-undeclared` publish check read such a local only when it is declared once and never assigned again, but they counted differently. So the build could lower a handler with no grant that the check then refused, such as `async (e) => { const { log } = e; try { … } catch (e) { log.error('x') } }`, or the check could miss a call the build granted.
+  
+  Both sides now count the same way:
+  
+  - A declaration is every declarator of a `const`, `let` or `var` list: a name, or an object or array pattern at any depth, in any position of the list. The check now reads `const c = ctx, l = c.log` and `const a = 1, { log } = ctx`. It no longer reads a name that an array pattern declares a second time.
+  - A `catch` binding is not a declaration, like a nested function's parameter. The build now infers `log` for the body above and for `const log = ctx.log; … catch (log) {} log.info('x')`, so the lowered body runs. A read of the catch binding inside its own block is taken as the outer local. That can grant a token the call never uses, which never causes a refusal.
+  - A destructuring assignment (`[c] = …`, `({ c } = …)`) and a `for (c of …)` / `for (c in …)` head assign the name again, as `c = …` does.
+  - A member alias or a destructure counts only when its value is the member or the context itself, as a root already did. `const l = ctx.log || null` is no alias on either side.
+  
+  The check also reads a semicolon-free body the way JavaScript does. A root ends at a line break when the next line opens with `++`, `--`, `!`, `~`, a string or number literal, `{` or a non-ASCII identifier, and a lone `\r`, U+2028 or U+2029 is a line break. `i++` at the end of a line steps `i`, not the name that opens the next line.
+  
+  What changes for authors: a new finding falls on a body whose gated call the sandbox already refuses (403 at the call), so no body that runs today is newly refused. The one exception is a case that already exists: the count does not follow scopes, so a nested function whose parameter has the same name as a root is read as that root. That case now also applies to a root declared later in a list. A freshly built body is granted the same capability, so only a hand-written body with no grant can see that finding. A finding the check drops is on a shape `os build` grants nothing for either (a name declared twice, assigned again, or bound to an expression on the member). A hand-written body of that shape with no grant is refused by the sandbox at the call, as before, and no longer also by the check.
+- 4b56189: fix(cli): `os migrate meta --write` writes through the scaffold's `exportsOf(…)` wiring, and no run says "Applied" for edits it has not written
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  **The stock template now upgrades by itself.** Every project scaffolded by `create-objectstack` wires its collections through one local helper, `const exportsOf = (barrel) => Object.values(barrel)` (typed in the current template), so `views: exportsOf(views)`. `--write` read that as an opaque call and left every site for the author (`not written [helper]: the value is built by exportsOf(…)`), so an 18.x project moving to 19 got 0 of its edits written. It now reads a project's own one-line forwarding wrapper of `Object.values` as the call it wraps and follows the barrel to the module files, as it already did for `Object.values(views)`: the scaffold reproduction writes 3 of 3 and the re-run over the written sources is clean. A wrapper is followed only when the walk can prove it forwards: a module-level `const` arrow or function expression, or a `function` declaration nothing reassigns, reached locally or through a relative import, with one plain parameter and a body that is `Object.values(param)` or `param` itself. Anything else (a filter, a sort, a second statement, a default or extra parameter, a `let`) is still refused as a `helper`, and nothing is guessed.
+  
+  **A stack the writer cannot follow now says so first, and points at each site.** When `--write` writes none of the chain's edits, the first line of its group reads `0 of N mechanical change(s) written — your stack is built by \`createAppStack(…)\`, which --write cannot follow to the sources; apply these by hand …`, naming each call that blocked the walk. Every site left for the author also gets a `found at FILE:LINE` line when exactly one object literal in the project matches the site's element by content (by its `name`, or by at least two of its values). That line is a pointer for the hand edit, not a proven source, so `--write` never writes it. Measured on a real seven-package app built by factories: 146 of its 154 sites carry one; the 8 without are translation keys assembled from merged bundles.
+  
+  **Wording.** The mechanical-change group no longer opens with "Applied N mechanical change(s)", which read as done before anything was written. A dry run prints `Would apply N mechanical change(s) (a dry run: no source is written without --write):`, and a `--write` run prints `N mechanical change(s) to apply (what --write wrote is reported below):`, then its `Wrote K of N` (or `0 of N … written`) line. The `--json` payload is unchanged.
+- a533126: Clause-②: no
+  Metadata-protocol: none
+  
+  `os migrate meta --write` no longer throws away the edits that stand on their own when part of the write cannot be made.
+  
+  - A conversion that reports one move at several sites (a view's `bulkActions` removal and the `selection` additions on the actions it names) is written together or not at all. When one of those sites cannot be written (an action built by a helper the writer cannot follow), the whole pair is left, and the run names it: each site with its file and line, or why it cannot be written, and the files the pair is in. Which sites pair is asked of the chain itself, in memory, before anything is written.
+  - Every other edit is written and stays written: action-location renames, other views whose pairs can be written whole, and the declared `engines.protocol` range.
+  - The re-run over the written sources puts back only the edits it disagrees with (listed as `not written [unverified]`) and writes the rest again; only a disagreement no written edit can be tied to restores every file.
+  - A partial write says so on the write group's first line: `Wrote N of M mechanical change(s) into F file(s); K left because of …`.
+  - A `--write` that leaves any mechanical change, or the declared range, by hand now exits 1. A write that left nothing exits 0 as before.
+  - `--json`: `write` gains `pairs` (each pair's sites and files) when a pair was left; every existing field is unchanged.
+- 491ea82: fix(migrate): `os migrate meta --stored` judges a stored view's `bulkActions` with the actions the deployment declares, and is not green over a row the runtime serves invalid
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  **A stored view's `bulkActions`.** The stored pass replays the conversion chain over each `sys_metadata` row on its own, so a Studio-saved list view whose `list` still carried `bulkActions` was told its actions were "not declared as an action of that object", even where the package declares them on that object. The pass now runs the same conversion (`view-bulk-actions-to-action-selection`) again for such a row, with the deployment's declared objects and actions beside it, as the registry holds them:
+  
+  - the package's actions already carry the `selection` location, and no `actionLayout.selection` is needed: the view row alone is the write, so it is listed as pending and `--stored --apply` rewrites it without `bulkActions`;
+  - the actions are declared but still lack `selection` (or the bar's order needs the object's `actionLayout.selection`): that write is the package's, not the row's, so the row stays as stored and its TODO says so. It names the actions and both fixes: add `'selection'` to those actions in the package source and deploy it, or re-save the view without `bulkActions`;
+  - an action really is undeclared, two lists order the bar differently, or the object already declares an arm: the conversion's own reason, now given with the actions in view.
+  
+  **Rows the runtime serves invalid.** Each row whose body the pass reads is judged with the runtime's own check. That is the body the boot hydration registers for the row (`convertStoredItem`), validated by `computeMetadataDiagnostics`, the check behind the `[metadata_spec_invalid]` boot line and the reads' `_diagnostics` badge. A row that fails it carries `servedInvalid: { path, message }`, and the report counts them in `servedInvalid`. `storedMigrationClean` is false while that count is not zero, so `os migrate meta --stored` exits 1. The output lists each such row with its id, the site the schema refuses and its fix, and says why the run is red. `--json` gains `servedInvalid` (the count, and the per-row field) beside `clean`; no existing field is renamed or removed. Not judged: a row stored under a non-canonical type, an organization-scoped row, and a row the chain yields no item of, because the runtime serves none of them under that type. A row that converts nothing and is served invalid is now listed `skipped` with that reason, where it used to be counted `canonical`.
+  
+  **Cost.** A deployment holding an unrelated invalid stored row now goes non-green (exit 1) until that row is fixed. The line names the row and its fix. That includes a row whose only finding is a TODO no conversion can rewrite (for example a `controlled_by_parent` object the protocol refuses): those used to be `skipped` and left the run green. The report-only review lists (stored decision nodes, stored permission-set View All / Modify All entries) are unchanged: they still move no count and no verdict.
+- 7f72b49: fix(cli): `os migrate meta --from 18` names each own field row beside Modify All that protocol 19 narrows
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Widened: `@objectstack/spec` exports `ownFieldRowsBesideModifyAll` and the types `OwnFieldRowBesideModifyAll`, `OwnFieldRowProtocol18Outcome` and `OwnFieldRowProtocol19Outcome`; `os migrate meta --from N --json` gains the key `ownFieldRowNarrowing`, present only when the list is not empty; `StoredViewAllFieldsReview` (`os migrate meta --stored --json`) gains the optional member `ownFieldRows`, and `@objectstack/metadata-protocol` exports its element type `StoredOwnFieldRow`. Nothing a metadata author writes changes.
+  
+  The upgrade text no longer says that the `viewAllFields: true` written beside View All or Modify All keeps every field read. It keeps the field reads the bits cast, except a field the set's own `readable: false` row hides beside Modify All, and it keeps no edit Modify All cast. The protocol-19 behaviour itself is unchanged.
+  
+  `os migrate meta --from 18` now lists each own field row beside a Modify All bit that the run writes `viewAllFields: true` beside, where the row's answer changes on protocol 19. Each line names the permission set, the `objects` entry and the field row; what the set's holders got on protocol 18 (read and edit: Modify All voted over the set's own rows); what they get on 19 through that set (`hidden`, `read-only`, `read-only-where-when-matches` for a row-conditioned lock, or `edit-only-where-when-matches` for a row-conditioned edit); and the choice: change the row to keep the protocol-18 answer, or accept the narrowing. Following the choice takes the row off the list. A set that already carries `viewAllFields` beside the bit (a source the edit was applied to) is not listed; review its own rows beside Modify All by hand. Example, for a set with View All and Modify All on `contact` and its own `'contact.salary': { readable: false }` row:
+  
+  ```text
+    1 own field row(s) beside Modify All that protocol 19 narrows — the `viewAllFields: true` written beside the bit does not keep them:
+      ⚠ permission set 'hr_manager' (permissions[0]), objects entry 'contact', field row 'contact.salary'
+          protocol 18: read and edit (Modify All voted over the set's own row)
+          protocol 19: hidden, no read and no edit (the set's own `readable: false` row binds)
+          choice: to keep the protocol-18 read and edit, change the row to `readable: true, editable: true`; otherwise accept the narrowing.
+  ```
+  
+  `--json` carries the same list under `ownFieldRowNarrowing` (`set`, `at`, `object`, `field`, `protocol18`, `protocol19`, `choice`); no other key changes.
+  
+  `os migrate meta --stored` names the same rows of a stored permission set under its entry in the View All Fields review list, and its `--json` entries carry them as `ownFieldRows`. View All alone is never listed: on 18.6.0 a set's own row already bound beside its own View All. Protocol 18 here means 18.6.0, the release the card measured.
+- 398dc34: fix(cli): `os migrate meta` names the committed access matrix's drift and the `os build` step that clears it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An app that commits `access-matrix.json` next to its config gets the access-matrix gate from `os build`: a matrix that differs from the snapshot fails the build with "Access matrix drift" until `os build --update-access-matrix` rewrites it. A migration edit can move that matrix. The protocol-19 hop writes `viewAllFields: true` beside every View All and Modify All entry, so an 18.x app with such a grant followed `os migrate meta --from 18 --write` and then stopped on a gate nothing in the migration had named.
+  
+  `os migrate meta` (authored-source mode) now computes the migrated stack's access matrix with the same `buildAccessMatrix` / `diffAccessMatrix` that `os build` uses, against the same file. When they differ, the report lists every change in `os build`'s own words and prints the next step: `os build --update-access-matrix`, then review and commit the matrix diff. The lead sentence says which sources it is about. On a dry run the edits would move the matrix. After `--write`, the written sources now differ. When `--write` left a change unwritten, the drift is the migrated stack's and the step waits for that change. `--json` adds `accessMatrixDrift` (`path`, `changes`, `next`) only when there is drift. Every other key is unchanged.
+  
+  The migration never writes `access-matrix.json` itself. Under ADR-0090 D7 the snapshot's diff is the human review of a capability change, so the command names the drift and leaves the rewrite to `os build --update-access-matrix`. With no `access-matrix.json` it prints nothing, because the build does not gate on it either. The exit code is unchanged.
+- 006a607: fix(cli): `os validate` refuses the `engines.protocol` range the boot refuses
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a protocol-19 toolchain, a manifest still declaring `engines: { protocol: '^18' }` passed `os validate` at exit 0, with the range shown only as a non-blocking drift warning, while `os dev` and `os serve` refused to start the same config. `os validate` now runs the boot's own protocol handshake ahead of every other check of the stack and exits 1 where the boot refuses, in the boot's words: the code `OS_PROTOCOL_INCOMPATIBLE`, the step `objectstack migrate meta --from 18`, and the registered migration entry that command lists (`protocol-18-range-refused`). `--strict` plays no part: this is an error, not a promoted warning.
+  
+  `--json` carries the refusal as one `errors[]` row: `path` (the key the range was read from, e.g. `manifest.engines.protocol`), `code`, `httpStatus`, `message`, `details` (`requiredRange`, `rangeSource`, `protocolVersion`, `targetMajor` and, when there is one, `migrateCommand`) and `migrationEntries`.
+  
+  No project that boots changes behaviour: a range the boot admits, including an absent or unrecognised one, validates as before. A project whose range the boot refuses already failed to start; it now fails `os validate` first. To fix it, declare the protocol-19 range, `engines: { protocol: '^19' }`, or run `objectstack migrate meta --from 18 --write`, which rewrites the range of a root `defineStack` manifest. `os build` and `os doctor` are unchanged and still report the range as a warning.
+- a294369: fix(spec,cli): `os migrate meta --from 18` proves the protocol-19 notices a stack has no surface for absent, and says why when it cannot
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Widened: `MigrationChainResult` (`@objectstack/spec/migrations`) gains the optional member `unanswered` — `{ todos, unread }`, the entries whose relevance question the chain could not answer and what it could not read (`plugins`, `devPlugins`, `tiers`, a key whose value is not a list or a map, an unreadable manifest or package body). It moves nothing off any list; it only says why. `os migrate meta --json` emits it, under the same name, when a question stayed open; otherwise the payload is unchanged.
+  
+  Most protocol-19 semantic entries whose surface is metadata authored under top-level stack keys now carry a `relevantWhen` question naming each key it can be written under, nested sites included (an action an object carries inline counts under `objects`). On a stack that declares none of them, the chain proves the entry absent, and `os migrate meta` counts it rather than listing it (`--all` lists it). The rule: a surface that a stored copy of the same metadata also meets still takes a question, since the proof covers the stack the command loads and never what a deployment stores. An entry stays listed to every stack when its surface is host code, a deployment's own state and doors (installed packages, rows written at run time), or something every stack carries, or when its own check runs over the rows a deployment stores — the protocol-19 permission-set field vote and the move of forms out of views among them. No prose is matched.
+  
+  The question now also reads the stack's own `manifest`, as it reads a package body: a seed dataset declared under `manifest.data` keeps the seed notices listed.
+  
+  `os migrate meta` prints the count of notices proven absent even when it is zero, whenever the run crossed an entry that asks, and says why a question stayed open. A stack that lists a plugin (`plugins:`, `devPlugins:`) or a `tiers` preset proves nothing absent, because a plugin can register metadata at boot that the stack does not show. The 18.x blank template lists three connector plugins, so an app scaffolded from it keeps every notice listed, and the report now says so:
+  
+  ```
+    0 more manual change(s) not listed: no surface they ask about was proven absent from this stack.
+      N of the manual change(s) listed above ask whether this stack declares their surface, and this run could not prove it absent: it cannot read `plugins`.
+  ```
+  
+  The proof covers the definitions the stack declares. Two sources of metadata are outside it, and the line that scopes the count names both: what a deployment stores (Studio, the metadata API), and what the app's `onEnable` hook registers through the engine it is handed at start. `onEnable` is not treated as a carrier: it is described for action handlers and drivers, and registering metadata there is off-label.
+  
+  An app that lists no plugins, such as one scaffolded from the current blank template, sees the protocol-19 notices about agents, knowledge sources and the other surfaces it does not author, among those that carry a question, leave the default list.
+- a498ead: fix(cli): `os serve` no longer tells the operator to remove a cloud capability the host mounted itself
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An enterprise host that mounts the provider of a packageless cloud token in its own `plugins[]` (for example `AiSeatPlugin` for `ai-seat`, `AiGovernancePlugin` for `governance`) and serves an app declaring that token in `requires` used to get a start-up warning saying the token "is provided only by a cloud runtime and has no open-edition provider … Remove it from `requires`", while the same boot ran the provider. `os serve` now recognises those providers in `plugins[]` by their exact plugin name or class name (`CLOUD_TIER_PROVIDER_IDENTITIES`, covering `ai-seat`, `governance`, `audit-compliance` and `access-policy-console`) and prints the warning only for a declared token nothing mounts. The boot itself is unchanged, and `os validate` / `os verify` read the same as before.
+- cef9a80: feat(setup): Setup navigation gets ten group anchors; a nav group's `renamedFrom` keeps retired ids working
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  **New key: `renamedFrom` on a group nav item** (`GroupNavItemSchema`, optional, a list of nav ids). It names the group ids the group replaced. A `navigationContributions[]` entry whose `group` names one of them lands in that group instead of the app's top level. The merge looks for an exact group id first and reads `renamedFrom` only when none matches. The app's own parse refuses an entry that is the group's own id, repeats in the list, is an id another entry of the app still declares, or is claimed by a second group, and refuses the key on a group inside `areas[].navigation`, where no contribution is merged. Nothing changes for an app that does not write the key. `@objectstack/spec/ui` exports the check, `checkAppNavGroupRenamedFrom`, and `@object-ui/types`' `AppComponentSchema` chains it and accepts `renamedFrom` on a navigation item, so objectui's validator judges the key as the publish door does instead of dropping it.
+  
+  **New warning: `nav_contribution_group_renamed`.** A contribution that names a retired id is logged at `warn` by the runtime and reported by `os build` and `os validate` under its own headline. The message names the package, the retired id and the group that took it over; the fix is to change the contribution's `group` to the new id. It is not a relocation, so the published relocation surface keeps its contract: `NavContributionGroupDiagnostic`, `checkNavContributionGroups()` and `SchemaRegistry#getAppNavDiagnostics()` are unchanged and never carry it (a group id that resolves through `renamedFrom` is not reported there). `@objectstack/objectql` adds `checkNavContributionGroupRenames()` (the compile-time notices, `NavContributionGroupRenamedDiagnostic[]`), `resolveNavGroup()`, `navContributionGroupRenamedDiagnostic()`, `NAV_CONTRIBUTION_GROUP_RENAMED`, and the `NavContributionGroupRenamedDiagnostic` / `NavContributionGroupFinding` (either finding) / `NavGroupResolution` types; `findNavGroup()` now also finds a group through its `renamedFrom`, and `formatNavContributionGroupDiagnostic()` accepts either finding.
+  
+  **Setup's anchors.** The System Overview dashboard is pinned above the groups. The groups, in order: `group_users_org`, `group_access_sharing`, `group_apps_ai`, `group_routing_approvals`, `group_audit_data` (expanded), then `group_company`, `group_currency_units`, `group_notifications`, `group_login_security`, `group_integrations_dev` (collapsed), labelled in all 11 Setup locales. Each group that replaced an old anchor lists it in `renamedFrom`, so every existing contribution still lands in the right place, with the warning above. `group_overview` has no successor: a contribution still naming it is appended at the top level with the `nav_contribution_group_missing` warning, and it loses the `manage_platform_settings` gate that group carried. In this repository that is `@objectstack/mcp`'s "Connect an AI Assistant" entry (`nav_connect_agent`, no gate of its own): until its contribution moves to a new anchor it shows at Setup's top level to everyone who can open Setup, not only to holders of `manage_platform_settings`. The page itself was already open to every user through the Account app.
+  
+  **What a package author does.** If your package contributes into Setup, change `group` to the new id named in the warning: `group_people_org` → `group_users_org`, `group_access_control` → `group_access_sharing`, `group_apps` → `group_apps_ai`, `group_approvals` → `group_routing_approvals`, `group_diagnostics` → `group_audit_data`, `group_configuration` → `group_company`, `group_integrations` and `group_advanced` → `group_integrations_dev`. A translation bundle keyed by an old group id (`apps.setup.navigation.<id>`) no longer labels anything; key it by the new id.
+- dffe83e: feat(plugin-audit): a comment thread stores who took part in it, so "threads involving me" is one filter
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `sys_comment` gains `participants`, a read-only list of user ids on a thread's top-level comment: its author, the author of every reply at any depth, and everyone any comment of the thread mentions. On a reply it is `null`. "The threads involving me" is now one read: `parent_id: { $null: true }, participants: { $contains: USER_ID }` (element membership on SQLite, PostgreSQL and MySQL).
+  
+  The platform keeps the list for every caller: a new top-level comment is stored with its author and the people it mentions; after a reply, after an update that names `mentions`, `parent_id` or `thread_id`, and after a delete, the record's discussion is read again and any list that no longer matches is rewritten (a system write that keeps the comment's `updated_at`). The list is the rule the comment panel's "involving me" filter already applies to a record's loaded threads, and the two are pinned equal. A client's value never lands: the create stamp replaces it silently, an ordinary update has it stripped and reported in `droppedFields`, and an update under `preserveAudit` has it dropped. Who a reply notifies is unchanged.
+  
+  The list is eventually consistent: two replies landing together can leave it one reply behind for a moment, and the keeper re-checks after every write it makes until a pass changes nothing. Each rewrite is a system update the audit writer records (a ledger row and an activity row), and deleting a user removes them from every list that names them.
+  
+  **After upgrading, run the backfill.** Threads written before this release carry no list, and the filter does not find them until `os migrate comment-participants --apply` writes their lists. Dry run first (`os migrate comment-participants`); it is idempotent, so a second run changes nothing.
+- 06d9353: fix(cli): `os build` refuses the `engines.protocol` range the boot refuses
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a protocol-19 toolchain, a manifest still declaring `engines: { protocol: '^18' }` passed `os build` at exit 0 and wrote `dist/objectstack.json`, with the range shown only as a non-blocking drift warning, while `os validate` refused it and `os dev` and `os serve` refused to start it. `os build` (and `os compile`, which `os dev` runs at boot) now makes the same protocol check `os validate` makes, right after the config loads, ahead of every other check of the stack and before anything is written. Where the boot refuses the range, the build exits 1 in the boot's words: the code `OS_PROTOCOL_INCOMPATIBLE`, the step `objectstack migrate meta --from 18`, and the registered migration entry that command lists (`protocol-18-range-refused`). No flag changes this. A refused build leaves no artifact, no runtime bundle and no access-matrix snapshot behind.
+  
+  `--json` answers `success: false` with the refusal as the one `errors[]` row `os validate --json` gives for the same project: `path`, `code`, `httpStatus`, `message`, `details` and `migrationEntries`.
+  
+  No project that boots changes behaviour: a range the boot admits, including an absent or unrecognised one, builds as before. A project whose range the boot refuses already failed to start; it now fails `os build` first. To fix it, declare the protocol-19 range, `engines: { protocol: '^19' }`, or run `objectstack migrate meta --from 18 --write`, which rewrites the range of a root `defineStack` manifest. `os doctor` is unchanged and still reports the range as a warning.
+- 3dc3983: perf(plugin-audit): the comment threads read counts replies with one grouped read, and pages at PostgreSQL microsecond precision without skipping a thread
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `sys_comment` gains `thread_root_id`, a read-only column the platform writes on each reply: the id of the top-level comment the reply's `parent_id` chain leads to within its record's discussion, or the reply's own id when it is in no thread; `null` on a top-level comment. A reply belongs to a thread up to 15 levels below its top-level comment, the rule a thread's participants are already kept by; a reply 16 or more levels deep belongs to none. The create stamps a reply from its parent, and the keeper that maintains `participants` corrects every stamped root of a discussion in the same reconcile and the same system write (the comment's `updated_at` kept), so a re-point or a delete moves the roots under it. After a write it stamps only the rows that write wrote, so a reply on a discussion full of older replies never turns into one system update (with its audit and activity rows) per older reply. A client's value never lands: the create stamp replaces it, an ordinary update has it stripped and reported in `droppedFields`, and an update under `preserveAudit` has it dropped.
+  
+  The comment threads read (`POST /api/v1/comments/threads/query`) now takes each thread's reply count and latest distinct repliers from one grouped read of the page's replies by that column, and one read of each candidate replier's newest reply, as the caller. Before, it read every reply on the page's records and followed `parent_id` in the server. The answer's shape is unchanged. Two latest repliers who replied in the same millisecond are ordered by id. The exported `CommentThreadsEngine` type now requires `aggregate`, and without one the read answers 503. One count differs: a reply exactly 16 levels deep was counted before and is not now, matching the rule the participants list and the comment panel follow.
+  
+  The read's cursor now pages by the millisecond a thread was created in, then by id, compared at the millisecond on both sides. PostgreSQL stores microseconds while every read hands back milliseconds, so two threads a database default stamped microseconds apart could be skipped at a page edge. A page whose last millisecond may hold more threads ends with that millisecond read again by id, so the page and the cursor agree. A cursor issued before this release still reads.
+  
+  **After upgrading, run the backfill.** Replies written before this release carry no root. The read still counts them, by following each one up its chain, so no count drops, but that read grows with the number of such replies. `os migrate comment-participants --apply` stamps them (dry run first, `os migrate comment-participants`; idempotent). Until it runs, they stay unstamped: a later reply or a re-point stamps only the rows it wrote, so that a user's request never pays for a discussion's backlog.
+- ad4984f: fix: runtime messages and help text name the Setup path Setup shows
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an author reading a refusal or a lint finding, and an administrator reading a boot banner, a sign-in error or a field's help text. Setup was regrouped, and these messages still sent the reader to paths that no longer exist. Each now names the group and entry Setup shows:
+  
+  - **File storage** (`@objectstack/spec` stack-key guidance for a top-level `storage` key, the `os serve` local-driver warning): Setup → Audit & Data → File Storage, was Setup → Settings → Storage.
+  - **SMS provider** (`@objectstack/spec` `sms` description, the phone-code refusal in `@objectstack/plugin-auth`): Setup → Notifications → SMS Channel, was Setup → Settings → SMS Delivery.
+  - **Default currency** (`@objectstack/formula` template refusal, `@objectstack/objectql` validation-message warning): Setup → Company Settings → Language & Region, was Setup → Localization.
+  - **API key lifetime** (help text on the API key and user expiry fields in `@objectstack/platform-objects`): Setup → Login & Security → Sign-in Methods → API keys, was Setup → Authentication → API keys.
+  - **Membership policy** (the `@objectstack/organizations` boot refusal): Setup → Login & Security → Sign-in Methods → Membership, was Setup → Authentication → Membership.
+  - **Connector credentials** (the `@objectstack/lint` stdio-credential finding, the `@objectstack/driver-odata` README): Setup → Integrations & Developer → Connector Credentials, was Setup → Connector credentials.
+  
+  Only message text changes; no accepted value, code or status moves.
+- Updated dependencies [c7478b3]
+- Updated dependencies [be2df75]
+- Updated dependencies [3c617a2]
+- Updated dependencies [f42afe7]
+- Updated dependencies [1de73c0]
+- Updated dependencies [6f82fd0]
+- Updated dependencies [7d6742a]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [7b68db9]
+- Updated dependencies [9da8804]
+- Updated dependencies [2595004]
+- Updated dependencies [babd67f]
+- Updated dependencies [e542b7b]
+- Updated dependencies [00f97b3]
+- Updated dependencies [170f9f8]
+- Updated dependencies [ca26605]
+- Updated dependencies [fbee4b7]
+- Updated dependencies [f13adae]
+- Updated dependencies [ad83af4]
+- Updated dependencies [1aa9c57]
+- Updated dependencies [8338d07]
+- Updated dependencies [f3f3265]
+- Updated dependencies [828b6ec]
+- Updated dependencies [58695bb]
+- Updated dependencies [5704d13]
+- Updated dependencies [3872243]
+- Updated dependencies [d7d4605]
+- Updated dependencies [670bc89]
+- Updated dependencies [d9b72aa]
+- Updated dependencies [4d9d12a]
+- Updated dependencies [197e3ff]
+- Updated dependencies [913d30d]
+- Updated dependencies [44d0f88]
+- Updated dependencies [d38006b]
+- Updated dependencies [38ab473]
+- Updated dependencies [1095535]
+- Updated dependencies [dbf6d27]
+- Updated dependencies [f037f1c]
+- Updated dependencies [0fff9ae]
+- Updated dependencies [491ea82]
+- Updated dependencies [7f72b49]
+- Updated dependencies [a294369]
+- Updated dependencies [355e8e3]
+- Updated dependencies [7aaced0]
+- Updated dependencies [0c6f679]
+- Updated dependencies [4374517]
+- Updated dependencies [270d160]
+- Updated dependencies [3c3a154]
+- Updated dependencies [fb32a1c]
+- Updated dependencies [4a3b532]
+- Updated dependencies [84d209d]
+- Updated dependencies [fc7534a]
+- Updated dependencies [d0bce70]
+- Updated dependencies [a0ee7d2]
+- Updated dependencies [57657df]
+- Updated dependencies [ff491c4]
+- Updated dependencies [77d1564]
+- Updated dependencies [7814822]
+- Updated dependencies [f28c39f]
+- Updated dependencies [7341b89]
+- Updated dependencies [1fe9c62]
+- Updated dependencies [712b102]
+- Updated dependencies [8d4395b]
+- Updated dependencies [f927afa]
+- Updated dependencies [93e0354]
+- Updated dependencies [3dfffef]
+- Updated dependencies [cef9a80]
+- Updated dependencies [f7c791f]
+- Updated dependencies [afc64fc]
+- Updated dependencies [eb8895f]
+- Updated dependencies [3497d8e]
+- Updated dependencies [75a2d57]
+- Updated dependencies [9a13387]
+- Updated dependencies [f9d84a2]
+- Updated dependencies [1e87dc1]
+- Updated dependencies [dffe83e]
+- Updated dependencies [0c45d66]
+- Updated dependencies [b706ec6]
+- Updated dependencies [b706ec6]
+- Updated dependencies [1f95c61]
+- Updated dependencies [360820b]
+- Updated dependencies [1536c07]
+- Updated dependencies [08255e0]
+- Updated dependencies [93a189f]
+- Updated dependencies [3dc3983]
+- Updated dependencies [69061e8]
+- Updated dependencies [6a3e3ac]
+- Updated dependencies [8d1a829]
+- Updated dependencies [1a66d75]
+- Updated dependencies [2b06762]
+- Updated dependencies [724b369]
+- Updated dependencies [8c023b2]
+- Updated dependencies [6810b2c]
+- Updated dependencies [cf90b4b]
+- Updated dependencies [d0c7b71]
+- Updated dependencies [c99c8a5]
+- Updated dependencies [68e76fa]
+- Updated dependencies [2417d66]
+- Updated dependencies [ad4984f]
+- Updated dependencies [a5e49ac]
+- Updated dependencies [398a798]
+- Updated dependencies [2ef8735]
+- Updated dependencies [dbf103d]
+- Updated dependencies [777da7f]
+- Updated dependencies [dabe860]
+- Updated dependencies [5a0bb8d]
+- Updated dependencies [05e645b]
+- Updated dependencies [da4efea]
+  - @objectstack/spec@19.0.0-next.4
+  - @objectstack/lint@19.0.0-next.4
+  - @objectstack/formula@19.0.0-next.4
+  - @objectstack/metadata-core@19.0.0-next.4
+  - @objectstack/metadata-protocol@19.0.0-next.4
+  - @objectstack/rest@19.0.0-next.4
+  - @objectstack/runtime@19.0.0-next.4
+  - @objectstack/plugin-auth@19.0.0-next.4
+  - @objectstack/service-automation@19.0.0-next.4
+  - @objectstack/plugin-approvals@19.0.0-next.4
+  - @objectstack/core@19.0.0-next.4
+  - @objectstack/objectql@19.0.0-next.4
+  - @objectstack/service-messaging@19.0.0-next.4
+  - @objectstack/service-storage@19.0.0-next.4
+  - @objectstack/platform-objects@19.0.0-next.4
+  - @objectstack/client@19.0.0-next.4
+  - @objectstack/plugin-sharing@19.0.0-next.4
+  - @objectstack/plugin-security@19.0.0-next.4
+  - @objectstack/service-analytics@19.0.0-next.4
+  - @objectstack/mcp@19.0.0-next.4
+  - @objectstack/service-queue@19.0.0-next.4
+  - @objectstack/service-knowledge@19.0.0-next.4
+  - @objectstack/knowledge-pgvector@19.0.0-next.4
+  - @objectstack/service-package@19.0.0-next.4
+  - @objectstack/service-settings@19.0.0-next.4
+  - @objectstack/plugin-audit@19.0.0-next.4
+  - @objectstack/plugin-webhooks@19.0.0-next.4
+  - @objectstack/service-datasource@19.0.0-next.4
+  - @objectstack/cloud-connection@19.0.0-next.4
+  - @objectstack/metadata@19.0.0-next.4
+  - @objectstack/plugin-email@19.0.0-next.4
+  - @objectstack/verify@19.0.0-next.4
+  - @objectstack/account@19.0.0-next.4
+  - @objectstack/setup@19.0.0-next.4
+  - create-objectstack@19.0.0-next.4
+  - @objectstack/driver-memory@19.0.0-next.4
+  - @objectstack/driver-mongodb@19.0.0-next.4
+  - @objectstack/driver-sql@19.0.0-next.4
+  - @objectstack/driver-sqlite-wasm@19.0.0-next.4
+  - @objectstack/driver-turso@19.0.0-next.4
+  - @objectstack/observability@19.0.0-next.4
+  - @objectstack/plugin-hono-server@19.0.0-next.4
+  - @objectstack/plugin-pinyin-search@19.0.0-next.4
+  - @objectstack/service-cache@19.0.0-next.4
+  - @objectstack/service-job@19.0.0-next.4
+  - @objectstack/service-mailbox@19.0.0-next.4
+  - @objectstack/service-push@19.0.0-next.4
+  - @objectstack/service-realtime@19.0.0-next.4
+  - @objectstack/service-record-context@19.0.0-next.4
+  - @objectstack/service-sms@19.0.0-next.4
+  - @objectstack/trigger-api@19.0.0-next.4
+  - @objectstack/trigger-record-change@19.0.0-next.4
+  - @objectstack/trigger-schedule@19.0.0-next.4
+  - @objectstack/types@19.0.0-next.4
+  - @objectstack/console@19.0.0-next.4
+
 ## 19.0.0-next.3
 
 ### Patch Changes

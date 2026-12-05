@@ -373,6 +373,27 @@ describe('ObjectStack Protocol', () => {
     expect(AiCompleteRequestSchema.safeParse({ prompt: 'Summarise:', options: { maxTokens: 64 } }).success).toBe(true);
     expect(AiCompleteRequestSchema.safeParse({}).success).toBe(false);
 
+    // #38943 — nested `options` is closed to the keys the hosted doors honour
+    expect(AiCompleteRequestSchema.safeParse({
+      prompt: 'Summarise:', options: { model: 'gpt-4o-mini', temperature: 0.2, maxTokens: 64 },
+    }).success).toBe(true);
+    expect(
+      AiCompleteRequestSchema.safeParse({ prompt: 'Summarise:', options: { stop: ['\n'] } }).success,
+      'the /complete door drops `stop`, so the contract refuses it',
+    ).toBe(false);
+    expect(
+      AiCompleteRequestSchema.safeParse({ prompt: 'Summarise:', options: { tools: [] } }).success,
+      '`tools` is a /chat-only option',
+    ).toBe(false);
+    expect(AiChatRequestSchema.safeParse({
+      messages: [{ role: 'user', content: 'hi' }],
+      options: { model: 'gpt-4o-mini', temperature: 0, maxTokens: 32, tools: [] },
+    }).success).toBe(true);
+    expect(
+      AiChatRequestSchema.safeParse({ messages: [{ role: 'user', content: 'hi' }], options: { toolChoice: 'auto' } }).success,
+      'the /chat door drops `toolChoice`, so the contract refuses it',
+    ).toBe(false);
+
     // models — both live shapes: the cloud ADR-0028 allowlist and the bare-id fallback
     expect(AiModelsResponseSchema.safeParse({
       models: [{ id: 'gpt-4o-mini', label: 'GPT-4o mini', default: true }], defaultModel: 'gpt-4o-mini',

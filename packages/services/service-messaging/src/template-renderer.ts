@@ -17,6 +17,13 @@ export interface NotificationTemplateRow {
     format?: 'markdown' | 'html' | 'text' | 'mjml' | null;
 }
 
+/**
+ * The columns {@link renderNotification} reads off a row: the store's send-time
+ * read and the preview door (`notification-template-preview-routes.ts`) both
+ * ask for exactly these, so a preview renders the same text a send does.
+ */
+export const TEMPLATE_RENDER_FIELDS = ['subject', 'body', 'format'] as const;
+
 /** The rendered artifact a channel turns into its transport payload. */
 export interface RenderedNotification {
     subject: string;
@@ -368,7 +375,7 @@ export class NotificationTemplateStore {
                     // delivery to that recipient.
                     const row = await data.findOne(this.objectName, {
                         where: { organization_id: organizationId, topic, channel, locale: loc, is_active: true },
-                        fields: ['subject', 'body', 'format'],
+                        fields: [...TEMPLATE_RENDER_FIELDS],
                     }, { context: FAN_OUT_SYSTEM_CONTEXT });
                     if (row) return row as NotificationTemplateRow;
                 } catch {

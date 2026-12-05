@@ -42,16 +42,16 @@ export type SharingLocale = 'en' | 'zh-CN' | 'ja-JP' | 'es-ES' | 'zh-Hant' | 'ar
 
 export const sharingPageTranslations: Readonly<Record<SharingLocale, PageTranslations>> = {
   en: { sys_queue_detail: { label: 'Queue' } },
-  'zh-CN': { sys_queue_detail: { label: '队列' } },
-  'ja-JP': { sys_queue_detail: { label: 'キュー' } },
-  'es-ES': { sys_queue_detail: { label: 'Cola' } },
-  'zh-Hant': { sys_queue_detail: { label: '佇列' } },
-  ar: { sys_queue_detail: { label: 'قائمة الانتظار' } },
-  fr: { sys_queue_detail: { label: 'File d’attente' } },
-  'pt-BR': { sys_queue_detail: { label: 'Fila' } },
-  ru: { sys_queue_detail: { label: 'Очередь' } },
-  de: { sys_queue_detail: { label: 'Warteschlange' } },
-  ko: { sys_queue_detail: { label: '대기열' } },
+  'zh-CN': { sys_queue_detail: { label: '工作队列' } },
+  'ja-JP': { sys_queue_detail: { label: '作業キュー' } },
+  'es-ES': { sys_queue_detail: { label: 'Cola de trabajo' } },
+  'zh-Hant': { sys_queue_detail: { label: '工作佇列' } },
+  ar: { sys_queue_detail: { label: 'قائمة انتظار العمل' } },
+  fr: { sys_queue_detail: { label: 'File de travail' } },
+  'pt-BR': { sys_queue_detail: { label: 'Fila de trabalho' } },
+  ru: { sys_queue_detail: { label: 'Рабочая очередь' } },
+  de: { sys_queue_detail: { label: 'Arbeitswarteschlange' } },
+  ko: { sys_queue_detail: { label: '작업 대기열' } },
 };
 
 /**

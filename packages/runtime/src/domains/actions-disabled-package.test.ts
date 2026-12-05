@@ -182,10 +182,18 @@ async function bootKernel(
     engine.registerAction(GLOBAL_ACTION_OBJECT_KEY, pkg.globalHandler, globalPings);
     const authoredPings = vi.fn(async () => ({ pong: 'authored' }));
     engine.registerAction(GLOBAL_ACTION_OBJECT_KEY, AUTHORED.handler, authoredPings);
+    const authored = { name: AUTHORED.name, label: 'Authored global ping', type: 'script', target: AUTHORED.handler };
+    // [#38174] A package-less CREATE is refused (ADR-0070 D1): the environment's
+    // loose row is laid straight into the store, and the save door's
+    // package-less save of it runs in place.
+    await engine.insert('sys_metadata', {
+        type: 'action', name: AUTHORED.name, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge',
+        state: 'active', version: 1, metadata: JSON.stringify(authored),
+    }, { context: { isSystem: true } } as any);
     await (kernel.getService('protocol') as any).saveMetaItem({
         type: 'action',
         name: AUTHORED.name,
-        item: { name: AUTHORED.name, label: 'Authored global ping', type: 'script', target: AUTHORED.handler },
+        item: authored,
     });
     return { kernel, engine, root, pings, globalPings, authoredPings };
 }

@@ -19,7 +19,6 @@
 
 export const ptBRGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "objects.sys_channel_account.fields.status.label": "64a420165247654b",
-  "objects.sys_http_delivery.fields.status.help": "e437ecf81dfb4715",
   "objects.sys_http_delivery.fields.status.label": "64a420165247654b",
   "objects.sys_notification_delivery.fields.status.label": "64a420165247654b",
   "objects.sys_user_device.fields.platform.options.android": "44fa27bdaae7f812",

@@ -149,6 +149,17 @@ function scenario(kind: Kind) {
     await protocol.saveMetaItem({ type: 'permission', name: PKG_SET, item: set(PKG_SET), packageId: RUNTIME_PKG, mode: 'draft' });
     const published = await protocol.publishPackageDrafts({ packageId: RUNTIME_PKG, actor: 'system' });
     expect(published, JSON.stringify(published)).toMatchObject({ outcome: 'published', failed: [] });
+    // [#38174] A package-less CREATE is refused (ADR-0070 D1), so each
+    // no-package item is first held by an engine-seeded loose row (a
+    // placeholder body, as a pre-ADR-0070 row would be), and the metadata
+    // door's save — the path under test — writes its real body over it.
+    const seedLoose = (type: string, name: string) => ql.insert('sys_metadata', {
+      type, name, state: 'active', package_id: null,
+      metadata: JSON.stringify({ name, label: 'Seeded loose row' }),
+    }, SYS);
+    await seedLoose('permission', LOOSE_SET);
+    await seedLoose('position', POSITION);
+    if (kind === 'environment') await seedLoose('position', STACK_POSITION);
     await protocol.saveMetaItem({ type: 'permission', name: LOOSE_SET, item: { ...set(LOOSE_SET), isDefault: false } });
     await protocol.saveMetaItem({
       type: 'position', name: POSITION, item: { name: POSITION, label: 'Echo position', permissionSets: [DECLARED_SET] },

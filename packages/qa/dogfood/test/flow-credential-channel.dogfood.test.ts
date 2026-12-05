@@ -49,6 +49,10 @@ import { stripReadDecorations } from '@objectstack/spec/kernel';
 import { FlowCredentialChannel } from '@objectstack/service-automation';
 import { ApiTrigger } from '@objectstack/trigger-api';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
+import { ensurePair } from './customization-pair.js';
+
+/** [#38174] The writable package this file's new items are created in. */
+const PAIR_PKG = 'com.example.crm.custom';
 
 const FLOW = 'zz_channel_hook';
 const LEGACY = 'zz_channel_legacy';
@@ -109,6 +113,8 @@ describe('[#20790] flow credentials live in the write-only channel, not the stor
     beforeAll(async () => {
         stack = await bootStack(crmStack as never, { automation: true });
         token = await stack.signIn();
+        // [#38174] New items are created into a writable package (ADR-0070 D1): the CRM's `.custom` pair.
+        await ensurePair(stack, token, 'com.example.crm');
         ql = await stack.kernel.getServiceAsync('objectql');
         protocol = await stack.kernel.getServiceAsync('protocol');
         automation = await stack.kernel.getServiceAsync('automation');
@@ -150,7 +156,7 @@ describe('[#20790] flow credentials live in the write-only channel, not the stor
     }
 
     it('1 — a credential saved through the metadata door is in no read surface; the channel holds it masked', async () => {
-        const put = await stack.apiAs(token, 'PUT', `/meta/flow/${FLOW}`, inbound(FLOW, { hook: HOOK_V1, sign: SIGN_V1 }));
+        const put = await stack.apiAs(token, 'PUT', `/meta/flow/${FLOW}?package=${PAIR_PKG}`, inbound(FLOW, { hook: HOOK_V1, sign: SIGN_V1 }));
         expect(put.status).toBe(200);
 
         const active = await stored(FLOW);
@@ -194,7 +200,7 @@ describe('[#20790] flow credentials live in the write-only channel, not the stor
         expect(await post(FLOW, 'not-the-secret')).toBe(401);
 
         // The served (withheld) form saved back: the channel keeps the secret.
-        const republish = await stack.apiAs(token, 'PUT', `/meta/flow/${FLOW}`, inbound(FLOW, {}, 'Edited'));
+        const republish = await stack.apiAs(token, 'PUT', `/meta/flow/${FLOW}?package=${PAIR_PKG}`, inbound(FLOW, {}, 'Edited'));
         expect(republish.status).toBe(200);
         expect(hasAny(await stored(FLOW), ALL)).toBe(false);
         await arm(FLOW);
@@ -202,7 +208,7 @@ describe('[#20790] flow credentials live in the write-only channel, not the stor
     });
 
     it('3 — an explicit rotation replaces it, on the next post with no re-arm', async () => {
-        const rotate = await stack.apiAs(token, 'PUT', `/meta/flow/${FLOW}`, inbound(FLOW, { hook: HOOK_V2 }, 'Rotated'));
+        const rotate = await stack.apiAs(token, 'PUT', `/meta/flow/${FLOW}?package=${PAIR_PKG}`, inbound(FLOW, { hook: HOOK_V2 }, 'Rotated'));
         expect(rotate.status).toBe(200);
         expect(hasAny(await stored(FLOW), ALL)).toBe(false);
         expect(await post(FLOW, HOOK_V2)).toBe(202);
@@ -210,7 +216,7 @@ describe('[#20790] flow credentials live in the write-only channel, not the stor
     });
 
     it('4 — a draft save never rotates the live hook; publishing the draft promotes it', async () => {
-        const draft = await stack.apiAs(token, 'PUT', `/meta/flow/${FLOW}?mode=draft`, inbound(FLOW, { hook: HOOK_DRAFT }, 'Drafted'));
+        const draft = await stack.apiAs(token, 'PUT', `/meta/flow/${FLOW}?mode=draft&package=${PAIR_PKG}`, inbound(FLOW, { hook: HOOK_DRAFT }, 'Drafted'));
         expect(draft.status).toBe(200);
         expect(hasAny(await stored(FLOW), ALL)).toBe(false);
         // The live hook still verifies with the published secret.
@@ -234,7 +240,7 @@ describe('[#20790] flow credentials live in the write-only channel, not the stor
         expect(flowChannel, 'the automation plugin registered the flow channel').toBeTruthy();
         channels.delete('flow');
         try {
-            const legacy = await stack.apiAs(token, 'PUT', `/meta/flow/${LEGACY}`, inbound(LEGACY, { hook: LEGACY_V1 }));
+            const legacy = await stack.apiAs(token, 'PUT', `/meta/flow/${LEGACY}?package=${PAIR_PKG}`, inbound(LEGACY, { hook: LEGACY_V1 }));
             expect(legacy.status).toBe(200);
         } finally {
             channels.set('flow', flowChannel);
@@ -261,7 +267,7 @@ describe('[#20790] flow credentials live in the write-only channel, not the stor
         expect(await post(LEGACY, LEGACY_V1)).toBe(202);
 
         // Rotate, then roll back to version 1 — the version that held the old literal.
-        const rotate = await stack.apiAs(token, 'PUT', `/meta/flow/${LEGACY}`, inbound(LEGACY, { hook: LEGACY_V2 }, 'Rotated'));
+        const rotate = await stack.apiAs(token, 'PUT', `/meta/flow/${LEGACY}?package=${PAIR_PKG}`, inbound(LEGACY, { hook: LEGACY_V2 }, 'Rotated'));
         expect(rotate.status).toBe(200);
         const before = (await stored(LEGACY, 'sys_metadata_history')).length;
         const rollback = await stack.apiAs(token, 'POST', `/meta/flow/${LEGACY}/rollback`, { toVersion: 1 });
@@ -315,7 +321,7 @@ describe('[#20790] flow credentials live in the write-only channel, not the stor
         const provider = ql.cryptoProvider;
         ql.cryptoProvider = undefined;
         try {
-            const res = await stack.apiAs(token, 'PUT', '/meta/flow/zz_channel_noprov', inbound('zz_channel_noprov', { hook: NO_PROVIDER }));
+            const res = await stack.apiAs(token, 'PUT', `/meta/flow/zz_channel_noprov?package=${PAIR_PKG}`, inbound('zz_channel_noprov', { hook: NO_PROVIDER }));
             expect(res.status).toBe(503);
             const text = await res.text();
             // The metadata door's error body names the code at its top level.
@@ -334,7 +340,7 @@ describe('[#20790] flow credentials live in the write-only channel, not the stor
         expect(del.status).toBe(200);
         expect(await channelRows(FLOW)).toEqual([]);
         // Recreated in the withheld form: nothing is held, so the publish gate refuses it.
-        const again = await stack.apiAs(token, 'PUT', `/meta/flow/${FLOW}`, inbound(FLOW));
+        const again = await stack.apiAs(token, 'PUT', `/meta/flow/${FLOW}?package=${PAIR_PKG}`, inbound(FLOW));
         expect(again.status).toBe(422);
         expect(await channelRows(FLOW)).toEqual([]);
     });

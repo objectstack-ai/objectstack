@@ -30,8 +30,12 @@
  * `role` is the rule's own split: the object's own `searchableFields`
  * (`canonical`) against a list's narrowing of them (`narrowing`), whose
  * `message` names a different consequence, so the sentence has one arm per
- * value. Names are the API names the rule saw, not labels, for the reason
- * `validate-security-posture.user-text.ts` gives.
+ * value. The object is named by its stored label, falling back to its API
+ * name, as `validate-security-posture.user-text.ts` states for every catalogue;
+ * the name travels on the object's search target (`ObjectSearchTarget.shownName`),
+ * so every caller of the core, the page-component one included, shows the
+ * label. The field is a column the platform injects, with no label of its own,
+ * so it shows its API name.
  *
  * `finding-user-text.data-model.test.ts` renders the entry from the rule's
  * real findings in every platform locale.

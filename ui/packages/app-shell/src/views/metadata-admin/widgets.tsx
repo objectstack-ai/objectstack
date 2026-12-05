@@ -71,6 +71,8 @@ import type { DatasetCatalogEntry } from './previews/useDatasetCatalog.js';
 import { RETRIEVAL_MODES, type KnowledgeStoreRetrieval } from './knowledgeRetrieval.js';
 import { useMonacoFallback } from './useMonacoFallback.js';
 import { DraftChip } from '../studio-design/StudioDraftMark.js';
+import { isStudioHiddenSystemField } from '../studio-design/studioHiddenSystemField.js';
+import { InspectorComboField } from './inspectors/InspectorComboField.js';
 import { ContextPackRelatedEntries, isContextPackEntrySchema } from './ContextPackRelatedEntries.js';
 import {
   type LoadState,
@@ -110,6 +112,14 @@ export interface ObjectFieldOption {
    * on a list. Absent otherwise.
    */
   multiple?: boolean;
+  /**
+   * The served definition's `system: true` and `hidden: true` marks, each
+   * carried only when set. Read by `field-multi` alone, through
+   * `isStudioHiddenSystemField`: a column the platform injects and hides is not
+   * offered to add. Absent otherwise.
+   */
+  system?: boolean;
+  hidden?: boolean;
 }
 
 /** One entry of the source object's view catalog (`view-ref`). */
@@ -2468,7 +2478,12 @@ function FieldRefMultiWidget({ value, onChange, readOnly, context, ariaLabelledB
       ? value.split(',').map((s) => s.trim()).filter(Boolean)
       : [];
   const labelFor = (name: string) => fields.find((f) => f.name === name)?.label || name;
-  const remaining = fields.filter((f) => !selected.includes(f.name));
+  // A column the platform injects and hides (`organization_id`, the `__search`
+  // companion, `owning_business_unit_id`) is not offered to add, by the Data
+  // rail's own predicate; one already stored stays a chip above, by its label.
+  const remaining = fields.filter(
+    (f) => !selected.includes(f.name) && !isStudioHiddenSystemField({ system: f.system, hidden: f.hidden }),
+  );
 
   const add = (name: string) => {
     if (!selected.includes(name)) onChange([...selected, name]);
@@ -2552,35 +2567,36 @@ function FieldRefMultiWidget({ value, onChange, readOnly, context, ariaLabelledB
         <PickerLoadFailure message={loadError} testId="field-multi-load-failed" />
       )}
       {!readOnly && (
-        <Select value="" onValueChange={add} disabled={remaining.length === 0}>
-          {/* No host id here: the group above is the named surface, and an id
-              on this auxiliary trigger would make the host's `for` resolve to
-              "add a field" — a label click would open the picker rather than
-              name the set (objectui#4871, the #4857 `grid` reading). */}
-          <SelectTrigger aria-label={t('engine.form.addField', locale)}>
-            <SelectValue
-              placeholder={
-                loadError
-                  ? t('engine.form.optionsLoadFailedTitle', locale)
-                  : fields.length
-                    ? remaining.length
-                      ? t('engine.form.addField', locale)
-                      : t('engine.form.allFieldsAdded', locale)
-                    : t('engine.form.noObjectBound', locale)
-              }
-            />
-          </SelectTrigger>
-          <SelectContent>
-            {remaining.map((f) => (
-              <SelectItem key={f.name} value={f.name}>
-                <span className="flex items-center gap-2">
-                  <span>{f.label || f.name}</span>
-                  <code className="text-xs text-muted-foreground">{f.name}</code>
-                </span>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        // The Studio's searchable field combo: opening it puts the caret in its
+        // own search box, so what the author types filters the fields by label
+        // or name and reaches no other input. No typed name is offered: a field
+        // is added from the catalog only.
+        //
+        // No host id here (`ariaLabel`, never `id`): the group above is the
+        // named surface, and an id on this auxiliary trigger would make the
+        // host's `for` resolve to "add a field" — a label click would open the
+        // picker rather than name the set (objectui#4871, the #4857 `grid`
+        // reading).
+        <InspectorComboField
+          ariaLabel={t('engine.form.addField', locale)}
+          value=""
+          onCommit={add}
+          options={remaining.map((f) => ({ value: f.name, label: f.label || f.name }))}
+          allowCustom={false}
+          disabled={remaining.length === 0}
+          className="h-10"
+          searchPlaceholder={t('engine.form.searchFields', locale)}
+          emptyText={t('engine.form.noMatchingFields', locale)}
+          placeholder={
+            loadError
+              ? t('engine.form.optionsLoadFailedTitle', locale)
+              : fields.length
+                ? remaining.length
+                  ? t('engine.form.addField', locale)
+                  : t('engine.form.allFieldsAdded', locale)
+                : t('engine.form.noObjectBound', locale)
+          }
+        />
       )}
     </div>
   );

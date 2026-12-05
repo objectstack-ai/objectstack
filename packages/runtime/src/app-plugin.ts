@@ -1255,7 +1255,8 @@ export class AppPlugin implements Plugin {
 
         const owned: Array<{ datasource: any; owner: { packageId?: string; packageVersion?: string } }> = [];
         const claimed = new Set<unknown>();
-        for (const body of resolveArtifactPackageOrder(this.forwardConverted(ctx).definition)) {
+        // [#39282] A loaded artifact: read at rest (`ArtifactPackageReadOptions`).
+        for (const body of resolveArtifactPackageOrder(this.forwardConverted(ctx).definition, { posture: 'at-rest' })) {
             const owner = coordsOf(body);
             for (const datasource of listOf((body as { datasources?: unknown } | null)?.datasources)) {
                 claimed.add(datasource?.name);

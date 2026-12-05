@@ -30,6 +30,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
+import { ensurePair } from './customization-pair.js';
 import { showcaseAppDefaultSecurity } from './showcase-security.js';
 import { catalogPermissionSet } from './catalog-permission-set.js';
 
@@ -58,11 +59,13 @@ describe('[ruling 6573563853, v19 #36055] the admin\'s viewAllFields reads every
   beforeAll(async () => {
     stack = await bootShowcase({ security: showcaseAppDefaultSecurity() });
     adminTok = await stack.signIn(); // the seeded platform admin first, so the sign-up is a plain member
+    // [#38174] New items are created into a writable package (ADR-0070 D1): the showcase's `.custom` pair.
+    const pkg = await ensurePair(stack, adminTok, 'com.example.showcase');
     memberTok = await stack.signUp(MEMBER);
     ql = await stack.kernel.getServiceAsync('objectql');
 
     // The card's app set, authored through the metadata door (ADR-0131 D3/D4).
-    const authored = await stack.apiAs(adminTok, 'PUT', `/meta/permission/${APP_SET}`, {
+    const authored = await stack.apiAs(adminTok, 'PUT', `/meta/permission/${APP_SET}?package=${pkg}`, {
       name: APP_SET,
       label: 'Scratch: app mask on business-unit fields',
       description: 'Test-authored (ruling 6573563853): object read, every field but name withheld.',

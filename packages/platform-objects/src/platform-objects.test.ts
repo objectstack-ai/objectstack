@@ -436,7 +436,8 @@ describe('@objectstack/platform-objects', () => {
       const revoke = (SysSession.actions ?? []).find((a) => a.name === 'revoke_session');
       expect(revoke).toBeDefined();
       expect(revoke?.type).toBe('api');
-      expect(revoke?.locations).toEqual(['record_row']);
+      // `record`: each list row AND the record page / side preview.
+      expect(revoke?.locations).toEqual(['record']);
       expect(revoke?.target).toBe('/api/v1/auth/sys-session/revoke');
       expect(revoke?.recordIdParam).toBe('sessionId');
       // The row field that seeds `recordIdParam` defaults to `id` — the one
@@ -669,7 +670,13 @@ describe('@objectstack/platform-objects', () => {
       // `requiresObject`), so nothing here can read their `enable`. Named
       // rather than skipped: a NEW unresolvable target must be classified by
       // hand instead of silently dropping out of this gate's coverage.
-      const FOREIGN_NAV_OBJECTS = new Set(['sys_notification']);
+      // `sys_notification_delivery` is `@objectstack/service-messaging`'s (Setup's
+      // Delivery Log, #39439); `service-messaging`'s
+      // `notification-delivery-log-39439.test.ts` pins that it lists.
+      // `sys_notification` (Setup's Notification Events) is declared here but
+      // registered by `@objectstack/service-messaging` too, behind the same
+      // `requiresObject`.
+      const FOREIGN_NAV_OBJECTS = new Set(['sys_notification', 'sys_notification_delivery']);
 
       const objectEntries = (): Array<{ id: string; objectName: string }> => {
         const out: Array<{ id: string; objectName: string }> = [];
@@ -867,7 +874,9 @@ describe('feature-gate lowering matrix (#2874)', () => {
     ['SysUser', SysUser, 'ban_user', `${STANDING} && has(record.banned) && record.banned != true`],
     ['SysUser', SysUser, 'unban_user', `${STANDING} && has(record.banned) && record.banned == true`],
     ['SysUser', SysUser, 'unlock_user', `${STANDING} && ((has(record.locked_until) && record.locked_until != null) || (has(record.two_factor_enabled) && record.two_factor_enabled == true))`],
-    ['SysUser', SysUser, 'set_user_password', `${STANDING} && ${MANAGED}`],
+    // …and Set Password is not offered on a row SSO-only mode refuses (#34225;
+    // truth table in `identity/sso-only-set-password-visibility.test.ts`).
+    ['SysUser', SysUser, 'set_user_password', `${STANDING} && ${MANAGED} && !(has(features.ssoEnforced) && features.ssoEnforced == true && has(record.source) && record.source == 'idp_provisioned' && !(has(record.id) && record.id == current_user.id))`],
     ['SysUser', SysUser, 'impersonate_user', `(${STANDING}) && features.admin == true`],
     ['SysUser', SysUser, 'enable_two_factor', '(has(record.id) && record.id == ctx.user.id && has(record.two_factor_enabled) && record.two_factor_enabled != true) && features.twoFactor == true'],
     ['SysUser', SysUser, 'disable_two_factor', '(has(record.id) && record.id == ctx.user.id && has(record.two_factor_enabled) && record.two_factor_enabled == true) && features.twoFactor == true'],

@@ -105,8 +105,16 @@ export const BookGroupSchema = lazySchema(() =>
       .string()
       .optional()
       .describe('Scope the rule to a package id (default: the book package; cross-package via ADR-0048)'),
+    // `xReference: 'doc'` declares the binding the property NAME misstates:
+    // every string here names a DOC (or is a `'---'` / `'...'` literal), never
+    // a `page` item. The reference index (`reference-sites.ts`) derives its
+    // sites from property names, and `pages` spells the plural of the `page`
+    // type, so without this marker a doc's "Used by" answer missed the book
+    // and a namespace copy left the book's doc pins unrenamed. The marker is
+    // read the way `.meta({ xExpression })` is: through `z.toJSONSchema`.
     pages: z
       .array(BookNodeSchema)
+      .meta({ xReference: 'doc' })
       .optional()
       .describe('OPTIONAL explicit override — hand-pin a curated order; wins over `include`'),
   }),

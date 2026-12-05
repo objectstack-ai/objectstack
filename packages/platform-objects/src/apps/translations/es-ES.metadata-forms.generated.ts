@@ -1343,6 +1343,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       }
     }
   },
+  picklist_extension: {
+    label: "Extensión de Lista de selección",
+    description: "Valores que un paquete añade a una lista de selección que posee otro paquete"
+  },
   mapping: {
     label: "Mapeo de importación",
     description: "Mapeo de campos de importación/exportación reutilizable (renombrado + transformaciones), referenciado por nombre al importar",
@@ -2127,17 +2131,20 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "snake_case, único"
       },
       label: {
-        label: "Etiqueta"
+        label: "Etiqueta",
+        helpText: "El nombre que ven los usuarios para esta aplicación en el conmutador de aplicaciones y en la barra lateral"
       },
       description: {
-        label: "Descripción"
+        label: "Descripción",
+        helpText: "Una frase sobre para qué sirve esta aplicación"
       },
       icon: {
         label: "Icono",
         helpText: "Nombre de icono Lucide (p. ej. \"users\", \"briefcase\")"
       },
       active: {
-        label: "Activo"
+        label: "Activo",
+        helpText: "Desactívala para sacar esta aplicación del conmutador de aplicaciones, la barra lateral y el lanzador. Solo afecta a la navegación: una aplicación inactiva sigue abriéndose desde una URL directa, y se conserva, no se elimina."
       },
       isDefault: {
         label: "Predeterminado",
@@ -3140,7 +3147,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       name: {
         label: "Nombre",
-        helpText: "Se rellena con las letras latinas y los dígitos de la etiqueta al crear el conjunto; si la etiqueta no tiene ninguno, escríbelo. snake_case"
+        helpText: "Se rellena a partir de la etiqueta al crear el conjunto: se conservan las letras latinas y los dígitos, y el chino se escribe en pinyin. Si no se puede rellenar, por ejemplo con una etiqueta que contiene kana japoneses, escríbelo. snake_case"
       },
       description: {
         label: "Descripción",

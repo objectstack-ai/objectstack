@@ -433,17 +433,20 @@ describe('[#13024] the flags `os meta delete` declares', () => {
 // Part 2 — the real door: what `--if-match` actually does to a concurrent edit
 // ---------------------------------------------------------------------------
 
+// [#38174] A package-less CREATE is refused (ADR-0070 D1): every item below is
+// saved into the installed writable package `PKG`, and the command's delete
+// naming no package addresses that one holder's row.
 describe('[#13024] `os meta delete --if-match` against the real reset door', () => {
   it('UNPINNED (the only reset this command could express before): the stale reset SUCCEEDS and the row is gone', async () => {
     const { engine, client, deleteRequests, wire } = await bootDoor();
 
     // Author A writes, and reads back the OCC token the pin echoes.
-    const first: any = await client.meta.saveItem('view', 'race_probe', VIEW('race_probe', 'A'));
+    const first: any = await client.meta.saveItem('view', 'race_probe', VIEW('race_probe', 'A'), { packageId: PKG });
     const staleToken = first.version;
     expect(typeof staleToken).toBe('string');
 
     // Author B edits the same item. A's token is now stale.
-    const second: any = await client.meta.saveItem('view', 'race_probe', VIEW('race_probe', 'B'));
+    const second: any = await client.meta.saveItem('view', 'race_probe', VIEW('race_probe', 'B'), { packageId: PKG });
     expect(second.version).not.toBe(staleToken);
     expect(await overlayRows(engine, 'race_probe')).toHaveLength(1);
 
@@ -471,9 +474,9 @@ describe('[#13024] `os meta delete --if-match` against the real reset door', () 
   it('PINNED with a STALE version: the command FAILS with the conflict, and the other author\'s row survives', async () => {
     const { engine, client, deleteRequests, wire } = await bootDoor();
 
-    const first: any = await client.meta.saveItem('view', 'race_probe', VIEW('race_probe', 'A'));
+    const first: any = await client.meta.saveItem('view', 'race_probe', VIEW('race_probe', 'A'), { packageId: PKG });
     const staleToken = first.version;
-    const second: any = await client.meta.saveItem('view', 'race_probe', VIEW('race_probe', 'B'));
+    const second: any = await client.meta.saveItem('view', 'race_probe', VIEW('race_probe', 'B'), { packageId: PKG });
     expect(second.version).not.toBe(staleToken);
 
     const run = await runCli(['view', 'race_probe', '--if-match', staleToken]);
@@ -512,7 +515,7 @@ describe('[#13024] `os meta delete --if-match` against the real reset door', () 
     // The other half of the pin — it refuses a stale write, not every write.
     // Without this, "always 409" would pass the case above.
     const { engine, client } = await bootDoor();
-    const saved: any = await client.meta.saveItem('view', 'fresh_probe', VIEW('fresh_probe', 'A'));
+    const saved: any = await client.meta.saveItem('view', 'fresh_probe', VIEW('fresh_probe', 'A'), { packageId: PKG });
 
     const run = await runCli(['view', 'fresh_probe', '--if-match', saved.version]);
     expect(run.exitCode).toBe(0);
@@ -522,8 +525,8 @@ describe('[#13024] `os meta delete --if-match` against the real reset door', () 
 
   it('`--format json` reports the pinned refusal in the machine-readable envelope too', async () => {
     const { engine, client } = await bootDoor();
-    const first: any = await client.meta.saveItem('view', 'json_probe', VIEW('json_probe', 'A'));
-    await client.meta.saveItem('view', 'json_probe', VIEW('json_probe', 'B'));
+    const first: any = await client.meta.saveItem('view', 'json_probe', VIEW('json_probe', 'A'), { packageId: PKG });
+    await client.meta.saveItem('view', 'json_probe', VIEW('json_probe', 'B'), { packageId: PKG });
 
     const run = await runCli(['view', 'json_probe', '--format', 'json', '--if-match', first.version]);
     expect(run.exitCode).toBe(1);
@@ -550,8 +553,8 @@ describe('[#13024] `os meta delete --draft` against the real reset door', () => 
     const { engine, client, deleteRequests, wire } = await bootDoor();
 
     // A published overlay, then a pending draft on top of it.
-    await client.meta.saveItem('view', 'draft_probe', VIEW('draft_probe', 'published'));
-    await client.meta.saveItem('view', 'draft_probe', VIEW('draft_probe', 'pending'), { mode: 'draft' });
+    await client.meta.saveItem('view', 'draft_probe', VIEW('draft_probe', 'published'), { packageId: PKG });
+    await client.meta.saveItem('view', 'draft_probe', VIEW('draft_probe', 'pending'), { mode: 'draft', packageId: PKG });
     const before = await overlayRows(engine, 'draft_probe');
     expect(before).toHaveLength(2);
     expect(before.map((r: any) => r.state).sort()).toEqual(['active', 'draft']);
@@ -593,8 +596,8 @@ describe('[#13024] `os meta delete --draft` against the real reset door', () => 
 
   it('both carriers at once: pinned AND narrow, without disturbing either', async () => {
     const { engine, client, deleteRequests, wire } = await bootDoor();
-    await client.meta.saveItem('view', 'both_probe', VIEW('both_probe', 'published'));
-    const draft: any = await client.meta.saveItem('view', 'both_probe', VIEW('both_probe', 'pending'), { mode: 'draft' });
+    await client.meta.saveItem('view', 'both_probe', VIEW('both_probe', 'published'), { packageId: PKG });
+    const draft: any = await client.meta.saveItem('view', 'both_probe', VIEW('both_probe', 'pending'), { mode: 'draft', packageId: PKG });
 
     const run = await runCli(['view', 'both_probe', '--draft', '--if-match', draft.version]);
     expect(run.exitCode).toBe(0);
@@ -618,7 +621,7 @@ describe('[#13024] `os meta delete --draft` against the real reset door', () => 
 describe('[#13024] an empty `--if-match` is refused, never silently downgraded', () => {
   it('refuses BEFORE the client is built — nothing reaches the door', async () => {
     const { engine, client, deleteRequests } = await bootDoor();
-    await client.meta.saveItem('view', 'empty_pin', VIEW('empty_pin', 'A'));
+    await client.meta.saveItem('view', 'empty_pin', VIEW('empty_pin', 'A'), { packageId: PKG });
     const requestsBefore = deleteRequests.length;
     stub.createCalls = 0;
 
@@ -649,7 +652,7 @@ describe('[#13024] an empty `--if-match` is refused, never silently downgraded',
 
   it('a whitespace-only pin is refused the same way', async () => {
     const { engine, client, deleteRequests } = await bootDoor();
-    await client.meta.saveItem('view', 'blank_pin', VIEW('blank_pin', 'A'));
+    await client.meta.saveItem('view', 'blank_pin', VIEW('blank_pin', 'A'), { packageId: PKG });
     const requestsBefore = deleteRequests.length;
 
     const run = await runCli(['view', 'blank_pin', '--if-match', '   ']);
@@ -672,7 +675,7 @@ describe('[#13024] an empty `--if-match` is refused, never silently downgraded',
     const { client, wire } = await bootDoor();
     // Surrounding whitespace inside a real token is the door's business, not
     // this command's: `DeleteMetaItemOptions.ifMatch` says echo it verbatim.
-    await client.meta.saveItem('view', 'verbatim_probe', VIEW('verbatim_probe', 'A'));
+    await client.meta.saveItem('view', 'verbatim_probe', VIEW('verbatim_probe', 'A'), { packageId: PKG });
     const token = '  sha256:deadbeef  ';
     await runCli(['view', 'verbatim_probe', '--if-match', token]);
     const sent = wire.filter((w) => w.method === 'DELETE').at(-1)!;
@@ -704,7 +707,7 @@ describe('[#13024] an empty `--if-match` is refused, never silently downgraded',
 describe('[#13024] the CLI\'s option bag behaves identically through both SDK twins', () => {
   it('the command reaches the UNSCOPED twin — stated as a measurement, not an assumption', async () => {
     const { client, wire } = await bootDoor();
-    await client.meta.saveItem('view', 'mount_probe', VIEW('mount_probe', 'A'));
+    await client.meta.saveItem('view', 'mount_probe', VIEW('mount_probe', 'A'), { packageId: PKG });
     await runCli(['view', 'mount_probe', '--draft']);
     const sent = wire.filter((w) => w.method === 'DELETE').at(-1)!;
     expect(sent.pathname).toBe('/api/v1/meta/view/mount_probe');
@@ -715,8 +718,8 @@ describe('[#13024] the CLI\'s option bag behaves identically through both SDK tw
     const { engine, client, deleteRequests } = await bootDoor();
     const scoped = client.environment('env-13024').meta;
 
-    const first: any = await scoped.saveItem('view', 'scoped_race', VIEW('scoped_race', 'A'));
-    await scoped.saveItem('view', 'scoped_race', VIEW('scoped_race', 'B'));
+    const first: any = await scoped.saveItem('view', 'scoped_race', VIEW('scoped_race', 'A'), { packageId: PKG });
+    await scoped.saveItem('view', 'scoped_race', VIEW('scoped_race', 'B'), { packageId: PKG });
 
     // The bag the CLI builds for `--if-match <stale>`, handed to declaration #2.
     const options = metaDeleteOptions({ 'if-match': first.version });
@@ -734,8 +737,8 @@ describe('[#13024] the CLI\'s option bag behaves identically through both SDK tw
     const { engine, client, deleteRequests } = await bootDoor();
     const scoped = client.environment('env-13024').meta;
 
-    await scoped.saveItem('view', 'scoped_draft', VIEW('scoped_draft', 'published'));
-    await scoped.saveItem('view', 'scoped_draft', VIEW('scoped_draft', 'pending'), { mode: 'draft' });
+    await scoped.saveItem('view', 'scoped_draft', VIEW('scoped_draft', 'published'), { packageId: PKG });
+    await scoped.saveItem('view', 'scoped_draft', VIEW('scoped_draft', 'pending'), { mode: 'draft', packageId: PKG });
 
     const options = metaDeleteOptions({ draft: true });
     const discarded: any = await scoped.deleteItem('view', 'scoped_draft', options);

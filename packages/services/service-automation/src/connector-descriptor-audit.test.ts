@@ -205,9 +205,11 @@ describe('[#33839] the audit on the metadata save door', () => {
     });
 
     interface Protocol {
-        saveMetaItem(request: { type: string; name: string; item: unknown; mode?: 'draft' | 'publish' }): Promise<unknown>;
-        publishMetaItem(request: { type: string; name: string }): Promise<unknown>;
+        saveMetaItem(request: { type: string; name: string; item: unknown; mode?: 'draft' | 'publish'; packageId?: string }): Promise<unknown>;
+        publishMetaItem(request: { type: string; name: string; packageId?: string }): Promise<unknown>;
     }
+    /** The writable package each connector is saved into (ADR-0070 D1). */
+    const PKG = 'com.qa.connector-descriptor-audit';
 
     async function bootOverStore() {
         const dir = mkdtempSync(join(tmpdir(), 'os-33839-'));
@@ -235,14 +237,16 @@ describe('[#33839] the audit on the metadata save door', () => {
         ql.registerDriver(driver as never, true);
         await ql.syncSchemas();
         await installDefaultOrganization(ql);
+        (ql.registry as unknown as { installPackage(m: unknown, kind: string): unknown })
+            .installPackage({ id: PKG, name: PKG, version: '1.0.0' }, 'authored');
         const protocol = kernel.getService<Protocol>('protocol');
         return {
             warnings: () => auditWarnings(warnSpy),
-            save: (name: string, item: unknown) => protocol.saveMetaItem({ type: 'connector', name, item }),
-            saveDraft: (name: string, item: unknown) => protocol.saveMetaItem({ type: 'connector', name, item, mode: 'draft' }),
+            save: (name: string, item: unknown) => protocol.saveMetaItem({ type: 'connector', name, item, packageId: PKG }),
+            saveDraft: (name: string, item: unknown) => protocol.saveMetaItem({ type: 'connector', name, item, mode: 'draft', packageId: PKG }),
             publish: async (name: string, item: unknown) => {
-                await protocol.saveMetaItem({ type: 'connector', name, item, mode: 'draft' });
-                await protocol.publishMetaItem({ type: 'connector', name });
+                await protocol.saveMetaItem({ type: 'connector', name, item, mode: 'draft', packageId: PKG });
+                await protocol.publishMetaItem({ type: 'connector', name, packageId: PKG });
             },
         };
     }

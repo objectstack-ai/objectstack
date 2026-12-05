@@ -15,7 +15,8 @@ import { studioChangesReviewLink } from '@objectstack/types';
  * The SDK sends nothing for `packageId: ''` (`SaveMetaItemOptions.packageId`
  * is truthy-guarded), and a save that names no package is not a refusal on
  * every item: the door resolves it, writing the row of the one package that
- * holds the item, or the package-unbound overlay when none does. So
+ * holds the item, or an existing loose row in place (a new item naming no
+ * package is refused by the kernel, #38174). So
  * `os meta register view --data v.json --package "$PKG"` with `PKG` unset would
  * write whichever row that resolution picks while the operator reads their
  * command line as naming one package. The CLI refuses rather than degrades. A
@@ -24,8 +25,8 @@ import { studioChangesReviewLink } from '@objectstack/types';
  */
 export const EMPTY_PACKAGE_SAVE_REFUSAL =
   '--package needs the id of the package the save writes into, and was given an empty value. '
-  + 'Name the package (for example com.acme.crm), or omit --package to save into the row '
-  + 'the server resolves when the item belongs to one package.';
+  + 'Name the package (for example com.acme.crm). Omit --package only to save an item that already '
+  + 'exists into the row the server resolves; a new item needs a package.';
 
 /**
  * [#34777, ruling D4] The refusal a `--mode draft` run that names no package
@@ -259,12 +260,14 @@ export default class MetaRegister extends Command {
     }),
     // [#23350] The package whose row the save writes, forwarded verbatim as
     // `SaveMetaItemOptions.packageId` (`?package=`). It is the remedy the save
-    // door's `409 RESOURCE_CONFLICT` prescribes for an item two packages hold.
+    // door's `409 RESOURCE_CONFLICT` prescribes for an item two packages hold,
+    // and [#38174] its `422 WRITABLE_PACKAGE_REQUIRED` for a new item: optional,
+    // because an in-place save of an existing item names none.
     package: Flags.string({
       description:
-        'Save into this package\'s row (a package id, e.g. com.acme.crm). Required when two or '
-        + 'more packages hold the item: without it the server refuses with 409 RESOURCE_CONFLICT '
-        + 'and names the packages.',
+        'Save into this package\'s row (a package id, e.g. com.acme.crm). Required for a new item '
+        + '(the server refuses a package-less create with 422 WRITABLE_PACKAGE_REQUIRED and names the '
+        + 'writable packages), and when two or more packages hold the item (409 RESOURCE_CONFLICT).',
     }),
     // [#23480] The acknowledgement the save door's `409 DESTRUCTIVE_CHANGE`
     // names as its remedy, forwarded as `SaveMetaItemOptions.force`

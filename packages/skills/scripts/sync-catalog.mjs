@@ -3,8 +3,9 @@
 
 /**
  * sync-catalog — the build step of `@objectstack/skills`: copy the
- * repository's published skills catalog (`skills/**` at the repo root) into
- * this package's publish tree, byte for byte, and prove it.
+ * repository's published skills catalog (`skills/**` at the repo root, minus
+ * each skill's `evals/` directory) into this package's publish tree, byte for
+ * byte, and prove it.
  *
  *   node scripts/sync-catalog.mjs              # the build: wipe + copy + verify
  *   node scripts/sync-catalog.mjs --check      # judge the tree on disk (prepack)
@@ -22,6 +23,20 @@
  * maintainer reviews, the file every skill gate reads, the `next` channel. This
  * package commits no second copy and keeps no symlink: the tree under `dist/`
  * is produced by this script, gitignored, and listed by `files` alone.
+ *
+ * ## What is left out — each skill's `evals/`
+ *
+ * `skills/<skill>/evals/**` holds the eval fixtures: for each case the expected
+ * answer and the spellings an answer must not contain. They score the skill for
+ * its maintainers. Nothing in a consumer install reads them, and the eval
+ * runner withholds the directory from the bundle it grades, so a tree that
+ * carried them would not be the tree that was measured. The fixtures stay
+ * beside each skill in the repository, where the runner and the skill gates
+ * read them and where the `next` channel still serves them; the publish tree is
+ * `skills/**` minus `<skill>/evals/**`. Membership is the path alone
+ * (`isEvalFixture`): `evals/` directly under a skill directory, as the skills
+ * token ratchet's population 1b draws it. A fixture found in the publish tree
+ * is a red of its own, named as one, never only an "extra" file.
  *
  * ## Layout — `dist/skills/<skill>/…`, measured against the skills CLI
  *
@@ -45,8 +60,8 @@
  * `<skill>/SKILL.md`) is a refusal too: a package that ships nothing must say
  * so at build time, not at a consumer's `experimental_sync`.
  *
- * After the copy the tree is read back and compared to the source, file set and
- * bytes, and `--check` runs that same comparison on demand. The package's
+ * After the copy the tree is read back and compared to the shipped part of the
+ * source, file set and bytes, and `--check` runs that same comparison on demand. The package's
  * `prepublishOnly` runs `--check`, so `pnpm publish` refuses a stale or absent
  * tree instead of shipping it — the `@objectstack/console` shape. Not `prepack`:
  * `pnpm pack --json` prints its lifecycle banner (`> PKG@VERSION prepack …`) on
@@ -113,24 +128,43 @@ export function walkFiles(root) {
   return out;
 }
 
+/**
+ * Is this catalog-relative path an eval fixture? `evals/` directly under a
+ * skill directory (`<skill>/evals/**`), by the path alone. A file named
+ * `evals` and an `evals/` directory deeper in a skill or at the catalog root
+ * are not.
+ */
+export function isEvalFixture(rel) {
+  return /^[^/]+\/evals\//.test(rel);
+}
+
+/** The files of `source` the package ships: every regular file but the eval fixtures. */
+export function shippedFiles(source) {
+  return walkFiles(source).filter((f) => !isEvalFixture(f));
+}
+
 const sha256 = (abs) => createHash('sha256').update(readFileSync(abs)).digest('hex');
 
 /**
- * Compare two trees: same file set, same bytes. Pure over the filesystem;
- * returns the differences rather than throwing, so a caller can report all of
- * them at once.
+ * Compare the publish tree to the shipped part of the source: same file set,
+ * same bytes, and no eval fixture in the publish tree. Pure over the
+ * filesystem; returns the differences rather than throwing, so a caller can
+ * report all of them at once.
  */
 export function compareTrees(source, target) {
   const problems = [];
   if (!existsSync(target)) {
     return { problems: [`${posix(target)} does not exist`], files: 0 };
   }
-  const src = walkFiles(source);
+  const src = shippedFiles(source);
   const dst = walkFiles(target);
   const srcSet = new Set(src);
   const dstSet = new Set(dst);
   for (const f of src) if (!dstSet.has(f)) problems.push(`missing from the publish tree: ${f}`);
-  for (const f of dst) if (!srcSet.has(f)) problems.push(`extra in the publish tree: ${f}`);
+  for (const f of dst) {
+    if (isEvalFixture(f)) problems.push(`eval fixture in the publish tree: ${f}`);
+    else if (!srcSet.has(f)) problems.push(`extra in the publish tree: ${f}`);
+  }
   for (const f of src) {
     if (!dstSet.has(f)) continue;
     if (sha256(join(source, f)) !== sha256(join(target, f))) problems.push(`bytes differ: ${f}`);
@@ -149,13 +183,13 @@ export function assertCatalogShape(source) {
 }
 
 /**
- * The build: wipe `dist`, copy `source` into `target`, read the copy back and
- * compare. Returns `{ skills, files }` on success; throws a `SyncRefusal`
+ * The build: wipe `dist`, copy the shipped files of `source` into `target`,
+ * read the copy back and compare. Returns `{ skills, files }` on success; throws a `SyncRefusal`
  * naming every difference otherwise.
  */
 export function syncCatalog({ source = SOURCE, dist = DIST, target = TARGET } = {}) {
   const skills = assertCatalogShape(source);
-  const files = walkFiles(source);
+  const files = shippedFiles(source);
   rmSync(dist, { recursive: true, force: true });
   for (const rel of files) {
     const dst = join(target, rel);
@@ -186,6 +220,9 @@ let selfTestReachedVerdict = false;
 
 const SELF_TEST_BATTERIES = Object.freeze({
   'build copies the catalog byte for byte, and --check then passes': 1,
+  'build leaves every eval fixture out of the publish tree': 1,
+  '--check reds on an eval fixture in the publish tree, naming it as one': 1,
+  'only evals/ directly under a skill directory is an eval fixture': 1,
   'build is idempotent: a second run produces the identical tree': 1,
   'a file deleted from the source does not survive a rebuild': 1,
   '--check reds on a byte change in the publish tree, naming the file': 1,
@@ -195,7 +232,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'an empty catalog (no <skill>/SKILL.md) is refused at build': 1,
   'a symlink in the catalog is refused, never followed': 1,
 });
-const SELF_TEST_BATTERY_FLOOR = 9;
+const SELF_TEST_BATTERY_FLOOR = 12;
 
 function selfTest() {
   console.log('sync-catalog self-test\n');
@@ -209,6 +246,10 @@ function selfTest() {
     writeFileSync(join(source, 'README.md'), '# catalog\n');
     writeFileSync(join(source, 'objectstack-data', 'SKILL.md'), '---\nname: objectstack-data\n---\n# data\n');
     writeFileSync(join(source, 'objectstack-data', 'references', '_index.md'), '# refs\n');
+    // Two eval fixtures, one nested: neither ships, so every count below stays 3.
+    mkdirSync(join(source, 'objectstack-data', 'evals', 'files', 'src'), { recursive: true });
+    writeFileSync(join(source, 'objectstack-data', 'evals', 'cases.json'), '{"evals":[]}\n');
+    writeFileSync(join(source, 'objectstack-data', 'evals', 'files', 'src', 'task.object.ts'), 'export {};\n');
     const dist = join(root, 'pkg', 'dist');
     return { source, dist, target: join(dist, 'skills') };
   };
@@ -240,6 +281,33 @@ function selfTest() {
       const c = checkCatalog(f);
       if (c.problems.length !== 0) throw new Error(`--check found ${c.problems.join('; ')}`);
       return `${r.files} files, ${c.files} checked`;
+    });
+    run('build leaves every eval fixture out of the publish tree', () => {
+      const f = fixture('j');
+      if (walkFiles(f.source).filter(isEvalFixture).length !== 2) throw new Error('the fixture catalog holds no eval fixture: this case would pass on a copy that skipped nothing');
+      syncCatalog(f);
+      const packed = walkFiles(f.target);
+      if (existsSync(join(f.target, 'objectstack-data', 'evals'))) throw new Error(`evals/ was copied: ${packed.join(', ')}`);
+      if (packed.join('|') !== 'README.md|objectstack-data/SKILL.md|objectstack-data/references/_index.md') throw new Error(`got ${packed.join(', ')}`);
+      return `${packed.length} files packed, 2 fixtures left in the source`;
+    });
+    run('--check reds on an eval fixture in the publish tree, naming it as one', () => {
+      const f = fixture('k');
+      syncCatalog(f);
+      // The source's own fixture, byte for byte: equal to the source, and still refused.
+      mkdirSync(join(f.target, 'objectstack-data', 'evals'), { recursive: true });
+      writeFileSync(join(f.target, 'objectstack-data', 'evals', 'cases.json'), readFileSync(join(f.source, 'objectstack-data', 'evals', 'cases.json')));
+      const c = checkCatalog(f);
+      if (c.problems.length !== 1 || c.problems[0] !== 'eval fixture in the publish tree: objectstack-data/evals/cases.json') throw new Error(`got ${JSON.stringify(c.problems)}`);
+    });
+    run('only evals/ directly under a skill directory is an eval fixture', () => {
+      const got = ['a/evals/x.json', 'a/evals/files/src/y.ts', 'evals/x.json', 'README.md', 'a/rules/evals/x.md', 'a/evals', 'a/evals.md'].map(isEvalFixture);
+      if (got.join() !== 'true,true,false,false,false,false,false') throw new Error(`got ${got.join()}`);
+      const f = fixture('l');
+      mkdirSync(join(f.source, 'objectstack-data', 'rules', 'evals'), { recursive: true });
+      writeFileSync(join(f.source, 'objectstack-data', 'rules', 'evals', 'note.md'), '# a rule file\n');
+      const r = syncCatalog(f);
+      if (r.files !== 4 || !existsSync(join(f.target, 'objectstack-data', 'rules', 'evals', 'note.md'))) throw new Error(`a nested evals/ that is no fixture was left out: ${r.files} files`);
     });
     run('build is idempotent: a second run produces the identical tree', () => {
       const f = fixture('b');
@@ -341,19 +409,19 @@ function main() {
       const { problems, files } = checkCatalog();
       if (problems.length > 0) {
         console.error(
-          `\n✗ @objectstack/skills: the publish tree ${posix(relative(REPO_ROOT, TARGET))} is not the catalog ` +
+          `\n✗ @objectstack/skills: the publish tree ${posix(relative(REPO_ROOT, TARGET))} is not the catalog (each skill's evals/ left out) ` +
             `${posix(relative(REPO_ROOT, SOURCE))}:\n  ${problems.join('\n  ')}\n\n` +
             '  fix: pnpm --filter @objectstack/skills build\n',
         );
         process.exit(1);
       }
-      console.log(`✓ @objectstack/skills: ${files} file(s) under dist/skills are byte-identical to skills/**.`);
+      console.log(`✓ @objectstack/skills: ${files} file(s) under dist/skills are byte-identical to skills/** minus each skill's evals/.`);
       return;
     }
     const { skills, files } = syncCatalog();
     console.log(
       `✓ @objectstack/skills: ${files} file(s) across ${skills.length} skill(s) copied from skills/** ` +
-        'into dist/skills and read back byte-identical.',
+        "(each skill's evals/ left out) into dist/skills and read back byte-identical.",
     );
   } catch (err) {
     if (err instanceof SyncRefusal) {
