@@ -1,15 +1,20 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * The body reader of the `ai:chat` page: a record an answer cites (or links)
- * opens in a drawer on the right that shows the record's BODY alone — the
- * long-text field it is read for — and, for a citation, scrolls to the cited
- * passage and marks it. The conversation stays where it is beside it.
+ * The body reader beside an AI conversation: a record opened for a passage
+ * (a cited quote, or a 出处 link of an answer that cites passages of that
+ * record) opens in a drawer that shows the record's BODY alone and, for a
+ * citation, scrolls to the cited passage and marks it. The conversation stays
+ * where it is beside it. The host names the side: the `ai:chat` page opens it
+ * on the right, the assistant drawer's rail on the left (the right in its full
+ * window); on a phone there is no reader.
  *
- * - **Which field is the body.** The record's long-text fields (`markdown`,
- *   `html`, `richtext`, `textarea`), in the object's field order. With a quote,
- *   the first one that holds the quote; without one, the first that has text,
- *   a `markdown` / `html` / `richtext` field before a `textarea`.
+ * - **Which field is the body.** The field a context pack declares for the
+ *   object as `body.field` (ADR-0160 D1), the citation's own pack first, when
+ *   the record holds the quote there. Otherwise the record's long-text fields
+ *   (`markdown`, `html`, `richtext`, `textarea`), in the object's field order:
+ *   with a quote, the first one that holds it; without one, the first that has
+ *   text, a `markdown` / `html` / `richtext` field before a `textarea`.
  * - **How the passage is found.** By reading, not by source: the drawn text of
  *   the body's blocks (paragraphs, list items, cells, headings) and the quote
  *   are both read as their letters and digits only, so markdown markup
@@ -18,8 +23,9 @@
  *   that is not found as a whole is looked for by its first 24 letters and
  *   digits; not found either, the body opens at its top with a notice.
  * - **What it reads.** One `findOne` and the object's schema through the
- *   console's adapter, as the signed-in user: the same reads the record page
- *   makes, so a field the user may not read is not drawn.
+ *   console's adapter, and the context packs this user is served
+ *   (`GET /meta/ai_context`, once per client), as the signed-in user: a field
+ *   the user may not read is not drawn.
  *
  * Nothing here verifies a citation: what the chip carries was verified when
  * the answer was produced (ADR-0160 D9).

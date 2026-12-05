@@ -137,9 +137,11 @@ export interface ChatDockConversationProps {
    */
   openLinksInNewTab?: boolean;
   /**
-   * Where a record the answer cites or links opens: in the body reader
-   * (`RecordReaderDrawer.tsx`), from this edge, with the conversation kept
-   * where it is. Absent → records open as pages, as before.
+   * Where a record opened for a cited passage opens (a cited quote, or a
+   * record link of an answer that cites passages of that record): in the body
+   * reader (`RecordReaderDrawer.tsx`), from this edge, with the conversation
+   * kept where it is. Every other record link opens as a page, as before.
+   * Absent → records open as pages.
    */
   recordReaderSide?: 'left' | 'right';
 }

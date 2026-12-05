@@ -78,6 +78,19 @@ describe('objectstack#37365 — extractRecordCitations reads the part through th
     expect(extractRecordCitations([citationsPart(data)] as never)).toBeUndefined();
   });
 
+  it('a stored message with no part reads the list back off its last `cite_records` result', () => {
+    const cite = (output: unknown) => ({ type: 'tool-cite_records', toolCallId: 'c1', state: 'output-available', input: {}, output });
+    const verified = { citations: [SECTION_CITATION], refused: [] };
+    expect(extractRecordCitations([cite(verified)] as never)).toEqual([SECTION_CITATION]);
+    // The stored tool row keeps the output as the model message part does: a text envelope.
+    expect(extractRecordCitations([cite({ type: 'text', value: JSON.stringify(verified) })] as never)).toEqual([SECTION_CITATION]);
+    // A result the schema refuses is still no list, and a part, when present, wins.
+    expect(extractRecordCitations([cite({ citations: [{ ...SECTION_CITATION, section: 'scope' }] })] as never)).toBeUndefined();
+    expect(
+      extractRecordCitations([cite(verified), citationsPart([RELATED_ROW_CITATION])] as never),
+    ).toEqual([RELATED_ROW_CITATION]);
+  });
+
   it('an empty list, or no part at all, is no list', () => {
     expect(extractRecordCitations([citationsPart([])] as never)).toBeUndefined();
     expect(extractRecordCitations([{ type: 'text', text: 'hi' }] as never)).toBeUndefined();
@@ -158,10 +171,25 @@ describe('objectstack#39507 — the cited passages are marked where the answer q
     await vi.waitFor(() => expect(marked()).toHaveLength(1));
   });
 
-  it('with no record opener nothing is marked', async () => {
+  it('with no record opener nothing is marked, and the chips are drawn and open nothing', async () => {
     renderQuoting(`"${SECTION_CITATION.quote}"`, [citationsPart([SECTION_CITATION])], 'none');
     await new Promise((r) => setTimeout(r, 0));
     expect(marked()).toHaveLength(0);
+    expect(chips()).toHaveLength(1);
+    expect(chips()[0].tagName).not.toBe('BUTTON');
+  });
+
+  it('a quote from a related row opens the root record, with no anchor', async () => {
+    const onOpenRecord = renderQuoting('- An unquoted answer.', [citationsPart([RELATED_ROW_CITATION])]);
+    await vi.waitFor(() => expect(chips()).toHaveLength(1));
+    fireEvent.click(chips()[0]);
+    expect(onOpenRecord).toHaveBeenCalledWith({
+      objectName: 'policy',
+      recordId: 'pol_7',
+      context: RELATED_ROW_CITATION.context,
+      quote: RELATED_ROW_CITATION.quote,
+      siblingQuotes: [],
+    });
   });
 });
 
