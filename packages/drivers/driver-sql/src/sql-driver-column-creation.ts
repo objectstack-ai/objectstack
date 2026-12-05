@@ -168,13 +168,15 @@ export class ColumnCreationFacet {
         .map(([c, n]) => `"${c}" (declares \`maxLength: ${n}\`)`)
         .join(', ');
       const [firstColumn, firstBound] = [...staleBounds][0];
-      // Named in full, deliberately. The mirror case in `schema-drift.ts` (the
-      // unbounded field over a stale `varchar`) already had to derive this, and
-      // the two MySQL `MODIFY` hazards it names are recorded twice more in this
-      // file, on the datetime and time widenings: MODIFY does NOT repeat a
-      // `NOT NULL`, and it DROPS a `DEFAULT` it does not restate. An operator
-      // who follows an abbreviated version of this remedy ends up worse off than
-      // the no-op they started with — a column that lost its default.
+      // The remedy is the migration door, never a hand-written statement. The
+      // two MySQL `MODIFY` hazards are recorded twice more in this file, on the
+      // datetime and time widenings: MODIFY does NOT repeat a `NOT NULL`, and it
+      // DROPS a `DEFAULT` it does not restate. An operator handed a bare MODIFY
+      // ends up worse off than the no-op they started with — a column that lost
+      // its default — so the message names `os migrate apply`, whose apply arm
+      // (`mysql-text-to-varchar.ts`) restates the whole definition from the
+      // catalog, and carries no manual path. A manual path added back here
+      // brings its backup-first and restate-everything guidance with it.
       const others =
         offenders.length > staleBounds.size
           ? ` Column(s) ${offenders
