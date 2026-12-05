@@ -25,10 +25,20 @@
  * `requiredPermissions: ['manage_platform_settings']`, which the platform
  * action door enforces (ADR-0066 D4); the knowledge plugin registers its
  * handler ({@link registerTermPreviewAction}).
+ *
+ * The passage counts are NOT filtered by record permissions: a store counts
+ * every passage of the source, whoever may read the record behind it. So the
+ * service itself answers only a system context or a caller holding
+ * `manage_platform_settings`, and refuses every other caller, an absent one
+ * included, before it reads the question or the source; it does not lean on
+ * the door alone. No end-user door reaches it: search, `search_knowledge`
+ * and the knowledge settings actions call neither this nor
+ * `countKeywordMatches`.
  */
 
-import { keywordTerms } from '@objectstack/core';
+import { keywordTerms, missingCapabilities } from '@objectstack/core';
 import type { AdapterKeywordCounts } from '@objectstack/spec/contracts';
+import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { SEARCH_TERM_OBJECT } from './knowledge-search-terms.js';
 import type { KnowledgeServiceHost } from './knowledge-service-host.js';
 import type { KnowledgeService } from './knowledge-service.js';
@@ -42,9 +52,18 @@ export const SEARCH_TERM_PREVIEW_ACTION = 'preview_terms';
 /** The longest question previewed, in characters. */
 export const TERM_PREVIEW_MAX_QUESTION_CHARS = 2000;
 
+/** The capability a caller of the preview holds, unless it is a system context. */
+export const TERM_PREVIEW_CAPABILITY = 'manage_platform_settings';
+
 export interface KnowledgeTermPreviewOptions {
   /** One knowledge source, as callers name it; absent or blank: none. */
   source?: string;
+  /**
+   * The caller. Answered only when `isSystem` or holding
+   * {@link TERM_PREVIEW_CAPABILITY}; absent or any other caller: refused
+   * `403 PERMISSION_DENIED`, as the counts read every passage unfiltered.
+   */
+  executionContext?: Partial<Pick<ExecutionContext, 'isSystem' | 'systemPermissions'>>;
 }
 
 /** One term of a preview. */
@@ -78,6 +97,19 @@ export interface KnowledgeTermPreview {
 
 type PreviewHost = Pick<KnowledgeServiceHost, 'adapterFor' | 'held' | 'options' | 'planIndex' | 'registry' | 'searchTerms'>;
 
+/** `403 PERMISSION_DENIED` for a caller that is neither the system nor holds {@link TERM_PREVIEW_CAPABILITY}; `null` otherwise. */
+function callerRefusal(caller: KnowledgeTermPreviewOptions['executionContext']): Error | null {
+  if (caller?.isSystem === true) return null;
+  const missing = missingCapabilities([TERM_PREVIEW_CAPABILITY], caller ?? undefined);
+  if (missing.length === 0) return null;
+  return Object.assign(
+    new Error(
+      `Previewing search terms requires capability [${TERM_PREVIEW_CAPABILITY}]: its passage counts are not filtered by record permissions.`,
+    ),
+    { code: 'PERMISSION_DENIED', status: 403 },
+  );
+}
+
 function invalid(field: string, message: string): Error {
   return Object.assign(new Error(message), {
     code: 'VALIDATION_ERROR',
@@ -92,6 +124,9 @@ export async function previewTerms(
   question: string,
   options: KnowledgeTermPreviewOptions = {},
 ): Promise<KnowledgeTermPreview> {
+  // First, before the question or the source is read: a refusal names no registered source.
+  const refused = callerRefusal(options.executionContext);
+  if (refused) throw refused;
   const asked = typeof question === 'string' ? question.trim() : '';
   if (asked === '') throw invalid('question', 'Type a question to preview the terms it is cut into.');
   if ([...asked].length > TERM_PREVIEW_MAX_QUESTION_CHARS) {
@@ -183,13 +218,23 @@ async function countFor(
   }
 }
 
-/** The handler of `sys_search_term.preview_terms`: the dialog's params in, the preview out. */
+/**
+ * The handler of `sys_search_term.preview_terms`: the dialog's params in, the preview out.
+ *
+ * The action door hands every body the caller's context elevated, `isSystem: true`
+ * (`buildActionExecutionContext`, runtime), so `isSystem` there is the door's and never the
+ * caller's: the handler hands the service the caller's capabilities alone, and a caller that
+ * reaches it past the door (another engine caller, a body's `execute`) is judged the same.
+ */
 export function termPreviewActionHandler(service: Pick<KnowledgeService, 'previewTerms'>) {
-  return async (ctx: { params?: Record<string, unknown> } | undefined): Promise<KnowledgeTermPreview> => {
+  return async (
+    ctx: { params?: Record<string, unknown>; executionContext?: Partial<Pick<ExecutionContext, 'systemPermissions'>> } | undefined,
+  ): Promise<KnowledgeTermPreview> => {
     const params = ctx?.params ?? {};
     const question = typeof params.question === 'string' ? params.question : '';
     const source = typeof params.knowledge_source === 'string' ? params.knowledge_source : undefined;
-    return service.previewTerms(question, source === undefined ? {} : { source });
+    const executionContext = { isSystem: false, systemPermissions: ctx?.executionContext?.systemPermissions ?? [] };
+    return service.previewTerms(question, source === undefined ? { executionContext } : { source, executionContext });
   };
 }
 

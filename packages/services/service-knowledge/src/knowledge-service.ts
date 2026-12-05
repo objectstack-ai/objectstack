@@ -248,9 +248,9 @@ export class KnowledgeService implements IKnowledgeService {
   }
 
   /**
-   * The administrator's term preview (objectstack#38710 step 3): the terms search cuts `question`
-   * into, its stop words, and per term the passages of `options.source` it matches. Writes nothing;
-   * `knowledge-term-preview.ts` holds the body and its contract.
+   * The administrator's term preview (objectstack#38710 step 3): `question`'s terms, stop words and per-term
+   * passage counts in `options.source`, NOT filtered by record permissions, so only a system or
+   * `manage_platform_settings` caller is answered. `knowledge-term-preview.ts` holds the body and its contract.
    */
   previewTerms(question: string, options: KnowledgeTermPreviewOptions = {}): Promise<KnowledgeTermPreview> {
     return previewTerms.call(knowledgeServiceHost.of(this), question, options);

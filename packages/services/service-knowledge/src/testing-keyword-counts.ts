@@ -78,7 +78,7 @@ export function keywordCountCases(h: KeywordCountCaseHarness): void {
       service.registerAdapter('under_test', adapter);
       service.registerSource(source);
       await adapter.upsert([h.doc(source, '1', 'alpine meadow flowers')], h.ctxOf(source));
-      const preview = await service.previewTerms('alpine meadow flowers', { source: source.name });
+      const preview = await service.previewTerms('alpine meadow flowers', { source: source.name, executionContext: { isSystem: true } });
       expect(preview.terms.map((t) => t.term)).toEqual(keywordTerms('alpine meadow flowers'));
       for (const term of preview.terms) expect(term.passages).toBeUndefined();
       expect(preview.passages).toBeUndefined();

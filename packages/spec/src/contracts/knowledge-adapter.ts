@@ -520,8 +520,11 @@ export interface IKnowledgeAdapter {
    * administrator sees how common each term of a question is.
    *
    * Every passage of the generation counts: no organization filter, no record
-   * scope, and no passage text is answered. `ctx.index` is not compared:
-   * matching a word reads no vector. A source the adapter holds nothing for
+   * scope, and no passage text is answered. The counts are NOT filtered by
+   * record permissions, so they are for the administrator's preview alone:
+   * the knowledge service answers them only to a system context or a caller
+   * holding `manage_platform_settings`, and no end-user door reads this member.
+   * `ctx.index` is not compared: matching a word reads no vector. A source the adapter holds nothing for
    * answers `passages: 0` and a 0 for each term.
    *
    * Absent: the adapter does not count (it has no keyword leg, or does not
