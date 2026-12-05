@@ -19,8 +19,26 @@
  * Hand-rolled declarations are clearer than schema-walking heuristics.
  */
 
+import * as React from 'react';
 import { checkPageRecordPlacesComponent } from '@objectstack/spec/ui';
 import { registerMetadataResource, anchorByField } from './registry.js';
+
+/**
+ * objectstack#39710 — the report list's 数据来源 cell names the dataset by its
+ * label (`./datasetNameCell.tsx`). Loaded on first draw: this module registers
+ * on the console's first load (`./register-builtins.ts`), and the cell reads
+ * the metadata client and the dataset catalog, which only an authoring list
+ * needs. Until it lands the cell shows the stored name, as it did before.
+ */
+const DatasetValueCell = React.lazy(() =>
+  import('./datasetNameCell.js').then((m) => ({ default: m.DatasetValueCell })),
+);
+const datasetCell = (value: unknown): React.ReactNode =>
+  React.createElement(
+    React.Suspense,
+    { fallback: typeof value === 'string' ? value : null },
+    React.createElement(DatasetValueCell, { value }),
+  );
 
 /**
  * Whether `regions` place a component on a `full` record page, by the spec's
@@ -488,6 +506,8 @@ export function registerBuiltinAnchors(): void {
     // Seed `drilldown:true` so the inspector toggle reflects the schema default
     // (otherwise it shows OFF on a fresh report while the spec default is true).
     createDefaults: { type: 'summary', drilldown: true },
+    // objectstack#39710 — the spec's `dataset` column, by the dataset's label.
+    listCells: { dataset: { render: datasetCell } },
   });
 
   // Cosmetic defaults for the `object` type list page — gives Object the
