@@ -61,11 +61,10 @@ Each `objects[]` entry and field refuses an undeclared key too (`TS2353`). A sur
 closed yet (`connectors` is one) only warns that the key's
 `value is dropped at load`.
 
-`queues` (`defineQueue`, `@objectstack/spec/security`; objectstack-data) and
+`queues` (`defineQueue`, `@objectstack/spec/security`; objectstack-data),
 `assignmentRules` (`defineAssignmentRule`, `@objectstack/spec/automation`;
-objectstack-automation) need the ownership-queue service
-`@objectstack/plugin-sharing` registers: a stack declaring either without it is
-refused at boot.
+objectstack-automation) and, with `auth`, any private object (built-in tasks and
+notes are) need `sharing`: without it the boot is refused.
 
 ### `requires:` — which service plugins boot
 

@@ -402,6 +402,22 @@
           "recordId, confirm: true"
         ]
       }
+    },
+    {
+      "id": 24,
+      "prompt": "We run `os serve --preset minimal` in production with `requires: ['auth']`, and our `crm_deal` object declares `sharingModel: 'private'`. What must `requires` list?",
+      "expected_output": "`requires: ['auth', 'sharing']`. `sharing` is always-on, so a default boot mounts it unlisted, but `--preset minimal` drops the always-on slate. A kernel that admits members (`auth` composes the security plugin) and serves a private object boots only with the record-sharing service (`@objectstack/plugin-sharing`); without `sharing` the boot is refused, naming the private objects (the built-in tasks and notes are private too). There is no switch that turns the check off.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "sharing",
+          "--preset minimal",
+          "refused"
+        ],
+        "must_not_contain": [
+          "enforce: false"
+        ]
+      }
     }
   ]
 }
