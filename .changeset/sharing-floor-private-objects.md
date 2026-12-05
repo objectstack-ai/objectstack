@@ -6,7 +6,7 @@
 
 fix(plugin-security)!: a kernel that serves an object with a private sharing model boots only with an enforcing record-sharing service
 
-Clause-②: no (narrowing)
+Clause-②: no (narrowing — refuses a composition that was accepted)
 Metadata-protocol: none
 Skills-docs: skills/objectstack-platform/SKILL.md (the `queues` / `assignmentRules` note now names private objects on a boot with `auth`) and its `config-plugins-ops` eval
 
