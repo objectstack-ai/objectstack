@@ -18,15 +18,31 @@
  *   the membership set;
  * - the controls: options inside the wall are admitted; a write that sets no
  *   option is unchanged; a platform operator on a posture-permitting object,
- *   a system context and the `single` posture are unaffected.
+ *   a system context and the `single` posture are unaffected;
+ * - a `purge` (the permanent delete), a bag a hook REPLACES rather than
+ *   edits, and a caller the wall denies;
+ * - an insert's landing under `group`, on driver-sql: every explicit key an
+ *   insert's bag carries is held to the caller's wall — for an on-behalf-of
+ *   insert, the wall the delegator's membership bounds — single and array,
+ *   hook-set or passed in-process, and for an exempt platform operator
+ *   acting for a walled delegator. Controls: an on-behalf-of insert into the
+ *   active organization, a plain `group` caller naming a sister membership,
+ *   an on-behalf-of by-id delete with no key, and an app-automation
+ *   elevation's insert are unchanged.
  */
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
+import { markAppAutomationElevation } from '@objectstack/core';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SqliteWasmDriver } from '@objectstack/driver-sqlite-wasm';
 import type { PermissionSet } from '@objectstack/spec/security';
+import { SysOrganization, SysUser, SysMember } from '@objectstack/platform-objects/identity';
 import { SecurityPlugin } from './security-plugin.js';
+import { SysPosition, SysPermissionSet, SysPositionPermissionSet } from './__tests__/legacy-catalog-objects.testkit.js';
+import { SysUserPosition } from './objects/sys-user-position.object.js';
+import { SysUserPermissionSet } from './objects/sys-user-permission-set.object.js';
+import { relaxTenantColumns } from './pre-18-tenant-column.testkit.js';
 
 /** The caller's active organization. */
 const OWN_ORG = 'org_a';
@@ -50,7 +66,7 @@ const OBJECTS = [
 const MEMBER: PermissionSet = {
   name: 'member_default',
   label: 'Member',
-  objects: { '*': { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true } },
+  objects: { '*': { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true, manageRecycleBin: true } },
 } as unknown as PermissionSet;
 
 const PLATFORM_ADMIN: PermissionSet = {
@@ -62,10 +78,29 @@ const PLATFORM_ADMIN: PermissionSet = {
   systemPermissions: ['manage_platform_settings', 'manage_metadata'],
 } as unknown as PermissionSet;
 
+/** A private object is outside the `'*'` grant, so a delegator holds it by name. */
+const VAULT_WRITER: PermissionSet = {
+  name: 'qa_vault_writer',
+  label: 'Vault writer',
+  objects: { qa_vault: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true } },
+} as unknown as PermissionSet;
+
+const SETS = [MEMBER, PLATFORM_ADMIN, VAULT_WRITER];
+
+/** A person a caller acts for: a member of the caller's active organization only. */
+const DELEGATOR = 'usr_delegator';
+
 const SYS_CTX = { isSystem: true, userId: 'usr_system', tenantId: OWN_ORG };
 const MEMBER_CTX = { userId: 'usr_a', tenantId: OWN_ORG, positions: [], permissions: [], posture: 'MEMBER' };
 const GROUP_CTX = { ...MEMBER_CTX, accessible_org_ids: [OWN_ORG, SISTER_ORG] };
 const ADMIN_CTX = { userId: 'usr_admin', tenantId: OWN_ORG, positions: [], permissions: ['admin_full_access'], posture: 'PLATFORM_ADMIN' };
+
+/** A caller under `group`, a member of both organizations, acting for the delegator. */
+const OBO_CTX = { ...GROUP_CTX, onBehalfOf: { userId: DELEGATOR } };
+/** A platform operator holding both organizations, acting for the delegator. */
+const OBO_ADMIN_CTX = { ...ADMIN_CTX, accessible_org_ids: [OWN_ORG, OTHER_ORG], onBehalfOf: { userId: DELEGATOR } };
+/** A caller the `isolated` wall denies: no active organization. */
+const DENIED_CTX = { userId: 'usr_a', positions: [], permissions: [], posture: 'MEMBER', accessible_org_ids: [] };
 
 type Posture = 'isolated' | 'group' | 'single';
 type Bag = Record<string, unknown>;
@@ -79,14 +114,22 @@ afterEach(async () => {
 
 interface Booted {
   engine: ObjectQL;
-  /** Set the option bag the `before*` hooks leave; `null` leaves it alone. */
-  setHookOptions: (keys: Bag | null) => void;
+  /**
+   * Set the option bag the `before*` hooks leave; `null` leaves it alone. With
+   * `replace`, a hook hands back a new bag instead of editing the one it got.
+   */
+  setHookOptions: (keys: Bag | null, how?: { replace?: boolean }) => void;
   /** How many times a hook wrote the bag, so "the hook ran" is measured. */
   hookRuns: () => number;
   table: (name: string) => Promise<Array<Record<string, unknown>>>;
 }
 
-async function boot(makeDriver: () => unknown, posture: Posture = 'isolated'): Promise<Booted> {
+/**
+ * `identity` stores the people an on-behalf-of context names: the delegator,
+ * a member of the caller's active organization only, holding the private
+ * object by name there.
+ */
+async function boot(makeDriver: () => unknown, posture: Posture = 'isolated', options: { identity?: boolean } = {}): Promise<Booted> {
   const engine = new ObjectQL();
   engine.registerDriver(makeDriver() as never, true);
   await engine.init();
@@ -96,18 +139,29 @@ async function boot(makeDriver: () => unknown, posture: Posture = 'isolated'): P
     version: '1.0.0',
     type: 'plugin',
     scope: 'system',
-    objects: OBJECTS,
+    objects: options.identity
+      ? [
+          SysPosition, SysPermissionSet, SysPositionPermissionSet, SysUserPosition, SysUserPermissionSet,
+          SysOrganization, SysUser, SysMember,
+          ...OBJECTS,
+        ]
+      : OBJECTS,
   } as never);
   await engine.syncSchemas();
   engines.push(engine);
+  if (options.identity) await seedDelegator(engine);
 
   let hookKeys: Bag | null = null;
+  let replaceBag = false;
   let runs = 0;
   const hook = (async (ctx: { input: { options?: Bag; data?: Bag } }) => {
     if (hookKeys === null) return;
     runs++;
-    ctx.input.options = ctx.input.options ?? {};
-    Object.assign(ctx.input.options, hookKeys);
+    if (replaceBag) ctx.input.options = { ...(ctx.input.options ?? {}), ...hookKeys };
+    else {
+      ctx.input.options = ctx.input.options ?? {};
+      Object.assign(ctx.input.options, hookKeys);
+    }
     // Every cell judges the option alone: the row names no organization.
     if (ctx.input.data && typeof ctx.input.data === 'object') delete ctx.input.data.organization_id;
   }) as never;
@@ -122,8 +176,8 @@ async function boot(makeDriver: () => unknown, posture: Posture = 'isolated'): P
     objectql: engine,
     metadata: {
       get: async (type: string, name: string) =>
-        (type === 'permission' ? [MEMBER, PLATFORM_ADMIN].find((s: any) => s?.name === name) : engine.getSchema(name)) ?? null,
-      list: async () => [MEMBER, PLATFORM_ADMIN],
+        (type === 'permission' ? SETS.find((s: any) => s?.name === name) : engine.getSchema(name)) ?? null,
+      list: async () => SETS,
     },
   };
   if (posture !== 'single') {
@@ -132,6 +186,9 @@ async function boot(makeDriver: () => unknown, posture: Posture = 'isolated'): P
   }
   const ctx = {
     logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+    // `kernel:ready` never fires here: the plugin's platform bootstrap is not
+    // started, so no case destroys the engine under its reads.
+    hook: () => undefined,
     registerService: vi.fn(),
     getService: (name: string) => {
       if (!(name in services)) throw new Error(`service not registered: ${name}`);
@@ -161,7 +218,34 @@ async function boot(makeDriver: () => unknown, posture: Posture = 'isolated'): P
     return [...rows].sort((a, b) => String(a.id).localeCompare(String(b.id)));
   };
 
-  return { engine, setHookOptions: (keys) => { hookKeys = keys; }, hookRuns: () => runs, table };
+  return {
+    engine,
+    setHookOptions: (keys, how) => { hookKeys = keys; replaceBag = how?.replace === true; },
+    hookRuns: () => runs,
+    table,
+  };
+}
+
+/** The delegator, stored as the on-behalf-of prologue reads them back. */
+async function seedDelegator(engine: ObjectQL): Promise<void> {
+  // The organization-less permission-set catalogue row exists only on a store
+  // built before 18.x: that table is this store's.
+  await relaxTenantColumns(engine as never, ['sys_permission_set']);
+  for (const id of [OWN_ORG, OTHER_ORG, SISTER_ORG]) {
+    await engine.insert('sys_organization', { id, name: id, slug: id }, { context: SYS_CTX } as never);
+  }
+  await engine.insert('sys_user', { id: DELEGATOR, name: DELEGATOR, email: 'delegator@example.test' }, { context: SYS_CTX } as never);
+  await engine.insert('sys_member', { id: 'mem_delegator', user_id: DELEGATOR, organization_id: OWN_ORG, role: 'member' }, { context: SYS_CTX } as never);
+  const driver = (engine as unknown as { getDriver(x: string): { create(x: string, r: Record<string, unknown>): Promise<unknown> } }).getDriver('sys_permission_set');
+  await driver.create('sys_permission_set', {
+    id: 'ps_qa_vault_writer', name: 'qa_vault_writer', label: 'Vault writer', organization_id: null, managed_by: 'admin', active: true,
+    object_permissions: JSON.stringify({}), system_permissions: JSON.stringify([]),
+  });
+  await engine.insert(
+    'sys_user_permission_set',
+    { id: 'ups_delegator', user_id: DELEGATOR, permission_set: 'qa_vault_writer', organization_id: OWN_ORG },
+    { context: SYS_CTX } as never,
+  );
 }
 
 const DRIVERS: Array<[string, () => unknown]> = [
@@ -206,6 +290,9 @@ const deleteById = (b: Booted, id: string, context: object = MEMBER_CTX) =>
   b.engine.delete('qa_note', { where: { id }, context } as never);
 const deleteWhere = (b: Booted, context: object = MEMBER_CTX) =>
   b.engine.delete('qa_note', { where: { name: { $ne: 'none' } }, multi: true, context } as never);
+/** The permanent delete: a by-id delete authorized as `purge`. */
+const purgeById = (b: Booted, id: string, context: object = MEMBER_CTX) =>
+  b.engine.delete('qa_note', { where: { id }, permanent: true, context } as never);
 
 for (const [driverName, makeDriver] of DRIVERS) {
   describe(`a write's tenant options never reach past the caller's organization wall — ${driverName}`, () => {
@@ -280,6 +367,30 @@ for (const [driverName, makeDriver] of DRIVERS) {
       expectAdmitted(await attempt(() => insert(b, { id: 'n2', name: 'sister' }, GROUP_CTX)));
       expect((await b.table('qa_note'))[2]).toEqual({ id: 'n2', name: 'sister', organization_id: SISTER_ORG });
     });
+
+    it('purge: options naming an organization outside the wall are refused, and the row stays', async () => {
+      const b = await boot(makeDriver);
+      b.setHookOptions({ tenantId: OTHER_ORG });
+
+      expectRefused(await attempt(() => purgeById(b, 'a1')));
+      expect(b.hookRuns(), 'the hook ran and set the option').toBe(1);
+      expect(await b.table('qa_note')).toEqual(SEEDED);
+    });
+
+    it('a bag the hook replaces, rather than edits, never reaches past the wall', async () => {
+      const b = await boot(makeDriver);
+      b.setHookOptions({ tenantId: OTHER_ORG }, { replace: true });
+
+      expectRefused(await attempt(() => insert(b, { id: 'n1', name: 'new' })));
+      expectRefused(await attempt(() => updateById(b, 'a1')));
+      expectRefused(await attempt(() => deleteById(b, 'a1')));
+      expect(await b.table('qa_note')).toEqual(SEEDED);
+      // A predicate write's statement stays inside the wall: the other
+      // organization's row is neither changed nor removed.
+      await attempt(() => updateWhere(b));
+      await attempt(() => deleteWhere(b));
+      expect(await b.table('qa_note')).toEqual([{ id: 'b1', name: 'other', organization_id: OTHER_ORG }]);
+    });
   });
 
   describe(`a write's tenant options never reach past the caller's organization wall: controls — ${driverName}`, () => {
@@ -330,5 +441,108 @@ for (const [driverName, makeDriver] of DRIVERS) {
       expectAdmitted(await attempt(() => insert(b, { id: 'n1', name: 'new' })));
       expect((await b.table('qa_note'))[2]).toEqual({ id: 'n1', name: 'new', organization_id: OTHER_ORG });
     });
+
+    it('purge: options inside the wall are admitted, and the row is gone', async () => {
+      const b = await boot(makeDriver);
+      b.setHookOptions({ tenantId: OWN_ORG });
+
+      expectAdmitted(await attempt(() => purgeById(b, 'a1')));
+      expect(await b.table('qa_note')).toEqual([{ id: 'b1', name: 'other', organization_id: OTHER_ORG }]);
+    });
+
+    it('a caller the wall denies is answered as it is with no option: its options change no answer, and nothing is written', async () => {
+      const b = await boot(makeDriver);
+      const writes = [
+        () => insert(b, { id: 'n1', name: 'new' }, DENIED_CTX),
+        () => updateById(b, 'a1', DENIED_CTX),
+        () => updateWhere(b, DENIED_CTX),
+        () => deleteById(b, 'a1', DENIED_CTX),
+        () => deleteWhere(b, DENIED_CTX),
+      ];
+      const answer = (o: Outcome) => ({ ok: o.ok, code: o.code, status: o.status, value: o.value });
+      const unset: unknown[] = [];
+      for (const write of writes) unset.push(answer(await attempt(write)));
+      // The removals keep the read rule: a by-id delete answers as a row that is not there.
+      expect(unset[3]).toMatchObject({ ok: false, code: 'RECORD_NOT_FOUND', status: 404 });
+      expect(unset[4]).toMatchObject({ ok: true, value: 0 });
+
+      for (const keys of [{ tenantId: OWN_ORG }, { tenantId: OTHER_ORG }]) {
+        b.setHookOptions(keys);
+        const set: unknown[] = [];
+        for (const write of writes) set.push(answer(await attempt(write)));
+        expect(set).toEqual(unset);
+      }
+      expect(await b.table('qa_note')).toEqual(SEEDED);
+    });
   });
 }
+
+const SQL_DRIVER = DRIVERS[0][1];
+
+describe('an insert lands only inside the caller’s organization wall, whoever set its tenant options — `group`, on behalf of a delegator', () => {
+  it('an on-behalf-of insert whose hook names a membership the delegator does not hold is refused, and no row is stored', async () => {
+    const b = await boot(SQL_DRIVER, 'group', { identity: true });
+    b.setHookOptions({ tenantId: SISTER_ORG });
+
+    expectRefused(await attempt(() => insert(b, { id: 'n1', name: 'new' }, OBO_CTX)));
+    expect(b.hookRuns(), 'the hook ran and set the option').toBe(1);
+    expect(await b.table('qa_note')).toEqual(SEEDED);
+  });
+
+  it('the same insert of several rows is refused, and no row is stored', async () => {
+    const b = await boot(SQL_DRIVER, 'group', { identity: true });
+    b.setHookOptions({ tenantId: SISTER_ORG });
+
+    expectRefused(await attempt(() => b.engine.insert('qa_note', [{ id: 'n1', name: 'one' }, { id: 'n2', name: 'two' }] as never, { context: OBO_CTX } as never)));
+    expect(await b.table('qa_note')).toEqual(SEEDED);
+  });
+
+  it('an in-process on-behalf-of insert passing that membership in its options, with no hook, is refused', async () => {
+    const b = await boot(SQL_DRIVER, 'group', { identity: true });
+
+    expectRefused(await attempt(() => b.engine.insert('qa_note', { id: 'n1', name: 'new' } as never, { context: OBO_CTX, tenantId: SISTER_ORG } as never)));
+    expect(await b.table('qa_note')).toEqual(SEEDED);
+  });
+
+  it('a platform operator exempt on a private object, acting for a walled delegator, is held to the delegator’s wall', async () => {
+    const b = await boot(SQL_DRIVER, 'group', { identity: true });
+    b.setHookOptions({ tenantId: OTHER_ORG });
+
+    expectRefused(await attempt(() => insert(b, { id: 'n1', name: 'new' }, OBO_ADMIN_CTX, 'qa_vault')));
+    expect(await b.table('qa_vault')).toEqual(SEEDED);
+  });
+});
+
+describe('an insert lands only inside the caller’s organization wall: controls — `group`, on behalf of a delegator', () => {
+  it('an on-behalf-of insert whose hook names the active organization is admitted there', async () => {
+    const b = await boot(SQL_DRIVER, 'group', { identity: true });
+    b.setHookOptions({ tenantId: OWN_ORG });
+
+    expectAdmitted(await attempt(() => insert(b, { id: 'n1', name: 'new' }, OBO_CTX)));
+    expect((await b.table('qa_note'))[2]).toEqual({ id: 'n1', name: 'new', organization_id: OWN_ORG });
+  });
+
+  it('a `group` caller acting for nobody may still name a sister membership', async () => {
+    const b = await boot(SQL_DRIVER, 'group', { identity: true });
+    b.setHookOptions({ tenantId: SISTER_ORG });
+
+    expectAdmitted(await attempt(() => insert(b, { id: 'n1', name: 'sister' }, GROUP_CTX)));
+    expect((await b.table('qa_note'))[2]).toEqual({ id: 'n1', name: 'sister', organization_id: SISTER_ORG });
+  });
+
+  it('an on-behalf-of by-id delete that sets no option is admitted: only an insert’s landing asks about every key', async () => {
+    const b = await boot(SQL_DRIVER, 'group', { identity: true });
+
+    expectAdmitted(await attempt(() => deleteById(b, 'a1', OBO_CTX)));
+    expect(await b.table('qa_note')).toEqual([{ id: 'b1', name: 'other', organization_id: OTHER_ORG }]);
+  });
+
+  it('an app-automation elevation’s insert whose hook names its caller’s sister membership is unchanged', async () => {
+    const b = await boot(SQL_DRIVER, 'group', { identity: true });
+    b.setHookOptions({ tenantId: SISTER_ORG });
+    const elevation = markAppAutomationElevation({ isSystem: true, ...GROUP_CTX }, 'action');
+
+    expectAdmitted(await attempt(() => insert(b, { id: 'n1', name: 'sister' }, elevation)));
+    expect((await b.table('qa_note'))[2]).toEqual({ id: 'n1', name: 'sister', organization_id: SISTER_ORG });
+  });
+});

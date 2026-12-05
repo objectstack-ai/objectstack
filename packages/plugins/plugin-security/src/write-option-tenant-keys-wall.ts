@@ -25,9 +25,16 @@
  *   silence: a write that cannot go where it was told to does not go
  *   somewhere else and report success.
  *
- * The engine asks only about keys beyond the scope it projects for the call
- * itself (the active organization; under `group`, the memberships), so the
- * common write is never judged.
+ * Where the engine asks:
+ *
+ * - on an insert's landing (the build that names where its rows land), about
+ *   EVERY explicit key, because this bound opts in
+ *   (`judgesEveryExplicitKey`): the scope the engine projects for the call is
+ *   the live caller's, and the caller's wall can be narrower — an
+ *   on-behalf-of insert is bounded by the delegator's memberships too;
+ * - on every other write (update, delete, purge), only about keys beyond the
+ *   scope the engine projects for the call itself (the active organization;
+ *   under `group`, the memberships), so the common write is never judged.
  *
  * ## The wall
  *
@@ -48,9 +55,13 @@ import { PermissionDeniedError } from './errors.js';
 /** The write verbs whose option bag the engine hands its driver. */
 const WRITE_BAG_VERBS: ReadonlySet<string> = new Set(['insert', 'update', 'delete', 'purge']);
 
-/** The judgement the engine asks (`DriverTenantScopeCheck`, `@objectstack/objectql`). */
+/**
+ * The judgement the engine asks (`DriverTenantScopeCheck`, `@objectstack/objectql`),
+ * with the opt-in its insert landing build reads (`judgesEveryExplicitKey`).
+ */
 interface DriverTenantScopeCheckLike {
   judge(asked: { tenantId?: unknown; tenantIds?: unknown }): { tenantId?: unknown; tenantIds?: unknown };
+  readonly judgesEveryExplicitKey?: boolean;
 }
 
 /** The operation members this module reads and writes. */
@@ -117,7 +128,8 @@ function optionTenantKeysRefusal(object: string, operation: string): PermissionD
 /**
  * Install the bound on an ordinary write's option bag: `verdict` is the
  * caller's wall for the operation (see the module header). Composed after a
- * check another layer installed, never in place of it.
+ * check another layer installed, never in place of it. It opts in to being
+ * asked about every explicit key on an insert's landing.
  */
 export function installWriteOptionTenantKeysWall(opCtx: WriteOptionTenantKeysOperation, verdict: TenantLayer0Verdict): void {
   const operation = typeof opCtx.operation === 'string' ? opCtx.operation : '';
@@ -127,6 +139,7 @@ export function installWriteOptionTenantKeysWall(opCtx: WriteOptionTenantKeysOpe
   const object = typeof opCtx.object === 'string' ? opCtx.object : '';
   const prior = opCtx.driverTenantScopeCheck;
   opCtx.driverTenantScopeCheck = {
+    judgesEveryExplicitKey: true,
     judge(handed) {
       const before = prior ? prior.judge(handed) : handed;
       // Judged, and handed on, as one plain copy, each key read once.

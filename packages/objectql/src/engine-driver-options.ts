@@ -340,7 +340,27 @@ export function readScopeContextOf(execCtx: ExecutionContext | undefined): Execu
  * active organization — any explicit key asks beyond it. `tenantIds` is read
  * as the caller hands it in {@link copyTenantIds}'s plain copy, never through
  * the bag's own array methods.
+ *
+ * The projection is the engine's facts about the context it was handed (the
+ * active organization; under `group`, that context's memberships), not the
+ * caller's wall: an enforcement layer can know of a narrower one (an
+ * on-behalf-of write is also bounded by the delegator's memberships). So an
+ * insert's landing build skips this question for a bound that opts in
+ * ({@link LandingTenantScopeCheck}), and asks the bound about every explicit
+ * key.
  */
+/**
+ * [ADR-0095 D1] A {@link DriverTenantScopeCheck} as an insert's landing build
+ * reads it. `judgesEveryExplicitKey: true` is the bound's opt-in: on the
+ * build that names where an insert's rows land (`scope.writeTarget`), the
+ * engine asks it about every explicit tenant key the bag carries, those
+ * inside its own projection for the call included. Every other build — an
+ * update, a delete, a purge, a read — is unchanged, and asks only about keys
+ * beyond the projection. A bound that does not opt in (the app-automation
+ * elevation's, whose fast path relies on that skip) is asked as before.
+ */
+type LandingTenantScopeCheck = DriverTenantScopeCheck & { readonly judgesEveryExplicitKey?: boolean };
+
 function asksBeyondProjectedScope(
   declared: Record<string, unknown>,
   tenantScope: { tenantId: string; tenantIds?: string[] } | undefined,
@@ -467,7 +487,7 @@ export function buildDriverOptions(
   object: string,
   execCtx?: ExecutionContext,
   base?: any,
-  scope: { writeTarget?: boolean; recordedVerdict?: unknown; tenantScopeCheck?: DriverTenantScopeCheck } = {},
+  scope: { writeTarget?: boolean; recordedVerdict?: unknown; tenantScopeCheck?: LandingTenantScopeCheck } = {},
 ): any {
   // The open transaction may arrive explicitly via the context, or ambiently
   // via txStore when an internal query runs during a transactional write
@@ -535,24 +555,32 @@ export function buildDriverOptions(
   // [ADR-0095 D1] An explicit tenant key is the caller's intent and wins below,
   // so where the operation carries a bound on it (an enforcement layer's
   // {@link OperationContext.driverTenantScopeCheck}), the bound judges the keys
-  // the bag carries NOW — after every before-hook, whatever bag it left. Keys
+  // the bag carries NOW — after every before-hook, whatever bag it left.
+  //
+  // On an insert's landing build (`scope.writeTarget`) a bound that opts in
+  // (`judgesEveryExplicitKey`) judges EVERY explicit key: the key is where the
+  // rows land, and the engine's projection is not the caller's wall (see
+  // {@link asksBeyondProjectedScope}). That build is the only one of the
+  // operation, so no key the engine filled into the hooks' view is read back.
+  //
+  // Every other build, and a bound that does not opt in, is unchanged: keys
   // that ask for nothing beyond the scope the engine projects for this very
   // call (its active organization; under `group`, its memberships) are not
-  // judged, whoever set them: the engine's own projection already scopes the
-  // driver to them — which is also what lets a later build of the operation
-  // read back the keys the engine itself filled into the hooks' view
-  // (`mergeDriverOptionsIntoHookView`). A key beyond that scope, or one that
-  // clears it, is judged. `tenantIds` is copied once, so the judged value and
-  // the driver's are the same array — and, judged or not, the driver's array
-  // is never one object with the caller's.
+  // judged, whoever set them — which is also what lets a later build of the
+  // operation read back the keys the engine itself filled into the hooks'
+  // view (`mergeDriverOptionsIntoHookView`). A key beyond that scope, or one
+  // that clears it, is judged. `tenantIds` is copied once, so the judged value
+  // and the driver's are the same array — and, judged or not, the driver's
+  // array is never one object with the caller's.
   if (declared && declared.tenantIds !== undefined) {
     declared.tenantIds = copyTenantIds(declared.tenantIds);
   }
+  const judgesEveryLandingKey = scope.writeTarget === true && scope.tenantScopeCheck?.judgesEveryExplicitKey === true;
   if (
     scope.tenantScopeCheck &&
     declared &&
     (declared.tenantId !== undefined || declared.tenantIds !== undefined) &&
-    asksBeyondProjectedScope(declared, tenantScope)
+    (judgesEveryLandingKey || asksBeyondProjectedScope(declared, tenantScope))
   ) {
     const judged = scope.tenantScopeCheck.judge({ tenantId: declared.tenantId, tenantIds: declared.tenantIds });
     delete declared.tenantId;
