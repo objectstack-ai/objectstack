@@ -42,11 +42,16 @@ export const CONNECTOR_CONNECTIONS_NAV_CAPABILITY = 'manage_connector_connection
 
 /**
  * `priority` orders contributions within a group, lowest first. The group's
- * other contributors, read where they are declared: Webhooks / HTTP Deliveries
- * (`@objectstack/plugin-webhooks`) and Datasources
- * (`@objectstack/service-datasource`) at 100, Cloud Connection
- * (`@objectstack/cloud-connection`) at 200 — so 120 sorts this entry after the
+ * other contributors, read where they are declared: Datasources
+ * (`@objectstack/service-datasource`) at 105, Cloud Connection
+ * (`@objectstack/cloud-connection`) at 110, Webhooks / HTTP Deliveries
+ * (`@objectstack/plugin-webhooks`) at 115 — so 120 sorts this entry after the
  * connection surfaces it serves.
+ *
+ * `group` names Setup's Integrations & Developer group by its live id. The
+ * retired `group_integrations` still lands there through that group's
+ * `renamedFrom`, but draws a `nav_contribution_group_renamed` warning on every
+ * boot — the diagnostic meant for an app's stale group id, not the platform's.
  */
 export const CONNECTOR_CREDENTIALS_UI_BUNDLE = {
     id: 'com.objectstack.service-automation.connector-credentials-ui',
@@ -59,7 +64,7 @@ export const CONNECTOR_CREDENTIALS_UI_BUNDLE = {
     navigationContributions: [
         {
             app: 'setup',
-            group: 'group_integrations',
+            group: 'group_integrations_dev',
             priority: 120,
             items: [
                 {

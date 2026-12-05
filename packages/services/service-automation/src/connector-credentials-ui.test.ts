@@ -22,6 +22,8 @@ import { describe, expect, it } from 'vitest';
 import { LiteKernel } from '@objectstack/core';
 import { ManifestSchema } from '@objectstack/spec/kernel';
 import { PLATFORM_CAPABILITIES } from '@objectstack/spec/security';
+import { SchemaRegistry, checkNavContributionGroupRenames } from '@objectstack/objectql';
+import { SETUP_APP } from '@objectstack/platform-objects';
 
 import { AutomationServicePlugin } from './plugin.js';
 import {
@@ -44,7 +46,7 @@ describe('[#27238] the connector credentials UI bundle', () => {
         expect(CONNECTOR_CREDENTIALS_UI_BUNDLE.navigationContributions).toEqual([
             {
                 app: 'setup',
-                group: 'group_integrations',
+                group: 'group_integrations_dev',
                 priority: 120,
                 items: [
                     {
@@ -73,6 +75,44 @@ describe('[#27238] the connector credentials UI bundle', () => {
         expect(CONNECTOR_CONNECTIONS_NAV_CAPABILITY).toBe('manage_connector_connections');
         const declared = PLATFORM_CAPABILITIES.find((c) => c.name === CONNECTOR_CONNECTIONS_NAV_CAPABILITY);
         expect(declared?.scope).toBe('org');
+    });
+});
+
+/**
+ * The bundle's Setup contribution names a live Setup group id, read off
+ * `SETUP_APP` rather than spelled here: a retired id still lands through the
+ * successor's `renamedFrom`, but warns `nav_contribution_group_renamed` on every
+ * boot, so "it renders in the right group" alone would not catch it.
+ */
+describe('the connector credentials UI bundle names a live Setup group', () => {
+    const contributions = CONNECTOR_CREDENTIALS_UI_BUNDLE.navigationContributions;
+    const groups = (SETUP_APP.navigation ?? []).filter((n: any) => n?.type === 'group') as any[];
+
+    it('targets a group SETUP_APP declares, not one a group lists under renamedFrom', () => {
+        const live = new Set(groups.map((g) => g.id));
+        const retired = new Set(groups.flatMap((g) => g.renamedFrom ?? []));
+        for (const c of contributions) {
+            expect(live.has(c.group)).toBe(true);
+            expect(retired.has(c.group)).toBe(false);
+        }
+    });
+
+    it('draws no retired-group-id diagnostic, and the retired spelling would', () => {
+        expect(checkNavContributionGroupRenames([SETUP_APP as any], contributions as any)).toEqual([]);
+        // Non-vacuity: the spelling this entry used to carry is reported.
+        expect(
+            checkNavContributionGroupRenames([SETUP_APP as any], [{ ...contributions[0], group: 'group_integrations' }] as any)
+                .map((d) => d.renamedTo),
+        ).toEqual([contributions[0].group]);
+    });
+
+    it('lands both items in that group of the merged Setup tree', () => {
+        const registry = new SchemaRegistry({ multiTenant: false, collisionPolicy: 'error' });
+        (registry as any).logLevel = 'silent';
+        registry.registerApp(structuredClone(SETUP_APP) as any, '@objectstack/platform-objects');
+        registry.registerAppNavContribution(structuredClone(contributions[0]) as any, CONNECTOR_CREDENTIALS_UI_BUNDLE.id);
+        const group = ((registry.getApp('setup') as any)?.navigation ?? []).find((n: any) => n?.id === contributions[0].group);
+        expect((group?.children ?? []).map((c: any) => c?.id)).toEqual(['nav_connector_credentials', 'nav_connector_connections']);
     });
 });
 
