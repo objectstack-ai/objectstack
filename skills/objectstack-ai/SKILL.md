@@ -21,7 +21,7 @@ metadata:
 # AI Agent Design — ObjectStack AI Protocol
 
 > **☁️ marks a cloud / Enterprise surface**: the in-product `ask` / `build`
-> agents, chat, `/api/v1/ai/*`. The open edition's AI path is **MCP**.
+> agents, chat, `/api/v1/ai/*`.
 
 ## First checks
 
@@ -52,9 +52,15 @@ export default defineSkill({
 - **Skills are the one extension.** The `agent` type is closed: a stack-authored
   `*.agent.ts` is filtered out ☁️ (`os validate` warns), and `agent.tools` /
   `agent.knowledge` are refused. Declare the tools in a `defineSkill` under the
-  stack's `skills`; its `surface` ☁️ (`'ask'`, the default, `'build'` or
-  `'both'`) names the platform agent that takes them. Scope retrieval on the
+  stack's `skills`; its `surface` ☁️ names the platform agent that takes
+  them. Scope retrieval on the
   knowledge source (`aiExposed`, `source.where`).
+- **One app's `ask` skills share 8,000 characters**
+  (`PACKAGE_SKILL_TEXT_CAP`, `@objectstack/spec/ai`): each active skill with
+  `surface` `'ask'` (the default) or `'both'` counts its heading (`label`,
+  `name`), `description`, `instructions` and `tools` line; a `'build'` skill
+  counts nothing. Over it, `os validate`, `os build` and the metadata save
+  refuse the app; a save that trims it always lands.
 - **Every `tools` name resolves** to a platform tool
   (`PLATFORM_PROVIDED_TOOL_NAMES`, `@objectstack/spec/system`), this
   stack's action tool, `action_*` or a `stack.tools` record,
@@ -78,8 +84,6 @@ and over MCP in `list_actions` for `run_action`.
   UI-only, and in-app ☁️ a destructive one (`mode: 'delete'`,
   `variant: 'danger'`, unless `ai.requiresConfirmation` says otherwise) is
   skipped unless the host runs `enableActionApproval: true`.
-- **`confirmText` is dialog copy**: it gates no AI call;
-  `ai.requiresConfirmation: true` does.
 - **No page declares an AI button**: the shell's 「问 AI」 entry opens the
   assistant on the current record. Write no action.
 
@@ -169,11 +173,9 @@ export const supportKb: KnowledgeSource = KnowledgeSourceSchema.parse({
    every non-system caller (**objectstack-data**); a field permission without
    `editable` binds only a caller none of whose sets grants `editable: true`,
    and Modify All is no such grant. The body skips the caller's edit right:
-   declare who may run it in `requiredPermissions`. An `operation: 'update'`
-   action and a `flow` action under `runAs: 'user'` write as the caller, so the
-   lock stops them too. `readonlyWhen` and a `state_machine` rule bind the
-   elevated body as well, so neither is the door; a dead-end (`closed: []`)
-   still makes the state final for every writer (**objectstack-automation**).
+   declare who may run it in `requiredPermissions`. `readonlyWhen`
+   and a `state_machine` rule bind the elevated body as well, so neither is
+   the door.
 
 ## Where to go
 
