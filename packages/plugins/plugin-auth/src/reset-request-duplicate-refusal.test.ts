@@ -19,6 +19,8 @@ import { AuthManager } from './auth-manager.js';
 import { authIdentityObjects } from './manifest.js';
 import { insertOrVetoResetLink, isDuplicateRefusal, isResetLinkRow } from './reset-request-duplicate-refusal.js';
 import { memoizeScrypt } from './__tests__/scrypt-memo.testkit';
+import { createLazyCacheRateLimitStorage } from './rate-limit-storage.js';
+import { MemoryCacheAdapter } from '@objectstack/service-cache';
 import 'better-auth';
 import 'better-auth/api';
 import 'better-auth/plugins';
@@ -61,7 +63,15 @@ const post = (manager: AuthManager, path: string, body: unknown) =>
 
 type Mail = { template: string; to: { address: string } };
 
-async function deployment() {
+/** The per-endpoint rule the auth settings bind writes (`rate_limit_max` / `rate_limit_window_seconds`). */
+const RULE = { window: 60, max: 3 } as const;
+
+/**
+ * With `rateLimited`, the deployment counts through the storage `AuthPlugin`
+ * hands better-auth (`createLazyCacheRateLimitStorage` over the kernel cache
+ * adapter) under the reset endpoint's rule as the settings bind writes it.
+ */
+async function deployment({ rateLimited = false }: { rateLimited?: boolean } = {}) {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   const consoleErrors = vi.spyOn(console, 'error').mockImplementation(() => {});
   const engine = new ObjectQL();
@@ -78,10 +88,22 @@ async function deployment() {
   }
   await engine.syncSchemas();
   const logged: string[] = [];
+  const cache = new MemoryCacheAdapter();
   const manager = new AuthManager({
     secret: SECRET,
     baseUrl: BASE,
     dataEngine: engine as never,
+    ...(rateLimited
+      ? {
+          rateLimit: {
+            enabled: true,
+            window: RULE.window,
+            max: RULE.max,
+            customRules: { '/request-password-reset': { ...RULE } },
+          },
+          rateLimitStorage: createLazyCacheRateLimitStorage({ resolveCache: async () => cache }),
+        }
+      : {}),
     logger: { warn: () => {}, error: (message: string) => logged.push(message) },
   } as never);
   const sends: Mail[] = [];
@@ -149,6 +171,32 @@ describe('a reset link the store refuses as a duplicate answers the uniform rese
     for (const answer of burst) expect(answer).toEqual(nobody);
     expect(nobody.status).toBe(200);
     // The index admits one live link per user: one row, one mail.
+    await vi.waitFor(() => expect(d.sends).toHaveLength(1));
+    expect(d.logged).toEqual([]);
+    expect(d.consoleErrors).not.toHaveBeenCalled();
+  }, 60_000);
+
+  // The same burst WITHOUT the leftover index is pinned in
+  // `reset-request-mail-after-response.test.ts` ("a burst of reset requests
+  // for one address answers 200 or 429, never 5xx"); this is its twin on the
+  // store that carries the index.
+  it('under the cache-backed rate-limit rule, a burst of eight answers 200 or 429 only: max admitted with the uniform body, the rest refused, one mail, no error', async () => {
+    const d = await deployment({ rateLimited: true });
+    const BURST = 8;
+
+    const answers = await Promise.all(Array.from({ length: BURST }, () => requestReset(d.manager, EMAIL)));
+
+    expect(answers.map((a) => a.status).sort()).toEqual([
+      ...Array.from({ length: RULE.max }, () => 200),
+      ...Array.from({ length: BURST - RULE.max }, () => 429),
+    ]);
+    const admitted = answers.filter((a) => a.status === 200);
+    expect(new Set(admitted.map((a) => a.body)).size).toBe(1);
+    expect(JSON.parse(admitted[0].body)).toEqual({ status: true, message: expect.any(String) });
+    for (const refused of answers.filter((a) => a.status === 429)) {
+      expect(JSON.parse(refused.body)).toEqual({ message: expect.any(String) });
+    }
+    // Of the admitted, the index lets one link row land: one mail.
     await vi.waitFor(() => expect(d.sends).toHaveLength(1));
     expect(d.logged).toEqual([]);
     expect(d.consoleErrors).not.toHaveBeenCalled();
