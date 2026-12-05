@@ -202,7 +202,7 @@ describe('objectstack#39507 — quoted passages the turn did not cite are found 
     expect(locateQuotes).toHaveBeenCalledWith(
       [{ object: 'policy', id: 'pol_7' }],
       ['No ladder may stand on a pallet.'],
-      ['- 第十条："No ladder may stand on a pallet."'],
+      ['**依据**\n- 第十条："No ladder may stand on a pallet."'],
     );
     fireEvent.click(marked()[0]);
     expect(onOpenRecord).toHaveBeenCalledWith(

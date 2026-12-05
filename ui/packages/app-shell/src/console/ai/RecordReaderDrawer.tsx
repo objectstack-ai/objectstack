@@ -170,6 +170,8 @@ type RecordRead =
 interface HeldText {
   object: string;
   id: string;
+  /** The linked record it was read with (`object:id`): its own body, or a row of it. */
+  parent: string;
   own: boolean;
   readings: string[];
   /** The readings of its name fields (an attachment's label and title): how an answer line names it. */
@@ -186,6 +188,31 @@ function namesOf(row: Record<string, unknown> | null | undefined): string[] {
     .map((v) => readingOf(v))
     .filter((r) => r.length >= 2);
 }
+
+/** Whether `context` spells `name` as a whole: 「附件1」 is not named by 「附件10」. */
+function namesIn(context: string, name: string): boolean {
+  if (!/\p{N}$/u.test(name)) return context.includes(name);
+  for (let at = context.indexOf(name); at >= 0; at = context.indexOf(name, at + 1)) {
+    if (!/\p{N}/u.test(context.charAt(at + name.length))) return true;
+  }
+  return false;
+}
+
+/** The longest run `a` and `b` share. */
+function sharedRun(a: string, b: string): number {
+  let best = 0;
+  for (let i = 0; i < a.length; i++) {
+    for (let j = 0; j < b.length; j++) {
+      let k = 0;
+      while (i + k < a.length && j + k < b.length && a[i + k] === b[j + k]) k++;
+      if (k > best) best = k;
+    }
+  }
+  return best;
+}
+
+/** How much of the text just before a passage the label is read against: a heading or clause number sits there. */
+const LABEL_WINDOW = 200;
 
 /** At most this many rows of one related list are read for a record. */
 const RELATED_ROWS_READ = 50;
@@ -213,6 +240,7 @@ async function readHeldTexts(
     {
       object,
       id,
+      parent: `${object}:${id}`,
       own: true,
       readings: bodyReadingsOf(schema, (record ?? {}) as Record<string, unknown>, declaredBodyFields(packs, object)),
       names: namesOf(record as Record<string, unknown> | null),
@@ -234,7 +262,7 @@ async function readHeldTexts(
             .map((n) => row[n])
             .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
             .map((v) => readingOf(v.replace(/<[^>]*>/g, ' ')));
-          return readings.length > 0 ? [{ object: rel.object, id: String(row.id), own: false, readings, names: namesOf(row) }] : [];
+          return readings.length > 0 ? [{ object: rel.object, id: String(row.id), parent: `${object}:${id}`, own: false, readings, names: namesOf(row) }] : [];
         });
       } catch {
         // A list the user cannot read holds nothing.
@@ -297,33 +325,48 @@ export function RecordReaderHost({
   // record's body, then the rows its context packs read with it (`related`,
   // an attachment's text), each under the record that holds it.
   const textsRead = React.useRef(new WeakMap<object, Map<string, Promise<HeldText[]>>>());
+  const textsOf = React.useCallback((object: string, id: string): Promise<HeldText[]> => {
+    const current = adapterRef.current;
+    if (!current?.findOne) return Promise.resolve([]);
+    let byRecord = textsRead.current.get(current);
+    if (!byRecord) {
+      byRecord = new Map();
+      textsRead.current.set(current, byRecord);
+    }
+    const cache = byRecord;
+    const key = `${object}:${id}`;
+    let read = cache.get(key);
+    if (!read) {
+      read = readHeldTexts(current, object, id).catch(() => {
+        cache.delete(key);
+        return [];
+      });
+      cache.set(key, read);
+    }
+    return read;
+  }, []);
   const api = React.useMemo<RecordReaderApi>(
     () => ({
       open(next, openFull) {
         seqRef.current += 1;
-        setTarget({ ...next, openFull, seq: seqRef.current });
+        const seq = seqRef.current;
+        const reading = next.quote ? readingOf(next.quote.replace(/<[^>]*>/g, ' ')) : '';
+        if (!reading) {
+          setTarget({ ...next, openFull, seq });
+          return;
+        }
+        // A passage cited to a record whose body does not hold it, but one of
+        // the rows its packs read with it does (an attachment), opens that row.
+        void textsOf(next.objectName, next.recordId).then((held) => {
+          if (seqRef.current !== seq) return;
+          const holds = (h: HeldText) => h.readings.some((body) => body.includes(reading));
+          const own = held.find((h) => h.own);
+          const row = own && !holds(own) ? held.find((h) => !h.own && holds(h)) : undefined;
+          setTarget(row ? { ...next, objectName: row.object, recordId: row.id, openFull, seq } : { ...next, openFull, seq });
+        });
       },
       async locateQuotes(records, quotes, lines) {
-        const current = adapterRef.current;
-        if (!current?.findOne || records.length === 0 || quotes.length === 0) return [];
-        let byRecord = textsRead.current.get(current);
-        if (!byRecord) {
-          byRecord = new Map();
-          textsRead.current.set(current, byRecord);
-        }
-        const cache = byRecord;
-        const textsOf = (object: string, id: string): Promise<HeldText[]> => {
-          const key = `${object}:${id}`;
-          let read = cache.get(key);
-          if (!read) {
-            read = readHeldTexts(current, object, id).catch(() => {
-              cache.delete(key);
-              return [];
-            });
-            cache.set(key, read);
-          }
-          return read;
-        };
+        if (records.length === 0 || quotes.length === 0) return [];
         const texts = await Promise.all(records.map((r) => textsOf(r.object, r.id)));
         // A linked record's own body first, then the rows read with it.
         const ordered = [...texts.map((t) => t.filter((h) => h.own)), ...texts.map((t) => t.filter((h) => !h.own))].flat();
@@ -334,22 +377,43 @@ export function RecordReaderHost({
           if (!reading) return;
           const holders = ordered.filter((h) => holds(h, reading));
           if (holders.length === 0) return;
-          // Two attachments can share a phrase (a form's field labels): the one
-          // the answer's line names wins, then the one holding more of the
-          // line's quotes, then the first (the linked record's own body first).
-          const line = lines?.[i] ?? '';
-          const lineReading = readingOf(line);
-          const lineQuotes = quotes.filter((_q, j) => (lines?.[j] ?? '') === line && line !== '').map(readingOf);
+          // Two places can hold the same words (a group policy and the
+          // subsidiary's copy of it; two forms sharing field labels). The one
+          // the answer's line, or the heading above it, names wins; then the
+          // one whose text just before the passage reads like the line's own
+          // label (the clause number or heading written outside the quote);
+          // then the one holding more of the line's quotes. Still tied across
+          // two linked records, the passage is not linked: opening the wrong
+          // copy is worse than not opening one.
+          const context = lines?.[i] ?? '';
+          const contextReading = readingOf(context);
+          const label = readingOf(context.replace(/[“「『"][^”」』"]*[”」』"]/g, ' ')).slice(-60);
+          const lineQuotes = quotes.filter((_q, j) => (lines?.[j] ?? '') === context && context !== '').map(readingOf);
+          const labelScore = (h: HeldText): number => {
+            if (label.length < 2) return 0;
+            let best = 0;
+            for (const body of h.readings) {
+              const at = body.indexOf(reading);
+              if (at < 0) continue;
+              const run = sharedRun(label, body.slice(Math.max(0, at - LABEL_WINDOW), at));
+              if (run > best) best = run;
+            }
+            return best >= 2 ? best : 0;
+          };
           const score = (h: HeldText) =>
-            (h.names.some((n) => lineReading.includes(n)) ? 1000 : 0) + lineQuotes.filter((q) => holds(h, q)).length;
-          let best = holders[0];
-          for (const h of holders) if (score(h) > score(best)) best = h;
-          found.push({ object: best.object, id: best.id, quote });
+            (h.names.some((n) => namesIn(contextReading, n)) ? 100000 : 0) + labelScore(h) * 100 + lineQuotes.filter((q) => holds(h, q)).length;
+          const scored = holders.map((h) => ({ h, s: score(h) }));
+          const top = Math.max(...scored.map((x) => x.s));
+          const best = scored.filter((x) => x.s === top).map((x) => x.h);
+          if (new Set(best.map((h) => h.parent)).size > 1) return;
+          // Within one linked record, its own body before its rows.
+          const pick = best.find((h) => h.own) ?? best[0];
+          found.push({ object: pick.object, id: pick.id, quote });
         });
         return found;
       },
     }),
-    [],
+    [textsOf],
   );
 
   // Read the record, its schema and the packs whenever another record is opened.

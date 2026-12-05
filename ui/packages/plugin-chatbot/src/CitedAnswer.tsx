@@ -135,14 +135,21 @@ function useLocatedQuotes(
     const seen = new Set<string>();
     const quotes: string[] = [];
     const lines: string[] = [];
+    // Each quote travels with its line and the heading above it (the nearest
+    // line that is not a list item): an answer often names the record once,
+    // over the list quoting it.
+    let heading = '';
     for (const line of proseOf(text).split('\n')) {
+      if (!line.trim()) continue;
+      const listItem = /^\s*(?:[-*+]|\d+[.)])\s/.test(line);
       for (const piece of quotedPiecesOf(line)) {
         const r = readingOf(piece);
         if (seen.has(r) || covered.some((c) => c.includes(r))) continue;
         seen.add(r);
         quotes.push(piece);
-        lines.push(line);
+        lines.push(listItem && heading ? `${heading}\n${line}` : line);
       }
+      if (!listItem) heading = line;
     }
     return quotes.length > 0 ? { records, quotes, lines, key: JSON.stringify([records, quotes, lines]) } : undefined;
   }, [active, locate, text, given]);
