@@ -4854,6 +4854,38 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         help: "سبب إضافة المصطلح، للمسؤول التالي."
       }
     },
+    _actions: {
+      preview_terms: {
+        label: "معاينة المصطلحات",
+        params: {
+          question: {
+            label: "السؤال",
+            helpText: "سؤال كما يطرحه المستخدم، يُقسَّم كما يقسّمه البحث في المعرفة."
+          },
+          knowledge_source: {
+            label: "مصدر المعرفة",
+            helpText: "NAMESPACE-NAME لمصدر الحزمة، وإلا فالاسم وحده. عند تحديده تُطبَّق مصطلحات البحث الخاصة به، وتُحصى فيه المقاطع التي يطابقها كل مصطلح."
+          }
+        },
+        resultDialog: {
+          title: "مصطلحات السؤال",
+          acknowledge: "تم",
+          fields: {
+            source: "مصدر المعرفة",
+            terms: "المصطلحات",
+            stopWords: "محذوفة ككلمات توقف",
+            passages: "المقاطع في المصدر",
+            note: "ملاحظة"
+          },
+          columns: {
+            terms: {
+              term: "المصطلح",
+              passages: "المقاطع المطابقة"
+            }
+          }
+        }
+      }
+    },
     _validations: {
       search_term_no_edge_space: {
         message: "لا يمكن أن يبدأ المصطلح أو ينتهي بمسافة."

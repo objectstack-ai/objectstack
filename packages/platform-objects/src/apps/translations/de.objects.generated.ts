@@ -4854,6 +4854,38 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         help: "Warum der Begriff hinzugefügt wurde, für den nächsten Administrator."
       }
     },
+    _actions: {
+      preview_terms: {
+        label: "Vorschau der Begriffe",
+        params: {
+          question: {
+            label: "Frage",
+            helpText: "Eine Frage, wie ein Benutzer sie stellen würde, zerlegt wie die Wissenssuche sie zerlegt."
+          },
+          knowledge_source: {
+            label: "Wissensquelle",
+            helpText: "NAMESPACE-NAME für die Quelle eines Pakets, sonst der bloße Name. Angegeben, gelten ihre eigenen Suchbegriffe, und die Passagen jedes Begriffs werden dort gezählt."
+          }
+        },
+        resultDialog: {
+          title: "Begriffe der Frage",
+          acknowledge: "Fertig",
+          fields: {
+            source: "Wissensquelle",
+            terms: "Begriffe",
+            stopWords: "Als Stoppwörter entfernt",
+            passages: "Passagen in der Quelle",
+            note: "Notiz"
+          },
+          columns: {
+            terms: {
+              term: "Begriff",
+              passages: "Passende Passagen"
+            }
+          }
+        }
+      }
+    },
     _validations: {
       search_term_no_edge_space: {
         message: "Ein Begriff darf nicht mit einem Leerzeichen beginnen oder enden."
