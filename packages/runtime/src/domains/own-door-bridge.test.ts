@@ -633,6 +633,19 @@ describe('a dispatcher door is served only by the request\'s own kernel', () => 
 
     for (const door of DOORS) {
         for (const [variant, throwing] of [['throws', [door.slot]], ['answers nothing', []]] as const) {
+            if (door.slot === 'auth' && variant === 'throws') {
+                // The `auth` slot is also the one a request's identity is judged
+                // with, read before any door: a request kernel `auth` whose lookup
+                // fails is the authorization-store outage, never another kernel's.
+                it(`${door.name}: a request kernel whose \`auth\` lookup fails is an outage before the door, and the host kernel's member is never called`, async () => {
+                    const hostMember = served();
+                    const dispatcher = hostWith(kernelWith({ [door.slot]: { [door.member]: hostMember } }), kernelWith({}, throwing));
+
+                    await expect(knock(dispatcher, door)).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
+                    expect(hostMember).not.toHaveBeenCalled();
+                });
+                continue;
+            }
             it(`${door.name}: a request kernel without the slot (its lookup ${variant}) answers 501, and the host kernel's member is never called`, async () => {
                 const hostMember = served();
                 const dispatcher = hostWith(kernelWith({ [door.slot]: { [door.member]: hostMember } }), kernelWith({}, throwing));

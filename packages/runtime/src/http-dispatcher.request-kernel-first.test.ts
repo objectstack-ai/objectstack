@@ -26,11 +26,16 @@
 // SCOPED factory on the default kernel, no request kernel) — plus the action
 // door's subject-record load driven through the real `callData`.
 //
-// Does NOT cover: `resolveServiceOrLoud` / `classifyService`, whose order this
-// card deliberately leaves alone (it decides which kernel's `tenancy` answers
-// the identity step — see `./domains/scoped-service-miss-attribution.test.ts`).
+// Does NOT cover: `resolveServiceOrLoud` / `classifyService` (see
+// `./domains/scoped-service-miss-attribution.test.ts`), nor the rule that a
+// door reads the request's own kernel alone, through every deps member, which
+// is `./domains/door-own-kernel.test.ts`.
 
 import { describe, it, expect } from 'vitest';
+// Paid during collection, not inside a case's clock: the dispatcher reaches
+// `standalone-stack.ts`, whose dynamic `@objectstack/metadata` import would
+// otherwise load inside the first case that gets that far (check:test-source-alias).
+import '@objectstack/metadata';
 
 import { ObjectKernel, ServiceLifecycle } from '@objectstack/core';
 import { recordNotFoundError } from '@objectstack/metadata-protocol';
@@ -98,10 +103,10 @@ describe('[#22944] a request routed to its own kernel is answered by that kernel
         expect(protocol.__tag).toBe('env');
     });
 
-    it('still falls back to the host kernel for a service the environment kernel does not have', async () => {
+    it('a service the environment kernel does not have is absent: a door is served only by the request\'s own kernel', async () => {
         const { dispatcher, context } = kernelResolverHost();
         const svc = await depsOf(dispatcher).resolveService(context, 'host-only', ENV_ID);
-        expect(svc?.__tag).toBe('host-only');
+        expect(svc).toBeUndefined();
     });
 
     it('the action door\'s subject-record load delivers a row the caller can read (was 404 RECORD_NOT_FOUND)', async () => {
