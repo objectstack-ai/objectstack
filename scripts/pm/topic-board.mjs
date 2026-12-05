@@ -155,9 +155,12 @@ import {
   blockerResolutionFromRow,
   blockerTargetsFor,
   claimSeatNumber,
+  comparedSeatId,
   directiveValues,
   latestClaimComment,
   markerMatches,
+  readSignatureLine,
+  withSeatNumbers,
 } from './check-half-states.mjs';
 import { ghApi, readAllPages } from './gh-pages.mjs';
 
@@ -267,7 +270,9 @@ export function countedCards(issues, childOf) {
 /**
  * The seat holding a card: empty when it has no assignee; else the `Seat:`
  * value of the newest `Claim:` on its thread (the shared claim predicate and
- * seat reader, ⛔ never re-spelled); else the assignee login(s).
+ * seat reader, ⛔ never re-spelled), printed as the seat id the readers compare
+ * (`comparedSeatId`, the claim's signer deciding a retired number), so one
+ * seat shows under one name across its rename; else the assignee login(s).
  */
 export function seatOf(issue, threadRows) {
   const logins = (issue.assignees || []).map((a) => a?.login).filter(Boolean);
@@ -279,7 +284,7 @@ export function seatOf(issue, threadRows) {
     const seat = claimSeatNumber(body) === null ? undefined : directiveValues(body, 'Seat')[0];
     // The value's first token, with any code/bold decoration around it dropped (display only — the seat was read above).
     const shown = seat ? seat.split(/\s+/)[0].replace(/^[`*]+|[`*]+$/g, '') : '';
-    if (shown) return shown;
+    if (shown) return comparedSeatId(shown, readSignatureLine(body)?.account ?? null);
   }
   return logins.join(', ');
 }
@@ -625,7 +630,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'Blocked-by: open and unreadable targets hold, closed issue and merged PR release, comments read for p1·p2 only': 7,
   'p0 counts with p1': 2,
   'legacy columns stay derivable from the cells': 2,
-  'card list: p1·p2 only, ordered, seat and waits': 9,
+  'card list: p1·p2 only, ordered, seat and waits': 10,
   'read path: thread and target reads': 5,
 });
 const SELF_TEST_BATTERY_FLOOR = 12;
@@ -848,6 +853,8 @@ export function selfTest() {
   eq('seat: the NEWEST claim\'s Seat: line', cardOf(T, 704)?.seat, 'repo:objectstack#3');
   eq('seat: a claim with no Seat: line falls back to the assignee login', cardOf(T, 705)?.seat, 'os-b');
   eq('seat: an unassigned card is held by nobody', cardOf(T, 701)?.seat, '');
+  const signed = (sig, account, seatLine) => ({ body: `${sig} · ${account} · session_0123456789\nClaim: round 1\n${seatLine}`, created_at: '2026-11-21T00:00:00Z' });
+  eq('seat: printed as the id readers compare — a retired #N its own account signed prints as LANE@account, an earlier holder\'s stays #N, an account seat prints lower-cased', withSeatNumbers([{ lane: 'repo:objectstack', number: 7, account: 'os-r' }], () => [signed('repo:objectstack#7', 'os-r', 'Seat: `repo:objectstack#7`'), signed('repo:objectstack#7', 'os-q', 'Seat: repo:objectstack#7'), signed('repo:objectstack@os-r', 'os-r', 'Seat: repo:objectstack@OS-R')].map((row) => seatOf(card(1, 'x', [], who('os-r')), [row]))), ['repo:objectstack@os-r', 'repo:objectstack#7', 'repo:objectstack@os-r']);
   eq('seat: a Seat: line that names no seat falls back to the login', seatOf(card(1, 'x', [], who('os-z')), [claim('Seat: tbd', '2026-11-21T00:00:00Z')]), 'os-z');
   eq('waits: 待你裁 for a card waiting on the maintainer, the open target for a blocked one', [cardOf(T, 708)?.waits, cardOf(T, 702)?.waits, cardOf(T, 701)?.waits], [[WAITS_ON_MAINTAINER], ['#790'], []]);
   eq('area list: the not-in-a-topic cards, p1 first, p3 left out', (B.cards ?? []).map((c) => c.number), [803, 801]);

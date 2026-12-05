@@ -4,13 +4,13 @@
 
 - 四段现值由在任座位在写侧刷新时收缩;⛔ 岗位说明 PR 不代改贴正文。
 - 标题即状态板,固定格式 `[PM seat] <座位名> — <状态>`;`label:pm:seat` 列表页即舰队状态板。
-- 座位名恒为 `LANE@ACCOUNT`,各车道同,`@` 前后无空格;一账号一车道一席一贴,席不过户。
+- 座位名恒为 `LANE@ACCOUNT`(总监席除外),`@` 前后无空格;一账号一车道一席一贴,席不过户。
 - 状态词表:`🟢 <github-login>` 在任、`🟢 Routine`、`⏳ vacant`、`⏸️ paused`。
-- assignee = 在任 PM 的 GitHub 账号,退场或回收时摘除;无 assignee = 空缺,与标题互校。
+- assignee = 在任 PM 账号,退场或置空时摘除;无 assignee = 空缺,与标题互校。
 - 例外:Routine 座位的 bot 通常不可 assign,以标题为准。
 - 直连多场总监席:`🟢` 后写召唤账号,逐场一行;项目席 🟢 即指派,接管见 `project-forms.md`。
 - 当前 PM 段登记三元:GitHub 账号(`get_me` 自查)、会话 ID 或 Routine ID、上任时刻。
-- 审计与认领评论的作者字段是平台盖章的硬读数,接管仲裁与活性判定优先用它对账正文。
+- 审计与认领评论的作者字段是平台盖章硬读数,坐席仲裁与活性判定优先用它对账正文。
 - 信箱敲门同按作者字段:只认 `objectstack-fleet[bot]` 与 `GOVERNED_APPROVERS`(`readMailboxComment`)。
 - 班次叙事 ⛔ 不进贴正文:逐卡状态在卡与 PR 上必填,合计走轮次报告。
 - 存根四项:在座账号与项目 · 上任时刻 · 热文件串行队 · 指针行「姿态台账住项目」。
@@ -24,8 +24,8 @@
 
 ## 活性、写侧刷新与收班
 
-- 活性惰性半边在接管冲突时评估一次:Routine 座位查调度器 `last_fired` 与 `next_run`。
-- 会话座位查最新产出评论的时间戳;回收 = 改正文 + 审计评论。
+- 活性惰性半边在坐席冲突时评估一次:Routine 座位查调度器 `last_fired` 与 `next_run`。
+- 会话座位查最新产出评论的时间戳;置空 = 改正文 + 审计评论。
 - 可跑读法:本车道 `pm:dispatched` 卡按 `updated_at` 降序一搜,或读最新认领评论。
 - 写侧刷新三时刻:派发、收班、暂停或交接前;时间戳恒取自 `post-stamped.mjs`。
 - 帖与卡正文首行恒为署名 `座位名 · ACCOUNT · SESSION`;缺或他号签 `LANE@X` 即写工具拒发(`post-stamped.mjs` 头注)。

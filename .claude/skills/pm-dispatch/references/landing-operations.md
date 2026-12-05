@@ -67,6 +67,7 @@
 - 转 ready/入队前跑 `check-governed-merges.mjs --pr N`,判定读全文 ⛔ 不 tail/head;四件套照 SKILL.md。
 - ⛔ 两层不由席位批准;清标即落地同受此闸。
 - 行数线按单个 PR 计:该 PR additions+deletions(含生成物)>3000 即 Tier H;同卡别的 PR 各按自身定档。
+- 唯一例外 `www.objectos.ai`:文件全属单篇 `content/blog/SLUG/` 及其 `scripts/covers/specs/SLUG.mjs`、行数出自该篇语种文件、无受管面 ⇒ 席照常落地不请人批;多碰一处(专题页、他篇回链、脚本)即照上行。
 - 拆分仍交维护者,派发令 ⛔ 不写「停下提拆分」;`--pr N`、队列守卫与中继同按单 PR 读。
 - 挂 auto-merge 的同一动作里重测生成物漂移,⛔ 不复用更早的零;非零 ⇒ 按 A 的固定序。
 - 零 `enqueued` 事件按序查三条:① `mergeable_state` 是否 `dirty`。

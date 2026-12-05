@@ -116,7 +116,7 @@ PM 的工作是循环:选卡 → 认领 → 派发 → 收集 → L1 审核 → 
 | `pm:dispatched` | 已派发(派发评论记轮次),恒带 assignee;与摘 `pm:queue` 同一次标签写入成对落地 |
 | `needs-user-decision` | 决定待做:永不派发、永不代答;维护者的决策收件箱,只挂决策卡(issue)、⛔ 永不挂 PR,只由人工裁;等维护者产品选择的卡带选项与推荐入此态,⛔ 不停在 `pm:blocked`/`pm:awaiting-maintainer` |
 | `pm:on-hold` | 决定已做且答案是暂不做:不派发不催;仅当带机器可读 `Restart-when:` 行才合法;入态 ⛔ 不降级,级只反映严重度;等平台发布用本态;挡路卡与被挡卡 hold 须一致,默认被挡卡随挡路卡入 hold,维护者在卡上另说除外 |
-| `pm:blocked` + 正文行 `Blocked-by: #N` | 等上游:行首 `Blocked-by:` 是唯一来源,点名 open 卡或未合并 PR;目标全关(PR 则合并)即由每日扫描放回 `pm:queue` 或改写到下一真阻塞;工已完而被门禁卡住的同用本态;指向无 `Ruled:` 的 open `needs-user-decision` 卡 ⇒ ⛔ 不派发 |
+| `pm:blocked` + 正文行 `Blocked-by: #N` | 等上游:行首 `Blocked-by:` 是唯一来源,点名 open 卡或未合并 PR;目标全关即照 `state-machine.md` 放回 `pm:queue` 或改写到下一真阻塞;工已完而被门禁卡住的同用本态;指向无 `Ruled:` 的 open `needs-user-decision` 卡 ⇒ ⛔ 不派发 |
 | `pm:awaiting-maintainer` | 决定已做,只剩一次 GitHub 之外的人工动作:不派发不催;与其它 pm 状态标签互斥;入态恒带行首 `Maintainer-action:` 行(细则见 `references/state-machine.md`),无行即半态;等维护者亲手动作用本态 ⛔ 不用 `pm:blocked`;码已落只差该动作 ⇒ 另立维护者卡 |
 | `pm:retriage` | 向分诊提问(改判、改路由、拆卡、裁 dev 报告留下的分叉;既裁冲突砍项归执行席 ⛔ 不问),定车道与改路由限未派发卡,异议评论写明所求;与现行 `pm:*` 并存、⛔ 不摘原标;带本标签的 `pm:queue` 卡跳过派发 |
 | `finding` | 立卡三类内待首次定级,定级即离标;三类外关 not planned;不占队列不进收件箱 |
