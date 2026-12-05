@@ -294,6 +294,8 @@ describe('with the sharing service mounted, rows are scoped on every object the 
       name: 'Late app',
       objects: [LATE_PRIVATE_OBJECT],
     });
+    // As a package install does after registering: the table is created now.
+    await ql.syncSchemas();
     expect(ql.getSchema(LATE_PRIVATE_OBJECT.name)).toMatchObject({ name: LATE_PRIVATE_OBJECT.name });
     const ids = await seedOwnedRows(ql, LATE_PRIVATE_OBJECT.name);
 

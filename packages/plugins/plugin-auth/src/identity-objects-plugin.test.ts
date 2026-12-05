@@ -82,7 +82,7 @@ function appPlugin(): Plugin {
         type: 'app',
         name: 'Kit App',
         // Org-wide readable: these cases are about identity and boot, not row
-        // sharing, and a private object boots only with a sharing service.
+        // sharing.
         objects: [{ name: 'kit_account', label: 'Account', sharingModel: 'public_read', fields: { name: Field.text({ label: 'Name' }) } }],
       });
     },

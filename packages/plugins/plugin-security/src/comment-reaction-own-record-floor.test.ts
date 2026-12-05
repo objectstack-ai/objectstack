@@ -52,6 +52,7 @@ import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objec
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { PermissionSetSchema } from '@objectstack/spec/security';
 import { SecurityPlugin } from './security-plugin.js';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { defaultPermissionSets } from './objects/default-permission-sets.js';
 
 const REACTION = 'sys_comment_reaction';
@@ -151,6 +152,7 @@ async function boot(): Promise<ObjectQL> {
       fallbackPermissionSet: 'member_default',
     }),
   );
+  await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
   await kernel.bootstrap();
   return kernel.getService<ObjectQL>('objectql');
 }

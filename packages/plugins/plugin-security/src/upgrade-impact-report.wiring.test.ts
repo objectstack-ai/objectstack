@@ -131,8 +131,8 @@ async function boot(posture: 'single' | 'isolated', upgraded: boolean) {
       for (const ps of m.permissions ?? []) (engine as any).registry.registerItem('permission', structuredClone(ps), 'name', m.id);
     }) },
     objectql: engine,
-    // The fixture's objects are private: the kernel this stands in for carries
-    // an enforcing sharing service (the sharing floor reads only this flag).
+    // The kernel this stands in for composes SecurityPlugin, so it carries an
+    // enforcing sharing service (the sharing floor reads only this flag).
     sharing: { byIdWriteGateInstalled: true },
     metadata,
     protocol,
