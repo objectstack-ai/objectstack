@@ -5461,7 +5461,9 @@ export * from './widgets/CapabilityMultiSelectField.js';
 export * from './widgets/ObjectRefField.js';
 export { condToMongo, kvToCondition, isMatchAllCriteria, FilterConditionField } from './widgets/FilterConditionField.js';
 export * from './widgets/RecipientPickerField.js';
-export * from './widgets/QueueRefField.js';
+// `QueueRefField` is deliberately NOT re-exported: it is reached only through
+// the lazy `queue-ref` registry row, and a static edge here would defeat that
+// `import()` (`ui/scripts/vite-ineffective-dynamic-imports.ts`).
 // The kind table and the two spellings the reference widgets share with a host
 // face (objectui#12613), published so the face names a stored value as the
 // widget does: `@object-ui/app-shell`'s widget reference cells are the reader.

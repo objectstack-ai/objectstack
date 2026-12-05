@@ -6,9 +6,8 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import React from 'react';
 import type { FieldWidgetComponentProps } from './types.js';
-import { RecipientPickerField } from './RecipientPickerField.js';
+import { useRecipientPicker } from './RecipientPickerField.js';
 import { QUEUE_RECIPIENT_TYPE } from './recipientKinds.js';
 
 /**
@@ -23,7 +22,11 @@ import { QUEUE_RECIPIENT_TYPE } from './recipientKinds.js';
  * `mergeQueueCandidates`, labels each by its label, and stores the name. What
  * that kind cannot do on its own is find its kind on a form with no
  * `recipient_type` sibling naming it: on `sys_queue_member` that sibling is
- * the MEMBER's kind. So this widget passes the kind instead.
+ * the MEMBER's kind. So this widget hands the picker the kind as an argument
+ * (`useRecipientPicker`), never as a prop.
+ *
+ * Not re-exported from the package entry: the registry loads it lazily, and a
+ * static re-export there would pull it back into the eager chunk.
  *
  * Everything else is the picker's, unchanged:
  *
@@ -36,7 +39,7 @@ import { QUEUE_RECIPIENT_TYPE } from './recipientKinds.js';
  *    any typed name.
  */
 export function QueueRefField(props: FieldWidgetComponentProps<string>) {
-  return <RecipientPickerField {...props} recipientKind={QUEUE_RECIPIENT_TYPE} />;
+  return useRecipientPicker(props, QUEUE_RECIPIENT_TYPE);
 }
 
 export default QueueRefField;
