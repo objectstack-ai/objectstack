@@ -1994,11 +1994,22 @@ export function diffManagedTable(args: {
     // it adds an `applyLimit` naming them. The apply arm probes again before the
     // ALTER and refuses on any such row, under strict SQL mode, so a value
     // written between plan and apply still cannot be truncated.
+    //
+    // ## Only a column keyed by PLAIN indexes alone
+    //
+    // A UNIQUE index over a TEXT column is already built on MySQL: the driver
+    // keys it through its hash-shadow digest, a functional key part, so nothing
+    // is refused and the column is not drift. Only a plain index has no such
+    // fallback, so the branch fires only when no unique index keys the column
+    // (`keyedColumns` answers `unique: true` once any of its indexes is
+    // unique). A column keyed by both kinds is left as it was before this
+    // branch: its plain index stays refused and reported at boot.
     if (
       dialect === 'mysql' &&
       !declaresJsonColumn &&
       declaredMaxLength !== undefined &&
       isTextFamilyColumn(col.type) &&
+      keyedColumns?.get(fieldName)?.unique === false &&
       varcharColumnChars !== undefined
     ) {
       const chars = varcharColumnChars(field, keyedColumns?.get(fieldName));

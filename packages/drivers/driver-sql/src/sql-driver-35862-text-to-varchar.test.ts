@@ -91,6 +91,58 @@ describe('the differ reports a keyed TEXT column on MySQL (#35862)', () => {
     expect(diff('mysql', 'text', 65535).some((d) => d.column === 'note')).toBe(false);
   });
 
+  // The catalog shape of the upgraded-database cells (the widened connection,
+  // grant and declared-unique keys): a bounded field created unkeyed as TEXT,
+  // later keyed by a UNIQUE composite. MySQL builds that index through the
+  // hash-shadow digest, so nothing is refused and nothing is drift.
+  it('CONTROL: a TEXT column keyed only by a UNIQUE index is not reported', () => {
+    const uFields = {
+      organization_id: { type: 'text', required: true, maxLength: 255 },
+      connector_name: { type: 'text', required: true, maxLength: 255 },
+      connector_package: { type: 'text', maxLength: 255 },
+    };
+    const uIndexes = [{ fields: ['organization_id', 'connector_package', 'connector_name'], unique: 'global' as const }];
+    const keyedColumns = indexedKeyColumns({ table: TABLE, fields: uFields, tenantField: null, declaredIndexes: uIndexes as any });
+    expect(keyedColumns.get('connector_package')).toEqual({ unique: true });
+    const entries = diffManagedTable({
+      table: TABLE,
+      fields: uFields,
+      columns: [
+        { name: 'id', type: 'varchar', nullable: false, maxLength: 255 },
+        { name: 'organization_id', type: 'varchar', nullable: false, maxLength: 255 },
+        { name: 'connector_name', type: 'varchar', nullable: false, maxLength: 255 },
+        { name: 'connector_package', type: 'text', nullable: true, maxLength: 65535 },
+      ],
+      dialect: 'mysql',
+      keyedColumns,
+      varcharColumnChars,
+    }).filter((d) => d.op.type === 'narrow_varchar');
+    expect(entries).toEqual([]);
+  });
+
+  // A column keyed by both kinds is left as it was before this change: the
+  // differ cannot tell which index a converted column would serve.
+  it('BOUNDARY: a TEXT column keyed by a plain AND a unique index is not reported', () => {
+    const both = [
+      { fields: ['user_id', 'created_at'], unique: false },
+      { fields: ['user_id'], unique: true },
+    ];
+    const keyedColumns = indexedKeyColumns({ table: TABLE, fields, tenantField: null, declaredIndexes: both as any });
+    const entries = diffManagedTable({
+      table: TABLE,
+      fields,
+      columns: [
+        { name: 'id', type: 'varchar', nullable: false, maxLength: 255 },
+        { name: 'user_id', type: 'text', nullable: true, maxLength: 65535 },
+        { name: 'note', type: 'text', nullable: true, maxLength: 65535 },
+      ],
+      dialect: 'mysql',
+      keyedColumns,
+      varcharColumnChars,
+    }).filter((d) => d.op.type === 'narrow_varchar');
+    expect(entries).toEqual([]);
+  });
+
   it('CONTROL: Postgres and SQLite report nothing for a TEXT column', () => {
     expect(diff('postgres', 'text')).toEqual([]);
     expect(diff('sqlite', 'text')).toEqual([]);
