@@ -68,16 +68,16 @@ CRUD bits on the table do not.
 **Grant looks inert?** Check in order: the set is switched off; the validity
 window has passed; `organization_id` mismatch; then explain (step 3 below).
 
-## Built from a description? Check every role's writes
+## Built from a description? Check every position's writes
 
-The commonest build miss is a role refused a write its description gives it.
+The commonest build miss is a position refused a write the description gives it.
 After writing the sets, in order:
 
-1. List each role's writes from the description: object and verb.
-2. Find each in a set the role holds (its position's, or the `isDefault` one):
+1. List each position's writes from the description: object and verb.
+2. Find each in a set it names, or the `isDefault` one:
    `allowCreate` / `allowEdit` / `allowDelete` beside `allowRead`. Missing ⇒ add it,
    unless only a `runAs: 'system'` flow makes that write.
-3. Once published, for a user holding each role, ask per verb
+3. Once published, for a user holding each position, ask per verb
    `GET /api/v1/security/explain?object=&operation=&userId=` (`create`, `update`,
    `delete`): it answers from the enforcing code path, and `allowed: false` names the
    layer that `denies`. Explaining another user takes `manage_users`, administering
