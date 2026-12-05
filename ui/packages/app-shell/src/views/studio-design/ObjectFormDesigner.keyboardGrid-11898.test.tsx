@@ -277,7 +277,7 @@ function committedPlace(name: string): string {
   const fields = commits.at(-1) ?? resolvedLayout(latest);
   const group = fields.find((f) => f.name === name)?.group;
   const members = fields.filter((f) => f.group === group).map((f) => f.name);
-  const label = GROUPS.find((g) => g.key === group)?.label ?? 'Ungrouped';
+  const label = GROUPS.find((g) => g.key === group)?.label ?? 'Other';
   return `${label}, position ${members.indexOf(name) + 1} of ${members.length}`;
 }
 

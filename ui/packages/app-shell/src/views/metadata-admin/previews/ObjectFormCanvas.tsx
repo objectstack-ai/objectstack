@@ -81,6 +81,7 @@ import {
   useExternalWriteState,
 } from './external-object.js';
 import { t, tFormat } from '../i18n.js';
+import { useUngroupedSectionLabel } from './ungroupedSectionLabel.js';
 import { DisabledControlReason } from '../inspectors/_shared.js';
 
 /** The container (group key, or `null` for ungrouped) holding `name` in a layout. */
@@ -119,6 +120,8 @@ export function ObjectFormCanvas({
   locale,
 }: ObjectFormCanvasProps) {
   const readOnly = !onPatch;
+  // objectstack#39710 — the record page's name for the ungrouped bucket.
+  const ungroupedLabel = useUngroupedSectionLabel();
   // ADR-0015 — an external object's fields mirror a remote table, so the
   // controls that would reshape it (add a field, delete fields) are not
   // offered; each field says where it comes from instead.
@@ -491,7 +494,7 @@ export function ObjectFormCanvas({
                 <GroupSection
                   key={g.key ?? '__ungrouped__'}
                   groupKey={g.key}
-                  label={g.key === null ? t('designer.canvas.ungrouped', locale) : g.label}
+                  label={g.key === null ? ungroupedLabel : g.label}
                   count={g.entries.length}
                   showHeader={showSectionChrome}
                   collapsed={!!collapsed[collapseKey(g.key)]}
@@ -702,6 +705,7 @@ function BulkActionBar({
   locale?: string;
 }) {
   const [open, setOpen] = React.useState(false);
+  const ungroupedLabel = useUngroupedSectionLabel();
   return (
     <div className="sticky top-0 z-20 flex items-center gap-2 border-b border-primary/20 bg-primary/10 backdrop-blur px-6 py-2 text-sm">
       <span className="font-medium text-foreground">
@@ -726,7 +730,7 @@ function BulkActionBar({
                 onClick={() => { onMoveToGroup(null); setOpen(false); }}
                 className="w-full text-left px-2 py-1.5 rounded text-sm hover:bg-accent"
               >
-                {t('designer.canvas.ungrouped', locale)}
+                {ungroupedLabel}
               </button>
               {groups.map((g) => (
                 <button

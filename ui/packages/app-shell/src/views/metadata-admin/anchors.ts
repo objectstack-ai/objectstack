@@ -120,27 +120,23 @@ export function registerBuiltinAnchors(): void {
     // `object` is spec-required on HookSchema (alongside `name`, `events`);
     // `events` is supplied by createDefaults below, so the form asks only for
     // identity + the bound object.
+    // The shape only: each field's words live in the Studio catalogue
+    // (`./create-form-locale.ts`, objectstack#39710).
     createSchema: {
       type: 'object',
       required: ['label', 'name', 'object'],
       properties: {
-        label: { type: 'string', title: 'Label', description: 'Human-readable hook name.' },
+        label: { type: 'string' },
         name: {
           type: 'string',
-          title: 'Name',
-          description: 'Hook key (snake_case).',
           pattern: '^[a-z_][a-z0-9_]*$',
         },
         object: {
           type: 'string',
-          title: 'Object',
           widget: 'ref:object',
-          description: 'The object whose row lifecycle (beforeInsert / afterUpdate / …) this hook runs on.',
         },
         description: {
           type: 'string',
-          title: 'Description',
-          description: 'What this hook does.',
         },
       },
     },
@@ -172,39 +168,33 @@ export function registerBuiltinAnchors(): void {
       // default page), every other type `full` (`pageKindForType`).
       { from: 'type', to: 'kind', transform: 'page-kind', untilUserEdits: true },
     ],
+    // The shape only: each field's words live in the Studio catalogue
+    // (`./create-form-locale.ts`, objectstack#39710).
     createSchema: {
       type: 'object',
       required: ['label', 'name', 'type'],
       properties: {
-        label: { type: 'string', title: 'Label', description: 'Human-readable page title.' },
+        label: { type: 'string' },
         name: {
           type: 'string',
-          title: 'Name',
-          description: 'Page key (snake_case).',
           pattern: '^[a-z_][a-z0-9_]*$',
         },
         type: {
           type: 'string',
-          title: 'Page type',
           // 'list' (interface page) is the primary, most-built page type — offer
           // it first and as the default. 'dashboard' is roadmap (no distinct
           // renderer yet), so it's omitted here, matching the edit form.
           enum: ['list', 'record', 'home', 'app', 'utility'],
           default: 'list',
-          description: 'List / Interface page = a data view (Airtable-style: columns, filters, visualizations). Record page renders one object record.',
         },
         object: {
           type: 'string',
-          title: 'Object',
           widget: 'ref:object',
-          description: 'The object this page reads from — the data source for a list page, or the record object for a record page.',
         },
         kind: {
           type: 'string',
-          title: 'Kind',
           enum: ['full', 'slotted'],
           default: 'full',
-          description: 'A record page starts slotted: no slot is overridden, so it shows the default record page and keeps up with the object. Choose full to own the whole layout, starting from a copy of the default.',
         },
       },
     },
@@ -290,30 +280,26 @@ export function registerBuiltinAnchors(): void {
     createDerive: [
       { from: 'label', to: 'name', transform: 'slugify', untilUserEdits: true },
     ],
+    // The shape only: each field's words live in the Studio catalogue
+    // (`./create-form-locale.ts`, objectstack#39710).
     createSchema: {
       type: 'object',
       required: ['label', 'name', 'object'],
       properties: {
-        label: { type: 'string', title: 'Label', description: 'Human-readable view name.' },
+        label: { type: 'string' },
         name: {
           type: 'string',
-          title: 'Name',
-          description: 'View key (snake_case). Qualified to <object>.<key> on save.',
           pattern: '^[a-z_][a-z0-9_]*$',
         },
         object: {
           type: 'string',
-          title: 'Object',
           widget: 'ref:object',
-          description: 'The object this view displays.',
         },
         // The list layout; its value becomes the list `config.type`.
         kind: {
           type: 'string',
-          title: 'List layout',
           enum: ['grid', 'kanban', 'gallery', 'calendar', 'timeline', 'gantt', 'chart'],
           default: 'grid',
-          description: 'Pick a starter layout. Switch later in the designer.',
         },
       },
     },
@@ -432,28 +418,24 @@ export function registerBuiltinAnchors(): void {
     // `ref:object` dropdown and the icon field a searchable picker. `objectName`
     // is the spec's action→object binding key (ActionSchema has no `object`); it
     // stays optional because record-scoped / global actions bind no object.
+    // The shape only: each field's words live in the Studio catalogue
+    // (`./create-form-locale.ts`, objectstack#39710).
     createSchema: {
       type: 'object',
       required: ['label', 'name'],
       properties: {
-        label: { type: 'string', title: 'Label', description: 'Human-readable action name.' },
+        label: { type: 'string' },
         name: {
           type: 'string',
-          title: 'Name',
-          description: 'Action key (snake_case). Used in URLs.',
           pattern: '^[a-z_][a-z0-9_]*$',
         },
         objectName: {
           type: 'string',
-          title: 'Object',
           widget: 'ref:object',
-          description: 'The object this action is bound to. Leave empty for a global / record-scoped action.',
         },
         icon: {
           type: 'string',
-          title: 'Icon',
           widget: 'icon',
-          description: 'Optional icon shown on the action button.',
         },
       },
     },
