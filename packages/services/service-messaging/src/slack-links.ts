@@ -51,6 +51,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { IDataEngine } from '@objectstack/spec/contracts';
 import { isEmailVerifiedUserRow } from '@objectstack/types';
 import type { EmitInput } from './messaging-service.js';
+import type { NotificationTopicDescriptor } from './notification-topic-registry.js';
 import { enMessages, type MessagingMessageId } from './translations/messages.js';
 
 export const CHANNEL_ACCOUNT_OBJECT = 'sys_channel_account';
@@ -58,6 +59,15 @@ export const CHANNEL_USER_LINK_OBJECT = 'sys_channel_user_link';
 export const SLACK_CHANNEL_ID = 'slack';
 /** The topic of the notice a person gets when an administrator removes their link (rider 2). */
 export const SLACK_LINK_REMOVED_TOPIC = 'messaging.slack_link_removed';
+/**
+ * {@link SLACK_LINK_REMOVED_TOPIC} as the topic registry describes it to an
+ * administrator picking a topic; registered by `MessagingServicePlugin`.
+ */
+export const SLACK_LINK_REMOVED_TOPIC_DESCRIPTOR: NotificationTopicDescriptor = {
+    topic: SLACK_LINK_REMOVED_TOPIC,
+    label: { fallback: 'Slack link removed' },
+    description: { fallback: "An administrator removed the link between a person's account and their Slack user." },
+};
 const TOKEN_FIELD = 'bot_token';
 const USER_OBJECT = 'sys_user';
 const MEMBER_OBJECT = 'sys_member';

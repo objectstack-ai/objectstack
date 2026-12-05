@@ -41,6 +41,8 @@ import { bindStoredRow } from './stored-row-binding.js';
 import { incomingTakesStoredFlowSlot } from './stored-flow-slot.js';
 import { shippingPackageIds } from './protocol-environment-rows.js';
 import { OBJECT_EXTENSION_TYPE } from './protocol-object-extension-item.js';
+import { PICKLIST_EXTENSION_TYPE, registerStoredPicklistExtension, resyncStoredPicklistExtensions } from './protocol-picklist-extension-item.js';
+import type { PicklistExtensionRegistry } from './protocol-picklist-extension-item.js';
 import { canonicalMetaType } from './protocol-meta-type-schema.js';
 import { remainingRowsPhrase } from './protocol-authoring-refusals.js';
 import {
@@ -869,6 +871,13 @@ export class ProtocolRegistryHydrationFacet {
         if (canonicalType === OBJECT_EXTENSION_TYPE) {
             return host.registerStoredObjectExtension(data, options.packageId);
         }
+        // [#39536] Its twin: a `picklist_extension` row registers as its
+        // package's contribution to the list it names, never as an item.
+        if (canonicalType === PICKLIST_EXTENSION_TYPE) {
+            return registerStoredPicklistExtension(
+                (host.engine as { registry?: PicklistExtensionRegistry } | undefined)?.registry, data, options.packageId,
+            );
+        }
         if (!data || typeof data !== 'object' || !('name' in data)) return false;
         const registry: any = (host.engine as any)?.registry;
         if (!registry || typeof registry.registerItem !== 'function') return false;
@@ -1546,7 +1555,7 @@ export class ProtocolRegistryHydrationFacet {
      * that throws logs the fault at `warn` and, for a caller that asked,
      * answers it in the same shape.
      */
-    static async applyRegistryWriteThrough(host: Pick<ProtocolHost, 'applyObjectRegistryMutation' | 'hydrateOverlayIntoRegistry' | 'registerStoredObjectExtension' | 'registryTakesStoredRows'>, request: RegistryWriteThroughRequest): Promise<ObjectRegistryRefusal | undefined> {
+    static async applyRegistryWriteThrough(host: Pick<ProtocolHost, 'applyObjectRegistryMutation' | 'engine' | 'hydrateOverlayIntoRegistry' | 'registerStoredObjectExtension' | 'registryTakesStoredRows'>, request: RegistryWriteThroughRequest): Promise<ObjectRegistryRefusal | undefined> {
         // [#8862] The `|| request.type === 'objects'` limb is GONE — this
         // branch admitted the plural that {@link applyObjectRegistryMutation}
         // then consumed. All four call sites of this method fold at their
@@ -1594,9 +1603,16 @@ export class ProtocolRegistryHydrationFacet {
         // kernel-scope-gated, for the `object` branch's own reason — it adds
         // columns to an env-wide table and fields to every read of it. Best-effort
         // like every branch here: the row is already persisted.
-        if (request.type === OBJECT_EXTENSION_TYPE) {
+        // [#39536] …and its twin, a `picklist_extension` row: its package's
+        // contribution to an env-wide list, served on every field bound to it.
+        if (request.type === OBJECT_EXTENSION_TYPE || request.type === PICKLIST_EXTENSION_TYPE) {
             try {
-                host.registerStoredObjectExtension(request.item, request.packageId);
+                if (request.type === PICKLIST_EXTENSION_TYPE) {
+                    registerStoredPicklistExtension(
+                        (host.engine as { registry?: PicklistExtensionRegistry } | undefined)?.registry,
+                        request.item, request.packageId,
+                    );
+                } else host.registerStoredObjectExtension(request.item, request.packageId);
             } catch (err: any) {
                 console.warn(
                     `[Protocol] registry write-through failed for ${request.type}/${request.name}: ${err?.message ?? err}`,
@@ -1858,6 +1874,25 @@ export class ProtocolRegistryHydrationFacet {
         // that remain say which stay. See {@link resyncStoredObjectExtensions}.
         if ((PLURAL_TO_SINGULAR[type] ?? type) === OBJECT_EXTENSION_TYPE) {
             await host.resyncStoredObjectExtensions(name);
+            return;
+        }
+        // [#39536] Nor has its twin: a `picklist_extension` row is its
+        // package's contribution to the list, and the rows that remain say
+        // which stay.
+        if ((PLURAL_TO_SINGULAR[type] ?? type) === PICKLIST_EXTENSION_TYPE) {
+            try {
+                await resyncStoredPicklistExtensions(
+                    (host.engine as { registry?: PicklistExtensionRegistry } | undefined)?.registry, name, {
+                        activeRows: () => host.findEnvironmentRows('sys_metadata', {
+                            where: { type: PICKLIST_EXTENSION_TYPE, name, state: 'active' },
+                            context: { isSystem: true },
+                        }),
+                        bodyOf: (row) => host.convertStoredItem(PICKLIST_EXTENSION_TYPE, storedRowDocument(row)),
+                    },
+                );
+            } catch (error) {
+                host.rethrowUnlessMetadataStoreUnprovisioned(error, 'sys_metadata');
+            }
             return;
         }
         try {

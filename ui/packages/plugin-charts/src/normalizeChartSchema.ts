@@ -1047,6 +1047,65 @@ export function valueTickExponent(
 }
 
 /**
+ * recharts' "nice" step for a rough one (its `getAdaptiveStep`, with no
+ * correction): the rough step rounded UP to a multiple of 0.05 of the power
+ * of ten above its leading digit (0.1 when that digit is a unit) — 2,800 →
+ * 3,000, 0.085 → 0.085, 7 → 7. Restated rather than imported because the
+ * helper is not part of recharts' public API.
+ */
+function niceTickStep(rough: number): number {
+  const digitCount = Math.floor(Math.log10(rough)) + 1;
+  const unit = (digitCount !== 1 ? 0.05 : 0.1) * 10 ** digitCount;
+  return Number((Math.ceil(Number((rough / unit).toPrecision(12))) * unit).toPrecision(12));
+}
+
+/**
+ * The values whose tick labels bound the widest label a value axis draws
+ * (objectstack#39531) — what the axis is sized from, before recharts has laid
+ * a single tick.
+ *
+ * A declared `stepSize` hands recharts the ticks outright ({@link ticksFor}),
+ * so those are the answer. Otherwise recharts lays `tickCount` ticks at a
+ * nice step ({@link niceTickStep}) over the domain the axis' own `min`/`max`
+ * pin, else the plotted values with zero included (recharts' default value
+ * domain is `[0, 'auto']`): this lays the same grid from the step's multiples
+ * below the low end to those above the high end, plus one more step past
+ * each open end, because recharts widens its step when the first grid does
+ * not cover the data. The answer is therefore a superset of the ticks drawn,
+ * so the widest label among them is an upper bound — the side an axis width
+ * must err on. A logarithmic axis answers its ends and the power of ten
+ * above the top; `wholeNumbers` rounds the step up to an integer, as
+ * recharts' `allowDecimals: false` does. Empty when nothing is plotted and no
+ * end is declared.
+ */
+export function valueAxisTickCandidates(
+  axis: NormalizedAxis | undefined,
+  values: readonly number[],
+  tickCount: number = RECHARTS_DEFAULT_TICK_COUNT,
+  wholeNumbers = false,
+): number[] {
+  const declared = ticksFor(axis, [...values]);
+  if (declared) return declared;
+  const finite = values.filter((v) => Number.isFinite(v));
+  if (finite.length === 0 && axis?.min === undefined && axis?.max === undefined) return [];
+  const lo = axis?.min ?? Math.min(0, ...finite);
+  const hi = axis?.max ?? Math.max(0, ...finite);
+  if (!(hi > lo)) return [lo, hi];
+  if (axis?.logarithmic) {
+    const top = 10 ** Math.ceil(Math.log10(Math.abs(hi)));
+    return Number.isFinite(top) ? [lo, hi, top] : [lo, hi];
+  }
+  let step = niceTickStep((hi - lo) / Math.max(1, tickCount - 1));
+  if (wholeNumbers) step = Math.max(1, Math.ceil(step));
+  const first = axis?.min !== undefined ? lo : Math.floor(lo / step) * step - (lo < 0 ? step : 0);
+  const last = axis?.max !== undefined ? hi : Math.ceil(hi / step) * step + (hi > 0 ? step : 0);
+  const count = Math.min(MAX_TICKS, Math.round((last - first) / step));
+  const out: number[] = [lo, hi];
+  for (let i = 0; i <= count; i++) out.push(Number((first + i * step).toPrecision(12)));
+  return out;
+}
+
+/**
  * The value axis' default tick formatter — compact notation (1,200,000 →
  * `1.2M`) for an axis that declares no `format`, keeping large magnitudes
  * readable — printed to the axis' {@link valueTickExponent}.
@@ -1123,9 +1182,11 @@ export function compactTickFormatter(locale: string, tickExponent?: number, curr
  *    never share a label.
  *  - **A currency** prints the compact default with the currency's symbol
  *    ({@link compactTickFormatter}). Not `formatMeasure`'s full amount: that
- *    is the width of a cell (`CN¥1,200,000.00`), and a value axis is drawn
- *    48 px wide, where the leading symbol is the part cut off. The compact
- *    reading is the one the axis already gives every amount.
+ *    is the width of a cell (`CN¥1,200,000.00`), and a value axis is sized
+ *    from its widest label only up to a bound (`valueAxisWidthPx` in
+ *    `AdvancedChartImpl`), so a cell-wide amount would take the plot's room
+ *    or be cut at its leading symbol. The compact reading is the one the axis
+ *    already gives every amount.
  *
  * A currency wins over a percent pattern, as it does in `formatMeasure`.
  */

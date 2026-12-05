@@ -214,6 +214,10 @@ describe('the object write door dispatches at the adjudicated scope (#4716)', ()
       // `validate-action-body-capabilities.test.ts`.
       'validateActionBodyCapabilities',
       'validateRuleSchemaFormats',
+      // [#39441] A validation rule's predicate comparing a choice field with an
+      // option label: the object write carries the rules it judges. Door cases
+      // in `validate-validation-rule-option-labels.test.ts`.
+      'validateValidationRuleOptionLabels',
     ]);
   });
 
@@ -600,6 +604,7 @@ describe('the object write door dispatches at the adjudicated scope (#4716)', ()
       'validateActionBodyCompiles', // see the roster pin above
       'validateActionBodyCapabilities', // [#35143] — see the roster pin above
       'validateRuleSchemaFormats',
+      'validateValidationRuleOptionLabels', // [#39441] — see the roster pin above
     ]);
   });
 

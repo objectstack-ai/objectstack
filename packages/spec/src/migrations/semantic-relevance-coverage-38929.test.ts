@@ -112,6 +112,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'a read of an action beside the environment\'s own stored row of its name',
   },
+  '19:environment-row-beside-two-shippers-bare-read-served': {
+    class: 'deployment',
+    why: 'a read that names no package, beside the environment\'s own stored row of a name installed packages ship',
+  },
   '19:flow-variable-key-reserved-segment-refused': {
     class: 'deployment',
     why: 'its check is `os migrate meta --stored` over the flows a deployment stores, and a run\'s resume signal',
@@ -161,6 +165,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
   '19:package-less-action-row-judged-at-its-key': {
     class: 'deployment',
     why: 'a read of an action beside installed packages and a stored package-less row',
+  },
+  '19:package-patch-unread-body-key-refused': {
+    class: 'deployment',
+    why: 'a request body sent to a deployment\'s package edit door, never stored in a stack',
   },
   '19:packages-adopt-orphans-door-retired': { class: 'code', why: 'a REST door and the client method that calls it' },
   '19:permission-view-all-modify-all-cast-no-field-vote': {
@@ -289,10 +297,12 @@ const LIST_VIEW = [
   'publish-refuses-list-view-grouping-the-engine-does-not-group-by',
   'publish-refuses-views-and-dashboards-that-save-and-do-not-work',
   'view-bulk-actions-declared-on-the-action',
+  'list-view-export-on-by-default',
 ];
 const FORM_VIEW = ['internal-record-forms-not-loaded', 'ui-form-view-modal-size-retired', 'ui-form-view-subforms-retired'];
 const FIELD = [
   'field-inline-edit-boolean-retired',
+  'field-option-value-repeated-refused',
   'field-precision-zero-refused',
   'lookup-depends-on-param-computed-field-refused',
   'lookup-depends-on-param-computed-field-refused-on-tree',
@@ -308,6 +318,7 @@ const ARRANGEMENT = [
   'object-extension-place-and-cross-package-lists',
 ];
 const VALIDATION = [
+  'validation-condition-option-label-refused',
   'validation-rule-message-template-holes',
   'cel-list-equality-refused',
   'publish-refuses-metadata-the-runtime-ignores',
@@ -362,15 +373,15 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   },
   { site: 'actions[] (a standalone action)', stack: { actions: [{ name: 'run', type: 'script' }] }, entries: [...ACTION_BODY, ...ACTION_TYPE, 'publish-refuses-metadata-the-runtime-ignores'] },
   { site: 'views[] (a list view, a form view)', stack: { views: [{ name: 'v' }] }, entries: [...LIST_VIEW, ...FORM_VIEW] },
-  { site: 'viewItems[]', stack: { viewItems: [{ name: 'v' }] }, entries: [...LIST_VIEW.slice(0, 4), ...FORM_VIEW] },
+  { site: 'viewItems[]', stack: { viewItems: [{ name: 'v' }] }, entries: [...LIST_VIEW.slice(0, 4), 'list-view-export-on-by-default', ...FORM_VIEW] },
   { site: 'forms[]', stack: { forms: [{ name: 'site_thing.form' }] }, entries: FORM_VIEW },
   {
     site: 'pages[] components',
     stack: { pages: [{ name: 'p' }] },
-    entries: ['action-locations-page-parts-retired', 'object-grid-single-click-edit-retired', 'ui-action-type-ask-ai-retired', 'view-bulk-actions-declared-on-the-action', 'cel-list-equality-refused'],
+    entries: ['action-locations-page-parts-retired', 'object-grid-single-click-edit-retired', 'ui-action-type-ask-ai-retired', 'view-bulk-actions-declared-on-the-action', 'list-view-export-on-by-default', 'cel-list-equality-refused'],
   },
   { site: 'dashboards[] (a header action)', stack: { dashboards: [{ name: 'd' }] }, entries: ['ui-action-type-ask-ai-retired', 'publish-refuses-views-and-dashboards-that-save-and-do-not-work'] },
-  { site: 'apps[]', stack: { apps: [{ name: 'a' }] }, entries: ['publish-refuses-views-and-dashboards-that-save-and-do-not-work'] },
+  { site: 'apps[]', stack: { apps: [{ name: 'a' }] }, entries: ['nav-keywords-empty-list-refused', 'publish-refuses-views-and-dashboards-that-save-and-do-not-work'] },
   {
     site: 'hooks[]',
     stack: { hooks: [{ name: 'h' }] },
@@ -396,6 +407,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     entries: [
       'flow-concurrent-branch-durable-pause-refused',
       'flow-condition-bare-ordering-before-record-date-arithmetic-refused',
+      'flow-condition-date-number-ordering-refused',
       'flow-condition-mixed-or-index-spelling-date-text-refused',
       'flow-condition-record-date-arithmetic-refused',
       'flow-dotted-write-read-by-run-expressions-only',
@@ -418,7 +430,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   {
     site: 'translations[]',
     stack: { translations: [{ en: {} }] },
-    entries: ['translation-form-tails-move-to-forms', 'translation-related-list-key-under-arrangement-refused', 'validation-rule-message-template-holes'],
+    entries: ['nav-keywords-empty-list-refused', 'translation-form-tails-move-to-forms', 'translation-related-list-key-under-arrangement-refused', 'validation-rule-message-template-holes'],
   },
   { site: 'mappings[]', stack: { mappings: [{ name: 'm' }] }, entries: ['incremental-source-delete-policy-stated'] },
   { site: 'books[]', stack: { books: [{ name: 'b' }] }, entries: ['book-audience-two-gates-and-catch-all-claim-refused'] },
@@ -426,7 +438,11 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   {
     site: 'knowledgeSources[]',
     stack: { knowledgeSources: [{ name: 'k' }] },
-    entries: ['knowledge-service-held-without-embedder-or-store', 'knowledge-source-publish-refuses-missing-references-and-gated-objects'],
+    entries: [
+      'knowledge-service-held-without-embedder-or-store',
+      'knowledge-source-publish-refuses-missing-references-and-gated-objects',
+      'knowledge-source-where-field-unknown-refused',
+    ],
   },
   { site: 'agents[]', stack: { agents: [{ name: 'a' }] }, entries: ['agent-model-provider-retired'] },
   { site: 'skills[]', stack: { skills: [{ name: 's', label: 'S', tools: [] }] }, entries: ['app-skill-text-over-cap-refused'] },

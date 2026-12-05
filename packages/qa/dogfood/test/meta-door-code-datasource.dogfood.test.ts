@@ -44,6 +44,7 @@ import showcaseStack, { onEnable } from '@objectstack/example-showcase';
 import { registerDatasourceAdminRoutes } from '@objectstack/service-datasource';
 import { type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
+import { ensurePair } from './customization-pair.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -187,9 +188,10 @@ describe('[#21899] the metadata door answers a code-defined datasource as read-o
   });
 
   it('control: a runtime datasource still saves and deletes through the door that created it', async () => {
-    // The admin door.
+    // The admin door. [#39398, ADR-0070 D1] A create names the package it is saved in.
+    const pkg = await ensurePair(stack, token, 'com.example.showcase');
     const created = await call('POST', '/datasources', {
-      name: ADMIN_RUNTIME, label: 'Admin Runtime 21899', driver: 'sqlite', config: { filename: join(dir, 'admin-rt.db') },
+      name: ADMIN_RUNTIME, label: 'Admin Runtime 21899', driver: 'sqlite', config: { filename: join(dir, 'admin-rt.db') }, package: pkg,
     });
     expect(created.status, JSON.stringify(created.json)).toBe(201);
     expect(created.json.data?.datasource).toMatchObject({ name: ADMIN_RUNTIME, origin: 'runtime' });
@@ -202,7 +204,8 @@ describe('[#21899] the metadata door answers a code-defined datasource as read-o
     const runtimeBody = (label: string) => ({
       name: META_RUNTIME, label, driver: 'sqlite', config: { filename: join(dir, 'meta-rt.db') },
     });
-    const saved = await call('PUT', `/meta/datasource/${META_RUNTIME}`, runtimeBody('Meta Runtime 21899'));
+    // [#38174] A new item is created into a writable package (ADR-0070 D1): the showcase's `.custom` pair.
+    const saved = await call('PUT', `/meta/datasource/${META_RUNTIME}?package=${pkg}`, runtimeBody('Meta Runtime 21899'));
     expect(saved.status, JSON.stringify(saved.json)).toBe(200);
     const updated = await call('PUT', `/meta/datasource/${META_RUNTIME}`, runtimeBody('Meta Runtime 21899 (edited)'));
     expect(updated.status, JSON.stringify(updated.json)).toBe(200);

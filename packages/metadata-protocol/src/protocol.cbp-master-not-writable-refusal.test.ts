@@ -14,6 +14,10 @@
 import { describe, expect, it } from 'vitest';
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, assertEngineFindOnePredicate, type EngineFindOneQueryInput } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from './protocol.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/lint';
+
+const TEST_PKG = 'test_pkg';
 
 /** The engine surface the repository write path touches (as the container-issue-descent harness). */
 function makeProtocol() {
@@ -36,7 +40,8 @@ function makeProtocol() {
             assertEngineDeleteDispatch(opts);
             return { deleted: 0 };
         },
-        registry: { registerItem: () => {}, registerObject: () => {} },
+        // [#38174] a create names an installed writable package (ADR-0070 D1).
+        registry: { registerItem: () => {}, registerObject: () => {}, getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined) },
     };
     const protocol: any = new ObjectStackProtocolImplementation(engine, () => new Map());
     return { protocol, rows };
@@ -69,7 +74,7 @@ describe('#25092 the save door refuses a controlled_by_parent detail whose one m
         const { protocol, rows } = makeProtocol();
 
         const err = await rejection(protocol.saveMetaItem({
-            type: 'object', name: 'work_order_item', item: detailWith(flags),
+            type: 'object', name: 'work_order_item', packageId: TEST_PKG, item: detailWith(flags),
         }));
 
         expect(err.code).toBe('INVALID_METADATA');
@@ -86,7 +91,7 @@ describe('#25092 the save door refuses a controlled_by_parent detail whose one m
         const { protocol, rows } = makeProtocol();
 
         const result = await protocol.saveMetaItem({
-            type: 'object', name: 'work_order_item', item: detailWith({}),
+            type: 'object', name: 'work_order_item', packageId: TEST_PKG, item: detailWith({}),
         });
 
         expect(result.success).toBe(true);

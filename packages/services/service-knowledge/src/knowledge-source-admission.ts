@@ -329,8 +329,10 @@ const WHERE_LOGICAL_KEYS: ReadonlySet<string> = new Set(['$and', '$or', '$not'])
  * first segment, so a dotted path is judged on the local field it starts
  * from. It is the reading the engine's own predicate guard takes of a
  * caller's filter. A key that is no logical key is a field name, so an
- * operator the grammar does not know is judged as a field no caller may query
- * and the source is refused: the direction is closed.
+ * operator the grammar does not know is judged as a field: at an author's
+ * save, as one the object does not define (`absentSourceReference`), and
+ * otherwise as one no caller may query. Either way the source is refused:
+ * the direction is closed.
  */
 export function selectingFieldsOf(objSource: Pick<ObjectKnowledgeSource, 'where'>): Set<string> {
   const out = new Set<string>();

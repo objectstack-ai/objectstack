@@ -47,12 +47,15 @@ vi.mock('react-router-dom', async (importOriginal) => ({
   useNavigate: () => navigateSpy,
 }));
 
-const authFetchSpy = vi.fn(async () =>
+// Hoisted: the page's import graph reaches `metadataClientFactory`, which calls
+// `createAuthenticatedFetch()` at module load (objectstack#39459 made the record
+// tabs import the object refusal), so the spy must exist before the mock runs.
+const authFetchSpy = vi.hoisted(() => vi.fn(async () =>
   new Response(JSON.stringify({ data: [] }), {
     status: 200,
     headers: { 'content-type': 'application/json' },
   }),
-);
+));
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useAuth: () => ({ user: { id: 'u1', name: 'Ada', image: null }, activeOrganization: null }),

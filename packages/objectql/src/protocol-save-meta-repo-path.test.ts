@@ -30,6 +30,17 @@ interface Row {
     created_at?: string;
 }
 
+/**
+ * [#38174] A package-less create is refused (ADR-0070 D1): each view's first
+ * save runs in place over a package-less row laid down through the engine (this
+ * double's registry knows no objects, so a view named into a package would be
+ * judged outside its closure). The seeded body differs from every saved one.
+ */
+const seedLooseView = (engine: any, name: string) => engine.insert('sys_metadata', {
+    type: 'view', name, organization_id: null, package_id: null, state: 'active', version: 1,
+    metadata: JSON.stringify({ name, type: 'grid', label: 'Seeded', columns: ['id'], object: 'case', viewKind: 'list' }),
+});
+
 function keyOf(w: Record<string, unknown>) {
     return `${w.type}|${w.name}|${w.organization_id ?? '__env__'}`;
 }
@@ -122,6 +133,7 @@ describe('saveMetaItem — repository write path (post PR-10d.6)', () => {
         // types unconditionally route through SysMetadataRepository.put.
         const { engine, rows } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
+        await seedLooseView(engine, 'case_grid');
         const result = await protocol.saveMetaItem({
             type: 'view',
             name: 'case_grid',
@@ -137,6 +149,7 @@ describe('saveMetaItem — repository write path (post PR-10d.6)', () => {
     it('repository path writes the checksum and surfaces seq', async () => {
         const { engine, rows } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
+        await seedLooseView(engine, 'case_grid');
         const body = { name: 'case_grid', type: 'grid', label: 'Cases', columns: ['id', 'title'], object: 'case', viewKind: 'list' };
         const result = await protocol.saveMetaItem({
             type: 'view',
@@ -154,6 +167,7 @@ describe('saveMetaItem — repository write path (post PR-10d.6)', () => {
     it('repository path increments seq across writes and updates the body', async () => {
         const { engine, rows } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
+        await seedLooseView(engine, 'v');
         const r1 = await protocol.saveMetaItem({
             type: 'view', name: 'v',
             item: { name: 'v', type: 'grid', label: 'A', columns: ['id'], object: 'case', viewKind: 'list' },
@@ -171,6 +185,7 @@ describe('saveMetaItem — repository write path (post PR-10d.6)', () => {
     it('repository path returns 409 on parentVersion mismatch', async () => {
         const { engine } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
+        await seedLooseView(engine, 'v');
         // First write establishes a HEAD.
         await protocol.saveMetaItem({
             type: 'view', name: 'v',
@@ -192,6 +207,7 @@ describe('saveMetaItem — repository write path (post PR-10d.6)', () => {
     it('repository path no-ops when body is identical (idempotent put)', async () => {
         const { engine, rows } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
+        await seedLooseView(engine, 'v');
         const body = { name: 'v', type: 'grid', label: 'A', columns: ['id'], object: 'case', viewKind: 'list' };
         const r1 = await protocol.saveMetaItem({
             type: 'view', name: 'v', item: body,
@@ -209,6 +225,7 @@ describe('saveMetaItem — repository write path (post PR-10d.6)', () => {
     it('plural type (e.g. "views") is normalized to singular before the repo gate (rubber-duck #5)', async () => {
         const { engine, rows } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
+        await seedLooseView(engine, 'case_grid');
         // 'views' must succeed — the repo only knows the singular form, so
         // without normalization this would throw 403 not_overridable.
         const result = await protocol.saveMetaItem({
@@ -252,6 +269,7 @@ describe('saveMetaItem — repository write path (post PR-10d.6)', () => {
     it('on ConflictError the overlay row body is unchanged (rubber-duck #3 invariant)', async () => {
         const { engine, rows } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
+        await seedLooseView(engine, 'cases');
 
         // Establish a HEAD overlay.
         await protocol.saveMetaItem({
@@ -409,6 +427,7 @@ describe('#16225 a `sys_metadata` read is not answered from the journal tables',
     it('serves the store row only, never the history/audit rows the same save wrote', async () => {
         const { engine, tableOf } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
+        await seedLooseView(engine, 'case_grid');
 
         const result = await protocol.saveMetaItem({
             type: 'view',

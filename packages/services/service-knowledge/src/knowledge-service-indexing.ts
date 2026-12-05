@@ -109,6 +109,7 @@ export interface KnowledgeIndexingHost {
   readonly buildUnderLease: KnowledgeService['buildUnderLease'];
   readonly builds: KnowledgeService['builds'];
   buildsStopped: KnowledgeService['buildsStopped'];
+  readonly enablementWaiters: KnowledgeService['enablementWaiters'];
   readonly cancelPendingReconcile: KnowledgeService['cancelPendingReconcile'];
   readonly clearRepairedFailures: KnowledgeService['clearRepairedFailures'];
   readonly closeStaleBuild: KnowledgeService['closeStaleBuild'];
@@ -1277,9 +1278,13 @@ export async function buildIfDue(
 
 /** The body of {@link KnowledgeService.stopBuilds}; the member's docblock there is its contract. */
 export function stopBuilds(
-  this: Pick<KnowledgeIndexingHost, 'buildsStopped' | 'cancelPendingReconcile' | 'pendingReconciles'>,
+  this: Pick<KnowledgeIndexingHost, 'buildsStopped' | 'cancelPendingReconcile' | 'enablementWaiters' | 'pendingReconciles'>,
 ): void {
   this.buildsStopped = true;
+  // [#38479] A record sync still waiting for the boot's enablement reading
+  // (a boot that failed before it) completes without a sync, so the queue's
+  // worker is not left waiting while it is unsubscribed.
+  for (const wake of this.enablementWaiters.splice(0)) wake(false);
   for (const key of [...this.pendingReconciles.keys()]) this.cancelPendingReconcile(key);
 }
 

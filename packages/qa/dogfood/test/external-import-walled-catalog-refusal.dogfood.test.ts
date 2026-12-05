@@ -186,8 +186,9 @@ async function boot(posture: 'group' | 'single'): Promise<Harness> {
   h.userA = String((await ql.findOne('sys_user', { where: { email }, context: SYS }))?.id);
   // The operator creates the customization package an import over this
   // datasource lands in, and authors the set A holds (inside org A under a wall).
-  await ensurePair(stack, operator, BASE);
-  const saved = await stack.apiAs(operator, 'PUT', `/meta/permission/${IMPORTER_SET}`, {
+  // [#38174] The set is created into that writable package (ADR-0070 D1).
+  const pair = await ensurePair(stack, operator, BASE);
+  const saved = await stack.apiAs(operator, 'PUT', `/meta/permission/${IMPORTER_SET}?package=${pair}`, {
     name: IMPORTER_SET, label: IMPORTER_SET, objects: {}, systemPermissions: [...IMPORTER_CAPABILITIES],
   });
   expect(saved.status, await saved.clone().text()).toBe(200);

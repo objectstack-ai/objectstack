@@ -100,7 +100,9 @@ const reportStack = (chart: AnyRec): AnyRec => ({
   }],
 });
 
-const DASH = { dashboard: 'spend_dashboard', widget: 'spend_by_category', dataset: 'expense_line_metrics' };
+// The dashboard declares a label, so its sentence shows it (ruling of record on
+// analysis 7397883558, option B); the widget and dataset declare none.
+const DASH = { dashboard: 'Spend', widget: 'spend_by_category', dataset: 'expense_line_metrics' };
 
 type Case = {
   label: string;
@@ -124,7 +126,7 @@ const chartCase = (label: string, rule: string, stack: AnyRec, params: Record<st
 const CASES: readonly Case[] = [
   widgetCase('legacy analytics key on a dataset-bound widget', WIDGET_LEGACY_ANALYTICS_SHAPE,
     dashboardStack({ valueField: 'amount' }),
-    { dashboard: 'spend_dashboard', widget: 'spend_by_category', keys: 'valueField' }),
+    { dashboard: 'Spend', widget: 'spend_by_category', keys: 'valueField' }),
   widgetCase('dashboard filter on an unprovisioned injected column', DASHBOARD_FILTER_FIELD_UNPROVISIONED,
     UNPROVISIONED_STACK,
     { dashboard: 'federation_dashboard', widget: 'total_customers', filter: 'owner_id', field: 'owner_id', object: 'ext_customer' }),
@@ -149,10 +151,10 @@ const CASES: readonly Case[] = [
     dashboardStack({ type: 'table', dimensions: [], values: ['ticket_count'] }), DASH),
   chartCase('report chart series naming no measure', CHART_MEASURE_UNKNOWN,
     reportStack({ series: [{ name: 'net_amount' }] }),
-    { report: 'spend_report', measure: 'net_amount', dataset: 'expense_line_metrics' }),
+    { report: 'Spend', measure: 'net_amount', dataset: 'expense_line_metrics' }),
   chartCase('report chart series naming a measure the chart does not plot', CHART_AXIS_NOT_SELECTED,
     reportStack({ series: [{ name: 'ticket_count' }] }),
-    { report: 'spend_report', measure: 'ticket_count', dataset: 'expense_line_metrics', plotted: 'sum_amount' }),
+    { report: 'Spend', measure: 'ticket_count', dataset: 'expense_line_metrics', plotted: 'sum_amount' }),
 ];
 
 /** The one finding of `rule` the case's stack produces. */
@@ -255,9 +257,9 @@ describe('dashboard and report advisories user text · rendered from the rules\'
     const finding = findingOf(CASES.find((c) => c.rule === CHART_DIMENSIONS_MISSING)!);
     const zh = findingUserMessage(finding, ['zh-CN'])!;
     const en = findingUserMessage(finding, ['en-US'])!;
-    expect(zh).toContain('仪表盘“spend_dashboard”中的图表组件“spend_by_category”');
+    expect(zh).toContain('仪表盘“Spend”中的图表组件“spend_by_category”');
     expect(zh).toContain('数据集“expense_line_metrics”');
-    expect(en).toContain('Chart widget "spend_by_category" on dashboard "spend_dashboard"');
+    expect(en).toContain('Chart widget "spend_by_category" on dashboard "Spend"');
     expect(en).toContain('dataset "expense_line_metrics"');
   });
 
@@ -338,11 +340,100 @@ describe('dashboard and report advisories user text · from the runtime gate to 
     const advisory = result.advisories.find((f) => f.rule === CHART_AXIS_NOT_SELECTED);
     expect(advisory, 'the gate returns the not-plotted advisory for this write').toBeDefined();
     expect(advisory!.userTextParams).toEqual({
-      report: 'spend_report', measure: 'ticket_count', dataset: 'expense_line_metrics', plotted: 'sum_amount',
+      report: 'Spend', measure: 'ticket_count', dataset: 'expense_line_metrics', plotted: 'sum_amount',
     });
 
     const issue = issueOf(advisory!, ['fr-FR', 'zh-CN']);
     expect(issue.rule).toBe('chart-axis-not-selected');
-    expect(issue.userMessage).toContain('Dans le rapport « spend_report »');
+    expect(issue.userMessage).toContain('Dans le rapport « Spend »');
+  });
+});
+
+// Every name the dashboard and report sentences show is the one the editor
+// shows: the stored label (a widget's title), falling back to the API name
+// where there is none or it is an inline locale map (ruling of record on
+// analysis 7397883558, option B). `where` and `message` keep the API names.
+describe('dashboard and report advisories user text · names by stored label, falling back to the API name', () => {
+  const LABELLED_DATASET = {
+    ...DATASET,
+    label: '费用明细',
+    measures: [
+      { name: 'sum_amount', label: '金额合计', aggregate: 'sum', field: 'amount' },
+      { name: 'ticket_count', label: '单据数', aggregate: 'count' },
+    ],
+  };
+  const labelledDashboard = (widget: AnyRec): AnyRec => ({
+    objects: [OBJ],
+    datasets: [LABELLED_DATASET],
+    dashboards: [{
+      name: 'spend_dashboard', label: '费用看板',
+      widgets: [{
+        id: 'spend_by_category', title: '按类别统计', type: 'bar', dataset: 'expense_line_metrics',
+        values: ['sum_amount'], layout: { x: 0, y: 0, w: 6, h: 4 }, ...widget,
+      }],
+    }],
+  });
+  const one = (found: ReadonlyArray<{ rule: string; where: string; userTextParams?: Record<string, string> }>, rule: string) => {
+    const hits = found.filter((f) => f.rule === rule);
+    expect(hits, rule).toHaveLength(1);
+    return hits[0]!;
+  };
+
+  it('a dashboard widget sentence names the dashboard, the widget and the dataset by their labels', () => {
+    const finding = one(validateWidgetBindings(labelledDashboard({ dimensions: [] }) as never), CHART_DIMENSIONS_MISSING);
+    expect(finding.userTextParams).toEqual({ dashboard: '费用看板', widget: '按类别统计', dataset: '费用明细' });
+    expect(findingUserMessage(finding, ['zh-CN'])).toContain('仪表盘“费用看板”中的图表组件“按类别统计”');
+    expect(finding.where).toBe('dashboard "spend_dashboard" › widget "spend_by_category"');
+  });
+
+  it('a widget title that is an inline locale map, or blank, shows the widget id', () => {
+    for (const title of [{ en: 'By category', 'zh-CN': '按类别' }, ' ']) {
+      const finding = one(validateWidgetBindings(labelledDashboard({ dimensions: [], title }) as never), CHART_DIMENSIONS_MISSING);
+      expect(finding.userTextParams!.widget, JSON.stringify(title)).toBe('spend_by_category');
+    }
+  });
+
+  it('a dashboard filter and the object it lands on are named by their labels; the injected column keeps its name', () => {
+    const stack = {
+      ...UNPROVISIONED_STACK,
+      objects: [{ ...(UNPROVISIONED_STACK.objects as AnyRec[])[0], label: '外部客户' }],
+      dashboards: [{
+        ...(UNPROVISIONED_STACK.dashboards as AnyRec[])[0], label: '联邦看板',
+        globalFilters: [{ field: 'owner_id', type: 'select', label: '负责人' }],
+      }],
+    };
+    expect(one(validateWidgetBindings(stack as never), DASHBOARD_FILTER_FIELD_UNPROVISIONED).userTextParams).toEqual({
+      dashboard: '联邦看板', widget: 'total_customers', filter: '负责人', field: 'owner_id', object: '外部客户',
+    });
+  });
+
+  it('a report chart sentence names the report, the dataset and each declared measure by their labels', () => {
+    const stack = {
+      datasets: [LABELLED_DATASET],
+      reports: [{
+        name: 'spend_report', label: '费用报表', type: 'summary', dataset: 'expense_line_metrics',
+        rows: ['category'], values: ['sum_amount'],
+        chart: { type: 'bar', xAxis: 'category', yAxis: 'sum_amount', series: [{ name: 'ticket_count' }] },
+      }],
+    };
+    const finding = one(validateChartBindings(stack as never), CHART_AXIS_NOT_SELECTED);
+    expect(finding.userTextParams).toEqual({
+      report: '费用报表', measure: '单据数', dataset: '费用明细', plotted: '金额合计',
+    });
+    expect(finding.where).toBe('report "spend_report" · chart');
+  });
+
+  it('a report chart series entry that names no measure is shown as written', () => {
+    const stack = {
+      datasets: [LABELLED_DATASET],
+      reports: [{
+        name: 'spend_report', label: '费用报表', type: 'summary', dataset: 'expense_line_metrics',
+        rows: ['category'], values: ['sum_amount'],
+        chart: { type: 'bar', xAxis: 'category', yAxis: 'sum_amount', series: [{ name: 'net_amount' }] },
+      }],
+    };
+    expect(one(validateChartBindings(stack as never), CHART_MEASURE_UNKNOWN).userTextParams).toEqual({
+      report: '费用报表', measure: 'net_amount', dataset: '费用明细',
+    });
   });
 });

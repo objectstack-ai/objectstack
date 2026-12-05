@@ -73,6 +73,8 @@ const validReport = {
     values: ['amount_sum'],
 };
 
+const PKG = 'test_pkg';
+
 function makeProtocol(opts: { environmentId?: string } = {}) {
     const registry = new SchemaRegistry({ multiTenant: false });
     // [#19542] The live resolution universe the runtime publish gate reads
@@ -96,6 +98,14 @@ function makeProtocol(opts: { environmentId?: string } = {}) {
         dimensions: [{ name: 'month', label: 'Month', field: 'invoice_date', type: 'date' }],
         measures: [{ name: 'amount_sum', label: 'Amount', aggregate: 'sum', field: 'amount' }],
     });
+    // [#38174] A package-less create is refused (ADR-0070 D1): the brand-new
+    // items the accepting cases save are saved into this writable package.
+    registry.installPackage({ id: PKG, name: PKG, version: '1.0.0' } as any, 'authored');
+    // The view's object, in that package, so the view's binding is inside its closure.
+    registry.registerObject({
+        name: 'case', label: 'Case',
+        fields: { name: { name: 'name', type: 'text', label: 'Name' }, status: { name: 'status', type: 'text', label: 'Status' } },
+    } as any, PKG);
     const mockEngine: any = {
         registry,
         find: vi.fn().mockResolvedValue([]),
@@ -139,6 +149,7 @@ describe('overlay whitelist enforcement (shared-DB invariant)', () => {
                 type: 'view',
                 name: 'case_grid',
                 item: validView,
+                packageId: PKG,
             });
             expect(result.success).toBe(true);
         });
@@ -148,6 +159,7 @@ describe('overlay whitelist enforcement (shared-DB invariant)', () => {
                 type: 'dashboard',
                 name: 'sales_overview',
                 item: validDashboard,
+                packageId: PKG,
             });
             expect(result.success).toBe(true);
         });
@@ -159,6 +171,7 @@ describe('overlay whitelist enforcement (shared-DB invariant)', () => {
                 type: 'report',
                 name: 'monthly_revenue',
                 item: validReport,
+                packageId: PKG,
             });
             expect(result.success).toBe(true);
         });
@@ -168,6 +181,7 @@ describe('overlay whitelist enforcement (shared-DB invariant)', () => {
                 type: 'email_template',
                 name: 'welcome',
                 item: { name: 'welcome', label: 'Welcome', subject: 'Hi', bodyHtml: '<p>Hello</p>' },
+                packageId: PKG,
             });
             expect(result.success).toBe(true);
         });
@@ -177,6 +191,7 @@ describe('overlay whitelist enforcement (shared-DB invariant)', () => {
                 type: 'views',
                 name: 'case_grid',
                 item: validView,
+                packageId: PKG,
             });
             expect(result.success).toBe(true);
         });
@@ -326,6 +341,7 @@ describe('overlay whitelist enforcement (shared-DB invariant)', () => {
                     type,
                     name: item.name,
                     item,
+                    packageId: PKG,
                 });
                 expect(result.success).toBe(true);
             });
@@ -351,6 +367,7 @@ describe('overlay whitelist enforcement (shared-DB invariant)', () => {
                 name: 'my_hook',
                 // [#21689] With a `body`: the door refuses a hook without one.
                 item: { name: 'my_hook', object: 'case', events: ['beforeUpdate'], body: { language: 'js', source: 'return;' } },
+                packageId: PKG,
             });
             expect(result.success).toBe(true);
         });

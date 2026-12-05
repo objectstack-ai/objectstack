@@ -74,6 +74,7 @@ describe('one template, records in many currencies', () => {
       subject: `Instalment overdue: ${money}`,
       html: `<p>C-1: ${money}</p>`,
       text: `Due ${money}`,
+      resolved: { version: 'published', locale },
     });
   });
 

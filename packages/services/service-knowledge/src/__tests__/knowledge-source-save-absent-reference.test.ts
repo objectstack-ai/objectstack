@@ -46,6 +46,7 @@ const SYS_CLOSED: ObjectDef = { name: 'sys_closed_note', fields: { title: { type
 
 const OBJECT_UNKNOWN = 'knowledge-source-object-unknown';
 const FIELD_UNKNOWN = 'knowledge-source-field-unknown';
+const WHERE_FIELD_UNKNOWN = 'knowledge-source-where-field-unknown';
 
 /**
  * A security service shaped like the platform's: an object whose definition it
@@ -171,6 +172,86 @@ describe('the save door names an absent field as such, by the rule `os validate`
       expect(message).toMatch(/, then duplicate the package again\.$/);
       expect(message).not.toMatch(/save the source|save it again|was not saved|Nothing was written|nothing was copied|the save /i);
     }
+  });
+});
+
+describe('the save door names a field the `where` reads that does not exist, by the rule `os validate` reports', () => {
+  it.each([
+    ['a condition key', { stauts: 'open' }],
+    ['a key under $and / $or / $not', { $and: [{ status: 'open' }, { $or: [{ $not: { stauts: 'x' } }] }] }],
+    ['a dotted path, by its first segment', { 'stauts.grade': 3 }],
+    ['a cross-field comparand', { body: { $eq: { $field: 'stauts' } } }],
+  ])('%s is refused VALIDATION_ERROR / 400, naming the object, the field and `knowledge-source-where-field-unknown`', async (_label, where) => {
+    for (const ctx of [MEMBER, MANAGER]) {
+      for (const security of [undefined, 'none'] as const) {
+        const verdict = (await setup({ security }).admitAuthoredSource(item('ticket', ['body'], { where }), ctx)) as Refusal;
+        expect(verdict, `${ctx.userId} ${String(security)}`).toMatchObject({
+          admitted: false, code: 'VALIDATION_ERROR', status: 400, object: 'ticket', field: 'stauts',
+        });
+        expect(verdict.message).toContain(`\`${WHERE_FIELD_UNKNOWN}\``);
+        expect(verdict.message).toContain("`source.where` reads field 'stauts', which object 'ticket' does not define");
+        expect(verdict.message).toContain('or remove it from `where`');
+        expect(verdict.message).not.toMatch(/hidden from you|may not query|could not be judged|try again/);
+      }
+    }
+  });
+
+  it('an absent `where` field is named before a field the author may not query', async () => {
+    const verdict = (await setup({}).admitAuthoredSource(
+      item('ticket', ['body'], { where: { salary_note: 'x', stauts: 'open' } }),
+      MEMBER,
+    )) as Refusal;
+    expect(verdict).toMatchObject({ admitted: false, code: 'VALIDATION_ERROR', status: 400, field: 'stauts' });
+  });
+
+  it('an absent `content` member is named before an absent `where` field', async () => {
+    const verdict = (await setup({}).admitAuthoredSource(item('ticket', ['bdy'], { where: { stauts: 'open' } }), MANAGER)) as Refusal;
+    expect(verdict).toMatchObject({ code: 'VALIDATION_ERROR', status: 400, field: 'bdy' });
+    expect(verdict.message).toContain(`\`${FIELD_UNKNOWN}\``);
+  });
+
+  it('a `where` key that is neither a logical key nor a field of the object is named as such: an unknown operator is not a pass', async () => {
+    for (const security of [undefined, 'none'] as const) {
+      const verdict = (await setup({ security }).admitAuthoredSource(
+        item('ticket', ['body'], { where: { $nor: [{ status: 'open' }] } }),
+        MEMBER,
+      )) as Refusal;
+      expect(verdict, String(security)).toMatchObject({ admitted: false, code: 'VALIDATION_ERROR', status: 400, object: 'ticket', field: '$nor' });
+      expect(verdict.message).toContain('not a logical key of the filter (`$and`, `$or`, `$not`)');
+    }
+  });
+
+  it('CONTROL: a `where` over declared fields, `id` and injected system columns is admitted; a `where` that is no condition names no field', async () => {
+    const svc = setup({ security: 'none' });
+    expect(await svc.admitAuthoredSource(
+      item('ticket', ['body'], { where: { status: { $in: ['open'] }, id: { $ne: null }, 'owner_id.name': 'x', created_at: { $gt: { $field: 'updated_at' } } } }),
+      MANAGER,
+    )).toEqual({ admitted: true });
+    expect(await svc.admitAuthoredSource(item('ticket', ['body'], { where: 'status = open' }), MANAGER)).toEqual({ admitted: true });
+  });
+
+  it('door: duplicate words the arm for the duplicate\'s caller; the status, code, object and field are the save\'s', async () => {
+    const svc = setup({});
+    const body = item('ticket', ['body'], { where: { stauts: 'open' } });
+    const { message: _saved, ...saved } = (await svc.admitAuthoredSource(body, MANAGER)) as Refusal;
+    const { message, ...duplicated } = (await svc.admitAuthoredSource(body, MANAGER, { door: 'duplicate' })) as Refusal;
+    expect(duplicated).toEqual(saved);
+    expect(message).toMatch(/^The knowledge source "authored" cannot be copied: /);
+    expect(message).toMatch(/, then duplicate the package again\.$/);
+  });
+
+  it('CONTROL: a `where` field that exists but is hidden from the author keeps its PERMISSION_DENIED / 403 sentence', async () => {
+    expect(await setup({}).admitAuthoredSource(item('ticket', ['body'], { where: { salary_note: 'x' } }), MEMBER)).toEqual({
+      admitted: false,
+      status: 403,
+      code: 'PERMISSION_DENIED',
+      object: 'ticket',
+      field: 'salary_note',
+      message:
+        "The knowledge source \"authored\" was not saved: its `where` reads field 'salary_note' of object 'ticket', which you may " +
+        'not query (it is hidden from you, or served to you masked), and the source would select its records by that field. ' +
+        'Remove the field from `where`, or have someone who may query it save the source.',
+    });
   });
 });
 

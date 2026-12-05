@@ -256,13 +256,13 @@ const LIST_VIEW_INPUTS: ComponentInput[] = [
     name: 'exportOptions',
     type: 'object',
     description:
-      'The export menu, `{ formats, maxRecords, includeHeaders, fileNamePrefix, streaming }`. Declaring it offers the export on the toolbar, in the listed formats; `fileNamePrefix` names the file.',
+      'The export menu, `{ formats, maxRecords, includeHeaders, fileNamePrefix, streaming }`. The toolbar offers export whether or not the view declares it: absent, the menu offers `csv` and `json`; declared, it offers the listed formats, and `fileNamePrefix` names the file. `formats: []` turns the export off for the view, and the object\'s `userActions.exportCsv: false` for every view of the object. Who may export is the permission set\'s `allowExport`: a user without it sees no export.',
   },
   { name: 'allowPrinting', type: 'boolean', description: 'Draw a Print button that opens the browser\'s print dialog for the list.' },
   {
     name: 'showRecordCount',
     type: 'boolean',
-    description: 'The record count in the list\'s footer. On by default; `false` takes it off.',
+    description: 'The record count in the list\'s footer. On by default; `false` takes it off. On an ungrouped grid that declares no `pagination` (it loads as it scrolls), `false` also stops the list asking the server for the total, so no count query runs. Everywhere else the list still asks: a grid that keeps a numbered pager (the pager needs the total), a grouped grid, and a list in a page region\'s compact or capped form.',
   },
   {
     name: 'emptyState',

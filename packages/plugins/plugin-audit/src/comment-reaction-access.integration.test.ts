@@ -102,6 +102,41 @@ const attempt = async (run: () => Promise<unknown>): Promise<Outcome> => {
   }
 };
 
+/**
+ * The real kernel, engine, driver and plugin, with the two parent objects and
+ * the one stand-in (see "The one stand-in" above) — shared by every describe
+ * below, each on its own kernel.
+ */
+async function bootHarness(): Promise<{ kernel: ObjectKernel; engine: ObjectQL }> {
+  const kernel = new ObjectKernel({ logger: { level: 'silent' } });
+  await kernel.use(new ObjectQLPlugin());
+  await kernel.use(new AuditPlugin());
+  await kernel.bootstrap();
+
+  const engine = kernel.getService<ObjectQL>('objectql');
+  const driver = new SqliteWasmDriver({ filename: ':memory:' });
+  await driver.connect();
+  engine.registerDriver(driver, true);
+  engine.registry.registerObject(ownedObject as any, HARNESS_PACKAGE);
+  engine.registry.registerObject(openObject as any, HARNESS_PACKAGE);
+  await engine.syncSchemas();
+  // A real `single` install's Default Organization: the system writes below
+  // derive it (ADR-0131 D9), as a fresh NOT NULL tenant column requires (D1).
+  await installDefaultOrganization(engine);
+
+  // Parent readability: a non-admin caller reads the ledger rows it owns.
+  engine.registerMiddleware(async (op: any, next: () => Promise<void>) => {
+    if (READ_OPS.has(op.operation) && op.context && !op.context.isSystem && op.ast) {
+      if (op.context.userId !== ADMIN.userId) {
+        const mine = { owner: op.context.userId ?? '__nobody__' };
+        op.ast.where = op.ast.where ? { $and: [op.ast.where, mine] } : mine;
+      }
+    }
+    return next();
+  }, { object: OWNED });
+  return { kernel, engine };
+}
+
 describe('sys_comment_reaction — the plugin read and write paths', () => {
   let kernel: ObjectKernel;
   let engine: ObjectQL;
@@ -115,32 +150,7 @@ describe('sys_comment_reaction — the plugin read and write paths', () => {
   const allReactions = async (): Promise<Row[]> => engine.find(REACTION, { context: SYS });
 
   beforeAll(async () => {
-    kernel = new ObjectKernel({ logger: { level: 'silent' } });
-    await kernel.use(new ObjectQLPlugin());
-    await kernel.use(new AuditPlugin());
-    await kernel.bootstrap();
-
-    engine = kernel.getService<ObjectQL>('objectql');
-    const driver = new SqliteWasmDriver({ filename: ':memory:' });
-    await driver.connect();
-    engine.registerDriver(driver, true);
-    engine.registry.registerObject(ownedObject as any, HARNESS_PACKAGE);
-    engine.registry.registerObject(openObject as any, HARNESS_PACKAGE);
-    await engine.syncSchemas();
-    // A real `single` install's Default Organization: the system writes below
-    // derive it (ADR-0131 D9), as a fresh NOT NULL tenant column requires (D1).
-    await installDefaultOrganization(engine);
-
-    // Parent readability: a non-admin caller reads the ledger rows it owns.
-    engine.registerMiddleware(async (op: any, next: () => Promise<void>) => {
-      if (READ_OPS.has(op.operation) && op.context && !op.context.isSystem && op.ast) {
-        if (op.context.userId !== ADMIN.userId) {
-          const mine = { owner: op.context.userId ?? '__nobody__' };
-          op.ast.where = op.ast.where ? { $and: [op.ast.where, mine] } : mine;
-        }
-      }
-      return next();
-    }, { object: OWNED });
+    ({ kernel, engine } = await bootHarness());
     // Registered after AuditPlugin's gate, so it observes the caller-scoped
     // comment reads the reaction gate issues.
     engine.registerMiddleware(async (op: any, next: () => Promise<void>) => {
@@ -408,5 +418,132 @@ describe('sys_comment_reaction — the plugin read and write paths', () => {
       }
       expect((await engine.find(REACTION, { where: { comment_id: doomed }, context: SYS })).length).toBe(1);
     });
+  });
+});
+
+/**
+ * [#39344] A discussion read with more reaction rows than the gate's pre-scan
+ * window (2,000 rows, `READ_SCAN_LIMIT` in `comment-access-hooks.ts`).
+ *
+ * Both discussion doors read a thread's reactions by `comment_id $in` the
+ * comments they show. A read like that names every comment its rows can
+ * belong to, so the gate judges those comments and scans no reaction row: the
+ * answer depends on no window. Here the read's first 2,000 rows (in its own
+ * order) all belong to one comment, and a second readable comment's rows sit
+ * past them; a third comment, on a record the member cannot read, has rows on
+ * both sides of the window.
+ */
+describe('a discussion read with more reaction rows than the pre-scan window', () => {
+  /** The gate's scan window, in rows. */
+  const WINDOW = 2_000;
+  const ORDER = [{ field: 'user_id', order: 'asc' as const }];
+  let kernel: ObjectKernel;
+  let engine: ObjectQL;
+  const c: Record<string, string> = {};
+  /** The discussion's read: the comments it shows, by id. */
+  const discussion = () => ({ comment_id: { $in: [c.crowd, c.late, c.hidden] } });
+  const key = (r: Row) => `${r.comment_id}:${r.user_id}:${r.emoji}`;
+
+  beforeAll(async () => {
+    ({ kernel, engine } = await bootHarness());
+    const board = (await engine.insert(OPEN, { name: 'board' }, { context: SYS })).id;
+    const theirs = (await engine.insert(OWNED, { name: 'theirs', owner: OTHER.userId }, { context: SYS })).id;
+    const post = async (threadId: string, body: string) =>
+      String((await engine.insert(COMMENT, { thread_id: threadId, author_id: OTHER.userId, body }, { context: SYS })).id);
+    c.crowd = await post(`${OPEN}:${board}`, 'the crowded comment');
+    c.late = await post(`${OPEN}:${board}`, 'the comment past the window');
+    c.hidden = await post(`${OWNED}:${theirs}`, 'on a ledger the member cannot read');
+
+    // In the read's order (`user_id` ascending): one unreadable row first, then
+    // WINDOW rows on the crowded comment, then the late comment's rows and one
+    // more unreadable row — every row after the first WINDOW lies past the
+    // window.
+    const rows: Row[] = [{ comment_id: c.hidden, emoji: '👍', user_id: 'u_a_hidden' }];
+    for (let i = 0; i < WINDOW; i += 1) {
+      rows.push({ comment_id: c.crowd, emoji: '👍', user_id: `u_c_${String(i).padStart(4, '0')}` });
+    }
+    rows.push(
+      { comment_id: c.late, emoji: '🎉', user_id: 'u_z_late_1' },
+      { comment_id: c.late, emoji: '🎉', user_id: 'u_z_late_2' },
+      { comment_id: c.late, emoji: '❤️', user_id: 'u_z_late_1' },
+      { comment_id: c.hidden, emoji: '👍', user_id: 'u_z_hidden' },
+    );
+    await engine.insert(REACTION, rows, { context: SYS });
+  }, 120_000);
+
+  afterAll(async () => {
+    if (kernel) {
+      await Promise.race([kernel.shutdown(), new Promise<void>((r) => setTimeout(r, 10_000))]);
+    }
+  }, 30_000);
+
+  /** What a caller should read: every row of the read whose comment it can read. */
+  const expectedFor = async (caller: Caller): Promise<string[]> => {
+    const readable = new Set(
+      (await engine.find(COMMENT, { where: { id: { $in: Object.values(c) } }, context: caller })).map((r: Row) => String(r.id)),
+    );
+    const all = await engine.find(REACTION, { where: discussion(), orderBy: ORDER, context: SYS });
+    return all.filter((r: Row) => readable.has(String(r.comment_id))).map(key);
+  };
+
+  it('control: the read matches more rows than the window, and the member reads the board but not the ledger', async () => {
+    expect(await engine.count(REACTION, { where: discussion() }, { context: SYS })).toBe(WINDOW + 5);
+    const readable = (await engine.find(COMMENT, { where: { id: { $in: Object.values(c) } }, context: MEMBER })).map(
+      (r: Row) => String(r.id),
+    );
+    expect(readable.sort()).toEqual([c.crowd, c.late].sort());
+  });
+
+  it.each([
+    ['MEMBER', MEMBER],
+    ['OTHER', OTHER],
+    ['ADMIN', ADMIN],
+  ] as const)('%s: find returns every reaction on a readable comment, past the window too, and none other', async (_n, caller) => {
+    const rows = await engine.find(REACTION, { where: discussion(), orderBy: ORDER, context: caller });
+    expect(rows.map(key)).toEqual(await expectedFor(caller));
+  });
+
+  it('the late comment’s reactions come back, and the unreadable comment’s stay out — on find, count and aggregate', async () => {
+    const rows = await engine.find(REACTION, { where: discussion(), orderBy: ORDER, context: MEMBER });
+    expect(rows.filter((r: Row) => r.comment_id === c.late).map(key).sort()).toEqual(
+      [`${c.late}:u_z_late_1:🎉`, `${c.late}:u_z_late_2:🎉`, `${c.late}:u_z_late_1:❤️`].sort(),
+    );
+    expect(rows.filter((r: Row) => r.comment_id === c.hidden)).toEqual([]);
+    expect(await engine.count(REACTION, { where: discussion() }, { context: MEMBER })).toBe(WINDOW + 3);
+    const groups = await engine.aggregate(REACTION, {
+      where: discussion(),
+      groupBy: ['comment_id'],
+      aggregations: [{ function: 'count', alias: 'n' }],
+      context: MEMBER,
+    });
+    expect(Object.fromEntries(groups.map((g: Row) => [String(g.comment_id), Number(g.n)]))).toEqual({
+      [c.crowd]: WINDOW,
+      [c.late]: 3,
+    });
+  });
+
+  it('a paged read reaches its last page: the pages together are the whole readable set', async () => {
+    const PAGE = 500;
+    const pages: string[] = [];
+    for (let offset = 0; ; offset += PAGE) {
+      const page = await engine.find(REACTION, { where: discussion(), orderBy: ORDER, limit: PAGE, offset, context: MEMBER });
+      pages.push(...page.map(key));
+      if (page.length < PAGE) break;
+    }
+    expect(pages).toEqual(await expectedFor(MEMBER));
+    expect(pages).toHaveLength(WINDOW + 3);
+  });
+
+  it('the comment ids may sit in a conjunct of the read: the answer is the same', async () => {
+    const where = { $and: [discussion(), { user_id: { $ne: 'u_nobody' } }] };
+    const rows = await engine.find(REACTION, { where, orderBy: ORDER, context: MEMBER });
+    expect(rows.map(key)).toEqual(await expectedFor(MEMBER));
+  });
+
+  it('a read naming only the unreadable comment returns nothing, past the window too', async () => {
+    for (const caller of [MEMBER, NO_USER as Caller]) {
+      const rows = await engine.find(REACTION, { where: { comment_id: { $in: [c.hidden] } }, context: caller });
+      expect(rows).toEqual([]);
+    }
   });
 });

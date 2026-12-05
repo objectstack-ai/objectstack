@@ -102,6 +102,8 @@ import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, assertEngineFin
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { HttpDispatcher } from './http-dispatcher.js';
 import type { HttpDispatcherResult } from './http-dispatcher.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/metadata';
 
 // ---------------------------------------------------------------------------
 // Specimens
@@ -251,7 +253,8 @@ function makeEngine() {
             getArtifactItem: (type: string, name: string) => artifacts.get(type)?.get(name),
             getObject: (name: string) =>
                 artifacts.get('object')?.get(name) ?? runtimeItems.get('object')?.get(name),
-            getPackage: () => undefined,
+            // [#38174] installs {@link TEST_PKG}: a new item is saved into a writable package (ADR-0070 D1).
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
             isPackageDisabled: () => false,
             applyNavContributions: (app: unknown) => app,
             // [#7893] Signature mirrors the PRODUCER's call, not a convenient
@@ -356,6 +359,9 @@ const ctx = (): any => ({
  * it is where the bug was reported, and the one where `saveMetaItem`'s own
  * `NOT_OVERRIDABLE` block is skipped entirely.
  */
+/** The writable, installed package the POSITIVE CONTROLs' creates are saved into. */
+const TEST_PKG = 'test_pkg';
+
 function makeStack(environmentId?: string) {
     const engine = makeEngine();
     const protocol: any = new ObjectStackProtocolImplementation(engine, () => new Map(), environmentId);
@@ -515,6 +521,7 @@ describe('#7743 — PUT /meta/field/<object>.<field> honours the registry overla
         const res = responseOf(await dispatcher.handleMetadata(
             '/object/runtime_thing', ctx(), 'PUT',
             { ...RUNTIME_OBJECT, fields: { ...RUNTIME_OBJECT.fields, extra: { type: 'text', label: 'Extra' } } },
+            { package: TEST_PKG },
         ));
 
         expect(res.status).toBe(200);
@@ -706,6 +713,7 @@ describe('#7743 — PUT /meta/field/<object>.<field> honours the registry overla
         const singular = responseOf(await dispatcher.handleMetadata(
             '/webhook/midnight_hook', ctx(), 'PUT',
             { name: 'midnight_hook', label: 'Midnight', object: 'task', triggers: ['create'], url: 'https://example.com/hook' },
+            { package: TEST_PKG },
         ));
         expect(singular.status).toBe(200);
         expect(metaRow(engine, 'webhook', 'midnight_hook')).toBeDefined();
@@ -715,6 +723,7 @@ describe('#7743 — PUT /meta/field/<object>.<field> honours the registry overla
         const plural = responseOf(await dispatcher.handleMetadata(
             '/webhooks/twilight_hook', ctx(), 'PUT',
             { name: 'twilight_hook', label: 'Twilight', object: 'task', triggers: ['create'], url: 'https://example.com/hook' },
+            { package: TEST_PKG },
         ));
         expect(plural.status).toBe(200);
         expect(metaRow(engine, 'webhook', 'twilight_hook')).toBeDefined();

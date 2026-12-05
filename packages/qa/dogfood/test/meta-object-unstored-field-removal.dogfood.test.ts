@@ -28,7 +28,13 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 import { cel, defineStack } from '@objectstack/spec';
 
-const NAME = 'dfu_invoice';
+import { ensurePair } from './customization-pair.js';
+
+/** [#38174] The writable package this file's new items are created in. */
+const PKG_38174 = 'com.dogfood.unstored-removal.custom';
+
+// [#38174] Created into the fixture's `.custom` pair, so it carries that pair's prefix.
+const NAME = 'dfu_custom_invoice';
 
 const stackDef = defineStack({
   manifest: {
@@ -75,8 +81,11 @@ describe('dogfood: removing an unstored field through PUT /meta/object/:name', (
   beforeAll(async () => {
     stack = await bootStack(stackDef);
     token = await stack.signIn();
+    // [#38174] The object is created into a writable package (ADR-0070 D1): the
+    // fixture's `.custom` pair, whose namespace prefix (`dfu_custom_`) it carries.
+    await ensurePair(stack, token, 'com.dogfood.unstored-removal');
 
-    const saved = await call('PUT', `/meta/object/${NAME}`, definition(FIELDS));
+    const saved = await call('PUT', `/meta/object/${NAME}?package=${PKG_38174}`, definition(FIELDS));
     expect(saved.status, JSON.stringify(saved.json)).toBe(200);
 
     const created = await call('POST', `/data/${NAME}`, { name: 'INV-1', notes: 'keep me', amount: 21 });
@@ -90,7 +99,7 @@ describe('dogfood: removing an unstored field through PUT /meta/object/:name', (
   });
 
   it('a stored `text` removal still answers 409 DESTRUCTIVE_CHANGE with today\'s finding (live control)', async () => {
-    const refused = await call('PUT', `/meta/object/${NAME}`, definition(without('notes')));
+    const refused = await call('PUT', `/meta/object/${NAME}?package=${PKG_38174}`, definition(without('notes')));
     expect(refused.status, JSON.stringify(refused.json)).toBe(409);
     expect(refused.json?.code, JSON.stringify(refused.json)).toBe('DESTRUCTIVE_CHANGE');
     expect(refused.json?.issues).toEqual([{
@@ -103,14 +112,14 @@ describe('dogfood: removing an unstored field through PUT /meta/object/:name', (
   });
 
   it('an `autonumber` removal still answers 409: engine-computed, but stored in a column', async () => {
-    const refused = await call('PUT', `/meta/object/${NAME}`, definition(without('reference')));
+    const refused = await call('PUT', `/meta/object/${NAME}?package=${PKG_38174}`, definition(without('reference')));
     expect(refused.status, JSON.stringify(refused.json)).toBe(409);
     expect(refused.json?.code, JSON.stringify(refused.json)).toBe('DESTRUCTIVE_CHANGE');
     expect(refused.json?.issues).toEqual([expect.objectContaining({ code: 'field_removed', field: 'reference' })]);
   });
 
   it('a `formula` removal saves 200 without `force`, and the stored fields read back unchanged', async () => {
-    const saved = await call('PUT', `/meta/object/${NAME}`, definition(without('doubled')));
+    const saved = await call('PUT', `/meta/object/${NAME}?package=${PKG_38174}`, definition(without('doubled')));
     expect(saved.status, JSON.stringify(saved.json)).toBe(200);
 
     const meta = await call('GET', `/meta/object/${NAME}`);

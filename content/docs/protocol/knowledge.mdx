@@ -299,7 +299,8 @@ and the MCP draft door:
    source arrives by the install door's own admission. Creating a package's
    customization pair (ensure-customization) is the other: it writes nothing
    of the base, and the pair it creates is empty. A duplicate also admits
-   each knowledge source it copies for the caller, by guard two below.
+   each knowledge source it copies for the caller, by guard two below, where
+   a knowledge service is registered.
 2. **Source admission at save.** A source is saved only when its author may
    themselves search what it would index. The save asks the same gates a
    search asks ([Source admission](#source-admission-exposure-and-field-level-rules))
@@ -309,7 +310,15 @@ and the MCP draft door:
    field; an `adapter` naming no mounted store refuses it `400`, naming the
    source, the adapter and the mounted ones, and so does a
    `source.retrieval.mode` the store does not run, listing the ones it does. The fields judged are the ones the source serves (`content`,
-   `metadataFields`, the title field) and the ones its `where` reads. A
+   `metadataFields`, the title field) and the ones its `where` reads. Ahead
+   of every permission gate, a name that does not exist refuses the save
+   `400 VALIDATION_ERROR` with the rule `os validate` reports, judged on the
+   object's definition alone: a `source.object` no object answers to
+   (`knowledge-source-object-unknown`), a `content` or `metadataFields`
+   member (`knowledge-source-field-unknown`), or a field its `where` reads,
+   an operator the filter does not know included
+   (`knowledge-source-where-field-unknown`), that is neither declared nor
+   `id` or a system column; a field that exists keeps its `403`. A
    verdict that cannot be reached, or a knowledge service that is registered
    and cannot be resolved, refuses `503`; nothing is written.
 
@@ -317,13 +326,29 @@ and the MCP draft door:
 would load, index or search it, and the service is mounted when the server
 starts, never while it runs; a source saved at run time is not one the stack
 ships, so it does not mount the service either. So on such a deployment every
-door above refuses an author's save `503 SERVICE_UNAVAILABLE`, and a duplicate
-that would copy a source is refused the same way; nothing is written. The
+door above refuses an author's save `503 SERVICE_UNAVAILABLE`, and so does
+`POST /packages/:id/move-in` of a package-less source; nothing is written. The
 refusal names the fix: add `requires: ['knowledge']` to the stack, restart,
 save an embedder provider (the service the token mounts is enabled only with
 one), restart again, then save the source. The engine's own writes (a package
 install, a seed, a migration) are not refused, and a knowledge service a host
 mounts itself answers for its own sources.
+
+**A duplicate there copies the source unserved** (ADR-0161 K8, the dated note
+of 2026-12-03). A package that holds a knowledge source still duplicates on a
+deployment with no knowledge service: the copy carries the source, and nothing
+loads, builds, embeds or searches it, as nothing does for the source it was
+copied from. The caller needs `manage_knowledge_sources` beside
+`manage_metadata` as on any deployment. Guard two is not asked there, because
+the knowledge service is what judges it, and with it goes the rest of that
+verdict: whether the source's `adapter` names a mounted store and its
+`source.retrieval.mode` is one the store runs. The copy lists the fields the
+package's source lists, nothing is built or embedded until the service is
+mounted and enabled, and every search asks the searcher's own gates. The
+duplicate's answer says nothing about it; the boot's log names the sources
+that are not served, with the fix. A knowledge service that is registered and
+serves no instance for the request's environment, or cannot be resolved, still
+refuses the duplicate `503`.
 
 **A service that is not enabled saves no source either** (ADR-0161 K8, the
 dated note on item 12). While a runtime-mounted service is held, its own

@@ -28,8 +28,10 @@
  * | `chart-measure-unknown` | `report`, `measure`, `dataset` |
  * | `chart-axis-not-selected` | `report`, `measure`, `dataset`, `plotted` (the measure the chart plots) |
  *
- * Names are the API names the rule saw, for the reason
- * `validate-security-posture.user-text.ts` gives.
+ * The report, the dataset and a declared measure are named by their stored
+ * labels, falling back to the API name, as `validate-security-posture.user-text.ts`
+ * states for every catalogue; a `measure` that names no declared measure
+ * (`chart-measure-unknown`) is shown as written.
  *
  * `finding-user-text.dashboards.test.ts` renders every entry from the rule's
  * real findings in every platform locale.

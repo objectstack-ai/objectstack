@@ -809,3 +809,51 @@ describe('a raw aggregate over a `record`-mode quantity is left out of the whole
     expect(qtyNodes(ds)).toEqual([{ function: 'sum', field: 'qty', alias: 'sum_qty' }]);
   });
 });
+
+/**
+ * objectstack#39270 (ruling C) — a host that declined the total.
+ *
+ * `ListView` loads such a list window by window (`onLoadMore`, `hasMoreRows`)
+ * and, having no total, hands the rows loaded so far as `rowCount`. That
+ * number is a window size, not the set's count: the footer prints no count
+ * lead, asks no whole-set aggregate (that query scans the set the list
+ * declined to count), and labels its figures as over the rows on screen.
+ */
+describe('objectstack#39270 — a host that declined the total: no count, no whole-set scan', () => {
+  const WINDOW = 50;
+  const windowGrid = (ds: TestDataSource, loaded: Row[], hasMore: boolean) => (
+    <ActionProvider>
+      <ObjectGrid
+        schema={{ type: 'object-grid', objectName: OBJECT, columns: AMOUNT_SUM } as unknown as ObjectGridSchema}
+        dataSource={ds as unknown as DataSource}
+        data={loaded}
+        manualPagination
+        rowCount={loaded.length}
+        page={1}
+        pageSize={Math.max(loaded.length, WINDOW)}
+        onPageChange={() => {}}
+        onLoadMore={() => {}}
+        hasMoreRows={hasMore}
+        findParams={{ $orderby: [{ field: 'name', order: 'asc' }], $top: WINDOW, $count: false, $select: ['id', 'name', 'amount'] }}
+      />
+    </ActionProvider>
+  );
+  const leadText = () => screen.queryByTestId('data-table-summary-lead')?.textContent ?? null;
+
+  it('two windows loaded, more to come: no 「Count 100」, the sum says it is the loaded rows\', and no aggregate is asked', async () => {
+    const ds = makeDataSource();
+    const loaded = ROWS.slice(0, 2 * WINDOW);
+    render(windowGrid(ds, loaded, true));
+    await waitFor(() => expect(footerText('amount')).toBe(`Amount: Sum (this page): ${fmt(sumOf(loaded))}`));
+    expect(leadText() ?? '').not.toMatch(/\d/);
+    expect(ds.queryGroupHeaders).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: once the last window is in (no more rows), the loaded rows are the set and are counted as such', async () => {
+    const ds = makeDataSource();
+    render(windowGrid(ds, ROWS, false));
+    await waitFor(() => expect(footerText('amount')).toBe(`Amount: Sum: ${fmt(sumOf(ROWS))}`));
+    expect(leadText()).toContain(fmt(ROWS.length));
+    expect(ds.queryGroupHeaders).not.toHaveBeenCalled();
+  });
+});

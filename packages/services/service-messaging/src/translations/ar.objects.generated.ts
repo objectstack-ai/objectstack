@@ -194,6 +194,15 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "تاريخ التحديث"
       }
+    },
+    _views: {
+      recent: {
+        label: "الأحدث",
+        emptyState: {
+          title: "لا توجد عمليات إرسال",
+          message: "لم يُرسَل شيء إلى أي أحد بعد."
+        }
+      }
     }
   },
   sys_notification_preference: {
@@ -278,11 +287,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       subject: {
         label: "الموضوع / العنوان",
-        help: "موضوع البريد الإلكتروني؛ ولا ترسله الرسالة النصية إلا حين يكون النص فارغًا. يدعم {{ payload.x }}."
+        help: "موضوع البريد الإلكتروني؛ ولا ترسله الرسالة النصية إلا حين يكون النص فارغًا. المتغيرات: {{ title }} و{{ body }} (عنوان الإشعار ونصّه)، و{{ topic }}، و{{ payload.<key> }} لأي قيمة أخرى يرسلها موضوعه."
       },
       body: {
         label: "النص",
-        help: "نص القالب. يدعم {{ payload.x }}. يُفسَّر وفق `format`."
+        help: "نص القالب، ويُفسَّر وفق `format`. المتغيرات: {{ title }} و{{ body }} (عنوان الإشعار ونصّه)، و{{ topic }}، و{{ payload.<key> }} لأي قيمة أخرى يرسلها موضوعه."
       },
       format: {
         label: "تنسيق النص",
@@ -375,7 +384,14 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "الحالة",
-        help: "pending | in_flight | success | failed | dead"
+        help: "حالة هذا التسليم. «بانتظار الإرسال» تشمل أيضًا إعادة المحاولة بعد محاولة فاشلة؛ و«متوقف» تعني أنه لن تكون هناك محاولات أخرى، ويوضّح الخطأ السبب.",
+        options: {
+          pending: "بانتظار الإرسال",
+          in_flight: "جارٍ الإرسال",
+          success: "تم التسليم",
+          failed: "فشل",
+          dead: "متوقف"
+        }
       },
       attempts: {
         label: "المحاولات",

@@ -49,9 +49,9 @@ import type { EffectivePreferences, EffectiveTopic } from './preference-resolver
  * `200` with {@link MyPreferences}:
  *
  *  - `topics`: `*` (all topics) first, then every topic the organization's
- *    preference options list names (`readPreferenceOptions`: the platform's
- *    fixed topics, the flows' notify topics, the organization's stored
- *    topics), then any other topic the person's own rows name. Each topic says
+ *    preference options list names (`readPreferenceOptions`: the topics the
+ *    platform's features registered, the flows' notify topics, the
+ *    organization's stored topics), then any other topic the person's own rows name. Each topic says
  *    whether it is mandatory and, per channel, whether it is on and where that
  *    comes from: `own` (their row), `default` (the organization's default for
  *    everyone), `builtin` (no row: on), or `mandatory`.

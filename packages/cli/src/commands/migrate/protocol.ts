@@ -22,7 +22,15 @@ import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugi
 import { absentTableReads } from '../../utils/absent-table-reads.js';
 import { OCCUPANCY_STOP_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
-import { storedFormAddressText, storedFormPlanText, storedFormRowText, storedFormRunRefusal } from './stored-forms.js';
+import {
+  storedFormAddressText,
+  storedFormBodyRefusals,
+  storedFormBodyRefusalSummary,
+  storedFormBodyRefusalText,
+  storedFormPlanText,
+  storedFormRowText,
+  storedFormRunRefusal,
+} from './stored-forms.js';
 
 /** The protocol majors this command switches a deployment to. */
 const SWITCH_MAJORS = [19] as const;
@@ -49,13 +57,21 @@ export function protocolHolds(census: StoredFormCensus): StoredFormHold[] {
 }
 
 /**
- * Whether a census verifies the switch: the precheck lets it switch, and
- * nothing is left to move or remove (a ceremony that committed leaves every
- * moved form a stored `form` row, which the census reads as kept).
+ * Whether a census verifies the switch: the precheck lets it switch, nothing
+ * is left to move or remove (a ceremony that committed leaves every moved form
+ * a stored `form` row, which the census reads as kept), and no form row it
+ * keeps is one the protocol-19 `form` schema refuses (ADR-0159 D2): a switch
+ * is never recorded over a form the runtime serves invalid.
  */
 export function censusVerifiesSwitch(census: StoredFormCensus): boolean {
   const { canSwitch, counts } = census.precheck;
-  return canSwitch && counts.move === 0 && counts.remove === 0 && counts.hold === 0;
+  return canSwitch && counts.move === 0 && counts.remove === 0 && counts.hold === 0 && storedFormBodyRefusals(census).length === 0;
+}
+
+/** The refusal when a form body the protocol-19 `form` schema refuses stands: nothing is written. */
+export function protocolBodyRefusalText(to: number, census: StoredFormCensus): string {
+  return `The deployment does not switch to protocol ${to}: ${storedFormBodyRefusalSummary(storedFormBodyRefusals(census))} `
+    + `Take each action, then run \`os migrate protocol --to ${to}\` again. Nothing was written.`;
 }
 
 /** The refusal sentence when the deployment cannot switch, naming where each action is taken. */
@@ -126,6 +142,13 @@ async function confirm(question: string): Promise<boolean> {
  * holding row with its refusal and its action, and the release line the action
  * is taken on (the one running now). `--json` carries the same holds. No new
  * protocol error code: the refusal is the command's.
+ *
+ * A form body the protocol-19 `form` schema refuses refuses the switch too,
+ * before anything is written (ADR-0159 D2): one the ceremony would write, or a
+ * stored `form` row the census keeps, which the runtime serves invalid. Each is
+ * listed with the site, the schema's words and the action, whose door names
+ * the package the row is saved in (`?package=`). A switch is never recorded
+ * over one.
  *
  * `os migrate stored-forms` stays the read-only look and has no `--apply`.
  *
@@ -282,7 +305,8 @@ export default class MigrateProtocol extends Command {
     if (!apply) {
       const holds = protocolHolds(before);
       const runRefused = storedFormRunRefusal(before, (protocol as { engine?: unknown }).engine);
-      const canSwitch = before.precheck.canSwitch && runRefused === undefined;
+      const bodyRefusals = storedFormBodyRefusals(before);
+      const canSwitch = before.precheck.canSwitch && runRefused === undefined && bodyRefusals.length === 0;
       if (json) {
         reads.notice(true);
         await emitJson({
@@ -291,6 +315,7 @@ export default class MigrateProtocol extends Command {
           ...(runRefused !== undefined ? { runRefused } : {}),
           counts: before.precheck.counts,
           holds,
+          bodyRefusals,
           forms: before.forms,
           drafts: before.drafts,
           sharedSlugs: before.sharedSlugs,
@@ -309,6 +334,10 @@ export default class MigrateProtocol extends Command {
         printWarning(protocolRefusalText(to, holds));
         return 1;
       }
+      if (bodyRefusals.length > 0) {
+        printWarning(protocolBodyRefusalText(to, before));
+        return 1;
+      }
       printSuccess(`The deployment can switch to protocol ${to}. Run \`os migrate protocol --to ${to} --apply\` to switch ${chalk.dim(`(${timer.display()})`)}`);
       return 0;
     }
@@ -318,12 +347,13 @@ export default class MigrateProtocol extends Command {
     // roll back are refused here, before the ceremony is asked.
     const engine = (protocol as { engine?: unknown }).engine;
     const runRefused = storedFormRunRefusal(before, engine);
-    if (!before.precheck.canSwitch || runRefused !== undefined) {
+    const bodyRefusals = storedFormBodyRefusals(before);
+    if (!before.precheck.canSwitch || runRefused !== undefined || bodyRefusals.length > 0) {
       const holds = protocolHolds(before);
-      const message = runRefused ?? protocolRefusalText(to, holds);
+      const message = runRefused ?? (before.precheck.canSwitch ? protocolBodyRefusalText(to, before) : protocolRefusalText(to, holds));
       if (json) {
         reads.notice(true);
-        await emitJson({ ...header, switched: false, canSwitch: false, refusal: message, counts: before.precheck.counts, holds, duration: timer.elapsed() });
+        await emitJson({ ...header, switched: false, canSwitch: false, refusal: message, counts: before.precheck.counts, holds, bodyRefusals, duration: timer.elapsed() });
         return 1;
       }
       this.printPreamble(stack, reads);
@@ -358,17 +388,19 @@ export default class MigrateProtocol extends Command {
       // The ceremony committed but the re-run still finds work: no marker.
       // The commit cannot be undone here, so the message says what it left.
       const holds = protocolHolds(after);
+      const afterRefusals = storedFormBodyRefusals(after);
       const message = `The stored forms have already moved: the transaction committed, and the rows listed above are form rows now. `
-        + `The census run again still finds ${after.precheck.counts.move} to move, ${after.precheck.counts.remove} to remove `
-        + `and ${holds.length} holding the switch, so the switch was not recorded. Do not start this deployment on the release `
+        + `The census run again still finds ${after.precheck.counts.move} to move, ${after.precheck.counts.remove} to remove, `
+        + `${holds.length} holding the switch and ${afterRefusals.length} form row(s) the form schema refuses, so the switch was not recorded. Do not start this deployment on the release `
         + 'it was running: that release reads a form only from a view row, so it cannot read a moved form or the switch-off it '
         + `carries. Take each action listed, then run \`os migrate protocol --to ${to} --apply --yes\` again until it records the switch.`;
       if (json) {
-        await emitJson({ ...header, switched: false, moved: true, canSwitch: after.precheck.canSwitch, refusal: message, counts: after.precheck.counts, holds, ceremony: ceremonyJson(result), duration: timer.elapsed() });
+        await emitJson({ ...header, switched: false, moved: true, canSwitch: after.precheck.canSwitch, refusal: message, counts: after.precheck.counts, holds, bodyRefusals: afterRefusals, ceremony: ceremonyJson(result), duration: timer.elapsed() });
         return 1;
       }
       this.printCeremony(result);
       this.printHolds(holds);
+      this.printBodyRefusals(afterRefusals);
       printError(message);
       return 1;
     }
@@ -428,11 +460,20 @@ export default class MigrateProtocol extends Command {
       for (const d of census.drafts) console.log(`  • ${d.type} "${d.name}", ${d.packageId !== undefined ? `package '${d.packageId}'` : 'no package'}`);
       console.log('');
     }
+    this.printBodyRefusals(storedFormBodyRefusals(census));
     for (const shared of census.sharedSlugs) {
       printInfo(`/forms/${shared.slug} is declared by ${shared.forms.map((f) => `'${f}'`).join(' and ')}.`);
     }
     const c = census.precheck.counts;
     printInfo(`${c.keep} kept, ${c.move} to move, ${c.remove} to remove, ${c.left_in_place} left in place, ${census.precheck.holds.length} holding the switch.`);
+  }
+
+  /** Each form body the protocol-19 `form` schema refuses, with its site and the action for it (ADR-0159 D2). */
+  private printBodyRefusals(refusals: ReturnType<typeof storedFormBodyRefusals>): void {
+    if (refusals.length === 0) return;
+    console.log(chalk.bold(`${refusals.length} form body(ies) the protocol-19 form schema refuses:`));
+    for (const refusal of refusals) console.log(`  • ${storedFormBodyRefusalText(refusal)}`);
+    console.log('');
   }
 
   /** What the ceremony wrote and removed: each moved row, and each removed form with its body. */

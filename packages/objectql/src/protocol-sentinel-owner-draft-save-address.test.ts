@@ -239,6 +239,13 @@ describe('#23712 — a draft save naming no package of an object its package-les
         stores: Stores, drops: string[], rows: readonly string[], drafts: ReadonlyArray<string | null>,
     ): Promise<Booted> {
         const k0 = await boot(stores, drops);
+        // [#38174] A package-less CREATE is refused (ADR-0070 D1): the
+        // package-less row is laid down through the engine first, and the
+        // package-less save runs in place over it.
+        await k0.engine.insert('sys_metadata', {
+            type: 'object', name: NAME, package_id: null, state: 'active', version: 1,
+            metadata: JSON.stringify(gadgetBody('Gadget seeded')),
+        }, SYSTEM);
         expect((await k0.protocol.saveMetaItem({ type: 'object', name: NAME, item: gadgetBody('Gadget unbound') })).success)
             .toBe(true);
         await k0.engine.insert(NAME, { name: 'rec-1' }, SYSTEM);

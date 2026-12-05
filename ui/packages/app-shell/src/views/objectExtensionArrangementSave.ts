@@ -45,7 +45,7 @@
 
 import { stripReadDecorations } from '@objectstack/spec/kernel';
 import type { CustomArrangementKey, ObjectActionLayout } from '@objectstack/spec/data';
-import { draftReceiptVersion, isDraftVersionConflict } from './metadata-admin/draftVersionGuard.js';
+import { draftReceiptVersion, isDraftVersionConflict, type DraftPin } from './metadata-admin/draftVersionGuard.js';
 import { OBJECT_EXTENSION_TYPE, objectExtensionBodyOf, type ObjectExtensionBody } from './studio-design/customizeOverride.js';
 import type { EnsuredCustomizationPackage, ListedPackageManifest } from './studio-design/packages-io.js';
 
@@ -57,7 +57,7 @@ export interface ExtensionArrangementDoors {
     get: (type: string, name: string, options: { packageId?: string }) => Promise<unknown>;
     layered: (type: string, name: string, options: { packageId?: string }) => Promise<unknown>;
     save: (type: string, name: string, body: unknown, options: Record<string, unknown>) => Promise<unknown>;
-    publish: (type: string, name: string, options: { packageId?: string; draftVersion?: string }) => Promise<unknown>;
+    publish: (type: string, name: string, options: { packageId?: string; draftVersion?: string; ifMatch?: string; ifNoneMatch?: '*' }) => Promise<unknown>;
     reset: (type: string, name: string, options: Record<string, unknown>) => Promise<unknown>;
   };
   /** Announces the object changed, so the console reads it again. */
@@ -72,6 +72,12 @@ export interface ExtensionArrangementTexts {
   readonly pendingDraft: string;
   /** The customization package the server answered is not writable. */
   readonly notWritable: string;
+  /**
+   * objectstack#39372 — the publish was pinned (`publishPin`) and somebody
+   * else published the extension since: nothing went live. Absent, the
+   * server's refusal is passed on as it came.
+   */
+  readonly publishedMoved?: string;
 }
 
 /** What a caller composes its keys over: both as STORED. */
@@ -131,6 +137,12 @@ export async function saveObjectExtensionArrangement(
     objectName: string;
     basePackageId: string;
     arrange: (stored: StoredArrangement) => ExtensionArrangementPatch;
+    /**
+     * objectstack#39372 — the published extension row the caller's change
+     * was made over, as the pin the publish is sent with (`If-Match` its
+     * version, `If-None-Match: *` for none); absent or `null`, unpinned.
+     */
+    publishPin?: DraftPin | null;
   },
   texts: ExtensionArrangementTexts,
   doors: ExtensionArrangementDoors,
@@ -165,7 +177,7 @@ export async function saveObjectExtensionArrangement(
   // refused, and nothing is published on their behalf.
   const pin = draftVersion ? { draftVersion } : {};
   try {
-    await doors.client.publish(OBJECT_EXTENSION_TYPE, objectName, { packageId: target, ...pin });
+    await doors.client.publish(OBJECT_EXTENSION_TYPE, objectName, { packageId: target, ...(input.publishPin ?? {}), ...pin });
   } catch (err) {
     // The discard is pinned to the same draft: one that moved holds the
     // other writer's change, is refused, and stays pending, said as such.
@@ -182,6 +194,10 @@ export async function saveObjectExtensionArrangement(
     }
     doors.refreshed();
     if (moved) throw Object.assign(new Error(texts.pendingDraft), { cause: err });
+    // objectstack#39372 — the draft pin held, so the published row moved: nothing went live.
+    if (input.publishPin && texts.publishedMoved && isDraftVersionConflict(err)) {
+      throw Object.assign(new Error(texts.publishedMoved), { cause: err });
+    }
     throw err;
   }
   doors.refreshed();

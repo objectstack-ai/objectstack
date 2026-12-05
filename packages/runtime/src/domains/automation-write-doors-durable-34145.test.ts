@@ -232,7 +232,8 @@ describe('[#34145] the clone door judges the new name taken over every holder', 
 });
 
 describe('[#34145] a refused definition write puts back what the engine held over every holder', () => {
-    for (const [door, method, path] of [['PUT /:name', 'PUT', '/' + SOLO], ['POST / onto the name', 'POST', '/']] as const) {
+    // [#38174] `POST /` (onto the name) is retired: `PUT /:name` is the definition write left.
+    for (const [door, method, path] of [['PUT /:name', 'PUT', '/' + SOLO]] as const) {
         it(`${door}: the held body is registered again (FROM: the name was withdrawn)`, async () => {
             const { call, automation, flows } = rig({ holder: 'disabled', saveRefuses: true });
             const held = flows.get(SOLO);
@@ -312,7 +313,8 @@ describe('[#34145] DELETE /:name finds a flow the engine holds over every holder
  * store's address: the booted-kernel describe below).
  */
 describe('[#34145] a name two packages hold is read on its served holder at the definition writes', () => {
-    const doors = [['PUT /:name', 'PUT', '/' + SHARED], ['POST /', 'POST', '/']] as const;
+    // [#38174] `POST /` is retired: `PUT /:name` is the definition write left.
+    const doors = [['PUT /:name', 'PUT', '/' + SHARED]] as const;
 
     it.each(doors)('%s, no metadata store: admitted, 200, registered into the served holder (as on main)', async (_door, method, path) => {
         const { call, automation, flows } = rig({ holder: 'enabled', shared: 'withdrawn', store: false });
@@ -419,7 +421,8 @@ describe('[#34145] booted kernel: a package-less write onto a flow name an enabl
         if (root) rmSync(root, { recursive: true, force: true });
     });
 
-    it.each(['PUT', 'POST'] as const)('%s: 200, the enabled holder\'s row carries the edit, the disabled holder\'s row is byte-unchanged (as on main)', async (method) => {
+    // [#38174] `POST /` is retired: `PUT /:name` is the definition write left.
+    it.each(['PUT'] as const)('%s: 200, the enabled holder\'s row carries the edit, the disabled holder\'s row is byte-unchanged (as on main)', async (method) => {
         const before = await rows();
         expect(Object.keys(before).sort()).toEqual([DISABLED, ENABLED].sort());
         engine.registry.disablePackage(DISABLED);

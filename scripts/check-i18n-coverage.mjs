@@ -652,7 +652,12 @@ function measureI18nIssues(configPath) {
       // real population instead of failing twelve times (#10907). It also keeps
       // `os lint`'s own workspace resolution pointed at the repo, not at wherever
       // the caller happened to stand.
-      execFileSync(process.execPath, [CLI, 'lint', configPath, '--json'], {
+      // `--i18n-strict`: default `os lint` lists only source-locale gaps and
+      // counts every other locale's in the `untranslated` summary, so without
+      // the flag this gate would measure the source locale alone. The flag
+      // lists every gap as an issue; severity is ignored here, so the SET this
+      // gate counts is the one the baseline was recorded from.
+      execFileSync(process.execPath, [CLI, 'lint', configPath, '--json', '--i18n-strict'], {
         cwd: REPO_ROOT,
         stdio: ['ignore', fd, 'pipe'],
       });

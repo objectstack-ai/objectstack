@@ -353,6 +353,7 @@
     "RemoteTable (interface)",
     "RenderTemplateInput (interface)",
     "RenderTemplateResult (interface)",
+    "RenderedTemplateVersion (interface)",
     "ResolveDependenciesInput (interface)",
     "ResolveShareLinkResult (interface)",
     "ResolvedQueue (interface)",

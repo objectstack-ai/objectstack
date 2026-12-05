@@ -42,8 +42,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { SchemaRegistry } from '@objectstack/objectql';
 import { SETUP_APP, SETUP_NAV_CONTRIBUTIONS } from '@objectstack/platform-objects/apps';
 import { AuditPlugin } from '@objectstack/plugin-audit';
+import { securityDefaultPermissionSets } from '@objectstack/plugin-security';
 import { RestServer } from '@objectstack/rest';
-import { ADMIN_FULL_ACCESS_CAPABILITIES } from '@objectstack/spec';
+import { ADMIN_FULL_ACCESS_CAPABILITIES, ORGANIZATION_ADMIN } from '@objectstack/spec';
 
 type AnyRec = Record<string, any>;
 
@@ -188,5 +189,69 @@ describe('Setup → Diagnostics: each entry is served to the holders of its own 
         const admin = await servedSetup(ADMIN_FULL_ACCESS_CAPABILITIES.systemPermissions ?? []);
         expect(servedFormerDiagnostics(admin)).toEqual(['nav_audit_logs', 'nav_notifications', 'nav_sessions']);
         expect(diagnostics(admin)?.[0]).toBe('nav_audit_logs');
+    });
+});
+
+// ---------------------------------------------------------------------------
+// Setup → Notifications → Notification Events, served to the audience of the
+// action it carries (#39439)
+// ---------------------------------------------------------------------------
+// The event list (`sys_notification`) carries Send In-App Message, the Setup
+// action ruled for organization administrators (ruling 6810324463 on #32445),
+// gated on `setup.write`. Delivery Log now opens the delivery list, so the
+// event list has its own entry, `nav_notification_events`, gated on that same
+// `setup.write`. Read over the wire, per caller:
+//
+//   - the shipped organization-administrator set, and nothing else → served
+//     Notification Events in Notifications, and not Delivery Log (that one
+//     keeps `manage_platform_settings`, which the set deliberately withholds);
+//   - `setup.access` without `setup.write` → not served it, anywhere in Setup;
+//   - the platform administrator → both, Notification Events after Delivery Log.
+//
+// The organization administrator's permissions are read off the set the
+// security plugin ships, never retyped here, so a change to that set is
+// judged by this pin.
+
+const NOTIFICATIONS = 'group_notifications';
+
+/** The served children of Notifications by id, or `undefined` when the group is not served. */
+function notifications(app: AnyRec): string[] | undefined {
+    const found = ((app?.navigation ?? []) as AnyRec[]).find((g) => g?.id === NOTIFICATIONS);
+    return found ? ((found.children ?? []) as AnyRec[]).map((c) => String(c?.id)) : undefined;
+}
+
+/** The system permissions of the shipped organization-administrator set. */
+function organizationAdminPermissions(): string[] {
+    const set = securityDefaultPermissionSets.find((s) => s.name === ORGANIZATION_ADMIN);
+    if (!set) throw new Error(`the security plugin ships no ${ORGANIZATION_ADMIN} set`);
+    return [...(set.systemPermissions ?? [])];
+}
+
+describe('Setup → Notifications → Notification Events: served to the holders of setup.write', () => {
+    it('a caller holding only the shipped organization-administrator set is served Notification Events, and not Delivery Log', async () => {
+        const permissions = organizationAdminPermissions();
+        // Control: the set holds the action's capability and is denied platform
+        // settings, so the two answers below are the two gates.
+        expect(permissions).toContain('setup.write');
+        expect(permissions).not.toContain('manage_platform_settings');
+        const setup = await servedSetup(permissions);
+        expect(notifications(setup)).toContain('nav_notification_events');
+        expect(allIds(setup.navigation)).not.toContain('nav_notifications');
+        const entry = ((setup.navigation as AnyRec[]).find((g) => g?.id === NOTIFICATIONS)?.children as AnyRec[])
+            .find((c) => c?.id === 'nav_notification_events');
+        expect(entry).toMatchObject({ type: 'object', objectName: 'sys_notification', viewName: 'recent' });
+    });
+
+    it('a caller without setup.write is not served Notification Events, anywhere in Setup', async () => {
+        const reader = await servedSetup(['setup.access']);
+        expect(allIds(reader.navigation)).not.toContain('nav_notification_events');
+        // Control: the app itself is served to this member.
+        expect(allIds(reader.navigation).length).toBeGreaterThan(0);
+    });
+
+    it('the platform administrator is served Delivery Log, then Notification Events', async () => {
+        const admin = await servedSetup(ADMIN_FULL_ACCESS_CAPABILITIES.systemPermissions ?? []);
+        const ids = notifications(admin) ?? [];
+        expect(ids.slice(-2)).toEqual(['nav_notifications', 'nav_notification_events']);
     });
 });

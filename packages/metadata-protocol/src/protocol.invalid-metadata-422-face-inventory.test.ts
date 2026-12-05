@@ -99,7 +99,20 @@ interface Row {
 const keyOf = (w: Record<string, unknown>) =>
     `${w.type}|${w.name}|${w.organization_id ?? '__env__'}|${w.state ?? 'active'}`;
 
-function makeProtocol(opts: { datasets?: readonly unknown[] } = {}) {
+/**
+ * [#38174] A new item is saved into an installed writable package (ADR-0070
+ * D1): a package-less create is refused. `packaged` installs `TEST_PKG` and
+ * registers the objects the CONTROL bodies bind (no package provenance, so the
+ * package closure keeps them); the CONTROLs save into `TEST_PKG`.
+ */
+const TEST_PKG = 'test_pkg';
+const TEST_OBJECTS = [
+    { name: 'task', label: 'Task', fields: { title: { name: 'title', type: 'text' }, status: { name: 'status', type: 'text' } } },
+    { name: 'hks_note', label: 'Note', fields: { status: { name: 'status', type: 'text' } } },
+    { name: 'deal', label: 'Deal', fields: { name: { name: 'name', type: 'text' } } },
+];
+
+function makeProtocol(opts: { datasets?: readonly unknown[]; packaged?: boolean } = {}) {
     // ⚠️ Keyed BY TABLE. `find`/`findOne` below answer nothing, so this harness
     // cannot serve a `sys_metadata_history` row as a `sys_metadata` row the way
     // #16223 measured — but one flat map still made `rows.size` the total of
@@ -139,8 +152,15 @@ function makeProtocol(opts: { datasets?: readonly unknown[] } = {}) {
             // `datasets` (section 5 only) is the registered dataset universe the
             // author-time gate resolves a report's bindings against; every other
             // caller passes none, so the registry lists nothing, as before.
-            ...(opts.datasets
-                ? { listItems: (type: string) => (type === 'dataset' ? [...opts.datasets!] : []) }
+            ...(opts.datasets || opts.packaged
+                ? {
+                    listItems: (type: string) => (type === 'dataset'
+                        ? [...(opts.datasets ?? [])]
+                        : type === 'object' && opts.packaged ? TEST_OBJECTS : []),
+                }
+                : {}),
+            ...(opts.packaged
+                ? { getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined) }
                 : {}),
         },
     };
@@ -339,12 +359,13 @@ describe('[#10888 · GUARD] a face that carries no `issues[]` keeps the whole se
 // shipped bundles). Rides this file's pinned engine double rather than a new
 // one, since the gate under test is the same `saveMetaItem` refusal.
 
-async function saveTranslation(protocol: any, item: Record<string, unknown>): Promise<any> {
+async function saveTranslation(protocol: any, item: Record<string, unknown>, packageId?: string): Promise<any> {
     try {
         return await protocol.saveMetaItem({
             type: 'translation',
             name: 'zh_cn',
             item,
+            ...(packageId ? { packageId } : {}),
             writeFace: 'meta-envelope',
         });
     } catch (e: any) {
@@ -370,12 +391,12 @@ describe('[#19620] a `translation` item carrying `settings` is refused at the me
     });
 
     it('CONTROL — the same item without `settings` is stored (the refusal is the key, not the item)', async () => {
-        const { protocol, rows } = makeProtocol();
+        const { protocol, rows } = makeProtocol({ packaged: true });
         const result = await saveTranslation(protocol, {
             locale: 'zh-CN',
             settingsCommon: { sourceLabels: { tenant: '租户' } },
             apps: { crm: { label: '客户关系管理' } },
-        });
+        }, TEST_PKG);
 
         expect(result).not.toBeInstanceOf(Error);
         expect([...rows.values()].map((r) => r.type)).toEqual(['translation']);
@@ -394,12 +415,13 @@ describe('[#19620] a `translation` item carrying `settings` is refused at the me
 // with the ADR-0112 envelope (`code` + `status`) and the refusal located at the
 // key. Rides this file's pinned engine double, as section 4 does.
 
-async function saveReport(protocol: any, item: Record<string, unknown>): Promise<any> {
+async function saveReport(protocol: any, item: Record<string, unknown>, packageId?: string): Promise<any> {
     try {
         return await protocol.saveMetaItem({
             type: 'report',
             name: 'task_overview',
             item,
+            ...(packageId ? { packageId } : {}),
             writeFace: 'meta-envelope',
         });
     } catch (e: any) {
@@ -441,8 +463,8 @@ describe('[#20161] a `joined` report\'s `chart` is refused at the metadata door'
     });
 
     it('CONTROL — the same joined report without a `chart` is stored (the refusal is the key, not the report)', async () => {
-        const { protocol, rows } = makeProtocol({ datasets });
-        const result = await saveReport(protocol, joined);
+        const { protocol, rows } = makeProtocol({ datasets, packaged: true });
+        const result = await saveReport(protocol, joined, TEST_PKG);
 
         expect(result instanceof Error ? `${result.message} ${JSON.stringify((result as any).issues ?? [])}` : 'stored').toBe('stored');
         expect([...rows.values()].map((r) => r.type)).toEqual(['report']);
@@ -464,12 +486,13 @@ describe('[#20161] a `joined` report\'s `chart` is refused at the metadata door'
 // double, as sections 4 and 5 do. ⛔ No check of its own lives in
 // `protocol.ts`: the refusal is the registered type schema's.
 
-async function saveHookAsAdministrator(protocol: any, item: Record<string, unknown>): Promise<any> {
+async function saveHookAsAdministrator(protocol: any, item: Record<string, unknown>, packageId?: string): Promise<any> {
     try {
         return await protocol.saveMetaItem({
             type: 'hook',
             name: item.name,
             item,
+            ...(packageId ? { packageId } : {}),
             writeFace: 'meta-envelope',
             actor: 'usr_admin',
         });
@@ -505,8 +528,8 @@ describe('[#21565] a hook body bound to a stored-metadata table is refused at th
     });
 
     it('CONTROL — the same body hook on an ordinary object saves as before', async () => {
-        const { protocol, rows } = makeProtocol();
-        const result = await saveHookAsAdministrator(protocol, hookOn('hks_note'));
+        const { protocol, rows } = makeProtocol({ packaged: true });
+        const result = await saveHookAsAdministrator(protocol, hookOn('hks_note'), TEST_PKG);
 
         expect(result instanceof Error ? `${result.message} ${JSON.stringify((result as any).issues ?? [])}` : 'stored').toBe('stored');
         expect([...rows.values()].map((r) => [r.type, r.name])).toEqual([['hook', 'stamp_status']]);
@@ -564,17 +587,17 @@ describe('[#21658] a hook naming a function in `handler` with no `body` is refus
     });
 
     it('CONTROL — the same hook with a `body` saves', async () => {
-        const { protocol, rows } = makeProtocol();
+        const { protocol, rows } = makeProtocol({ packaged: true });
         const { handler: _dropped, ...withoutHandler } = handlerOnly();
-        const result = await saveHookAsAdministrator(protocol, { ...withoutHandler, body });
+        const result = await saveHookAsAdministrator(protocol, { ...withoutHandler, body }, TEST_PKG);
 
         expect(result instanceof Error ? `${result.message} ${JSON.stringify((result as any).issues ?? [])}` : 'stored').toBe('stored');
         expect([...rows.values()].map((r) => [r.type, r.name])).toEqual([['hook', 'stamp_status']]);
     });
 
     it('a `body` beside the `handler` saves: the binder runs the body and never consults the name', async () => {
-        const { protocol, rows } = makeProtocol();
-        const result = await saveHookAsAdministrator(protocol, { ...handlerOnly(), body });
+        const { protocol, rows } = makeProtocol({ packaged: true });
+        const result = await saveHookAsAdministrator(protocol, { ...handlerOnly(), body }, TEST_PKG);
 
         expect(result instanceof Error ? `${result.message} ${JSON.stringify((result as any).issues ?? [])}` : 'stored').toBe('stored');
         expect([...rows.values()].map((r) => [r.type, r.name])).toEqual([['hook', 'stamp_status']]);
@@ -654,12 +677,13 @@ describe('[#21689] a hook with no `body` and no function in `handler` is refused
 // file's pinned engine double, as sections 4 to 8 do. ⛔ No check of its own
 // lives in `protocol.ts`: the refusal is the registered type schema's.
 
-async function saveFlowAsAdministrator(protocol: any, item: Record<string, unknown>, mode?: 'draft'): Promise<any> {
+async function saveFlowAsAdministrator(protocol: any, item: Record<string, unknown>, mode?: 'draft', packageId?: string): Promise<any> {
     try {
         return await protocol.saveMetaItem({
             type: 'flow',
             name: item.name,
             item,
+            ...(packageId ? { packageId } : {}),
             writeFace: 'meta-envelope',
             actor: 'usr_admin',
             ...(mode ? { mode } : {}),
@@ -725,11 +749,11 @@ describe('[#22088] a flow edge that names no node, or repeats an earlier edge, i
     });
 
     it('CONTROL — the same flow with one edge per hop, each into a declared node, is stored', async () => {
-        const { protocol, rows } = makeProtocol();
+        const { protocol, rows } = makeProtocol({ packaged: true });
         const result = await saveFlowAsAdministrator(protocol, flowWith([start, node1, end], [
             { id: 'e1', source: 'start', target: 'node_1' },
             { id: 'edge_2', source: 'node_1', target: 'end' },
-        ]));
+        ]), undefined, TEST_PKG);
 
         expect(result instanceof Error ? `${result.message} ${JSON.stringify((result as any).issues ?? [])}` : 'stored').toBe('stored');
         expect([...rows.values()].map((r) => [r.type, r.name])).toEqual([['flow', 'repro_edges']]);
@@ -783,8 +807,8 @@ describe('[#28806] a save_notice reachable from a suspending node is refused at 
     });
 
     it('CONTROL — the same flow with the notice ahead of the approval is stored', async () => {
-        const { protocol, rows } = makeProtocol();
-        const result = await saveFlowAsAdministrator(protocol, NOTICE_FLOW('before'));
+        const { protocol, rows } = makeProtocol({ packaged: true });
+        const result = await saveFlowAsAdministrator(protocol, NOTICE_FLOW('before'), undefined, TEST_PKG);
         expect(result instanceof Error ? `${result.message} ${JSON.stringify((result as any).issues ?? [])}` : 'stored').toBe('stored');
         expect([...rows.values()].map((r) => [r.type, r.name])).toEqual([['flow', 'deal_submit']]);
     });

@@ -138,6 +138,8 @@ describe('each recipient reads the option labels of their own language', () => {
       subject: `Acme renewal is stalled at ${label}`,
       html: `<p>${label} / ${label}</p>`,
       text: `Stage: ${label}`,
+      // One `en-US` row: a `zh-CN` send renders it, in the recipient's labels.
+      resolved: { version: 'published', locale: 'en-US' },
     });
   });
 

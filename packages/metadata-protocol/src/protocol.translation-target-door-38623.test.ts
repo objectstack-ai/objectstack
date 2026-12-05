@@ -62,6 +62,8 @@ const LIVE_OBJECTS = [
 ];
 const LIVE_PERMISSION_SETS = [{ name: 'sales_rep', label: 'Sales Rep', objects: {} }];
 
+const TEST_PKG = 'test_pkg';
+
 function makeProtocol() {
     // Keyed BY TABLE: one flat map would answer a `sys_metadata` read with the
     // history and commit journals' rows (see `protocol.runtime-authoring-gate.test.ts`).
@@ -129,7 +131,8 @@ function makeProtocol() {
             listItems: (type: string) =>
                 type === 'object' ? LIVE_OBJECTS : type === 'permission' ? LIVE_PERMISSION_SETS : [],
             getItem: () => undefined,
-            getPackage: () => undefined,
+            // [#38174] a new item is saved into an installed writable package (ADR-0070 D1).
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
         },
     };
     const protocol = new ObjectStackProtocolImplementation(engine, () => new Map(), 'env_test');
@@ -141,7 +144,7 @@ function makeProtocol() {
 const translation = (name: string, groups: Record<string, unknown>) => ({ name, locale: 'zh-CN', ...groups });
 
 const saveTranslation = (protocol: any, name: string, groups: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
-    protocol.saveMetaItem({ type: 'translation', name, item: translation(name, groups), ...extra });
+    protocol.saveMetaItem({ type: 'translation', name, packageId: TEST_PKG, item: translation(name, groups), ...extra });
 
 const REMOVED_FIELD = { objects: { crm_lead: { fields: { zzz_removed: { label: '旧字段' } } } } };
 const LIVE_KEYS = {
@@ -187,7 +190,7 @@ describe('the metadata save door advises on a translation key nothing declares (
         // D1: a draft is never gated, so its save says nothing about the key.
         expect(advisoryPaths(draft)).toEqual([]);
 
-        const published = await protocol.publishMetaItem({ type: 'translation', name: 'zh_cn' });
+        const published = await protocol.publishMetaItem({ type: 'translation', name: 'zh_cn', packageId: TEST_PKG });
         expect(published.success).toBe(true);
         expect(advisoryPaths(published)).toEqual(['translations[0].objects.crm_lead.fields.zzz_removed']);
         expect(activeTranslations().map((r) => r.name)).toEqual(['zh_cn']);

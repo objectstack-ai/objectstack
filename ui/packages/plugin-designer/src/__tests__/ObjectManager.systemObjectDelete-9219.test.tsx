@@ -181,3 +181,17 @@ describe('objectui#9219 · the system object draws no delete action', () => {
     expect(await rowKebab(CUSTOM.name)).toEqual({ edit: false, delete: false, trigger: false });
   });
 });
+
+/**
+ * objectstack#39475 — a grid over an object offers Export unasked; the object
+ * manager is a platform screen, so its grid node declares
+ * `exportOptions: { formats: [] }` and the real grid draws no Export. The rows
+ * are read first, so the absence is of a drawn grid.
+ */
+describe('ObjectManager.gridExportOff-39475', () => {
+  it('the object manager grid draws no Export entry', async () => {
+    renderManager();
+    await waitFor(() => expect(screen.getByText(CUSTOM.name)).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: /^export$/i })).toBeNull();
+  });
+});

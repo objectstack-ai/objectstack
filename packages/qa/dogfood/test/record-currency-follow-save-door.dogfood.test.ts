@@ -27,6 +27,10 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 import { defineStack } from '@objectstack/spec';
 import { ObjectSchema, Field } from '@objectstack/spec/data';
+import { ensurePair } from './customization-pair.js';
+
+/** [#38174] The fixture's writable `.custom` pair. */
+const PAIR = 'com.dogfood.record-currency-follow-save-door.custom';
 
 const object = (name: string, fields: Record<string, unknown>) =>
   ObjectSchema.create({ name, label: name, pluralLabel: name, sharingModel: 'public_read_write', fields } as never);
@@ -94,6 +98,8 @@ describe('the /meta save door asks the record-currency doors that read other obj
   beforeAll(async () => {
     stack = await bootStack(fixtureStack as unknown as Parameters<typeof bootStack>[0]);
     token = await stack.signIn();
+    // [#38174] The writable package new objects are created in (ADR-0070 D1).
+    await ensurePair(stack, token, 'com.dogfood.record-currency-follow-save-door');
     ql = await stack.kernel.getServiceAsync('objectql');
   }, 180_000);
 
@@ -148,29 +154,31 @@ describe('the /meta save door asks the record-currency doors that read other obj
   });
 
   it('CONTROL: a child following its parent\'s code field saves 200 and registers', async () => {
-    const saved = await call('PUT', '/meta/object/rcf_good_line', lineBody('rcf_good_line', 'invoice.currency_code'));
+    // [#38174] A new object is created into a writable package (ADR-0070 D1):
+    // the fixture's `.custom` pair, whose namespace prefix (`rcf_custom_`) it carries.
+    const saved = await call('PUT', `/meta/object/rcf_custom_good_line?package=${PAIR}`, lineBody('rcf_custom_good_line', 'invoice.currency_code'));
     expect(saved.status, JSON.stringify(saved.json)).toBe(200);
-    expect(ql.registry.getObject('rcf_good_line')).toBeDefined();
+    expect(ql.registry.getObject('rcf_custom_good_line')).toBeDefined();
   });
 
   it('the per-item publish of a draft that follows no code is refused 422, and the published row and registered object stay as they were', async () => {
-    const name = 'rcf_pub_line';
+    const name = 'rcf_custom_pub_line'; // [#38174] created into the fixture's `.custom` pair
     const followed = (json: any) => json?.item?.fields?.amount?.currencyConfig?.currencyField
       ?? json?.fields?.amount?.currencyConfig?.currencyField;
     // A published, registered child following the parent's code field.
-    expect((await call('PUT', `/meta/object/${name}`, lineBody(name, 'invoice.currency_code'))).status).toBe(200);
+    expect((await call('PUT', `/meta/object/${name}?package=${PAIR}`, lineBody(name, 'invoice.currency_code'))).status).toBe(200);
     const before = await call('GET', `/meta/object/${name}`);
     expect(followed(before.json), JSON.stringify(before.json).slice(0, 400)).toBe('invoice.currency_code');
     // A draft repointing it at a field that holds no code saves (the re-point
     // is a destructive change, acknowledged with `force`): a draft is judged
     // at its publish.
-    const draft = await call('PUT', `/meta/object/${name}?mode=draft&force=true`, lineBody(name, 'invoice.title'));
+    const draft = await call('PUT', `/meta/object/${name}?mode=draft&force=true&package=${PAIR}`, lineBody(name, 'invoice.title'));
     expect(draft.status, JSON.stringify(draft.json)).toBe(200);
-    const published = await call('POST', `/meta/object/${name}/publish`, {});
+    const published = await call('POST', `/meta/object/${name}/publish?package=${PAIR}`, {});
     expect(published.status, JSON.stringify(published.json)).toBe(422);
     expect(codeOf(published.json)).toBe('INVALID_METADATA');
     expect(messageOf(published.json)).toContain(
-      "Object 'rcf_pub_line' field 'amount' currencyConfig.currencyField: 'invoice.title' follows 'rcf_invoice.title', a 'text' field that does not hold an ISO 4217 code",
+      "Object 'rcf_custom_pub_line' field 'amount' currencyConfig.currencyField: 'invoice.title' follows 'rcf_invoice.title', a 'text' field that does not hold an ISO 4217 code",
     );
     const after = await call('GET', `/meta/object/${name}`);
     expect(after.status).toBe(200);
@@ -179,10 +187,10 @@ describe('the /meta save door asks the record-currency doors that read other obj
   });
 
   it('the per-item publish of a NEW object\'s draft that follows no code is refused 422, and nothing is published or registered', async () => {
-    const name = 'rcf_pub_new_line';
-    const draft = await call('PUT', `/meta/object/${name}?mode=draft`, lineBody(name, 'invoice.title'));
+    const name = 'rcf_custom_pub_new_line'; // [#38174] created into the fixture's `.custom` pair
+    const draft = await call('PUT', `/meta/object/${name}?mode=draft&package=${PAIR}`, lineBody(name, 'invoice.title'));
     expect(draft.status, JSON.stringify(draft.json)).toBe(200);
-    const published = await call('POST', `/meta/object/${name}/publish`, {});
+    const published = await call('POST', `/meta/object/${name}/publish?package=${PAIR}`, {});
     expect(published.status, JSON.stringify(published.json)).toBe(422);
     expect(codeOf(published.json)).toBe('INVALID_METADATA');
     expect(messageOf(published.json)).toContain("'rcf_invoice.title', a 'text' field that does not hold an ISO 4217 code");

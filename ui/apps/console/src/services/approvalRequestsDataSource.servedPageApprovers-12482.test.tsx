@@ -380,10 +380,19 @@ describe('the served request page names who the pending step waits on (objectui#
     expect(within(panel).getByTestId('declared-action-approval_reject')).toBeTruthy();
   });
 
-  it('CONTROL: an approver id nothing can name is drawn as the inbox sheet draws it, middle-truncated, whole only on hover', async () => {
+  it('CONTROL: a person id nothing can name is drawn as the user reference draws it, whole and marked unresolved, never shortened (objectstack#39559)', async () => {
     const unnamed = 'zzUnresolvedIdXyz123';
     const panel = await openServedPage({ ...QUORUM_ROW, pending_approvers: [unnamed], pending_approver_names: {} });
-    expect(within(panel).getByTitle(unnamed).textContent).toBe('zzUnre…z123');
-    expect(pageText()).not.toContain(unnamed);
+    const [chip] = chips(panel);
+    expect(chip.getAttribute('title')).toBe(unnamed);
+    // The `sys_user` lookup renderer, as on the record's approvals panel and
+    // the owner field: the whole id, inside its unresolved-reference mark.
+    const mark = await waitFor(() => {
+      const m = chip.querySelector('[data-slot="unresolved-reference"]');
+      expect(m).not.toBeNull();
+      return m!;
+    });
+    expect(mark.textContent).toBe(unnamed);
+    expect(pageText()).not.toContain('zzUnre…z123');
   });
 });

@@ -172,3 +172,119 @@ describe('app-starter — installed as a starter, menu, uninstall', () => {
     expect(unwrap(after.note)?.id).toBe(unwrap(note).id);
   });
 });
+
+/**
+ * The help-article knowledge source on a host that serves knowledge and has
+ * no embedder (ADR-0161 K8, item 12): the source is held, and the package
+ * that carries it still installs and duplicates. A duplicate copies each
+ * knowledge source again, and while the service is held that door is not
+ * refused. The host asks for the knowledge service itself
+ * (`requires: ['knowledge']`): the starter is installed into it, so none of
+ * the host's own items would mount the service.
+ */
+describe('app-starter — on a host that serves knowledge with no embedder', () => {
+  let booted: VerifyStack;
+  let storageDir: string;
+  let install: Answer;
+  let duplicate: Answer;
+  let copied: Answer;
+  let held: string[] = [];
+  let reading: unknown;
+  let tools: string[] = [];
+
+  beforeAll(async () => {
+    storageDir = mkdtempSync(join(tmpdir(), 'app-starter-knowledge-'));
+    booted = await bootStack(defineStack({ ...HOST, requires: ['knowledge'] }), {
+      extraPlugins: [new MarketplaceInstallLocalPlugin({ controlPlaneUrl: 'off', storageDir })],
+    });
+    const token = await booted.signIn();
+    const call = async (method: string, path: string, body?: unknown) => json(await booted.apiAs(token, method, path, body));
+
+    install = await call('POST', ROUTE, installBody());
+    const base = install.body?.data?.targetPackageId;
+    duplicate = await call('POST', `/packages/${base}/duplicate`, { targetPackageId: `${PACKAGE_ID}-second` });
+    copied = await call('GET', '/meta/knowledge_source');
+    const knowledge = await booted.kernel.getServiceAsync<any>('knowledge');
+    held = knowledge.describeSources().map((s: { id: string }) => s.id);
+    reading = knowledge.heldReading();
+    tools = knowledge.knowledgeTools().definitions.map((d: { name: string }) => d.name);
+  }, 180_000);
+
+  afterAll(async () => {
+    await booted?.stop?.();
+    if (storageDir) rmSync(storageDir, { recursive: true, force: true });
+  });
+
+  it('the package carries the help-article source', () => {
+    expect((stack.knowledgeSources ?? []).map((s) => s.name)).toEqual(['biz_articles']);
+    expect(install.status, JSON.stringify(install.body)).toBe(200);
+  });
+
+  it('duplicating the installed starter copies the source, which is not refused while knowledge is held', () => {
+    expect(duplicate.status, JSON.stringify(duplicate.body)).toBe(200);
+    const answer = duplicate.body?.data ?? {};
+    expect(answer.targetPackageId).toBe(`${PACKAGE_ID}-second`);
+    expect(answer.copied).toContainEqual({ type: 'knowledge_source', name: 'starter_second_articles' });
+    expect((answer.failed ?? []).filter((f: { type: string }) => f.type === 'knowledge_source')).toEqual([]);
+    const packages = (copied.body?.items ?? []).map((i: { _packageId?: string }) => i._packageId);
+    expect(packages, JSON.stringify(copied.body)).toEqual(expect.arrayContaining([`${PACKAGE_ID}-copy`, `${PACKAGE_ID}-second`]));
+  });
+
+  it('both sources are held by the knowledge service, which offers no tool', () => {
+    expect(held.sort()).toEqual(['biz-biz_articles', 'starter_second-starter_second_articles']);
+    expect(reading).toMatchObject({ embedder: expect.any(String) });
+    expect(tools).toEqual([]);
+  });
+});
+
+/**
+ * The same duplicate on a host that runs no knowledge service: the host asks
+ * for nothing (no `requires`), and the starter is installed into it, so no
+ * item of the host's own mounts the service. The source rides along unserved,
+ * as it does while the service is held (ruling A on #38374, 7380897321): the
+ * whole package copies, its seeds included, and the copy's source is inert
+ * like the original's.
+ */
+describe('app-starter — on a host with no knowledge service', () => {
+  let booted: VerifyStack;
+  let storageDir: string;
+  let install: Answer;
+  let duplicate: Answer;
+  let copied: Answer;
+  let knowledge: unknown;
+
+  beforeAll(async () => {
+    storageDir = mkdtempSync(join(tmpdir(), 'app-starter-no-knowledge-'));
+    booted = await bootStack(HOST, {
+      extraPlugins: [new MarketplaceInstallLocalPlugin({ controlPlaneUrl: 'off', storageDir })],
+    });
+    const token = await booted.signIn();
+    const call = async (method: string, path: string, body?: unknown) => json(await booted.apiAs(token, method, path, body));
+
+    install = await call('POST', ROUTE, installBody());
+    const base = install.body?.data?.targetPackageId;
+    duplicate = await call('POST', `/packages/${base}/duplicate`, { targetPackageId: `${PACKAGE_ID}-second` });
+    copied = await call('GET', '/meta/knowledge_source');
+    knowledge = await booted.kernel.getServiceAsync('knowledge').catch(() => undefined);
+  }, 180_000);
+
+  afterAll(async () => {
+    await booted?.stop?.();
+    if (storageDir) rmSync(storageDir, { recursive: true, force: true });
+  });
+
+  it('precondition: no knowledge service runs on this host', () => {
+    expect(install.status, JSON.stringify(install.body)).toBe(200);
+    expect(knowledge).toBeUndefined();
+  });
+
+  it('duplicating the installed starter succeeds, the source copied unserved and no seed refused', () => {
+    expect(duplicate.status, JSON.stringify(duplicate.body)).toBe(200);
+    const answer = duplicate.body?.data ?? {};
+    expect(answer.success, JSON.stringify(answer)).toBe(true);
+    expect(answer.failed ?? [], JSON.stringify(answer)).toEqual([]);
+    expect(answer.copied).toContainEqual({ type: 'knowledge_source', name: 'starter_second_articles' });
+    const packages = (copied.body?.items ?? []).map((i: { _packageId?: string }) => i._packageId);
+    expect(packages, JSON.stringify(copied.body)).toEqual(expect.arrayContaining([`${PACKAGE_ID}-copy`, `${PACKAGE_ID}-second`]));
+  });
+});

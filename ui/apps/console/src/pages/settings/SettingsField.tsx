@@ -982,9 +982,14 @@ export function SettingsField(props: SettingsFieldProps) {
       const stored = value == null ? '' : String(value);
       const retired =
         stored !== '' && !(spec.options ?? []).some((opt) => String(opt.value) === stored);
+      // Always CONTROLLED: an unset value is `''`, never `undefined`. Radix's
+      // `Select` handed `undefined` after a value turns uncontrolled and keeps
+      // drawing its last item, so a discard that returns the row to unset left
+      // the trigger on SMTP while the rows that follow `provider` disappeared.
+      // `''` names no item, and the trigger draws the placeholder.
       return wrapper(
         <Select
-          value={value == null ? undefined : String(value)}
+          value={stored}
           onValueChange={(v) => onChange(v)}
           disabled={disabled}
         >
@@ -1021,7 +1026,9 @@ export function SettingsField(props: SettingsFieldProps) {
         stored !== '' && !(spec.options ?? []).some((opt) => String(opt.value) === stored);
       return wrapper(
         <RadioGroup
-          value={value == null ? undefined : String(value)}
+          // Controlled for the same reason as the select above: `''` checks
+          // no item, where `undefined` would keep the last one checked.
+          value={stored}
           onValueChange={(v) => onChange(v)}
           disabled={disabled}
           aria-labelledby={labelId}

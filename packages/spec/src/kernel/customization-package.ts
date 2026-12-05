@@ -346,6 +346,10 @@ export const OVERRIDE_TYPE_CLASSIFICATION = {
   // package, stored under its target's name — so no declared override
   // replaces one; a `.custom` pair writes its own (#28574).
   object_extension: { disposition: 'excluded', basis: 'adr_0146_d10_extended' },
+  // A picklist extension is the same mechanism for a shared list: a list is
+  // extended, never replaced, by an item of the writing package stored under
+  // the list's name (#39536, ruling 7406020670).
+  picklist_extension: { disposition: 'excluded', basis: 'adr_0146_d10_extended' },
   // ── D6: the security catalog's one-name-per-deployment types ──────
   permission: securityCatalog,
   position: securityCatalog,

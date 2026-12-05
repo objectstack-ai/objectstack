@@ -130,11 +130,17 @@ const statusOf = (response: any): unknown => response?.status;
 const errorOf = (response: any): { code?: unknown } => response?.body?.error ?? {};
 const dataOf = (response: any): any => response?.body?.data;
 
+// [#38174] The create door `POST /` is retired. Its cases drive the remaining
+// definition door, `PUT /:name`, onto a name the engine does not hold: the store
+// double's `saveMetaItem` is mocked, so the door's register-then-save path (and
+// its withdrawal of the new name on a refusal) is what runs. The kernel's own
+// answer for a real package-less create (422 WRITABLE_PACKAGE_REQUIRED) is
+// pinned in `automation-flow-door-package-address.test.ts`.
 describe('[#20862] the create and update doors save what they register', () => {
-    it('POST / registers the definition and saves the same definition through the protocol, env-wide, engine first', async () => {
+    it('PUT /:name of a new name registers the definition and saves the same definition through the protocol, env-wide, engine first', async () => {
         const h = boot();
         const body = definitionOf(NEW, 'Created');
-        const { response } = await h.dispatcher.handleAutomation('', 'POST', body, AUTHOR(), undefined);
+        const { response } = await h.dispatcher.handleAutomation(`/${NEW}`, 'PUT', body, AUTHOR(), undefined);
 
         expect(statusOf(response)).toBe(200);
         expect(dataOf(response)?.name).toBe(NEW);
@@ -159,7 +165,7 @@ describe('[#20862] the create and update doors save what they register', () => {
         const h = boot();
         h.saveMetaItem.mockRejectedValueOnce(storeRefusal());
 
-        const { response } = await h.dispatcher.handleAutomation('', 'POST', definitionOf(NEW), AUTHOR(), undefined);
+        const { response } = await h.dispatcher.handleAutomation(`/${NEW}`, 'PUT', definitionOf(NEW), AUTHOR(), undefined);
 
         expect(statusOf(response)).toBe(422);
         expect(errorOf(response).code).toBe('INVALID_METADATA');
@@ -188,7 +194,7 @@ describe('[#20862] the create and update doors save what they register', () => {
         const h = boot();
         h.registerFlow.mockImplementationOnce(() => { throw new Error("node 'n' (notify): unknown config key `x`"); });
 
-        const { response } = await h.dispatcher.handleAutomation('', 'POST', definitionOf(NEW), AUTHOR(), undefined);
+        const { response } = await h.dispatcher.handleAutomation(`/${NEW}`, 'PUT', definitionOf(NEW), AUTHOR(), undefined);
 
         expect(statusOf(response)).toBe(400);
         expect(errorOf(response).code).toBe('VALIDATION_FAILED');
@@ -203,7 +209,7 @@ describe('[#20862] the create and update doors save what they register', () => {
         expect(errorOf(locked.response).code).toBe('NOT_OVERRIDABLE');
 
         const claimed = await h.dispatcher.handleAutomation(
-            '', 'POST', { ...definitionOf(NEW), _packageId: PACKAGE_ID, _provenance: 'package' }, AUTHOR(), undefined,
+            `/${NEW}`, 'PUT', { ...definitionOf(NEW), _packageId: PACKAGE_ID, _provenance: 'package' }, AUTHOR(), undefined,
         );
         expect(statusOf(claimed.response)).toBe(422);
         expect(errorOf(claimed.response).code).toBe('INVALID_METADATA');
@@ -215,7 +221,7 @@ describe('[#20862] the create and update doors save what they register', () => {
     it('no metadata protocol in the composition: the definition is registered in the engine only, as before', async () => {
         const h = boot({ protocol: 'absent' });
 
-        const { response } = await h.dispatcher.handleAutomation('', 'POST', definitionOf(NEW), AUTHOR(), undefined);
+        const { response } = await h.dispatcher.handleAutomation(`/${NEW}`, 'PUT', definitionOf(NEW), AUTHOR(), undefined);
 
         expect(statusOf(response)).toBe(200);
         expect(h.held(NEW)).toEqual(definitionOf(NEW));
@@ -304,10 +310,10 @@ const fieldsOf = (response: any): Array<{ field?: string; code?: string }> =>
     response?.body?.error?.details?.fields ?? [];
 
 describe('a notify node naming a channel no plugin registers is refused at the save doors (ruling 6810493176, letter B)', () => {
-    it('POST /: 400 VALIDATION_FAILED naming the node and the channel at its config path, listing the registered channels; nothing saved, the create withdrawn', async () => {
+    it('PUT /:name of a new name: 400 VALIDATION_FAILED naming the node and the channel at its config path, listing the registered channels; nothing saved, the create withdrawn', async () => {
         const h = boot({ messaging: STOCK_CHANNELS, ready: true });
 
-        const { response } = await h.dispatcher.handleAutomation('', 'POST', notifyFlowOf(NEW, 'emial'), AUTHOR(), undefined);
+        const { response } = await h.dispatcher.handleAutomation(`/${NEW}`, 'PUT', notifyFlowOf(NEW, 'emial'), AUTHOR(), undefined);
 
         expect(statusOf(response)).toBe(400);
         expect(errorOf(response).code).toBe('VALIDATION_FAILED');
@@ -345,7 +351,7 @@ describe('a notify node naming a channel no plugin registers is refused at the s
         const h = boot({ messaging: STOCK_CHANNELS, ready: true });
 
         const { response } = await h.dispatcher.handleAutomation(
-            '', 'POST', notifyFlowOf(NEW, 'teams', ['inbox', 'pager']), AUTHOR(), undefined,
+            `/${NEW}`, 'PUT', notifyFlowOf(NEW, 'teams', ['inbox', 'pager']), AUTHOR(), undefined,
         );
 
         expect(statusOf(response)).toBe(400);
@@ -363,9 +369,9 @@ describe('a notify node naming a channel no plugin registers is refused at the s
     it('the control: registered channels save, a provider with no transport yet among them, and so does a node naming none', async () => {
         const h = boot({ messaging: STOCK_CHANNELS, ready: true });
 
-        const named = await h.dispatcher.handleAutomation('', 'POST', notifyFlowOf(NEW, [' email ', 'push'], 'sms'), AUTHOR(), undefined);
+        const named = await h.dispatcher.handleAutomation(`/${NEW}`, 'PUT', notifyFlowOf(NEW, [' email ', 'push'], 'sms'), AUTHOR(), undefined);
         expect(statusOf(named.response)).toBe(200);
-        const unnamed = await h.dispatcher.handleAutomation('', 'POST', notifyFlowOf('other_flow', undefined, undefined), AUTHOR(), undefined);
+        const unnamed = await h.dispatcher.handleAutomation('/other_flow', 'PUT', notifyFlowOf('other_flow', undefined, undefined), AUTHOR(), undefined);
         expect(statusOf(unnamed.response)).toBe(200);
         expect(h.saveMetaItem).toHaveBeenCalledTimes(2);
     });
@@ -377,7 +383,7 @@ describe('a notify node naming a channel no plugin registers is refused at the s
             { messaging: 'no-reader', ready: true },
         ] as const) {
             const h = boot(composition);
-            const { response } = await h.dispatcher.handleAutomation('', 'POST', notifyFlowOf(NEW, 'emial'), AUTHOR(), undefined);
+            const { response } = await h.dispatcher.handleAutomation(`/${NEW}`, 'PUT', notifyFlowOf(NEW, 'emial'), AUTHOR(), undefined);
             expect(statusOf(response), JSON.stringify(composition)).toBe(200);
             expect(h.saveMetaItem).toHaveBeenCalledTimes(1);
         }
@@ -386,7 +392,7 @@ describe('a notify node naming a channel no plugin registers is refused at the s
     it('a messaging reader that throws or answers no list is not judged: the save goes on, registered AND saved', async () => {
         for (const messaging of ['reader-throws', 'reader-not-a-list'] as const) {
             const h = boot({ messaging, ready: true });
-            const { response } = await h.dispatcher.handleAutomation('', 'POST', notifyFlowOf(NEW, 'emial'), AUTHOR(), undefined);
+            const { response } = await h.dispatcher.handleAutomation(`/${NEW}`, 'PUT', notifyFlowOf(NEW, 'emial'), AUTHOR(), undefined);
             expect(statusOf(response), messaging).toBe(200);
             expect(h.saveMetaItem, messaging).toHaveBeenCalledTimes(1);
             expect(h.held(NEW), messaging).toBeDefined();
@@ -398,7 +404,7 @@ describe('a notify node naming a channel no plugin registers is refused at the s
         // member would leave a roster without it and refuse the node.
         for (const messaging of ['reader-bare-ids', 'reader-one-bare-id'] as const) {
             const h = boot({ messaging, ready: true });
-            const { response } = await h.dispatcher.handleAutomation('', 'POST', notifyFlowOf(NEW, 'email'), AUTHOR(), undefined);
+            const { response } = await h.dispatcher.handleAutomation(`/${NEW}`, 'PUT', notifyFlowOf(NEW, 'email'), AUTHOR(), undefined);
             expect(statusOf(response), messaging).toBe(200);
             expect(h.saveMetaItem, messaging).toHaveBeenCalledTimes(1);
             expect(h.held(NEW), messaging).toBeDefined();
@@ -410,7 +416,7 @@ describe('a notify node naming a channel no plugin registers is refused at the s
         const before = h.held(CUSTOMER);
 
         await expect(
-            h.dispatcher.handleAutomation('', 'POST', notifyFlowOf(NEW, 'emial'), AUTHOR(), undefined),
+            h.dispatcher.handleAutomation(`/${NEW}`, 'PUT', notifyFlowOf(NEW, 'emial'), AUTHOR(), undefined),
         ).rejects.toThrow('boot phase unreadable');
         expect(h.saveMetaItem).not.toHaveBeenCalled();
         expect(h.held(NEW)).toBeUndefined();

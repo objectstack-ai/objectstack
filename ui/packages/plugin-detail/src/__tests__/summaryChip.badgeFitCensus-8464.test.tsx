@@ -172,6 +172,9 @@ const CENSUS: ReadonlyArray<readonly [type: string, text: string, verdict: Verdi
   // The criteria read face (objectstack#30209): an object value is not stored
   // criteria text, so it draws the coerced name, plain inline text.
   ['filter-condition', 'Acme Corp', 'fit'],
+  // A notification template body's read face (objectstack#39569): the census
+  // hands it no row, so it draws the markdown face alone, plain inline text.
+  ['notification-template-preview', 'Acme Corp', 'fit'],
   // ── refused: a pill inside a pill ──────────────────────────────────────
   ['select', 'Acme Corp', 'pill-in-pill'],
   ['status', 'Acme Corp', 'pill-in-pill'],
@@ -358,8 +361,9 @@ describe('objectui#8464 — the Badge-fit census: A is not free, and here is whi
     // 36 → 38: `object-ref` and `recipient-picker` joined the fit side
     // (objectui#12613); 38 → 40: `position-ref` and `permission-ref`
     // (objectstack#27861); 40 → 41: `filter-condition` (objectstack#30209);
-    // 41 → 42: `shareable-object-ref` (objectstack#31217).
-    expect(fitting.length, 'the fitting side is not empty').toBe(42);
+    // 41 → 42: `shareable-object-ref` (objectstack#31217); 42 → 43:
+    // `notification-template-preview` (objectstack#39569).
+    expect(fitting.length, 'the fitting side is not empty').toBe(43);
 
     for (const [type] of fitting) {
       const { container } = renderChip(type);

@@ -208,16 +208,58 @@ export class ExternalDatasourceServicePlugin implements Plugin {
      * The package that declared a datasource: its stamped `_packageId`, or
      * `undefined` for a datasource no package declares, the `'sys_metadata'`
      * rehydration sentinel, and a datasource that cannot be read. See
-     * `getNamespace` below for why the stamp is the one source.
+     * `getNamespace` below for why the stamp is the first source. A datasource
+     * whose copy carries no stamp is answered by its stored row's package
+     * ({@link storedDatasourcePackageId}).
      */
     const datasourcePackageId = async (datasource: string): Promise<string | undefined> => {
+      let pkgId: string | undefined;
       try {
         const ds = (await metadata()?.get('datasource', datasource)) as { _packageId?: unknown } | undefined;
-        const pkgId = typeof ds?._packageId === 'string' ? ds._packageId : undefined;
-        return !pkgId || pkgId === 'sys_metadata' ? undefined : pkgId;
+        pkgId = typeof ds?._packageId === 'string' ? ds._packageId : undefined;
       } catch {
         return undefined;
       }
+      if (pkgId && pkgId !== 'sys_metadata') return pkgId;
+      return storedDatasourcePackageId(datasource);
+    };
+
+    /**
+     * [ADR-0070 D1 · ruling 6660988968 item 1, ruling record 7408558495 Q2] The
+     * package a STORED datasource row is saved in: its `package_id` column. A
+     * datasource added in Setup is saved through the kernel save into a
+     * package, which the row holds in that column and never in its body, so
+     * the metadata service's copy (registered from the body) carries no
+     * `_packageId`. Read only when that copy names none; a row stored with no
+     * package, and a store that cannot be read, answer `undefined`, as before
+     * (ruling 6660988968 item 1: unreadable → package-less). Several active
+     * rows naming different packages are no single answer, and are refused.
+     */
+    const storedDatasourcePackageId = async (datasource: string): Promise<string | undefined> => {
+      const data = safeGetService<Partial<Pick<IDataEngine, 'find'>>>(ctx, 'data');
+      if (typeof data?.find !== 'function') return undefined;
+      let rows: Array<{ package_id?: unknown }> | undefined;
+      try {
+        rows = (await data.find('sys_metadata', {
+          where: { type: 'datasource', name: datasource, state: 'active' },
+          context: { isSystem: true },
+        } as never)) as Array<{ package_id?: unknown }> | undefined;
+      } catch {
+        // Ruling 6660988968 item 1: a datasource whose package cannot be read
+        // lands package-less, as one with an unreadable `_packageId` does.
+        return undefined;
+      }
+      const packages = new Set<string>();
+      for (const row of rows ?? []) {
+        if (typeof row?.package_id === 'string' && row.package_id !== '') packages.add(row.package_id);
+      }
+      if (packages.size > 1) {
+        throw importLandingRefusal(
+          `Datasource '${datasource}' is stored in more than one package (${[...packages].sort().join(', ')}), `
+            + 'so an object imported from it has no one package to be saved into. The import is not saved anywhere.',
+        );
+      }
+      return packages.values().next().value;
     };
 
     /** The engine registry `installPackage` stores package records in, read where it is used. */
@@ -338,7 +380,8 @@ export class ExternalDatasourceServicePlugin implements Plugin {
        * [#30469 item 2] Where an import is saved — ruling B (recorded as
        * 6660988968), the module of `resolveImportLanding` in
        * `external-datasource-service.ts` stating the three rows. Decided by
-       * the datasource's `_packageId` alone:
+       * the datasource's package (`datasourcePackageId`: its `_packageId`, or,
+       * for a datasource saved in Setup, its stored row's `package_id`):
        *
        *  - none → package-less (ADR-0146 D11 environment metadata);
        *  - writable (the save door's own ADR-0070 predicate) → that package;

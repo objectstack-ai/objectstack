@@ -37,7 +37,9 @@
 // articles, and the platform's tasks and notes — without the Starter's
 // dashboard entry: the template ships no dashboard. Of the Starter's seed the
 // template carries only the help articles: its companies and contacts start
-// empty.
+// empty. The knowledge source over the help articles
+// (`src/knowledge/articles.knowledge-source.ts`) is held equal the same way:
+// the exported definition, printed without comments.
 
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
@@ -131,6 +133,18 @@ function seeds(file: string, seeded: string, rename: boolean): string[] {
   ).map((call) => print(call, sf));
 }
 
+/** The printed initializer of every exported `const` in the file, by name. */
+function exportedConsts(file: string, rename: boolean): { name: string; text: string }[] {
+  const sf = parse(file, rename);
+  return sf.statements
+    .filter((s): s is ts.VariableStatement => ts.isVariableStatement(s) && !!s.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword))
+    .flatMap((s) => s.declarationList.declarations)
+    .filter((d) => d.initializer !== undefined)
+    .map((d) => ({ name: d.name.getText(sf), text: print(d.initializer!, sf) }));
+}
+
+const KNOWLEDGE_FILE = 'knowledge/articles.knowledge-source.ts';
+
 describe('blank template — the Starter app\'s companies, contacts and articles, as source', () => {
   it('reads two real namespaces (vacuity guard)', () => {
     expect(BLANK_NAMESPACE).toBe('blank');
@@ -188,6 +202,33 @@ describe('blank template — the Starter app\'s companies, contacts and articles
       .map((call) => print(call, sf));
     expect(mutated).toHaveLength(1);
     expect(mutated).not.toEqual(seeds(path.join(STARTER_SRC, 'data', 'articles.ts'), 'Article', true));
+  });
+
+  it('the help-article knowledge source is the Starter\'s, modulo the namespace', () => {
+    const starter = exportedConsts(path.join(STARTER_SRC, KNOWLEDGE_FILE), true);
+    const template = exportedConsts(path.join(BLANK_SRC, KNOWLEDGE_FILE), false);
+    // Vacuity guard: one source found on each side, naming its object.
+    expect(starter).toHaveLength(1);
+    expect(starter[0].text).toMatch(/object: 'blank_article'/);
+    expect(template).toEqual(starter);
+    // Both configs list it.
+    for (const config of [STARTER_CONFIG, path.join(BLANK, 'objectstack.config.ts')]) {
+      expect(fs.readFileSync(config, 'utf8')).toMatch(/knowledgeSources: \[ArticlesKnowledge\]/);
+    }
+  });
+
+  it('CONTROL: a one-value change in the template\'s knowledge source is caught', () => {
+    const file = path.join(BLANK_SRC, KNOWLEDGE_FILE);
+    const sf = ts.createSourceFile(
+      file,
+      fs.readFileSync(file, 'utf8').replace("content: ['body']", "content: ['title', 'body']"),
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TS,
+    );
+    const mutated = sf.statements.filter(ts.isVariableStatement).map((s) => print(s.declarationList.declarations[0].initializer!, sf));
+    expect(mutated).toHaveLength(1);
+    expect(mutated).not.toEqual(exportedConsts(path.join(STARTER_SRC, KNOWLEDGE_FILE), true).map((c) => c.text));
   });
 
   it('the menu is the Starter\'s five object entries: companies, contacts, articles, and the platform\'s tasks and notes', () => {

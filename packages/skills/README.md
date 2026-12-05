@@ -4,9 +4,11 @@
 
 This package contains nothing but `dist/skills/`: a byte-for-byte copy of the
 [`skills/`](https://github.com/objectstack-ai/objectstack/tree/main/skills) tree
-of the `objectstack-ai/objectstack` repository — one directory per skill, each
-with its `SKILL.md`, `references/`, `rules/` and `evals/` — taken at the commit
-that released this version.
+of the `objectstack-ai/objectstack` repository, without each skill's `evals/`
+directory — one directory per skill, each with its `SKILL.md`, `references/`
+and `rules/` — taken at the commit that released this version. The `evals/`
+directories hold the cases the maintainers score a skill with; an agent never
+loads them, so they stay in the repository.
 
 It is published from the Changesets `fixed` group, so its version is always the
 version of `@objectstack/spec`, `@objectstack/cli` and every other
@@ -67,15 +69,19 @@ others — then run steps 1 and 2.
 The repository's `skills/` tree on `main` is the catalog of the **next**
 release. `npx skills add objectstack-ai/objectstack/skills --skill '*' --agent claude-code -y`
 reads it straight from the repository's unreleased `main` — for trying the next
-version's skills, not for a released project.
+version's skills, not for a released project. It copies each skill's directory
+whole, so an install from this channel also holds the `evals/` directories the
+package leaves out.
 
 ## How the tree is produced
 
 `scripts/sync-catalog.mjs`, this package's `build`, wipes `dist/` and copies the
-repository's `skills/**` into `dist/skills/**`, reads the copy back and
-refuses to finish unless the two trees are equal, file for file and byte for
-byte. Its `prepublishOnly` runs the same comparison, so a stale or absent copy is
-never published. The copy is gitignored; the repository's `skills/**` is the one source
+repository's `skills/**` into `dist/skills/**`, leaving out every file under a
+skill's `evals/` directory. It reads the copy back and refuses to finish unless
+`dist/skills/**` equals `skills/**` minus those directories, file for file and
+byte for byte; a file under a skill's `evals/` found in the copy is refused by
+name. Its `prepublishOnly` runs the same comparison, so a stale or absent copy,
+or one that carries an eval case, is never published. The copy is gitignored; the repository's `skills/**` is the one source
 of truth, reviewed and gated there.
 
 ## Related

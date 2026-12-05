@@ -74,6 +74,9 @@ interface Row {
     metadata: string;
 }
 
+/** The writable package the accepted creates name. */
+const TEST_PKG = 'test_pkg';
+
 function makeProtocol(seedRows: Array<Partial<Row>> = []) {
     const rows = new Map<string, Row>();
     let nextId = 0;
@@ -138,9 +141,14 @@ function makeProtocol(seedRows: Array<Partial<Row>> = []) {
             registerItem: () => {},
             registerObject: () => {},
             unregisterItem: () => {},
-            listItems: () => [],
+            // [#38174] `task`, held by {@link TEST_PKG}, so a view saved into
+            // that package names an object inside its closure.
+            listItems: (type: string) => (type === 'object' ? [{ name: 'task', label: 'Task', _packageId: TEST_PKG, fields: {} }] : []),
             getItem: () => undefined,
             getArtifactItem: () => undefined,
+            // [#38174] installs {@link TEST_PKG}: a new item is saved into a
+            // writable package (ADR-0070 D1).
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
         },
     };
     const protocol = new ObjectStackProtocolImplementation(
@@ -248,7 +256,7 @@ describe('#8421 — the traffic that must keep working', () => {
     for (const { type, item, why } of ACCEPTED) {
         it(`still saves ${type} (${why})`, async () => {
             const { protocol, rows } = makeProtocol();
-            const result = await protocol.saveMetaItem({ type, name: 'probe_item', item });
+            const result = await protocol.saveMetaItem({ type, name: 'probe_item', item, packageId: TEST_PKG });
             expect(result.success).toBe(true);
             expect(metaRows(rows).length).toBe(1);
             expect(metaRows(rows)[0]!.type).toBe(type);
@@ -268,6 +276,7 @@ describe('#8421 — the traffic that must keep working', () => {
             type: 'webhook',
             name: 'first_hook',
             item: { name: 'first_hook', label: 'First', object: 'task', triggers: ['create'], url: 'https://example.com/hook' },
+            packageId: TEST_PKG,
         });
         expect(result.success).toBe(true);
         expect(metaRows(rows)[0]!.type).toBe('webhook');
@@ -368,7 +377,7 @@ describe('#8421 — a namespace that ALREADY EXISTS is not being minted', () => 
         const { protocol, rows } = makeProtocol([{ type: 'fieldz', name: 'showcase_task.title' }]);
 
         const result = await protocol.saveMetaItem({
-            type: 'fieldz', name: 'showcase_task.due_at', item: { name: 'showcase_task.due_at' },
+            type: 'fieldz', name: 'showcase_task.due_at', item: { name: 'showcase_task.due_at' }, packageId: TEST_PKG,
         });
 
         expect(result.success).toBe(true);

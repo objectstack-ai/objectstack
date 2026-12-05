@@ -15,6 +15,7 @@ import { ENTITLED_CREDENTIAL, createSessionAuthService, createGrantsEngine } fro
 // load, not inside a clocked `it()` (see `scripts/check-test-source-alias.mjs`).
 import '@objectstack/spec/kernel';
 import '@objectstack/driver-sql';
+import { kernelSaveFixture, TEST_PACKAGE } from './kernel-save.fixture.js';
 
 /**
  * [#30331] A SQLite `config.filename` that is neither exactly `:memory:` nor a
@@ -40,6 +41,7 @@ const grantsEngine = createGrantsEngine();
 async function mountDoor() {
   let admin: IDatasourceAdminService | undefined;
   const rows = new Map<string, unknown>();
+  const protocol = kernelSaveFixture();
   const metadata = {
     get: async (_type: string, name: string) => rows.get(name),
     list: async () => [...rows.values()],
@@ -53,6 +55,8 @@ async function mountDoor() {
   const ctx: any = {
     getService: (name: string) => {
       if (name === 'metadata') return metadata;
+      // [ADR-0070 D1] The kernel save every datasource write goes through.
+      if (name === 'protocol') return protocol;
       throw new Error(`no service ${name}`);
     },
     registerService: (name: string, svc: unknown) => {
@@ -97,7 +101,7 @@ async function mountDoor() {
       expect(res.status).toBe(200);
       return res.body.data.result as { ok: boolean; error?: string };
     },
-    create: (draft: Record<string, unknown>) => send('POST', '', draft),
+    create: (draft: Record<string, unknown>) => send('POST', '', { ...draft, package: TEST_PACKAGE }),
     update: (name: string, patch: Record<string, unknown>) => send('PATCH', `/${name}`, patch),
   };
 }

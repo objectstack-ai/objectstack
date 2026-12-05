@@ -58,9 +58,17 @@ const manifest = {
   version: 5,
   label: 'Knowledge',
   icon: 'BookOpen',
+  // [#39439 item 1] The page holds indexing defaults only. The description
+  // names, in plain text, the two places the rest of a knowledge setup lives:
+  // the embedding provider (AI Model Service → Embedder) and the sources
+  // themselves (App Studio → AI). Plain text because a settings page has no
+  // working link: the `navigate` handler kind is declared in the spec, but the
+  // console posts every `action_button` to the server. Each locale names both
+  // places with that locale's page names (`knowledge-description-where-39439.test.ts`).
   description:
-    'Vector-store backend for RAG / knowledge sources. ' +
-    'The embedder is configured separately under AI.',
+    'Indexing defaults for knowledge sources. The embedding provider is set in AI Model Service → Embedder; ' +
+    'a saved provider takes effect after a server restart. ' +
+    'Knowledge sources themselves are created in App Studio → AI → Knowledge Sources.',
   scope: 'global',
   readPermission: 'manage_platform_settings',
   writePermission: 'manage_platform_settings',
@@ -77,7 +85,7 @@ const manifest = {
 };
 
 /**
- * Knowledge — RAG vector-store backend configuration. Not in
+ * Knowledge — the knowledge service's indexing defaults. Not in
  * `builtinSettingsManifests`: `@objectstack/service-knowledge` registers it
  * when it is mounted, so a deployment without the knowledge service offers no
  * Knowledge page (#33933).

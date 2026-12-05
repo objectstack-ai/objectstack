@@ -147,9 +147,15 @@ function Shell({ page }: { page: boolean }) {
 
 async function install(withProvider = false) {
   const view = render(withProvider ? <Shell page /> : <MarketplacePackagePage />);
-  const button = await screen.findByRole('button', { name: /«marketplace\.action\.(install|reinstall)»/ });
+  const control = await screen.findByText(/«marketplace\.(action\.install|detail\.upToDate)»/);
   await act(async () => {});
-  fireEvent.click(button);
+  if (control.closest('[data-testid="marketplace-up-to-date"]')) {
+    // objectstack#39472 — an install at the latest version offers Reinstall from the local menu.
+    fireEvent.keyDown(screen.getByRole('button', { name: '«marketplace.detail.moreOptions»' }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: '«marketplace.action.reinstall»' }));
+  } else {
+    fireEvent.click(screen.getByRole('button', { name: '«marketplace.action.install»' }));
+  }
   // objectstack#30325 — Install opens the confirm; its Install installs.
   fireEvent.click(await screen.findByTestId('install-preview-confirm'));
   return view;
@@ -177,33 +183,68 @@ describe('the install note says how many sample records the install loaded (obje
     expect(await screen.findByText('«marketplace.install.localSuccess|name=Acme CRM»')).toBeInTheDocument();
     const note = await screen.findByTestId('install-sample-data');
     expect(note).toHaveTextContent('«marketplace.detail.sampleDataLoaded|count=369»');
-    expect(note).not.toHaveTextContent('marketplace.detail.sampleDataReloaded');
+    expect(note).not.toHaveTextContent('marketplace.detail.sampleDataReinstall');
+    expect(note).not.toHaveTextContent('marketplace.detail.sampleDataKept');
+    expect(screen.queryByTestId('install-sample-data-problems')).not.toBeInTheDocument();
     expect(await within(note).findByTestId('install-sample-data-clear')).toHaveTextContent('«marketplace.detail.purgeSampleData»');
   });
 
-  it('records already in place count too: an install over live sample data reports inserted + updated + skipped', async () => {
+  it('the count is what the run wrote; records it did not write are said apart, and the clear counts them all', async () => {
     await boot({ ...MANAGED, seeded: { mode: 'inline', inserted: 2, updated: 3, skipped: 364, errors: 0 } }, { installed: { ...ENTRY, withSampleData: true } });
     await install();
 
     const note = await screen.findByTestId('install-sample-data');
-    expect(note).toHaveTextContent('«marketplace.detail.sampleDataLoaded|count=369»');
-    // An install over an existing one says the sample data came back.
-    expect(note).toHaveTextContent('«marketplace.detail.sampleDataReloaded»');
+    expect(note).toHaveTextContent('«marketplace.detail.sampleDataLoaded|count=5»');
+    expect(note).toHaveTextContent('«marketplace.detail.sampleDataKept|count=364»');
+    // An install over an existing one says what a reinstall does not bring back.
+    expect(note).toHaveTextContent('«marketplace.detail.sampleDataReinstall»');
+    fireEvent.click(await within(note).findByTestId('install-sample-data-clear'));
+    expect(await screen.findByTestId('purge-sample-data-dialog')).toHaveTextContent('«marketplace.detail.purgeConfirmAtMost|count=369»');
   });
 
-  it('a reinstall after the sample data was cleared says it is loaded again', async () => {
-    await boot({ ...MANAGED, seeded: SEEDED_369 }, { installed: { ...ENTRY, withSampleData: false } });
+  it('a reinstall that writes nothing never says it loaded anything', async () => {
+    await boot({ ...MANAGED, seeded: { mode: 'inline', inserted: 0, updated: 0, skipped: 482, errors: 0 } }, { installed: { ...ENTRY, withSampleData: true } });
     await install();
 
     const note = await screen.findByTestId('install-sample-data');
-    expect(note).toHaveTextContent('«marketplace.detail.sampleDataLoaded|count=369»');
-    expect(note).toHaveTextContent('«marketplace.detail.sampleDataReloaded»');
+    expect(note).not.toHaveTextContent('marketplace.detail.sampleDataLoaded');
+    expect(note).toHaveTextContent('«marketplace.detail.sampleDataKept|count=482»');
+    expect(note).toHaveTextContent('«marketplace.detail.sampleDataReinstall»');
+  });
+
+  it('records and links that did not load are counted, and each is named under the details disclosure', async () => {
+    const errorList = [
+      { sourceObject: 'crm_contract', field: 'signed_copy', recordIndex: 0, message: "crm_contract.signed_copy names seedFile('assets/c.pdf'), and this load has no file service to store it with" },
+      { sourceObject: 'crm_sales_order', field: 'crm_contract', recordIndex: 2, message: "Deferred reference unresolved after pass 2: crm_sales_order.crm_contract = 'C-1' → crm_contract.name not found" },
+    ];
+    await boot({ ...MANAGED, seeded: { mode: 'inline', inserted: 480, updated: 0, skipped: 0, errors: 2, errorList, errorSample: errorList[0].message } });
+    await install();
+
+    const note = await screen.findByTestId('install-sample-data');
+    expect(note).toHaveTextContent('«marketplace.detail.sampleDataLoaded|count=480»');
+    const problems = within(note).getByTestId('install-sample-data-problems');
+    expect(problems).toHaveTextContent('«marketplace.detail.sampleDataProblems|count=2»');
+    const details = within(problems).getByTestId('install-sample-data-problem-details');
+    expect(details.tagName).toBe('DETAILS');
+    expect(within(details).getAllByRole('listitem').map((li) => li.textContent)).toEqual(errorList.map((e) => e.message));
+  });
+
+  it('a run that wrote nothing and failed: the failures are drawn, and there is nothing to clear', async () => {
+    await boot({ ...MANAGED, seeded: { mode: 'inline', inserted: 0, updated: 0, skipped: 0, errors: 4, errorSample: 'SQLITE_BUSY: database is locked' } });
+    await install();
+
+    const note = await screen.findByTestId('install-sample-data');
+    expect(note).not.toHaveTextContent('marketplace.detail.sampleDataLoaded');
+    expect(within(note).getByTestId('install-sample-data-problems')).toHaveTextContent('«marketplace.detail.sampleDataProblems|count=4»');
+    // The answer named only the first problem: that one is listed, the count stays the answer's.
+    expect(within(note).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['SQLITE_BUSY: database is locked']);
+    expect(within(note).queryByTestId('install-sample-data-clear')).not.toBeInTheDocument();
   });
 
   it.each([
     ['a package that bundles no seed datasets', { mode: 'skipped', reason: 'no-datasets' }],
     ['a walled session with no active organization', { mode: 'refused', reason: 'no active organization' }],
-    ['a seed run that left no record in place', { mode: 'inline', inserted: 0, updated: 0, skipped: 0, errors: 4 }],
+    ['a seed run that processed no record and reported no problem', { mode: 'inline', inserted: 0, updated: 0, skipped: 0, errors: 0 }],
   ])('CONTROL: %s draws no sample-data line', async (_label, seeded) => {
     await boot({ ...MANAGED, seeded });
     await install();

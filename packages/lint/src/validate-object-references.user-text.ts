@@ -30,8 +30,10 @@
  * |---|---|
  * | `object-reference-unregistered-platform` | `dataset`, `object` (the platform-shaped base object name) |
  *
- * Names are the API names the rule saw, not labels, for the reason
- * `validate-security-posture.user-text.ts` gives.
+ * The dataset is named by its stored label, falling back to its API name, as
+ * `validate-security-posture.user-text.ts` states for every catalogue. The
+ * object resolves to nothing installed, so it has no label to show: the
+ * sentence shows its API name, the name it asks the reader to check.
  *
  * `finding-user-text.data-model.test.ts` renders the entry from the rule's
  * real findings in every platform locale.

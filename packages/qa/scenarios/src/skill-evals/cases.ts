@@ -1,10 +1,14 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * The published skills' eval cases, read from a skills root: the workspace's
- * `skills/` tree, or the `dist/skills/` of a packed `@objectstack/skills`
- * version. Each bundle is one directory holding a `SKILL.md`; its cases are the
- * `evals/*.json` files beside it, in the shape every one of them already uses:
+ * The published skills' eval cases. The bundles come from a skills root: the
+ * workspace's `skills/` tree, or the `dist/skills/` of a packed
+ * `@objectstack/skills` version. Each bundle is one directory holding a
+ * `SKILL.md`. The cases come from a cases root, which is always a checkout's
+ * `skills/` tree: the published package carries no `evals/`, so a packed
+ * version's bundles are graded on this checkout's cases for the bundles of the
+ * same name. A bundle's cases are the `evals/*.json` files under its directory
+ * in the cases root, in the shape every one of them already uses:
  *
  *   { "skill_name": BUNDLE, "evals": [ { "id", "prompt", "expected_output",
  *     "files": [], "assertions": { "must_contain": [..], "must_not_contain": [..] } } ] }
@@ -74,7 +78,10 @@ export interface SkillEvalRefusal {
 }
 
 export interface SkillEvalCatalog {
+  /** Where the bundles are read from. */
   root: string;
+  /** Where the cases and their `evals/files/` are read from; `root` itself on a workspace round. */
+  casesRoot: string;
   /** Every bundle directory under the root (a `SKILL.md` beside it), sorted. */
   bundles: string[];
   /**
@@ -253,10 +260,17 @@ export function parseEvalFile(bundle: string, file: string, text: string): { cas
   return { cases, refusals };
 }
 
-/** Every bundle under `root` and every case its `evals/*.json` hold. */
-export function loadSkillEvalCatalog(root: string): SkillEvalCatalog {
+/**
+ * Every bundle under `root`, and every case the `evals/*.json` of the same
+ * bundle hold under `casesRoot` (absent ⇒ `root`: bundles and cases from one
+ * tree). A bundle of `casesRoot` that `root` does not hold contributes no case.
+ */
+export function loadSkillEvalCatalog(root: string, casesRoot: string = root): SkillEvalCatalog {
   if (!existsSync(root) || !statSync(root).isDirectory()) {
-    return { root, bundles: [], unlistedBundles: [], cases: [], refusals: [{ path: root, message: 'is not a directory of skill bundles' }] };
+    return { root, casesRoot, bundles: [], unlistedBundles: [], cases: [], refusals: [{ path: root, message: 'is not a directory of skill bundles' }] };
+  }
+  if (!existsSync(casesRoot) || !statSync(casesRoot).isDirectory()) {
+    return { root, casesRoot, bundles: [], unlistedBundles: [], cases: [], refusals: [{ path: casesRoot, message: 'is not a directory of skill bundles to read cases from' }] };
   }
   const bundles = readdirSync(root, { withFileTypes: true })
     .filter((d) => d.isDirectory() && existsSync(join(root, d.name, 'SKILL.md')))
@@ -265,7 +279,7 @@ export function loadSkillEvalCatalog(root: string): SkillEvalCatalog {
   const cases: SkillEvalCase[] = [];
   const refusals: SkillEvalRefusal[] = [];
   for (const bundle of bundles) {
-    const dir = join(root, bundle, 'evals');
+    const dir = join(casesRoot, bundle, 'evals');
     if (!existsSync(dir)) continue;
     const files = readdirSync(dir, { withFileTypes: true })
       .filter((d) => d.isFile() && d.name.endsWith('.json'))
@@ -275,7 +289,7 @@ export function loadSkillEvalCatalog(root: string): SkillEvalCatalog {
     for (const file of files) {
       const r = parseEvalFile(bundle, file, readFileSync(join(dir, file), 'utf8'));
       for (const c of r.cases) {
-        const missingFile = (c.files ?? []).find((f) => !existsSync(join(root, bundle, f)));
+        const missingFile = (c.files ?? []).find((f) => !existsSync(join(casesRoot, bundle, f)));
         if (missingFile) refusals.push({ path: `${bundle}/evals/${file}: ${c.key}`, message: `\`files\` names \`${missingFile}\`, which is not in the bundle` });
         else mine.push(c);
       }
@@ -289,7 +303,7 @@ export function loadSkillEvalCatalog(root: string): SkillEvalCatalog {
     cases.push(...mine);
   }
   const unlistedBundles = bundles.filter((b) => notUserInvocable(readFileSync(join(root, b, 'SKILL.md'), 'utf8')));
-  return { root, bundles, unlistedBundles, cases, refusals };
+  return { root, casesRoot, bundles, unlistedBundles, cases, refusals };
 }
 
 /** The `SKILL.md` frontmatter sets `user-invocable: false`. Pure over its input. */

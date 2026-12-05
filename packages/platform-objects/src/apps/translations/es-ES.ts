@@ -111,6 +111,7 @@ export const esES: TranslationData = {
         nav_sessions: { label: 'Sesiones activas', keywords: ['Sesiones'] },
         nav_audit_logs: { label: 'Registro de auditoría' },
         nav_notifications: { label: 'Registro de envíos', keywords: ['Notificaciones'] },
+        nav_notification_events: { label: 'Eventos de notificación' },
 
         // Integrations — contributed at RUNTIME by the owning capability
         // plugins (ADR-0029 K2); gated by `pnpm check:app-nav-i18n` (#5750).
