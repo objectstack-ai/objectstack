@@ -29,6 +29,8 @@ import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SecurityPlugin } from '@objectstack/plugin-security';
 import { SharingServicePlugin } from '@objectstack/plugin-sharing';
+// Paid at collection, not inside a clocked case (`check:test-source-alias`).
+import '@objectstack/core/egress';
 import { AuthPlugin } from './auth-plugin.js';
 import { AuthManager } from './auth-manager.js';
 import { recoverInternalFieldsForSystemRead } from './internal-field-readback.js';
