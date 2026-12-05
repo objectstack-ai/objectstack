@@ -4186,10 +4186,12 @@ export interface OperationContext {
    * driver unjudged.
    *
    * Set by an enforcement layer's middleware, and only by it: the security
-   * plugin sets it for an app-authored elevation that runs for a caller, so
-   * the elevation's driver scope never reaches past that caller's
-   * organization wall. ABSENT is the ordinary state, and the engine never
-   * invents one.
+   * plugin sets it for an app-authored elevation that runs for a caller, and
+   * for every write of a non-system caller it admits, so neither one's driver
+   * scope ever reaches past that caller's organization wall; a write's keys
+   * beyond the wall are refused, never narrowed. ABSENT where no enforcement
+   * layer judged the operation (a system context, a stack with no security
+   * layer), and the engine never invents one.
    */
   driverTenantScopeCheck?: DriverTenantScopeCheck;
   /**
