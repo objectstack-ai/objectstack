@@ -2925,7 +2925,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       requiredPermissions: {
         label: "Permissões exigidas",
-        helpText: "Capacidades (systemPermissions do conjunto de permissões) que um chamador deve ter — todas as listadas — para iniciar este fluxo. Todas as portas de início (a rota do gatilho, uma ação de fluxo por REST e MCP, um endpoint de fluxo) recusam qualquer outra pessoa com 403, e uma ação que inicia este fluxo herda a lista. A etapa de subfluxo de um fluxo pai não é verificada de novo."
+        helpText: "Capacidades (systemPermissions do conjunto de permissões) que um chamador deve ter — todas as listadas — para iniciar este fluxo. Todas as portas de início (a rota do gatilho, uma ação de fluxo por REST e MCP, um endpoint de fluxo) recusam qualquer outra pessoa com 403, e uma ação que inicia este fluxo herda a lista. A etapa de subfluxo ou de map de um fluxo pai que inicia este fluxo verifica a mesma lista para o usuário em nome de quem a execução age."
       },
       errorHandling: {
         label: "Tratamento de erros",

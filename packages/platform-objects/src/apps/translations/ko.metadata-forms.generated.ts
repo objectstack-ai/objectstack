@@ -2925,7 +2925,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       requiredPermissions: {
         label: "필요한 권한",
-        helpText: "이 플로우를 시작하려면 호출자가 보유해야 하는 시스템 권한(권한 세트 systemPermissions)으로, 나열된 모든 것이 필요합니다. 모든 시작 진입점(트리거 경로, REST와 MCP를 통한 플로우 작업, 플로우 엔드포인트)은 다른 사람을 403으로 거부하며, 이 플로우를 시작하는 작업은 목록을 상속합니다. 상위 플로우의 하위 플로우 단계는 다시 확인하지 않습니다."
+        helpText: "이 플로우를 시작하려면 호출자가 보유해야 하는 시스템 권한(권한 세트 systemPermissions)으로, 나열된 모든 것이 필요합니다. 모든 시작 진입점(트리거 경로, REST와 MCP를 통한 플로우 작업, 플로우 엔드포인트)은 다른 사람을 403으로 거부하며, 이 플로우를 시작하는 작업은 목록을 상속합니다. 상위 플로우의 하위 플로우 또는 map 단계가 이 플로우를 시작할 때는 실행이 대리하는 사용자에 대해 같은 목록을 확인합니다."
       },
       errorHandling: {
         label: "오류 처리",
