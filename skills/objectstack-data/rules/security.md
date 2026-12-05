@@ -80,8 +80,10 @@ After writing the sets, in order:
 3. Once published, for a user holding each position, ask per verb
    `GET /api/v1/security/explain?object=&operation=&userId=` (`create`, `update`,
    `delete`): it answers from the enforcing code path, and `allowed: false` names the
-   layer that `denies`. Explaining another user takes `manage_users`, administering
-   one of their organizations, or a delegated `adminScope` covering them.
+   layer that `denies`. That is the object; for `update` / `delete` add `&recordId=` of a
+   row another user owns and read `record.visible` (sharing, `writeScope`). Explaining
+   another user takes `manage_users`, administering one of their organizations, or a
+   delegated `adminScope` covering them.
 
 ## Row-Level Security (RLS)
 
