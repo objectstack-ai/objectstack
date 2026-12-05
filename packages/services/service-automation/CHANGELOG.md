@@ -1,5 +1,103 @@
 # @objectstack/service-automation
 
+## 19.0.0-next.5
+
+### Patch Changes
+
+- f00ab66: fix: the remaining runtime, help and console strings name the Setup path Setup shows
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an author reading a refusal, an administrator reading a boot line, a degraded connector, a field's help text or the two-factor enrollment message, in English and in the ten translated languages. Setup was regrouped, and these strings still sent the reader to a group or page that no longer exists. Each now names the group and entry Setup shows:
+  
+  - **SMS provider** (`@objectstack/spec`, the stack `sms` block refusals and the `retries` description): Setup → Notifications → SMS Channel, was Setup → Settings → SMS Delivery. One stack definition now gives one answer; the `sms` key description already said SMS Channel.
+  - **Connector credentials** (`@objectstack/spec` connector-entry credential refusals, the `@objectstack/service-automation` degraded reason of an instance whose credential is not set): Setup → Integrations & Developer → Connector Credentials, was Setup → Connector credentials.
+  - **File storage** (`@objectstack/service-storage`, the multi-replica local-storage refusal): Setup → Audit & Data → File Storage, was Setup → Settings → File Storage.
+  - **Auth settings page** (`@objectstack/plugin-auth`, the two boot warnings about the page's live status and declared defaults): Setup → Login & Security → Sign-in Methods, was Setup → Authentication.
+  - **Default currency** (`@objectstack/plugin-auth`, the new-organization currency lines): Setup → Company Settings → Language & Region, was Setup → Localization.
+  - **API key lifetime ceiling** (`@objectstack/core`, the `400` refusal of an `expires_at` past the policy's maximum): names Setup → Login & Security → Sign-in Methods → API keys, was "the Authentication API key policy". The sentence still reads "Maximum key lifetime is N days"; the code and status do not move.
+  - **Field help** (`@objectstack/platform-objects`, `sys_organization`, `sys_business_unit`, `sys_work_calendar`): the timezone help names Setup → Company Settings → Language & Region → Default timezone (was Settings → Localization), the organization name help names Setup → Company Settings → Branding (was Settings → Branding), and the retired multi-factor flag names Setup → Login & Security → Access policy (was Settings → Access policy). The ten translated object bundles carry the same paths in each language's own Setup labels, as do their API-key help texts.
+  - **Two-factor enrollment** (`@object-ui/i18n`, en, zh-Hans, zh-Hant): an administrator turns two-factor on under Setup → Login & Security → Sign-in Methods, was Setup → Authentication.
+  
+  Only text changes; no accepted value, code or status moves.
+- 1324973: fix(service-automation): a run of a flow saved into a package records the checksum its version history row is keyed by
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone running a flow that is saved into a package (Studio, `PUT /meta/flow/:name` with a package, a package install).
+  
+  - **A waiting run of a package-bound flow now records its version's real checksum.** The run used to hash the flow body as the server serves it, which carries the package stamp (`_packageId`) the stored body does not. Its `flow_checksum` then named no version in the flow's history, so after a restart or a new save the run could not find the version it started on and resumed on the current one, or not at all.
+  - **The checksum drops only the read-time provenance stamps** (`_packageId`, `_packageVersion`, `_provenance`), the three the metadata save door never stores. A flow's lock (`_lock` and its family) is stored and stays part of the checksum. A flow with no package keeps exactly the checksum it had.
+  - Runs already parked with the old checksum are not migrated.
+- deeb51e: fix(automation): a pause the engine drops before storing it is released to the node that raised it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: approvers and submitters on flows that fan out an approval step beside a branch that also pauses (a sub-flow whose child waits on a timer, for example), and anyone whose pausing node arms something on entry.
+  
+  - **Before:** a run parks at one place only. When a branch's pause could not be carried (a second branch paused beside it, a pause before a later branch, a pause inside a loop or other region body, or a pause arriving after a sibling had already failed the run), the engine failed the run but never told the node whose pause it dropped. An approval step in that position left its request `pending`, in the approver's inbox, with a decision answering `409 RESUME_TARGET_LOST`, until the dead-run sweep's next pass; a `wait` step left its wake-up job armed.
+  - **Now:** each such pause is released to its node with the reason `failed`, through the same release a stored pause gets when the engine ends its run. The approval step closes its request at once (`recalled`, the timeline naming the failed run), and a `wait` step drops its wake-up job. A pause the run did store is still released once, when the run ends, and never a second time.
+  - With `@objectstack/plugin-approvals` this completes the change that closes a request when the engine fails or cancels its run: the case that changeset left to the dead-run sweep is now covered too.
+- Updated dependencies [1cbcf46]
+- Updated dependencies [38f702c]
+- Updated dependencies [a549983]
+- Updated dependencies [af457fe]
+- Updated dependencies [3af1b4b]
+- Updated dependencies [301a378]
+- Updated dependencies [c19307a]
+- Updated dependencies [f32b7d6]
+- Updated dependencies [c9ea363]
+- Updated dependencies [d07ece7]
+- Updated dependencies [5c00c57]
+- Updated dependencies [f00ab66]
+- Updated dependencies [eb947b6]
+- Updated dependencies [9674b7f]
+- Updated dependencies [bb2c500]
+- Updated dependencies [4fed008]
+- Updated dependencies [198301b]
+- Updated dependencies [5c2a41a]
+- Updated dependencies [79d7153]
+- Updated dependencies [061948f]
+- Updated dependencies [526d87e]
+- Updated dependencies [8f241d4]
+- Updated dependencies [d362eaa]
+- Updated dependencies [8b1560b]
+- Updated dependencies [4eef1f5]
+- Updated dependencies [3c0e8b4]
+- Updated dependencies [5f55f96]
+- Updated dependencies [3e83ef2]
+- Updated dependencies [42bf4c9]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [89b6da3]
+- Updated dependencies [011532e]
+- Updated dependencies [01edf99]
+- Updated dependencies [259cc46]
+- Updated dependencies [ec3df88]
+- Updated dependencies [14de0ff]
+- Updated dependencies [6e07cd8]
+- Updated dependencies [458575c]
+- Updated dependencies [fcdb79d]
+- Updated dependencies [3adf532]
+- Updated dependencies [bf95e78]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [f7c60e5]
+  - @objectstack/platform-objects@19.0.0-next.5
+  - @objectstack/spec@19.0.0-next.5
+  - @objectstack/metadata-protocol@19.0.0-next.5
+  - @objectstack/formula@19.0.0-next.5
+  - @objectstack/core@19.0.0-next.5
+  - @objectstack/plugin-auth@19.0.0-next.5
+  - @objectstack/metadata-core@19.0.0-next.5
+  - @objectstack/objectql@19.0.0-next.5
+  - @objectstack/types@19.0.0-next.5
+
 ## 19.0.0-next.4
 
 ### Minor Changes

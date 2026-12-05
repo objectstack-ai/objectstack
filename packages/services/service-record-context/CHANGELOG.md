@@ -1,5 +1,56 @@
 # @objectstack/service-record-context
 
+## 19.0.0-next.5
+
+### Patch Changes
+
+- 953ccfd: fix(record-context): a citation's quote is matched against the whole body when the answer carried the body cut, and the service serves the verifier
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: anyone whose AI answer quotes a record with a long body. A body past `RECORD_CONTEXT_BODY_MAX_CHARS` comes back from `get_record_context` as an outline (or cut text), so a citation that named no `anchor` was matched against headings only and dropped, even when its quote is in the record. Where many bodies keep their articles as bold text rather than headings, no anchor exists to name, and every such citation was lost.
+  
+  - `verifyRecordCitations`: a citation with no `anchor`, whose answer carried the body cut (an outline, or `truncated`), is also matched against the whole body, read again through the same door as the same caller. Only a body the answer itself named is read; a withheld body carries no `body` member and is never read. A quote that is not in the record still verifies nothing. ADR-0160 D9 is amended to match (objectstack-ai/objectstack#39505).
+  - `RecordContextService` gains `verifyCitations(citations, door)`, so a host's citation producer reaches the verifier the way it reaches `get_record_context`, without depending on this package.
+- Updated dependencies [1cbcf46]
+- Updated dependencies [38f702c]
+- Updated dependencies [a549983]
+- Updated dependencies [af457fe]
+- Updated dependencies [3af1b4b]
+- Updated dependencies [301a378]
+- Updated dependencies [c19307a]
+- Updated dependencies [f32b7d6]
+- Updated dependencies [c9ea363]
+- Updated dependencies [d07ece7]
+- Updated dependencies [5c00c57]
+- Updated dependencies [f00ab66]
+- Updated dependencies [eb947b6]
+- Updated dependencies [bb2c500]
+- Updated dependencies [5c2a41a]
+- Updated dependencies [79d7153]
+- Updated dependencies [526d87e]
+- Updated dependencies [8f241d4]
+- Updated dependencies [3c0e8b4]
+- Updated dependencies [5f55f96]
+- Updated dependencies [3e83ef2]
+- Updated dependencies [42bf4c9]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [011532e]
+- Updated dependencies [259cc46]
+- Updated dependencies [ec3df88]
+- Updated dependencies [14de0ff]
+- Updated dependencies [6e07cd8]
+- Updated dependencies [458575c]
+- Updated dependencies [fcdb79d]
+- Updated dependencies [3adf532]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [69dd4b0]
+  - @objectstack/spec@19.0.0-next.5
+  - @objectstack/core@19.0.0-next.5
+  - @objectstack/types@19.0.0-next.5
+
 ## 19.0.0-next.4
 
 ### Patch Changes

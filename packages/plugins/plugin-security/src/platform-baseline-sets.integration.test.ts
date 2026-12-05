@@ -82,7 +82,9 @@ function sqliteDriverPlugin(): Plugin {
   };
 }
 
-const textObject = (name: string) => ({ name, label: name, fields: { name: { type: 'text', label: 'Name' } } });
+// Org-wide readable: this fixture's subject is the baseline sets, not row
+// sharing, and a private object boots only with a sharing service.
+const textObject = (name: string) => ({ name, label: name, sharingModel: 'public_read', fields: { name: { type: 'text', label: 'Name' } } });
 
 /** The identity objects and the other package's object. */
 function appPlugin(): Plugin {

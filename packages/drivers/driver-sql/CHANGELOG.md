@@ -1,5 +1,58 @@
 # @objectstack/driver-sql
 
+## 19.0.0-next.5
+
+### Patch Changes
+
+- 011532e: fix(deps): installs of `@objectstack/core` and `@objectstack/driver-sql` no longer resolve the undici 7.x and mysql2 versions Snyk reports as high and critical
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a team that installs `@objectstack/core`, or pairs `@objectstack/driver-sql` with MySQL, and scans the installed tree (Snyk, OSV-Scanner, `npm audit`).
+  
+  - **`@objectstack/core`** declares `undici` `^7.30.2` (was `^7.30.1`). 7.30.2 fixes five high advisories (SNYK-JS-UNDICI-22291127, -22392401, -22370261, -22290988, -22291066).
+  - **`@objectstack/driver-sql`** declares its optional `mysql2` peer as `^3.25.0` (was `^3.0.0`). 3.25.0 fixes the critical GHSA-f763-mv98-7rv9. A project that already has an older mysql2 3.x gets a peer warning on install; upgrade it with `pnpm add mysql2@^3.25.0` (or the npm/yarn equivalent).
+  - No API or behaviour changes. The repository's own lockfile also moves vite to 8.4.1 and every parse5 copy to 8.1.1; neither ships in a published package's dependencies.
+- Updated dependencies [1cbcf46]
+- Updated dependencies [38f702c]
+- Updated dependencies [a549983]
+- Updated dependencies [af457fe]
+- Updated dependencies [3af1b4b]
+- Updated dependencies [301a378]
+- Updated dependencies [c19307a]
+- Updated dependencies [f32b7d6]
+- Updated dependencies [c9ea363]
+- Updated dependencies [d07ece7]
+- Updated dependencies [5c00c57]
+- Updated dependencies [f00ab66]
+- Updated dependencies [eb947b6]
+- Updated dependencies [bb2c500]
+- Updated dependencies [5c2a41a]
+- Updated dependencies [79d7153]
+- Updated dependencies [526d87e]
+- Updated dependencies [8f241d4]
+- Updated dependencies [3c0e8b4]
+- Updated dependencies [5f55f96]
+- Updated dependencies [3e83ef2]
+- Updated dependencies [42bf4c9]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [011532e]
+- Updated dependencies [259cc46]
+- Updated dependencies [ec3df88]
+- Updated dependencies [14de0ff]
+- Updated dependencies [6e07cd8]
+- Updated dependencies [458575c]
+- Updated dependencies [fcdb79d]
+- Updated dependencies [3adf532]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [69dd4b0]
+  - @objectstack/spec@19.0.0-next.5
+  - @objectstack/core@19.0.0-next.5
+  - @objectstack/observability@19.0.0-next.5
+  - @objectstack/types@19.0.0-next.5
+
 ## 19.0.0-next.4
 
 ### Patch Changes

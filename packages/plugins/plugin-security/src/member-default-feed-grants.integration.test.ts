@@ -125,6 +125,9 @@ function objectsPlugin(): Plugin {
   const appObject = (name: string, label: string, extra: Record<string, unknown> = {}) => ({
     name,
     label,
+    // Org-wide readable: this fixture's subject is the permission-set grants, not
+    // row sharing, and a private object boots only with a sharing service.
+    sharingModel: 'public_read',
     fields: {
       name: { type: 'text', label: 'Name' },
       requester_id: { type: 'text', label: 'Requester' },

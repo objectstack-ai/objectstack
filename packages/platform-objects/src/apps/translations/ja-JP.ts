@@ -102,6 +102,7 @@ export const jaJP: TranslationData = {
         nav_settings_ai: { label: 'AI モデルサービス', keywords: ['AI と Embedder'] },
         nav_settings_knowledge: { label: 'ナレッジ' },
         nav_knowledge_sync_states: { label: 'ナレッジ同期状況' },
+        nav_search_terms: { label: '検索用語' },
         nav_settings_lifecycle: { label: 'データ保持', keywords: ['データライフサイクル'] },
         nav_recycle_bin: { label: 'ごみ箱' },
         nav_public_forms: { label: '公開フォーム' },

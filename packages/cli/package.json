@@ -1,6 +1,6 @@
 {
   "name": "@objectstack/cli",
-  "version": "19.0.0-next.4",
+  "version": "19.0.0-next.5",
   "description": "Command Line Interface for ObjectStack Protocol",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -155,6 +155,7 @@
     "@objectstack/service-queue": "workspace:*",
     "@objectstack/service-realtime": "workspace:*",
     "@objectstack/service-record-context": "workspace:*",
+    "@objectstack/service-segmenter": "workspace:*",
     "@objectstack/service-settings": "workspace:*",
     "@objectstack/service-sms": "workspace:*",
     "@objectstack/service-storage": "workspace:*",

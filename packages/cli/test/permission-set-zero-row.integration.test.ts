@@ -40,6 +40,7 @@ import { MetadataPlugin } from '@objectstack/metadata';
 import { PlatformObjectsPlugin } from '@objectstack/platform-objects/plugin';
 import { AuthPlugin } from '@objectstack/plugin-auth';
 import { SecurityPlugin, appSecurityPluginOptions } from '@objectstack/plugin-security';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 
 const ENV = 'env_zero_row';
 const TABLE = 'sys_permission_set';
@@ -66,6 +67,9 @@ async function boot(kind: Kind, dbFile: string, rootDir: string): Promise<any> {
   await kernel.use(new PlatformObjectsPlugin() as any);
   await kernel.use(new AuthPlugin({ secret: 'zero-row-secret-zero-row-secret-zero' }) as any);
   await kernel.use(new SecurityPlugin(appSecurityPluginOptions(stack)) as any);
+  // A kernel serving private objects (the platform's tasks and notes) boots only
+  // with an enforcing sharing service, as `os serve` composes it.
+  await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }) as any);
   await kernel.bootstrap();
   return kernel;
 }

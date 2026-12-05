@@ -11,7 +11,7 @@
 import { describe, expect, it } from 'vitest';
 import type { KnowledgeSource } from '@objectstack/spec/ai';
 import { PgvectorKnowledgeAdapter, type PgPoolLike } from '../index.js';
-import { keywordTerms } from '../sql.js';
+import { keywordTerms } from '@objectstack/core';
 import { FakeEmbedder } from './live-pg.testkit.js';
 
 const source = { name: 'idf', label: 'idf', adapter: 'pgvector', source: { kind: 'object', object: 'a', content: ['b'] } } as KnowledgeSource;

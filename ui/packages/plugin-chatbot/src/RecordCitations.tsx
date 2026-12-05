@@ -22,19 +22,29 @@ import { cn } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { QuoteIcon } from 'lucide-react';
 import type { RecordCitationParsed } from '@objectstack/spec/ai';
+import { siblingQuotesOf } from './citationQuotes';
 
 /** The record a chip opens, and the section of its body to open at. */
 export interface RecordCitationTarget {
   objectName: string;
   recordId: string;
   anchor?: string;
+  /** The passage relied on, verbatim: a host's body reader opens at it. */
+  quote?: string;
+  /** The answer's other passages of the same record: a body reader marks them too. */
+  siblingQuotes?: string[];
+  /** The context pack the citation was read through, when it names one. */
+  context?: string;
 }
+
 
 export interface RecordCitationsProps {
   /** The answer's verified citations, in the order the answer gave them. */
   citations: readonly RecordCitationParsed[];
   /** The host's record opener. Absent, the chips are drawn but open nothing. */
   onOpenRecord?: (target: RecordCitationTarget) => void;
+  /** The whole answer's citations, when `citations` is part of them: a chip's record is marked with all of its passages. */
+  allCitations?: readonly RecordCitationParsed[];
   className?: string;
 }
 
@@ -44,14 +54,26 @@ function recordCitationTarget(citation: RecordCitationParsed): RecordCitationTar
     objectName: citation.object,
     recordId: citation.id,
     ...(citation.anchor ? { anchor: citation.anchor } : {}),
+    ...(citation.context ? { context: citation.context } : {}),
+    quote: citation.quote,
   };
+}
+
+/** A quote as a reader reads it: a markdown table row's pipes and a cell's `<br>` are not text. */
+function quoteText(quote: string): string {
+  return quote
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<[^>]*>/g, '')
+    .replace(/\s*\|\s*/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 const CHIP_CLASS =
   'inline-flex max-w-full items-start gap-1 rounded-md border bg-muted/30 px-2 py-1 text-left text-foreground';
 
 /** The answer's cited records; draws nothing for an answer with no citation. */
-export function RecordCitations({ citations, onOpenRecord, className }: RecordCitationsProps) {
+export function RecordCitations({ citations, allCitations, onOpenRecord, className }: RecordCitationsProps) {
   const { t } = useObjectTranslation();
   const titleId = React.useId();
   if (citations.length === 0) return null;
@@ -72,14 +94,14 @@ export function RecordCitations({ citations, onOpenRecord, className }: RecordCi
                   'transition-colors hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                 )}
                 title={citation.quote}
-                onClick={() => onOpenRecord(recordCitationTarget(citation))}
+                onClick={() => onOpenRecord({ ...recordCitationTarget(citation), siblingQuotes: siblingQuotesOf(allCitations ?? citations, citation) })}
                 data-testid="record-citation"
               >
-                <span className="line-clamp-2 break-words">{citation.quote}</span>
+                <span className="line-clamp-2 break-words">{quoteText(citation.quote)}</span>
               </button>
             ) : (
               <span className={CHIP_CLASS} title={citation.quote} data-testid="record-citation">
-                <span className="line-clamp-2 break-words">{citation.quote}</span>
+                <span className="line-clamp-2 break-words">{quoteText(citation.quote)}</span>
               </span>
             )}
           </li>

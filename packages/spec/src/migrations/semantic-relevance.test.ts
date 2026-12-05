@@ -85,6 +85,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:field-inline-edit-boolean-retired': ['objects', 'objectExtensions'],
   '19:field-option-value-repeated-refused': ['objects', 'objectExtensions'],
   '19:field-precision-zero-refused': ['objects', 'objectExtensions'],
+  '19:field-rule-option-label-refused': ['objects', 'objectExtensions'],
   '19:flow-concurrent-branch-durable-pause-refused': ['flows'],
   '19:flow-condition-bare-ordering-before-record-date-arithmetic-refused': ['flows'],
   '19:flow-condition-date-number-ordering-refused': ['flows'],

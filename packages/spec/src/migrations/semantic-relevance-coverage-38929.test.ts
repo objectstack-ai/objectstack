@@ -171,6 +171,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     why: 'a request body sent to a deployment\'s package edit door, never stored in a stack',
   },
   '19:packages-adopt-orphans-door-retired': { class: 'code', why: 'a REST door and the client method that calls it' },
+  '19:pair-validation-rule-suffix': {
+    class: 'deployment',
+    why: 'a `.custom` package\'s stored extension rows, judged against the rules the installed packages ship',
+  },
   '19:permission-view-all-modify-all-cast-no-field-vote': {
     class: 'deployment',
     why: 'its check covers every permission set the deployment stores, which no conversion rewrites',
@@ -302,6 +306,7 @@ const LIST_VIEW = [
 const FORM_VIEW = ['internal-record-forms-not-loaded', 'ui-form-view-modal-size-retired', 'ui-form-view-subforms-retired'];
 const FIELD = [
   'field-inline-edit-boolean-retired',
+  'field-rule-option-label-refused',
   'field-option-value-repeated-refused',
   'field-precision-zero-refused',
   'lookup-depends-on-param-computed-field-refused',

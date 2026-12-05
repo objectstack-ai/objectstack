@@ -148,6 +148,7 @@ export const en: TranslationData = {
         nav_settings_ai: { label: 'AI Model Service' },
         nav_settings_knowledge: { label: 'Knowledge' },
         nav_knowledge_sync_states: { label: 'Knowledge Sync Status' },
+        nav_search_terms: { label: 'Search Terms' },
         nav_settings_lifecycle: { label: 'Data Retention' },
         nav_recycle_bin: { label: 'Recycle Bin' },
         nav_public_forms: { label: 'Public Forms' },

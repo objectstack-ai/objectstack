@@ -33,7 +33,7 @@ describe('sys_search_term — declaration', () => {
   });
 
   it("maps onto the segmenter contract's entry one to one, plus the scope the contract leaves to its caller", () => {
-    expect(Object.keys(fields).sort()).toEqual(['enabled', 'id', 'kind', 'knowledge_source', 'note', 'purpose', 'term']);
+    expect(Object.keys(fields).sort()).toEqual(['enabled', 'id', 'kind', 'knowledge_source', 'note', 'purpose', 'term', 'term_key']);
     // Every option is a value of the contract's type, and every value of the
     // type is an option: the arrays below are typed by the contract, so a
     // value the contract drops fails to compile, and the equality fails on a
@@ -104,16 +104,9 @@ describe('sys_search_term — declaration', () => {
       expect(fails({ term: '明规条款', kind: 'word', enabled: false })).toBe(false);
     });
 
-    it("spells every platform word as its own comparison key, so the rule's raw text compare is the service's", () => {
-      // The rule above compares the stored term as written; the segmenter
-      // compares a term by its key (`keyOf` in service-segmenter's
-      // segmenter-service.ts: NFKC, trimmed, lower case character by
-      // character). For the two to agree, each platform word must already BE
-      // its key: a future word in upper case or full-width form would let
-      // its lower-case spelling be disabled past the rule.
-      const keyOf = (text: string): string => [...text.normalize('NFKC').trim()].map((c) => c.toLowerCase()).join('');
-      for (const term of PLATFORM_SEARCH_WORDS) expect(keyOf(term), term).toBe(term);
-    });
+    // That each platform word is its own comparison key is pinned against the
+    // segmenter's exported `keyOf` itself, in service-segmenter's
+    // segmenter-service.test.ts, which can import both (this package cannot).
 
     it('spells every platform word as a plain CEL string literal', () => {
       // The condition quotes each word with single quotes and no escaping.

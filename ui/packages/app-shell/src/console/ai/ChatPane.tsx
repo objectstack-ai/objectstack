@@ -88,6 +88,7 @@ import {
   useComposerDraftHandoff,
   type PendingFirstMessage,
 } from './useDeferredFirstSend.js';
+import { useRecordReader } from './recordReader.js';
 
 interface ChatPaneProps {
   /**
@@ -262,8 +263,31 @@ export function ChatPane({
     },
     [routerRootHref],
   );
+  // The `ai:chat` page's body reader (`RecordReaderDrawer.tsx`): where the
+  // host offers one, a record an answer cites or links opens in it, the body
+  // alone at the cited passage, and the conversation stays where it is.
+  const recordReader = useRecordReader();
   const openRecord = useCallback(
-    async (handoff: { objectName: string; recordId: string; anchor?: string }) => {
+    async (handoff: { objectName: string; recordId: string; anchor?: string; quote?: string; siblingQuotes?: string[]; context?: string }) => {
+      // Only a record opened FOR a passage (a cited quote, or a 出处 link whose
+      // answer cites passages of it) goes to the body reader; any other
+      // record link or `open_record` card opens the record as before.
+      if (recordReader && (handoff.quote || handoff.siblingQuotes?.length)) {
+        recordReader.open(
+          {
+            objectName: handoff.objectName,
+            recordId: handoff.recordId,
+            ...(handoff.anchor ? { anchor: handoff.anchor } : {}),
+            ...(handoff.quote ? { quote: handoff.quote } : {}),
+            ...(handoff.siblingQuotes?.length ? { siblingQuotes: handoff.siblingQuotes } : {}),
+            ...(handoff.context ? { context: handoff.context } : {}),
+          },
+          () => {
+            void appOfObject(handoff.objectName).then((app) => openInNewTab(recordOpenTarget(app, handoff)));
+          },
+        );
+        return;
+      }
       const app = await appOfObject(handoff.objectName);
       const to = recordOpenTarget(app, handoff);
       if (openLinksInNewTab) {
@@ -272,7 +296,7 @@ export function ChatPane({
       }
       navigate(to, handoff.anchor ? { state: { [RECORD_SECTION_OPENED_STATE]: nextSectionOpening() } } : undefined);
     },
-    [navigate, openLinksInNewTab, openInNewTab],
+    [navigate, openLinksInNewTab, openInNewTab, recordReader],
   );
 
   // objectstack#31869 — a `/list/OBJECT` link in an answer opens that list.

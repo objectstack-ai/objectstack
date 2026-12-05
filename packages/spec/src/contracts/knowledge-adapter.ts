@@ -226,6 +226,23 @@ export interface AdapterSearchOptions {
    * verify it.
    */
   queryVector?: () => Promise<readonly number[]>;
+  /**
+   * The question's keyword terms, cut once by the knowledge service (ADR-0161,
+   * the dated note of 2026-12-05 under K8) with the kernel's segmenter
+   * (`ISegmenterService`) and the administrator's search words, in the shape
+   * `keywordTerms` of `@objectstack/core` answers: distinct terms, compared
+   * case-insensitively, at most `MAX_KEYWORD_TERMS`.
+   *
+   * - **Present**: the keyword leg matches these terms and does not cut the
+   *   question itself. Empty: it has nothing to match.
+   * - **Absent** (no segmenter is composed, or an adapter called directly):
+   *   the adapter cuts the question with `keywordTerms` of `@objectstack/core`,
+   *   as before this member.
+   *
+   * How a term is matched (an index, a scan, an operator) stays the adapter's.
+   * Never handed under the `vector` mode, which runs no keyword leg.
+   */
+  keywordTerms?: readonly string[];
   /** Trace id for correlation. */
   traceId?: string;
 }

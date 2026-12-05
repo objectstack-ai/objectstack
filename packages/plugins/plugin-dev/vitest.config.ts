@@ -62,6 +62,10 @@ export default defineConfig({
       },
       { find: /^@objectstack\/platform-objects$/, replacement: path.resolve(__dirname, '../../platform-objects/src/index.ts') },
       { find: /^@objectstack\/plugin-security$/, replacement: path.resolve(__dirname, '../plugin-security/src/index.ts') },
+      // `dev-plugin.ts` composes the record-sharing plugin beside the security
+      // plugin through a literal `import('@objectstack/plugin-sharing')`: same
+      // reason as the entry above.
+      { find: /^@objectstack\/plugin-sharing$/, replacement: path.resolve(__dirname, '../plugin-sharing/src/index.ts') },
       // [#20376] The setup / account app packages. `dev-plugin.ts` names them with
       // literal `import('…')` specifiers now, so `check:test-source-alias` sees
       // both and, unaliased, both resolve through `exports` to `dist/`. Every

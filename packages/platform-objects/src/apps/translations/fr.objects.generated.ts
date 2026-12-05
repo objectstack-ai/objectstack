@@ -4837,6 +4837,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           both: "Les deux"
         }
       },
+      term_key: {
+        label: "Clé du terme",
+        help: "Le terme tel qu'il est comparé : formes pleine et demi-chasse unifiées, espaces de bord retirés, en minuscules. Écrit par la plateforme ; une entrée par clé et par source de connaissances."
+      },
       knowledge_source: {
         label: "Source de connaissances",
         help: "L’unique source de connaissances à laquelle le terme s’applique, telle que ses appelants la nomment : NAMESPACE-NAME pour la source d’un paquet, le nom seul sinon. Vide : toutes les sources de connaissances du déploiement."

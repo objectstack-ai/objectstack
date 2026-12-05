@@ -7,7 +7,8 @@
 import { describe, expect, it } from 'vitest';
 import { keywordTerms } from '@objectstack/core';
 import type { SegmenterEntry } from '@objectstack/spec/contracts';
-import { SegmenterService, createSegmenterService } from './segmenter-service.js';
+import { SegmenterService, createSegmenterService, keyOf } from './segmenter-service.js';
+import { PLATFORM_WORDS } from './platform-words.js';
 import { isNotInstalled, jiebaLoader, type SegmenterLoad } from './jieba-loader.js';
 
 const jieba = await createSegmenterService();
@@ -222,5 +223,18 @@ describe('isNotInstalled', () => {
     expect(isNotInstalled(Object.assign(new Error("Cannot find module '@node-rs/jieba'"), { code: 'MODULE_NOT_FOUND' }))).toBe(true);
     expect(isNotInstalled(nested)).toBe(false);
     expect(isNotInstalled(new Error('Cannot find native binding'))).toBe(false);
+  });
+});
+
+describe('keyOf — the one comparison key', () => {
+  it('is NFKC, trimmed, lower case', () => {
+    expect(keyOf(' ＯＡ审批 ')).toBe('oa审批');
+  });
+
+  it("spells every platform word as its own key, so sys_search_term's raw-text platform-word rule is the service's compare", () => {
+    // The object's rule compares the stored term as written; a future word in
+    // upper case or full-width form would let its other spelling be disabled
+    // past the rule. Read against the exported key itself, so it cannot drift.
+    for (const term of PLATFORM_WORDS) expect(keyOf(term), term).toBe(term);
   });
 });

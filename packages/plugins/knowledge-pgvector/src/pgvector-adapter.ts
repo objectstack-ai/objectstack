@@ -24,7 +24,6 @@ import {
   isWordTerm,
   keywordIndexDdl,
   keywordIndexName,
-  keywordTerms,
   metadataIndexDdl,
   metadataIndexName,
   metadataScopeForms,
@@ -34,6 +33,7 @@ import {
   vectorTable,
   vectorTableDdl,
 } from './sql.js';
+import { keywordTerms } from '@objectstack/core';
 import { searchRefusalOf } from './errors.js';
 
 /** One answer of a query: its rows. */
@@ -220,7 +220,9 @@ interface Readiness {
  *   dimensions; adding one is an operator's step, documented with the
  *   package). A passage whose cosine similarity is not positive is not ranked
  *   by it.
- * - The keyword leg: the query's terms (`keywordTerms`). A word of three
+ * - The keyword leg: the terms the knowledge service hands
+ *   (`AdapterSearchOptions.keywordTerms`, cut once by the kernel's segmenter),
+ *   else the query's own (`keywordTerms` of `@objectstack/core`). A word of three
  *   characters or more is matched as a phrase (`phraseto_tsquery`) on the
  *   passage's `simple` `tsvector`, which a GIN expression index serves; a
  *   shorter term (「出差」), or one holding a Han, kana or Hangul character —
@@ -678,7 +680,9 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
       vector = embedded;
     }
     const vectorLeg = mode !== 'keyword' && !vector.every((x) => x === 0);
-    const terms = mode === 'vector' ? [] : keywordTerms(query);
+    // The terms the knowledge service cut once (ADR-0161, the dated note of
+    // 2026-12-05 under K8), else this store's own cut of the question.
+    const terms = mode === 'vector' ? [] : [...(opts.keywordTerms ?? keywordTerms(query))];
     if (!vectorLeg && terms.length === 0) return [];
     if (terms.length > 0) await this.ensureKeywordIndex(generation.dim);
 

@@ -31,7 +31,6 @@ import {
   keywordIndexDdl,
   keywordIndexShape,
   keywordNames,
-  keywordTerms,
   legacyTable,
   passageTableDdl,
   quoted,
@@ -44,6 +43,7 @@ import {
   vectorIndexShape,
   vectorLiteral,
 } from './sql.js';
+import { keywordTerms } from '@objectstack/core';
 import { onClientQueue, type QueueSide } from './reader-writer-queue.js';
 import { timedClient, timedQueueEntry, timedSearch } from './search-timing.js';
 
@@ -335,7 +335,9 @@ function withTimeout<T>(work: Promise<T>, ms: number, commit = false): Promise<T
  *   metadata filter estimated from {@link VECTOR_SCOPE_ROW_SAMPLE} rows.
  *   The keyword leg is computed by the first statement of a search alone;
  *   a vector statement after it binds the ranks that statement answered.
- * - The keyword leg: the query's terms ({@link keywordTerms}). A term of three
+ * - The keyword leg: the terms the knowledge service hands
+ *   (`AdapterSearchOptions.keywordTerms`, cut once by the kernel's segmenter),
+ *   else the query's own (`keywordTerms` of `@objectstack/core`). A term of three
  *   characters or more is matched as one FTS5 phrase in the passage table's
  *   trigram index (so `X-200` is a phrase, never FTS5 syntax); a shorter one
  *   (「出差」), which a trigram index cannot match, by `content LIKE` over the
@@ -755,7 +757,9 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
       vector = embedded;
     }
     const vectorLeg = mode !== 'keyword' && !vector.every((x) => x === 0);
-    const terms = mode === 'vector' ? [] : keywordTerms(query);
+    // The terms the knowledge service cut once (ADR-0161, the dated note of
+    // 2026-12-05 under K8), else this store's own cut of the question.
+    const terms = mode === 'vector' ? [] : [...(opts.keywordTerms ?? keywordTerms(query))];
     if (!vectorLeg && terms.length === 0) return [];
 
     // One WHERE for both legs: the organization filter, the record scope and

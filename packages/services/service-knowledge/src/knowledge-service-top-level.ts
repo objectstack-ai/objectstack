@@ -20,6 +20,7 @@ import type {
   IDataEngine,
   IKnowledgeAdapter,
   IQueueService,
+  ISegmenterService,
 } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type {
@@ -144,6 +145,15 @@ export interface KnowledgeServiceOptions {
    * service reads as a `single`-posture deployment.
    */
   resolveTenancyPosture?: KnowledgeTenancyPostureResolver;
+  /**
+   * The kernel's segmenter (`ISegmenterService`, the `segmenter` slot),
+   * resolved each time a search cuts its question, never at boot: the slot
+   * may be filled later, and its absence is not a verdict to keep. Answers
+   * `undefined` where none is composed; the service then hands no keyword
+   * terms, and each adapter cuts the question itself. `KnowledgeServicePlugin`
+   * wires it; omitted, the service hands none.
+   */
+  resolveSegmenter?: () => ISegmenterService | undefined;
   /**
    * The cluster lock a build runs under (`knowledge-build.ts`, "One node
    * builds a source"), resolved each time a build starts. Answers `undefined`
@@ -402,6 +412,12 @@ export interface SearchTarget {
    * absent where the adapter reports no modes and the source declares none.
    */
   retrieval?: { mode: KnowledgeRetrievalMode };
+  /**
+   * The keyword terms this source's question is cut into, once for the whole
+   * search, both rounds ({@link KnowledgeService.searchRound}); `undefined`
+   * inside it where no segmenter is composed.
+   */
+  keywordTerms?: Promise<string[] | undefined>;
 }
 
 /** An ADR-0112 coded refusal's code, status and message, or `undefined` for any other thrown value. */

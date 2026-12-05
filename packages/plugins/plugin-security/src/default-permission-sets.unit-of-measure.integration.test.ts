@@ -103,6 +103,9 @@ function objectsPlugin(): Plugin {
           {
             name: MATERIAL,
             label: 'Material',
+            // Org-wide readable: this fixture's subject is the permission-set grants, not
+            // row sharing, and a private object boots only with a sharing service.
+            sharingModel: 'public_read',
             fields: {
               title: { type: 'text', label: 'Title' },
               uom: { type: 'text', label: 'Unit' },
