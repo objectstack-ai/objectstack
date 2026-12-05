@@ -320,6 +320,17 @@ const DOORS: readonly Door[] = [
       Object.defineProperty(driver, 'dialectName', { get: () => 'mssql', configurable: true });
     },
   },
+  // ── #39312: a $in list past SQL Server's per-request parameter ceiling ────
+  {
+    builder: 'assertInListWithinRequestCeiling',
+    where: () => ({ [POLICY_COL]: { $in: Array.from({ length: 2_101 }, (_, i) => `v${i}`) } }),
+    secrets: [POLICY_COL],
+    klass: 'SQL Server accepts at most 2,100 parameters in one request',
+    // The fixture is SQLite; the refusal reads the dialect the driver answers.
+    setup: (driver) => {
+      Object.defineProperty(driver, 'isMssql', { get: () => true, configurable: true });
+    },
+  },
 ];
 
 // ── Half 1: the enumeration ───────────────────────────────────────────────────
