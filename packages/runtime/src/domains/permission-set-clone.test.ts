@@ -268,7 +268,11 @@ describe('the permission-set clone door — success', () => {
         expect((second as any).response.body.data.noticeCode).toBe('PERMISSION_SET_CLONE_IN_PACKAGE');
     });
 
-    it('CONTROL — an environment-authored set copies environment-wide, as before: no package, no ensure', async () => {
+    // [#38174] The two cases below pin what the door ASKS the save for (no
+    // package, no ensure) against a mocked save that accepts it. The real save
+    // refuses a package-less create (ADR-0070 D1), pinned in the [#38174]
+    // describe below, so neither copy lands environment-wide any more.
+    it('CONTROL — an environment-authored set asks the save for no package and no ensure', async () => {
         const h = boot();
 
         const res = await clone(h, HOLDER(), ENV_SET.name, { name: 'env_reader_copy', label: 'Env Reader Copy' });
@@ -278,13 +282,9 @@ describe('the permission-set clone door — success', () => {
         expect(Object.keys(h.saves[0]).sort()).toEqual(['inheritedGrantObjects', 'item', 'name', 'parentVersion', 'type']);
         expect(h.saves[0].inheritedGrantObjects).toEqual(Object.keys(ENV_SET.objects));
         expect(h.ensures).toEqual([]);
-        expect((res as any).response.body.data.package).toBeNull();
-        // [#29727] The environment-wide variant's code.
-        expect((res as any).response.body.data.noticeCode).toBe('PERMISSION_SET_CLONE_ENVIRONMENT_WIDE');
-        expect((res as any).response.body.data.notice).toBe(permissionSetCloneNotice({ packageId: null, created: false }));
     });
 
-    it('[#29594] a set a kernel package ships copies environment-wide, with no ensure: the kernel has no pair', async () => {
+    it('[#29594] a set a kernel package ships asks the save for no package, with no ensure: the kernel has no pair', async () => {
         const h = boot();
 
         const res = await clone(h, HOLDER(), KERNEL_SET.name, { name: 'my_member', label: 'My Member' });
@@ -293,11 +293,6 @@ describe('the permission-set clone door — success', () => {
         expect(h.ensures).toEqual([]);
         expect(h.saves[0]).not.toHaveProperty('packageId');
         expect(h.saves[0].item).toEqual({ name: 'my_member', label: 'My Member', objects: KERNEL_SET.objects });
-        const data = (res as any).response.body.data;
-        expect(data.package).toBeNull();
-        expect(data.noticeCode).toBe('PERMISSION_SET_CLONE_ENVIRONMENT_WIDE_KERNEL_SOURCE');
-        expect(data.notice).toBe(permissionSetCloneNotice({ packageId: null, created: false, kernelSource: KERNEL }));
-        expect(data.notice).toContain(`kernel package '${KERNEL}'`);
     });
 
     it('a set already in a writable package copies into that package, with no ensure', async () => {
@@ -542,6 +537,26 @@ describe('the permission-set clone door — refusals', () => {
         // `account`, which `crm` owns and `com.acme.island` does not declare.
         const res = await refusal({}, ENV_SET.name, { name: 'x_copy', label: 'X', package: 'com.acme.island' }, 409, 'RESOURCE_CONFLICT');
         expect(String((res as any).response.body.error.message)).toContain("'account' (package 'crm')");
+    });
+
+    it('[#38174] a kernel source lands in a named writable package that declares no dependency on the kernel', async () => {
+        // `com.acme.ext` declares `crm` (which owns `account`, the one object
+        // the set grants on) and nothing on the kernel package: a kernel
+        // package is in every resolution closure (ADR-0150 D3), so the door
+        // asks no source-package question of it.
+        const h = boot();
+        const res = await clone(h, HOLDER(), KERNEL_SET.name, { name: 'my_member', label: 'My Member', package: 'com.acme.ext' });
+        expect(statusOf(res), JSON.stringify((res as any)?.response?.body)).toBe(200);
+        expect(h.saves[0].packageId).toBe('com.acme.ext');
+        expect(h.ensures).toEqual([]);
+        expect((res as any).response.body.data.package).toBe('com.acme.ext');
+    });
+
+    it('[#38174] CONTROL — a kernel source still answers the objects question: a target that cannot reach `account` is 409', async () => {
+        const res = await refusal({}, KERNEL_SET.name, { name: 'my_member', label: 'My Member', package: 'com.acme.island' }, 409, 'RESOURCE_CONFLICT');
+        const message = String((res as any).response.body.error.message);
+        expect(message).toContain("'account' (package 'crm')");
+        expect(message).not.toContain(`declares no dependency on '${KERNEL}'`);
     });
 
     it('CONTROL — a platform object is reachable from any target, as at the save gate', async () => {
@@ -794,5 +809,46 @@ describe('[#37811] the clone door\'s 501s follow the request\'s language', () =>
             expect(res.response?.body?.error?.message).toBe(sentence37811(locale, 'permission_set_clone_no_protocol'));
             expect(vary37811(res.response)).toBe('Accept-Language');
         }
+    });
+});
+
+describe('[#38174] a copy with no package to land in is refused by the kernel, in this door\'s words', () => {
+    // The kernel's package-less create refusal (ADR-0070 D1), as
+    // `packagelessCreateError` in `@objectstack/metadata-protocol` throws it:
+    // its sentence prescribes the metadata door's `?package=`, which this door
+    // does not read.
+    const kernelRefusal = (writablePackages?: string[]) => Object.assign(
+        new Error('Cannot create permission/env_reader_copy with no package: … (on the REST door add ?package=PKG …)'),
+        { code: 'WRITABLE_PACKAGE_REQUIRED', status: 422, docs: 'docs/adr/0070-package-first-authoring.md', ...(writablePackages ? { writablePackages } : {}) },
+    );
+
+    it('a loose source with no target: 422 WRITABLE_PACKAGE_REQUIRED naming the body\'s `package` and the writable packages', async () => {
+        const h = boot({ saveError: kernelRefusal(['crm.custom', 'sales']) });
+        const res = await clone(h, HOLDER(), ENV_SET.name, { name: 'env_reader_copy', label: 'Env Reader Copy' });
+        expect(statusOf(res)).toBe(422);
+        expect(codeOf(res)).toBe('WRITABLE_PACKAGE_REQUIRED');
+        const message = String((res as any).response.body.error.message);
+        expect(message).toContain(`Cannot clone permission set '${ENV_SET.name}' as 'env_reader_copy' with no package`);
+        expect(message).toContain('Name one with `package` in the request body');
+        expect(message).toContain('Writable packages here: crm.custom, sales.');
+        expect(message).not.toContain('?package=');
+    });
+
+    it('a kernel source with no pair answers the same', async () => {
+        const h = boot({ saveError: kernelRefusal([]) });
+        const res = await clone(h, HOLDER(), KERNEL_SET.name, { name: 'my_member', label: 'My Member' });
+        expect(statusOf(res)).toBe(422);
+        expect(codeOf(res)).toBe('WRITABLE_PACKAGE_REQUIRED');
+        expect(String((res as any).response.body.error.message)).toContain('No package in this environment is writable');
+    });
+
+    it('CONTROL — a D1 read-only-base refusal (it names a package) keeps the kernel\'s own sentence', async () => {
+        const named = Object.assign(new Error('Cannot save permission into read-only package \'crm\'.'), {
+            code: 'WRITABLE_PACKAGE_REQUIRED', status: 422, packageId: 'crm',
+        });
+        const h = boot({ saveError: named });
+        const res = await clone(h, HOLDER(), ENV_SET.name, { name: 'env_reader_copy', label: 'Env Reader Copy' });
+        expect(statusOf(res)).toBe(422);
+        expect(String((res as any).response.body.error.message)).toContain('read-only package');
     });
 });

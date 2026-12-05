@@ -465,3 +465,124 @@ describe('useRecordDiscussion — a paged discussion against the row budget', ()
     expect(result.current.commentsVerdict).toBeUndefined();
   });
 });
+
+/**
+ * objectstack#39313 — the reaction read of a thread longer than one reaction
+ * batch (100 comment ids, `REACTION_READ_COMMENT_IDS`) is one logical read
+ * against the row budget, as the record page payload reads it (the payload's
+ * twin of this table is the `[#39313]` describe in
+ * `packages/rest/src/record-page-routes.test.ts`): the budget bounds the
+ * thread's reaction rows together. Rows together past the budget, with no
+ * single batch past it, leave the comments without reactions, as the
+ * payload's refused `reactions` part does; rows that fit are all shown.
+ */
+describe('useRecordDiscussion — reactions of a thread past one reaction batch, against the row budget', () => {
+  type Query = { $filter?: { thread_id?: string; comment_id?: { $in?: string[] } }; $top?: number; $skip?: number };
+  const COMMENTS = 150;
+  const pad = (n: number) => String(n).padStart(3, '0');
+  const comment = (n: number) => ({
+    id: `c-${pad(n)}`, thread_id: `${OBJECT_NAME}:a`, author_id: 'u2', author_name: 'Grace',
+    body: `Comment ${n}`, created_at: `2026-01-01T${pad(Math.floor(n / 60)).slice(1)}:${String(n % 60).padStart(2, '0')}:00Z`,
+  });
+  /** `count` reactions on comment `n`, each from its own user. */
+  const reactionsOn = (n: number, count: number) => Array.from({ length: count }, (_, i) => ({
+    id: `r-${pad(n)}-${i}`, comment_id: `c-${pad(n)}`, user_id: `u-${i}`, emoji: '👍',
+    created_at: `2026-01-02T10:${pad(n).slice(1)}:${String(i).padStart(2, '0')}Z`,
+  }));
+
+  /**
+   * The data door's read limits (`planQueryReadWindow`), per query: a read
+   * naming no `$top` gets `pageSize` rows (the whole set with no page size);
+   * `$skip` plus `$top` past `budget` is refused, never run; a whole-set read
+   * longer than the budget is refused whole. Reactions are filtered by their
+   * `comment_id` `$in`.
+   */
+  function makeDoor({ pageSize, budget }: { pageSize?: number; budget: number }, reactions: Array<Record<string, unknown>>) {
+    const refuse = () =>
+      Object.assign(new Error('QUERY_ROW_BUDGET_EXCEEDED'), { code: 'QUERY_ROW_BUDGET_EXCEEDED', httpStatus: 400 });
+    const page = (rows: Array<Record<string, unknown>>, query: Query) => {
+      const skip = query.$skip ?? 0;
+      const top = query.$top ?? pageSize;
+      if (top === undefined) {
+        if (skip + rows.length > budget) throw refuse();
+        return { data: rows.slice(skip), total: rows.length, hasMore: false };
+      }
+      if (pageSize !== undefined && top > pageSize) {
+        throw Object.assign(new Error('MAX_RECORDS_EXCEEDED'), { code: 'MAX_RECORDS_EXCEEDED', httpStatus: 400 });
+      }
+      if (skip + top > budget) throw refuse();
+      const data = rows.slice(skip, skip + top);
+      return { data, total: rows.length, hasMore: skip + data.length < rows.length };
+    };
+    return {
+      find: vi.fn(async (object: string, query: Query) => {
+        // The comments are the whole thread: only the reaction read is under test.
+        if (object === 'sys_comment') return { data: Array.from({ length: COMMENTS }, (_, i) => comment(i + 1)) };
+        if (object === 'sys_comment_reaction') {
+          const ids = query.$filter?.comment_id?.$in ?? [];
+          return page(reactions.filter((row) => ids.includes(String(row.comment_id))), query);
+        }
+        return { data: [] };
+      }),
+      create: vi.fn(async (_object: string, data: Record<string, unknown>) => data),
+      update: vi.fn(async () => ({})),
+      delete: vi.fn(async () => true),
+    };
+  }
+
+  async function read(ds: unknown) {
+    const { result } = renderHook(() => useRecordDiscussion(inputFor(ds, 'a')), { wrapper });
+    await act(async () => {
+      await result.current.readComments(null);
+    });
+    await waitFor(() => expect(result.current.items).toHaveLength(COMMENTS));
+    return result;
+  }
+
+  /** Every reaction count the read shows, by comment id. */
+  const shownCounts = (items: readonly FeedItem[]) =>
+    Object.fromEntries(items.filter((item) => item.reactions?.length).map((item) => [item.id, item.reactions!.map((r) => r.count)]));
+
+  // [label, page size, budget, reactions on comment 1 (first batch), on comment 101 (second batch), shown]
+  it.each([
+    ['rows together past the budget, no batch past it', undefined, 10, 6, 6, false],
+    ['rows together past the budget, no batch past it, paged', 4, 10, 6, 6, false],
+    ['rows that fit the budget exactly across batches', undefined, 10, 5, 5, true],
+    ['rows that fit the budget exactly across batches, paged', 4, 10, 6, 4, true],
+    ['one batch past the budget', undefined, 10, 11, 0, false],
+    ['one batch past the budget, paged', 4, 10, 0, 11, false],
+  ] as const)('%s (page %s, budget %s, %s + %s rows): shown %s, as the payload answers', async (_label, pageSize, budget, first, second, shown) => {
+    const ds = makeDoor({ pageSize, budget }, [...reactionsOn(1, first), ...reactionsOn(101, second)]);
+    const result = await read(ds);
+    // Both batches were read before the answer is judged.
+    const batches = new Set(ds.find.mock.calls
+      .filter(([o]) => o === 'sys_comment_reaction')
+      .map(([, q]) => (q as Query).$filter?.comment_id?.$in?.[0]));
+    expect([...batches].sort()).toEqual(['c-001', 'c-101']);
+    const expected = shown
+      ? { ...(first ? { 'c-001': [first] } : {}), ...(second ? { 'c-101': [second] } : {}) }
+      : {};
+    await waitFor(() => expect(shownCounts(result.current.items)).toEqual(expected));
+    // The comments stand either way: the reaction read's answer never takes them down.
+    expect(result.current.commentsVerdict).toBeUndefined();
+    // Never one read per comment: every reaction read names at most one batch of ids.
+    for (const [object, query] of ds.find.mock.calls) {
+      if (object === 'sys_comment_reaction') expect((query as Query).$filter?.comment_id?.$in?.length).toBeLessThanOrEqual(100);
+    }
+  });
+
+  it('asks the door its rule of the whole walk once, at the rows read together, and only past one answering batch', async () => {
+    const ds = makeDoor({ budget: 10 }, [...reactionsOn(1, 6), ...reactionsOn(101, 6)]);
+    await read(ds);
+    await waitFor(() => expect(ds.find.mock.calls.filter(([o]) => o === 'sys_comment_reaction')).toHaveLength(3));
+    const walk = ds.find.mock.calls.filter(([o]) => o === 'sys_comment_reaction')[2][1] as Query;
+    expect([walk.$skip, walk.$top]).toEqual([11, 1]);
+
+    const single = makeDoor({ budget: 10 }, reactionsOn(1, 6));
+    await read(single);
+    await waitFor(() => expect(single.find.mock.calls.filter(([o]) => o === 'sys_comment_reaction')).toHaveLength(2));
+    await act(async () => {});
+    // One batch answered rows: its own read already judged them.
+    expect(single.find.mock.calls.filter(([o, q]) => o === 'sys_comment_reaction' && (q as Query).$top === 1)).toHaveLength(0);
+  });
+});

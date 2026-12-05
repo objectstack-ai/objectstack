@@ -27,6 +27,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
 import type { ApprovalRequestLite } from '../hooks/useRecordApprovals';
 import { builtInLocales } from '@object-ui/i18n/locales';
+import { RelatedRecordActionsProvider, SchemaRendererProvider } from '@object-ui/react';
 
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -243,7 +244,7 @@ describe('approverChips', () => {
       pending_approver_groups: { u_a: ['finance'] },
     });
     expect(chips).toEqual([
-      { label: 'Ann', group: 'finance', count: 3, title: 'u_a' },
+      { label: 'Ann', group: 'finance', count: 3, title: 'u_a', person: { id: 'u_a', name: 'Ann' } },
     ]);
   });
 
@@ -271,5 +272,105 @@ describe('mergeActionTimelines', () => {
       ],
     ]);
     expect(merged.map((a) => a.id)).toEqual(['a', 'b', 'c']);
+  });
+});
+
+/**
+ * objectstack#39438 — a pending PERSON is a user reference, drawn the way the
+ * record page draws its owner field: the server's name, linking to the user,
+ * and the bare id only when nothing could name the person, marked as such.
+ * The served shape is the one measured on the approvals door: a bare
+ * `sys_user` id in `pending_approvers`, its name in `pending_approver_names`.
+ */
+describe('pending person approvers as user references (objectstack#39438)', () => {
+  const DEV_ADMIN = 'NtuycZI8vm72eGLktSsTzUPmGWkWk8To';
+  const personRequest = (over: Partial<ApprovalRequestLite>): ApprovalRequestLite => ({
+    ...REQ_L2,
+    pending_approver_groups: null,
+    decision_progress: undefined,
+    ...over,
+  });
+
+  function renderWith(pending: ApprovalRequestLite, opts: { findOne?: (object: string, id: string) => unknown } = {}) {
+    const recordHref = vi.fn((objectName: string, id: string | number) => `/apps/x/${objectName}/record/${id}`);
+    const openRecord = vi.fn();
+    const panel = (
+      <RelatedRecordActionsProvider value={{ resolve: () => ({}) as any, recordHref, openRecord }}>
+        <RecordApprovalsPanel
+          approvals={{ available: true, requests: [pending], pendingRequest: pending }}
+          currentUserId="u_viewer"
+        />
+      </RelatedRecordActionsProvider>
+    );
+    const utils = render(
+      opts.findOne
+        ? <SchemaRendererProvider dataSource={{ findOne: opts.findOne, find: vi.fn() } as any}>{panel}</SchemaRendererProvider>
+        : panel,
+    );
+    return { ...utils, recordHref, openRecord };
+  }
+
+  it('draws the server-named approver as a link to the user, never the raw id', async () => {
+    const { recordHref, openRecord } = renderWith(personRequest({
+      pending_approvers: [DEV_ADMIN],
+      pending_approver_names: { [DEV_ADMIN]: 'Dev Admin' },
+    }));
+    const chip = await screen.findByTestId('approver-chip');
+    const link = chip.querySelector('a[data-record-link]') as HTMLAnchorElement | null;
+    expect(link).not.toBeNull();
+    expect(link!.textContent).toBe('Dev Admin');
+    expect(link!.getAttribute('href')).toBe(`/apps/x/sys_user/record/${DEV_ADMIN}`);
+    expect(recordHref).toHaveBeenCalledWith('sys_user', DEV_ADMIN);
+    expect(chip.textContent).not.toContain(DEV_ADMIN);
+    expect(chip.textContent).not.toContain(DEV_ADMIN.slice(0, 6));
+    fireEvent.click(link!);
+    expect(openRecord).toHaveBeenCalledWith('sys_user', DEV_ADMIN);
+  });
+
+  it('names an approver the server left unnamed through the user reference\'s own lookup', async () => {
+    const id = 'u_unnamed_by_server';
+    const findOne = vi.fn(async (_object: string, _id: string) => ({ id, name: 'Wu Gang' }));
+    renderWith(personRequest({ pending_approvers: [id], pending_approver_names: undefined }), { findOne });
+    const chip = await screen.findByTestId('approver-chip');
+    await waitFor(() => expect(chip.textContent).toContain('Wu Gang'));
+    expect(findOne).toHaveBeenCalledWith('sys_user', id);
+    expect(chip.querySelector('a[data-record-link]')?.textContent).toBe('Wu Gang');
+    expect(chip.querySelector('[data-slot="unresolved-reference"]')).toBeNull();
+  });
+
+  it('shows the raw id only when nothing names the person, and marks it unresolved', async () => {
+    const id = 'u_gone_7f3a9c2e5d1b';
+    renderWith(personRequest({ pending_approvers: [id], pending_approver_names: undefined }));
+    const chip = await screen.findByTestId('approver-chip');
+    const mark = chip.querySelector('[data-slot="unresolved-reference"]') as HTMLElement | null;
+    expect(mark).not.toBeNull();
+    expect(mark!.textContent).toBe(id);
+    expect(mark!.getAttribute('title')).toContain(id);
+    // As on the owner field, the mark stays inside the link to the user: an id
+    // this screen did not name is still one a reader may open.
+    expect(chip.querySelector('a[data-record-link]')?.getAttribute('href')).toBe(`/apps/x/sys_user/record/${id}`);
+  });
+
+  it('keeps a position seat on its label: only a person slot is a user reference', async () => {
+    renderWith(personRequest({
+      pending_approvers: ['position:sales_manager'],
+      pending_approver_names: { 'position:sales_manager': 'Sales Manager' },
+    }));
+    const chip = await screen.findByTestId('approver-chip');
+    expect(chip.textContent).toBe('Sales Manager');
+    expect(chip.querySelector('a')).toBeNull();
+    expect(chip.querySelector('[data-slot="unresolved-reference"]')).toBeNull();
+  });
+
+  it('names one user per chip: two people collapsed under one name lose the link', () => {
+    const chips = approverChips(personRequest({
+      pending_approvers: ['u_x', 'u_y', 'position:qa', 'ann@example.com'],
+      pending_approver_names: { u_x: 'Ann', u_y: 'Ann', 'ann@example.com': 'Ann E' },
+    }));
+    expect(chips.map((c) => [c.label, c.person])).toEqual([
+      ['Ann', undefined],
+      ['Qa', undefined],
+      ['Ann E', undefined],
+    ]);
   });
 });

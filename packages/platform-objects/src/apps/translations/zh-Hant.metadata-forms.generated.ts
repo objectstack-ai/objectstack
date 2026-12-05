@@ -1343,6 +1343,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       }
     }
   },
+  picklist_extension: {
+    label: "共用選項集擴充",
+    description: "一個套件向另一個套件擁有的共用選項集新增的值"
+  },
   mapping: {
     label: "匯入對應",
     description: "可複用的匯入/匯出欄位對應（重新命名 + 轉換），在匯入時依名稱參照",
@@ -2127,17 +2131,20 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "snake_case 唯一識別碼"
       },
       label: {
-        label: "顯示名稱"
+        label: "顯示名稱",
+        helpText: "使用者在應用程式切換器和側邊欄中看到的應用程式名稱"
       },
       description: {
-        label: "描述"
+        label: "描述",
+        helpText: "用一句話說明此應用程式的用途"
       },
       icon: {
         label: "圖示",
         helpText: "Lucide 圖示名（如 users、briefcase）"
       },
       active: {
-        label: "啟用"
+        label: "啟用",
+        helpText: "關閉後，該應用程式會從應用程式切換器、側邊欄和啟動器中移除。這只影響導覽：停用的應用程式仍可透過直接連結開啟，且會保留，不會被刪除。"
       },
       isDefault: {
         label: "預設",
@@ -3140,7 +3147,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       name: {
         label: "名稱",
-        helpText: "建立權限集時由顯示名稱中的拉丁字母和數字自動填寫；顯示名稱不含這些字元時（如全為中文）請自行輸入。snake_case"
+        helpText: "建立權限集時根據顯示名稱自動填寫：保留拉丁字母和數字，中文轉為拼音。無法自動填寫時（如顯示名稱含日文假名）請自行輸入。snake_case"
       },
       description: {
         label: "描述",

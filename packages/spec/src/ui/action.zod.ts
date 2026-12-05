@@ -1058,8 +1058,17 @@ const ACTION_HISTORY =
  * `table` is a FIELD format only: it needs the field's own `columns`, so the
  * dialog-level default and a column's cell take {@link actionAnswerScalarFormat},
  * the set derived from this one with `table` excluded (#34391).
+ *
+ * `datetime` (#39579) asks a renderer to draw an instant the answer carries as
+ * ISO 8601 text in the workspace's time zone and the display language: a door
+ * answers the instant, the renderer formats it (ADR-0053 Decision item 7 — `datetime`
+ * rendering happens at the presentation boundary). The word is the one the
+ * field type (`Field.datetime`), the action param type and the template
+ * formatter already use for the same concept. Being a scalar member it reaches
+ * the dialog-level default, a table cell and `preflight.fields` through the
+ * derivation below, never through a second list.
  */
-const ACTION_ANSWER_FIELD_FORMATS = ['qrcode', 'code-list', 'secret', 'text', 'json', 'table'] as const;
+const ACTION_ANSWER_FIELD_FORMATS = ['qrcode', 'code-list', 'secret', 'text', 'json', 'table', 'datetime'] as const;
 
 const ActionAnswerFieldFormatSchema = z.enum(ACTION_ANSWER_FIELD_FORMATS);
 
@@ -1092,7 +1101,7 @@ const ActionAnswerTableColumnSchema = strictObject({
     '`table` is a field format, not a cell format: a cell draws one value of one row, and a table does not '
     + 'nest. Drop `format` (a cell value that does not fit its format, an object or an array included, draws as compact JSON text), or '
     + "write `format: 'json'`.",
-  ).optional().describe('Cell format: the field formats minus `table`; omitted, `text`. A value that does not fit the cell\'s format, whatever it is (an object or an array under `text`, a number under `secret`), draws as compact JSON text; a missing or `null` value draws an empty cell. Inside a cell, `text` and `code-list` draw the value alone with no copy control, while `secret` keeps its mask, reveal and copy and `qrcode` keeps its code and copy.'),
+  ).optional().describe('Cell format: the field formats minus `table`; omitted, `text`. A value that does not fit the cell\'s format, whatever it is (an object or an array under `text`, a number under `secret`), draws as compact JSON text; a missing or `null` value draws an empty cell. Inside a cell, `text`, `code-list` and `datetime` draw the value alone with no copy control, while `secret` keeps its mask, reveal and copy and `qrcode` keeps its code and copy.'),
 });
 
 /**
@@ -1154,7 +1163,7 @@ function actionAnswerFieldRow(surface: string, pathDescription: string) {
   }, {
     path: z.string().describe(pathDescription),
     label: I18nLabelSchema.optional(),
-    format: ActionAnswerFieldFormatSchema.optional().describe('Per-field format override. `table` draws an array as rows and requires `columns`.'),
+    format: ActionAnswerFieldFormatSchema.optional().describe('Per-field format override. `table` draws an array as rows and requires `columns`. `datetime` asks the renderer to draw an ISO 8601 instant (a date and time with `Z` or a `±hh:mm` offset) in the workspace time zone and the display language; any other value draws as `json`.'),
     columns: z.array(ActionAnswerTableColumnSchema).optional().describe("The cells of a `format: 'table'` field, in order: `[{ path, label?, format? }]`, `path` read in ONE element of the array. Required by `table` (never guessed from the element's keys) and refused beside any other format."),
   }).superRefine(refuseTableColumnContradictions);
 }
@@ -2147,6 +2156,24 @@ const actionObject = () => strictObject({
    *   toggle and copy button.
    * - `text` — plain text with copy.
    * - `json` — pretty-printed JSON in a monospace block.
+   * - `datetime` (#39579) — the value is an instant: a string in ISO 8601
+   *   date-time form with a time-zone designator, `YYYY-MM-DDTHH:mm`, then
+   *   optional `:ss` and fraction, then `Z` or `±hh:mm` (what
+   *   `Date.prototype.toISOString` answers). A renderer draws it through its
+   *   one date/datetime display path, the one a `datetime` field cell uses, in
+   *   the display zone (the workspace's time zone when one is set, else the
+   *   viewer's own) and the display language, so the dialog and the list
+   *   beside it show the same date and time. A copy control copies the value
+   *   as answered, the ISO string, unchanged. A value that is not such a
+   *   string — a date-only `YYYY-MM-DD`, a date-time with no zone designator,
+   *   a number, any non-string — does not fit and draws as `json`, so it is
+   *   shown as answered and never reformatted by a guess. Inside a table
+   *   cell it draws the formatted instant alone with no copy control, and a
+   *   value that does not fit draws as compact JSON text, as every cell does.
+   *   It is a scalar format: a field, the dialog-level `format`, a cell and a
+   *   `preflight.fields` row all take it. Interim: until the console half
+   *   (#39428) lands, the console draws every `datetime` value as `json`, as
+   *   answered.
    * - `table` (#34391) — value must be an array; each element is one row and
    *   each entry of the field's `columns` one cell, in `columns` order. The
    *   header of a column is its `label`, falling back to its `path`. A cell
@@ -2154,11 +2181,12 @@ const actionObject = () => strictObject({
    *   path resolves to `undefined`) and a `null` draw an empty cell. A
    *   present value draws in the column's `format` (omitted: `text`) when it
    *   fits that format the way a field's value must: `qrcode`, `secret` and
-   *   `text` take a string, `code-list` an array of strings. Any value that
+   *   `text` take a string, `code-list` an array of strings, `datetime` an
+   *   ISO 8601 instant string. Any value that
    *   does not fit, whatever the column's format (an object or an array under
    *   the omitted `text`, a number under `secret`), draws as compact JSON
-   *   text, which is also how `json` draws in a cell. Inside a cell, `text`
-   *   and `code-list` draw the value alone with no copy control, while
+   *   text, which is also how `json` draws in a cell. Inside a cell, `text`,
+   *   `code-list` and `datetime` draw the value alone with no copy control, while
    *   `secret` keeps its mask, reveal and copy and `qrcode` keeps its code
    *   and copy. An element that is not
    *   a plain object (an array, `null` or a scalar) has no paths to read: its

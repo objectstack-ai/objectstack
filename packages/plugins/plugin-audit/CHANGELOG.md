@@ -1,5 +1,158 @@
 # @objectstack/plugin-audit
 
+## 19.0.0-next.4
+
+### Patch Changes
+
+- eb8895f: Setup entries contributed by capability packages name the new group ids; the Approvals Inbox leaves Setup
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Setup's navigation was regrouped into ten groups (#39050). The entries these packages contribute now name the new group ids directly, so a boot carrying them draws no `nav_contribution_group_renamed` notice. Where a retired group was split, each entry names the group the regrouping put it in:
+  
+  - **Access & Sharing:** Position Holders and Permission Set Assignment (`@objectstack/plugin-security`, formerly in People & Organization) after Positions and Permissions, then Sharing Rules and Record Shares (`@objectstack/plugin-sharing`).
+  - **Apps & AI:** Browse Marketplace (`@objectstack/cloud-connection`) right after Installed Apps; Knowledge and Knowledge Sync Status (`@objectstack/service-knowledge`) before AI Model Service; Connect an AI Assistant (`@objectstack/mcp`) last.
+  - **Routing & Approvals:** Requests, Action History and Delegations (`@objectstack/plugin-approvals`), then Assignment Rules, Queues and Queue Members (`@objectstack/plugin-sharing`). Moving these three does not change who sees them. Each already carries the `manage_platform_settings` gate that Routing & Approvals requires, so a Setup user without that permission was not shown them before and is not shown them now.
+  - **Audit & Data:** the Audit Log (`@objectstack/plugin-audit`) first.
+  - **Company Settings:** Branding (`@objectstack/service-settings`) first.
+  - **Notifications:** Notification Templates first and Notification Preferences after the email and SMS channels (`@objectstack/service-messaging`).
+  - **Login & Security:** SSO Providers and SCIM Credentials (`@objectstack/plugin-auth`), when wired.
+  - **Integrations & Developer:** Datasources (`@objectstack/service-datasource`), Cloud Connection (`@objectstack/cloud-connection`), Webhooks and HTTP Deliveries (`@objectstack/plugin-webhooks`), Slack (`@objectstack/service-messaging`).
+  
+  Connect an AI Assistant keeps its Setup audience: it sat in a group gated on `manage_platform_settings`, and Apps & AI carries no gate, so the entry now carries that gate itself. A Setup user without `manage_platform_settings` still does not see it; everyone keeps the Account app's entry.
+  
+  The Approvals Inbox entry (`nav_approvals_inbox`) is no longer in Setup. It opened the caller's own approval inbox, the page the personal app's inbox opens; Setup keeps the administrator's entries (Requests, Action History, Delegations). A request opened from Requests is its record page, where the decision is taken. The inbox's own address is unchanged.
+  
+  No action needed: nothing an app author writes changes.
+- dffe83e: feat(plugin-audit): a comment thread stores who took part in it, so "threads involving me" is one filter
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `sys_comment` gains `participants`, a read-only list of user ids on a thread's top-level comment: its author, the author of every reply at any depth, and everyone any comment of the thread mentions. On a reply it is `null`. "The threads involving me" is now one read: `parent_id: { $null: true }, participants: { $contains: USER_ID }` (element membership on SQLite, PostgreSQL and MySQL).
+  
+  The platform keeps the list for every caller: a new top-level comment is stored with its author and the people it mentions; after a reply, after an update that names `mentions`, `parent_id` or `thread_id`, and after a delete, the record's discussion is read again and any list that no longer matches is rewritten (a system write that keeps the comment's `updated_at`). The list is the rule the comment panel's "involving me" filter already applies to a record's loaded threads, and the two are pinned equal. A client's value never lands: the create stamp replaces it silently, an ordinary update has it stripped and reported in `droppedFields`, and an update under `preserveAudit` has it dropped. Who a reply notifies is unchanged.
+  
+  The list is eventually consistent: two replies landing together can leave it one reply behind for a moment, and the keeper re-checks after every write it makes until a pass changes nothing. Each rewrite is a system update the audit writer records (a ledger row and an activity row), and deleting a user removes them from every list that names them.
+  
+  **After upgrading, run the backfill.** Threads written before this release carry no list, and the filter does not find them until `os migrate comment-participants --apply` writes their lists. Dry run first (`os migrate comment-participants`); it is idempotent, so a second run changes nothing.
+- 0c45d66: feat(plugin-audit,spec,client): one read returns the comment threads on the records a list filter selects, as the caller
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  Widened: a new route, `POST /api/v1/comments/threads/query`, mounted by plugin-audit's comment registrar beside the resolution and own-comment delete doors. The body (`CommentThreadsQueryRequestSchema`, strict) names an object and carries a list's filter in the `GET /data/{object}` syntax, with `showResolved`, `onlyMine`, `limit` (1 to `COMMENT_THREADS_MAX_LIMIT`, default `COMMENT_THREADS_DEFAULT_LIMIT`) and an opaque keyset `cursor`; the answer (`CommentThreadsQueryResponseSchema`) is one page of the object's top-level comments on the records the filter selects and the caller may read, newest first, each with its record's id and display name, its reply count at any depth and its latest three distinct repliers, and the next page's cursor. Every step runs as the caller: the engine plans the caller's read of the object with the filter (`ObjectQL#planReadScope`) and places it in the comment read as one subquery, so a view past the 1,000-id cap is answered in full; its refusals are the answer (`PERMISSION_DENIED` for a caller with no read on the object or a filter on a field the caller cannot read, `INVALID_FILTER` on MongoDB and OData). A query parameter, an unknown body key, a `limit` out of range or a cursor the read did not issue is `400 VALIDATION_ERROR` before anything is read, and a filter the list read cannot lower is `400 INVALID_FILTER`, as `GET /data/{object}` answers it, never dropped; an object with `enable.feeds: false` is `403 FEEDS_DISABLED`. The read is served on a kernel with an HTTP server; the hosted dispatcher's `/comments` domain does not claim it. `client.comments.queryThreads` is its SDK method. `@objectstack/objectql` exports the `PlanReadScopeOptions` and `ReadScopeComparand` types. No new error code. `Metadata-protocol: added`: the request and response schemas enter the `api` authorable-surface shard, which the level axis reads as added keys, so `@objectstack/spec` is a `minor`; nothing an author writes in an object, view or app definition changes.
+- 93a189f: feat(runtime, plugin-audit): a hosted kernel serves the comment threads read
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `POST /api/v1/comments/threads/query`, the read behind the list page's comment panel, now answers on a kernel with no HTTP server of its own (a hosted tenant kernel), as it already did on a self-hosted one:
+  
+  - the dispatcher's `/comments` domain claims it beside the three comment doors and forwards the request, body and query string unread, to the `comments` service;
+  - the service runs the same registration the self-hosted mount runs, so the caller, the strict body, the refusal of any query parameter and the read's own refusals (`400`, `401 UNAUTHENTICATED`, `403 FEEDS_DISABLED`, `403 PERMISSION_DENIED`, `404 OBJECT_NOT_FOUND`) are the same bytes on both shapes;
+  - on the hosted shape the dispatcher's two preamble gates run before the service: a signed-in caller who is not a member of the request's environment is refused `403 PROJECT_MEMBERSHIP_REQUIRED`, which the self-hosted mount does not answer, and a session that still owes a sign-in step is refused `403` with the authentication policy's own code by the dispatcher's gate instead of by the read. Stricter than the self-hosted mount, never looser;
+  - the same holds on a host composed as `objectstack serve` / `objectstack dev` composes one, through the dispatcher plugin's fallback;
+  - a hosted kernel without `@objectstack/plugin-audit` answers `501 NOT_IMPLEMENTED`, never a route miss.
+  
+  Before, a hosted kernel answered the read `404 ROUTE_NOT_FOUND` and its boot log said the read was not served there; that clause is gone. `client.comments.queryThreads` is unchanged and now reaches both shapes; its JSDoc names both.
+- 3dc3983: perf(plugin-audit): the comment threads read counts replies with one grouped read, and pages at PostgreSQL microsecond precision without skipping a thread
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `sys_comment` gains `thread_root_id`, a read-only column the platform writes on each reply: the id of the top-level comment the reply's `parent_id` chain leads to within its record's discussion, or the reply's own id when it is in no thread; `null` on a top-level comment. A reply belongs to a thread up to 15 levels below its top-level comment, the rule a thread's participants are already kept by; a reply 16 or more levels deep belongs to none. The create stamps a reply from its parent, and the keeper that maintains `participants` corrects every stamped root of a discussion in the same reconcile and the same system write (the comment's `updated_at` kept), so a re-point or a delete moves the roots under it. After a write it stamps only the rows that write wrote, so a reply on a discussion full of older replies never turns into one system update (with its audit and activity rows) per older reply. A client's value never lands: the create stamp replaces it, an ordinary update has it stripped and reported in `droppedFields`, and an update under `preserveAudit` has it dropped.
+  
+  The comment threads read (`POST /api/v1/comments/threads/query`) now takes each thread's reply count and latest distinct repliers from one grouped read of the page's replies by that column, and one read of each candidate replier's newest reply, as the caller. Before, it read every reply on the page's records and followed `parent_id` in the server. The answer's shape is unchanged. Two latest repliers who replied in the same millisecond are ordered by id. The exported `CommentThreadsEngine` type now requires `aggregate`, and without one the read answers 503. One count differs: a reply exactly 16 levels deep was counted before and is not now, matching the rule the participants list and the comment panel follow.
+  
+  The read's cursor now pages by the millisecond a thread was created in, then by id, compared at the millisecond on both sides. PostgreSQL stores microseconds while every read hands back milliseconds, so two threads a database default stamped microseconds apart could be skipped at a page edge. A page whose last millisecond may hold more threads ends with that millisecond read again by id, so the page and the cursor agree. A cursor issued before this release still reads.
+  
+  **After upgrading, run the backfill.** Replies written before this release carry no root. The read still counts them, by following each one up its chain, so no count drops, but that read grows with the number of such replies. `os migrate comment-participants --apply` stamps them (dry run first, `os migrate comment-participants`; idempotent). Until it runs, they stay unstamped: a later reply or a re-point stamps only the rows it wrote, so that a user's request never pays for a discussion's backlog.
+- d0c7b71: perf(plugin-audit): the audit log indexes the system overview's audit counts
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `sys_audit_log` declares two more indexes, `(created_at, action)` and `(created_at, user_id)`. The system overview dashboard counts the audit events of its date range grouped by action and by user; with single-column keys only, SQLite found the rows through the `created_at` index and then read each one from the table, and an audit row is wide (it carries the before and after state). On a ledger of about 200,000 rows each count read hundreds of megabytes from a cold cache and held the process for seconds. Each count is now answered from the new index alone.
+  
+  Nothing to do on upgrade: the next boot's schema sync builds both indexes on the existing table (on PostgreSQL concurrently, so writes are not blocked meanwhile). `os migrate plan` lists them as safe `create_index` operations for a deployment that runs with `OS_SKIP_SCHEMA_SYNC=1`.
+- Updated dependencies [c7478b3]
+- Updated dependencies [be2df75]
+- Updated dependencies [3c617a2]
+- Updated dependencies [f42afe7]
+- Updated dependencies [1de73c0]
+- Updated dependencies [6f82fd0]
+- Updated dependencies [7d6742a]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [7b68db9]
+- Updated dependencies [9da8804]
+- Updated dependencies [babd67f]
+- Updated dependencies [e542b7b]
+- Updated dependencies [ca26605]
+- Updated dependencies [f13adae]
+- Updated dependencies [8338d07]
+- Updated dependencies [58695bb]
+- Updated dependencies [5704d13]
+- Updated dependencies [3872243]
+- Updated dependencies [d7d4605]
+- Updated dependencies [44d0f88]
+- Updated dependencies [1095535]
+- Updated dependencies [dbf6d27]
+- Updated dependencies [7f72b49]
+- Updated dependencies [a294369]
+- Updated dependencies [4374517]
+- Updated dependencies [fb32a1c]
+- Updated dependencies [84d209d]
+- Updated dependencies [fc7534a]
+- Updated dependencies [77d1564]
+- Updated dependencies [f28c39f]
+- Updated dependencies [7341b89]
+- Updated dependencies [1fe9c62]
+- Updated dependencies [93e0354]
+- Updated dependencies [3dfffef]
+- Updated dependencies [cef9a80]
+- Updated dependencies [f7c791f]
+- Updated dependencies [afc64fc]
+- Updated dependencies [3497d8e]
+- Updated dependencies [1e87dc1]
+- Updated dependencies [0c45d66]
+- Updated dependencies [b706ec6]
+- Updated dependencies [b706ec6]
+- Updated dependencies [1f95c61]
+- Updated dependencies [360820b]
+- Updated dependencies [1536c07]
+- Updated dependencies [08255e0]
+- Updated dependencies [93a189f]
+- Updated dependencies [69061e8]
+- Updated dependencies [1a66d75]
+- Updated dependencies [2b06762]
+- Updated dependencies [724b369]
+- Updated dependencies [8c023b2]
+- Updated dependencies [c99c8a5]
+- Updated dependencies [ad4984f]
+- Updated dependencies [a5e49ac]
+- Updated dependencies [398a798]
+- Updated dependencies [dbf103d]
+- Updated dependencies [dabe860]
+- Updated dependencies [5a0bb8d]
+- Updated dependencies [05e645b]
+  - @objectstack/spec@19.0.0-next.4
+  - @objectstack/metadata-core@19.0.0-next.4
+  - @objectstack/core@19.0.0-next.4
+  - @objectstack/objectql@19.0.0-next.4
+  - @objectstack/platform-objects@19.0.0-next.4
+  - @objectstack/plugin-hono-server@19.0.0-next.4
+  - @objectstack/types@19.0.0-next.4
+
 ## 19.0.0-next.3
 
 ### Patch Changes

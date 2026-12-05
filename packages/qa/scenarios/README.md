@@ -1024,7 +1024,7 @@ wrapper, with no change to the runner.
 
 ## Running the published skills' eval cases — `skill-evals`
 
-Every published skill bundle carries eval cases (`skills/BUNDLE/evals/*.json`: a `prompt`, an `expected_output` and
+Every skill bundle in `skills/` carries eval cases (`skills/BUNDLE/evals/*.json`: a `prompt`, an `expected_output` and
 `assertions.must_contain` / `must_contain_any` / `must_not_contain`). `skill-evals` sends each case to the local Claude Code login twice,
 once with the bundle installed and once without, and grades each answer by the case's own tokens. A trigger case
 asks instead whether the skill was loaded, and runs with the bundle installed beside its competitors only. It runs from this checkout only. It is not part of the published `bin` or `exports`, not a CI job and not a merge gate. The cases are
@@ -1037,7 +1037,7 @@ pnpm install && pnpm --filter '@objectstack/scenarios^...' build   # the runner 
 pnpm --filter @objectstack/scenarios skill-evals --dry-run      # the plan and the argv; no login read, no model call
 pnpm --filter @objectstack/scenarios skill-evals                # every case × 2 arms
 pnpm --filter @objectstack/scenarios skill-evals --skills objectstack-query --repeats 3   # a touched skill
-pnpm --filter @objectstack/scenarios skill-evals --skills-from 18.5.0   # a published @objectstack/skills version's bundles and cases
+pnpm --filter @objectstack/scenarios skill-evals --skills-from 18.5.0   # a published @objectstack/skills version's bundles, on this checkout's cases
 pnpm --filter @objectstack/scenarios skill-evals --skills objectstack-query --triggers-only   # its trigger cases alone
 pnpm --filter @objectstack/scenarios skill-evals --skills objectstack-query,objectstack-ask --triggers-only   # both installed in every trigger turn
 pnpm --filter @objectstack/scenarios skill-evals --case objectstack-ai/skills-tools-knowledge#6 --repeats 10   # one case, both arms
@@ -1092,11 +1092,15 @@ pnpm --filter @objectstack/scenarios skill-evals --self-test    # the runner's o
   init line misses an installed bundle is `invalid`. `--trigger-field own` installs the case's bundle alone, as every
   round recorded before did. `round.json` records `triggerField`, the summary header names it, and `--regrade DIR`
   keeps it (the flag is refused there). Behaviour cases keep one bundle, so their two arms still differ only in it.
+- **`--skills-from VERSION`**: the bundles are the published version's, packed from npm; the cases are always this
+  checkout's `skills/BUNDLE/evals/`, for the bundles that version holds, because the published package leaves each
+  skill's `evals/` out. A case's `files` come from the checkout too. `round.json` records both (`skills.source`,
+  `skills.cases`), and a bundle of this checkout the version does not hold runs no case.
 - **`--triggers-only`**: the selected bundles' trigger cases alone, on the with-skill arm, for a change that only
   touches when a skill loads (its `description`). The summary is the trigger section alone, and `round.json` records
   `scope.triggersOnly`, so `--regrade DIR` keeps that scope. A bundle `--skills` names with no trigger case is
-  installed as a competitor while another named bundle has one; alone, or under `--trigger-field own`, it is refused
-  (a published version before trigger cases has none). The flag is refused beside `--regrade` or `--self-test`.
+  installed as a competitor while another named bundle has one; alone, or under `--trigger-field own`, it is refused.
+  The flag is refused beside `--regrade` or `--self-test`.
   `--dry-run` prints the reduced plan, and `--skills-from VERSION` runs it on the published bundles.
 - **`--case KEY[,KEY]`**: the named cases alone, for an acceptance round on one or two cases. A key is the case's key
   as the summary and each record print it, `BUNDLE/FILE_STEM#ID` (`objectstack-query/filters-pagination-search#3`):

@@ -374,7 +374,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           },
           expires_at: {
             label: "만료 시각",
-            helpText: "설정 → 인증 → API 키에서 정한 기본 수명(기본 키 수명, 변경하지 않았다면 90일)을 쓰려면 비워 두세요. 그곳의 최대 키 수명보다 늦은 날짜는 거부됩니다."
+            helpText: "설정 → 로그인 및 보안 → 로그인 방법 → API 키에서 정한 기본 수명(기본 키 수명, 변경하지 않았다면 90일)을 쓰려면 비워 두세요. 그곳의 최대 키 수명보다 늦은 날짜는 거부됩니다."
           }
         },
         resultDialog: {
@@ -518,6 +518,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       user_agent: {
         label: "사용자 에이전트"
+      },
+      device: {
+        label: "기기",
+        help: "이 세션에 로그인한 브라우저와 시스템으로, 읽을 때 사용자 에이전트에서 판별합니다. 둘 중 하나라도 인식되지 않으면 원본 사용자 에이전트를 표시합니다."
       },
       impersonated_by: {
         label: "가장한 사용자",
@@ -678,7 +682,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       name: {
         label: "이름",
-        help: "조직 자체의 이름입니다. 이 레코드 상단의 조직 이름 변경으로 바꾸세요. 콘솔에 표시되는 제품 이름은 별도의 설정으로, 설정 → 브랜딩에서 지정합니다."
+        help: "조직 자체의 이름입니다. 이 레코드 상단의 조직 이름 변경으로 바꾸세요. 콘솔에 표시되는 제품 이름은 별도의 설정으로, 설정 → 회사 설정 → 브랜딩에서 지정합니다."
       },
       slug: {
         label: "슬러그",
@@ -693,11 +697,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       require_mfa: {
         label: "다단계 인증 요구(사용 중단)",
-        help: "사용 중단되었습니다. 이 조직의 다단계 인증 요구 사항은 설정 → 액세스 정책에서 설정하세요. 여기에서 켜져 있던 값은 \"everyone\"으로 그곳에 옮겨지고 지워졌습니다."
+        help: "사용 중단되었습니다. 이 조직의 다단계 인증 요구 사항은 설정 → 로그인 및 보안 → 액세스 정책에서 설정하세요. 여기에서 켜져 있던 값은 \"everyone\"으로 그곳에 옮겨지고 지워졌습니다."
       },
       timezone: {
         label: "시간대",
-        help: "IANA 시간대(예: UTC, Asia/Shanghai)로, 자체 시간대가 없는 사업부의 루트 기본값으로 보관됩니다. 현재 어떤 날짜 계산도 바꾸지 않습니다. 수식, 보고서, 표시되는 날짜는 설정 → 현지화 → 기본 시간대를 사용합니다."
+        help: "IANA 시간대(예: UTC, Asia/Shanghai)로, 자체 시간대가 없는 사업부의 루트 기본값으로 보관됩니다. 현재 어떤 날짜 계산도 바꾸지 않습니다. 수식, 보고서, 표시되는 날짜는 설정 → 회사 설정 → 언어 및 지역 → 기본 시간대를 사용합니다."
       },
       parent_organization_id: {
         label: "상위 조직",
@@ -1184,7 +1188,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       timezone: {
         label: "시간대",
-        help: "이 사업부에 보관되는 IANA 시간대(예: Asia/Shanghai)입니다. 비워 두면 상위 사업부, 그다음 조직의 값을 따릅니다. 현재 어떤 날짜 계산도 바꾸지 않습니다. 수식, 보고서, 표시되는 날짜는 설정 → 현지화 → 기본 시간대를 사용합니다."
+        help: "이 사업부에 보관되는 IANA 시간대(예: Asia/Shanghai)입니다. 비워 두면 상위 사업부, 그다음 조직의 값을 따릅니다. 현재 어떤 날짜 계산도 바꾸지 않습니다. 수식, 보고서, 표시되는 날짜는 설정 → 회사 설정 → 언어 및 지역 → 기본 시간대를 사용합니다."
       },
       organization_id: {
         label: "조직",
@@ -1375,10 +1379,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     _actions: {
       create_api_key: {
         label: "키 만들기",
-        description: "스크립트나 통합용 키를 만듭니다. 키는 지금 작업 중인 조직에서 사용자 본인의 액세스로 사용자 본인으로서 동작합니다.",
+        description: "스크립트나 통합용 키를 만듭니다. 키는 지금 작업 중인 조직에서 사용자 본인의 액세스로 사용자 본인으로서 동작합니다. 본인이 없어도 계속 동작해야 하는 외부 시스템에는 전용 사용자를 만들어 필요한 권한 세트만 부여하고, 그 사용자로 로그인하여 키를 만드세요.",
         params: {
           expires_at: {
-            helpText: "설정 → 인증 → API 키에서 정한 기본 수명(기본 키 수명, 변경하지 않았다면 90일)을 쓰려면 비워 두세요. 그곳의 최대 키 수명보다 늦은 날짜는 거부됩니다."
+            helpText: "설정 → 로그인 및 보안 → 로그인 방법 → API 키에서 정한 기본 수명(기본 키 수명, 변경하지 않았다면 90일)을 쓰려면 비워 두세요. 그곳의 최대 키 수명보다 늦은 날짜는 거부됩니다."
           }
         },
         resultDialog: {
@@ -4589,7 +4593,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       timezone: {
         label: "시간대",
-        help: "근무 시간대의 기준이 되는 IANA 시간대(예: Asia/Shanghai). 생성 양식에는 조직의 시간대(설정 → 현지화)가 미리 채워지며, 비워 두고 생성해도 같은 시간대가 적용됩니다."
+        help: "근무 시간대의 기준이 되는 IANA 시간대(예: Asia/Shanghai). 생성 양식에는 조직의 시간대(설정 → 회사 설정 → 언어 및 지역)가 미리 채워지며, 비워 두고 생성해도 같은 시간대가 적용됩니다."
       },
       is_default: {
         label: "기본값",

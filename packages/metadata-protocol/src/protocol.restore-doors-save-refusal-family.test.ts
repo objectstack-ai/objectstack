@@ -228,6 +228,21 @@ function makeProtocol() {
 
 type Harness = ReturnType<typeof makeProtocol>;
 
+/**
+ * [#38174] A package-less CREATE is refused (ADR-0070 D1). The items these
+ * restores act on are the environment's loose rows, so each is seeded loose
+ * directly, as the store writes it (relabelled, so the first save is a change),
+ * and the stage's package-less saves then run in place. History versions are
+ * counted from the history table, which the seed leaves empty: the stage's
+ * saves are still versions 1, 2 and 3.
+ */
+async function seedLoose(h: Harness, type: string, name: string, item: Record<string, unknown>, state: 'active' | 'draft' = 'active') {
+    await h.engine.insert('sys_metadata', {
+        type, name, organization_id: null, package_id: null, state,
+        metadata: JSON.stringify({ ...item, label: 'Seeded' }),
+    });
+}
+
 /** The active row of one item, as stored, or `null`. */
 const activeBody = (h: Harness, type: string, name: string) => {
     const row = Array.from(h.rows.values()).find((r) => r.type === type && r.name === name && r.state === 'active');
@@ -408,6 +423,7 @@ pinBothDoors({
     code: 'VALIDATION_ERROR',
     status: 400,
     async stage(h) {
+        await seedLoose(h, 'hook', 'stamp_assignee', hook('v1'));
         await h.protocol.saveMetaItem({ type: 'hook', name: 'stamp_assignee', item: hook('v1') });
         await h.protocol.saveMetaItem({ type: 'hook', name: 'stamp_assignee', item: hook('v2') });
         await h.protocol.saveMetaItem({ type: 'hook', name: 'stamp_assignee', item: hook('v3') });
@@ -425,10 +441,12 @@ pinBothDoors({
     code: 'DEFAULT_RECORD_PAGE_CONFLICT',
     status: 422,
     async stage(h) {
+        await seedLoose(h, 'page', 'org_detail_a', recordPage('org_detail_a', true));
         await h.protocol.saveMetaItem({ type: 'page', name: 'org_detail_a', item: recordPage('org_detail_a', true) });
         await h.protocol.saveMetaItem({ type: 'page', name: 'org_detail_a', item: recordPage('org_detail_a', false) });
         await h.protocol.saveMetaItem({ type: 'page', name: 'org_detail_a', item: recordPage('org_detail_a', false, 'A v3') });
         // Another page took the default after v1 was saved.
+        await seedLoose(h, 'page', 'org_detail_b', recordPage('org_detail_b', false));
         await h.protocol.saveMetaItem({ type: 'page', name: 'org_detail_b', item: recordPage('org_detail_b', true) });
         return { refused: 1, accepted: 2 };
     },
@@ -445,9 +463,11 @@ pinBothDoors({
     code: 'INVALID_METADATA',
     status: 422,
     async stage(h) {
+        await seedLoose(h, 'datasource', 'wh', datasource({ schemaMode: 'managed' }));
         await h.protocol.saveMetaItem({ type: 'datasource', name: 'wh', item: datasource({ schemaMode: 'managed' }) });
         await h.protocol.saveMetaItem({ type: 'datasource', name: 'wh', item: datasource(FEDERATED) });
         await h.protocol.saveMetaItem({ type: 'datasource', name: 'wh', item: datasource({ ...FEDERATED, label: 'Warehouse v3' }) });
+        await seedLoose(h, 'object', 'wh_order', order());
         await h.protocol.saveMetaItem({ type: 'object', name: 'wh_order', item: order(EXTERNAL) });
         return { refused: 1, accepted: 2 };
     },
@@ -464,7 +484,9 @@ pinBothDoors({
     code: 'INVALID_METADATA',
     status: 422,
     async stage(h) {
+        await seedLoose(h, 'datasource', 'wh', datasource(FEDERATED));
         await h.protocol.saveMetaItem({ type: 'datasource', name: 'wh', item: datasource(FEDERATED) });
+        await seedLoose(h, 'object', 'wh_order', order());
         await h.protocol.saveMetaItem({ type: 'object', name: 'wh_order', item: order(EXTERNAL) });
         await h.protocol.saveMetaItem({ type: 'object', name: 'wh_order', item: order() });
         await h.protocol.saveMetaItem({ type: 'object', name: 'wh_order', item: order({ label: 'Order v3' }) });
@@ -485,6 +507,7 @@ pinBothDoors({
     code: 'INVALID_METADATA',
     status: 422,
     async stage(h) {
+        await seedLoose(h, 'flow', FLOW, flow('user'));
         await h.protocol.saveMetaItem({ type: 'flow', name: FLOW, item: flow('system') });
         await h.protocol.saveMetaItem({ type: 'flow', name: FLOW, item: flow('user') });
         await h.protocol.saveMetaItem({ type: 'flow', name: FLOW, item: flow('user', 'Partner intake v3') });
@@ -503,6 +526,7 @@ pinBothDoors({
     status: 422,
     async stage(h) {
         h.drivers.add('rt_store');
+        await seedLoose(h, 'object', 'wh_order', order({ datasource: undefined }));
         await h.protocol.saveMetaItem({ type: 'object', name: 'wh_order', item: order({ datasource: 'rt_store' }) });
         await h.protocol.saveMetaItem({ type: 'object', name: 'wh_order', item: order({ datasource: undefined }) });
         await h.protocol.saveMetaItem({ type: 'object', name: 'wh_order', item: order({ datasource: undefined, label: 'Order v3' }) });
@@ -525,6 +549,7 @@ pinBothDoors({
     async stage(h) {
         h.objects.set('qa_widget', { name: 'qa_widget' });
         const set = (objects: Record<string, unknown>, label = 'Widget editor') => ({ name: 'qa_widget_editor', label, objects });
+        await seedLoose(h, 'permission', 'qa_widget_editor', set({}));
         await h.protocol.saveMetaItem({ type: 'permission', name: 'qa_widget_editor', item: set({ qa_widget: { allowRead: true } }) });
         await h.protocol.saveMetaItem({ type: 'permission', name: 'qa_widget_editor', item: set({}) });
         await h.protocol.saveMetaItem({ type: 'permission', name: 'qa_widget_editor', item: set({}, 'Widget editor v3') });
@@ -549,6 +574,7 @@ pinBothDoors({
         const deal = (fields: Record<string, unknown>, label = 'Deal') => ({
             name: 'qa_deal', label, sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' }, ...fields },
         });
+        await seedLoose(h, 'object', 'qa_deal', deal({}));
         await h.protocol.saveMetaItem({ type: 'object', name: 'qa_deal', item: deal({ tier: { type: 'select', label: 'Tier', picklist: 'qa_tier' } }) });
         // v2 drops the field (a destructive change, so `force`).
         await h.protocol.saveMetaItem({ type: 'object', name: 'qa_deal', item: deal({}), force: true });
@@ -575,6 +601,7 @@ pinBothDoors({
             ...(label ? { label } : {}),
         });
         h.objects.set('wh_order', { name: 'wh_order', fields: { name: { type: 'text' }, code: { type: 'text' } } });
+        await seedLoose(h, 'seed', 'wh_order_seed', seedOf('name'), 'draft');
         await h.protocol.saveMetaItem({ type: 'seed', name: 'wh_order_seed', item: seedOf('code'), mode: 'draft' });
         await h.protocol.saveMetaItem({ type: 'seed', name: 'wh_order_seed', item: seedOf('name'), mode: 'draft' });
         await h.protocol.publishMetaItem({ type: 'seed', name: 'wh_order_seed' });
@@ -595,6 +622,7 @@ pinBothDoors({
     code: 'INVALID_METADATA',
     status: 422,
     async stage(h) {
+        await seedLoose(h, 'object', 'acme_task', task(false));
         await h.protocol.saveMetaItem({ type: 'object', name: 'acme_task', item: task(false) });
         await h.protocol.saveMetaItem({ type: 'object', name: 'acme_task', item: { ...task(false), label: 'Task v2' } });
         await h.protocol.saveMetaItem({ type: 'object', name: 'acme_task', item: { ...task(false), label: 'Task v3' } });
@@ -612,6 +640,7 @@ pinBothDoors({
     code: 'PERMISSION_DENIED',
     status: 403,
     async stage(h) {
+        await seedLoose(h, 'dashboard', 'dash_a', dash('v0'));
         await h.protocol.saveMetaItem({ type: 'dashboard', name: 'dash_a', item: dash('Refused by the gate') });
         await h.protocol.saveMetaItem({ type: 'dashboard', name: 'dash_a', item: dash('v2') });
         await h.protocol.saveMetaItem({ type: 'dashboard', name: 'dash_a', item: dash('v3') });
@@ -662,6 +691,7 @@ pinBothDoors({
     code: 'INVALID_METADATA',
     status: 422,
     async stage(h) {
+        await seedLoose(h, 'flow', LEGACY_FLOW, fetchFlow('v0', 'filter'));
         await h.protocol.saveMetaItem({ type: 'flow', name: LEGACY_FLOW, item: fetchFlow('v1', 'filter') });
         await h.protocol.saveMetaItem({ type: 'flow', name: LEGACY_FLOW, item: fetchFlow('v2', 'filter') });
         await h.protocol.saveMetaItem({ type: 'flow', name: LEGACY_FLOW, item: fetchFlow('v3', 'filter') });

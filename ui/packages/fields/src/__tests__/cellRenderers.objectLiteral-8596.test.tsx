@@ -308,6 +308,9 @@ const OBJECT_LITERAL_CENSUS: ReadonlyArray<readonly [type: string, text: string,
   // ── objectstack#30209: the criteria read face ───────────────────────────
   // `{}` is not stored criteria text, so it reads as the text cell reads it.
   ['filter-condition', '[Object]', false],
+  // ── objectstack#39569: a notification template body's read face ─────────
+  // Handed no row, it is the markdown face alone, so `{}` reads as `markdown`.
+  ['notification-template-preview', '[Object]', false],
 ];
 
 /** A real value per type — the POPULATED half, which refuses the caricature. */
@@ -372,6 +375,7 @@ const POPULATED_CENSUS: ReadonlyArray<readonly [type: string, value: unknown]> =
   ['position-ref', 'sales_manager'],
   ['permission-ref', 'admin_full_access'],
   ['filter-condition', '{"priority":"urgent"}'],
+  ['notification-template-preview', '**bold**'],
 ];
 
 describe('objectui#8596 — an object literal is not a cell value, and these renderers invented one', () => {

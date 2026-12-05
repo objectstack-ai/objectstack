@@ -81,6 +81,8 @@ describe('a hole whose text after the `|` is not a formatter name', () => {
       body_text: 'Due {{ due | date :iso }}, {{ note | default:"n/a" }}',
     })]);
     expect(await svc.renderTemplate({ template: 'invoice.due', data }))
-      .toEqual({ subject: 'Due €1,234.50', html: '<p>it&#39;s</p>', text: 'Due 2026-10-28, n/a' });
+      .toEqual({
+        subject: 'Due €1,234.50', html: '<p>it&#39;s</p>', text: 'Due 2026-10-28, n/a', resolved: { version: 'published', locale: 'en-US' },
+      });
   });
 });

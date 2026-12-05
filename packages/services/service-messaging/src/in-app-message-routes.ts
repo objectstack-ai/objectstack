@@ -15,6 +15,7 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { sendError, sendOk, sendServerFault } from '@objectstack/types';
 import { FAN_OUT_SYSTEM_CONTEXT } from './fan-out-system-context.js';
 import type { EmitInput, EmitResult } from './messaging-service.js';
+import type { NotificationTopicDescriptor } from './notification-topic-registry.js';
 import { ORGANIZATION_MEMBERS_AUDIENCE } from './recipient-resolver.js';
 
 /**
@@ -133,6 +134,18 @@ export const IN_APP_MESSAGE_CAPABILITY = 'setup.write';
 
 /** The topic every message this door sends is emitted under. */
 export const IN_APP_MESSAGE_TOPIC = 'org.announcement';
+
+/**
+ * {@link IN_APP_MESSAGE_TOPIC} as the topic registry describes it to an
+ * administrator picking a topic; registered by `MessagingServicePlugin`.
+ */
+export const IN_APP_MESSAGE_TOPIC_DESCRIPTOR: NotificationTopicDescriptor = {
+    topic: IN_APP_MESSAGE_TOPIC,
+    label: { fallback: 'Message from an administrator' },
+    description: {
+        fallback: 'An administrator sent an in-app message from Setup to chosen people or to everyone in the organization.',
+    },
+};
 
 /** The body keys the door reads — the whole closed set. */
 export const IN_APP_MESSAGE_BODY_KEYS: readonly string[] = Object.freeze(['recipients', 'everyone', 'title', 'body', 'severity', 'link']);

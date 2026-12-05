@@ -7,6 +7,11 @@
 // Refusals are asserted on the issue envelope (code + path) and on the first
 // clause of the message, never the full prose. The CONTROL block holds every
 // pre-existing format and row parsing unchanged.
+//
+// objectstack#39579 — the set gains `datetime`, a scalar member that reaches
+// the dialog-level default, a table cell and `preflight.fields` through the
+// `.exclude` derivation. Its blocks are at the end of this file, with their
+// own CONTROL over every format and row the set held before it.
 
 import { describe, it, expect } from 'vitest';
 import { ActionSchema } from './action.zod';
@@ -157,6 +162,101 @@ describe('R3 — the dialog-level `format` takes every field format but `table`'
 
   it('an unknown dialog-level format keeps the generic enum refusal', () => {
     const issues = issuesAt(resultDialogAction({ format: 'chart' }), 'resultDialog.format');
+    expect(issues.map((i) => i.code)).toEqual(['invalid_value']);
+    expect(issues[0].message).not.toContain('per-field format only');
+  });
+});
+
+// ── objectstack#39579 — `datetime` ─────────────────────────────────────────
+
+/** Every member the set held before `datetime`; the scalar ones are `PRE_EXISTING_FORMATS`. */
+const FORMATS_BEFORE_DATETIME = [...PRE_EXISTING_FORMATS, 'table'] as const;
+
+const expiry = { path: 'expires_at', label: { en: 'Expires', 'zh-CN': '到期时间' }, format: 'datetime' };
+
+const fieldsOf = (prefix: string, value: unknown) => {
+  const r = ActionSchema.safeParse(value);
+  expect(r.success, JSON.stringify(r.error?.issues)).toBe(true);
+  if (!r.success) return undefined;
+  return prefix.startsWith('resultDialog') ? r.data.resultDialog?.fields : r.data.preflight?.fields;
+};
+
+describe('CONTROL (datetime) — every format and row the set held before `datetime` parses unchanged', () => {
+  describe.each(SURFACES)('%s', (prefix, build) => {
+    it.each(FORMATS_BEFORE_DATETIME)('a `format: %j` row is kept exactly as written', (format) => {
+      const row = format === 'table' ? table : { path: 'value', label: 'Value', format };
+      expect(fieldsOf(prefix, build([row]))).toEqual([row]);
+    });
+
+    it('a list mixing every earlier format, and a row with no format, is kept exactly as written', () => {
+      const rows = [
+        { path: 'value' },
+        ...PRE_EXISTING_FORMATS.map((format, i) => ({ path: `v${i}`, format })),
+        table,
+      ];
+      expect(fieldsOf(prefix, build(rows))).toEqual(rows);
+    });
+
+    it.each(PRE_EXISTING_FORMATS)('a table cell `format: %j` is kept exactly as written', (format) => {
+      const row = { ...table, columns: [{ path: 'email', format }] };
+      expect(fieldsOf(prefix, build([row]))).toEqual([row]);
+    });
+  });
+
+  it.each(PRE_EXISTING_FORMATS)('`resultDialog.format: %j` is kept exactly as written', (format) => {
+    const r = ActionSchema.safeParse(resultDialogAction({ format, fields: [{ path: 'value' }] }));
+    expect(r.success, JSON.stringify(r.error?.issues)).toBe(true);
+    expect(r.success ? r.data.resultDialog?.format : undefined).toBe(format);
+  });
+
+  it('`resultDialog.format: \'table\'` is still refused by name', () => {
+    const issues = issuesAt(resultDialogAction({ format: 'table' }), 'resultDialog.format');
+    expect(issues.map((i) => i.code)).toEqual(['invalid_value']);
+    expect(issues[0].message).toMatch(/^`table` is a per-field format only/);
+  });
+});
+
+describe('`format: \'datetime\'` — the widening, at every slot the set reaches', () => {
+  it.each(SURFACES)('a field on %s parses, kept as written', (prefix, build) => {
+    expect(fieldsOf(prefix, build([expiry]))).toEqual([expiry]);
+  });
+
+  it('`resultDialog.format: \'datetime\'` parses as the dialog-level default', () => {
+    const r = ActionSchema.safeParse(resultDialogAction({ format: 'datetime', fields: [{ path: 'expires_at' }] }));
+    expect(r.success, JSON.stringify(r.error?.issues)).toBe(true);
+    expect(r.success ? r.data.resultDialog?.format : undefined).toBe('datetime');
+  });
+
+  it.each(SURFACES)('a table cell `format: \'datetime\'` on %s parses, kept as written', (prefix, build) => {
+    const row = { ...table, columns: [...table.columns, { path: 'expires_at', label: 'Expires', format: 'datetime' }] };
+    expect(fieldsOf(prefix, build([row]))).toEqual([row]);
+  });
+
+  it.each(SURFACES)('`columns` beside `format: \'datetime\'` on %s is refused like any non-table format', (prefix, build) => {
+    const issues = issuesAt(build([{ ...expiry, columns: table.columns }]), `${prefix}.0.columns`);
+    expect(issues.map((i) => i.code)).toEqual(['custom']);
+    expect(issues[0].message).toMatch(/^`columns` lists the cells of a `format: 'table'` field/);
+    expect(issues[0].message).toContain('`datetime`');
+  });
+});
+
+describe('the set gains `datetime` only — no day-only or other time word', () => {
+  const NOT_MEMBERS = ['date', 'time', 'timestamp', 'date-time', 'dateTime'] as const;
+
+  describe.each(SURFACES)('%s', (prefix, build) => {
+    it.each(NOT_MEMBERS)('a field `format: %j` is refused', (format) => {
+      expect(issuesAt(build([{ path: 'expires_at', format }]), `${prefix}.0.format`).map((i) => i.code))
+        .toEqual(['invalid_value']);
+    });
+
+    it.each(NOT_MEMBERS)('a cell `format: %j` is refused', (format) => {
+      const row = { ...table, columns: [{ path: 'expires_at', format }] };
+      expect(issuesAt(build([row]), `${prefix}.0.columns.0.format`).map((i) => i.code)).toEqual(['invalid_value']);
+    });
+  });
+
+  it.each(NOT_MEMBERS)('`resultDialog.format: %j` is refused with the generic enum refusal', (format) => {
+    const issues = issuesAt(resultDialogAction({ format }), 'resultDialog.format');
     expect(issues.map((i) => i.code)).toEqual(['invalid_value']);
     expect(issues[0].message).not.toContain('per-field format only');
   });

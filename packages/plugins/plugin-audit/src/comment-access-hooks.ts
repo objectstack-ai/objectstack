@@ -1415,16 +1415,48 @@ export function commentThreadGate(): ParentRecordGate {
  * thread gate above, which in turn asks the record each thread names. A
  * reaction whose comment no longer exists is not found by that read, so it is
  * excluded (fail closed), as is a row naming no comment at all.
+ *
+ * ## Where the candidate comment ids come from
+ *
+ * A read whose own `where` pins `comment_id` to a list of at most
+ * {@link READ_SCAN_LIMIT} ids ({@link namedReactionCommentIds}) — what both
+ * discussion doors send — already names every comment its rows can belong to,
+ * so those ids are the candidates, and no reaction row is scanned. The answer
+ * then depends on no window of rows: a thread with any number of reactions is
+ * read whole, and a paged read reaches its last page. The emitted `$in`
+ * carries the stored ids the readability read returned, as strings — never
+ * the read's own spelling of them — so the filter does not depend on how a
+ * driver compares a number with a text id column. That read is bounded by the
+ * read's own list, so the `$in` is never longer than that list and never
+ * longer than the bound — the same ceiling the scan below emits under.
+ *
+ * Any other read keeps the bounded pre-scan (ADR-0139 D5.2): at most
+ * {@link READ_SCAN_LIMIT} reaction rows of the read's own `where`, under
+ * SYSTEM context and in the caller's order, and the comments those rows name.
+ * Past that window it fails CLOSED and says so: a broad read whose matching
+ * rows exceed the bound omits the reactions of every comment none of whose
+ * rows falls inside the window, on every page.
  */
 async function computeReactionVisibilityFilter(
   engine: CommentAccessEngine,
   ctx: CommentReadMiddlewareCtx,
   logger: CommentAccessLogger,
 ): Promise<unknown | null> {
-  // 1. The comment ids the query would touch, read under SYSTEM context (the
-  //    caller may not see the rows yet; that is what is being decided). The
-  //    caller's own order rides along, so on a table larger than the scan
-  //    bound the window scanned is the window the caller pages through.
+  // 1a. The read names its comments: those are the candidates, and the filter
+  //     emits the stored ids the readability read returned (strings).
+  const named = namedReactionCommentIds(ctx.ast?.where);
+  if (named) {
+    const readable = (
+      await resolveReadableParentIds(engine, ctx.context, new Map([[COMMENT_OBJECT, new Set(named.map(String))]]))
+    ).get(COMMENT_OBJECT);
+    if (!readable || readable.size === 0) return REACTION_READ_DENY_ALL;
+    return { comment_id: { $in: [...readable] } };
+  }
+
+  // 1b. The comment ids the query would touch, read under SYSTEM context (the
+  //     caller may not see the rows yet; that is what is being decided). The
+  //     caller's own order rides along, so on a table larger than the scan
+  //     bound the window scanned is the window the caller pages through.
   const orderBy = (ctx.ast as { orderBy?: unknown } | undefined)?.orderBy;
   const candidates = await engine.find(COMMENT_REACTION_OBJECT, {
     where: (ctx.ast?.where as Record<string, unknown>) ?? {},
@@ -1436,12 +1468,12 @@ async function computeReactionVisibilityFilter(
   if (!candidates.length) return null;
   if (candidates.length >= READ_SCAN_LIMIT) {
     // Not silent (fail-closed truncation): rows beyond the scan window are
-    // excluded, so a very broad read may omit reactions the caller could see.
-    // A comment feed reads the reactions of the comments it shows, by
-    // `comment_id`, and never hits this.
+    // excluded, so a broad read may omit reactions the caller could see. A
+    // read that pins `comment_id` (1a) never reaches this scan.
     logger.warn(
       `[audit] comment reaction read visibility: candidate pre-scan hit the ${READ_SCAN_LIMIT}-row cap; ` +
-        'the visibility filter for this broad read is fail-closed and may omit visible rows — scope the query by comment_id',
+        `the visibility filter for this broad read is fail-closed and may omit visible rows — scope the query by ` +
+        `comment_id (at most ${READ_SCAN_LIMIT} ids)`,
     );
   }
 
@@ -1467,6 +1499,50 @@ async function computeReactionVisibilityFilter(
   for (const [key, stored] of commentIds) if (readable?.has(key)) kept.push(stored);
   if (kept.length === 0) return REACTION_READ_DENY_ALL;
   return { comment_id: { $in: kept } };
+}
+
+/**
+ * [#39344] The comment ids a `sys_comment_reaction` read's own `where` pins it
+ * to, or `null` when it pins none this reader recognises.
+ *
+ * Recognised, at the top level of the `where` or in a conjunct of a top-level
+ * `$and` (a conjunct bounds the whole read): `comment_id` equal to one id —
+ * bare, or `{ $eq: id }` — or `{ $in: [ids] }` of one to
+ * {@link READ_SCAN_LIMIT} ids. An id is a non-empty string or a number;
+ * anything else in the list, another operator beside `$eq` / `$in` on the key,
+ * or a pin only under `$or` / `$not` is not recognised, and the read keeps the
+ * bounded pre-scan — the reader only ever chooses the candidate SOURCE, and an
+ * unrecognised shape costs completeness, never access.
+ */
+function namedReactionCommentIds(where: unknown): unknown[] | null {
+  if (!where || typeof where !== 'object' || Array.isArray(where)) return null;
+  const clauses = where as Record<string, unknown>;
+  if (Object.prototype.hasOwnProperty.call(clauses, 'comment_id')) {
+    const pinned = pinnedCommentIds(clauses.comment_id);
+    if (pinned) return pinned;
+  }
+  const conjuncts = clauses.$and;
+  if (Array.isArray(conjuncts)) {
+    for (const conjunct of conjuncts) {
+      const pinned = namedReactionCommentIds(conjunct);
+      if (pinned) return pinned;
+    }
+  }
+  return null;
+}
+
+/** One `comment_id` condition, as {@link namedReactionCommentIds} recognises it. */
+function pinnedCommentIds(condition: unknown): unknown[] | null {
+  const isId = (v: unknown): boolean => (typeof v === 'string' && v !== '') || (typeof v === 'number' && Number.isFinite(v));
+  if (isId(condition)) return [condition];
+  if (!condition || typeof condition !== 'object' || Array.isArray(condition)) return null;
+  const ops = Object.keys(condition);
+  if (ops.length !== 1) return null;
+  const operand = (condition as Record<string, unknown>)[ops[0]];
+  if (ops[0] === '$eq') return isId(operand) ? [operand] : null;
+  if (ops[0] !== '$in' || !Array.isArray(operand)) return null;
+  if (operand.length === 0 || operand.length > READ_SCAN_LIMIT || !operand.every(isId)) return null;
+  return operand;
 }
 
 /** The thread probe's whole-read state, reported once per engine. */

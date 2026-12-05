@@ -28,7 +28,8 @@
  *   1. A header sort writes no view and nothing stored: it is the draft's. A
  *      column resize is ONE write of the reader's layout, widths only. A
  *      Manage Views drag is ONE write. The view editor's save still writes
- *      `/meta/view`.
+ *      `/meta/view`: under the design mode, by the bar's 「Save」
+ *      (objectstack#39377); outside it the editor writes nothing.
  *   2. The list opens on the tab order and column widths this browser keeps
  *      for the reader; another user sees the view's own. Discard puts the list
  *      back as its view declares it and keeps the widths; it writes nothing.
@@ -167,6 +168,8 @@ function wire() {
       puts.push(path);
       return json({ success: true }, 200);
     }
+    // objectstack#39377 — the design mode's 「Save」 publishes the draft it wrote.
+    if (init?.method === 'POST' && path.endsWith('/publish')) return json({ success: true }, 200);
     // objectstack#35054: the view editor edits the saved view as stored, read
     // from its layers; no draft is pending (the draft read answers 404 below).
     if (path.endsWith(`/meta/view/${SAVED_ID}/layers`)) {
@@ -189,6 +192,23 @@ import { ObjectView, type ConsoleObjectViewProps } from './ObjectView';
 import { ExpressionProvider } from '../providers/ExpressionProvider';
 import { listLayoutStorageKey, resetListLayoutStoreForTests } from './listLayoutStore';
 import { listDraftScope, patchListDraft, readListDraft, resetListDraftStoreForTests } from './listDraftStore';
+import { DesignModeProvider, useDesignModeController } from '../layout/designMode';
+import { DesignModeBar } from '../layout/DesignModeBar';
+
+/** The shell's design mode, entered for the app on mount, with its bar drawn above the page. */
+function DesignModeOn({ children }: { children: React.ReactNode }) {
+  const mode = useDesignModeController({ appName: 'demo', appBasePath: '/apps/demo', enabled: true });
+  const { enter } = mode;
+  React.useEffect(() => {
+    enter();
+  }, [enter]);
+  return (
+    <DesignModeProvider value={mode}>
+      {mode.active && <DesignModeBar mode={mode} />}
+      {children}
+    </DesignModeProvider>
+  );
+}
 
 const FIELDS = {
   id: { type: 'text', label: 'Id' },
@@ -421,16 +441,15 @@ describe('a toolbar change writes no view (objectui#12418); what it changes is a
     expect(manageViewsOrder).toEqual([SAVED_ID, SYSTEM_ID]);
   });
 
-  it('the view editor\'s save still writes /meta/view', async () => {
+  it('the view editor\'s save still writes /meta/view: under the design mode, by the bar\'s Save (objectstack#39377)', async () => {
     const ds = makeDataSource();
     const layout = makeLayout();
-    mount(ds, SAVED_ID);
+    render(<DesignModeOn>{page(ds, SAVED_ID)}</DesignModeOn>);
     await listReady();
 
     fireEvent.click(screen.getByTestId('stub-config'));
-    await screen.findByTestId('stub-inspector-edit');
-    fireEvent.click(screen.getByTestId('stub-inspector-edit'));
-    const save = screen.getByTestId('view-config-save') as HTMLButtonElement;
+    fireEvent.click(await screen.findByTestId('stub-inspector-edit'));
+    const save = screen.getByTestId('design-mode-save') as HTMLButtonElement;
     await waitFor(() => expect(save.disabled).toBe(false));
     await act(async () => {
       fireEvent.click(save);
@@ -438,6 +457,22 @@ describe('a toolbar change writes no view (objectui#12418); what it changes is a
 
     await waitFor(() => expect(puts).toEqual([`/api/v1/meta/view/${SAVED_ID}`]));
     expect(layout.writes).toEqual([]);
+  });
+
+  it('outside the design mode the view editor offers no save and writes nothing (objectstack#39377)', async () => {
+    const ds = makeDataSource();
+    mount(ds, SAVED_ID);
+    await listReady();
+
+    fireEvent.click(screen.getByTestId('stub-config'));
+    await screen.findByTestId('view-config-notice');
+    expect(screen.queryByTestId('view-config-save')).toBeNull();
+    // The inspector mounts after the notice (lazily, as above): wait for it, or a
+    // loaded runner finds nothing yet (merge-queue run 47283929480).
+    fireEvent.click(await screen.findByTestId('stub-inspector-edit'));
+    await wait(300);
+    expect(puts).toEqual([]);
+    expect(viewWrites(ds)).toBe(0);
   });
 });
 

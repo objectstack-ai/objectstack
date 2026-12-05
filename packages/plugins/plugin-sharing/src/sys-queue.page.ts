@@ -30,7 +30,7 @@ import type { Page } from '@objectstack/spec/ui';
  *  - `page:header` with `placedActions: true`: the synthesized header's
  *    action set, read live.
  *  - `record:highlights` over the object's `highlightFields` minus the title
- *    field `name` (the H1).
+ *    field `label` (the H1): the API name `name`, under the display name.
  *  - `record:details` with the queue's fields. A `full` page draws only what
  *    it authors, and a bare node draws the object's `highlightFields`, so the
  *    fields are spelled out.
@@ -57,7 +57,7 @@ export const SysQueueDetailPage: Page = {
       components: [
         { type: 'page:header', properties: { placedActions: true } },
 
-        { type: 'record:highlights', properties: { fields: ['label'] } },
+        { type: 'record:highlights', properties: { fields: ['name'] } },
 
         { type: 'record:details', properties: { fields: ['name', 'label', 'description'] } },
 

@@ -194,6 +194,15 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "Обновлено"
       }
+    },
+    _views: {
+      recent: {
+        label: "Недавние",
+        emptyState: {
+          title: "Отправок нет",
+          message: "Пока никому ничего не отправлено."
+        }
+      }
     }
   },
   sys_notification_preference: {
@@ -278,11 +287,11 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       subject: {
         label: "Тема / Заголовок",
-        help: "Тема письма; SMS отправляет её, только если текст пуст. Поддерживает {{ payload.x }}."
+        help: "Тема письма; SMS отправляет её, только если текст пуст. Переменные: {{ title }} и {{ body }} (заголовок и текст самого уведомления), {{ topic }} и {{ payload.<key> }} для любого другого значения, которое отправляет его тема."
       },
       body: {
         label: "Текст",
-        help: "Текст шаблона. Поддерживает {{ payload.x }}. Интерпретируется по `format`."
+        help: "Текст шаблона, интерпретируется по `format`. Переменные: {{ title }} и {{ body }} (заголовок и текст самого уведомления), {{ topic }} и {{ payload.<key> }} для любого другого значения, которое отправляет его тема."
       },
       format: {
         label: "Формат текста",
@@ -375,7 +384,14 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "Статус",
-        help: "pending | in_flight | success | failed | dead"
+        help: "Состояние этой доставки. «Ожидает отправки» включает и повторную попытку после неудачной; «Прекращена» означает, что попыток больше не будет, а причина указана в ошибке.",
+        options: {
+          pending: "Ожидает отправки",
+          in_flight: "Отправляется",
+          success: "Доставлена",
+          failed: "Не удалась",
+          dead: "Прекращена"
+        }
       },
       attempts: {
         label: "Попытки",

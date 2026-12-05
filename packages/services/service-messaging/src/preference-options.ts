@@ -16,10 +16,12 @@
  *
  * ## Topics — three sources, `*` first
  *
- *  - **platform**: {@link PLATFORM_NOTIFICATION_TOPICS}, the fixed topics the
- *    platform's own features send or template under. No package registers its
- *    topics (ADR-0030's `defineTopic()` catalog was never built), so the list is
- *    measured from the send sites and held here.
+ *  - **platform**: the topics the platform's own features send or template
+ *    under, as each sending feature registers them with the messaging service
+ *    (`notification-topic-registry.ts`, ruling 7409753977 on #39412), each
+ *    served with its label, description and variables in the caller's
+ *    language. The registry is the only platform source: a feature that sends
+ *    a fixed topic registers it at its own seam, and there is no list here.
  *  - **flow**: the topic each `notify` step of this environment's flows names.
  *    A step that names none sends under `notify` (the step's own default), so
  *    `notify` is listed for it. Flows are the environment's metadata, not an
@@ -42,38 +44,7 @@
  * the plugin registers it.
  */
 
-/**
- * The platform's fixed notification topics, measured from their send and
- * template sites: `plugin-approvals` (`approval.*`), `plugin-audit`
- * (`collab.mention`, `collab.reply`), `plugin-security` (`security.access_upgrade`,
- * `system.upgrade_impact`), `plugin-auth` (the two phone SMS template
- * topics), this package's Slack link store (`messaging.slack_link_removed`)
- * and core's Change Owner (`record.owner_changed`, `change-record-owner.ts`).
- * Kept sorted; a feature that starts sending a new fixed topic adds
- * it here.
- */
-export const PLATFORM_NOTIFICATION_TOPICS: readonly string[] = [
-    'approval.comment',
-    'approval.escalated',
-    'approval.flow_not_continued',
-    'approval.ooo_skipped',
-    'approval.ooo_substituted',
-    'approval.reassigned',
-    'approval.reminder',
-    'approval.request_info',
-    'approval.requested',
-    'approval.returned',
-    'approval.sla_breached',
-    'approval.status_mirror_refused',
-    'auth.phone_invite',
-    'auth.phone_otp',
-    'collab.mention',
-    'collab.reply',
-    'messaging.slack_link_removed',
-    'record.owner_changed',
-    'security.access_upgrade',
-    'system.upgrade_impact',
-];
+import type { RenderedNotificationTopic } from './notification-topic-registry.js';
 
 /** The topic a `notify` step sends under when it names none (`notify-node.ts`). */
 export const NOTIFY_STEP_DEFAULT_TOPIC = 'notify';
@@ -91,6 +62,23 @@ export interface PreferenceTopicOption {
     wildcard: boolean;
     /** Every source that names this topic; empty on the wildcard. */
     sources: PreferenceTopicSource[];
+    /** The name its sending feature registered, in the caller's language; absent on a topic no feature registered. */
+    label?: string;
+    /** When the topic fires, as its sending feature registered it; absent with `label`. */
+    description?: string;
+    /**
+     * The payload members a template for the topic may use, as registered.
+     * Absent with `label`, and absent on a registered topic whose sender has
+     * not declared its variables: there the generic ones apply. `[]` means the
+     * sender declared that it sends none.
+     */
+    variables?: PreferenceTopicVariable[];
+}
+
+/** One payload member a template for a registered topic may use (`{{ name }}` / `{{ payload.name }}`). */
+export interface PreferenceTopicVariable {
+    name: string;
+    description: string;
 }
 
 export interface PreferenceChannelOption {
@@ -125,6 +113,11 @@ export interface PreferenceOptionsSources {
      * rejects, and the door answers that failure.
      */
     readFlows(): Promise<readonly unknown[] | undefined>;
+    /**
+     * The topics the platform's sending features registered
+     * (`MessagingService.notificationTopics`), rendered in `locale`.
+     */
+    registeredTopics?(locale: string | undefined): readonly RenderedNotificationTopic[];
 }
 
 /** The event object whose stored topics are listed. */
@@ -139,10 +132,11 @@ export const NOTIFICATION_EVENT_OBJECT_NAME = 'sys_notification';
  */
 export const PREFERENCE_OPTIONS_SYSTEM_CONTEXT = { isSystem: true } as const;
 
-/** Read the options for a caller acting in `organizationId`. */
+/** Read the options for a caller acting in `organizationId`, the registered texts in `locale`. */
 export async function readPreferenceOptions(
     sources: PreferenceOptionsSources,
     organizationId: string | undefined,
+    locale?: string,
 ): Promise<PreferenceOptions> {
     const bySource = new Map<string, Set<PreferenceTopicSource>>();
     const add = (topic: string, source: PreferenceTopicSource): void => {
@@ -152,18 +146,35 @@ export async function readPreferenceOptions(
         set.add(source);
     };
 
-    for (const topic of PLATFORM_NOTIFICATION_TOPICS) add(topic, 'platform');
+    const registered = new Map<string, RenderedNotificationTopic>();
+    for (const t of sources.registeredTopics?.(locale) ?? []) {
+        if (t.topic === PREFERENCE_WILDCARD) continue;
+        registered.set(t.topic, t);
+        add(t.topic, 'platform');
+    }
     for (const topic of notifyStepTopics(await sources.readFlows())) add(topic, 'flow');
     for (const topic of await storedTopics(sources.getData(), organizationId)) add(topic, 'stored');
 
     const order: PreferenceTopicSource[] = ['platform', 'flow', 'stored'];
     const topics: PreferenceTopicOption[] = [
         { value: PREFERENCE_WILDCARD, wildcard: true, sources: [] },
-        ...[...bySource.keys()].sort().map((value) => ({
-            value,
-            wildcard: false,
-            sources: order.filter((s) => bySource.get(value)!.has(s)),
-        })),
+        ...[...bySource.keys()].sort().map((value): PreferenceTopicOption => {
+            const r = registered.get(value);
+            return {
+                value,
+                wildcard: false,
+                sources: order.filter((s) => bySource.get(value)!.has(s)),
+                ...(r
+                    ? {
+                          label: r.label,
+                          description: r.description,
+                          ...(r.variables !== undefined
+                              ? { variables: r.variables.map((v) => ({ name: v.name, description: v.description })) }
+                              : {}),
+                      }
+                    : {}),
+            };
+        }),
     ];
 
     const channels: PreferenceChannelOption[] = [

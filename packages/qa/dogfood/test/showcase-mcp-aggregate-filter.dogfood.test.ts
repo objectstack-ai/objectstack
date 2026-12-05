@@ -39,6 +39,10 @@ import { MCPServerPlugin } from '@objectstack/mcp';
 import { bootShowcase } from './showcase-boot.js';
 import { showcaseAppDefaultSecurity } from './showcase-security.js';
 import { catalogPermissionSet } from './catalog-permission-set.js';
+import { ensurePair } from './customization-pair.js';
+
+/** [#38174] The writable package this file's new items are created in. */
+const PAIR_PKG = 'com.example.showcase.custom';
 
 const SYS = { isSystem: true } as const;
 const OBJECT = 'showcase_project';
@@ -101,6 +105,8 @@ describe('showcase: MCP aggregate_records honours a per-aggregation filter as RE
       security: showcaseAppDefaultSecurity(),
     });
     adminTok = await stack.signIn();
+    // [#38174] New items are created into a writable package (ADR-0070 D1): the showcase's `.custom` pair.
+    await ensurePair(stack, adminTok, 'com.example.showcase');
     memberTok = await stack.signUp(MEMBER);
     ql = await stack.kernel.getServiceAsync('objectql');
 
@@ -108,7 +114,7 @@ describe('showcase: MCP aggregate_records honours a per-aggregation filter as RE
     // baseline already grants read on `showcase_project`, so the set adds
     // nothing but the field deny. Object-qualified key (a bare `budget` key
     // enforces nothing).
-    const authored = await stack.apiAs(adminTok, 'PUT', `/meta/permission/${SCRATCH_SET}`, {
+    const authored = await stack.apiAs(adminTok, 'PUT', `/meta/permission/${SCRATCH_SET}?package=${PAIR_PKG}`, {
       name: SCRATCH_SET,
       label: 'Scratch: FLS read deny on showcase_project.budget (#28550)',
       objects: {},

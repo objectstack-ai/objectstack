@@ -454,6 +454,23 @@ function makeRealRepoHarness(seedCommits: any[] = [], opts: { controlPlane?: boo
 }
 
 /**
+ * [#38174] A package-less create is refused (ADR-0070 D1), so a package-less
+ * row is no longer authored through the save door. The legacy shape is laid
+ * down by writing the item into APP_PKG through the real path and then
+ * unbinding its stored row and history in the store: every other column is the
+ * repository's own spelling, and later package-less saves run in place.
+ */
+function unbindToLoose(h: { rows: Map<string, any>; historyRows: any[] }, name: string) {
+  for (const [key, row] of [...h.rows]) {
+    if (row.name !== name) continue;
+    h.rows.delete(key);
+    const loose = { ...row, package_id: null };
+    h.rows.set(rowKey(loose), loose);
+  }
+  for (const hist of h.historyRows) if (hist.name === name) hist.package_id = null;
+}
+
+/**
  * The reverted artifact is a `view`, not an `object`, and deliberately: the
  * repository's `assertAllowed` refuses `override-artifact` on `object` (not
  * `allowEnvironmentOverlay`), and `revertCommit` — unlike `rollbackMetaItem`, which
@@ -510,13 +527,15 @@ describe('#6215 — revertCommit restores a PACKAGE-BOUND overlay row', () => {
   });
 
   it('a package-LESS row still reverts — the legacy shape is not regressed', async () => {
-    const { protocol, rows } = makeRealRepoHarness([applyCommit({
+    const h = makeRealRepoHarness([applyCommit({
       id: 'cmt_global',
       package_id: null,
       items: [{ type: 'view', name: 'myapp_case_grid', existedBefore: true, prevVersion: 1 }],
       created_at: '2026-08-08T00:00:00.000Z',
     })]);
-    await protocol.saveMetaItem({ type: 'view', name: 'myapp_case_grid', item: gridBody('Cases') });
+    const { protocol, rows } = h;
+    await protocol.saveMetaItem({ type: 'view', name: 'myapp_case_grid', packageId: APP_PKG, item: gridBody('Cases') });
+    unbindToLoose(h, 'myapp_case_grid');
     await protocol.saveMetaItem({ type: 'view', name: 'myapp_case_grid', item: gridBody('Renamed') });
 
     const res = await protocol.revertCommit({ commitId: 'cmt_global' });
@@ -622,8 +641,16 @@ const evolvedInvoiceBody = (name: string) => {
 };
 
 /** The exact measured repro: saved twice through `saveMetaItem`, then reverted. */
-async function seedObjectEdit(protocol: any, name: string, packageId?: string) {
+async function seedObjectEdit(protocol: any, name: string, packageId?: string, loose?: { engine: any }) {
   const pkg = packageId ? { packageId } : {};
+  // [#38174] A package-less CREATE is refused (ADR-0070 D1): the package-less
+  // row is laid down through the engine first, and v1 is saved in place over it.
+  if (!packageId && loose) {
+    await loose.engine.insert('sys_metadata', {
+      type: 'object', name, organization_id: null, package_id: null, state: 'active',
+      metadata: JSON.stringify({ ...invoiceBody(name), label: 'Seeded' }),
+    }, { context: { isSystem: true } });
+  }
   await protocol.saveMetaItem({ type: 'object', name, ...pkg, item: invoiceBody(name) });
   await protocol.saveMetaItem({ type: 'object', name, ...pkg, item: evolvedInvoiceBody(name) });
 }
@@ -663,12 +690,13 @@ describe('#6563 — revertCommit restores a runtime-created `object`', () => {
   });
 
   it('a package-LESS object reverts identically — the binding was never the cause', async () => {
-    const { protocol, rows } = makeRealRepoHarness([objectCommit({
+    const h = makeRealRepoHarness([objectCommit({
       id: 'cmt_obj_global',
       package_id: null,
       items: [{ type: 'object', name: 'global_invoice', existedBefore: true, prevVersion: 1 }],
     })]);
-    await seedObjectEdit(protocol, 'global_invoice');
+    const { protocol, rows } = h;
+    await seedObjectEdit(protocol, 'global_invoice', undefined, h);
 
     const res = await protocol.revertCommit({ commitId: 'cmt_obj_global' });
 
@@ -822,10 +850,12 @@ const createdItem = (name: string) => ({
 });
 
 /** The first-build shape: authored ONCE, never edited — nothing to restore to. */
-async function seedCreatedObject(protocol: any, name: string, packageId?: string) {
+async function seedCreatedObject(protocol: any, name: string, packageId?: string, loose?: Parameters<typeof unbindToLoose>[0]) {
+  // [#38174] A package-less create is written into APP_PKG and unbound (`unbindToLoose`).
   await protocol.saveMetaItem({
-    type: 'object', name, ...(packageId ? { packageId } : {}), item: invoiceBody(name),
+    type: 'object', name, packageId: packageId ?? APP_PKG, item: invoiceBody(name),
   });
+  if (!packageId && loose) unbindToLoose(loose, name);
 }
 
 const storedRows = (rows: Map<string, any>, name: string) =>
@@ -860,12 +890,13 @@ describe('#6620 — revertCommit soft-removes a runtime-CREATED `object`', () =>
   });
 
   it('a package-LESS created object reverts identically — the binding was never the cause', async () => {
-    const { protocol, rows } = makeRealRepoHarness([objectCommit({
+    const h = makeRealRepoHarness([objectCommit({
       id: 'cmt_new_global',
       package_id: null,
       items: [createdItem('global_invoice')],
     })]);
-    await seedCreatedObject(protocol, 'global_invoice');
+    const { protocol, rows } = h;
+    await seedCreatedObject(protocol, 'global_invoice', undefined, h);
 
     const res = await protocol.revertCommit({ commitId: 'cmt_new_global' });
 

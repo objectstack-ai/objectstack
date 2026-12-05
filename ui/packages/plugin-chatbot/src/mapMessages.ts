@@ -33,7 +33,7 @@ import {
 } from '@objectstack/spec/ai';
 import type { ChatbotEnhancedMessage as ChatMessage, ChatbotEnhancedToolInvocation as ChatToolInvocation, ChatSource } from './ChatbotEnhanced';
 import { chartsFromParts, detectPendingApproval, extractCharts, parseResultEnvelope, type AnyPart } from './toolResultParsers';
-import { extractFileAttachments, extractLocalAttachments, isModelNotePart } from './chat/userTurn';
+import { extractFileAttachments, extractLocalAttachments, extractModelNote, isModelNotePart } from './chat/userTurn';
 
 // The parsers the eager `/core` entry shares live in `./toolResultParsers`, so
 // this module (and the spec schema it parses with) loads only with the chat.
@@ -622,6 +622,7 @@ export function uiMessageToChatMessage(
   const turnEnd = extractTurnEnd(parts);
   const attachments = extractFileAttachments(parts);
   const localAttachments = extractLocalAttachments(parts);
+  const modelNote = msg.role === 'user' ? extractModelNote(parts) : undefined;
   return {
     id: (msg.id ?? `msg-${Math.random().toString(36).slice(2, 8)}`) as string,
     role: (msg.role ?? 'assistant') as ChatMessage['role'],
@@ -639,6 +640,7 @@ export function uiMessageToChatMessage(
     // objectstack#39249 — the files a user turn carries, drawn in its bubble.
     ...(attachments.length > 0 ? { attachments } : {}),
     ...(localAttachments.length > 0 ? { localAttachments } : {}),
+    ...(modelNote ? { modelNote } : {}),
     streaming: opts.streaming,
   };
 }

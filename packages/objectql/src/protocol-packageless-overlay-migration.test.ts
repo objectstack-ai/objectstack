@@ -483,7 +483,10 @@ describe('[#28576] after the close: a package-less write onto a packaged item is
     });
 
     it('CONTROL: a package-less save and DELETE of a name no package ships (environment metadata) still succeed', async () => {
-        const { protocol, rows } = await boot();
+        const { engine, protocol, rows } = await boot();
+        // [#38174] A package-less CREATE is refused (ADR-0070 D1): the environment
+        // row is laid down through the engine, and the package-less save runs in place.
+        await storeRow(engine, ENV_VIEW, 'showcase_task', BASE_COLUMNS);
         await protocol.saveMetaItem({ type: 'view', name: ENV_VIEW, item: listBody(ENV_VIEW, 'showcase_task', UNBOUND_COLUMNS) } as any);
         expect(rows(ENV_VIEW)).toEqual([[null, 'active']]);
         await protocol.deleteMetaItem({ type: 'view', name: ENV_VIEW } as any);

@@ -224,7 +224,7 @@ Full model: [Permission Sets](/docs/permissions/permission-sets).
 ## Send a message to your organization
 
 To tell people something in the app (a maintenance window, a policy change),
-open **Setup → Notifications → Delivery Log** and choose **Send In-App
+open **Setup → Notifications → Notification Events** and choose **Send In-App
 Message**. The message lands in each recipient's notifications, the bell,
 like any other notification.
 
@@ -245,7 +245,9 @@ like any other notification.
 
 When it is sent, the confirmation says how many people it went to. Each
 message is a notification event with the topic `org.announcement`, listed on
-the same page. A member whose notification preferences turn that topic off
+the same page. Who each event reached, by which channel and whether it
+arrived, is in **Setup → Notifications → Delivery Log**, which is shown to
+holders of `manage_platform_settings` (platform administrators). A member whose notification preferences turn that topic off
 is not sent it, and is not counted. The count is of the people a delivery
 was accepted for. A send that reached nobody is refused instead of
 confirmed: `409` when every person you picked has turned the topic off, and
@@ -296,7 +298,7 @@ the notification settings page lists no Slack channel.
 | Someone changed departments | Update their Business Unit Member row; re-anchor their User Position rows |
 | Let a subsidiary manage its own staff | Grant a set carrying a [delegated admin scope](/docs/permissions/delegated-administration) |
 | Give one user one extra capability | Permission set record → **Assigned Users** → add (direct grant) |
-| Tell everyone in the organization something | Setup → Notifications → Delivery Log → **Send In-App Message** ([above](#send-a-message-to-your-organization)) |
+| Tell everyone in the organization something | Setup → Notifications → Notification Events → **Send In-App Message** ([above](#send-a-message-to-your-organization)) |
 
 ## FAQ
 
@@ -328,8 +330,8 @@ sets can't be edited in place either, but they can be cloned and adjusted
 | Sharing rules, record shares | Setup → Access & Sharing → Sharing Rules / Record Shares |
 | Password policy, MFA, lockout, SSO | Setup → Login & Security → Sign-in Methods / SSO Providers |
 | Company info, localization, branding | Setup → Users & Organization → Company Information; Setup → Company Settings → Language & Region / Branding |
-| Sessions, notification events, audit logs | Setup → Login & Security → Active Sessions; Setup → Notifications → Delivery Log; Setup → Audit & Data → Audit Log |
-| Send an in-app message to the organization | Setup → Notifications → Delivery Log |
+| Sessions, notification events, notification deliveries, audit logs | Setup → Login & Security → Active Sessions; Setup → Notifications → Notification Events / Delivery Log; Setup → Audit & Data → Audit Log |
+| Send an in-app message to the organization | Setup → Notifications → Notification Events |
 | Explain access | Studio → Access |
 
 ---

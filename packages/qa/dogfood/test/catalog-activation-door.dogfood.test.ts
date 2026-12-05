@@ -195,6 +195,20 @@ describe('the catalog activation door, on a booted showcase', () => {
     // placeholder a reader could take for a package. The row is honoured all
     // the same, because the resolver keys it by type and name only.
     it('an environment-authored position and permission set switch off and back on, and the resolver honours both', async () => {
+        // [#38174] A package-less item is a legacy loose row (no door creates
+        // one, ADR-0070 D1): each is seeded directly, then saved in place
+        // through the door, which stays open.
+        const now = new Date().toISOString();
+        for (const [type, name, body] of [
+            ['permission', ENV_SET, { name: ENV_SET, label: 'Saved in the environment', objects: {} }],
+            ['position', ENV_POSITION, { name: ENV_POSITION, label: 'Saved in the environment', permissionSets: [ENV_SET] }],
+        ] as const) {
+            await ql.insert('sys_metadata', {
+                type, name, package_id: null, scope: 'platform',
+                state: 'active', version: 1, checksum: null, created_at: now, updated_at: now,
+                metadata: JSON.stringify(body),
+            }, { context: SYSTEM_CTX });
+        }
         const savedSet = await stack.apiAs(token, 'PUT', `/meta/permission/${ENV_SET}`, {
             name: ENV_SET, label: 'Saved in the environment', objects: {},
         });

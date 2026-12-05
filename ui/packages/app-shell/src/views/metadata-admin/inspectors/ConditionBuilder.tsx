@@ -26,8 +26,10 @@ import {
   Button, Input, Label,
   Select, SelectTrigger, SelectContent, SelectItem, SelectValue,
 } from '@object-ui/components';
-import { AlertCircle, Plus, X, Code2, ListFilter } from 'lucide-react';
-import { BOOLEAN_VALUE_TYPES, expandEmptyOperator, type EmptyOperatorArm } from '@objectstack/spec/data';
+import { AlertCircle, AlertTriangle, Plus, X, Code2, ListFilter } from 'lucide-react';
+import {
+  BOOLEAN_VALUE_TYPES, MULTI_OPTION_TYPES, SINGLE_OPTION_TYPES, expandEmptyOperator, type EmptyOperatorArm,
+} from '@objectstack/spec/data';
 import { useObjectFields } from '../previews/useObjectFields.js';
 import { CelPredicateField } from '../CelPredicateField.js';
 import type { CelLintIssue } from '../celAuthoring.js';
@@ -155,6 +157,86 @@ interface CatalogField {
   type?: string;
   /** `multiple: true` — a multi-capable type whose stored value is a list. */
   multiple?: boolean;
+  /** The field's declared choices (`declaredFieldOptions`, `{ value, label }`).
+   *  On a choice type they turn the row's value cell into a picker that shows
+   *  labels and stores values (objectstack#39405). */
+  options?: ReadonlyArray<{ value?: unknown; label?: unknown }>;
+}
+
+/* ─── Choice subjects: an option picker and a literal check (objectstack#39405) ───
+ *
+ * A choice field stores the option's `value`, never its `label`. The value
+ * cell was a free text box for every subject, so an admin typed the label
+ * they see everywhere (`紧急`), the condition compiled to
+ * `record.jinji_chengdu == '紧急'`, the row held `jinji`, and the rule never
+ * matched a record — with no signal at any layer. A choice subject's cell is
+ * now a picker over the field's options, and a row whose literal is not one of
+ * them (a stored condition, or a subject switched under a typed value) says so
+ * under the row. The label reading is the flow publish check's for the same
+ * mistake (`flow-condition-option-label`, `@objectstack/lint`'s
+ * `selectOptionsOf`): a label that is also some option's value is never
+ * reported, and a label two options share names the first. */
+
+/** One declared choice, in the spec's `SelectOption` shape. */
+interface ChoiceOption { value: string; label: string }
+
+/**
+ * Whether a type stores codes picked from a closed list: the spec's single-
+ * and multi-choice option types, less `tags`, whose values are free-form (a
+ * literal outside its option list is a legitimate tag).
+ */
+function isChoiceFieldType(type: string | undefined): boolean {
+  return typeof type === 'string' && type !== 'tags' && (SINGLE_OPTION_TYPES.has(type) || MULTI_OPTION_TYPES.has(type));
+}
+
+/**
+ * The options a choice field's value cell offers, or `undefined` when the cell
+ * stays a text box: not a choice type, or a catalog row carrying no option
+ * with a string value and label (a shared `picklist` the catalog does not
+ * expand, a mount whose catalog does not read options).
+ */
+function choiceOptionsOf(field: CatalogField): readonly ChoiceOption[] | undefined {
+  if (!isChoiceFieldType(field.type) || !Array.isArray(field.options)) return undefined;
+  const out: ChoiceOption[] = [];
+  for (const o of field.options) {
+    if (o && typeof o.value === 'string' && o.value !== '' && typeof o.label === 'string') out.push({ value: o.value, label: o.label });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+/** Every choice subject's options, keyed like {@link declaredSubjectValues}. */
+function choiceSubjectOptions(
+  fields: ReadonlyArray<CatalogField>,
+  fieldPrefix: string,
+  includePrevious: boolean,
+): Map<string, readonly ChoiceOption[]> {
+  const out = new Map<string, readonly ChoiceOption[]>();
+  for (const f of fields) {
+    const options = choiceOptionsOf(f);
+    if (!options) continue;
+    out.set(`${fieldPrefix}${f.name}`, options);
+    if (includePrevious) out.set(`previous.${f.name}`, options);
+  }
+  return out;
+}
+
+/** The operators whose value is compared with what the row holds. */
+const OPTION_COMPARE_OPS: ReadonlySet<Op> = new Set<Op>(['==', '!=', 'contains', 'notContains']);
+
+/**
+ * What a row's literal is against its choice subject's options: `undefined`
+ * for an option value (or nothing to judge: an empty cell, `null`, a
+ * reference to another field, an ordering operator), `label` for an option's
+ * label where the row holds its value, `unknown` for anything else.
+ */
+type OptionLiteralVerdict = { kind: 'label'; label: string; value: string } | { kind: 'unknown' } | undefined;
+
+function optionLiteralVerdict(r: Row, options: readonly ChoiceOption[] | undefined): OptionLiteralVerdict {
+  const literal = r.value.trim();
+  if (!options || !OPTION_COMPARE_OPS.has(r.op) || literal === '' || literal === 'null' || REFERENCE_RE.test(literal)) return undefined;
+  if (options.some((o) => o.value === literal)) return undefined;
+  const byLabel = options.find((o) => o.label === literal);
+  return byLabel ? { kind: 'label', label: byLabel.label, value: byLabel.value } : { kind: 'unknown' };
 }
 
 /**
@@ -1088,6 +1170,11 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
     [fields, fieldPrefix, includePrevious],
   );
   const listOpsOf: ListOpsOf = (subject) => listOps.get(subject);
+  /** Each choice subject's options (objectstack#39405): its value cell is a picker. */
+  const choiceOptions = React.useMemo(
+    () => choiceSubjectOptions(fields, fieldPrefix, includePrevious),
+    [fields, fieldPrefix, includePrevious],
+  );
   /** The operators the row's subject is offered. */
   const opsFor = (subject: string) => opChoicesFor(valueOf(subject), listOpsOf(subject));
   /**
@@ -1279,7 +1366,11 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
         <p className="rounded-md border border-dashed bg-muted/30 px-3 py-2 text-center text-[11px] text-muted-foreground">{tLocal('engine.inspector.condition.always')}</p>
       ) : (
         <div className="space-y-1.5">
-          {rows.map((r, i) => (
+          {rows.map((r, i) => {
+            const setValue = (v: string) => update(rows.map((x, j) => j === i ? { ...x, value: v } : x));
+            const options = choiceOptions.get(r.subject);
+            const verdict = optionLiteralVerdict(r, options);
+            return (
             <div key={i} className="space-y-1 rounded-md border border-border p-1.5">
               {i > 0 && (
                 <div className="flex justify-center">
@@ -1323,13 +1414,56 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
                     </SelectContent>
                   </Select>
                 </div>
-                {r.op !== 'truthy' && r.op !== 'falsy' && (
+                {r.op !== 'truthy' && r.op !== 'falsy' && (options ? (
+                  // objectstack#39405 — a choice subject's options by label,
+                  // storing the value, the code beside each label. A stored
+                  // value none of them carries stays visible as its own item
+                  // (Radix shows only a value an item carries), the shared
+                  // `FilterBuilder`'s shape for the same case.
+                  <div className="min-w-0 flex-1">
+                    <Select value={r.value} onValueChange={setValue} disabled={disabled}>
+                      <SelectTrigger className="h-7 text-xs" data-testid="condition-option-value">
+                        <SelectValue placeholder={tLocal('engine.inspector.condition.optionPlaceholder')} />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {r.value !== '' && !options.some((o) => o.value === r.value) && (
+                          <SelectItem value={r.value} data-testid="condition-value-outside-options">{r.value}</SelectItem>
+                        )}
+                        {options.map((o) => (
+                          <SelectItem key={o.value} value={o.value}>
+                            {o.label}
+                            {o.label !== o.value && <span className="ml-1.5 font-mono text-[10px] text-muted-foreground">{o.value}</span>}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ) : (
                   <Input className="h-7 flex-1 text-xs" value={r.value} placeholder={tLocal('engine.inspector.condition.valuePlaceholder')} disabled={disabled}
-                    onChange={(e) => update(rows.map((x, j) => j === i ? { ...x, value: e.target.value } : x))} />
-                )}
+                    onChange={(e) => setValue(e.target.value)} />
+                ))}
               </div>
+              {/* objectstack#39405 — advisory, never a hold on the save: a
+                  condition still matching rows written before an option
+                  change is something an author may mean. */}
+              {verdict && (
+                <div className="flex items-start gap-1.5 text-[11px] text-amber-700 dark:text-amber-400" role="status" data-testid="condition-option-literal-warning">
+                  <AlertTriangle className="mt-[1px] h-3 w-3 shrink-0" />
+                  <span className="min-w-0 flex-1">
+                    {verdict.kind === 'label'
+                      ? tFormat('engine.inspector.condition.optionLabelLiteral', locale, { label: verdict.label, value: verdict.value })
+                      : tFormat('engine.inspector.condition.optionUnknownLiteral', locale, { value: r.value.trim() })}
+                  </span>
+                  {verdict.kind === 'label' && !disabled && (
+                    <button type="button" className="shrink-0 underline underline-offset-2 hover:no-underline" onClick={() => setValue(verdict.value)}>
+                      {tFormat('engine.inspector.condition.optionUseValue', locale, { value: verdict.value })}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
 

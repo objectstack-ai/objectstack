@@ -15,7 +15,6 @@ import {
   headerReadsPins,
   movePin,
   pinCandidates,
-  pinsChangeKey,
   pinsRefusal,
   servedPins,
   shownArrangement,
@@ -23,6 +22,7 @@ import {
   staleNames,
   togglePin,
 } from '../designModeHeaderPinsModel';
+import { objectChangeKey } from '../designModeObjectChange';
 
 const ACTIONS = [
   { name: 'log_call', label: 'Log call', locations: ['record_page'], component: 'action:menu' },
@@ -38,8 +38,8 @@ const ACTIONS = [
 const TEXTS = { unknown: (n: string) => `unknown ${n}`, notPlaced: (n: string) => `not placed ${n}` };
 
 describe('the header pins under the design mode (objectstack#36366)', () => {
-  it('one staged change per object, both scopes in it', () => {
-    expect(pinsChangeKey('crm_lead')).toBe('object-pins:crm_lead');
+  it("the pins are one part of the object's one change, keyed as the whole item (objectstack#39376)", () => {
+    expect(objectChangeKey('crm_lead')).toBe('object/crm_lead');
     expect(PIN_LIMIT).toBe(3);
   });
 
@@ -146,11 +146,13 @@ describe('stagedPinsByObject (objectstack#36820)', () => {
     const account = {};
     const byObject = stagedPinsByObject(
       new Map<string, { value: unknown }>([
-        [pinsChangeKey('crm_lead'), { value: lead }],
-        [pinsChangeKey('crm_account'), { value: account }],
+        [objectChangeKey('crm_lead'), { value: { objectName: 'crm_lead', packageId: 'p', pins: { pins: lead, served: {} } } }],
+        [objectChangeKey('crm_account'), { value: { objectName: 'crm_account', packageId: 'p', pins: { pins: account, served: {} } } }],
         ['app-menu:crm', { value: { items: [] } }],
-        [pinsChangeKey(''), { value: lead }],
-        [pinsChangeKey('crm_case'), { value: null }],
+        [objectChangeKey(''), { value: { pins: { pins: lead, served: {} } } }],
+        [objectChangeKey('crm_case'), { value: null }],
+        // An object change that stages no pins (its tabs only) lists nothing.
+        [objectChangeKey('crm_deal'), { value: { objectName: 'crm_deal', packageId: 'p', tabs: {} } }],
       ]),
     );
     expect([...byObject.keys()]).toEqual(['crm_lead', 'crm_account']);

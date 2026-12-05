@@ -51,6 +51,17 @@ export interface ApprovalAutomationSurface {
        */
       branchLabel?: string;
     }>;
+    /**
+     * [#39032] The engine's release of a pause this node type created
+     * (`NodeExecutor.onSuspensionReleased` in `@objectstack/service-automation`):
+     * called once the pause is consumed, with how it ended.
+     */
+    onSuspensionReleased?(release: {
+      runId: string;
+      nodeId: string;
+      correlation?: string;
+      reason: 'resumed' | 'failed' | 'cancelled';
+    }): Promise<void> | void;
   }): void;
   resume?(runId: string, signal?: { output?: Record<string, unknown>; branchLabel?: string }): Promise<unknown>;
   /** [#31696] The key the run `context`'s flow is filed under (`AutomationEngine.flowKeyOfRun`). */
@@ -339,6 +350,23 @@ export function registerApprovalNode(
         return { success: true, suspend: true, correlation: request.id };
       } catch (err: any) {
         return { success: false, error: `Approval node '${node.id}': ${err?.message ?? String(err)}` };
+      }
+    },
+    // [#39032] The engine ended the run this step parked, without a decision:
+    // it failed it (a branch or region refusal, a descendant failing under
+    // it) or cancelled it. The request the step opened (its correlation) can
+    // then never resume the run, so it is closed now, as the dead-run sweep
+    // would close it on its next pass; a request a decision, a recall or a
+    // cancel already ended is left as that act wrote it. A pause a decision
+    // resumed (`resumed`) is the decision's. Best-effort: the engine catches
+    // and logs a throw, and the sweep still closes a request this missed.
+    async onSuspensionReleased({ runId, nodeId, correlation, reason }) {
+      if (reason === 'resumed' || !correlation) return;
+      const closed = await service.closeForEndedRun({ requestId: correlation, runId, runStatus: reason });
+      if (closed === 'closed-now') {
+        logger?.info?.('[approvals] the engine ended the run an approval step parked: its request was closed', {
+          node: nodeId, run: runId, request: correlation, runStatus: reason,
+        });
       }
     },
   });

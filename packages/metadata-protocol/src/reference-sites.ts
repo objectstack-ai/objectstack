@@ -111,7 +111,7 @@
 import { z } from 'zod';
 import { DEFAULT_METADATA_TYPE_REGISTRY, getMetadataTypeSchema } from '@objectstack/spec/kernel';
 import { SCHEMALESS_NODE_CONFIG_SCHEMAS } from '@objectstack/spec/automation';
-import { ObjectExtensionSchema } from '@objectstack/spec/data';
+import { ObjectExtensionSchema, PicklistExtensionSchema } from '@objectstack/spec/data';
 
 /**
  * One derived fact: an item of `fromType` may name a `target` item through a
@@ -193,6 +193,9 @@ export interface ReferenceSiteIndex {
  * other schema fact — the shape `flow-node-expression-paths.ts` already uses
  * for `.meta({ xExpression })`, and the "declared = enforced" side of ADR-0049.
  * That is a `packages/spec` change and is out of this card's scope by ruling.
+ * [#38945] The channel now exists — `.meta({ xReference: '<type>' })`, read by
+ * {@link declaredReferenceTarget} — and its first producer is a book group's
+ * `pages` (doc names). Moving this row onto it is a separate spec change.
  */
 const SEMANTIC_REFERENCE_SITES: readonly ReferenceSite[] = [
     { fromType: 'object', property: 'reference', target: 'object' },
@@ -293,7 +296,9 @@ function nameVocabularyRejectsKey(type: DeclaredMetadataType, separator: string)
  * yet what an extension references is readable off its own schema.
  */
 function declaredTypeSchema(type: string): z.ZodType | undefined {
-    return getMetadataTypeSchema(type) ?? (type === 'object_extension' ? ObjectExtensionSchema : undefined);
+    // [#39536] …and its twin `picklist_extension`, judged by `PicklistExtensionSchema`.
+    return getMetadataTypeSchema(type)
+        ?? (type === 'object_extension' ? ObjectExtensionSchema : type === 'picklist_extension' ? PicklistExtensionSchema : undefined);
 }
 
 /** A declared type's JSON Schema, or `undefined` when it resolves no schema or cannot be converted. */
@@ -521,6 +526,42 @@ function carriesNames(
 }
 
 /**
+ * [#38945] The target a property's PRODUCER declares with
+ * `.meta({ xReference: '<type>' })`, read off any alternative of its node.
+ *
+ * The naming rule above is total and deliberately unclever, so where a
+ * property's name spells the WRONG type it misfiles every value: a book
+ * group's `pages` lists DOC names (`BookNodeSchema`), but `pages` is the
+ * plural of `page`, so the derived index filed `book.pages` under `page`, a
+ * doc's "Used by" answer missed every book that pins it, and a namespace copy
+ * renamed the pins as pages, or not at all. The binding is declared where the
+ * property is declared — the durable close {@link SEMANTIC_REFERENCE_SITES}
+ * names, in the shape `.meta({ xExpression })` already rides through
+ * `z.toJSONSchema` — so derivation reads it like any other schema fact.
+ *
+ * Answers:
+ *  - `undefined` — no annotation; the naming rule decides;
+ *  - a declared type — that type, and ONLY that type: the annotation replaces
+ *    the naming rule for this property, never adds to it;
+ *  - `null` — an annotation naming no declared type. The property is then a
+ *    site for nothing, never a fallback to the name it corrects, and the
+ *    derivation pin (`reference-sites.derivation.test.ts`) turns red because
+ *    the site it expects is gone.
+ */
+function declaredReferenceTarget(
+    node: unknown,
+    defs: Record<string, JsonSchemaNode>,
+    declaredTypes: ReadonlySet<string>,
+): string | null | undefined {
+    for (const alt of alternatives(node, defs, new Set(), 0)) {
+        const marker = alt.xReference;
+        if (marker === undefined) continue;
+        return typeof marker === 'string' && declaredTypes.has(marker) ? marker : null;
+    }
+    return undefined;
+}
+
+/**
  * Walk one source schema, recording every (property → target) binding it
  * declares. Depth-bounded and branch-cycle-guarded; the bound is on the SCHEMA
  * walk only, and cannot shorten a runtime answer, because what is collected is
@@ -532,6 +573,7 @@ function collectSitesFromSchema(
     singular: ReadonlyMap<string, string>,
     plural: ReadonlyMap<string, string>,
     into: Map<string, ReferenceSite>,
+    declaredTypes: ReadonlySet<string>,
     sharedWalks?: SharedWalkCache,
 ): void {
     const defs = (root.$defs as Record<string, JsonSchemaNode> | undefined) ?? {};
@@ -549,9 +591,12 @@ function collectSitesFromSchema(
             const props = alt.properties as Record<string, unknown> | undefined;
             if (props) {
                 for (const [key, child] of Object.entries(props)) {
-                    const singularTarget = singular.get(key);
-                    const pluralTarget = singularTarget ? undefined : plural.get(key);
-                    const target = singularTarget ?? pluralTarget;
+                    // [#38945] A producer-declared target wins over the naming
+                    // rule: see {@link declaredReferenceTarget}.
+                    const declared = declaredReferenceTarget(child, defs, declaredTypes);
+                    const singularTarget = declared === undefined ? singular.get(key) : undefined;
+                    const pluralTarget = declared === undefined && !singularTarget ? plural.get(key) : undefined;
+                    const target = declared ?? singularTarget ?? pluralTarget;
                     if (target && carriesNames(child, defs, pluralTarget !== undefined)) {
                         const site: ReferenceSite = { fromType, property: key, target };
                         into.set(`${fromType}|${key}|${target}`, site);
@@ -629,6 +674,7 @@ type SharedWalkCache = Map<string, ReadonlyArray<readonly [string, string]>>;
  */
 export function deriveReferenceSites(): ReferenceSiteIndex {
     const declaredTypes = DEFAULT_METADATA_TYPE_REGISTRY.map((entry) => entry.type);
+    const declaredSet: ReadonlySet<string> = new Set(declaredTypes);
 
     // Property spelling → target type. First writer wins, so a type never
     // steals a spelling another type already owns.
@@ -657,7 +703,7 @@ export function deriveReferenceSites(): ReferenceSiteIndex {
             unwalkable.push(type);
             continue;
         }
-        collectSitesFromSchema(type, json, singular, plural, sites, sharedWalks);
+        collectSitesFromSchema(type, json, singular, plural, sites, declaredSet, sharedWalks);
     }
 
     // Limb 2 — flow node configs. See the module header: `FlowSchema` declares
@@ -666,7 +712,7 @@ export function deriveReferenceSites(): ReferenceSiteIndex {
     for (const schema of Object.values(SCHEMALESS_NODE_CONFIG_SCHEMAS)) {
         try {
             const json = z.toJSONSchema(schema as z.ZodType, { unrepresentable: 'any', io: 'input' }) as JsonSchemaNode;
-            collectSitesFromSchema('flow', json, singular, plural, sites);
+            collectSitesFromSchema('flow', json, singular, plural, sites, declaredSet);
         } catch {
             // A node config that cannot be converted contributes no sites. It
             // is not a declared metadata type, so it does not belong in

@@ -24,10 +24,12 @@
  *
  * ── Left as written on purpose ───────────────────────────────────────────────
  * Author data (labels, names, doc names, config keys and values, variable
- * names, object and field names, the bundle's own locale), identifiers (nav
- * kinds, tab visibility values, access-scope tokens, the C / R / U / D column
- * letters, `SSL`) and notation (`∅`, `#1`) read the same in every locale; the
- * cases check a sample of each on the same mount.
+ * names, object and field names, the bundle's own locale), identifiers (tab
+ * visibility values, access-scope tokens, the C / R / U / D column letters,
+ * `SSL`) and notation (`∅`, `#1`) read the same in every locale; the cases
+ * check a sample of each on the same mount. A nav entry's kind BADGE is not an
+ * identifier: it reads the kind's word in the designer locale
+ * (objectstack#39351), the metadata type name or the Interfaces kind row.
  */
 
 import * as React from 'react';
@@ -35,7 +37,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { render, cleanup } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
 
-import { t, tFormat } from '../i18n';
+import { t, tFormat, translateMetadataType } from '../i18n';
 import { AppPreview } from './AppPreview';
 import { BookPreview } from './BookPreview';
 import { DatasourcePreview } from './DatasourcePreview';
@@ -141,8 +143,13 @@ describe('AppPreview reads the designer locale (objectui#10862)', () => {
         { key: 'engine.appPreview.unnamed' },
         { key: 'engine.appPreview.noType' },
         { key: 'engine.appPreview.noTypeTitle', in: 'title' },
+        { key: 'engine.studio.if.kind.group' },
       ]);
-      expectAsWritten(['CRM', 'Accounts', 'Start', 'Loose', 'object', 'group', 'account']);
+      // The `object` entry's badge: the metadata type name, in the designer locale.
+      const objectWord = translateMetadataType('object', LOCALE[lang]);
+      expect(rendered('text', objectWord), `object badge ${JSON.stringify(objectWord)}`).toBe(true);
+      if (lang === 'zh') expect(objectWord).not.toBe(translateMetadataType('object', 'en-US'));
+      expectAsWritten(['CRM', 'Accounts', 'Start', 'Loose', 'account']);
     });
 
     it(`${lang}: an app with no navigation`, () => {

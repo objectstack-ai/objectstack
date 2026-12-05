@@ -374,7 +374,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           },
           expires_at: {
             label: "到期時間",
-            helpText: "留空則使用「設定 → 身分驗證 → API 金鑰」中的預設金鑰有效期（未修改時為 90 天）。晚於該處金鑰最長有效期的日期會被拒絕。"
+            helpText: "留空則使用「系統設定 → 登入與安全 → 登入方式 → API 金鑰」中的預設金鑰有效期（未修改時為 90 天）。晚於該處金鑰最長有效期的日期會被拒絕。"
           }
         },
         resultDialog: {
@@ -518,6 +518,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       user_agent: {
         label: "使用者代理程式"
+      },
+      device: {
+        label: "裝置",
+        help: "登入此工作階段所用的瀏覽器與系統，讀取時從使用者代理程式識別；任一項無法識別時顯示原始使用者代理程式。"
       },
       impersonated_by: {
         label: "模擬發起人",
@@ -678,7 +682,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       name: {
         label: "名稱",
-        help: "組織自身的名稱。可在此記錄頂部用「重新命名組織」修改。控制台顯示的產品名稱是另一項設定，在 設定 → 品牌 中設定。"
+        help: "組織自身的名稱。可在此記錄頂部用「重新命名組織」修改。控制台顯示的產品名稱是另一項設定，在 系統設定 → 公司設定 → 品牌 中設定。"
       },
       slug: {
         label: "識別碼",
@@ -693,11 +697,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       require_mfa: {
         label: "強制多因素驗證（已停用）",
-        help: "已停用。請在「設定 → 存取原則」中設定本組織的多因素驗證要求。此處原為開啟的值已遷移為「所有人」並清除。"
+        help: "已停用。請在「系統設定 → 登入與安全 → 存取原則」中設定本組織的多因素驗證要求。此處原為開啟的值已遷移為「所有人」並清除。"
       },
       timezone: {
         label: "時區",
-        help: "IANA 時區（如 UTC、Asia/Shanghai），作為未自行設定時區的業務單位的根預設值儲存。它目前不會改變任何日期計算：公式、報表和顯示的日期使用 設定 → 在地化 → 預設時區。"
+        help: "IANA 時區（如 UTC、Asia/Shanghai），作為未自行設定時區的業務單位的根預設值儲存。它目前不會改變任何日期計算：公式、報表和顯示的日期使用 系統設定 → 公司設定 → 語言與地區 → 預設時區。"
       },
       parent_organization_id: {
         label: "上級組織",
@@ -1184,7 +1188,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       timezone: {
         label: "時區",
-        help: "為該業務單位儲存的 IANA 時區（如 Asia/Shanghai）；留空則取上級業務單位的，再取組織的。它目前不會改變任何日期計算：公式、報表和顯示的日期使用 設定 → 在地化 → 預設時區。"
+        help: "為該業務單位儲存的 IANA 時區（如 Asia/Shanghai）；留空則取上級業務單位的，再取組織的。它目前不會改變任何日期計算：公式、報表和顯示的日期使用 系統設定 → 公司設定 → 語言與地區 → 預設時區。"
       },
       organization_id: {
         label: "組織",
@@ -1375,10 +1379,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     _actions: {
       create_api_key: {
         label: "建立金鑰",
-        description: "為指令碼或整合建立金鑰。該金鑰以你的身分、依你的存取權限，在你目前所在的組織中生效。",
+        description: "為指令碼或整合建立金鑰。該金鑰以你的身分、依你的存取權限，在你目前所在的組織中生效。若外部系統需要在你不在時也持續運作，請為它單獨建立一個使用者，只授予它所需的權限集，再以該使用者登入建立金鑰。",
         params: {
           expires_at: {
-            helpText: "留空則使用「設定 → 身分驗證 → API 金鑰」中的預設金鑰有效期（未修改時為 90 天）。晚於該處金鑰最長有效期的日期會被拒絕。"
+            helpText: "留空則使用「系統設定 → 登入與安全 → 登入方式 → API 金鑰」中的預設金鑰有效期（未修改時為 90 天）。晚於該處金鑰最長有效期的日期會被拒絕。"
           }
         },
         resultDialog: {
@@ -4589,7 +4593,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       timezone: {
         label: "時區",
-        help: "工作時段所在的 IANA 時區，如 Asia/Shanghai。新增表單會預填組織的時區（設定 → 在地化）；建立時留空也取同一時區。"
+        help: "工作時段所在的 IANA 時區，如 Asia/Shanghai。新增表單會預填組織的時區（系統設定 → 公司設定 → 語言與地區）；建立時留空也取同一時區。"
       },
       is_default: {
         label: "預設",

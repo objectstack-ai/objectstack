@@ -36,8 +36,8 @@ export const TEMPLATE_CHANNELS = ['email', 'sms'] as const;
  * cross-cutting / P3).
  *
  * One row per `(topic, channel, locale)` carrying the `subject`/`body` a channel
- * renders from the event `payload` (declarative `{{ payload.x }}` interpolation
- * — see `template-renderer.ts`). `format` tells the channel how to treat `body`
+ * renders from the event `payload` (declarative `{{ payload.x }}` interpolation,
+ * plus `{{ title }}` / `{{ body }}` / `{{ topic }}` — see `template-renderer.ts`). `format` tells the channel how to treat `body`
  * (markdown/html/text). When no template matches, channels fall back to
  * `payload.title` / `payload.body` (the P0/P1 behavior), so templates are purely
  * additive. `channel` is one of {@link TEMPLATE_CHANNELS}; see there for who
@@ -169,14 +169,29 @@ export const NotificationTemplate = ObjectSchema.create({
             required: false,
             // The inbox reads no row, so this is the email subject; the SMS
             // channel sends the body, falling back to this only when the
-            // rendered body is empty (`sms-channel.ts`).
-            description: 'The email subject; an SMS sends it only when the body is empty. Supports {{ payload.x }}.',
+            // rendered body is empty (`sms-channel.ts`). The variables named
+            // are the ones `renderNotification` (`template-renderer.ts`) puts
+            // in every render's context whatever the topic (title and body
+            // read the notification's own text); no topic declares its own
+            // payload keys, so the rest are named by their spelling.
+            description: 'The email subject; an SMS sends it only when the body is empty. '
+                + 'Variables: {{ title }} and {{ body }} (the notification\'s own title and text), {{ topic }}, '
+                + 'and {{ payload.<key> }} for any other value its topic sends.',
         }),
 
         body: Field.markdown({
             label: 'Body',
             required: false,
-            description: 'Template body. Supports {{ payload.x }}. Interpreted per `format`.',
+            // Same variables as `subject`.
+            description: 'Template body, interpreted per `format`. '
+                + 'Variables: {{ title }} and {{ body }} (the notification\'s own title and text), {{ topic }}, '
+                + 'and {{ payload.<key> }} for any other value its topic sends.',
+            // [#39569, ruling 7405856818 on #39412 item 2 = B] The record
+            // page draws the body with the saved row's preview under it, as
+            // the preview door (`notification-template-preview-routes.ts`)
+            // renders it against sample values. A read face only: the edit
+            // form keeps the markdown editor (the hint degrades to `type`).
+            widget: 'notification-template-preview',
         }),
 
         format: Field.select(['markdown', 'html', 'text', 'mjml'], {

@@ -104,6 +104,9 @@ export const STUDIO_MENU_PLACEMENT: readonly StudioMenuPlacementRow[] = Object.f
   { type: 'mapping', tier: 'advanced' },
   { type: 'object_extension', tier: 'advanced' },
   { type: 'seed', tier: 'advanced' },
+  // Registered after the ruling (objectstack#39536): no ruling names it, so it
+  // is placed as ADR-0084 item 6 places such a type — 高级, last in its group.
+  { type: 'picklist_extension', tier: 'advanced' },
   // 高级 — ui
   { type: 'view', tier: 'advanced' },
   { type: 'action', tier: 'advanced' },

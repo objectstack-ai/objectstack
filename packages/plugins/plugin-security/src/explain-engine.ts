@@ -484,6 +484,22 @@ export interface ExplainEngineDeps {
     context: any,
     delegatorSets: PermissionSet[] | null,
   ) => Promise<Record<string, unknown> | null>;
+  /**
+   * [#39485 · ruling 7402324742] The second admission the read door makes
+   * beside the CRUD grant: the pending approver reads the records a pending
+   * step waits on them for. The door's own judgment
+   * (`pendingApproverReadAdmission`): the scope `id IN <the vouched ids>` and
+   * the requests that vouch for them, or null.
+   *
+   * Optional, as {@link delegatedUnitReadScope} is: absent, such a read is
+   * explained as refused, which over-refuses and never widens.
+   */
+  pendingApproverReadScope?: (
+    object: string,
+    engineOperation: string,
+    context: any,
+    delegatorSets: PermissionSet[] | null,
+  ) => Promise<{ scope: Record<string, unknown>; requestIds: readonly string[] } | null>;
 
   // ── [C2 / ADR-0095] Record-grained deps. All OPTIONAL: absent → the engine
   // stays object-level and byte-compatible. Present → the sharing / rls / owd /
@@ -2025,6 +2041,12 @@ interface RecordAttributionContext {
    * outside it is a unit the principal does not read.
    */
   delegatedUnitScope?: Record<string, unknown>;
+  /**
+   * [#39485] The pending approver's read's confinement, when the object-level
+   * pass admitted the read through it and no set's grant: `id IN <the vouched
+   * ids>`, so a record outside it is a record the principal does not read.
+   */
+  pendingApproverScope?: Record<string, unknown>;
 }
 
 /**
@@ -2081,7 +2103,7 @@ async function applyRecordAttribution(
 ): Promise<{ record: NonNullable<ExplainDecision['record']>; posture: AuthzPosture }> {
   const {
     deps, object, recordId, engineOp, rlsOp, context, sets, layers, owd, capsDeny, crudAllowed, vamaEffective, vamaSets,
-    declaredColumns, depthScope, delegator, delegatedUnitScope,
+    declaredColumns, depthScope, delegator, delegatedUnitScope, pendingApproverScope,
   } = ra;
   const isRead = engineOp === 'find';
   const posture = derivePosture(deps.ql, context);
@@ -2753,6 +2775,9 @@ async function applyRecordAttribution(
   // business-unit read reaches the covered units alone: the door's find
   // answers no other, so the layer that admitted it is the one that withholds it.
   else if (delegatedUnitScope && matches(delegatedUnitScope) === false) { visible = false; decidedBy = 'object_crud'; }
+  // [#39485] So does one it admitted only as the pending approver's read: the
+  // vouched records alone.
+  else if (pendingApproverScope && matches(pendingApproverScope) === false) { visible = false; decidedBy = 'object_crud'; }
   else if (tenantExcluded) { visible = false; decidedBy = 'tenant_isolation'; }
   else if (rlsExcluded) { visible = false; decidedBy = 'rls'; }
   // A dependency that threw decides by failing the request, in the order the
@@ -3102,6 +3127,8 @@ interface ObjectPass {
   allowed: boolean;
   /** [ADR-0090 D12] The delegated business-unit read's confinement, when the object grant admitted the read through it. */
   delegatedUnitScope: Record<string, unknown> | null;
+  /** [#39485] The pending approver's read's confinement, when the object grant admitted the read through it. */
+  pendingApproverScope: Record<string, unknown> | null;
 }
 
 async function explainOnce(deps: ExplainEngineDeps, input: ExplainInput, asker: ExplainAsker | undefined): Promise<ExplainDecision> {
@@ -3375,7 +3402,15 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
   const delegatedUnitScope = !agentCrud && !postureUnresolved && !delegatorRefused && deps.delegatedUnitReadScope
     ? await deps.delegatedUnitReadScope(sets, object, engineOp, context, delegatorSets).catch(() => null)
     : null;
-  const crudAllowed = (agentCrud || delegatedUnitScope !== null) && delegatorCrud && !delegatorRefused && !postureUnresolved;
+  // [#39485 · ruling 7402324742] …and the second, asked the same way where the
+  // first admits nothing: the pending approver's read of the vouched records.
+  const pendingApprover = !agentCrud && delegatedUnitScope === null && !postureUnresolved && !delegatorRefused
+    && deps.pendingApproverReadScope
+    ? await deps.pendingApproverReadScope(object, engineOp, context, delegatorSets).catch(() => null)
+    : null;
+  const pendingApproverScope = pendingApprover?.scope ?? null;
+  const crudAllowed = (agentCrud || delegatedUnitScope !== null || pendingApproverScope !== null)
+    && delegatorCrud && !delegatorRefused && !postureUnresolved;
   const setsGranting = (op: string): string[] => sets
     .filter((s) => deps.evaluator.checkObjectPermission(op, object, [s], { isPrivate: secMeta.isPrivate }))
     .map((s: any) => String(s.name ?? '?'));
@@ -3405,6 +3440,13 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
         ? `No resolved permission set grants ${operation} on '${object}'; the business units the principal's ` +
           `delegated admin scope covers are read as delegated administration (ADR-0090 D12), and no other ` +
           `(see readFilter).`
+        // [#39709] A granting verdict's sentence opens with what grants it: the
+        // pending approval's read, then why no permission set is named.
+        : pendingApprover !== null
+        ? `${operation} on '${object}' is granted via approval request ${pendingApprover.requestIds.join(', ')}: ` +
+          `the principal may read, as a pending approver, the records the request's pending step waits on ` +
+          `them for, and no other, until the step resolves (see readFilter). No resolved permission set ` +
+          `grants ${operation} on '${object}'.`
         : (transferHalves
           ? `${operation} on '${object}' is granted: edit by [${transferHalves.edit.join(', ')}] and the transfer ` +
             `grant by [${transferHalves.grant.join(', ')}]`
@@ -3670,7 +3712,8 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
   // [ADR-0090 D12] The delegated business-unit read is confined as the door
   // confines it: `id IN <the covered units>`, ANDed beside the row-level
   // security at step 3.
-  const filterParts = [agentFilter, delegatorFilter, delegatedUnitScope].filter(Boolean) as Record<string, unknown>[];
+  // [#39485] So is the pending approver's read: `id IN <the vouched ids>`.
+  const filterParts = [agentFilter, delegatorFilter, delegatedUnitScope, pendingApproverScope].filter(Boolean) as Record<string, unknown>[];
   // [#20604] A composed filter the find cannot run is refused here, as
   // enforcement refuses it, and never published as the filter a read runs
   // under. Before the record-grained pass, so a record id no row carries is
@@ -3704,6 +3747,7 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
         ? 'Row-level security narrows the row set (see readFilter for the composed predicate)' +
           (delegatorFilter ? ' — intersection of agent + delegator filters (D10).' : '.') +
           (delegatedUnitScope ? ' The delegated business-unit read is confined to the units the delegated admin scope covers (ADR-0090 D12).' : '') +
+          (pendingApproverScope ? ' The pending approver\'s read is confined to the records the pending approval requests are about.' : '') +
           (objectDefaults.length > 0 ? objectDefaultRowScopeSource(object, objectDefaults) : '')
         : 'No RLS policy applies.') +
       (membershipKeys.length > 0 ? await membershipKeySource(deps, membershipKeys) : ''),
@@ -3715,7 +3759,7 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
   return {
     object, operation, context, dataOp, rlsOp, layers, sets, setNames, positions, owd, capsDeny, crudAllowed,
     vamaEffective, vamaSets, declaredColumns, scope, delegatorSets, delegatorContextForRls, readFilter, allowed,
-    delegatedUnitScope,
+    delegatedUnitScope, pendingApproverScope,
   };
 }
 
@@ -3732,7 +3776,7 @@ async function explainRecordOnPass(
 ): Promise<{ record: NonNullable<ExplainDecision['record']>; posture: AuthzPosture }> {
   const {
     object, operation, context, dataOp, rlsOp, layers, sets, owd, capsDeny, crudAllowed, vamaEffective, vamaSets,
-    declaredColumns, scope, delegatorSets, delegatorContextForRls, delegatedUnitScope,
+    declaredColumns, scope, delegatorSets, delegatorContextForRls, delegatedUnitScope, pendingApproverScope,
   } = pass;
   let recordVerdict: NonNullable<ExplainDecision['record']>;
   const readQuestion = deps.recordAbsentToCaller;
@@ -3812,6 +3856,7 @@ async function explainRecordOnPass(
     vamaEffective, vamaSets, declaredColumns, depthScope: scope,
     ...(delegatorSets && delegatorContextForRls ? { delegator: { sets: delegatorSets, context: delegatorContextForRls } } : {}),
     ...(delegatedUnitScope ? { delegatedUnitScope } : {}),
+    ...(pendingApproverScope ? { pendingApproverScope } : {}),
   });
   recordVerdict = out.record;
   if (principalCannotRead) {

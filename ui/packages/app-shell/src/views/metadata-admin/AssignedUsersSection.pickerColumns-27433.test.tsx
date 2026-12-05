@@ -120,8 +120,9 @@ describe('AssignedUsersSection — the picker shows email beside the name (objec
 
     const dialog = screen.getByTestId('record-picker-dialog');
     expect(dialog).toHaveTextContent('Email');
-    expect(cells('name')).toEqual(['Ada Admin', 'Sam Lee', 'Sam Lee']);
-    expect(cells('email')).toEqual(['ada@example.com', 'sam.lee@example.com', 'slee@example.com']);
+    // `u_1` (Ada Admin) already holds the set, so the picker leaves her out (objectstack#39439).
+    expect(cells('name')).toEqual(['Sam Lee', 'Sam Lee']);
+    expect(cells('email')).toEqual(['sam.lee@example.com', 'slee@example.com']);
   });
 
   it('CONTROL: offers the active organization’s members only', async () => {
@@ -162,7 +163,7 @@ describe('AssignedUsersSection — the picker shows email beside the name (objec
     );
     await openPicker();
 
-    expect(cells('name')).toEqual(['Ada Admin', 'Sam Lee', 'Sam Lee']);
+    expect(cells('name')).toEqual(['Sam Lee', 'Sam Lee']);
     expect(cells('email')).toEqual([]);
     expect(screen.getByTestId('record-picker-dialog')).not.toHaveTextContent('slee@example.com');
   });

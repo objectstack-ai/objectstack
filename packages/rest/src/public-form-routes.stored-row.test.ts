@@ -72,6 +72,9 @@ import '@objectstack/objectql';
 
 // ─── the real save path ──────────────────────────────────────────────────────
 
+/** [#38174] An installed, writable package (no namespace, so no name prefix is required). */
+const TEST_PACKAGE_ID = 'test_pkg';
+
 /** The slice of the engine the `sys_metadata` write path touches. */
 function stubEngine() {
     const rows: Array<Record<string, any>> = [];
@@ -96,7 +99,11 @@ function stubEngine() {
                 assertEngineDeleteDispatch(options);
                 return { deleted: 0 };
             },
-            registry: { registerItem: () => {}, registerObject: () => {}, listItems: () => [] },
+            registry: {
+                registerItem: () => {}, registerObject: () => {}, listItems: () => [],
+                // [#38174] The writable package the form is saved into.
+                getPackage: (id: string) => (id === TEST_PACKAGE_ID ? { manifest: { id } } : undefined),
+            },
         } as any,
     };
 }
@@ -110,7 +117,8 @@ function stubEngine() {
 async function persistedBody(name: string, item: unknown): Promise<any> {
     const { engine, rows } = stubEngine();
     const protocol = new ObjectStackProtocolImplementation(engine, () => new Map()) as any;
-    const result = await protocol.saveMetaItem({ type: 'form', name, item });
+    // [#38174] a package-less create is refused (ADR-0070 D1): the form is saved into a package.
+    const result = await protocol.saveMetaItem({ type: 'form', name, item, packageId: TEST_PACKAGE_ID });
     expect(result.success, JSON.stringify(result)).toBe(true);
     const row = rows.find((r) => r.type === 'form');
     expect(row, 'the save persisted no form row').toBeDefined();

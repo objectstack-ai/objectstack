@@ -116,6 +116,15 @@ describe('the /meta history and rollback doors of a flow name two packages hold 
     await save(SOLO, ALPHA_PAIR, 'solo r2');
     await save(SHIPPED_ONE, ALPHA_PAIR, 'alpha one r1', ALPHA);
     await save(SHIPPED_ONE, ALPHA_PAIR, 'alpha one r2', ALPHA);
+    // [#38174] No door creates a package-less flow any more (ADR-0070 D1):
+    // the environment's name is a legacy loose row, laid as the store writes
+    // one, and the two environment versions are in-place saves of it, which
+    // stay open and are recorded as before.
+    const now = new Date().toISOString();
+    await ((await stack.kernel.getServiceAsync('objectql')) as any).insert('sys_metadata', {
+      type: 'flow', name: TAKEN_OVER, package_id: null, scope: 'platform', state: 'active', version: 1,
+      checksum: null, created_at: now, updated_at: now, metadata: JSON.stringify(flowBody(TAKEN_OVER, 'env r0')),
+    }, { context: SYSTEM_CTX });
     await save(TAKEN_OVER, undefined, 'env r1');
     await save(TAKEN_OVER, undefined, 'env r2');
     const dropped = await call('DELETE', `/meta/flow/${TAKEN_OVER}`);

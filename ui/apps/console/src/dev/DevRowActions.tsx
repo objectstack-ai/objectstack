@@ -49,6 +49,9 @@ function EnvGrid({ maxInlineRowActions }: { maxInlineRowActions?: number }) {
     columns: COLUMNS,
     data: { provider: 'value', items: ENV_ROWS },
     rowActionDefs: ROW_ACTION_DEFS,
+    // objectstack#39475 — a grid over an object offers export unasked; this
+    // dev page pins row actions only, so it declares none.
+    exportOptions: { formats: [] },
     ...(maxInlineRowActions != null ? { maxInlineRowActions } : {}),
   };
   return (

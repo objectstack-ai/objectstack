@@ -111,11 +111,24 @@ describe('the /meta diff door of a flow name two packages hold (ADR-0150 D3/D4, 
     await save(SOLO, ALPHA_PAIR, 'solo r1');
     await save(SOLO, ALPHA_PAIR, 'solo r2');
     await save(SHIPPED_ONE, ALPHA_PAIR, 'alpha one r1', ALPHA);
+    // [#38174] No door creates a package-less flow any more (ADR-0070 D1):
+    // each environment name is a legacy loose row, laid as the store writes
+    // one, and its environment versions are in-place saves of it, which stay
+    // open and are recorded as before.
+    const layLoose = async (name: string) => {
+      const now = new Date().toISOString();
+      await ((await stack.kernel.getServiceAsync('objectql')) as any).insert('sys_metadata', {
+        type: 'flow', name, package_id: null, scope: 'platform', state: 'active', version: 1,
+        checksum: null, created_at: now, updated_at: now, metadata: JSON.stringify(flowBody(name, 'env r0')),
+      }, { context: SYSTEM_CTX });
+    };
+    await layLoose(TAKEN_OVER);
     await save(TAKEN_OVER, undefined, 'env r1');
     await save(TAKEN_OVER, undefined, 'env r2');
     const dropped = await call('DELETE', `/meta/flow/${TAKEN_OVER}`);
     expect(dropped.status, JSON.stringify(dropped.json)).toBe(200);
     await save(TAKEN_OVER, ALPHA_PAIR, 'alpha took over');
+    await layLoose(ENV_BESIDE);
     await save(ENV_BESIDE, undefined, 'env beside r1');
     await save(ENV_BESIDE, undefined, 'env beside r2');
     await save(ENV_BESIDE, ALPHA_PAIR, 'alpha beside r1');

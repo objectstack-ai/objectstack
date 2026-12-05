@@ -114,6 +114,14 @@ describe('a waiting run keeps its flow version across a restart (durable store, 
 
     /** Save `item` active and wait until the engine armed it (the mutation signal is fire-and-forget). */
     async function saveArmed(life: Awaited<ReturnType<typeof boot>>, item: ReturnType<typeof reviewFlow>) {
+        // [#38174] A package-less CREATE is refused (ADR-0070 D1): the flow's loose
+        // row is laid straight into the store once, and every save runs in place.
+        if (!(await life.ql.findOne('sys_metadata', { where: { type: 'flow', name: FLOW }, context: SYSTEM }))) {
+            await life.ql.insert('sys_metadata', {
+                type: 'flow', name: FLOW, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge',
+                state: 'active', version: 0, metadata: JSON.stringify({ ...item, version: 0 }),
+            }, { context: SYSTEM } as never);
+        }
         await life.protocol.saveMetaItem({ type: 'flow', name: FLOW, item });
         await vi.waitFor(async () => {
             expect((await life.automation.getFlow(FLOW))?.version).toBe(item.version);
