@@ -50,6 +50,7 @@ import '@objectstack/driver-turso';
 import '@objectstack/driver-sql';
 import '@objectstack/platform-objects/plugin';
 import '@objectstack/plugin-security';
+import '@objectstack/spec/migrations';
 
 const HERE = resolve(fileURLToPath(import.meta.url), '..');
 

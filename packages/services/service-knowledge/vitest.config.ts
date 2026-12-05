@@ -40,6 +40,12 @@ export default defineConfig({
       // The record-sync queue suite boots a real kernel over the SQL driver and
       // the platform's queue service; their source, like every sibling here.
       { find: /^@objectstack\/driver-sql$/, replacement: path.resolve(__dirname, '../../drivers/driver-sql/src/index.ts') },
+      // The search-terms suite (#38710) boots the real segmenter plugin over the
+      // search-word object; its source, like every sibling here.
+      {
+        find: /^@objectstack\/service-segmenter$/,
+        replacement: path.resolve(__dirname, '../service-segmenter/src/index.ts'),
+      },
       { find: /^@objectstack\/service-queue$/, replacement: path.resolve(__dirname, '../service-queue/src/index.ts') },
       {
         find: /^@objectstack\/platform-objects\/audit$/,
