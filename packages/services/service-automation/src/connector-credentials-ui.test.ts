@@ -23,7 +23,7 @@ import { LiteKernel } from '@objectstack/core';
 import { ManifestSchema } from '@objectstack/spec/kernel';
 import { PLATFORM_CAPABILITIES } from '@objectstack/spec/security';
 import { SchemaRegistry, checkNavContributionGroupRenames } from '@objectstack/objectql';
-import { SETUP_APP } from '@objectstack/platform-objects/apps';
+import { SETUP_APP } from '@objectstack/platform-objects';
 
 import { AutomationServicePlugin } from './plugin.js';
 import {
