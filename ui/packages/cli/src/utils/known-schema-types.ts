@@ -159,6 +159,7 @@ export const KNOWN_SCHEMA_TYPES: readonly string[] = [
   'field:position-ref',
   'field:progress',
   'field:qrcode',
+  'field:queue-ref',
   'field:quiet-hours',
   'field:radio',
   'field:rating',
