@@ -336,7 +336,7 @@ const STUDIO_EN: Record<string, string> = {
   'designer.canvas.sectionFirst': 'Already the first section',
   'designer.canvas.sectionLast': 'Already the last section',
   'designer.canvas.removeSection': 'Remove section',
-  'designer.canvas.removeSectionHint': 'Remove section (fields move to Ungrouped)',
+  'designer.canvas.removeSectionHint': 'Remove section (fields move to Other)',
   'designer.canvas.renameHint': 'Double-click to rename',
   'designer.canvas.sectionN': 'Section {n}',
   // External (ADR-0015) objects: field source and write state
@@ -3869,7 +3869,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.designer.groupUpFirst': 'Already the first group',
   'engine.studio.designer.groupDownLast': 'Already the last group',
   'engine.studio.designer.groupDelete': 'Delete group',
-  'engine.studio.designer.groupDeleteTitle': 'Delete group (its fields move to Ungrouped)',
+  'engine.studio.designer.groupDeleteTitle': 'Delete group (its fields move to Other)',
   'engine.studio.designer.dropHere': 'Drag fields here',
   'engine.studio.designer.relatedTable': 'Related table: {name} — this group places a related list, so it holds no fields',
   'engine.studio.designer.newGroup': 'New group',

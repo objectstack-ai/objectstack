@@ -260,7 +260,7 @@ const STUDIO_ZH: Record<string, string> = {
   'designer.canvas.sectionFirst': '已是第一个分组',
   'designer.canvas.sectionLast': '已是最后一个分组',
   'designer.canvas.removeSection': '删除分组',
-  'designer.canvas.removeSectionHint': '删除分组（字段移至未分组）',
+  'designer.canvas.removeSectionHint': '删除分组（字段移至「其他」）',
   'designer.canvas.renameHint': '双击重命名',
   'designer.canvas.sectionN': '分组 {n}',
   // External (ADR-0015) objects: field source and write state
@@ -3420,7 +3420,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.designer.groupUpFirst': '已是第一个分组',
   'engine.studio.designer.groupDownLast': '已是最后一个分组',
   'engine.studio.designer.groupDelete': '删除分组',
-  'engine.studio.designer.groupDeleteTitle': '删除分组(字段归为未分组)',
+  'engine.studio.designer.groupDeleteTitle': '删除分组（字段归入「其他」）',
   'engine.studio.designer.dropHere': '拖字段到这里',
   'engine.studio.designer.relatedTable': '关联表:{name} —— 此分组放置一张关联列表,不含字段',
   'engine.studio.designer.newGroup': '新分组',

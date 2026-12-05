@@ -245,7 +245,7 @@ describe('a keyboard drag in the form designer reaches a drop target (objectui#1
     // take it; before the fix the drop still missed every target.
     renderDesigner();
     await keyboardMove('Industry', ['ArrowDown', 'ArrowDown', 'ArrowDown']);
-    expect(said()).toBe('Industry moved to Ungrouped, position 2 of 2.');
+    expect(said()).toBe('Industry moved to Other, position 2 of 2.');
     expect(layoutOfLastCommit()).toEqual({ contact: ['phone', 'email'], '': ['name', 'industry'] });
   });
 });
@@ -303,7 +303,7 @@ describe('control: a pointer drag still answers through pointerWithin (objectui#
     renderDesigner();
     // Right of every grid (they end at x 462): no droppable is under it.
     pointerDrag({ x: 100, y: 470 }, [{ x: 600, y: 350 }]);
-    expect(said()).toBe('Name was dropped outside the groups and is back in Ungrouped, position 1 of 2.');
+    expect(said()).toBe('Name was dropped outside the groups and is back in Other, position 1 of 2.');
     expect(commits).toHaveLength(0);
   });
 });
