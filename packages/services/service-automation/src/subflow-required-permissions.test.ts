@@ -164,13 +164,24 @@ describe("a child flow started from a subflow or map step admits the acting user
     });
 
     it('a child that names no capability starts for any member, with no capability read for it', async () => {
-        const { engine } = engineWith();
-        const admission = vi.spyOn(engine, 'childFlowStartRefusal');
+        const { engine, grants } = engineWith();
+        // Run setup of the parent may read the user's grants for its own
+        // identity; what is pinned here is the admission's own reads, counted
+        // across the admission call alone.
+        const original = engine.childFlowStartRefusal.bind(engine);
+        const readsDuringAdmission: number[] = [];
+        const admission = vi.spyOn(engine, 'childFlowStartRefusal').mockImplementation(async (name, context) => {
+            const before = grants.mock.calls.length;
+            const refusal = await original(name, context);
+            readsDuringAdmission.push(grants.mock.calls.length - before);
+            return refusal;
+        });
 
         const result = await engine.execute(OPEN_SUBFLOW_PARENT.name, { userId: MEMBER } as any);
 
         expect(result, JSON.stringify(result)).toMatchObject({ success: true });
         expect(admission).toHaveBeenCalledTimes(1);
         expect(await admission.mock.results[0]!.value).toBeNull();
+        expect(readsDuringAdmission).toEqual([0]);
     });
 });

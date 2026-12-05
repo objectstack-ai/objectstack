@@ -1334,7 +1334,7 @@ export const FlowSchema = lazySchema(() => strictObject(
    *
    * A child flow started from a parent's `subflow` step, or from a `map` step
    * for one of its items, admits the acting user against this list too, with
-   * the same check: the user the run acts for must hold every named
+   * the same capability check: the user the run acts for must hold every named
    * capability, whatever the parent's `runAs`, or the step fails with the
    * same `PERMISSION_DENIED` refusal and the child never starts. A run that
    * names no user and carries no caller's grants (a schedule, a write that
@@ -1354,7 +1354,7 @@ export const FlowSchema = lazySchema(() => strictObject(
         'principal must hold every named capability, or the door answers 403 PERMISSION_DENIED and nothing runs. ' +
         'An action that starts this flow inherits the list even when it declares none; one that declares its own ' +
         "needs both. A child flow started from a parent's subflow step, or from a map step for an item, is " +
-        'checked the same way against the user the run acts for, whatever the parent runAs: a user missing a ' +
+        'held to the same capability check against the user the run acts for, whatever the parent runAs: a user missing a ' +
         'capability fails the step with the same PERMISSION_DENIED refusal and the child never starts; a run with ' +
         'no user and no caller grants (a schedule, a write with no user) starts it as the system principal. Use this, not ' +
         'current_user.positions inside the flow, to say who may start an elevated (runAs: system) screen or api flow.',
