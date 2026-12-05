@@ -116,3 +116,33 @@ describe('sys_search_term — declaration', () => {
     });
   });
 });
+
+describe('sys_search_term — Preview Terms, the administrator\'s split preview', () => {
+  const action = (SysSearchTerm.actions ?? []).find((a: any) => a.name === 'preview_terms') as Record<string, any> | undefined;
+
+  it('is a list-toolbar script action, gated at the action door on the capability that guards the object', () => {
+    expect(action).toBeDefined();
+    expect(action).toMatchObject({
+      type: 'script',
+      target: 'preview_terms',
+      locations: ['list'],
+      requiredPermissions: ['manage_platform_settings'],
+    });
+    // Read-only: it writes no record, so nothing is refreshed and no AI tool is exposed.
+    expect(action!.refreshAfter).toBeFalsy();
+    expect(action!.ai).toBeUndefined();
+  });
+
+  it('asks the question, and optionally one knowledge source, as dialog params', () => {
+    const params = action!.params as Array<Record<string, any>>;
+    expect(params.map((p) => [p.name, p.required === true])).toEqual([['question', true], ['knowledge_source', false]]);
+  });
+
+  it('draws the terms as a table with their passage counts, and the dropped stop words as a list', () => {
+    const fields = action!.resultDialog.fields as Array<Record<string, any>>;
+    const terms = fields.find((f) => f.path === 'terms');
+    expect(terms).toMatchObject({ format: 'table' });
+    expect(terms!.columns.map((c: any) => c.path)).toEqual(['term', 'passages']);
+    expect(fields.find((f) => f.path === 'stopWords')).toMatchObject({ format: 'code-list' });
+  });
+});

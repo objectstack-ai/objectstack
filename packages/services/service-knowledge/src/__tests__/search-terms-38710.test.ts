@@ -31,6 +31,9 @@ import {
   SEARCH_TERMS_TTL_MS,
   bindSearchTermHooks,
 } from '../knowledge-search-terms.js';
+import { SEARCH_TERM_PREVIEW_ACTION, registerTermPreviewAction } from '../knowledge-term-preview.js';
+import { keywordTerms } from '@objectstack/core';
+import { SysSearchTerm } from '@objectstack/platform-objects/system';
 
 const SYSTEM = { positions: [], permissions: [], isSystem: true };
 const OBJECT = 'sys_search_term';
@@ -243,5 +246,102 @@ describe('knowledge search terms across replicas', () => {
       channel: SEARCH_TERM_CHANGE_CLUSTER_CHANNEL,
       payload: { originNode: 'node-a', at: expect.any(String) },
     });
+  });
+});
+
+describe('the term preview (Setup → Search Terms → Preview Terms): the one cut search makes, its stop words, and the passages each term matches', () => {
+  let st: Stack;
+  beforeEach(async () => {
+    st = await stack();
+  });
+
+  /** A replica whose adapter counts, recording what it is handed. */
+  function counting(sources: KnowledgeSource[], answer: (terms: readonly string[]) => Promise<{ passages: number; matches: number[] }>) {
+    const one = replica(st, sources);
+    const asked: Array<{ ctx: unknown; terms: readonly string[] }> = [];
+    one.rec.adapter.countKeywordMatches = vi.fn(async (ctx, terms) => {
+      asked.push({ ctx, terms });
+      return answer(terms);
+    });
+    bindSearchTermHooks(st.engine as never, one.svc);
+    return { ...one, asked };
+  }
+
+  it('shows the terms search hands the adapter, the stop words dropped, and each term counted in the source named', async () => {
+    const one = counting([source('handbook'), source('contracts')], async (terms) => ({ passages: 120, matches: terms.map((_, i) => i * 10) }));
+    await write(st, { term: '集团', kind: 'stop_word', knowledge_source: 'handbook' });
+    await write(st, { term: '几天年假', kind: 'word' });
+
+    const preview = await one.svc.previewTerms(QUESTION, { source: 'handbook' });
+    const searched = await one.terms(QUESTION, 'handbook');
+    expect(preview.cutBy).toBe('segmenter');
+    expect(preview.source).toBe('handbook');
+    expect(preview.terms.map((t) => t.term)).toEqual(searched);
+    expect(preview.stopWords).toEqual(expect.arrayContaining(['我', '集团']));
+    expect(preview.stopWords).not.toContain('几天年假');
+    // Counted by the source's own adapter, handed exactly the cut, with the source as the service hands it.
+    expect(one.asked).toHaveLength(1);
+    expect(one.asked[0]!.terms).toEqual(searched);
+    expect(one.asked[0]!.ctx).toMatchObject({ source: { name: 'handbook' }, index: { fingerprint: expect.any(String) } });
+    expect(preview.passages).toBe(120);
+    expect(preview.terms.map((t) => t.passages)).toEqual(searched!.map((_, i) => i * 10));
+    // The declared dialog reads exactly these keys: a renamed key would draw an empty dialog.
+    const dialog = (SysSearchTerm.actions ?? []).find((a) => a.name === SEARCH_TERM_PREVIEW_ACTION)?.resultDialog;
+    for (const field of dialog?.fields ?? []) if (field.path !== 'note') expect(preview, field.path).toHaveProperty(field.path);
+    const columns = dialog?.fields?.find((f) => f.path === 'terms')?.columns ?? [];
+    expect(columns).toHaveLength(2);
+    for (const column of columns) expect(preview.terms[1], column.path).toHaveProperty(column.path);
+  });
+
+  it('with no source named: the unscoped words alone, and nothing counted', async () => {
+    const one = counting([source('handbook')], async () => ({ passages: 1, matches: [] }));
+    await write(st, { term: '集团', kind: 'stop_word', knowledge_source: 'handbook' });
+    const preview = await one.svc.previewTerms(QUESTION);
+    expect(preview.source).toBeUndefined();
+    expect(preview.terms.map((t) => t.term)).toContain('集团');
+    expect(one.asked).toHaveLength(0);
+    expect(preview.passages).toBeUndefined();
+    for (const term of preview.terms) expect(term.passages).toBeUndefined();
+    expect(preview.note).toEqual(expect.any(String));
+  });
+
+  it('without a segmenter: the cut each store makes (keywordTerms of core), its stop words not reported', async () => {
+    const one = replica(st, [source('handbook')], { segmenter: false });
+    const preview = await one.svc.previewTerms(QUESTION, { source: 'handbook' });
+    expect(preview.cutBy).toBe('store');
+    expect(preview.terms.map((t) => t.term)).toEqual(keywordTerms(QUESTION));
+    expect(preview.stopWords).toBeUndefined();
+  });
+
+  it('a count the store refuses leaves the terms uncounted and says why, never 0', async () => {
+    const one = counting([source('handbook')], async () => {
+      throw Object.assign(new Error('The index of this source must be rebuilt.'), { code: 'KNOWLEDGE_REBUILD_REQUIRED', status: 409 });
+    });
+    const preview = await one.svc.previewTerms(QUESTION, { source: 'handbook' });
+    expect(preview.terms.length).toBeGreaterThan(0);
+    for (const term of preview.terms) expect(term.passages).toBeUndefined();
+    expect(preview.passages).toBeUndefined();
+    expect(preview.note).toEqual(expect.any(String));
+  });
+
+  it('refuses an empty question and a source nothing registers with the ADR-0112 envelope', async () => {
+    const one = replica(st, [source('handbook')]);
+    const refusal = (p: Promise<unknown>) => p.then(() => null, (e: unknown) => e);
+    expect(await refusal(one.svc.previewTerms('  '))).toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
+    expect(await refusal(one.svc.previewTerms(QUESTION, { source: 'hand_book' }))).toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
+  });
+
+  it('is the handler of sys_search_term.preview_terms: the dialog params in (beside the door\'s recordId and objectName), the preview out', async () => {
+    const one = replica(st, [source('handbook')]);
+    const registered: Array<[string, string, (ctx: unknown) => Promise<unknown>, string | undefined]> = [];
+    registerTermPreviewAction({ registerAction: (o, n, h, p) => { registered.push([o, n, h as never, p]); } }, one.svc, 'com.objectstack.service.knowledge');
+    expect(registered.map(([o, n, , p]) => [o, n, p])).toEqual([[OBJECT, SEARCH_TERM_PREVIEW_ACTION, 'com.objectstack.service.knowledge']]);
+    const handler = registered[0]![2];
+    const door = { recordId: undefined, objectName: OBJECT };
+    expect(await handler({ params: { ...door, question: QUESTION, knowledge_source: 'handbook' } }))
+      .toEqual(await one.svc.previewTerms(QUESTION, { source: 'handbook' }));
+    expect(await handler({ params: { ...door, question: QUESTION, knowledge_source: '' } })).toEqual(await one.svc.previewTerms(QUESTION));
+    const refused = await handler({ params: { ...door } }).then(() => null, (e: unknown) => e);
+    expect(refused).toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
   });
 });
