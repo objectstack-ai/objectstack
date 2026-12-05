@@ -30,6 +30,7 @@ import { ObjectKernel, type Plugin, type PluginContext } from '@objectstack/core
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { createIdentityObjectsPlugin } from '@objectstack/plugin-auth';
 import { SecurityPlugin, appSecurityPluginOptions } from '@objectstack/plugin-security';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { AppPlugin } from './app-plugin.js';
 import { DefaultDatasourcePlugin } from './default-datasource-plugin.js';
 
@@ -89,6 +90,7 @@ async function boot(): Promise<Booted> {
   await kernel.use(new AppPlugin(PIN_APP));
   await kernel.use(createIdentityObjectsPlugin());
   await kernel.use(new SecurityPlugin(appSecurityPluginOptions(PIN_APP)));
+  await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
   await kernel.bootstrap();
   const engine = kernel.getService<ObjectQL>('objectql');
   return {
