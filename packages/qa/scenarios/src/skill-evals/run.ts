@@ -529,7 +529,10 @@ export const runRecordFile = (j: { case: SkillEvalCase; arm: Arm; repeat: number
 
 export interface RoundOptions {
   bin: string;
+  /** Where each turn's bundle is copied from. */
   skillsRoot: string;
+  /** Where a case's `files` are copied from; absent ⇒ `skillsRoot` (bundles and cases from one tree). */
+  casesRoot?: string;
   catalog: CatalogView;
   outDir: string;
   maxTurns: number;
@@ -587,7 +590,7 @@ export async function executeRound(jobs: readonly RoundJob[], opts: RoundOptions
       const dir = prepareArmWorkdir(job.arm, installed, opts.skillsRoot);
       const startedAt = new Date().toISOString();
       try {
-        placeCaseFiles(job.case.files, job.case.bundle, opts.skillsRoot, dir.cwd);
+        placeCaseFiles(job.case.files, job.case.bundle, opts.casesRoot ?? opts.skillsRoot, dir.cwd);
         const run = await runTurn(opts.bin, armArgs(dir.mcpConfigPath, opts), { cwd: dir.cwd, input: job.case.prompt, timeoutMs: opts.caseTimeoutMs, env });
         const rec = judgeTurn(job.case, job.arm, job.repeat, run, opts.catalog, startedAt, gradeAnswer, installed);
         records.push(rec);

@@ -9,14 +9,40 @@
  * whose layered read answers what was last published.
  */
 
-import { describe, expect, it, vi } from 'vitest';
+import * as React from 'react';
+import { act, cleanup, render } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../assistant/assistantBus', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   emitMetadataRefresh: () => {},
 }));
 
-import { composeFieldGroups, saveObjectChange, withoutGroupMarks, type ObjectChangeSaveDoors } from '../designModeObjectSave';
+/** objectstack#39372 — the package list and ensure door the console's doors read. */
+const packageDoors = vi.hoisted(() => ({
+  listed: new Map<string, { id: string; writable: boolean; manifest: { id: string; version: string } }>(),
+}));
+vi.mock('../../views/studio-design/packages-io', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  fetchListedPackageManifests: async () => packageDoors.listed,
+  ensureCustomizationPackage: async (base: string) => ({
+    basePackageId: base,
+    packageId: `${base}.custom`,
+    namespace: 'crm_custom',
+    created: false,
+    writable: true,
+  }),
+}));
+
+import {
+  composeFieldGroups,
+  saveObjectChange,
+  useDesignModeObjectChange,
+  withoutGroupMarks,
+  type ObjectChangeSaveDoors,
+} from '../designModeObjectSave';
+import { DesignModeProvider, useDesignModeController } from '../designMode';
+import { draftPublishDoor } from '../../views/__tests__/draftPublishDoor-37440';
 import { objectChangeKey, objectChangeLabel, objectChangeName, withObjectChangePart, type ObjectChange } from '../designModeObjectChange';
 import { editRecordTabsDraft, initialRecordTabsDraft, recordTabsCatalog } from '../../views/recordTabsConfigModel';
 
@@ -214,5 +240,94 @@ describe('the field groups as written (objectstack#39376)', () => {
     expect(withoutGroupMarks([{ name: 'a', group: 'main' }], keys)).toEqual([{ name: 'a' }]);
     const untouched = { a: { type: 'text' } };
     expect(withoutGroupMarks(untouched, keys)).toBe(untouched);
+  });
+});
+
+/**
+ * objectstack#39372 — two admins changing the same object's layout: the
+ * object's write publishes pinned to the published row read when its change
+ * was first staged (the object's own row, or its extension in the pair), so
+ * another admin's publish since refuses it. Nothing is written over theirs,
+ * the draft this save wrote is taken back, and the change stays staged with
+ * the reason in the result list. Through the real design mode and the
+ * object's staging hook, over a stateful `/meta` double.
+ */
+describe('an object changed by someone else since its change was first staged is refused at Save, and stays staged (objectstack#39372)', () => {
+  afterEach(() => cleanup());
+
+  type Mode = ReturnType<typeof useDesignModeController>;
+  type Staging = ReturnType<typeof useDesignModeObjectChange>;
+
+  function mountMode() {
+    const held: { mode: Mode | null; object: Staging | null } = { mode: null, object: null };
+    function Probe() {
+      held.object = useDesignModeObjectChange('account');
+      return null;
+    }
+    function Host() {
+      const mode = useDesignModeController({ appName: 'crm', appBasePath: '/apps/crm', enabled: true });
+      held.mode = mode;
+      const { enter } = mode;
+      React.useEffect(() => {
+        enter();
+      }, [enter]);
+      return (
+        <DesignModeProvider value={mode}>
+          <Probe />
+        </DesignModeProvider>
+      );
+    }
+    render(<Host />);
+    return held;
+  }
+
+  const { _packageId: _p, actions: _a, ...STORED } = ACCOUNT;
+  const PINS = { pins: { record: { pinned: ['call'], more: ['convert'] } }, served: ACCOUNT };
+
+  it.each([
+    ['its own package', true, 'object', PKG],
+    ['an installed object, its extension in the pair', false, 'object_extension', `${PKG}.custom`],
+  ] as const)('%s: change the published document after staging, then save: refused, nothing overwritten, still staged', async (_label, writable, type, at) => {
+    packageDoors.listed = new Map([
+      [PKG, { id: PKG, writable, manifest: { id: PKG, version: '1.0.0' } }],
+      ...(writable ? [] : [[`${PKG}.custom`, { id: `${PKG}.custom`, writable: true, manifest: { id: `${PKG}.custom`, version: '0.0.1' } }] as const]),
+    ]);
+    const door = draftPublishDoor();
+    door.seedLive('object', 'account', PKG, structuredClone(STORED));
+    if (!writable) door.seedLive('object_extension', 'account', at, { extend: 'account' });
+    const client = door.client as unknown as ObjectChangeSaveDoors['client'];
+
+    const held = mountMode();
+    await act(async () => {});
+    expect(held.mode!.active).toBe(true);
+    await act(async () => {
+      held.object!.stagePart(PKG, 'pins', PINS, client);
+    });
+    // The first stage reads the published row the write will be pinned to.
+    const pin = await held.object!.value!.publishedRead;
+    expect(pin).toEqual({ ifMatch: expect.any(String) });
+
+    // Another admin publishes the same document after this change was staged.
+    const theirs = type === 'object' ? { ...STORED, label: 'Theirs' } : { extend: 'account', relatedLists: ['theirs'] };
+    door.seedLive(type, 'account', at, theirs);
+
+    let saved: boolean | undefined;
+    await act(async () => {
+      saved = await held.mode!.save();
+    });
+    expect(saved).toBe(false);
+    const [result] = held.mode!.results ?? [];
+    expect(result).toMatchObject({ key: 'object/account', outcome: 'failed' });
+    expect(result.reason).toMatch(/changedElsewhere|Changed by someone else since you opened it/);
+    // The publish was pinned to the row read at the first stage, and refused.
+    const publishes = door.calls.filter(([door_]) => door_ === 'publish');
+    expect(publishes).toHaveLength(1);
+    expect(publishes[0][3]).toMatchObject({ packageId: at, ...pin });
+    // Nothing written over theirs, and the draft this save wrote is taken back.
+    expect(door.liveOf(type, 'account', at)).toEqual(theirs);
+    expect(door.draftOf(type, 'account', at)).toBeUndefined();
+    // The change stays staged, its pin kept for the next Save.
+    expect(held.object!.value?.pins).toEqual(PINS);
+    expect(await held.object!.value!.publishedRead).toEqual(pin);
   });
 });

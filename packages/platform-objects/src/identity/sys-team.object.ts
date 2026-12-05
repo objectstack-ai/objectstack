@@ -37,7 +37,8 @@ export const SysTeam = ObjectSchema.create({
   actions: [
     {
       // Better-auth: `organization/create-team { name, organizationId? }`.
-      // organizationId defaults to the caller's active org when omitted.
+      // organizationId defaults to the caller's active org when omitted, and
+      // this action omits it.
       name: 'create_team',
       label: 'Create Team',
       icon: 'plus',
@@ -52,15 +53,18 @@ export const SysTeam = ObjectSchema.create({
       requiresMembershipReach: 'create_team',
       successMessage: 'Team created',
       refreshAfter: true,
+      // Only the name is asked. The team is created in the organization the
+      // admin is working in (better-auth's active-organization default), the
+      // only one the admin can create a team in from here, so the dialog does
+      // not ask for it (`sys-team-setup-list.test.ts`).
       params: [
         { field: 'name', required: true },
-        { name: 'organizationId', field: 'organization_id' },
       ],
       // ADR-0011 identity-actions note, bucket E: exposed by plain declaration.
       ai: {
         exposed: true,
         description:
-          'Create a team in an organization (param: name; optionally organizationId, which defaults to the active organization). Teams group members for team-scoped access.',
+          'Create a team in the active organization (param: name). Teams group members for team-scoped access.',
       },
     },
     {
@@ -149,13 +153,23 @@ export const SysTeam = ObjectSchema.create({
     },
   ],
 
+  // The record page's tabs: the team's members first, since adding them is
+  // what an admin opens a team for, then the invitations that would add the
+  // invitee to it. Declared, the list is closed: every relationship into
+  // sys_team that derives a tab is named here (`sys_session.active_team_id`
+  // derives none, `relatedList: false`).
+  relatedLists: ['sys_team_member', 'sys_invitation'],
+
   listViews: {
+    // The name leads every grid: the first column is the link that opens the
+    // record, so a view leading with the organization left a team with no way
+    // to be opened from the list. The grouping still shows the organization.
     by_org: {
       type: 'grid',
       name: 'by_org',
       label: 'By Organization',
       data: { provider: 'object', object: 'sys_team' },
-      columns: ['organization_id', 'name', 'created_at', 'updated_at'],
+      columns: ['name', 'organization_id', 'created_at', 'updated_at'],
       sort: [{ field: 'organization_id', order: 'asc' }, { field: 'name', order: 'asc' }],
       grouping: { fields: [{ field: 'organization_id', order: 'asc', collapsed: false }] },
       pagination: { pageSize: 100 },

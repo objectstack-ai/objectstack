@@ -313,6 +313,14 @@ const MODULES = {
   // builds none itself. Declared in the same PR that created the module.
   'packages/services/service-messaging/src/slack-link-routes.ts': { responses: 0, ok: 0, err: 0 },
 
+  // [#39565] The notification template preview door
+  // (`POST /api/v1/messaging/notification-templates/:id/preview`), mounted by
+  // `MessagingServicePlugin` beside the preference options door. Every body it
+  // answers is written by the shared pair (`sendOk` / `sendError` /
+  // `sendServerFault`), so it builds none itself. Declared in the same PR that
+  // created the module.
+  'packages/services/service-messaging/src/notification-template-preview-routes.ts': { responses: 0, ok: 0, err: 0 },
+
   // [#30209] The shareable-objects door (`GET /api/v1/sharing/shareable-objects`),
   // mounted by `SharingServicePlugin` straight on `IHttpServer`. Every body it
   // answers is written by the shared pair (`sendOk` / `sendError` /
@@ -1160,6 +1168,9 @@ const DISPATCHER_DOMAINS = {
     handBuilt: 1,
     note: 'the localized 501 (`localizedNotImplemented`, #37737), which must carry `Vary: Accept-Language` (`deps.error` takes no headers); the body is `deps.error`\'s declared envelope spread, and every door that answers a 501 in the request\'s language answers through it',
   },
+  // [#39576] The `PATCH /packages/:id` body-key check, a pure function that
+  // returns the refusal sentence; `packages.ts` answers it through `deps.error`.
+  'package-patch-body-keys.ts': { handBuilt: 0 },
   'packages.ts': { handBuilt: 0 },
   // The `/security` domain's permission-set clone door (ADR-0126 §7.1), beside
   // the activation door. Every answer goes through `deps.success` /

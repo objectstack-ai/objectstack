@@ -519,6 +519,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       user_agent: {
         label: "Agente de usuario"
       },
+      device: {
+        label: "Dispositivo",
+        help: "El navegador y el sistema desde los que se inició la sesión, leídos del agente de usuario al consultar; el agente de usuario original cuando alguno no se reconoce."
+      },
       impersonated_by: {
         label: "Suplantado por",
         help: "ID del administrador que inició esta sesión de suplantación, si existe."
@@ -1375,7 +1379,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     _actions: {
       create_api_key: {
         label: "Crear clave",
-        description: "Crea una clave para un script o una integración. La clave actúa como tú, con tu acceso, en la organización en la que trabajas ahora.",
+        description: "Crea una clave para un script o una integración. La clave actúa como tú, con tu acceso, en la organización en la que trabajas ahora. Para un sistema que debe seguir funcionando sin ti, crea un usuario para él con solo los conjuntos de permisos que necesita y crea la clave con la sesión iniciada como ese usuario.",
         params: {
           expires_at: {
             helpText: "Déjelo vacío para usar la duración predeterminada de la clave definida en Configuración → Inicio de sesión y seguridad → Métodos de inicio de sesión → Claves de API (90 días si no se ha cambiado). Una fecha posterior a la duración máxima de la clave definida allí se rechaza."

@@ -107,7 +107,7 @@ const SERVICE_ERROR_CODE: Record<ServiceName, ErrorCode> = {
  *   GET    /datasources              → listDatasources (provenance + health)
  *   GET    /datasources/:name        → getDatasource (config credential-redacted)
  *   POST   /datasources/test         → testConnection (no persistence)
- *   POST   /datasources              → createDatasource (origin: 'runtime')
+ *   POST   /datasources              → createDatasource (origin: 'runtime'; body `package`, ADR-0070 D1)
  *   PATCH  /datasources/:name        → updateDatasource (runtime only)
  *   DELETE /datasources/:name        → removeDatasource (runtime only)
  *   POST   /datasources/:name/migrate-credential
@@ -771,6 +771,20 @@ export function registerDatasourceAdminRoutes(
     if (envelope?.status === 404 && envelope?.code === 'RESOURCE_NOT_FOUND') {
       return sendError(res, 404, 'RESOURCE_NOT_FOUND', (err as Error).message);
     }
+    // [ADR-0070 D1] The kernel save's package refusal, relayed with its own
+    // status and code: a create naming no package, or a package that is not
+    // installed and writable. The writable packages it lists ride on
+    // `details`, so the Setup form can offer them.
+    if (envelope?.status === 422 && envelope?.code === 'WRITABLE_PACKAGE_REQUIRED') {
+      const relayed = (err as { details?: unknown } | null | undefined)?.details;
+      return sendError(
+        res,
+        422,
+        envelope.code,
+        (err as Error).message,
+        relayed !== null && typeof relayed === 'object' && !Array.isArray(relayed) ? { details: relayed as Record<string, unknown> } : undefined,
+      );
+    }
     // [#30444] A refusal that declared this route's own 400 envelope may carry
     // `details` (the bound-object refusal of `removeDatasource`: its reason and
     // the objects' names), relayed as thrown. All three must hold, so a driver
@@ -963,9 +977,22 @@ export function registerDatasourceAdminRoutes(
     if (await requireDatasourceAdmin(req, res, { catalogWrite: DATASOURCE_METADATA_TYPE })) return;
     const svc = resolve(res, 'datasource-admin', 'createDatasource');
     if (!svc) return;
-    const { draft, secret } = splitSecret(req.body);
+    const { draft: body, secret } = splitSecret(req.body);
+    // [ADR-0070 D1] The package the new datasource is saved into: the body's
+    // `package`, read here and never part of the record. Omitted ⇒ the kernel
+    // save refuses the create `422 WRITABLE_PACKAGE_REQUIRED`.
+    const { package: landing, ...draft } = (body ?? {}) as Record<string, unknown>;
+    if (landing !== undefined && (typeof landing !== 'string' || landing.trim() === '')) {
+      sendError(
+        res,
+        400,
+        'VALIDATION_ERROR',
+        '`package` names the installed, writable package the new datasource is saved in — a non-empty package id.',
+      );
+      return;
+    }
     try {
-      const datasource = await svc.createDatasource(draft, secret);
+      const datasource = await svc.createDatasource(draft, secret, landing === undefined ? undefined : { package: landing });
       sendOk(res, { datasource }, 201);
     } catch (err) {
       badRequest(res, 'datasource-admin', err);

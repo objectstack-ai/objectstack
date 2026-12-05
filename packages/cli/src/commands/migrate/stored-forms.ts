@@ -52,6 +52,31 @@ export function storedFormRunRefusal(census: StoredFormCensus, engine: unknown):
     + 'Run the upgrade against a database whose driver supports transactions, or stay on the release you are running.';
 }
 
+/** A body the protocol-19 `form` schema refuses, as the census reports it (ADR-0159 D2). */
+export type StoredFormBodyRefusal = NonNullable<StoredFormCensus['bodyRefusals']>[number];
+
+/** The census's verdict on the bodies it plans to write or keeps: every one the `form` schema refuses. */
+export function storedFormBodyRefusals(census: StoredFormCensus): readonly StoredFormBodyRefusal[] {
+  return census.bodyRefusals ?? [];
+}
+
+/** One refused body: the row, the site the schema names, its words, and the action (which names the package's door). */
+export function storedFormBodyRefusalText(refusal: StoredFormBodyRefusal): string {
+  const verb = refusal.outcome === 'move' ? 'would be written as a form row the protocol-19 form schema refuses' : 'is a form row the protocol-19 form schema refuses, so it is served invalid';
+  return `${storedFormRowText(refusal.row)}: '${refusal.form}' ${verb}, at ${refusal.path || '(root)'}: ${refusal.message} ${refusal.action}`;
+}
+
+/** The sentence beneath the refused bodies: the upgrade does not run, or is not clean, while one stands. */
+export function storedFormBodyRefusalSummary(refusals: readonly StoredFormBodyRefusal[]): string {
+  const writes = refusals.filter((r) => r.writes).length;
+  const served = refusals.length - writes;
+  return [
+    writes > 0 ? `${writes} form(s) the upgrade would write are refused by the protocol-19 form schema, so the upgrade's run writes nothing while they stand.` : '',
+    served > 0 ? `${served} stored form row(s) are served invalid today.` : '',
+    'Each is listed above with the action for it.',
+  ].filter((part) => part !== '').join(' ');
+}
+
 /** One row as the report names it. */
 export function storedFormRowText(row: StoredFormRowRef): string {
   const where = row.packageId !== undefined ? `package '${row.packageId}'` : 'no package';
@@ -181,9 +206,14 @@ function holdText(hold: StoredFormHold): string {
  * `serve`'s two flags that move that composition, with its meaning. The boot
  * is read-only (deferred DDL, no seed, no file brought into existence).
  *
- * Exit status: 0 when the census ran, whatever it found (`precheck.canSwitch`
- * in `--json` says whether the upgrade would switch); 1 when the composition
- * could not be read or booted.
+ * A form body the protocol-19 `form` schema refuses is listed with its site,
+ * the schema's words and the action (`bodyRefusals`): one the upgrade would
+ * write refuses the upgrade's run, and a stored `form` row the census keeps is
+ * served invalid today. The report is never green over one (ADR-0159 D2).
+ *
+ * Exit status: 0 when the census ran, whatever it found (`canSwitch` in
+ * `--json` says whether the upgrade would switch, a refused body included); 1
+ * when the composition could not be read or booted.
  */
 export default class MigrateStoredForms extends Command {
   static override description =
@@ -284,16 +314,18 @@ export default class MigrateStoredForms extends Command {
     const census = reads.absent('sys_metadata') ? EMPTY : await listStoredFormsOf(protocol as Parameters<typeof listStoredFormsOf>[0]);
     const { precheck } = census;
     const runRefused = storedFormRunRefusal(census, (protocol as { engine?: unknown }).engine);
+    const bodyRefusals = storedFormBodyRefusals(census);
 
     if (json) {
       reads.notice(true);
       await emitJson({
         database: stack.dbLabel,
         hostConfig: stack.composition.hostConfigPath,
-        canSwitch: precheck.canSwitch,
+        canSwitch: precheck.canSwitch && bodyRefusals.length === 0,
         ...(runRefused !== undefined ? { runRefused } : {}),
         counts: precheck.counts,
         holds: precheck.holds,
+        bodyRefusals,
         forms: census.forms,
         unreadable: census.unreadable,
         drafts: census.drafts,
@@ -326,6 +358,11 @@ export default class MigrateStoredForms extends Command {
       for (const d of census.drafts) console.log(`  • ${d.type} "${d.name}", ${d.packageId !== undefined ? `package '${d.packageId}'` : 'no package'}`);
       console.log('');
     }
+    if (bodyRefusals.length > 0) {
+      console.log(chalk.bold(`${bodyRefusals.length} form body(ies) the protocol-19 form schema refuses:`));
+      for (const refusal of bodyRefusals) console.log(`  • ${storedFormBodyRefusalText(refusal)}`);
+      console.log('');
+    }
     for (const shared of census.sharedSlugs) {
       printInfo(`/forms/${shared.slug} is declared by ${shared.forms.map((f) => `'${f}'`).join(' and ')}.`);
     }
@@ -333,6 +370,9 @@ export default class MigrateStoredForms extends Command {
     printInfo(`${c.keep} kept, ${c.move} to move, ${c.remove} to remove, ${c.left_in_place} left in place, ${precheck.holds.length} holding the upgrade.`);
     if (runRefused !== undefined) {
       printWarning(runRefused);
+    } else if (bodyRefusals.length > 0) {
+      // Never green over a body the runtime would serve invalid (ADR-0159 D2).
+      printWarning(storedFormBodyRefusalSummary(bodyRefusals));
     } else if (precheck.canSwitch) {
       printSuccess(`The upgrade can switch: no stored row holds it ${chalk.dim(`(${timer.display()})`)}`);
     } else {

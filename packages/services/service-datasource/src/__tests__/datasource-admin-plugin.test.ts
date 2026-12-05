@@ -36,6 +36,7 @@ import { assertEngineFindOnePredicate, hashSpec } from '@objectstack/metadata-co
 // which is what guards this file now rather than the position of the line below.
 import '@objectstack/spec/kernel';
 import { refusalAccount } from './refusal-account.js';
+import { kernelSaveFixture, TEST_PACKAGE } from './kernel-save.fixture.js';
 
 /**
  * Minimal PluginContext + in-memory metadata service. Boots the plugin and
@@ -59,7 +60,12 @@ async function boot(opts: DatasourceAdminServicePluginOptions & {
     listObjects: async () => [...(registry.get('object')?.values() ?? [])],
   };
 
-  const services: Record<string, unknown> = { metadata, ...(opts.services ?? {}) };
+  // [ADR-0070 D1] The kernel save every datasource write goes through.
+  const services: Record<string, unknown> = {
+    metadata,
+    protocol: kernelSaveFixture(opts.services?.data as never),
+    ...(opts.services ?? {}),
+  };
   let registered: IDatasourceAdminService | undefined;
   const ctx: any = {
     getService: (name: string) => {
@@ -152,7 +158,7 @@ describe('DatasourceAdminServicePlugin: secret fail-closed', () => {
     expect(await refusalAccount(
       service.createDatasource(
         { name: 'reporting', driver: 'postgres', config: { database: 'analytics' } },
-        { value: 'pw' },
+        { value: 'pw' }, { package: TEST_PACKAGE },
       ),
     )).toMatch(/no secret store configured/i);
     // nothing persisted
@@ -172,7 +178,7 @@ describe('DatasourceAdminServicePlugin: secret fail-closed', () => {
     });
     await service.createDatasource(
       { name: 'reporting', driver: 'postgres', config: { database: 'analytics' } },
-      { value: 'pw' },
+      { value: 'pw' }, { package: TEST_PACKAGE },
     );
     const rec = registry.get('datasource')?.get('reporting') as any;
     expect(rec.origin).toBe('runtime');
@@ -184,17 +190,28 @@ describe('DatasourceAdminServicePlugin: secret fail-closed', () => {
 
 describe('DatasourceAdminServicePlugin: credential re-homing wiring (#8155)', () => {
   /** Seed a legacy row straight into the registry — post-#8078 no door writes one. */
-  const seedLegacy = async (metadata: { register: (t: string, n: string, d: unknown) => Promise<void> }) =>
-    metadata.register('datasource', 'warehouse', {
-      name: 'warehouse',
-      driver: 'postgres',
-      origin: 'runtime',
-      config: { host: 'db.internal', database: 'app', username: 'app', password: 'hunter2' },
+  const LEGACY_ROW = {
+    name: 'warehouse',
+    driver: 'postgres',
+    origin: 'runtime',
+    config: { host: 'db.internal', database: 'app', username: 'app', password: 'hunter2' },
+  };
+  const seedLegacy = async (
+    metadata: { register: (t: string, n: string, d: unknown) => Promise<void> },
+    ctx?: { getService: (name: string) => unknown },
+  ) => {
+    // [ADR-0070 D1] The stored row too, where the kernel save looks for it:
+    // a migration rewrites an existing row, it creates none.
+    (ctx?.getService('protocol') as ReturnType<typeof kernelSaveFixture> | undefined)?.memory.set('warehouse', {
+      id: 'legacy_warehouse', name: 'warehouse', type: 'datasource', state: 'active', version: 1, package_id: null,
+      metadata: JSON.stringify(LEGACY_ROW),
     });
+    await metadata.register('datasource', 'warehouse', LEGACY_ROW);
+  };
 
   it('re-homes through the host binder when it can bind AND resolve', async () => {
     const store = new Map<string, string>();
-    const { service, metadata, registry } = await boot({
+    const { service, metadata, registry, ctx } = await boot({
       driverFactory: fakeFactory(),
       secrets: {
         bind: async (input, hint) => {
@@ -205,7 +222,7 @@ describe('DatasourceAdminServicePlugin: credential re-homing wiring (#8155)', ()
         resolve: async (ref) => store.get(ref),
       },
     });
-    await seedLegacy(metadata);
+    await seedLegacy(metadata, ctx);
 
     const result = await service.migrateCredential('warehouse');
 
@@ -348,7 +365,7 @@ describe('DatasourceAdminServicePlugin: persistence + bound count', () => {
     // seed an object bound to a runtime datasource
     registry.set('object', new Map([['lead', { name: 'lead', datasource: 'reporting' }]]));
 
-    await service.createDatasource({ name: 'reporting', driver: 'postgres', config: { database: 'analytics' } });
+    await service.createDatasource({ name: 'reporting', driver: 'postgres', config: { database: 'analytics' } }, undefined, { package: TEST_PACKAGE });
 
     const list = await service.listDatasources();
     expect(list.find((d) => d.name === 'crm_primary')?.origin).toBe('code');
@@ -408,7 +425,7 @@ describe('DatasourceAdminServicePlugin: runtime datasource durability', () => {
 
     // Boot #1: create a runtime sqlite datasource (no secret needed).
     const b1 = await boot({ services: { data } });
-    await b1.service.createDatasource({ name: 'demo_ext', driver: 'sqlite', config: { filename: '/tmp/x.db' } });
+    await b1.service.createDatasource({ name: 'demo_ext', driver: 'sqlite', config: { filename: '/tmp/x.db' } }, undefined, { package: TEST_PACKAGE });
     // It is durably written to sys_metadata (not just the in-memory registry).
     expect(data.rows.filter((r) => r.type === 'datasource' && r.name === 'demo_ext')).toHaveLength(1);
 
@@ -477,7 +494,7 @@ describe('DatasourceAdminServicePlugin: runtime datasource durability', () => {
   it('removes the durable sys_metadata row when a datasource is deleted', async () => {
     const data = fakeSysMetadataEngine();
     const b = await boot({ services: { data } });
-    await b.service.createDatasource({ name: 'gone', driver: 'sqlite', config: { filename: '/tmp/y.db' } });
+    await b.service.createDatasource({ name: 'gone', driver: 'sqlite', config: { filename: '/tmp/y.db' } }, undefined, { package: TEST_PACKAGE });
     expect(data.rows.some((r) => r.name === 'gone')).toBe(true);
     await b.service.removeDatasource('gone');
     expect(data.rows.some((r) => r.name === 'gone')).toBe(false);
@@ -642,12 +659,9 @@ describe('DatasourceAdminServicePlugin: runtime datasource durability', () => {
           return { connect: async () => {}, disconnect: async () => {} };
         },
       };
-      const projectors = new Map<string, (evt: unknown) => Promise<void>>();
-      const protocol = {
-        registerMutationProjector: (type: string, projector: (evt: unknown) => Promise<void>) => {
-          projectors.set(type, projector);
-        },
-      };
+      // [ADR-0070 D1] The kernel save, whose projector slot the plugin fills.
+      const protocol = kernelSaveFixture(data as never);
+      const projectors = protocol.projectors as Map<string, (evt: unknown) => Promise<void>>;
       const b = await boot({
         driverFactory: factory,
         services: { data, protocol, ...(opts.codeNames ? { [CODE_NAMES]: opts.codeNames } : {}) },
@@ -659,7 +673,7 @@ describe('DatasourceAdminServicePlugin: runtime datasource durability', () => {
         projectors.get('datasource')!({ type: 'datasource', name, state, organizationId: null });
       const listed = async (name: string) => (await b.service.listDatasources()).find((d) => d.name === name);
       const builtFor = (name: string) => built.filter((s) => s.name === name);
-      return { ...b, data, built, builtFor, projectors, metaDoorWrote, listed };
+      return { ...b, data, built, builtFor, projectors, metaDoorWrote, listed, protocol };
     };
 
     it('serves code only for a name in the code-datasource set, and runtime for every other, whatever the record says', async () => {
@@ -667,6 +681,9 @@ describe('DatasourceAdminServicePlugin: runtime datasource durability', () => {
       await b.metadata.register('datasource', 'crm_wh', { ...CODE, origin: 'runtime' });
       await b.metadata.register('datasource', 'rt_none', { name: 'rt_none', label: 'No origin', ...pg('a') });
       await b.metadata.register('datasource', 'rt_code', { name: 'rt_code', label: 'Asserts code', origin: 'code', ...pg('b') });
+      // [ADR-0070 D1] Their stored rows, which the edits below rewrite in place.
+      b.data.rows.push(metaRow('rt_none', { label: 'No origin', ...pg('a') }));
+      b.data.rows.push(metaRow('rt_code', { label: 'Asserts code', origin: 'code', ...pg('b') }));
 
       expect((await b.listed('crm_wh'))?.origin).toBe('code');
       expect((await b.listed('rt_none'))?.origin).toBe('runtime');
@@ -758,13 +775,16 @@ describe('DatasourceAdminServicePlugin: runtime datasource durability', () => {
 
     it('an admin-written row carries the checksum the /meta door\'s repository stamps on the body it stores', async () => {
       const b = await host();
-      await b.service.createDatasource({ name: 'ck_ds', label: 'v1', driver: 'postgres', config: { host: 'h', database: 'db' } });
+      await b.service.createDatasource({ name: 'ck_ds', label: 'v1', driver: 'postgres', config: { host: 'h', database: 'db' } }, undefined, { package: TEST_PACKAGE });
       const row = () => b.data.rows.find((r) => r.name === 'ck_ds')!;
       expect(row().checksum).toBe(hashSpec(JSON.parse(row().metadata as string), 'datasource'));
 
       await b.service.updateDatasource('ck_ds', { label: 'v2' });
       expect(JSON.parse(row().metadata as string).label).toBe('v2');
       expect(row().checksum).toBe(hashSpec(JSON.parse(row().metadata as string), 'datasource'));
+      // [ADR-0070 D1] The row is the kernel save's: both writes reached it, and
+      // the door wrote none of its own.
+      expect(b.protocol.saves.map((s) => [s.name, s.packageId ?? null])).toEqual([['ck_ds', TEST_PACKAGE], ['ck_ds', TEST_PACKAGE]]);
     });
   });
 
@@ -789,8 +809,9 @@ describe('DatasourceAdminServicePlugin: runtime datasource durability', () => {
         supports: (id: string) => id === 'postgres',
         create: async (spec) => { built.push(spec); return { connect: async () => {}, disconnect: async () => {} }; },
       };
-      const projectors = new Map<string, (evt: unknown) => Promise<void>>();
-      const protocol = { registerMutationProjector: (t: string, p: (evt: unknown) => Promise<void>) => projectors.set(t, p) };
+      // [ADR-0070 D1] The kernel save, whose projector slot the plugin fills.
+      const protocol = kernelSaveFixture(data as never);
+      const projectors = protocol.projectors as Map<string, (evt: unknown) => Promise<void>>;
       const b = await boot({ driverFactory: factory, services: { data, protocol } });
       await b.plugin.start(b.ctx);
       const metaDoorWrote = (name: string) => projectors.get('datasource')!({ type: 'datasource', name, state: 'active' });
@@ -818,7 +839,7 @@ describe('DatasourceAdminServicePlugin: runtime datasource durability', () => {
       expect(JSON.parse(String(b.data.rows.find((r) => r.id === 'meta_dup_env')!.metadata)).label).toBe('edited');
       await b.service.removeDatasource('dup');
       expect(b.data.rows.some((r) => r.id === 'meta_dup_env')).toBe(false);
-      await b.service.createDatasource({ name: 'dup', driver: 'postgres', config: { host: 'new-host', database: 'db' } });
+      await b.service.createDatasource({ name: 'dup', driver: 'postgres', config: { host: 'new-host', database: 'db' } }, undefined, { package: TEST_PACKAGE });
       expect(b.data.rows.filter((r) => r.name === 'dup' && r.organization_id == null)).toHaveLength(1);
       expect(b.data.rows.find((r) => r.id === LEGACY.id)).toEqual(LEGACY);
     });
@@ -838,7 +859,7 @@ describe('DatasourceAdminServicePlugin: objects bound external are read from the
     const { service, registry } = await boot({ services: { objectql: objectql([ORDERS]) } });
 
     expect(await refusalAccount(
-      service.createDatasource({ name: 'wh', driver: 'postgres', config: { database: 'analytics' } }),
+      service.createDatasource({ name: 'wh', driver: 'postgres', config: { database: 'analytics' } }, undefined, { package: TEST_PACKAGE }),
     )).toMatch(/Object 'wh_orders' declares `external` on datasource 'wh', whose `schemaMode` is 'managed'/);
     expect(registry.get('datasource')?.has('wh') ?? false).toBe(false);
   });
@@ -851,7 +872,7 @@ describe('DatasourceAdminServicePlugin: objects bound external are read from the
       schemaMode: 'external',
       config: { database: 'analytics' },
       external: {},
-    });
+    }, undefined, { package: TEST_PACKAGE });
 
     expect(await refusalAccount(service.updateDatasource('wh', { schemaMode: 'managed' }))).toMatch(/'wh_orders'/);
     expect((registry.get('datasource')?.get('wh') as { schemaMode?: string }).schemaMode).toBe('external');
@@ -862,7 +883,7 @@ describe('DatasourceAdminServicePlugin: objects bound external are read from the
       services: { objectql: objectql([{ name: 'wh_local', datasource: 'wh' }]) },
     });
 
-    await service.createDatasource({ name: 'wh', driver: 'postgres', config: { database: 'analytics' } });
+    await service.createDatasource({ name: 'wh', driver: 'postgres', config: { database: 'analytics' } }, undefined, { package: TEST_PACKAGE });
     expect(registry.get('datasource')?.has('wh')).toBe(true);
   });
 });

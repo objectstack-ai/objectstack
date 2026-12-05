@@ -38,6 +38,8 @@
  *  - `objectExtensions`, each one an `object_extension` item named by the
  *    object it extends (ADR-0146 D10; the export reads the pair back the same
  *    way, `packages/runtime/src/domains/packages.ts`);
+ *  - `picklistExtensions`, each one a `picklist_extension` item named by the
+ *    list it extends (#39536, the same pairing);
  *  - the package's own keys, classified by `UNMANAGED_INSTALL_KEY_DISPOSITIONS`
  *    (`@objectstack/spec/kernel`), the one table of a package body's
  *    non-collection keys: `identity` / `base` keys describe the package, `door`
@@ -69,6 +71,14 @@ import { ASSEMBLED_VIEW_ITEMS_KEY, deriveViewContainerObject, isAggregatedViewCo
  */
 export const PAIR_OBJECT_EXTENSIONS_KEY = 'objectExtensions';
 export const PAIR_OBJECT_EXTENSION_TYPE = 'object_extension';
+
+/**
+ * [#39536] …and the twin pair for a shared list: a pair's `picklist_extension`
+ * items travel as its `picklistExtensions`, one entry per target list, each
+ * named by the list it extends.
+ */
+export const PAIR_PICKLIST_EXTENSIONS_KEY = 'picklistExtensions';
+export const PAIR_PICKLIST_EXTENSION_TYPE = 'picklist_extension';
 
 /** One item a pair install writes, in write order. */
 export interface PairInstallItem {
@@ -108,7 +118,7 @@ function loadOrderOf(type: string): number {
 
 /** The name an item of `type` is saved under, or `undefined` when it carries none. */
 function itemNameOf(type: string, item: Record<string, unknown>): string | undefined {
-    if (type === PAIR_OBJECT_EXTENSION_TYPE) {
+    if (type === PAIR_OBJECT_EXTENSION_TYPE || type === PAIR_PICKLIST_EXTENSION_TYPE) {
         return typeof item.extend === 'string' && item.extend !== '' ? item.extend : undefined;
     }
     if (type === 'view' && (isAggregatedViewContainer(item) || item.name === undefined)) {
@@ -132,7 +142,9 @@ export function planCustomizationPairInstall(body: Record<string, unknown>): Pai
             ? 'view'
             : key === PAIR_OBJECT_EXTENSIONS_KEY
                 ? PAIR_OBJECT_EXTENSION_TYPE
-                : (Object.prototype.hasOwnProperty.call(PLURAL_TO_SINGULAR, key) ? PLURAL_TO_SINGULAR[key] : undefined);
+                : key === PAIR_PICKLIST_EXTENSIONS_KEY
+                    ? PAIR_PICKLIST_EXTENSION_TYPE
+                    : (Object.prototype.hasOwnProperty.call(PLURAL_TO_SINGULAR, key) ? PLURAL_TO_SINGULAR[key] : undefined);
         if (type === undefined) {
             if (!unmanagedInstallValueCarries(value)) return;
             const disposition = Object.prototype.hasOwnProperty.call(UNMANAGED_INSTALL_KEY_DISPOSITIONS, key)

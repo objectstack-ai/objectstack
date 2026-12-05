@@ -196,6 +196,7 @@ import {
 } from './auth-settings-declared.js';
 import { FORWARDED_CLIENT_ADDRESS_HEADERS } from './client-address-forwarding.js';
 import { runAtMountDoor } from './request-client-address.js';
+import { registerPhoneSmsNotificationTopics } from './phone-sms-notification-topics.js';
 import {
   runAdminBanUser,
   runAdminUnbanUser,
@@ -1393,6 +1394,15 @@ export class AuthPlugin implements Plugin {
         try { ql = ctx.getService<IDataEngine>('data'); } catch { ql = undefined; }
       }
       await reportSsoProviderAccessSweep(ql, ctx.logger);
+    });
+
+    // The two auth SMS topics, described for the template topic picker
+    // (`phone-sms-notification-topics.ts`). On `kernel:ready`, where every
+    // service is registered; never throws into boot.
+    ctx.hook('kernel:ready', async () => {
+      let messaging: unknown;
+      try { messaging = ctx.getService<unknown>('messaging'); } catch { return; }
+      registerPhoneSmsNotificationTopics(messaging, ctx.logger);
     });
 
     // [#23367, ruling A] Record when this deployment started enforcing the

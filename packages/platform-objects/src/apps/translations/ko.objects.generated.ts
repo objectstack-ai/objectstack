@@ -519,6 +519,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       user_agent: {
         label: "사용자 에이전트"
       },
+      device: {
+        label: "기기",
+        help: "이 세션에 로그인한 브라우저와 시스템으로, 읽을 때 사용자 에이전트에서 판별합니다. 둘 중 하나라도 인식되지 않으면 원본 사용자 에이전트를 표시합니다."
+      },
       impersonated_by: {
         label: "가장한 사용자",
         help: "이 가장 세션을 시작한 관리자의 사용자 ID입니다(있는 경우)."
@@ -1375,7 +1379,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     _actions: {
       create_api_key: {
         label: "키 만들기",
-        description: "스크립트나 통합용 키를 만듭니다. 키는 지금 작업 중인 조직에서 사용자 본인의 액세스로 사용자 본인으로서 동작합니다.",
+        description: "스크립트나 통합용 키를 만듭니다. 키는 지금 작업 중인 조직에서 사용자 본인의 액세스로 사용자 본인으로서 동작합니다. 본인이 없어도 계속 동작해야 하는 외부 시스템에는 전용 사용자를 만들어 필요한 권한 세트만 부여하고, 그 사용자로 로그인하여 키를 만드세요.",
         params: {
           expires_at: {
             helpText: "설정 → 로그인 및 보안 → 로그인 방법 → API 키에서 정한 기본 수명(기본 키 수명, 변경하지 않았다면 90일)을 쓰려면 비워 두세요. 그곳의 최대 키 수명보다 늦은 날짜는 거부됩니다."

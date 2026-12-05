@@ -32,6 +32,20 @@
  * the base listing no version to declare the override at), and over a draft
  * already pending there (a Studio edit not yet published): that draft is its
  * saver's, and is never published on their behalf. The commit judges again.
+ * Its publish is pinned to the published row read when the dashboard was
+ * opened (objectstack#39372): when another admin published it since, the
+ * commit is refused, nothing is written over theirs, and the edit stays
+ * staged.
+ * The dashboard's own gate is read for the package it is served from, which
+ * a menu entry may name apart from the app's (objectstack#39459): a gate
+ * that answers no refuses it at selection too, with the reason.
+ *
+ * objectstack#39630 — a card's dataset picker offers New dataset here too
+ * (ruling record 7408596103, A): the dataset is saved and published at once
+ * into the dashboard's own package ({@link datasetPublishFor}), then picked
+ * for the card, so the dashboard the bar's Save publishes reads a published
+ * dataset. A dashboard with no package of its own to write, or an installed
+ * app's (saved as an override in its customization pair), offers none.
  *
  * Out of scope here: undo, a business user's own copy, a new dashboard, chart
  * drawing and drill-down.
@@ -51,8 +65,11 @@ import {
   type DashboardEditTarget,
   type DashboardSaveTargetDoors,
 } from './runtime-metadata-persistence.js';
-import { useStudioEntryGate } from '../hooks/useStudioDesignGate.js';
+import { inPlacePinFor, publishedPinAt } from './inPlacePublishPin.js';
+import type { DraftPin } from './metadata-admin/draftVersionGuard.js';
+import { useStudioEntryGateRead } from '../hooks/useStudioDesignGate.js';
 import {
+  designModeChangedElsewhere,
   designModeItemKey,
   useDesignMode,
   useDesignModeChange,
@@ -68,6 +85,7 @@ import { getDashboardForm } from './metadata-admin/dashboard-schema.js';
 import { useMetadataLocale, type SupportedLocale } from './metadata-admin/i18n.js';
 import type { MetadataSelection } from './metadata-admin/preview-registry.js';
 import { ServedWidgetTextContext, servedWidgetTextOf } from './studio-design/servedDashboardText.js';
+import { DatasetPublishAuthoringContext, type DatasetPublishAuthoring } from './studio-design/datasetCreate.js';
 import { studioPackagePath } from './studio-design/studioAddress.js';
 
 /** Where the editor would save, as read at open (nothing is written to open). */
@@ -84,6 +102,11 @@ export type DashboardEditOpening =
       doc: Record<string, unknown>;
       /** The dashboard as its package ships it (the layered read's `code`), `null` when none ships. */
       shipped: Record<string, unknown> | null;
+      /**
+       * objectstack#39372 — the published row at the address the commit
+       * publishes to, as read here: the pin its publish is sent with.
+       */
+      publishPin: DraftPin | null;
     }
   | { kind: 'refused'; reason: DashboardEditRefusal; detail?: string };
 
@@ -149,6 +172,9 @@ export async function openDashboardForEdit(
       return { kind: 'refused', reason: 'pending-draft' };
     }
     let layers = at ? await client.layered('dashboard', name, at) : null;
+    // objectstack#39372 — the read at the address the commit publishes to is
+    // the published row the edit is composed over; a pair not listed yet holds none.
+    const publishPin = at ? publishedPinAt(layers) : ({ ifNoneMatch: '*' } as const);
     let doc = authoredDoc(layers);
     if (!doc && target.kind === 'customization') {
       layers = await client.layered('dashboard', name, { packageId: target.base });
@@ -161,7 +187,7 @@ export async function openDashboardForEdit(
     if (target.kind === 'customization' && dashboardSaveBody(doc, target) === null) {
       return { kind: 'refused', reason: 'no-version', detail: target.base };
     }
-    return { kind: 'ready', target, doc, shipped };
+    return { kind: 'ready', target, doc, shipped, publishPin };
   } catch (err) {
     return { kind: 'refused', reason: 'load-failed', detail: err instanceof Error ? err.message : String(err) };
   }
@@ -206,6 +232,26 @@ export function withResizedWidget(
   const next = widgets.slice();
   next[index] = { ...widget, layout } as Widget;
   return { ...doc, widgets: next };
+}
+
+/**
+ * objectstack#39630 — where a card's New dataset writes in the design mode:
+ * the dashboard's own package, when the bar's Save writes the dashboard there
+ * (a writable package; a dashboard an app's customization pair owns is one),
+ * so the dataset and the dashboard that reads it land together and the card
+ * reads it as its own package's (ADR-0150 D3).
+ *
+ * `null`, so no entry is offered, where there is no such package: a dashboard
+ * bound to none, nothing open, and an installed (read-only) app's dashboard,
+ * whose Save writes an override into the app's customization pair. That
+ * override is still served, and its cards read, as the installed app's
+ * package, whose dependency closure does not reach the pair: a dataset made
+ * there would be refused to the card (409) in the editor and after the Save.
+ */
+export function datasetPublishFor(target: WritableDashboardEditTarget | null | undefined): DatasetPublishAuthoring | null {
+  if (!target || target.kind !== 'package') return null;
+  const packageId = target.packageId;
+  return { packageId, pickPackage: async () => packageId };
 }
 
 /** The label of the panel section that edits the page filters (`globalFilters`). */
@@ -269,6 +315,9 @@ export function DashboardEditActions({ onAddCard }: { onAddCard: (type: string) 
  * served dashboard, `published` the stored document the edit opened, paired
  * widget by widget ({@link servedWidgetTextOf}). Without the pair the title box
  * shows the stored source and an edit there replaces it.
+ *
+ * objectstack#39630: `datasetPublish` ({@link DashboardInPageEdit.datasetPublish})
+ * is handed to the card panel's New dataset; absent, the panel offers none.
  */
 export function DashboardEditPanel({
   name,
@@ -281,9 +330,12 @@ export function DashboardEditPanel({
   served,
   published,
   shipped = null,
+  datasetPublish = null,
 }: {
   name: string;
   draft: Record<string, unknown>;
+  /** Where a card's New dataset publishes, `null` for no entry. */
+  datasetPublish?: DatasetPublishAuthoring | null;
   /** The dashboard as the page serves it, in the session's language. */
   served?: Record<string, unknown> | null;
   /** The stored document the edit state opened, before any change. */
@@ -324,6 +376,7 @@ export function DashboardEditPanel({
       data-testid="dashboard-edit-panel"
     >
       <ServedWidgetTextContext.Provider value={servedWidgets}>
+      <DatasetPublishAuthoringContext.Provider value={datasetPublish}>
       {selection?.kind === 'widget' ? (
         <DashboardWidgetInspector
           type="dashboard"
@@ -348,6 +401,7 @@ export function DashboardEditPanel({
           locale={locale}
         />
       )}
+      </DatasetPublishAuthoringContext.Provider>
       </ServedWidgetTextContext.Provider>
     </aside>
   );
@@ -370,6 +424,11 @@ export interface StagedDashboard {
   readonly published: Record<string, unknown>;
   /** The dashboard as its package ships it, `null` when none ships. */
   readonly shipped: Record<string, unknown> | null;
+  /**
+   * objectstack#39372 — the published row the document was opened over, as
+   * the pin the commit's publish is sent with; absent or `null`, unpinned.
+   */
+  readonly publishPin?: DraftPin | null;
 }
 
 /**
@@ -385,6 +444,8 @@ export function dashboardChangeKey(name: string): string {
 export interface DashboardCommitTexts {
   readonly pendingDraft: string;
   readonly saveFailed: string;
+  /** objectstack#39372 — somebody else published the dashboard since it was opened. */
+  readonly changedElsewhere: string;
 }
 
 /**
@@ -392,7 +453,10 @@ export interface DashboardCommitTexts {
  * pair asked for (and made) when the target is one, then the body written
  * there and published in the same act. Throws the reason it did not land,
  * which the mode's result list shows: a draft that came to be pending since
- * the selection, a body with no version to declare the override at.
+ * the selection, a body with no version to declare the override at, a
+ * publish somebody else landed since the dashboard was opened (the publish
+ * is pinned to the row read then, objectstack#39372: nothing is written over
+ * theirs).
  */
 export async function commitStagedDashboard(
   name: string,
@@ -405,8 +469,10 @@ export async function commitStagedDashboard(
   const outcome = await saveDashboardInPlace(name, body, target, {
     metadataClient: ctx.client,
     dataSource: (ctx.dataSource ?? null) as any,
+    publishPin: inPlacePinFor(staged.target, target, staged.publishPin),
   });
   if (outcome === 'pending-draft') throw new Error(ctx.texts.pendingDraft);
+  if (outcome === 'published-moved') throw new Error(ctx.texts.changedElsewhere);
 }
 
 /** Why a dashboard cannot be designed here, in the viewer's language. */
@@ -428,6 +494,18 @@ export function dashboardRefusalText(
   }
 }
 
+/**
+ * What a refusal adds under its line, when it has something to say: the
+ * reason the package could not be resolved, or the error the read failed
+ * with. `no-version` carries a package id, not a message: nothing is drawn.
+ */
+export function dashboardRefusalDetail(
+  refused: Extract<DashboardEditOpening, { kind: 'refused' }>,
+): string | null {
+  if (refused.reason !== 'no-package' && refused.reason !== 'load-failed') return null;
+  return refused.detail?.trim() || null;
+}
+
 /** One dashboard page under the design mode. */
 export interface DashboardInPageEdit {
   /** Outside the mode, the header's Edit is offered: the gate lets this principal in, and the mode can be on here. */
@@ -436,6 +514,8 @@ export interface DashboardInPageEdit {
   editing: boolean;
   /** Under the mode, why the dashboard cannot be changed here, or `null`; drawn read-only with it. */
   refusal: string | null;
+  /** More under {@link DashboardInPageEdit.refusal}: what the refusal's check found, or `null`. */
+  refusalDetail: string | null;
   /** The document as edited (staged, else as opened), `null` unless {@link DashboardInPageEdit.editing}. */
   draft: Record<string, unknown> | null;
   /** The stored document as opened, before any change; `null` unless editing. */
@@ -444,6 +524,12 @@ export interface DashboardInPageEdit {
   shipped: Record<string, unknown> | null;
   /** A change to this dashboard is staged. */
   dirty: boolean;
+  /**
+   * objectstack#39630 — where a card's New dataset publishes
+   * ({@link datasetPublishFor} of the save target), `null` unless editing or
+   * when there is no package to name.
+   */
+  datasetPublish: DatasetPublishAuthoring | null;
   selection: MetadataSelection | null;
   revealFilters: boolean;
   /** Enter the mode with this dashboard selected; `false` when the mode refuses (it says why). */
@@ -486,25 +572,53 @@ export function useDashboardInPageEdit({
   const tt = useSafeTranslate();
   const { t } = useObjectTranslation();
   const mode = useDesignMode();
-  const gated = useStudioEntryGate(ownerPackageId ? studioPackagePath(ownerPackageId) : null) !== null;
+  // The dashboard's own gate, read for the package it is served from: a menu
+  // entry can open another package's dashboard than the app's (objectstack#39459).
+  const gate = useStudioEntryGateRead(ownerPackageId ? studioPackagePath(ownerPackageId) : null);
+  const gated = gate != null;
   const selected = useDesignModeSelected('dashboard', name || null);
   const change = useDesignModeChange<StagedDashboard>(dashboardChangeKey(name));
 
   // A commit re-reads the document: if the mode stays on (another item
   // failed), the page draws what was published, not what it opened.
   const [generation, setGeneration] = React.useState(0);
-  const item = gated && name ? `${name}#${generation}` : null;
+  // A gate that answered no is the item's refusal, said once it is selected; a
+  // gate still reading asks nothing yet.
+  const item = !name ? null : gated ? `${name}#${generation}` : gate === null ? `${name}#gate` : null;
   const [opened, setOpened] = React.useState<{ item: string; ready: ReadyOpening } | null>(null);
+  const [detailOf, setDetailOf] = React.useState<{ item: string; detail: string | null } | null>(null);
   const refusal = useDesignModeRefusal(item, async () => {
-    const answer = await openDashboardForEdit(name, ownerPackageId, client, { doors, walled });
-    if (answer.kind === 'refused') return dashboardRefusalText(answer, tt);
+    if (!gated) {
+      if (item) setDetailOf({ item, detail: null });
+      return dashboardRefusalText({ kind: 'refused', reason: 'no-package' }, tt);
+    }
+    let answer: DashboardEditOpening;
+    try {
+      answer = await openDashboardForEdit(name, ownerPackageId, client, { doors, walled });
+    } catch (err) {
+      // A check that throws would leave the page read-only with no reason:
+      // say that it could not be checked, and what the error said.
+      const message = err instanceof Error ? err.message.trim() : '';
+      if (item) setDetailOf({ item, detail: message || null });
+      return tt('dashboard.inPageEdit.notChecked', 'Could not check whether this dashboard can be edited.');
+    }
+    if (answer.kind === 'refused') {
+      if (item) setDetailOf({ item, detail: dashboardRefusalDetail(answer) });
+      return dashboardRefusalText(answer, tt);
+    }
     if (item) setOpened({ item, ready: answer });
     return null;
   });
 
   const fromOpened: StagedDashboard | null =
     opened && opened.item === item
-      ? { target: opened.ready.target, draft: opened.ready.doc, published: opened.ready.doc, shipped: opened.ready.shipped }
+      ? {
+          target: opened.ready.target,
+          draft: opened.ready.doc,
+          published: opened.ready.doc,
+          shipped: opened.ready.shipped,
+          publishPin: opened.ready.publishPin,
+        }
       : null;
   const current = change.value ?? fromOpened;
   const editing = selected && item !== null && !refusal.checking && refusal.reason === null && current !== null;
@@ -526,6 +640,7 @@ export function useDashboardInPageEdit({
         defaultValue: 'This dashboard has unpublished changes in App Studio. Publish or discard them there, then edit it here.',
       }),
       saveFailed: t('dashboard.inPageEdit.saveFailed', { defaultValue: 'The dashboard could not be saved' }),
+      changedElsewhere: designModeChangedElsewhere(t),
     }),
     [t],
   );
@@ -562,6 +677,9 @@ export function useDashboardInPageEdit({
     [stageDraft],
   );
 
+  const editTarget = editing ? current!.target : null;
+  const datasetPublish = React.useMemo(() => datasetPublishFor(editTarget), [editTarget]);
+
   const enterOpening = mode?.enterOpening;
   const open = React.useCallback(
     () => (enterOpening && name ? enterOpening({ select: { type: 'dashboard', name } }) : false),
@@ -572,10 +690,12 @@ export function useDashboardInPageEdit({
     offered: gated && !!mode && mode.available && !mode.active,
     editing,
     refusal: selected && item !== null ? refusal.reason : null,
+    refusalDetail: selected && item !== null && refusal.reason !== null && detailOf?.item === item ? detailOf.detail : null,
     draft: editing ? current!.draft : null,
     published: editing ? current!.published : null,
     shipped: editing ? current!.shipped : null,
     dirty: change.value !== undefined,
+    datasetPublish,
     selection: editing ? selection : null,
     revealFilters,
     open,

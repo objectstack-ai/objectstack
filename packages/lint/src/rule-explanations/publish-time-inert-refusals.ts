@@ -97,6 +97,28 @@ export const FLOW_CONDITION_OPTION_LABEL_EXPLANATION: RuleExplanation = {
   ],
 };
 
+export const VALIDATION_CONDITION_OPTION_LABEL_EXPLANATION: RuleExplanation = {
+  rule: 'validation-condition-option-label',
+  covers: 'why validation rule conditions use option values',
+  paragraphs: [
+    'A select, radio, multiselect or checkboxes field stores the option\'s `value`, never its `label`, and a ' +
+      'validation rule\'s condition is evaluated against the stored record as written. A rule that compares the ' +
+      'field with a quoted label (`record.priority == \'Urgent\'` where the option is ' +
+      '`{ value: \'urgent\', label: \'Urgent\' }`) is false on every record, so the rule never refuses a write. ' +
+      'Written with `!=` or a negated `in`, it is true on every record, so the rule refuses every write.',
+    'Reported in a rule\'s `condition` and in a conditional rule\'s `when`, its `then` and `otherwise` branches ' +
+      'included, on the object\'s own rules and on the rules an object extension adds. Only when the label is ' +
+      'the comparand of that field: `F == \'L\'`, `F != \'L\'`, `\'L\' == F`, `\'L\' != F`, or a member of ' +
+      '`F in [...]`, with `F` read as `record.F` or `previous.F`. The membership spelling `\'L\' in F` on a ' +
+      'multiselect or checkboxes field is not read.',
+    'Not reported: a label that is also some option\'s value, a literal that is neither a label nor a value ' +
+      '(a stored value may lie outside the options), a readonly field, a field whose options come from a shared ' +
+      'picklist or that two object extensions both declare, a label holding a quote or a backslash, a predicate ' +
+      'in a dialect other than CEL, and a rule switched off with `active: false`. Write the option\'s value in ' +
+      'place of the label.',
+  ],
+};
+
 export const FLOW_TIME_RELATIVE_SHADOWED_EXPLANATION: RuleExplanation = {
   rule: 'flow-time-relative-shadowed',
   covers: 'which trigger wins on a start with both',

@@ -3,7 +3,9 @@
 /**
  * [#23050 slice 8] The email route of `RestServer` —
  * `POST {basePath}/email/send`, the transactional send door onto the
- * `IEmailService` provider — moved out of `rest-server.ts` whole. The
+ * `IEmailService` provider — moved out of `rest-server.ts` whole.
+ * [#39566] Beside it, `POST {basePath}/email/render`, the render-only preview
+ * door ({@link registerEmailRenderEndpoint} says what it reads and answers). The
  * registrar runs once per mounted base, unconditionally, so an
  * environment-scoped deployment mounts the door twice.
  *
@@ -102,8 +104,10 @@
  */
 
 import { boundCallerMail, isPlainMailObject as isPlainObject } from '@objectstack/core';
+import type { RenderTemplateInput, RenderTemplateResult } from '@objectstack/spec/contracts';
+import { sendError, sendOk, sendServerFault } from '@objectstack/types';
 import { logError } from './log.js';
-import { seamOrUndefined, type RestServer } from './rest-server.js';
+import { mayReadPendingDrafts, seamOrUndefined, type RestServer } from './rest-server.js';
 
 /**
  * The capability `POST {base}/email/send` requires. See the module header,
@@ -266,6 +270,175 @@ export function registerEmailEndpoints(this: EmailRouteHost, basePath: string): 
         },
         metadata: {
             summary: 'Send a transactional email via the configured EmailService',
+            tags: ['email'],
+        },
+    });
+
+    registerEmailRenderEndpoint.call(this, basePath);
+}
+
+/**
+ * The body keys `POST {base}/email/render` reads, and the JSON type of each
+ * (`template` is required). The set is closed: any other key is refused 400,
+ * so a misspelled `previewDraft` or `locales` is never dropped silently.
+ * `package` is the caller's package (`RenderTemplateInput.callerPackageId`).
+ */
+export const EMAIL_RENDER_BODY_KEYS: Readonly<Record<string, 'string' | 'object' | 'boolean'>> = Object.freeze({
+    template: 'string',
+    data: 'object',
+    locale: 'string',
+    timezone: 'string',
+    currency: 'string',
+    package: 'string',
+    previewDrafts: 'boolean',
+});
+
+/** Why the render door's body cannot be read, or `undefined` when it can. */
+function renderBodyRefusal(body: Record<string, unknown>): string | undefined {
+    const unknownKeys = Object.keys(body).filter((key) => !Object.prototype.hasOwnProperty.call(EMAIL_RENDER_BODY_KEYS, key));
+    if (unknownKeys.length > 0) {
+        return `Unknown body key(s) ${unknownKeys.map((k) => `'${k}'`).join(', ')}: this door reads `
+            + `${Object.keys(EMAIL_RENDER_BODY_KEYS).map((k) => `'${k}'`).join(', ')}.`;
+    }
+    for (const [key, type] of Object.entries(EMAIL_RENDER_BODY_KEYS)) {
+        if (!(key in body) || body[key] === undefined) continue;
+        const value = body[key];
+        const ok = type === 'object' ? isPlainObject(value) : typeof value === type;
+        if (!ok) return `'${key}' must be ${type === 'object' ? 'a JSON object' : `a ${type}`}.`;
+    }
+    if (typeof body['template'] !== 'string' || body['template'].trim() === '') {
+        return "'template' is required: the name of the email template to render.";
+    }
+    return undefined;
+}
+
+/**
+ * The refusals the shared resolver raises, as the nested ADR-0112 envelope:
+ * the standard-catalog code for each status, and the service's own sentence
+ * (which starts with its refusal name, the one a send of the same template
+ * raises) as the message, with that name in `details.refusal`.
+ */
+const RENDER_REFUSALS: ReadonlyArray<{ prefix: string; status: number; code: 'VALIDATION_ERROR' | 'RESOURCE_NOT_FOUND' | 'RESOURCE_CONFLICT' }> = [
+    { prefix: 'MISSING_VARIABLES', status: 400, code: 'VALIDATION_ERROR' },
+    { prefix: 'TEMPLATE_INVALID', status: 400, code: 'VALIDATION_ERROR' },
+    { prefix: 'VALIDATION_FAILED', status: 400, code: 'VALIDATION_ERROR' },
+    { prefix: 'TEMPLATE_NOT_FOUND', status: 404, code: 'RESOURCE_NOT_FOUND' },
+    { prefix: 'TEMPLATE_INACTIVE', status: 409, code: 'RESOURCE_CONFLICT' },
+];
+
+/**
+ * [#39566, ruling 7407899642] `POST {base}/email/render` — the render-only
+ * preview door for an `email_template`: the template a send would use,
+ * rendered by the send's own resolver and renderer (`IEmailService.renderTemplate`)
+ * against the sample values the caller types. Nothing is delivered, nothing
+ * is queued, no `sys_email` row is written, and no business record is read:
+ * `data` is the caller's own.
+ *
+ *  - CAPABILITY: {@link EMAIL_SEND_CAPABILITY}, the mail surface's capability,
+ *    judged before the provider lookup exactly as the send door judges it.
+ *  - DRAFTS: `previewDrafts: true` reads each locale member's pending draft
+ *    where one exists (ADR-0033: an agent's template waits as a draft for a
+ *    person to review). The switch is admitted by `mayReadPendingDrafts`, the
+ *    one draft-read admission, in its own declaration; a caller it does not
+ *    admit is answered the published rendering, never a refusal.
+ *  - THE ANSWER names what it rendered: `version` (`draft` | `published`),
+ *    `locale`, and for a draft its `publishVerdict`. A mail service that
+ *    cannot say which version it rendered is answered 501, never an
+ *    unlabelled rendering.
+ *
+ * No inline body: the door takes a template NAME, never a subject or body
+ * (ruling 6335348115 retired the body-taking render).
+ */
+function registerEmailRenderEndpoint(this: EmailRouteHost, basePath: string): void {
+    const isScoped = basePath.includes('/environments/:environmentId');
+    this.routeManager.register({
+        method: 'POST',
+        path: `${basePath}/email/render`,
+        handler: async (req: any, res: any) => {
+            try {
+                const environmentId = isScoped ? req.params?.environmentId : undefined;
+                const context = await this.resolveExecCtx(environmentId, req);
+                if (this.enforceAuth(req, res, context)) return;
+
+                const held: unknown = (context as any)?.systemPermissions;
+                if (!Array.isArray(held) || !held.includes(EMAIL_SEND_CAPABILITY)) {
+                    sendError(res, 403, 'PERMISSION_DENIED',
+                        `Previewing an email template requires the \`${EMAIL_SEND_CAPABILITY}\` capability.`);
+                    return;
+                }
+                if (!this.emailServiceProvider) {
+                    sendError(res, 501, 'NOT_IMPLEMENTED', 'Email service is not configured on this deployment');
+                    return;
+                }
+                const emailService = await seamOrUndefined(async () =>
+                    this.emailServiceProvider!(await this.resolveRequestEnvironmentId(environmentId, req)));
+                if (!emailService || typeof emailService.renderTemplate !== 'function') {
+                    sendError(res, 501, 'NOT_IMPLEMENTED', 'Email service is not configured on this deployment');
+                    return;
+                }
+
+                const body = req.body === undefined ? {} : req.body;
+                if (!isPlainObject(body)) {
+                    sendError(res, 400, 'VALIDATION_ERROR', 'A JSON object body is required.');
+                    return;
+                }
+                const refusal = renderBodyRefusal(body);
+                if (refusal) {
+                    sendError(res, 400, 'VALIDATION_ERROR', refusal);
+                    return;
+                }
+                // The draft switch, admitted in its own declaration (see
+                // `meta-draft-read-door-census.test.ts`).
+                const previewDrafts = body.previewDrafts === true && mayReadPendingDrafts(context);
+                const input: RenderTemplateInput = {
+                    template: body['template'] as string,
+                    ...(body['data'] !== undefined ? { data: body['data'] as Record<string, unknown> } : {}),
+                    ...(body['locale'] !== undefined ? { locale: body['locale'] as string } : {}),
+                    ...(body['timezone'] !== undefined ? { timezone: body['timezone'] as string } : {}),
+                    ...(body['currency'] !== undefined ? { currency: body['currency'] as string } : {}),
+                    ...(body['package'] !== undefined ? { callerPackageId: body['package'] as string } : {}),
+                    ...(previewDrafts ? { previewDrafts: true } : {}),
+                };
+
+                let result: RenderTemplateResult;
+                try {
+                    result = await emailService.renderTemplate(input);
+                } catch (err: any) {
+                    const message = String(err?.message ?? err);
+                    const known = RENDER_REFUSALS.find((r) => message.startsWith(`${r.prefix}:`));
+                    if (known) {
+                        sendError(res, known.status, known.code, message, { details: { refusal: known.prefix } });
+                        return;
+                    }
+                    // The package-scoped name resolver's refusal (two holders,
+                    // nothing picks one) carries its own conflict envelope.
+                    if (err?.code === 'RESOURCE_CONFLICT' && err?.status === 409) {
+                        sendError(res, 409, 'RESOURCE_CONFLICT', message);
+                        return;
+                    }
+                    throw err;
+                }
+                const resolved = result?.resolved;
+                if (!resolved) {
+                    sendError(res, 501, 'NOT_IMPLEMENTED',
+                        'The email service on this deployment does not report which version of the template it rendered, '
+                        + 'so the preview cannot be labelled and is not answered.');
+                    return;
+                }
+                sendOk(res, {
+                    subject: result.subject,
+                    html: result.html,
+                    text: result.text,
+                    version: resolved.version,
+                    locale: resolved.locale,
+                    ...(resolved.publishVerdict ? { publishVerdict: resolved.publishVerdict } : {}),
+                });
+            } catch (error: any) {
+                sendServerFault(res, 500, 'INTERNAL_ERROR', 'The email template could not be rendered.', error);
+            }
+        },
+        metadata: {
+            summary: 'Preview an email template: render it with sample values through the send-time renderer, without sending',
             tags: ['email'],
         },
     });

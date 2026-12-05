@@ -181,7 +181,7 @@ import { PackagesFacet } from './registry-packages.js';
 // [#33949 codemod] Apps, navigation contributions and their diagnostics: the methods of the same names below hand the bodies what they read (`AppsHost`).
 import { AppsFacet } from './registry-apps.js';
 // [#33949 codemod] Plugins, kinds, shared picklists and reset: the methods of the same names below hand the bodies what they read (`PicklistsHost`).
-import { PicklistsFacet } from './registry-picklists.js';
+import { PicklistsFacet, type StoredPicklistExtensionAnswer, type StoredPicklistExtensionRequest } from './registry-picklists.js';
 import { installSchemaRegistryRevision, schemaRegistryRevisionOf } from './registry-revision.js';
 // [#33949 codemod] The facets' hosts, one per registry, which the static block at the end of the class builds.
 import {
@@ -5615,6 +5615,7 @@ export class SchemaRegistry {
     return PicklistsFacet.registerPicklistExtension.call(picklistsHost.of(this), extension, packageId);
   }
 
+  /** [#39536] A stored `picklist_extension` row's `replace` / `refusal` / `withdraw` / `extenders` request of its package's contribution to a list (`PicklistsFacet.storedPicklistExtension`, whose docblock is the contract). */ storedPicklistExtension<R extends StoredPicklistExtensionRequest>(request: R): StoredPicklistExtensionAnswer<R> { return PicklistsFacet.storedPicklistExtension.call(picklistsHost.of(this), request) as StoredPicklistExtensionAnswer<R>; }
   /**
    * The resolved options of a picklist — its own, then every extension's, in
    * registration order — or `undefined` when the name reaches no list.

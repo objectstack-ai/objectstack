@@ -194,6 +194,15 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "Mis à jour le"
       }
+    },
+    _views: {
+      recent: {
+        label: "Récents",
+        emptyState: {
+          title: "Aucun envoi",
+          message: "Rien n’a encore été envoyé à personne."
+        }
+      }
     }
   },
   sys_notification_preference: {
@@ -278,11 +287,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       subject: {
         label: "Objet / Titre",
-        help: "L’objet de l’e-mail ; un SMS ne l’envoie que si le corps est vide. Prend en charge {{ payload.x }}."
+        help: "L’objet de l’e-mail ; un SMS ne l’envoie que si le corps est vide. Variables : {{ title }} et {{ body }} (le titre et le texte de la notification elle-même), {{ topic }} et {{ payload.<key> }} pour toute autre valeur que son sujet envoie."
       },
       body: {
         label: "Contenu",
-        help: "Corps du modèle. Prend en charge {{ payload.x }}. Interprété selon `format`."
+        help: "Corps du modèle, interprété selon `format`. Variables : {{ title }} et {{ body }} (le titre et le texte de la notification elle-même), {{ topic }} et {{ payload.<key> }} pour toute autre valeur que son sujet envoie."
       },
       format: {
         label: "Format du corps",
@@ -375,7 +384,14 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "Statut",
-        help: "pending | in_flight | success | failed | dead"
+        help: "Où en est cette livraison. En attente d’envoi couvre aussi une nouvelle tentative après un échec ; Abandonnée signifie qu’aucune autre tentative ne sera faite, et l’erreur indique pourquoi.",
+        options: {
+          pending: "En attente d’envoi",
+          in_flight: "Envoi en cours",
+          success: "Livrée",
+          failed: "Échec",
+          dead: "Abandonnée"
+        }
       },
       attempts: {
         label: "Tentatives",

@@ -1343,6 +1343,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       }
     }
   },
+  picklist_extension: {
+    label: "امتداد قائمة الاختيار",
+    description: "قيم تضيفها حزمة إلى قائمة اختيار تملكها حزمة أخرى"
+  },
   mapping: {
     label: "تعيين الاستيراد",
     description: "تعيين حقول قابل لإعادة الاستخدام للاستيراد/التصدير (إعادة تسمية + تحويلات)، يُشار إليه بالاسم عند الاستيراد",
@@ -3143,7 +3147,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       name: {
         label: "الاسم",
-        helpText: "تُملأ من الأحرف اللاتينية والأرقام في التسمية عند إنشاء المجموعة؛ وإن لم تحتوِ التسمية على أي منها، فاكتبها بنفسك. snake_case"
+        helpText: "تُملأ من التسمية عند إنشاء المجموعة: تُحفظ الأحرف اللاتينية والأرقام، ويُكتب النص الصيني بحروف البينيين. وإن تعذّر الملء، كتسمية تحتوي على حروف الكانا اليابانية مثلًا، فاكتبها بنفسك. snake_case"
       },
       description: {
         label: "الوصف",

@@ -91,6 +91,31 @@ export interface PicklistsHost {
   resolvePicklistOptions: SchemaRegistry['resolvePicklistOptions'];
 }
 
+/**
+ * [#39536] A stored `picklist_extension` row's request of the registry
+ * (`SchemaRegistry#storedPicklistExtension`), one per question it asks.
+ */
+export type StoredPicklistExtensionRequest =
+  | { op: 'replace'; extension: { extend: string; options: readonly PicklistOptionLike[] }; packageId: string }
+  | { op: 'refusal'; extension: { extend: string; options: readonly PicklistOptionLike[] }; packageId: string }
+  | { op: 'withdraw'; name: string; packageId: string }
+  | { op: 'extenders'; name: string };
+
+/** What `SchemaRegistry#storedPicklistExtension` answers each request. */
+export type StoredPicklistExtensionAnswer<R extends StoredPicklistExtensionRequest> =
+  R extends { op: 'refusal' } ? Error | undefined
+    : R extends { op: 'withdraw' } ? boolean
+      : R extends { op: 'extenders' } ? string[]
+        : void;
+
+/**
+ * The contribution entries that are stored `picklist_extension` rows, not a
+ * manifest's `picklistExtensions` entries: the entry objects themselves, held
+ * weakly, so an entry leaves with its map (a withdrawal, an uninstall, a
+ * reset) and no registry field records the distinction.
+ */
+const STORED_PICKLIST_EXTENSION_ENTRIES = new WeakSet<object>();
+
 /** The bodies of the "Plugins, kinds, shared picklists and reset" section of `SchemaRegistry`: a stateless facet, called by the class's stubs. */
 export class PicklistsFacet {
   /** The body of `SchemaRegistry#getAllPlugins`; the method's docblock there is its contract. */
@@ -452,6 +477,97 @@ export class PicklistsFacet {
       if (!verdicts.every((v) => v.status === 'resolved' && sameHolder(v.holder, head.holder))) return undefined;
     }
     return this.resolvePicklistOptions(picklist, first ?? null);
+  }
+
+  /**
+   * The body of `SchemaRegistry#storedPicklistExtension`; the method's
+   * docblock there is its contract. One door for the four questions a stored
+   * `picklist_extension` row (`@objectstack/metadata-protocol`) asks of its
+   * package's contribution to a list, so the registry facade grows by one
+   * member, classified `write` (`registry-revision.ts`):
+   *
+   *  - `replace` — the publish, boot and rollback registration. A re-publish
+   *    REPLACES the package's values ({@link registerPicklistExtension} merges
+   *    them, for a manifest replay): the package's current contribution is set
+   *    aside, the new one registered through that body (every judge it asks,
+   *    unchanged), and the set-aside one put back when it throws, so a refused
+   *    replacement leaves the list as it was. The entry is marked stored.
+   *  - `refusal` — what `replace` would refuse for these values, registering
+   *    nothing; `undefined` = admitted. First the target judged caller-less,
+   *    as the registration judges it (ADR-0150 D3): a list name two installed
+   *    packages each hold is refused with the registry's arrival sentence,
+   *    sealed or not, since such an item could never be served. Then the
+   *    additive rule: a value repeated inside them, or one the list or
+   *    another package's extension already carries (`INVALID_METADATA`, the
+   *    additive rule's sentence). The doors ask it before a row is stored.
+   *  - `withdraw` — the deletion of the row: drop the package's contribution;
+   *    `true` when there was one.
+   *  - `extenders` — the packages whose contribution to the list is a stored
+   *    row, never a manifest's `picklistExtensions` entry.
+   */
+  static storedPicklistExtension(this: Pick<PicklistsHost, 'invalidateAll' | 'log' | 'notePicklistExtension' | 'picklistArrivalRefusal' | 'picklistContributions' | 'picklistExtensionContributions' | 'refusePicklistItemArrival'>, request: StoredPicklistExtensionRequest): void | Error | undefined | boolean | string[] {
+    const byPackageOf = (name: string) => this.picklistExtensionContributions.get(name);
+    switch (request.op) {
+      case 'refusal': {
+        const { extension, packageId } = request;
+        // [#39536, L2 S1] The question the registration asks first
+        // ({@link registerPicklistExtension}): the target, judged caller-less
+        // (ADR-0150 D3), must be one list. Asked here whether or not the
+        // vocabulary is sealed: unsealed, an ambiguous target would register
+        // and then be left out of every field's list, so the item would never
+        // be served. The registry's own sentence is the answer.
+        const ambiguous = this.picklistArrivalRefusal([{ id: packageId, picklistExtensions: [extension] }], {
+          replaces: false,
+          ownRefusals: 'ambiguous',
+          act: 'register',
+          subject: `a \`picklist_extension\` item of package '${packageId}' extending picklist '${extension.extend}'`,
+        });
+        if (ambiguous) return ambiguous;
+        const candidate: PicklistContribution = { packageId, kind: 'extension', options: [...(extension.options ?? [])] };
+        const others = this.picklistContributions(extension.extend).filter(
+          (c) => !(c.kind === 'extension' && (c.packageId ?? '') === packageId),
+        );
+        const duplicate = findDuplicatePicklistValue([candidate]) ?? findDuplicatePicklistValue([...others, candidate]);
+        return duplicate ? duplicatePicklistValueError(extension.extend, duplicate) : undefined;
+      }
+      case 'replace': {
+        const { extension, packageId } = request;
+        const target = extension.extend;
+        const prior = byPackageOf(target)?.get(packageId);
+        byPackageOf(target)?.delete(packageId);
+        try {
+          PicklistsFacet.registerPicklistExtension.call(this, extension, packageId);
+        } catch (err) {
+          let now = byPackageOf(target);
+          if (prior) {
+            if (!now) this.picklistExtensionContributions.set(target, now = new Map());
+            now.set(packageId, prior);
+          } else if (now && now.size === 0) {
+            this.picklistExtensionContributions.delete(target);
+          }
+          this.invalidateAll();
+          throw err;
+        }
+        const entry = byPackageOf(target)?.get(packageId);
+        if (entry) STORED_PICKLIST_EXTENSION_ENTRIES.add(entry);
+        return undefined;
+      }
+      case 'withdraw': {
+        const { name, packageId } = request;
+        const byPackage = byPackageOf(name);
+        if (!byPackage?.has(packageId)) return false;
+        this.notePicklistExtension(name, packageId);
+        byPackage.delete(packageId);
+        if (byPackage.size === 0) this.picklistExtensionContributions.delete(name);
+        this.invalidateAll();
+        this.log(`[Registry] Withdrew picklist extension: ${request.name} from ${packageId}`);
+        return true;
+      }
+      case 'extenders':
+        return [...(byPackageOf(request.name)?.values() ?? [])]
+          .filter((entry) => STORED_PICKLIST_EXTENSION_ENTRIES.has(entry) && typeof entry.packageId === 'string')
+          .map((entry) => entry.packageId as string);
+    }
   }
 
   /** Drop a package's `picklistExtensions`; `true` when it had any. */

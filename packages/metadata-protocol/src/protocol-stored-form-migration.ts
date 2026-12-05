@@ -143,6 +143,7 @@ import {
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import { customizationPairEnsureRefusal, kernelPackageScope, type PairRegistry } from './protocol-customization-package.js';
 import {
+    flattenedFormItemRemedy,
     orderedFormRowsAt,
     readEffectiveForms,
     storedFormPlaces,
@@ -151,6 +152,7 @@ import {
     type StoredFormPlace,
 } from './protocol-form-reads.js';
 import { protocolHost, type ProtocolHost } from './protocol-host.js';
+import { storedFormBodyRefusals, type StoredFormBodyRefusal } from './protocol-stored-form-bodies.js';
 import type { ShipsName } from './suite-moved-overlay.js';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 
@@ -336,6 +338,14 @@ export interface StoredFormCensus {
     /** A public slug declared by more than one form name across the stored rows (a retired form and its successor, say). */
     readonly sharedSlugs: readonly { readonly slug: string; readonly forms: readonly string[] }[];
     readonly precheck: StoredFormPrecheck;
+    /**
+     * [ADR-0159 D2] Every body the protocol-19 `form` schema refuses: one the
+     * run would write, which refuses the run (nothing is written), or a stored
+     * `form` row the census keeps, which the runtime serves invalid
+     * (`protocol-stored-form-bodies.ts`). Set by {@link listStoredForms};
+     * absent from the pure plan, which reads no schema.
+     */
+    readonly bodyRefusals?: readonly StoredFormBodyRefusal[];
 }
 
 /** A draft row the report names. */
@@ -408,8 +418,12 @@ export interface StoredFormPlanInput {
      */
     readonly servedToday: (name: string, packageId: string | undefined) => boolean;
     readonly objectHasFieldGroups: (object: string) => boolean;
-    /** The stored `view` bodies the projection cannot read. */
-    readonly unreadable: readonly { readonly type: string; readonly name: string; readonly packageId?: string; readonly reason: string; readonly links: readonly string[] }[];
+    /**
+     * The stored `view` bodies the projection cannot read. `action`: the way
+     * out the body's own shape names, where it has one
+     * ({@link flattenedFormItemRemedy}, #39393 K4); else the cause's own.
+     */
+    readonly unreadable: readonly { readonly type: string; readonly name: string; readonly packageId?: string; readonly reason: string; readonly links: readonly string[]; readonly action?: string }[];
     readonly drafts?: readonly StoredFormDraft[];
     /**
      * The packages that ship an item of `name` in the `view` type, a list or
@@ -1442,7 +1456,7 @@ export function planStoredForms(input: StoredFormPlanInput): StoredFormCensus {
             + (u.links.length > 0
                 ? ` On this release both public doors answer for it as they do today; on the next major its links close: ${u.links.map((l) => `/forms/${l}`).join(', ')}.`
                 : ''),
-        action: storedFormHoldAction('unreadable'),
+        action: u.action ?? storedFormHoldAction('unreadable'),
     }));
 
     const counts: Record<StoredFormAddressPlan['outcome'], number> = { keep: 0, move: 0, remove: 0, hold: 0, left_in_place: 0 };
@@ -1817,12 +1831,14 @@ export async function listStoredForms(host: StoredFormCensusHost): Promise<Store
     for (const entry of await readStored('view')) {
         const projection = projectViewForms(entry.data);
         if (projection.unreadable === undefined) continue;
+        const item = flattenedFormItemRemedy(entry, entry.data);
         unreadable.push({
             type: entry.type,
             name: entry.name,
             ...(entry.packageId !== undefined ? { packageId: entry.packageId } : {}),
             reason: projection.unreadable.reason,
             links: projection.unreadable.links,
+            ...(item !== undefined ? { action: `The upgrade writes nothing while this row stands, and it renames no form. ${item}` } : {}),
         });
     }
 
@@ -1836,7 +1852,7 @@ export async function listStoredForms(host: StoredFormCensusHost): Promise<Store
         }
     }
 
-    return planStoredForms({
+    const census = planStoredForms({
         places,
         installed,
         shippedForms,
@@ -1861,6 +1877,8 @@ export async function listStoredForms(host: StoredFormCensusHost): Promise<Store
             return [...out];
         },
     });
+    // [ADR-0159 D2] The schema's verdict on every body the run writes or the census keeps.
+    return { ...census, bodyRefusals: storedFormBodyRefusals(census.forms, places) };
 }
 
 /**

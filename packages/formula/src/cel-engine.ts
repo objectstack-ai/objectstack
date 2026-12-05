@@ -900,8 +900,9 @@ export function detectBareReference(source: string): string | null {
  *    faults (unless a text value happens to be numeric) → advisory warning.
  *  - `timestamp` — `date`/`datetime` fields; ARITHMETIC against a number always
  *    nulls at runtime (`date − date + 1`, `today() + 30`, #3306) → hard error.
- *    Ordering/equality/concatenation of a date field is runtime-tolerated and
- *    is never flagged (see {@link firstTypeMismatch}).
+ *    Ordering against a date or text, equality and concatenation of a date
+ *    field are runtime-tolerated and never flagged; ordering against a NUMBER
+ *    faults on every row (`options.dateOrdering` of {@link firstTypeMismatch}).
  * See {@link firstTypeMismatch}.
  */
 export type FieldCelType = 'string' | 'bool' | 'timestamp' | 'dyn';
@@ -973,6 +974,20 @@ function isDateArith(m: RegExpExecArray): boolean {
 
 /** The ordering operators — the comparisons a date field's text answers string-lex. */
 const ORDERING_OPS: ReadonlySet<string> = new Set(['<', '<=', '>', '>=']);
+
+/**
+ * An {@link UNSOUND_OVERLOAD_RE} fault that is a date/duration ORDERED
+ * (`< <= > >=`) against a number (`due_date > 5`). The runtime holds a date
+ * field as its text, and no overload orders text, a Timestamp or a Duration
+ * against a number: the evaluator faults on every row (`no such overload:
+ * dyn<string> > int`), null included, and the string-hydration retry cannot
+ * rescue it because a date's text is never numeric.
+ */
+function isDateNumberOrdering(m: RegExpExecArray): boolean {
+  return ORDERING_OPS.has(m[2])
+    && ((DATE_CEL_TYPES.has(m[1]) && NUMERIC_CEL_TYPES.has(m[3]))
+      || (NUMERIC_CEL_TYPES.has(m[1]) && DATE_CEL_TYPES.has(m[3])));
+}
 
 /**
  * The field a node reads, when it is a plain field reference at this scope:
@@ -1452,13 +1467,19 @@ function offendingRecordRead(
  * keeps its mismatch — for a caller that reads a mismatch as its cue to stand
  * down (the flow value envelope's date-text check, `validate.ts`), so that
  * caller's verdict does not move with the widening.
+ *
+ * `options.dateOrdering` (default `false`): a date/duration ORDERED against a
+ * number ({@link isDateNumberOrdering}) answers `category: 'date-ordering'`,
+ * in every spelling. Off, such a fault answers `null`, as it always has, so a
+ * caller's verdicts do not move until it serves the category: the code and
+ * grade it is served under are not settled here.
  */
 export function firstTypeMismatch(
   source: string,
   fieldCelTypes: Readonly<Record<string, FieldCelType>>,
   scope: 'record' | 'flattened' = 'record',
   bareShadowed?: ReadonlySet<string>,
-  options: { readonly macroElements?: boolean } = {},
+  options: { readonly macroElements?: boolean; readonly dateOrdering?: boolean } = {},
 ): {
   operator: string;
   operands: string;
@@ -1469,7 +1490,13 @@ export function firstTypeMismatch(
    * or `date-arith`) is a `record.<field>` / `previous.<field>` read.
    */
   root?: 'record' | 'previous';
-  category: 'date-arith' | 'type-mismatch';
+  /**
+   * `date-ordering`: a date/duration ordered against a number
+   * ({@link isDateNumberOrdering}) — it faults on every row, as `date-arith`
+   * does, in every spelling: the bare name, `record.<field>`,
+   * `record['<field>']` and a macro variable ranging over the field.
+   */
+  category: 'date-arith' | 'date-ordering' | 'type-mismatch';
   /**
    * [#38959] Set when the `type-mismatch` is the ordering of a date field's
    * text against a text counterpart no declared text names (#32595,
@@ -1572,6 +1599,13 @@ export function firstTypeMismatch(
           field: offendingField(source, bareTypes, 'timestamp', scope),
         };
       }
+      // A date/duration ORDERED against a number faults on every row too.
+      if (options.dateOrdering && isDateNumberOrdering(m)) {
+        return {
+          operator, operands, celType: 'timestamp', category: 'date-ordering',
+          field: offendingField(source, bareTypes, 'timestamp', scope),
+        };
+      }
       // #1928 — text/boolean field in arithmetic/ordering against a number: warning.
       const celType = textOrBool(m);
       if (!celType) return null;
@@ -1611,6 +1645,18 @@ export function firstTypeMismatch(
       return {
         operator: rootTyped[2], operands: `${rootTyped[1]} ${rootTyped[2]} ${rootTyped[3]}`,
         celType: 'timestamp', category: 'date-arith',
+        field: read?.field ?? null,
+        ...(read ? { root: read.root } : {}),
+      };
+    }
+    // A date ordered against a number: the date-text family does not judge an
+    // ordering, so the index spelling (`record['due_date'] > 5`) takes this
+    // verdict here as the member spelling does, named by its member spelling.
+    if (options.dateOrdering && rootTyped && isDateNumberOrdering(rootTyped)) {
+      const read = offendingRecordRead(source, fieldCelTypes, 'timestamp', true);
+      return {
+        operator: rootTyped[2], operands: `${rootTyped[1]} ${rootTyped[2]} ${rootTyped[3]}`,
+        celType: 'timestamp', category: 'date-ordering',
         field: read?.field ?? null,
         ...(read ? { root: read.root } : {}),
       };

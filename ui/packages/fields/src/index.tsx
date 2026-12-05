@@ -3612,6 +3612,15 @@ const WIDGET_CELL_RENDERER_TYPES: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Widget hints whose read face draws a `markdown` field: the body it stores,
+ * and something drawn from it under the body. Promoted over `markdown` alone,
+ * so the face can always draw the body the way the markdown cell does.
+ * `notification-template-preview` is a notification template's body with the
+ * server's preview of the saved row under it (objectstack#39569).
+ */
+const MARKDOWN_WIDGET_CELL_RENDERER_TYPES: ReadonlySet<string> = new Set(['notification-template-preview']);
+
+/**
  * Resolve the canonical cell-renderer key for a field. Accepts either a
  * raw type string (back-compat) or a field-metadata object so that
  * format hints (`format: 'phone'` etc.) can promote a plain `text`
@@ -3624,6 +3633,9 @@ export function resolveCellRendererType(fieldOrType: string | { type?: string; f
   const baseType = (fieldOrType.type || '').toLowerCase();
   const widget = fieldOrType.widget;
   if (typeof widget === 'string' && WIDGET_CELL_RENDERER_TYPES.has(widget) && TEXTUAL_BASE_TYPES.has(baseType)) {
+    return widget;
+  }
+  if (typeof widget === 'string' && MARKDOWN_WIDGET_CELL_RENDERER_TYPES.has(widget) && baseType === 'markdown') {
     return widget;
   }
   const formatRaw = fieldOrType.format;
@@ -4359,6 +4371,26 @@ registerFieldRenderer('permission-ref', PermissionRefCell);
 // The criteria key draws its sentence through the widget's own read display,
 // loaded lazily on the first cell that shows one (the stored text until then).
 registerFieldRenderer('filter-condition', FilterConditionCell);
+// A notification template's body, with the server's preview of the saved row
+// under it on the record page (objectstack#39569). The pane loads lazily, off
+// the eager closure. A grid cell, and a host that hands no row, draw the body
+// alone and ask nothing: the pane previews the row it is handed.
+const LazyNotificationTemplatePreview = recoverableLazy(() =>
+  import('./widgets/NotificationTemplatePreviewField.js').then((m) => ({ default: m.NotificationTemplatePreviewField })),
+);
+function NotificationTemplatePreviewCell(props: CellRendererProps): React.ReactElement {
+  const body = <RICH_TEXT_CELL_RENDERERS.markdown {...props} />;
+  if (props.inGridColumn || !props.dependentValues) return body;
+  return (
+    <div>
+      {body}
+      <React.Suspense fallback={null}>
+        <LazyNotificationTemplatePreview dependentValues={props.dependentValues} />
+      </React.Suspense>
+    </div>
+  );
+}
+registerFieldRenderer('notification-template-preview', NotificationTemplatePreviewCell);
 // `owner` was registered here to the same UserCellRenderer until objectui#4814
 // retired the spelling — see the TOMBSTONE below. `getCellRenderer('owner')`
 // now reports the prescription and falls to the text cell.

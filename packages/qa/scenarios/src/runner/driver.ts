@@ -44,6 +44,7 @@ import { SCENARIO_TIERS, type ScenarioTier } from '../schema.js';
 import { placeAskSkills, readAskSkills, SKILL_TOOL, type AskSkillsBundle, type AskSkillsInfo } from './ask-skills.js';
 import { DOOR_WRITE_TOOLS, readDoorArm, renderDoorRules, type DoorArm, type DoorRulesBundle } from './door.js';
 import { flowRefusalOf } from '../score/scenario-run-grade.js';
+import { outputJson } from '../score/tool-output-json.js';
 import type { ToolAnswer } from './app.js';
 import { noResult, runTurnProcess } from './drivers/process.js';
 import { WRITE_TOOLS } from './observe.js';
@@ -730,12 +731,8 @@ const CREATING_TOOLS: readonly string[] = ['create_record', 'run_action'];
  */
 function createdIdOf(tool: string, output: unknown): string | undefined {
   if (typeof output !== 'string') return undefined;
-  let v: unknown;
-  try {
-    v = JSON.parse(output);
-  } catch {
-    return undefined;
-  }
+  // The shared reading (`outputJson`): an answer the CLI followed with its schema note still names its row.
+  const v = outputJson(output);
   if (typeof v !== 'object' || v === null) return undefined;
   const answer = v as Record<string, unknown>;
   const holder = tool === 'run_action' ? answer.result : answer;

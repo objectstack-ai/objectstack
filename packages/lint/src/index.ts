@@ -421,6 +421,7 @@ export {
   KNOWLEDGE_SOURCE_FIELD_NEVER_INDEXED,
   KNOWLEDGE_SOURCE_DOCUMENT_BY_NOT_PARENT_LINK,
   KNOWLEDGE_SOURCE_AFFINITY_FIELD_NOT_CALLER_TARGET,
+  KNOWLEDGE_SOURCE_WHERE_FIELD_UNKNOWN,
 } from './validate-knowledge-source.js';
 export type { KnowledgeSourceFinding, KnowledgeSourceSeverity } from './validate-knowledge-source.js';
 
@@ -1029,6 +1030,15 @@ export type {
   RuleCompilabilitySeverity,
   WalkedValidationRule,
 } from './validate-rule-compilability.js';
+
+// #39441 — a validation rule's predicate comparing a choice field with an
+// option LABEL where the record holds the value (never fires, or refuses
+// every write when negated).
+export {
+  validateValidationRuleOptionLabels,
+  VALIDATION_CONDITION_OPTION_LABEL,
+} from './validate-validation-rule-option-labels.js';
+export type { ValidationRuleOptionLabelFinding } from './validate-validation-rule-option-labels.js';
 
 // #5178 — the residual half #5029's `ajv-formats` registration does not close.
 // Under `strict: false` an UNRECOGNISED format name is logged once and the

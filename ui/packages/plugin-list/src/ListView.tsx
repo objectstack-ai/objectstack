@@ -62,7 +62,7 @@ import { useListEffectiveFilterReport, type ListEffectiveFilter } from './listEf
 import { SchemaRenderer, useNavigationOverlay, classifyLoadError, answeredLoadFailure, isPermissionError, usePredicateScope, useDataInvalidation, useFilterScope, useResolvedFilter, NonGridRowCeilingNote, OwnWritesContext, createOwnWrites } from '@object-ui/react';
 import type { LoadErrorKind, AnsweredLoadFailure } from '@object-ui/react';
 import { useDensityMode, resolveInlineAriaProps } from '@object-ui/react';
-import type { DataTableSchema, DependsOnInput, ListViewSchema, ObjectMapConfig } from '@object-ui/types';
+import type { DataTableSchema, DependsOnInput, ListViewExportOptions, ListViewSchema, ObjectMapConfig } from '@object-ui/types';
 import { AUDIT_FIELD_NAMES, detectStatusField, isSystemManagedField } from '@object-ui/types';
 import { usePullToRefresh } from '@object-ui/mobile';
 import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNodeSafely, FilterOperatorError, columnIdentity, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
@@ -2353,6 +2353,15 @@ const OUTSIDE_OPTIONS = 'outside';
 const ROW_OPENS_RECORD_VIEW_TYPES: ReadonlySet<string> = new Set(['object-grid', 'object-gallery', 'object-kanban']);
 
 /**
+ * The export block a list view that declares none is read as (objectstack#39475):
+ * every member unset, so the menu offers the default formats and every other
+ * member keeps its own default. A list offers export unasked, as a report does;
+ * who may use it is the caller's export grant, read through `exportPermitted`.
+ * Frozen, so no reader can write into the shared default.
+ */
+const UNDECLARED_EXPORT_OPTIONS: Readonly<ListViewExportOptions> = Object.freeze({});
+
+/**
  * objectui#11865 — the toolbar's "Color by field" and the record-count bar's
  * rows-per-page selector, drawn with the shared `Select`, the control the rest
  * of the console picks with. Both used to be browser-native `<select>`
@@ -3663,9 +3672,14 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
    */
   const rowsCarryConcurrencyToken = inlineEditOffered;
 
-  // Normalize exportOptions: support both ObjectUI object format and spec string[] format
+  // Normalize exportOptions: support both ObjectUI object format and spec string[] format.
+  // An undeclared block is the default block, never "no export"
+  // (objectstack#39475): who may export is `exportPermitted` (the caller's
+  // export grant, through the server's effective `export` operation), and the
+  // off switches are `exportOptions: { formats: [] }` on the view and
+  // `userActions.exportCsv: false` on the object.
   const resolvedExportOptions = React.useMemo(() => {
-    if (!schema.exportOptions) return undefined;
+    if (!schema.exportOptions) return UNDECLARED_EXPORT_OPTIONS;
     // Spec format: simple string[] like ['csv', 'xlsx']
     if (Array.isArray(schema.exportOptions)) {
       return { formats: schema.exportOptions };
@@ -5635,6 +5649,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           // does not opt out (`inlineEditOffered`); objectstack#35684 retired
           // the mode that used to gate this as well.
           editable: inlineEditOffered,
+          // objectstack#39475 — a grid over an object offers export unasked;
+          // this list's own toolbar, Display panel and page bar are the one
+          // export door (`resolvedExportOptions`), so the grid draws none.
+          exportOptions: { formats: [] },
           // objectstack#35702 — the resident footer row (the record count in
           // its first cell, so the list draws no count bar of its own), and,
           // for a reader who may change the view, each cell's calculation menu.

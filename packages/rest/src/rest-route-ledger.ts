@@ -429,6 +429,10 @@ export const REST_ROUTE_LEDGER: readonly RestRouteLedgerEntry[] = [
 
   // ── email ─────────────────────────────────────────────────────────────────
   { route: 'POST /api/v1/email/send', family: 'email', source: 'route-manager', disposition: 'sdk', client: 'email.send' },
+  // [#39566] `server-only`, and NOT `gap`: the gap ratchet is pinned at zero and a new `gap` row needs its own
+  // reviewed decision; Studio's email-template pane is the one consumer filed today.
+  { route: 'POST /api/v1/email/render', family: 'email', source: 'route-manager', disposition: 'server-only',
+    note: 'Render-only email template preview (ruling 7407899642): the send-time renderer over a saved template and the caller\'s sample values, the pending draft when the caller asks and the draft admission admits; gated on the mail capability; delivers nothing and writes no row. Answered in the shared envelope' },
 
   // ── public forms ──────────────────────────────────────────────────────────
   { route: 'GET /api/v1/forms/:slug', family: 'forms', source: 'route-manager', disposition: 'public',

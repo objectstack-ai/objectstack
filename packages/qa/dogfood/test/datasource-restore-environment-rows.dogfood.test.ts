@@ -137,8 +137,9 @@ describe('[#22835] the datasource-admin plugin reads environment rows only (show
   it('the writes\' by-name reads address the environment\'s rows', async () => {
     // An admin create writes an environment row; its remove takes that row
     // away again.
+    // [#39398, ADR-0070 D1] A create names the package it is saved in.
     const created = await call('POST', '/datasources', {
-      name: FRESH, label: 'Admin create 22835', driver: 'sqlite', config: { filename: join(dir, 'admin.db') },
+      name: FRESH, label: 'Admin create 22835', driver: 'sqlite', config: { filename: join(dir, 'admin.db') }, package: PAIR_PKG,
     });
     expect(created.status, JSON.stringify(created.json)).toBe(201);
     expect(await environmentRows(FRESH)).toHaveLength(1);

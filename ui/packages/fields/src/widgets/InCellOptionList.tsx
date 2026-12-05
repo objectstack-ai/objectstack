@@ -60,7 +60,10 @@ export function InCellOptionList({
   const shown = needle ? options.filter((o) => o.label.toLocaleLowerCase().includes(needle)) : options;
   const addText = onAdd && query.trim() !== '' && !options.some((o) => o.label === query.trim()) ? query.trim() : null;
   // The "Add" row leads, so Enter after typing a new tag adds it rather than
-  // toggling a longer tag that contains the text.
+  // toggling a longer tag that contains the text. A named exception to the
+  // rule that a real match ranks above the free-text row (ruling record
+  // 7409740998 on objectstack#39626), because here
+  // rows are the record's own tags; a pick unchecks.
   const lead = addText !== null ? 1 : 0;
   const rowCount = lead + shown.length;
 

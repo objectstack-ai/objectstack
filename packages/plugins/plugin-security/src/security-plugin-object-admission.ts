@@ -90,6 +90,7 @@ export interface ObjectAdmissionHost {
   computeForbiddenFieldWrites: SecurityPlugin['computeForbiddenFieldWrites'];
   getObjectSecurityMeta: SecurityPlugin['getObjectSecurityMeta'];
   objectReadAdmission: SecurityPlugin['objectReadAdmission'];
+  pendingApproverReadAdmission: SecurityPlugin['pendingApproverReadAdmission'];
   organizationWallRefusal: SecurityPlugin['organizationWallRefusal'];
   resolveDelegatorForContext: SecurityPlugin['resolveDelegatorForContext'];
   resolvePermissionSetsForContext: SecurityPlugin['resolvePermissionSetsForContext'];
@@ -97,7 +98,7 @@ export interface ObjectAdmissionHost {
 
 /** The body of `SecurityPlugin#canReadObject`; the method's docblock there is its contract. */
 export async function canReadObject(
-  this: Pick<ObjectAdmissionHost, 'delegatedAdminGate' | 'logger' | 'objectReadAdmission' | 'ql' | 'resolveDelegatorForContext' | 'resolvePermissionSetsForContext' | 'tenancyPosture'>,
+  this: Pick<ObjectAdmissionHost, 'delegatedAdminGate' | 'logger' | 'objectReadAdmission' | 'pendingApproverReadAdmission' | 'ql' | 'resolveDelegatorForContext' | 'resolvePermissionSetsForContext' | 'tenancyPosture'>,
   object: string,
   context?: any,
 ): Promise<boolean> {
@@ -141,9 +142,15 @@ export async function canReadObject(
     // answers yes where that read is admitted. A read of SOME rows, answered
     // as every row-restricted read is: `true` here, the rows in
     // `getReadFilter`, which confines the same read to the same units.
+    //
+    // [#39485 · ruling 7402324742] And the second admission of that shape:
+    // the pending approver reads the records a pending step waits on them for
+    // (`pendingApproverReadAdmission`). `true` here for that read too, with
+    // `getReadFilter` confining it to the vouched ids.
     const gate = this.delegatedAdminGate;
     return await this.objectReadAdmission(objectName, permissionSets, delegatorSets, async () =>
-      (await delegatedUnitReadAdmission(gate, objectName, 'find', context, permissionSets, delegatorSets)) !== null);
+      (await delegatedUnitReadAdmission(gate, objectName, 'find', context, permissionSets, delegatorSets)) !== null
+      || (await this.pendingApproverReadAdmission(objectName, 'find', context, delegatorSets)) !== null);
   } catch (e) {
     this.logger.error?.(
       `[security] canReadObject could not resolve the object-level read admission for ` +
