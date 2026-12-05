@@ -31,11 +31,14 @@ import {
   SEARCH_TERMS_TTL_MS,
   bindSearchTermHooks,
 } from '../knowledge-search-terms.js';
-import { SEARCH_TERM_PREVIEW_ACTION, registerTermPreviewAction } from '../knowledge-term-preview.js';
+import { SEARCH_TERM_PREVIEW_ACTION, registerTermPreviewAction, termPreviewActionHandler } from '../knowledge-term-preview.js';
 import { keywordTerms } from '@objectstack/core';
 import { SysSearchTerm } from '@objectstack/platform-objects/system';
 
 const SYSTEM = { positions: [], permissions: [], isSystem: true };
+/** The preview's caller: an administrator holds `manage_platform_settings`; a member holds none. */
+const ADMIN = { userId: 'u_admin', positions: [], permissions: [], systemPermissions: ['manage_platform_settings'], isSystem: false };
+const MEMBER = { userId: 'u_member', positions: [], permissions: [], systemPermissions: [], isSystem: false };
 const OBJECT = 'sys_search_term';
 const QUESTION = '我在集团干了 12 年了，一年有几天年假？';
 const WINDOWS = ['我在集', '在集团', '集团干', '团干了', '一年有', '年有几', '有几天', '几天年', '天年假'];
@@ -272,7 +275,7 @@ describe('the term preview (Setup → Search Terms → Preview Terms): the one c
     await write(st, { term: '集团', kind: 'stop_word', knowledge_source: 'handbook' });
     await write(st, { term: '几天年假', kind: 'word' });
 
-    const preview = await one.svc.previewTerms(QUESTION, { source: 'handbook' });
+    const preview = await one.svc.previewTerms(QUESTION, { source: 'handbook', executionContext: ADMIN });
     const searched = await one.terms(QUESTION, 'handbook');
     expect(preview.cutBy).toBe('segmenter');
     expect(preview.source).toBe('handbook');
@@ -296,7 +299,7 @@ describe('the term preview (Setup → Search Terms → Preview Terms): the one c
   it('with no source named: the unscoped words alone, and nothing counted', async () => {
     const one = counting([source('handbook')], async () => ({ passages: 1, matches: [] }));
     await write(st, { term: '集团', kind: 'stop_word', knowledge_source: 'handbook' });
-    const preview = await one.svc.previewTerms(QUESTION);
+    const preview = await one.svc.previewTerms(QUESTION, { executionContext: ADMIN });
     expect(preview.source).toBeUndefined();
     expect(preview.terms.map((t) => t.term)).toContain('集团');
     expect(one.asked).toHaveLength(0);
@@ -307,7 +310,7 @@ describe('the term preview (Setup → Search Terms → Preview Terms): the one c
 
   it('without a segmenter: the cut each store makes (keywordTerms of core), its stop words not reported', async () => {
     const one = replica(st, [source('handbook')], { segmenter: false });
-    const preview = await one.svc.previewTerms(QUESTION, { source: 'handbook' });
+    const preview = await one.svc.previewTerms(QUESTION, { source: 'handbook', executionContext: ADMIN });
     expect(preview.cutBy).toBe('store');
     expect(preview.terms.map((t) => t.term)).toEqual(keywordTerms(QUESTION));
     expect(preview.stopWords).toBeUndefined();
@@ -317,7 +320,7 @@ describe('the term preview (Setup → Search Terms → Preview Terms): the one c
     const one = counting([source('handbook')], async () => {
       throw Object.assign(new Error('The index of this source must be rebuilt.'), { code: 'KNOWLEDGE_REBUILD_REQUIRED', status: 409 });
     });
-    const preview = await one.svc.previewTerms(QUESTION, { source: 'handbook' });
+    const preview = await one.svc.previewTerms(QUESTION, { source: 'handbook', executionContext: ADMIN });
     expect(preview.terms.length).toBeGreaterThan(0);
     for (const term of preview.terms) expect(term.passages).toBeUndefined();
     expect(preview.passages).toBeUndefined();
@@ -327,8 +330,8 @@ describe('the term preview (Setup → Search Terms → Preview Terms): the one c
   it('refuses an empty question and a source nothing registers with the ADR-0112 envelope', async () => {
     const one = replica(st, [source('handbook')]);
     const refusal = (p: Promise<unknown>) => p.then(() => null, (e: unknown) => e);
-    expect(await refusal(one.svc.previewTerms('  '))).toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
-    expect(await refusal(one.svc.previewTerms(QUESTION, { source: 'hand_book' }))).toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
+    expect(await refusal(one.svc.previewTerms('  ', { executionContext: ADMIN }))).toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
+    expect(await refusal(one.svc.previewTerms(QUESTION, { source: 'hand_book', executionContext: ADMIN }))).toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
   });
 
   it('is the handler of sys_search_term.preview_terms: the dialog params in (beside the door\'s recordId and objectName), the preview out', async () => {
@@ -338,10 +341,44 @@ describe('the term preview (Setup → Search Terms → Preview Terms): the one c
     expect(registered.map(([o, n, , p]) => [o, n, p])).toEqual([[OBJECT, SEARCH_TERM_PREVIEW_ACTION, 'com.objectstack.service.knowledge']]);
     const handler = registered[0]![2];
     const door = { recordId: undefined, objectName: OBJECT };
-    expect(await handler({ params: { ...door, question: QUESTION, knowledge_source: 'handbook' } }))
-      .toEqual(await one.svc.previewTerms(QUESTION, { source: 'handbook' }));
-    expect(await handler({ params: { ...door, question: QUESTION, knowledge_source: '' } })).toEqual(await one.svc.previewTerms(QUESTION));
-    const refused = await handler({ params: { ...door } }).then(() => null, (e: unknown) => e);
+    // The action door hands every body the caller's context elevated (`buildActionExecutionContext`, runtime).
+    const executionContext = { ...ADMIN, isSystem: true };
+    expect(await handler({ params: { ...door, question: QUESTION, knowledge_source: 'handbook' }, executionContext }))
+      .toEqual(await one.svc.previewTerms(QUESTION, { source: 'handbook', executionContext: ADMIN }));
+    expect(await handler({ params: { ...door, question: QUESTION, knowledge_source: '' }, executionContext }))
+      .toEqual(await one.svc.previewTerms(QUESTION, { executionContext: ADMIN }));
+    const refused = await handler({ params: { ...door }, executionContext }).then(() => null, (e: unknown) => e);
     expect(refused).toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
+  });
+
+  // The passage counts are not filtered by record permissions (`IKnowledgeAdapter.countKeywordMatches`):
+  // the service itself answers only an administrator or the system, whatever door reached it.
+  it('refuses, at the service, a caller that neither is the system nor holds manage_platform_settings, before the store is asked', async () => {
+    const one = counting([source('handbook')], async (terms) => ({ passages: 9, matches: terms.map(() => 1) }));
+    const refusal = (p: Promise<unknown>) => p.then(() => null, (e: unknown) => e);
+    for (const executionContext of [undefined, MEMBER, { ...MEMBER, systemPermissions: ['setup.access'] }]) {
+      const refused = await refusal(one.svc.previewTerms(QUESTION, { source: 'handbook', ...(executionContext ? { executionContext } : {}) }));
+      expect(refused, JSON.stringify(executionContext)).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+      // Refused before the question or the source is read: the refusal names no registered source.
+      expect(await refusal(one.svc.previewTerms(QUESTION, { source: 'hand_book', ...(executionContext ? { executionContext } : {}) })))
+        .toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+    }
+    expect(one.asked).toHaveLength(0);
+    expect((await one.svc.previewTerms(QUESTION, { source: 'handbook', executionContext: SYSTEM })).passages).toBe(9);
+    expect((await one.svc.previewTerms(QUESTION, { source: 'handbook', executionContext: ADMIN })).passages).toBe(9);
+  });
+
+  it("the action's handler judges the caller by its own capabilities, never by the door's elevation", async () => {
+    const one = counting([source('handbook')], async (terms) => ({ passages: 9, matches: terms.map(() => 1) }));
+    const handler = termPreviewActionHandler(one.svc);
+    const params = { recordId: undefined, objectName: OBJECT, question: QUESTION, knowledge_source: 'handbook' };
+    // A member reaching the handler past the door (another engine caller, a body's `execute`) carries the
+    // elevation the door gives every body, `isSystem: true`, and still holds no capability.
+    for (const executionContext of [undefined, { ...MEMBER, isSystem: true }]) {
+      const refused = await handler({ params, ...(executionContext ? { executionContext } : {}) }).then(() => null, (e: unknown) => e);
+      expect(refused, JSON.stringify(executionContext)).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+    }
+    expect(one.asked).toHaveLength(0);
+    expect(await handler({ params, executionContext: { ...ADMIN, isSystem: true } })).toMatchObject({ passages: 9 });
   });
 });
