@@ -24,36 +24,22 @@
  *   the passage holds marks the excerpt. An ellipsis, or the `｜` of a table
  *   row the answer quotes, splits an excerpt into pieces that each must be in
  *   the passage. The block quoting the most of a passage is the one marked.
- * - **Passages the turn did not cite.** The model does not always hand over
- *   every passage it quotes. Where the host looks passages up
- *   (`locateQuotes`), the answer's quoted pieces no citation covers are
- *   looked up in the records the answer links to (its 出处), read as the
- *   signed-in user; a piece one of them holds is a citation of that record,
- *   marked like the rest. A record link in the answer opens its record with
- *   every passage of it the answer cites.
+ * - **Record links.** A record link in the answer (its 出处) opens its record
+ *   with every passage of it the answer cites.
  * - **What is left.** A citation the answer does not quote is listed as a
- *   chip under the answer ({@link RecordCitations}), or, where the host draws
- *   no list (`listLeftover: false`), nowhere in the answer: opening its record
- *   in the host's reader still marks it.
+ *   chip under the answer ({@link RecordCitations}): what is drawn is the
+ *   verified list, no more and no fewer. A passage the answer quotes that no
+ *   citation covers stays plain text.
  * - **When.** Once the answer has stopped streaming, and again whenever its
  *   drawn text changes.
  *
- * Nothing here verifies the turn's own citations again: the list was
- * verified when the answer was produced.
+ * Nothing here verifies a citation, or makes one: the list was verified
+ * when the answer was produced.
  */
 import * as React from 'react';
 import type { RecordCitationParsed } from '@objectstack/spec/ai';
 import { RecordCitations, type RecordCitationTarget } from './RecordCitations';
-import {
-  linkedRecordsOf,
-  proseOf,
-  quoteReading,
-  quotedExcerptsOf,
-  quotedPiecesOf,
-  readingOf,
-  siblingQuotesOf,
-} from './citationQuotes';
-import type { LocateQuotes } from './chat/types';
+import { quoteReading, quotedExcerptsOf, readingOf, siblingQuotesOf } from './citationQuotes';
 import { RecordLinkContext, type RecordLinkTarget } from './recordLink';
 
 const BLOCK_SELECTOR = 'li, p, blockquote, td, th, dd, h1, h2, h3, h4, h5, h6';
@@ -108,89 +94,11 @@ function rangeOf(block: HTMLElement, reading: string): Range | undefined {
   return range;
 }
 
-/** At most this many of an answer's linked records are read to find its quoted passages in. */
-const MAX_LINKED_RECORDS = 6;
-
-const NO_CITATIONS: readonly RecordCitationParsed[] = [];
-
-/** The passages found so far, per host lookup and answer: an answer drawn again is not looked up again. */
-const locatedByHost = new WeakMap<LocateQuotes, Map<string, Promise<RecordCitationParsed[]>>>();
-const LOCATED_KEPT = 200;
-
-/**
- * The quoted passages of `text` that no citation in `given` covers, found in
- * the records `text` links to through the host's `locate`, as citations.
- */
-function useLocatedQuotes(
-  text: string | undefined,
-  given: readonly RecordCitationParsed[],
-  locate: LocateQuotes | undefined,
-  active: boolean,
-): readonly RecordCitationParsed[] {
-  const request = React.useMemo(() => {
-    if (!active || !locate || !text) return undefined;
-    const records = linkedRecordsOf(text).slice(0, MAX_LINKED_RECORDS);
-    if (records.length === 0) return undefined;
-    const covered = given.map((c) => quoteReading(c.quote));
-    const seen = new Set<string>();
-    const quotes: string[] = [];
-    const lines: string[] = [];
-    for (const line of proseOf(text).split('\n')) {
-      for (const piece of quotedPiecesOf(line)) {
-        const r = readingOf(piece);
-        if (seen.has(r) || covered.some((c) => c.includes(r))) continue;
-        seen.add(r);
-        quotes.push(piece);
-        lines.push(line);
-      }
-    }
-    return quotes.length > 0 ? { records, quotes, lines, key: JSON.stringify([records, quotes, lines]) } : undefined;
-  }, [active, locate, text, given]);
-  const [located, setLocated] = React.useState<{ key: string; list: readonly RecordCitationParsed[] }>();
-  React.useEffect(() => {
-    if (!request || !locate) return;
-    let live = true;
-    let byKey = locatedByHost.get(locate);
-    if (!byKey) {
-      byKey = new Map();
-      locatedByHost.set(locate, byKey);
-    }
-    let found = byKey.get(request.key);
-    if (!found) {
-      const cache = byKey;
-      found = locate(request.records, request.quotes, request.lines).catch(() => {
-        // A failed read is not remembered: the answer drawn again looks again.
-        cache.delete(request.key);
-        return [];
-      });
-      byKey.set(request.key, found);
-      if (byKey.size > LOCATED_KEPT) byKey.delete(byKey.keys().next().value as string);
-    }
-    void found.then((list) => {
-      if (live) setLocated({ key: request.key, list });
-    });
-    return () => {
-      live = false;
-    };
-  }, [request, locate]);
-  return request && located?.key === request.key ? located.list : NO_CITATIONS;
-}
-
 export interface CitedAnswerProps {
   citations: readonly RecordCitationParsed[];
   onOpenRecord?: (target: RecordCitationTarget) => void;
   /** The answer is still streaming: nothing is linked until it ends. */
   streaming?: boolean;
-  /** List the citations the answer does not quote as chips under it (the default); `false` draws them nowhere. */
-  listLeftover?: boolean;
-  /** The answer's markdown: the records it links to and the passages it quotes, for `locateQuotes`. */
-  text?: string;
-  /**
-   * The host's lookup of quoted passages in the records the answer links to
-   * (`ChatbotEnhancedProps.locateQuotes`): a passage the answer quotes that no
-   * citation covers, found in a linked record, is drawn as a citation of it.
-   */
-  locateQuotes?: LocateQuotes;
   children: React.ReactNode;
 }
 
@@ -199,9 +107,6 @@ export function CitedAnswer({
   citations: givenCitations,
   onOpenRecord,
   streaming,
-  listLeftover = true,
-  text,
-  locateQuotes,
   children,
 }: CitedAnswerProps) {
   const rootRef = React.useRef<HTMLDivElement | null>(null);
@@ -210,11 +115,7 @@ export function CitedAnswer({
   // list itself changed, not when its identity did.
   const signature = JSON.stringify(givenCitations);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const given = React.useMemo(() => givenCitations, [signature]);
-  // The answer's own citations first, then the quoted passages found in the
-  // records it links to (only once it has stopped streaming).
-  const located = useLocatedQuotes(text, given, locateQuotes, !streaming && Boolean(onOpenRecord));
-  const citations = React.useMemo(() => (located.length > 0 ? [...given, ...located] : given), [given, located]);
+  const citations = React.useMemo(() => givenCitations, [signature]);
   const [linked, setLinked] = React.useState<ReadonlySet<number>>(() => new Set());
   const openRef = React.useRef(onOpenRecord);
   React.useLayoutEffect(() => {
@@ -381,13 +282,10 @@ export function CitedAnswer({
     };
   }, [citations, canOpen, streaming, version]);
 
-  // A citation the answer does not quote is listed as a chip under it, unless
-  // the host draws no list: its reader still marks it, lightly, when its
-  // record is opened (every cited passage of a record rides each open as
-  // `siblingQuotes`).
+  // A citation the answer does not quote is listed as a chip under it.
   const rest = React.useMemo(
-    () => (streaming || !listLeftover ? [] : given.filter((_c, i) => !linked.has(i))),
-    [given, linked, streaming, listLeftover],
+    () => (streaming ? [] : citations.filter((_c, i) => !linked.has(i))),
+    [citations, linked, streaming],
   );
   // A record link in the answer (its 出处) opens the record with every
   // passage of it the answer cites, so the body reader marks them all.

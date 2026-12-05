@@ -91,13 +91,11 @@ describe('objectstack#39507 — the cited passages are marked where the answer q
     text: string,
     parts: unknown[],
     opener: 'opener' | 'none' = 'opener',
-    citationList: 'leftover' | 'none' = 'leftover',
   ) => {
     const onOpenRecord = vi.fn();
     render(
       <ChatbotEnhanced
         messages={[question, quoting(text, parts)]}
-        citationList={citationList}
         {...(opener === 'opener' ? { onOpenRecord } : {})}
       />,
     );
@@ -151,13 +149,6 @@ describe('objectstack#39507 — the cited passages are marked where the answer q
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('a host that draws no list (`citationList: none`) lists nothing under the answer, and still marks what it quotes', async () => {
-    renderQuoting(`"${SECTION_CITATION.quote}"`, [citationsPart([SECTION_CITATION, RELATED_ROW_CITATION])], 'opener', 'none');
-    await vi.waitFor(() => expect(marked()).toHaveLength(1));
-    expect(chips()).toHaveLength(0);
-    expect(screen.queryByTestId('record-citations')).toBeNull();
-  });
-
   it('a part that fails the parse marks nothing; CONTROL: the same turn with a part that parses marks its passage', async () => {
     renderQuoting(`"${SECTION_CITATION.quote}"`, [citationsPart([{ ...SECTION_CITATION, section: 'scope' }])]);
     await new Promise((r) => setTimeout(r, 0));
@@ -174,77 +165,37 @@ describe('objectstack#39507 — the cited passages are marked where the answer q
   });
 });
 
-describe('objectstack#39507 — quoted passages the turn did not cite are found in the records the answer links to', () => {
+describe('objectstack#39507 — what an answer marks is its verified list, no more and no fewer', () => {
   const marked = () => Array.from(document.querySelectorAll('[data-cited-passage]'));
   const answerOf = (text: string, parts: unknown[] = []) =>
     uiMessageToChatMessage({ id: 'a1', role: 'assistant', parts: [{ type: 'text', text }, ...parts] } as never);
-  const renderAnswer = (text: string, parts: unknown[], locateQuotes?: ReturnType<typeof vi.fn>) => {
+  const renderAnswer = (text: string, parts: unknown[]) => {
     const onOpenRecord = vi.fn();
-    render(
-      <ChatbotEnhanced
-        messages={[question, answerOf(text, parts)]}
-        citationList="none"
-        onOpenRecord={onOpenRecord}
-        {...(locateQuotes ? { locateQuotes: locateQuotes as never } : {})}
-      />,
-    );
+    render(<ChatbotEnhanced messages={[question, answerOf(text, parts)]} onOpenRecord={onOpenRecord} />);
     return onOpenRecord;
   };
   const LINKED = '**出处**\n- [Site safety policy](/record/policy/pol_7)';
 
-  it('a quoted passage no citation covers is looked up in the linked records, and opens the record that holds it', async () => {
-    const text = `**依据**\n- 第十条："No ladder may stand on a pallet."\n\n${LINKED}`;
-    const locateQuotes = vi.fn(async (_records: unknown, quotes: string[]) =>
-      quotes.map((quote) => ({ object: 'policy', id: 'pol_7', quote })),
-    );
-    const onOpenRecord = renderAnswer(text, [], locateQuotes);
-    await vi.waitFor(() => expect(marked()).toHaveLength(1));
-    expect(locateQuotes).toHaveBeenCalledWith(
-      [{ object: 'policy', id: 'pol_7' }],
-      ['No ladder may stand on a pallet.'],
-      ['- 第十条："No ladder may stand on a pallet."'],
-    );
-    fireEvent.click(marked()[0]);
-    expect(onOpenRecord).toHaveBeenCalledWith(
-      expect.objectContaining({ objectName: 'policy', recordId: 'pol_7', quote: 'No ladder may stand on a pallet.' }),
-    );
-  });
-
-  it('a passage a citation covers is not looked up again; the 出处 link opens the record with every passage found', async () => {
+  it('a quoted passage no citation covers stays plain text; the 出处 link opens the record with every passage the answer cites', async () => {
+    const fetchSpy = vi.fn(async () => new Response('{}'));
+    vi.stubGlobal('fetch', fetchSpy);
     const text = `- "${SECTION_CITATION.quote}"\n- "No ladder may stand on a pallet."\n\n${LINKED}`;
-    const locateQuotes = vi.fn(async (_records: unknown, quotes: string[]) =>
-      quotes.map((quote) => ({ object: 'policy', id: 'pol_7', quote })),
-    );
-    const onOpenRecord = renderAnswer(text, [citationsPart([SECTION_CITATION])], locateQuotes);
-    await vi.waitFor(() => expect(marked()).toHaveLength(2));
-    expect(locateQuotes).toHaveBeenCalledWith(
-      [{ object: 'policy', id: 'pol_7' }],
-      ['No ladder may stand on a pallet.'],
-      ['- "No ladder may stand on a pallet."'],
-    );
+    const onOpenRecord = renderAnswer(text, [citationsPart([SECTION_CITATION])]);
+    await vi.waitFor(() => expect(marked()).toHaveLength(1));
+    expect(marked()[0]).toHaveTextContent(SECTION_CITATION.quote);
+    expect(screen.getByText(/No ladder may stand on a pallet/).closest('[data-cited-passage]')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Site safety policy' }));
     expect(onOpenRecord).toHaveBeenCalledWith(
-      expect.objectContaining({ siblingQuotes: [SECTION_CITATION.quote, 'No ladder may stand on a pallet.'] }),
+      expect.objectContaining({ objectName: 'policy', recordId: 'pol_7', siblingQuotes: [SECTION_CITATION.quote] }),
     );
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('a passage no linked record holds marks nothing; CONTROL: an answer with no record link looks nothing up', async () => {
-    const locateQuotes = vi.fn(async () => []);
-    renderAnswer(`- "No ladder may stand on a pallet."\n\n${LINKED}`, [], locateQuotes);
-    await vi.waitFor(() => expect(locateQuotes).toHaveBeenCalledTimes(1));
+  it('an answer with no citations marks nothing, whatever it quotes or links', async () => {
+    renderAnswer(`- "No ladder may stand on a pallet."\n\n${LINKED}`, []);
+    await new Promise((r) => setTimeout(r, 0));
     expect(marked()).toHaveLength(0);
-    cleanup();
-    const unused = vi.fn(async () => []);
-    renderAnswer('- "No ladder may stand on a pallet."', [], unused);
-    await new Promise((r) => setTimeout(r, 0));
-    expect(unused).not.toHaveBeenCalled();
-  });
-
-  it('a diagram\'s quoted labels are not looked up', async () => {
-    const locateQuotes = vi.fn(async () => []);
-    renderAnswer('```mermaid\nflowchart TD\nA["Supervisor signs the permit"] --> B["Work starts"]\n```\n\n' + LINKED, [], locateQuotes);
-    await new Promise((r) => setTimeout(r, 0));
-    expect(locateQuotes).not.toHaveBeenCalled();
+    expect(chips()).toHaveLength(0);
   });
 
   it('a table row the answer quotes with its cells joined by ｜ marks the cited row', async () => {

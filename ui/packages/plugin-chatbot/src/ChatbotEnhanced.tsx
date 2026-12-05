@@ -76,7 +76,6 @@ import { detectPackageRemovedResult } from './mapMessages';
 import { AnswerSourceBlock, type AnswerSourceBlockProps } from './AnswerSource';
 import { RecordCitations } from './RecordCitations';
 import { CitedAnswer } from './CitedAnswer';
-import type { RecordCitationParsed } from '@objectstack/spec/ai';
 import { DraftReviewCard } from './chat/DraftReviewCard';
 import { ContinueTurnButton } from './chat/ContinueTurnButton';
 import { resumableTurnOf } from './chat/resumableTurn';
@@ -136,9 +135,6 @@ export { getToolState } from './chat/toolSummary';
  * (`@3xl`, 48rem) that the centred `max-w-2xl` (42rem) column already keeps
  * more than 16px of margin on each side — the full-page chat at full width.
  */
-/** An answer the host finds quoted passages for, before the turn cited any. */
-const NO_RECORD_CITATIONS: readonly RecordCitationParsed[] = [];
-
 const PLAIN_SURFACE_GUTTER = 'px-4 @3xl:px-0';
 
 /**
@@ -309,8 +305,6 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
       packageRemovalPartialLabel = (failed) =>
         `The package was partly deleted: ${failed} ${failed === 1 ? 'item was' : 'items were'} not removed.`,
       onOpenRecord,
-      citationList = 'leftover',
-      locateQuotes,
       onOpenList,
       onOpenReviewLink,
       reviewLinkHref,
@@ -568,18 +562,6 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
         if (!next || next.role === 'user') carried = undefined;
       });
       return hosts;
-    }, [messages]);
-    // A turn's answer: its last assistant message. Where the host looks up
-    // quoted passages (`locateQuotes`), the passages it quotes in the records
-    // it links to are found there too, even when the turn cited nothing.
-    const turnAnswers = React.useMemo(() => {
-      const ends = new Set<string>();
-      messages.forEach((m, i) => {
-        if (m.role !== 'assistant') return;
-        const next = messages.slice(i + 1).find((n) => n.role === 'assistant' || n.role === 'user');
-        if (!next || next.role === 'user') ends.add(m.id);
-      });
-      return ends;
     }, [messages]);
     const pendingQuestion = React.useMemo(
       () =>
@@ -1059,9 +1041,8 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                         // through the host's list opener.
                         (() => {
                           const citations = message.recordCitations && citationHosts.has(message.id) ? message.recordCitations : undefined;
-                          // ADR-0160 D9 — an answer with citations, or one whose quoted passages
-                          // the host can find in the records it links to (`locateQuotes`).
-                          const cited = hasVisibleProse && (citations || (locateQuotes && onOpenRecord && turnAnswers.has(message.id)));
+                          // ADR-0160 D9 — an answer with verified citations.
+                          const cited = hasVisibleProse ? citations : undefined;
                           const body = (
                           <ListLinkContext.Provider value={onOpenList ?? null}>
                             {answerBlocks.map((block, i) =>
@@ -1092,12 +1073,9 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                           // passage of it the answer cites (`CitedAnswer`).
                           return cited ? (
                             <CitedAnswer
-                              citations={citations ?? NO_RECORD_CITATIONS}
+                              citations={cited}
                               onOpenRecord={onOpenRecord}
                               streaming={Boolean(message.streaming)}
-                              listLeftover={citationList !== 'none'}
-                              text={message.content}
-                              locateQuotes={locateQuotes}
                             >
                               {answer}
                             </CitedAnswer>
@@ -1108,8 +1086,8 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                         <AnswerSourceBlock sources={answerSources} />
                       ) : null}
                       {/* ADR-0160 D9 — the records the answer rests on. */}
-                      {/* ADR-0160 D9 — the records an answer rests on: where the answer has no prose to mark them in (a question card ends it), listed as chips, unless the host draws no list. */}
-                      {!isUser && citationList !== 'none' && (threadQuestion || !answerBlocks || !hasVisibleProse) && message.recordCitations && citationHosts.has(message.id) ? (
+                      {/* ADR-0160 D9 — the records an answer rests on: where the answer has no prose to mark them in (a question card ends it), listed as chips. */}
+                      {!isUser && (threadQuestion || !answerBlocks || !hasVisibleProse) && message.recordCitations && citationHosts.has(message.id) ? (
                         <RecordCitations citations={message.recordCitations} onOpenRecord={onOpenRecord} />
                       ) : null}
                       {/* The drafts the turn saved; a person publishes one here (pinned to its version) or in Studio. */}

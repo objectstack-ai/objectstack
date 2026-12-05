@@ -20,29 +20,10 @@ export interface RecordReaderTarget {
   context?: string;
 }
 
-/** A passage found in a record's body (ADR-0160 D9's citation shape). */
-export interface LocatedQuote {
-  object: string;
-  id: string;
-  quote: string;
-}
-
 /** The reader a chat host offers its answers (`ChatPane`'s record opener reads it). */
 export interface RecordReaderApi {
   /** Open the record in the reader; `openFull` opens it as its full page (a new tab). */
   open(target: RecordReaderTarget, openFull: () => void): void;
-  /**
-   * The passages of `quotes` the records `records` hold (their bodies, then
-   * the rows their packs read with them), read as the signed-in user. Where
-   * several hold a quote, the one its answer line (`lines[i]`) names, or that
-   * holds more of that line's quotes, is cited. A record that cannot be read
-   * holds nothing.
-   */
-  locateQuotes(
-    records: ReadonlyArray<{ object: string; id: string }>,
-    quotes: readonly string[],
-    lines?: readonly string[],
-  ): Promise<LocatedQuote[]>;
 }
 
 export const RecordReaderContext = React.createContext<RecordReaderApi | null>(null);
@@ -116,48 +97,11 @@ export function pickBodyField(
   return candidates.find((f) => f.type !== 'textarea') ?? candidates[0];
 }
 
-/**
- * The readings of the text the reader could draw for `record`: the bodies its
- * packs declare, then its long-text fields (the fields {@link pickBodyField}
- * picks from).
- */
-export function bodyReadingsOf(schema: unknown, record: Record<string, unknown>, declared: readonly string[] = []): string[] {
-  const names = [...declared, ...bodyFieldsOf(schema).map((f) => f.name)];
-  const out: string[] = [];
-  for (const name of new Set(names)) {
-    const value = record[name];
-    if (typeof value === 'string' && value.trim()) out.push(readingOf(value.replace(/<[^>]*>/g, ' ')));
-  }
-  return out;
-}
-
 /** A context pack, as far as the reader reads it. */
 export interface ReaderPack {
   name?: string;
   object?: string;
   body?: { field?: string };
-  /** The rows the pack reads with the record (ADR-0160 D1 `related`): an attachment's text, say. */
-  related?: Array<{ object?: string; field?: string; fields?: string[]; limit?: number }>;
-}
-
-/** The related rows the packs for `objectName` read with a record of it, each spec once. */
-export function relatedOfPacks(
-  packs: readonly ReaderPack[],
-  objectName: string,
-): Array<{ object: string; field: string; fields?: string[]; limit?: number }> {
-  const out: Array<{ object: string; field: string; fields?: string[]; limit?: number }> = [];
-  const seen = new Set<string>();
-  for (const pack of packs) {
-    if (pack.object !== objectName || !Array.isArray(pack.related)) continue;
-    for (const r of pack.related) {
-      if (typeof r?.object !== 'string' || typeof r.field !== 'string') continue;
-      const key = `${r.object}.${r.field}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push({ object: r.object, field: r.field, ...(Array.isArray(r.fields) ? { fields: r.fields } : {}), ...(typeof r.limit === 'number' ? { limit: r.limit } : {}) });
-    }
-  }
-  return out;
 }
 
 /** The packs read so far, per console client: a sign-in as someone else or another environment gets its own read. */

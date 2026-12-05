@@ -889,12 +889,6 @@ export function ChatPane({
         }
         onInputChange={noteComposerInput}
         onOpenRecord={openRecord}
-        // A host with a body reader marks every cited passage there: the
-        // answer is not followed by a list of the passages it already quotes.
-        citationList={recordReader ? 'none' : 'leftover'}
-        // The quoted passages of an answer that its turn did not cite are
-        // looked up in the records it links to, through the same reader.
-        locateQuotes={recordReader?.locateQuotes}
         onOpenList={openList}
         onOpenReviewLink={openReviewLink}
         reviewLinkHref={reviewLinkHref}

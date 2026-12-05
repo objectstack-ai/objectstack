@@ -49,27 +49,3 @@ export function quotedPiecesOf(text: string): string[] {
 export function quotedExcerptsOf(text: string): string[] {
   return quotedPiecesOf(text).map(readingOf);
 }
-
-/** A record an answer links to (`[label](/record/OBJ/ID)`). */
-export interface LinkedRecord {
-  object: string;
-  id: string;
-}
-
-/** The records an answer's markdown links to, each once, in order. */
-export function linkedRecordsOf(markdown: string): LinkedRecord[] {
-  const out: LinkedRecord[] = [];
-  const seen = new Set<string>();
-  for (const m of markdown.matchAll(/\]\(\.?\/record\/([a-z_][a-z0-9_]*)\/([A-Za-z0-9_-]{1,128})\)/g)) {
-    const key = `${m[1]}/${m[2]}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push({ object: m[1], id: m[2] });
-  }
-  return out;
-}
-
-/** An answer's markdown without its fenced blocks (a diagram's quoted labels are not quotes). */
-export function proseOf(markdown: string): string {
-  return markdown.replace(/^(```|~~~)[^\n]*\n[\s\S]*?^\1[^\n]*$/gm, '');
-}

@@ -26,19 +26,6 @@ import type {
 } from '@objectstack/spec/ai';
 
 /**
- * The passages of `quotes` that the records `records` hold, each as a
- * citation of the record holding it (ADR-0160 D9's shape). `lines[i]` is the
- * answer's line `quotes[i]` was quoted in: where several records hold a quote,
- * the one that line names, or that holds more of the line's quotes, is cited.
- * A quote no record holds, or a record that cannot be read, gives nothing.
- */
-export type LocateQuotes = (
-  records: ReadonlyArray<{ object: string; id: string }>,
-  quotes: readonly string[],
-  lines?: readonly string[],
-) => Promise<RecordCitationParsed[]>;
-
-/**
  * One chat message as `<ChatbotEnhanced>` RENDERS it — the runtime contract of
  * this package. Not `@object-ui/types`' `ChatMessage`, which is the JSON/SDUI
  * AUTHORING contract (`ChatbotSchema['messages']`); `toRuntimeMessages`
@@ -558,25 +545,6 @@ export interface ChatbotEnhancedProps extends React.HTMLAttributes<HTMLDivElemen
    * that section.
    */
   onOpenRecord?: (handoff: { objectName: string; recordId: string; label?: string; reason?: string; anchor?: string; quote?: string; siblingQuotes?: string[]; context?: string }) => void;
-  /**
-   * ADR-0160 D9 — whether an answer's citations its text does not quote are
-   * listed under it as chips (`leftover`, the default) or drawn nowhere in the
-   * answer (`none`): a host whose record opener marks every cited passage of a
-   * record in a body reader passes `none`, so the answer is not followed by a
-   * second copy of its quotes.
-   */
-  citationList?: 'leftover' | 'none';
-  /**
-   * ADR-0160 D9 — find which of the records an answer links to hold the
-   * passages it quotes, read as the signed-in user. The model hands over the
-   * passages its answer rests on (`cite_records`), but not always every one it
-   * quotes: a host that can read a record's body passes this, and the quoted
-   * passages of a turn's answer that no citation covers are looked up in the
-   * records the answer links to (its 出处). A passage found there is a
-   * citation of the record that holds it, drawn like the rest. Absent, only
-   * the citations the turn produced are drawn.
-   */
-  locateQuotes?: LocateQuotes;
   /**
    * objectstack#31869 — open the list a `/list/OBJECT` link in an answer
    * names: the object, and optionally a view and the Filter panel conditions.
