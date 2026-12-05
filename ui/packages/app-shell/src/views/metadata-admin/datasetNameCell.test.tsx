@@ -11,6 +11,10 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
+// The anchors reach a dynamic `@object-ui/plugin-detail` import; its first
+// load is paid at collection, never inside a case's clock
+// (`check:test-source-alias`).
+import '@object-ui/plugin-detail';
 
 const DOCS = [
   { name: 'bao_xiu_tongji', label: { 'zh-CN': '报修统计', en: 'Repair stats' }, object: 'bao_xiu' },

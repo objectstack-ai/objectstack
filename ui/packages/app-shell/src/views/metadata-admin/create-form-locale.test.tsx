@@ -21,7 +21,11 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// The anchors reach a dynamic `@object-ui/plugin-detail` import; its first
+// load is paid at collection, never inside a case's clock
+// (`check:test-source-alias`).
 import '@objectstack/lint';
+import '@object-ui/plugin-detail';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
