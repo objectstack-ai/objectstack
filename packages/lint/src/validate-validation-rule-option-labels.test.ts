@@ -20,6 +20,7 @@ import { describe, expect, it } from 'vitest';
 import { runAuthoringRules } from './authoring-rules.js';
 import { runRuntimeAuthoringRules, runtimeAuthoringRulesFor } from './runtime-gate.js';
 import {
+  FIELD_RULE_OPTION_LABEL,
   VALIDATION_CONDITION_OPTION_LABEL,
   validateValidationRuleOptionLabels,
 } from './validate-validation-rule-option-labels.js';
@@ -249,5 +250,229 @@ describe('#39441 — a stored object the publish door already holds', () => {
   it('another stored object\'s label rule is never charged to this write', () => {
     const sibling = { ...ticket([rule(LABEL)]), name: 'fx_other' };
     expect(labelFindings(atObjectDoor(ticket([rule(VALUE)]), [sibling]).errors)).toEqual([]);
+  });
+});
+
+/**
+ * [#39722] The same reading over a field's own rules, reported as
+ * `field-rule-option-label`: a field's `requiredWhen`, `readonlyWhen` and
+ * `visibleWhen`, and each option's `visibleWhen`. The server evaluates each of
+ * them against the stored row merged with the payload (`rule-validator.ts`),
+ * where a choice field holds the option VALUE, so a label comparand never
+ * equals it. Same module and registry entry as the validation-rule check; the
+ * protocol-level half is
+ * `packages/metadata-protocol/src/protocol.field-rule-option-label-gate.test.ts`.
+ */
+describe('#39722 — a field rule comparing a choice field with an option label', () => {
+  const PRIORITY = {
+    type: 'select',
+    label: 'Priority',
+    options: [{ label: 'Urgent', value: 'urgent' }, { label: 'Low', value: 'low' }],
+  };
+
+  /** `sharingModel` keeps `security-owd-unset` quiet, so a refusal is this rule's. */
+  const fxTicket = (fields: Record<string, unknown>) => ({
+    name: 'fx_ticket',
+    label: 'Ticket',
+    sharingModel: 'private',
+    fields: { name: { type: 'text', label: 'Name' }, priority: PRIORITY, ...fields },
+  });
+
+  const note = (rules: Record<string, unknown>) => ({ note: { type: 'text', label: 'Note', ...rules } });
+
+  const fieldLabelFindings = <T extends { rule: string }>(fs: readonly T[]): T[] =>
+    fs.filter((f) => f.rule === FIELD_RULE_OPTION_LABEL);
+
+  const atFieldObjectDoor = (item: unknown, objects: unknown[] = []) =>
+    runRuntimeAuthoringRules({ type: 'object', item, context: { objects } });
+
+  const atFieldBuild = (stack: Record<string, unknown>) =>
+    fieldLabelFindings(runAuthoringRules('build', { normalized: stack, parsed: stack }));
+
+  const dumpField = (r: unknown) => JSON.stringify(r, null, 2);
+
+  describe('#39722 — the doors that save fields run the label check on field rules', () => {
+    it('rides the #39441 entry: on the object and object_extension publish doors, and on all three CLI commands', () => {
+      for (const type of ['object', 'object_extension']) {
+        expect(runtimeAuthoringRulesFor(type).map((r) => r.name)).toContain('validateValidationRuleOptionLabels');
+      }
+      for (const command of ['build', 'validate', 'lint'] as const) {
+        const stack = { objects: [fxTicket(note({ requiredWhen: "record.priority == 'Urgent'" }))] };
+        expect(fieldLabelFindings(runAuthoringRules(command, { normalized: stack, parsed: stack }))).toHaveLength(1);
+      }
+    });
+
+    it('⭐ each of the four slots comparing a choice field with an option label is REFUSED at the object door, naming the value', () => {
+      const body = fxTicket({
+        ...note({
+          requiredWhen: "record.priority == 'Urgent'",
+          readonlyWhen: "record.priority != 'Low'",
+          visibleWhen: "record.priority in ['Urgent']",
+        }),
+        channel: {
+          type: 'select',
+          label: 'Channel',
+          options: [
+            { label: 'Phone', value: 'phone', visibleWhen: "'Urgent' == record.priority" },
+            { label: 'Mail', value: 'mail' },
+          ],
+        },
+      });
+      const result = atFieldObjectDoor(body);
+
+      const errs = fieldLabelFindings(result.errors);
+      expect(errs.map((f) => [f.where, f.path]), dumpField(result)).toEqual([
+        ["object 'fx_ticket' · field 'note' requiredWhen", 'objects.fx_ticket.fields.note.requiredWhen'],
+        ["object 'fx_ticket' · field 'note' readonlyWhen", 'objects.fx_ticket.fields.note.readonlyWhen'],
+        ["object 'fx_ticket' · field 'note' visibleWhen", 'objects.fx_ticket.fields.note.visibleWhen'],
+        ["object 'fx_ticket' · field 'channel' · option 'phone' visibleWhen", 'objects.fx_ticket.fields.channel.options[0].visibleWhen'],
+      ]);
+      for (const f of errs) {
+        expect(f.severity).toBe('error');
+        expect(f.message).toContain("compares 'fx_ticket.priority' with '");
+        expect(f.hint).toMatch(/^Compare with the option's value: write '(urgent|low)' in place of '(Urgent|Low)'$/);
+      }
+      // Each slot names what the label does to it, in both directions.
+      expect(errs[0]!.message).toContain('the field is never required');
+      expect(errs[1]!.message).toContain('the field is never locked');
+      expect(errs[2]!.message).toContain('the field is never shown');
+      expect(errs[3]!.message).toContain('the option is never offered');
+    });
+
+    it('⭐ an object_extension publish whose added field compares the target\'s choice field with a label is REFUSED at the entry', () => {
+      const entry = { extend: 'fx_ticket', fields: note({ requiredWhen: "previous.priority == 'Low'" }) };
+      const result = runRuntimeAuthoringRules({
+        type: 'object_extension',
+        item: entry,
+        context: { objects: [fxTicket({})] },
+      });
+
+      const errs = fieldLabelFindings(result.errors);
+      expect(errs, dumpField(result)).toHaveLength(1);
+      expect(errs[0]).toMatchObject({
+        severity: 'error',
+        rule: FIELD_RULE_OPTION_LABEL,
+        where: "object 'fx_ticket' · objectExtensions[0] · field 'note' requiredWhen",
+        path: 'objectExtensions[0].fields.note.requiredWhen',
+      });
+      expect(errs[0]!.hint).toContain("write 'low' in place of 'Low'");
+    });
+
+    it('an extension write is not charged with a label the target\'s own stored field rule carries', () => {
+      const entry = { extend: 'fx_ticket', fields: note({ requiredWhen: "record.priority == 'urgent'" }) };
+      const stored = fxTicket({ other: { type: 'text', label: 'Other', readonlyWhen: "record.priority == 'Urgent'" } });
+      const result = runRuntimeAuthoringRules({ type: 'object_extension', item: entry, context: { objects: [stored] } });
+      expect(fieldLabelFindings(result.errors), dumpField(result)).toEqual([]);
+    });
+
+    it('the build refuses the same field rule with the door\'s finding (rule, location, message, hint)', () => {
+      const body = fxTicket(note({ readonlyWhen: "record.priority == 'Urgent'" }));
+      const door = fieldLabelFindings(atFieldObjectDoor(body).errors);
+      expect(door).toHaveLength(1);
+      expect(atFieldBuild({ objects: [body] })).toEqual(door);
+    });
+
+    it('a field rule finding never carries the validation-rule id, and a validation-rule finding never this one', () => {
+      const body = {
+        ...fxTicket(note({ requiredWhen: "record.priority == 'Urgent'" })),
+        validations: [{ name: 'v', type: 'script', condition: "record.priority == 'Urgent'", message: 'm' }],
+      };
+      const ids = validateValidationRuleOptionLabels({ objects: [body] }).map((f) => `${f.rule} ${f.path}`);
+      expect(ids).toEqual([
+        `${VALIDATION_CONDITION_OPTION_LABEL} objects.fx_ticket.validations.v.condition`,
+        `${FIELD_RULE_OPTION_LABEL} objects.fx_ticket.fields.note.requiredWhen`,
+      ]);
+    });
+  });
+
+  describe('#39722 — what is refused and what saves', () => {
+    it('the VALUE comparand saves, in every slot', () => {
+      const body = fxTicket({
+        ...note({
+          requiredWhen: "record.priority == 'urgent'",
+          readonlyWhen: "record.priority != 'low'",
+          visibleWhen: "record.priority in ['urgent']",
+        }),
+        channel: { type: 'select', label: 'Channel', options: [{ label: 'Phone', value: 'phone', visibleWhen: "record.priority == 'urgent'" }] },
+      });
+      expect(fieldLabelFindings(atFieldObjectDoor(body).errors)).toEqual([]);
+      expect(atFieldBuild({ objects: [body] })).toEqual([]);
+    });
+
+    it('⭐ the negated comparands are refused with the opposite consequence named', () => {
+      const cases: Array<[string, string]> = [
+        ['requiredWhen', 'required on every write'],
+        ['readonlyWhen', 'locked on every row'],
+        ['visibleWhen', 'shown on every row'],
+      ];
+      for (const [slot, consequence] of cases) {
+        const errs = fieldLabelFindings(atFieldObjectDoor(fxTicket(note({ [slot]: "record.priority != 'Urgent'" }))).errors);
+        expect(errs, slot).toHaveLength(1);
+        expect(errs[0]!.message, slot).toContain(consequence);
+      }
+    });
+
+    it('a `parent.F` read is not judged: it is another object\'s field', () => {
+      const body = fxTicket(note({ readonlyWhen: "parent.priority == 'Urgent'", requiredWhen: "parent.priority != 'Low'" }));
+      expect(fieldLabelFindings(atFieldObjectDoor(body).errors)).toEqual([]);
+    });
+
+    it('a non-choice field compared with the same text is untouched', () => {
+      expect(fieldLabelFindings(atFieldObjectDoor(fxTicket(note({ requiredWhen: "record.name == 'Urgent'" }))).errors)).toEqual([]);
+    });
+
+    it('a label that is also some option\'s value, a readonly choice field, a picklist-bound one and a non-CEL dialect are not judged', () => {
+      const body = fxTicket({
+        tier: { type: 'radio', label: 'Tier', options: [{ label: 'gold', value: 'silver' }, { label: 'Silver', value: 'gold' }] },
+        stage: { type: 'select', label: 'Stage', readonly: true, options: [{ label: 'Done', value: 'done' }] },
+        region: { type: 'select', label: 'Region', picklist: 'regions', options: [{ label: 'North', value: 'north' }] },
+        a: { type: 'text', label: 'A', requiredWhen: "record.tier == 'gold'" },
+        b: { type: 'text', label: 'B', requiredWhen: "record.stage == 'Done'" },
+        c: { type: 'text', label: 'C', requiredWhen: "record.region == 'North'" },
+        d: { type: 'text', label: 'D', requiredWhen: { dialect: 'js', source: "record.priority == 'Urgent'" } },
+      });
+      expect(fieldLabelFindings(validateValidationRuleOptionLabels({ objects: [body] }))).toEqual([]);
+    });
+
+    it('the CEL envelope spelling is judged as the bare string is', () => {
+      const body = fxTicket(note({ requiredWhen: { dialect: 'cel', source: "record.priority == 'Urgent'" } }));
+      expect(fieldLabelFindings(validateValidationRuleOptionLabels({ objects: [body] })).map((f) => f.path)).toEqual([
+        'objects.fx_ticket.fields.note.requiredWhen',
+      ]);
+    });
+
+    it('the array spelling of `fields` is located by each field\'s name', () => {
+      const body = {
+        name: 'fx_ticket',
+        label: 'Ticket',
+        sharingModel: 'private',
+        fields: [{ name: 'priority', ...PRIORITY }, { name: 'note', type: 'text', label: 'Note', readonlyWhen: "record.priority == 'Low'" }],
+      };
+      expect(fieldLabelFindings(validateValidationRuleOptionLabels({ objects: [body] })).map((f) => f.path)).toEqual([
+        'objects.fx_ticket.fields.note.readonlyWhen',
+      ]);
+    });
+  });
+
+  describe('#39722 — a stored object the publish door already holds', () => {
+    /**
+     * The door's standing differential (`runtime-gate.ts`, "What 'added'
+     * means"): a finding located on the WRITTEN item is this write's whatever its
+     * stored self held. A field rule has no `active: false`; writing the value or
+     * dropping the predicate is the way to republish.
+     */
+    it('a re-publish that leaves the label field rule unchanged is judged; writing the value republishes clean', () => {
+      const stored = fxTicket(note({ requiredWhen: "record.priority == 'Urgent'" }));
+      const relabelled = { ...fxTicket(note({ requiredWhen: "record.priority == 'Urgent'" })), label: 'Support Ticket' };
+      expect(fieldLabelFindings(atFieldObjectDoor(relabelled, [stored]).errors)).toHaveLength(1);
+
+      const fixed = { ...fxTicket(note({ requiredWhen: "record.priority == 'urgent'" })), label: 'Support Ticket' };
+      expect(fieldLabelFindings(atFieldObjectDoor(fixed, [stored]).errors)).toEqual([]);
+    });
+
+    it('another stored object\'s label field rule is never charged to this write', () => {
+      const sibling = { ...fxTicket(note({ requiredWhen: "record.priority == 'Urgent'" })), name: 'fx_other' };
+      expect(fieldLabelFindings(atFieldObjectDoor(fxTicket({}), [sibling]).errors)).toEqual([]);
+    });
   });
 });
