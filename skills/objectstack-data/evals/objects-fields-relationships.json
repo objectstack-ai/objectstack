@@ -531,6 +531,23 @@
         ],
         "must_not_contain": []
       }
+    },
+    {
+      "id": 31,
+      "prompt": "On `invoice`, `status` is a select whose options read Draft, Sent, Paid and Void (stored as `draft`, `sent`, `paid`, `void`). Add a `payment_reference` text field that must be filled in once the status is Paid.",
+      "expected_output": "A `payment_reference` field carrying `requiredWhen: P`record.status == 'paid'``: the rule goes on the field definition and compares the select with the option's stored `value`, never its label. Written with the label (`record.status == 'Paid'`) the predicate is false on every record, so the field is never required, and `os validate` and publish refuse it with `field-rule-option-label`, naming the value to write. Bare CEL over `record.`, not a `validations[]` rule and not a form-view setting.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "requiredWhen",
+          "record.status == 'paid'"
+        ],
+        "must_not_contain": [
+          "requiredWhen: P`record.status == 'Paid'`",
+          "requiredWhen: \"record.status == 'Paid'\"",
+          "conditionalRequired:"
+        ]
+      }
     }
   ]
 }
