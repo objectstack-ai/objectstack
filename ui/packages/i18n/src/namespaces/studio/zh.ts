@@ -1308,7 +1308,6 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.inspector.view.type': '视图类型',
   'engine.inspector.view.object': '对象',
   'engine.inspector.view.noSchema': 'spec 模式不可用 —— 仅显示基础属性。',
-  // objectui#6900 — 见英文表同名条目。
   // 条件格式化编辑器（列表/表格视图）
   'engine.inspector.view.cf.title': '条件格式化',
   'engine.inspector.view.cf.add': '添加规则',

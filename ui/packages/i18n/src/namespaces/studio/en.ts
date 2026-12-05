@@ -1473,8 +1473,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.view.type': 'View type',
   'engine.inspector.view.object': 'Object',
   'engine.inspector.view.noSchema': 'Spec schema unavailable — basic properties only.',
-  // objectui#6900 — an object-required field inside a predicate-gated form
-  // section (ruling 5749269225): name both facts, then the three remedies.
   // Conditional formatting editor (list/grid views)
   'engine.inspector.view.cf.title': 'Conditional formatting',
   'engine.inspector.view.cf.add': 'Add rule',
