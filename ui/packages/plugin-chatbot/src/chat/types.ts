@@ -544,7 +544,7 @@ export interface ChatbotEnhancedProps extends React.HTMLAttributes<HTMLDivElemen
    * the body section it cites when it names one; the host opens the record at
    * that section.
    */
-  onOpenRecord?: (handoff: { objectName: string; recordId: string; label?: string; reason?: string; anchor?: string }) => void;
+  onOpenRecord?: (handoff: { objectName: string; recordId: string; label?: string; reason?: string; anchor?: string; quote?: string; siblingQuotes?: string[]; context?: string }) => void;
   /**
    * objectstack#31869 — open the list a `/list/OBJECT` link in an answer
    * names: the object, and optionally a view and the Filter panel conditions.

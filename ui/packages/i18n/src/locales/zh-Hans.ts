@@ -5022,6 +5022,14 @@ const zh = {
     recordCitations: {
       title: '引自记录',
     },
+    // The body reader the ai:chat page opens a cited record in: the body alone, at the cited passage.
+    recordReader: {
+      openFull: '打开完整记录',
+      notLocated: '没有在正文中找到引用的段落。',
+      noBody: '这条记录没有可显示的正文。',
+      body: '正文',
+      resize: '拖动调整宽度，双击恢复',
+    },
     // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
     answerFeedback: {
       groupLabel: '评价这条回答',
@@ -5119,6 +5127,7 @@ const zh = {
       aggregate_data: '汇总相关数据',
       get_record: '读取这条记录',
       get_record_context: '读取记录资料',
+      cite_records: '核对引用原文',
       list_datasets: '查看指标',
       query_data: '查询所需数据',
       query_dataset: '按指标查询',
