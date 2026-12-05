@@ -1,17 +1,20 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
-// A flow's `requiredPermissions` says who may START it at a door — the trigger
-// route, an action of `type: 'flow'`, a declared endpoint (ruling record
-// 6377848497, letter A; the check is the runtime's `flowStartRefusal`). A
-// parent flow's `subflow` node is NOT a door: it starts its child through the
-// engine, and the parent's own start was the admission. So the engine itself
-// never reads the key, and a gated child called from its parent runs for a
-// caller who holds nothing. The door half is the runtime's
-// `flow-start-required-permissions.test.ts`.
+// A flow's `requiredPermissions` says who may START it (ruling record
+// 6377848497, letter A). At a door that starts a flow by name the check is the
+// runtime's `flowStartRefusal` (its pins: the runtime's
+// `flow-start-required-permissions.test.ts`). A child flow started from a
+// parent's `subflow` step, or from a `map` step for one of its items, admits
+// the acting user against the child's `requiredPermissions` with the same rule
+// (`@objectstack/core`'s `requiredPermissionsStartRefusal`), on the real
+// engine here (`child-flow-start-admission.ts`).
 
 import { describe, it, expect, vi } from 'vitest';
+import { requiredPermissionsRefusal } from '@objectstack/core';
 import { AutomationEngine } from './engine.js';
+import type { FlowUserGrants } from './engine-extension-contracts.js';
 import { registerSubflowNode } from './builtin/subflow-node.js';
+import { registerMapNode } from './builtin/map-node.js';
 
 function createTestLogger(): any {
     const l: any = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
@@ -20,6 +23,8 @@ function createTestLogger(): any {
 }
 
 const CAP = 'srp_verify_bank_account';
+const HOLDER = 'member_holder';
+const MEMBER = 'member_1';
 
 const CHILD = {
     name: 'srp_child',
@@ -34,43 +39,138 @@ const CHILD = {
     edges: [{ id: 'e1', source: 'start', target: 'end' }],
 };
 
-const PARENT = {
-    name: 'srp_parent',
-    label: 'Parent',
-    type: 'screen',
-    nodes: [
-        { id: 'start', type: 'start', label: 'Start', config: {} },
-        { id: 'call', type: 'subflow', label: 'Call', config: { flowName: 'srp_child' } },
-        { id: 'end', type: 'end', label: 'End' },
-    ],
-    edges: [
-        { id: 'e1', source: 'start', target: 'call' },
-        { id: 'e2', source: 'call', target: 'end' },
-    ],
-};
+const OPEN_CHILD = { ...CHILD, name: 'srp_open_child', label: 'Ungated child', requiredPermissions: undefined };
 
-describe("a parent flow's subflow node is not a start door", () => {
-    it('the engine keeps the declaration on the definition the doors read', async () => {
-        const engine = new AutomationEngine(createTestLogger());
-        engine.registerFlow(CHILD.name, CHILD);
+function parentOf(name: string, step: Record<string, unknown>, runAs?: 'system' | 'user') {
+    return {
+        name,
+        label: 'Parent',
+        type: 'screen',
+        ...(runAs ? { runAs } : {}),
+        nodes: [
+            { id: 'start', type: 'start', label: 'Start', config: {} },
+            { id: 'call', label: 'Call', ...step },
+            { id: 'end', type: 'end', label: 'End' },
+        ],
+        edges: [
+            { id: 'e1', source: 'start', target: 'call' },
+            { id: 'e2', source: 'call', target: 'end' },
+        ],
+    };
+}
 
+const SUBFLOW_PARENT = parentOf('srp_subflow_parent', { type: 'subflow', config: { flowName: CHILD.name } });
+const MAP_PARENT = parentOf('srp_map_parent', { type: 'map', config: { collection: ['a', 'b'], flowName: CHILD.name } });
+const ELEVATED_SUBFLOW_PARENT = parentOf('srp_elevated_parent', { type: 'subflow', config: { flowName: CHILD.name } }, 'system');
+const OPEN_SUBFLOW_PARENT = parentOf('srp_open_parent', { type: 'subflow', config: { flowName: OPEN_CHILD.name } });
+
+/** The capabilities each user holds, as the grants resolver run setup reads them answers. */
+function grantsOf(userId: string): FlowUserGrants {
+    return { positions: [], permissions: [], systemPermissions: userId === HOLDER ? [CAP] : [] };
+}
+
+function engineWith(resolver: (userId: string) => FlowUserGrants | Promise<FlowUserGrants> = grantsOf) {
+    const engine = new AutomationEngine(createTestLogger());
+    for (const flow of [CHILD, OPEN_CHILD, SUBFLOW_PARENT, MAP_PARENT, ELEVATED_SUBFLOW_PARENT, OPEN_SUBFLOW_PARENT]) {
+        engine.registerFlow(flow.name, flow);
+    }
+    const ctx = { logger: createTestLogger(), getService: () => undefined } as any;
+    registerSubflowNode(engine, ctx);
+    registerMapNode(engine, ctx);
+    const grants = vi.fn(resolver);
+    engine.setUserGrantsResolver(grants);
+    const execute = vi.spyOn(engine, 'execute');
+    const childStarts = () => execute.mock.calls.filter(([name]) => name === CHILD.name).length;
+    return { engine, grants, childStarts };
+}
+
+/** The refusal a door answers a caller holding none of the child's capabilities. */
+const DOOR_REFUSAL = requiredPermissionsRefusal([CAP], [CAP]);
+
+describe("a child flow started from a subflow or map step admits the acting user against the child's requiredPermissions", () => {
+    it('the engine keeps the declaration on the definition the check reads', async () => {
+        const { engine } = engineWith();
         expect((await engine.getFlow(CHILD.name))?.requiredPermissions).toEqual([CAP]);
     });
 
-    it('a gated child runs from its parent for a member holding no capability', async () => {
-        const engine = new AutomationEngine(createTestLogger());
-        engine.registerFlow(CHILD.name, CHILD);
-        engine.registerFlow(PARENT.name, PARENT);
-        registerSubflowNode(engine, { logger: createTestLogger(), getService: () => undefined } as any);
-        const execute = vi.spyOn(engine, 'execute');
+    describe.each([
+        { step: 'subflow', parent: SUBFLOW_PARENT.name, starts: 1 },
+        { step: 'map', parent: MAP_PARENT.name, starts: 2 },
+    ])('$step step', ({ parent, starts }) => {
+        it('a member without the capability is refused, and the child never starts', async () => {
+            const { engine, childStarts } = engineWith();
 
-        const result = await engine.execute(PARENT.name, { userId: 'member_1', permissions: [] } as any);
+            const result = await engine.execute(parent, { userId: MEMBER } as any);
+
+            expect(result.success, JSON.stringify(result)).toBe(false);
+            expect(childStarts()).toBe(0);
+            // The door's own refusal, its code and its words, carried to the run's caller.
+            expect(result.innerRefusal).toEqual({ code: DOOR_REFUSAL.code, message: DOOR_REFUSAL.message });
+        });
+
+        it('a member holding the capability runs the child', async () => {
+            const { engine, childStarts } = engineWith();
+
+            const result = await engine.execute(parent, { userId: HOLDER } as any);
+
+            expect(result, JSON.stringify(result)).toMatchObject({ success: true });
+            expect(childStarts()).toBe(starts);
+        });
+
+        it('grants that cannot be read admit no capability', async () => {
+            const { engine, childStarts } = engineWith(() => {
+                throw new Error('grants store down');
+            });
+
+            const result = await engine.execute(parent, { userId: HOLDER } as any);
+
+            expect(result.success).toBe(false);
+            expect(childStarts()).toBe(0);
+            expect(result.innerRefusal?.code).toBe('PERMISSION_DENIED');
+        });
+
+        it('a start no caller made (no user, no caller grants) is the system principal and runs the child', async () => {
+            const { engine, grants, childStarts } = engineWith();
+
+            const result = await engine.execute(parent, {} as any);
+
+            expect(result, JSON.stringify(result)).toMatchObject({ success: true });
+            expect(childStarts()).toBe(starts);
+            expect(grants).not.toHaveBeenCalled();
+        });
+
+        it('a caller with no user that a door forwarded grants for (the guest) holds no capability', async () => {
+            const { engine, childStarts } = engineWith();
+
+            const result = await engine.execute(parent, { positions: ['guest'] } as any);
+
+            expect(result.success).toBe(false);
+            expect(childStarts()).toBe(0);
+            expect(result.innerRefusal?.code).toBe('PERMISSION_DENIED');
+        });
+    });
+
+    it('a parent that runs as the system still judges the user it runs for', async () => {
+        const { engine, childStarts } = engineWith();
+
+        const refused = await engine.execute(ELEVATED_SUBFLOW_PARENT.name, { userId: MEMBER } as any);
+        expect(refused.success).toBe(false);
+        expect(refused.innerRefusal?.code).toBe('PERMISSION_DENIED');
+        expect(childStarts()).toBe(0);
+
+        const admitted = await engine.execute(ELEVATED_SUBFLOW_PARENT.name, { userId: HOLDER } as any);
+        expect(admitted, JSON.stringify(admitted)).toMatchObject({ success: true });
+        expect(childStarts()).toBe(1);
+    });
+
+    it('a child that names no capability starts for any member, with no capability read for it', async () => {
+        const { engine } = engineWith();
+        const admission = vi.spyOn(engine, 'childFlowStartRefusal');
+
+        const result = await engine.execute(OPEN_SUBFLOW_PARENT.name, { userId: MEMBER } as any);
 
         expect(result, JSON.stringify(result)).toMatchObject({ success: true });
-        // The child was started by the parent's subflow node, and it ran.
-        const childCall = execute.mock.calls.findIndex(([name]) => name === CHILD.name);
-        expect(childCall).toBeGreaterThan(-1);
-        const childResult = await execute.mock.results[childCall]!.value;
-        expect(childResult.success).toBe(true);
+        expect(admission).toHaveBeenCalledTimes(1);
+        expect(await admission.mock.results[0]!.value).toBeNull();
     });
 });
