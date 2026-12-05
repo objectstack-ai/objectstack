@@ -1,5 +1,18 @@
 # @object-ui/layout
 
+## 19.0.0-next.6
+
+### Patch Changes
+
+- Updated dependencies [9e0ca91]
+- Updated dependencies [538565c]
+- Updated dependencies [ef4e8c5]
+  - @objectstack/spec@19.0.0-next.6
+  - @object-ui/components@19.0.0-next.6
+  - @object-ui/react@19.0.0-next.6
+  - @object-ui/core@19.0.0-next.6
+  - @object-ui/types@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Patch Changes

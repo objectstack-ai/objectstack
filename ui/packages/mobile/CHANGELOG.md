@@ -1,5 +1,11 @@
 # @object-ui/mobile
 
+## 19.0.0-next.6
+
+### Patch Changes
+
+- @object-ui/types@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Patch Changes

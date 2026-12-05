@@ -1,5 +1,14 @@
 # @object-ui/plugin-markdown
 
+## 19.0.0-next.6
+
+### Patch Changes
+
+- Updated dependencies [538565c]
+  - @object-ui/components@19.0.0-next.6
+  - @object-ui/core@19.0.0-next.6
+  - @object-ui/types@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Patch Changes

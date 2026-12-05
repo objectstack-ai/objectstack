@@ -1,5 +1,14 @@
 # @object-ui/permissions
 
+## 19.0.0-next.6
+
+### Patch Changes
+
+- Updated dependencies [9e0ca91]
+- Updated dependencies [ef4e8c5]
+  - @objectstack/spec@19.0.0-next.6
+  - @object-ui/types@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Minor Changes

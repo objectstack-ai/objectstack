@@ -1,5 +1,26 @@
 # @objectstack/service-automation
 
+## 19.0.0-next.6
+
+### Patch Changes
+
+- 274182e: Clause-②: no
+  Metadata-protocol: none
+  
+  The Connector Credentials and Connector Connections Setup entries now name the Integrations & Developer group by its live id, `group_integrations_dev`, instead of the retired `group_integrations`. The entries render in the same place as before; a boot no longer logs a `nav_contribution_group_renamed` warning against the platform's own navigation.
+- Updated dependencies [9e0ca91]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [ef4e8c5]
+  - @objectstack/spec@19.0.0-next.6
+  - @objectstack/core@19.0.0-next.6
+  - @objectstack/platform-objects@19.0.0-next.6
+  - @objectstack/plugin-auth@19.0.0-next.6
+  - @objectstack/formula@19.0.0-next.6
+  - @objectstack/metadata-core@19.0.0-next.6
+  - @objectstack/metadata-protocol@19.0.0-next.6
+  - @objectstack/objectql@19.0.0-next.6
+  - @objectstack/types@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Patch Changes

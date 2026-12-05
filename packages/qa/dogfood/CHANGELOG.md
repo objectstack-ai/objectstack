@@ -1,5 +1,50 @@
 # @objectstack/dogfood
 
+## 0.0.55-next.6
+
+### Patch Changes
+
+- Updated dependencies [83526c0]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [274182e]
+- Updated dependencies [538565c]
+- Updated dependencies [7642f26]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [425f170]
+- Updated dependencies [c6ce49b]
+  - @objectstack/service-messaging@19.0.0-next.6
+  - @objectstack/spec@19.0.0-next.6
+  - @objectstack/verify@19.0.0-next.6
+  - @objectstack/platform-objects@19.0.0-next.6
+  - @objectstack/service-automation@19.0.0-next.6
+  - @objectstack/plugin-sharing@19.0.0-next.6
+  - @objectstack/runtime@19.0.0-next.6
+  - @objectstack/plugin-security@19.0.0-next.6
+  - @objectstack/example-showcase@0.3.29-next.6
+  - @objectstack/plugin-approvals@19.0.0-next.6
+  - @objectstack/plugin-audit@19.0.0-next.6
+  - @objectstack/plugin-auth@19.0.0-next.6
+  - @objectstack/plugin-webhooks@19.0.0-next.6
+  - @objectstack/example-crm@4.0.107-next.6
+  - @objectstack/connector-mcp@19.0.0-next.6
+  - @objectstack/mcp@19.0.0-next.6
+  - @objectstack/plugin-email@19.0.0-next.6
+  - @objectstack/plugin-pinyin-search@19.0.0-next.6
+  - @objectstack/service-analytics@19.0.0-next.6
+  - @objectstack/service-datasource@19.0.0-next.6
+  - @objectstack/service-storage@19.0.0-next.6
+  - @objectstack/trigger-record-change@19.0.0-next.6
+  - @objectstack/example-multi-package@0.0.14-next.6
+  - @objectstack/connector-openapi@19.0.0-next.6
+  - @objectstack/connector-rest@19.0.0-next.6
+  - @objectstack/formula@19.0.0-next.6
+  - @objectstack/metadata@19.0.0-next.6
+  - @objectstack/metadata-core@19.0.0-next.6
+  - @objectstack/objectql@19.0.0-next.6
+  - @objectstack/trigger-schedule@19.0.0-next.6
+  - @objectstack/types@19.0.0-next.6
+
 ## 0.0.55-next.5
 
 ### Patch Changes
