@@ -18,14 +18,21 @@
  *  2. three doors driven through their real handlers: the host's member is
  *     never called and the door gives its absent-service answer;
  *  3. a posture is read off the request kernel even when the host has one;
- *  4. what stays: one-kernel and scoped-factory hosts, the HTTP transport slot,
- *     and the identity step's reach;
- *  5. the net: every function member of the deps object, found rather than
- *     listed, is called on the fixture, and the host kernel is never asked for
- *     the probe slot — so a member added later that reads the host fails here.
+ *  4. what stays: one-kernel and scoped-factory hosts, and the HTTP transport slot;
+ *  5. identity is judged with one `auth` per request: the identity step, the
+ *     authentication gate and the signing door read the same one, a request
+ *     kernel that registers none is judged by the host kernel's, one that fails
+ *     is an outage, and the call sites that cross kernels are exactly two;
+ *  6. the net: every function member of the deps object, found rather than
+ *     listed, is called on the fixture, and the host kernel is asked for no
+ *     slot outside a short allow-list — so a member added later that reads the
+ *     host fails here.
  */
 
 import { describe, it, expect, vi } from 'vitest';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 // Paid during collection, not inside a case's clock: the dispatcher reaches
 // `standalone-stack.ts`, whose dynamic `@objectstack/metadata` import would
 // otherwise load inside the first case that gets that far (check:test-source-alias).
@@ -41,6 +48,7 @@ import type { DomainHandlerDeps } from '../domain-handler-registry.js';
 import { handleSecurityRequest } from './security.js';
 import { handleNotificationRequest } from './notifications.js';
 import { handleShareLinksRequest } from './share-links.js';
+import { handleKeysRequest } from './keys.js';
 
 const ENV_ID = 'env_request';
 
@@ -139,7 +147,7 @@ describe('a door driven through its handler is never served by the host kernel\'
         expect(hostMember).not.toHaveBeenCalled();
     });
 
-    it('notifications: the host kernel\'s inbox is never read', async () => {
+    it('notifications: answers 501 NOT_IMPLEMENTED and the host kernel\'s service is never called', async () => {
         const listInbox = vi.fn(async () => ({ items: [], total: 0 }));
         const { deps, context } = twoKernels({ notification: { send: vi.fn(), sendBatch: vi.fn(), listInbox } });
 
@@ -165,13 +173,13 @@ describe('a door driven through its handler is never served by the host kernel\'
 });
 
 describe('a posture a door reads is the request kernel\'s', () => {
-    it('keys / activation-gate: `tenancy` is the request kernel\'s when the host also has one', async () => {
+    it('a posture slot both kernels register is read off the request kernel', async () => {
         const { deps, context } = twoKernels({ tenancy: tagged('host') }, { tenancy: tagged('own') });
 
         expect((await deps.resolveServiceOrLoud(context, 'tenancy', ENV_ID))?.__tag).toBe('own');
     });
 
-    it('keys / activation-gate: a host `tenancy` scoped factory does not answer before the request kernel', async () => {
+    it('a host scoped factory for a posture slot does not answer before the request kernel', async () => {
         const host = bareKernel();
         host.registerServiceFactory('tenancy', () => tagged('host-scoped'), ServiceLifecycle.SCOPED);
         const own = bareKernel();
@@ -211,13 +219,226 @@ describe('what reads as before', () => {
 
         expect(tagOf(await deps.resolveService(context, 'http.server', ENV_ID))).toBe('host');
     });
+});
 
-    it('the identity step reads the request kernel first, then the host kernel', async () => {
-        const { dispatcher, own } = twoKernels({ auth: tagged('host'), tenancy: tagged('host') }, { tenancy: tagged('own') });
-        const internals = dispatcher as any;
+/**
+ * The host kernel reads a deps member may make for a request placed on a
+ * kernel of its own, and nothing else: the identity `auth`, and the host's
+ * single-environment default, which is dispatcher-lifetime state the host
+ * registers (never a request's service). The transport slot is read through
+ * `resolveService` and is the net's positive control.
+ */
+const HOST_READS_ALLOWED: Record<string, readonly string[]> = {
+    resolveIdentityAuth: ['auth'],
+    getDefaultEnvironmentId: ['default-project'],
+};
 
-        expect((await internals.resolveService(own, 'auth', ENV_ID, 'host-fallback'))?.__tag).toBe('host');
-        expect((await internals.resolveServiceOrLoud(own, 'tenancy', ENV_ID, 'host-fallback'))?.__tag).toBe('own');
+/** A host kernel that records every slot name it is asked for, through every accessor. */
+function recordingHost(services: Record<string, unknown>) {
+    const asked: string[] = [];
+    const read = (name: string) => {
+        asked.push(name);
+        if (name in services) return services[name];
+        throw Object.assign(new Error(`Service '${name}' not found`), { code: 'SERVICE_NOT_FOUND' });
+    };
+    const kernel = {
+        getState: () => 'running',
+        getService: (name: string) => read(name),
+        getServiceAsync: async (name: string) => read(name),
+        context: { getService: (name: string) => read(name) },
+    };
+    return { kernel, asked };
+}
+
+const MFA_REQUIRED = { code: 'MFA_REQUIRED', message: 'Multi-factor authentication is required.' };
+
+/** An `auth` whose session API admits the user named in `x-user`; `held` users carry the policy's answer. */
+function sessionAuth(gateActive: boolean, held: string[] = []) {
+    const getSession = vi.fn(async ({ headers }: { headers: Headers }) => {
+        const id = headers.get('x-user');
+        if (!id) return null;
+        return { user: { id, ...(held.includes(id) ? { authGate: MFA_REQUIRED } : {}) }, session: { userId: id } };
+    });
+    return {
+        getSession,
+        service: {
+            isAuthGateActive: () => gateActive,
+            api: { getSession },
+            resolveApiKeyLifecyclePolicy: vi.fn(async () => ({ defaultExpiryDays: 90, maxExpiryDays: 365, inactivityDays: 0 })),
+        },
+    };
+}
+
+/**
+ * A `kernel-resolver` host whose host kernel records what it is asked for, and
+ * a request the resolver places on a kernel of its own (`ownServices`).
+ */
+function placedRequest(hostServices: Record<string, unknown>, ownServices: Record<string, unknown> = {}, user = 'u_1') {
+    const { kernel: host, asked } = recordingHost(hostServices);
+    const own = bareKernel();
+    for (const [name, value] of Object.entries(ownServices)) own.registerService(name, value);
+    const kernelResolver = {
+        resolveKernel: async (context: HttpProtocolContext) => {
+            context.environmentId = ENV_ID;
+            return own;
+        },
+    };
+    const dispatcher = new HttpDispatcher(host as never, undefined, { kernelResolver } as never);
+    // What the dispatcher reads off its host at construction is its own; a request's reads start here.
+    asked.length = 0;
+    const context = { request: { method: 'GET', headers: { 'x-user': user } } } as unknown as HttpProtocolContext;
+    return { dispatcher, context, asked, own };
+}
+
+const outage = { code: 'SERVICE_UNAVAILABLE', status: 503 };
+
+/**
+ * The one reach that crosses kernels, beside the transport slot: the `auth`
+ * a request's identity is judged with. A request kernel that registers no
+ * `auth` is judged by the host kernel's; every other identity read (the
+ * posture, settings, the data engine) is the request kernel's alone; and a
+ * request kernel `auth` that is registered and fails is an outage, never
+ * answered by the host. The same `auth` answers the identity step, the
+ * authentication gate and the signing door, so a key is signed under the
+ * policy it is admitted under.
+ */
+describe('identity is judged with one auth per request', () => {
+    it('identity step: a request kernel with no auth is judged by the host kernel\'s, and nothing else is read off the host', async () => {
+        const hostAuth = sessionAuth(false);
+        const { dispatcher, context, asked } = placedRequest({
+            auth: hostAuth.service, tenancy: tagged('host'), settings: tagged('host'), objectql: tagged('host'),
+        });
+
+        await dispatcher.resolveRequestScope(context, '/data/crm_lead');
+
+        expect(hostAuth.getSession).toHaveBeenCalled();
+        expect(context.executionContext?.userId).toBe('u_1');
+        expect([...new Set(asked)]).toEqual(['auth']);
+    });
+
+    it('identity step: a request kernel auth answers, and the host kernel\'s is never read', async () => {
+        const hostAuth = sessionAuth(false);
+        const ownAuth = sessionAuth(false);
+        const { dispatcher, context, asked } = placedRequest({ auth: hostAuth.service }, { auth: ownAuth.service });
+
+        await dispatcher.resolveRequestScope(context, '/data/crm_lead');
+
+        expect(ownAuth.getSession).toHaveBeenCalled();
+        expect(hostAuth.getSession).not.toHaveBeenCalled();
+        expect(asked).not.toContain('auth');
+    });
+
+    it('identity step: a request kernel auth that is registered and fails is an outage, never answered by the host', async () => {
+        const hostAuth = sessionAuth(false);
+        const { dispatcher, context, own } = placedRequest({ auth: hostAuth.service });
+        own.registerServiceFactory('auth', () => { throw new Error('auth store unreachable'); });
+
+        await expect(dispatcher.resolveRequestScope(context, '/data/crm_lead')).rejects.toMatchObject(outage);
+        expect(hostAuth.getSession).not.toHaveBeenCalled();
+    });
+
+    it('authentication gate: a request kernel with no auth is gated by the host kernel\'s policy', async () => {
+        const hostAuth = sessionAuth(true, ['u_held']);
+        const { dispatcher, context } = placedRequest({ auth: hostAuth.service }, {}, 'u_held');
+        await dispatcher.resolveRequestScope(context, '/data/crm_lead');
+        context.admission = undefined;
+
+        const gated = await (dispatcher as any).enforceAuthGate(context, '/data/crm_lead', 'GET');
+
+        expect(gated?.status).toBe(403);
+        expect(gated?.body?.error?.code).toBe(MFA_REQUIRED.code);
+    });
+
+    it('authentication gate: a request kernel auth decides, and the host kernel\'s policy is never asked', async () => {
+        const hostAuth = sessionAuth(true, ['u_held']);
+        const ownAuth = sessionAuth(false);
+        const { dispatcher, context } = placedRequest({ auth: hostAuth.service }, { auth: ownAuth.service }, 'u_held');
+        await dispatcher.resolveRequestScope(context, '/data/crm_lead');
+        context.admission = undefined;
+
+        expect(await (dispatcher as any).enforceAuthGate(context, '/data/crm_lead', 'GET')).toBeNull();
+        expect(hostAuth.getSession).not.toHaveBeenCalled();
+    });
+
+    it('authentication gate: a request kernel auth that is registered and fails is an outage', async () => {
+        const hostAuth = sessionAuth(true, ['u_held']);
+        const { dispatcher, context, own } = placedRequest({ auth: hostAuth.service }, {}, 'u_held');
+        own.registerServiceFactory('auth', () => { throw new Error('auth store unreachable'); });
+        context.kernel = own;
+        context.environmentId = ENV_ID;
+
+        await expect((dispatcher as any).enforceAuthGate(context, '/data/crm_lead', 'GET')).rejects.toMatchObject(outage);
+        expect(hostAuth.getSession).not.toHaveBeenCalled();
+    });
+
+    describe('signing door: a key is signed under the policy it is admitted under', () => {
+        function signingFixture() {
+            const hostAuth = sessionAuth(false);
+            const insert = vi.fn(async () => ({ id: 'key_1' }));
+            const { deps, context } = twoKernels(
+                { auth: hostAuth.service, tenancy: tagged('host') },
+                { objectql: { registry: {}, insert, find: vi.fn(async () => []) } },
+            );
+            (context as { admission?: unknown }).admission = { credential: 'session' };
+            return { deps, context, insert, hostAuth };
+        }
+
+        it('a request kernel with no auth: a life beyond the admitting policy\'s ceiling is refused, nothing is minted', async () => {
+            const { deps, context, insert } = signingFixture();
+            const tenYears = new Date(Date.now() + 3650 * 86_400_000).toISOString();
+
+            const result = await handleKeysRequest(deps, 'POST', { name: 'ci', expires_at: tenYears }, context);
+
+            expect(result.response?.status).toBe(400);
+            expect(result.response?.body?.error?.code).toBe('API_KEY_EXPIRY_TOO_LONG');
+            expect(insert).not.toHaveBeenCalled();
+        });
+
+        it('a request kernel with no auth: a key that names no life is signed with the admitting policy\'s default life', async () => {
+            const { deps, context, insert } = signingFixture();
+            const before = Date.now();
+
+            const result = await handleKeysRequest(deps, 'POST', { name: 'ci' }, context);
+
+            expect(result.response?.status).toBe(201);
+            const expiresAt = Date.parse(String(result.response?.body?.data?.expires_at));
+            expect(expiresAt).toBeGreaterThanOrEqual(before + 90 * 86_400_000);
+            expect(expiresAt).toBeLessThanOrEqual(Date.now() + 90 * 86_400_000);
+            expect(insert).toHaveBeenCalledTimes(1);
+        });
+
+        it('a request kernel auth that is registered and fails is an outage, and nothing is minted', async () => {
+            const { deps, context, insert } = signingFixture();
+            (context as unknown as { kernel: ObjectKernel }).kernel.registerServiceFactory('auth', () => { throw new Error('auth store unreachable'); });
+
+            await expect(handleKeysRequest(deps, 'POST', { name: 'ci' }, context)).rejects.toMatchObject(outage);
+            expect(insert).not.toHaveBeenCalled();
+        });
+    });
+
+    it('the call sites that cross kernels are exactly the identity auth and the transport slot', () => {
+        const root = fileURLToPath(new URL('..', import.meta.url));
+        const sites: string[] = [];
+        const walk = (dir: string): void => {
+            for (const entry of readdirSync(dir, { withFileTypes: true })) {
+                const path = join(dir, entry.name);
+                if (entry.isDirectory()) { walk(path); continue; }
+                if (!entry.name.endsWith('.ts') || entry.name.endsWith('.test.ts')) continue;
+                for (const line of readFileSync(path, 'utf8').split('\n')) {
+                    const code = line.trim();
+                    if (code.startsWith('*') || code.startsWith('/*') || code.startsWith('//')) continue;
+                    if (!code.includes(`'host-fallback'`)) continue;
+                    if (/^type ServiceReach\b/.test(code) || /reach === 'host-fallback'/.test(code)) continue;
+                    sites.push(`${relative(root, path)}: ${code}`);
+                }
+            }
+        };
+        walk(root);
+
+        expect(sites).toEqual([
+            "http-dispatcher.ts: name === HOST_TRANSPORT_SLOT ? 'host-fallback' : 'own-kernel'),",
+            "http-dispatcher.ts: return await this.resolveServiceOrLoud(this.requestKernel(context), 'auth', context.environmentId, 'host-fallback');",
+        ]);
     });
 });
 
@@ -225,27 +446,13 @@ describe('what reads as before', () => {
  * The net, found rather than listed: every function member of the deps object
  * a door is handed. Each is called on the two-kernel fixture with the probe
  * slot (in the arguments a lookup takes), and the host kernel records every
- * name it is asked for. A member that reads a slot off the host kernel for a
+ * name it is asked for. A member that asks the host kernel for any slot outside
+ * its short allow-list ({@link HOST_READS_ALLOWED}) for a
  * request placed on its own kernel — today's or one added later — fails here.
  * The transport slot is the declared exception and is the positive control:
  * the recorder sees it, so the net is capable of failing.
  */
 describe('the net: no member of the deps object reads a slot off the host kernel', () => {
-    function recordingHost(services: Record<string, unknown>) {
-        const asked: string[] = [];
-        const read = (name: string) => {
-            asked.push(name);
-            if (name in services) return services[name];
-            throw Object.assign(new Error(`Service '${name}' not found`), { code: 'SERVICE_NOT_FOUND' });
-        };
-        const kernel = {
-            getState: () => 'running',
-            getService: (name: string) => read(name),
-            getServiceAsync: async (name: string) => read(name),
-            context: { getService: (name: string) => read(name) },
-        };
-        return { kernel, asked };
-    }
 
     it('every kernel-reading member reads the request kernel alone', async () => {
         const PROBE = 'probe_slot';
@@ -258,8 +465,10 @@ describe('the net: no member of the deps object reads a slot off the host kernel
         const members = Object.entries(deps).filter(([, value]) => typeof value === 'function');
         expect(members.map(([name]) => name)).toEqual(expect.arrayContaining([
             'resolveService', 'resolveServiceOrLoud', 'classifyServiceOrLoud', 'getService', 'getObjectQL', 'getRequestKernelService',
+            'resolveIdentityAuth',
         ]));
         for (const [name, member] of members) {
+            asked.length = 0;
             const answers: unknown[] = [];
             for (const args of [[context, PROBE, ENV_ID], [context, PROBE], [context, ENV_ID]]) {
                 try {
@@ -268,7 +477,8 @@ describe('the net: no member of the deps object reads a slot off the host kernel
                     // A member that refuses these arguments reads nothing.
                 }
             }
-            expect(asked.filter((n) => n === PROBE || n === 'objectql'), `deps.${name} asked the host kernel for a slot`).toEqual([]);
+            const allowed = HOST_READS_ALLOWED[name] ?? [];
+            expect(asked.filter((n) => !allowed.includes(n)), `deps.${name} asked the host kernel for a slot outside its allow-list`).toEqual([]);
             expect(answers.some((a) => tagOf(a) === 'host'), `deps.${name} answered the host kernel's service`).toBe(false);
         }
 
