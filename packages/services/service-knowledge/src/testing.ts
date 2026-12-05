@@ -100,6 +100,9 @@
  * and makes no embedding call of its own, counted by a spy on the instance's
  * `embedQuery`; handed one that answers a vector of another width, its
  * search rejects.
+ *
+ * `countKeywordMatches` (ADR-0161, the second dated note of 2026-12-05 under
+ * K8) is `testing-keyword-counts.ts`'s case, run from here.
  */
 
 import { describe, expect, it, vi } from 'vitest';
@@ -118,6 +121,7 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { TenancyPosture } from '@objectstack/spec/security';
 import { KnowledgeService, type KnowledgeLogger } from './knowledge-service.js';
 import { resolveSplit, splitDocument } from './split/index.js';
+import { keywordCountCases } from './testing-keyword-counts.js';
 
 /** Input of {@link runKnowledgeAdapterContract}. */
 export interface KnowledgeAdapterContractOptions {
@@ -206,6 +210,13 @@ export interface KnowledgeAdapterContractOptions {
      * fails for one that embeds by another path. Absent: `false`.
      */
     embedQuery?: boolean;
+    /**
+     * `countKeywordMatches` (ADR-0161, the second dated note of 2026-12-05
+     * under K8): each term counted as the adapter's own keyword leg matches it.
+     * Needs `keywordLeg` and `retrieval`. Absent: `false`, and the service's
+     * term preview is pinned to answer the terms uncounted.
+     */
+    keywordCounts?: boolean;
   };
 }
 
@@ -570,6 +581,7 @@ export function runKnowledgeAdapterContract(opts: KnowledgeAdapterContractOption
       expect(typeof adapter.dropSource === 'function').toBe(opts.implements.dropSource);
       expect(adapter.capabilities?.retrieval !== undefined).toBe(opts.implements.retrieval === true);
       expect(typeof adapter.embedQuery === 'function').toBe(opts.implements.embedQuery === true);
+      expect(typeof adapter.countKeywordMatches === 'function').toBe(opts.implements.keywordCounts === true);
       if (opts.implements.generations) {
         expect(opts.implements.builds && opts.implements.refusesOtherFingerprint).toBe(true);
       }
@@ -671,6 +683,8 @@ export function runKnowledgeAdapterContract(opts: KnowledgeAdapterContractOption
         });
       });
     }
+
+    keywordCountCases({ make, doc, objectSource, ctxOf, keywordCounts: opts.implements.keywordCounts === true });
 
     if (opts.implements.retrieval === true) {
       describe('retrieval modes (ADR-0161, the dated note of 2026-11-30 under K8)', () => {

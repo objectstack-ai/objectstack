@@ -4854,6 +4854,38 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         help: "この語を追加した理由（次の管理者のために）。"
       }
     },
+    _actions: {
+      preview_terms: {
+        label: "語の分割をプレビュー",
+        params: {
+          question: {
+            label: "質問",
+            helpText: "ユーザーが尋ねるとおりに質問を入力すると、ナレッジ検索と同じ方法で分割します。"
+          },
+          knowledge_source: {
+            label: "ナレッジソース",
+            helpText: "パッケージのソースは NAMESPACE-NAME、それ以外は名前のみ。指定すると、そのソース独自の検索語が適用され、各語に一致するパッセージ数がそこで数えられます。"
+          }
+        },
+        resultDialog: {
+          title: "質問の分割結果",
+          acknowledge: "完了",
+          fields: {
+            source: "ナレッジソース",
+            terms: "検索語",
+            stopWords: "ストップワードとして除外",
+            passages: "ソース内のパッセージ数",
+            note: "メモ"
+          },
+          columns: {
+            terms: {
+              term: "語",
+              passages: "一致したパッセージ数"
+            }
+          }
+        }
+      }
+    },
     _validations: {
       search_term_no_edge_space: {
         message: "語の先頭と末尾にスペースは使えません。"

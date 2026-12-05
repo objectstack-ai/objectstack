@@ -4854,6 +4854,38 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         help: "新增該詞條的原因，留給下一位管理員。"
       }
     },
+    _actions: {
+      preview_terms: {
+        label: "預覽切詞",
+        params: {
+          question: {
+            label: "問題",
+            helpText: "依使用者的問法輸入一個問題，按知識檢索的方式切詞。"
+          },
+          knowledge_source: {
+            label: "知識來源",
+            helpText: "套件內的知識來源為 NAMESPACE-NAME，否則為裸名稱。填寫後，該知識來源自己的詞條生效，並在其中統計每個詞命中的段落數。"
+          }
+        },
+        resultDialog: {
+          title: "問題的切詞",
+          acknowledge: "完成",
+          fields: {
+            source: "知識來源",
+            terms: "檢索詞",
+            stopWords: "作為停用詞去掉",
+            passages: "知識來源中的段落數",
+            note: "備註"
+          },
+          columns: {
+            terms: {
+              term: "詞",
+              passages: "命中段落數"
+            }
+          }
+        }
+      }
+    },
     _validations: {
       search_term_no_edge_space: {
         message: "詞條首尾不能有空格。"

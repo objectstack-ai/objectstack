@@ -4854,6 +4854,38 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         help: "Por que o termo foi adicionado, para o próximo administrador."
       }
     },
+    _actions: {
+      preview_terms: {
+        label: "Pré-visualizar termos",
+        params: {
+          question: {
+            label: "Pergunta",
+            helpText: "Uma pergunta como um usuário a faria, dividida como a pesquisa de conhecimento a divide."
+          },
+          knowledge_source: {
+            label: "Fonte de conhecimento",
+            helpText: "NAMESPACE-NAME para a fonte de um pacote; caso contrário, o nome simples. Informada, seus próprios termos de pesquisa se aplicam e os trechos de cada termo são contados nela."
+          }
+        },
+        resultDialog: {
+          title: "Termos da pergunta",
+          acknowledge: "Concluído",
+          fields: {
+            source: "Fonte de conhecimento",
+            terms: "Termos",
+            stopWords: "Removidas como palavras vazias",
+            passages: "Trechos na fonte",
+            note: "Observação"
+          },
+          columns: {
+            terms: {
+              term: "Termo",
+              passages: "Trechos encontrados"
+            }
+          }
+        }
+      }
+    },
     _validations: {
       search_term_no_edge_space: {
         message: "Um termo não pode começar nem terminar com um espaço."

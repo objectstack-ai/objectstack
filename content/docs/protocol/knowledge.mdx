@@ -653,6 +653,18 @@ words; an empty list means the question has no word worth matching, and the
 keyword side then finds nothing. When the member is absent (no segmenter is
 running, or the segmenter failed), the adapter cuts the question itself, as
 before. A search under `vector` is never handed it.
+An administrator keeps those words as records of `sys_search_term`: one at a
+time, or many through the object's csv and xlsx import, and downloads them
+through its csv and xlsx export; the file an export writes imports again with
+a mapping that names its columns. The list's **Preview Terms** action answers
+how one question is cut: the terms a search would match, the words dropped as
+stop words, and, for a named knowledge source whose adapter implements the
+optional `countKeywordMatches`, the passages of its active generation each
+term matches with the operator the keyword search uses, beside the source's
+passage total (ADR-0161, the second dated note of 2026-12-05 under K8). It
+counts only what the adapter holds and reads no passage text; an adapter
+without the member answers the terms uncounted. The cut comes from the
+segmenter's optional `cut`, the same call the search's terms come from.
 `listDocuments` lists the documents the
 adapter holds for a source, a page of at most `limit` entries at a time, each
 with the `docHash` it was stored with; `nextCursor` is absent once the
@@ -707,7 +719,10 @@ keeps generations, the switch at the end of a build; and, for an adapter that de
 `keywordLeg`, an unspaced Chinese question that ranks the passage holding its figure and words; and,
 for an adapter that declares `embedQuery`, that a search handed a function answering its own
 `embedQuery` answers as without it and makes no embedding call of its own, and that one answering
-a vector of another width is rejected. `implements` declares the optional members, and the suite
+a vector of another width is rejected; and, for an adapter that declares `keywordCounts`, that
+`countKeywordMatches` counts per term exactly the passages a keyword search of that one term
+finds in the source, and that the term preview of a real service counts nothing for one that does
+not. `implements` declares the optional members, and the suite
 checks the declaration against the adapter. `./testing` is a test-only,
 ESM-only entry that imports `vitest`; nothing in the runtime entry reaches it.
 `knowledge-memory` runs it as the reference implementation; `knowledge-pgvector`

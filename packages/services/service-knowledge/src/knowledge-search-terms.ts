@@ -110,15 +110,28 @@ export class KnowledgeSearchTerms {
    * cuts the question itself).
    */
   async termsFor(query: string, face: string): Promise<string[] | undefined> {
+    return (await this.cutFor(query, face))?.terms;
+  }
+
+  /**
+   * {@link termsFor}'s one cut, with the stop words it dropped when the
+   * segmenter reports them (`ISegmenterService.cut`; absent: `stopWords` is
+   * absent, not reported). `face` `''` cuts with the unscoped entries alone.
+   * The administrator's term preview reads it (`knowledge-term-preview.ts`),
+   * so the preview and search cannot cut a question two ways.
+   */
+  async cutFor(query: string, face: string): Promise<{ terms: string[]; stopWords?: string[] } | undefined> {
     try {
       const segmenter = this.deps.resolveSegmenter?.();
       if (segmenter === undefined) return undefined;
       const stored = await this.entries();
       const entries = [
         ...stored.filter((e) => e.source === ''),
-        ...stored.filter((e) => e.source === face),
+        ...(face === '' ? [] : stored.filter((e) => e.source === face)),
       ].map((e) => e.entry);
-      return segmenter.keywordTerms(query, { purpose: DEFAULT_SEGMENTER_PURPOSE, entries });
+      const options = { purpose: DEFAULT_SEGMENTER_PURPOSE, entries };
+      if (typeof segmenter.cut === 'function') return segmenter.cut(query, options);
+      return { terms: segmenter.keywordTerms(query, options) };
     } catch (err) {
       // The adapter's own cut answers instead; never the adapter's failure.
       this.deps.logger?.warn?.(
