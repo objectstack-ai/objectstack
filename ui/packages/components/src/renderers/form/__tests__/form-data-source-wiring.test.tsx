@@ -36,6 +36,10 @@ import { SchemaRendererContext } from '@object-ui/react';
 // cold transform is billed to `hookTimeout`. See
 // object-ui/no-dynamic-import-in-test-hook (objectui#3010/#3021).
 import '../../../renderers';
+// The page renderer this barrel reaches loads `@object-ui/react-runtime`
+// lazily; paid here, during collection, rather than in a case's clocked
+// window (check:test-source-alias).
+import '@object-ui/react-runtime';
 
 /** Props each stub widget saw on its last render, keyed by registry type. */
 const seen: Record<string, any> = {};
