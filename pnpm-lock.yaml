@@ -3291,6 +3291,9 @@ importers:
       '@objectstack/service-queue':
         specifier: workspace:*
         version: link:../service-queue
+      '@objectstack/service-segmenter':
+        specifier: workspace:*
+        version: link:../service-segmenter
       '@types/node':
         specifier: ^26.6.5
         version: 26.6.5

@@ -1898,3 +1898,29 @@ describe('knowledge-turso through KnowledgeService: the question is embedded at 
     expect(String((refused as Error).message)).toContain('63-wide query vector');
   });
 });
+
+describe('knowledge-turso: the keyword terms the knowledge service hands (ADR-0161, the dated note of 2026-12-05 under K8)', () => {
+  const store = storeOf('memory');
+  afterAll(() => store.closeAll());
+  const QUESTION = '我在集团干了 12 年了，一年有几天年假？';
+  // What the segmenter cuts the question into: words, no sliding window.
+  const CUT = ['集团', '一年', '年假', '12'];
+
+  it('ranks by the handed terms, not by its own cut of the question', async () => {
+    const adapter = store.adapter();
+    const s = source('kw_handed');
+    await adapter.upsert(
+      [doc(s, 'leave', '员工每年享有年假五天'), doc(s, 'travel', '出差住宿标准为每晚三百元'), doc(s, 'stock', '仓库盘点每月一次')],
+      ctx(s),
+    );
+    const keyword = { source: s, topK: 3, retrieval: { mode: 'keyword' as const } };
+    // Its own cut: sixteen windows, none of them 年假, none held by a passage.
+    expect(keywordTerms(QUESTION)).not.toContain('年假');
+    expect(await adapter.search(QUESTION, keyword)).toEqual([]);
+    // Handed the words: the passage on annual leave, first.
+    const hits = await adapter.search(QUESTION, { ...keyword, keywordTerms: CUT });
+    expect(hits.map((h) => h.documentId)).toEqual([`${s.name}:leave`]);
+    // Handed none: nothing to match, so a keyword search answers nothing.
+    expect(await adapter.search(QUESTION, { ...keyword, keywordTerms: [] })).toEqual([]);
+  });
+});

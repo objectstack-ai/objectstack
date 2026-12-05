@@ -117,4 +117,16 @@ describe('knowledge-pgvector keyword leg statement', () => {
     expect(operatorOf('%出差%')).toBe('LIKE');
     expect(operatorOf('%ab%')).toBe('ILIKE');
   });
+
+  it('matches the terms the knowledge service hands, not its own cut of the question (ADR-0161, the dated note of 2026-12-05 under K8)', async () => {
+    const { pool, ranked } = recordingPool();
+    const adapter = new PgvectorKnowledgeAdapter({ id: 'kw', pool, embedder: new FakeEmbedder() });
+    const question = '我在集团干了 12 年了，一年有几天年假？';
+    await adapter.search(question, { source, topK: 5, index: { fingerprint: 'fp' }, keywordTerms: ['集团', '一年', '年假', '12'] });
+    expect(ranked).toHaveLength(1);
+    const { values } = ranked[0];
+    expect(values).toEqual(expect.arrayContaining(['%集团%', '%一年%', '%年假%']));
+    // None of the sliding windows its own cut would have sent.
+    for (const window of ['%我在集%', '%在集团%', '%集团干%']) expect(values).not.toContain(window);
+  });
 });
