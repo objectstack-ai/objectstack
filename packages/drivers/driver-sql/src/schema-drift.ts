@@ -43,6 +43,8 @@ import {
 import type { SchemaDiffEntry } from '@objectstack/spec/shared';
 import { SystemFieldName } from '@objectstack/spec/system';
 
+import { retiredGeneratedIndex, retiredGeneratedIndexDropMessage } from './retired-generated-indexes.js';
+
 // ───────────────────────────────────────────────────────────────────────
 // Unique-scope vocabulary (ADR-0120)
 // ───────────────────────────────────────────────────────────────────────
@@ -3810,6 +3812,10 @@ export function diffManagedIndexes(args: {
     // is gone, and `drop_index` is the right remedy — but the report must name
     // the constraint it enforced, not the digest column it stored.
     const po = enforcedIndexKey(p);
+    // One exception, named and never derived: a plain index a platform release
+    // stopped declaring, which a drop loses nothing to (`retired-generated-indexes.ts`).
+    // Every other orphan stays `destructive`.
+    const retired = retiredGeneratedIndex(table, p);
     out.push({
       kind: 'unmapped_index',
       remoteName: table,
@@ -3818,11 +3824,12 @@ export function diffManagedIndexes(args: {
       expected: '(absent)',
       actual: indexSignature(po.columns, p.unique, po.nullSafeColumns),
       severity: 'warning',
-      category: 'destructive',
+      category: retired ? 'safe' : 'destructive',
       op: { type: 'drop_index', table, column: p.columns[0], indexName: p.name },
-      message:
-        `${table}: index '${p.name}' ${indexSignature(po.columns, p.unique, po.nullSafeColumns)} carries ObjectStack's generated naming ` +
-        `but matches no declared index (orphaned) — "os migrate apply --allow-destructive" to drop it.`,
+      message: retired
+        ? retiredGeneratedIndexDropMessage(retired)
+        : `${table}: index '${p.name}' ${indexSignature(po.columns, p.unique, po.nullSafeColumns)} carries ObjectStack's generated naming ` +
+          `but matches no declared index (orphaned) — "os migrate apply --allow-destructive" to drop it.`,
     });
   }
 
