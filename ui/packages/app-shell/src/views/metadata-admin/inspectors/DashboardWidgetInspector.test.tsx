@@ -13,7 +13,8 @@
 
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 // Network-free catalog. `catalogStub.datasets` is the list the hook serves;
 // a case that needs other datasets swaps it and restores it after.
@@ -198,9 +199,9 @@ describe('DashboardWidgetInspector — switching the dataset re-validates its pi
   async function switchTo(option: RegExp) {
     const onPatch = vi.fn();
     renderWidget(BOUND, { onPatch });
-    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Data source' }), { key: 'ArrowDown' });
-    await waitFor(() => expect(screen.queryAllByRole('option').length).toBeGreaterThan(0));
-    fireEvent.click(screen.getByRole('option', { name: option }));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('combobox', { name: 'Data source' }));
+    await user.click(await screen.findByRole('option', { name: option }));
     expect(onPatch).toHaveBeenCalledTimes(1);
     return (onPatch.mock.calls[0][0] as { widgets: Array<Record<string, unknown>> }).widgets[0];
   }
