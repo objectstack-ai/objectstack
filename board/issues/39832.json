@@ -1,0 +1,31 @@
+{
+  "number": 39832,
+  "kind": "issue",
+  "title": "Setup: record shares page heading differs from its menu entry in eight locales (ja-JP 共有の明細 vs レコード共有)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-05T15:13:03Z",
+  "updated_at": "2026-12-05T15:14:20Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39832",
+  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcSDjvWBXnmuJ45MTuf\n\nFiling gate: ① (named location, user-visible label mismatch) · Source: fleet · Found by the dev of #39695 (PR #39822), outside its zh scope.\n\nBusiness rationale: an administrator using Setup in Japanese, Korean, Spanish, French, Portuguese, Russian, German or Arabic clicks the record-sharing entry and lands on a page with a different name (ja-JP: menu 共有の明細, page レコード共有). Same defect class as #39695, which fixed zh-CN and zh-Hant only.\n\nExpected: in each of the eight locales, `sys_record_share.pluralLabel` (and `label`, as #39695 did) in `packages/plugins/plugin-sharing/src/translations/<locale>.objects.generated.ts` takes the `nav_record_shares` menu label from the platform app bundle; extend the parity describe added in `packages/plugins/plugin-sharing/src/translations/queue-pages-zh-cn.test.ts` to these locales. Translated values are hand-edited per AGENTS.md. First re-measure each locale (read in the bundles only, not seen in a browser).\n\nReader: the next `area:ux` dispatch from `pm:queue` (one S card, one package).\n\nDedupe: `nav_record_shares pluralLabel` (4 hits: #39695 open = this card's parent, #39416 open = queue page only, 2 closed), `共有の明細` (1: #39695). No open card owns these locales.\n\nGrading: area:ux · Bug · p2 (same family and level as #39695) · reach: Setup → record shares, eight locales, read in the served bundles.\n"
+}

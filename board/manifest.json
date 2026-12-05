@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repo": "objectstack-ai/objectstack",
-  "generated_at": "2026-12-05T14:16:40.429Z",
+  "generated_at": "2026-12-05T20:16:41.215Z",
   "walk_phase": "incremental",
   "walk": {
     "open_set": {
@@ -11,8 +11,8 @@
     },
     "delta": {
       "complete": true,
-      "cursor": "2026-12-05T14:00:49.430Z",
-      "since": "2026-12-05T08:04:34.941Z",
+      "cursor": "2026-12-05T20:00:58.404Z",
+      "since": "2026-12-05T14:00:49.430Z",
       "slice": 300
     },
     "history": {
@@ -20,22 +20,22 @@
       "cursor": "2026-09-23T20:24:00Z"
     }
   },
-  "since": "2026-12-05T08:04:34.941Z",
-  "since_reason": "incremental from the previous run's next_since (2026-12-05T08:04:34.941Z)",
-  "next_since": "2026-12-05T14:00:49.430Z",
+  "since": "2026-12-05T14:00:49.430Z",
+  "since_reason": "incremental from the previous run's next_since (2026-12-05T14:00:49.430Z)",
+  "next_since": "2026-12-05T20:00:58.404Z",
   "resume": null,
   "counts": {
     "issues_open": 515,
-    "issues_closed": 17855,
+    "issues_closed": 17868,
     "issues_transferred": 14,
-    "pulls_open": 54,
-    "pulls_closed": 19266,
-    "records": 37704
+    "pulls_open": 37,
+    "pulls_closed": 19290,
+    "records": 37724
   },
   "board": {
-    "open_issues_count": 502,
-    "open_pull_requests": 49,
-    "read_at": "2026-12-05T14:16:30.939Z"
+    "open_issues_count": 485,
+    "open_pull_requests": 32,
+    "read_at": "2026-12-05T20:16:40.155Z"
   },
   "count_check": {
     "verdict": "ok",
@@ -52,10 +52,10 @@
     "pending_since": null,
     "reason": null
   },
-  "requests": 167,
+  "requests": 142,
   "run": {
-    "numbers_read": 84,
-    "files_written": 156,
+    "numbers_read": 71,
+    "files_written": 124,
     "walk_complete": true,
     "open_set_completed_here": false,
     "delta_ran": false,
@@ -70,10 +70,15 @@
         "shortfall": 0,
         "surplus": 0
       },
-      "listed": 502,
-      "candidates": 5,
+      "listed": 485,
+      "candidates": 6,
       "left": 0,
-      "reread": [],
+      "reread": [
+        {
+          "number": 32863,
+          "state": "closed"
+        }
+      ],
       "transferred": [],
       "destroyed": [
         {
@@ -100,7 +105,7 @@
       "unreadable": [],
       "blank_pages_reasked": 0,
       "reason": null,
-      "wrote": 0,
+      "wrote": 2,
       "cut_short": false
     }
   }

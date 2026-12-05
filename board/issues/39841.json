@@ -1,0 +1,32 @@
+{
+  "number": 39841,
+  "kind": "issue",
+  "title": "l1-face: the changeset item reads only the root .changeset/ directory, so a UI PR carrying a ui/.changeset entry is flagged",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:skills",
+    "pm:queue",
+    "priority:p3",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-05T16:55:18Z",
+  "updated_at": "2026-12-05T16:55:52Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39841",
+  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcSDjvWBXnmuJ45MTuf\n\nFiling gate: the L1/L2 follow-up exception (one card per PR, each item ticked) · Source: fleet. Found by the seat's L1 on PR #39836.\n\nBusiness rationale: an L1 reviewer who trusts `l1-face`'s `changeset` flag sends a correct UI PR back for a changeset it already carries, which costs a patch round; or the reviewer learns to ignore the flag and misses a real gap.\n\nReader: the next dev on `scripts/pm/l1-face.mjs`.\n\n- [ ] **T1:** `scripts/pm/l1-face.mjs`, `changesetItems()`, collects changeset files with `/^\\.changeset\\/[^/]+\\.md$/` only. The `ui/` workspace keeps its own `ui/.changeset/` directory, so a PR that touches `@object-ui/*` packages and carries a `ui/.changeset/*.md` entry is still flagged. On PR #39836 at head `3c33710a7f`, the tool printed `published package(s) touched with no changeset entry ... @object-ui/console ..., @object-ui/i18n ...`, while `ui/.changeset/39710-zh-admin-copy.md` names `@object-ui/app-shell`, `@object-ui/i18n` and `@object-ui/console`. Read entries from both directories, and match each package to the directory of its workspace. The owed-read list (`/^\\.changeset\\/.+\\.md$/` near the same file's top) has the same gap.\n\nDedupe: `l1-face changeset` (0 matching open cards). No open card.\n\nGrading: tooling · Bug · p3 · reach: PM seats running L1; a false flag, no false pass.\n"
+}

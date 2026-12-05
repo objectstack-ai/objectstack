@@ -2,9 +2,9 @@
   "number": 39819,
   "kind": "pull_request",
   "title": "fix(service-messaging): the inbox bell's read of sys_inbox_message is served by a (user_id, created_at) index",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-05T13:56:27Z",
-  "updated_at": "2026-12-05T13:58:28Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 1,
+  "updated_at": "2026-12-05T15:28:08Z",
+  "closed_at": "2026-12-05T15:28:06Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-05T15:28:06Z",
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/39819",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DTtCLb2dbULoi7gkDfXXW6o)_\nFixes #35862\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化:所有用户点开通知铃铛时,读取自己最新消息的查询改为走索引,消息多的用户打开更快;界面本身没有变化。\n- 为什么做:这是收件箱索引那张卡的后一半(前一半已合并,让 MySQL 能把旧的文本列转成可建索引的定长列),替所有部署解决收件箱每次轮询都要整表排序的问题。\n- 出错会怎样:最坏是 MySQL 老库上索引暂时建不起来,应用照常启动、照常服务,运行一次迁移计划和应用即可补上;撤回本改动即可复原。\n- 要你做什么:无。\n\n## What changes\nStep 3 of ruling A1′ (card comment 7239720208). Step 2, the MySQL TEXT to `varchar(n)` conversion at the migration door, landed as #39784.\n\n- `sys_inbox_message.user_id` declares `maxLength: 255`, the width of the `sys_user` id it holds (the same bound `sys_notification_receipt.user_id` carries). A new table gets `varchar(255)`.\n- The object declares its first index, the plain `(user_id, created_at)`. It serves the Console's shared inbox feed read (filter on `user_id`, `created_at` desc, top 20) and the `mine` view.\n- No unique index keys `user_id`, so the driver's conversion applies on an existing MySQL table: it converts a TEXT column keyed only by plain indexes.\n- No other field needs a bound: the ruling names only `user_id`, and `created_at` is a datetime.\n- Changeset (`@objectstack/service-messaging`, patch) carries the MySQL upgrade note: run `os migrate plan`, then `os migrate apply`; an artifact-pinned boot applies the entry itself; over-long values are named and the column is left as it is.\n\n**Live MySQL coverage.** This PR adds no live cell. The conversion is the driver's, and it is measured live on MySQL in the merge queue by driver-sql's `sql-driver-35862-text-to-varchar.test.ts`, over the identical shape: a text `user_id` with `maxLength: 255`, the plain `(user_id, created_at)` index, NOT NULL. That pin reads `varchar(255)` after apply and the index built. This PR's declaration pins hold the real object to that shape. No CI job runs service-messaging against a live MySQL, so a cell here would only ever skip.\n\n## Tests\nNew top-level describe in `src/objects/inbox-feed-window-indexes.integration.test.ts`, the shared harness that already pinned the receipt window index (its header said the inbox had no index yet; updated):\n- the declared indexes are exactly `[{ fields: ['user_id', 'created_at'], unique: false }]`, and no unique index keys `user_id`;\n- `user_id` is text, required, `maxLength: 255`;\n- SQLite schema sync creates `idx_sys_inbox_message_user_id_created_at` with that key order, over a `varchar(255)` column;\n- the SQL the engine emits for the bell read SEARCHes that index on `user_id` and uses no temp b-tree for ORDER BY.\n\n<details><summary>Readings at 0703aa7a1</summary>\n\n- `pnpm --filter @objectstack/service-messaging typecheck && pnpm --filter @objectstack/service-messaging test`: VERDICT command-exit 0, `Test Files 87 passed (87)`, `Tests 1170 passed (1170)`.\n- Ablation (committed first): the object restored from `origin/main` on disk, the file run gives VERDICT command-exit 1, `Tests 4 failed | 3 passed (7)`: all 4 new pins red, the 3 receipt pins green. Restored; `git status --porcelain` empty.\n- `dispatch-gates --commands`: 68 derived families, 67 exit 0, 1 NOT MEASURED (`check:dual-build-cjs-loads`, exit 3, whole-repo dist not built). `--ran` reconciliation: 68 accounted for.\n- eslint on the 2 changed `.ts` files exit 0; `check-nul-bytes` exit 0.\n- Live MySQL: NOT MEASURED locally (no server); see Live MySQL coverage above.\n\n</details>\n\n## Acceptance notes\n- Dependents checked: no seed or test depends on `sys_inbox_message` having no index or an unbounded `user_id`. The SQLite upgrade fixtures store `user_id` as `text`; on SQLite the differ reports nothing for that and boot sync adds the index. `check:i18n` reads all service-messaging bundles in sync.\n- The index is plain on purpose: a unique index that also keyed `user_id` would take the column out of the driver's conversion (its BOUNDARY pin).\n\n## Verification\nRead first: `inbox-message.object.ts` (the `maxLength` and the `indexes` block), then the new describe in `inbox-feed-window-indexes.integration.test.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/service-messaging exec vitest run src/objects/inbox-feed-window-indexes.integration.test.ts` reads `Tests 7 passed (7)`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cwiNRyb9B38wT2fjYj\n"

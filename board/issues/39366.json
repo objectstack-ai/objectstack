@@ -13,18 +13,18 @@
   "labels": [
     "area:cloud",
     "domain:server",
-    "needs-user-decision",
+    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-03T15:04:01Z",
-  "updated_at": "2026-12-03T15:16:40Z",
+  "updated_at": "2026-12-05T14:18:07Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39366",
   "body": "repo:cloud#5 · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\n## Problem\n\nSince objectstack#39089 (better-auth 1.7.29), the oauth-provider authorize step refuses any `http:` redirect for a client whose application type is `web`, loopback hosts included. The only exception is the provider option `allowInsecureRedirectUri` (vendor `isRedirectUriTransportAllowed(opts, uri, isWebClient)`).\n\n`plugin-auth` builds `oauthProvider()` itself and passes no such option. Cloud seeds every platform-SSO client as `web` and builds an `http://` callback only for a `*.localhost` host (no root domain, outside production). So a local run-stack `*.localhost` environment can no longer complete platform-SSO sign-in. Hosted is unaffected: every hosted callback is `https://`.\n\nMeasured by the cloud#5415 dev thread (session_01Q4EjjMtNXyvi9n6LLE6Ahf) at framework `c99c8a502209`. Cloud#5415 fixes its own test rig by booting with a non-localhost root domain; the local-dev break stays.\n\n## Question\n\nShould `plugin-auth` allow insecure redirects for loopback hosts outside production (for example `allowInsecureRedirectUri: (url) => isLoopbackHost(url.host)` when not in production), or should local dev move to HTTPS / a different client type? This sets a security boundary, so it is a maintainer choice; options and analysis are owed before dispatch.\n\nFound while: cloud#5415 (pin move past objectstack#39089), for objectstack#39282's staging confirmation."

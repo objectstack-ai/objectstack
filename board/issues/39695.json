@@ -2,8 +2,8 @@
   "number": 39695,
   "kind": "issue",
   "title": "Setup: renamed menu entries whose page still shows the old name (共享明细 and siblings)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:ux",
     "bug",
     "domain:ui",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-04T13:35:24Z",
-  "updated_at": "2026-12-05T14:14:23Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-05T15:44:51Z",
+  "closed_at": "2026-12-05T15:43:57Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39695",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxjHbaJSwcu6suJxbB\n\n## Business rationale\n\nAn administrator who clicks a Setup menu entry should land on a page with the same name. #39050 / #39057 renamed Setup entries, and #39416 item 4 (reading 7413048638, settled by precedent: the page takes the menu's name) fixed the queue page. At least one sibling still shows two names for one page: the menu says 共享明细 while the page's object label (`sys_record_share.pluralLabel`) says 记录共享. The admin looking for \"共享明细\" reads a different word on the page and doubts they are in the right place. The same defect class was fixed for seven settings pages in #39057 (amendment 7350990872) and for queues in #39416.\n\nSource: reading 7413048638 on #39416, \"Findings outside item 4\". Filing gate ③ (user-visible label mismatch).\n\n## Expected\n\nOne card for the family, following the #39057 route A precedent: each renamed Setup entry's page takes the menu's name, and the parity guard covers it.\n- `nav_record_shares`: menu 共享明细 vs `sys_record_share.pluralLabel` 记录共享 (read in the bundles, not yet seen in a browser).\n- 岗位成员 and 权限集授权: these open component pages whose headings were not measured. Measure them first, and include only those that differ.\n\nTranslated values are hand-edited per AGENTS.md. English stays with #39204.\n\nRequest: triage (first-touch audit)."

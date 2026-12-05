@@ -1,0 +1,32 @@
+{
+  "number": 39842,
+  "kind": "issue",
+  "title": "skills: the automation flow examples say a subflow step is not checked against a child flow's requiredPermissions",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:skills",
+    "finding",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-05T17:17:57Z",
+  "updated_at": "2026-12-05T18:14:10Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39842",
+  "body": "security@sunhaolin · sunhaolin · session_017xRBcV4xBHWbZEmo3HuvyX\n\n## What is stale\n\n`skills/objectstack-automation/references/examples-flows.md:122-124` says that an action starting a flow inherits its `requiredPermissions` list and that \"a `subflow` node is not an entrance.\"\n\nPR #39839 (fixes #33684) makes that false. When a `subflow` or `map` step starts a child flow, it now checks the acting user against the child's `requiredPermissions`, with the same capability check a by-name start uses. A run that names no user and carries no caller grants counts as the system principal and is admitted.\n\nThe page ships in the published `@objectstack/skills`. PR #39839 is `domain:server`, so it leaves `skills/**` alone and declares this card on its `Skills-docs:` line.\n\n## Change\n\nRewrite that note to the new rule, at rule level. Nothing else in `skills/` is stale: the eval at `skills/objectstack-automation/evals/flows-triggers-approvals.json:124` is still accurate.\n\nBlocked-by: #39839"
+}

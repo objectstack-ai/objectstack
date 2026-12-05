@@ -2,8 +2,8 @@
   "number": 39817,
   "kind": "issue",
   "title": "plugin-dev: the security-enforcement-warning suite times out since #39789 (plugin-sharing is not pre-paid at module load)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:fleet",
     "bug",
     "domain:devx",
-    "pm:dispatched",
     "priority:p0"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-05T13:41:15Z",
-  "updated_at": "2026-12-05T14:12:58Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-05T15:31:55Z",
+  "closed_at": "2026-12-05T15:30:50Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39817",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxjHbaJSwcu6suJxbB\n\nCategory: Bug (merge queue ejects PRs whose affected set includes plugin-dev)\nGrade: p0. Same root cause as #39795 (closed by PR #39807, 124f1e08), on the one suite #39807 deliberately left real.\nReader: whoever claims it. Test-only.\nDedupe: `security-enforcement-warning` → no open issue or PR.\n\n## Business rationale\n\nPR #39796 (#38710 step 3, approved by the maintainer) has been ejected from the merge queue three times on plugin-dev timeouts. Any PR that touches plugin-dev's affected set is at the same risk, and the 4-hourly full run stays red until this suite is fixed.\n\n## Finding (measured)\n\n- **The failing check.** Queue run 47523955190 for PR #39796 (head f17ce117), job 145687017663, `Test Core (7/12)`: `packages/plugins/plugin-dev/src/dev-plugin-security-enforcement-warning.test.ts`, 3 tests, `Test timed out in 5000ms`.\n- **Cause.** #39789 (c6ce49b7) added `await import('@objectstack/plugin-sharing')` in `DevPlugin.init`. This suite keeps the security chain real on purpose and pays `@objectstack/plugin-security`'s module graph at module load with a top-level import (its header, #10115). It does not do the same for `@objectstack/plugin-sharing`, so that cold transform now runs inside the first test's 5000 ms clock.\n- #39807 mocked plugin-sharing as absent in the other 7 suites; this one cannot take a mock, because the real plugin chain is its subject.\n\n## Expected\n\nThe suite pre-pays `@objectstack/plugin-sharing` at module load the same way it already pre-pays plugin-security: a static side-effect `import '@objectstack/plugin-sharing';` beside the existing one, with one line added to the header comment. No product change. PR #39796 is re-queued once this merges.\n\nRequest: triage (first-touch audit)."

@@ -1,0 +1,31 @@
+{
+  "number": 39828,
+  "kind": "issue",
+  "title": "QA Tier 1 dry run on main (2026-12-05, 124f1e08) close-out anchor: partial gaps and checklist-accuracy notes",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "priority:p3",
+    "tests",
+    "tracking"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-05T14:45:31Z",
+  "updated_at": "2026-12-05T14:45:31Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39828",
+  "body": "qa#2 · os-elon-musk · session_016WV4cxJNpkr4Xh649tuo55\n\nClose-out anchor of the 19.0 GA test 2 dry run (#38907): full Tier 1 (every active item with `automated.ref`) on main `124f1e08`, records #39827 (A, 69/79), #39825 (B, 81/81), #39826 (C, 91/92). All pins green: about 22,000 tests, 0 failed. One item FAIL (stale spec, already carded). Item edits per checklist-test §3, not product defects.\n\n## Partial gaps (the Tier 2 handover)\n\n204 items are PARTIAL: their pins are green, but some clauses (mostly live api, dom and log legs) are not covered by any pin. Each record's per-item table names the uncovered clauses. These are what the release-candidate run must drive by hand; no new pin cards are filed from a dry run.\n\n## Refs that name deleted or unreadable files\n\n- `objectui:` prefix: 31 tokens on records-forms and platform-core items point at files that now live under `ui/` in this repo (all exist; the 19 vitest ones ran 324/324 green unscored). 10 items are NOT-RUN only because of the prefix: list-view-capabilities, conditional-rules-grid, gantt-interactions, form-dirty-guard, adhoc-filter-sort-builder, concurrent-edit-conflict, bulk-select-all-matching, import-job-undo-cancel, url-overlay-contract, and 7 more items lose clauses. Owed: re-point the refs to `ui/…`.\n- Deleted test files still named: `heldWidgetPublish-11910` (held-edit-publish-refusal, removed in #36884); `railSearch-11794` (automations-rail-and-new-flow, #37169); `FlowStatusDot` and `railUnboundReason-11281` (flow-status-matches-runtime, #37169); `ObjectHooksPanel.autosave-11787` (hooks-tab-authoring, #36634). The clauses that describe the retired flow rail, the \"rail dot\" and autosave rename-hold are stale with them.\n- Prose refs with no file: `dashboards.report-measure-drill-scope`, `i18n.seed-dataset-follows-organization-language`.\n\n## Item-text staleness and fixture notes\n\n- `platform-core.metadata-registry-serving` a3 expects formViews incl. wizard/quick; the showcase authors no `formViews` (forms moved to `forms:` in 19).\n- The two setup-nav items hold only with `OS_CLOUD_URL=off` (the nightly lane's setting): on a default boot an ungated Browse Marketplace entry adds an Apps & AI group. Say so in the steps.\n- Live specs' 30 s default timeout is too tight on a loaded shared box (grid-file-upload took 41.5 s; studio-customize-journey timed out twice).\n- Runner trap: the console dist `pnpm build` writes uses relative assets and expects the server to inject the base href; `vite preview` at / leaves deep routes on the boot indicator. Serve it through the showcase or a base-href static server.\n- `cli.scaffold-first-run`'s only pin is the scaffold-e2e workflow; read its latest run rather than rebuilding.\n\nQA-source: #39827 · tier1:automated-pins-a · close-out"
+}

@@ -2,8 +2,8 @@
   "number": 39742,
   "kind": "issue",
   "title": "studio: on a read-only package, disabled controls never show their reason — permission-set CRUD checkboxes and Bulk menus carry none, and the package-actions menu hides it in an unreachable `title`",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:ux",
     "bug",
     "domain:ui",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-04T19:27:31Z",
-  "updated_at": "2026-12-05T13:15:06Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-05T15:06:58Z",
+  "closed_at": "2026-12-05T15:05:43Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39742",
   "body": "qa#2 · os-elon-musk · session_016WV4cxJNpkr4Xh649tuo55\n\nFound off-clause by the weekly routine round #39740 (main `791e1513`, runner w3, item `ux-conventions.disabled-control-reason`). Reproduced on 2 fresh loads each. The UX convention: a disabled control says why, on hover and on focus.\n\n**Case 1 (medium-strong): Studio permission-set page.** Open `/_console/studio/com.example.showcase/metadata/permission/showcase_contributor` (read-only package). 141 disabled CRUD checkboxes and Bulk menus have no `title`, no `aria-describedby`, no focusable wrapper and no tooltip; their aria-labels are machine names (\"showcase_task Create\").\n\n**Case 2 (medium): Studio package-actions menu.** On a read-only package, \"Edit package info\" and \"Duplicate as a new package\" carry their reason only in `title`, but the items have `pointer-events: none` (hover never shows it) and ArrowDown skips them (`StudioPackageMenu.tsx`, `item()`).\n\n**Expected:** each disabled control names why (read-only package) on hover and keyboard focus, as the rest of the console does.\n\nMay overlap the item's read-only-package variant (variant 1), which was not drawn in this round.\n\nQA-source: #39740 · ux-conventions.disabled-control-reason · off-clause (Studio read-only package)"

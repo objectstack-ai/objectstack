@@ -1,0 +1,31 @@
+{
+  "number": 39837,
+  "kind": "issue",
+  "title": "Report type summary has two zh names: 汇总 in Studio, 现状分析 in the report builder",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "needs-user-decision",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-05T15:54:46Z",
+  "updated_at": "2026-12-05T15:55:46Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39837",
+  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcSDjvWBXnmuJ45MTuf\n\nFiling gate: ② (only the maintainer can decide; item 3 of #39710, split off so PR #39836 can close the other six) · Source: fleet · Parent: #39710.\n\n## 维护者速读\n- 是什么：同一种报表类型（存的值是 `summary`）有两个中文名：Studio 报表列表和设计模式的报表属性面板叫「汇总」，报表搭建页的「报表类型」下拉叫「现状分析」。\n- 为什么要你定：「现状分析」是报表搭建页那张卡（#36374）定下的用词，原文「这一批只有『现状分析』一种，下拉先留着」；改哪一边都是产品用词决定。\n- 选项：A 搭建页也叫「汇总」（推荐，一行文案，与 Studio 其余类型名一致）；B Studio 改叫「现状分析」（一行文案，但在「表格 / 矩阵 / 联合」并列里读起来不像一种表）；C 两个名字都留。\n- 要你做什么：回复 A / B / C。\n\n## Analysis\n\nReported by the dev of #39710 (PR #39836) as its only open question; the other six items are implemented there.\n\n**Governing text:** #36374's spec line for the builder's type select: \"报表类型：这一批只有「现状分析」一种，下拉先留着\" (the select was declared a placeholder). The Studio inspector names stored report types from one label set (`表格 / 矩阵 / 联合 / 汇总`).\n\n| Option | Change | Effort |\n|---|---|---|\n| **A (recommended)** | the builder's type select shows the stored type's Studio name, 汇总 | S, one label in the report builder |\n| B | Studio's `summary` label becomes 现状分析 | S, one label |\n| C | keep both | none |\n\n**Four axes.**\n- Real business need: an admin who builds a report in the builder and then finds it in Studio reads two names for one type and doubts it is the same report.\n- Long-term soundness: one stored value, one name. A keeps the name set that every other Studio surface uses; B makes one member of the set read like an analysis method instead of a table shape.\n- Preventing AI mistakes: one label per enum value is what an agent reading the catalogue expects; two names for one value invite a second \"type\" being invented.\n- Startup focus: A and B are one line each; the builder's select was declared a placeholder, so A reverses no shipped decision beyond wording.\n\nRecommendation: **A**. Dispatch shape after the ruling: one S card on the report builder's type-select label (or the Studio label for B), pinned by a parity test between the two surfaces.\n\nRe-check: `git grep -n \"现状分析\" -- ui/packages packages` (1 hit at filing: `ui/packages/i18n/src/locales/zh-Hans.ts`, `snapshot: '现状分析'`).\n\nDedupe: `现状分析 汇总` (0 open cards besides the parent #39710).\n\nGrading: area:ux · Bug · p2 (same level as #39710) · reach: zh-CN Studio report list vs report builder.\n"
+}

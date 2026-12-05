@@ -1,0 +1,31 @@
+{
+  "number": 39830,
+  "kind": "issue",
+  "title": "review follow-ups of PR #39823",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-05T15:08:36Z",
+  "updated_at": "2026-12-05T15:09:36Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39830",
+  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcSDjvWBXnmuJ45MTuf\n\nFiling gate: the L1/L2 follow-up exception (one card per PR, each item ticked) · Source: fleet. These are the out-of-diff reads that PR #39823 (#39742) reported in its Acceptance notes and the seat's L1 carried forward.\n\nBusiness reason: an admin who uses a screen reader, or who hovers a locked control, should hear and see the object's display name and the reason a control is locked. Today some controls in the permission-set editor announce the object's API name, and a few locked controls give no reason a keyboard user can reach.\n\nReader: the next dev on `ui/packages/app-shell/src/views/metadata-admin/PermissionMatrixEditor.tsx` (batch it there), or the area's weekly sweep.\n\n- [ ] **F1 (accessible names):** the object boxes' and scope pickers' accessible names read the object's machine name followed by the verb (for example the API name, then \"Create\"), not the object label. Switching them to the label touches about 40 `getByLabelText` assertions across 9 existing test files under `ui/packages/app-shell/src/views/metadata-admin/` and `ui/packages/app-shell/src/views/studio-design/`, so it was left out of PR #39823.\n- [ ] **F2 (reason in `title` only):** a scope picker disabled by a super-user bit on a writable matrix still gives its reason only in its `title`, which keyboard and touch users cannot reach. PR #39823's `PermissionLockReason` covers the read-only package case only.\n- [ ] **F3 (no per-control reason):** on a locked set, the identity strip's name and label inputs, the capability picker, the opened field-condition editor and the advanced facets tabs have no per-control hover reason. The facets already sit under the matrix-level reason group, so only the first three are a real gap; confirm before changing.\n\nDedupe: `\"PR #39823\"` (1 hit: #39742 closed), `PermissionMatrixEditor accessible name` (0 open cards). No open card.\n\nGrading: area:ux · Task · p3 · reach: read from the code and the PR's tests (Console permission-set editor); no data or permission effect.\n"
+}

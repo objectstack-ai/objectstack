@@ -1,0 +1,31 @@
+{
+  "number": 39833,
+  "kind": "issue",
+  "title": "review follow-ups of PR #39822",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-05T15:13:06Z",
+  "updated_at": "2026-12-05T15:14:23Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39833",
+  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcSDjvWBXnmuJ45MTuf\n\nFiling gate: the L1/L2 follow-up exception (one card per PR, each item ticked) · Source: fleet. Out-of-diff reads that the dev of #39695 reported on PR #39822 and the seat's L1 carried forward. The zh-Hant 崗位/職位 term is filed separately as a decision card, and the eight-locale record-shares heading as a ① card.\n\nBusiness rationale: Traditional-Chinese admins should not see Simplified text, and a refusal message should name the Setup path that exists today.\n\nReader: the next dev on `ui/packages/i18n` or the Setup position pages (batch it there), or the area's weekly sweep.\n\n- [ ] **F1:** `PositionHoldersSection`'s built-in zh copy (title 岗位成员, chosen by `isZhLocale`) serves Simplified Chinese to zh-Hant users. Route it through the Console packs instead.\n- [ ] **F2:** the Studio access refusal `console.studio.accessRequired` (zh-Hans / zh-Hant packs) names the path 设置 → 权限集分配 / 設定 → 權限集分配, which is no longer the entry's label (now 权限集授权). Pinned by `ui/packages/i18n` `studioAccessGrantor-27521.test.ts`; update both.\n- [ ] **F3 (tooling):** `packages/spec/src/ui/setup-paths-in-runtime-text.pin.test.ts` reads `ui/packages/i18n/src/locales` through `UI_PACK(pack)`, but that read is not declared in `cross-package-test-inputs` nor in the `@objectstack/spec#test:repo` turbo inputs, so a Console-pack-only edit does not re-run the pin. Declare it.\n\nDedupe: `\"PR #39822\"` (0 hits), `PositionHoldersSection` (13: #35393 open is delegated-scope Add/Remove, not copy; rest closed), `accessRequired 权限集分配` (1: #39695), `UI_PACK` (1: #39695). No open card owns these.\n\nGrading: area:ux · Task · p3 · reach: zh-Hant Console position page; Studio refusal text; F3 is a CI input gap.\n"
+}

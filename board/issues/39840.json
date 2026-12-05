@@ -1,0 +1,31 @@
+{
+  "number": 39840,
+  "kind": "issue",
+  "title": "review follow-ups of PR #39836",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-05T16:55:16Z",
+  "updated_at": "2026-12-05T16:55:49Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39840",
+  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcSDjvWBXnmuJ45MTuf\n\nFiling gate: the L1/L2 follow-up exception (one card per PR, each item ticked) · Source: fleet. Same-family items that the dev of #39710 reported under `## Acceptance notes` on PR #39836, carried forward by the seat's L1.\n\nBusiness rationale: a zh-CN admin still meets English words and machine names on Studio pages next to ones that PR #39836 localized, so the admin pages do not yet read in one language.\n\nReader: the next dev on Studio's metadata-admin copy (batch it there), or the area's weekly sweep.\n\n- [ ] **F1:** `ui/packages/i18n/src/namespaces/studio/zh.ts:3472-3473`: `engine.studio.rules.typeStateMachine` reads `State machine —— 允许的状态流转` and `engine.studio.rules.typeFormat` reads `Format —— 正则 / 内置格式`. The English half should become the zh name (the other rule types in the same select are already zh).\n- [ ] **F2:** the action list's `objectName` column and the dataset list's `object` column in Studio (`ui/packages/app-shell/src/views/metadata-admin/anchors.ts`) show the object's API name. Name the object by its label with the machine name on the tooltip, the way PR #39836's `datasetNameCell.tsx` does for the report list's `dataset` column (registered via `listCells`).\n- [ ] **F3:** the env-lock chip text 「环境变量锁定」 (Setup → settings, an environment-pinned value) still names the mechanism. PR #39836 changed only its tooltip, to \"Pinned by the platform administrator\". Decide whether the chip follows the tooltip's wording; if the answer changes product wording beyond a translation fix, the seat raises it as a decision card, not a dev guess.\n\nDedupe: `typeStateMachine` (0 open cards), `\"PR #39836\"` (only #39710, the parent card). No open card.\n\nGrading: area:ux · Bug · p3 · reach: zh-CN admins on Studio and Setup; copy only, behaviour unchanged.\n"
+}

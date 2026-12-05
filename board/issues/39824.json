@@ -1,0 +1,36 @@
+{
+  "number": 39824,
+  "kind": "pull_request",
+  "title": "test(plugin-dev): mock plugin-sharing and driver-memory absent in the security enforcement warning suite",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-05T14:34:39Z",
+  "updated_at": "2026-12-05T15:30:50Z",
+  "closed_at": "2026-12-05T15:30:48Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-05T15:30:48Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39824",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao57ZbVqsFAWkNUv6EQqWtSB)_\nFixes #39817\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户无感:只改开发插件里一个单元测试及其测试台账,产品行为前后不变。\n- 为什么做:合并队列里这组测试接连超时,挡住了本席位另一个待合并的改动。\n- 出错会怎样:最坏是这组测试少看一个与主题无关的可选依赖,可直接撤回,不影响任何用户。\n- 要你做什么:无。\n\n## What changes\n\n#39789 put a lazy `await import('@objectstack/plugin-sharing')` into `DevPlugin.init`. This suite keeps the real plugin-security chain unmocked, so the first test paid plugin-sharing's whole source graph inside its 5000ms clock (queue job 145687017663: 3 of 4 tests timed out). The change follows option A of claim amendment 2, on the #39807 precedent:\n\n- `@objectstack/plugin-sharing` is mocked absent, like every other optional dependency here. The claim's original module-top import was measured and dropped: plugin-sharing's source imports `@objectstack/objectql` statically, which this file mocks absent, so that import fails collection ('Cannot find package @objectstack/objectql', no tests).\n- `@objectstack/driver-memory` is mocked absent. The factory never fires, because DevPlugin's runtime import throws first. It exists because editing the file brings it into `check:test-source-alias` scope. It is ledgered as `mock-replacement` in `scripts/driver-memory-census.ledger.json`, in #39807's form.\n- Header: the \"Do not add one back\" sentence is replaced by the #39789 reason, and \"ten mocks\" is now \"twelve\". The real `@objectstack/plugin-security` phase split stays the subject and is not mocked. No assertion, `it` or `describe` line changed.\n\nRead first: `packages/plugins/plugin-dev/src/dev-plugin-security-enforcement-warning.test.ts` (header and mock block), then the one ledger row.\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-dev test` should print `Tests 91 passed (91)`.\n\n## Tests\n\n<details><summary>Before: queue job 145687017663 (Test Core (7/12), failure)</summary>\n\n`src/dev-plugin-security-enforcement-warning.test.ts (4 tests | 3 failed) 15048ms`, `Tests 3 failed | 88 passed (91)`. Locally at 124f1e08, on one core beside a spinner, it stayed green (4/4, tests 157ms), so the red is cited from CI.\n</details>\n\n<details><summary>After at 03e48922f1</summary>\n\nThe suite on one core (`taskset -c 0`, `--maxWorkers=1`) beside a busy-loop spinner: VERDICT command-exit 0, `Tests 4 passed (4)`, tests 24ms. `pnpm --filter @objectstack/plugin-dev test && ... typecheck`: VERDICT command-exit 0, `Test Files 10 passed (10)`, `Tests 91 passed (91)`. `pnpm check:test-source-alias` exit 0; `pnpm check:driver-memory-census` exit 0.\n</details>\n\n## Acceptance notes\n\n- Not published: plugin-dev ships `dist`, README.md and CHANGELOG.md only. The test file and the repo-root ledger are not in it, hence `skip-changeset`.\n\n## Verification\n\n<details><summary>Derived gates: 62 at 03e48922f1</summary>\n\n`dispatch-gates.mjs --commands --repo objectstack-ai/objectstack` gave 62. The `--ran` reconciliation found 62 derived, 61 run, 1 NOT-MEASURED, 0 UNRUN. All 61 that ran exit 0. `pnpm check:query-options-erasure` first hit a 300s local timeout and was rerun alone: exit 0. `pnpm check:dual-build-cjs-loads` exit 3, PREREQUISITE NOT MET (needs a whole-workspace build), so it is NOT MEASURED locally and left to CI.\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibvqcHrQpENbRP7eLfU\n"
+}

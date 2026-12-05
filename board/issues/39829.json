@@ -1,0 +1,36 @@
+{
+  "number": 39829,
+  "kind": "pull_request",
+  "title": "fix(app-shell): a widget dataset switch keeps only the dimensions and values the new dataset offers",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-05T14:57:38Z",
+  "updated_at": "2026-12-05T15:44:52Z",
+  "closed_at": "2026-12-05T15:44:49Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-05T15:44:49Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39829",
+  "body": "Fixes #39732\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 作者在工作室或应用设计模式里给仪表盘图表换数据源时，原来的分组和指标会按新数据源核对：新数据源也有的保留，没有的去掉，保存不再被拒。\n- 属于仪表盘编辑体验的修复，替每位换图表数据源的作者解决“换完一保存就报错”的问题。\n- 出错时最坏是作者需要重新选一次分组或指标；只改编辑器行为，不碰已保存的数据，可直接撤回。\n- 无\n\n## What changes\n\n- `DashboardWidgetInspector`: the dataset picker's commit (and the New-dataset entry's `onCreated`) now writes `datasetSwitchPatch(...)` instead of `{ dataset }` alone. Per ADR-0021 D1/D3 a widget picks dimensions and values by name from the dataset it binds, so the switch re-validates each picked dimension and value against the new dataset's catalog entry: a name the new dataset also declares stays, the rest are dropped.\n- When the new dataset's members are not in the catalog the inspector already holds (a typed-in name, a dataset just created beside the picker, a list endpoint that answers names only, or clearing the binding), its picks are cleared: re-validating would need a dataset read this inspector does not make. An emptied list is written as `[]`, which Studio already holds as an unset input with the \"needs a value\" hint (`widgetMissingInputs`) rather than sending it. A list the widget never carried is not added. Re-picking the bound dataset writes `dataset` alone.\n- Changeset: `@object-ui/app-shell` patch.\n\n**Measured refusal status: 422, not 400.** The card said the save answers 400. Measured through the real save door (`ObjectStackProtocolImplementation.saveMetaItem`, the harness of `protocol.runtime-gate-stored-universe.test.ts`, a temporary case not committed), on `124f1e08`: a dashboard whose widget binds dataset `m_new` while still carrying the old dataset's `dimensions: ['status']` and `values: ['order_count']` is refused with `status 422`, `code INVALID_METADATA`, issues `widget-dimension-unknown` and `widget-measure-unknown`. Control: the same board with `m_new`'s own members saves (`success: true`). The producer is the authoring gate running `validateWidgetBindings` (`packages/lint`), which is correct; the fix belongs at the inspector, the producer of the stale body. The card's 400 was wrong.\n\n## Tests\n\n<details><summary>Inspector suite, ablation, type-check (head 530ee8430a)</summary>\n\n- `cd ui && pnpm exec vitest run --maxWorkers=2 packages/app-shell/src/views/metadata-admin/inspectors/DashboardWidgetInspector.test.tsx`: `Tests 26 passed (26)`.\n- New describe `switching the dataset re-validates its picks`:\n  - switch then save: binds `sales_pipeline` with `dimensions ['stage','owner']`, `values ['revenue','record_count']`, picks `Support Cases` in the real combo; the written widget is `dimensions ['owner']`, `values ['record_count']`, and the server's binding rule (`validateWidgetBindings`, the rule the authoring gate runs) reports no `widget-dimension-unknown` / `widget-measure-unknown` on it. Firing control in the same case: the body the old switch wrote (`dataset` alone) is refused by that rule for both.\n  - a dataset listed without members clears both lists to `[]`.\n  - re-picking the bound dataset keeps every pick; clearing the dataset clears its picks; a list the widget never carried is not added.\n- Ablation (`scripts/ablation-replace.mjs`, fix committed first): `switchDataset` reverted to `patchWidget({ dataset: next })` turns the two UI cases red (`Tests 2 failed | 24 passed`); restore verified `blob == HEAD`, `git diff HEAD` empty. The two pure-helper cases call the helper directly and stay green, as expected.\n- `pnpm run type-check` in `ui/packages/app-shell` (src and `tsconfig.test.json`): exit 0, 0 `error TS`.\n- eslint on the two changed files: exit 0, 0 errors (17 warnings, all pre-existing `no-explicit-any`).\n\n</details>\n\n<details><summary>Derived gates (dispatch-gates --commands, head 530ee8430a)</summary>\n\n- `dispatch-gates.mjs --ran`: 38 derived, 35 run (all exit 0), 3 NOT MEASURED, 0 UNRUN.\n- NOT MEASURED: `pnpm --dir ui exec vitest run scripts/` (killed at the 570s foreground cap on a shared box; one red seen before the kill, `scripts/__tests__/check-readme-exports.test.ts` \"hides ONLY omissions…\", a scripts suite this diff does not touch), `pnpm check:query-options-erasure` and `pnpm check:type-check-debt` (timeout kills). CI runs all three.\n\n</details>\n\n## Acceptance notes\n\n- Card acceptance \"on a dataset switch, clear or re-validate every dimension, measure and value\": re-validated by name against the catalog entry; cleared where the entry has no members. Pinned by the four cases above.\n- Card acceptance \"pin it with a test that switches datasets and saves\": the switch-then-save case, judged by the same binding rule the save gate runs.\n- Not changed: a widget's explicit `filterBindings` re-targets are judged by the gate against the dataset's base object fields, not its dimensions, and the inspector does not hold that field catalog. A switch to a dataset on another object can leave such a re-target stale. Read from code only, not measured; not in this card's scope.\n\n## Verification\n\nRead first: `DashboardWidgetInspector.tsx` `datasetSwitchPatch` (the drop rule, and the no-members branch that clears), then its call in `switchDataset`.\n\nTwo-minute check: in Studio, open a dashboard, select a chart widget bound to one dataset with a group-by and a metric, switch Data source to another dataset. The group-by/metric lists keep only members the new dataset has; an emptied list shows the \"needs a value\" hint; the dashboard saves without a 422.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_017xRBcSDjvWBXnmuJ45MTuf)_\n"
+}
