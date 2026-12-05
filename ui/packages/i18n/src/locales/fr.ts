@@ -2627,7 +2627,7 @@ const fr = {
       sourceBadgeModified: "Modifié",
       defaultValueHint: "Par défaut : {{value}}",
       envLockBadge: "Verrouillé par l'env.",
-      envLockBadgeTitle: "Fixé par une variable d'environnement — modification impossible depuis l'interface.",
+      envLockBadgeTitle: "Fixé par l'administrateur de la plateforme — modification impossible ici.",
       savedBeneathPin: "Une valeur est aussi enregistrée ici. La valeur de la variable d'environnement reste en vigueur ; la valeur enregistrée s'appliquera de nouveau si la variable est retirée.",
       clearSaved: "Effacer la valeur enregistrée",
       clearSavedConfirm: "La valeur enregistrée ici est effacée : elle ne s'appliquera plus quand la variable d'environnement sera retirée. La valeur de la variable d'environnement reste en vigueur.",

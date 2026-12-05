@@ -2559,7 +2559,7 @@ const ja = {
       sourceBadgeModified: "変更済み",
       defaultValueHint: "デフォルト: {{value}}",
       envLockBadge: "環境変数でロック",
-      envLockBadgeTitle: "環境変数で固定されているため、画面から編集できません。",
+      envLockBadgeTitle: "プラットフォーム管理者によって固定されているため、ここでは変更できません。",
       savedBeneathPin: "ここにも値が保存されています。環境変数の値が引き続き有効で、変数を削除すると保存された値が再び適用されます。",
       clearSaved: "保存された値をクリア",
       clearSavedConfirm: "ここに保存された値をクリアします。環境変数を削除しても、この値には戻りません。環境変数の値は引き続き有効です。",
