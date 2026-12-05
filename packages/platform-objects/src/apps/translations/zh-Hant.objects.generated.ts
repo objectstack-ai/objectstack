@@ -4837,6 +4837,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           both: "兩者"
         }
       },
+      term_key: {
+        label: "詞條鍵",
+        help: "詞條用於比較的形式：全形半形統一、去除首尾空白、轉為小寫。由平台寫入；每個鍵與知識來源只能有一筆。"
+      },
       knowledge_source: {
         label: "知識來源",
         help: "詞條只適用的那一個知識來源，依呼叫方的稱呼：套件內知識來源為 NAMESPACE-NAME，否則為裸名稱。為空：部署中的所有知識來源。"

@@ -1,5 +1,442 @@
 # @objectstack/spec
 
+## 19.0.0-next.5
+
+### Minor Changes
+
+- a549983: feat(metadata-protocol)!: the kernel refuses a package-less create; `POST /api/v1/automation` is retired; a flow saved through `/meta` is refused for a `notify` channel no plugin registers
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: updated here — content/docs/permissions/permission-sets.mdx (a clone with no package to land in is refused, and the Console's "New similar" offers the writable packages; skills/** teach no package-less create, `POST /api/v1/automation` or `client.automation.create`)
+  
+  <!-- adr-0087: registered packageless-create-refused -->
+  
+  **BREAKING** accept-set narrowing (ADR-0070 D1; ruling 7184753035; Q-g C, ruling 7234518908).
+  
+  - **A package-less create is refused.** FROM a metadata save naming no package, of an item no package holds and no stored loose row carries, answering `200` and storing a new package-less ("loose") row, TO `422 WRITABLE_PACKAGE_REQUIRED` naming the writable packages, nothing stored. It holds on every door that reaches the kernel save: `PUT /api/v1/meta/{type}/{name}` publish and `?mode=draft`, `os meta register` (non-zero exit, the server's sentence printed), `client.meta.saveItem`, the MCP and AI authoring doors, the automation definition door, and the permission-set clone door (a copy with no package to land in; its sentence names the body's `package`). An `action` is keyed by its object (ADR-0150 D4): a package-less save of an action whose holders all bind other objects is the environment's new item and is refused the same way. In publish mode a package's draft of the name does not hold it, so a publish-mode save of a name only a package's draft carries is refused too.
+  - **Not reached.** An in-place save, draft save, delete and per-item publish of an existing package-less item; a package-less save of an item a package holds (ADR-0150 D4: for an action, a holder at the body's object), and a draft-mode save of a name a package's draft holds (the draft address binds it into that package, as before); the five named exemptions: the kernel-item overlay, the external-datasource import, the binding-preserving migrations (`os migrate meta --stored`, the flow-credential move), platform registration at boot, and (ruling 7380917604) `os migrate organization-ownership --apply`'s conversions of rows stored before the upgrade (an organization's authored positions and permission sets, a promoted email template), which land loose under a server-stated provenance only the create judgment reads, every other save gate still judging them, and the ceremony's report lists them and names the move door (`POST /api/v1/packages/:id/move-in`). There is no flag or environment switch. Sharing rules, queues and assignment rules are data rows (Q-d A) and are not reached.
+  - **`POST /api/v1/automation` is retired** with `client.automation.create`, `AutomationApiContracts.createFlow`, `CreateFlowRequestSchema` and `CreateFlowResponseSchema`. The door held no package, so it is retired rather than given one. `PUT /api/v1/automation/{name}` still updates a flow that exists; for a new name it answers `422 WRITABLE_PACKAGE_REQUIRED` naming the metadata door.
+  - **The clone door lands a kernel source's copy in a named package (widening).** `POST /api/v1/security/permission-sets/{name}/clone` with `package` naming a writable package, for a set a kernel package ships (`member_default`), was refused `409 RESOURCE_CONFLICT` because no such package declares a dependency on the kernel package; it now lands there (a kernel package is in every resolution closure, ADR-0150 D3), and the objects the set grants on are still judged against the target's closure.
+  - **One notify-channel judge on both flow doors.** A flow written through the metadata save (`PUT /api/v1/meta/flow/{name}`, and every other caller of the runtime publish gate: a runtime package install, the MCP and AI doors) whose `notify` node names a channel no plugin registers was stored and armed (the `/automation` door refused it). The runtime publish gate now refuses it too (rule `flow-notify-channel-unregistered`), once the boot has settled; both doors ask the one predicate `unregisteredNotifyChannels` (`@objectstack/lint`).
+  
+  ## FROM → TO
+  
+  | FROM | TO |
+  |:---|:---|
+  | `PUT /api/v1/meta/view/my_grid` (new name, no package) | `PUT /api/v1/meta/view/my_grid?package=my_pkg` |
+  | `os meta register view --data v.json` (new item) | `os meta register view --data v.json --package my_pkg` |
+  | `client.meta.saveItem('view', 'my_grid', body)` (new item) | `client.meta.saveItem('view', 'my_grid', body, { packageId: 'my_pkg' })` |
+  | `POST /api/v1/automation` / `client.automation.create('f', def)` | `PUT /api/v1/meta/flow/f?package=my_pkg` / `client.meta.saveItem('flow', 'f', def, { packageId: 'my_pkg' })` |
+  
+  One-line fix: name the package a new item belongs to. A flow triggered on an object another package ships needs a package that declares that package as a dependency. Existing package-less items keep saving in place, and Studio's "move into package" moves them.
+- c19307a: fix(formula)!: a flow condition that orders a `date` or `datetime` field against a number is now refused, in every spelling
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — `skills/objectstack-formula/SKILL.md` already teaches a date field as its ISO text and prescribes `daysBetween(today(), record.due)` for days remaining and `daysFromNow(n)` for a date ahead, and no skill teaches ordering a date against a number
+  
+  <!-- adr-0087: registered flow-condition-date-number-ordering-refused -->
+  
+  **BREAKING** accept-set narrowing. In a flow condition (a start, edge or `decision` branch condition) a `date` or `datetime` field reaches the run as its text (`YYYY-MM-DD`, or an ISO-8601 instant), and no overload orders that text against a number. So `due_date > 5` faults on every run, and the flow stops at the condition after the write that fired it has landed. The type check saw the fault and dropped it, so the condition passed `os validate` and the publish door with no finding, in all four spellings: the bare name (`due_date > 5`), `record.FIELD` / `previous.FIELD` (`record.due_date > 5`), an index read (`record['due_date'] > 5`) and a macro variable ranging over the field (`[due_date].exists(d, d > 5)`).
+  
+  - **The verdict.** Two new codes, graded as date arithmetic is (an error at every flow condition): `date-number-ordering-run-fails` on a record-triggered flow or a sweep of the typed object, `date-number-ordering-run-may-fail` elsewhere. A `record.FIELD` / `previous.FIELD` read keeps the row's arm where bare names are unproven; a bare name a flow variable holds is not judged. Params: `operands`, `operator`, and `reference` (the field as written; an index read is named by its member spelling). The message prescribes `daysBetween(a, b)` or a date-to-date comparison with `daysFromNow(n)` / `addDays(d, n)`.
+  - **Masking.** A text or boolean mismatch graded a warning no longer hides the ordering behind it: `title > 5 && due_date > 5` gets the error. A mismatch graded an error keeps its code and words.
+  - **Where.** `os validate` / `os build` (`validateStackExpressions`) report an `error`, and the flow publish door refuses the publish with `INVALID_METADATA` (422). `registerFlow` logs it as an advisory and still registers the flow, so a stored flow keeps its run-time behaviour until it is next published.
+  - **Not refused.** An ordering against a date or a date text (`due_date > today()`, `due_date > '2026-01-01'`), equality, `daysBetween` / `addDays` / `daysFromNow` over the field. Record-scoped sites (formula fields, validation rules, `visibleWhen` / `requiredWhen`) are not judged by this change. The run-time evaluator is unchanged.
+  
+  ## FROM → TO
+  
+  | FROM | TO |
+  |:---|:---|
+  | `due_date > 5` (more than five days past due) | `daysBetween(due_date, today()) > 5` |
+  | `record.due_date < 7` (due within the week) | `record.due_date < daysFromNow(7)` |
+  | `[due_date].exists(d, d > 5)` | `[due_date].exists(d, daysBetween(d, today()) > 5)` |
+  
+  One-line fix: in a flow condition, never compare a date field with a number; compare a span from `daysBetween(a, b)` with the number, or compare the date with a date from `daysFromNow(n)` / `addDays(d, n)`.
+- c9ea363: feat(spec)!: a navigation `keywords` list is never empty, on the nav item and on the translation node
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered nav-keywords-empty-list-refused -->
+  
+  **BREAKING** for metadata that writes an empty list: `keywords: []` on a navigation item, or on a translation bundle's navigation node `apps.APP.navigation.ID`, is now refused at every door where 19.0.0-next.4 accepted it. Fix: leave the key out. An empty list never matched a search and never translated anything, and no writer in the platform produces one: the nav editor and the design-mode menu omit the key instead.
+  
+  Narrowed: each `keywords` array now takes at least 1 and at most 20 words, at the nav item and at the translation node, with a message that says to leave the key out. A translation node carrying only `keywords: []` was accepted as a node that has keywords; it is now refused like a node with neither `label` nor `keywords`.
+  
+  The same node shape is also part of `PlatformTranslationData` and of `ServedTranslationData`, the body of `GET /i18n/translations/:locale`. Both took the 19.0.0-next.4 widening (a node may carry `keywords` without `label`) and now take this narrowing too.
+  
+  `@object-ui/types` mirrors the rule on its navigation item schema, so `objectui validate` refuses what the platform's save door refuses.
+- d07ece7: feat(plugin-list, plugin-audit): a scroll-loading list view that hides its record count no longer asks for the total, and the audit log opens without counting the ledger
+  
+  Clause-②: yes (widening) — one new optional host prop, `onTotalDeclined?: () => void`, on `@object-ui/plugin-list`'s `ListView` (`ListViewProps`); `onTotalChange` keeps its `(total: number) => void` signature; nothing removed or narrowed
+  Metadata-protocol: semantic
+  
+  `showRecordCount: false` now also stops the count where nothing on screen reads it. An ungrouped grid view with no declared `pagination` loads as it scrolls; when that view also declares `showRecordCount: false`, the list view sends the declined total (`count=false`). The server then skips the `count(*)` it otherwise runs over the whole filtered table beside every window, and the list pages on "the last window came back full". On a large table the list opens at the speed of one window of rows.
+  
+  - A view that hides its count but keeps a numbered pager (declares `pagination`) still asks for the total, which its pager needs.
+  - A grouped grid, and a list shown in a page region's compact or capped posture, still ask for it.
+  - On the declined path no surface prints the rows loaded so far as a record count:
+    - the grid footer's summary row prints no 「Count N」, asks the server for no whole-set figure (that query would scan the set the list declined to count), and labels each declared figure (sum, average, …) as over the rows on screen, `Sum (this page)`; once the last window is in, the loaded rows are the set and the footer reads as before;
+    - `ListView` never calls `onTotalChange` on the declined path; it calls the new optional `onTotalDeclined()` once per settled load instead, so a host drops a count an earlier view gave it (a page tab's badge gets no number);
+    - the record drawer and the record page a declined list opens step ↑ ↓ through the loaded rows with no 「N / M」 counter (the page's `from` state carries `totalUnknown: true` in place of a total).
+  
+  `sys_audit_log`: every declared list view (`recent`, `writes_only`, `auth_events`, `record_views`, `config_changes`, `all_events`) declares `showRecordCount: false` and no longer declares `pagination`. Setup → Audit log loads as it scrolls, with no "N records" figure and no page numbers; `all_events` loads in windows of the default page size instead of 100. Opening the audit log no longer reads every ledger row for a total (measured at 1.7 s cold on 200k rows on SQLite, with every other request stalled meanwhile; the window itself is a few milliseconds).
+  
+  The standalone audit page (`/system/audit-log`) pages on the row past its window and never read the total; it now declines it too.
+  
+  To get the old behaviour on your own view, keep `showRecordCount` unset (or `true`), or declare `pagination`.
+- eb947b6: fix(spec)!: a field whose inline `options` declare one value twice is refused at every author door, as a shared picklist with a repeated value already was
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — `skills/objectstack-data/references/examples-objects.md` teaches inline select options and already declares each value once; the refusal names the value, both entries and the fix
+  
+  <!-- adr-0087: registered field-option-value-repeated-refused -->
+  
+  **BREAKING** accept-set narrowing. FROM a field (on an object or an object extension, any type that takes `options`) whose `options` declare the same `value` in two entries saving, publishing and passing `os validate` / `os build`, TO that field refused by the field schema at every door: the metadata save (draft or active) and publish answer `422 INVALID_METADATA` with an issue at `fields.NAME.options.INDEX.value`, and `os validate` / `os build` report the same issue. The message reads `This field's \`options\` would carry the value 'a' twice: it is declared by option 0 and again by option 1.`, worded as the shared-picklist refusal is.
+  
+  Why. A record stores an option's value, and every reader that shows the record maps the stored value back to one option, so a repeated value left its label and colour ambiguous in lists, chips and reports. A shared `picklist` whose options repeat a value was refused at registration; the same list written inline on the field passed every door silently. The `Field.select(['In Progress', 'in progress'])` string form, whose two labels derive one value, is refused the same way.
+  
+  A stored object whose body carries the repeat still registers at boot and is served badged invalid; it is refused at its next save or publish until the repeat is removed. A stored object extension row carrying the repeat is not registered at boot (the loader logs and skips it), so the fields it adds are absent until the row is fixed: before upgrading, run `os validate` for packaged extensions and read each runtime-authored extension's `_diagnostics` on the metadata read. No conversion rewrites it (which label the author meant is not recorded); the ADR-0087 semantic entry `field-option-value-repeated-refused` carries the rewrite to the upgrade guide.
+  
+  ## FROM → TO
+  
+  | FROM | TO |
+  |:---|:---|
+  | `options: [{ value: 'a', label: 'A' }, { value: 'a', label: 'A2' }]` | `options: [{ value: 'a', label: 'A' }, { value: 'a2', label: 'A2' }]` |
+  
+  One-line fix: declare each option value once; remove the repeated entry, or give it a value of its own.
+- 79d7153: fix(service-datasource): a datasource created in Setup is saved through the kernel save, into a named package, and a create naming none is refused `422 WRITABLE_PACKAGE_REQUIRED`
+  
+  Clause-②: yes (narrowing) — narrowed: a Setup datasource create naming no package is refused, and an edit of a datasource whose stored config or pool the schema refuses is refused until it sends the block corrected; widened in the same change: the `@objectstack/spec/kernel` exports `getMetadataTypeCarryForwardRetirement` and `MetadataCarryForwardRetirement`
+  Metadata-protocol: narrowed
+  Skills-docs: updated here — content/docs/data-modeling/external-datasources.mdx (a datasource created in Setup is saved into the writable package the request names; skills/** teach no Setup datasource create)
+  
+  <!-- adr-0087: registered setup-datasource-create-names-package -->
+  
+  **BREAKING** accept-set narrowing (ADR-0070 D1; ruling record 7408558495).
+  
+  - **Before:** `POST /api/v1/datasources` (the Setup "Datasources" create) inserted its row straight into the metadata table, bound to no package, so it was the one create door the kernel's package-less create judgment never saw.
+  - **Now:** the door's create, edit (`PATCH /api/v1/datasources/{name}`) and credential migration (`POST /api/v1/datasources/{name}/migrate-credential`) are saved through the kernel save, and every judge of that save answers them. A create names its package with `package` in the request body; naming none answers `422 WRITABLE_PACKAGE_REQUIRED` in this door's words, the writable packages on `error.details.writablePackages`, nothing stored and the secret sealed for the request removed again. An empty or non-string `package` answers `400 VALIDATION_ERROR`. An edit and a migration are saved in the package the row is stored in. No new exemption: the reference to the secret the door has just sealed is stated to the save by server code only (never by any HTTP or MCP door), and passes the own-reference rule only when it is the body's reference and no other stored datasource row holds it. A host with no metadata save answers `503 SERVICE_UNAVAILABLE` instead of writing the row itself.
+  - **Imports land with their datasource.** An object imported from a datasource added in Setup is saved in the package that datasource is stored in; from a package-less one it still lands loose.
+  - **Console:** the Setup datasource editor shows the refusal in the server's words with one button per writable package, and picking one sends the create again into that package.
+  - **Not touched:** the door's delete (`DELETE /api/v1/datasources/{name}`) still removes the row directly.
+  
+  ## FROM → TO
+  
+  | FROM | TO |
+  |:---|:---|
+  | `POST /api/v1/datasources` `{ "name": "wh", "driver": "postgres", … }` | `POST /api/v1/datasources` `{ "name": "wh", "driver": "postgres", …, "package": "my_pkg" }` |
+  | `PATCH /api/v1/datasources/{name}` `{ "active": false }` on a datasource whose stored `config` or `pool` the schema refuses for anything but an inline credential (answered `400 DATASOURCE_ADMIN_ERROR`, naming the key) | `PATCH /api/v1/datasources/{name}` `{ "active": false, "config": { …the stored config without the key the refusal names } }` |
+  
+  One-line fix: name the writable package the new datasource belongs to; on the second arm, send the corrected `config` (or `pool`) with the edit. An edit of an existing datasource is saved in place on the body a read serves: the credentials a row stored before inline credentials were refused still holds in `config` are carried forward by the save, so its `label` and `active: false` edits keep saving, and a row whose stored config or pool the schema now refuses for any other reason is refused until the edit sends it corrected.
+  
+  - **A bound reference retires the inline credential, on every door.** A datasource save whose body binds `external.credentialsRef` no longer carries the driver's inline credential slot (`config.password`; turso's `config.authToken`) forward from the stored row: the row is written without it, and the save names each dropped position on its answer (`advisories`, rule `withheld-key-dropped`; the admin door's update answer as `droppedWithheldKeys`). With a reference bound the connect path never reads that slot. The credential migration (`POST /api/v1/datasources/{name}/migrate-credential`) therefore leaves the reference and no inline password at rest, after a restart too. Former alias spellings and a URL-embedded password are still carried forward, and the migration still reports them as `remaining`.
+- 8f241d4: feat(spec, layout, app-shell): a navigation entry with no `label` that opens a report or a page shows that report's or page's current label
+  
+  Clause-②: no
+  Metadata-protocol: semantic
+  
+  An app navigation entry without a `label` already showed, at render time, the current label of the view, object or dashboard it opens. A `report` entry naming a `reportName` and a `page` entry now do the same: the menu shows the report's or the page's label, in the viewer's language, and a renamed report or page shows its new name on the next load. Before, such an entry showed the target's machine name (for example `ge_jinji_chengdu_yu_gu_feiyong`), which is what the design mode's "Add menu item" wrote for a report or a page, and what a page created in the console writes when it is given no name. Entries already stored this way change with no edit. An entry whose target carries no label, or has not loaded, still shows the machine name. A `label` you write still renders verbatim. Nothing is stored for the absent case.
+  
+  `BaseNavItemSchema.label`'s describe now names report and page beside view, object and dashboard. The accepted shape does not change.
+  
+  `@object-ui/layout`: `NavLabelTarget` gains `{ kind: 'report'; reportName }` and `{ kind: 'page'; pageName }`, and `resolveNavItemLabel` asks a host's `NavTargetLabelResolver` for both. A host resolver that switches over `NavLabelTarget` and answers `undefined` by default keeps working, and those entries keep showing the machine name until it answers the two kinds.
+  
+  `@object-ui/app-shell`: `useNavTargetLabel` answers the two kinds from the served label (a page from the app bundle first), read by name where the caller asks for it, and the recent-items list asks the same resolver, so a menu entry and a recent row that open one report or page show the same text.
+- 3c0e8b4: fix(lint)!: a validation rule whose condition compares a choice field with an option label, where the record holds the option's value, is refused at validate, build and publish
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered validation-condition-option-label-refused -->
+  
+  **BREAKING** accept-set narrowing. A `select`, `radio`, `multiselect` or `checkboxes` field stores the option's value (`urgent`), never its label (`Urgent`), and a validation rule's condition is evaluated against the stored record as written. So a rule comparing the field with a label never fired (`record.priority == 'Urgent'`, or `in [...]`), and its negated form refused every write, the records holding `urgent` included (`record.priority != 'Urgent'`, `!(record.priority in ['Urgent'])`). Both published with no finding.
+  
+  - **Now:** `os validate`, `os build` and `os lint` report `validation-condition-option-label` as an error, and the metadata publish door refuses an `object` or `object_extension` publish carrying it with `422 INVALID_METADATA`. The finding names the field, the label written and the value to write. Judged in a rule's `condition` and in a conditional rule's `when`, its `then` / `otherwise` branches included, on the object's own rules and on the rules an object extension adds, for a field read as `record.FIELD` or `previous.FIELD`. The spellings reached: `FIELD == 'L'`, `FIELD != 'L'`, `'L' == FIELD`, `'L' != FIELD`, and each member of `FIELD in [...]` (negated or not).
+  - **Not refused:** the membership spelling `'L' in FIELD` on a `multiselect` or `checkboxes` field, a label that is also some option's value, a literal that is neither a label nor a value (a stored value may lie outside the options), a `readonly` field, a field bound to a shared picklist or declared by two object extensions, a label holding a quote or a backslash, a predicate in a dialect other than CEL, and a rule switched off with `active: false` (a different, active rule of the same name is still judged).
+  - **Stored metadata:** a stored object or extension carrying the shape still loads and its rule evaluates as before. Its next publish is refused until the condition is fixed or the rule is switched off.
+  
+  | Before (refused now) | After |
+  |:--|:--|
+  | `condition: "record.priority == 'Urgent' && record.name == null"` | `condition: "record.priority == 'urgent' && record.name == null"` |
+  | `condition: "record.priority != 'Urgent'"` | `condition: "record.priority != 'urgent'"` |
+  
+  Fix: write the option's value in place of its label, as the refusal names it; or set `active: false` on the rule.
+- 42bf4c9: feat(plugin-list): a list view that declares no `exportOptions` offers export
+  
+  Clause-②: no
+  Metadata-protocol: semantic
+  
+  A list view used to offer its Export entry only when the view declared `exportOptions`, so most lists offered Import and no Export. A list view now reads an absent `exportOptions` as the empty block: the toolbar's Export button, the Display panel's export entries and the page bar's Import / Export menu offer the default formats, `csv` and `json`. `xlsx` is offered where a view lists it in `formats` and the server stream delivers it, as before. A declared block behaves as before.
+  
+  Who may export is unchanged. The permission set's `allowExport` grant reaches the list through the object's effective `export` operation (`/me/permissions` `apiOperations`): a user whose permission sets do not grant it sees no Export entry on any list, and the server refuses the export request.
+  
+  To keep a view without export, declare `exportOptions: { formats: [] }` on it. To take export off every view of an object, set the object's `userActions.exportCsv: false`.
+  
+  An `object-grid` page component that names an object reads an absent `exportOptions` the same way: it offers `csv` and `json` by default, and `xlsx` only where it lists it in `formats`. Declare `exportOptions: { formats: [] }` on it to turn its export off.
+  
+  The upgrade guide carries the change as the semantic entry `list-view-export-on-by-default`.
+- 259cc46: feat(spec, metadata-protocol, objectql, runtime, cloud-connection): a customer adds values to an installed package's picklist as a stored `picklist_extension` item of the customization pair
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  Who sees it: an administrator of an installed app (for example a CRM) who needs one more value in the vendor's shared option list, such as a new lead source. Until now nothing they could reach stored it: the list belongs to the vendor's package, and the `.custom` pair had no door for `picklistExtensions`.
+  
+  **BREAKING** for the same pull request's `PATCH /api/v1/packages/<id>` door only (see `.changeset/39576-patch-packages-unread-body-key.md`): this half adds a type and refuses nothing an author already writes.
+  
+  - New metadata type `picklist_extension`, the twin of `object_extension`: values a package adds to a picklist another package owns, stored as an item of the writing package under the list's name (one item per package per list). The body is `PicklistExtensionSchema` unchanged (`extend`, `options`). It is saved as a draft, published, versioned, rolled back and deleted through `/api/v1/meta/picklist_extension/<list>?package=<pair>` like any item, and classified `excluded` in the override table (a list is extended, never replaced). The type takes no `package` selector on history or rollback, so while two packages each hold a row of a list's name a rollback of it is refused with `409 RESOURCE_CONFLICT`, naming both; re-publish the wanted values instead.
+  - Every value such an item adds must end in `__c` (the suffix reserved for a customer's extension fields). A value without it is refused at the save, publish and restore doors with `VALIDATION_ERROR` / 400 located at `options.<i>.value`; the option `label` stays free text. The reason: a vendor version that later ships the same value is refused at upgrade while a customer's extension holds it, so with the suffix the vendor's next version may ship `trade_show` beside the customer's `trade_show__c`. The rule is asked of these items only: a list's own values and a code package's `picklistExtensions` are not judged for it.
+  - The doors also refuse, with `VALIDATION_ERROR` / 400: a write naming no package, a row filed under a name other than its `extend`, a list the package cannot reach (not its own and not declared by a package in its `dependencies`), a list name two installed packages each hold (the registry's own sentence: an extension's target is resolved environment-wide, so such an item could never be served), and a value the list or another package's extension already carries.
+  - A published item is served at once on every field bound to the list, re-registered at boot, replaced on re-publish (a value dropped from the item leaves the list), and withdrawn when the item is deleted or the package uninstalled.
+  - `GET /api/v1/packages/<pair>/export` carries the items as `picklistExtensions`, and `POST /api/v1/marketplace/install-local` of such a pair writes each entry back as a `picklist_extension` item (before, it refused the key).
+  - `SchemaRegistry` (`@objectstack/objectql`) gains `storedPicklistExtension(request)`, one door for a stored row's `replace`, `refusal`, `withdraw` and `extenders` requests of its package's contribution to a list.
+  - Studio lists the type in its left menu under 数据 Data, in the 高级 fold, last in the group, and the pending-changes summary reads a count of these items as "N picklist extensions" in every console language instead of the raw type name. No editor or 「添加选项」 control ships in this change.
+  
+  Migration: none for this half. `picklist_extension` is a new type, so nothing an author already writes is refused by it; the `__c` rule applies only to items of the new type. The narrowing this pull request declares is the `PATCH /api/v1/packages/<id>` body-key refusal, described with its migration in `.changeset/39576-patch-packages-unread-body-key.md` and registered there.
+  
+  <!-- adr-0087: registered package-patch-unread-body-key-refused -->
+- 458575c: feat(spec): a `datetime` answer-field format, so a result dialog can show a moment in time in the workspace's zone and language
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  Who sees it: an author declaring an action whose server answer carries a moment in time, such as the expiry of a key just created.
+  
+  - The action answer's format set gains `datetime`. A `resultDialog.fields` row, a `preflight.fields` row, a table column's cell and the dialog-level `resultDialog.format` all accept it; every format and row that parsed before parses unchanged.
+  - Renderer contract: the value is an instant, an ISO 8601 date-time string with `Z` or a `±hh:mm` offset (what `Date.prototype.toISOString` answers). A renderer draws it through its one date display path, in the workspace time zone when one is set (else the viewer's own) and the display language, so a result dialog and the list beside it show the same date and time. The copy control copies the answered string unchanged. Any other value, a date-only `YYYY-MM-DD` and a date-time with no zone included, does not fit and draws as `json`, as answered. In a table cell it draws without a copy control.
+  - What this release does in the console: it still draws a `datetime` value as `json`, as answered, until the console half (#39428) lands.
+  - `datetime` is the only time word added: `date`, `time` and `timestamp` are still refused as unknown formats.
+- 8fdb82a: feat(spec)!: `EXTENSION_FIELD_SUFFIX` (`__c`) is the one customer suffix for a validation rule a `.custom` package adds too, and the `pair-validation-rule-suffix` upgrade notice is registered
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered pair-validation-rule-suffix -->
+  
+  **BREAKING** for a customer whose `.custom` package's object extension adds validation rules to another package's object: each rule name now ends in `__c` and may not be the name of a rule a package ships for that object (ruling 7411414171). `EXTENSION_FIELD_SUFFIX` and `isExtensionFieldName` (`@objectstack/spec/data`) are the one spelling of that suffix for extension fields, picklist extension values and these rules; no second constant. The protocol-19 upgrade notice `pair-validation-rule-suffix` lists the change for `os migrate meta`.
+  
+  **Migration (FROM → TO):** a validation rule a `.custom` package's object extension adds, FROM `NAME` TO `NAME__c` (`credit_check` → `credit_check__c`); a rule already ending in `__c` that a package also ships takes another name of its own ending in `__c`; a rule whose only purpose was to switch off or reword a package rule is deleted (a customer rule never replaces or switches off a package rule). Rename it in Studio's Validations tab or through `PUT /api/v1/meta/object_extension/OBJECT?package=BASE.custom`, then publish. The upgrade notice is `pair-validation-rule-suffix` (`os migrate meta`).
+
+### Patch Changes
+
+- 1cbcf46: fix(platform-objects): with SSO-only mode on, Setup → Users no longer offers Set Password on a user the identity provider provisioned
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a platform administrator on Setup → Users of an environment in SSO-only mode (`ssoOnlyMode` / `OS_AUTH_SSO_ONLY`).
+  
+  - **Set Password is hidden on an IdP-provisioned user's row** (`source = idp_provisioned`) while SSO-only mode is on. The server refuses that password write (`409`), so the button only ever led to a refusal.
+  - **Still offered:** on local-password users, on your own row (the break-glass password a platform administrator may set for themselves), and on every row when SSO-only mode is off. If the console has not received the SSO-only flag, or the row's identity source, the button shows as before and the server still decides.
+  - The `ssoEnforced` entry of the public auth feature registry now says that Set Password reads it to hide those rows; no served flag changes.
+- 38f702c: fix(metadata-protocol): the environment's own row of a name two enabled packages ship is what the reads naming no package serve, as the save naming no package edits it
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  <!-- adr-0087: registered environment-row-beside-two-shippers-bare-read-served -->
+  
+  Who sees it: an environment that stores its own (package-unbound) customization of a metadata item that two or more enabled packages ship, and reads it without naming a package.
+  
+  - **Before:** every read naming no package (`GET /api/v1/meta/TYPE/NAME`, `/layers`, `/published`, `/meta/TYPE/_env/NAME`, and the in-process item, layered and execution reads) answered `409 RESOURCE_CONFLICT` naming the shippers, while the save naming no package answered `200` and edited that row. An environment could change an item no read would show it.
+  - **Now:** those reads serve the environment's row, stating no package. `/layers` reports no code layer and the row as overlay and effective. After a save naming no package, every read serves the saved body. Reads and writes give the same answer (ruling 6942981052, option (b), narrowed by 7187668758 and 7405866869).
+  - **Unchanged:** with no such row the reads still refuse naming the enabled shippers; beside a stored row bound to a package (a shipper's own copy), where the save naming no package edits that package's row or refuses, the reads answer as before; `?package=PACKAGE` answers as before; a disabled shipper counts for nothing; a name the packages hold only as stored rows (no shipper) keeps its refusal on reads and saves alike; a sealed managed type's package-unbound row is still declined.
+- af457fe: fix(service-knowledge,lint): a knowledge source whose `where` reads a field the object does not define is named as that mistake, at save and by `os validate`
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered knowledge-source-where-field-unknown-refused -->
+  
+  A knowledge source's `where` selects the records it indexes. When it read a field its object does not define (a misspelt condition key such as `stauts`, a `{ $field }` comparand, or a key under `$and` / `$or` / `$not`), the metadata API's save door answered `403 PERMISSION_DENIED` "which you may not query (it is hidden from you ...)" where a security service is mounted, sending the author to look for a permission that does not exist, and admitted the source where none is. It is now refused `400 VALIDATION_ERROR`, naming the field, the object and the new rule `knowledge-source-where-field-unknown`, ahead of every permission arm, judged on the object's definition alone (declared fields, `id` and the system columns the platform injects), as the sibling `knowledge-source-field-unknown` arm is. A field that exists but is hidden from the author still answers `403` with the sentence it had.
+  
+  `os validate`, `os build`, `os lint` and the runtime publish gate report the same mistake with the same words under the new rule (`error`), which they did not judge before: a stack whose knowledge source filters on a field its object does not have now fails validation. A `where` key that is neither a field nor a logical key (`$and`, `$or`, `$not`), such as an unsupported `$nor`, is reported the same way, at both doors, rather than passed. `os explain knowledge-source-where-field-unknown` describes the rule.
+  The ADR-0087 semantic entry `knowledge-source-where-field-unknown-refused` (`@objectstack/spec`, listed to a stack that declares `knowledgeSources`) tells `os migrate meta` upgraders to check their sources' `where` fields.
+- 3af1b4b: fix(spec)!: the nested `options` of `POST /api/v1/ai/chat` and `POST /api/v1/ai/complete` names the keys the hosted doors honour, and refuses the rest
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  **BREAKING** for a caller that types its AI request against `AiChatRequest` or `AiCompleteRequest`, or validates one with `AiChatRequestSchema` or `AiCompleteRequestSchema`. `options` was an open record that accepted any key, while the hosted AI doors read only `model`, `temperature` and `maxTokens` there (and, on `/chat`, `tools` for a caller who holds the build permission) and silently dropped every other key, as the hosted service's own contract review recorded. The schemas are now closed to those keys: `AiCompleteRequest.options` takes `model`, `temperature` and `maxTokens`; `AiChatRequest.options` takes those three and `tools`. Any other key, such as `stop` or `toolChoice`, is refused by the schema and is a type error in the request types, instead of being accepted and ignored.
+  
+  The keys that are refused now never had an effect at the hosted doors, so a request that sent one behaves the same once the key is deleted. The first-party console sends no nested `options`, and the client SDK passes the request through unchanged. A flat top-level `model`, `temperature` or `maxTokens` on a chat request still wins over its nested twin.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No metadata key, accepted metadata value or metadata type changes and nothing stored is rewritten: the narrowed shape is the JSON body of two AI HTTP requests, which no metadata file carries and objectstack migrate meta cannot reach; the keys it refuses were dropped unread by the hosted doors, so deleting one changes nothing a caller observes. -->
+- 301a378: fix(metadata): a book group's `pages` is read as doc references, so a doc's "Used by" lists the book and a namespace copy renames the book's doc pins
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `BookGroupSchema.pages` lists doc names, but the reference index derives its sites from property names and `pages` spells the plural of the `page` type, so it filed `book.pages` under target `page`. A doc's references answer (`GET /api/v1/meta/doc/:name/references`) missed every book that pins it, and a package copy under a new namespace left the copied book pointing at the source's docs.
+  
+  The spec now declares the binding at the producer, `.meta({ xReference: 'doc' })` on a group's `pages`, and the derivation in `@objectstack/metadata-protocol` reads that marker in place of the naming rule. A translation's `pages` keys still name pages; since `pages` now names two types, the namespace copy resolves it by the copied item's own type. What a book accepts is unchanged.
+- f32b7d6: fix(cli): `os migrate meta --from 18` says which 18.x release its own-field-row answer describes, and what differs for a source last run on an earlier 18.x
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a developer running `os migrate meta --from 18` (with or without `--write`) to move a project to protocol 19. The `--stored` review's rows are unchanged; the step-19 entry's note covers a deployment last run on an earlier 18.x.
+  
+  - **The own-field-row list names its releases.** The list of own field rows beside Modify All that protocol 19 narrows printed a "protocol 18" answer that is the one 18.3.0 to 18.6.0 give. Its header and each row's protocol-18 line now say so.
+  - **The View All and Modify All manual change carries a note for an earlier 18.x.** `--from` names a major, so the tool cannot tell which 18.x a source last ran on. The note, printed in every run that crosses into 19 whether the list is empty or not, says what differs:
+    - from 18.3.0 to 18.5.0 View All also read a field over the set's own `readable: false` row, so beside View All without Modify All that row now hides its field and is not listed: delete it where the set's holders should still read the field;
+    - before 18.3.0 neither bit cast a field vote, so a listed row already answered as it does on 19.
+- 5c00c57: docs(skills, spec, mcp): the UI skill shows a `BulkActionResult` entry and what a "stepped" form is, and the remaining AI tool name statements spell the qualified name
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - `skills/objectstack-ui/rules/actions.md`: the selection bullet now shows the value an `execution: 'aggregate'` body resolves with, as `BulkActionResultSchema` declares it: `{ succeeded: [ids], failed: [{ id, message }] }`, both lists, the reason under `message` and not `error`. The bullet named the type without an entry, and answers written from it put the reason under `error` or pushed objects into `succeeded`, neither of which parses.
+  - `skills/objectstack-ui/rules/list-views.md`: Forms now says a "stepped" form is the object's field groups in order (on a `form` item, `type: 'wizard'`), before any `kind: 'react'` wizard page.
+  - `skills/objectstack-ai/SKILL.md`: an AI-exposed action's tool is spelled `action_<object>__<action>` (`action_<action>` for a top-level action) in the Skills example and under "Actions as AI Tools". Eval case 1 of `skills-tools-knowledge` says the action is bound to `support_case` and requires `action_support_case__crm_escalate_case`.
+  - `@objectstack/spec`: the `stack.tools` description and its TSDoc spell the same two names in place of `action_<name>`. Text only: no schema shape changes.
+  - `@objectstack/mcp`: the README's skill-prompt paragraph spells the same names.
+  
+  The older `action_<action>` spelling of an object-bound action still resolves, to every action of that name whatever its object; nothing an author wrote before is refused.
+- f00ab66: fix: the remaining runtime, help and console strings name the Setup path Setup shows
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an author reading a refusal, an administrator reading a boot line, a degraded connector, a field's help text or the two-factor enrollment message, in English and in the ten translated languages. Setup was regrouped, and these strings still sent the reader to a group or page that no longer exists. Each now names the group and entry Setup shows:
+  
+  - **SMS provider** (`@objectstack/spec`, the stack `sms` block refusals and the `retries` description): Setup → Notifications → SMS Channel, was Setup → Settings → SMS Delivery. One stack definition now gives one answer; the `sms` key description already said SMS Channel.
+  - **Connector credentials** (`@objectstack/spec` connector-entry credential refusals, the `@objectstack/service-automation` degraded reason of an instance whose credential is not set): Setup → Integrations & Developer → Connector Credentials, was Setup → Connector credentials.
+  - **File storage** (`@objectstack/service-storage`, the multi-replica local-storage refusal): Setup → Audit & Data → File Storage, was Setup → Settings → File Storage.
+  - **Auth settings page** (`@objectstack/plugin-auth`, the two boot warnings about the page's live status and declared defaults): Setup → Login & Security → Sign-in Methods, was Setup → Authentication.
+  - **Default currency** (`@objectstack/plugin-auth`, the new-organization currency lines): Setup → Company Settings → Language & Region, was Setup → Localization.
+  - **API key lifetime ceiling** (`@objectstack/core`, the `400` refusal of an `expires_at` past the policy's maximum): names Setup → Login & Security → Sign-in Methods → API keys, was "the Authentication API key policy". The sentence still reads "Maximum key lifetime is N days"; the code and status do not move.
+  - **Field help** (`@objectstack/platform-objects`, `sys_organization`, `sys_business_unit`, `sys_work_calendar`): the timezone help names Setup → Company Settings → Language & Region → Default timezone (was Settings → Localization), the organization name help names Setup → Company Settings → Branding (was Settings → Branding), and the retired multi-factor flag names Setup → Login & Security → Access policy (was Settings → Access policy). The ten translated object bundles carry the same paths in each language's own Setup labels, as do their API-key help texts.
+  - **Two-factor enrollment** (`@object-ui/i18n`, en, zh-Hans, zh-Hant): an administrator turns two-factor on under Setup → Login & Security → Sign-in Methods, was Setup → Authentication.
+  
+  Only text changes; no accepted value, code or status moves.
+- bb2c500: fix(knowledge): on a deployment with no knowledge service, duplicating a package that holds a knowledge source copies the source unserved
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: an administrator of a self-hosted deployment that runs no knowledge service (its stack neither declares `requires: ['knowledge']` nor ships a `knowledgeSources` entry, and its host mounts no `KnowledgeServicePlugin`), duplicating a package that holds a knowledge source, for example an app installed from the marketplace.
+  
+  - **Before**: `POST /packages/:id/duplicate` answered `503 SERVICE_UNAVAILABLE` for the whole package, naming the source and telling the caller to add `requires: ['knowledge']` to the stack and restart. Nothing was copied.
+  - **Now**: the package is duplicated. The copy carries the knowledge source, and nothing loads, builds, embeds or searches it, as nothing does for the source it was copied from. Once an operator mounts the knowledge service and it is enabled, both are served. The boot's log names the sources that are not served, with the fix; the duplicate's answer has no new field.
+  - **Still asked**: the caller needs `manage_knowledge_sources` beside `manage_metadata`. The knowledge service's own verdict on a source is not asked on such a deployment, because no service is there to give it: whether the caller may themselves search what the source indexes, whether its `adapter` names a mounted store, and whether its `source.retrieval.mode` is one the store runs. The copy lists the fields the package's source lists, and every search asks the searcher's own gates.
+  - **Unchanged**: an author's save of a knowledge source there (`PUT /meta/knowledge_source/:name`, the MCP draft save, and `POST /packages/:id/move-in` of a package-less source) is still refused `503` with the same remedy. A knowledge service that is registered and serves no instance for the request's environment, or cannot be resolved, still refuses the duplicate. Where a knowledge service answers, each source a duplicate copies is still admitted for the caller.
+  
+  `authoredKnowledgeSourceRefusal` (`@objectstack/metadata-core`) answers `undefined` for `door: 'duplicate'` when `resolveKnowledgeService` answers nothing; its signature and its doors (`save`, `duplicate`) are unchanged. A host whose own dispatcher deps carry no `classifyServiceOrLoud` cannot tell "no knowledge service" from "registered, with no instance for this environment", so there a duplicate is copied in both cases; the platform's dispatcher tells them apart and still refuses the second. The upgrade-guide entry `knowledge-source-save-refused-without-knowledge-service` no longer lists the package duplicate in its surface. Decided in ADR-0161 K8, the dated note of 2026-12-03.
+- 5c2a41a: fix(spec): `os migrate meta --stored --apply` rewrites a stored list view's `bulkActions` when the object's declared `actionLayout.selection` already draws its order
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The protocol-19 conversion `view-bulk-actions-to-action-selection` left every list of an object as stored, with a TODO, whenever the object already declared `actionLayout.selection`, without comparing it. The source half (`os migrate meta --from 18 --write`) writes exactly that arm when a list's order is not the default one, merged from every list of the object, so after the source edits a Studio-saved list view row stayed unconverted, `--stored --apply` exited 1, and its TODO prescribed the edit that was already made.
+  
+  The conversion now reads the declared arm against the list's order the way it already reads each list against the merged order of several lists: the arm agrees when it names every action the list names and its order (`pinned`, then `more`) restricted to those names is the list's. Which of them are buttons is the arm's own split, as declared, never recomputed from one list, since the merge already lets a list's names land in `more`; so an arm the source half merged from several lists agrees with each of their rows replayed alone. When it agrees, the list moves and the arm is left as declared; the named actions still gain `'selection'` where they lack it. Any other arm (another order, an action of the list not named, not an arm) is the author's arrangement: it is never overwritten, the row stays as stored, and the TODO now names the declared arm beside an arm that would keep the list's order. The workaround (re-save the view without `bulkActions`) still works.
+- 526d87e: feat(app-shell): Studio's public-form editor shows what a visitor gets: a field the public address never serves is flagged, the preview has the live buttons, a Chinese title derives the address
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Who sees it: an administrator building a public form in Studio (Studio → an object → Forms).
+  
+  - **A field the public address never serves is no longer a surprise.** A public form's address drops every `lookup`, `master_detail` and `user` field, and the server-managed columns, from what it serves, so a visitor never sees them. On a form with a public address the editor no longer offers such a field in Add field, flags one already on the form as "Not on the public form", and leaves it out of the preview. A field the object requires but the address never serves is no longer demanded on a public form (so such a form still saves); the editor says instead that a rule, hook or default must set it, or every submission is refused. The served form is unchanged: dropping the field stays right, the author is now told.
+  - **One rule for both.** `@objectstack/spec/security` exports `isPublicFormServedField(name, def)` and `PUBLIC_FORM_NEVER_SERVED_FIELD_TYPES` beside `PUBLIC_FORM_SERVER_MANAGED_FIELDS`. `GET /api/v1/forms/:slug` strips by it (same fields as before), and the editor reads it.
+  - **The preview's buttons are the live page's.** It showed Cancel and Create; on a public form it now shows only the submit button, named as the visitor reads it (the form's own label, else Submit); a form an action opens keeps Cancel, as its in-app page draws it.
+  - **The address derives from a Chinese title.** A new form's address follows its title through pinyin, as Studio's other create doors derive names (维修中心 → `weixiu-zhongxin`); an address the author typed is kept.
+  - **A blank after-submit message says what a visitor sees.** The two fields show the default thank-you texts the live page falls back to, with a line saying a visitor sees them after submitting.
+- 5f55f96: fix(spec,approvals): approval and permission-set help say what the form does, in plain words; the approval index objects ship translation bundles
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - The permission-set form's API-name help no longer says a Chinese label fills nothing: the create form keeps Latin letters and digits and spells Chinese in pinyin, and only a label with neither (Japanese kana, for example) leaves the name to be typed.
+  - The approval step's Value and Organization help explain what an expression can read (the record now, the record as submitted, flow variables and earlier results) and what the top and parent organization choices mean, with `current.*`, `trigger.*`, `vars.*`, `$root` and `$parent` kept only as examples.
+  - `sys_approval_approver` and `sys_approval_token` are now in the approvals plugin's translation extract, so their labels have a bundle entry in every locale instead of none.
+- 3e83ef2: fix(spec): the app inspector's Label, Description and Active rows show help in the author's language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone editing an app in Studio under a non-English locale.
+  
+  - **The three rows carry their own help text.** Before, they had none, so the form showed the schema's English description ("App display label", "App description", "Whether the app is enabled") even when the rest of the form was translated.
+  - **Every bundled locale translates it.** zh-CN, zh-Hant, ja-JP, ko, es-ES, fr, de, pt-BR, ru and ar each ship their own wording of the new help text in the platform metadata-form packs.
+  - Nothing an app author writes changes; the `app` schema is untouched.
+- c8bfac1: feat(security, console): a permission set's `default_on` app is where its holders land on their first sign-in
+  
+  Clause-②: yes (widening) — one new optional member, `tabPermissions?`, on `@object-ui/permissions`' published `PermissionContextValue` (the caller's merged app tab map from `/auth/me/permissions`, handed on verbatim; absent means no answer); beside it, one new optional third argument on `resolveDesktopHomePath(apps, lastApp, tabPermissions?)` in `@object-ui/app-shell`, a private package; no response field, no key and no accepted value is added; nothing is removed or narrowed
+  Metadata-protocol: semantic
+  
+  `tabPermissions: { APP: 'default_on' }` on a permission set now means something: the holders of that set land in APP when they sign in with no last-used app. Before, the value was accepted, merged and served, and changed nothing.
+  
+  - **Merge order.** The caller's held sets merge one app's values by rank, highest wins, and the rank is now `hidden` < `default_off` < `visible` < `default_on` (it was `hidden` < `default_off` < `default_on` < `visible`). A baseline set that only shows an app no longer erases another held set's `default_on` for it. The same order applies in the execution context (`ExecutionContext.tabPermissions`), in `GET /api/v1/auth/me/permissions` (`tabPermissions`) and in `GET /api/v1/me/apps`, where only `hidden` drops an app, as before.
+  - **Desktop landing order** (the `/` redirect and every Home affordance, from 768 px up): the last-used app; else the first app of the served list whose merged value is `default_on`; else the app declaring `isDefault: true`; else the first product app; else `/home`. Several `default_on` apps resolve to the first in served order. A `default_on` app the user's sets hide, or that is hidden or switched off, is skipped.
+  - The phone layout is unchanged and does not read `default_on`. `default_off` still behaves like `visible`.
+  
+  Upgrade note: a user who holds a permission set marking an app `default_on` and has no last-used app now opens that app on sign-in, ahead of the app that declares `isDefault: true`; a user with a last-used app is not moved. `GET /api/v1/auth/me/permissions` now reports `default_on` for an app where one held set says `default_on` and another says `visible` (it reported `visible`). To keep the old landing, change the value to `visible` on the set; nothing stored needs migrating.
+- ec3df88: fix(approvals): a queue or position approver's members are shown with the queue or position they stand for
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Who sees it: anyone reading a record's approvals panel while its step waits on a `queue` or `position` approver.
+  
+  - **Before**: the step opens one slot per member of the queue or position, and the panel named each person with nothing saying which queue or position they came from. Five names read as five separate approvers.
+  - **Now**: each person's chip says where they came from, `Zhang Wei · Billing Desk`. A queue's label is the one the server resolved for the queue the step addressed in its own flow's package; a position's is its declared item's label; else the machine name made readable.
+  
+  The approvals read (`GET /approvals/requests` and `GET /approvals/requests/:id`) serves a new optional field on each request, `pending_approver_origins`: each still-pending slot that a `queue` or `position` approver expanded to, mapped to the approver reference(s) it came from (`{ "u7": ["queue:billing_desk"] }`). It is declared on `ApprovalRequestRow` (`@objectstack/spec/contracts`). The answer is the membership when the step opened, recorded as the request opens; it is never re-read. A person named outright, a literal `position:NAME` slot (an unstaffed position, which already names itself), and a request opened before this release carry no entry.
+  
+  Beside it the same reads serve a second new optional field, `pending_approver_origin_labels`: each `queue:NAME` origin mapped to the label of the queue the step resolved, at the step's flow package and directory organization (`{ "queue:billing_desk": "Billing Desk" }`), also declared on `ApprovalRequestRow` and recorded when the step opened. Two packages may each ship a queue of the same name; this label is the one the step actually used. A reference with no entry (no queue resolver, a failed read) reads as its name.
+  
+  Where the console must label a queue by its bare name itself and the registry lists that name more than once, it shows the name made readable rather than either package's label.
+  
+  A legacy stored `queue:NAME` slot, which no current release writes, now reads as the queue's label instead of a truncated raw reference; the reference stays on hover.
+- 14de0ff: feat(rest, plugin-email): preview an email template through the real send-time renderer, the pending draft when one exists
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Who sees it: an administrator who previews an email template, and anyone reviewing a template the AI assistant or an MCP client left as a pending draft.
+  
+  - **New door `POST /api/v1/email/render`.** It renders a saved email template by name against sample values the caller types, through the same locale ladder, required-variable check and renderer a send uses. Nothing is delivered, nothing is queued, no mail-log (`sys_email`) row is written and no business record is read. It requires the mail capability (`manage_platform_settings`), as the send door does. The body is a closed set: `template` (required), `data`, `locale`, `timezone`, `currency`, `package`, `previewDrafts`; any other key, an inline subject or body included, is refused `400`.
+  - **The pending draft.** With `previewDrafts: true`, a caller the draft-read admission admits (the system, or a holder of `studio.access`, `setup.access` or `manage_metadata`) gets each language member's pending draft where one exists, and a template that exists only as a draft renders. A caller it does not admit gets the published rendering, never a refusal.
+  - **The answer says what it rendered:** `version` (`draft` or `published`), `locale`, and for a draft its `publishVerdict`, what a publish of that draft would refuse. The send's own refusals keep their sentence: a missing required variable answers `400` with `details.refusal: 'MISSING_VARIABLES'`, an unknown template `404`.
+  - **Contract (`@objectstack/spec`, additive):** `RenderTemplateInput.previewDrafts?`, `RenderTemplateResult.resolved?` and the new `RenderedTemplateVersion` type. `SendTemplateInput` is unchanged, and `sendTemplate` never reads a draft, even when its input object carries the key.
+  - **`@objectstack/plugin-email`:** `renderTemplate` sets `resolved` on every render; `TemplateLoadOptions.previewDrafts?` and `EmailTemplateRow.draft?` carry the draft read through the registry loader. A replacement `TemplateLoader` that ignores the option renders the published row, labelled published.
+- 6e07cd8: docs(spec): the picklist docblocks state how values are added to another package's shared list — `picklistExtensions` in code, or a stored `picklist_extension` item whose values end in `__c`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a developer or an agent reading the `picklist` reference page, or the spec source, to learn who may add values to a shared option list. Two comments are rewritten; no schema, type, default or runtime behaviour changes.
+  
+  - The module docblock of `data/picklist.zod.ts` (the lead of the `picklist` reference page) and the note above the `picklist` row in `kernel/metadata-plugin.zod.ts` said that a deployment appending values was "a later phase with its own admission", not declared. They now state the rule ADR-0146 D2 / D10 carry as amended 2026-12-04: a shared list is extended, never replaced; a writable package (the base's paired `.custom`, or any writable package whose dependency closure holds the list) adds values through a stored `picklist_extension` item, one per package per list, stored under the list's name, its body `PicklistExtensionSchema` unchanged; and every value such an item adds ends in `__c`, while the option's label stays free text.
+  - Unchanged: a code package still adds values through `picklistExtensions`; the `picklist` type still takes no runtime create and no overlay; no organization appends values.
+  - The `picklist_extension` type, its doors and its export are a separate change. This one describes the rule and adds nothing you can call.
+- fcdb79d: docs(spec): the `list-view-export-on-by-default` upgrade note now covers page object grids
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The upgrade-guide entry `list-view-export-on-by-default` used to say that an `object-grid` page component still offers export only when it declares `exportOptions`. That stopped being true in this same release. The entry now says that an `object-grid` page component that names an object reads an absent `exportOptions` the same way a list view does: it offers `csv` and `json` by default, and `xlsx` only where it lists it in `formats`. Declare `exportOptions: { formats: [] }` on it to turn its export off. A grid that names no object offers export only when it declares the block. The entry's headline and its check step now name the grid too: an `object-grid` page component that names an object has the same two off switches as a list view (`exportOptions: { formats: [] }` on it, or the object's `userActions.exportCsv: false`), and the same `allowExport` check per permission set. Only the text changed: no behaviour changes and no new upgrade entry is added.
+- 69dd4b0: fix(spec): the `places` bound of `source.affinity` is stated as one entry's
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an author writing a `boost` entry of a knowledge source's `source.affinity`. The jsdoc of `KNOWLEDGE_AFFINITY_MAX_PLACES` and the refusal of `places` above 20 said a match "never becomes matches first" and passes "one whole answer's worth of hits". That is true of one entry only: entries add, so a hit that matches two `boost` entries (two on one field included) passes their summed places. The jsdoc and the refusal now say the bound is one entry's and that it equals the largest `topK` of `search_knowledge`. No accepted value changes.
+  
+  `@objectstack/service-knowledge` adds test pins that the places bound equals `SEARCH_KNOWLEDGE_MAX_TOP_K`, that an affinity entry and a scope term read a stored value alike, and that the `user` fact agrees with `resolveCallerIdentity`; `NO_AFFINITY_FACTS`' jsdoc no longer names a failed resolve, which keeps the `user` fact.
+- 69dd4b0: docs(spec): `documentBy` TSDoc names where a code-registered or packaged source is judged
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The TSDoc of `source.documentBy` said a source registered in code or installed with a package "does not judge it yet" by the parent-link rule. For a packaged source that is no longer true: `os validate` and the publish gate judge it (`knowledge-source-document-by-not-parent-link`), and the sentence now says so. A source registered in code is in no stack collection, so neither judges it, and the sentence says that too. TSDoc only: no schema, `.describe()` or generated output change.
+
 ## 19.0.0-next.4
 
 ### Minor Changes

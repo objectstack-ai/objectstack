@@ -1,5 +1,200 @@
 # @objectstack/metadata-protocol
 
+## 19.0.0-next.5
+
+### Minor Changes
+
+- a549983: feat(metadata-protocol)!: the kernel refuses a package-less create; `POST /api/v1/automation` is retired; a flow saved through `/meta` is refused for a `notify` channel no plugin registers
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: updated here — content/docs/permissions/permission-sets.mdx (a clone with no package to land in is refused, and the Console's "New similar" offers the writable packages; skills/** teach no package-less create, `POST /api/v1/automation` or `client.automation.create`)
+  
+  <!-- adr-0087: registered packageless-create-refused -->
+  
+  **BREAKING** accept-set narrowing (ADR-0070 D1; ruling 7184753035; Q-g C, ruling 7234518908).
+  
+  - **A package-less create is refused.** FROM a metadata save naming no package, of an item no package holds and no stored loose row carries, answering `200` and storing a new package-less ("loose") row, TO `422 WRITABLE_PACKAGE_REQUIRED` naming the writable packages, nothing stored. It holds on every door that reaches the kernel save: `PUT /api/v1/meta/{type}/{name}` publish and `?mode=draft`, `os meta register` (non-zero exit, the server's sentence printed), `client.meta.saveItem`, the MCP and AI authoring doors, the automation definition door, and the permission-set clone door (a copy with no package to land in; its sentence names the body's `package`). An `action` is keyed by its object (ADR-0150 D4): a package-less save of an action whose holders all bind other objects is the environment's new item and is refused the same way. In publish mode a package's draft of the name does not hold it, so a publish-mode save of a name only a package's draft carries is refused too.
+  - **Not reached.** An in-place save, draft save, delete and per-item publish of an existing package-less item; a package-less save of an item a package holds (ADR-0150 D4: for an action, a holder at the body's object), and a draft-mode save of a name a package's draft holds (the draft address binds it into that package, as before); the five named exemptions: the kernel-item overlay, the external-datasource import, the binding-preserving migrations (`os migrate meta --stored`, the flow-credential move), platform registration at boot, and (ruling 7380917604) `os migrate organization-ownership --apply`'s conversions of rows stored before the upgrade (an organization's authored positions and permission sets, a promoted email template), which land loose under a server-stated provenance only the create judgment reads, every other save gate still judging them, and the ceremony's report lists them and names the move door (`POST /api/v1/packages/:id/move-in`). There is no flag or environment switch. Sharing rules, queues and assignment rules are data rows (Q-d A) and are not reached.
+  - **`POST /api/v1/automation` is retired** with `client.automation.create`, `AutomationApiContracts.createFlow`, `CreateFlowRequestSchema` and `CreateFlowResponseSchema`. The door held no package, so it is retired rather than given one. `PUT /api/v1/automation/{name}` still updates a flow that exists; for a new name it answers `422 WRITABLE_PACKAGE_REQUIRED` naming the metadata door.
+  - **The clone door lands a kernel source's copy in a named package (widening).** `POST /api/v1/security/permission-sets/{name}/clone` with `package` naming a writable package, for a set a kernel package ships (`member_default`), was refused `409 RESOURCE_CONFLICT` because no such package declares a dependency on the kernel package; it now lands there (a kernel package is in every resolution closure, ADR-0150 D3), and the objects the set grants on are still judged against the target's closure.
+  - **One notify-channel judge on both flow doors.** A flow written through the metadata save (`PUT /api/v1/meta/flow/{name}`, and every other caller of the runtime publish gate: a runtime package install, the MCP and AI doors) whose `notify` node names a channel no plugin registers was stored and armed (the `/automation` door refused it). The runtime publish gate now refuses it too (rule `flow-notify-channel-unregistered`), once the boot has settled; both doors ask the one predicate `unregisteredNotifyChannels` (`@objectstack/lint`).
+  
+  ## FROM → TO
+  
+  | FROM | TO |
+  |:---|:---|
+  | `PUT /api/v1/meta/view/my_grid` (new name, no package) | `PUT /api/v1/meta/view/my_grid?package=my_pkg` |
+  | `os meta register view --data v.json` (new item) | `os meta register view --data v.json --package my_pkg` |
+  | `client.meta.saveItem('view', 'my_grid', body)` (new item) | `client.meta.saveItem('view', 'my_grid', body, { packageId: 'my_pkg' })` |
+  | `POST /api/v1/automation` / `client.automation.create('f', def)` | `PUT /api/v1/meta/flow/f?package=my_pkg` / `client.meta.saveItem('flow', 'f', def, { packageId: 'my_pkg' })` |
+  
+  One-line fix: name the package a new item belongs to. A flow triggered on an object another package ships needs a package that declares that package as a dependency. Existing package-less items keep saving in place, and Studio's "move into package" moves them.
+- 79d7153: fix(service-datasource): a datasource created in Setup is saved through the kernel save, into a named package, and a create naming none is refused `422 WRITABLE_PACKAGE_REQUIRED`
+  
+  Clause-②: yes (narrowing) — narrowed: a Setup datasource create naming no package is refused, and an edit of a datasource whose stored config or pool the schema refuses is refused until it sends the block corrected; widened in the same change: the `@objectstack/spec/kernel` exports `getMetadataTypeCarryForwardRetirement` and `MetadataCarryForwardRetirement`
+  Metadata-protocol: narrowed
+  Skills-docs: updated here — content/docs/data-modeling/external-datasources.mdx (a datasource created in Setup is saved into the writable package the request names; skills/** teach no Setup datasource create)
+  
+  <!-- adr-0087: registered setup-datasource-create-names-package -->
+  
+  **BREAKING** accept-set narrowing (ADR-0070 D1; ruling record 7408558495).
+  
+  - **Before:** `POST /api/v1/datasources` (the Setup "Datasources" create) inserted its row straight into the metadata table, bound to no package, so it was the one create door the kernel's package-less create judgment never saw.
+  - **Now:** the door's create, edit (`PATCH /api/v1/datasources/{name}`) and credential migration (`POST /api/v1/datasources/{name}/migrate-credential`) are saved through the kernel save, and every judge of that save answers them. A create names its package with `package` in the request body; naming none answers `422 WRITABLE_PACKAGE_REQUIRED` in this door's words, the writable packages on `error.details.writablePackages`, nothing stored and the secret sealed for the request removed again. An empty or non-string `package` answers `400 VALIDATION_ERROR`. An edit and a migration are saved in the package the row is stored in. No new exemption: the reference to the secret the door has just sealed is stated to the save by server code only (never by any HTTP or MCP door), and passes the own-reference rule only when it is the body's reference and no other stored datasource row holds it. A host with no metadata save answers `503 SERVICE_UNAVAILABLE` instead of writing the row itself.
+  - **Imports land with their datasource.** An object imported from a datasource added in Setup is saved in the package that datasource is stored in; from a package-less one it still lands loose.
+  - **Console:** the Setup datasource editor shows the refusal in the server's words with one button per writable package, and picking one sends the create again into that package.
+  - **Not touched:** the door's delete (`DELETE /api/v1/datasources/{name}`) still removes the row directly.
+  
+  ## FROM → TO
+  
+  | FROM | TO |
+  |:---|:---|
+  | `POST /api/v1/datasources` `{ "name": "wh", "driver": "postgres", … }` | `POST /api/v1/datasources` `{ "name": "wh", "driver": "postgres", …, "package": "my_pkg" }` |
+  | `PATCH /api/v1/datasources/{name}` `{ "active": false }` on a datasource whose stored `config` or `pool` the schema refuses for anything but an inline credential (answered `400 DATASOURCE_ADMIN_ERROR`, naming the key) | `PATCH /api/v1/datasources/{name}` `{ "active": false, "config": { …the stored config without the key the refusal names } }` |
+  
+  One-line fix: name the writable package the new datasource belongs to; on the second arm, send the corrected `config` (or `pool`) with the edit. An edit of an existing datasource is saved in place on the body a read serves: the credentials a row stored before inline credentials were refused still holds in `config` are carried forward by the save, so its `label` and `active: false` edits keep saving, and a row whose stored config or pool the schema now refuses for any other reason is refused until the edit sends it corrected.
+  
+  - **A bound reference retires the inline credential, on every door.** A datasource save whose body binds `external.credentialsRef` no longer carries the driver's inline credential slot (`config.password`; turso's `config.authToken`) forward from the stored row: the row is written without it, and the save names each dropped position on its answer (`advisories`, rule `withheld-key-dropped`; the admin door's update answer as `droppedWithheldKeys`). With a reference bound the connect path never reads that slot. The credential migration (`POST /api/v1/datasources/{name}/migrate-credential`) therefore leaves the reference and no inline password at rest, after a restart too. Former alias spellings and a URL-embedded password are still carried forward, and the migration still reports them as `remaining`.
+- 259cc46: feat(spec, metadata-protocol, objectql, runtime, cloud-connection): a customer adds values to an installed package's picklist as a stored `picklist_extension` item of the customization pair
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  Who sees it: an administrator of an installed app (for example a CRM) who needs one more value in the vendor's shared option list, such as a new lead source. Until now nothing they could reach stored it: the list belongs to the vendor's package, and the `.custom` pair had no door for `picklistExtensions`.
+  
+  **BREAKING** for the same pull request's `PATCH /api/v1/packages/<id>` door only (see `.changeset/39576-patch-packages-unread-body-key.md`): this half adds a type and refuses nothing an author already writes.
+  
+  - New metadata type `picklist_extension`, the twin of `object_extension`: values a package adds to a picklist another package owns, stored as an item of the writing package under the list's name (one item per package per list). The body is `PicklistExtensionSchema` unchanged (`extend`, `options`). It is saved as a draft, published, versioned, rolled back and deleted through `/api/v1/meta/picklist_extension/<list>?package=<pair>` like any item, and classified `excluded` in the override table (a list is extended, never replaced). The type takes no `package` selector on history or rollback, so while two packages each hold a row of a list's name a rollback of it is refused with `409 RESOURCE_CONFLICT`, naming both; re-publish the wanted values instead.
+  - Every value such an item adds must end in `__c` (the suffix reserved for a customer's extension fields). A value without it is refused at the save, publish and restore doors with `VALIDATION_ERROR` / 400 located at `options.<i>.value`; the option `label` stays free text. The reason: a vendor version that later ships the same value is refused at upgrade while a customer's extension holds it, so with the suffix the vendor's next version may ship `trade_show` beside the customer's `trade_show__c`. The rule is asked of these items only: a list's own values and a code package's `picklistExtensions` are not judged for it.
+  - The doors also refuse, with `VALIDATION_ERROR` / 400: a write naming no package, a row filed under a name other than its `extend`, a list the package cannot reach (not its own and not declared by a package in its `dependencies`), a list name two installed packages each hold (the registry's own sentence: an extension's target is resolved environment-wide, so such an item could never be served), and a value the list or another package's extension already carries.
+  - A published item is served at once on every field bound to the list, re-registered at boot, replaced on re-publish (a value dropped from the item leaves the list), and withdrawn when the item is deleted or the package uninstalled.
+  - `GET /api/v1/packages/<pair>/export` carries the items as `picklistExtensions`, and `POST /api/v1/marketplace/install-local` of such a pair writes each entry back as a `picklist_extension` item (before, it refused the key).
+  - `SchemaRegistry` (`@objectstack/objectql`) gains `storedPicklistExtension(request)`, one door for a stored row's `replace`, `refusal`, `withdraw` and `extenders` requests of its package's contribution to a list.
+  - Studio lists the type in its left menu under 数据 Data, in the 高级 fold, last in the group, and the pending-changes summary reads a count of these items as "N picklist extensions" in every console language instead of the raw type name. No editor or 「添加选项」 control ships in this change.
+  
+  Migration: none for this half. `picklist_extension` is a new type, so nothing an author already writes is refused by it; the `__c` rule applies only to items of the new type. The narrowing this pull request declares is the `PATCH /api/v1/packages/<id>` body-key refusal, described with its migration in `.changeset/39576-patch-packages-unread-body-key.md` and registered there.
+  
+  <!-- adr-0087: registered package-patch-unread-body-key-refused -->
+- 8fdb82a: feat(metadata-protocol)!: the `object_extension` save door refuses a `.custom` package's validation rule under a package rule's name, or without the `__c` suffix
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered pair-validation-rule-suffix -->
+  
+  **BREAKING** for a caller saving, publishing or restoring an `object_extension` item into a `.custom` package (Studio, `PUT /api/v1/meta/object_extension/OBJECT?package=BASE.custom`, the MCP and AI draft doors): a validation rule whose name is the name of a rule another package ships for the target, or does not end in `__c`, answered 200; it now answers `400 VALIDATION_ERROR`, one issue per rule at `validations[N].name`, the sentence naming the rule and the fix. An extension of the `.custom` package's own object, and any package that is not `.custom`, are not judged. The judge is exported as `judgePairValidationRuleNames` (with `pairValidationRuleNameRefusalError`), the one `os validate` and `os build` ask.
+  
+  **Migration (FROM → TO):** a validation rule a `.custom` package's object extension adds, FROM `NAME` TO `NAME__c` (`credit_check` → `credit_check__c`); a rule already ending in `__c` that a package also ships takes another name of its own ending in `__c`; a rule whose only purpose was to switch off or reword a package rule is deleted (a customer rule never replaces or switches off a package rule). Rename it in Studio's Validations tab or through `PUT /api/v1/meta/object_extension/OBJECT?package=BASE.custom`, then publish. The upgrade notice is `pair-validation-rule-suffix` (`os migrate meta`).
+
+### Patch Changes
+
+- 38f702c: fix(metadata-protocol): the environment's own row of a name two enabled packages ship is what the reads naming no package serve, as the save naming no package edits it
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  <!-- adr-0087: registered environment-row-beside-two-shippers-bare-read-served -->
+  
+  Who sees it: an environment that stores its own (package-unbound) customization of a metadata item that two or more enabled packages ship, and reads it without naming a package.
+  
+  - **Before:** every read naming no package (`GET /api/v1/meta/TYPE/NAME`, `/layers`, `/published`, `/meta/TYPE/_env/NAME`, and the in-process item, layered and execution reads) answered `409 RESOURCE_CONFLICT` naming the shippers, while the save naming no package answered `200` and edited that row. An environment could change an item no read would show it.
+  - **Now:** those reads serve the environment's row, stating no package. `/layers` reports no code layer and the row as overlay and effective. After a save naming no package, every read serves the saved body. Reads and writes give the same answer (ruling 6942981052, option (b), narrowed by 7187668758 and 7405866869).
+  - **Unchanged:** with no such row the reads still refuse naming the enabled shippers; beside a stored row bound to a package (a shipper's own copy), where the save naming no package edits that package's row or refuses, the reads answer as before; `?package=PACKAGE` answers as before; a disabled shipper counts for nothing; a name the packages hold only as stored rows (no shipper) keeps its refusal on reads and saves alike; a sealed managed type's package-unbound row is still declined.
+- 301a378: fix(metadata): a book group's `pages` is read as doc references, so a doc's "Used by" lists the book and a namespace copy renames the book's doc pins
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `BookGroupSchema.pages` lists doc names, but the reference index derives its sites from property names and `pages` spells the plural of the `page` type, so it filed `book.pages` under target `page`. A doc's references answer (`GET /api/v1/meta/doc/:name/references`) missed every book that pins it, and a package copy under a new namespace left the copied book pointing at the source's docs.
+  
+  The spec now declares the binding at the producer, `.meta({ xReference: 'doc' })` on a group's `pages`, and the derivation in `@objectstack/metadata-protocol` reads that marker in place of the naming rule. A translation's `pages` keys still name pages; since `pages` now names two types, the namespace copy resolves it by the copied item's own type. What a book accepts is unchanged.
+- 9674b7f: fix(metadata-protocol): duplicating a package that ships seed data copies every seed
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone who duplicates a package that carries `seed` items (the Starter among them), through `POST /api/v1/packages/:id/duplicate` or the Studio's duplicate dialog.
+  
+  - **Before:** every seed of the source was refused at the copy with "Unrecognized key(s) on this seed: `name`", so the duplicate answered `success: false`, listed each seed under `failed`, and the copy opened without its sample data.
+  - **Now:** each seed is copied under its copy name, aimed at the copied object, carrying only the keys the seed declaration admits. A duplicate with nothing else wrong answers `success: true` with `failedCount: 0`.
+  - Nothing changes for seed authoring: the seed declaration is as strict as before, and a seed body still has no `name` key.
+- 4fed008: fix(metadata-protocol): a stored 18.x form overlay row that holds the protocol-19 switch now says how to clear it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator upgrading a deployment whose 18.x database holds a form saved over the API as a flattened view row (`{ object, viewKind: 'form', type, sections }`, no `config`).
+  
+  - **The switch still refuses the row, and now names the way out.** The upgrade reads no form out of such a row, so it holds the switch. `os migrate stored-forms` (and the preview of `os migrate protocol --to 19`) and the line the server logs when a public form door meets the row both told the administrator to repair "a `form` or `formViews` entry that is an object", which such a row does not have, and saving the row again keeps it as it is. Both now name the remedy that clears it: on the 18.x release you are running, delete the row (`DELETE /api/v1/meta/view/NAME`, with `?package=PACKAGE` where it is saved in a package), re-create its form as a form item named `OBJECT.KEY` whose `config` carries the form body (in Studio, a new form on the object), point anything that opened the old name at the new one, and run the upgrade again: the new item moves. A row already named `OBJECT.KEY` is re-created under the same name.
+  - Other unreadable rows (a container whose `form` or `formViews` is not an object) keep the fix they had.
+- 198301b: fix(cli): `os migrate protocol --to 19 --apply` writes each moved stored form without the old `data` binding, and never switches over a form the runtime would serve invalid
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator upgrading a deployment whose 18.x database holds forms edited in Studio (a view's `form` or `formViews` saved with the view).
+  
+  - **A moved form no longer keeps `data`.** The protocol-19 switch moved each stored form "with its body as written", and an 18.x Studio save stores a form's object binding as `data: { provider: 'object', object }`. A `form` item refuses `data` by name, so every moved form was served `valid: false` and the `form` door refused the same body. The switch now drops a plain object binding, as `os migrate meta --from 18 --write` does for a form in source; the rest of the body moves as written.
+  - **No switch over a form the `form` schema refuses.** The census (`os migrate stored-forms`, and the preview of `os migrate protocol --to 19`) now judges every form body the switch would write, and every stored `form` row it keeps, with the runtime's own schema. A body it refuses is listed with the site, the schema's words and the action; `os migrate protocol --to 19` then exits 1 and writes nothing, and `--apply` records no switch while one stands. `--json` carries the list as `bodyRefusals`, and `canSwitch` is `false` beside it. This includes a form served under a name the protocol-19 naming rule refuses, such as a form a container serves as `OBJECT.CONTAINER.KEY` when the container's package (none, a customization package, or any other) is not the package that owns the object: the switch renames no form, so it no longer writes one there.
+  - **The fix names the package.** For a stored `form` row served invalid, the action is `PUT /api/v1/meta/form/NAME?package=PACKAGE`: the save door addresses a package's row only with `?package=`. `os migrate meta --stored` does the same: its fix line for any row saved in a package (every type) now reads `PUT /api/v1/meta/TYPE/NAME?package=PACKAGE`, where it printed a door that refused the save.
+  - **A form whose name cannot move says what can be done.** Such a form is refused rather than renamed. Its action names the remedy that exists on the release you are running, and it keeps the container's list views: save the container again without its `form` and `formViews` (its lists, named in the action, stay where they are), or delete it when it serves no list view; then re-create each of its forms as its own form named `OBJECT.KEY`, point anything that opened the old name at the new one, and run the upgrade again.
+  
+  A deployment that already switched on `19.0.0-next.4` and holds moved forms with `data`: run `os migrate stored-forms` to list them, and save each again without `data` through the door it names.
+- f7c60e5: The boot census `metadata_sealed_overlay_unserved` no longer tells you to delete a stored row that the delete door refuses. When the row sits beside the one enabled package that ships its name, the census now names that package's paired customization package as the place for the change.
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A package-less stored row whose name one enabled read-only package ships is that package's customization. This covers a type with a declared-override channel: flow, action, page, app, dataset, doc, book or mapping. The census line now says to save the change as a declared override in `ID.custom` (`overrides: { package: ID, basedOn: VERSION }`). It also says the stored row stays at rest, served by no read, and needs no delete. Before, the line said to delete the stored row. While a code package ships the name, that delete answers `403 NOT_OVERRIDABLE` (sealed against removal) for doc, flow, action and mapping. Every other row keeps its remedy word for word. Only the log line changes: no door, read or stored row behaves differently.
+- Updated dependencies [1cbcf46]
+- Updated dependencies [38f702c]
+- Updated dependencies [a549983]
+- Updated dependencies [af457fe]
+- Updated dependencies [3af1b4b]
+- Updated dependencies [301a378]
+- Updated dependencies [c19307a]
+- Updated dependencies [f32b7d6]
+- Updated dependencies [c9ea363]
+- Updated dependencies [d07ece7]
+- Updated dependencies [5c00c57]
+- Updated dependencies [f00ab66]
+- Updated dependencies [eb947b6]
+- Updated dependencies [bb2c500]
+- Updated dependencies [5c2a41a]
+- Updated dependencies [79d7153]
+- Updated dependencies [526d87e]
+- Updated dependencies [8f241d4]
+- Updated dependencies [3c0e8b4]
+- Updated dependencies [5f55f96]
+- Updated dependencies [3e83ef2]
+- Updated dependencies [b2006d3]
+- Updated dependencies [8b67dcd]
+- Updated dependencies [42bf4c9]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [011532e]
+- Updated dependencies [259cc46]
+- Updated dependencies [ec3df88]
+- Updated dependencies [14de0ff]
+- Updated dependencies [6e07cd8]
+- Updated dependencies [458575c]
+- Updated dependencies [fcdb79d]
+- Updated dependencies [96fa9ef]
+- Updated dependencies [3adf532]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [9317722]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [29588f4]
+  - @objectstack/spec@19.0.0-next.5
+  - @objectstack/lint@19.0.0-next.5
+  - @objectstack/formula@19.0.0-next.5
+  - @objectstack/core@19.0.0-next.5
+  - @objectstack/metadata-core@19.0.0-next.5
+  - @objectstack/metadata@19.0.0-next.5
+  - @objectstack/types@19.0.0-next.5
+  - @objectstack/sdui-parser@19.0.0-next.5
+
 ## 19.0.0-next.4
 
 ### Minor Changes

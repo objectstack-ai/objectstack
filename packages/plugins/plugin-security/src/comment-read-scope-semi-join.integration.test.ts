@@ -146,6 +146,9 @@ function objectsPlugin(): Plugin {
           {
             name: ACCOUNT,
             label: 'Account',
+            // Org-wide readable: this fixture's subject is the permission-set grants, not
+            // row sharing, and a private object boots only with a sharing service.
+            sharingModel: 'public_read',
             fields: {
               name: { type: 'text', label: 'Name' },
               region: { type: 'text', label: 'Region' },
@@ -153,7 +156,7 @@ function objectsPlugin(): Plugin {
               secret: { type: 'text', label: 'Secret' },
             },
           },
-          { name: BOARD, label: 'Board', fields: { name: { type: 'text', label: 'Name' } } },
+          { name: BOARD, label: 'Board', sharingModel: 'public_read', fields: { name: { type: 'text', label: 'Name' } } },
         ],
       });
     },

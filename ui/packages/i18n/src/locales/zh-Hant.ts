@@ -5022,6 +5022,14 @@ const zhHant = {
     recordCitations: {
       title: '引自記錄',
     },
+    // The body reader the ai:chat page opens a cited record in: the body alone, at the cited passage.
+    recordReader: {
+      openFull: '開啟完整記錄',
+      notLocated: '沒有在正文中找到引用的段落。',
+      noBody: '這條記錄沒有可顯示的正文。',
+      body: '正文',
+      resize: '拖動調整寬度，雙擊恢復',
+    },
     // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
     answerFeedback: {
       groupLabel: '評價這條回答',
@@ -5119,6 +5127,7 @@ const zhHant = {
       aggregate_data: '彙總相關資料',
       get_record: '讀取這條記錄',
       get_record_context: '讀取記錄資料',
+      cite_records: '核對引用原文',
       list_datasets: '檢視指標',
       query_data: '查詢所需資料',
       query_dataset: '按指標查詢',

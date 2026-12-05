@@ -1,5 +1,75 @@
 # @object-ui/console
 
+## 19.0.0-next.5
+
+### Minor Changes
+
+- d07ece7: feat(plugin-list, plugin-audit): a scroll-loading list view that hides its record count no longer asks for the total, and the audit log opens without counting the ledger
+  
+  Clause-②: yes (widening) — one new optional host prop, `onTotalDeclined?: () => void`, on `@object-ui/plugin-list`'s `ListView` (`ListViewProps`); `onTotalChange` keeps its `(total: number) => void` signature; nothing removed or narrowed
+  Metadata-protocol: semantic
+  
+  `showRecordCount: false` now also stops the count where nothing on screen reads it. An ungrouped grid view with no declared `pagination` loads as it scrolls; when that view also declares `showRecordCount: false`, the list view sends the declined total (`count=false`). The server then skips the `count(*)` it otherwise runs over the whole filtered table beside every window, and the list pages on "the last window came back full". On a large table the list opens at the speed of one window of rows.
+  
+  - A view that hides its count but keeps a numbered pager (declares `pagination`) still asks for the total, which its pager needs.
+  - A grouped grid, and a list shown in a page region's compact or capped posture, still ask for it.
+  - On the declined path no surface prints the rows loaded so far as a record count:
+    - the grid footer's summary row prints no 「Count N」, asks the server for no whole-set figure (that query would scan the set the list declined to count), and labels each declared figure (sum, average, …) as over the rows on screen, `Sum (this page)`; once the last window is in, the loaded rows are the set and the footer reads as before;
+    - `ListView` never calls `onTotalChange` on the declined path; it calls the new optional `onTotalDeclined()` once per settled load instead, so a host drops a count an earlier view gave it (a page tab's badge gets no number);
+    - the record drawer and the record page a declined list opens step ↑ ↓ through the loaded rows with no 「N / M」 counter (the page's `from` state carries `totalUnknown: true` in place of a total).
+  
+  `sys_audit_log`: every declared list view (`recent`, `writes_only`, `auth_events`, `record_views`, `config_changes`, `all_events`) declares `showRecordCount: false` and no longer declares `pagination`. Setup → Audit log loads as it scrolls, with no "N records" figure and no page numbers; `all_events` loads in windows of the default page size instead of 100. Opening the audit log no longer reads every ledger row for a total (measured at 1.7 s cold on 200k rows on SQLite, with every other request stalled meanwhile; the window itself is a few milliseconds).
+  
+  The standalone audit page (`/system/audit-log`) pages on the row past its window and never read the total; it now declines it too.
+  
+  To get the old behaviour on your own view, keep `showRecordCount` unset (or `true`), or declare `pagination`.
+- c8bfac1: feat(security, console): a permission set's `default_on` app is where its holders land on their first sign-in
+  
+  Clause-②: yes (widening) — one new optional member, `tabPermissions?`, on `@object-ui/permissions`' published `PermissionContextValue` (the caller's merged app tab map from `/auth/me/permissions`, handed on verbatim; absent means no answer); beside it, one new optional third argument on `resolveDesktopHomePath(apps, lastApp, tabPermissions?)` in `@object-ui/app-shell`, a private package; no response field, no key and no accepted value is added; nothing is removed or narrowed
+  Metadata-protocol: semantic
+  
+  `tabPermissions: { APP: 'default_on' }` on a permission set now means something: the holders of that set land in APP when they sign in with no last-used app. Before, the value was accepted, merged and served, and changed nothing.
+  
+  - **Merge order.** The caller's held sets merge one app's values by rank, highest wins, and the rank is now `hidden` < `default_off` < `visible` < `default_on` (it was `hidden` < `default_off` < `default_on` < `visible`). A baseline set that only shows an app no longer erases another held set's `default_on` for it. The same order applies in the execution context (`ExecutionContext.tabPermissions`), in `GET /api/v1/auth/me/permissions` (`tabPermissions`) and in `GET /api/v1/me/apps`, where only `hidden` drops an app, as before.
+  - **Desktop landing order** (the `/` redirect and every Home affordance, from 768 px up): the last-used app; else the first app of the served list whose merged value is `default_on`; else the app declaring `isDefault: true`; else the first product app; else `/home`. Several `default_on` apps resolve to the first in served order. A `default_on` app the user's sets hide, or that is hidden or switched off, is skipped.
+  - The phone layout is unchanged and does not read `default_on`. `default_off` still behaves like `visible`.
+  
+  Upgrade note: a user who holds a permission set marking an app `default_on` and has no last-used app now opens that app on sign-in, ahead of the app that declares `isDefault: true`; a user with a last-used app is not moved. `GET /api/v1/auth/me/permissions` now reports `default_on` for an app where one held set says `default_on` and another says `visible` (it reported `visible`). To keep the old landing, change the value to `visible` on the set; nothing stored needs migrating.
+
+### Patch Changes
+
+- a92f1ed: fix(plugin-email, service-messaging, console): Send test email refuses in the reader's language, Discard restores a settings select, and the notification template form names its variables
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator on Setup → Email (and any settings page with a choice list), and one writing a notification template in Setup → Notification Templates.
+  
+  - **Send test email answers in the console's language when it refuses before sending.** A form with no SMTP host, a provider this server cannot deliver with, an API provider with no key, a transport that cannot be built, and the three recipient refusals (nobody signed in, an account with no address, an account that cannot be read) used to answer in English whatever the console's language. They now follow the language the request carries, as the answers after a send already did, in the same eleven languages. With no language they keep their English words. A provider's own error text is still passed through as the provider wrote it.
+  - **The Subject and Body help on a notification template names the variables.** It used to name only `{{ payload.x }}`. It now names `{{ title }}` and `{{ body }}` (the notification's own title and text), `{{ topic }}`, and `{{ payload.<key> }}` for any other value the topic sends, in every shipped language. No stored template changes and nothing new is refused.
+  - **Discard puts a settings choice list back with the fields that depend on it.** On Setup → Email, choosing SMTP and pressing Discard hid the SMTP fields while the Provider list still read SMTP. A choice list or radio group whose value goes back to unset now shows nothing chosen again, so the list and the fields below it agree. A saved value is shown as before.
+- 91d5e9b: feat(console): Language & Region names the default working calendar's time zone when it differs from the organization's
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an organization administrator on Setup → Language & Region.
+  
+  - When the organization's default working calendar (`sys_work_calendar` with `is_default`) uses a different time zone from the organization's saved time zone, a note under the Time zone row names the calendar and both zones, and says that business hours and SLA due dates that name no calendar run on the calendar's zone.
+  - The note is informational only: a calendar may keep its own zone (ADR-0157 D7), so nothing is refused or changed. With matching zones, no default calendar, or a calendar read the viewer may not make, no note is shown.
+  - New locale key `console.settingsView.calendarZoneDiffers` in every shipped pack.
+- 9cd8e52: feat(plugin-grid): an object table that declares no `exportOptions` offers export
+  
+  Clause-②: no
+  Metadata-protocol: semantic
+  
+  An `object-grid` used to draw its Export menu only when it declared `exportOptions`. A grid over an object now reads an absent `exportOptions` the way a list view does: as the empty block, offering the default formats, `csv` and `json`. `xlsx` is offered where the grid lists it in `formats` and the server stream delivers it, as before. A declared block behaves as before, and a grid that names no object still offers export only when it declares the block.
+  
+  Who may export is unchanged. The permission set's `allowExport` grant reaches the grid through the object's effective `export` operation: a user whose permission sets do not grant it sees no Export entry, and the server refuses the export request. To keep a table without export, declare `exportOptions: { formats: [] }` on it; to take export off every surface of an object, set the object's `userActions.exportCsv: false`.
+  
+  The platform's own screens that compose a grid declare `exportOptions: { formats: [] }` on the grid they build, so none gains an Export entry: the list page's grid (whose list toolbar keeps the one export door), the enlarged related list tab, the Studio metadata lists, the object manager, the field designer and the console's row-action dev page.
+- @objectstack/sdui-parser@19.0.0-next.5
+
 ## 19.0.0-next.4
 
 ### Minor Changes

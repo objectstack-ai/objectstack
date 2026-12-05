@@ -114,6 +114,7 @@ export const ru: TranslationData = {
         nav_settings_ai: { label: 'Сервис моделей ИИ', keywords: ['ИИ и Embedder'] },
         nav_settings_knowledge: { label: 'Знания' },
         nav_knowledge_sync_states: { label: 'Состояние синхронизации знаний' },
+        nav_search_terms: { label: 'Поисковые термины' },
         nav_settings_lifecycle: { label: 'Хранение данных', keywords: ['Жизненный цикл данных'] },
         nav_recycle_bin: { label: 'Корзина' },
         nav_public_forms: { label: 'Публичные формы' },

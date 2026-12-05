@@ -89,8 +89,9 @@ it prints:
 - **The access matrix.** `os build` and `os compile` run this gate;
   `os validate` does not. The protocol-19 edits add `viewAllFields: true`
   beside View All and Modify All, so a project that commits
-  `access-matrix.json` stops on "Access matrix drift". Run `os build --update-access-matrix`; the owner reviews and
-  commits the matrix diff, the review of who can do what.
+  `access-matrix.json` stops on "Access matrix drift". Run
+  `os build --update-access-matrix`; the owner reviews and commits the matrix
+  diff, the review of who can do what.
 - **`os migrate apply --yes`**, per deployment, after `os migrate plan`:
   without `--yes` a non-interactive shell applies nothing and exits `1`.
 - **`os migrate protocol --to 19`**, per deployment: a preview, then

@@ -6,8 +6,11 @@ retrieval, with a Han run cut into real words by a dictionary segmenter
 ([`@node-rs/jieba`](https://www.npmjs.com/package/@node-rs/jieba), HMM off) instead of the
 sliding windows of three and two characters.
 
-**Nothing calls it yet.** The knowledge adapters still cut their own terms; they read this
-slot in a later release. Registering the plugin today changes no search.
+The knowledge service reads this slot where a search cuts its question, passes the
+administrator's search words (检索词条, `sys_search_term`) as the entries, and hands the terms to
+both knowledge stores (`knowledge-turso`, `knowledge-pgvector`). Without the plugin, each store
+cuts the question by the sliding windows of `keywordTerms` from `@objectstack/core`. The runtime
+mounts the plugin beside the knowledge service (`requires: ['knowledge']`).
 
 ## Installation
 
@@ -62,7 +65,10 @@ jieba's dictionary and are not withdrawn. The purpose `record_search` is reserve
 
 | Export | What it is |
 |:---|:---|
-| `SegmenterServicePlugin` | The kernel plugin; registers the service under `segmenter`. |
+| `SegmenterServicePlugin` | The kernel plugin; registers the service under `segmenter`, and `sys_search_term` with its Setup entry. |
+| `SEARCH_TERM_BUNDLE_ID` | The id of the manifest bundle that registers `sys_search_term` (检索词条) and its Setup entry. |
+| `searchTermNavItem`, `SEARCH_TERM_KEY_HOOK_PACKAGE` | The Setup entry, and the package id of the hooks that store each record's `term_key` and an empty source as `''`. |
+| `keyOf` | A term's comparison key: NFKC, trimmed, lower case. `sys_search_term` stores it as `term_key`, unique per source. |
 | `SegmenterService`, `createSegmenterService` | The service and its async constructor (one load of jieba). |
 | `SERVED_PURPOSES` | The purposes served: `knowledge`. |
 | `jiebaLoader`, `isNotInstalled`, `JIEBA_CUT_MODE` | The jieba load, its not-installed test, and the cut it runs (`cut`). |

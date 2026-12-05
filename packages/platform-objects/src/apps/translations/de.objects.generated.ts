@@ -4837,6 +4837,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           both: "Beide"
         }
       },
+      term_key: {
+        label: "Begriffsschlüssel",
+        help: "Der Begriff in der Form, in der er verglichen wird: Voll- und Halbbreitformen vereinheitlicht, ohne Leerzeichen am Rand, kleingeschrieben. Von der Plattform geschrieben; ein Eintrag je Schlüssel und Wissensquelle."
+      },
       knowledge_source: {
         label: "Wissensquelle",
         help: "Die eine Wissensquelle, für die der Begriff gilt, so benannt wie von ihren Aufrufern: NAMESPACE-NAME für die Quelle eines Pakets, sonst der bloße Name. Leer: alle Wissensquellen der Bereitstellung."

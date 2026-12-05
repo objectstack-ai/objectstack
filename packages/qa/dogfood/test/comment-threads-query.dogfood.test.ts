@@ -627,6 +627,10 @@ function objectsPlugin(): Plugin {
           {
             name: ACCOUNT,
             label: 'Account',
+            // Org-wide readable: this cell's subject is the permission-set grants
+            // (full vs row-scoped), not row sharing, and a private object boots
+            // only with a sharing service.
+            sharingModel: 'public_read',
             fields: {
               name: { type: 'text', label: 'Name' },
               region: { type: 'text', label: 'Region' },

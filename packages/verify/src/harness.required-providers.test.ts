@@ -29,7 +29,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CAPABILITY_PROVIDERS, KNOWLEDGE_STORE_PROVIDERS } from '@objectstack/core';
+import { CAPABILITY_PROVIDERS, KNOWLEDGE_SEGMENTER_PROVIDER, KNOWLEDGE_STORE_PROVIDERS } from '@objectstack/core';
 import { composeStacks, defineStack } from '@objectstack/spec';
 import { bootStack, type VerifyStack } from './harness.js';
 import { constructServedProviders } from './required-providers.js';
@@ -154,6 +154,8 @@ describe('every provider the table names is a dependency of this package', () =>
       ...Object.values(CAPABILITY_PROVIDERS).flatMap((spec) => [spec.pkg, ...(spec.extras ?? []).map((extra) => extra.pkg)]),
       // The stores the `knowledge` token chooses between (`resolveCapabilityExtras`), bar the optional one.
       ...stores.filter((store) => !store.optional).map((store) => store.pkg),
+      // The segmenter it mounts beside the store, whichever one.
+      KNOWLEDGE_SEGMENTER_PROVIDER.pkg,
     ];
     expect(packages.length).toBeGreaterThan(0);
     expect(packages.filter((pkg) => !(pkg in manifest.dependencies))).toEqual([]);

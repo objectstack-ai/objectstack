@@ -39,8 +39,12 @@ interface Lexicon {
 /** Lower case, character by character, so a key and the text it is matched in keep one code point per character. */
 const lower = (text: string): string => [...text].map((c) => c.toLowerCase()).join('');
 
-/** A term's comparison key: NFKC, trimmed, lower case. */
-const keyOf = (term: string): string => lower(term.normalize('NFKC').trim());
+/**
+ * A term's comparison key: NFKC, trimmed, lower case. Exported so the key
+ * `sys_search_term` stores (`term_key`, unique per source) and every pin of it
+ * read this one rule.
+ */
+export const keyOf = (term: string): string => lower(term.normalize('NFKC').trim());
 
 /** A run of Han characters only, with the marks 々, 〆 and 〇 a Han word holds. */
 const PURE_HAN_RUN = /^[\p{Script=Han}\u3005-\u3007]+$/u;

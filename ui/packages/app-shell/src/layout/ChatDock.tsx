@@ -416,6 +416,10 @@ export function ChatDockPanel({
               onTargetChange={onTargetChange}
               onOpenInApp={onOpenInApp}
               presentation={full ? 'full' : 'rail'}
+              // The drawer holds the right edge: a cited record's body opens
+              // from the left, over the page and facing the conversation;
+              // in the full window, beside it on the right.
+              recordReaderSide={full ? 'right' : 'left'}
               historyOpen={historyOpen}
               onHistoryOpenChange={setHistoryOpen}
               onActionsChange={body.setActions}
