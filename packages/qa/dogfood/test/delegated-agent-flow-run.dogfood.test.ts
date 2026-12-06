@@ -36,6 +36,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 import { MCPServerPlugin } from '@objectstack/mcp';
+import { ApprovalsServicePlugin } from '@objectstack/plugin-approvals';
+import { RecordChangeTriggerPlugin } from '@objectstack/trigger-record-change';
 import { defineStack } from '@objectstack/spec';
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 import { PermissionSetSchema, type PermissionSet } from '@objectstack/spec/security';
@@ -116,6 +118,55 @@ const baselineSet: PermissionSet = PermissionSetSchema.parse({
   },
 });
 
+/**
+ * A real OAuth access token for `who`, with the MCP resource: DCR, sign-in,
+ * authorize with PKCE, consent, token. Each call registers its own client.
+ */
+async function mintMcpAgentToken(stack: VerifyStack, who: { email: string; password: string }, scope: string): Promise<string> {
+  const authSvc: any = await stack.kernel.getServiceAsync('auth');
+  const resource = authSvc.getMcpResourceUrl();
+  const reg = await stack.api('/auth/oauth2/register', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ client_name: 'dlgf probe', redirect_uris: [REDIRECT_URI], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none', application_type: 'native', scope }),
+  });
+  const regBody: any = await reg.json();
+  expect(reg.status, JSON.stringify(regBody)).toBe(201);
+  const signin = await stack.api('/auth/sign-in/email', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(who) });
+  const cookie = ((signin.headers as any).getSetCookie() as string[]).map((c) => c.split(';')[0]).join('; ');
+  const verifier = randomBytes(32).toString('base64url');
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  const qs = new URLSearchParams({ client_id: regBody.client_id, redirect_uri: REDIRECT_URI, response_type: 'code', scope, state: 'st', code_challenge: challenge, code_challenge_method: 'S256', resource });
+  const az = await stack.api(`/auth/oauth2/authorize?${qs}`, { headers: { cookie }, redirect: 'manual' });
+  const loc = az.headers.get('location') ?? '';
+  let code = new URL(loc, 'http://localhost:3000').searchParams.get('code');
+  if (!code) {
+    const consent = await stack.api('/auth/oauth2/consent', { method: 'POST', headers: { 'content-type': 'application/json', cookie, origin: 'http://localhost:3000' }, body: JSON.stringify({ accept: true, oauth_query: loc.slice(loc.indexOf('?')) }) });
+    const cb: any = await consent.json().catch(() => null);
+    code = new URL(cb?.redirect_uri ?? cb?.url).searchParams.get('code');
+  }
+  const tok = await stack.api('/auth/oauth2/token', {
+    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'authorization_code', code: code!, redirect_uri: REDIRECT_URI, client_id: regBody.client_id, code_verifier: verifier, resource }).toString(),
+  });
+  const tj: any = await tok.json();
+  expect(tok.status, JSON.stringify(tj)).toBe(200);
+  return tj.access_token;
+}
+
+/** One MCP `tools/call` over the live transport as the bearer `token`; the tool's JSON answer parsed. */
+async function callMcpTool(stack: VerifyStack, token: string, name: string, args: Record<string, unknown>) {
+  const res = await stack.api('/mcp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+  });
+  const parsed: any = JSON.parse(await res.text());
+  const content = parsed?.result?.content?.[0]?.text;
+  let body: any;
+  try { body = content ? JSON.parse(content) : parsed; } catch { body = { text: content }; }
+  return { isError: parsed?.result?.isError === true, body, raw: JSON.stringify(parsed) };
+}
+
 describe('[ADR-0090 D10] a flow run a delegated agent starts is bounded by its ceiling and its delegator, at both doors', () => {
   let stack: VerifyStack;
   let ql: any;
@@ -127,18 +178,7 @@ describe('[ADR-0090 D10] a flow run a delegated agent starts is bounded by its c
 
   const count = async (object: string) => rowsOf(await ql.find(object, { context: SYS })).length;
   const ledgerTitle = async () => rowsOf(await ql.find('dlgf_ledger', { context: SYS }))[0]?.title;
-  const callTool = async (token: string, name: string, args: Record<string, unknown>) => {
-    const res = await stack.api('/mcp', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
-    });
-    const parsed: any = JSON.parse(await res.text());
-    const content = parsed?.result?.content?.[0]?.text;
-    let body: any;
-    try { body = content ? JSON.parse(content) : parsed; } catch { body = { text: content }; }
-    return { isError: parsed?.result?.isError === true, body, raw: JSON.stringify(parsed) };
-  };
+  const callTool = (token: string, name: string, args: Record<string, unknown>) => callMcpTool(stack, token, name, args);
   const runAction = (token: string, actionName: string) =>
     callTool(token, 'run_action', { actionName, objectName: 'dlgf_note', recordId: noteId });
   const resumeRun = (token: string, runId: string) => callTool(token, 'resume_run', { runId, values: { comment: 'go on' } });
@@ -150,36 +190,7 @@ describe('[ADR-0090 D10] a flow run a delegated agent starts is bounded by its c
   /** A run the security plugin refused inside: the run fails, and its inner refusal is the permission refusal. */
   const RUN_REFUSED = { code: 'FLOW_FAILED', status: 400, details: { innerRefusal: { code: 'PERMISSION_DENIED' } } };
 
-  const mintAgentToken = async (scope: string): Promise<string> => {
-    const authSvc: any = await stack.kernel.getServiceAsync('auth');
-    const resource = authSvc.getMcpResourceUrl();
-    const reg = await stack.api('/auth/oauth2/register', {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ client_name: 'dlgf probe', redirect_uris: [REDIRECT_URI], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none', application_type: 'native', scope }),
-    });
-    const regBody: any = await reg.json();
-    expect(reg.status, JSON.stringify(regBody)).toBe(201);
-    const signin = await stack.api('/auth/sign-in/email', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(MEMBER) });
-    const cookie = ((signin.headers as any).getSetCookie() as string[]).map((c) => c.split(';')[0]).join('; ');
-    const verifier = randomBytes(32).toString('base64url');
-    const challenge = createHash('sha256').update(verifier).digest('base64url');
-    const qs = new URLSearchParams({ client_id: regBody.client_id, redirect_uri: REDIRECT_URI, response_type: 'code', scope, state: 'st', code_challenge: challenge, code_challenge_method: 'S256', resource });
-    const az = await stack.api(`/auth/oauth2/authorize?${qs}`, { headers: { cookie }, redirect: 'manual' });
-    const loc = az.headers.get('location') ?? '';
-    let code = new URL(loc, 'http://localhost:3000').searchParams.get('code');
-    if (!code) {
-      const consent = await stack.api('/auth/oauth2/consent', { method: 'POST', headers: { 'content-type': 'application/json', cookie, origin: 'http://localhost:3000' }, body: JSON.stringify({ accept: true, oauth_query: loc.slice(loc.indexOf('?')) }) });
-      const cb: any = await consent.json().catch(() => null);
-      code = new URL(cb?.redirect_uri ?? cb?.url).searchParams.get('code');
-    }
-    const tok = await stack.api('/auth/oauth2/token', {
-      method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ grant_type: 'authorization_code', code: code!, redirect_uri: REDIRECT_URI, client_id: regBody.client_id, code_verifier: verifier, resource }).toString(),
-    });
-    const tj: any = await tok.json();
-    expect(tok.status, JSON.stringify(tj)).toBe(200);
-    return tj.access_token;
-  };
+  const mintAgentToken = (scope: string) => mintMcpAgentToken(stack, MEMBER, scope);
 
   beforeAll(async () => {
     priorOidc = process.env.OS_OIDC_PROVIDER_ENABLED;
@@ -327,3 +338,170 @@ describe('[ADR-0090 D10] a flow run a delegated agent starts is bounded by its c
     });
   });
 });
+
+// ── A decision a delegated agent makes ────────────────────────────────────────
+//
+// [ADR-0090 D10] A decision a delegated agent makes moves the run to a segment
+// bounded as that delegation: the nodes after it run on the agent's ceiling
+// AND the delegator's grants, as the agent's own request does. A decision the
+// person makes herself keeps her own grants.
+//
+// The approver's agent decides through an AI-exposed `type: 'api'` action an
+// app author declared on the asking record, forwarded to the approvals route
+// with the per-forward credential. Each asking object's flow waits on the
+// approver, then creates one row of its target as the decider (`runAs:
+// 'user'`):
+//   - `dlgd_secret`: a `private`-posture object the approver is granted by
+//     name; the write agent's wildcard ceiling does not reach it;
+//   - `dlgd_vault`: an object the approver holds no grant on;
+//   - `dlgd_note`: an object both the ceiling and the approver reach.
+
+const DS_SUBMITTER = { email: 'dlgd-submitter@verify.test', password: 'Submitter-Pass-123' };
+const DS_APPROVER = { email: 'dlgd-approver@verify.test', password: 'Approver-Pass-123' };
+const DS_TARGETS = ['secret', 'vault', 'note'] as const;
+type DsTarget = (typeof DS_TARGETS)[number];
+
+const dsAsk = (target: DsTarget) => ObjectSchema.create({
+  name: `dlgd_ask_${target}`, label: `Ask ${target}`, sharingModel: 'public_read_write',
+  fields: { title: text(), approval_request: Field.text({ label: 'Approval request' }) },
+  actions: [{
+    name: 'approve_through_agent', label: 'Approve', type: 'api', method: 'POST',
+    target: '/api/v1/approvals/requests/{approval_request}/approve', locations: ['record_page'],
+    ai: ai('Approve the pending approval request this record names, for the signed-in approver.'),
+  }],
+} as never);
+const dsDecided = (target: DsTarget) => ({
+  name: `dlgd_decide_${target}`, label: `Decide ${target}`, type: 'autolaunched', status: 'active', runAs: 'user',
+  nodes: [
+    { id: 'start', type: 'start', label: 'On create', config: { objectName: `dlgd_ask_${target}`, triggerType: 'record-after-create' } },
+    { id: 'decide', type: 'approval', label: 'Decide', config: { approvers: [{ type: 'user', value: DS_APPROVER.email }], behavior: 'first_response', lockRecord: false } },
+    { id: 'mk', type: 'create_record', label: 'mk', config: { objectName: `dlgd_${target}`, fields: { title: 'after the decision' } } },
+    { id: 'done', type: 'end', label: 'Done' },
+    { id: 'rejected', type: 'end', label: 'Rejected' },
+  ],
+  edges: [
+    { id: 'e1', source: 'start', target: 'decide' },
+    { id: 'e2', source: 'decide', target: 'mk', label: 'approve' },
+    { id: 'e3', source: 'mk', target: 'done' },
+    { id: 'e4', source: 'decide', target: 'rejected', label: 'reject' },
+  ],
+});
+const dsStackConfig = defineStack({
+  manifest: {
+    id: 'com.dogfood.delegated-agent-decision-segment', namespace: 'dlgd', version: '0.0.0', type: 'app',
+    name: 'Delegated agent decision segment', description: 'An approval whose decision an approver\'s agent makes, then a write as the decider.',
+  },
+  requires: ['automation', 'triggers'],
+  objects: [
+    ...DS_TARGETS.map(dsAsk),
+    ObjectSchema.create({ name: 'dlgd_secret', label: 'Secret', sharingModel: 'public_read_write', access: { default: 'private' }, fields: { title: text() } } as never),
+    ObjectSchema.create({ name: 'dlgd_vault', label: 'Vault', sharingModel: 'public_read_write', fields: { title: text() } } as never),
+    ObjectSchema.create({ name: 'dlgd_note', label: 'Note', sharingModel: 'public_read_write', fields: { title: text() } } as never),
+  ],
+  flows: DS_TARGETS.map(dsDecided),
+} as never);
+/** Every member: the asking objects and notes in full, the secret by name, the vault not at all. */
+const dsBaselineSet: PermissionSet = PermissionSetSchema.parse({
+  name: 'dlgd_baseline', label: 'Delegated agent decision segment baseline',
+  objects: {
+    ...Object.fromEntries(DS_TARGETS.map((t) => [`dlgd_ask_${t}`, { allowRead: true, allowCreate: true, allowEdit: true }])),
+    dlgd_note: { allowRead: true, allowCreate: true, allowEdit: true },
+    dlgd_secret: { allowRead: true, allowCreate: true, allowEdit: true },
+  },
+});
+
+describe('[ADR-0090 D10] a decision a delegated agent makes moves the run to a segment bounded as that delegation', () => {
+  let stack: VerifyStack;
+  let ql: any;
+  let submitterSession: string;
+  let approverSession: string;
+  let writeAgent: string;
+
+  const count = async (object: string) => rowsOf(await ql.find(object, { context: SYS })).length;
+  /** The submitter asks; the flow opens the approval; the asking record is stamped with the request it opened. */
+  const ask = async (target: DsTarget): Promise<{ recordId: string; requestId: string }> => {
+    const res = await stack.apiAs(submitterSession, 'POST', `/data/dlgd_ask_${target}`, { title: `ask ${target}` });
+    const body: any = await res.json();
+    expect(res.status, JSON.stringify(body)).toBe(201);
+    const recordId = String(body?.id ?? body?.data?.id ?? body?.record?.id);
+    const request = rowsOf(await ql.find('sys_approval_request', { where: { object_name: `dlgd_ask_${target}`, record_id: recordId }, context: SYS }))[0];
+    expect(request?.status, 'the flow opened the approval').toBe('pending');
+    await ql.update(`dlgd_ask_${target}`, { id: recordId, approval_request: String(request.id) }, { context: SYS });
+    return { recordId, requestId: String(request.id) };
+  };
+  const requestStatus = async (requestId: string) =>
+    rowsOf(await ql.find('sys_approval_request', { where: { id: requestId }, context: SYS }))[0]?.status;
+  const agentApproves = (token: string, target: DsTarget, recordId: string) =>
+    callMcpTool(stack, token, 'run_action', { actionName: 'approve_through_agent', objectName: `dlgd_ask_${target}`, recordId });
+
+  beforeAll(async () => {
+    priorDsOidc = process.env.OS_OIDC_PROVIDER_ENABLED;
+    process.env.OS_OIDC_PROVIDER_ENABLED = 'true';
+    stack = await bootStack(dsStackConfig as unknown as Parameters<typeof bootStack>[0], {
+      automation: true,
+      security: new SecurityPlugin({
+        defaultPermissionSets: [...securityDefaultPermissionSets, dsBaselineSet],
+        fallbackPermissionSet: dsBaselineSet.name,
+      }),
+      extraPlugins: [new RecordChangeTriggerPlugin(), new ApprovalsServicePlugin(), new MCPServerPlugin()],
+    } as never);
+    ql = await stack.kernel.getServiceAsync('objectql');
+    await stack.signIn();
+    submitterSession = await stack.signUp(DS_SUBMITTER.email, DS_SUBMITTER.password);
+    approverSession = await stack.signUp(DS_APPROVER.email, DS_APPROVER.password);
+    writeAgent = await mintMcpAgentToken(stack, DS_APPROVER, WRITE_SCOPE);
+  }, 300_000);
+
+  afterAll(async () => {
+    await stack?.stop?.();
+    if (priorDsOidc === undefined) delete process.env.OS_OIDC_PROVIDER_ENABLED; else process.env.OS_OIDC_PROVIDER_ENABLED = priorDsOidc;
+  });
+
+  it('CONTROL: the approver herself creates a secret and is refused a vault; her write agent is refused the secret and creates a note', async () => {
+    expect((await stack.apiAs(approverSession, 'POST', '/data/dlgd_secret', { title: 'direct' })).status).toBe(201);
+    expect((await stack.apiAs(approverSession, 'POST', '/data/dlgd_vault', { title: 'direct' })).status).toBe(403);
+    expect(await count('dlgd_vault')).toBe(0);
+    const secrets = await count('dlgd_secret');
+    const direct = await callMcpTool(stack, writeAgent, 'create_record', { objectName: 'dlgd_secret', data: { title: 'by agent' } });
+    expect(direct.isError, direct.raw).toBe(true);
+    expect(await count('dlgd_secret')).toBe(secrets);
+    const notes = await count('dlgd_note');
+    const note = await callMcpTool(stack, writeAgent, 'create_record', { objectName: 'dlgd_note', data: { title: 'by agent' } });
+    expect(note.isError, note.raw).toBe(false);
+    expect(await count('dlgd_note')).toBe(notes + 1);
+  });
+
+  it('the agent\'s decision is recorded, and the segment after it is refused a write beyond the agent\'s ceiling', async () => {
+    const { recordId, requestId } = await ask('secret');
+    const before = await count('dlgd_secret');
+    const r = await agentApproves(writeAgent, 'secret', recordId);
+    expect(await requestStatus(requestId), r.raw).toBe('approved');
+    expect(await count('dlgd_secret'), r.raw).toBe(before);
+  });
+
+  it('the segment after the agent\'s decision is refused a write beyond the delegator\'s grants', async () => {
+    const { recordId, requestId } = await ask('vault');
+    const r = await agentApproves(writeAgent, 'vault', recordId);
+    expect(await requestStatus(requestId), r.raw).toBe('approved');
+    expect(await count('dlgd_vault'), r.raw).toBe(0);
+  });
+
+  it('POSITIVE: the segment after the agent\'s decision writes within the ceiling and the delegator\'s grants', async () => {
+    const { recordId, requestId } = await ask('note');
+    const before = await count('dlgd_note');
+    const r = await agentApproves(writeAgent, 'note', recordId);
+    expect(r.isError, r.raw).toBe(false);
+    expect(await requestStatus(requestId), r.raw).toBe('approved');
+    expect(await count('dlgd_note'), r.raw).toBe(before + 1);
+  });
+
+  it('a decision the approver makes herself keeps her own grants: the segment creates the secret', async () => {
+    const { requestId } = await ask('secret');
+    const before = await count('dlgd_secret');
+    const res = await stack.apiAs(approverSession, 'POST', `/approvals/requests/${requestId}/approve`, {});
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await requestStatus(requestId)).toBe('approved');
+    expect(await count('dlgd_secret')).toBe(before + 1);
+  });
+});
+let priorDsOidc: string | undefined;
