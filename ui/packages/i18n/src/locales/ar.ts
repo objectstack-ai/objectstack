@@ -87,6 +87,10 @@ const ar = {
     collapse: 'طي',
     addToFavorites: "إضافة إلى المفضلة",
     removeFromFavorites: "إزالة من المفضلة",
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: "في المفضلة في {{app}}",
+    openInApp: "فتح في {{app}}",
+    unstar: "إزالة من المفضلة",
     loading: "جارٍ التحميل…",
     save: "حفظ",
     discard: "تجاهل",

@@ -114,6 +114,10 @@ const zh = {
     clearAll: '清除全部',
     addToFavorites: '添加到收藏',
     removeFromFavorites: '从收藏中移除',
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: '已收藏于 {{app}}',
+    openInApp: '在 {{app}} 中打开',
+    unstar: '取消收藏',
     noData: '暂无数据',
     noResults: '未找到结果',
     required: '必填',

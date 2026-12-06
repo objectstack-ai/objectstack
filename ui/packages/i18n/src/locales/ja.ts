@@ -80,6 +80,10 @@ const ja = {
     collapse: '折りたたむ',
     addToFavorites: "お気に入りに追加",
     removeFromFavorites: "お気に入りから削除",
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: "{{app}} でお気に入り登録済み",
+    openInApp: "{{app}} で開く",
+    unstar: "お気に入りを解除",
     loading: "読み込み中…",
     save: "保存",
     discard: "破棄",

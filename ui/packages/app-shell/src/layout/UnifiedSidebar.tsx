@@ -47,6 +47,7 @@ import { useAuth, useWorkspaceAdminStatus } from '@object-ui/auth';
 import { useRecentItems } from '../hooks/useRecentItems.js';
 import { useRecentItemLabel } from '../hooks/useRecentItemLabel.js';
 import { useFavorites } from '../hooks/useFavorites.js';
+import { useFavoriteElsewhere } from './favoriteOwner.js';
 import { useNavPins } from '../hooks/useNavPins.js';
 import { useNavActionDispatch } from '../hooks/useNavActionDispatch.js';
 import { useNavTargetLabel } from '../hooks/useNavTargetLabel.js';
@@ -721,6 +722,11 @@ export function UnifiedSidebar({
     chatDock.open(target);
     if (isMobile) setOpenMobile(false);
   };
+  // objectstack#39945 — a favorite starred in another app: its ⋯ offers that
+  // app's choices (「已收藏于 X」) in place of the toggle.
+  const favoriteElsewhere = useFavoriteElsewhere(
+    context === 'app' && activeApp ? appAddressSegment(apps, activeApp) : undefined,
+  );
   const contentFavoriteRow = (item: FavoriteItem, drag?: FavoriteRowDragProps) => {
     const unavailable = unavailableConversations.has(item.id);
     const unavailableText = t('sidebar.conversationUnavailable', { defaultValue: 'This conversation is no longer available' });
@@ -747,6 +753,7 @@ export function UnifiedSidebar({
           href={item.href}
           isFavorite
           onToggleFavorite={() => removeFavorite(item.id)}
+          favoriteElsewhere={favoriteElsewhere(item.id)}
           designPath={favoriteDesignPath(item, apps)}
         />
       </>

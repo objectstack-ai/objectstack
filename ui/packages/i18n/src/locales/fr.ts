@@ -81,6 +81,10 @@ const fr = {
     collapse: 'Réduire',
     addToFavorites: "Ajouter aux favoris",
     removeFromFavorites: "Retirer des favoris",
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: "Favori dans {{app}}",
+    openInApp: "Ouvrir dans {{app}}",
+    unstar: "Retirer des favoris",
     loading: "Chargement…",
     save: "Enregistrer",
     discard: "Abandonner",
