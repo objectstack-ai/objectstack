@@ -3,7 +3,9 @@
 /**
  * Renders every variable a topic descriptor declares against a payload the
  * report really emitted, through the messaging service's own interpolation
- * (`interpolate`, the plain-text face) over the context its renderer builds:
+ * (`interpolate`, the plain-text face, handed in by the test: this file is not
+ * a test file, so it imports nothing the package's manifest only declares as a
+ * devDependency) over the context its renderer builds:
  * the payload's members at the top level and under `payload`. A declared
  * variable must render the payload's value as text, never as nothing and never
  * as an object's string; and the scalar members the payload sends must all be
@@ -11,7 +13,6 @@
  */
 
 import { expect } from 'vitest';
-import { interpolate } from '@objectstack/service-messaging';
 import type { UpgradeReportTopicDescriptor } from './upgrade-report-notification-topics.js';
 
 function at(value: unknown, path: string): unknown {
@@ -36,6 +37,7 @@ function scalarPaths(value: unknown, prefix = ''): string[] {
 export function expectDeclaredVariablesRender(
   descriptor: UpgradeReportTopicDescriptor,
   payload: Record<string, unknown>,
+  interpolate: (template: string, context: Record<string, unknown>) => string,
 ): void {
   const context = { ...payload, payload, topic: descriptor.topic };
   const declared = descriptor.variables.map((v) => v.name);

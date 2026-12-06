@@ -32,6 +32,7 @@ import { SysMetadataActivation, SysPlatformSetting, SysSetting } from '@objectst
 
 import { SecurityPlugin } from './security-plugin.js';
 import { SysUserPermissionSet } from './objects/sys-user-permission-set.object.js';
+import { interpolate } from '@objectstack/service-messaging';
 import { UPGRADE_IMPACT_TOPIC } from './upgrade-impact-report.js';
 import { UPGRADE_REPORT_NOTIFICATION_TOPICS } from './upgrade-report-notification-topics.js';
 import { expectDeclaredVariablesRender } from './upgrade-report-topic-variables.testkit.js';
@@ -227,7 +228,7 @@ describe('[#24447] the upgrade impact report, wired at kernel:bootstrapped', () 
 
   it('[#39646] every variable the topic declares renders against the payload this report sent', async () => {
     const { upgradeInput } = await boot('single', true);
-    expectDeclaredVariablesRender(UPGRADE_REPORT_NOTIFICATION_TOPICS.find((d) => d.topic === UPGRADE_IMPACT_TOPIC)!, upgradeInput.payload);
+    expectDeclaredVariablesRender(UPGRADE_REPORT_NOTIFICATION_TOPICS.find((d) => d.topic === UPGRADE_IMPACT_TOPIC)!, upgradeInput.payload, interpolate);
     expect(upgradeInput.payload.counts.settingOrphans).toBe(1);
   });
 

@@ -37,7 +37,7 @@ import {
   SysMetadataObject, SysMetadataHistoryObject, SysMetadataCommitObject, SysMetadataAuditObject,
 } from '@objectstack/metadata-core';
 import { resetPlatformAdminEmailMemo } from '@objectstack/core';
-import { MessagingService } from '@objectstack/service-messaging';
+import { interpolate, MessagingService } from '@objectstack/service-messaging';
 import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
 import { SysMetadataActivation } from '@objectstack/platform-objects/system';
 
@@ -186,7 +186,7 @@ describe('[ADR-0126 §6 wall 3] the access upgrade report, wired at kernel:boots
   it('[#39646] every variable the topic declares renders against the payload this report sent', async () => {
     const { emit } = await boot('single', true);
     const input = (emit.mock.calls[0] as any[])[0];
-    expectDeclaredVariablesRender(UPGRADE_REPORT_NOTIFICATION_TOPICS.find((d) => d.topic === ACCESS_UPGRADE_TOPIC)!, input.payload);
+    expectDeclaredVariablesRender(UPGRADE_REPORT_NOTIFICATION_TOPICS.find((d) => d.topic === ACCESS_UPGRADE_TOPIC)!, input.payload, interpolate);
     expect(input.payload.counts.reEnablements).toBe(1);
   });
 
