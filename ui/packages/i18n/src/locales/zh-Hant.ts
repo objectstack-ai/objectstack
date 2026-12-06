@@ -3947,11 +3947,10 @@ const zhHant = {
       overdue: '已逾期 · {{when}}',
       untitled: '未命名任務',
     },
-    apps: {
-      title: '我的應用',
-    },
-    noApps: {
-      member: '管理員還沒有安裝應用',
+    dock: {
+      label: '應用',
+      allApps: '全部應用',
+      empty: '管理員還沒有為你開通應用',
     },
     ask: {
       placeholder: '問問你的資料，或讓 AI 幫你做事…',

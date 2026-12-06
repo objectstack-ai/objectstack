@@ -3892,11 +3892,10 @@ const es = {
       overdue: 'Vencida · {{when}}',
       untitled: 'Tarea sin título',
     },
-    apps: {
-      title: 'Mis aplicaciones',
-    },
-    noApps: {
-      member: 'Tu administrador aún no ha instalado ninguna aplicación.',
+    dock: {
+      label: 'Aplicaciones',
+      allApps: 'Todas las aplicaciones',
+      empty: 'Aún no se ha configurado ninguna aplicación para ti',
     },
     ask: {
       placeholder: 'Pregunta sobre tus datos o pide a la IA que haga algo por ti…',

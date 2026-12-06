@@ -3810,11 +3810,10 @@ const de = {
       overdue: 'Überfällig · {{when}}',
       untitled: 'Aufgabe ohne Titel',
     },
-    apps: {
-      title: 'Meine Apps',
-    },
-    noApps: {
-      member: 'Ihr Administrator hat noch keine Apps installiert.',
+    dock: {
+      label: 'Apps',
+      allApps: 'Alle Apps',
+      empty: 'Für Sie wurden noch keine Apps eingerichtet',
     },
     ask: {
       placeholder: 'Fragen Sie zu Ihren Daten oder lassen Sie die KI etwas für Sie erledigen…',

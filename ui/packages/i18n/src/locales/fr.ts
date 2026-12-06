@@ -3888,11 +3888,10 @@ const fr = {
       overdue: 'En retard · {{when}}',
       untitled: 'Tâche sans titre',
     },
-    apps: {
-      title: 'Mes applications',
-    },
-    noApps: {
-      member: 'Votre administrateur n’a encore installé aucune application.',
+    dock: {
+      label: 'Applications',
+      allApps: 'Toutes les applications',
+      empty: 'Aucune application n’a encore été configurée pour vous',
     },
     ask: {
       placeholder: 'Interrogez vos données ou confiez une tâche à l’IA…',
