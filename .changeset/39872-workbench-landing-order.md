@@ -15,4 +15,4 @@ Who sees it: every signed-in user, on a desktop and on a phone, after sign-in an
 - **`isDefault` and `default_on` now win over the last app.** Before, the last app came first on both widths, and `default_on` came before `isDefault`.
 - **A workbench a permission set hides is skipped**: that user lands in the first product app they can see.
 - **On a phone**, several apps and no record used to open the app list at `/home`; that address now resolves like `/`. A phone also reads `default_on` now, and chooses only among the apps the user's permission sets show.
-- The chrome's Home affordances (the logo, the sidebar's Home row) follow the same order at every width. In `@object-ui/app-shell`, `resolveDesktopHomePath` is renamed `resolveHomePath`, and `WORKBENCH_APP_PACKAGE_ID` and `isWorkbenchApp` are exported.
+- The chrome's Home affordances (the logo, the sidebar's Home row) follow the same order from 768 px up; on a phone they name the declared landing or `/home`, which resolves the order. In `@object-ui/app-shell`, `resolveDesktopHomePath` is renamed `resolveHomePath`, and `WORKBENCH_APP_PACKAGE_ID` and `isWorkbenchApp` are exported.

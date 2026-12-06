@@ -110,7 +110,7 @@ describe('objectstack#39872 — the landing and the Home are one answer', () => 
     { label: 'built-ins listed first, then products', apps: [SETUP, STUDIO, { name: 'hidden_app', hidden: true }, { name: 'off', active: false }, { name: 'sales' }] },
   ];
   const RECORDS = [null, undefined, 'crm', 'ops', 'setup', 'workbench', 'cloud_control', 'removed', 'hidden_app', 'off'];
-  const TABS = [undefined, null, {}, { ops: 'default_on' }, { crm: 'default_on', ops: 'visible' }, { hidden_app: 'default_on' }, { sales: 'default_off' }];
+  const TABS: Array<Record<string, string> | null | undefined> = [undefined, null, {}, { ops: 'default_on' }, { crm: 'default_on', ops: 'visible' }, { hidden_app: 'default_on' }, { sales: 'default_off' }];
 
   it.each(ALL_LISTS)('$label: every record and tab map lands both on the same path', ({ apps }) => {
     for (const lastApp of RECORDS) {

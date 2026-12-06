@@ -2,8 +2,8 @@
 
 /**
  * A permission set's `tabPermissions[app] = 'default_on'` is its holders'
- * first-landing app (the maintainer's ruling on #39408 item 2, option D), and the Home target follows it at every
- * width (objectstack#39872): `isDefault`, then the first served app the
+ * first-landing app (the maintainer's ruling on #39408 item 2, option D), and the desktop Home target follows it
+ * (objectstack#39872): `isDefault`, then the first served app the
  * caller's MERGED map marks `default_on`, then the last-used app, then the
  * workbench, then the first product app.
  *
@@ -94,7 +94,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('useHomePath — a held default_on app is the Home', () => {
+describe('useHomePath — a held default_on app is the desktop Home', () => {
   it('names the default_on app, ahead of the last-used app', async () => {
     state.lastApp = 'showcase';
     const fetcher = renderHome({ repairs: 'default_on', showcase: 'visible' });
@@ -116,11 +116,9 @@ describe('useHomePath — a held default_on app is the Home', () => {
     await waitFor(() => expect(screen.getByTestId('home')).toHaveTextContent(/^\/apps\/showcase$/));
   });
 
-  it('a phone reads default_on too — one order at every width', async () => {
+  it('a phone names `/home`, which resolves the order itself — it does not read default_on here', async () => {
     state.phone = true;
-    state.lastApp = 'showcase';
-    const fetcher = renderHome({ repairs: 'default_on' });
-    await waitFor(() => expect(fetcher).toHaveBeenCalled());
-    await waitFor(() => expect(screen.getByTestId('home')).toHaveTextContent(/^\/apps\/repairs$/));
+    renderHome({ repairs: 'default_on' });
+    expect(screen.getByTestId('home')).toHaveTextContent(/^\/home$/);
   });
 });

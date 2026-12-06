@@ -28,23 +28,27 @@
 import { usePermissions } from '@object-ui/permissions';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import { useLastApp } from '../context/LastAppProvider.js';
+import { usePhoneViewport } from './usePhoneViewport.js';
 import { useServedApps, useServedAppsSettled } from './useLauncherApps.js';
 import {
   HOME_LAUNCHER_PATH,
+  resolveDeclaredHomePath,
   resolveHomePath,
   type DeclaredHomeApp,
 } from '../utils/homePath.js';
 
 /**
- * The path the console chrome's Home affordances navigate to, at every width:
- * where `/` lands (`resolveHomePath` — the declared default, the first app a
- * held permission set marks `default_on`, the last-used app, the workbench,
- * the first product app), among the apps the member's permission sets show —
- * and `/home`, which resolves that order itself, until a `/me/apps` answer is
- * held.
+ * The path the console chrome's Home affordances navigate to. From 768 px up
+ * it is where `/` lands (`resolveHomePath` — the declared default, the first
+ * app a held permission set marks `default_on`, the last-used app, the
+ * workbench, the first product app), among the apps the member's permission
+ * sets show — and `/home`, which resolves that order itself, until a
+ * `/me/apps` answer is held. A phone names the declared landing, else `/home`,
+ * which resolves the same order (objectstack#39872).
  */
 export function useHomePath(): string {
   const { apps } = useMetadata();
+  const phone = usePhoneViewport();
   const { lastApp } = useLastApp();
   // Never an app the member's permission sets hide (`/me/apps`), the same
   // narrowing the landing reads — the workbench included.
@@ -53,6 +57,7 @@ export function useHomePath(): string {
   // The caller's merged tab map; `undefined` with no permissions answer, which
   // skips the `default_on` step rather than inventing one.
   const { tabPermissions } = usePermissions();
+  if (phone) return resolveDeclaredHomePath(apps as DeclaredHomeApp[] | undefined) ?? HOME_LAUNCHER_PATH;
   // Outside a `LauncherAppsProvider` (`/studio/*`, `/ai/*`) nothing narrows the
   // list, and inside one the first read may still be out: either way this
   // hook cannot tell which apps a set hides, so it names `/home`, whose route

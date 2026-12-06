@@ -87,15 +87,13 @@ describe('useHomePath', () => {
     expect(renderHook(() => useHomePath()).result.current).toBe('/apps/com.objectstack.workbench');
   });
 
-  it('objectstack#39872 — a phone answers the same order as a desktop', () => {
-    for (const phone of [false, true]) {
-      viewer.phone = phone;
-      viewer.lastApp = null;
-      metadata.apps = [{ name: 'crm' }, { name: 'setup' }, WORKBENCH];
-      expect(renderHook(() => useHomePath()).result.current).toBe('/apps/com.objectstack.workbench');
-      viewer.lastApp = 'crm';
-      expect(renderHook(() => useHomePath()).result.current).toBe('/apps/crm');
-    }
+  it('a phone names the declared landing, else `/home`, which resolves the same order', () => {
+    viewer.phone = true;
+    viewer.lastApp = 'crm';
+    metadata.apps = [{ name: 'crm' }, { name: 'setup' }, WORKBENCH];
+    expect(renderHook(() => useHomePath()).result.current).toBe('/home');
+    metadata.apps = [{ name: 'crm' }, { name: 'cloud_control', isDefault: true }];
+    expect(renderHook(() => useHomePath()).result.current).toBe('/apps/cloud_control');
   });
 
   it('objectstack#39872 — a workbench a permission set hides is skipped: the first product app', () => {
@@ -142,11 +140,11 @@ describe('useHomePath', () => {
     expect(renderHook(() => useHomePath()).result.current).toBe('/home');
   });
 
-  it('objectstack#39872 — a phone with no held /me/apps answer names /home too', () => {
+  it('objectstack#36732 — a phone does not wait on the /me/apps answer', () => {
     viewer.settled = false;
     viewer.phone = true;
     metadata.apps = [{ name: 'crm' }, { name: 'cloud_control', isDefault: true }];
-    expect(renderHook(() => useHomePath()).result.current).toBe('/home');
+    expect(renderHook(() => useHomePath()).result.current).toBe('/apps/cloud_control');
   });
 
   it('objectstack#36732 — a desktop never goes to an app a permission set hides', () => {
