@@ -106,7 +106,8 @@ describe('FileI18nAdapter', () => {
     i18n.loadTranslations('zh-CN', { greeting: '你好' });
 
     expect(i18n.getLocales()).toContain('en');
-    expect(i18n.getLocales()).toContain('zh-CN');
+    // Held under the platform table tag: `zh-CN` is a read alias of `zh-Hans`.
+    expect(i18n.getLocales()).toContain('zh-Hans');
     expect(i18n.getTranslations('en')).toEqual({ greeting: 'Hello' });
     expect(i18n.getTranslations('zh-CN')).toEqual({ greeting: '你好' });
   });
@@ -243,7 +244,7 @@ describe('FileI18nAdapter', () => {
       const i18n = new FileI18nAdapter({ localesDir: tmpDir });
 
       expect(i18n.getLocales()).toContain('en');
-      expect(i18n.getLocales()).toContain('zh-CN');
+      expect(i18n.getLocales()).toContain('zh-Hans');
       expect(i18n.t('greeting', 'en')).toBe('Hello');
       expect(i18n.t('greeting', 'zh-CN')).toBe('你好');
       expect(i18n.t('objects.account.label', 'en')).toBe('Account');
@@ -295,7 +296,7 @@ describe('FileI18nAdapter supportedLocales narrowing (#7679)', () => {
 
   it('reports only the declared locales — the #7679 repro', () => {
     const i18n = loadedFourLocales();
-    expect(i18n.getLocales().sort()).toEqual(['en', 'es-ES', 'ja-JP', 'zh-CN']);
+    expect(i18n.getLocales().sort()).toEqual(['en', 'es', 'ja', 'zh-Hans']);
 
     i18n.setSupportedLocales(['en', 'zh-CN']);
     expect(i18n.getLocales()).toEqual(['en', 'zh-CN']);
@@ -321,12 +322,12 @@ describe('FileI18nAdapter supportedLocales narrowing (#7679)', () => {
 
   it('DECISION 1 — an app that declares nothing reports every loaded locale', () => {
     const i18n = loadedFourLocales();
-    expect(i18n.getLocales().sort()).toEqual(['en', 'es-ES', 'ja-JP', 'zh-CN']);
+    expect(i18n.getLocales().sort()).toEqual(['en', 'es', 'ja', 'zh-Hans']);
 
     i18n.setSupportedLocales(undefined);
-    expect(i18n.getLocales().sort()).toEqual(['en', 'es-ES', 'ja-JP', 'zh-CN']);
+    expect(i18n.getLocales().sort()).toEqual(['en', 'es', 'ja', 'zh-Hans']);
     i18n.setSupportedLocales([]);
-    expect(i18n.getLocales().sort()).toEqual(['en', 'es-ES', 'ja-JP', 'zh-CN']);
+    expect(i18n.getLocales().sort()).toEqual(['en', 'es', 'ja', 'zh-Hans']);
   });
 
   it('DECISION 2 — a declared locale with no bundle is REPORTED, not dropped', () => {
