@@ -4,6 +4,8 @@ import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { I18nProvider, createI18n } from '@object-ui/i18n';
+// The source under test reaches a dynamic import of this module: its first load is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/lint';
 
 // The inspector loads the object list and the picklist roster on mount; stub
 // both, as the other inspector suites do.
