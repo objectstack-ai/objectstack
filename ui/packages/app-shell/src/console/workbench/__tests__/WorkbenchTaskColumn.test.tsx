@@ -15,8 +15,8 @@
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
-import { act, render, screen, cleanup, within, waitFor } from '@testing-library/react';
-import { notifyDataChanged } from '@object-ui/react';
+import { act, render, screen, cleanup, within, waitFor, fireEvent } from '@testing-library/react';
+import { notifyDataChanged, useDataInvalidation } from '@object-ui/react';
 
 const navigate = vi.fn();
 vi.mock('react-router-dom', () => ({ useNavigate: () => navigate }));
@@ -32,19 +32,29 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
   useAuth: () => ({ user: { id: 'u1', name: 'Zhang San' } }),
 }));
 
-const grant = { loaded: true, read: true };
+const grant = { loaded: true, read: true, create: true };
 vi.mock('@object-ui/permissions', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   usePermissions: () => ({
     isLoaded: grant.loaded,
-    can: (object: string, op: string) => object === 'sys_task' && op === 'read' && grant.read,
+    can: (object: string, op: string) =>
+      object === 'sys_task' && ((op === 'read' && grant.read) || (op === 'create' && grant.create)),
   }),
 }));
 
 // One adapter instance for the whole run, as the console's provider hands out.
 const find = vi.fn();
-const adapter = { find };
+const create = vi.fn();
+const adapter = { find, create };
 vi.mock('../../../providers/AdapterProvider', () => ({ useAdapter: () => adapter }));
+
+// The record form's pickers stand in as plain inputs: the quick-add's job is
+// what it sends, not how the person and date pickers draw.
+vi.mock('@object-ui/fields', () => ({
+  getLazyFieldWidget: () => ({ id, value, onChange }: any) => (
+    <input data-testid={`picker-${id}`} value={value ?? ''} onChange={(e) => onChange(e.target.value)} />
+  ),
+}));
 
 import {
   WorkbenchTaskColumn,
@@ -58,8 +68,10 @@ const iso = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString();
 beforeEach(() => {
   grant.loaded = true;
   grant.read = true;
+  grant.create = true;
   navigate.mockReset();
   find.mockReset();
+  create.mockReset();
 });
 
 afterEach(() => cleanup());
@@ -179,5 +191,107 @@ describe('WorkbenchTaskColumn', () => {
     await waitFor(() => expect(screen.getByTestId('workbench-tasks-notice')).toHaveTextContent('«workbench.tasks.empty»'));
     expect(find).toHaveBeenCalledTimes(2);
     expect(screen.queryByTestId('workbench-task-row')).not.toBeInTheDocument();
+  });
+});
+
+describe('WorkbenchTaskColumn quick-add', () => {
+  const typeTitle = (value: string) =>
+    fireEvent.change(screen.getByTestId('workbench-task-quick-add-title'), { target: { value } });
+
+  it('invites a first task on an empty list, and opens the form from the add row', async () => {
+    find.mockResolvedValue({ data: [], total: 0 });
+    render(<WorkbenchTaskColumn appSegment="workbench" />);
+    await waitFor(() =>
+      expect(screen.getByTestId('workbench-tasks-notice')).toHaveTextContent('«workbench.tasks.emptyInvite»'),
+    );
+    expect(screen.queryByTestId('workbench-task-quick-add')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('workbench-task-quick-add-open'));
+    expect(screen.getByTestId('workbench-task-quick-add-title')).toHaveFocus();
+    // The assignee starts as the signed-in person.
+    expect(screen.getByTestId('picker-workbench_task_assignee_id')).toHaveValue('u1');
+    expect(screen.getByTestId('workbench-task-quick-add-submit')).toBeDisabled();
+  });
+
+  it('creates a sys_task assigned to me, announces the change, and the column re-reads to list it', async () => {
+    find.mockResolvedValueOnce({ data: [], total: 0 });
+    create.mockResolvedValue({ id: 't9', title: 'Send quote' });
+    const seen: string[] = [];
+    function Spy() {
+      const n = useDataInvalidation('sys_task');
+      seen.push(String(n));
+      return null;
+    }
+    render(
+      <>
+        <WorkbenchTaskColumn appSegment="workbench" />
+        <Spy />
+      </>,
+    );
+    await waitFor(() => expect(find).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByTestId('workbench-task-quick-add-open'));
+    typeTitle('  Send quote  ');
+    const due = iso(DAY);
+    fireEvent.change(screen.getByTestId('picker-workbench_task_due_at'), { target: { value: due } });
+
+    find.mockResolvedValueOnce({ data: [{ id: 't9', title: 'Send quote', due_at: due }], total: 1 });
+    fireEvent.click(screen.getByTestId('workbench-task-quick-add-submit'));
+
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    expect(create).toHaveBeenCalledWith('sys_task', { title: 'Send quote', assignee_id: 'u1', due_at: due });
+    expect(await screen.findByTestId('workbench-task-row')).toHaveTextContent('Send quote');
+    expect(find).toHaveBeenCalledTimes(2);
+    expect(new Set(seen).size).toBeGreaterThan(1);
+    expect(screen.getByTestId('workbench-task-quick-add-added')).toHaveTextContent('«workbench.tasks.quickAdd.added»');
+    // Cleared for the next one, the assignee kept.
+    expect(screen.getByTestId('workbench-task-quick-add-title')).toHaveValue('');
+    expect(screen.getByTestId('picker-workbench_task_assignee_id')).toHaveValue('u1');
+  });
+
+  it('sends no due time when none was picked, and says where a task given to someone else went', async () => {
+    find.mockResolvedValue({ data: [], total: 0 });
+    create.mockResolvedValue({ id: 't10' });
+    render(<WorkbenchTaskColumn appSegment="workbench" />);
+    fireEvent.click(await screen.findByTestId('workbench-task-quick-add-open'));
+    typeTitle('Review contract');
+    fireEvent.change(screen.getByTestId('picker-workbench_task_assignee_id'), { target: { value: 'u2' } });
+    fireEvent.submit(screen.getByTestId('workbench-task-quick-add'));
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    expect(create).toHaveBeenCalledWith('sys_task', { title: 'Review contract', assignee_id: 'u2' });
+    expect(await screen.findByTestId('workbench-task-quick-add-added')).toHaveTextContent(
+      '«workbench.tasks.quickAdd.addedElsewhere»',
+    );
+  });
+
+  it('keeps what was typed and shows the server words when the create is refused', async () => {
+    find.mockResolvedValue({ data: [], total: 0 });
+    create.mockRejectedValue(Object.assign(new Error('Title is too long'), { status: 400 }));
+    render(<WorkbenchTaskColumn appSegment="workbench" />);
+    fireEvent.click(await screen.findByTestId('workbench-task-quick-add-open'));
+    typeTitle('Call back');
+    fireEvent.click(screen.getByTestId('workbench-task-quick-add-submit'));
+    expect(await screen.findByTestId('workbench-task-quick-add-error')).toHaveTextContent('Title is too long');
+    expect(screen.getByTestId('workbench-task-quick-add-title')).toHaveValue('Call back');
+    expect(find).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes on Cancel and drops what was typed', async () => {
+    find.mockResolvedValue({ data: [], total: 0 });
+    render(<WorkbenchTaskColumn appSegment="workbench" />);
+    fireEvent.click(await screen.findByTestId('workbench-task-quick-add-open'));
+    typeTitle('Draft');
+    fireEvent.click(screen.getByTestId('workbench-task-quick-add-cancel'));
+    expect(screen.queryByTestId('workbench-task-quick-add')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('workbench-task-quick-add-open'));
+    expect(screen.getByTestId('workbench-task-quick-add-title')).toHaveValue('');
+  });
+
+  it('offers no quick-add to a caller who may not create sys_task, and keeps the plain empty line', async () => {
+    grant.create = false;
+    find.mockResolvedValue({ data: [], total: 0 });
+    render(<WorkbenchTaskColumn appSegment="workbench" />);
+    await waitFor(() =>
+      expect(screen.getByTestId('workbench-tasks-notice')).toHaveTextContent('«workbench.tasks.empty»'),
+    );
+    expect(screen.queryByTestId('workbench-task-quick-add-open')).not.toBeInTheDocument();
   });
 });

@@ -18,6 +18,10 @@
  * that opens the list, and claims no count. A write to `sys_task` anywhere in
  * the console re-reads the column in place (`useDataInvalidation`).
  *
+ * A caller who may also create `sys_task` gets the quick-add row under the
+ * list (`WorkbenchTaskQuickAdd`), and an empty list invites them to use it
+ * rather than only reporting that nothing is there.
+ *
  * @module
  */
 
@@ -33,6 +37,7 @@ import { useAdapter } from '../../providers/AdapterProvider.js';
 import type { HomeInboxStatus } from '../../hooks/useHomeInbox.js';
 import { timeAgo } from '../../utils/relativeTime.js';
 import { ColumnBody, MY_WORK_ROWS, WorkColumn, type TFn } from '../home/HomeRail.js';
+import { WorkbenchTaskQuickAdd } from './WorkbenchTaskQuickAdd.js';
 
 /** The object the column reads. */
 export const WORKBENCH_TASK_OBJECT = 'sys_task';
@@ -71,6 +76,10 @@ export interface WorkbenchTasksReading {
   status: HomeInboxStatus;
   /** Whether the caller may read `sys_task`; unknown (not loaded) reads true. */
   readable: boolean;
+  /** Whether the caller may create `sys_task`, read the same way as `readable`. */
+  creatable: boolean;
+  /** The signed-in person's id, absent until the session is known. */
+  userId?: string;
 }
 
 function dueMs(row: WorkbenchTaskRow): number {
@@ -115,10 +124,11 @@ export function useWorkbenchTasks(): WorkbenchTasksReading {
   const userId = user?.id;
   const perms = usePermissions();
   const readable = !perms.isLoaded || perms.can(WORKBENCH_TASK_OBJECT, 'read');
+  const creatable = !perms.isLoaded || perms.can(WORKBENCH_TASK_OBJECT, 'create');
   const changed = useDataInvalidation(WORKBENCH_TASK_OBJECT);
   // `loading` until the first answer; a re-read keeps the last answer on show
   // and its status until it settles.
-  const [state, setState] = useState<Omit<WorkbenchTasksReading, 'readable'>>({
+  const [state, setState] = useState<Pick<WorkbenchTasksReading, 'rows' | 'total' | 'status'>>({
     rows: [],
     total: 0,
     status: 'loading',
@@ -156,7 +166,7 @@ export function useWorkbenchTasks(): WorkbenchTasksReading {
     };
   }, [dataSource, userId, readable, changed]);
 
-  return { ...state, readable };
+  return { ...state, readable, creatable, ...(userId ? { userId } : {}) };
 }
 
 /** One task row: the WorkRow shape, with the due time in red once it has passed. */
@@ -212,6 +222,7 @@ export function WorkbenchTaskColumn({ appSegment }: { appSegment: string }) {
   const displayLocale = useDisplayLocale();
   const tasks = useWorkbenchTasks();
   const openTasks = () => navigate(workbenchTasksPath(appSegment));
+  const canQuickAdd = tasks.readable && tasks.creatable && !!tasks.userId;
   return (
     <div data-workbench-slot="tasks" className="min-w-0">
       <WorkColumn
@@ -222,24 +233,31 @@ export function WorkbenchTaskColumn({ appSegment }: { appSegment: string }) {
         testId="workbench-tasks"
       >
         {tasks.readable ? (
-          <ColumnBody
-            rows={tasks.rows.slice(0, MY_WORK_ROWS).map((row) => (
-              <TaskRow
-                key={row.id}
-                row={row}
-                displayLocale={displayLocale}
-                onOpen={() => navigate(workbenchTaskRecordPath(appSegment, row.id))}
-                t={t}
-              />
-            ))}
-            total={tasks.total}
-            status={tasks.status}
-            empty={t('workbench.tasks.empty', {
-              defaultValue: 'No tasks assigned to you yet',
-            })}
-            t={t}
-            testId="workbench-tasks-notice"
-          />
+          <>
+            <ColumnBody
+              rows={tasks.rows.slice(0, MY_WORK_ROWS).map((row) => (
+                <TaskRow
+                  key={row.id}
+                  row={row}
+                  displayLocale={displayLocale}
+                  onOpen={() => navigate(workbenchTaskRecordPath(appSegment, row.id))}
+                  t={t}
+                />
+              ))}
+              total={tasks.total}
+              status={tasks.status}
+              empty={
+                canQuickAdd
+                  ? t('workbench.tasks.emptyInvite', {
+                      defaultValue: 'Nothing on your list yet. Add your first task below.',
+                    })
+                  : t('workbench.tasks.empty', { defaultValue: 'No tasks assigned to you yet' })
+              }
+              t={t}
+              testId="workbench-tasks-notice"
+            />
+            {canQuickAdd && tasks.userId && <WorkbenchTaskQuickAdd userId={tasks.userId} t={t} />}
+          </>
         ) : (
           <button
             type="button"

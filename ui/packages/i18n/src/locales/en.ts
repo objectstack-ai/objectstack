@@ -4522,6 +4522,18 @@ const en = {
       empty: 'No tasks assigned to you yet',
       overdue: 'Overdue · {{when}}',
       untitled: 'Untitled task',
+      emptyInvite: 'Nothing on your list yet. Add your first task below.',
+      quickAdd: {
+        open: 'Add a task',
+        titleLabel: 'Task title',
+        titlePlaceholder: 'What needs doing?',
+        due: 'Due',
+        assignee: 'Assignee',
+        submit: 'Add task',
+        added: 'Task added.',
+        addedElsewhere: 'Task added. It is assigned to someone else, so it is not listed here.',
+        failed: 'The task could not be added.',
+      },
     },
     apps: {
       title: 'My apps',
