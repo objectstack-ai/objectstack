@@ -4474,13 +4474,35 @@ export interface LocaleDescriptor {
  * anyway — declared ≠ enforced, one field wide. #7634 made the declaration say
  * what this produces instead; the `label === code` convention is pinned in the
  * tests below, on both sides.
+ *
+ * One entry per language, by its platform locale table tag (ruling F of
+ * #29349: `zh-Hans` is the write tag, `zh-CN` a read alias). A provider's
+ * list can name one language twice — a platform bundle loaded as `zh-CN`
+ * beside a package's `zh-Hans`, or a declaration written before the table
+ * existed — and a client that negotiates against the codes would then pick
+ * the legacy spelling and miss whatever was written under the table tag.
+ * Each code is read through {@link platformLocaleTagOf}; the first code of
+ * a language keeps the slot, under the table tag, and later spellings of it
+ * are dropped. A code the table does not know (`th`, `fr-CA`) is listed as
+ * written. `isDefault` marks the entry whose language is the default's, so a
+ * `zh-CN` default marks the `zh-Hans` entry.
  */
 export function toLocaleDescriptors(
   codes: readonly string[] | undefined,
   defaultLocale?: string,
 ): LocaleDescriptor[] {
   if (!codes) return [];
-  return codes.map((code) => ({ code, label: code, isDefault: code === defaultLocale }));
+  const fold = (code: string): string => platformLocaleTagOf(code) ?? code;
+  const defaultCode = typeof defaultLocale === 'string' ? fold(defaultLocale) : undefined;
+  const seen = new Set<string>();
+  const out: LocaleDescriptor[] = [];
+  for (const raw of codes) {
+    const code = fold(raw);
+    if (seen.has(code)) continue;
+    seen.add(code);
+    out.push({ code, label: code, isDefault: code === defaultCode });
+  }
+  return out;
 }
 
 /**

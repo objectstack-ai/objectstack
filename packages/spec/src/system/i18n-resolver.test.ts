@@ -3924,10 +3924,26 @@ describe('resolveObjectFieldLabels — the declared rich entries, read from the 
 
 describe('toLocaleDescriptors', () => {
   it('maps codes to the descriptors GetLocalesResponseSchema declares', () => {
-    expect(toLocaleDescriptors(['en', 'zh-CN'], 'en')).toEqual([
+    expect(toLocaleDescriptors(['en', 'zh-Hans'], 'en')).toEqual([
       { code: 'en', label: 'en', isDefault: true },
-      { code: 'zh-CN', label: 'zh-CN', isDefault: false },
+      { code: 'zh-Hans', label: 'zh-Hans', isDefault: false },
     ]);
+  });
+
+  it('lists one entry per language, by its platform table tag', () => {
+    // Ruling F of #29349: `zh-Hans` is the write tag, `zh-CN` a read alias.
+    // A platform bundle loaded as `zh-CN` beside a package's `zh-Hans` named
+    // one language twice, and a client negotiating against the codes picked
+    // the legacy spelling. The first code of a language keeps the slot.
+    expect(toLocaleDescriptors(['en', 'zh-CN', 'ja-JP', 'es-ES', 'zh-Hans', 'zh-Hant', 'ja', 'th'], 'zh-CN'))
+      .toEqual([
+        { code: 'en', label: 'en', isDefault: false },
+        { code: 'zh-Hans', label: 'zh-Hans', isDefault: true },
+        { code: 'ja', label: 'ja', isDefault: false },
+        { code: 'es', label: 'es', isDefault: false },
+        { code: 'zh-Hant', label: 'zh-Hant', isDefault: false },
+        { code: 'th', label: 'th', isDefault: false },
+      ]);
   });
 
   it('produces a body that satisfies GetLocalesResponseSchema', () => {
@@ -3936,10 +3952,10 @@ describe('toLocaleDescriptors', () => {
     // bare `string[]`, and passing it through unmapped is what made one
     // endpoint answer in two shapes depending on the provider.
     const parsed = GetLocalesResponseSchema.safeParse({
-      locales: toLocaleDescriptors(['en', 'ja-JP'], 'ja-JP'),
+      locales: toLocaleDescriptors(['en', 'ja'], 'ja'),
     });
     expect(parsed.success).toBe(true);
-    expect(parsed.data?.locales.find((l) => l.code === 'ja-JP')?.isDefault).toBe(true);
+    expect(parsed.data?.locales.find((l) => l.code === 'ja')?.isDefault).toBe(true);
   });
 
   it('marks nothing default when the provider has no default locale', () => {
@@ -4048,10 +4064,12 @@ describe('normalizeSupportedLocales — the declared supportedLocales narrow the
   });
 
   it('feeds toLocaleDescriptors directly — the reported body for a narrowed app', () => {
+    // A declaration written before the platform table reports its language
+    // by the table tag: the bundle a `zh-CN` reader gets is held there.
     const declared = normalizeSupportedLocales(['en', 'zh-CN']);
     expect(toLocaleDescriptors(declared, 'en')).toEqual([
       { code: 'en', label: 'en', isDefault: true },
-      { code: 'zh-CN', label: 'zh-CN', isDefault: false },
+      { code: 'zh-Hans', label: 'zh-Hans', isDefault: false },
     ]);
   });
 });
