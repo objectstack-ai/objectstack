@@ -408,7 +408,9 @@ function FormattedEditor({
     },
   });
 
-  editorRef.current = editor;
+  useLayoutEffect(() => {
+    editorRef.current = editor;
+  }, [editor]);
   const state = useEditorState({ editor, selector: ({ editor: current }) => readToolbarState(current) }) ?? readToolbarState(editor);
 
   useEffect(() => {
