@@ -13,9 +13,13 @@
  * `@objectstack/platform-objects/apps`, where the platform's translation
  * bundle labels it.
  *
- * The package is `scope: 'system'`: the platform's own, read-only to every
- * environment, so it can be neither uninstalled nor disabled (ADR-0070,
- * `isWritablePackage`). It is wired into both stock boot loops —
+ * Unlike Setup and Account it is NOT a kernel package: its manifest is
+ * `scope: 'project'` and the app carries no protection lock, so the ADR-0146
+ * ensure door gives it a `.custom` pair and an administrator may customize the
+ * app there (a `system` package gets no pair, ruling record 6691217245). Being
+ * registered at boot it is a code package, which no environment uninstalls
+ * (ADR-0070 `isWritablePackage`); a customer who does not want it hides it for
+ * everyone with a permission set. It is wired into both stock boot loops —
  * `packages/cli/src/commands/serve.ts` (`os serve`, which `os dev` runs) and
  * `packages/plugins/plugin-dev/src/dev-plugin.ts` (`DevPlugin`) — beside
  * Setup and Account, and `PLATFORM_PROVIDED_APP_NAMES`
@@ -34,7 +38,7 @@ export const workbenchAppManifestHeader = {
   namespace: WORKBENCH_APP_NAMESPACE,
   version: WORKBENCH_APP_VERSION,
   type: 'plugin' as const,
-  scope: 'system' as const,
+  scope: 'project' as const,
   name: 'Workbench',
   description: 'ObjectStack Workbench — the built-in everyday app: home, tasks, notes and approvals.',
   dependencies: ['com.objectstack.plugin-auth'],

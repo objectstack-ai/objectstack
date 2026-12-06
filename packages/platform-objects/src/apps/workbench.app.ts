@@ -5,10 +5,17 @@
  *
  * The first app a new person lands in: the basic capabilities every employee
  * uses, built into every environment the way a phone ships its built-in apps.
- * Declared like the Account app (`account.app.ts`): a package of its own
- * (`@objectstack/workbench`, id `com.objectstack.workbench`, ADR-0048),
- * `scope: 'system'`, `protection.lock: 'full'`, and drawn by the existing app
- * shell — the same sidebar, tokens and header as every app, no bespoke frame.
+ * A package of its own (`@objectstack/workbench`, id
+ * `com.objectstack.workbench`, ADR-0048), registered at boot beside Setup and
+ * Account, and drawn by the existing app shell — the same sidebar, tokens and
+ * header as every app, no bespoke frame.
+ *
+ * Unlike Account it is NOT a kernel package and carries no protection lock: an
+ * ordinary platform app an environment receives by default. Its package is
+ * project-scoped, so the ADR-0146 ensure door gives it a `.custom` pair and an
+ * administrator may customize this app there (a kernel package gets no pair,
+ * ruling record 6691217245). It is not uninstallable — no booted code package
+ * is (ADR-0070 `isWritablePackage`) — but nothing promises that either.
  *
  * Phase-1 menu: 首页 · 任务 · 备忘 · 审批.
  *   - Not 通知: the sidebar bell and its 「查看全部」 own notifications.
@@ -17,7 +24,8 @@
  * No `requiredPermissions`: every signed-in person may enter it. Unlike a
  * gate, a permission set's `tabPermissions: { workbench: 'hidden' }` takes it
  * out of that person's launchers (`/me/apps`) like any app: visible to
- * everyone by default, hideable by an administrator for some. Hiding is UI
+ * everyone by default, hideable by an administrator for some or all (a
+ * customer who does not want it hides it for everyone). Hiding is UI
  * visibility, not access: the app keeps opening from a direct URL.
  */
 
@@ -30,16 +38,8 @@ export const WORKBENCH_APP: App = {
   icon: 'layout-dashboard',
   active: true,
   isDefault: false,
-  // ADR-0010 §3.7 — author-facing protection block; the loader translates it
-  // into the `_lock` envelope at registration time. The package is
-  // `scope: 'system'` as well, so it can be neither uninstalled nor disabled
-  // (ADR-0070 `isWritablePackage`), and a lock this full refuses a Studio
-  // edit of the app itself.
-  protection: {
-    lock: 'full',
-    reason: 'Built-in everyday app shipped by @objectstack/platform-objects — see ADR-0010.',
-    docsUrl: 'https://objectstack.ai/docs/permissions/locked-items',
-  },
+  // No ADR-0010 `protection` block: an administrator may customize this app
+  // through its `.custom` pair (see the module note).
   branding: {
     primaryColor: '#6366f1', // indigo-500 — distinct from Setup and Account
   },

@@ -84,8 +84,9 @@ describe('ADR-0048 — platform apps as one-app packages', () => {
   });
 });
 
-// The built-in Workbench (工作台) is the platform's own: a `system`-scope
-// package and a fully locked app, entered by every signed-in person.
+// The built-in Workbench (工作台) is an ordinary platform app every environment
+// receives at boot, NOT a kernel package: project scope and no lock, so an
+// administrator may customize it through its `.custom` pair.
 describe('the built-in Workbench app package', () => {
   let engine: ObjectQL;
 
@@ -97,15 +98,16 @@ describe('the built-in Workbench app package', () => {
     await plugin.start(makeCtx(engine));
   });
 
-  it('is a system-scope package, so the lifecycle doors refuse to uninstall or disable it', () => {
-    expect(engine.registry.getPackage('com.objectstack.workbench')?.manifest?.scope).toBe('system');
-    // ADR-0070: the one predicate `DELETE /packages/:id` and `PATCH /packages/:id/disable` ask.
+  it('is a project-scope package (not a kernel one), read-only only as a booted code package', () => {
+    expect(engine.registry.getPackage('com.objectstack.workbench')?.manifest?.scope).toBe('project');
+    // ADR-0070: a booted code package is never a writable base, whatever its scope.
     expect(isWritablePackage(engine, 'com.objectstack.workbench')).toBe(false);
   });
 
-  it('carries the full lock (a Studio edit of the app is refused) and no capability gate', () => {
+  it('carries no lock and no capability gate', () => {
     const app = engine.registry.getApp('workbench') as any;
-    expect(app?._lock ?? app?.protection?.lock).toBe('full');
+    expect(app?.protection).toBeUndefined();
+    expect(app?._lock).toBeUndefined();
     expect(app?.requiredPermissions ?? []).toEqual([]);
   });
 
