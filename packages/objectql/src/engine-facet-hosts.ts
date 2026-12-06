@@ -35,7 +35,7 @@ import type { SummariesAndExpansionHost } from './engine-summaries-and-expansion
 import type { TransactionsSectionHost } from './engine-transactions-section.js';
 import type { UpdateHost } from './engine-update.js';
 import type { RecycleBinOverviewHost } from './recycle-bin/list.js';
-import type { RecycleBinRestoreHost } from './recycle-bin/restore.js';
+import type { RecycleBinRemovalHost } from './recycle-bin/purge.js';
 
 /** One facet's host for each engine: built on first use, kept for the engine's life. */
 export class FacetHost<H> {
@@ -74,11 +74,11 @@ export const insertHost = new FacetHost<InsertHost>('InsertFacet');
 export const middlewareAndContextHost = new FacetHost<MiddlewareAndContextHost>('MiddlewareAndContextFacet');
 export const migrationStateHost = new FacetHost<MigrationStateHost>('MigrationStateFacet');
 /**
- * [#39474] The one host every recycle-bin body reads (`recycle-bin/purge.ts`,
- * `restore.ts`, `list.ts`): restore's members, with a registry the overview can
- * also enumerate. Each body's own host type is a subset of it.
+ * [#39474] The host the recycle-bin removal and listing bodies read
+ * (`recycle-bin/purge.ts`, `list.ts`): each body's own host type is a subset of
+ * it. `restore` keeps its per-call host literal, which is wider.
  */
-export const recycleBinHost = new FacetHost<RecycleBinRestoreHost & RecycleBinOverviewHost>('RecycleBin');
+export const recycleBinHost = new FacetHost<RecycleBinRemovalHost & Omit<RecycleBinOverviewHost, 'buildDriverOptions'>>('RecycleBin');
 export const referencesAndMasterDetailHost = new FacetHost<ReferencesAndMasterDetailHost>('ReferencesAndMasterDetailFacet');
 export const registrationHost = new FacetHost<RegistrationHost>('RegistrationFacet');
 export const secretsAndRoutingHost = new FacetHost<SecretsAndRoutingHost>('SecretsAndRoutingFacet');

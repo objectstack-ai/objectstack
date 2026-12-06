@@ -5034,7 +5034,24 @@ export class ObjectQL implements IObjectQLEngine {
    * lives in `recycle-bin/restore.ts`, its docblock with it.
    */
   restore(entryId: string | number, options?: RecycleBinRestoreOptions): Promise<RecycleBinRestoreResult | null> {
-    return restoreRecycleBinEntry.call(recycleBinHost.of(this), entryId, options);
+    const readRegistry = () => this._registry;
+    const readLogger = () => this.logger;
+    const readResolver = () => this._effectiveObjectPermissionsResolver;
+    const host: ThisParameterType<typeof restoreRecycleBinEntry> = {
+      get _registry() { return readRegistry(); },
+      get logger() { return readLogger(); },
+      get effectiveObjectPermissionsResolver() { return readResolver(); },
+      getDriver: (...a) => this.getDriver(...a),
+      buildDriverOptions: (...a) => this.buildDriverOptions(...a),
+      executeWithMiddleware: (...a) => this.executeWithMiddleware(...a),
+      engineLayer0Verdict: (...a) => this.engineLayer0Verdict(...a),
+      transaction: (...a) => this.transaction(...a),
+      update: (...a) => this.update(...a),
+      recomputeSummaries: (...a) => this.recomputeSummaries(...a),
+      publishDataEvent: (...a) => this.publishDataEvent(...a),
+      validationMessageContext: (...a) => this.validationMessageContext(...a),
+    };
+    return restoreRecycleBinEntry.call(host, entryId, options);
   }
 
   /**
@@ -6073,11 +6090,6 @@ export class ObjectQL implements IObjectQLEngine {
       engineLayer0Verdict: (...a) => engine.engineLayer0Verdict(...a),
       executeWithMiddleware: (...a) => engine.executeWithMiddleware(...a),
       getDriver: (...a) => engine.getDriver(...a),
-      publishDataEvent: (...a) => engine.publishDataEvent(...a),
-      recomputeSummaries: (...a) => engine.recomputeSummaries(...a),
-      transaction: (...a) => engine.transaction(...a),
-      update: (...a) => engine.update(...a),
-      validationMessageContext: (...a) => engine.validationMessageContext(...a),
     }));
     registrationHost.install((engine) => ({
       get _registry() { return engine._registry; },
