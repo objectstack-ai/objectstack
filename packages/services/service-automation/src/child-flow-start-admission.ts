@@ -43,10 +43,10 @@
  *    grants resolver run setup reads them through
  *    (`setUserGrantsResolver`, bridged by the automation plugin to
  *    `resolveUserAuthzGrants`), the read a dry run's admission makes.
- *  - **A run that names no user and carries no caller's grants is the
- *    system's own start** — a schedule, a write that carried no user, an
- *    in-process call with no user — and starts its child as the system
- *    principal starts a flow at a door: admitted, nothing read.
+ *  - **A run that names no user and carries no caller's grants** starts its
+ *    child as the system principal starts a flow at a door at this release:
+ *    admitted, nothing read. How such a run's origin is attributed is not
+ *    settled by this module.
  *  - **A run that names no user but carries a caller's grants** — the
  *    positions or permission sets a door forwards for its caller, the guest
  *    principal's included — was started by a caller who is not the system

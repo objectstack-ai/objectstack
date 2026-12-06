@@ -130,7 +130,7 @@ describe("a child flow started from a subflow or map step admits the acting user
             expect(result.innerRefusal?.code).toBe('PERMISSION_DENIED');
         });
 
-        it('a start no caller made (no user, no caller grants) is the system principal and runs the child', async () => {
+        it('a run with no user and no caller grants runs the child as the system principal does', async () => {
             const { engine, grants, childStarts } = engineWith();
 
             const result = await engine.execute(parent, {} as any);
