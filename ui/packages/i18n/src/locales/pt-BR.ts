@@ -3873,6 +3873,9 @@ const pt = {
     tasks: {
       title: 'Minhas tarefas',
       open: 'Abrir as tarefas atribuídas a você',
+      empty: 'Nada atribuído a você. As tarefas atribuídas a você aparecem aqui.',
+      overdue: 'Atrasada · {{when}}',
+      untitled: 'Tarefa sem título',
     },
     apps: {
       title: 'Meus aplicativos',

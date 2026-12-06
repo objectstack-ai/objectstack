@@ -21,8 +21,8 @@
  *    - right rail: 「My apps」 and 「Add app」 (`WorkbenchAppsRail`).
  *
  * The ask-AI slot and the task column are their own modules so each is filled
- * without touching this page. The page reads what the retired home read, plus
- * nothing: the task column asks no source yet.
+ * without touching this page. The page reads what the retired home read; the
+ * task column reads its own source (`sys_task`, assigned to me).
  *
  * @module
  */

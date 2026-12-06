@@ -4519,6 +4519,9 @@ const en = {
     tasks: {
       title: 'My tasks',
       open: 'Open the tasks assigned to you',
+      empty: 'Nothing assigned to you. Tasks assigned to you appear here.',
+      overdue: 'Overdue · {{when}}',
+      untitled: 'Untitled task',
     },
     apps: {
       title: 'My apps',

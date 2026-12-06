@@ -3878,6 +3878,9 @@ const es = {
     tasks: {
       title: 'Mis tareas',
       open: 'Abrir las tareas asignadas a ti',
+      empty: 'No tienes nada asignado. Las tareas asignadas a ti aparecen aquí.',
+      overdue: 'Vencida · {{when}}',
+      untitled: 'Tarea sin título',
     },
     apps: {
       title: 'Mis aplicaciones',

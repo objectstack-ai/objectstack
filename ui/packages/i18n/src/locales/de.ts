@@ -3796,6 +3796,9 @@ const de = {
     tasks: {
       title: 'Meine Aufgaben',
       open: 'Mir zugewiesene Aufgaben öffnen',
+      empty: 'Dir ist nichts zugewiesen. Dir zugewiesene Aufgaben erscheinen hier.',
+      overdue: 'Überfällig · {{when}}',
+      untitled: 'Aufgabe ohne Titel',
     },
     apps: {
       title: 'Meine Apps',

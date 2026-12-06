@@ -94,6 +94,9 @@ vi.mock('../../../hooks/useInboxBell', () => ({ useInboxBell: () => ({ markRead:
 vi.mock('../../deployment-notice/DeploymentNotice', () => ({ DeploymentNotice: () => null }));
 vi.mock('../../home/ConnectAssistantCard', () => ({ ConnectAssistantCard: () => null }));
 vi.mock('../../home/RecoveryPasswordReminder', () => ({ RecoveryPasswordReminder: () => null }));
+// The task column's read (its own suite pins it): no tasks unless a test says so.
+const taskFind = vi.fn();
+vi.mock('../../../providers/AdapterProvider', () => ({ useAdapter: () => ({ find: taskFind }) }));
 
 import '@objectstack/lint';
 import { WorkbenchHomePage } from '../WorkbenchHomePage';
@@ -111,6 +114,8 @@ beforeEach(() => {
   viewer.notificationsReadable = true;
   appsFixture = [SETUP, WORKBENCH, CRM];
   navigate.mockReset();
+  taskFind.mockReset();
+  taskFind.mockResolvedValue({ data: [], total: 0 });
 });
 
 afterEach(() => cleanup());
@@ -161,10 +166,14 @@ describe('WorkbenchHomePage', () => {
     expect(screen.getByTestId('home-my-work-approvals-count')).toHaveTextContent('2');
   });
 
-  it('the task column opens the tasks assigned to the person, in this app, and claims no count', () => {
+  it('the task column lists the tasks assigned to the person and opens their list in this app', async () => {
+    taskFind.mockResolvedValue({ data: [{ id: 't1', title: 'Send quote', due_at: null }], total: 1 });
     render(<WorkbenchHomePage />);
-    expect(screen.queryByTestId('workbench-tasks-count')).not.toBeInTheDocument();
-    screen.getByTestId('workbench-tasks-open').click();
+    expect(await within(screen.getByTestId('workbench-tasks')).findByTestId('workbench-task-row')).toHaveTextContent(
+      'Send quote',
+    );
+    expect(taskFind).toHaveBeenCalledWith('sys_task', expect.anything());
+    screen.getByTestId('workbench-tasks-view-all').click();
     expect(navigate).toHaveBeenCalledWith('/apps/com.objectstack.workbench/sys_task/view/assigned_to_me');
   });
 
