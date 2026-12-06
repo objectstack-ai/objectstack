@@ -246,7 +246,8 @@ export const TileGridBlockSchema = BaseSchema.extend({
         .optional()
         .describe('What a tile with no `icon` draws: a generic icon (`icon`, the default) or the first letter of its label (`letter`).'),
       empty: SchemaNodeSchema.optional().describe(
-        'A node drawn in place of the tiles, the add tile included, when `items` is an empty list.',
+        'Drawn in place of the tiles, the add tile included, when `items` is an empty list: a node, or a plain '
+        + 'string drawn as one muted line.',
       ),
     })
     .describe('The `tile-grid` props bag.'),

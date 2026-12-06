@@ -187,9 +187,12 @@ describe('product-page block arms (objectui#12197)', () => {
       expect(safeValidateSchema(grid({ columns: { phone: 3 } })).success).toBe(false);
     });
 
-    it('refuses a fallback it does not draw, and an empty slot that is not a node', () => {
+    it('refuses a fallback it does not draw', () => {
       expect(safeValidateSchema(grid({ fallback: 'initials' })).success).toBe(false);
-      expect(safeValidateSchema(grid({ empty: 'No apps yet' })).success).toBe(false);
+    });
+
+    it('accepts a plain string as the empty slot, which the block draws as one line', () => {
+      expect(safeValidateSchema(grid({ empty: 'No apps yet' })).success).toBe(true);
     });
   });
 

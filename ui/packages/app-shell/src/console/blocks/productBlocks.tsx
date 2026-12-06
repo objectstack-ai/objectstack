@@ -463,10 +463,15 @@ export function TileGridBlock({ schema, className }: BlockRendererProps) {
   }
   const items = props.items.filter(isRecord);
   const addTile = isRecord(props.addTile) ? props.addTile : undefined;
-  if (props.items.length === 0 && isRecord(props.empty)) {
+  const empty = props.empty;
+  if (props.items.length === 0 && (isRecord(empty) || (typeof empty === 'string' && empty !== ''))) {
+    // A node is drawn through `SchemaRenderer`; a plain string, which the slot
+    // also accepts, is drawn as the muted line an empty list says.
     return (
       <div className={cn('w-full', className)} data-testid="tile-grid-empty">
-        <NodeSlot node={props.empty} />
+        {typeof empty === 'string'
+          ? <p className="py-6 text-center text-sm text-muted-foreground">{empty}</p>
+          : <NodeSlot node={empty} />}
       </div>
     );
   }
@@ -810,7 +815,7 @@ ComponentRegistry.register('tile-grid', TileGridBlock, {
     { name: 'addTile', type: 'object', description: 'A dashed "add" tile after the others: { label, href }. None when omitted.' },
     { name: 'columns', type: ['number', 'object'], description: 'Lay the tiles out in columns that fill the row: a count from 1 to 6 at every width, or counts keyed by breakpoint ({ xs: 3, md: 4 } — three on a phone, four from md). The tiles wrap at their own width when omitted.' },
     { name: 'fallback', type: 'enum', enum: ['icon', 'letter'], description: 'What a tile with no icon draws: a generic icon (icon, the default) or the first letter of its label (letter).' },
-    { name: 'empty', type: 'slot', description: 'A node drawn in place of the tiles, the add tile included, when items is an empty list. When omitted an empty list draws the add tile alone.' },
+    { name: 'empty', type: 'slot', description: 'Drawn in place of the tiles, the add tile included, when items is an empty list: a node (e.g. an element:text line and an action:button), or a plain string drawn as one muted line. When omitted an empty list draws the add tile alone.' },
     API_BINDING_INPUT,
   ],
 });

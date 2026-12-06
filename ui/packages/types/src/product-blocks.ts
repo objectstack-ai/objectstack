@@ -167,7 +167,7 @@ export interface TileGridBlockProps {
   columns?: TileGridColumnCount | Partial<Record<BreakpointName, TileGridColumnCount>>;
   /** What a tile with no `icon` draws: a generic icon (`icon`, the default) or its label's first letter. */
   fallback?: 'icon' | 'letter';
-  /** A node drawn in place of the tiles when `items` is an empty list. */
+  /** Drawn in place of the tiles, the add tile included, when `items` is an empty list: a node, or a plain string drawn as one muted line. */
   empty?: SchemaNode;
 }
 
