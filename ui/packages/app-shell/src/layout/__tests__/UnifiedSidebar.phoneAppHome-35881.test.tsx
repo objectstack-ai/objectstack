@@ -155,6 +155,9 @@ vi.mock('../LocalizedSidebarTrigger', () => ({
 }));
 
 import { SidebarProvider } from '@object-ui/components';
+// `PhoneAppHome` now reaches the workbench's ask-AI box, whose module graph
+// loads the linter lazily; pay that load during collection, not inside a case.
+import '@objectstack/lint';
 import { UnifiedSidebar } from '../UnifiedSidebar';
 import { PhoneAppHome, PhoneAppHomeSlotProvider } from '../PhoneAppHome';
 
