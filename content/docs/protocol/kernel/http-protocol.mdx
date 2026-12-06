@@ -807,7 +807,8 @@ objects (`sys_`, `cloud_`, `ai_`) and deletes by filter do not enter the bin. Se
 
 ### Recycle Bin
 
-Four doors serve an object's recycle bin, under the data surface. Each answers the shared
+Four doors serve an object's recycle bin, and a fifth gives the overview across objects,
+all under the data surface. Each answers the shared
 envelope (`{ success, data }` / `{ success: false, error: { code, message } }`) and refuses
 an unknown or repeated query parameter with `400 VALIDATION_ERROR`.
 
@@ -817,11 +818,14 @@ an unknown or repeated query parameter with `400 VALIDATION_ERROR`.
 | `POST /api/v1/data/{object}/recycle-bin/{entryId}/restore` | Write the entry back under its original ids | `allowRestoreOwnDeleted` for an entry you deleted; `manageRecycleBin` for anyone else's |
 | `DELETE /api/v1/data/{object}/recycle-bin/{entryId}` | Purge one entry: it can no longer be restored | `manageRecycleBin` |
 | `DELETE /api/v1/data/{object}/recycle-bin` | Empty the object's bin: purge every entry of your organization | `manageRecycleBin` |
+| `GET /api/v1/data/recycle-bin?limit=&offset=&object=` | The overview: one page of the entries of every object whose bin you manage, newest first, and each such object's entry count (`{ counts, entries, hasMore }`); `object` narrows the entries, never the counts | `manageRecycleBin`, per object: an object you do not manage, cannot read, or whose API is closed to `restore` is left out |
 
 Each listed entry carries `id`, `recordId`, `recordCount`, `deletedBy`, `deletedAt`,
 `retentionDays`, `purgeAfter` and `rows`: every record the entry holds, with only the
 fields you may see on its object (a field you see masked is left out). An entry addressed
-under an object it does not belong to answers `404 RECORD_NOT_FOUND`.
+under an object it does not belong to answers `404 RECORD_NOT_FOUND`. An overview entry also
+carries `object`, and its `rows` are masked by that object's fields. The overview has no
+empty: restore, purge and empty stay per object.
 
 A restore that cannot write the entry back answers `409` with the reason and writes
 nothing: `RESTORE_UNIQUE_VALUE_TAKEN`, `RESTORE_PARENT_PURGED`,
