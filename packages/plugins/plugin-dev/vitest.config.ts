@@ -74,6 +74,7 @@ export default defineConfig({
       // `@objectstack/spec/system`) are already aliased above and below.
       { find: /^@objectstack\/setup$/, replacement: path.resolve(__dirname, '../../apps/setup/src/index.ts') },
       { find: /^@objectstack\/account$/, replacement: path.resolve(__dirname, '../../apps/account/src/index.ts') },
+      { find: /^@objectstack\/workbench$/, replacement: path.resolve(__dirname, '../../apps/workbench/src/index.ts') },
       { find: /^@objectstack\/formula$/, replacement: path.resolve(__dirname, '../../formula/src/index.ts') },
       { find: /^@objectstack\/metadata-core$/, replacement: path.resolve(__dirname, '../../metadata-core/src/index.ts') },
       // Subpath BEFORE the bare package: `@objectstack/core` is a PREFIX match with a
