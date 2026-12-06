@@ -12,6 +12,16 @@ export const de: TranslationData = {
   // ADR-0158 L2 (2A): each standard unit code's name (`standard-unit-names.ts`).
   messages: standardUnitMessages('de'),
   apps: {
+    workbench: {
+      label: 'Arbeitsbereich',
+      description: 'Ihre tägliche Arbeit: Aufgaben, Notizen und Genehmigungen',
+      navigation: {
+        nav_workbench_home: { label: 'Startseite' },
+        nav_workbench_tasks: { label: 'Aufgaben' },
+        nav_workbench_notes: { label: 'Notizen' },
+        nav_workbench_approvals: { label: 'Genehmigungen' },
+      },
+    },
     account: {
       label: 'Konto',
       description: 'Persönliche Sicherheits- und Identitätseinstellungen',

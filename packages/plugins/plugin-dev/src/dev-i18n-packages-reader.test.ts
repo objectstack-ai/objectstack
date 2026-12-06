@@ -85,6 +85,7 @@ vi.mock('@objectstack/plugin-hono-server', () => { throw absent('@objectstack/pl
 vi.mock('@objectstack/rest', () => { throw absent('@objectstack/rest'); });
 vi.mock('@objectstack/setup', () => { throw absent('@objectstack/setup'); });
 vi.mock('@objectstack/account', () => { throw absent('@objectstack/account'); });
+vi.mock('@objectstack/workbench', () => { throw absent('@objectstack/workbench'); });
 
 // ─── The two-package fixture, in both shapes ────────────────────────────────
 

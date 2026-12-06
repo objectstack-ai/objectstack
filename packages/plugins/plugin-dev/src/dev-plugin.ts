@@ -734,7 +734,7 @@ export class DevPlugin implements Plugin {
         });
       }
 
-      // ADR-0048 — the platform apps (Setup/Account) moved out of
+      // ADR-0048 — the platform apps (Setup/Account/Workbench) moved out of
       // plugin-auth's manifest into their own one-app packages. Register each
       // after AuthPlugin so they load alongside the auth objects they navigate.
       // NOTE: @objectstack/studio is intentionally NOT default-loaded — the
@@ -752,6 +752,7 @@ export class DevPlugin implements Plugin {
       for (const spec of [
         ['@objectstack/setup', 'createSetupAppPlugin', () => import('@objectstack/setup')],
         ['@objectstack/account', 'createAccountAppPlugin', () => import('@objectstack/account')],
+        ['@objectstack/workbench', 'createWorkbenchAppPlugin', () => import('@objectstack/workbench')],
       ] as const) {
         try {
           const mod: any = await spec[2]();

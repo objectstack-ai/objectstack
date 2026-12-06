@@ -83,6 +83,7 @@
       "@objectstack/knowledge-turso",
       "@objectstack/embedder-openai",
       "@objectstack/account",
+      "@objectstack/workbench",
       "create-objectstack",
       "@objectstack/connector-openapi",
       "@objectstack/verify",

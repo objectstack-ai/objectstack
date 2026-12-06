@@ -41,7 +41,8 @@
     "@objectstack/service-storage": "workspace:*",
     "@objectstack/setup": "workspace:*",
     "@objectstack/spec": "workspace:*",
-    "@objectstack/types": "workspace:*"
+    "@objectstack/types": "workspace:*",
+    "@objectstack/workbench": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",
