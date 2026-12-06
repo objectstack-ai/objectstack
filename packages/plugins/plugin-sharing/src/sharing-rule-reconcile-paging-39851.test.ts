@@ -95,7 +95,7 @@ async function bulk(driver: SqlDriver, object: string, rows: Record<string, unkn
   for (let i = 0; i < rows.length; i += 200) await driver.bulkCreate(object, rows.slice(i, i + 200));
 }
 
-async function boot(recipient: 'user' | 'field') {
+async function boot(recipient: 'user' | 'field', criteria: Record<string, unknown> = { stage: 'won' }) {
   const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
   open.push(driver);
   const ql = new ObjectQL();
@@ -127,7 +127,7 @@ async function boot(recipient: 'user' | 'field') {
     name: `os39851_${recipient}`,
     label: 'Won deals',
     object_name: OBJECT,
-    criteria_json: JSON.stringify({ stage: 'won' }),
+    criteria_json: JSON.stringify(criteria),
     recipient_type: recipient,
     recipient_id: recipient === 'user' ? RECIPIENT : 'owner_id',
     access_level: 'read',
@@ -139,8 +139,9 @@ async function boot(recipient: 'user' | 'field') {
   } as never);
 
   const warn = vi.fn();
+  const error = vi.fn();
   const sharing = new SharingService({ engine: ql as never });
-  const rules = new SharingRuleService({ engine: ql as never, sharing, logger: { warn, info: vi.fn(), error: vi.fn() } as never });
+  const rules = new SharingRuleService({ engine: ql as never, sharing, logger: { warn, info: vi.fn(), error } as never });
   const rule = (await rules.getRule(ruleId, SYSTEM))!;
   const grantee = recipient === 'user' ? RECIPIENT : OWNER;
 
@@ -151,6 +152,7 @@ async function boot(recipient: 'user' | 'field') {
     rules,
     rule,
     warn,
+    error,
     /** Grants of the rule already materialised, on the first `count` matching records. */
     seedGrants: (count: number) =>
       bulk(driver, 'sys_record_share', matchingIds.slice(0, count).map((recordId, i) => ({
@@ -199,12 +201,12 @@ async function boot(recipient: 'user' | 'field') {
       }) as never);
       return limits;
     },
-    /** The `n`th read of the rule's object (1-based) fails with a driver error. */
-    failCriteriaRead: (n: number) => {
+    /** The `n`th read of the rule's object (1-based) fails with a driver error, or with `fault`. */
+    failCriteriaRead: (n: number, fault: () => Error = () => new Error('SQLITE_IOERR: disk I/O error')) => {
       let reads = 0;
       const find = ql.find.bind(ql);
       vi.spyOn(ql, 'find').mockImplementation((async (object: string, options: any) => {
-        if (object === OBJECT && ++reads === n) throw new Error('SQLITE_IOERR: disk I/O error');
+        if (object === OBJECT && ++reads === n) throw fault();
         return find(object, options);
       }) as never);
     },
@@ -333,6 +335,46 @@ describe('the rule\'s grants are read page by page, every page', () => {
     expect(new Set(revoked).size).toBe(DECLARED_RULE_RECONCILE_PAGE + 500);
 
     expect(await h.grantIds()).toEqual([]);
+  });
+});
+
+describe('a criteria the engine refuses with a declared client error matches nothing', () => {
+  const GRANTED = 30;
+
+  it('a criteria naming a field the object lacks: evaluateRule revokes the rule\'s grants and reports it once', async () => {
+    const h = await boot('user', { ghost_column: 'won' });
+    await h.seedGrants(GRANTED);
+
+    const pass = await h.rules.evaluateRule(h.rule.id, SYSTEM);
+    await h.rules.evaluateRule(h.rule.id, SYSTEM);
+
+    expect(pass).toMatchObject({ matchedRecords: 0, grantsRevoked: GRANTED, grantsCreated: 0 });
+    expect(await h.granted()).toEqual([]);
+    const reported = h.error.mock.calls.filter(([message]) => /criteria the engine refuses/.test(String(message)));
+    expect(reported).toHaveLength(1);
+    expect(reported[0][1]).toMatchObject({ rule: h.rule.name, code: expect.stringMatching(/^INVALID_(FIELD|FILTER)$/) });
+  });
+
+  it('an INVALID_FILTER refusal: the per-user membership pass revokes the user\'s grants', async () => {
+    const h = await boot('user');
+    await h.seedGrants(GRANTED);
+    h.failCriteriaRead(1, () => Object.assign(new Error('the filter is refused'), { code: 'INVALID_FILTER', status: 400 }));
+
+    const pass = await h.rules.reconcileRuleForUser(h.rule, RECIPIENT);
+
+    expect(pass).toMatchObject({ matchedRecords: 0, grantsRevoked: GRANTED });
+    expect(await h.granted()).toEqual([]);
+  });
+
+  it('any other coded failure is an outage: nothing is revoked', async () => {
+    const h = await boot('user');
+    await h.seedGrants(GRANTED);
+    h.failCriteriaRead(1, () => Object.assign(new Error('statement timeout'), { code: 'ETIMEDOUT', status: 503 }));
+
+    await expect(h.rules.evaluateRule(h.rule.id, SYSTEM)).rejects.toThrow(/statement timeout/);
+
+    expect(await h.granted()).toEqual(matchingIds.slice(0, GRANTED));
+    expect(h.error).not.toHaveBeenCalled();
   });
 });
 

@@ -136,6 +136,19 @@ function usersNamedBy(raw: unknown): string[] {
  * `master_detail` whose `reference` is `sys_user` (the same pair
  * `defaultValue: 'current_user'` is accepted on, `data/field.zod.ts`).
  */
+/**
+ * The engine's declared client errors for a query it can never run: a filter
+ * it refuses (`INVALID_FILTER`) or a field the object lacks (`INVALID_FIELD`).
+ * A criteria read that fails with one of these is a verdict on the criteria,
+ * not an outage; every other failure is read as an outage.
+ */
+const CRITERIA_REFUSAL_CODES: ReadonlySet<string> = new Set(['INVALID_FILTER', 'INVALID_FIELD']);
+
+function isCriteriaRefusal(err: unknown): err is { code: string; message?: unknown } {
+  const code = (err as { code?: unknown } | null)?.code;
+  return typeof code === 'string' && CRITERIA_REFUSAL_CODES.has(code);
+}
+
 function fieldHoldsUsers(def: unknown): boolean {
   if (!def || typeof def !== 'object') return false;
   const d = def as { type?: unknown; reference?: unknown };
@@ -583,6 +596,8 @@ export class SharingRuleService implements ISharingRuleService {
   private readonly queueRecipientRefusalsReported = new Set<string>();
   /** [ADR-0131 D1/D8] Stored rules refused for carrying no organization, reported once each. */
   private readonly organizationlessRuleReported = new Set<string>();
+  /** Rules whose criteria the engine refused, reported once each ({@link reportCriteriaRefusedOnce}). */
+  private readonly criteriaRefusalReported = new Set<string>();
 
   constructor(opts: SharingRuleServiceOptions) {
     this.engine = opts.engine;
@@ -2196,6 +2211,15 @@ export class SharingRuleService implements ISharingRuleService {
    * as it was, and the caller reports it (the evaluate endpoint answers the
    * error; the object and membership passes log it per rule; the declared-rule
    * backfill records no version).
+   *
+   * One cause is not a failed read but a verdict on the criteria: the engine
+   * refuses the query itself with a declared client error, `INVALID_FILTER` or
+   * `INVALID_FIELD` ({@link isCriteriaRefusal}), so no later pass can read it
+   * either. That rule matches nothing: the answer is no rows, so its existing
+   * grants are revoked, said once per rule at `error` with the remedy. It is
+   * the verdict {@link matchRecord} gives the per-record half on the same
+   * refusal. Every other failure (an outage, a timeout, an unknown error)
+   * rethrows as above and revokes nothing; the next pass reads again.
    */
   private async findMatchingRows(rule: SharingRuleRow, fields: string[]): Promise<Record<string, unknown>[]> {
     if (this.isInertMatchAll(rule)) return [];
@@ -2212,6 +2236,10 @@ export class SharingRuleService implements ISharingRuleService {
         fields,
       );
     } catch (err: any) {
+      if (isCriteriaRefusal(err)) {
+        this.reportCriteriaRefusedOnce(rule, err);
+        return [];
+      }
       this.logger?.warn?.(
         '[sharing-rule] criteria read failed — this pass of the rule stopped there and revoked nothing on the ' +
           'strength of it; its grants are unchanged until a later pass reads every matching record',
@@ -2219,6 +2247,24 @@ export class SharingRuleService implements ISharingRuleService {
       );
       throw err;
     }
+  }
+
+  /**
+   * A criteria the engine refuses with a declared client error matches nothing
+   * ({@link findMatchingRows}); said once per rule per process, at `error`: the
+   * rule looks configured and grants nobody until its criteria are fixed.
+   */
+  private reportCriteriaRefusedOnce(rule: SharingRuleRow, err: { code?: unknown; message?: unknown }): void {
+    const key = String(rule.id ?? rule.name);
+    if (this.criteriaRefusalReported.has(key)) return;
+    this.criteriaRefusalReported.add(key);
+    const message =
+      `[sharing-rule] sharing rule '${rule.name ?? rule.id}' has criteria the engine refuses (${String(err.code)}), ` +
+      'so it matches no record and its grants are revoked. Remedy: fix the rule\'s criteria to name fields the ' +
+      'object has, with values of their type, then evaluate the rule again.';
+    const meta = { rule: rule.name ?? rule.id, object: rule.object_name, code: err.code, error: err.message };
+    if (this.logger?.error) this.logger.error(message, meta);
+    else this.logger?.warn?.(message, meta);
   }
 
   /**
