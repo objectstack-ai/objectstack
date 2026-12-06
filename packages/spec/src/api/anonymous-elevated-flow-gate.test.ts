@@ -28,8 +28,12 @@ import { ObjectStackDefinitionSchema, defineStack } from '../stack.zod';
 import {
     anonymousElevatedFlowPairs,
     anonymousEndpointElevatedFlowMessage,
+    anonymousEndpointFlowChainMessage,
+    anonymousFlowChainGaps,
     anonymousFlowDoorTarget,
     elevatedFlowAnonymousEndpointsMessage,
+    flowOnAnonymousChainGapMessage,
+    flowOnAnonymousChainMessage,
     validateAnonymousElevatedFlows,
 } from './endpoint-publish-gate';
 
@@ -196,8 +200,8 @@ describe('ADR-0138 D2b — the judge reads only the pair', () => {
             ],
             [{ name: 'f1', runAs: 'system' }, { name: 'f2', runAs: 'system' }, { name: 'f3', runAs: 'user' }],
         )).toEqual([
-            { endpointIndex: 0, endpoint: 'a', flowIndex: 1, flow: 'f2' },
-            { endpointIndex: 1, endpoint: 'apis[1]', flowIndex: 0, flow: 'f1' },
+            { endpointIndex: 0, endpoint: 'a', flowIndex: 1, flow: 'f2', via: ['f2'] },
+            { endpointIndex: 1, endpoint: 'apis[1]', flowIndex: 0, flow: 'f1', via: ['f1'] },
         ]);
     });
 
@@ -222,5 +226,180 @@ describe('ADR-0138 D2b — each direction\'s refusal carries the prescription', 
         expectPrescription(one);
         const three = elevatedFlowAnonymousEndpointsMessage('f_sys', ['e1', 'e2', 'e3']);
         for (const name of ['e1', 'e2', 'e3']) expect(three).toContain(`'${name}'`);
+    });
+});
+
+// ============================================================================
+// The call chain: an anonymous endpoint cannot reach a system-elevated flow
+// through `subflow` or `map` steps at any depth (the maintainer's ruling on D2b)
+// ============================================================================
+
+/** A `type: 'api'` flow named `name` whose steps call `calls` (`subflow` or `map`). */
+const chainFlow = (
+    name: string,
+    runAs: 'system' | 'user' | undefined,
+    calls: Array<{ kind: 'subflow' | 'map'; flowName: string }> = [],
+) => {
+    const steps = calls.map((call, i) => ({
+        id: `call_${i}`,
+        type: call.kind,
+        label: `Call ${call.flowName}`,
+        config: call.kind === 'map'
+            ? { collection: [1, 2], flowName: call.flowName }
+            : { flowName: call.flowName },
+    }));
+    const ids = ['start', ...steps.map((step) => step.id), 'end'];
+    return {
+        name,
+        label: name,
+        type: 'api' as const,
+        ...(runAs !== undefined ? { runAs } : {}),
+        nodes: [
+            { id: 'start', type: 'start' as const, label: 'Start' },
+            ...steps,
+            { id: 'end', type: 'end' as const, label: 'End' },
+        ],
+        edges: ids.slice(1).map((id, i) => ({ id: `e${i}`, source: ids[i]!, target: id })),
+    };
+};
+
+describe('ADR-0138 D2b, the call chain: the stack parse refuses an anonymous endpoint that reaches a `system` flow through steps', () => {
+    it('endpoint -> flow -> subflow(system) is refused at the endpoint, naming the chain', () => {
+        const issues = issuesOf(stack([endpoint(false)], [
+            chainFlow(FLOW, 'user', [{ kind: 'subflow', flowName: 'showcase_child' }]),
+            chainFlow('showcase_child', 'system'),
+        ]));
+        expect(issues.map((i) => ({ code: i.code, path: i.path }))).toEqual([
+            { code: 'custom', path: ['apis', 0, 'authRequired'] },
+        ]);
+        expect(issues[0]!.message).toContain("Endpoint 'showcase_partner_intake_api'");
+        expect(issues[0]!.message).toContain(`'${FLOW}' -> 'showcase_child'`);
+        expect(issues[0]!.message).toContain('subflow or map steps');
+        expectPrescription(issues[0]!.message);
+    });
+
+    it('endpoint -> flow -> map(system) is refused the same way', () => {
+        const issues = issuesOf(stack([endpoint(false)], [
+            chainFlow(FLOW, undefined, [{ kind: 'map', flowName: 'showcase_per_row' }]),
+            chainFlow('showcase_per_row', 'system'),
+        ]));
+        expect(issues.map((i) => i.path)).toEqual([['apis', 0, 'authRequired']]);
+        expect(issues[0]!.message).toContain(`'${FLOW}' -> 'showcase_per_row'`);
+    });
+
+    it('depth 2: endpoint -> flow -> subflow -> map(system) is refused', () => {
+        const issues = issuesOf(stack([endpoint(false)], [
+            chainFlow(FLOW, 'user', [{ kind: 'subflow', flowName: 'showcase_mid' }]),
+            chainFlow('showcase_mid', 'user', [{ kind: 'map', flowName: 'showcase_leaf' }]),
+            chainFlow('showcase_leaf', 'system'),
+        ]));
+        expect(issues.map((i) => i.path)).toEqual([['apis', 0, 'authRequired']]);
+        expect(issues[0]!.message).toContain(`'${FLOW}' -> 'showcase_mid' -> 'showcase_leaf'`);
+    });
+
+    it('control: an AUTHENTICATED endpoint on the same chain publishes', () => {
+        expect(issuesOf(stack([endpoint(true)], [
+            chainFlow(FLOW, 'user', [{ kind: 'subflow', flowName: 'showcase_mid' }]),
+            chainFlow('showcase_mid', 'user', [{ kind: 'map', flowName: 'showcase_leaf' }]),
+            chainFlow('showcase_leaf', 'system'),
+        ]))).toEqual([]);
+    });
+
+    it('control: an anonymous endpoint on a chain with no `system` flow publishes', () => {
+        expect(issuesOf(stack([endpoint(false)], [
+            chainFlow(FLOW, 'user', [{ kind: 'subflow', flowName: 'showcase_mid' }]),
+            chainFlow('showcase_mid', undefined, [{ kind: 'map', flowName: 'showcase_leaf' }]),
+            chainFlow('showcase_leaf', 'user'),
+        ]))).toEqual([]);
+    });
+
+    it('a cycle terminates: a chain that calls back into itself is walked once', () => {
+        expect(issuesOf(stack([endpoint(false)], [
+            chainFlow(FLOW, 'user', [{ kind: 'subflow', flowName: 'showcase_mid' }]),
+            chainFlow('showcase_mid', 'user', [{ kind: 'subflow', flowName: FLOW }]),
+        ]))).toEqual([]);
+        const issues = issuesOf(stack([endpoint(false)], [
+            chainFlow(FLOW, 'user', [{ kind: 'subflow', flowName: 'showcase_mid' }]),
+            chainFlow('showcase_mid', 'user', [
+                { kind: 'subflow', flowName: FLOW },
+                { kind: 'subflow', flowName: 'showcase_mid' },
+                { kind: 'map', flowName: 'showcase_leaf' },
+            ]),
+            chainFlow('showcase_leaf', 'system', [{ kind: 'subflow', flowName: FLOW }]),
+        ]));
+        expect(issues.map((i) => i.path)).toEqual([['apis', 0, 'authRequired']]);
+    });
+
+    it('fails closed: a step on the chain naming a flow this stack does not hold is refused', () => {
+        const issues = issuesOf(stack([endpoint(false)], [
+            chainFlow(FLOW, 'user', [{ kind: 'subflow', flowName: 'showcase_elsewhere' }]),
+        ]));
+        expect(issues.map((i) => ({ code: i.code, path: i.path }))).toEqual([
+            { code: 'custom', path: ['apis', 0, 'authRequired'] },
+        ]);
+        expect(issues[0]!.message).toContain("calls flow 'showcase_elsewhere'");
+        expect(issues[0]!.message).toContain('refused rather than assumed safe');
+    });
+
+    it('control: the same unresolved step behind an AUTHENTICATED endpoint is not judged by this rule', () => {
+        expect(issuesOf(stack([endpoint(true)], [
+            chainFlow(FLOW, 'user', [{ kind: 'subflow', flowName: 'showcase_elsewhere' }]),
+        ]))).toEqual([]);
+    });
+});
+
+describe('ADR-0138 D2b, the call chain: the judge', () => {
+    const door = { name: 'e', type: 'flow', authRequired: false, target: 'a' };
+
+    it('carries the chain in `via`, shortest first, and reports each reached `system` flow', () => {
+        expect(anonymousElevatedFlowPairs([door], [
+            { name: 'a', runAs: 'user', nodes: [{ id: 's', type: 'subflow', config: { flowName: 'b' } }] },
+            { name: 'b', runAs: 'system', nodes: [{ id: 'm', type: 'map', config: { flowName: 'c' } }] },
+            { name: 'c', runAs: 'system' },
+        ])).toEqual([
+            { endpointIndex: 0, endpoint: 'e', flowIndex: 1, flow: 'b', via: ['a', 'b'] },
+            { endpointIndex: 0, endpoint: 'e', flowIndex: 2, flow: 'c', via: ['a', 'b', 'c'] },
+        ]);
+    });
+
+    it('follows a step nested in a structured region (a `loop` body)', () => {
+        expect(anonymousElevatedFlowPairs([door], [
+            {
+                name: 'a',
+                nodes: [{
+                    id: 'each', type: 'loop',
+                    config: { body: { nodes: [{ id: 's', type: 'subflow', config: { flowName: 'b' } }], edges: [] } },
+                }],
+            },
+            { name: 'b', runAs: 'system' },
+        ]).map((pair) => pair.via)).toEqual([['a', 'b']]);
+    });
+
+    it('a gap names the calling flow, the missing name and the chain; a target naming no flow is not a gap', () => {
+        expect(anonymousFlowChainGaps([door], [
+            { name: 'a', nodes: [{ id: 's', type: 'subflow', config: { flowName: 'b' } }] },
+            { name: 'b', nodes: [{ id: 'm', type: 'map', config: { flowName: 'nowhere' } }] },
+        ])).toEqual([{ endpointIndex: 0, endpoint: 'e', caller: 'b', missing: 'nowhere', via: ['a', 'b'] }]);
+        expect(anonymousFlowChainGaps([{ ...door, target: 'nowhere' }], [{ name: 'a' }])).toEqual([]);
+    });
+
+    it('the chain messages state the rule and the three fixes; the direct sentences are unchanged', () => {
+        const endpointChain = anonymousEndpointFlowChainMessage('e_pub', ['f_a', 'f_sys']);
+        expect(endpointChain).toContain("'f_a' -> 'f_sys'");
+        expect(endpointChain).toContain('authRequired: true');
+        expect(endpointChain).toContain("remove `runAs: 'system'` from 'f_sys'");
+        expectPrescription(endpointChain);
+        expect(anonymousEndpointFlowChainMessage('e_pub', ['f_sys'])).toBe(anonymousEndpointElevatedFlowMessage('e_pub', 'f_sys'));
+
+        const link = flowOnAnonymousChainMessage('f_a', ['e_pub'], ['f_a', 'f_sys']);
+        expect(link).toContain("Flow 'f_a' cannot be published");
+        expect(link).toContain("leads to flow 'f_sys'");
+        expectPrescription(link);
+        expect(flowOnAnonymousChainMessage('f_sys', ['e_pub'], ['f_sys']))
+            .toBe(elevatedFlowAnonymousEndpointsMessage('f_sys', ['e_pub']));
+
+        const gap = flowOnAnonymousChainGapMessage('f_a', ['e_pub'], ['f_a'], 'f_missing');
+        expect(gap).toContain("calls flow 'f_missing'");
+        expect(gap).toContain('ADR-0138 D2b');
     });
 });
