@@ -9,6 +9,6 @@ Metadata-protocol: none
 
 Who sees it: every user offered the workbench app (`com.objectstack.workbench`, app name `workbench`). From inside any app, the first app row of the top-left switcher opens the workbench, so the way back to it is the same row everywhere.
 
-- **Desktop dropdown.** The workbench is the first row of 「Switch Application」; the other apps keep their order, and the rest of the menu (back to the app start page, Settings, the Studio entry) is unchanged.
+- **Desktop app menu.** The menu the app's name opens at the top of the sidebar (`SidebarAppMenu`, and the docs portal's 「Your apps」, which draws the same list) lists the workbench first; the other apps keep their order, and 「Design mode」, 「Edit app」 and 「Add app」 are unchanged. The top bar's app pill dropdown (`AppSwitcher`) does the same in its 「Switch Application」 group.
 - **Phone list.** The list the top-left pill opens (and a phone's `/home`) puts the workbench first among the apps, under the current app; Setup stays last.
 - Only the order changes. Whether the workbench is offered stays the launcher list's answer (`/me/apps`): a permission set that hides it hides its row, and a deployment that does not register it draws the switcher exactly as before. The app is recognised by its package id, then by its name.
