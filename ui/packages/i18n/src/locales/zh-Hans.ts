@@ -5202,6 +5202,13 @@ const zh = {
       update_record: '修改记录',
       validate_expression: '检查表达式是否有效',
       verify_build: '核对搭建结果',
+      start_app_building: '开始搭建应用',
+      read_skill: '查阅搭建指南',
+      list_metadata_items: '列出元数据项',
+      get_metadata_item: '读取一项元数据',
+      list_drafts: '查看待发布的草稿',
+      save_metadata_draft: '保存为草稿',
+      delete_metadata_draft: '丢弃一份草稿',
     },
     toolState: {
       agentActivity: '智能体活动',

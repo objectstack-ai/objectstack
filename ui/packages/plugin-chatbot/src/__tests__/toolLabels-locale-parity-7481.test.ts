@@ -40,6 +40,9 @@
  * title-caser's output for it.
  */
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import * as specSystem from '@objectstack/spec/system';
 import { builtInLocales } from '@object-ui/i18n/locales';
 import { humanizeToolName, toolTitleKey } from '../tool-display.js';
@@ -81,9 +84,48 @@ const GRADUATED = [
   'toggle_flow',
 ] as const;
 
+/**
+ * The light authoring door's tools, as `@objectstack/runtime` names them
+ * (`OPEN_AUTHORING_READ_TOOL_NAMES` and `OPEN_AUTHORING_WRITE_TOOL_NAMES` in
+ * `src/domains/mcp-authoring.ts`). The in-app assistant calls them in process
+ * (`createInProcessAuthoringRegistry`), so their steps are drawn on this card;
+ * they are no cloud registration, so `PLATFORM_TOOLS_BY_PACKAGE` never lists
+ * them. This package does not depend on the runtime, so the two declarations
+ * are read from its source: a tool the door gains is then a step that needs a
+ * label here.
+ */
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const AUTHORING_DOOR_SOURCE = path.resolve(HERE, '../../../../../packages/runtime/src/domains/mcp-authoring.ts');
+
+/** `export const OPEN_AUTHORING_<KIND>_TOOL_NAMES = ['a', 'b'] as const;` → `['a', 'b']`. */
+function doorToolNames(src: string, kind: 'READ' | 'WRITE'): string[] {
+  const decl = new RegExp(`^export const OPEN_AUTHORING_${kind}_TOOL_NAMES = \\[([^\\]]*)\\] as const;$`, 'm').exec(src);
+  return decl ? [...decl[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]) : [];
+}
+
+const AUTHORING_DOOR_TOOLS: readonly string[] = (() => {
+  const src = readFileSync(AUTHORING_DOOR_SOURCE, 'utf8');
+  return [...doorToolNames(src, 'READ'), ...doorToolNames(src, 'WRITE')];
+})();
+
+/**
+ * The two tools the cloud admin build skill adds to an in-app turn beside the
+ * door's: `start_app_building`, the skill's entry, and `read_skill`, its reader
+ * of the published ObjectStack skills (cloud `service-ai-studio`,
+ * `START_APP_BUILDING_TOOL` and `READ_SKILL_TOOL`). They are registered per turn
+ * by that skill, not by the ask mount's manifest, so the registry's
+ * `service-ai-studio` group does not list them, and they are held here by hand.
+ */
+const ADMIN_SKILL_TOOLS: readonly string[] = ['read_skill', 'start_app_building'];
+
 /** Every tool name that must carry a step label in every pack. */
 const COVERED: string[] = [
-  ...new Set([...Object.values(REGISTRY ?? {}).flat(), ...AHEAD_OF_PIN]),
+  ...new Set([
+    ...Object.values(REGISTRY ?? {}).flat(),
+    ...AHEAD_OF_PIN,
+    ...AUTHORING_DOOR_TOOLS,
+    ...ADMIN_SKILL_TOOLS,
+  ]),
 ].sort();
 
 /** The pack's `chatbot.tool` block, reached through the one shape the reader uses. */
@@ -162,5 +204,39 @@ describe('humanizeToolName resolves the newer tools through the pack (objectui#7
     // third-party tool must be no worse off than before.
     expect(humanizeToolName('forecast_revenue', ttFrom('zh-Hans'))).toBe('Forecast revenue');
     expect(toolTitleKey('forecast_revenue')).toBe('chatbot.tool.forecast_revenue');
+  });
+});
+
+describe('the in-app authoring steps carry a label in every pack', () => {
+  it('reads the door`s five tools from the runtime source', () => {
+    // An empty read would let the coverage case above pass over nothing: the
+    // declarations are asserted found before they are trusted.
+    expect(AUTHORING_DOOR_TOOLS).toEqual([
+      'list_metadata_items',
+      'get_metadata_item',
+      'list_drafts',
+      'save_metadata_draft',
+      'delete_metadata_draft',
+    ]);
+  });
+
+  it('covers the door`s tools and the admin skill`s two', () => {
+    expect(COVERED).toEqual(expect.arrayContaining([...AUTHORING_DOOR_TOOLS, ...ADMIN_SKILL_TOOLS]));
+  });
+
+  it('holds by hand only names the registry does not list', () => {
+    // Once the registry lists one, it leaves the hand-held list, as
+    // `AHEAD_OF_PIN`'s names do.
+    const inRegistry = new Set(Object.values(REGISTRY ?? {}).flat());
+    expect([...AUTHORING_DOOR_TOOLS, ...ADMIN_SKILL_TOOLS].filter((name) => inRegistry.has(name))).toEqual([]);
+  });
+
+  it('zh: an authoring step reads Chinese, not `Save metadata draft`', () => {
+    const tt = ttFrom('zh-Hans');
+    expect(humanizeToolName('save_metadata_draft', tt)).toBe('保存为草稿');
+    for (const name of [...AUTHORING_DOOR_TOOLS, ...ADMIN_SKILL_TOOLS]) {
+      expect(humanizeToolName(name, tt), name).toBe(toolsOf('zh-Hans')![name]);
+      expect(humanizeToolName(name, tt), name).not.toBe(humanizeToolName(name));
+    }
   });
 });

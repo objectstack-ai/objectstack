@@ -5040,6 +5040,13 @@ const fr = {
       update_record: "Modifier la fiche",
       validate_expression: "Vérifier l’expression",
       verify_build: "Vérifier le résultat de la construction",
+      start_app_building: "Commencer à construire l’application",
+      read_skill: "Consulter un guide de construction",
+      list_metadata_items: "Lister les éléments de métadonnées",
+      get_metadata_item: "Lire un élément de métadonnées",
+      list_drafts: "Lister les brouillons en attente",
+      save_metadata_draft: "Enregistrer un brouillon",
+      delete_metadata_draft: "Supprimer un brouillon",
     },
     toolState: {
       agentActivity: "Activité de l’agent",

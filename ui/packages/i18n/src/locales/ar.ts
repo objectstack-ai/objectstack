@@ -5339,6 +5339,13 @@ const ar = {
       update_record: "تغيير السجل",
       validate_expression: "التحقق من صحة التعبير",
       verify_build: "مطابقة نتيجة البناء",
+      start_app_building: "بدء بناء التطبيق",
+      read_skill: "الاطلاع على دليل البناء",
+      list_metadata_items: "سرد عناصر البيانات الوصفية",
+      get_metadata_item: "قراءة عنصر بيانات وصفية",
+      list_drafts: "سرد المسودات المعلقة",
+      save_metadata_draft: "حفظ مسودة",
+      delete_metadata_draft: "تجاهل مسودة",
     },
     toolState: {
       agentActivity: "نشاط الوكيل",
