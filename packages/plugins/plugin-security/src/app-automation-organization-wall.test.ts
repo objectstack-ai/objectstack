@@ -176,7 +176,7 @@ describe('on behalf of a delegator, an app-authored elevation is bounded by the 
     expect(byCaller.message).not.toContain('delegator');
   });
 
-  it('a delegator’s wall that leaves no organization refuses a write naming the delegator, and a delete keeps the read rule', async () => {
+  it('a delegator’s wall that leaves no organization refuses a write, naming the delegator', async () => {
     const deps = delegatedDeps({ kind: 'organization', organizationId: 'org_z' });
     const e = await refusalOf(() => applyAppAutomationOrganizationWall({ object: 'task', operation: 'update', context: onBehalf(), data: { name: 'x' }, ast: { where: { a: 1 } } }, deps));
     expect([e.code, e.status]).toEqual(['PERMISSION_DENIED', 403]);
