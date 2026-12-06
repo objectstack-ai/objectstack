@@ -65,6 +65,8 @@
  *    receives.
  */
 
+import { interpolate } from '@objectstack/service-messaging';
+
 /** Topics the auth phone SMS templates live under. */
 export const PHONE_SMS_TOPICS = {
   otp: 'auth.phone_otp',
@@ -147,19 +149,16 @@ export function phoneSmsLocaleChain(locale: string | undefined): string[] {
   return out;
 }
 
-const TOKEN = /\{\{\s*([\w.$]+)\s*\}\}/g;
-
 /**
- * `{{ hole }}` interpolation — same single-pass, logic-free semantics as
- * the messaging renderer's `interpolate` (kept local: plugin-auth takes no
- * dependency on service-messaging). Unknown holes render to ''.
+ * `{{ hole }}` interpolation — the messaging renderer's own plain-text face
+ * (`interpolate`), over the context its `renderNotification` builds: each
+ * `data` member at the top level and under `payload`, so a template row
+ * renders a topic's declared variable as `{{ name }}` or `{{ payload.name }}`,
+ * the two spellings the topic registry and the template form offer
+ * (`phone-sms-notification-topics.ts`). Unknown holes render to ''.
  */
 export function interpolatePhoneSms(template: string, data: Record<string, unknown>): string {
-  if (!template) return '';
-  return template.replace(TOKEN, (_m, path: string) => {
-    const v = data[path];
-    return v == null ? '' : String(v);
-  });
+  return interpolate(template, { ...data, payload: data });
 }
 
 /** Pick the built-in text for `(topic, locale chain)` — `en` always hits. */

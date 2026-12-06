@@ -483,10 +483,16 @@ describe('#36466 §7 — /meta negotiates the request tag against the held local
         expect(labels(await read(stack(), undefined))).toEqual(CHINESE);
     });
 
-    it('CONTROL: with no en locale held, en-US has nothing to negotiate to and walks to the default locale', async () => {
-        expect(labels(await read(stack({ 'zh-CN': ZH_PACK }), 'en-US'))).toEqual(CHINESE);
+    it('CONTROL: with no en locale held, a regional tag the table does not map (en-GB) has nothing to negotiate to and walks to the default locale', async () => {
+        expect(labels(await read(stack({ 'zh-CN': ZH_PACK }), 'en-GB'))).toEqual(CHINESE);
         // …and a zh request still reads the zh-CN pack.
         expect(labels(await read(stack(), 'zh'))).toEqual(CHINESE);
+    });
+
+    it('[#39867] with no en locale held, en-US still names the source language — the table reads it as en — and reads Account', async () => {
+        // The authored-language rule compares platform table languages, so the
+        // request needs no held `en` to negotiate to: `en-US` IS `en`.
+        expect(labels(await read(stack({ 'zh-CN': ZH_PACK }), 'en-US'))).toEqual(ENGLISH_INLINE);
     });
 
     // ── The server-side reader: objectql's DELETE_RESTRICTED names the object ──

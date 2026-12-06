@@ -78,6 +78,34 @@
  * ({@link RunCallerFactsMemo}). A system run whose own user is its caller
  * carries that user's membership set and rung from run setup.
  *
+ * ## On behalf of a delegator (ADR-0090 D10)
+ *
+ * A caller that acts on behalf of a delegator (`onBehalfOf.userId`) is bounded
+ * by the delegator's organization reach as well as its own, as its plain door
+ * bounds it: elevation lifts neither wall. The delegator is resolved and
+ * vetted by the plain door's own prologue half (`resolveVettedDelegator`), so a
+ * delegator who does not exist, or whose membership does not back the active
+ * organization, refuses the operation with the plain door's refusals, every
+ * verb included. Otherwise the verdict is the intersection of the two walls
+ * (`intersectTenantLayer0Verdicts`) and the filter their AND, applied by every
+ * rule above, and an insert's landing keys are judged every one
+ * (`judgesEveryExplicitKey`). Where the delegator narrows the caller's wall,
+ * the operation is always judged by that verdict (the engine projects the
+ * caller's wall alone), and a refusal the delegator's wall decides names the
+ * delegator. Where it narrows nothing (an agent acting for its own user, a
+ * delegator who holds every organization the caller does), the operation
+ * answers as the caller's own does. The recycle bin's `purge` and `empty`,
+ * which carry neither a predicate nor an id, take the verdict as recorded,
+ * which scopes the bin's removal; its `restore` writes rows the wall cannot
+ * judge ahead of time, and is refused where the delegator narrows. The
+ * delegator is resolved for enforcement (the grants resolver's cache, no
+ * explain-only provenance), once per operation, beside the caller's own
+ * Layer 0. An elevation that names a delegator and carries no caller of its
+ * own is judged as its plain door judges that context: with no principal at
+ * all (no user, no position, no permission set) it is refused, and otherwise
+ * it is bounded by its own wall and the delegator's. A caller that acts for
+ * nobody is unchanged.
+ *
  * ## Which elevations: the predicate the identity refusal reads
  *
  * `isSystem` AND (`flowRunId` OR the app-automation elevation mark) —
@@ -105,6 +133,7 @@ import type { TenancyPosture, TenantLayer0Verdict } from '@objectstack/spec/secu
 import { PermissionDeniedError } from './errors.js';
 import { undeclaredExternalScopeWriteRefusal } from './external-organization-scope.js';
 import { RLS_DENY_FILTER } from './rls-compiler.js';
+import { andComposeLayers, intersectTenantLayer0Verdicts } from './tenant-layer.js';
 import { ELEVATION, SUBJECT, elevationSource, type ElevationSource } from './flow-system-identity-write-refusal.js';
 import { extractSingleId } from './security-plugin-addressed-writes.js';
 
@@ -153,12 +182,27 @@ export function appAutomationWallCaller(context: unknown): AppAutomationWallCall
   }
   const c = context as { userId?: unknown; principalKind?: unknown };
   const hasCaller = isPrincipal(c.userId) || c.principalKind === 'guest';
-  if (!hasCaller) return undefined;
+  // [ADR-0090 D10] An elevation that names a delegator acts for someone, so it
+  // is not system work that runs for no caller: it is judged as its plain door
+  // judges the same context (see `principalLessDelegatedRefusal`).
+  if (!hasCaller && !actsOnBehalfOfDelegator(context as Record<string, unknown>)) return undefined;
   return { source, callerContext: { ...(context as Record<string, unknown>), isSystem: false } };
 }
 
 function isPrincipal(userId: unknown): userId is string {
   return typeof userId === 'string' && userId !== '';
+}
+
+/**
+ * A context with no principal of its own: no user, no position, no permission
+ * set — the plain door's principal-less test (`isPrincipalLessContext`,
+ * ADR-0096 D5), read here without the guest entry, which `appAutomationWallCaller`
+ * keeps as a caller.
+ */
+function isPrincipalLess(context: Record<string, unknown>): boolean {
+  const positions = Array.isArray(context.positions) ? context.positions : [];
+  const permissions = Array.isArray(context.permissions) ? context.permissions : [];
+  return positions.length === 0 && permissions.length === 0 && !isPrincipal(context.userId) && context.principalKind !== 'guest';
 }
 
 function carriesActiveOrganization(context: Record<string, unknown>): boolean {
@@ -231,12 +275,81 @@ export function appAutomationOrganizationWallRefusal(
   );
 }
 
-/** The refusal of a write naming an organization the caller's wall does not admit. */
-function landingRefusal(source: ElevationSource, object: string, operation: string): PermissionDeniedError {
+/**
+ * Whose organization wall refuses: the caller's own, or — for a caller acting
+ * on behalf of a delegator — the delegator's, where the caller's own wall
+ * alone would have admitted what the delegator's does not.
+ */
+type RefusingWall = 'caller' | 'delegator';
+
+/** How a refusal the delegator's wall decides names it, and the rule it states. */
+function delegatorWallSentence(source: ElevationSource): string {
+  return (
+    `outside the organizations of the delegator ${SUBJECT[source]} acts on behalf of, and ${ELEVATION[source]} ` +
+    `does not lift the delegator's organization wall. An operation on behalf of a delegator reaches only the ` +
+    `organizations both the caller and the delegator may act in.`
+  );
+}
+
+/** The refusal of a write naming an organization the caller's wall, or its delegator's, does not admit. */
+function landingRefusal(source: ElevationSource, object: string, operation: string, wall: RefusingWall = 'caller'): PermissionDeniedError {
+  if (wall === 'delegator') {
+    return new PermissionDeniedError(
+      `[Security] Access denied: this ${operation} names an organization for a '${object}' record ` + delegatorWallSentence(source),
+      { operation, object, field: ORGANIZATION_FIELD },
+    );
+  }
   return new PermissionDeniedError(
     `[Security] Access denied: this ${operation} names an organization for a '${object}' record that the user ` +
       `${SUBJECT[source]} runs for may not write in, and ${ELEVATION[source]} does not lift the organization wall.`,
     { operation, object, field: ORGANIZATION_FIELD },
+  );
+}
+
+/**
+ * [ADR-0090 D10] The refusal of an elevation that names a delegator and
+ * carries no principal of its own (no user, no position, no permission set),
+ * as the plain door refuses that context.
+ */
+function principalLessDelegatedRefusal(source: ElevationSource, object: string, operation: string): PermissionDeniedError {
+  return new PermissionDeniedError(
+    `[Security] Access denied: this ${operation} on '${object}' acts on behalf of a delegator under ` +
+      `${ELEVATION[source]}, and its context carries no principal of its own (no user, no position, no permission ` +
+      `set), so there is no caller to bound it. Pass the caller's execution context: ${ELEVATION[source]} does not ` +
+      `lift the walls of the caller and of the delegator it acts for.`,
+    { operation, object },
+  );
+}
+
+/**
+ * [ADR-0090 D10] The refusal where the delegator's wall leaves an operation on
+ * behalf of it no organization: a write other than a delete or purge, and a
+ * recycle-bin verb that carries no predicate to hold the deny on.
+ */
+function delegatorDeniedRefusal(source: ElevationSource, object: string, operation: string): PermissionDeniedError {
+  return new PermissionDeniedError(
+    `[Security] Access denied: '${object}' is scoped to an organization, and no organization the user ` +
+      `${SUBJECT[source]} runs for may act in is one the delegator it acts on behalf of may act in, so this ` +
+      `${operation} has no organization to act in, and ${ELEVATION[source]} does not lift the delegator's ` +
+      `organization wall. Act on behalf of a delegator who is a member of the caller's active organization.`,
+    { operation, object },
+  );
+}
+
+/**
+ * [ADR-0090 D10] The refusal of the recycle bin's `restore` on behalf of a
+ * delegator whose wall narrows the caller's: the entry's rows are written
+ * back as they were stored, so the wall cannot hold them to the delegator's
+ * organizations ahead of time.
+ */
+function delegatedRestoreRefusal(source: ElevationSource, object: string, operation: string): PermissionDeniedError {
+  return new PermissionDeniedError(
+    `[Security] Access denied: this ${operation} of a '${object}' recycle-bin entry writes its rows back in the ` +
+      `organization they were deleted from, which the wall cannot hold to the delegator's organizations ahead of ` +
+      `time — the delegator ${SUBJECT[source]} acts on behalf of holds fewer organizations than the caller, and ` +
+      `${ELEVATION[source]} does not lift the delegator's organization wall. Restore the entry as the caller, or ` +
+      `on behalf of a delegator who holds the caller's organizations.`,
+    { operation, object },
   );
 }
 
@@ -285,6 +398,14 @@ export interface AppAutomationWallDeps {
   /** The caller's own Layer 0 for the operation. */
   callerLayer0(callerContext: Record<string, unknown>, object: string, operation: string): Promise<CallerLayer0Answer>;
   /**
+   * [ADR-0090 D10] The Layer 0 of the delegator an on-behalf-of caller acts
+   * for, over the delegator's own context; `null` for a caller that acts for
+   * nobody. Throws the on-behalf-of prologue's own refusals: a delegator who
+   * does not exist, or whose membership does not back the organization the
+   * operation runs in.
+   */
+  delegatorLayer0(callerContext: Record<string, unknown>, object: string, operation: string): Promise<CallerLayer0Answer | null>;
+  /**
    * Does the row the write names lie inside `layer0`? Read as the platform, by
    * the wall's predicate alone, inside the transaction the write itself
    * carries on `context` — a row the write's own transaction wrote is there.
@@ -329,6 +450,41 @@ export class RunCallerFactsMemo<T> {
     }
     return value;
   }
+}
+
+/** Does the caller act on behalf of a delegator (the link, not the label — ADR-0090 D10)? */
+function actsOnBehalfOfDelegator(callerContext: Record<string, unknown>): boolean {
+  const onBehalfOf = callerContext.onBehalfOf as { userId?: unknown } | null | undefined;
+  return !!onBehalfOf?.userId;
+}
+
+/** The organizations two verdicts admit are the same organizations. */
+function admitsTheSame(a: TenantLayer0Verdict, b: TenantLayer0Verdict): boolean {
+  const left = admittedOrganizations(a);
+  const right = admittedOrganizations(b);
+  if (left === undefined || right === undefined) return left === right;
+  return left.size === right.size && [...left].every((id) => right.has(id));
+}
+
+/**
+ * [ADR-0090 D10] Two Layer 0 walls on one operation — the caller's and the
+ * delegator's — as the plain door composes them for an on-behalf-of
+ * operation: the verdict is their intersection, the filter their AND (the
+ * deny sentinel where the intersection admits no organization). `null` where
+ * the delegator's wall admits every organization the caller's does: the
+ * caller's own answer is then the composed one.
+ */
+function composeWithDelegator(own: CallerLayer0Answer, delegator: CallerLayer0Answer): CallerLayer0Answer | null {
+  const tenantLayer0Verdict = intersectTenantLayer0Verdicts(own.tenantLayer0Verdict, delegator.tenantLayer0Verdict);
+  if (admitsTheSame(tenantLayer0Verdict, own.tenantLayer0Verdict)) return null;
+  const layer0 = tenantLayer0Verdict.kind === 'deny' ? RLS_DENY_FILTER : andComposeLayers(own.layer0, delegator.layer0);
+  const undeclaredExternalScopePosture = own.undeclaredExternalScopePosture ?? delegator.undeclaredExternalScopePosture;
+  return {
+    layer0,
+    tenantLayer0Verdict,
+    ...(own.crossedByPlatformAdmin || delegator.crossedByPlatformAdmin ? { crossedByPlatformAdmin: true } : {}),
+    ...(undeclaredExternalScopePosture !== undefined ? { undeclaredExternalScopePosture } : {}),
+  };
 }
 
 /** The organizations a verdict admits a new row into, or `undefined` for every organization. */
@@ -395,8 +551,15 @@ function bagReachesPast(ask: BagTenantAsk, admitted: ReadonlySet<string> | undef
   return ask.clears || ask.organizations.some((id) => !admitted.has(id));
 }
 
-/** The refusal of a write whose option bag reaches past the caller's wall. */
-function bagRefusal(source: ElevationSource, object: string, operation: string): PermissionDeniedError {
+/** The refusal of a write whose option bag reaches past the caller's wall, or its delegator's. */
+function bagRefusal(source: ElevationSource, object: string, operation: string, wall: RefusingWall = 'caller'): PermissionDeniedError {
+  if (wall === 'delegator') {
+    return new PermissionDeniedError(
+      `[Security] Access denied: this ${operation} on '${object}' names, in its options, an organization scope ` +
+        delegatorWallSentence(source),
+      { operation, object },
+    );
+  }
   return new PermissionDeniedError(
     `[Security] Access denied: this ${operation} on '${object}' names, in its options, an organization scope the user ` +
       `${SUBJECT[source]} runs for may not write in, and ${ELEVATION[source]} does not lift the organization wall.`,
@@ -415,7 +578,7 @@ function judgeDriverTenantKeys(
   handed: { tenantId?: unknown; tenantIds?: unknown },
   narrows: () => boolean,
   admitted: () => ReadonlySet<string> | undefined,
-  refuse: () => Error,
+  refuse: (ask: BagTenantAsk) => Error,
 ): { tenantId?: unknown; tenantIds?: unknown } {
   // Judged, and handed on, as one plain copy, each key read once: the keys
   // passed on are the keys judged.
@@ -424,7 +587,7 @@ function judgeDriverTenantKeys(
   if (!ask) return asked;
   const wall = admitted();
   if (!bagReachesPast(ask, wall)) return asked;
-  if (!narrows()) throw refuse();
+  if (!narrows()) throw refuse(ask);
   const inWall = (id: unknown): id is string => typeof id === 'string' && id !== '' && wall!.has(id);
   const tenantId =
     typeof asked.tenantId === 'string' && asked.tenantId !== '' ? (inWall(asked.tenantId) ? asked.tenantId : RLS_DENY_FILTER.id) : undefined;
@@ -459,7 +622,10 @@ export async function applyAppAutomationOrganizationWall(
     ast?: { where?: unknown } | null;
     tenantLayer0Verdict?: unknown;
     postHookWriteImageCheck?: { evaluate(rows: readonly Record<string, unknown>[]): unknown; honoured?: boolean };
-    driverTenantScopeCheck?: { judge(asked: { tenantId?: unknown; tenantIds?: unknown }): { tenantId?: unknown; tenantIds?: unknown } };
+    driverTenantScopeCheck?: {
+      judge(asked: { tenantId?: unknown; tenantIds?: unknown }): { tenantId?: unknown; tenantIds?: unknown };
+      readonly judgesEveryExplicitKey?: boolean;
+    };
   },
   deps: AppAutomationWallDeps,
 ): Promise<void> {
@@ -478,22 +644,58 @@ export async function applyAppAutomationOrganizationWall(
   // explicit one wins the driver's scope under every verdict, so the scope
   // they ask for is held to the caller's wall.
   const bagAsk = BAG_VERBS.has(operation) ? bagTenantAsk(opCtx.options) : undefined;
+  // [ADR-0090 D10] A caller acting on behalf of a delegator is bounded by the
+  // delegator's organization reach as well as its own, as at the plain door.
+  const delegated = actsOnBehalfOfDelegator(caller.callerContext);
+  // …and, as at the plain door, a context that names a delegator with no
+  // principal of its own is refused: there is no caller to bound.
+  if (delegated && isPrincipalLess(caller.callerContext)) throw principalLessDelegatedRefusal(caller.source, object, operation);
 
   // The caller's facts and Layer 0, worked out at most once for this
   // operation, and only where something asks for them. The door's facts are
   // resolved for the caller where the context does not carry them (a flow
-  // run's envelope carries no permission sets).
-  let judged: Promise<{ callerContext: Record<string, unknown>; answer: CallerLayer0Answer }> | undefined;
+  // run's envelope carries no permission sets). On behalf of a delegator, the
+  // delegator's Layer 0 is worked out beside the caller's, from the same
+  // envelope: `own` is the caller's wall, `delegator` the delegator's, and
+  // `answer` their composition — the caller's own where the delegator
+  // narrows nothing (`narrowed` false).
+  interface Judged {
+    callerContext: Record<string, unknown>;
+    answer: CallerLayer0Answer;
+    own: CallerLayer0Answer;
+    narrowed: boolean;
+  }
+  let judged: Promise<Judged> | undefined;
   const judge = () =>
-    (judged ??= (async () => {
-      const callerContext = carriesDoorFacts(caller.callerContext)
-        ? caller.callerContext
-        : await deps.completeCaller(caller.callerContext);
-      return { callerContext, answer: await deps.callerLayer0(callerContext, object, operation) };
+    (judged ??= (async (): Promise<Judged> => {
+      const ownLayer0 = (async () => {
+        const callerContext = carriesDoorFacts(caller.callerContext)
+          ? caller.callerContext
+          : await deps.completeCaller(caller.callerContext);
+        return { callerContext, own: await deps.callerLayer0(callerContext, object, operation) };
+      })();
+      // [ADR-0090 D10] On behalf of a delegator: the delegator's wall too,
+      // intersected with the caller's, so the elevation reaches no
+      // organization the delegator does not hold.
+      const delegatorLayer0 = delegated ? deps.delegatorLayer0(caller.callerContext, object, operation) : Promise.resolve(null);
+      const [{ callerContext, own }, delegator] = await Promise.all([ownLayer0, delegatorLayer0]);
+      const composed = delegator ? composeWithDelegator(own, delegator) : null;
+      return { callerContext, answer: composed ?? own, own, narrowed: composed !== null };
     })());
   // The organizations the verdict admits, once it is worked out: `null` until
   // then, `undefined` for a verdict with no wall.
   let judgedAdmitted: ReadonlySet<string> | undefined | null = null;
+  // [ADR-0090 D10] Whose wall refuses an ask the composed verdict does not
+  // admit: the delegator's where the caller's own wall alone admits it.
+  let judgedOwnAdmitted: ReadonlySet<string> | undefined | null = null;
+  const refusingWall = (organizations: readonly string[], clears = false): RefusingWall => {
+    if (judgedOwnAdmitted === null || judgedOwnAdmitted === judgedAdmitted) return 'caller';
+    return bagReachesPast({ organizations: [...organizations], clears }, judgedOwnAdmitted) ? 'caller' : 'delegator';
+  };
+  const recordJudged = (j: Judged) => {
+    judgedAdmitted = admittedOrganizations(j.answer.tenantLayer0Verdict);
+    judgedOwnAdmitted = j.narrowed ? admittedOrganizations(j.own.tenantLayer0Verdict) : judgedAdmitted;
+  };
   // The caller's own active organization, which its wall always admits — the
   // judgement where no verdict is worked out (narrower, never wider). A
   // decided segment's facts are not its caller's, so it has none.
@@ -520,11 +722,13 @@ export async function applyAppAutomationOrganizationWall(
             (operation === 'update' && emptiesOrganization(row)),
         );
         if (!asks) return;
-        const admitted = admittedOrganizations((await judge()).answer.tenantLayer0Verdict);
+        const j = await judge();
+        recordJudged(j);
+        const admitted = admittedOrganizations(j.answer.tenantLayer0Verdict);
         if (!admitted) return;
         for (const row of images) {
           if (namesOrganization(row) && !admitted.has(String(row[ORGANIZATION_FIELD]))) {
-            throw landingRefusal(caller.source, object, operation);
+            throw landingRefusal(caller.source, object, operation, refusingWall([String(row[ORGANIZATION_FIELD])]));
           }
           if (operation === 'update' && emptiesOrganization(row)) throw removalRefusal(caller.source, object, operation);
         }
@@ -541,12 +745,16 @@ export async function applyAppAutomationOrganizationWall(
   let deniedRemoval = false;
   if (BAG_VERBS.has(operation)) {
     opCtx.driverTenantScopeCheck = {
+      // [ADR-0090 D10] On behalf of a delegator, an insert's landing keys are
+      // judged every one: the engine's own projection is the caller's
+      // memberships, which the delegator's wall may not admit.
+      ...(delegated ? { judgesEveryExplicitKey: true } : {}),
       judge: (asked) =>
         judgeDriverTenantKeys(
           asked,
           () => !isWrite || deniedRemoval,
           () => (judgedAdmitted !== null ? judgedAdmitted : new Set(ownOrganization !== undefined ? [ownOrganization] : [])),
-          () => bagRefusal(caller.source, object, operation),
+          (ask) => bagRefusal(caller.source, object, operation, refusingWall(ask.organizations, ask.clears)),
         ),
     };
   }
@@ -555,23 +763,34 @@ export async function applyAppAutomationOrganizationWall(
   // (judged by its run's caller), a write whose own data names or empties
   // the organization, and an option bag that sets a tenant key.
   const alwaysAsked = deps.isFederated(object) || caller.decided === true || touchesOrganization || bagAsk !== undefined;
-  if (!alwaysAsked && !callerMayLackOrganization(caller.callerContext)) return;
+  // [ADR-0090 D10] A caller acting on behalf of a delegator is asked too: the
+  // engine projects the caller's wall alone, never the delegator's.
+  if (!alwaysAsked && !delegated && !callerMayLackOrganization(caller.callerContext)) return;
 
   // …and the question asked again: a resolved active membership may answer it.
-  const { callerContext, answer } = await judge();
-  if (!alwaysAsked && !callerMayLackOrganization(callerContext)) return;
+  const judgedNow = await judge();
+  const { callerContext, answer } = judgedNow;
+  // On behalf of a delegator, the verdict judges the driver's keys from here
+  // on (an insert's landing keys are judged every one).
+  if (delegated) recordJudged(judgedNow);
+  // A delegator who narrows nothing leaves the caller's own answer standing,
+  // and the engine's projection of it.
+  if (!alwaysAsked && !judgedNow.narrowed && !callerMayLackOrganization(callerContext)) return;
 
   const { tenantLayer0Verdict, crossedByPlatformAdmin } = answer;
   // A deny verdict's projection is the deny sentinel, never "no wall".
   const layer0 = tenantLayer0Verdict.kind === 'deny' ? (answer.layer0 ?? RLS_DENY_FILTER) : answer.layer0;
   const denied = tenantLayer0Verdict.kind === 'deny';
-  judgedAdmitted = admittedOrganizations(tenantLayer0Verdict);
+  recordJudged(judgedNow);
+  // [ADR-0090 D10] The deny is the delegator's where the caller's own wall
+  // admits an organization.
+  const deniedByDelegator = denied && judgedNow.narrowed && judgedNow.own.tenantLayer0Verdict.kind !== 'deny';
   deniedRemoval = denied && verb === REMOVAL;
   // A write whose bag reaches past the caller's wall is refused. A denied
   // caller's delete and purge keep the read rule below (they match nothing);
   // a read's bag is bounded by the wall composed onto its predicate below.
-  if (bagAsk && isWrite && !(denied && verb === REMOVAL) && bagReachesPast(bagAsk, judgedAdmitted)) {
-    throw bagRefusal(caller.source, object, operation);
+  if (bagAsk && isWrite && !(denied && verb === REMOVAL) && bagReachesPast(bagAsk, admittedOrganizations(tenantLayer0Verdict))) {
+    throw bagRefusal(caller.source, object, operation, refusingWall(bagAsk.organizations, bagAsk.clears));
   }
   // [ADR-0123 D2] A denied caller's delete and purge are answered by the read
   // rule, as its plain door answers them: the wall's deny filter goes onto a
@@ -585,6 +804,7 @@ export async function applyAppAutomationOrganizationWall(
       const refusal = undeclaredExternalScopeWriteRefusal(object, operation, answer.undeclaredExternalScopePosture);
       throw new PermissionDeniedError(refusal.message, { operation, object }, refusal.developerMessage);
     }
+    if (deniedByDelegator) throw delegatorDeniedRefusal(caller.source, object, operation);
     throw appAutomationOrganizationWallRefusal(caller.source, object, operation, callerContext);
   }
 
@@ -600,7 +820,7 @@ export async function applyAppAutomationOrganizationWall(
     if (admitted) {
       for (const row of rows) {
         if (namesOrganization(row) && !admitted.has(String(row[ORGANIZATION_FIELD]))) {
-          throw landingRefusal(caller.source, object, operation);
+          throw landingRefusal(caller.source, object, operation, refusingWall([String(row[ORGANIZATION_FIELD])]));
         }
       }
     }
@@ -619,7 +839,7 @@ export async function applyAppAutomationOrganizationWall(
     if (admitted) {
       for (const row of rows) {
         if (namesOrganization(row) && !admitted.has(String(row[ORGANIZATION_FIELD]))) {
-          throw landingRefusal(caller.source, object, operation);
+          throw landingRefusal(caller.source, object, operation, refusingWall([String(row[ORGANIZATION_FIELD])]));
         }
         if (verb === 'update' && emptiesOrganization(row)) throw removalRefusal(caller.source, object, operation);
       }
@@ -629,6 +849,20 @@ export async function applyAppAutomationOrganizationWall(
       // caller's wall admits it; a row it does not admit answers as absent.
       // Read where the write runs: inside the transaction it carries.
       const id = extractSingleId(opCtx);
+      if (id === null && judgedNow.narrowed) {
+        // [ADR-0090 D10] The recycle bin's entry verbs on behalf of a
+        // delegator who narrows the caller's wall. `purge` and `empty` take
+        // the composed verdict as recorded, which scopes the bin's removal to
+        // the organizations both walls admit (where it admits none, there is
+        // no organization to remove in). `restore` writes rows the wall cannot
+        // judge ahead of time, and is refused.
+        if (operation === 'purge' && !denied) {
+          opCtx.tenantLayer0Verdict = tenantLayer0Verdict;
+          return;
+        }
+        if (operation === 'restore') throw delegatedRestoreRefusal(caller.source, object, operation);
+        if (deniedByDelegator) throw delegatorDeniedRefusal(caller.source, object, operation);
+      }
       // A write that names neither a row nor a predicate (the recycle bin's
       // entry verbs) is refused rather than run past the wall: the bin exempts
       // a system context from the verdict a dispatch records.
