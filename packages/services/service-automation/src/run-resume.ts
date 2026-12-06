@@ -474,6 +474,7 @@ async function deciderSegmentContext(
     delete switched.principalKind;
     // [ADR-0090 D10] So is a delegation: the decider acts for themselves.
     delete switched.onBehalfOf;
+    delete switched.performedBy;
     // The impersonating administrator belonged to the write that STARTED the
     // run: the segment the decider owns names only the administrator, if any,
     // who made THIS decision while impersonating the decider.

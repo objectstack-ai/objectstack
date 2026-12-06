@@ -406,6 +406,7 @@ import { ConnectorDoorsFacet } from './engine-connector-doors-facet.js';
 import { EnablementFacet } from './engine-enablement-facet.js';
 import { RunFacet } from './engine-run-facet.js';
 import { ResumeFacet } from './engine-resume-facet.js';
+import { suspendedRunDelegation, type SuspendedRunDelegation } from './run-resume-delegation.js';
 import {
     dispatchHost,
     extensionsHost,
@@ -5069,6 +5070,17 @@ export class AutomationEngine implements IAutomationService {
      */
     hasSuspendedRun(runId: string): Promise<boolean> {
         return ResumeFacet.hasSuspendedRun.call(resumeHost.of(this), runId);
+    }
+
+    /**
+     * [ADR-0090 D10] The delegation the suspension behind `runId` carries, for
+     * the doors that resume a run on a caller's request: a delegated agent
+     * resumes only a run that carries its own delegation. `null` when no run
+     * is suspended under that id. THROWS when the durable store cannot be
+     * read, as {@link hasSuspendedRun} does. See ./run-resume-delegation.ts.
+     */
+    suspendedRunDelegation(runId: string): Promise<SuspendedRunDelegation | null> {
+        return suspendedRunDelegation((id) => this.loadSuspendedRunStrict(id), runId);
     }
 
     /**

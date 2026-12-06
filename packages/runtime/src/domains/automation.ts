@@ -77,6 +77,7 @@ import {
 // and the declared endpoint share (the maintainer's ruling, letters B and A).
 import { flowStartRefusal, systemStartMark } from '../flow-start-admission.js';
 import { flowRunPrincipal } from '../flow-run-principal.js';
+import { DELEGATED_RESUME_DENY_CODE, DELEGATED_RESUME_DENY_STATUS, delegatedResumeRefusal } from '../delegated-resume-admission.js';
 // ADR-0143 D5 · ruling A (record 6548764795) — which credential admitted the
 // caller, read the way the api-action forward table reads it.
 //
@@ -1992,6 +1993,16 @@ async function refuseUnrelatedResume(
     automationService: Partial<IAutomationService>,
     runId: string,
 ): Promise<HttpDispatcherResult | undefined> {
+    // [ADR-0090 D10] A delegated agent resumes only a run that carries its own
+    // delegation, whatever else would admit it here: the resumed segment runs
+    // on the run's stored context, never on the caller's.
+    const delegatedRefusal = await delegatedResumeRefusal(automationService, runId, context?.executionContext);
+    if (delegatedRefusal) {
+        return {
+            handled: true,
+            response: deps.error(delegatedRefusal, DELEGATED_RESUME_DENY_STATUS, { code: DELEGATED_RESUME_DENY_CODE }),
+        };
+    }
     if (await isRunStarterOrRunStateReader(deps, context, automationService, runId)) return undefined;
     return {
         handled: true,
