@@ -165,8 +165,10 @@ export async function resolveRunContext(this: Pick<RunResumeHost, 'seedRunGrants
     // permission sets here — the single point where every trigger type's run
     // identity is established. Contexts that ALREADY carry `permissions` are
     // left untouched: that includes an ADR-0090 agent principal acting
-    // on-behalf-of a user (its scope-derived ceiling is always non-empty), so
-    // this never re-broadens a deliberately narrowed identity.
+    // on-behalf-of a user. A context carrying a delegation is never resolved
+    // here even when its ceiling is empty or absent: an absent one is seeded
+    // as an empty ceiling (the agent floor), so this never re-broadens a
+    // deliberately narrowed identity.
     //
     // The run's peer list (`org_user_ids`) is seeded here too, through the
     // same resolver, whenever the context does not carry one yet — so also
