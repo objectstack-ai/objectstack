@@ -30,6 +30,7 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowRight, SquareCheck } from 'lucide-react';
 import { useAuth } from '@object-ui/auth';
 import { cn } from '@object-ui/components';
+import { resolveAffordance } from '@object-ui/core';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import { useDataInvalidation } from '@object-ui/react';
@@ -124,7 +125,12 @@ export function useWorkbenchTasks(): WorkbenchTasksReading {
   const userId = user?.id;
   const perms = usePermissions();
   const readable = !perms.isLoaded || perms.can(WORKBENCH_TASK_OBJECT, 'read');
-  const creatable = !perms.isLoaded || perms.can(WORKBENCH_TASK_OBJECT, 'create');
+  // The quick-add reads its row of the affordance-to-grant map, asked of
+  // `sys_task`; before the grants load it reads open, as `readable` does.
+  const creatable = resolveAffordance('workbenchTaskQuickAdd', {
+    objectName: WORKBENCH_TASK_OBJECT,
+    perms: perms.isLoaded ? perms : null,
+  }).allowed;
   const changed = useDataInvalidation(WORKBENCH_TASK_OBJECT);
   // `loading` until the first answer; a re-read keeps the last answer on show
   // and its status until it settles.
