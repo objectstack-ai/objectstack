@@ -784,6 +784,7 @@
     "data/ObjectFieldGroup:collapse",
     "data/ObjectFieldGroup:collapsed",
     "data/ObjectFieldGroup:collapsible",
+    "data/ObjectFieldGroup:columns",
     "data/ObjectFieldGroup:defaultExpanded",
     "data/ObjectFieldGroup:description",
     "data/ObjectFieldGroup:fields",

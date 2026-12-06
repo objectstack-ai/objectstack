@@ -140,9 +140,16 @@ export const DetailsColumnCapContext = React.createContext<1 | 2 | 3>(3);
  * How many columns a frameless detail section lays its fields in, by the
  * number of fields it shows (objectstack#27055, the v3 design: 「每段按字段数
  * 1–3 列」): one field takes one column, two to five take two, six and more
- * take three — never more than `cap` ({@link DetailsColumnCapContext}).
+ * take three — never more than `cap` ({@link DetailsColumnCapContext}). A
+ * group's `declared` count (`fieldGroups[].columns`, #39711) decides instead.
  */
-export function framelessSectionColumns(visibleFieldCount: number, cap: 1 | 2 | 3 = 3): 1 | 2 | 3 {
+export function framelessSectionColumns(visibleFieldCount: number, cap: 1 | 2 | 3 = 3, declared?: 1 | 2): 1 | 2 | 3 {
+  // #39711 — a field group that declares its column count is drawn in that
+  // many wherever its own container is wide enough, beside other tabs as on
+  // a page of its own: the declared count replaces the page's cap and the
+  // count-based choice, and the grid's container query still draws one column
+  // in a drawer or on a phone. A lone field takes one column either way.
+  if (declared !== undefined) return visibleFieldCount <= 1 ? 1 : declared;
   if (visibleFieldCount <= 1 || cap === 1) return 1;
   if (visibleFieldCount <= 5 || cap === 2) return 2;
   return 3;

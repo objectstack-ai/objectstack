@@ -7,9 +7,10 @@
  * Fields open the shared `ObjectFieldInspector`; groups had no inspector at all
  * (they could only be renamed inline in the designer). This panel gives a group
  * its own selection target, exposing the properties the form renderer actually
- * consumes: the group's **label** and its **collapse behaviour** (the
+ * consumes: the group's **label**, its **collapse behaviour** (the
  * spec-canonical `collapse` enum that `@objectstack/spec`'s
- * `deriveFieldGroupLayout` reads). `icon`/`description` exist on the spec but no
+ * `deriveFieldGroupLayout` reads) and, for a group of fields, its record-page
+ * **column count** (`columns`, #39711). `icon`/`description` exist on the spec but no
  * renderer consumes them yet, so — per the repo's "no dead metadata" rule — they
  * are preserved on round-trip but not surfaced as editable controls here.
  *
@@ -26,6 +27,7 @@ import {
 } from '../metadata-admin/inspectors/_shared.js';
 import { groupMembership, readFields, readGroups, updateGroup } from '../metadata-admin/previews/object-fields-io.js';
 import { t, tFormat } from '../metadata-admin/i18n.js';
+import { groupColumnsFromSelect, groupColumnsSelectValue, readGroupColumns } from './groupColumnsControl.js';
 import {
   acceptRelatedListEntries,
   relationshipEntry,
@@ -131,6 +133,28 @@ export function ObjectGroupInspector({
       <p className="text-[11px] leading-4 text-muted-foreground">
         {tr('engine.studio.designer.group.collapseHint')}
       </p>
+      {typeof group.relatedList !== 'string' && (
+        // #39711 — a group placing a related table draws no fields, and the
+        // parse refuses `columns` on it, so only a group of fields offers it.
+        <div className="space-y-1" data-testid="group-columns">
+          <InspectorSelectField
+            label={tr('engine.studio.designer.group.columnsLabel')}
+            value={groupColumnsSelectValue(readGroupColumns(group))}
+            onCommit={(v) =>
+              onPatch({ fieldGroups: updateGroup(groups, group.key, { columns: groupColumnsFromSelect(v) }) })
+            }
+            disabled={readOnly}
+            options={[
+              { value: '', label: tr('engine.studio.designer.group.columnsAuto') },
+              { value: '1', label: tr('engine.studio.designer.group.columnsOne') },
+              { value: '2', label: tr('engine.studio.designer.group.columnsTwo') },
+            ]}
+          />
+          <p className="text-[11px] leading-4 text-muted-foreground">
+            {tr('engine.studio.designer.group.columnsHint')}
+          </p>
+        </div>
+      )}
       <RelatedTablePlacement
         groups={groups}
         group={group}
