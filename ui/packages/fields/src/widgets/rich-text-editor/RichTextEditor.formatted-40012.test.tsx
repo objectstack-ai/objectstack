@@ -1,0 +1,205 @@
+/**
+ * ObjectUI
+ * Copyright (c) 2024-present ObjectStack Inc.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+/**
+ * `richtext` is edited as formatted text with a toolbar (objectstack#40012),
+ * read through the widget the record form draws (`RichTextField`).
+ *
+ *   - `richtext` opens the formatted editor; `markdown` and `html` keep the
+ *     source textarea; the grid cell panel (`RichTextSourceField`) keeps it
+ *     for all three.
+ *   - Toolbar commands write the marks the read face draws.
+ *   - Opening writes nothing; a value the editor cannot keep opens as source
+ *     with a notice, and is saved untouched.
+ *   - Paste keeps basic formatting and drops images; Ctrl/Cmd+Enter is left
+ *     to the host.
+ */
+
+import React from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import '@testing-library/jest-dom';
+import type { Editor } from '@tiptap/react';
+import type { HtmlFieldMetadata, MarkdownFieldMetadata, RichtextFieldMetadata } from '@object-ui/types';
+import { RichTextField, RichTextSourceField } from '../RichTextField';
+// The editor sits behind `import()`: load it at module scope so the lazy
+// boundary resolves at once (ui/AGENTS.md, test discipline).
+import './RichTextEditor.js';
+
+afterEach(cleanup);
+
+const richtext: RichtextFieldMetadata = { type: 'richtext', name: 'notes', label: 'Notes' };
+
+/** The TipTap editor behind an editable element (TipTap stores it on the element). */
+function editorOf(element: HTMLElement): Editor {
+  const editor = (element as HTMLElement & { editor?: Editor }).editor;
+  expect(editor, 'the editable element carries its editor').toBeDefined();
+  return editor!;
+}
+
+async function openEditor(value: string, onChange = vi.fn(), field: RichtextFieldMetadata = richtext) {
+  render(<RichTextField value={value} onChange={onChange} field={field} />);
+  await screen.findByTestId('richtext-editor');
+  const editable = document.querySelector<HTMLElement>('[contenteditable="true"]');
+  expect(editable).not.toBeNull();
+  return { editable: editable!, editor: editorOf(editable!), onChange };
+}
+
+describe('RichTextField — richtext is edited as formatted text (objectstack#40012)', () => {
+  it('richtext draws the formatted editor with its toolbar, and no source textarea', async () => {
+    await openEditor('<p>hello</p>');
+    expect(screen.getByRole('toolbar', { name: 'Formatting' })).toBeInTheDocument();
+    expect(document.querySelector('textarea')).toBeNull();
+    const editable = screen.getByRole('textbox', { name: 'Notes' });
+    expect(editable).toHaveAttribute('contenteditable', 'true');
+    expect(editable.innerHTML).toBe('<p>hello</p>');
+  });
+
+  it.each([
+    ['markdown', { type: 'markdown', name: 'notes' } as MarkdownFieldMetadata],
+    ['html', { type: 'html', name: 'body' } as HtmlFieldMetadata],
+  ])('%s keeps the source textarea', (_type, field) => {
+    render(<RichTextField value="<p>hi</p>" onChange={() => {}} field={field} />);
+    expect(document.querySelector('textarea')).not.toBeNull();
+    expect(screen.queryByTestId('richtext-editor')).toBeNull();
+  });
+
+  it("the grid cell panel's source field keeps the textarea for richtext", () => {
+    render(<RichTextSourceField value="<p>hi</p>" onChange={() => {}} field={richtext} />);
+    expect(document.querySelector('textarea')).toHaveValue('<p>hi</p>');
+    expect(screen.queryByTestId('richtext-editor')).toBeNull();
+  });
+
+  it('opening a value and leaving it writes nothing', async () => {
+    const { onChange } = await openEditor('<p>keep <strong>me</strong></p><ul><li><p>as is</p></li></ul>');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['richtext-toolbar-bold', '<p><strong>hello</strong></p>'],
+    ['richtext-toolbar-italic', '<p><em>hello</em></p>'],
+    ['richtext-toolbar-strike', '<p><s>hello</s></p>'],
+    ['richtext-toolbar-code', '<p><code>hello</code></p>'],
+    ['richtext-toolbar-h2', '<h2>hello</h2>'],
+    ['richtext-toolbar-h3', '<h3>hello</h3>'],
+    ['richtext-toolbar-bullet-list', '<ul><li><p>hello</p></li></ul>'],
+    ['richtext-toolbar-ordered-list', '<ol><li><p>hello</p></li></ol>'],
+    ['richtext-toolbar-quote', '<blockquote><p>hello</p></blockquote>'],
+  ])('%s formats the selection and saves %s', async (button, expected) => {
+    const { editor, onChange } = await openEditor('<p>hello</p>');
+    act(() => {
+      editor.commands.selectAll();
+    });
+    fireEvent.click(screen.getByTestId(button));
+    expect(onChange).toHaveBeenLastCalledWith(expected);
+  });
+
+  it('clear formatting removes marks and blocks', async () => {
+    const { editor, onChange } = await openEditor('<h2><strong>hello</strong></h2>');
+    act(() => {
+      editor.commands.selectAll();
+    });
+    fireEvent.click(screen.getByTestId('richtext-toolbar-clear'));
+    expect(onChange).toHaveBeenLastCalledWith('<p>hello</p>');
+  });
+
+  it('the link button writes an href the sanitizer keeps, and refuses one it would strip', async () => {
+    const { editor, onChange } = await openEditor('<p>hello</p>');
+    act(() => {
+      editor.commands.selectAll();
+    });
+    fireEvent.click(screen.getByTestId('richtext-toolbar-link'));
+    const input = await screen.findByTestId('richtext-link-input');
+    fireEvent.change(input, { target: { value: 'javascript:alert(1)' } });
+    expect(screen.getByTestId('richtext-link-apply')).toBeDisabled();
+    fireEvent.change(input, { target: { value: 'example.com' } });
+    fireEvent.click(screen.getByTestId('richtext-link-apply'));
+    expect(onChange).toHaveBeenLastCalledWith('<p><a href="https://example.com">hello</a></p>');
+  });
+
+  it('clearing the text stores an empty value, not an empty paragraph', async () => {
+    const { editor, onChange } = await openEditor('<p>hello</p>');
+    act(() => {
+      editor.commands.clearContent(true);
+    });
+    expect(onChange).toHaveBeenLastCalledWith('');
+  });
+
+  it('a stored table opens in the source editor with a notice, and saving keeps the table', async () => {
+    const value = '<p>totals</p><table><tbody><tr><td>1</td></tr></tbody></table>';
+    const onChange = vi.fn();
+    render(<RichTextField value={value} onChange={onChange} field={richtext} />);
+    expect(await screen.findByTestId('richtext-source-notice')).toBeInTheDocument();
+    const textarea = document.querySelector('textarea')!;
+    expect(textarea).toHaveValue(value);
+    fireEvent.change(textarea, { target: { value: `${value}<p>more</p>` } });
+    expect(onChange).toHaveBeenLastCalledWith(`${value}<p>more</p>`);
+    expect(screen.queryByRole('toolbar')).toBeNull();
+  });
+
+  it('a value reset from outside to one the editor cannot keep switches to source', async () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<RichTextField value="<p>a</p>" onChange={onChange} field={richtext} />);
+    await screen.findByTestId('richtext-editor');
+    rerender(<RichTextField value={'<p><img src="https://example.com/a.png"></p>'} onChange={onChange} field={richtext} />);
+    expect(await screen.findByTestId('richtext-source-notice')).toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('a value reset from outside to one the editor keeps is shown without a write', async () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<RichTextField value="<p>a</p>" onChange={onChange} field={richtext} />);
+    await screen.findByTestId('richtext-editor');
+    rerender(<RichTextField value="<p>b</p>" onChange={onChange} field={richtext} />);
+    const editable = document.querySelector<HTMLElement>('[contenteditable="true"]')!;
+    expect(editable.innerHTML).toBe('<p>b</p>');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('paste keeps basic formatting and drops images and styles', async () => {
+    const { editor, onChange } = await openEditor('');
+    act(() => {
+      editor.view.pasteHTML('<p style="color:red"><b>bold</b> <img src="https://example.com/a.png"> <span class="x">text</span></p>');
+    });
+    expect(onChange).toHaveBeenLastCalledWith('<p><strong>bold</strong> text</p>');
+  });
+
+  it('Ctrl/Cmd+Enter is left to the host: no line break is written', async () => {
+    const { editable, onChange } = await openEditor('<p>hello</p>');
+    const host = vi.fn();
+    editable.parentElement!.addEventListener('keydown', host);
+    fireEvent.keyDown(editable, { key: 'Enter', ctrlKey: true });
+    fireEvent.keyDown(editable, { key: 'Enter', metaKey: true });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(host).toHaveBeenCalledTimes(2);
+  });
+
+  it("the host's wiring lands on the editable element", async () => {
+    render(
+      <RichTextField
+        value="<p>a</p>"
+        onChange={() => {}}
+        field={richtext}
+        error="Required"
+        {...({ id: 'notes-form-item', 'aria-describedby': 'notes-desc' } as object)}
+      />,
+    );
+    await screen.findByTestId('richtext-editor');
+    const editable = document.querySelector<HTMLElement>('[contenteditable="true"]')!;
+    expect(editable).toHaveAttribute('id', 'notes-form-item');
+    expect(editable).toHaveAttribute('aria-describedby', 'notes-desc');
+    expect(editable).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('a disabled field opens a read-only editor with the toolbar off', async () => {
+    render(<RichTextField value="<p>a</p>" onChange={() => {}} field={richtext} {...({ disabled: true } as object)} />);
+    await screen.findByTestId('richtext-editor');
+    expect(document.querySelector('[contenteditable="false"]')).not.toBeNull();
+    expect(screen.getByTestId('richtext-toolbar-bold')).toBeDisabled();
+  });
+});

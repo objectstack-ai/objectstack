@@ -72,6 +72,8 @@ ObjectUI comes with built-in support for the standard [ObjectStack Protocol](htt
 |---|---|
 | `text` | Single line text |
 | `textarea` | Multi-line text |
+| `richtext` | Formatted text (HTML), edited with a toolbar: bold, italic, strikethrough, headings, lists, quote, inline code, link |
+| `markdown` / `html` | Edited as their source, with a formatted read face |
 | `number` | Numeric input |
 | `currency` | Currency formatting |
 | `percent` | Percentage values |
@@ -83,6 +85,15 @@ ObjectUI comes with built-in support for the standard [ObjectStack Protocol](htt
 | `master_detail` | Parent-child relationship |
 | `user` | Person picker — searches the `sys_user` object (a lookup specialized to users) |
 | `owner` | Record owner — a `user` field, typically read-only and stamped with the current user |
+
+## Rich text
+
+A `richtext` field stores HTML and is edited as formatted text: one toolbar row, no tags in sight. The editor loads
+on the first open of such a field, never with the page. It writes only what the read face's sanitizer keeps, so a
+saved value renders the same way it was edited. A stored value with markup the editor cannot keep (a table, an
+image, a styled span) opens as HTML source with a one-line notice instead, so opening and saving it removes
+nothing. Pasted text keeps basic formatting; pasted images are dropped. `markdown` and `html` fields keep their
+source editor, and the list grid's cell panel edits all three as source.
 
 ## Quantities with a unit
 
