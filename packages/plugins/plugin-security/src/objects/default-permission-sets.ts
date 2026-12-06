@@ -953,6 +953,28 @@ const baseDefaultPermissionSets: PermissionSet[] = [
       // `organization_admin`'s line. An external member resolves
       // `external_default` and gets no such line, as with `sys_unit`.
       sys_standard_unit_setting: { allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false },
+      // [#38515 — maintainer ruling 7252551540, letter D, verbatim 「D 全员可读，应用不用授权」]
+      // The organization's business units (its org chart), READ only, for
+      // every internal member, whichever application is installed. Who reads
+      // this table is the platform's default, not an application's decision:
+      // an app needs no grant on it and should not carry one, because a set
+      // binds its holder across the whole organization, so an app's grant
+      // here would open the chart for every app (the ruling's reason).
+      //
+      // The `sys_unit` shape above: ⛔ no row policy and no declared default
+      // scope, so Layer 0, the tenant wall (ADR-0095 D1), is the only bound;
+      // every row is the member's own organization's structure. Every field
+      // is served, retired units included: ⛔ do not withhold one here. This
+      // set resolves for everyone and field permissions merge
+      // most-permissively, so a withholding entry on this baseline would also
+      // take the field from every holder of an app set that grants the table
+      // today (see `identityAdminFieldSecurity`): a narrowing, which this
+      // widening is not. ⛔ No write bit: organization administrators keep
+      // managing units through `organization_admin`'s wildcard. No
+      // `allowDelete` either way (the anchor reason above). An external
+      // member resolves `external_default` and gets no such line.
+      // `sys_business_unit_member` is not opened (not ruled).
+      sys_business_unit: { allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false },
       // [#36942 — maintainer ruling 7131539862, verbatim 「1. #36942 任务/备忘默认权限： A。」]
       // The platform's built-in tasks and notes (`@objectstack/platform-objects`
       // `work/`), for every member, whichever application is installed: read,
