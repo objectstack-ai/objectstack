@@ -130,6 +130,7 @@ import {
 import { jsonColumnCheckRefusalCarriedBy, storedFormCheckJudge } from './rls-check-stored-form.js';
 import { compiledPolicyNameOf } from './rls-compiler.js';
 import { andComposeLayers, intersectTenantLayer0Verdicts } from './tenant-layer.js';
+import { bindsWriteOptionTenantKeys, installWriteOptionTenantKeysWall, writeOptionTenantKeysVerdict } from './write-option-tenant-keys-wall.js';
 import { rlsOperationForVerb } from './lifecycle-verb-rls-operation.js';
 import {
   unresolvedPostureDenialMessage,
@@ -3111,6 +3112,20 @@ export function registerAuthzMiddleware(
     // here rather than at 2.6, so the request-wide memos the steps above
     // staged on the caller's envelope (membership sets, queues) ride along.
     if (operationStamps && Object.keys(operationStamps).length > 0) opCtx.context = { ...opCtx.context, ...operationStamps };
+    // [ADR-0095 D1] A write's tenant options never reach past the caller's
+    // organization wall: the bag the before-hooks leave is judged where the
+    // engine builds the driver's options. See `write-option-tenant-keys-wall.ts`.
+    if (bindsWriteOptionTenantKeys(opCtx.operation)) {
+      const verdict = await writeOptionTenantKeysVerdict(
+        opCtx,
+        async () => (await this.computeTenantLayer0Only(async () => permissionSets, opCtx.object, opCtx.operation, opCtx.context)).tenantLayer0Verdict,
+        delegatorSets
+          ? async () => (await this.computeTenantLayer0Only(async () => delegatorSets, opCtx.object, opCtx.operation, delegatorContext)).tenantLayer0Verdict
+          : null,
+        intersectTenantLayer0Verdicts,
+      );
+      installWriteOptionTenantKeysWall(opCtx, verdict);
+    }
     await next();
 
     // [commit a016f08b8] FAIL CLOSED on a seam that was never run. `honoured` is set by
