@@ -92,6 +92,9 @@ const FLOWS = [
   line('dlg_sub', [{ id: 'call', type: 'subflow', label: 'Call', config: { flowName: 'dlg_create_secret' } }]),
   line('dlg_map', [{ id: 'each', type: 'map', label: 'Each', config: { flowName: 'dlg_create_secret', collection: [1], iteratorVariable: 'item' } }]),
   line('dlg_sys_create', [create('mk', 'dlg_secret')], 'system'),
+  line('dlg_sub_sys', [{ id: 'call', type: 'subflow', label: 'Call', config: { flowName: 'dlg_sys_create' } }]),
+  line('dlg_sub_note', [{ id: 'call', type: 'subflow', label: 'Call', config: { flowName: 'dlg_create_note' } }]),
+  line('dlg_map_note', [{ id: 'each', type: 'map', label: 'Each', config: { flowName: 'dlg_create_note', collection: [1], iteratorVariable: 'item' } }]),
 ];
 
 describe('[ADR-0090 D10] a flow run started by a delegated agent runs as that delegation', () => {
@@ -292,6 +295,18 @@ describe('[ADR-0090 D10] a flow run started by a delegated agent runs as that de
         expect(await rowCount('dlg_secret')).toBe(before);
       });
     }
+
+    for (const flow of ['dlg_sub_note', 'dlg_map_note']) {
+      it(`POSITIVE: a ${flow === 'dlg_sub_note' ? 'subflow' : 'map'} child run writes what the delegation admits, as the delegation`, async () => {
+        const before = await rowCount('dlg_note');
+        const res = await run(flow, delegated(WRITE));
+        expect(res.success, JSON.stringify(res)).toBe(true);
+        expect(await rowCount('dlg_note')).toBe(before + 1);
+        expect(lastOn('dlg_note').context).toMatchObject({
+          isSystem: false, principalKind: 'agent', onBehalfOf: { userId: 'usr_mia' }, positions: [], permissions: WRITE,
+        });
+      });
+    }
   });
 
   describe('runAs:\'system\': the elevated run carries the delegation', () => {
@@ -301,6 +316,16 @@ describe('[ADR-0090 D10] a flow run started by a delegated agent runs as that de
       expect(res.success, JSON.stringify(res)).toBe(true);
       expect(lastOn('dlg_secret').context).toMatchObject({ isSystem: true, userId: 'usr_mia', principalKind: 'agent', onBehalfOf: { userId: 'usr_mia' } });
       // An actions-only agent reads no note, though the delegator may.
+      expect(hookReads.slice(before)).toEqual([{ code: 'PERMISSION_DENIED', status: 403 }]);
+    });
+
+    it('a delegated run starts a runAs:\'system\' child as its direct start does, and the child carries the delegation', async () => {
+      expect((await run('dlg_sys_create', delegated(WRITE))).success).toBe(true);
+      const before = hookReads.length;
+      const res = await run('dlg_sub_sys', delegated([MCP_AGENT_PERMISSION_SET_RESTRICTED]));
+      expect(res.success, JSON.stringify(res)).toBe(true);
+      expect(lastOn('dlg_secret').context).toMatchObject({ isSystem: true, userId: 'usr_mia', principalKind: 'agent', onBehalfOf: { userId: 'usr_mia' } });
+      // The child's runAs:'user' hook is bounded by the actions-only ceiling the parent carried.
       expect(hookReads.slice(before)).toEqual([{ code: 'PERMISSION_DENIED', status: 403 }]);
     });
 

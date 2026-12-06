@@ -256,12 +256,10 @@ export function buildAutomationContext(body: any, context: HttpProtocolContext):
     // `AutomationContext.posture` names its readers.
     if (typeof ec?.posture === 'string' && ec.posture.length > 0) automationContext.posture = ec.posture;
     // [ADR-0151 D3 · ADR-0090 D10] The principal the run is started as,
-    // forwarded beside the grants for the same reason: the run carries those
-    // grants, so its setup does not re-resolve them, and without what they are
-    // the run would be evaluated as a person's (the member baseline, no agent
-    // ceiling, no delegator). An AI service account's kind; for an
-    // OAuth-delegated agent its kind, its delegator and its scope ceiling in
-    // place of the grants above. See `flowRunPrincipal`; read by
+    // forwarded beside the grants for the same reason: the run carries the
+    // caller's grants, so what those grants are travels beside them: an AI
+    // service account's kind; for an OAuth-delegated agent its kind, its
+    // delegator and its scope ceiling as the run's grants. See `flowRunPrincipal`; read by
     // `runPrincipalKind` and `runOnBehalfOf` (`@objectstack/service-automation`).
     Object.assign(automationContext, flowRunPrincipal(ec));
     // The system-start mark, read off the server-built execution context alone

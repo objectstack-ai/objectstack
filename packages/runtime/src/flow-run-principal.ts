@@ -9,8 +9,7 @@
  * and MCP `run_action`).
  *
  * The run carries the caller's grants, so its setup does not re-resolve them;
- * what the grants ARE has to travel beside them, or the run is evaluated as a
- * person's (the member baseline, no agent ceiling, no delegator):
+ * what those grants are travels beside them:
  *
  *  - [ADR-0151 D3] an AI service account (`principalKind: 'agent'`, no
  *    `onBehalfOf`) runs as the agent principal it is: its kind;

@@ -4478,6 +4478,11 @@ export class AutomationEngine implements IAutomationService {
      * and an engine with no resolver wired resolve nothing. A `runAs:'system'`
      * run therefore keeps the `principalKind` its launch door forwarded: no
      * resolution here would re-seed it (ADR-0151 Non-goals).
+     *
+     * [ADR-0090 D10] A run carrying `onBehalfOf` is the agent principal on
+     * the ceiling its launch door forwarded as `permissions`: it is never
+     * resolved from the person's grants, and a delegated run whose door
+     * forwarded no ceiling runs on an empty one.
      */
     private seedRunGrants(
         flowName: string,

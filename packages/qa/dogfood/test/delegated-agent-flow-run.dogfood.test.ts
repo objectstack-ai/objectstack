@@ -17,7 +17,9 @@
 //     grant) and on a ledger update (read only), and admitted on a note;
 //   - the agent's run is refused where the member is (vault create, vault
 //     read, ledger update), at both doors, and nothing is written;
-//   - a read-only agent's run is refused a note create the member may make;
+//   - a read-only agent's run is refused a note create the member may make
+//     (flow action door); at the api action door the forward's scope gate
+//     refuses it before any run starts;
 //   - POSITIVE: a write agent's run creates a note and edits the member's own
 //     note, at both doors.
 
@@ -112,6 +114,9 @@ describe('[ADR-0090 D10] a flow run a delegated agent starts is bounded by its c
     return { isError: parsed?.result?.isError === true, body, raw: JSON.stringify(parsed) };
   };
 
+  /** A run the security plugin refused inside: the run fails, and its inner refusal is the permission refusal. */
+  const RUN_REFUSED = { code: 'FLOW_FAILED', status: 400, details: { innerRefusal: { code: 'PERMISSION_DENIED' } } };
+
   const mintAgentToken = async (scope: string): Promise<string> => {
     const authSvc: any = await stack.kernel.getServiceAsync('auth');
     const resource = authSvc.getMcpResourceUrl();
@@ -188,28 +193,39 @@ describe('[ADR-0090 D10] a flow run a delegated agent starts is bounded by its c
       it('a write agent\'s run is refused a create on an object the member holds no grant on, and writes nothing', async () => {
         const r = await runAction(writeAgent, `${prefix}dlgf_make_vault`);
         expect(r.isError, r.raw).toBe(true);
-        expect(r.raw).toMatch(/PERMISSION_DENIED/);
+        expect(r.body.error, r.raw).toMatchObject(RUN_REFUSED);
         expect(await count('dlgf_vault')).toBe(0);
       });
 
       it('a write agent\'s run is refused an update of an object the member may only read', async () => {
         const r = await runAction(writeAgent, `${prefix}dlgf_edit_ledger`);
         expect(r.isError, r.raw).toBe(true);
-        expect(r.raw).toMatch(/PERMISSION_DENIED/);
+        expect(r.body.error, r.raw).toMatchObject(RUN_REFUSED);
         expect(await ledgerTitle()).toBe('ledger');
       });
 
-      it('a read-only agent\'s run is refused a note create the member may make', async () => {
-        const before = await count('dlgf_note');
-        const r = await runAction(readAgent, `${prefix}dlgf_make_note`);
-        expect(r.isError, r.raw).toBe(true);
-        expect(await count('dlgf_note')).toBe(before);
-      });
+      if (prefix === 'run_') {
+        it('a read-only agent\'s run is refused a note create the member may make', async () => {
+          const before = await count('dlgf_note');
+          const r = await runAction(readAgent, `${prefix}dlgf_make_note`);
+          expect(r.isError, r.raw).toBe(true);
+          expect(r.body.error, r.raw).toMatchObject(RUN_REFUSED);
+          expect(await count('dlgf_note')).toBe(before);
+        });
+      } else {
+        it('a read-only agent\'s forward to the trigger route is refused by the scope gate before any run, and writes nothing', async () => {
+          const before = await count('dlgf_note');
+          const r = await runAction(readAgent, `${prefix}dlgf_make_note`);
+          expect(r.isError, r.raw).toBe(true);
+          expect(r.body.error, r.raw).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+          expect(await count('dlgf_note')).toBe(before);
+        });
+      }
 
       it('a write agent\'s run is refused a read of an object the member holds no grant on', async () => {
         const r = await runAction(writeAgent, `${prefix}dlgf_read_vault`);
         expect(r.isError, r.raw).toBe(true);
-        expect(r.raw).toMatch(/PERMISSION_DENIED/);
+        expect(r.body.error, r.raw).toMatchObject(RUN_REFUSED);
       });
 
       it('POSITIVE: a write agent\'s run edits the member\'s own note', async () => {
