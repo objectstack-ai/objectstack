@@ -150,6 +150,7 @@ export const PLATFORM_OBJECTS_BY_PACKAGE: Readonly<Record<string, readonly strin
     'sys_record_share',
     'sys_share_link',
     'sys_sharing_rule',
+    'sys_sharing_rule_backfill',
   ],
   /** `@objectstack/plugin-webhooks` — outbound webhook registrations. */
   'plugin-webhooks': ['sys_webhook'],

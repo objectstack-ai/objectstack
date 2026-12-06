@@ -134,7 +134,8 @@ driver. Run the upgrade against a database whose driver supports
 transactions, or stay on the release you are running. `os migrate
 stored-forms` still reports what the upgrade would move, and says on such a
 database that the upgrade's run will be refused. A run with nothing
-to move or remove is not refused.
+to move, fold or remove is not refused. A remote Turso database is one such
+database ([below](#on-remote-turso)).
 
 A form left in place is not touched, nor is a draft. Run the command again and
 it finds nothing left to move.
@@ -150,6 +151,30 @@ its refusal names this command. A database with no stored form runs the
 command once too: it finds nothing to move and records the switch. A database
 the server creates from empty is given the record at its first start, since it
 stores no form.
+
+## On remote Turso
+
+The Turso driver cannot roll a transaction back when it reaches the database
+over the network: a datasource whose URL names a remote endpoint, such as
+`libsql://my-db.turso.io`, with no local file. On that remote face the
+upgrade's run is refused by design, before it changes anything, whenever the
+check would move, fold or remove a stored form: the move is all or nothing,
+and a run cut short there could not be rolled back. What that means for a
+database on it depends on what the check reports:
+
+- **Nothing to move, fold or remove.** The run is not refused.
+  `os migrate protocol --to 19 --apply --yes` runs against the remote
+  database, writes no form, and records the switch. Forms left in place and
+  drafts do not count.
+- **Forms to move, fold or remove.** The upgrade does not switch this database
+  while it stays on the remote face: the preview exits `1` and says the run
+  will be refused. Stay on the 18 release you are running until the remote
+  face can roll back, or move the database to a driver that can, such as a
+  SQLite file, and run the upgrade there; this page names no measured way to
+  make that move. Upgrading the server alone is no way around it: a
+  protocol-19 server does not start on the database until the switch is
+  recorded. Deleting the old-shape rows by hand is not a remedy either: a row
+  the check would move is a form the upgrade keeps.
 
 ## Clearing a row that holds the upgrade
 

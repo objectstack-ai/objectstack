@@ -1332,8 +1332,20 @@ export const FlowSchema = lazySchema(() => strictObject(
    * on the thing it protects. An action that declares its own list keeps it,
    * and a caller at that door needs both.
    *
-   * A parent flow's `subflow` node is not a door: it starts this flow through
-   * the engine and is not checked again — the parent's own start was.
+   * A child flow started from a parent's `subflow` step, or from a `map` step
+   * for one of its items, admits the acting user against this list too, with
+   * the same capability check (#33684 comment 7450613672, which supersedes the
+   * subflow pass-through clause of 6377848497; the rest of 6377848497 still
+   * stands for the entry doors): the user the run acts for must hold every named
+   * capability, whatever the parent's `runAs`, or the step fails with the
+   * same `PERMISSION_DENIED` refusal and the child never starts. A run that
+   * names no user and carries no caller's grants is admitted, as the system
+   * principal is at a door. A run that names
+   * no user but carries the positions or permission sets a door forwarded for
+   * its caller (the guest principal behind an anonymous endpoint included)
+   * holds no capability there: a child that names any capability fails the
+   * step with the same refusal. Grants that cannot be read admit no
+   * capability.
    *
    * This is the platform's answer to "who may start an elevated `screen` /
    * `api` flow" — gate on it rather than on `current_user.positions` inside
@@ -1348,7 +1360,13 @@ export const FlowSchema = lazySchema(() => strictObject(
         'type flow over REST and MCP run_action, a declared endpoint of type flow): a caller that is not the system ' +
         'principal must hold every named capability, or the door answers 403 PERMISSION_DENIED and nothing runs. ' +
         'An action that starts this flow inherits the list even when it declares none; one that declares its own ' +
-        "needs both. A parent flow's subflow node is not a door and is not checked again. Use this, not " +
+        "needs both. A child flow started from a parent's subflow step, or from a map step for an item, is " +
+        'held to the same capability check against the user the run acts for, whatever the parent runAs: a user missing a ' +
+        'capability fails the step with the same PERMISSION_DENIED refusal and the child never starts; a run that ' +
+        'names no user and carries no caller grants is admitted, as the system principal is at a door; a run with ' +
+        'no user but with the grants a door forwarded for its caller (the guest principal included) holds no ' +
+        'capability, so a child that names any capability fails the step with the same refusal. Grants that cannot ' +
+        'be read admit no capability. Use this, not ' +
         'current_user.positions inside the flow, to say who may start an elevated (runAs: system) screen or api flow.',
     ),
 

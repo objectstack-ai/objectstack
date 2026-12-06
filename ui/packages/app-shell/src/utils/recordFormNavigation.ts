@@ -8,9 +8,7 @@
  * @module utils/recordFormNavigation
  */
 
-import { FormViewSchema, type FormView } from '@objectstack/spec/ui';
 import type { RecordFlowSurface } from '@objectstack/spec/data';
-import { pickLocalized } from '@object-ui/i18n';
 
 /**
  * Subset of the object metadata shape consumed by the resolver. Mirrors the
@@ -139,31 +137,6 @@ export function resolveRecordFormTarget(opts: {
 }
 
 /**
- * The form body a NAMED form carries (a `form` item's body, at the top level:
- * ADR-0159): what {@link resolveFormViewChrome} reads for a form that is opened
- * by its own name — a public form, a form an action of type `form` opens.
- *
- * ⛔ No record create or edit reads one (objectstack-ai/objectstack#36425): the
- * console's create dialog, full-page create, action-opened create and edit
- * load no form. Those lay out by the object's `fieldGroups` and follow the
- * rules on its fields.
- */
-export interface FormViewDefinition {
-  /** The served `form` item's name (`OBJECT.KEY`). */
-  name?: string;
-  /** Layout family declared by the form view (`simple` | `tabbed` | `wizard` | `split`). */
-  type?: string;
-  /** Curated field sections. */
-  sections?: any[];
-  /** Field layout direction — see {@link resolveFormViewChrome}. */
-  layout?: FormView['layout'];
-  /** Per-button visibility and label — see {@link resolveFormViewChrome}. */
-  buttons?: FormView['buttons'];
-  /** Create-mode initial values — see {@link resolveFormViewChrome}. */
-  defaults?: FormView['defaults'];
-}
-
-/**
  * The slice of a served object (`useMetadata().objects`) the record create
  * and edit forms read for their layout: its name, and the child collections
  * its field groups place (`groupSubforms`, derived by `MetadataProvider`'s
@@ -240,9 +213,8 @@ export function resolveRecordFormModalLayout(
  * The form chrome a console form host draws (objectstack-ai/objectstack#26843),
  * ready to spread into an `<ObjectForm>` or `<ModalForm>` schema: the action
  * buttons' visibility and labels, the field layout, and a create's opening
- * values. A named form takes it from its own definition
- * ({@link resolveFormViewChrome}); a record create or edit from the console's
- * defaults ({@link resolveRecordFormChrome}).
+ * values. A record create or edit takes it from the console's defaults
+ * ({@link resolveRecordFormChrome}).
  */
 export interface FormViewChrome {
   showSubmit: boolean;
@@ -252,90 +224,6 @@ export interface FormViewChrome {
   layout: 'vertical' | 'horizontal';
   /** Omitted when the flow opens with no values (an edit, or a bare create). */
   initialValues?: Record<string, unknown>;
-}
-
-/**
- * The opening values of a create that carries both a form view's `defaults`
- * and the host's own values, per `defaults` payload. The forms re-seed whenever
- * `initialValues` is a new object, so a merge rebuilt per render would wipe
- * what the user typed. The cache keys on the metadata payload and on the
- * host's values by CONTENT, never on a memoised identity (ui/AGENTS.md #10).
- */
-const mergedCreateValues = new WeakMap<object, { key: string; values: Record<string, unknown> }>();
-
-function createSeed(
-  defaults: Record<string, unknown> | undefined,
-  createValues: Record<string, unknown> | undefined,
-): Record<string, unknown> | undefined {
-  if (!defaults || Object.keys(defaults).length === 0) return createValues;
-  if (!createValues) return defaults;
-  let key: string;
-  try {
-    key = JSON.stringify(createValues);
-  } catch {
-    return { ...defaults, ...createValues };
-  }
-  const hit = mergedCreateValues.get(defaults);
-  if (hit && hit.key === key) return hit.values;
-  const values = { ...defaults, ...createValues };
-  mergedCreateValues.set(defaults, { key, values });
-  return values;
-}
-
-/**
- * Resolve the {@link FormViewChrome} of a named form.
- *
- * Every console form host used to hard-set these props — `showSubmit: true`,
- * its own submit label, `layout: 'vertical'` — over the keys the form view
- * declares, so an authored `buttons`, `layout` or `defaults` saved, published
- * and never rendered. No flat `showSubmit` / `submitText` key is an author's
- * (the spec's form view refuses them), so the host's values are console
- * defaults and the author's keys win:
- *
- *   - `buttons.submit` / `buttons.cancel`: an authored `show` over the host's
- *     `true`; an authored `label`, an `I18nLabel` resolved against `language`,
- *     over the host's label. A form has no reset button: the spec refuses
- *     `buttons.reset` (objectstack-ai/objectstack#27153).
- *   - `layout`: the authored value when the spec's enum allows it, else
- *     `'vertical'`, the renderer default.
- *   - `defaults`, on a create only: the opening values under the ones the host
- *     already carries (`createValues`: a URL prefill, a parent pre-link, a
- *     seeded day), which win per field.
- */
-export function resolveFormViewChrome(
-  formView: FormViewDefinition | null | undefined,
-  opts: {
-    flow: RecordFormFlow;
-    /** The UI language an authored `I18nLabel` resolves against. */
-    language: string;
-    /** The host's submit label when the form view authors none. */
-    submitText: string;
-    /** The host's cancel label when the form view authors none. */
-    cancelText: string;
-    /** The values the host opens a create with, if any. */
-    createValues?: Record<string, unknown>;
-  },
-): FormViewChrome {
-  const { submit, cancel } = formView?.buttons ?? {};
-  const layout = formView?.layout !== undefined
-    && FormViewSchema.shape.layout.safeParse(formView.layout).success
-    ? formView.layout
-    : undefined;
-  const chrome: FormViewChrome = {
-    showSubmit: submit?.show ?? true,
-    submitText: pickLocalized(submit?.label, opts.language) || opts.submitText,
-    showCancel: cancel?.show ?? true,
-    cancelText: pickLocalized(cancel?.label, opts.language) || opts.cancelText,
-    layout: layout ?? 'vertical',
-  };
-  const defaults = formView?.defaults && typeof formView.defaults === 'object' && !Array.isArray(formView.defaults)
-    ? formView.defaults
-    : undefined;
-  const initialValues = opts.flow === 'create'
-    ? createSeed(defaults, opts.createValues)
-    : opts.createValues;
-  if (initialValues) chrome.initialValues = initialValues;
-  return chrome;
 }
 
 /**
@@ -352,7 +240,15 @@ export function resolveRecordFormChrome(opts: {
   cancelText: string;
   createValues?: Record<string, unknown>;
 }): FormViewChrome {
-  return resolveFormViewChrome(null, { ...opts, language: '' });
+  const chrome: FormViewChrome = {
+    showSubmit: true,
+    submitText: opts.submitText,
+    showCancel: true,
+    cancelText: opts.cancelText,
+    layout: 'vertical',
+  };
+  if (opts.createValues) chrome.initialValues = opts.createValues;
+  return chrome;
 }
 
 /**
