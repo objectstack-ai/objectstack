@@ -12,6 +12,16 @@ export const ko: TranslationData = {
   // ADR-0158 L2 (2A): each standard unit code's name (`standard-unit-names.ts`).
   messages: standardUnitMessages('ko'),
   apps: {
+    workbench: {
+      label: '워크벤치',
+      description: '일상 업무: 작업, 메모, 승인',
+      navigation: {
+        nav_workbench_home: { label: '홈' },
+        nav_workbench_tasks: { label: '작업' },
+        nav_workbench_notes: { label: '메모' },
+        nav_workbench_approvals: { label: '승인' },
+      },
+    },
     account: {
       label: '계정',
       description: '개인 보안 및 ID 설정',

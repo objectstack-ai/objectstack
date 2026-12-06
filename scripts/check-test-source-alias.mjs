@@ -451,6 +451,7 @@ const KNOWN_UNALIASED_TEST_IMPORTS = {
     '@objectstack/runtime', '@objectstack/service-automation', '@objectstack/service-datasource',
     '@objectstack/service-settings', '@objectstack/service-sms', '@objectstack/service-storage',
     '@objectstack/setup', '@objectstack/spec', '@objectstack/types', '@objectstack/verify',
+    '@objectstack/workbench',
   ],
   '@objectstack/client': [
     '@objectstack/core', '@objectstack/driver-sqlite-wasm', '@objectstack/objectql',

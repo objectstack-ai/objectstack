@@ -166,6 +166,7 @@
     "@objectstack/trigger-schedule": "workspace:*",
     "@objectstack/types": "workspace:*",
     "@objectstack/verify": "workspace:*",
+    "@objectstack/workbench": "workspace:*",
     "@oclif/core": "^5.1.12",
     "bundle-require": "^5.1.0",
     "chalk": "^6.0.1",

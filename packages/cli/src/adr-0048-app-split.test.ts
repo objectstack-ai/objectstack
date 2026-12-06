@@ -21,6 +21,8 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { createSetupAppPlugin } from '@objectstack/setup';
 import { createAccountAppPlugin } from '@objectstack/account';
+import { createWorkbenchAppPlugin } from '@objectstack/workbench';
+import { isWritablePackage } from '@objectstack/metadata-protocol';
 
 function makeCtx(engine: ObjectQL) {
   return {
@@ -40,7 +42,7 @@ describe('ADR-0048 — platform apps as one-app packages', () => {
     engine = new ObjectQL();
     engine.registry.logLevel = 'silent';
     const ctx = makeCtx(engine);
-    for (const plugin of [createSetupAppPlugin(), createAccountAppPlugin()]) {
+    for (const plugin of [createSetupAppPlugin(), createAccountAppPlugin(), createWorkbenchAppPlugin()]) {
       await plugin.init?.(ctx);
       await plugin.start(ctx);
     }
@@ -53,16 +55,21 @@ describe('ADR-0048 — platform apps as one-app packages', () => {
     expect(engine.registry.getItem<any>('app', 'account', 'com.objectstack.account')?._packageId).toBe(
       'com.objectstack.account',
     );
+    expect(engine.registry.getItem<any>('app', 'workbench', 'com.objectstack.workbench')?._packageId).toBe(
+      'com.objectstack.workbench',
+    );
   });
 
   it('the apps coexist and resolve by name (getApp)', () => {
     expect(engine.registry.getApp('setup')?.name).toBe('setup');
     expect(engine.registry.getApp('account')?.name).toBe('account');
+    expect(engine.registry.getApp('workbench')?.name).toBe('workbench');
   });
 
   it('each app package owns a distinct namespace (no install-gate conflict)', () => {
     expect(engine.registry.getNamespaceOwners('setup')).toEqual(['com.objectstack.setup']);
     expect(engine.registry.getNamespaceOwners('account')).toEqual(['com.objectstack.account']);
+    expect(engine.registry.getNamespaceOwners('workbench')).toEqual(['com.objectstack.workbench']);
   });
 
   it('records the app packages as installed', () => {
@@ -71,7 +78,44 @@ describe('ADR-0048 — platform apps as one-app packages', () => {
       expect.arrayContaining([
         'com.objectstack.setup',
         'com.objectstack.account',
+        'com.objectstack.workbench',
       ]),
     );
+  });
+});
+
+// The built-in Workbench (工作台) is the platform's own: a `system`-scope
+// package and a fully locked app, entered by every signed-in person.
+describe('the built-in Workbench app package', () => {
+  let engine: ObjectQL;
+
+  beforeEach(async () => {
+    engine = new ObjectQL();
+    engine.registry.logLevel = 'silent';
+    const plugin = createWorkbenchAppPlugin();
+    await plugin.init?.(makeCtx(engine));
+    await plugin.start(makeCtx(engine));
+  });
+
+  it('is a system-scope package, so the lifecycle doors refuse to uninstall or disable it', () => {
+    expect(engine.registry.getPackage('com.objectstack.workbench')?.manifest?.scope).toBe('system');
+    // ADR-0070: the one predicate `DELETE /packages/:id` and `PATCH /packages/:id/disable` ask.
+    expect(isWritablePackage(engine, 'com.objectstack.workbench')).toBe(false);
+  });
+
+  it('carries the full lock (a Studio edit of the app is refused) and no capability gate', () => {
+    const app = engine.registry.getApp('workbench') as any;
+    expect(app?._lock ?? app?.protection?.lock).toBe('full');
+    expect(app?.requiredPermissions ?? []).toEqual([]);
+  });
+
+  it('presents the phase-1 menu: home, tasks, notes, approvals', () => {
+    const app = engine.registry.getApp('workbench') as any;
+    expect((app?.navigation ?? []).map((item: any) => [item.id, item.type, item.componentRef ?? item.objectName])).toEqual([
+      ['nav_workbench_home', 'component', 'workbench:home'],
+      ['nav_workbench_tasks', 'object', 'sys_task'],
+      ['nav_workbench_notes', 'object', 'sys_note'],
+      ['nav_workbench_approvals', 'component', 'approvals:inbox'],
+    ]);
   });
 });

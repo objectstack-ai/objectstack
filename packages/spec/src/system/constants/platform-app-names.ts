@@ -22,7 +22,7 @@
  * spec → * dependency direction.
  *
  * Members are what a STOCK boot serves (ADR-0048: one app per package, the
- * `@objectstack/setup` and `@objectstack/account` loop in both compositions). `studio` is deliberately absent: its package is not
+ * `@objectstack/setup`, `@objectstack/account` and `@objectstack/workbench` loop in both compositions). `studio` is deliberately absent: its package is not
  * default-loaded (the console ships a dedicated Studio surface instead), so a
  * stock boot answers 404 for it and a key under it is read by nothing.
  *
@@ -36,4 +36,4 @@
  * dropping one, means editing this set in the same change; that loop's pin
  * fails otherwise.
  */
-export const PLATFORM_PROVIDED_APP_NAMES: ReadonlySet<string> = new Set(['account', 'setup']);
+export const PLATFORM_PROVIDED_APP_NAMES: ReadonlySet<string> = new Set(['account', 'setup', 'workbench']);
