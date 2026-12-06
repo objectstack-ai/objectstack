@@ -82,6 +82,7 @@ const pt = {
     detail: {
       homepage: "Página inicial",
       installedV: "Instalado · v{{version}}",
+      installedAsCopy: 'Instalado como cópia · {{base}}',
       upToDate: "Atualizado",
       about: "Sobre",
       noReadme: "Sem readme disponível.",
