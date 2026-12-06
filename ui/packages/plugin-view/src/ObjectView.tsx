@@ -966,8 +966,10 @@ type FormMode = 'create' | 'edit' | 'view';
  *
  *   - `packages/app-shell/src/views/ObjectView.tsx:1718` — the React host
  *     defines the callback; it is passed at `:2481` and `:2524`.
- *   - `packages/app-shell/src/views/studio-design/StudioDesignSurface.tsx:2575`
- *     — the Studio design surface, as `renderListView={renderStudioGridList}`.
+ *   - `packages/app-shell/src/views/studio-design/DataPillar.tsx` — the Studio
+ *     object designer's Records tab, as `renderListView={renderStudioGridList}`.
+ *     The ruling's base measured this supplier in `StudioDesignSurface.tsx`,
+ *     before the surface was split into its pillar files.
  *
  * The registered renderer is `ObjectViewRenderer` (`./index.tsx:58`), which
  * renders `ObjectView` with `schema` and `dataSource` only and passes no
