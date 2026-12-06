@@ -274,11 +274,13 @@ describe('item 4 — the anonymous public-form door on a booted stack', () => {
     const seen = engineFor(subject);
     expect(seen, 'one insert reached the engine').toHaveLength(1);
     // The route's context, whole: the form's one-object grant, the guest set,
-    // anonymous. No user, no system principal, nothing else.
+    // anonymous, and the guest principal kind. No user, no system principal,
+    // nothing else.
     expect(seen[0].context).toEqual({
       publicFormGrant: { object: REQUEST },
       permissions: ['guest_portal'],
       anonymous: true,
+      principalKind: 'guest',
     });
   });
 
