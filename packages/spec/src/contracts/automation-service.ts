@@ -100,6 +100,28 @@ export interface AutomationContext {
      */
     userId?: string;
     /**
+     * `true` when the run was started by the system itself: a run that names
+     * no user counts as a system start only with this mark, and a run that
+     * names no user without it holds no capability where a `subflow` or `map`
+     * step asks a child flow's `requiredPermissions`, and starts no child that
+     * runs as the system. A run that names a user is judged as that user
+     * whether or not it carries the mark.
+     *
+     * Server-set only. Who sets it: the schedule and time-relative triggers;
+     * the trigger, action and declared-endpoint doors when the request's
+     * execution context is the system principal (`isSystem: true`) with no
+     * user, no principal kind, no `guest` position, no flow run and no
+     * app-automation elevation mark; and an in-process caller that declares a
+     * system start. The record-change trigger never sets it, whatever wrote
+     * the record. A run that began for a guest is never admitted by it.
+     * ⛔ Never read from a request body, query, params or flow input. A child
+     * run started from a `subflow` or `map` step carries its parent's, and a
+     * paused run keeps it through resume.
+     * Distinct from `ExecutionContext.isSystem`, which means elevated data
+     * access, not a system start.
+     */
+    startedBySystem?: boolean;
+    /**
      * Position names of the triggering identity (ADR-0090 D3; formerly
      * `roles`). Forwarded by the trigger surface (REST route / record-change
      * hook) so a `runAs:'user'` run enforces RLS exactly as that user — not a

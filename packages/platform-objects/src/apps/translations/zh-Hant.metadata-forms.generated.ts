@@ -2925,7 +2925,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       requiredPermissions: {
         label: "所需權限",
-        helpText: "呼叫方啟動本流程必須持有的能力（權限集的 systemPermissions），列出的每一項都要具備。每個啟動入口（觸發路由、經 REST 與 MCP 的流程動作、流程端點）對其他呼叫方一律傳回 403；啟動本流程的動作繼承這份清單。父流程的子流程步驟不再重複檢查。"
+        helpText: "呼叫方啟動本流程必須持有的能力（權限集的 systemPermissions），列出的每一項都要具備。每個啟動入口（觸發路由、經 REST 與 MCP 的流程動作、流程端點）對其他呼叫方一律傳回 403；啟動本流程的動作繼承這份清單。父流程的子流程或 map 步驟啟動本流程時，按該執行所代表的使用者檢查同一份清單。不帶使用者的執行僅在由排程、相對時間掃描或系統本身經啟動入口發起時，才按系統身分啟動本流程；其他不帶使用者的執行（包括記錄變更觸發的執行）視為不持有上述任何能力，該步驟失敗。"
       },
       errorHandling: {
         label: "錯誤處理",

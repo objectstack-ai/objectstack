@@ -855,7 +855,8 @@ export async function createHandle(kernel: ObjectKernel, origin: string): Promis
           // below is; the async accessor answers an empty slot with the
           // kernel's own `SERVICE_NOT_REGISTERED`.
           const automation = await kernel.getServiceAsync<AutomationEngine>('automation');
-          const result = await automation.execute(name, { params: { ...(params ?? {}) }, callerParamKeys: [] });
+          // A declared system start, marked as the schedule tick marks its own.
+          const result = await automation.execute(name, { params: { ...(params ?? {}) }, callerParamKeys: [], startedBySystem: true });
           return { ...result, flowName: name };
         }
         const data = (await dispatch((opts as AsUser).as, 'POST', `/automation/${encodeURIComponent(name)}/trigger`, {
