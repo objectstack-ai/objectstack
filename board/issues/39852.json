@@ -1,0 +1,31 @@
+{
+  "number": 39852,
+  "kind": "issue",
+  "title": "Studio form editor: re-home or retire the \"required field in a gated section\" author-time check",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "needs-user-decision",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-06T01:47:17Z",
+  "updated_at": "2026-12-06T01:47:17Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39852",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cwiNRyb9B38wT2fjYj\n\n## 维护者速读\n\n- 问题：表单里把必填字段放进“按条件隐藏”的分区，用户看不到这个字段却被要求填写，保存时会报错。以前在设计时有一道检查提醒作者，但它只挂在旧的视图检查器上，从协议 19 起就再也触发不到，#39783 把这段死代码删掉了。现在 `form` 项没有任何这类检查。\n- 选项：A 把这道检查搬到 Studio 的表单设计器里（补测试）；B 正式放弃这道检查，ADR 写明交给保存时报错兜底。\n- 推荐：待分析后补。\n- 不定会怎样：作者可以做出“看不见的必填字段”的表单，最终用户保存时才被拒绝，报错里点名一个他们看不到的字段。\n\n## Context\n\nFollow-up of card #39003 item 2, second arm (\"or moved to the form item designer if it still lacks those features\"), carried out of PR #39783 so that PR stays decision-neutral. The maintainer chose, in the project thread on 2026-12-06T01:43Z, to record the gap and decide it on its own card.\n\nFacts (from contract review 7431562202, M1):\n\n- The author-time fence was landed by maintainer ruling (5749269225 letter c and 5831744213 on objectui#6900). ADR-0113 named it as what covers the gated-section case the save-time validator leaves out.\n- It was mounted only in the `view` inspector; since protocol 19 it was unreachable for `form` items, and PR #39783 removes its code (`requiredInGatedSection.ts` and its tests). ADR-0113 line 410 keeps its paragraph plus a dated note pointing here.\n- The hazard is live on `form` items: `FormSchema` takes the form body by reference, `FormSectionSchema.visibleWhen` can bind `current_user`, the server reads no form, and `@objectstack/lint` has no equivalent rule.\n- A `form` editor exists: `ui/packages/app-shell/src/views/studio-design/publicForm/PublicFormsDesigner.tsx` places object-required fields into named sections, and `publicFormDesign.ts#sectionBody` keeps a stored section's keys, `visibleWhen` included.\n\n## Options\n\n- **A**: re-home the fence on the `form` editor (restore the pure check from `main` before #39783, wire it to the form designer's save gate, add tests); ADR-0113 line 410 note updated to say where it lives.\n- **B**: retire the fence; ADR-0113 records the retirement and that a required field in a gated section is answered by the record save's refusal.\n\nRelated: #39003, PR #39783, ADR-0113, objectui#6900."
+}

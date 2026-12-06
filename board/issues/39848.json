@@ -1,0 +1,34 @@
+{
+  "number": 39848,
+  "kind": "issue",
+  "title": "docs(releases): the v19 GA prose — the release index and the v19 page state 19.0.0 released, so the GA Version Packages PR renders",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "documentation",
+    "domain:devx",
+    "pm:dispatched",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-06T01:15:39Z",
+  "updated_at": "2026-12-06T02:07:42Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39848",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\n**Filing gate ③: a task the maintainer directed.** Gate row 3 of the 19.0.0 GA gate list the maintainer accepted, recorded on #38907 (comment of 2026-12-06). Shape of the 18.0 precedent #24569. ⛔ Not a claim.\n\n## 维护者速读\n- 19 正式版发布那天，版本 PR 要能自动生成，前提是发布说明首页和 19 的页面都写明「19.0.0 已发布」；现在两处都还写着「只有预览版」，18 那次正是这两处让正式版的版本 PR 生成失败。\n- 只改发布说明文档，一个 PR，日期留到您合并那天填。\n- 要你做什么：无；正式版当天合并。\n\n## Read on `origin/main` `eecae948ad`\n- `content/docs/releases/index.mdx:22` lists v18 as the current series (18.6.0) and has no v19 entry.\n- `content/docs/releases/v19/index.mdx:6` opens \"**Release status: prereleases only.**\" and `:7`–`:14` describe the `19.0.0-next.N` line and npm's `next` tag.\n- `.changeset/pre.json` is `mode: \"pre\"`. The pre-exit card (to be filed, shape of #24528) flips it; its dry run is the authority on which passages block the GA render. For 18.0 they were exactly the index's series line (`sync-release-index-currency`) and the version page's release-status blockquote (`check:release-page-status`).\n\n## Wanted\n- One docs-only PR under `content/docs/releases/`:\n  - the release index: a v19 entry in the form `sync-release-index-currency` reads (\"current series: 19.0.0, released DATE\"), and the v18 line no longer current;\n  - the v19 page: description, release-status blockquote and every prerelease-regime sentence, rewritten to state 19.0.0 is the GA release and `latest` moves from 18.x to 19 with it.\n- DATE is the day the maintainer merges. Draft it early, land it beside the pre-exit PR after the final RC (`19.0.0-next.6`) is tested.\n- Coordinate with #39797 (the v19 page's breaking-change section and HotCRM's four field-report gaps) so the two PRs do not collide on the same file.\n\n## Acceptance\n- The pre-exit dry run with this PR applied renders the GA Version Packages PR and Validate is green.\n- `check:release-page-status` and `sync-release-index-currency` pass.\n\nRelated: #38907 (GA tracking, gate row 3), #39797, #24569 / PR #24555 (18.0 precedent)."
+}

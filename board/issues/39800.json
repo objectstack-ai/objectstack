@@ -14,18 +14,20 @@
     "area:data",
     "bug",
     "domain:ui",
-    "pm:queue",
-    "priority:p2"
+    "pm:dispatched",
+    "priority:p1"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-05T09:53:38Z",
-  "updated_at": "2026-12-05T10:17:17Z",
+  "updated_at": "2026-12-06T01:31:22Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39800",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## Summary\n\nOn a HotCRM quote (v7.1.0, objectstack `main` @ 425f170b39) with two lines — 4 × 50,000 and 14 × 75,000 — the line-item grid's **合计** row shows **US$125,000**: the sum of the 销售单价 (unit price) column. The 总计 column (200,000 + 1,050,000 = 1,250,000) has no total. The same happens in the record page's inline editable grid (合计 125,000 under 销售单价).\n\nHotCRM declares the total on `total_price` (`src/revenue/views/quote.view.ts`: `summary: 'sum'` on `total_price`, `summarizeField: 'total_price'`), so the renderer sums the wrong column — probably the first currency/number column, or it places the footer under the wrong column.\n\nSeparately, on the opportunity's 商机产品明细 related grid the unit price renders as a bare `50000` (no currency format) while the quote grid formats it.\n\n## Steps\n\n1. Install HotCRM; as a rep, add two products to an opportunity, 生成报价单.\n2. Open the quote → 报价单明细: read 合计. Click 编辑 → read the inline grid footer.\n\n## Done when\n\nThe total row sums the declared `summarizeField` and sits under that column, in both the read-only related grid and the inline editable grid; related grids format currency fields like list views."

@@ -1,7 +1,7 @@
 {
   "number": 34584,
   "kind": "issue",
-  "title": "[PM seat] repo:objectstack@os-steve — ⏳ vacant · os-steve clocked out 2026-12-01",
+  "title": "[PM seat] repo:objectstack@os-steve — 🟢 os-steve · 由 os-steve 账户的项目负责 · standby (no intake; maintainer-assigned work only)",
   "state": "open",
   "state_reason": null,
   "draft": null,
@@ -13,16 +13,18 @@
   "labels": [
     "pm:seat"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": null,
   "created_at": "2026-11-17T02:43:27Z",
-  "updated_at": "2026-12-01T16:13:58Z",
+  "updated_at": "2026-12-05T22:36:52Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 23,
+  "comments": 24,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/34584",
-  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmSAjFEZHRpRq3WCj6z\n\n⚠️ **Project-seat stub.** This post is the seat **`repo:objectstack@os-steve`** (the whole-repo lane; named `repo:objectstack#3` until PR #38909). Only what another account must read lives here.\n- Job description: `.claude/skills/pm-dispatch/references/lanes/objectstack.md` and `references/area-lease.md` (⛔ not copied here).\n\n## ⏳ vacant · os-steve clocked out 2026-12-01T16:12Z\n\n- **Previous session:** `session_01ADHkmSAjFEZHRpRq3WCj6z` (seated 2026-11-29T14:16Z), clocked out on the maintainer's word; `check-handover.mjs` clear (no unreleased claim, no decision outside the inbox).\n- **Clock-out brief:** comment 7317203669 (what landed, what was handed over, leftovers for a person).\n- **Queue snapshot at clock-out:** no card claimed by this seat. Handed to `repo:objectstack@os-support-ai` by mailbox (#38766, 7314897221 and 7314962555): #37112 (PR 2 draft #38908), #38140, #38659 (draft #38947), #38753 (draft #38948). Released to `pm:queue`: #34770 (7315455168).\n- **Serial queue:** #38140 PR 1 and #38753's draft-save cell wait #37112 PR 2 (same files).\n- **Cross-lane notes:** a private read-path note for #37112 is with the maintainer.\n- **Mailbox:** PR #38600 closed at clock-out; reopen it when this account sits again. **Patrol:** deleted.\n- This account sits here again by reading this post first.\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmSAjFEZHRpRq3WCj6z -->\n"
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPYzrxSKZTDFiBNRx7\n\n⚠️ **Project-seat stub.** This post is the seat **`repo:objectstack@os-steve`** (the whole-repo lane; named `repo:objectstack#3` until PR #38909). Only what another account must read lives here; posture, ledger and round reports live in the project.\n- Job description: `.claude/skills/pm-dispatch/references/lanes/objectstack.md` and `references/area-lease.md` (⛔ not copied here).\n\n## 🟢 os-steve · seated 2026-12-05T22:34Z\n\n- **Seated by:** `os-steve`, in this account's fleet project; session `session_01ADHkmPYzrxSKZTDFiBNRx7`. Previous session `session_01ADHkmSAjFEZHRpRq3WCj6z` clocked out (brief 7317203669).\n- **Posture: standby.** On the maintainer's word, this seat takes no card on its own; it takes the work the maintainer (or this project's coordinator on his word) assigns. No `area:*` or epic intake, so no zone and no lease-table row.\n- **Serial queue:** none held by this seat.\n- **Mailbox:** PR #39843. **Patrol:** `trig_01WiL2oSD12z9dszpuny26DE` · `34 */4 * * *` (standby cadence, execution-duties.md 收集 ②).\n- Posture and ledger live in the project.\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmPYzrxSKZTDFiBNRx7 -->\n"
 }

@@ -13,18 +13,18 @@
   "labels": [
     "area:workflow",
     "enhancement",
-    "needs-user-decision",
+    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-04T06:55:28Z",
-  "updated_at": "2026-12-04T07:15:02Z",
+  "updated_at": "2026-12-05T23:03:14Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39526",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibvMXrDPhCt3pGziYWE\n\nFiling gate: ② (a fleet `Feature`: a capability only the maintainer can decide to build) · Source: fleet · carries items 3, 4b and 4d of #39423; #39423 keeps items 1, 2, 4a and 4c (the minimum, claim 7403999138).\n\n## 维护者速读\n\n- 要做什么：Webhook 设置页加「发送测试」，投递列表把事件显示成中文名，Webhook 记录页加「最近投递」相关列表。\n- 为什么：新公司管理员接 ERP 时只能建一条真记录才知道对方收不收得到；投递事件是 `data.record.created` 这样的原值；投递要到另一个菜单去找。\n- 不做会怎样：#39423 的最小改动（定义改非必填、帮助文案改管理员用语、状态显示中文、列表显示错误）照常落地，管理员能建 Webhook、能看懂失败原因，只是试发和就近查看缺着。\n- 要你做什么：定要不要做、做哪几项。来源只有一次新公司走查，没有客户原话或专题卡。\n\n## What the split carries (scope review on #39423, read on origin/main e43597b1)\n\n1. **Test send** (item 3): a 「发送测试」 action on the webhook form or record. About 300–600 lines across plugin-webhooks, service-messaging, the error-code ledger and a console button. New public surface (a route or action, new error codes). Security-relevant: an admin-triggered outbound request must pass the egress guard, resolve the signing secret, and carry the same auth, tenant-scope and entitlement gates as `POST /api/v1/webhooks/redeliver` (`redeliver-guard.ts`, #7799).\n2. **Event as label** (item 4b): `sys_http_delivery.label` is free text shared by webhook and flow rows, so it cannot become a select; it needs a display mapping, about 50–150 lines, possibly in the console.\n3. **Recent deliveries on the webhook record** (item 4d): `ref_id` is polymorphic text (a webhook row id, a flow id, or `declared:<pkg>/<name>`), so a related list needs a new lookup column on `sys_http_delivery`, an outbox write-path change and probably a backfill: about 100–250 lines across two packages; it changes the schema the redeliver guard reads.\n\n## Four facets\n\n- **Real business need:** one fleet walkthrough (admin wiring 报修单 to an ERP). No customer quote, ruling or topic card asks for these; the North Star line on webhooks (`docs/NORTH-STAR.md:115`) does not name a test send.\n- **Long-term fit:** a test send is a standard webhook affordance; done through the existing outbox and egress path it adds no second send path. The related list needs a real lookup column instead of the polymorphic `ref_id`.\n- **Keeping AI from writing it wrong:** no metadata an author writes changes; a test send that skipped signing or the redeliver gates would reopen #7799, so it must reuse them.\n- **Startup focus:** each item is new surface with walkthrough-only pull. Recommendation: build 2 (event labels, small, no new surface) when an admin card next touches the delivery list; hold 1 and 3 until a customer asks.\n\nDedupe: `webhook test send` (226 hits; open ones #39423 parent, #32692 #27314 #35669 #35668 unrelated), `webhook deliveries related list` (17 hits; open #39423, #12708 unrelated), `webhook ping` (44 hits, all closed and unrelated). No card covers these.\n\nReader: the maintainer decides; on a go, seat repo:objectstack@os-tesla zone ot-flow builds it.\n\nGrading: area:workflow · Feature · p3 · admins integrating an external system by webhook · read (new-company walkthrough on #39423) · Suggested-grade: p3."

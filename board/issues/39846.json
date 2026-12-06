@@ -1,0 +1,35 @@
+{
+  "number": 39846,
+  "kind": "pull_request",
+  "title": "fleet(post-stamped): a mixed seat claim is written with a notice",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-05T23:57:29Z",
+  "updated_at": "2026-12-06T00:35:01Z",
+  "closed_at": "2026-12-06T00:34:59Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-06T00:34:59Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39846",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DTtCLb2dbULoi7gkDfXXW6o)_\n\nFixes #38588\nClause-②: no\nMetadata-protocol: none\nRule-change: none\n\n## 维护者速读\n\n- 用户能看到什么变化：用户无感；席位写认领时，若签名用旧编号名而座位行用账号名（或反过来），写入工具会在终端多打一行提示，认领照常写入。\n- 为什么做：「座位按账号命名」收尾卡的最后一条，前一个合并请求已做完其余各条，本条让「改名前两行都写旧名」这条规则自己提醒人。\n- 出错会怎样：最坏是提示多打或漏打一行，不拦任何写入、不改任何内容，可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nPR 2 of the card: item N12 only. PR #39818 delivered the rest.\n\n`scripts/pm/post-stamped.mjs` gains `claimSeatFormNotice` / `claimSeatFormNoticeText`. A claim is *mixed* when its signature names the seat in one form and its `Seat:` line in the other: an old `LANE#N` signature over a `LANE@ACCOUNT` line, or the reverse. A claim with no `Seat:` line reads its signature's own form, so it is never mixed. `judgeBody` now gives such a comment one NOTICE on stderr, or to `options.onNotice` when a caller passes one. The NOTICE names both forms, says whether the readers place them on one seat today (only the seat's row in `seat-numbers.mjs` can make that true), and says which single form to write.\n\n**A notice, never a refusal.** The exit code, the rendered body and every refusal are unchanged. The notice is emitted only on an accepted comment. It is emitted inside `judgeBody`, the one judge, so `label-write.mjs --comment-file` (the fold that writes almost every real claim) and the relay's `dispatch.mjs` print it with no change of their own. `judgeBody`'s answer also gains `notices: string[]` on the accepted arm.\n\nNo SKILL or reference text changed, so no ratchet row moves.\n\n## Tests\n\nThe S1 self-test row in the one-judge battery pinned the silent acceptance. It now pins that the mixed claim is accepted with exactly one notice, and that the one-form claim carries none. Five rows are new, and the battery floor goes from 14 to 19:\n\n- the write still goes ahead: accepted, the rendered body byte-identical to `renderBody` of the typed text, one notice to the sink, in both directions;\n- the notice text names both forms, says nothing is refused, carries the sender's name (`label-write` too), and names the one form to write;\n- the one-seat and two-seat wording follows the seat-number table (a row for the signer, a row for another account, no row);\n- control: one form on both lines, no `Seat:` line under either signature form, card-body mode, and a non-claim comment all produce no notice and no sink call;\n- the CLI end to end (`--dry-run`, `OS_FLEET_TRANSPORT=direct`): the mixed claim exits 0 like its control, the NOTICE goes to stderr only, and stdout carries the signature and `Seat:` line as typed.\n\n<details><summary>Self-test readings at head</summary>\n\n```\nnode scripts/pm/post-stamped.mjs --self-test   EXIT=0  ✓ 868 cases pass across 31 batteries (main: 863)\nnode scripts/pm/label-write.mjs --self-test    EXIT=0  ✓ 414 cases pass across 19 batteries\nnode scripts/pm/fleet-write/dispatch.mjs --self-test  EXIT=0  ✓ 448 cases pass across 35 batteries\n```\n\nAblation: setting `notices` to `[]` in `judgeBody` turns 5 of 868 cases red (S1 and the four positive rows). The control row stays green. Restored from HEAD.\n</details>\n\n## Acceptance notes\n\n- `claimSeatFormNotice` uses the scope of the `Seat` row of `claimKeyedLineRefusals` (the claim marker). A claim whose `Seat:` line names another account is refused before the notice is reached, as before.\n- `judgeBody` was pure except for one read. It now also writes once: the notice to stderr when no `onNotice` is passed. Its doc comment says so.\n\n## Verification\n\nRead first: `judgeBody`'s new tail (the notice sink) and `claimSeatFormNotice` in `scripts/pm/post-stamped.mjs`.\n\nTwo-minute check: run `OS_FLEET_TRANSPORT=direct node scripts/pm/post-stamped.mjs --dry-run --comment=1 --repo=o/r --file=C.md`, where `C.md` is a claim signed `repo:objectstack#5 · os-justin · session_…` with `Seat: repo:objectstack@os-justin`, `File surface:` and `Container & model:` lines. Expect exit 0, a `post-stamped: NOTICE —` line on stderr, and the body unchanged on stdout.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4cwiNRyb9B38wT2fjYj)_\n"
+}

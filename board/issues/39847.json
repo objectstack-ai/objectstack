@@ -1,0 +1,32 @@
+{
+  "number": 39847,
+  "kind": "issue",
+  "title": "search terms: the stop-word offer keeps listing terms that already have an entry, and its dialogs' wording misleads",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ai",
+    "enhancement",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-06T00:24:45Z",
+  "updated_at": "2026-12-06T01:13:36Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39847",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxjHbaJSwcu6suJxbB\n\nCategory: Polish (admin-facing copy and offer)\nGrade: p3. Behavior is correct; the wording and one offer can mislead an admin tuning search terms.\nReader: whoever claims it. Server-side copy and the preview's offer filter in service-knowledge; translation packs follow.\nDedupe: `stopWordCandidates` / `notOfferedReason` → no open issue or PR.\nSource: L2 record 7448293939 on PR #39844 (#38710 step 3 PR 2), nits N2–N4, left out of that PR by the seat record 7448331663.\n\n## Business rationale\n\nAn admin tuning Chinese search on Setup \"Search Terms\" follows the preview's offers. Today the preview can offer a term the add action will then refuse as existing, and two messages point at the wrong thing. That costs the admin a confused round trip on a screen meant to be self-explaining.\n\n## Finding\n\n- **N2.** When the typed term is one the segmenter already drops as a stop word, the refusal says it \"is not a term this question is cut into\". It should say it is already a stop word.\n- **N3.** A term with a scoped custom-word entry, or a disabled stop-word entry, for the source is still offered by the preview; the add then answers `exists`. The preview should leave such terms out, or its note should say so.\n- **N4.** The \"Add as Stop Word\" dialog shows the re-cut preview's note, which can read \"Offered as stop words: … Add one with Add as Stop Word\". That dialog does not show the offer list.\n\n## Expected\n\nThe three messages and the offer agree with what the add action will do, in all 11 locales. No contract change.\n\nRequest: triage (first-touch audit)."
+}

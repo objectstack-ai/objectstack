@@ -1,0 +1,32 @@
+{
+  "number": 39854,
+  "kind": "issue",
+  "title": "knowledge search terms: offer words that questions keep splitting as dictionary entries, read from a search log (parked until a log of knowledge questions exists)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "enhancement",
+    "pm:on-hold",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-06T02:13:19Z",
+  "updated_at": "2026-12-06T02:14:26Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39854",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\n**Filing gate ③: a task the maintainer directed.** Split from #38710 on the maintainer's word (2026-12-06), 「38710 拆」. #38710's body lists \"words that questions keep splitting, offered as dictionary entries. These come from the search log, where one is kept.\" No such log is kept today, so this item cannot be built yet. ⛔ Not a claim.\n\n## 维护者速读\n- 管理员调中文检索时，系统应能主动提示「这几个词老被切碎，建议加成词条」。这要从平时的提问记录里统计，但平台现在不保存知识检索的提问记录，所以先挂起。\n- 等平台开始保存知识检索的提问（含切出的词）之后再做。\n- 要你做什么：无。\n\n## What it will do\n- Read the knowledge search log over a window, find words that recur split into single characters or fragments, and offer them on Setup \"Search Terms\" as custom-word entries, scoped to the source where they recur. \"Add\" writes one enabled entry, as the stop-word offer from PR #39844 does.\n\n## Why parked\n- No log of knowledge questions and their cut terms is kept on main. #39037 adds a per-search timing log line, not the question text and terms.\n\nRestart-when: a knowledge search log that keeps each question's text and its cut terms per source exists on origin/main"
+}

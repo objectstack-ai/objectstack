@@ -2,7 +2,7 @@
   "number": 39799,
   "kind": "pull_request",
   "title": "docs(agents): multilingual single-post www PRs over 3,000 lines land through the seat",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -21,10 +21,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-05T09:53:36Z",
-  "updated_at": "2026-12-05T10:15:00Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-05T23:33:11Z",
+  "closed_at": "2026-12-05T23:33:09Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-05T23:33:09Z",
   "comments": 1,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/39799",
