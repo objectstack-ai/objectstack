@@ -159,7 +159,7 @@ describe('#22450 — the authored message renders whenever no translation is pic
         expect(result.status).toBe('refused');
         expect(result.refusalMessage).toBe('Refused: Acme Corp is a confirmed duplicate');
         const warning = lines.find((l) => l.level === 'warn' && l.message.includes('flows.dedupe.refusals.finish.message'));
-        expect(warning?.message).toContain("the 'zh-CN' translation");
+        expect(warning?.message).toContain("the 'zh-Hans' translation");
     });
 });
 

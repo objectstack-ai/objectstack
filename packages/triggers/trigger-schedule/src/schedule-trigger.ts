@@ -855,6 +855,9 @@ export class ScheduleTrigger implements FlowTrigger {
             try {
                 const ctx: AutomationContext = {
                     event: 'schedule',
+                    // A tick is the system's own start: the positive mark a
+                    // subflow or map step admits a user-less run on.
+                    startedBySystem: true,
                     // [commit ecdfc9411] When the flow declares one, the run executes AS
                     // that organization: `tenantId` is the acting run's
                     // organization, and every consumer already reads it —

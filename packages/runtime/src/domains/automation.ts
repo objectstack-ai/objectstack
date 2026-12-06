@@ -75,7 +75,7 @@ import {
 } from '../flow-dispatch-status.js';
 // Who may START a flow by name — the one rule the trigger door, the action door
 // and the declared endpoint share (the maintainer's ruling, letters B and A).
-import { flowStartRefusal } from '../flow-start-admission.js';
+import { flowStartRefusal, systemStartMark } from '../flow-start-admission.js';
 import { flowRunPrincipal } from '../flow-run-principal.js';
 // ADR-0143 D5 · ruling A (record 6548764795) — which credential admitted the
 // caller, read the way the api-action forward table reads it.
@@ -264,6 +264,11 @@ export function buildAutomationContext(body: any, context: HttpProtocolContext):
     // place of the grants above. See `flowRunPrincipal`; read by
     // `runPrincipalKind` and `runOnBehalfOf` (`@objectstack/service-automation`).
     Object.assign(automationContext, flowRunPrincipal(ec));
+    // The system-start mark, read off the server-built execution context alone
+    // (`systemStartMark`): only the system principal with no user, no
+    // principal kind, no guest position, no flow run and no app-automation
+    // elevation. Never a request key.
+    if (!userIdFromAuth) Object.assign(automationContext, systemStartMark(ec));
     // [#22450] The caller's language, already resolved (the request's
     // `Accept-Language` first, then the `localization` settings) — forwarded,
     // never re-derived, so a refused run's message renders in the language of

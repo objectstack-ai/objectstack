@@ -77,7 +77,7 @@ import {
 // Who may START a flow by name — the one rule the trigger door, this door and
 // the declared endpoint share (the maintainer's rulings, letters B and A, and
 // the flow's own `requiredPermissions`).
-import { flowDeclaredRecordReads, flowRunsElevated, flowStartRefusal, type FlowWalkReads } from './flow-start-admission.js';
+import { flowDeclaredRecordReads, flowRunsElevated, flowStartRefusal, systemStartMark, type FlowWalkReads } from './flow-start-admission.js';
 import { flowRunPrincipal } from './flow-run-principal.js';
 // [#31696] A flow action's `target` resolves from the action's own package,
 // and its start admission walks callees from the calling flow's package.
@@ -3059,6 +3059,11 @@ export async function dispatchFlowAction(deps: ActionExecutionDeps,
         // the run is bounded as the agent's own request is. See
         // `flowRunPrincipal`.
         ...flowRunPrincipal(ec),
+        // The system-start mark, the trigger door's twin (`systemStartMark`):
+        // only the system principal with no user, no principal kind, no
+        // guest position, no flow run and no app-automation elevation. Never
+        // a request key.
+        ...systemStartMark(ec),
         // [#22450] The caller's already-resolved language, the trigger door's
         // twin (`buildAutomationContext`): a refused run's message renders in
         // it. See `AutomationContext.locale`.

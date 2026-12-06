@@ -1,6 +1,19 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { normalizeSupportedLocales, resolveLocaleAmong } from '@objectstack/spec/system';
+import { normalizeSupportedLocales, platformLocaleTagOf, resolveLocaleAmong } from '@objectstack/spec/system';
+
+/**
+ * The key a locale's bundle is held under: the platform locale table's tag
+ * for any code the table knows (ruling F of #29349: `zh-Hans` is the write
+ * tag, `zh-CN` a read alias), the code itself otherwise. The same fold
+ * `FileI18nAdapter` in `@objectstack/service-i18n` applies, so both providers
+ * of the slot hold one bundle per language: a platform plugin's `zh-CN`
+ * strings and a package's `zh-Hans` strings answer a `zh-CN` reader and a
+ * `zh-Hans` reader alike.
+ */
+function bundleKey(locale: string): string {
+  return platformLocaleTagOf(locale) ?? locale;
+}
 
 /**
  * Recursively merge `source` into `target`. Nested plain objects are merged
@@ -128,6 +141,7 @@ export function createMemoryI18n() {
 
   /** Merged (static ⊕ authored) view of a single, exact locale key. */
   function mergedLocale(locale: string): Record<string, unknown> | undefined {
+    locale = bundleKey(locale);
     const stat = translations.get(locale);
     const auth = authored.get(locale);
     if (stat && auth) return deepMerge(stat, auth);
@@ -177,7 +191,7 @@ export function createMemoryI18n() {
       // Guarded on `fallbackLocale` being set, so a stack that declared none
       // keeps today's chain exactly; `!== locale` skips the re-lookup that
       // just failed, matching the adapter.
-      if (value === undefined && fallbackLocale && fallbackLocale !== locale) {
+      if (value === undefined && fallbackLocale && bundleKey(fallbackLocale) !== bundleKey(locale)) {
         const fallbackData = resolveTranslations(fallbackLocale);
         value = fallbackData ? resolveKey(fallbackData, key) : undefined;
       }
@@ -195,6 +209,8 @@ export function createMemoryI18n() {
     },
 
     loadTranslations(locale: string, data: Record<string, unknown>): void {
+      // One language, one bundle: `zh-CN` and `zh-Hans` merge under the table tag.
+      locale = bundleKey(locale);
       const existing = translations.get(locale);
       if (existing) {
         translations.set(locale, deepMerge(existing, data));
@@ -213,7 +229,10 @@ export function createMemoryI18n() {
       authored.clear();
       for (const [locale, data] of Object.entries(byLocale ?? {})) {
         if (!data || typeof data !== 'object') continue;
-        authored.set(locale, { ...data });
+        // Two spellings of one language deep-merge into one entry, in the order given.
+        const key = bundleKey(locale);
+        const existing = authored.get(key);
+        authored.set(key, existing ? deepMerge(existing, data) : { ...data });
       }
     },
 

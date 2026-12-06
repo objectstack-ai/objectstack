@@ -250,7 +250,8 @@ describe('createMemoryI18n', () => {
         expect(i18n.getLocales()).toEqual([]);
         i18n.loadTranslations('en', { hello: 'Hello' });
         i18n.loadTranslations('zh-CN', { hello: '你好' });
-        expect(i18n.getLocales()).toEqual(['en', 'zh-CN']);
+        // Held under the platform table tag: `zh-CN` is a read alias of `zh-Hans`.
+        expect(i18n.getLocales()).toEqual(['en', 'zh-Hans']);
     });
 
     it('should get all translations for a locale', () => {
@@ -436,7 +437,7 @@ describe('createMemoryI18n supportedLocales narrowing (#7679)', () => {
 
     it('reports only the declared locales — the #7679 repro', () => {
         const i18n = loadedFourLocales();
-        expect(i18n.getLocales().sort()).toEqual(['en', 'es-ES', 'ja-JP', 'zh-CN']);
+        expect(i18n.getLocales().sort()).toEqual(['en', 'es', 'ja', 'zh-Hans']);
 
         i18n.setSupportedLocales(['en', 'zh-CN']);
         expect(i18n.getLocales()).toEqual(['en', 'zh-CN']);
@@ -470,14 +471,14 @@ describe('createMemoryI18n supportedLocales narrowing (#7679)', () => {
 
     it('DECISION 1 — an app that declares nothing reports every loaded locale', () => {
         const i18n = loadedFourLocales();
-        expect(i18n.getLocales().sort()).toEqual(['en', 'es-ES', 'ja-JP', 'zh-CN']);
+        expect(i18n.getLocales().sort()).toEqual(['en', 'es', 'ja', 'zh-Hans']);
 
         // Same answer for an explicit clear and for a declaration carrying no
         // usable code: absent is "no narrowing", never "narrow to nothing".
         i18n.setSupportedLocales(undefined);
-        expect(i18n.getLocales().sort()).toEqual(['en', 'es-ES', 'ja-JP', 'zh-CN']);
+        expect(i18n.getLocales().sort()).toEqual(['en', 'es', 'ja', 'zh-Hans']);
         i18n.setSupportedLocales([]);
-        expect(i18n.getLocales().sort()).toEqual(['en', 'es-ES', 'ja-JP', 'zh-CN']);
+        expect(i18n.getLocales().sort()).toEqual(['en', 'es', 'ja', 'zh-Hans']);
     });
 
     it('DECISION 2 — a declared locale with no bundle is REPORTED, not dropped', () => {
@@ -500,7 +501,7 @@ describe('createMemoryI18n supportedLocales narrowing (#7679)', () => {
         i18n.setSupportedLocales(['zh-CN', 'en']);
         expect(i18n.getLocales()).toEqual(['zh-CN', 'en']);
         i18n.setSupportedLocales(undefined);
-        expect(i18n.getLocales().sort()).toEqual(['en', 'es-ES', 'ja-JP', 'zh-CN']);
+        expect(i18n.getLocales().sort()).toEqual(['en', 'es', 'ja', 'zh-Hans']);
     });
 
     it('the caller cannot mutate the stored declaration through the array it passed or got back', () => {
