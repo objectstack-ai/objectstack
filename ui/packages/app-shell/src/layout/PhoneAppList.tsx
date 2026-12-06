@@ -9,7 +9,8 @@
  *
  * The apps are the launcher's (`useLauncherApps`: active, not hidden, and not
  * withheld by `/me/apps`), the same set the desktop switcher and the Home
- * tiles offer. Setup is in the list like any other app, last.
+ * tiles offer. The workbench, when offered, is the first app; Setup is in the
+ * list like any other app, last.
  *
  * @module
  */
@@ -23,6 +24,7 @@ import { useLauncherApps } from '../hooks/useLauncherApps.js';
 import { useServedAppLabel } from '../hooks/useServedAppLabel.js';
 import { matchAppBySegment } from '../utils/index.js';
 import { SETUP_APP_NAME, SETUP_APP_PACKAGE_ID } from '../console/ConsoleShell.js';
+import { workbenchFirst } from '../console/workbenchApp.js';
 import { AppMark } from './AppMark.js';
 
 export interface PhoneAppListProps {
@@ -50,7 +52,7 @@ export function PhoneAppList({ activeAppName, onPick, variant }: PhoneAppListPro
 
   const current = activeAppName ? matchAppBySegment(launcherApps, activeAppName) : undefined;
   const ordered = [
-    ...launcherApps.filter((app: any) => !isSetupApp(app)),
+    ...workbenchFirst(launcherApps.filter((app: any) => !isSetupApp(app))),
     ...launcherApps.filter((app: any) => isSetupApp(app)),
   ];
   const needle = query.trim().toLocaleLowerCase();

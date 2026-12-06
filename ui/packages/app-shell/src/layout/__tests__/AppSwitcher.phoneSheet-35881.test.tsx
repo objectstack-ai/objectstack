@@ -124,3 +124,36 @@ describe('the phone app pill opens the app list as a bottom sheet (objectstack#3
     expect(screen.queryByTestId('phone-app-list-sheet')).toBeNull();
   });
 });
+
+describe('the workbench is the first app of the phone list (objectstack#39885)', () => {
+  /** The list's app rows, top to bottom. */
+  function rowIds(sheet: ReturnType<typeof openSheet>): Array<string | undefined> {
+    return sheet
+      .getAllByRole('button')
+      .filter((b) => b.dataset.testid?.startsWith('phone-app-row-'))
+      .map((b) => b.dataset.testid);
+  }
+
+  beforeEach(() => {
+    // Served last on purpose: the list, not the server's order, puts it first.
+    apps = [...apps, { name: 'workbench', label: 'Workbench', _packageId: 'com.objectstack.workbench' }];
+  });
+
+  it('from inside another app: the current app, then the workbench first of the others', () => {
+    renderSwitcher();
+    const sheet = openSheet();
+    expect(rowIds(sheet)).toEqual([
+      'phone-app-row-crm',
+      'phone-app-row-workbench',
+      'phone-app-row-r6_app',
+      'phone-app-row-r6_board',
+      'phone-app-row-setup',
+    ]);
+  });
+
+  it('a pick opens the workbench by its address', () => {
+    const onAppChange = renderSwitcher();
+    fireEvent.click(openSheet().getByTestId('phone-app-row-workbench'));
+    expect(onAppChange).toHaveBeenCalledWith('com.objectstack.workbench');
+  });
+});
