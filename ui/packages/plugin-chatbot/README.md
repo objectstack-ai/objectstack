@@ -575,7 +575,7 @@ export function TurnDrafts({ review, navigate }: {
   read) and a Review link to the draft's own review in Studio. A verdict read
   by the save rather than at the turn's end says "checked when saved".
 - Rows are grouped by package, in save order; each package has one "Review and
-  publish" link to its Changes drawer. `omitted` shows as "+N more".
+  publish" link to its Pending changes drawer in App Studio. `omitted` shows as "+N more".
 - The card has no publish and no discard control: a person publishes or
   discards in Studio, through the links.
 - A plain click on a link calls `onOpenReviewLink` with the Console path; a
