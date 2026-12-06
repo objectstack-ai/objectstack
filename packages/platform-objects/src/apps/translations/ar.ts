@@ -38,7 +38,6 @@ export const ar: TranslationData = {
         nav_account_menu_settings: { label: 'إعدادات الحساب' },
         nav_account_menu_setup: { label: 'الإعداد' },
         nav_account_profile: { label: 'الملف الشخصي' },
-        nav_account_mobile_app: { label: 'تطبيق الجوال' },
         nav_account_notifications: { label: 'الإشعارات' },
         nav_account_notification_settings: { label: 'إعدادات الإشعارات' },
         nav_account_approvals: { label: 'بانتظار موافقتي' },

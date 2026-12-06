@@ -38,7 +38,6 @@ export const ru: TranslationData = {
         nav_account_menu_settings: { label: 'Настройки аккаунта' },
         nav_account_menu_setup: { label: 'Настройка' },
         nav_account_profile: { label: 'Профиль' },
-        nav_account_mobile_app: { label: 'Мобильное приложение' },
         nav_account_notifications: { label: 'Уведомления' },
         nav_account_notification_settings: { label: 'Настройки уведомлений' },
         nav_account_approvals: { label: 'Ждут моего решения' },

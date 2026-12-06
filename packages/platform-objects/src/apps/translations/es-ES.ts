@@ -38,7 +38,6 @@ export const esES: TranslationData = {
         nav_account_menu_settings: { label: 'Configuración de la cuenta' },
         nav_account_menu_setup: { label: 'Configuración' },
         nav_account_profile: { label: 'Perfil' },
-        nav_account_mobile_app: { label: 'Aplicación móvil' },
         nav_account_notifications: { label: 'Notificaciones' },
         nav_account_notification_settings: { label: 'Configuración de notificaciones' },
         nav_account_approvals: { label: 'Aprobaciones pendientes' },

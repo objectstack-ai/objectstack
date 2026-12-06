@@ -38,7 +38,6 @@ export const ko: TranslationData = {
         nav_account_menu_settings: { label: '계정 설정' },
         nav_account_menu_setup: { label: '설정' },
         nav_account_profile: { label: '프로필' },
-        nav_account_mobile_app: { label: '모바일 앱' },
         nav_account_notifications: { label: '알림' },
         nav_account_notification_settings: { label: '알림 설정' },
         nav_account_approvals: { label: '내 승인 대기' },

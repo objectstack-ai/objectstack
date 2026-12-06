@@ -38,7 +38,6 @@ export const de: TranslationData = {
         nav_account_menu_settings: { label: 'Kontoeinstellungen' },
         nav_account_menu_setup: { label: 'Setup' },
         nav_account_profile: { label: 'Profil' },
-        nav_account_mobile_app: { label: 'Mobile-App' },
         nav_account_notifications: { label: 'Benachrichtigungen' },
         nav_account_notification_settings: { label: 'Benachrichtigungseinstellungen' },
         nav_account_approvals: { label: 'Meine ausstehenden Genehmigungen' },
