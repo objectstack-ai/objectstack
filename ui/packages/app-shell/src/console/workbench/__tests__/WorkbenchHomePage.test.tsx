@@ -96,7 +96,8 @@ vi.mock('../../home/ConnectAssistantCard', () => ({ ConnectAssistantCard: () => 
 vi.mock('../../home/RecoveryPasswordReminder', () => ({ RecoveryPasswordReminder: () => null }));
 // The task column's read (its own suite pins it): no tasks unless a test says so.
 const taskFind = vi.fn();
-vi.mock('../../../providers/AdapterProvider', () => ({ useAdapter: () => ({ find: taskFind }) }));
+const taskAdapter = { find: taskFind };
+vi.mock('../../../providers/AdapterProvider', () => ({ useAdapter: () => taskAdapter }));
 
 import '@objectstack/lint';
 import { WorkbenchHomePage } from '../WorkbenchHomePage';

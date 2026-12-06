@@ -41,8 +41,10 @@ vi.mock('@object-ui/permissions', async (importOriginal) => ({
   }),
 }));
 
+// One adapter instance for the whole run, as the console's provider hands out.
 const find = vi.fn();
-vi.mock('../../../providers/AdapterProvider', () => ({ useAdapter: () => ({ find }) }));
+const adapter = { find };
+vi.mock('../../../providers/AdapterProvider', () => ({ useAdapter: () => adapter }));
 
 import {
   WorkbenchTaskColumn,

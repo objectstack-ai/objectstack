@@ -116,16 +116,17 @@ export function useWorkbenchTasks(): WorkbenchTasksReading {
   const perms = usePermissions();
   const readable = !perms.isLoaded || perms.can(WORKBENCH_TASK_OBJECT, 'read');
   const changed = useDataInvalidation(WORKBENCH_TASK_OBJECT);
+  // `loading` until the first answer; a re-read keeps the last answer on show
+  // and its status until it settles.
   const [state, setState] = useState<Omit<WorkbenchTasksReading, 'readable'>>({
     rows: [],
     total: 0,
-    status: 'idle',
+    status: 'loading',
   });
 
   useEffect(() => {
     if (!readable || !userId || typeof dataSource?.find !== 'function') return;
     let live = true;
-    setState((prev) => (prev.status === 'ready' ? prev : { ...prev, status: 'loading' }));
     Promise.resolve(
       dataSource.find(WORKBENCH_TASK_OBJECT, {
         $filter: [
