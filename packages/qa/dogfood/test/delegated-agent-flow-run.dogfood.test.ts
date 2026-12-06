@@ -1,8 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
-// [ADR-0090 D10] A flow run started by an OAuth-delegated agent runs as that
-// delegation: the delegator's grants and the agent's scope ceiling both bound
-// every data operation inside the run, as they bound the agent's own request.
+// [ADR-0090 D10] A flow run an OAuth-delegated agent starts at a launch door
+// runs as that delegation: the delegator's grants and the agent's scope
+// ceiling both bound every data operation inside a `runAs: 'user'` run, as
+// they bound the agent's own request.
 //
 // Against a booted stack with REAL OAuth access tokens (DCR → authorize with
 // the MCP resource → consent → token) for a plain member, through both doors

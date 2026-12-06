@@ -126,7 +126,7 @@ describe('[ADR-0151 Non-goals] an elevated run an AI service account started car
  * delegation with the rest of the trigger's facts. The AI service account's
  * run (above) carries no delegation.
  */
-describe('[ADR-0090 D10] a run a delegated agent started carries the delegation on every write', () => {
+describe('[ADR-0090 D10] a run a delegated agent started at a launch door carries the delegation on every write', () => {
     const DELEGATION = { principalKind: 'agent', onBehalfOf: { userId: 'u_mia', principalKind: 'human' } };
 
     it('a door-forwarded ceiling is kept, and every operation carries the kind and the delegator', async () => {
