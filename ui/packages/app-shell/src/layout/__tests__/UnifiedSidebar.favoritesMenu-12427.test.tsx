@@ -28,6 +28,8 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import type { NavigationItem } from '@object-ui/types';
+// Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/lint';
 
 vi.mock('@object-ui/i18n', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
