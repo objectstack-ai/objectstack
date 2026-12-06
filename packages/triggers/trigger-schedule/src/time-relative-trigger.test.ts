@@ -17,6 +17,7 @@ import { TimeRelativeTriggerPlugin } from './time-relative-plugin.js';
 import { timeRelativeDispatchKey } from './time-relative-trigger.js';
 import { withScheduledWorkOff, withScheduledWorkOn } from './deployment-switch.test-support.js';
 import { SCHEDULED_WORK_ENV } from '@objectstack/types';
+import { runOriginOf } from '@objectstack/core';
 
 // ─── Test doubles ───────────────────────────────────────────────────
 
@@ -272,6 +273,8 @@ describe('TimeRelativeTrigger', () => {
 
         // Only c1 + c3 fall in [today, today+60d].
         expect(seen.map((c) => (c.record as Row).id)).toEqual(['c1', 'c3']);
+        // A sweep is a system start: every run it starts carries the positive system mark.
+        expect(seen.map((c) => runOriginOf(c))).toEqual(['system', 'system']);
         // Context is record-shaped (so `{record.x}` + start conditions work).
         expect(seen[0]).toMatchObject({ object: 'contracts', event: 'time_relative' });
         expect(seen[0].record).toBe(seen[0].params);
