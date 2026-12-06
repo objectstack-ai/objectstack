@@ -1494,8 +1494,51 @@ import { isEntrypoint } from './invoked-as.mjs';
  * +583 and `i18n-locale-en` by 0; every ceiling stayed in range, so
  * {@link PER_CHUNK_GZIP_CEILINGS} and {@link PER_CHUNK_BASELINE} stand. Not
  * {@link REGRESSION_THIS_GATE_MUST_CATCH_BYTES}. No exemption was added.
+ *
+ * ## ⭐ RE-PINNED WHEN THE PACKAGE CHUNK GROUPS STOPPED CLAIMING LAZY MODULES (objectstack#39937)
+ *
+ * From 2,249,000 to 2,224,277: the reading 1,868,437 on this change's branch
+ * commit `4768bde3` (147 of 2696 chunks) plus
+ * {@link REGRESSION_THIS_GATE_MUST_CATCH_BYTES} / 2 = 355,840, the formula the
+ * entry above used, ⛔ not rounded.
+ *
+ * The control is `main` at `39a9781f`, built in the same container by the same
+ * instrument (`CI=true pnpm exec vite build` in `apps/console`, reading
+ * `apps/console/dist/eager-closure.json`): 1,929,718 across 148 of 2688. It sat
+ * 36,558 over the previous {@link BASELINE}, `main`'s own growth since
+ * `686c9993`, which this re-pin does not give back as headroom. Gzipped bytes:
+ *
+ *   | chunk                   | `39a9781f` | `4768bde3` |   delta |
+ *   |-------------------------|-----------:|-----------:|--------:|
+ *   | `vendor-react-markdown` |     23,928 |          — | -23,928 |
+ *   | `ui-components`         |    361,003 |    340,911 | -20,092 |
+ *   | `framework`             |     88,705 |     77,957 | -10,748 |
+ *   | `infrastructure`        |     38,409 |     31,197 |  -7,212 |
+ *   | everything else         |  1,417,673 |  1,418,372 |    +699 |
+ *   | ⇒ aggregate             |  1,929,718 |  1,868,437 | -61,281 |
+ *
+ * `framework`, `ui-components` and `infrastructure` in
+ * `apps/console/vite.config.ts` claimed every module of their packages by ID,
+ * so a module the source reaches only through `import()` was in the first
+ * load anyway. `tags: ['$initial']` restricts each to the entry's static
+ * closure. `vendor-react-markdown` left whole: its one eager importer was
+ * `packages/fields`' `MarkdownContent`, whose readers are all lazy. The other
+ * three chunks lost the modules that now ride with their lazy importers, which
+ * {@link evaluatePerChunkMembership} names rather than counts as strays.
+ * "Everything else" grew by 699, most of it `useActionModal` (+512) and `index`
+ * (+166).
+ *
+ * Headroom 355,840 bytes = 0.50x {@link REGRESSION_THIS_GATE_MUST_CATCH_BYTES}
+ * over {@link BASELINE}.
+ *
+ * What moved with it: the `framework` and `ui-components` rows of
+ * {@link PER_CHUNK_GZIP_CEILINGS} and {@link PER_CHUNK_BASELINE}, each lowered
+ * by the bytes its chunk lost in the table above, no more, which keeps each
+ * key's ceiling-minus-baseline gap. ⛔ Not moved: `vendor-objectstack` and
+ * `i18n-locale-en` (0 bytes across the two builds) and
+ * {@link REGRESSION_THIS_GATE_MUST_CATCH_BYTES}. No exemption was added.
  */
-export const MAX_EAGER_CLOSURE_GZIP_BYTES = 2_249_000;
+export const MAX_EAGER_CLOSURE_GZIP_BYTES = 2_224_277;
 
 /**
  * The measurement the ceiling above was derived from. Exported so the two
@@ -1507,6 +1550,17 @@ export const MAX_EAGER_CLOSURE_GZIP_BYTES = 2_249_000;
 export const BASELINE = Object.freeze({
   /**
    * `emitEagerClosureReport`'s `eagerGzipBytes` on this commit.
+   *
+   * `4768bde3` is the branch commit of objectstack#39937, re-pinned with the
+   * ceiling it was lowered with (the "package chunk groups stopped claiming
+   * lazy modules" entry on {@link MAX_EAGER_CLOSURE_GZIP_BYTES} carries its
+   * table and its `39a9781f` control, ⛔ not restated here). It is a branch
+   * commit because the pull request's own diff is what moved the figure. The
+   * commit that re-pins this file reaches no bundler input, so it cannot move
+   * the figure it pins.
+   *
+   * ⚠️ The paragraph below describes the reading this one superseded,
+   * `686c9993` (1,893,160 across 134 of 2653 chunks), kept as its provenance.
    *
    * `686c9993` is the branch commit of objectstack#37572's second cut,
    * re-pinned with the ceiling it was lowered with (the "chat UI left the first
@@ -1704,10 +1758,10 @@ export const BASELINE = Object.freeze({
    * and not from `main` once it is squash-merged — the dead end objectui#9355
    * added `squashMerge` below to route around.
    */
-  gzipBytes: 1_893_160,
-  chunks: 134,
-  totalChunks: 2653,
-  commit: '686c9993',
+  gzipBytes: 1_868_437,
+  chunks: 147,
+  totalChunks: 2696,
+  commit: '4768bde3',
 
   /**
    * The squash merge that carried the reading above onto `main`, recorded when
@@ -1722,7 +1776,8 @@ export const BASELINE = Object.freeze({
    * which a `main` checkout resolves without a handle. Back-filled once for
    * objectstack#37572's first cut (`003fde60`, landed by the squash
    * `50b4bf82`), and `null` again after its second cut moved the field above
-   * onto the branch commit `686c9993`, whose squash does not exist yet. This field can only ever be BACK-FILLED: a squash sha does
+   * onto the branch commit `686c9993`, and objectstack#39937 onto its own
+   * branch commit `4768bde3`, whose squash does not exist yet. This field can only ever be BACK-FILLED: a squash sha does
    * not exist until the pull request merges, so the change that re-pins the
    * field above ⛔ cannot write its own here. ⛔ Do not guess one: a wrong sha in
    * this position is worse than an absent one, because it RESOLVES, and a
@@ -2466,7 +2521,14 @@ export const PER_CHUNK_GZIP_CEILINGS = Object.freeze({
   //
   // ⚠️ RAISED ×1.20 by objectui#12653 (2026-10-16), the maintainer's 20%
   // ruling, from 100,000 (the entry on MAX_EAGER_CLOSURE_GZIP_BYTES).
-  framework: 120_000,
+  //
+  // ⭐ LOWERED by objectstack#39937 (2026-12-06), from 120,000 by 10,748 bytes,
+  // what this chunk lost across that change's two builds (`39a9781f` 88,705,
+  // `4768bde3` 77,957; the table on MAX_EAGER_CLOSURE_GZIP_BYTES): `$initial`
+  // keeps the modules of `core`, `react` and `types` that only lazy chunks
+  // reach out of it. Its baseline moved by the same amount, which keeps the
+  // ceiling-minus-baseline gap this key carried.
+  framework: 109_252,
   // ⭐ LOWERED by objectui#9251, which took lucide's runtime `icons` record off
   // the eager path. Indexing that namespace object put 1,781 icon module
   // definitions in this chunk; membership now comes from a build-generated
@@ -2636,7 +2698,14 @@ export const PER_CHUNK_GZIP_CEILINGS = Object.freeze({
   // BASELINE, REGRESSION_THIS_GATE_MUST_CATCH_BYTES and the other per-chunk
   // rows. No exemption was added. The headroom `pnpm check:eager-closure`
   // prints on YOUR build is the figure in force, ⛔ not this one.
-  'ui-components': 445_144,
+  //
+  // ⭐ LOWERED by objectstack#39937 (2026-12-06), from 445,144 by 20,092 bytes,
+  // what this chunk lost across that change's two builds (`39a9781f` 361,003,
+  // `4768bde3` 340,911; the table on MAX_EAGER_CLOSURE_GZIP_BYTES): `$initial`
+  // keeps the `components` and `fields` modules that only lazy chunks reach,
+  // `MarkdownContent` among them, out of it. Its baseline moved by the same
+  // amount, which keeps the ceiling-minus-baseline gap this key carried.
+  'ui-components': 425_052,
 });
 
 /**
@@ -2749,9 +2818,15 @@ export const PER_CHUNK_GZIP_CEILINGS = Object.freeze({
  * `ui-components` and `i18n-locale-en` by 0, every ceiling stayed in range,
  * and no ceiling moved, so `vendor-objectstack`'s `cc378e93` reading is no
  * longer the aggregate's. Its second cut re-pinned the aggregate onto
- * BASELINE's `686c9993` and again left every key where it was: across its two
+ * `686c9993` and again left every key where it was: across its two
  * builds (`eef1cbfe4` and `686c9993`) `vendor-objectstack` moved by −392,
- * `framework` by −18, `ui-components` by +583 and `i18n-locale-en` by 0. The aggregate is the later reading for every other key:
+ * `framework` by −18, `ui-components` by +583 and `i18n-locale-en` by 0.
+ * objectstack#39937 re-pinned the aggregate onto BASELINE's `4768bde3` and
+ * moved `framework` and `ui-components` with it, each by the bytes its chunk
+ * lost across that change's two builds (`39a9781f` and `4768bde3`), which
+ * keeps each key's gap and so is no longer one build's reading;
+ * `vendor-objectstack` and `i18n-locale-en` moved by 0 and stayed where they
+ * were. The aggregate is the later reading for every other key:
  * `bbf6b02d9` (2026-09-13, objectui#9251) for `ui-components`, and `3f775eeb8`
  * for `framework`. ⚠️ `i18n-locale-en`'s commit was `755d34a5f` when it
  * was taken and the aggregate has moved on since, which is exactly why the two
@@ -2850,7 +2925,12 @@ export const PER_CHUNK_BASELINE = Object.freeze({
   // `3f775eeb8`, its OWN console build — ⛔ not the one above it and not
   // BASELINE's. Moved with the ceiling in the same commit, per the maintainer
   // ruling of 2026-09-08 and the rule stated under "Raising one".
-  framework: 72_245,
+  //
+  // Moved with its ceiling by objectstack#39937 (2026-12-06), from 72,245 by
+  // the same −10,748 bytes (the entry on that key of PER_CHUNK_GZIP_CEILINGS),
+  // which keeps the ceiling-minus-baseline gap this key carried. ⚠️ So this is
+  // no longer one build's reading.
+  framework: 61_497,
   // `bbf6b02d9`, the console build BASELINE carried from objectui#9251 until
   // objectui#10996 re-pinned the aggregate onto `main` — comparable with that
   // retired reading, ⛔ not with the one above — and the same instrument and
@@ -2870,7 +2950,11 @@ export const PER_CHUNK_BASELINE = Object.freeze({
   // the same −5,956 bytes GridField's body took out (the entry on that key of
   // PER_CHUNK_GZIP_CEILINGS), which keeps the ceiling-minus-baseline gap this
   // key carried. ⚠️ So this is no longer one build's reading.
-  'ui-components': 259_981,
+  //
+  // Moved with its ceiling by objectstack#39937 (2026-12-06), from 259,981 by
+  // the same −20,092 bytes (the entry on that key of PER_CHUNK_GZIP_CEILINGS),
+  // which keeps the ceiling-minus-baseline gap this key carried.
+  'ui-components': 239_889,
 });
 
 /**
