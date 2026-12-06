@@ -81,7 +81,7 @@ const usd = { currencyMode: 'fixed', defaultCurrency: 'USD' };
 const FIELDS: Record<string, Record<string, unknown>> = {
   name: { type: 'text', label: 'Line' },
   quote: { type: 'master_detail', reference: 'quote', label: 'Quote' },
-  price: { type: 'currency', label: 'Price', currencyConfig: usd },
+  price: { type: 'currency', label: 'Unit price', currencyConfig: usd },
   sku: { type: 'text', label: 'SKU' },
   description: { type: 'text', label: 'Description' },
   owner: { type: 'text', label: 'Business owner' },

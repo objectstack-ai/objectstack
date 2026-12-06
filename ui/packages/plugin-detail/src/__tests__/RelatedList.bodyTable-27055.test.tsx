@@ -40,26 +40,18 @@ beforeAll(() => {
 
 /**
  * A server-side `aggregate` over `rows` — every row, whatever the list shows:
- * the spec-shape body (`aggregations`, optional `groupBy`) the record page
- * sends, answered the way `engine.aggregate` answers it.
+ * the spec-shape body (`aggregations`) the record page sends, answered the way
+ * `engine.aggregate` answers it.
  */
 function serverAggregate(rows: readonly Record<string, unknown>[]) {
-  return vi.fn(async (_resource: string, params: any) => {
-    const sums = (subset: readonly Record<string, unknown>[]) =>
-      Object.fromEntries(
-        (params.aggregations as Array<{ field: string; alias: string }>).map((a) => [
-          a.alias,
-          subset.reduce((n, row) => n + Number(row[a.field] ?? 0), 0),
-        ]),
-      );
-    if (Array.isArray(params.groupBy) && params.groupBy.length > 0) {
-      const by = params.groupBy[0] as string;
-      const buckets = new Map<unknown, Record<string, unknown>[]>();
-      for (const row of rows) buckets.set(row[by], [...(buckets.get(row[by]) ?? []), row]);
-      return [...buckets].map(([key, subset]) => ({ [by]: key, ...sums(subset) }));
-    }
-    return [sums(rows)];
-  });
+  return vi.fn(async (_resource: string, params: any) => [
+    Object.fromEntries(
+      (params.aggregations as Array<{ field: string; alias: string }>).map((a) => [
+        a.alias,
+        rows.reduce((n, row) => n + Number(row[a.field] ?? 0), 0),
+      ]),
+    ),
+  ]);
 }
 
 const summaryRow = () => document.querySelector('[data-testid="data-table-summary-row"]') as HTMLElement | null;
@@ -232,7 +224,9 @@ describe('RelatedList — the body-table face (objectstack#27055, objectstack#35
  * objectstack#39800 — a `currency` column follows the same rule as a number
  * one: totalled only when the parent rolls it up with `sum`. A rate
  * (`unit_price`) is a currency the parent rolls nothing up over, and its sum
- * is no figure; a parent that rolls nothing up gets no totals row.
+ * is no figure; a parent that rolls nothing up gets no totals row. A
+ * `record` amount with a sibling code field (`paid`) is never totalled: the
+ * engine refuses a `sum` roll-up over it at registration (ADR-0144 D6).
  */
 describe('RelatedList — which body-table columns are totalled (objectstack#29943, objectstack#39800)', () => {
   const planFields = {
@@ -470,26 +464,6 @@ describe('RelatedList — which body-table columns are totalled (objectstack#299
       expect(summaryRow()).toBeNull();
       unmount();
     }
-  });
-
-  it('a record-mode amount is grouped by its code on the server, and totals in the one currency', async () => {
-    const { aggregate } = renderPlan({ columns: ['name', 'paid'], parent: contract({ paid_total: rollUp('sum', 'paid') }) });
-    await waitFor(() => expect(summaryOf('paid')).toContain('€600.00'));
-    expect(aggregate.mock.calls[0][1].groupBy).toEqual(['currency_code']);
-  });
-
-  it('mixed-currency rows get no total', async () => {
-    const rows = planRows.map((row, i) => ({ ...row, currency_code: i === 1 ? 'USD' : 'EUR' }));
-    const { aggregate } = renderPlan({ columns: ['name', 'paid'], rows, parent: contract({ paid_total: rollUp('sum', 'paid') }) });
-    await settled(aggregate);
-    expect(summaryRow()).toBeNull();
-  });
-
-  it('a row whose currency is unknown gets no total, not a bare sum', async () => {
-    const rows = planRows.map((row, i) => ({ ...row, currency_code: i === 2 ? '' : 'EUR' }));
-    const { aggregate } = renderPlan({ columns: ['name', 'paid'], rows, parent: contract({ paid_total: rollUp('sum', 'paid') }) });
-    await settled(aggregate);
-    expect(summaryRow()).toBeNull();
   });
 
   it('a dynamic amount totals in the tenant default currency', async () => {
