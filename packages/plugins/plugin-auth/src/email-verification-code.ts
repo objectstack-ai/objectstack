@@ -11,8 +11,7 @@
  * `GET /verify-email?email=ADDRESS&code=NNNNNN`. A vendor plugin's
  * `onRequest` ({@link verificationCodeDoor}) swaps a correct code for the
  * link's own token before the request is routed, so the code is redeemed AT
- * the link's door, through
- * every gate the link meets: the lock, the second factor, a credential change
+ * the link's door, through every gate the link meets: the lock, the second factor, a credential change
  * that ends links issued before it, the sign-in audit, and the deployment's
  * `autoSignInAfterVerification`. A correct code signs the person in exactly
  * when the link would, and lands where the link would. No new door, no new
@@ -21,20 +20,29 @@
  * ## What bounds a guess
  *
  * A code is one in a million where the link is a signed token, so guesses are
- * rate-limited per client address ({@link VERIFICATION_CODE_DOOR_RATE_LIMIT},
- * by the vendor's own limiter, which runs before the door) and capped per
- * ADDRESS, not per request or per code:
+ * bounded twice:
  *
- *  - each wrong guess is counted on the stored row, under the vendor's atomic
- *    consume (`consumeVerificationValue`), so concurrent guesses do not each
- *    get a free try: a guess that finds the row taken answers "wrong code"
- *    without being compared;
- *  - {@link VERIFICATION_CODE_MAX_ATTEMPTS} wrong guesses end the code
- *    (`VERIFICATION_CODE_ATTEMPTS_EXHAUSTED`), and the count is carried to the
- *    code a resend issues for as long as {@link VERIFICATION_CODE_ATTEMPT_WINDOW_SECONDS}
- *    has not passed since the first counted guess, so resending buys no new
- *    guesses. The link in the mail keeps working throughout;
- *  - a correct code is consumed: it verifies once.
+ *  - per client address, by the vendor's own rate limiter, which runs before
+ *    the door: code requests to `/verify-email` take
+ *    {@link VERIFICATION_CODE_DOOR_RATE_LIMIT} ({@link verificationCodeRateLimitRule});
+ *    the link's requests keep the vendor's limits;
+ *  - per ADDRESS, by attempts: every check of a code first takes one of
+ *    {@link VERIFICATION_CODE_MAX_ATTEMPTS} attempts, BEFORE it is compared,
+ *    or is refused (`VERIFICATION_CODE_ATTEMPTS_EXHAUSTED`) without one. An
+ *    attempt is a row reserved through the vendor's first-writer-wins
+ *    `reserveVerificationValue`, keyed by the address, the clock hour
+ *    ({@link VERIFICATION_CODE_ATTEMPT_WINDOW_SECONDS}) and a slot number, so
+ *    concurrent checks cannot share one, and no check is compared without one.
+ *    An hour's attempts are what the previous hour left, so any hour holds at
+ *    most {@link VERIFICATION_CODE_MAX_ATTEMPTS} checks, and once they are
+ *    spent, codes for the address are refused until the next clock hour but
+ *    one begins (two hours at most).
+ *
+ * The attempts live in rows of their own, never in the code's row: issuing a
+ * code (a resend) neither reads nor writes them, so a resend never buys new
+ * guesses, also when a check is in flight, and a link that expires sooner
+ * than an hour does not shorten them. The link in the mail keeps working throughout. A
+ * correct code is spent: its row is deleted, so it verifies once.
  *
  * The stored row holds no code and no readable link: the code as an HMAC
  * under the deployment's auth secret, the link token encrypted under it.
@@ -61,12 +69,12 @@ export const VERIFY_EMAIL_CODE_DOOR_PATH = '/verify-email';
 /** Digits in a code. */
 export const VERIFICATION_CODE_LENGTH = 6;
 
-/** Wrong guesses an address may make before its code is ended. */
+/** Checks of a code an address may make in any hour. */
 export const VERIFICATION_CODE_MAX_ATTEMPTS = 5;
 
 /**
- * How long counted wrong guesses follow an address across resends, from the
- * first one. After it, a resend starts the count again.
+ * The clock-hour length attempts are counted in. An hour's allowance is what
+ * the hour before it left.
  */
 export const VERIFICATION_CODE_ATTEMPT_WINDOW_SECONDS = 60 * 60;
 
@@ -87,7 +95,7 @@ const REFUSALS: Record<VerificationCodeRefusalCode & RegisteredErrorCode, { stat
   [VERIFICATION_CODE_EXPIRED]: { status: 400, message: 'The verification code has expired. Request a new one.' },
   [VERIFICATION_CODE_ATTEMPTS_EXHAUSTED]: {
     status: 429,
-    message: 'Too many wrong codes. Use the link in the email, or request a new code later.',
+    message: 'Too many codes were tried. Use the link in the email, or try a code again later.',
   },
 };
 
@@ -96,12 +104,18 @@ export function verificationCodeIdentifier(email: string): string {
   return `email-verification-code-${email.trim().toLowerCase()}`;
 }
 
+/** One attempt slot of an address in one clock hour. */
+export function verificationCodeAttemptIdentifier(email: string, hour: number, slot: number): string {
+  return `email-verification-code-attempt-${email.trim().toLowerCase()}-${hour}-${slot}`;
+}
+
 /** The vendor's internal adapter, as far as the code reads and writes it. */
 export interface VerificationStore {
   findVerificationValue(identifier: string): Promise<StoredVerification | null | undefined>;
   createVerificationValue(data: { identifier: string; value: string; expiresAt: Date }): Promise<unknown>;
   deleteVerificationByIdentifier(identifier: string): Promise<unknown>;
-  consumeVerificationValue(identifier: string): Promise<StoredVerification | null | undefined>;
+  /** First writer wins: `true` for the one caller that created the row. */
+  reserveVerificationValue(data: { identifier: string; value: string; expiresAt: Date }): Promise<boolean>;
 }
 
 export interface StoredVerification {
@@ -115,10 +129,6 @@ interface StoredCode {
   c: string;
   /** The link token, encrypted. */
   t: string;
-  /** Wrong guesses counted so far. */
-  a: number;
-  /** When the first of them was counted (epoch ms), or when the count began. */
-  w: number;
 }
 
 /** The secret and the vendor's symmetric cipher the row is sealed with. */
@@ -152,12 +162,7 @@ function parseStored(value: unknown): StoredCode | null {
   if (typeof value !== 'string') return null;
   try {
     const parsed = JSON.parse(value) as Partial<StoredCode>;
-    if (
-      typeof parsed.c === 'string' &&
-      typeof parsed.t === 'string' &&
-      typeof parsed.a === 'number' &&
-      typeof parsed.w === 'number'
-    ) {
+    if (typeof parsed.c === 'string' && typeof parsed.t === 'string') {
       return parsed as StoredCode;
     }
   } catch {
@@ -191,9 +196,8 @@ export async function isEmailChangeToken(token: string): Promise<boolean> {
 
 /**
  * Issue the code for one verification mail: store it beside its link token,
- * with the link's expiry, replacing any earlier code for the address while
- * carrying the earlier code's counted wrong guesses inside their window.
- * Answers the code to put in the mail.
+ * with the link's expiry, replacing any earlier code for the address. The
+ * address's attempts are not touched. Answers the code to put in the mail.
  */
 export async function issueVerificationCode(
   store: VerificationStore,
@@ -202,17 +206,10 @@ export async function issueVerificationCode(
 ): Promise<string> {
   const now = input.now ?? Date.now();
   const identifier = verificationCodeIdentifier(input.email);
-  const prior = await store.findVerificationValue(identifier);
-  const priorCode = prior ? parseStored(prior.value) : null;
-  const carried =
-    priorCode && now - priorCode.w < VERIFICATION_CODE_ATTEMPT_WINDOW_SECONDS * 1000
-      ? { a: priorCode.a, w: priorCode.w }
-      : { a: 0, w: now };
   const code = generateVerificationCode();
   const stored: StoredCode = {
     c: macOf(seal.secret, identifier, code),
     t: await seal.encrypt(input.token),
-    ...carried,
   };
   await store.deleteVerificationByIdentifier(identifier);
   await store.createVerificationValue({
@@ -223,13 +220,46 @@ export async function issueVerificationCode(
   return code;
 }
 
+/**
+ * Take one attempt for an address, or answer `null` when its hour has none
+ * left. The hour's allowance is {@link VERIFICATION_CODE_MAX_ATTEMPTS} less
+ * what the previous hour used; a slot is a reserved row, so two checks never
+ * hold the same one. `last` says this attempt was the final one.
+ */
+async function takeAttempt(
+  store: VerificationStore,
+  email: string,
+  now: number,
+): Promise<{ last: boolean } | null> {
+  const windowMs = VERIFICATION_CODE_ATTEMPT_WINDOW_SECONDS * 1000;
+  const hour = Math.floor(now / windowMs);
+  let usedBefore = 0;
+  for (let slot = 1; slot <= VERIFICATION_CODE_MAX_ATTEMPTS; slot++) {
+    if (await store.findVerificationValue(verificationCodeAttemptIdentifier(email, hour - 1, slot))) usedBefore++;
+  }
+  // A slot row lives until the end of the hour after its own, the last moment
+  // it is read as "the previous hour".
+  const expiresAt = new Date((hour + 2) * windowMs);
+  for (let slot = 1; slot + usedBefore <= VERIFICATION_CODE_MAX_ATTEMPTS; slot++) {
+    const taken = await store.reserveVerificationValue({
+      identifier: verificationCodeAttemptIdentifier(email, hour, slot),
+      value: '1',
+      expiresAt,
+    });
+    if (taken) return { last: slot + usedBefore >= VERIFICATION_CODE_MAX_ATTEMPTS };
+  }
+  return null;
+}
+
 export type VerificationCodeRedemption =
   | { ok: true; token: string }
   | { ok: false; code: VerificationCodeRefusalCode };
 
 /**
- * Redeem a code: the link token it stands for, or the refusal. A correct code
- * is consumed; a wrong one is written back with one more counted guess.
+ * Redeem a code: the link token it stands for, or the refusal. An address
+ * with no code, or a malformed code, is refused without taking an attempt; an
+ * expired code says so; every other check takes an attempt before the code is
+ * compared. A correct code is spent.
  */
 export async function redeemVerificationCode(
   store: VerificationStore,
@@ -243,27 +273,13 @@ export async function redeemVerificationCode(
     return { ok: false, code: VERIFICATION_CODE_INVALID };
   }
   const existing = await store.findVerificationValue(identifier);
-  if (existing && parseStored(existing.value) && expiryMs(existing) < now) {
-    return { ok: false, code: VERIFICATION_CODE_EXPIRED };
-  }
-  const consumed = await store.consumeVerificationValue(identifier);
-  const row = consumed ? parseStored(consumed.value) : null;
-  if (!consumed || !row) return { ok: false, code: VERIFICATION_CODE_INVALID };
-  const expiresAt = new Date(expiryMs(consumed));
-  if (expiresAt.getTime() < now) return { ok: false, code: VERIFICATION_CODE_EXPIRED };
-  const writeBack = (next: StoredCode) =>
-    store.createVerificationValue({ identifier, value: JSON.stringify(next), expiresAt });
-  if (row.a >= VERIFICATION_CODE_MAX_ATTEMPTS) {
-    await writeBack(row);
-    return { ok: false, code: VERIFICATION_CODE_ATTEMPTS_EXHAUSTED };
-  }
+  const row = existing ? parseStored(existing.value) : null;
+  if (!existing || !row) return { ok: false, code: VERIFICATION_CODE_INVALID };
+  if (expiryMs(existing) < now) return { ok: false, code: VERIFICATION_CODE_EXPIRED };
+  const attempt = await takeAttempt(store, input.email, now);
+  if (!attempt) return { ok: false, code: VERIFICATION_CODE_ATTEMPTS_EXHAUSTED };
   if (!sameMac(row.c, macOf(seal.secret, identifier, code))) {
-    const counted = { ...row, a: row.a + 1 };
-    await writeBack(counted);
-    return {
-      ok: false,
-      code: counted.a >= VERIFICATION_CODE_MAX_ATTEMPTS ? VERIFICATION_CODE_ATTEMPTS_EXHAUSTED : VERIFICATION_CODE_INVALID,
-    };
+    return { ok: false, code: attempt.last ? VERIFICATION_CODE_ATTEMPTS_EXHAUSTED : VERIFICATION_CODE_INVALID };
   }
   let token: string;
   try {
@@ -271,6 +287,7 @@ export async function redeemVerificationCode(
   } catch {
     return { ok: false, code: VERIFICATION_CODE_INVALID };
   }
+  await store.deleteVerificationByIdentifier(identifier);
   return { ok: true, token };
 }
 
@@ -314,16 +331,42 @@ export async function verificationCodeRequest(
 }
 
 /**
- * The rate limit on {@link VERIFY_EMAIL_CODE_DOOR_PATH}, per client address:
- * at most `max` requests in `window` seconds. A deployment's own
- * `rateLimit.customRules['/verify-email']` still wins over it.
+ * The rate limit on code requests to {@link VERIFY_EMAIL_CODE_DOOR_PATH}, per
+ * client address: at most `max` requests in `window` seconds.
  */
 export const VERIFICATION_CODE_DOOR_RATE_LIMIT = { window: 60, max: 10 } as const;
+
+/** Whether a request is a code request at the door (and not the link's). */
+function isCodeRequest(request: Request): boolean {
+  try {
+    const url = new URL(request.url);
+    return request.method === 'GET' && url.searchParams.has('code') && !url.searchParams.has('token');
+  } catch {
+    return false;
+  }
+}
+
+/** A vendor rate-limit rule: a fixed one, or one read off the request. */
+type RateLimitRule = { window: number; max: number };
+type RateLimitCustomRule =
+  | RateLimitRule
+  | false
+  | ((request: Request, current: RateLimitRule) => RateLimitRule | false | Promise<RateLimitRule | false>);
+
+/**
+ * The vendor `customRules` entry for `/verify-email`: a code request takes
+ * {@link VERIFICATION_CODE_DOOR_RATE_LIMIT}; a link request keeps the limit
+ * the vendor would give it.
+ */
+export const verificationCodeRateLimitRule = (request: Request, current: RateLimitRule): RateLimitRule =>
+  isCodeRequest(request) ? { ...VERIFICATION_CODE_DOOR_RATE_LIMIT } : current;
 
 /** The part of better-auth's plugin shape the code door uses. */
 export interface VerificationCodeDoorPlugin {
   id: string;
-  rateLimit: Array<{ pathMatcher: (path: string) => boolean; window: number; max: number }>;
+  init: (ctx: { rateLimit: { customRules?: Record<string, RateLimitCustomRule> } & Record<string, unknown> }) => {
+    context: { rateLimit: Record<string, unknown> };
+  };
   onRequest: (
     request: Request,
     ctx: { internalAdapter: VerificationStore },
@@ -331,13 +374,17 @@ export interface VerificationCodeDoorPlugin {
 }
 
 /**
- * The code's door, as a better-auth plugin. The vendor's router runs its rate
- * limiter BEFORE any plugin's `onRequest`, so every code request, a refused one
- * included, is counted against the client address
- * ({@link VERIFICATION_CODE_DOOR_RATE_LIMIT}) before a code is read. Then
- * {@link verificationCodeRequest} answers the refusal, or hands the router the
- * same request carrying the link's token, which it routes to `/verify-email`
- * and its hooks as it routes the link.
+ * The code's door, as a better-auth plugin.
+ *
+ * - `init` adds {@link verificationCodeRateLimitRule} to the vendor limiter's
+ *   `customRules` at `/verify-email`, under a deployment's own rule for that
+ *   path, which wins.
+ * - The vendor's router runs its rate limiter BEFORE any plugin's
+ *   `onRequest`, so every code request, a refused one included, is counted
+ *   against the client address before a code is read. Then
+ *   {@link verificationCodeRequest} answers the refusal, or hands the router
+ *   the same request carrying the link's token, which it routes to
+ *   `/verify-email` and its hooks as it routes the link.
  */
 export function verificationCodeDoor(deps: {
   endpointPath: (request: Request) => string | undefined;
@@ -345,7 +392,16 @@ export function verificationCodeDoor(deps: {
 }): VerificationCodeDoorPlugin {
   return {
     id: 'objectstack-email-verification-code',
-    rateLimit: [{ pathMatcher: (path) => path === VERIFY_EMAIL_CODE_DOOR_PATH, ...VERIFICATION_CODE_DOOR_RATE_LIMIT }],
+    init(ctx) {
+      return {
+        context: {
+          rateLimit: {
+            ...ctx.rateLimit,
+            customRules: { [VERIFY_EMAIL_CODE_DOOR_PATH]: verificationCodeRateLimitRule, ...ctx.rateLimit.customRules },
+          },
+        },
+      };
+    },
     async onRequest(request, ctx) {
       const answer = await verificationCodeRequest(request, deps.endpointPath(request), {
         store: async () => ctx.internalAdapter,

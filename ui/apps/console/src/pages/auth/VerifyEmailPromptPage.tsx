@@ -277,7 +277,7 @@ export function VerifyEmailPromptPage() {
               </div>
             ) : null}
 
-            {email && (sentOnArrival || resent) ? (
+            {email ? (
               <div className="flex flex-col gap-2">
                 <Label htmlFor="verification-code">
                   {t('auth.verifyEmail.codeLabel', { defaultValue: 'Or enter the 6-digit code from the email' })}

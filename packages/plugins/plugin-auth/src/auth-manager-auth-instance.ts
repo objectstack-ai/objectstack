@@ -283,8 +283,10 @@ export async function createAuthInstance(this: AuthInstanceHost): Promise<Auth<a
       //      `{ email: current, updateTo: newEmail, requestType:
       //      'change-email-verification' }` and hands it to
       //      `emailVerification.sendVerificationEmail` — the same callback
-      //      (and `auth.verify_email` template) sign-up verification uses,
-      //      addressed to the NEW address. Nothing is written yet.
+      //      sign-up verification uses, addressed to the NEW address; the
+      //      callback tells the change token apart and sends it with the
+      //      `auth.confirm_email_change` template, with no code. Nothing is
+      //      written yet.
       //   2. `GET /verify-email?token=…` applies it: `updateUserByEmail(old,
       //      { email: newEmail, emailVerified: true })`, then re-issues the
       //      session cookie on the new identity.

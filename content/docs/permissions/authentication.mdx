@@ -621,12 +621,16 @@ const response = await fetch(`http://localhost:3000/api/v1/auth/verify-email?${p
 - `400 VERIFICATION_CODE_INVALID`: a wrong code, a malformed one, or an address
   that holds no code (all three answer the same).
 - `400 VERIFICATION_CODE_EXPIRED`: the code outlived the link's expiry.
-- `429 VERIFICATION_CODE_ATTEMPTS_EXHAUSTED`: five wrong codes ended it. The
-  count carries across resends for an hour from the first wrong code, so a
-  resend gives no new tries. The link in the mail keeps working.
-- Where better-auth's rate limiter is on (production by default), the door
-  takes at most 10 requests a minute per client address, link clicks
-  included. `rateLimit.customRules['/verify-email']` overrides it.
+- `429 VERIFICATION_CODE_ATTEMPTS_EXHAUSTED`: the address used its checks. An
+  address may check at most five codes in any hour, and a spent allowance stays
+  spent for up to two hours. The count belongs to the address, not to the code:
+  a resend gives no new tries, and a link that expires sooner does not end the
+  count. The link in the mail keeps working.
+- An expired code, a malformed one, or an address that holds no code uses no
+  check.
+- Where better-auth's rate limiter is on (production by default), code requests
+  are limited to 10 a minute per client address. Link clicks keep the limit they
+  had. `rateLimit.customRules['/verify-email']` overrides both.
 
 The mail confirming an email **change** carries no code; it is rendered from its
 own template, `auth.confirm_email_change`.

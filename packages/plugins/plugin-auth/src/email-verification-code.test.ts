@@ -4,16 +4,19 @@
 // mail carries the link AND a 6-digit code with the link's expiry; the code,
 // handed to `GET /verify-email?email=&code=`, verifies the address and signs
 // the person in exactly where the link does; wrong guesses are capped per
-// address, across resends; the link keeps working throughout.
+// address, in rows of their own that a resend never touches; the link keeps
+// working throughout.
 //
 // Real better-auth pipeline: requests go in as `Request` objects through
 // `AuthManager.handleRequest`, the codes and links are the ones the running
 // plugin handed to the email service, and "is this person signed in" is asked
 // at `GET /get-session`.
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterAll } from 'vitest';
+import { ObjectQL } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
 import { AuthManager } from './auth-manager';
-import { createMemoryEngine } from './impersonation-bearer-rotation.test';
+import { authIdentityObjects } from './manifest.js';
 import { inviteForAudienceGate } from './audience-gate-test-support';
 import {
   VERIFICATION_CODE_ATTEMPT_WINDOW_SECONDS,
@@ -24,6 +27,8 @@ import {
   redeemVerificationCode,
   verificationCodeIdentifier,
   vendorSeal,
+  type VerificationCodeSeal,
+  type VerificationStore,
 } from './email-verification-code';
 import { memoryVerificationStore } from './__tests__/verification-store.testkit';
 // Vendor modules paid at module load, never inside a clocked case.
@@ -32,6 +37,7 @@ import 'better-auth/api';
 import 'better-auth/crypto';
 import 'better-auth/plugins';
 import '@better-auth/core/context';
+import '@objectstack/core/egress';
 
 const SECRET = 'test-secret-at-least-32-chars-long!!';
 const PASSWORD = 'S3cure!Passw0rd-verify-code';
@@ -44,15 +50,73 @@ const cookieHeader = (res: Response): string =>
     .map((c) => c.split(';')[0])
     .join('; ');
 
-const arrange = async (opts: { rateLimit?: boolean } = {}) => {
-  const engine: any = createMemoryEngine();
+const engines: ObjectQL[] = [];
+afterAll(async () => {
+  while (engines.length) {
+    try {
+      await engines.pop()!.destroy();
+    } catch {
+      /* noop */
+    }
+  }
+});
+
+type Row = Record<string, any>;
+
+/** A rolling-window limiter store over one Map, in the shape better-auth's `customStorage` takes. */
+const rigLimiterStorage = () => {
+  const hits = new Map<string, number[]>();
+  return {
+    async consume(key: string, rule: { window: number; max: number }) {
+      const now = Date.now();
+      const live = (hits.get(key) ?? []).filter((t) => now - t < rule.window * 1000);
+      const allowed = live.length < rule.max;
+      if (allowed) live.push(now);
+      hits.set(key, live);
+      return { allowed, retryAfter: allowed ? null : rule.window };
+    },
+  };
+};
+
+const arrange = async (opts: { rateLimit?: boolean | Record<string, unknown> } = {}) => {
+  // A real store: the SQL driver keeps the primary key a reservation forces,
+  // which is what makes an attempt slot taken once and only once.
+  const engine = new ObjectQL();
+  engines.push(engine);
+  engine.registerDriver(
+    new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }),
+    true,
+  );
+  await engine.init();
+  for (const object of authIdentityObjects) engine.registry.registerObject(object as never, '@objectstack/plugin-auth');
+  await engine.syncSchemas();
+  const driver = (
+    engine as unknown as {
+      getDriver(o: string): {
+        find(o: string, q: unknown): Promise<unknown>;
+        update(o: string, id: unknown, data: Row): Promise<unknown>;
+      };
+    }
+  ).getDriver('sys_verification');
+  /** Rows of `object` as the SQL driver stores them, below every read mask. */
+  const rows = async (object: string): Promise<Row[]> => {
+    const found = await driver.find(object, { where: {} });
+    return (Array.isArray(found) ? found : [found]).filter(Boolean) as Row[];
+  };
   const mails: any[] = [];
   const manager = new AuthManager({
     secret: SECRET,
     baseUrl: ORIGIN,
     dataEngine: engine,
     // The vendor limiter is off outside production unless a deployment turns it on.
-    ...(opts.rateLimit ? { rateLimit: { enabled: true } } : {}),
+    ...(opts.rateLimit
+      ? {
+          rateLimit: { enabled: true, ...(opts.rateLimit === true ? {} : opts.rateLimit) },
+          // Counters of this rig's own: the vendor's memory store lives in the
+          // module, so one case's requests would count against the next.
+          rateLimitStorage: rigLimiterStorage(),
+        }
+      : {}),
     emailVerification: { autoSignInAfterVerification: true, sendOnSignUp: true },
     emailService: {
       async sendTemplate(input: any) {
@@ -78,8 +142,8 @@ const arrange = async (opts: { rateLimit?: boolean } = {}) => {
   const get = (path: string, headers: Record<string, string> = {}) =>
     manager.handleRequest(new Request(`${BASE}${path}`, { method: 'GET', headers: { origin: ORIGIN, ...headers } }));
 
-  const userRow = (email: string) => {
-    const row = ((engine.tables.get('sys_user') ?? []) as any[]).find((r) => r.email === email);
+  const userRow = async (email: string) => {
+    const row = (await rows('sys_user')).find((r) => r.email === email);
     if (!row) throw new Error(`no sys_user row for ${email}`);
     return row;
   };
@@ -117,12 +181,18 @@ const arrange = async (opts: { rateLimit?: boolean } = {}) => {
     return typeof body?.user?.id === 'string' ? body.user.id : null;
   };
 
-  const codeRow = (email: string) =>
-    ((engine.tables.get('sys_verification') ?? []) as any[]).find(
-      (r) => r.identifier === verificationCodeIdentifier(email),
+  const codeRow = async (email: string) =>
+    (await rows('sys_verification')).find((r) => r.identifier === verificationCodeIdentifier(email));
+
+  const attemptRows = async (email: string) =>
+    (await rows('sys_verification')).filter((r) =>
+      String(r.identifier).startsWith(`email-verification-code-attempt-${email}-`),
     );
 
-  return { engine, manager, mails, post, get, userRow, signUp, resend, redeem, whoIs, codeRow };
+  /** Move a stored row's expiry, as time passing would. */
+  const expire = (row: Row, at: Date) => driver.update('sys_verification', row.id, { expires_at: at });
+
+  return { engine, manager, mails, post, get, userRow, signUp, resend, redeem, whoIs, codeRow, attemptRows, expire };
 };
 
 const errorCode = async (res: Response) => ((await res.json()) as any)?.error?.code;
@@ -134,7 +204,7 @@ describe('the verification mail carries a 6-digit code beside the link', () => {
     const mail = await rig.signUp('ada@example.com');
     expect(mail.data.verificationUrl).toContain('/verify-email?token=');
     expect(mail.data.verificationCode).toMatch(/^\d{6}$/);
-    const row = rig.codeRow('ada@example.com');
+    const row = await rig.codeRow('ada@example.com');
     expect(row, 'the code row is stored').toBeDefined();
     expect(String(row.value)).not.toContain(mail.data.verificationCode);
     expect(String(row.value)).not.toContain(mail.data.token);
@@ -148,13 +218,13 @@ describe('the verification mail carries a 6-digit code beside the link', () => {
   it('a correct code verifies the address and signs the person in, as the link does, once', async () => {
     const rig = await arrange();
     const mail = await rig.signUp('grace@example.com');
-    expect(rig.userRow('grace@example.com').email_verified).toBeFalsy();
+    expect((await rig.userRow('grace@example.com')).email_verified).toBeFalsy();
 
     const res = await rig.redeem('grace@example.com', mail.data.verificationCode);
     expect(res.status, await res.clone().text()).toBe(200);
     expect(((await res.clone().json()) as any).status).toBe(true);
-    expect(rig.userRow('grace@example.com').email_verified).toBeTruthy();
-    expect(await rig.whoIs(cookieHeader(res))).toBe(String(rig.userRow('grace@example.com').id));
+    expect((await rig.userRow('grace@example.com')).email_verified).toBeTruthy();
+    expect(await rig.whoIs(cookieHeader(res))).toBe(String((await rig.userRow('grace@example.com')).id));
 
     // Consumed: the same code a second time is a wrong code.
     const again = await rig.redeem('grace@example.com', mail.data.verificationCode);
@@ -168,7 +238,7 @@ describe('the verification mail carries a 6-digit code beside the link', () => {
     const token = new URL(String(mail.data.verificationUrl)).searchParams.get('token')!;
     const res = await rig.get(`/verify-email?token=${encodeURIComponent(token)}`);
     expect(res.status, await res.clone().text()).toBe(200);
-    expect(rig.userRow('linus@example.com').email_verified).toBeTruthy();
+    expect((await rig.userRow('linus@example.com')).email_verified).toBeTruthy();
   });
 
   it('a wrong code, a code for an address that holds none, and a malformed code answer the same', async () => {
@@ -182,20 +252,17 @@ describe('the verification mail carries a 6-digit code beside the link', () => {
       expect(res.status).toBe(400);
       expect(await errorCode(res)).toBe('VERIFICATION_CODE_INVALID');
     }
-    expect(rig.userRow('ken@example.com').email_verified).toBeFalsy();
+    expect((await rig.userRow('ken@example.com')).email_verified).toBeFalsy();
   });
 
   it('an expired code says so, and verifies nothing', async () => {
     const rig = await arrange();
     const mail = await rig.signUp('barbara@example.com');
-    const row = rig.codeRow('barbara@example.com');
-    const past = new Date(Date.now() - 1000);
-    if ('expires_at' in row) row.expires_at = past;
-    else row.expiresAt = past;
+    await rig.expire((await rig.codeRow('barbara@example.com'))!, new Date(Date.now() - 1000));
     const res = await rig.redeem('barbara@example.com', mail.data.verificationCode);
     expect(res.status).toBe(400);
     expect(await errorCode(res)).toBe('VERIFICATION_CODE_EXPIRED');
-    expect(rig.userRow('barbara@example.com').email_verified).toBeFalsy();
+    expect((await rig.userRow('barbara@example.com')).email_verified).toBeFalsy();
   });
 });
 
@@ -211,9 +278,24 @@ describe('guessing is capped per address', () => {
     }
     const limited = await rig.redeem('rita@example.com', mail.data.verificationCode);
     expect(limited.status).toBe(429);
-    expect(rig.userRow('rita@example.com').email_verified).toBeFalsy();
-    // Refused before the code was read: the row is untouched, no guess counted.
-    expect(JSON.parse(rig.codeRow('rita@example.com').value).a).toBe(0);
+    expect((await rig.userRow('rita@example.com')).email_verified).toBeFalsy();
+    // Refused before the code was read: no attempt was taken.
+    expect(await rig.attemptRows('rita@example.com')).toHaveLength(0);
+  });
+
+  it('link requests keep the vendor\'s own limit: the code rule does not refuse them', async () => {
+    const rig = await arrange({ rateLimit: true });
+    for (let i = 0; i <= VERIFICATION_CODE_DOOR_RATE_LIMIT.max + 2; i++) {
+      const res = await rig.get(`/verify-email?token=not-a-token-${i}`);
+      expect(res.status, `link request ${i + 1}`).not.toBe(429);
+    }
+  });
+
+  it('a deployment\'s own rule for /verify-email wins over the code rule', async () => {
+    const rig = await arrange({ rateLimit: { customRules: { '/verify-email': { window: 60, max: 2 } } } });
+    expect((await rig.redeem('nobody-1@example.com', '123456')).status).toBe(400);
+    expect((await rig.redeem('nobody-2@example.com', '123456')).status).toBe(400);
+    expect((await rig.redeem('nobody-3@example.com', '123456')).status).toBe(429);
   });
 
   it(`${VERIFICATION_CODE_MAX_ATTEMPTS} wrong guesses end the code: the right one is then refused too, and the link still verifies`, async () => {
@@ -231,12 +313,12 @@ describe('guessing is capped per address', () => {
     const res = await rig.redeem('mallory@example.com', right);
     expect(res.status).toBe(429);
     expect(await errorCode(res)).toBe('VERIFICATION_CODE_ATTEMPTS_EXHAUSTED');
-    expect(rig.userRow('mallory@example.com').email_verified).toBeFalsy();
+    expect((await rig.userRow('mallory@example.com')).email_verified).toBeFalsy();
 
     const token = new URL(String(mail.data.verificationUrl)).searchParams.get('token')!;
     const link = await rig.get(`/verify-email?token=${encodeURIComponent(token)}`);
     expect(link.status, await link.clone().text()).toBe(200);
-    expect(rig.userRow('mallory@example.com').email_verified).toBeTruthy();
+    expect((await rig.userRow('mallory@example.com')).email_verified).toBeTruthy();
   });
 
   it('a resend issues a new code, ends the old one, and buys no new guesses', async () => {
@@ -253,7 +335,7 @@ describe('guessing is capped per address', () => {
     expect(await errorCode(old)).toBe('VERIFICATION_CODE_ATTEMPTS_EXHAUSTED');
     const res = await rig.redeem('eve@example.com', second.data.verificationCode);
     expect(res.status).toBe(429);
-    expect(rig.userRow('eve@example.com').email_verified).toBeFalsy();
+    expect((await rig.userRow('eve@example.com')).email_verified).toBeFalsy();
   });
 
   it('asking again after the code is ended keeps it ended, so a later resend still buys no new guesses', async () => {
@@ -262,56 +344,154 @@ describe('guessing is capped per address', () => {
     for (let i = 0; i < VERIFICATION_CODE_MAX_ATTEMPTS; i++) {
       await rig.redeem('fay@example.com', wrongOf(String(Number(first.data.verificationCode) + i)));
     }
-    // One more request after the code was ended reads the row and must put it back.
+    // One more request after the code was ended must not reopen it.
     const again = await rig.redeem('fay@example.com', first.data.verificationCode);
     expect(again.status).toBe(429);
     expect(await errorCode(again)).toBe('VERIFICATION_CODE_ATTEMPTS_EXHAUSTED');
-    expect(rig.codeRow('fay@example.com')).toBeTruthy();
+    expect(await rig.codeRow('fay@example.com')).toBeTruthy();
+    expect(await rig.attemptRows('fay@example.com')).toHaveLength(VERIFICATION_CODE_MAX_ATTEMPTS);
 
     const second = await rig.resend('fay@example.com');
     const res = await rig.redeem('fay@example.com', second.data.verificationCode);
     expect(res.status).toBe(429);
     expect(await errorCode(res)).toBe('VERIFICATION_CODE_ATTEMPTS_EXHAUSTED');
-    expect(rig.userRow('fay@example.com').email_verified).toBeFalsy();
+    expect((await rig.userRow('fay@example.com')).email_verified).toBeFalsy();
   });
 });
 
 // ── The store rule on its own, with a clock ───────────────────────────────
 
-describe('the count of wrong guesses follows the address for its window', () => {
-  it('carries across a resend inside the window and starts again after it', async () => {
+const HOUR_MS = VERIFICATION_CODE_ATTEMPT_WINDOW_SECONDS * 1000;
+/** The start of a clock hour. */
+const T0 = Math.floor(Date.UTC(2026, 0, 1, 9) / HOUR_MS) * HOUR_MS;
+
+const wrongGuesses = async (
+  store: VerificationStore,
+  seal: VerificationCodeSeal,
+  email: string,
+  code: string,
+  times: number,
+  at: number,
+) => {
+  const answers: unknown[] = [];
+  for (let i = 0; i < times; i++) {
+    answers.push(await redeemVerificationCode(store, seal, { email, code: wrongOf(String(Number(code) + i)), now: at + i }));
+  }
+  return answers;
+};
+
+describe('attempts follow the address, not the code', () => {
+  it('an hour holds what the hour before it left; the count is free again the hour after', async () => {
     const store = memoryVerificationStore();
     const seal = await vendorSeal(SECRET);
     const email = 'trudy@example.com';
-    const t0 = Date.UTC(2026, 0, 1);
-    let code = await issueVerificationCode(store, seal, { email, token: 'tok-1', expiresInSeconds: 3600, now: t0 });
-    for (let i = 0; i < VERIFICATION_CODE_MAX_ATTEMPTS; i++) {
-      await redeemVerificationCode(store, seal, { email, code: wrongOf(String(Number(code) + i)), now: t0 + i });
-    }
-    // A resend inside the window: the new code is born exhausted.
-    code = await issueVerificationCode(store, seal, { email, token: 'tok-2', expiresInSeconds: 3600, now: t0 + 60_000 });
-    expect(await redeemVerificationCode(store, seal, { email, code, now: t0 + 61_000 })).toEqual({
+    let code = await issueVerificationCode(store, seal, { email, token: 'tok-1', expiresInSeconds: 3600, now: T0 });
+    await wrongGuesses(store, seal, email, code, VERIFICATION_CODE_MAX_ATTEMPTS, T0 + 50 * 60_000);
+    // A resend in the same hour: the new code is refused unread.
+    code = await issueVerificationCode(store, seal, { email, token: 'tok-2', expiresInSeconds: 3600, now: T0 + 55 * 60_000 });
+    expect(await redeemVerificationCode(store, seal, { email, code, now: T0 + 56 * 60_000 })).toEqual({
       ok: false,
       code: 'VERIFICATION_CODE_ATTEMPTS_EXHAUSTED',
     });
-    // A resend once the window has passed: the count starts again.
-    const later = t0 + VERIFICATION_CODE_ATTEMPT_WINDOW_SECONDS * 1000 + 1;
-    code = await issueVerificationCode(store, seal, { email, token: 'tok-3', expiresInSeconds: 3600, now: later });
-    expect(await redeemVerificationCode(store, seal, { email, code, now: later + 1 })).toEqual({ ok: true, token: 'tok-3' });
+    // The next hour: the previous one used them all, so none are left.
+    code = await issueVerificationCode(store, seal, { email, token: 'tok-3', expiresInSeconds: 3600, now: T0 + HOUR_MS + 1 });
+    expect(await redeemVerificationCode(store, seal, { email, code, now: T0 + HOUR_MS + 2 })).toEqual({
+      ok: false,
+      code: 'VERIFICATION_CODE_ATTEMPTS_EXHAUSTED',
+    });
+    // The hour after that: the count starts again.
+    const later = T0 + 2 * HOUR_MS + 1;
+    code = await issueVerificationCode(store, seal, { email, token: 'tok-4', expiresInSeconds: 3600, now: later });
+    expect(await redeemVerificationCode(store, seal, { email, code, now: later + 1 })).toEqual({ ok: true, token: 'tok-4' });
   });
 
-  it('a code past its expiry answers expired, and one inside it answers its token', async () => {
+  it('no hour-long span holds more than the cap: guesses late in one hour shrink the next', async () => {
     const store = memoryVerificationStore();
     const seal = await vendorSeal(SECRET);
-    const t0 = Date.UTC(2026, 0, 1);
-    const code = await issueVerificationCode(store, seal, { email: 'Pat@Example.com', token: 'tok', expiresInSeconds: 600, now: t0 });
-    expect(await redeemVerificationCode(store, seal, { email: 'pat@example.com', code, now: t0 + 600_001 })).toEqual({
+    const email = 'walter@example.com';
+    const code = await issueVerificationCode(store, seal, { email, token: 'tok', expiresInSeconds: 3 * 3600, now: T0 });
+    await wrongGuesses(store, seal, email, code, 3, T0 + 59 * 60_000);
+    const next = await wrongGuesses(store, seal, email, code, 3, T0 + HOUR_MS + 60_000);
+    expect(next).toEqual([
+      { ok: false, code: 'VERIFICATION_CODE_INVALID' },
+      { ok: false, code: 'VERIFICATION_CODE_ATTEMPTS_EXHAUSTED' },
+      { ok: false, code: 'VERIFICATION_CODE_ATTEMPTS_EXHAUSTED' },
+    ]);
+  });
+
+  it('a link that expires within the hour does not end the count with it', async () => {
+    const store = memoryVerificationStore();
+    const seal = await vendorSeal(SECRET);
+    const email = 'victor@example.com';
+    let code = await issueVerificationCode(store, seal, { email, token: 'tok-1', expiresInSeconds: 600, now: T0 });
+    await wrongGuesses(store, seal, email, code, VERIFICATION_CODE_MAX_ATTEMPTS, T0 + 1000);
+    // The first code has expired; the resend's code still finds the attempts spent.
+    code = await issueVerificationCode(store, seal, { email, token: 'tok-2', expiresInSeconds: 600, now: T0 + 700_000 });
+    expect(await redeemVerificationCode(store, seal, { email, code, now: T0 + 701_000 })).toEqual({
+      ok: false,
+      code: 'VERIFICATION_CODE_ATTEMPTS_EXHAUSTED',
+    });
+  });
+
+  it('a resend keeps the attempt count when a check is in flight', async () => {
+    const base = memoryVerificationStore();
+    const seal = await vendorSeal(SECRET);
+    const email = 'olivia@example.com';
+    let current = await issueVerificationCode(base, seal, { email, token: 'tok-0', expiresInSeconds: 3600, now: T0 });
+    let resends = 0;
+    // Every check is joined by a resend, issued while that check is between
+    // reading the code and comparing it.
+    const store: VerificationStore = {
+      ...base,
+      async reserveVerificationValue(data) {
+        const taken = await base.reserveVerificationValue(data);
+        current = await issueVerificationCode(base, seal, { email, token: `tok-${++resends}`, expiresInSeconds: 3600, now: T0 });
+        return taken;
+      },
+    };
+    for (let i = 0; i < VERIFICATION_CODE_MAX_ATTEMPTS; i++) {
+      await redeemVerificationCode(store, seal, { email, code: wrongOf(current), now: T0 + 1000 + i });
+    }
+    expect(await redeemVerificationCode(base, seal, { email, code: current, now: T0 + 2000 })).toEqual({
+      ok: false,
+      code: 'VERIFICATION_CODE_ATTEMPTS_EXHAUSTED',
+    });
+  });
+
+  it('checks that arrive together cannot share an attempt', async () => {
+    const store = memoryVerificationStore();
+    const seal = await vendorSeal(SECRET);
+    const email = 'carol@example.com';
+    const code = await issueVerificationCode(store, seal, { email, token: 'tok', expiresInSeconds: 3600, now: T0 });
+    await Promise.all(
+      Array.from({ length: 3 * VERIFICATION_CODE_MAX_ATTEMPTS }, (_, i) =>
+        redeemVerificationCode(store, seal, { email, code: wrongOf(String(Number(code) + i)), now: T0 + 1000 }),
+      ),
+    );
+    const slots = [...store.rows.keys()].filter((k) => k.startsWith(`email-verification-code-attempt-${email}-`));
+    expect(slots).toHaveLength(VERIFICATION_CODE_MAX_ATTEMPTS);
+    expect(await redeemVerificationCode(store, seal, { email, code, now: T0 + 2000 })).toEqual({
+      ok: false,
+      code: 'VERIFICATION_CODE_ATTEMPTS_EXHAUSTED',
+    });
+  });
+
+  it('a code past its expiry answers expired without taking an attempt, and one inside it answers its token once', async () => {
+    const store = memoryVerificationStore();
+    const seal = await vendorSeal(SECRET);
+    const code = await issueVerificationCode(store, seal, { email: 'Pat@Example.com', token: 'tok', expiresInSeconds: 600, now: T0 });
+    expect(await redeemVerificationCode(store, seal, { email: 'pat@example.com', code, now: T0 + 600_001 })).toEqual({
       ok: false,
       code: 'VERIFICATION_CODE_EXPIRED',
     });
-    expect(await redeemVerificationCode(store, seal, { email: 'pat@example.com', code, now: t0 + 599_000 })).toEqual({
+    expect([...store.rows.keys()].some((k) => k.includes('-attempt-'))).toBe(false);
+    expect(await redeemVerificationCode(store, seal, { email: 'pat@example.com', code, now: T0 + 599_000 })).toEqual({
       ok: true,
       token: 'tok',
+    });
+    expect(await redeemVerificationCode(store, seal, { email: 'pat@example.com', code, now: T0 + 599_500 })).toEqual({
+      ok: false,
+      code: 'VERIFICATION_CODE_INVALID',
     });
   });
 });

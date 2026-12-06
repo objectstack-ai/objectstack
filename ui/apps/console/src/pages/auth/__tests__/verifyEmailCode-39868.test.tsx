@@ -141,9 +141,15 @@ describe('the code from the mail', () => {
     expect(window.location.assign).not.toHaveBeenCalled();
   });
 
-  it('is offered only once a mail went out', async () => {
+  it('is offered whenever the address is known, so a code from an earlier mail can be entered', async () => {
     renderPrompt(createMockClient(), `?email=${encodeURIComponent(EMAIL)}`);
     expect(await screen.findByRole('button', { name: /^Send verification email$/ })).toBeTruthy();
+    expect(screen.getByLabelText('Or enter the 6-digit code from the email')).toBeTruthy();
+  });
+
+  it('is not offered without an address to check the code against', async () => {
+    renderPrompt(createMockClient(), '');
+    expect(await screen.findByText('Email address is missing')).toBeTruthy();
     expect(screen.queryByLabelText('Or enter the 6-digit code from the email')).toBeNull();
   });
 });
