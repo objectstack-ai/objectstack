@@ -11,9 +11,11 @@
  * and the whole-rule reconcile used to run once per projection: one criteria
  * sweep inside the organization and one read of its grants, at least two
  * queries per organization whatever the organization held. The boot backfill
- * runs that reconcile for every rule, before `kernel:listening`, so a kernel
+ * ran that reconcile for every rule before `kernel:listening`, so a kernel
  * holding many organizations paid a cost that grew with the organization count
- * on every boot, with nothing to grant.
+ * on every boot, with nothing to grant. The backfill now runs once per rule
+ * version, in the background (`declared-rule-backfill.ts`), and this pass is
+ * what it runs; `evaluateRule` and the activation reconcile run it too.
  *
  * ## What it does instead
  *
@@ -71,6 +73,20 @@ export interface DeclaredRuleReconcilePort {
   grant(rule: SharingRuleRow, recordId: string, recipientId: string): Promise<DeclaredRuleGrantOutcome>;
   revoke(grantId: string): Promise<void>;
   warn(message: string, meta: Record<string, unknown>): void;
+  /** Asked between pages and between organizations; `true` ends the pass with {@link DeclaredRuleReconcileStopped}. */
+  shouldStop?(): boolean;
+}
+
+/** The pass was asked to stop (the kernel is shutting down) before it finished. */
+export class DeclaredRuleReconcileStopped extends Error {
+  constructor() {
+    super('[sharing-rule] declared rule reconcile stopped before it finished: the kernel is shutting down');
+    this.name = 'DeclaredRuleReconcileStopped';
+  }
+}
+
+function stopIfAsked(port: DeclaredRuleReconcilePort): void {
+  if (port.shouldStop?.()) throw new DeclaredRuleReconcileStopped();
 }
 
 export interface DeclaredRuleReconcileResult {
@@ -110,6 +126,7 @@ async function* keysetPages(
 ): AsyncGenerator<Record<string, unknown>[]> {
   let after: unknown;
   for (;;) {
+    stopIfAsked(port);
     const page = await port.find(object, {
       filter: after === undefined ? filter : { $and: [filter, { id: { $gt: after } }] },
       fields,
@@ -174,6 +191,7 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
         }
       }
     } catch (err: any) {
+      if (err instanceof DeclaredRuleReconcileStopped) throw err;
       // The per-projection sweep's own answer to a failed criteria read, kept:
       // the rule matches nothing, so its grants are revoked (fail closed).
       port.warn('[sharing-rule] criteria query failed', { rule: first.name, error: err?.message });
@@ -248,6 +266,7 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
   for (const stale of existing.values()) workOf(stale.organization).revokes.push(stale.id);
 
   for (const [organization, w] of work) {
+    stopIfAsked(port);
     const projection = byOrganization.get(organization)!;
     try {
       for (const g of w.grants) {

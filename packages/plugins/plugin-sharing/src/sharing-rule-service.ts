@@ -61,7 +61,7 @@ import {
   reportRefusedDeclaration,
 } from './package-scoped-declarations.js';
 import { listShareableObjects, type ShareableObject, type ShareableObjectsEngine } from './shareable-objects.js';
-import { reconcileDeclaredRuleAcrossOrganizations } from './declared-rule-reconcile.js';
+import { DeclaredRuleReconcileStopped, reconcileDeclaredRuleAcrossOrganizations } from './declared-rule-reconcile.js';
 
 /**
  * System-elevated context for the rule evaluator's own reconcile writes.
@@ -1421,6 +1421,7 @@ export class SharingRuleService implements ISharingRuleService {
    */
   private async reconcileAcrossOrganizations(
     projections: SharingRuleRow[],
+    shouldStop?: () => boolean,
   ): Promise<SharingRuleReconcilePassResult | null> {
     const pass = await reconcileDeclaredRuleAcrossOrganizations({
       find: (object, options) => this.engine.find(object, { ...options, context: SYSTEM_CTX }),
@@ -1431,10 +1432,48 @@ export class SharingRuleService implements ISharingRuleService {
       grant: (rule, recordId, recipientId) => this.grantOrAbsorbOrganizationRefusal(rule, recordId, recipientId),
       revoke: async (grantId) => { await this.sharing.revoke(grantId, SYSTEM_CTX); },
       warn: (message, meta) => this.logger?.warn?.(message, meta),
+      shouldStop,
     }, projections);
     if (!pass) return null;
     const { skipped, ...counts } = pass;
     return this.withInternalHalfNote(projections[0], { ruleId: projections[0].id, ...counts }, skipped);
+  }
+
+  /**
+   * The declared-rule backfill's one pass for the declared rule `name`
+   * (`declared-rule-backfill.ts`): every projection it is served in, across
+   * organizations, or one pass per projection where that does not apply.
+   * `null` when it is served nowhere this boot — no organization yet, scopes
+   * unknown, switched off, or answered by a row of its name everywhere — so
+   * the caller records nothing. `shouldStop` ends the pass early with an error.
+   */
+  async reconcileDeclaredRule(
+    name: string,
+    options: { shouldStop?: () => boolean } = {},
+  ): Promise<SharingRuleReconcilePassResult | null> {
+    if (this.declaredScopes === null) return null;
+    const projections = await this.declaredRules(SYSTEM_CTX, { name });
+    if (projections.length === 0) return null;
+    if (projections.length > 1) {
+      const across = await this.reconcileAcrossOrganizations(projections, options.shouldStop);
+      if (across) return across;
+    }
+    const total: SharingRuleReconcilePassResult = {
+      ruleId: projections[0].id, matchedRecords: 0, expandedUsers: 0,
+      grantsCreated: 0, grantsUpdated: 0, grantsRevoked: 0, grantsRefused: 0,
+    };
+    for (const projection of projections) {
+      if (options.shouldStop?.()) throw new DeclaredRuleReconcileStopped();
+      const pass = await this.evaluateResolvedRule(projection);
+      total.matchedRecords += pass.matchedRecords;
+      total.expandedUsers += pass.expandedUsers;
+      total.grantsCreated += pass.grantsCreated;
+      total.grantsUpdated += pass.grantsUpdated;
+      total.grantsRevoked += pass.grantsRevoked;
+      total.grantsRefused += pass.grantsRefused;
+      if (pass.note) total.note = pass.note;
+    }
+    return total;
   }
 
   /** One rule's whole pass, the rule already resolved. */
