@@ -3805,6 +3805,10 @@ const ja = {
     noApps: {
       member: '管理者はまだアプリをインストールしていません',
     },
+    ask: {
+      placeholder: 'データについて質問したり、AI に作業を頼んだり…',
+      send: '質問する',
+    },
   },
   home: {
     build: {

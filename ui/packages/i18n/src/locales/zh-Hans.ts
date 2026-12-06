@@ -3940,6 +3940,10 @@ const zh = {
     noApps: {
       member: '管理员还没有安装应用',
     },
+    ask: {
+      placeholder: '问问你的数据，或让 AI 帮你做事…',
+      send: '提问',
+    },
   },
   home: {
     nav: '首页',

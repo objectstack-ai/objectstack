@@ -3803,6 +3803,10 @@ const ko = {
     noApps: {
       member: '관리자가 아직 앱을 설치하지 않았습니다.',
     },
+    ask: {
+      placeholder: '데이터에 대해 묻거나 AI에게 일을 맡겨 보세요…',
+      send: '질문하기',
+    },
   },
   home: {
     build: {

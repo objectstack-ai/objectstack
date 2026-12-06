@@ -3880,6 +3880,10 @@ const pt = {
     noApps: {
       member: 'Seu administrador ainda não instalou nenhum aplicativo.',
     },
+    ask: {
+      placeholder: 'Pergunte sobre seus dados ou peça à IA para fazer algo por você…',
+      send: 'Perguntar',
+    },
   },
   home: {
     build: {
