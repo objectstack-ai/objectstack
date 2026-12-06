@@ -4765,7 +4765,7 @@ export default class Serve extends Command {
             authPluginMounted = true;
             trackPlugin('Auth');
 
-            // ADR-0048 — the platform apps (Setup/Account) moved out of
+            // ADR-0048 — the platform apps (Setup/Account/Workbench) moved out of
             // plugin-auth's manifest into their own one-app packages. Register
             // each after AuthPlugin (best-effort; skipped if not installed).
             // NOTE: @objectstack/studio is intentionally NOT default-loaded — the
@@ -4774,6 +4774,7 @@ export default class Serve extends Command {
             for (const [appPkg, factory] of [
               ['@objectstack/setup', 'createSetupAppPlugin'],
               ['@objectstack/account', 'createAccountAppPlugin'],
+              ['@objectstack/workbench', 'createWorkbenchAppPlugin'],
             ] as const) {
               try {
                 const appMod: any = await import(/* webpackIgnore: true */ appPkg);

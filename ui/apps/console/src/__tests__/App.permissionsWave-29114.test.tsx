@@ -134,9 +134,8 @@ vi.mock('@object-ui/app-shell', async (importOriginal) => {
     LoadingScreen: () => <div data-testid="loading-screen" />,
     DefaultHomeLayout: ({ children }: { children?: ReactNode }) => <>{children}</>,
     DefaultHomePage: () => <div data-testid="home-page" />,
-    // objectstack#36732 — from 768 px up `/home` redirects into an app; the page
-    // these cases read is a phone's (and a desktop's with no product app), so
-    // they render at phone width.
+    // The Home page's phone layout; `/home` itself resolves at every width
+    // (objectstack#39872), and the resolver below stands in for that.
     usePhoneViewport: () => true,
     DefaultAppContent: () => <div data-testid="app-content" />,
     DefaultOrganizationsLayout: ({ children }: { children?: ReactNode }) => <>{children}</>,
@@ -150,7 +149,12 @@ vi.mock('../LocalizationFetchProvider', () => ({
   LocalizationFetchProvider: ({ children }: { children?: ReactNode }) => <>{children}</>,
 }));
 vi.mock('../pages/settings/FirstRunChecklist', () => ({ FirstRunChecklist: () => null }));
-vi.mock('../components/RootLandingRedirect', () => ({ RootLandingRedirect: () => null }));
+// `/home` passes its page as `home`: the stand-in draws it, as the resolver
+// does for a viewer the landing order names no app for (objectstack#39872).
+// The redirect policy itself is `RootLandingRedirect.route.test.tsx`'s.
+vi.mock('../components/RootLandingRedirect', () => ({
+  RootLandingRedirect: ({ home }: { home?: ReactNode }) => <>{home ?? null}</>,
+}));
 vi.mock('../components/SetupRoute', () => ({ SetupRoute: () => null }));
 vi.mock('../components/FormPage', () => ({ FormPage: () => null }));
 vi.mock('../components/InternalFormRoute', () => ({ InternalFormRoute: () => null, InAppFormRoute: () => null }));

@@ -34,8 +34,10 @@ const PHONE_BACK = '[data-testid="app-bar-phone-home"]';
 const FLAG = '__navDrawerOpen';
 
 async function openList(page: Page, opener: string) {
-  // A page behind the list, so Back has somewhere to go.
-  await page.goto('/home');
+  // A page behind the list, so Back has somewhere to go. Not `/home`: that
+  // address resolves the landing and redirects on every width
+  // (objectstack#39872), so it is no page to come Back to.
+  await page.goto('/docs');
   await expect(page.locator('#root')).not.toBeEmpty();
   await page.goto(LIST);
   await expect(page.locator(opener).first()).toBeVisible();
@@ -95,7 +97,7 @@ for (const width of [375, 390]) {
       expect(page.url()).toContain(LIST);
 
       await page.goBack();
-      await expect(page).toHaveURL(/\/home(?:[?#]|$)/);
+      await expect(page).toHaveURL(/\/docs(?:[?#]|$)/);
       // The popped entry is forward history now, not an extra stop behind the list.
       expect(await historyLength(page)).toBe(before + 1);
     });

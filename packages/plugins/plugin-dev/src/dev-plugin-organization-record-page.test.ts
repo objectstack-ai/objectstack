@@ -45,6 +45,7 @@ vi.mock('@objectstack/plugin-hono-server', () => { throw Object.assign(new Error
 vi.mock('@objectstack/rest', () => { throw Object.assign(new Error("Cannot find package '@objectstack/rest'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
 vi.mock('@objectstack/setup', () => { throw Object.assign(new Error("Cannot find package '@objectstack/setup'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
 vi.mock('@objectstack/account', () => { throw Object.assign(new Error("Cannot find package '@objectstack/account'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
+vi.mock('@objectstack/workbench', () => { throw Object.assign(new Error("Cannot find package '@objectstack/workbench'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
 
 function mockCtx(): any {
   const services = new Map<string, unknown>();

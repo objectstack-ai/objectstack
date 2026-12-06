@@ -182,19 +182,10 @@ function renderAt(entry: string) {
           }
         />
         {/* The destinations. Each is a sink: reaching it IS the assertion. */}
-        {/* `/home` as App.tsx's HomeRoute mounts it: the page on a phone, and
-            from 768 px up the desktop resolver, which `/` hands off to
-            (objectstack#36732). The page is a sink either way. */}
-        <Route
-          path="/home"
-          element={
-            phone.value.isPhone ? (
-              <div data-testid="home-launcher" />
-            ) : (
-              <RootLandingRedirect home={<div data-testid="home-launcher" />} />
-            )
-          }
-        />
+        {/* `/home` as App.tsx's HomeRoute mounts it: the one resolver, which
+            `/` hands off to at every width (objectstack#39872). Its page is a
+            sink. */}
+        <Route path="/home" element={<RootLandingRedirect home={<div data-testid="home-launcher" />} />} />
         <Route path="/apps/*" element={<div data-testid="app-surface" />} />
         <Route path="/login" element={<div data-testid="login-page" />} />
         {/* A protected deep link, so redirect CAPTURE can be measured too. */}
@@ -286,14 +277,14 @@ describe('a genuinely empty app list still falls through to /home', () => {
     expect(screen.getByTestId('home-launcher')).toBeTruthy();
   });
 
-  it('a phone lands on its app list for a multi-app deployment with no isDefault', () => {
+  it('objectstack#39872 — a phone lands by the same order as a desktop, not on its old app list', () => {
     auth.value.isAuthenticated = true;
     phone.value = { isPhone: true, lastApp: null, settled: true };
     metadata.value.apps = [OTHER_APP, { name: 'ops_app' }];
 
     renderAt('/');
 
-    expect(location()).toBe('/home');
+    expect(location()).toBe('/apps/showcase_app');
   });
 
   it('objectstack#36732 — a desktop lands in the first app of a multi-app deployment with no isDefault', () => {
@@ -325,11 +316,11 @@ describe('app fetch failed — the resolver produces no conclusion', () => {
     expect(screen.getByTestId('loading-fallback')).toBeTruthy();
   });
 
-  it('⛔ does not fossilize the guess in history — the URL stays `/`, so a reload re-resolves', () => {
-    // `Navigate … replace` is what made the wrong answer permanent: it rewrites
-    // `/` to `/home`, and every later entry (reload, Back, a captured
-    // `?redirect=`) starts from the wrong path instead of re-running the policy.
-    // On a phone, where `/home` is a page and not a resolver (objectstack#36732).
+  it('⛔ does not fossilize a guess — `/home` is itself the resolver at every width, so a reload re-resolves', () => {
+    // `Navigate … replace` once made a wrong answer permanent by rewriting `/`
+    // to a PAGE. `/` now hands off to `/home` on a phone too, and `/home`
+    // resolves rather than draws: with a failed list it waits, so the address
+    // it leaves in history re-runs the policy on reload (objectstack#39872).
     phone.value.isPhone = true;
     auth.value.isAuthenticated = true;
     metadata.value.apps = [];
@@ -337,8 +328,9 @@ describe('app fetch failed — the resolver produces no conclusion', () => {
 
     renderAt('/');
 
-    expect(location()).not.toContain('/home');
-    expect(location()).toBe('/');
+    expect(location()).toBe('/home');
+    expect(screen.queryByTestId('home-launcher')).toBeNull();
+    expect(screen.getByTestId('loading-fallback')).toBeTruthy();
   });
 
   it('re-asks the metadata layer exactly once, so the unresolved state is recoverable', async () => {
@@ -441,58 +433,56 @@ describe('the landing carries the query and hash `/` arrived with', () => {
   });
 });
 
-// ── objectstack#35881, ruling 7045309332 (「上次用的优先」) ────────────────────
-describe('a phone lands in the app the person used last (objectstack#35881)', () => {
+// ── objectstack#39872 — one order at every width ─────────────────────────
+describe('every width lands by one order: isDefault, default_on, the last app, the workbench', () => {
+  const WORKBENCH = { name: 'workbench', _packageId: 'com.objectstack.workbench' };
+  const WIDTHS = [false, true];
+
   beforeEach(() => {
     auth.value.isAuthenticated = true;
-    metadata.value.apps = [OTHER_APP, DEFAULT_APP];
   });
 
-  it('the last-used app wins over the declared default', () => {
-    phone.value = { isPhone: true, lastApp: 'showcase_app', settled: true };
-    renderAt('/');
-    expect(location()).toBe('/apps/showcase_app');
-  });
-
-  it('with no record yet it takes the declared default', () => {
-    phone.value = { isPhone: true, lastApp: null, settled: true };
+  it.each(WIDTHS)('phone=%s: the declared default beats the last-used app', (isPhone) => {
+    metadata.value.apps = [OTHER_APP, DEFAULT_APP, WORKBENCH];
+    phone.value = { isPhone, lastApp: 'showcase_app', settled: true };
     renderAt('/');
     expect(location()).toBe('/apps/crm_app');
   });
 
-  it('waits while the record is still being read, then resolves without it after the wait', () => {
-    vi.useFakeTimers();
-    try {
-      phone.value = { isPhone: true, lastApp: null, settled: false };
-      renderAt('/');
-      expect(location()).toBe('/');
-      expect(screen.getByTestId('loading-fallback')).toBeInTheDocument();
-      act(() => {
-        vi.advanceTimersByTime(2000);
-      });
-      expect(location()).toBe('/apps/crm_app');
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('objectstack#36732 — a desktop lands in the last app too, ahead of the declared default', () => {
-    phone.value = { isPhone: false, lastApp: 'showcase_app', settled: true };
+  it.each(WIDTHS)('phone=%s: no declaration — the last-used app beats the workbench', (isPhone) => {
+    metadata.value.apps = [OTHER_APP, WORKBENCH];
+    phone.value = { isPhone, lastApp: 'showcase_app', settled: true };
     renderAt('/');
     expect(location()).toBe('/apps/showcase_app');
   });
 
-  it('objectstack#36732 — a desktop waits for the record too, then resolves without it after the wait', () => {
+  it.each(WIDTHS)('phone=%s: a first sign-in lands on the workbench', (isPhone) => {
+    metadata.value.apps = [{ name: 'setup', _packageId: 'com.objectstack.setup' }, OTHER_APP, WORKBENCH];
+    phone.value = { isPhone, lastApp: null, settled: true };
+    renderAt('/');
+    expect(location()).toBe('/apps/com.objectstack.workbench');
+  });
+
+  it.each(WIDTHS)('phone=%s: a workbench a permission set hides is skipped — the first app the member can see', (isPhone) => {
+    metadata.value.apps = [{ name: 'setup', _packageId: 'com.objectstack.setup' }, WORKBENCH, OTHER_APP];
+    served.value = { hidden: ['workbench'], pending: false };
+    phone.value = { isPhone, lastApp: null, settled: true };
+    renderAt('/');
+    expect(location()).toBe('/apps/showcase_app');
+  });
+
+  it.each(WIDTHS)('phone=%s: waits while the record is still being read, then resolves without it', (isPhone) => {
     vi.useFakeTimers();
     try {
-      phone.value = { isPhone: false, lastApp: null, settled: false };
+      metadata.value.apps = [OTHER_APP, WORKBENCH];
+      phone.value = { isPhone, lastApp: null, settled: false };
       renderAt('/');
       expect(location()).toBe('/home');
       expect(screen.getByTestId('loading-fallback')).toBeInTheDocument();
       act(() => {
         vi.advanceTimersByTime(2000);
       });
-      expect(location()).toBe('/apps/crm_app');
+      expect(location()).toBe('/apps/com.objectstack.workbench');
     } finally {
       vi.useRealTimers();
     }
@@ -522,7 +512,7 @@ describe('the retired /home address redirects into an app (objectstack#36732)', 
   });
 
   it('opening /home lands in the last-used app, keeping the query', () => {
-    metadata.value.apps = [OTHER_APP, DEFAULT_APP];
+    metadata.value.apps = [OTHER_APP, { name: 'ops_app' }];
     phone.value = { isPhone: false, lastApp: 'showcase_app', settled: true };
     renderHome('/home?palette=1');
     expect(location()).toBe('/apps/showcase_app?palette=1');
