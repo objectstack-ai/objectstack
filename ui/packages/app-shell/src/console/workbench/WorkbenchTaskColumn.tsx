@@ -235,7 +235,7 @@ export function WorkbenchTaskColumn({ appSegment }: { appSegment: string }) {
             total={tasks.total}
             status={tasks.status}
             empty={t('workbench.tasks.empty', {
-              defaultValue: 'Nothing assigned to you. Tasks assigned to you appear here.',
+              defaultValue: 'No tasks assigned to you yet',
             })}
             t={t}
             testId="workbench-tasks-notice"

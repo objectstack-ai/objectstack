@@ -3933,7 +3933,7 @@ const zhHant = {
     tasks: {
       title: '我的任務',
       open: '開啟分配給我的任務',
-      empty: '暫無分配給我的任務，分配後會顯示在這裡',
+      empty: '暫無分配給我的任務',
       overdue: '已逾期 · {{when}}',
       untitled: '未命名任務',
     },

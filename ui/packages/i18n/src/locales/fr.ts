@@ -3874,7 +3874,7 @@ const fr = {
     tasks: {
       title: 'Mes tâches',
       open: 'Ouvrir les tâches qui vous sont assignées',
-      empty: 'Rien ne vous est assigné. Les tâches qui vous sont assignées apparaissent ici.',
+      empty: 'Aucune tâche ne vous est encore assignée',
       overdue: 'En retard · {{when}}',
       untitled: 'Tâche sans titre',
     },
