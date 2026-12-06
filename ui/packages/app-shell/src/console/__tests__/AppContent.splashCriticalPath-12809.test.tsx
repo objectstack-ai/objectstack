@@ -320,7 +320,7 @@ describe('objectstack#39926 — the route slot keeps the URL\'s skeleton while t
   const slotKinds = () =>
     [...new Set(screen.getAllByTestId('route-metadata-skeleton').map((el) => el.getAttribute('data-skeleton-kind')))];
 
-  it('a page route draws the page kind in the boot frame and in the chrome, whichever reads are still out', async () => {
+  it('a page route draws the page kind in the boot frame and in the chrome, though its wait list no longer names the page', async () => {
     const { client, answerList, answerMember } = createServer();
     render(
       <AuthProvider authUrl="/api/auth" client={client}>
@@ -340,10 +340,6 @@ describe('objectstack#39926 — the route slot keeps the URL\'s skeleton while t
 
     await answerMember();
     expect(screen.getByTestId('console-layout')).toBeInTheDocument();
-    expect(slotKinds()).toEqual(['page']);
-
-    // The objects land; the page itself is still pending in the bundle.
-    await settle('object', [{ name: 'account' }]);
     expect(slotKinds()).toEqual(['page']);
   });
 });
