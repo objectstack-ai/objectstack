@@ -1,5 +1,38 @@
 # @objectstack/example-showcase
 
+## 0.3.29-next.6
+
+### Patch Changes
+
+- Updated dependencies [80ff391]
+- Updated dependencies [1e49699]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [147f389]
+- Updated dependencies [eecae94]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [21779c2]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [40bc109]
+- Updated dependencies [d1e41c0]
+- Updated dependencies [2f640d9]
+- Updated dependencies [ac67006]
+- Updated dependencies [425f170]
+  - @objectstack/spec@19.0.0-next.6
+  - @objectstack/driver-sql@19.0.0-next.6
+  - @objectstack/service-knowledge@19.0.0-next.6
+  - @objectstack/runtime@19.0.0-next.6
+  - @objectstack/organizations@19.0.0-next.6
+  - @objectstack/connector-mcp@19.0.0-next.6
+  - @objectstack/connector-openapi@19.0.0-next.6
+  - @objectstack/connector-rest@19.0.0-next.6
+  - @objectstack/connector-slack@19.0.0-next.6
+  - @objectstack/cloud-connection@19.0.0-next.6
+  - @objectstack/knowledge-memory@19.0.0-next.6
+  - @objectstack/service-datasource@19.0.0-next.6
+  - @objectstack/service-i18n@19.0.0-next.6
+  - @objectstack/service-print@19.0.0-next.6
+  - @objectstack/service-record-context@19.0.0-next.6
+
 ## 0.3.29-next.5
 
 ### Patch Changes

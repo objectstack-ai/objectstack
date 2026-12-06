@@ -1,5 +1,28 @@
 # @objectstack/plugin-audit
 
+## 19.0.0-next.6
+
+### Patch Changes
+
+- Updated dependencies [80ff391]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [147f389]
+- Updated dependencies [eecae94]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [40bc109]
+- Updated dependencies [2f640d9]
+- Updated dependencies [ac67006]
+- Updated dependencies [9e8a3b9]
+  - @objectstack/spec@19.0.0-next.6
+  - @objectstack/platform-objects@19.0.0-next.6
+  - @objectstack/core@19.0.0-next.6
+  - @objectstack/objectql@19.0.0-next.6
+  - @objectstack/metadata-core@19.0.0-next.6
+  - @objectstack/plugin-hono-server@19.0.0-next.6
+  - @objectstack/types@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Minor Changes

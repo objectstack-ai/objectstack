@@ -1,5 +1,16 @@
 # @object-ui/collaboration
 
+## 19.0.0-next.6
+
+### Patch Changes
+
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [ee43199]
+- Updated dependencies [789893a]
+- Updated dependencies [7642f26]
+  - @object-ui/i18n@19.0.0-next.6
+  - @object-ui/types@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Patch Changes

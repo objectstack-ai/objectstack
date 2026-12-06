@@ -1,6 +1,6 @@
 {
   "name": "@objectstack/cli",
-  "version": "19.0.0-next.5",
+  "version": "19.0.0-next.6",
   "description": "Command Line Interface for ObjectStack Protocol",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

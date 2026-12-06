@@ -1,5 +1,139 @@
 # @objectstack/cli
 
+## 19.0.0-next.6
+
+### Minor Changes
+
+- ac67006: feat(workbench): the built-in Workbench app (工作台), served by `os dev` and `os serve`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  Who sees it: every signed-in person, in every environment the stock boot serves, and the administrator who tailors it.
+  
+  - **A new built-in app, Workbench (工作台).** The new package `@objectstack/workbench` (`com.objectstack.workbench`) registers it beside Setup and Account in both stock boot loops, so `os dev`, `os serve` and the examples carry it. Its menu, in order: Home (首页, the `workbench:home` console component), Approvals (审批, the approvals inbox, shown where the approvals service runs), Tasks (任务, `sys_task` opening on Assigned to Me) and Notes (备忘, `sys_note` opening on My Notes). Labelled in every platform locale.
+  - **Visible to everyone, hideable.** It declares no `requiredPermissions`, so every signed-in person is offered it. A permission set's `tabPermissions: { workbench: 'hidden' }` hides it like any app, for some people or for everyone; a customer who does not want it hides it for everyone.
+  - **An ordinary platform app, not a kernel package.** Its package is project-scoped and the app carries no protection lock, so an administrator customizes it through its `.custom` pair (`POST /packages/com.objectstack.workbench/ensure-customization`), and every person is served the customized app.
+  - **It claims the namespace `workbench` and the app name `workbench`.** A customer package whose namespace is `workbench`, or a customer app named `workbench`, now collides with the built-in one: the package is refused at install or boot as a namespace conflict, a bare `workbench` read becomes ambiguous, and `/me/apps` merges the two apps by name. To fix it, rename your package's namespace or your app (for example `acme_workbench`) and update the references to it (navigation, permission-set `tabPermissions`, translation keys `apps.workbench.*`).
+  - **`PLATFORM_PROVIDED_APP_NAMES`** (`@objectstack/spec/system`) now lists `workbench`: a stack's translation bundle may carry `apps.workbench.*` keys, and `os validate` resolves them against the served platform app instead of refusing them as orphans.
+
+### Patch Changes
+
+- 9e0ca91: **Shipped in 19.0.0-next.5**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  fix(knowledge): a Chinese question is cut into whole words once, with the platform segmenter and the administrator's search words, before every keyword search
+  
+  Clause-②: yes (the adapter contract `AdapterSearchOptions` gains a field)
+  Metadata-protocol: none
+  
+  Who sees it: anyone asking the knowledge base a question in Chinese, in an environment whose knowledge search runs in keyword or hybrid mode.
+  
+  - **Whole words, not sliding windows.** The knowledge service now cuts each question once per source face with the segmenter (the Chinese dictionary plus the search words and stop words kept under Setup → Search Terms) and hands those words to the store. 「我在集团干了 12 年了，一年有几天年假？」 is matched as `集团`, `一年`, `年假`, `12` instead of sixteen overlapping fragments such as `我在集`, so 年假, 脱密, 应急采购 and 超预算 are matched whole. English questions are cut as before.
+  - **Adapter contract.** `AdapterSearchOptions` gains one optional member, `keywordTerms?: readonly string[]` (ADR-0161, the dated note of 2026-12-05 under K8). The Turso and pgvector stores match the words they are handed; when the member is absent (no segmenter is running, or it failed) they cut the question themselves with `keywordTerms` from `@objectstack/core`, as before. Their private copies of that function are gone. The adapter contract suite (`@objectstack/service-knowledge/testing`) gains the member's case: a store with a keyword leg cuts as `@objectstack/core` does when the member is absent, matches the handed words without cutting when it is present, and matches nothing when it is empty; a store without one answers the same either way.
+  - **A change to a search word reaches the next question.** The service caches the words per environment for 30 seconds at most; adding, editing or deleting a word clears the cache at once, and on a multi-replica deployment the change is broadcast to the other replicas on the `search-term.changed` cluster lane.
+  - **The segmenter is mounted with knowledge.** An environment that requires `knowledge` now also mounts `@objectstack/service-segmenter`; `@objectstack/cli` and `@objectstack/verify` depend on it.
+- 4eb0750: fix(cli): the `./hook-body` capability extractor reads a handle bound across a line break or a comment, as the publish rule does
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: code that calls the published `@objectstack/cli/hook-body` entry directly on a handler whose source keeps its line breaks and comments. `os build` is unaffected: it loads the config through a bundler that reprints each handler on one line without comments.
+  
+  - **A bound handle is read across a line break or a comment.** In `const repo = ctx.api` followed by `.object('x');` on the next line (or after a `//` or `/* */` comment), and then `repo.update(…)`, the extractor now infers `api.write` (and `api.read` for a read leaf), as the publish rule already did. Before, it inferred nothing for that spelling, so the lowered body drew a capability finding from the publish rule that the same body written on one line did not.
+  - Nothing an author writes is accepted or refused differently: the publish rule and the metadata schema are unchanged.
+- 2f640d9: fix(cli): the organization-ownership inventory lists `sys_sharing_rule_backfill`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The ADR-0131 D10 inventory that the organization-ownership upgrade ceremony reads now has an entry for `sys_sharing_rule_backfill`, plugin-sharing's record of which version of each declared sharing rule it has backfilled. The object has no organization column (`systemFields.tenant: false`), so its fate is column-drop: it holds one row per declared rule for the whole deployment, never one per organization.
+- a62e578: refactor(cli): `os serve` names its built-in preset once
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `os serve` resolved its preset as `flags.preset ?? (isDev ? 'default' : 'default')`. Both arms of the inner conditional were the same string, so the development check decided nothing: a boot with no `--preset` used `default` in development and in production alike. The line now reads `flags.preset ?? 'default'`. Behaviour is unchanged; a static analyser no longer reports a conditional that returns the same value on both branches, and a reader no longer looks for a production preset that was never there.
+- Updated dependencies [f8da76b]
+- Updated dependencies [80ff391]
+- Updated dependencies [83526c0]
+- Updated dependencies [1e49699]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [147f389]
+- Updated dependencies [eecae94]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [21779c2]
+- Updated dependencies [274182e]
+- Updated dependencies [538565c]
+- Updated dependencies [7642f26]
+- Updated dependencies [1224c54]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [40bc109]
+- Updated dependencies [d1e41c0]
+- Updated dependencies [2f640d9]
+- Updated dependencies [2f640d9]
+- Updated dependencies [ac67006]
+- Updated dependencies [425f170]
+- Updated dependencies [c6ce49b]
+- Updated dependencies [9e8a3b9]
+  - @objectstack/plugin-auth@19.0.0-next.6
+  - @objectstack/service-automation@19.0.0-next.6
+  - @objectstack/spec@19.0.0-next.6
+  - @objectstack/platform-objects@19.0.0-next.6
+  - @objectstack/service-messaging@19.0.0-next.6
+  - @objectstack/driver-sql@19.0.0-next.6
+  - @objectstack/core@19.0.0-next.6
+  - @objectstack/service-knowledge@19.0.0-next.6
+  - @objectstack/knowledge-pgvector@19.0.0-next.6
+  - @objectstack/verify@19.0.0-next.6
+  - @objectstack/service-segmenter@19.0.0-next.6
+  - @objectstack/plugin-sharing@19.0.0-next.6
+  - @objectstack/service-settings@19.0.0-next.6
+  - @objectstack/lint@19.0.0-next.6
+  - @objectstack/workbench@19.0.0-next.6
+  - @objectstack/runtime@19.0.0-next.6
+  - @objectstack/plugin-security@19.0.0-next.6
+  - @objectstack/objectql@19.0.0-next.6
+  - @objectstack/client@19.0.0-next.6
+  - @objectstack/service-sms@19.0.0-next.6
+  - @objectstack/plugin-approvals@19.0.0-next.6
+  - @objectstack/trigger-record-change@19.0.0-next.6
+  - @objectstack/trigger-schedule@19.0.0-next.6
+  - @objectstack/account@19.0.0-next.6
+  - @objectstack/setup@19.0.0-next.6
+  - @objectstack/cloud-connection@19.0.0-next.6
+  - create-objectstack@19.0.0-next.6
+  - @objectstack/driver-memory@19.0.0-next.6
+  - @objectstack/driver-mongodb@19.0.0-next.6
+  - @objectstack/driver-sqlite-wasm@19.0.0-next.6
+  - @objectstack/driver-turso@19.0.0-next.6
+  - @objectstack/formula@19.0.0-next.6
+  - @objectstack/mcp@19.0.0-next.6
+  - @objectstack/metadata@19.0.0-next.6
+  - @objectstack/metadata-core@19.0.0-next.6
+  - @objectstack/metadata-protocol@19.0.0-next.6
+  - @objectstack/observability@19.0.0-next.6
+  - @objectstack/plugin-audit@19.0.0-next.6
+  - @objectstack/plugin-email@19.0.0-next.6
+  - @objectstack/plugin-hono-server@19.0.0-next.6
+  - @objectstack/plugin-pinyin-search@19.0.0-next.6
+  - @objectstack/plugin-webhooks@19.0.0-next.6
+  - @objectstack/rest@19.0.0-next.6
+  - @objectstack/service-analytics@19.0.0-next.6
+  - @objectstack/service-cache@19.0.0-next.6
+  - @objectstack/service-datasource@19.0.0-next.6
+  - @objectstack/service-job@19.0.0-next.6
+  - @objectstack/service-mailbox@19.0.0-next.6
+  - @objectstack/service-package@19.0.0-next.6
+  - @objectstack/service-push@19.0.0-next.6
+  - @objectstack/service-queue@19.0.0-next.6
+  - @objectstack/service-realtime@19.0.0-next.6
+  - @objectstack/service-record-context@19.0.0-next.6
+  - @objectstack/service-storage@19.0.0-next.6
+  - @objectstack/trigger-api@19.0.0-next.6
+  - @objectstack/types@19.0.0-next.6
+  - @objectstack/console@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Minor Changes
