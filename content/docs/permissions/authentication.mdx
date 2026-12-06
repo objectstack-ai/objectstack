@@ -602,6 +602,35 @@ const response = await fetch('http://localhost:3000/api/v1/auth/send-verificatio
 const response = await fetch(`http://localhost:3000/api/v1/auth/verify-email?token=${token}`);
 ```
 
+#### Verify Email with the 6-Digit Code
+
+The verification mail also carries a 6-digit code, with the link's expiry, so a
+person can verify on a device other than the one that holds the mail. The code
+is a short alias of the link: send it with the address to the same door, and a
+correct one is answered exactly as the link is (the same checks, the same
+sign-in when `emailVerification.autoSignInAfterVerification` is on).
+
+```typescript
+const params = new URLSearchParams({ email: 'ada@example.com', code: '305417' });
+const response = await fetch(`http://localhost:3000/api/v1/auth/verify-email?${params}`, {
+  credentials: 'include',
+});
+```
+
+- A correct code works once.
+- `400 VERIFICATION_CODE_INVALID`: a wrong code, a malformed one, or an address
+  that holds no code (all three answer the same).
+- `400 VERIFICATION_CODE_EXPIRED`: the code outlived the link's expiry.
+- `429 VERIFICATION_CODE_ATTEMPTS_EXHAUSTED`: five wrong codes ended it. The
+  count carries across resends for an hour from the first wrong code, so a
+  resend gives no new tries. The link in the mail keeps working.
+- Where better-auth's rate limiter is on (production by default), the door
+  takes at most 10 requests a minute per client address, link clicks
+  included. `rateLimit.customRules['/verify-email']` overrides it.
+
+The mail confirming an email **change** carries no code; it is rendered from its
+own template, `auth.confirm_email_change`.
+
 ### Phone-Number Authentication (SMS OTP)
 
 Phone numbers are a first-class sign-in identifier (better-auth `phoneNumber`
@@ -1920,7 +1949,7 @@ All endpoints are available under `/api/v1/auth/*`:
 #### Email Verification
 
 - `POST /api/v1/auth/send-verification-email` - Send verification email
-- `GET /api/v1/auth/verify-email` - Verify email with token
+- `GET /api/v1/auth/verify-email` - Verify email with token, or with `email` and the 6-digit `code` from the same mail ([details](#verify-email-with-the-6-digit-code))
 
 #### OAuth
 
