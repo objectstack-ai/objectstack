@@ -1,0 +1,32 @@
+{
+  "number": 39988,
+  "kind": "issue",
+  "title": "Record page in-place editing: number values jump to the right when edited, tags change case, date and date/time read in two formats, a toggle reads as a checkbox",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-06T19:45:33Z",
+  "updated_at": "2026-12-06T20:15:35Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39988",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFound in a walkthrough (2026-12-07, framework `39a9781fe2`, local `os dev`), opening each field's in-place editor on showcase 字段动物园 → Specimen — Full, which carries every field type. Four mismatches between a field's read face and its editor, or between two related types:\n\n1. **Number, currency, percent jump to the right.** The read value is left-aligned (`420`, `US$1,299.95`, `75%`); clicking it opens an input whose text is right-aligned, so the value jumps across the row. Expected: the editor keeps the read face's alignment (Attio's amount editor keeps the value where it was).\n2. **Tags change case.** The read face shows `Alpha`, `Beta`; the editor's list shows `alpha`, `beta`. Whichever is the stored value, both faces show the same text.\n3. **Date and date/time read in two formats.** Date reads `2026年6月17日`; date/time reads `2026/6/17 下午10:30`. Expected: one date format for both, the date/time adding the time (e.g. `2026年6月17日 22:30` in zh-Hans, following the locale's convention in en).\n4. **A toggle reads as a checkbox.** `f_toggle` (type `toggle`) and `f_boolean` (type `boolean`) both read as the same filled checkbox. Expected: the toggle reads as a switch, as its form control is.\n\n## Acceptance\n- Each of the four is fixed on the record page, and the list grid's cell face agrees where it draws the same field.\n- Tests for each; zh-Hans and en for the date/time format."
+}

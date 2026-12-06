@@ -14,18 +14,20 @@
     "area:ux",
     "bug",
     "domain:ui",
-    "pm:blocked",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": null,
   "created_at": "2026-12-04T07:15:44Z",
-  "updated_at": "2026-12-04T08:31:49Z",
+  "updated_at": "2026-12-06T20:14:35Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 1,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39537",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxRrrjrsQAWAcsbV46\n\nFiling gate: ② a measured defect in a shipped surface, named by the decision analysis on #39412 (comment 7404430158, premise 2), which records it as a defect under every option of that ruling. Filed by seat `repo:objectstack@os-tesla` (zone ot-p1).\nGrading: area:ux · domain:ui · Bug · p2 (UX defect in a shipped Studio preview; no UX problem is p3) · reach: every admin who previews an email template in Studio, including the built-in auth templates every deployment ships · evidence: read on `origin/main` e43597b1, and the pane's two expressions run in node (not yet in a mounted pane).\n\n## What happens\n\nStudio's email-template preview (`ui/packages/app-shell/src/views/metadata-admin/previews/EmailTemplatePreview.tsx`, registered at `previews/index.ts:60`) substitutes holes with its own two regular expressions (`EmailTemplatePreview.tsx:39-40`). The real mail renderer is `packages/plugins/plugin-email/src/template-engine.ts:148-219` over the shared hole grammar (`packages/formula/src/mail-hole-grammar.ts`). The two disagree:\n\n- A formatter hole (`{{ amount | currency:EUR }}`) is left on screen as written; the mail formats it. hotcrm has 6 such lines across its 25 email-template files.\n- A triple-brace link hole (`href=\"{{{resetUrl}}}\"`) comes out with the value wrapped in stray braces. The built-in auth templates use that shape 29 times (`packages/plugins/plugin-email/src/templates/auth-templates.ts`).\n- A value is not HTML-escaped; the mail escapes it (`template-engine.ts:216`).\n- `${name}` is substituted; the mail leaves it as text.\n- The From and To rows read `from`, `fromAddress` and `to` off the draft (`EmailTemplatePreview.tsx:45-46`), keys the schema does not declare (the key is `fromOverride`, `packages/spec/src/system/email-template.zod.ts:270`), so they always show a dash.\n\n## Expected\n\nThe preview shows what the mail renderer would produce for the same sample values: formatter holes formatted, triple-brace holes inserted raw without stray braces, double-brace values escaped, `${…}` left as text, and the From row reads the declared `fromOverride`. The fix reuses the shared hole grammar rather than a third copy of the rules.\n\n## Acceptance\n\n- A test renders the four hole shapes above through the preview and asserts the mail renderer's output for each.\n- A template with `fromOverride` shows it in the From row.\n\n## Relation to #39412\n\n#39412 item 2 was ruled B (ruling record 7405856818): templates preview through the real renderer on the server. The seat filed that work as four cards; card ④ #39571 (Studio email pane calls the email-template render door #39566) replaces this substitution and closes this card.\n\nBlocked-by: #39571\n\nDedupe searched: `EmailTemplatePreview`, `email template preview`, `triple brace preview`, `fromOverride preview`.\nRe-check: `sed -n 39,46p ui/packages/app-shell/src/views/metadata-admin/previews/EmailTemplatePreview.tsx`\n\n"

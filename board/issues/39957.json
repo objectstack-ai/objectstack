@@ -1,0 +1,37 @@
+{
+  "number": 39957,
+  "kind": "issue",
+  "title": "console: creating the first organization navigates to the console root twice, and the aborted first navigation spends the workspace's Starter install",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-06T17:09:40Z",
+  "updated_at": "2026-12-06T19:52:32Z",
+  "closed_at": "2026-12-06T19:36:55Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39957",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\nBlocks cloud#5476's acceptance line and the hosted first-run Starter (cloud#4957 behaviour). Found by the cloud#5476 dev thread (PR cloud#5503).\n\n## 维护者速读\n- 问题：新用户在「创建工作区」弹窗里建好组织后，控制台连着跳了两次控制台根路径（两次整页跳转）。云端每次都转到「打开环境」，第一次跳转已经把「首开装起步应用」的名额用掉，但浏览器随即被第二次跳转取消，第二次跳转就进了一个空环境。结果是新工作区第一次打开看不到起步应用。\n- 做什么：建组织后只跳一次。\n\n## What happens\n\n`ui/packages/app-shell/src/console/organizations/OrganizationsPage.tsx` (framework pin 0dafdd86):\n\n1. A zero-org user lands on `/organizations`; the first-run effect opens the create dialog.\n2. On success `handleCreated(org)` calls `handleSelect(org)`, which sets `window.location.href = resolveRootUrl()`.\n3. The create also refreshes the organization list. It now has one entry, so the auto-select effect (`autoSelectedRef` is still `false`, `wantsCreate` is false on the first-run path) calls `handleSelect(orgList[0])` again: a second `window.location.href = resolveRootUrl()`.\n\nMeasured on the cloud local stack (cloud#5476, `pnpm dev:stack --with-ui`, Playwright, two fresh users): the browser issues `GET /_console/` → `GET …/environments/production/sso-open` twice. The cloud claims the workspace's one-shot Starter intent on the first `sso-open` (`claimTrialInstall`, cloud `routes/environment-lifecycle/sso.ts`), whose answer the browser then drops; the second `sso-open` finds nothing to claim and lands on `/_console/home` with \"No applications yet\". With a single navigation (same stack, organization created by the same `organization/create` + `set-active` calls, then one `GET /_console/`) the first open lands on `/_console/apps/com.example.starter-copy/…` with the Starter's 5 sample companies and `[sso-landing-install] installed the template …` in `objectos.log`.\n\nNot StrictMode-specific: both calls come from two code paths (the success callback and the effect), so a production console build does the same.\n\n## Fix (suggested)\n\nIn `handleCreated`, set `autoSelectedRef.current = true` before `handleSelect(org)` (or guard `handleSelect` with a navigating ref so a second call is a no-op). Test: create the first org in `OrganizationsPage`; assert one assignment to `window.location.href`.\n\n## Acceptance\n\n- Creating the first organization from the first-run dialog navigates to the console root exactly once.\n- cloud local stack: sign-up → verify → create organization in the dialog → first open lands on the Starter (cloud#5476 acceptance line).\n\n## Note for the cloud side (not part of this card)\n\nThe cloud's claim is spent by a request whose answer nobody reads. Any abandoned first `sso-open` (a tab closed during a cold start, a double click) loses the Starter the same way. Whether the claim should survive an unanswered open is a separate cloud question; this card only removes the console's own double navigation."
+}

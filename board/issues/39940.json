@@ -1,0 +1,31 @@
+{
+  "number": 39940,
+  "kind": "issue",
+  "title": "CI: `Test Core (11/12)` runner gets a shutdown signal (exit 143) mid-run — four times on two PRs in three hours",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "pm:queue",
+    "priority:p2",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-06T15:06:28Z",
+  "updated_at": "2026-12-06T16:39:15Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39940",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\n## 维护者速读\n- 现象：测试分片 `Test Core (11/12)` 在 CI 上反复被 runner 关机信号杀掉（exit 143），日志里没有任何测试失败，其他分片照常。三小时内两个 PR 共四次，其中一次把 PR 踢出合并队列。\n- 影响：每次都要人工重跑，排队的 PR 被踢出队列、自动合并掉线。\n- 要做：查这个分片是不是内存或时长超了 runner 上限（被杀时在跑 `@objectstack/organizations` 和 `@objectstack/verify`），必要时把它拆小或调分片。\n\n## Readings (2026-12-06, UTC)\n- PR #39916, head `99134fb4`: PR run 47647058291, job 146075281219, killed at 12:11Z, `##[error]The runner has received a shutdown signal`; then merge-group job 146088341216, same signal, which dequeued the PR. A re-run of the slice was green and the PR merged.\n- PR #39923, head `7e6d10f2`: Test Core (11/12) shutdown (reported by the dev thread). Head `21f24cbd`: run 47659227436, job 146113579265, killed about 4 min in while running `@objectstack/organizations` and `@objectstack/verify`. Locally, organizations passes 24 files / 356 tests in 100 s. main `d89b4a4c` is green on the same slice.\n- The other slices of each run are green; no test failure is printed before the kill.\n\n## Done when\n- The cause is named (memory, wall time, or a runner pool issue), and the slice stops being killed across, say, 20 consecutive runs, or it is re-sharded."
+}

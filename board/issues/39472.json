@@ -14,18 +14,20 @@
     "area:ux",
     "domain:ui",
     "enhancement",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-04T01:30:50Z",
-  "updated_at": "2026-12-04T14:16:58Z",
+  "updated_at": "2026-12-06T19:58:29Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 6,
+  "comments": 14,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39472",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## Context\n\nNew-company walkthrough, installing and customizing HotCRM 7.1.0 (showcase dev server, latest `main`, console in 简体中文). Each item below was hit while doing a concrete task. Grouped because each is small.\n\nWhat worked, for the record:\n\n- Adding a `__c` field (设备台数 → `shebei_taishu__c`) from Studio.\n- Hiding a record-page tab in design mode.\n- Renaming a menu item in design mode.\n\nAll three survived a reinstall of the package.\n\n## Studio on an installed package\n\n1. **The read-only banner contradicts the editing.**\n   - Every Studio page for HotCRM shows 「只读软件包 — 请切换或新建可写软件包后再编辑」, on the package switcher and in the item header.\n   - Yet 添加字段, field label edits and the header 保存 all work, and save into `app.objectstack.hotcrm.custom` (the panel even says 「保存到 HotCRM 的定制」).\n   - A first-time admin reads the banner and stops. On a customizable item, the banner should say edits are saved as this environment's customization, not tell the admin to switch packages.\n2. **The app item says 「可定制」 and 「已锁定，不可编辑」 at once.**\n   - Studio → 应用 → `crm_enterprise` carries a 可定制 badge, but the page says 「该元数据已锁定，不可编辑」 and every property input is read-only.\n   - The actual way to customize the app's menu is console design mode (切换器 → 设计布局). This page should link there.\n3. **Source-language labels in a zh-CN Studio.** Studio shows the package's English source text where the console shows Chinese:\n   - the object header (`Opportunity`)\n   - picklist names and option labels (`Lead Source`, `Web`, `Referral`, …)\n   - picklist descriptions in the 选项列表 list\n   - the field inspector's 显示名 (`Lead Source`) and 分组 (`Classification`)\n\n   Showing the source is defensible in an editor. But the translated label should be visible next to it, as the field inspector's hint already does, rather than the zh-CN admin seeing a different product from their users.\n\n## Reinstall\n\n4. **The 重新安装 dialog says nothing about existing customizations.** It lists what the package adds and modifies (see #39437 for its false \"modifies existing objects\" list). It does not say whether this environment's `.custom` changes are kept. They were kept, but an admin has to reinstall to find out.\n5. **The page offers 重新安装 as the primary action on an installed, current version.** With nothing to upgrade, a prominent 重新安装 invites an unnecessary reinstall. Something like 「已是最新版本」 with reinstall under a secondary menu would fit better.\n\n## Grant to Everyone\n\n6. **The one-click grant names the machine position.** The toast reads 「已授予 everyone」 rather than the position's label (所有已登录用户 / Everyone). The grant itself has no confirmation step, even though it gives every signed-in user the package's permission set (撤销 is offered afterwards).\n\n## Acceptance\n\nEach numbered item is either fixed or split into its own issue with a decision recorded here."

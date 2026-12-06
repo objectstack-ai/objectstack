@@ -1,0 +1,34 @@
+{
+  "number": 39945,
+  "kind": "issue",
+  "title": "Favorites: one star per item across apps — in another app the star reads 「已收藏于 X」 and offers 在 X 中打开 / 取消收藏",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "pm:dispatched",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-06T15:54:58Z",
+  "updated_at": "2026-12-06T19:45:41Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39945",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 做什么：同一条记录/对象只能收藏一次，归属于收藏时所在的应用。在别的应用里看到它时，星标显示为已收藏，点开提示「已收藏于 X」，可选「在 X 中打开」或「取消收藏」，而不是看起来没收藏、或者再收藏一份。\n- 约 1.5 人日，p1。必须先于按应用过滤的侧栏（objectstack-ai/objectstack#39946）落地，否则过滤后会出现\"星是亮的、侧栏里却找不到\"。\n- 维护者 2026-12-06 在会话中经效果图和 Fable 评审后确认（方案乙；「可以，立卡」）。\n\nParent: objectstack-ai/objectstack#39871\n\n## Why\n- Favorite ids carry no app: `record:${objectName}:${recordId}` (`ui/packages/app-shell/src/context/FavoritesProvider.tsx:245`), `object:NAME` (`ui/packages/app-shell/src/layout/SidebarItemMenu.tsx:267-270`). The app lives only in the stored `href` (`/apps/<segment>/…`).\n- `toggleFavorite` checks existence by id alone (`FavoritesProvider.tsx:513-520`), so the same record starred in CRM shows a lit star in every app that opens it.\n- Once each business app's sidebar lists only its own favorites (objectstack-ai/objectstack#39946), that lit star in app Y points at nothing in Y's sidebar.\n\n## What to build\n1. **Owning app.** A content favorite belongs to the app its `href` names (`favoriteAppSegment`, `ui/packages/app-shell/src/layout/listViewFavorites.ts:35`, resolved the way the router resolves it). No id change, no migration: one favorite per item stays the rule.\n2. **Star states** on every star surface (record header `ui/packages/app-shell/src/views/RecordDetailView.tsx:846`, sidebar ⋯ menu `SidebarItemMenu.tsx:268`, list-view switcher `views/objectViewSwitcherMenu.tsx:163`, `layout/listViewFavorites.ts:125`):\n   - not starred → empty star, click stars it in the current app;\n   - starred in this app → lit star, click un-stars;\n   - starred in another app X → lit star; click opens a small popover 「已收藏于 X」 with 「在 X 中打开」 (the stored href) and 「取消收藏」. It never creates a second favorite and never silently moves it. In a menu, the entry reads 「已收藏于 X」 with the same two choices as a submenu.\n3. **Unowned favorites.** Conversations (`/ai…` href) and any favorite whose app no longer resolves count as owned by no app: their star behaves as \"starred here\" everywhere.\n4. One helper (e.g. `favoriteOwner(item, apps)`) used by these surfaces and by objectstack-ai/objectstack#39946's filter, so the two cannot disagree.\n\n## Acceptance\n- Star a record in app X, open it in app Y: lit star, popover 「已收藏于 X」; 在 X 中打开 lands in X; 取消收藏 removes it everywhere.\n- Starring never yields two entries for one id.\n- zh-Hans and en strings; tests for the three states and the unowned case.\n"
+}

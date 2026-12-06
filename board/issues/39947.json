@@ -1,0 +1,32 @@
+{
+  "number": 39947,
+  "kind": "issue",
+  "title": "Favorites: a 全部收藏 list grouped by app, with the 20-item cap shown as n/20 and no more silent eviction of the oldest",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-06T15:55:07Z",
+  "updated_at": "2026-12-06T16:17:20Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39947",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 做什么：收藏区底部加「全部收藏」入口，打开按应用分组的完整列表（可取消收藏），标题处显示「n/20」。现在第 21 个收藏会不声不响地挤掉最早那一个，改为提示用户。上限本身不变。\n- 约 0.5 人日，p2。\n- 维护者 2026-12-06 在会话中确认（上限只做可见化；「可以，立卡」）。\n\nParent: objectstack-ai/objectstack#39871\nDepends on: objectstack-ai/objectstack#39946 (the grouping and the compact rows)\n\n## Why\n- The sidebar shows at most 8 favorites (`ui/packages/app-shell/src/layout/UnifiedSidebar.tsx:700`); the rest are unreachable.\n- Content favorites cap at 20 (`ui/packages/app-shell/src/context/FavoritesProvider.tsx:152`). A new star goes first and `capByBucket` (`:162-185`) drops the last, so the oldest favorite disappears with no notice.\n\n## What to build\n1. **Entry.** A last row 「全部收藏」 in the 收藏 section, shown when the section hides some favorites or the count is 15 or more. In the workbench it is always shown when there is any favorite.\n2. **List.** A popover (desktop) / sheet (phone): favorites grouped by owning app (unowned last), each row with name, type and a remove control; header 「收藏 n/20」.\n3. **At the cap.** Starring the 21st still works as today, and a toast says which favorite left: 「已达 20 个上限，「X」已移出收藏」 with 撤销 (restores it and un-stars the new one).\n4. If #39941 has not already removed it, drop the dead `app:`-prefixed favorites read (`ui/packages/app-shell/src/console/home/HomeAppsStrip.tsx:175`).\n\n## Acceptance\n- With 12 favorites the entry shows; the list has all 12 grouped by app and reads 12/20.\n- Starring a 21st shows the toast; 撤销 restores the previous set.\n- zh-Hans and en strings; tests for the entry rule, grouping and the eviction toast."
+}

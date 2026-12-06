@@ -14,17 +14,20 @@
     "area:ux",
     "domain:ui",
     "enhancement",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
-  "type": null,
+  "type": "Feature",
   "created_at": "2026-12-06T13:45:52Z",
-  "updated_at": "2026-12-06T13:45:52Z",
+  "updated_at": "2026-12-06T19:59:39Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 9,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39930",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 做什么：托管环境启动时会话请求要 0.9 秒，是整条链的第一环；查清慢在哪并修掉。另外英文翻译回退包只取首个页面需要的那一组。\n- p2，约 1–2 人日，可与 D 并行。\n- 维护者 2026-12-06 在会话中确认拆卡（「可以，立专题卡」）。\n\nParent: objectstack-ai/objectstack#39925\n\n## Why\n- On the hosted tenant, `get-session` takes about 0.9 s and every later wave waits on it (see the parent's measurements). Local get-session is far faster, so the cost is in the hosted path (session lookup, organization resolution, cold storage or a remote round trip), not the client.\n- On a non-English locale the boot also fetches `translations/en`. It is not a duplicate: it is the fallback chain's `flows` group. But it is fetched whole on every boot, before the first route needs it.\n\n## What to build\n1. Profile `get-session` on the hosted stack: time spent in session lookup, organization and membership resolution, and any remote store round trips. Fix the largest share (cache, fewer queries, or move work off this request). Post the before and after breakdown here.\n2. Fetch the English fallback only for the groups the first route reads, lazily for the rest.\n\n## Acceptance\n- Hosted `get-session` median under 300 ms over 10 cold loads, or a posted breakdown showing why not and what remains.\n- A non-English cold boot fetches no English translation group the first route does not use (network log)."

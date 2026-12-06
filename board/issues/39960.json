@@ -1,0 +1,33 @@
+{
+  "number": 39960,
+  "kind": "pull_request",
+  "title": "feat(plugin-approvals): the approval topics carry their names in the plugin's 11-language catalog and declare the variables they send",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-06T17:17:40Z",
+  "updated_at": "2026-12-06T19:49:54Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39960",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9B6K5f8HhTP6pSLkMGtNifg)_\n\nFixes #39642\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员在设置通知偏好或通知模板、挑选审批类通知主题时：以前十五个审批主题没有可用变量清单，文字只有英文；现在列出每个主题真正发送的变量，名称和说明也收进了插件的十一种语言词库（列出主题的接口暂未按读者语言取用，眼下仍显示英文，已另报）。\n- 属于“通知主题由发送它的功能自己登记”这一组工作中审批插件这一张。\n- 出错时最坏是主题选择器里显示英文或变量说明不准，通知本身照常发送；改动只在审批插件内，可直接撤回。\n- 无。\n\n## What changes\n\nThe approvals package already registered its fifteen topics with the messaging service's topic registry (that half landed with the registry itself); what this card still owed was the catalog and the variables:\n\n- **Catalog.** Every label, description and variable description is now `{ key: 'messages.approvalTopic…', fallback }`, the key a hand-written entry of the plugin's own bundle in all 11 locales (new sibling module `translations/topic-messages.ts`, merged into the bundle's `messages` face in `translations/index.ts`; `messages.ts` is over 1,000 lines, so the new concern is its own module). The fallback IS the `en` entry, one source for the English.\n- **Variables.** Measured, not guessed: every approval notice leaves through one call, `ApprovalService.notify()` (the package's only `.emit(`), whose payload is the closed `ApprovalNotificationPayload` — `title`, `body`, `actionUrl` always, plus `approvalUrl` on the four topics in `EMAILED_APPROVAL_TOPICS`. Every call site passes its request as `source`, so `notify()` deep-links `actionUrl` and sets `approvalUrl` on those four. The descriptors derive the list from the same `EMAILED_APPROVAL_TOPICS` set.\n- **Producer location.** Same as the PM assumed: the registration call already sits beside `registerBuiltinTemplates` in `approvals-plugin.ts`; this PR did not touch it. Descriptors live in `approval-notification-topics.ts`.\n\nTopics (enumerated by the existing pin that scans every quoted approval-topic literal of the package source, including the three constants in `approval-service.ts`): abandoned, approved, comment, escalated, flow_not_continued, ooo_skipped, ooo_substituted, reassigned, rejected, reminder, request_info, requested, returned, sla_breached, status_mirror_refused.\n\n## Tests\n\n`src/approval-notification-topics.test.ts` (the existing harness, new top-level describes):\n\n- every text key resolves in the bundle and its fallback equals the `en` entry;\n- the composed messaging service's registry renders every topic in each of the 11 locales from the catalog (control: zh-CN differs from the English fallback);\n- per topic: driven through the real `ApprovalService.notify()` with a capturing messaging surface, the emitted payload's member set equals the declared variables, and each declared variable renders through service-messaging's exported `interpolate` in both `{{ name }}` and `{{ payload.name }}` forms (control: `approvalUrl` declared exactly on the emailed topics);\n- the package source holds exactly one `.emit(` call.\n\n<details><summary>Readings (head 5bfbdcaa)</summary>\n\n- `pnpm --filter @objectstack/plugin-approvals exec vitest run --maxWorkers=2`: 150 files, 2466 tests passed.\n- `pnpm --filter @objectstack/plugin-approvals typecheck`: exit 0.\n- Ablation: declaring only `title/body/actionUrl` on every topic turns 4 tests red (approved, rejected, reminder, requested); restored, green.\n- Derived gate list (`dispatch-gates --commands`, 67): 64 exit 0 (engine-double-contract re-run after a fix to the test's engine double; check:i18n re-run after building its prerequisite closure, all bundles in sync); NOT MEASURED, left to CI: `check:dual-build-cjs-loads` (needs a whole-workspace build), `check:query-options-erasure` (exceeded a 300 s local timeout), `check-plugin-teardown-shape --self-test` (shallow clone).\n- Clause-② measured: no new declaration reaches the built entry (`approvalTopic` / `ApprovalTopic` in `dist/index.d.ts` and `.d.mts`: 0; positive control `ApprovalService`: 100).\n\n</details>\n\n## Acceptance notes\n\n- The preference options door (`GET /api/v1/messaging/preference-options`) does not yet hand the registry a locale: its caller resolution withholds localization and passes no request locale, so with this plugin's bundle loaded and `Accept-Language: zh-CN` it still answers `Request approved`. The translations land and render through the registry (pinned above); reaching the administrator in their language needs that door fixed in service-messaging. Filed as #39969.\n\n## Verification\n\nFiles to read first: `approval-notification-topics.ts` (the variables derivation), `translations/index.ts` (the merge into the `messages` face), the new describes at the end of the test file.\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-approvals exec vitest run --maxWorkers=2 src/approval-notification-topics.test.ts` — expect 23 tests passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmSMxfgfe1pFqKZjtXk\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmSMxfgfe1pFqKZjtXk -->\n"
+}

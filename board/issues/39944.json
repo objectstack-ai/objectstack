@@ -1,0 +1,34 @@
+{
+  "number": 39944,
+  "kind": "issue",
+  "title": "i18n: `os i18n check` help text and the `II18nService` jsdoc still show `zh-CN` / `ja-JP` examples after the table-tag fold",
+  "state": "closed",
+  "state_reason": "duplicate",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "documentation",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-06T15:43:56Z",
+  "updated_at": "2026-12-06T19:28:39Z",
+  "closed_at": "2026-12-06T19:28:39Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39944",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\n## 维护者速读\n- 小尾巴：#39867（PR #39912）之后平台按语言表的标签（如 `zh-Hans`、`ja`）报告语言，但 `os i18n check` 的帮助示例和 `II18nService` 的注释还写着 `zh-CN` / `ja-JP`，会误导写包的人。\n- 只改文字示例，不改行为。\n\nParent: #39867 (follow-up named by its L2, 7458… rounds at da490a4d and later).\n\n## What to change\n- `os i18n check` help/usage examples (`packages/cli`, the `check.ts` command): use table tags.\n- `II18nService` jsdoc examples (`packages/spec` service contract): use table tags, and say a legacy spelling is still accepted on read.\n\n## Done when\n- No help text or jsdoc example in those two places shows `zh-CN` / `ja-JP` as the code to write."
+}

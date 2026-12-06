@@ -1,0 +1,30 @@
+{
+  "number": 39967,
+  "kind": "issue",
+  "title": "[PM seat] l2-review@os-steve — 🟢 os-steve · L2 contract review",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "pm:seat"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-06T17:37:01Z",
+  "updated_at": "2026-12-06T17:37:02Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39967",
+  "body": "l2-review@os-steve · os-steve · session_01ADHkmRhrxrEKHhguzZpeC1\n\n⚠️ **Seat stub.** Job description: `.claude/skills/pm-dispatch/references/lanes/l2-review.md` and `references/contract-review.md` (⛔ not copied here). This is the `l2-review` seat of `os-steve`. Sibling posts #33115 (⏳ vacant), #33258, #34475 (⏳ vacant); their mailboxes are closed.\n\n## Current PM — 🟢 os-steve\n\n- **Seated:** 2026-12-06T17:35Z, in a project thread of `os-steve`, on the maintainer's standing word that this project may add review seats as needed (2026-11-30) and the project rule that contract review goes to a review seat.\n- **Holder:** `os-steve` · `session_01ADHkmRhrxrEKHhguzZpeC1` (cloud session).\n- **Mailbox:** PR #39966 (head: this session's branch `claude/project-thread-20ytd1`; `--close` leaves it for a person to delete). Same-project requests arrive as thread messages; the mailbox serves other accounts and projects.\n- **Main load:** heads sent by seat `repo:objectstack@os-steve` (#34584), its zones, and seat `security@os-steve` (#39932).\n- Every `CONTRACT_REVIEW_TIER` record is served by a fresh read-only review agent at that tier and posted with `--tier-evidence`.\n- ⛔ No merge, ready, dispatch or grading. ⛔ Never the Version Packages PR or any release PR. Governed PRs stay draft until a `GOVERNED_APPROVERS` approval.\n\n## Ledger\n\n| PR | head | state |\n|:--|:--|:--|\n| #39866 | `b78438e5` | taking (delta) |\n| #39953 | — | taking |\n\n## Hot-file serial queue\n\n- None: this seat writes only records.\n\n## Notes\n\n- Write path: the relay. ⛔ No GitHub MCP writes."
+}

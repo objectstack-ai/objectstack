@@ -1,0 +1,32 @@
+{
+  "number": 39942,
+  "kind": "issue",
+  "title": "Workbench home: the 全部应用 panel (search, a platform group, admin add entries), and 「从模板开始」 retired everywhere as a duplicate of the marketplace",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "pm:blocked",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-06T15:08:42Z",
+  "updated_at": "2026-12-06T15:21:13Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39942",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 做什么：点工作台 Dock 末尾的「全部应用」，弹出应用面板：搜索框、全部可用应用、平台应用（系统设置、应用搭建）单独一组；管理员在底部看到「新建空白应用」「从应用市场安装」。同时作废「从模板开始」：它和「应用市场」打开的是同一个页面，所有出现的地方一并删掉。\n- 约 1 人日，p1，接在 #39941 之后。\n- 维护者 2026-12-06 在会话中确认（「可以，立卡」；「作废 从模板开始」）。\n\nParent: objectstack-ai/objectstack#39871\nDepends on: objectstack-ai/objectstack#39941 (the tile that opens the panel)\n\n## Why\n- The Dock (#39941) shows at most 8 product apps; tenants with more, and the platform apps the Dock leaves out, need one place to reach every app.\n- 「从模板开始」 and 「应用市场」 both go to `MARKETPLACE_PATH` (`/apps/setup/system/marketplace`, `ui/packages/app-shell/src/hooks/useAddAppEntries.ts:21,71-72`): two labels for one page, which reads as two different ways to add an app.\n\n## What to build\n1. **The panel.** Opened by the Dock's 全部应用 tile: a popover on desktop, a sheet on phone.\n   - A search field on top (same matching as the switcher's app search, `ui/packages/app-shell/src/layout/SidebarAppMenu.tsx:65`).\n   - Every launcher app the member may open, as a grid of the Dock's tiles, product apps first.\n   - A 「平台」 group after them: Setup and Studio (and any other non-product app the launcher offers), never the workbench itself.\n   - For members who may add apps (`useMayAddApp`): at the bottom, 「新建空白应用」 and 「从应用市场安装」, from `useAddAppEntries`.\n   - Keyboard: focus lands in the search field; arrows move through tiles; Enter opens; Esc closes.\n2. **Retire 「从模板开始」.** Remove the `template` entry from `useAddAppEntries` (`useAddAppEntries.ts:71`), so every surface that draws the add entries loses it at once: the switcher's 添加应用 submenu, the workbench's add entries, the no-apps empty state. Rename the remaining marketplace entry to 「从应用市场安装」 / \"Install from Marketplace\". Update the empty-state copy that names templates (`home.noAppsAddDescription`, zh-Hans 「搭建你的第一个应用，或者从模板、应用市场开始。」) to drop 模板. Remove the now-unused `home.template.*` keys if nothing else reads them (`home.template.marketplaceDisabled` is the no-marketplace hint: keep its meaning on the marketplace entry).\n3. The start wizard (#39874) may later take a 「从模板开始」-like slot with real scenario installs; that is that card's call, not this one's.\n\n## Acceptance\n- 全部应用 opens the panel; searching filters it; Setup and Studio appear only in the 平台 group; the workbench never appears.\n- A member who may not add apps sees no add entries; one who may sees exactly 新建空白应用 and 从应用市场安装.\n- No surface shows 「从模板开始」 / \"Start with a template\" any more (grep test on the locale keys and the entry list).\n- zh-Hans and en strings; tests for the entry list and the panel's grouping.\n"
+}

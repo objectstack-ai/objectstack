@@ -1,0 +1,36 @@
+{
+  "number": 39963,
+  "kind": "pull_request",
+  "title": "test(objectql): the two heaviest import-battery parity cases carry a measured 15 s timeout",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "baozhoutao"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-06T17:25:47Z",
+  "updated_at": "2026-12-06T18:17:51Z",
+  "closed_at": "2026-12-06T18:17:49Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-06T18:17:49Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39963",
+  "body": "Fixes #39918\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户无感:只改了一个测试用例的等待上限,产品行为不变。\n- 为什么做:主干每四小时一次的全量测试连续两次因这个用例超时而变红,这次修复让它恢复为绿。\n- 出错会怎样:最坏只是这个测试仍偶发超时,不影响任何用户,可直接撤回。\n- 要你做什么:无。\n\n## What changes\n\n`packages/objectql/src/protocol-unmanaged-import-rename-battery.test.ts` only. The two heaviest two-door parity cases, `names in step` (the one that timed out) and `a bare object`, now carry an explicit per-case timeout `TWO_DOOR_PARITY_TIMEOUT_MS = 15_000`. A code comment above the constant gives the measurement and the reason. The other 10 cases keep vitest's 5 s default. No assertion is changed, removed, skipped or quarantined, and no file-wide or config-wide timeout is raised.\n\nWhy a timeout and not a cheaper harness or a split (triage order 7460856735, option (a) first). The measurement does not support (a):\n- The kernel boot is about 65 ms of an 850 ms case (8%). Almost all of the time is the subject's own work: the save door for each fixture item, `duplicatePackage`, then `importUnmanagedPackage` in a second kernel.\n- Splitting would not shrink the parity case. The parity assertion (`itemsOf(imp.h, Q)` equals `itemsOf(dup.h, Q)`) needs both doors' rows in one case. A cross-`it` hand-off would make the case depend on test order. A `beforeAll` would move the same cost under the hook's 10 s default, which is the same raise, just hidden.\n\n### Measurement\n\nPer-phase time for `names in step`, one isolated run with a temporary instrumented copy of the file (since deleted). objectql at `ef68c6e6b`, on a shared dev box:\n\n| phase | duplicate door | import door |\n|:--|--:|--:|\n| kernel boot | 58 ms | 7 ms |\n| seed the outside package | 137 ms | 43 ms |\n| 15 save-door writes | 263 ms | n/a |\n| `duplicatePackage` / `importUnmanagedPackage` | 176 ms | 167 ms |\n\nThe same case run a second time later in the same file takes about 430 ms, so roughly 400 ms of the first case is warm-up.\n\nCase durations, local (file run alone, 8 runs) against CI (`Test Core (9/12)`, the full objectql battery):\n\n| case | local (8 runs) | CI run 47647141501 | CI run 47670648437 |\n|:--|--:|--:|--:|\n| names in step | 660 to 857 ms | 5096 ms (timed out) | 5640 ms (timed out) |\n| a bare object | 264 to 390 ms | 2151 ms | 2027 ms |\n| permission `fields` keys | 146 to 191 ms | 1112 ms | 1066 ms |\n| bare object claimed (refusal) | 174 to 226 ms | 645 ms | 1083 ms |\n\nCI runs these cases 5 to 8 times slower than a solo local run. On every local run `names in step` costs about 2.2 times `a bare object`, so its CI reading comes to about 4.5 to 5 s, which sits right on the 5 s default. That matches what happened: it timed out on both scheduled runs. 15 s gives about three times that estimate. `a bare object` gets the same constant because it already uses about 40% of the default in CI. The other cases stay below about 22% of the default and keep it.\n\n## Tests\n\n<details><summary>File alone, 5 runs on the fix (head 312bff322): 12/12 passed every time</summary>\n\n- names in step: 703, 712, 660, 704, 839 ms\n- a bare object: 288, 279, 264, 298, 349 ms\n- file Duration 11.11 to 11.96 s (import about 9.4 to 10.3 s of it)\n\n</details>\n\n<details><summary>Ablation: the per-case option is what carries the two cases</summary>\n\n- `--testTimeout=300` on the fix: `Tests 12 passed (12)`. `names in step` ran past 300 ms on its own 15 s limit.\n- `--testTimeout=300` on the base file (`ef68c6e6b`, run from a temporary copy): `Tests 2 failed | 10 passed (12)`. Both `names in step` and `a bare object` fail with `Test timed out in 300ms.`\n\n</details>\n\n<details><summary>Whole objectql suite, run under load (head 312bff322)</summary>\n\n`pnpm --filter @objectstack/objectql test`: `Test Files 649 passed (649)`, `Tests 14746 passed (14746)`, Duration 473.17 s. Verify-lock verdict: `command-exit 0`.\n\n`pnpm --filter @objectstack/objectql typecheck`: `command-exit 0`, and `check:test-typecheck: OK`.\n\n</details>\n\n## Acceptance notes\n\n- The file's wall time in CI (9.8 s and 11.7 s) is at or above the 10 s file line that `measure-test-shard-timings.mjs` reads. Locally, about 9.5 s of its 11 to 12 s is module import and transform, not the tests, which take about 1.6 to 2 s. This PR does not change that. It is an observation for the shard-timing refresh, not a card.\n- Changeset: none, with `skip-changeset`. `@objectstack/objectql` publishes `files: [\"dist\",\"README.md\",\"CHANGELOG.md\"]`, and a `src/*.test.ts` file is never in `dist`.\n- The relay's `pr_create` forces a draft. The dispatch order asked for ready-for-review (p0), so flipping it is left to the seat.\n\n## Verification\n\nFiles to read first: the single file above. The risk hunk is the `TWO_DOOR_PARITY_TIMEOUT_MS` comment and constant, and the two `it(…, { timeout }, …)` lines.\n\nTwo-minute check: run `pnpm --filter @objectstack/objectql exec vitest run --maxWorkers=2 --testTimeout=300 src/protocol-unmanaged-import-rename-battery.test.ts`. Expected: `Tests 12 passed (12)`. The base file reds two cases under the same flag. The proof that counts is the next 4-hourly full run on `main` going green.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01RKKVngFfp7HBk6JUUr5vfN)_\n"
+}

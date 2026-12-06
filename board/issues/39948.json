@@ -1,0 +1,34 @@
+{
+  "number": 39948,
+  "kind": "issue",
+  "title": "Sidebar: Favorites and 最近使用 collapse with a remembered state; the workbench lists every app's recents and its home drops 最近访问 on desktop",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "pm:dispatched",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-06T15:55:13Z",
+  "updated_at": "2026-12-06T19:45:11Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39948",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 做什么：所有应用侧栏里的「收藏」和「最近使用」都可以折叠，记住每个人的折叠状态；默认收藏展开、最近使用收起。工作台侧栏的最近使用汇总所有应用；电脑端工作台首页去掉「最近访问」区块（手机端保留），名称统一为「最近使用」。\n- 约 1 人日，p1。\n- 维护者 2026-12-06 在会话中经效果图确认（「收藏应该可以折叠」；「最近访问是否也应该显示在左侧，可以折叠？」；「可以，立卡」）。\n\nParent: objectstack-ai/objectstack#39871\n\n## Why\n- 最近使用 already collapses but always starts collapsed and forgets the choice (`ui/packages/app-shell/src/layout/UnifiedSidebar.tsx:637`, `:966-990`).\n- The 收藏 section header has no toggle (`ui/packages/layout/src/NavigationRenderer.tsx:2419-2441`).\n- From 768 px the sidebar's recents are the active app's own (`UnifiedSidebar.tsx:364-371`, objectstack#36112), so in the workbench they would list only workbench pages; the cross-app list lives only in the home's 最近访问 block (`ui/packages/app-shell/src/console/workbench/WorkbenchHomePage.tsx:86,188-194`), which repeats the sidebar.\n\n## What to build\n1. **Collapsible 收藏.** A chevron on the Favorites section header in `NavigationRenderer` (a new optional `favoritesCollapsed` / `onFavoritesCollapsedChange` pair, so other hosts are unaffected).\n2. **Remembered state.** One `sys_user_preference` key (e.g. `ui.sidebar.sections`: `{ favorites: boolean, recent: boolean }`), the same for every app, through the user-state adapters (`ui/packages/app-shell/src/console/ConsoleShell.tsx`). Defaults when unset: 收藏 expanded, 最近使用 collapsed. Written only on a toggle.\n3. **Workbench recents.** In the workbench the desktop filter does not apply: 最近使用 lists every app's entries (max 5), compact like objectstack-ai/objectstack#39946's rows (type icon in the app's colour; tooltip: full name · type · app · time).\n4. **Home.** On desktop (≥ 768 px) remove the 最近访问 block from the workbench home; the phone keeps it. Rename the label everywhere it is user-facing to 「最近使用」 / \"Recent\".\n5. Icon-collapsed sidebar: both sections stay hidden as today.\n\n## Acceptance\n- Toggling either section survives reload and switching apps; a fresh member sees 收藏 open and 最近使用 closed.\n- In the workbench, 最近使用 shows entries from several apps; the desktop home has no 最近访问 block; the phone home still does.\n- Tests for defaults, persistence, the workbench aggregate and the breakpoint."
+}

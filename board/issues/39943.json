@@ -1,0 +1,32 @@
+{
+  "number": 39943,
+  "kind": "issue",
+  "title": "Workbench dock, phase 2: pin, remove and reorder apps per user (drag and keyboard), with 恢复默认 in the 全部应用 panel",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "pm:on-hold",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-06T15:08:48Z",
+  "updated_at": "2026-12-06T15:21:16Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39943",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 做什么：工作台 Dock 的二期——每个人可以把应用加进或移出 Dock、拖动排序（含键盘操作），顺序存在个人偏好里；「恢复默认」放在全部应用面板底部。只作用于 Dock，长期不同步到应用切换器（切换器要保持固定顺序）。\n- 约 2.5–3 人日，p2。一期（#39941、#39942）上线后，先看用户是否真的需要自定义，再开工。\n- 维护者 2026-12-06 在会话中确认分期（「可以，立卡」）。\n\nParent: objectstack-ai/objectstack#39871\nDepends on: objectstack-ai/objectstack#39941, objectstack-ai/objectstack#39942\n\n## What to build\n1. **Two states, written apart.**\n   - *Following the default* (never changed): the Dock is #39941's default; a newly granted or installed product app takes its default position.\n   - *Customised*: the member's own ordered list. A newly granted app is appended at the end if there is room, otherwise it appears only in 全部应用 (never evicts). A revoked or uninstalled app drops out, and the stored list is pruned on the next save, so a later re-grant appends at the end rather than reviving its old slot.\n2. **Store.** A new `sys_user_preference` key (e.g. `ui.workbench.dock`): a JSON array of app `name`s, the same identity `ui.app.last` stores (`ui/packages/app-shell/src/context/LastAppProvider.tsx`). Written only when the member changes something. Unknown names are dropped on read. Preferences are unique per (user, organization) (`sys-user-preference.object.ts`), so each organization has its own Dock. Add the adapter slot beside the existing ones (`ui/packages/app-shell/src/console/ConsoleShell.tsx`, the user-state adapters). Do NOT reuse `ui.favorites`.\n3. **Desktop interactions.**\n   - Drag to reorder with `@dnd-kit/sortable` (already a dependency, `ui/packages/app-shell/package.json:79`); `useNavPins` is the in-repo precedent for pin + reorder. Saved on drop.\n   - Keyboard reorder through dnd-kit's keyboard sensor (Space to pick up, arrows to move, Space to drop). Not Alt+←/→, which browsers take for Back/Forward.\n   - Right-click a tile: 打开 / 左移 / 右移 / 从 Dock 移除.\n   - Add from the 全部应用 panel by dragging a tile onto the Dock or right-click 「添加到 Dock」; refused with a hint when the Dock is full. Tiles already in the Dock carry a pin badge in the panel and are listed first, so pinned apps hidden by a narrow width stay findable.\n4. **恢复默认.** At the bottom of the 全部应用 panel, shown only when customised: deletes the preference and returns to following the default.\n5. **Phone.** The phone home's 4×2 grid follows the stored list read-only; long-press organise is out of scope here (tracked with #39886).\n6. **Not synced to the switcher**, now or later: the switcher keeps one fixed order for every member (#39886).\n\n## Acceptance\n- Drag, keyboard and the menu all reorder and persist across reload and devices; removing and re-adding behave as in step 1.\n- A revoked app disappears; re-granting appends it at the end for a customised member and at its default slot for one following the default.\n- 恢复默认 returns to the default and stops writing until the next change.\n- Tests for both states, pruning, the full-Dock refusal and the keyboard sensor.\n"
+}

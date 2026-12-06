@@ -1,0 +1,32 @@
+{
+  "number": 39986,
+  "kind": "pull_request",
+  "title": "feat(pm): a contract-review record or at-tier analysis may stand on a declared tier",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-06T19:40:44Z",
+  "updated_at": "2026-12-06T19:48:33Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39986",
+  "body": "Fixes #39975\nClause-②: no\nMetadata-protocol: none\nRule-change: yes\nRuling-ref: 7463159328 — the maintainer in the project chat, 2026-12-06T18:56:37Z 「自述就够了」 and 19:11:15Z 「同意」\n\n## 维护者速读\n- 用户无感:车队席位在不留会话记录的云端主机上贴高档审核记录或决策分析时,不再因拿不出记录文件被拒,改为在记录里写明“自述档位、未经记录核验”。\n- 为什么做:三个等审的改动卡在这一步,您已裁定自述就够了。\n- 出错会怎样:最坏是某条审核实际未达档却自述达档;给了记录文件而核验不过的照旧被拒,不会被降成自述;改动可整体撤回。\n- 要你做什么:本改动涉及车队规则文本,需要您批准后才能落地。\n\n## What changes\n- `record-recognisers.mjs`: one new machine-read line, `Tier-evidence: declared — not transcript-verified` (`TIER_DECLARED_LINE`), its one reader `readsTierDeclared` (fenced code blanked), and `--template` prints it right under `Served-tier:` at `CONTRACT_REVIEW_TIER` only.\n- `post-stamped.mjs`: the shared tier judge (`tierEvidenceVerdict`, used by `recordTierEvidenceRefusal`, `analysisTierEvidenceRefusal`, `bodyTierEvidenceRefusal`) accepts a record or at-tier analysis with NO `--tier-evidence` when it carries the declared line; a given transcript is judged first and still refuses, declared or not; neither is refused as before, and the refusal now names the declared route. New export `recordTierClaim` (which claim a text makes, declared or not). `label-write.mjs` and `issue-create.mjs` import this judge, so they follow with usage text only.\n- `fleet-write/dispatch.mjs`: the relay door asks `recordTierClaim` (new `claimOf`) whether a body claims the tier, so a transcript handed with a declared record is still opened and judged; a declared record with no key passes.\n- Rule text: one line each in `contract-review.md` and `decision-analysis.md`; ceilings raised by ruled rows in `check-skill-line-ratchet.mjs` (contract-review +29, paid in part by deleting the clause implied by its neighbour; decision-analysis +46, also recorded under `ruledRaises`).\n- Readers that judge records (queue guard, governed-merges, owed-reviews, half-states) read only `Served-tier:`; the new line is prose to them, so a declared record still reads at tier. No reader change.\n\n## Tests\n- post-stamped: declared record accepted without evidence and still read at tier; declared record with an off-tier or unreadable transcript refused; the line inside a fence declares nothing; the neither-refusal names the declared line; same for an analysis on a comment and on a body refresh.\n- record-recognisers: the template prints the line under `Served-tier:` at tier, not below tier; reader ignores fenced copies.\n- relay: declared record with no key passes; with an off-tier or missing transcript refused, at tier judged; structural pin that main hands `claimOf`. issue-create: declared analysis body planned without evidence, refused with an off-tier transcript.\n- Ablation: reverting the relay's `claimOf` reds the \"still opened\" case; deleting the declared branch in post-stamped reds four cases.\n\n## Acceptance notes\n- The declared line is honest on any host (\"not transcript-verified\"); a seat whose host keeps a transcript is still told by the rule text to pass it.\n\n## Verification\nTwo-minute check: `node scripts/pm/record-recognisers.mjs --template` — expect `Tier-evidence: declared — not transcript-verified` right under `Served-tier:`.\n\nRead first: `scripts/pm/post-stamped.mjs` (`tierEvidenceVerdict`, the order of the evidence and declared branches), `scripts/pm/fleet-write/dispatch.mjs` (`judgeRecordTierEvidence`), `.claude/skills/pm-dispatch/references/contract-review.md` (the rule line).\n\n<details><summary>Local gates at tree c6d8d871 (head e0b26f88 rewords the commit message only)</summary>\n\n- `--self-test`: post-stamped 875 cases, record-recognisers 508, fleet-write/dispatch 451, issue-create 78, label-write 414, verify-review-tier 33, check-owed-reviews 123, check-skill-line-ratchet 116, check-governed-queue-guard — all exit 0.\n- `pnpm check:pm-skill-ratchet` exit 0.\n- `dispatch-gates --commands`: 71 derived; 70 run exit 0 (doc-formula-expressions after building its prerequisite); `check:i18n-coverage` NOT MEASURED (exit 3, prerequisite: CLI plus 15 package builds; the diff touches only scripts/pm and rules text). `--ran` reconciliation: 70 run, 1 NOT-MEASURED, 0 UNRUN.\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmRhrxrEKHhguzZpeC1\n"
+}

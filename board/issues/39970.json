@@ -1,0 +1,36 @@
+{
+  "number": 39970,
+  "kind": "pull_request",
+  "title": "feat(pm): seat-probe, a seat patrol's cheap first read in one call",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "dependencies",
+    "size/m",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-06T17:52:40Z",
+  "updated_at": "2026-12-06T18:45:55Z",
+  "closed_at": "2026-12-06T18:45:53Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-06T18:45:53Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39970",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9J3JMMZpbowvr5uAGtudbPP)_\n\nPart of #39864 (PR A of three: items 9 and 10 of ruling record 7460122054; the governed text PR and the bounce-reading PR are the other two, and the card closes with the last).\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:这是车队座位内部的巡查工具,座位每次醒来先用一条命令看清有没有活。\n- 为座位省读数与 token:裁决同意的「巡查第一步只读一次」那一条。\n- 出错只会让座位多读或少读一轮,工具只读不写,随时可删除撤回。\n- 无。\n\n## What changes\n\n- New read-only script `scripts/pm/seat-probe.mjs`: `node scripts/pm/seat-probe.mjs --post N [--repo OWNER/NAME] [--since ISO] [--json]`. It prints three short sections and one last line `VERDICT: work|idle|incomplete`:\n  1. the seat's mailbox (found by its seat through `mailbox-open.mjs` `openMailboxesOf`): every comment after the seat's read mark, read through `record-recognisers.mjs` `mailboxEvents` (author fence, doorbell, signature listing);\n  2. held cards: open issues labelled `pm:dispatched` and assigned to the seat's account;\n  3. PRs awaiting the seat: open pulls (mailboxes excluded) assigned to the account or naming a held card on a closing or `Part of` line.\n- The read mark is `--since`, else the later of the seat post's newest brief or seat-signed comment (`round-open.mjs` `postReadings`) and the post's `updated_at` when no comment explains it (the round-boundary body refresh). Nothing is stored: it is a reading, never a ledger.\n- Exits: 0 idle, 2 usage, 3 prerequisite, 4 incomplete (a leg unread, never idle), 10 work. Idle says \"end this fire; the patrol stays armed (back off the interval, never stop it)\". No rule text is added.\n- `package.json`: `check:pm-prior-rulings` also runs `node scripts/pm/seat-probe.mjs --self-test`, beside `round-open.mjs`'s, so `check-self-test-wired` sees it run in CI.\n\n## Tests\n\n- `node scripts/pm/seat-probe.mjs --self-test`: 30 cases across 6 batteries, offline, with the AGENTS.md floor (battery names pinned) and handshake.\n\n## Acceptance notes\n\n- Not read by design (printed in every run's footer): intake candidates, decision-box answers, cards in other repositories, a held card with no assignee, and card-thread knock signatures (claim threads are not read for the roster, so such a knock reads `unlisted`).\n- Live mailbox knocks often use keys outside `MAILBOX_KEYS` (`Notify: hint`, `Notify: merged`, `Request: l2-records`); the probe counts them as unread mail with their doorbell state `refused`, it does not reject them.\n\n## Verification\n\nTwo-minute check: `node scripts/pm/seat-probe.mjs --self-test` prints `✓ seat-probe self-test: 30 cases pass across 6 batteries`. Live: `node scripts/pm/seat-probe.mjs --post 34584` prints the three sections and a `VERDICT:` last line, exit 10 while the seat has cards.\n\nRead first: `scripts/pm/seat-probe.mjs` `readMark` (the mark decides what counts as unread; an old mark only over-reports), then `readProbe` (every request goes through the injected `get`, GET only).\n\n<details><summary>Local gates at 9b7fd90c: 40 of 44 derived families run, all exit 0; 4 NOT MEASURED</summary>\n\n`node scripts/pm/dispatch-gates.mjs --ran` at 9b7fd90c: `44 derived famil(ies) accounted for — 40 run, 4 NOT-MEASURED`. The four are `check:dts-closure`, `check:dual-build-cjs-loads`, `check:lean-entry-closure`, `check:sourcemap-no-sources-content`: each exits 3 PREREQUISITE NOT MET with no built dist tree here; this diff touches no package, so CI Build Core carries them. `pnpm check:pm-prior-rulings` exit 0, ending `✓ seat-probe self-test: 30 cases pass across 6 batteries`.\n\nLive read-only run, `node scripts/pm/seat-probe.mjs --post 34584`: exit 10, 6 REST GETs; mailbox #39843 2 unread after the mark 2026-12-06T16:44:06Z, 17 held cards, 13 PRs awaiting the seat, last line `VERDICT: work — 2 unread knock(s), 17 held card(s), 13 PR(s) awaiting the seat`.\n</details>\n\nrepo:objectstack@os-steve · os-steve · session_01ADHkmSFoLpCi353M1e3SuD\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"
+}

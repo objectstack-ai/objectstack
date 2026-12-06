@@ -1,0 +1,31 @@
+{
+  "number": 39985,
+  "kind": "issue",
+  "title": "Sweep · i18n · week of 2026-12-07: small internal i18n fixes (key clean-up, examples, doc text) batched into one PR",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-06T19:27:18Z",
+  "updated_at": "2026-12-06T19:29:43Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39985",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nFiling gate: ③ maintainer-directed. Ruling-ref: the maintainer on the triage thread, 2026-12-06, verbatim: 「同意，开国际化扫尾卡」, on triage's proposal to batch the small i18n cards into one weekly card instead of developing each alone. The sweep mechanism itself is the maintainer's 「同意」 of 2026-11-20 (see #35765). ⛔ Not a claim.\n\n## 维护者速读\n- 是什么：国际化的每周扫尾卡。团队内部的小国际化改动集中在这里，由界面分区的座位每周认领、一个 PR 做完，最后统一用 `os i18n check` 验一遍。\n- 为什么：这类改动大多只动翻译文件、示例和文档，一张张单独做，每张都要走一遍开发、测试、审核和排队；合在一起只走一次。\n- 收什么：p3 的内部国际化小改动，例如删掉不用的翻译键、修示例和文档里的语言代码、补齐工具提示文字。\n- 不收什么：用户在界面上看到英文或语言错误的问题（归专题 #39759「中文界面一致」）、p1 和 p2、技能里写错或漏写的句子（按 North Star 至少 p2）、专题子卡、大改动。\n- 要你做什么：无（涉及受管文件时照常批）。\n\n## How it ships\n- Once a week the area:ux lane's seat claims this card and ships **one PR** of at most about 10 rows. Rows it does not reach roll to next week's card of this name.\n- The PR runs `os i18n check` once over the whole batch and lists the rows it closes.\n- Each row names its source card. The source card is closed as folded (`duplicate` of this card), and its body stays the detail.\n- The card closes when its last row ships; rows left over roll forward.\n- Triage folds a qualifying card here at first touch.\n\n## Rows (1)\n- [ ] #39944 (p3) i18n: `os i18n check` help text and the `II18nService` jsdoc still show `zh-CN` / `ja-JP` examples, where the platform now reports table tags (`zh-Hans`, `ja`)"
+}

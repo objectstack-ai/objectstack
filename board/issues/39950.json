@@ -1,0 +1,32 @@
+{
+  "number": 39950,
+  "kind": "issue",
+  "title": "close-cards: the open-PR skip counts `pm:mailbox` PRs, so a card a seat asks triage to close by mailbox can never be closed",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:devx",
+    "pm:queue",
+    "priority:p2",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-06T16:18:33Z",
+  "updated_at": "2026-12-06T16:19:14Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39950",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nFiling gate: ③ maintainer-directed. Source: the maintainer on the triage thread, 2026-12-06, verbatim: 「另开一张卡，修关卡脚本把信箱 PR 排除在保护之外。」 (open a card to fix the close script so mailbox PRs are excluded from the protection). Grade: area:fleet · Bug · p2 · domain:devx.\n\n## 维护者速读\n\n- **问题**：关卡脚本有一条保护：只要有开着的 PR 提到这张卡就跳过不关。但信箱 PR（`pm:mailbox`）永远开着、永远不合并，座位一在信箱里写「请关 #N」，#N 就被这条保护永久挡住。\n- **要做的**：判断\"开着的 PR\"时，排除带 `pm:mailbox` 标签的 PR；真正的代码 PR 照旧拦。\n- **验收**：#39427 这种只被信箱 PR 提到的卡能正常关；被真实开着的 PR 提到的卡仍然跳过。\n\n## What happens\n\n`scripts/pm/close-cards.mjs` `openPrReferences(timeline)` counts every `cross-referenced` event whose `source.issue` is an open pull request. A `pm:mailbox` PR is open for the whole life of its seat and is never merged or readied, and the protocol has seats knock there with the card number (`Request: triage · #N · … close as completed?`). So the knock itself makes `#N` unclosable: the run prints `#N SKIP an open PR references it (<mailbox PRs>)`.\n\nMeasured 2026-12-06: `repo:objectstack@os-steve` asked triage on #39280 to close #39427 (all four items delivered, checked by triage: PRs #39556 and #39613 merged; item 2 split to #39532 and closed on a ruling). `close-cards.mjs --expect-state pm:queue` skipped it, naming #39843 and #39280, both `pm:mailbox` PRs and nothing else. The only door left is `--no-skip-pr-referenced`, which turns the protection off for real PRs too. That is the wrong tool, and it was refused for that reason.\n\n## Expected\n\n- A cross-reference from an open PR carrying `pm:mailbox` is not a hit. The check reads the PR's labels: `source.issue.labels` is on the timeline event, so no extra call is needed. If the labels are absent from the event, the PR counts as a hit (fail closed).\n- Every other open PR stays a hit, a draft included.\n- The SKIP line names any mailbox PRs it ignored, so the reading stays visible.\n\n## Acceptance\n\n- Offline battery cases in `close-cards.mjs`:\n  - a card referenced only by an open `pm:mailbox` PR is closed;\n  - a card referenced by a mailbox PR and an open code PR is skipped and names only the code PR;\n  - a mailbox-labelled event with no `labels` field is skipped (fail closed).\n- After it lands, #39427 is closed by the normal door with the comment triage already wrote.\n\n⛔ Do not widen this into \"ignore drafts\" or \"ignore PRs by title\": the label is the protocol's own marker for a mailbox (`references/project-forms.md` 〈信箱 PR〉), and `scripts/pm/check-half-states.mjs` H76 already excepts `pm:mailbox` PRs the same way."
+}

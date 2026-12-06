@@ -1,0 +1,34 @@
+{
+  "number": 39952,
+  "kind": "pull_request",
+  "title": "fix(automation)!: a flow run started by a delegated agent runs as that delegation",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-06T16:32:27Z",
+  "updated_at": "2026-12-06T18:40:45Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39952",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9JrQrhK2ugqc6XXHBPRXdNs)_\n\nClause-②: no (narrowing)\nMetadata-protocol: none\nSkills-docs: none — no authoring surface, metadata key or skill text changes; the rule is enforced on the run itself\n\n## 维护者速读\n\n- 用户无感：AI 代理代表某人启动的流程，执行时同时受代理授权范围与这个人自身权限约束；本人直接启动、服务账号启动的流程与以前一样。\n- 属于 AI 代理授权一致性加固：代理经流程做的事，与它直接请求时受同一条边界。\n- 若规则误伤，代理经流程本应允许的写入会被拒并提示权限不足；改动可整体撤回。\n- 属破坏性收窄（changeset 带 BREAKING 说明），版本级别 patch。\n\n## What changes\n\nThe rule: **a flow run started by a delegated agent runs as that delegation — the delegator's grants and the agent's ceiling both bound it** (ADR-0090 D10), the same intersection the agent's own request meets.\n\n- Both launch doors (the trigger route, also reached by an `api` action that forwards to it, and the flow action door behind REST `/actions` and MCP `run_action`) hand the run the agent kind, the delegator and the agent's scope ceiling as its grants, with no positions — one helper, `flowRunPrincipal` (`packages/runtime/src/flow-run-principal.ts`).\n- Run setup (`seedRunGrants`) treats a run carrying a delegation as the agent principal and never resolves the person's own grants in the ceiling's place; a delegated run with no ceiling runs on an empty one.\n- `runOnBehalfOf` / `runPrincipalKind` (`runtime-identity.ts`): every data operation of the run carries the agent kind, the delegator and the ceiling, on both arms. On `runAs: 'system'` the elevated writes name the delegation, and a `runAs: 'user'` hook they fire keeps the ceiling, so it is bounded as the agent is.\n- The delegation is part of the run context, so it holds through a pause and its resume (MCP `resume_run` included) and in `subflow` / `map` child runs; a human decision that moves the run to its decider drops it — the decider acts for themselves.\n- A delegated run starting a `runAs: 'system'` child by `subflow` / `map` is admitted as its direct start is; the child-start account rule applies to AI service accounts only, as at the doors.\n- Unchanged: a person starting a flow, and an AI service account starting one.\n\n## Tests\n\nMeasured at `fdd7d773`.\n\n- `packages/services/service-automation/src/run-delegated-agent.integration.test.ts` (real kernel, ObjectQL, SQL driver, SecurityPlugin, SharingServicePlugin, AutomationEngine): 20 pins — delegator intersection (update / create / read refused), agent ceiling (read-only and actions-only agents refused a write), empty ceiling, POSITIVE write and own-row edit, CONTROLS (delegator's own start, AI service account), pause/resume, `subflow` and `map` children, `runAs: 'system'`, a delegated run starting a `runAs: 'system'` child as its direct start does (the child carries the delegation), and POSITIVE `subflow` and `map` children writing as the delegation.\n- `run-agent-account-kind.test.ts` (service-automation) and `flow-run-agent-account-kind.test.ts` (runtime): the run context and the doors' forwarded context.\n- `packages/qa/dogfood/test/delegated-agent-flow-run.dogfood.test.ts`: real OAuth access tokens (DCR, authorize, consent, token) for a plain member, through MCP `run_action` at both doors (a `flow` action and an `api` action forwarding to the trigger route): 13 pins; each refusal asserts the error code and status; at the `api` action door the read-only agent is refused by the forward's scope gate (`PERMISSION_DENIED`, 403) before any run.\n\n<details><summary>Readings</summary>\n\n- service-automation integration file: 20 passed; service-automation full suite at the rework tree: 308 files, 4635 passed.\n- runtime `flow-run-agent-account-kind.test.ts`: 8 passed (with `flow-start-system-mark.test.ts`, 16 at `5ee74b49`).\n- runtime, files matching flow / action / automation / mcp, at `5ee74b49`: 180 files, 4126 passed, 2 skipped (the full runtime suite is CI's).\n- dogfood file locally (deps built): 13 passed.\n- typecheck: service-automation, runtime — exit 0.\n\n</details>\n\n<details><summary>Ablation — one fix limb at a time, restored and proven equal to HEAD after each</summary>\n\n| Limb | Mutation | Red |\n|:--|:--|:--|\n| Doors (`flowRunPrincipal`) | delegated arm returns nothing | runtime pins 3; dogfood (runtime rebuilt, marker proven in dist, then removed) 7 of 13 |\n| Run setup (`seedRunGrants`) | delegated branch off | 2 |\n| `runPrincipalKind` delegation arm | removed | 1 (belt to the doors' kind) |\n| User arm carries the delegator | removed | 11 |\n| System arm keeps the ceiling | removed | 2 |\n| System arm names the delegation | removed | 2 |\n| Decider drops the delegation | removed | 1 |\n| Child-start account rule is account-only | delegated run counted as an account | 1 |\n\n</details>\n\n## Acceptance notes\n\n- `dryRun` (`dry-run.ts`) takes a named user and no grants; no door hands it a delegated caller, so it is not widened here.\n- The changeset declares `(narrowing)` and carries its ADR-0087 disposition (`no-migration-prescription`).\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/service-automation exec vitest run src/run-delegated-agent.integration.test.ts` — expect 20 passed.\n\nRead first, by risk: `packages/services/service-automation/src/run-resume.ts` (`seedRunGrants`), `packages/services/service-automation/src/runtime-identity.ts` (`resolveRunDataContext`, both arms), `packages/runtime/src/flow-run-principal.ts`.\n\nGates: the 112 families derived for this diff ran locally: 108 exit 0, 4 not measured (prerequisite: shallow checkout or unbuilt dist). Required checks are CI's.\n\nSession: https://claude.ai/code/session_01ADHkmPa955GQ7VScPywWWb\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n<!-- signed: security@os-steve · os-steve · session_01ADHkmPa955GQ7VScPywWWb -->\n\n"
+}

@@ -2,8 +2,8 @@
   "number": 39831,
   "kind": "issue",
   "title": "zh-Hant Setup: the 職位成員 entry opens a page headed 崗位成員 — position term differs between the Console pack and the platform bundles",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-05T15:13:00Z",
-  "updated_at": "2026-12-05T23:00:27Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-06T19:56:34Z",
+  "closed_at": "2026-12-06T19:36:55Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39831",
   "body": "repo:objectstack#8 · sunhaolin · session_017xRBcSDjvWBXnmuJ45MTuf\n\nFiling gate: ② (only the maintainer can decide; the parent card's last item, split off so PR #39822 can close #39695) · Source: fleet · Parent: #39695.\n\n## 维护者速读\n- 是什么：繁体中文的系统设置里，菜单写「職位成員」，点进去页面标题和正文写「崗位成員」。Console 繁体包里共 21 处用「崗位」，平台的繁体包（安全、审批、共享插件）都用「職位」。\n- 为什么要你定：繁体包由简体自动转换生成，转换规则与官网共用（规则头注：改规则须两处同改），选哪个词是产品用语决定。\n- 选项：A 在转换规则里加「岗位→職位」（推荐，Console 与官网同改，约 22 处随之变）；B 平台繁体包改成「崗位」（约 35 处手改）；C 维持现状。\n- 要你做什么：回复 A / B / C。\n\n## Analysis\n\n**Mechanism.** `ui/packages/i18n/src/locales/zh-Hant.ts` is generated from zh-Hans by `gen:zh-hant` (`ui/packages/i18n/scripts/zh-hant.mjs`, OpenCC `s2twp` plus global phrase overrides). OpenCC keeps 岗位 as 崗位. The platform's hand-written zh-Hant bundles say 職位 (`plugin-security` 10, `plugin-sharing` 9, `plugin-approvals` 3 occurrences in `zh-Hant.objects.generated.ts`), including the Setup menu entry `nav_position_holders` = 職位成員. Result: the zh-Hant 職位成員 entry opens a page headed 崗位成員 (`setupAssignments.positionsTitle`), and 21 Console strings say 崗位.\n\n**Governing text:** `ui/packages/i18n/scripts/zh-hant.mjs` header: the rules are copied from the marketing site's converter \"so the Console and the site write one product in one Traditional vocabulary … A change to the rules belongs in both places.\" AGENTS.md: translated platform bundle values are hand-written.\n\n| Option | What changes | Effort |\n|---|---|---|\n| **A (recommended)** | Add a 岗位 → 職位 phrase override to `zh-hant.mjs` and to the site's `src/lib/zhconvert.ts`; regenerate the Console pack (~22 strings move to 職位) | S, two repos |\n| B | Hand-edit the platform zh-Hant bundles 職位 → 崗位 (~22 values + the menu entry) | S–M, one repo |\n| C | Leave both terms | none |\n\n**Four axes.**\n- Real business need: a Traditional-Chinese admin sees two words for one concept on one click path (the exact defect class of #39695). 職位 is the usual Taiwan term for a job position; 崗位 reads as mainland usage.\n- Long-term soundness: A fixes it at the one conversion every Console string goes through, so new strings inherit it; B fights the generator's output in hand-written bundles and must be redone by every new platform string.\n- Preventing AI mistakes: A leaves one rule; B leaves two sources that agents must keep aligned by hand, which they will not.\n- Startup focus: both are small; C keeps a visible inconsistency on a core Setup path.\n\nRecommendation: **A**. Dispatch shape after the ruling: one S card on `ui/packages/i18n/scripts/zh-hant.mjs` + regenerated `zh-Hant.ts` + a `CONVERSION_CASES` entry, with the site change filed for its owner; then `positionsMenuTerm-39408.test.ts` adds zh-Hant `positionsTitle` to `MENU_LABELS`.\n\nRe-check: `grep -c 崗位 ui/packages/i18n/src/locales/zh-Hant.ts` (21 at filing) and `grep -rc 職位 packages/plugins/*/src/translations/zh-Hant.objects.generated.ts`.\n\nDedupe: `崗位 職位` (2 hits: #39695 open = parent, #39408 closed). No other open card.\n\nGrading: area:ux · Bug · p2 (same family and level as #39695) · reach: zh-Hant Console, Setup → 職位成員, read in the bundles.\n"

@@ -1,0 +1,32 @@
+{
+  "number": 39981,
+  "kind": "issue",
+  "title": "get-session: two of its four serial store reads could share a round (activation read with the grants read, session with user)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "finding",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-06T19:11:12Z",
+  "updated_at": "2026-12-06T19:13:56Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39981",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPqHQJLNEWxkgJNhYn\n\n## 维护者速读\n- 每次 get-session 在本仓要串行查库 4 轮；托管环境每轮都要付一次库延迟。有两轮可以并进前一轮，省 2 轮。\n- 这碰授权解析器（安全路径），由分诊定级与路由；本区不施工。\n\nParent: objectstack-ai/objectstack#39925 (found on #39930, dev report comment 7460952959)\n\n## What was measured (2026-12-06, origin/main ef68c6e6)\nOn the real `AuthManager` over the in-memory engine, a warm `get-session` makes 8 engine calls in 4 dependent rounds:\n1. `sys_session` lookup by token;\n2. `sys_user` lookup;\n3. `sys_user`, `sys_member`, `sys_user_position`, `sys_user_permission_set` in parallel (customSession, then core `resolveUserAuthzGrants`);\n4. `sys_metadata_activation` (`readDisabledCatalogNames`, which waits on the positions).\nWith 50 ms added to every engine call the wall time is about 270 ms (11-16 ms with none). The `sys_jwks` keyring read is a fifth round only when the 30 s signing-key cache misses.\n\n## Possible change (not ruled)\n- Read every disabled position / permission-set activation in round 3 and filter by name in memory: 4 → 3 rounds. File: `packages/core/src/security/resolve-authz-context.ts`.\n- Join session and user in the plugin-auth ObjectQL adapter for better-auth's `findSession`: 3 → 2 rounds. File: the plugin-auth `objectql-adapter.ts`.\n- Neither changes what get-session returns; each needs a same-answer pin. Caching grants across requests is out: it changes how fresh an authorization answer is.\n\n## Re-check\n`grep -n \"readDisabledCatalogNames\" packages/core/src/security/resolve-authz-context.ts`"
+}

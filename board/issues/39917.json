@@ -14,16 +14,13 @@
     "area:ux",
     "bug",
     "domain:server",
-    "pm:dispatched",
     "priority:p1"
   ],
-  "assignees": [
-    "hotlong"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": null,
   "created_at": "2026-12-06T12:20:12Z",
-  "updated_at": "2026-12-06T14:13:04Z",
+  "updated_at": "2026-12-06T14:16:53Z",
   "closed_at": "2026-12-06T14:13:04Z",
   "closed_by": {
     "login": "objectstack-fleet[bot]",

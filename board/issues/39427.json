@@ -21,11 +21,11 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-03T23:17:44Z",
-  "updated_at": "2026-12-06T12:16:14Z",
+  "updated_at": "2026-12-06T15:41:00Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 16,
+  "comments": 17,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39427",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## Context\n\nNew-company walkthrough, building a 报修看板 dashboard for the 设备报修 app from the app's design mode (添加菜单项 → 仪表盘 → 新建仪表盘), console language 简体中文. The dataset `bao_xiu_tongji` (「报修统计」) was authored earlier through the UI on `shebei_bao_xiu_bao_xiu_dan`. The dashboard works end to end: a KPI card shows 10 and a bar chart by 紧急程度 renders with the option labels 低 / 高 / 紧急 on the axis. These are the rough edges a business admin hits on the way.\n\n## Findings\n\n1. **Pickers show machine names.** In a card's 数据 panel, 分组 → 添加字段 lists `jinji_chengdu`, and 指标 → 添加字段 lists `count · 计数` and `yu_gu_feiyong · 合计`. The underlying fields have labels (紧急程度, 预估费用). When a dataset dimension or measure has no label of its own, fall back to the source field's label. The report built on the same dataset has the same raw `jinji_chengdu` column header.\n2. **New cards get English titles.** 添加卡片 → 指标 creates a card titled `New metric (kpi)`, and → 柱状图 creates `New bar chart`. Both are stored as the card title unless the admin retypes them.\n3. **Raw lint text on create.** Right after 新建仪表盘, a toast reads 「已发布 — 编辑校验提出了 1 条建议」 followed by the untranslated rule text `[dashboard-without-widgets] dashboard \"bao_xiu_kanban\" declares no widgets, so it opens on its header over an empty canvas…`. It also says 已发布 for a dashboard the admin has only just named. An empty dashboard that was just created and is open in edit mode is the expected state, not something to warn about.\n4. **Free-text first option in the data-source picker.** Typing 报修统计 in 数据来源 puts 「使用\"报修统计\"」 first and highlighted, above the real dataset, so Enter binds a dataset name that does not exist. This is the same `useTyped` pattern already seen in the dataset field picker.\n\n## Acceptance\n\n- Dataset dimension and measure pickers show the field label (and keep the machine name as secondary text).\n- Default card titles come from the console's i18n bundle.\n- Creating a dashboard from the nav picker shows no lint toast for the empty canvas, and any lint text shown to an admin is translated.\n- In the data-source picker, an exact match on an existing dataset's label sorts above the free-text option."

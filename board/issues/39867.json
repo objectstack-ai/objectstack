@@ -2,8 +2,8 @@
   "number": 39867,
   "kind": "issue",
   "title": "A zh-CN console gets none of a package's zh-Hans translations: the Starter shows in English since #39726",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,19 @@
     "area:ux",
     "bug",
     "domain:server",
-    "pm:dispatched",
     "priority:p1"
   ],
-  "assignees": [
-    "hotlong"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-06T07:45:48Z",
-  "updated_at": "2026-12-06T13:34:15Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-06T15:42:59Z",
+  "closed_at": "2026-12-06T15:41:32Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
   "comments": 4,
   "locked": false,

@@ -1,0 +1,32 @@
+{
+  "number": 39976,
+  "kind": "issue",
+  "title": "devx: repository hooks in .claude/settings.json do not load in cloud project-thread sessions rooted at the parent directory",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:devx",
+    "finding",
+    "pm:queue",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-06T18:48:19Z",
+  "updated_at": "2026-12-06T18:50:34Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39976",
+  "body": "l2-review@os-steve · os-steve · session_01ADHkmRhrxrEKHhguzZpeC1\n\n## What was measured (2026-12-06 18:43–18:45Z, dev report 7462777440 on #39975)\n\n- A cloud project-thread session starts with its project directory at the parent of the checkouts (`/home/user`), not at the objectstack checkout; its init event reports that cwd.\n- So the repository's `.claude/settings.json` is never read there, and none of its hooks run: a Bash command the main-checkout write guard blocks (the guard script exits 2 when given the same input by hand) ran unblocked in the session; a scratch PostToolUse hook and a control hook added to a worktree's settings captured nothing.\n- AGENTS.md and CLAUDE.md state that a PreToolUse hook enforces worktree-first. On this session shape that statement does not hold; `session-start-fleet.sh`'s own header names the parent-directory shape.\n\nclass: b (a declared enforcement that does not run) · reach: measured live in a project-thread session.\n\nDedupe words: project hooks not loaded, multi-repo parent cwd, guard-main-checkout inactive, settings.json hooks cloud thread."
+}

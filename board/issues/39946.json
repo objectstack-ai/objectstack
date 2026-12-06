@@ -1,0 +1,32 @@
+{
+  "number": 39946,
+  "kind": "issue",
+  "title": "Sidebar favorites: each business app lists only its own; the workbench sidebar aggregates every app's, compact, under its menu",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "pm:blocked",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-06T15:55:03Z",
+  "updated_at": "2026-12-06T16:17:17Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39946",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 做什么：业务应用的左侧收藏只显示本应用的收藏；工作台左侧汇总所有应用的收藏，放在四个菜单（首页/审批/任务/备忘）下面。每行只有图标 + 名字，用图标颜色区分来自哪个应用，类型、应用、收藏时间放在悬停提示里。\n- 约 1.5 人日，p1，接在 objectstack-ai/objectstack#39945 之后。\n- 维护者 2026-12-06 在会话中经效果图和 Fable 评审后确认（「业务应用只显示本应用的收藏、工作台汇总全部收藏」；「左侧收藏显示这么多字吧」；「可以，立卡」）。\n\nParent: objectstack-ai/objectstack#39871\nDepends on: objectstack-ai/objectstack#39945\n\n## Why\n- Today only list-view favorites are filtered to the active app; objects, records, dashboards, pages and conversations show in every app's sidebar (`ui/packages/app-shell/src/layout/UnifiedSidebar.tsx:697-700`).\n- The workbench is the cross-app place; it is where the full set belongs.\n\n## What to build\n1. **Business apps.** `contentFavorites` keeps only favorites whose owner (objectstack-ai/objectstack#39945's helper) is the active app, plus unowned ones (conversations). Nav pins are unchanged (already per app).\n2. **Workbench.** Its sidebar lists every content favorite (other apps' nav pins are not included), in a 收藏 section placed **after** the workbench menu, not above it. Business apps keep the section where it is.\n3. **Compact rows** (workbench): icon + name only, one line, truncated. The icon is the item's type icon drawn in the owning app's colour (the app's icon colour from `/meta/app`); unowned rows use the neutral colour. Tooltip: full name · type · app · starred date. The ⋯ menu stays.\n4. Keep the existing 8-row display cap (`.slice(0, 8)`); the way to the rest is objectstack-ai/objectstack#39947's 全部收藏.\n5. A favorite whose app the member can no longer open is shown dimmed in the workbench, with the tooltip 「应用不可用」; click does nothing; ⋯ can remove it.\n\n## Acceptance\n- A record starred in CRM shows in CRM's sidebar and the workbench's, not in another business app's.\n- The workbench section sits under its menu; rows show no type/app text; the tooltip carries it.\n- Tests for the per-app filter, the aggregate, the colour mapping and the unavailable-app row.\n"
+}

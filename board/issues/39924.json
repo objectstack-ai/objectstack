@@ -2,7 +2,7 @@
   "number": 39924,
   "kind": "pull_request",
   "title": "fix(components): the selected sidebar row is a neutral gray, with no brand bar or brand text",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -22,10 +22,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-06T13:43:52Z",
-  "updated_at": "2026-12-06T13:45:20Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-06T14:37:37Z",
+  "closed_at": "2026-12-06T14:37:35Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-06T14:37:35Z",
   "comments": 1,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/39924",

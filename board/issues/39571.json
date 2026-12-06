@@ -12,18 +12,20 @@
   },
   "labels": [
     "area:ux",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-04T08:28:30Z",
-  "updated_at": "2026-12-04T14:28:43Z",
+  "updated_at": "2026-12-06T20:14:36Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 4,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39571",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxjHbaJSwcu6suJxbB\n\n## Business rationale\n\nStudio's email pane is a second renderer that shows something different from the real mail (analysis premise 2: formatter holes raw, triple-brace links wrapped in stray braces, values unescaped, `${name}` substituted, From/To read off undeclared keys). Card 4 of 4 from the ruling below. Closes #39537 under this letter.\n\nRuling: #39412 item 2 = **B** (record 7405856818; Tesla tapped 2026-12-04T08:21:28Z 「真实渲染加示例值预览」), analysis 7404430158 (Served-tier: CONTRACT_REVIEW_TIER), section \"Post-ruling execution · If B\". No fallback to option A if a pin cannot be met: report a fork.\nRequest: triage (first-touch audit and `domain:*`; filed by the lane seat as one of four execution cards of that ruling).\n\nBlocked-by: #39566\n\n## What to build\n\n`ui/packages/app-shell/src/views/metadata-admin/previews/EmailTemplatePreview.tsx` calls the door from the blocking card with the administrator's sample values and shows what it answers (or its refusal). The two browser regular expressions (`:39-40`) and the From/To rows read off `from`/`fromAddress`/`to` (`:45-46`) are deleted in the same PR (SKILL.md 元判据 ②: the governed side wins, the other is deleted, not aligned).\n\nNearest precedent: PR #28743."

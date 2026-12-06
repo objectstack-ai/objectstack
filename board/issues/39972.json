@@ -1,0 +1,36 @@
+{
+  "number": 39972,
+  "kind": "pull_request",
+  "title": "fix(console): creating the first organization navigates to the console root once",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-06T18:05:03Z",
+  "updated_at": "2026-12-06T19:36:56Z",
+  "closed_at": "2026-12-06T19:36:53Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-06T19:36:53Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39972",
+  "body": "Fixes #39957\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：新用户在「创建工作区」弹窗建好第一个组织后，控制台只跳转一次（以前连跳两次）。\n- 为什么做：云端首次打开环境会装起步应用，第一次跳转被第二次取消，名额白白用掉，新工作区打开是空的；这是云端首开装起步应用验收的前置。\n- 出错会怎样：最坏是选组织后页面不跳转、按钮停在转圈；切换失败时页面会恢复可选，改动可直接撤回。\n- 要你做什么：无\n\n## What changes\n\n`OrganizationsPage` selects an organization at most once per page. Two code paths used to assign `window.location.href` on the first-run create: `handleCreated` calls `handleSelect(org)`, and the refreshed one-organization list then fires the auto-skip effect, which calls `handleSelect(orgList[0])` again. The second full-page navigation aborted the first; on hosted cloud the first open's one-shot Starter install was spent on that aborted request.\n\n- `handleSelect` now carries a `selectingRef` guard: a second call while a select is in flight (or after it has navigated) returns without switching or navigating. A failed switch clears the guard so the user can pick again.\n- The one-org auto-skip effect yields when a select is already under way, so it also cannot issue a router `navigate` (the `?manage=1` branch) on top of the create's navigation.\n\nWhy the guard in `handleSelect` rather than marking `autoSelectedRef` in `handleCreated`: the guard covers every caller of `handleSelect` (the create callback, the auto-skip, and a click on another organization card while the first switch is still pending, which the per-row `disabled` does not stop), so the page cannot navigate twice by any route; marking the auto-select done in `handleCreated` would close only the create path.\n\nRead first (by risk):\n1. `ui/packages/app-shell/src/console/organizations/OrganizationsPage.tsx`, the `selectingRef` hunk in `handleSelect` (guard set before the `await`, cleared only in `catch`).\n2. Same file, the one added line at the top of the auto-skip effect.\n3. `ui/packages/app-shell/src/console/organizations/__tests__/OrganizationsPage.test.tsx`, the new `one navigation per page` block.\n\n## Tests\n\nNew `describe('OrganizationsPage — one navigation per page')` in `OrganizationsPage.test.tsx` (stubs `window.location` with an `href` setter that records every assignment; the dialog stub's submit hands the created organization to `onCreated`):\n- creating the first organization from the first-run dialog navigates to the console root exactly once (the card's acceptance line);\n- the one-org auto-skip still navigates once;\n- a second select of another card while the first switch is pending is ignored (one `switchOrganization`, one navigation);\n- a failed switch leaves the page selectable again.\n\n<details><summary>Red before the fix (same tests, OrganizationsPage.tsx at main ef68c6e6)</summary>\n\n```\n× creating the first organization from the first-run dialog navigates to the console root exactly once\n× a second select of an organization card while the first is switching is ignored\nAssertionError: expected [ '/root', '/root' ] to deeply equal [ '/root' ]\nAssertionError: expected \"vi.fn()\" to be called 1 times, but got 2 times\nTests  2 failed | 12 passed (14)\n```\n</details>\n\n<details><summary>Green after the fix (head 85af117b4f)</summary>\n\n```\npnpm --filter @object-ui/app-shell exec vitest run --root ../.. --maxWorkers=2 packages/app-shell/src/console/organizations/__tests__/\nTest Files  20 passed (20)\nTests  231 passed (231)\nVERDICT command-exit 0\n\npnpm --filter @object-ui/app-shell run type-check   (tsc --noEmit and tsc -p tsconfig.test.json)\n0 errors, VERDICT command-exit 0\n```\n</details>\n\n<details><summary>Derived gates (dispatch-gates --commands, head 85af117b4f)</summary>\n\n39 derived families run locally, all exit 0 (`check:query-options-erasure` re-run with a longer budget after a local 240 s cap; exit 0). `dispatch-gates --ran`: 39 derived, 39 run, 0 NOT-MEASURED (derived zero, every line carries an exit code). Type-check CI lanes and wide-population families are CI's.\n</details>\n\n## Acceptance notes\n\n- Not this card: the cloud-side question of whether the Starter claim should survive an unanswered first open (a closed tab during cold start) stays with the cloud, as the card says.\n- The cloud local-stack acceptance line (sign-up, create organization, first open lands on the Starter) is measured on the cloud side; this PR covers the console's single navigation.\n\n## Verification\n\nTwo-minute check: `pnpm --filter @object-ui/app-shell exec vitest run --root ../.. packages/app-shell/src/console/organizations/__tests__/OrganizationsPage.test.tsx` from `ui/`; expect 14 passed. Revert the `OrganizationsPage.tsx` hunk and the first-run test fails with two `/root` assignments.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmPhvd5XT8WTQ6Lu6ic)_\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmPhvd5XT8WTQ6Lu6ic -->\n"
+}

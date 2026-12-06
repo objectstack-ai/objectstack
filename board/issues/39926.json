@@ -2,8 +2,8 @@
   "number": 39926,
   "kind": "issue",
   "title": "Boot skeleton: choose its shape from the URL alone at all three sites, and keep it through the app-landing redirect so no blank frame shows",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,24 @@
     "area:ux",
     "domain:ui",
     "enhancement",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p1"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
-  "type": null,
+  "type": "Feature",
   "created_at": "2026-12-06T13:45:34Z",
-  "updated_at": "2026-12-06T14:15:10Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-06T19:45:53Z",
+  "closed_at": "2026-12-06T19:45:53Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39926",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 做什么：刷新时骨架会从「详情」换成「表格」，应用首页和平台首页中间还会空白一下。改成骨架形状只看网址决定，三处共用一套判断；跳转到落地页时保持骨架，不留空白。\n- 第一优先（p1），约 1 人日；单做这张就能消掉本地量到的全部形状切换和空白。\n- 维护者 2026-12-06 在会话中确认方向（「可以，立专题卡」）。\n\nParent: objectstack-ai/objectstack#39925\n\n## Why\n1. **Shape changes as reads land.** `RouteMetadataSkeleton` (`ui/packages/app-shell/src/console/ConsoleBootShell.tsx:61-68`) picks dashboard / detail / grid from the comma list of types still being read. In `ui/packages/app-shell/src/console/AppContent.tsx:627-635`, `routeReadsKey` drops `page` and `dashboard` once the app bundle carries them (`pageRouteReadsBundle`, `dashboardRouteReadsBundle`), and the two call sites at `:1675` and `:1679` fall back to `routeReadsKey || 'object'`. So a page route draws the detail skeleton, then the grid skeleton once the bundle arrives, then the page. Measured on the cloud console `/page/welcome`: detail 124 ms → grid 318 ms → page 680 ms.\n2. **Blank frame on the landing redirect.** The app-root pending branch draws `SkeletonGrid` (`AppContent.tsx:2131-2135`), then returns a bare `<Navigate>` (`:2139`), which renders nothing until the target route mounts and draws its own fallback: 40–150 ms of empty content area. `RedirectWithSplash` (`ui/packages/app-shell/src/chrome/RedirectWithSplash.tsx`) fixed the same gap for the full-screen layer (objectui#6378 / #6507); the content slot was missed. `/home` shows the same gap.\n\n## What to build\n1. One helper, `skeletonKindForPath(appSubPath, search)`, returning `grid | detail | page | dashboard | home` from the URL alone: `page/<name>` → page, `dashboard/<name>` → dashboard, a record path or a record-form query → detail, an object path → grid. Use it at `ConsoleBootShell.tsx` (the boot shell's route slot), `AppContent.tsx:1675` and `:1679`. The read list still decides *whether* to wait, never *what shape* to draw. Until card B lands, `page` and `home` map to the closest existing skeleton (the page one that B adds replaces it).\n2. The landing redirect keeps the pending skeleton up until the target route has drawn its first frame. That can be a content-slot sibling of `RedirectWithSplash`, or the skeleton kept until the redirect target reports drawn. The skeleton shape follows the landing target's kind, not a fixed grid.\n3. Where the shell chrome is already on screen, a route-slot `Suspense` fallback is the route-slot skeleton, not `LoadingScreen`. Branches with no chrome (`AppContent.tsx:1581-1586`) keep a full-screen frame; card C changes what that frame looks like.\n\n## Acceptance\n- Sampling frames every 20 ms on a local console: a page route, an app root and `/home` each show one skeleton shape from the first skeleton frame to content, and no frame with an empty content area.\n- Unit tests for `skeletonKindForPath` over every route shape above.\n- No new metadata reads are added; the wait condition is unchanged."

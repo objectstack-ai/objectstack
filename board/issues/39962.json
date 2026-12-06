@@ -1,0 +1,32 @@
+{
+  "number": 39962,
+  "kind": "pull_request",
+  "title": "feat(console): quick-add a task from the workbench My tasks column",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-06T17:20:56Z",
+  "updated_at": "2026-12-06T19:05:28Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39962",
+  "body": "Refs #39873\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：工作台首页「我的任务」一栏底部多了「添加任务」，填标题、可选截止时间和负责人（默认自己）即可新建任务，新任务立刻出现在列表里；列表为空时提示「在下方添加第一个吧」。\n- 为什么做：这是工作台三栏「我的任务」这张卡的第二部分（快速新建），列表部分已经上线。\n- 出错会怎样：新建失败时表单保留已输入内容并显示服务器给的原因；没有新建任务权限的人看不到这一行；可直接撤回本次改动。\n- 要你做什么：无。\n\n## What changes\n- New `WorkbenchTaskQuickAdd` (app-shell, `console/workbench`): an 「Add a task」 row under the 「My tasks」 list opens a small form — title, optional due time (the record form's date-time picker), assignee (the record form's person picker, defaulting to the signed-in person). Submit calls the console adapter's `create('sys_task', …)`, the same write path the record form uses, so validation, the `status` default and sharing apply unchanged; then `notifyDataChanged({ objectName: 'sys_task', recordId })`, which the column's existing `useDataInvalidation('sys_task')` read already listens to — the list re-reads in place, no new route and no new refetch mechanism.\n- After a create the form clears and keeps focus for the next title. A task assigned to someone else says so (it does not belong in this person's list); a refused create keeps what was typed and shows the server's message (`extractWriteErrorMessage`).\n- `WorkbenchTaskColumn`: mounts the quick-add only for a caller who may read `sys_task` and for whom the new `workbenchTaskQuickAdd` row of the affordance-to-grant map reads open (`resolveAffordance` in `@object-ui/core`: the create grant on `sys_task` plus the object's create policy; before the grants load it reads open, the same convention the column's `read` check uses). For that caller the empty line becomes an invitation (`workbench.tasks.emptyInvite`); everyone else keeps the existing `workbench.tasks.empty` line.\n- `@object-ui/core`: `AFFORDANCE_GRANTS` gains `workbenchTaskQuickAdd: { crud: 'create', grant: 'create' }`. The census in `affordanceGrantMap-12082.test.tsx` gets the row's expectation and the `WorkbenchTaskQuickAdd > submit :: create` write site, mapped behind that row and read in `WorkbenchTaskColumn.tsx`.\n- Strings: `workbench.tasks.emptyInvite` and `workbench.tasks.quickAdd.*` in all eleven locale packs; zh-Hant regenerated from zh-Hans with `gen:zh-hant`.\n\n## Tests\n- `WorkbenchTaskColumn.test.tsx`, new top-level `describe('WorkbenchTaskColumn quick-add')`: empty list reads as the invitation and the form opens with the assignee preset to me; create sends `{ title (trimmed), assignee_id, due_at }` to `sys_task`, the column re-reads and lists the new row; no due time → no `due_at` key; assigning to someone else says where it went; a refused create keeps the title and shows the server words; Cancel drops what was typed; a caller without create permission gets no add row and the plain empty line. Three existing assertions now expect the invitation copy (the harness grants create by default).\n- Ablation: with the `notifyDataChanged` call neutralised on disk, the create test goes red (the column never re-reads); restored from HEAD.\n\n## Acceptance notes\n- Card item 3 (the task count feeding the greeting's work summary) is not in this PR, so this PR refers to the card rather than closing it: the greeting sums approvals only, and the change lives in `WorkbenchHomePage.tsx`, which another claim holds this round. The zone dispatches item 3 separately.\n- No zh-Hans/en screenshots: no browser run in this container; the strings are pinned by key in the tests.\n\n## Verification\n<details><summary>Readings</summary>\n\nRework round 1 (head 2b540956f9): `pnpm --dir ui exec vitest run` over `all-locales-key-parity`, `en-zh-key-parity`, `zh-hant-generated`, `affordanceGrantMap-12082` and `console/workbench/__tests__/` -> Test Files 7 passed (7), Tests 152 passed (152). `@object-ui/core` and `@object-ui/app-shell` type-check exit 0. See the os-dev report comment on the card for the full gate list and exit codes.\n\n</details>\n\nRead first (by risk): `WorkbenchTaskQuickAdd.tsx` (`submit` — the create and the invalidation), `WorkbenchTaskColumn.tsx` (the `canQuickAdd` gate and the empty copy), the new `describe` in the test file.\n\nTwo-minute check: open the workbench home with no tasks assigned → the column reads 「Nothing on your list yet. Add your first task below.」; click 「Add a task」, type a title, press Enter → the task appears in the list with the pill at 1.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmPhvd5XT8WTQ6Lu6ic\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmPhvd5XT8WTQ6Lu6ic -->\n\n"
+}

@@ -1,0 +1,33 @@
+{
+  "number": 39964,
+  "kind": "pull_request",
+  "title": "feat(plugin-security): the upgrade reports' notification topics read in 11 languages and declare their payload variables",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-06T17:27:57Z",
+  "updated_at": "2026-12-06T19:51:36Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39964",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9B6K5f8HhTP6pSLkMGtNifg)_\n\nFixes #39646\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：“升级影响”两个通知主题的名称、说明和变量说明收进了插件的十一种语言词库，并列出模板可用的变量；列出主题的接口暂未按读者语言取用（#39969），眼下仍显示英文。\n- 为什么做：落实“发通知的功能自己登记”的裁决，安全模块登记它自己发出的通知主题，此卡负责安全模块这一份。\n- 出错会怎样：最坏情况是主题名称回退成英文或变量列表不全，通知本身照常发送；可直接撤回本改动。\n- 要你做什么：无\n\n## What changes\n\n`@objectstack/plugin-security` emits exactly two notification topics: `security.access_upgrade` (`access-upgrade-report.ts`) and `system.upgrade_impact` (`upgrade-impact-report.ts`), both through `upgrade-report-delivery.ts`. Enumerated by grepping the package for every `topic:` handed to `messaging.emit` and every `*_TOPIC` constant: the only emit sites are the two in `upgrade-report-delivery.ts`, and both take `notice.topic` from these two reports.\n\nPremise check: #39641 already registered both topics at `kernel:ready` (in `security-plugin-start-hooks.ts`), with English fallbacks only and no `variables`. This PR adds what was missing:\n\n- **Descriptors** move to a new sibling module, `upgrade-report-notification-topics.ts`. Each text is now `{ key: 'messages.IDENT', fallback }`, with the key in this package's own bundle.\n- **Variables**: each topic declares the payload members its report sends as text: `title`, `body` and each `counts.KEY` (5 for access, 10 for impact). `findings` is structured (lists of records) and a template hole renders it as nothing usable, so it is not declared.\n- **Catalog**: `translations/upgrade-report-topics.ts` is the `messages` group, hand-written in all 11 locales (21 ids each). The English record is the single source: each descriptor's fallback is read from it. `translations/index.ts` adds the group to every locale, `en` included.\n- The registration call site in `security-plugin-start-hooks.ts` is unchanged apart from its import.\n\n## Tests\n\n- `upgrade-report-notification-topics.test.ts` (new): a real `MessagingService` registry accepts both descriptors; every locale carries exactly the English ids; every descriptor key resolves to its English entry; and in each of the 11 locales a real `FileI18nAdapter`, loaded with `SecurityTranslations` the way the plugin loads it, renders every label, description and variable description from the catalog.\n- `access-upgrade-report.wiring.test.ts` and `upgrade-impact-report.wiring.test.ts`: one new test each boots the real plugin on a real SQL engine, takes the payload the report really emitted, and renders each declared variable through service-messaging's `interpolate`, as both `{{ name }}` and `{{ payload.name }}`, over the renderer's context. It also asserts that the declared set equals the payload's scalar members, so a count added later turns the pin red. The existing registration test now expects the variables.\n- Ablation, on disk: removing `counts.settingOrphans` from the impact descriptor and renaming one zh-CN id turned both new pins red (2 failed / 18 passed); restoring them turned both green.\n\n<details><summary>Readings (head e122cdd8)</summary>\n\n- targeted: 3 files, 31 passed\n- `pnpm --filter @objectstack/plugin-security test` (head 8f5943f1, before a test-only change): 297 files, 7539 passed, 52 skipped\n- `pnpm --filter @objectstack/plugin-security typecheck`: exit 0, test layer 0 errors\n- `pnpm check:i18n`: exit 0, all bundles in sync\n- `pnpm check:undeclared-dep-imports`: exit 0 (it was red on an earlier head: the testkit imported a devDependency; fixed by passing `interpolate` in from the test)\n- `dispatch-gates --ran`: 72 derived, 69 run at exit 0, 3 NOT MEASURED locally (`check-plugin-teardown-shape --self-test`: shallow clone; `check:dual-build-cjs-loads`: no full dist; `check:query-options-erasure`: repo-wide eslint over 280s on a shared box). CI runs all three.\n\n</details>\n\n## Acceptance notes\n\n- `Clause-②: no` measured: the new module and the catalog are not reachable from the package entry (`src/index.ts` exports neither, and `SecurityTranslations` is loaded only by dynamic import inside the plugin).\n- Message ids start with `security` because every bundle loaded into one `i18n` service shares the `messages` group.\n\n## Verification\n\nRead first:\n1. `packages/plugins/plugin-security/src/upgrade-report-notification-topics.ts`: the descriptors and variables.\n2. `packages/plugins/plugin-security/src/translations/upgrade-report-topics.ts`: the 11-locale catalog.\n3. `packages/plugins/plugin-security/src/upgrade-report-topic-variables.testkit.ts`: what the payload pins assert.\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-security exec vitest run src/upgrade-report-notification-topics.test.ts`. Expect 14 passing tests: one rendering test per locale, plus parity, keys and registration.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmSMxfgfe1pFqKZjtXk\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmSMxfgfe1pFqKZjtXk -->\n"
+}

@@ -12,18 +12,20 @@
   },
   "labels": [
     "area:fleet",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p1"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
-  "type": null,
+  "type": "Task",
   "created_at": "2026-12-06T13:11:31Z",
-  "updated_at": "2026-12-06T14:14:04Z",
+  "updated_at": "2026-12-06T19:11:47Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39921",
   "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjP2avhi6ugVAxUdLEE\n\nFiling: ③ maintainer direct task · Source: maintainer · Priority: p1 (maintainer's own ask; until it lands every UI card can land with visuals nobody judged)\n\n## 维护者速读\n- 起因：cloud#5492「我的组织」页（PR objectstack-ai/cloud#5497）功能验收全过、L1 ACCEPT、自动合并，但界面很丑：每个组织只是一行 Markdown 文字，按钮孤零零浮在右上，页面大片空白。维护者看截图后原话：「这个截图你不觉得很丑吗？」「是不是平台的开发技能有问题？这么丑的界面是如何获得评审的？」「立卡优化技能」（2026-12-06，cloud 项目线程）。\n- 根因：开发、评审、立卡三处都没有“界面质量”这一关。dev 按功能验收做完、截图只为证明能点通；L1 清单只核卡片关系、范围、测试与门禁证据，不看截图，也没有“能不能给客户看”的判据；UI 卡不要求效果图，dev 无可对照，最省事的写法（一行文字）就能过。\n- 要做：给车队技能补一道界面质量关（dev 自检 + L1 看图判定 + UI 卡带效果图），cloud 仓的开发规程同步。技能与 AGENTS.md 都是受治理面，PR 留维护者人工合并。\n\n## What to change (proposal; the seat drafting the PR refines it)\n\n1. **dev (`.claude/agents/os-dev.md` + `pm-dispatch/references/dev-*.md`)**: a diff that changes what a person sees (a page, block, dialog, menu, layout) owes a `## Screenshots` section in the PR body: desktop and phone width, light theme, real-looking data (two or more rows where it lists things), every state the card's acceptance names (empty, one, many, manager vs member). Before reporting, the dev judges its own screenshots against a short visual bar (below) and says in the report which items it checked; ⛔ \"it works when clicked\" is not the bar.\n2. **L1 (`pm-dispatch/references/l1-review-checklist.md`)**: a new section 「界面质量」 for such PRs. The reviewer opens the screenshots and rules on each bar item; missing screenshots ⇒ REWORK; a page a customer would call bare or broken ⇒ REWORK with the specific item. The ACCEPT comment names the screenshots it read.\n3. **The visual bar** (one short list both read): content sits in cards or sections, not loose text on a blank page; actions sit next to what they act on; lists use a table/card block, not one Markdown line per row, unless no block can (then the PR says which block is missing and links the card for it); status/role/current are badges or muted meta, not inline punctuation; no large empty area at desktop width; consistent with the neighbouring pages of the same app (compare one screenshot of a sibling page).\n4. **Filing (`pm-dispatch/references/filing-gate.md`)**: a card whose acceptance is a new or redesigned screen carries a mockup link (an artifact or image) or says \"mockup owed\" — a card thread drafts one and shows it to the maintainer before code when it is a new page.\n5. **cloud** (`objectstack-ai/cloud` `AGENTS.md` / `docs/agent/local-dev.md` 浏览器验证 section): the same two requirements (screenshots in the PR body for UI diffs, self-check against the bar), pointing at the fleet's bar so there is one list. Separate governed PR in that repo.\n\n## Acceptance\n- A UI-changing PR without screenshots is sent back at L1.\n- L1's ACCEPT on a UI PR names the screenshots and the bar items it ruled on.\n- A new-screen card filed by the fleet carries a mockup link or \"mockup owed\".\n- Re-reading cloud#5497's screenshots against the new bar would have produced REWORK (used as the worked example in the PR).\n\n## Notes\n- Dedupe: `repo:objectstack-ai/objectstack is:issue L1 screenshot UI visual review` (3 hits) and `界面 截图 评审` (5 hits); none covers a visual-quality gate (closest are fixed UX bugs #36832, #36202).\n- Reader: the seat that takes `area:fleet` work drafts the skill PR; the cloud seat (repo:cloud@hotlong) drafts the cloud half. Both governed: drafts stay draft for the maintainer's hand merge.\n- The page itself is being redone in a follow-up cloud PR under cloud#5492's thread; it is the worked example, not part of this card.\n"
