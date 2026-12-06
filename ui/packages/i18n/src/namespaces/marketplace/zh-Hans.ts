@@ -48,6 +48,7 @@ const zh = {
       detail: {
         homepage: '主页',
         installedV: '已安装 · v{{version}}',
+        installedAsCopy: '已安装（副本：{{base}}）',
         upToDate: '已是最新版本',
         about: '简介',
         noReadme: '未提供 README。',
