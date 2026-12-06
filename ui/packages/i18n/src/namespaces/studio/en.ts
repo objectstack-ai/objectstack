@@ -1549,7 +1549,7 @@ const STUDIO_EN: Record<string, string> = {
     'Readers in this language see “{served}”: a translation of this name comes ahead of the text saved here. To change what they see, edit that translation in App Studio › All metadata › Translation.',
   'engine.inspector.servedLabel.ifKept':
     'Readers in this language now see the translation “{served}”. If it is kept in this environment’s own translations or in its customization package, they keep seeing it after you save. To change it, edit that translation in App Studio › All metadata › Translation.',
-  'engine.inspector.report.type': 'Report type',
+  'engine.inspector.report.type': 'Report format',
   'engine.inspector.report.type.tabular': 'Tabular',
   'engine.inspector.report.type.summary': 'Summary',
   'engine.inspector.report.type.matrix': 'Matrix',

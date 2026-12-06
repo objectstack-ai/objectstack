@@ -1376,7 +1376,7 @@ const STUDIO_ZH: Record<string, string> = {
     '使用该语言的读者看到的是「{served}」：这个名称有一条译文，排在这里保存的文字之前。要改读者看到的文字，请到应用搭建 ›「全部元数据」›「翻译」里修改这条译文。',
   'engine.inspector.servedLabel.ifKept':
     '使用该语言的读者现在看到的是译文「{served}」。如果这条译文存放在本环境自己的翻译或定制包的翻译里，保存后读者仍会看到它。要改它，请到应用搭建 ›「全部元数据」›「翻译」里修改这条译文。',
-  'engine.inspector.report.type': '报表类型',
+  'engine.inspector.report.type': '报表格式',
   'engine.inspector.report.type.tabular': '表格',
   'engine.inspector.report.type.summary': '汇总',
   'engine.inspector.report.type.matrix': '矩阵',

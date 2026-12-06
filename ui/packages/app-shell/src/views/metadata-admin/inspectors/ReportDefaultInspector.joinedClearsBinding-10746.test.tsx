@@ -117,7 +117,7 @@ type Patch = Record<string, unknown>;
 async function switchType(draft: Record<string, unknown>, optionLabel: string): Promise<Patch> {
   const onPatch = vi.fn<(patch: Patch) => void>();
   render(<ReportDefaultInspector {...baseProps} draft={draft} onPatch={onPatch} readOnly={false} />);
-  await userEvent.click(screen.getByRole('combobox', { name: 'Report type' }));
+  await userEvent.click(screen.getByRole('combobox', { name: 'Report format' }));
   await userEvent.click(await screen.findByRole('option', { name: optionLabel }));
   expect(onPatch, 'the type picker commits exactly one patch').toHaveBeenCalledTimes(1);
   return onPatch.mock.calls[0][0];
