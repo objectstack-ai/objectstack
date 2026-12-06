@@ -33,6 +33,8 @@ import { SysMetadataActivation, SysPlatformSetting, SysSetting } from '@objectst
 import { SecurityPlugin } from './security-plugin.js';
 import { SysUserPermissionSet } from './objects/sys-user-permission-set.object.js';
 import { UPGRADE_IMPACT_TOPIC } from './upgrade-impact-report.js';
+import { UPGRADE_REPORT_NOTIFICATION_TOPICS } from './upgrade-report-notification-topics.js';
+import { expectDeclaredVariablesRender } from './upgrade-report-topic-variables.testkit.js';
 
 const SYS = { isSystem: true } as const;
 const POSTURE_ENV = 'OS_TENANCY_POSTURE';
@@ -221,6 +223,12 @@ describe('[#24447] the upgrade impact report, wired at kernel:bootstrapped', () 
     expect(findings.settingOrphans).toEqual([{ store: 'sys_setting', namespace: 'mail', name: 'sender_address', rows: 1, organizations: [DEFAULT_ORG] }]);
     expect(JSON.stringify(upgradeInput)).not.toContain('ops@u3.example');
     expect(lines(logger).filter((m) => m.startsWith('[security] upgrade impact:'))).toHaveLength(9);
+  });
+
+  it('[#39646] every variable the topic declares renders against the payload this report sent', async () => {
+    const { upgradeInput } = await boot('single', true);
+    expectDeclaredVariablesRender(UPGRADE_REPORT_NOTIFICATION_TOPICS.find((d) => d.topic === UPGRADE_IMPACT_TOPIC)!, upgradeInput.payload);
+    expect(upgradeInput.payload.counts.settingOrphans).toBe(1);
   });
 
   it('the logged findings keep every value through the core logger\'s redaction — a setting key is named, not hidden', async () => {
