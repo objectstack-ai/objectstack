@@ -47,6 +47,13 @@ const reads = vi.hoisted(() => ({
   apps: [] as Array<Record<string, unknown>>,
 }));
 
+// objectstack#39472 — whether the customization door is walled off for this caller; open unless a case says so.
+const walled = vi.hoisted(() => ({ value: false }));
+vi.mock('./customizeOverride.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useCustomizeDoorWalled: () => walled.value,
+}));
+
 vi.mock('./packages-io.js', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   return { ...actual, fetchPackages: async () => reads.pkgs };
@@ -131,6 +138,7 @@ const openSwitcher = async () => {
 };
 
 beforeEach(() => {
+  walled.value = false;
   setWidth(1280);
   clearCookies();
   reads.pkgs = [
@@ -316,22 +324,23 @@ describe('Studio top left — the read-only reason is announced (objectstack#376
   it.each([
     ['en', 'Switch package: Sales'],
     ['zh-CN', '切换软件包: Sales'],
-  ] as const)('%s: the lock is named by the reason, and the switcher button is described by it', (locale, switcherName) => {
-    const reason = t('engine.studio.pkg.readonlyHint', locale);
-    expect(reason).not.toBe('engine.studio.pkg.readonlyHint');
+  ] as const)('%s: the lock is named by the reason, and the switcher button is described by it', async (locale, switcherName) => {
+    // objectstack#39472 — the open package is listed and Studio customizes it: the reason says so.
+    const reason = t('engine.studio.pkg.customizableHint', locale);
+    expect(reason).not.toBe('engine.studio.pkg.customizableHint');
     renderTopLeft({ readOnly: true, locale });
-    expect(screen.getByRole('img', { name: reason })).toBe(screen.getByTestId('studio-pkg-readonly'));
+    expect(await screen.findByRole('img', { name: reason })).toBe(screen.getByTestId('studio-pkg-readonly'));
     expect(screen.getByRole('button', { name: switcherName, description: reason })).toBe(screen.getByTestId('studio-pkg-switcher'));
     // The reason is one sentence, said once at the button: the name stays the package's.
     expect(screen.getByTestId('studio-pkg-switcher')).toHaveAccessibleName(switcherName);
   });
 
-  it('the collapsed rail draws no lock, and its switcher button is still described by the reason', () => {
-    const reason = t('engine.studio.pkg.readonlyHint', 'en');
+  it('the collapsed rail draws no lock, and its switcher button is still described by the reason', async () => {
+    const reason = t('engine.studio.pkg.customizableHint', 'en');
     renderTopLeft({ readOnly: true });
     fireEvent.click(screen.getByTestId('studio-menu-toggle'));
     expect(screen.queryByTestId('studio-pkg-readonly')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Switch package: Sales', description: reason })).toBe(
+    expect(await screen.findByRole('button', { name: 'Switch package: Sales', description: reason })).toBe(
       screen.getByTestId('studio-pkg-switcher'),
     );
   });
@@ -348,5 +357,37 @@ describe('Studio top left — the read-only reason is announced (objectstack#376
     renderTopLeft({ packageId: null, readOnly: true });
     expect(screen.queryByTestId('studio-pkg-readonly')).toBeNull();
     expect(screen.getByTestId('studio-pkg-switcher')).not.toHaveAttribute('aria-describedby');
+  });
+});
+
+/**
+ * objectstack#39472 — on a read-only package Studio customizes, an edit is
+ * saved as this environment's customization, so the reason says that and
+ * never tells the author to switch packages. A package Studio does not
+ * customize keeps the read-only reason: a kernel package (no pair), or any
+ * package while the customization door is walled off for this caller.
+ */
+describe('Studio top left — the reason on a package Studio customizes (objectstack#39472)', () => {
+  it.each(['en', 'zh-CN'] as const)('%s: a listed read-only package: the reason says the edit is saved as a customization', async (locale) => {
+    const reason = t('engine.studio.pkg.customizableHint', locale);
+    renderTopLeft({ readOnly: true, locale });
+    const lock = await screen.findByRole('img', { name: reason });
+    expect(lock).toHaveAttribute('title', reason);
+    expect(lock).not.toHaveAccessibleName(t('engine.studio.pkg.readonlyHint', locale));
+  });
+
+  it('CONTROL: a kernel package takes no customization: the read-only reason stays once the list is read', async () => {
+    renderTopLeft({ packageId: 'sys.kernel', readOnly: true });
+    await openSwitcher();
+    await screen.findAllByTestId('studio-switcher-row');
+    expect(screen.getByTestId('studio-pkg-readonly')).toHaveAttribute('title', t('engine.studio.pkg.readonlyHint', 'en'));
+  });
+
+  it('CONTROL: where the customization door is walled off for this caller, the read-only reason stays', async () => {
+    walled.value = true;
+    renderTopLeft({ readOnly: true });
+    await openSwitcher();
+    await screen.findAllByTestId('studio-switcher-row');
+    expect(screen.getByTestId('studio-pkg-readonly')).toHaveAttribute('title', t('engine.studio.pkg.readonlyHint', 'en'));
   });
 });
