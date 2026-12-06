@@ -15,10 +15,11 @@
 // Directions decided before running:
 //   - CONTROL first: the member's own request is refused on the vault (no
 //     grant) and on a ledger update (read only), and admitted on a note;
-//   - the agent's run is refused where the member is (vault create, ledger
-//     update), at both doors, and nothing is written;
+//   - the agent's run is refused where the member is (vault create, vault
+//     read, ledger update), at both doors, and nothing is written;
 //   - a read-only agent's run is refused a note create the member may make;
-//   - POSITIVE: a write agent's run creates a note, at both doors.
+//   - POSITIVE: a write agent's run creates a note and edits the member's own
+//     note, at both doors.
 
 import { createHash, randomBytes } from 'node:crypto';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -47,6 +48,8 @@ const FLOWS = [
   flow('dlgf_make_vault', { id: 'mk', type: 'create_record', label: 'mk', config: { objectName: 'dlgf_vault', fields: { title: 'by flow' } } }),
   flow('dlgf_edit_ledger', { id: 'up', type: 'update_record', label: 'up', config: { objectName: 'dlgf_ledger', filter: { title: 'ledger' }, fields: { title: 'changed' } } }),
   flow('dlgf_make_note', { id: 'mk', type: 'create_record', label: 'mk', config: { objectName: 'dlgf_note', fields: { title: 'by flow' } } }),
+  flow('dlgf_read_vault', { id: 'rd', type: 'get_record', label: 'rd', config: { objectName: 'dlgf_vault', filter: { title: 'any' }, outputVariable: 'found' } }),
+  flow('dlgf_edit_own_note', { id: 'up', type: 'update_record', label: 'up', config: { objectName: 'dlgf_note', filter: { title: 'anchor' }, fields: { status: 'edited' } } }),
 ];
 
 const flowAction = (target: string) => ({
@@ -60,7 +63,7 @@ const triggerAction = (target: string) => ({
 
 const text = () => Field.text({ label: 'Title' });
 const note = ObjectSchema.create({
-  name: 'dlgf_note', label: 'Note', sharingModel: 'public_read_write', fields: { title: text() },
+  name: 'dlgf_note', label: 'Note', sharingModel: 'public_read_write', fields: { title: text(), status: Field.text({ label: 'Status' }) },
   actions: FLOWS.flatMap((f) => [flowAction(f.name), triggerAction(f.name)]),
 } as never);
 const vault = ObjectSchema.create({ name: 'dlgf_vault', label: 'Vault', sharingModel: 'public_read_write', fields: { title: text() } } as never);
@@ -199,6 +202,20 @@ describe('[ADR-0090 D10] a flow run a delegated agent starts is bounded by its c
         const r = await runAction(readAgent, `${prefix}dlgf_make_note`);
         expect(r.isError, r.raw).toBe(true);
         expect(await count('dlgf_note')).toBe(before);
+      });
+
+      it('a write agent\'s run is refused a read of an object the member holds no grant on', async () => {
+        const r = await runAction(writeAgent, `${prefix}dlgf_read_vault`);
+        expect(r.isError, r.raw).toBe(true);
+        expect(r.raw).toMatch(/PERMISSION_DENIED/);
+      });
+
+      it('POSITIVE: a write agent\'s run edits the member\'s own note', async () => {
+        await ql.update('dlgf_note', { id: noteId, status: null }, { context: SYS });
+        const r = await runAction(writeAgent, `${prefix}dlgf_edit_own_note`);
+        expect(r.isError, r.raw).toBe(false);
+        const anchor = rowsOf(await ql.find('dlgf_note', { where: { id: noteId }, context: SYS }))[0];
+        expect(anchor?.status).toBe('edited');
       });
 
       it('POSITIVE: a write agent\'s run creates a note the member may create', async () => {

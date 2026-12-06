@@ -17,8 +17,9 @@
  *  - a read-only or actions-only ceiling: the run's write to an object the
  *    delegator may write is refused;
  *  - POSITIVE: a write-ceiling agent writes, through the run, an object the
- *    delegator may write;
- *  - CONTROL: the delegator starting the same flows is answered as before;
+ *    delegator may write, and edits the delegator's own row of it;
+ *  - CONTROL: the delegator starting the same flows is answered as before,
+ *    and an AI service account's run carries its own grants and no delegation;
  *  - the delegation survives a pause and its resume, and reaches `subflow`
  *    and `map` child runs;
  *  - `runAs: 'system'`: the elevated run's writes name the delegation, and a
@@ -68,6 +69,7 @@ const end: Node = { id: 'end', type: 'end', label: 'End' };
 const create = (id: string, objectName: string): Node => ({ id, type: 'create_record', label: id, config: { objectName, fields: { title: id } } });
 const read = (id: string, objectName: string): Node => ({ id, type: 'get_record', label: id, config: { objectName, filter: { id: 'secret_1' }, outputVariable: 'found' } });
 const updateOpen: Node = { id: 'up', type: 'update_record', label: 'up', config: { objectName: 'dlg_open', filter: { id: 'open_1' }, fields: { title: 'changed' } } };
+const updateOwnNote: Node = { id: 'up', type: 'update_record', label: 'up', config: { objectName: 'dlg_note', filter: { id: 'note_own' }, fields: { title: 'edited by run' } } };
 
 /** start → nodes… → end, in a line. */
 function line(name: string, nodes: Node[], runAs: 'user' | 'system' = 'user') {
@@ -84,6 +86,7 @@ const FLOWS = [
   line('dlg_create_secret', [create('mk', 'dlg_secret')]),
   line('dlg_read_secret', [read('rd', 'dlg_secret')]),
   line('dlg_create_note', [create('mk', 'dlg_note')]),
+  line('dlg_edit_own_note', [updateOwnNote]),
   line('dlg_paused', [{ id: 'hold', type: 'dlg_pause', label: 'Hold' }, create('after', 'dlg_secret')]),
   line('dlg_paused_note', [{ id: 'hold', type: 'dlg_pause', label: 'Hold' }, create('after', 'dlg_note')]),
   line('dlg_sub', [{ id: 'call', type: 'subflow', label: 'Call', config: { flowName: 'dlg_create_secret' } }]),
@@ -135,6 +138,7 @@ describe('[ADR-0090 D10] a flow run started by a delegated agent runs as that de
     }
     await ql.insert('dlg_open', { id: 'open_1', title: 'Open', owner_id: 'usr_mia' }, { context: inOrg });
     await ql.insert('dlg_secret', { id: 'secret_1', title: 'Secret', owner_id: 'usr_mia' }, { context: inOrg });
+    await ql.insert('dlg_note', { id: 'note_own', title: 'Own', owner_id: 'usr_mia' }, { context: inOrg });
 
     ql.registerMiddleware(async (opCtx: any, next: any) => {
       if (String(opCtx.object).startsWith('dlg_')) seen.push({ object: opCtx.object, operation: opCtx.operation, context: { ...(opCtx.context ?? {}) } });
@@ -231,6 +235,24 @@ describe('[ADR-0090 D10] a flow run started by a delegated agent runs as that de
       const res = await run('dlg_create_note', delegated(WRITE));
       expect(res.success, JSON.stringify(res)).toBe(true);
       expect(await rowCount('dlg_note')).toBe(before + 1);
+    });
+
+    it('POSITIVE: a write-ceiling agent edits, through the run, the delegator\'s own row', async () => {
+      const res = await run('dlg_edit_own_note', delegated(WRITE));
+      expect(res.success, JSON.stringify(res)).toBe(true);
+      expect((await ql.find('dlg_note', { where: { id: 'note_own' }, context: SYS }))[0].title).toBe('edited by run');
+      expect(lastOn('dlg_note').context).toMatchObject({ principalKind: 'agent', onBehalfOf: { userId: 'usr_mia' }, permissions: WRITE });
+    });
+
+    it('CONTROL: an AI service account\'s run carries its forwarded grants and its kind, and no delegation', async () => {
+      const before = await rowCount('dlg_note');
+      const account = { userId: 'usr_mia', tenantId: orgA, accessible_org_ids: [orgA], principalKind: 'agent', positions: [], permissions: ['dlg_note_editor'] };
+      const res = await run('dlg_create_note', account);
+      expect(res.success, JSON.stringify(res)).toBe(true);
+      expect(await rowCount('dlg_note')).toBe(before + 1);
+      const ctx = lastOn('dlg_note').context;
+      expect(ctx).toMatchObject({ principalKind: 'agent', permissions: ['dlg_note_editor'] });
+      expect(ctx.onBehalfOf).toBeUndefined();
     });
 
     it('CONTROL: the delegator starting the same flows is answered as before', async () => {
