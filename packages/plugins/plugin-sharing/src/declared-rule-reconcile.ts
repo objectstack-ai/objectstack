@@ -59,7 +59,8 @@
  * are at most that many records times the recipients each is owed, which for
  * a rule-wide recipient (a position, a group, a queue) is the size of that
  * recipient's expansion in the record's organization. Nothing is capped:
- * pages are read until a short page.
+ * pages are read until an empty one, never until a short one (an `afterFind`
+ * hook may drop rows from a page that is not the last).
  *
  * ## Failures
  *
@@ -164,15 +165,32 @@ const GRANT_FIELDS = ['id', 'record_id', 'recipient_id', 'access_level', 'organi
 export type KeysetReadPort = Pick<DeclaredRuleReconcilePort, 'find' | 'shouldStop'>;
 
 /**
- * Read `object` page by page, keyset on `id`, until a short page. A full page
- * whose last row carries no id cannot be continued and is refused: answering
- * the rows read so far would be a silent cap.
+ * Read `object` page by page, keyset on `id`, until a page comes back EMPTY.
+ *
+ * ⛔ Never until a SHORT page. `ObjectQL.find` runs `afterFind` hooks on
+ * every read, system reads included, and a hook may filter rows out of the
+ * page it is handed, so a page shorter than the limit is not evidence that it
+ * was the last one. Ending there answers a truncated set as the whole one,
+ * and a reconcile revokes the grants on every later page. The cursor is the
+ * last row the page returned, whatever the hook kept, which costs one more
+ * (empty) read per pass.
+ *
+ * `atMost` is the most rows `filter` can match, when the caller knows it (a
+ * filter on `id` in a list of ids). When that fits in one page, the first read
+ * IS the whole answer: the driver returned every row there is, and a row a hook
+ * dropped from it would be dropped from any re-read too. So no closing empty
+ * read is issued for it.
+ *
+ * A non-empty page whose last row carries no id, or whose last id is the
+ * cursor it was read after, cannot be continued and is refused: answering the
+ * rows read so far would be a silent cap.
  */
 async function* keysetPages(
   port: KeysetReadPort,
   object: string,
   filter: Record<string, unknown>,
   fields: string[],
+  atMost?: number,
 ): AsyncGenerator<Record<string, unknown>[]> {
   let after: unknown;
   for (;;) {
@@ -184,15 +202,23 @@ async function* keysetPages(
       limit: DECLARED_RULE_RECONCILE_PAGE,
     });
     const rows = (Array.isArray(page) ? page : []) as Record<string, unknown>[];
+    if (rows.length === 0) return;
     yield rows;
-    if (rows.length < DECLARED_RULE_RECONCILE_PAGE) return;
-    after = rows[rows.length - 1]?.id;
-    if (after === undefined || after === null || after === '') {
+    if (after === undefined && atMost !== undefined && atMost <= DECLARED_RULE_RECONCILE_PAGE) return;
+    const last = rows[rows.length - 1]?.id;
+    if (last === undefined || last === null || last === '') {
       throw new Error(
-        `[sharing-rule] a full page of '${object}' ended on a row with no id, so the keyset read cannot continue ` +
+        `[sharing-rule] a page of '${object}' ended on a row with no id, so the keyset read cannot continue ` +
           'and its remaining rows cannot be reconciled',
       );
     }
+    if (after !== undefined && String(last) === String(after)) {
+      throw new Error(
+        `[sharing-rule] a page of '${object}' ended on the id it was read after, so the keyset read is not ` +
+          'advancing and its remaining rows cannot be reconciled',
+      );
+    }
+    after = last;
   }
 }
 
@@ -210,9 +236,10 @@ export async function readEveryKeysetPage(
   object: string,
   filter: Record<string, unknown>,
   fields: string[],
+  atMost?: number,
 ): Promise<Record<string, unknown>[]> {
   const out: Record<string, unknown>[] = [];
-  for await (const rows of keysetPages(port, object, filter, fields)) out.push(...rows);
+  for await (const rows of keysetPages(port, object, filter, fields, atMost)) out.push(...rows);
   return out;
 }
 
@@ -287,9 +314,14 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
     return expanded;
   }
 
-  async function readAll(object: string, filter: Record<string, unknown>, fields: string[]): Promise<Record<string, unknown>[]> {
+  async function readAll(
+    object: string,
+    filter: Record<string, unknown>,
+    fields: string[],
+    atMost?: number,
+  ): Promise<Record<string, unknown>[]> {
     try {
-      return await readEveryKeysetPage(port, object, filter, fields);
+      return await readEveryKeysetPage(port, object, filter, fields, atMost);
     } catch (err) {
       if (err instanceof DeclaredRuleReconcileStopped) throw err;
       throw new DeclaredRuleReadFailed(err);
@@ -336,7 +368,7 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
         accessLevel: normalizeStoredAccessLevel(row.access_level),
       });
     }
-    const rows = grantsOwed ? await readAll(first.object_name, { $and: [criteria, { id: { $in: ids } }] }, recordFields) : [];
+    const rows = grantsOwed ? await readAll(first.object_name, { $and: [criteria, { id: { $in: ids } }] }, recordFields, ids.length) : [];
     const desired = await owed(rows);
 
     const work = new Map<string, { revokes: Current[]; writes: Array<Desired & { update: boolean }> }>();

@@ -233,6 +233,28 @@ describe('a sharing rule matching more than 5,000 records in one organization', 
   });
 });
 
+describe('a page an `afterFind` hook shortens is not the last page', () => {
+  it('evaluateRule keeps reading past it: only the record the hook hides loses its grant', async () => {
+    const h = await boot('user');
+    await h.seedGrants(MATCHES);
+    // An app-authored hook that hides one record on every read of the object,
+    // system reads included: the first page of the criteria read comes back
+    // one row short of the page size although five more pages follow it.
+    const hidden = dealId(10);
+    h.ql.registerHook('afterFind', (async (ctx: any) => {
+      ctx.result = (ctx.result as Array<Record<string, unknown>>).filter((row) => row.id !== hidden);
+    }) as never, { object: OBJECT });
+    const reads = h.traceCriteriaReads();
+
+    const pass = await h.rules.evaluateRule(h.rule.id, SYSTEM);
+
+    expect(pass).toMatchObject({ matchedRecords: MATCHES - 1, grantsRevoked: 1, grantsCreated: 0 });
+    expect(await h.granted()).toEqual(matchingIds.filter((id) => id !== hidden));
+    // Six pages of rows and the empty read that ends the read.
+    expect(reads.length).toBe(Math.ceil(MATCHES / DECLARED_RULE_RECONCILE_PAGE) + 1);
+  });
+});
+
 describe('a criteria read that fails part-way revokes nothing', () => {
   it('evaluateRule rejects with the read error, every grant stays, and the failure is reported', async () => {
     const h = await boot('user');
