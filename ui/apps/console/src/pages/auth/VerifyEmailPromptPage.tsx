@@ -28,7 +28,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { MailCheck, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
-import { useAuth } from '@object-ui/auth';
+import { createAuthenticatedFetch, useAuth } from '@object-ui/auth';
 import { useObjectTranslation } from '@object-ui/i18n';
 import {
   Button,
@@ -116,7 +116,10 @@ export function VerifyEmailPromptPage() {
       setCodeError(null);
       try {
         const query = new URLSearchParams({ email, code: value });
-        const res = await fetch(`${AUTH_BASE}/verify-email?${query}`, { method: 'GET', credentials: 'include' });
+        const res = await createAuthenticatedFetch()(`${AUTH_BASE}/verify-email?${query}`, {
+          method: 'GET',
+          credentials: 'include',
+        });
         const data = (await res.json().catch(() => null)) as {
           status?: unknown;
           twoFactorRedirect?: unknown;
