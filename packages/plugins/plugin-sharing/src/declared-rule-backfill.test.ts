@@ -10,12 +10,17 @@
  * no write hook ever reached them: exactly what the backfill owes. Each case
  * then boots a kernel WITH the sharing service on the same file.
  *
- * What is pinned: the backfill runs after `kernel:listening` and the boot does
- * not wait for it; it runs once per declared-rule version (a recorded version
- * skips it, a changed declaration re-runs it); it reconciles across every
- * organization in pages of rows, never in queries per organization; one
+ * What is pinned: the grant half runs after `kernel:listening` and the boot
+ * does not wait for it; a changed version's revoke half runs before it; the
+ * pass runs once per declared-rule version (a recorded version skips it, a
+ * changed declaration re-runs it, and the recorded version is removed before a
+ * changed pass starts); it reconciles across every organization in pages of
+ * rows, never in queries per organization; a failed read revokes nothing; one
  * organization's failure stays in that organization and leaves the version
- * unrecorded; and while it is pending a read is narrower, never wider.
+ * unrecorded; a task assigned or reassigned while the pass runs ends with the
+ * grants its current assignee is owed and no other; markers follow the
+ * declarations and a released stored row of a declared rule's name; and while
+ * the pass is pending a read is narrower, never wider.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -28,7 +33,8 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
 import { SharingServicePlugin } from './sharing-plugin.js';
 import { DECLARED_RULE_RECONCILE_PAGE } from './declared-rule-reconcile.js';
-import { DECLARED_RULE_BACKFILL_OBJECT } from './declared-rule-backfill.js';
+import { DECLARED_RULE_BACKFILL_OBJECT, declaredRuleVersion } from './declared-rule-backfill.js';
+import type { DeclaredSharingRule } from './declared-sharing-rules.js';
 
 const TASK = 'qa_bootfill_task';
 const RULE = 'qa_bootfill_task_assignee';
@@ -57,6 +63,12 @@ interface BootOptions {
   sharing: boolean;
   /** The declared rule's access level: changing it changes the rule's version. */
   accessLevel?: 'read' | 'edit';
+  /** The declared rule's condition: changing it changes the rule's version. */
+  condition?: string;
+  /** Declare no sharing rule at all. */
+  noRule?: boolean;
+  /** Called before every driver `find`, awaited: a test's fault or pause. */
+  onFind?: (object: string, query: string) => Promise<void> | void;
   extra?: Plugin;
 }
 
@@ -69,7 +81,9 @@ async function boot(file: string, opts: BootOptions): Promise<Booted> {
       const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: file }, useNullAsDefault: true });
       const find = driver.find.bind(driver);
       driver.find = (async (object: string, query: unknown, options?: unknown) => {
-        finds.push({ object, query: JSON.stringify(query) });
+        const serialized = JSON.stringify(query);
+        finds.push({ object, query: serialized });
+        await opts.onFind?.(object, serialized);
         return find(object, query as never, options as never);
       }) as typeof driver.find;
       ctx.registerService('driver.default', driver);
@@ -100,9 +114,9 @@ async function boot(file: string, opts: BootOptions): Promise<Booted> {
             organization_id: { type: 'lookup', reference: 'sys_organization', label: 'Organization' },
           },
         }],
-        sharingRules: [{
+        sharingRules: opts.noRule ? [] : [{
           name: RULE, label: 'Task assignee', object: TASK, type: 'criteria',
-          condition: 'record.assignee_id != null',
+          condition: opts.condition ?? 'record.assignee_id != null',
           sharedWith: { type: 'field', value: 'assignee_id' },
           accessLevel: opts.accessLevel ?? 'edit',
         }],
@@ -171,7 +185,6 @@ describe('declared-rule backfill: once per rule version, across every organizati
   const ORGANIZATIONS = 520;
   const pages = Math.ceil((ORGANIZATIONS * 2) / DECLARED_RULE_RECONCILE_PAGE) + 1;
   let file: string;
-  let firstVersion: string;
 
   beforeAll(async () => {
     expect(ORGANIZATIONS * 2).toBeGreaterThan(DECLARED_RULE_RECONCILE_PAGE);
@@ -190,15 +203,15 @@ describe('declared-rule backfill: once per rule version, across every organizati
           });
         }
       }
-      // Counted, not timed: the criteria sweep and the grant read each grow
-      // with pages of rows, and neither with the number of organizations.
+      // Counted, not timed: the reads of the rule's object and of its grants
+      // each grow with pages of rows, and neither with the number of
+      // organizations. Per page: the sweep, the fresh read of those records
+      // and the re-check of the ones written to (three reads at most).
       expect(sweeps(finds).length).toBeGreaterThan(0);
-      expect(sweeps(finds).length).toBeLessThanOrEqual(pages);
+      expect(sweeps(finds).length).toBeLessThanOrEqual(3 * pages);
       expect(finds.filter((f) => f.object === 'sys_record_share' && f.query.includes(RULE) && f.query.includes('"id"')).length)
-        .toBeLessThanOrEqual(pages + 1);
-      const recorded = await markers(ql);
-      expect(recorded).toHaveLength(1);
-      firstVersion = recorded[0].version;
+        .toBeLessThanOrEqual(3 * pages + 1);
+      expect(await markers(ql)).toHaveLength(1);
     });
   }, 120_000);
 
@@ -221,17 +234,6 @@ describe('declared-rule backfill: once per rule version, across every organizati
     });
   }, 120_000);
 
-  it('re-runs the pass when the declaration changes: a new version reconciles every grant and is recorded', async () => {
-    await withBackfilledBoot(file, { accessLevel: 'read' }, async ({ ql, sharing }) => {
-      expect(await sharing!.declaredRuleBackfillSettled()).toMatchObject({ completed: [RULE] });
-      const grants = await ruleGrants(ql);
-      expect(grants).toHaveLength(ORGANIZATIONS * 2);
-      expect(new Set(grants.map((g) => g.access_level))).toEqual(new Set(['read']));
-      const recorded = await markers(ql);
-      expect(recorded).toHaveLength(1);
-      expect(recorded[0].version).not.toBe(firstVersion);
-    });
-  }, 120_000);
 });
 
 describe('declared-rule backfill: one organization\'s failure stays in it', () => {
@@ -309,4 +311,245 @@ describe('declared-rule backfill: the boot does not wait for it, and pending rea
       await shutdown(kernel);
     }
   }, 120_000);
+});
+
+const grantsOn = (grants: Grant[], record: string) => grants.filter((g) => g.record_id === record).map((g) => g.recipient_id).sort();
+
+describe('declared-rule backfill: a read that fails revokes nothing', () => {
+  it('keeps every existing grant and records no version when the criteria read throws', async () => {
+    const ORGANIZATIONS = 4;
+    const file = await seed(ORGANIZATIONS);
+    await withBackfilledBoot(file, {}, async ({ ql }) => {
+      expect(await ruleGrants(ql)).toHaveLength(ORGANIZATIONS * 2);
+    });
+    // A changed declaration, and every read of the rule's object through its
+    // criteria fails: the pass must not read that as "matches nothing".
+    const failCriteriaReads = (object: string, query: string) => {
+      if (object === TASK && query.includes('assignee_id')) throw new Error('injected read failure');
+    };
+    await withBackfilledBoot(file, { accessLevel: 'read', onFind: failCriteriaReads }, async ({ ql, sharing }) => {
+      expect(await sharing!.declaredRuleBackfillSettled()).toMatchObject({ completed: [], failed: [RULE] });
+      const grants = await ruleGrants(ql);
+      expect(grants).toHaveLength(ORGANIZATIONS * 2);
+      expect(new Set(grants.map((g) => g.access_level))).toEqual(new Set(['edit']));
+      expect(await markers(ql)).toEqual([]);
+    });
+  }, 120_000);
+});
+
+describe('declared-rule backfill: writes made while it runs', () => {
+  it('keeps a grant the write hooks made for a task assigned between its sweep and its grant read', async () => {
+    const ORGANIZATIONS = 3;
+    const file = await seed(ORGANIZATIONS);
+    const late = 'tsk_bootfill_00000_9';
+    {
+      const { kernel, ql } = await boot(file, { sharing: false });
+      await ql.insert(TASK, { id: late, title: 'late', owner_id: ownerId(0), organization_id: orgId(0) },
+        { context: { isSystem: true, tenantId: orgId(0) } } as never);
+      await shutdown(kernel);
+    }
+    // Pause the pass at its first read of the grants of a page of records,
+    // after that page's sweep, while the task is assigned.
+    let paused = false;
+    let resume!: () => void;
+    const gate = new Promise<void>((resolve) => { resume = resolve; });
+    const onFind = async (object: string, query: string) => {
+      if (paused || object !== 'sys_record_share' || !query.includes(RULE) || !query.includes('$in')) return;
+      paused = true;
+      await gate;
+    };
+    const { kernel, ql, sharing } = await boot(file, { sharing: true, onFind });
+    try {
+      await expect.poll(() => paused, { timeout: 10_000 }).toBe(true);
+      await ql.update(TASK, { id: late, assignee_id: assigneeId(0) }, { context: { isSystem: true, tenantId: orgId(0) } } as never);
+      expect(grantsOn(await ruleGrants(ql), late)).toEqual([assigneeId(0)]);
+      resume();
+      await sharing!.declaredRuleBackfillSettled();
+      expect(grantsOn(await ruleGrants(ql), late)).toEqual([assigneeId(0)]);
+      expect(await ruleGrants(ql)).toHaveLength(ORGANIZATIONS * 2 + 1);
+    } finally {
+      resume();
+      await shutdown(kernel);
+    }
+  }, 120_000);
+
+  it('leaves the former assignee no grant when a task is reassigned while the pass writes it', async () => {
+    const ORGANIZATIONS = 3;
+    const file = await seed(ORGANIZATIONS);
+    const task = taskId(1, 0);
+    // Hold the pass's grant for the task's first assignee until the test has
+    // reassigned the task.
+    let held = false;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const holdOneGrant: Plugin = {
+      name: 'test.bootfill.hold-one', type: 'standard', version: '1.0.0',
+      dependencies: ['com.objectstack.engine.objectql'],
+      async init(ctx: PluginContext) {
+        ctx.getService<ObjectQL>('objectql').registerHook('beforeInsert', async (hook: any) => {
+          const data = hook?.input?.data;
+          if (held || data?.record_id !== task || data?.recipient_id !== assigneeId(1)) return;
+          held = true;
+          await gate;
+        }, { object: 'sys_record_share' });
+      },
+    } as Plugin;
+    const { kernel, ql, sharing } = await boot(file, { sharing: true, extra: holdOneGrant });
+    try {
+      await expect.poll(() => held, { timeout: 10_000 }).toBe(true);
+      await ql.update(TASK, { id: task, assignee_id: ownerId(1) }, { context: { isSystem: true, tenantId: orgId(1) } } as never);
+      release();
+      const report = await sharing!.declaredRuleBackfillSettled();
+      expect(grantsOn(await ruleGrants(ql), task)).toEqual([ownerId(1)]);
+      const readAs = (user: string) =>
+        ql.findOne(TASK, { where: { id: task }, context: as(user, orgId(1)) } as never) as Promise<Record<string, unknown> | null>;
+      expect(await readAs(assigneeId(1))).toBeNull();
+      // The pass met a record that changed under it: settled, but its version
+      // is not recorded, so the next boot runs it again.
+      expect(report).toMatchObject({ completed: [], failed: [RULE] });
+      expect(await markers(ql)).toEqual([]);
+    } finally {
+      release();
+      await shutdown(kernel);
+    }
+  }, 120_000);
+});
+
+describe('declared-rule backfill: a changed version', () => {
+  it('re-runs the pass when the declaration changes: a new version reconciles every grant and is recorded', async () => {
+    const ORGANIZATIONS = 3;
+    const file = await seed(ORGANIZATIONS);
+    let firstVersion = '';
+    await withBackfilledBoot(file, {}, async ({ ql }) => {
+      firstVersion = (await markers(ql))[0].version;
+    });
+    await withBackfilledBoot(file, { accessLevel: 'read' }, async ({ ql, sharing }) => {
+      expect(await sharing!.declaredRuleBackfillSettled()).toMatchObject({ completed: [RULE] });
+      const grants = await ruleGrants(ql);
+      expect(grants).toHaveLength(ORGANIZATIONS * 2);
+      expect(new Set(grants.map((g) => g.access_level))).toEqual(new Set(['read']));
+      const recorded = await markers(ql);
+      expect(recorded).toHaveLength(1);
+      expect(recorded[0].version).not.toBe(firstVersion);
+    });
+  }, 120_000);
+
+  it('revokes what the new version no longer warrants before the server listens', async () => {
+    const ORGANIZATIONS = 3;
+    const file = await seed(ORGANIZATIONS);
+    await withBackfilledBoot(file, {}, async ({ ql }) => {
+      expect(grantsOn(await ruleGrants(ql), taskId(1, 0))).toEqual([assigneeId(1)]);
+    });
+    // Narrower: task 1.0 no longer matches. The background half only touches
+    // matched records, so the grant is gone by the time bootstrap() returns
+    // only if the revoke ran before listening.
+    const { kernel, ql, sharing } = await boot(file, {
+      sharing: true, condition: "record.assignee_id != null && record.title != 'task 1.0'",
+    });
+    try {
+      const grants = await ruleGrants(ql);
+      expect(grantsOn(grants, taskId(1, 0))).toEqual([]);
+      expect(grantsOn(grants, taskId(1, 1))).toEqual([assigneeId(1)]);
+      expect(await sharing!.declaredRuleBackfillSettled()).toMatchObject({ completed: [RULE] });
+    } finally {
+      await shutdown(kernel);
+    }
+  }, 120_000);
+
+  it('removes the recorded version before a changed pass, so an interrupted one is run again after a rollback', async () => {
+    const ORGANIZATIONS = 4;
+    const file = await seed(ORGANIZATIONS);
+    const narrow = "record.assignee_id != null && record.title != 'task 1.0' && record.title != 'task 2.0'";
+    let narrowVersion = '';
+    await withBackfilledBoot(file, { condition: narrow }, async ({ ql }) => {
+      expect(grantsOn(await ruleGrants(ql), taskId(1, 0))).toEqual([]);
+      narrowVersion = (await markers(ql))[0].version;
+    });
+    // Wider, and the pass fails in organization 2 after writing organization 1's grants.
+    const failInOrganizationTwo: Plugin = {
+      name: 'test.bootfill.fault-two', type: 'standard', version: '1.0.0',
+      dependencies: ['com.objectstack.engine.objectql'],
+      async init(ctx: PluginContext) {
+        ctx.getService<ObjectQL>('objectql').registerHook('beforeInsert', async (hook: any) => {
+          if (hook?.input?.data?.record_id === taskId(2, 0)) throw new Error('injected grant failure');
+        }, { object: 'sys_record_share' });
+      },
+    } as Plugin;
+    await withBackfilledBoot(file, { extra: failInOrganizationTwo }, async ({ ql, sharing }) => {
+      expect(await sharing!.declaredRuleBackfillSettled()).toMatchObject({ failed: [RULE] });
+      expect(grantsOn(await ruleGrants(ql), taskId(1, 0))).toEqual([assigneeId(1)]);
+      expect(await markers(ql)).toEqual([]);
+    });
+    // Rolled back to the narrow declaration: not "current", so it runs.
+    await withBackfilledBoot(file, { condition: narrow }, async ({ ql, sharing }) => {
+      expect(await sharing!.declaredRuleBackfillSettled()).toMatchObject({ completed: [RULE] });
+      expect(grantsOn(await ruleGrants(ql), taskId(1, 0))).toEqual([]);
+      expect((await markers(ql))[0].version).toBe(narrowVersion);
+    });
+  }, 120_000);
+});
+
+describe('declared-rule backfill: markers follow the declarations', () => {
+  it('removes the marker of a rule no longer declared, so declaring it again runs its pass', async () => {
+    const ORGANIZATIONS = 3;
+    const file = await seed(ORGANIZATIONS);
+    await withBackfilledBoot(file, {}, async ({ ql }) => {
+      expect(await markers(ql)).toHaveLength(1);
+    });
+    await withBackfilledBoot(file, { noRule: true }, async ({ ql }) => {
+      expect(await markers(ql)).toEqual([]);
+      expect(await ruleGrants(ql)).toEqual([]);
+    });
+    await withBackfilledBoot(file, {}, async ({ ql, sharing }) => {
+      expect(await sharing!.declaredRuleBackfillSettled()).toMatchObject({ completed: [RULE] });
+      expect(await ruleGrants(ql)).toHaveLength(ORGANIZATIONS * 2);
+    });
+  }, 120_000);
+
+  it('reconciles the declared rule in an organization whose stored row of the same name is deleted', async () => {
+    const ORGANIZATIONS = 3;
+    const file = await seed(ORGANIZATIONS);
+    const rowId = 'srule_bootfill_shadow';
+    // A stored row holding the declared rule's name in organization 1, written
+    // past the authoring guards, the shape a pre-retirement copy has.
+    await withBackfilledBoot(file, {}, async ({ kernel }) => {
+      const knex = (kernel.getService<any>('driver.default') as any).knex;
+      const now = new Date().toISOString();
+      await knex('sys_sharing_rule').insert({
+        id: rowId, organization_id: orgId(1), name: RULE, label: 'Shadow', object_name: TASK,
+        criteria_json: '{}', recipient_type: 'field', recipient_id: 'assignee_id', access_level: 'read',
+        active: false, created_at: now, updated_at: now,
+      });
+    });
+    // A changed version, so the pass runs: organization 1 is answered by the row.
+    await withBackfilledBoot(file, { accessLevel: 'read' }, async ({ ql, sharing }) => {
+      expect(await sharing!.declaredRuleBackfillSettled()).toMatchObject({ completed: [RULE] });
+      expect(grantsOn(await ruleGrants(ql), taskId(1, 0))).toEqual([]);
+      expect(grantsOn(await ruleGrants(ql), taskId(2, 0))).toEqual([assigneeId(2)]);
+      await ql.delete('sys_sharing_rule', { where: { id: rowId }, multi: true, context: SYSTEM_CTX } as never);
+      // Served there again, and reconciled there at once: no restart, and the
+      // recorded version could not have asked for it.
+      expect(grantsOn(await ruleGrants(ql), taskId(1, 0))).toEqual([assigneeId(1)]);
+      expect(grantsOn(await ruleGrants(ql), taskId(1, 1))).toEqual([assigneeId(1)]);
+    });
+  }, 120_000);
+});
+
+describe('declared-rule backfill: the version', () => {
+  const rule: DeclaredSharingRule = {
+    name: RULE, label: 'Task assignee', description: null, object: TASK,
+    criteria: { assignee_id: { $ne: null } }, recipientType: 'field', recipientId: 'assignee_id',
+    accessLevel: 'edit', active: true,
+  };
+  it('hashes what decides the grants, as the projection serves it, and nothing else', () => {
+    const version = declaredRuleVersion(rule);
+    // The name keys the marker; a label decides no grant.
+    expect(declaredRuleVersion({ ...rule, name: 'other_name', label: 'Relabelled' })).toBe(version);
+    // A retired spelling of the same level is the same level.
+    expect(declaredRuleVersion({ ...rule, accessLevel: 'full' as never })).toBe(version);
+    expect(declaredRuleVersion({ ...rule, accessLevel: 'read' })).not.toBe(version);
+    expect(declaredRuleVersion({ ...rule, active: false })).not.toBe(version);
+    expect(declaredRuleVersion({ ...rule, recipientId: 'owner_id' })).not.toBe(version);
+    expect(declaredRuleVersion({ ...rule, criteria: { assignee_id: null } })).not.toBe(version);
+  });
 });

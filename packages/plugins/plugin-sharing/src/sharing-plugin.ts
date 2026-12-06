@@ -83,7 +83,13 @@ import {
   bindSharingRuleActivationReconcile,
   isDeclaredSharingRule,
 } from './sharing-rule-service.js';
-import { runDeclaredRuleBackfill, type DeclaredRuleBackfillReport } from './declared-rule-backfill.js';
+import {
+  prepareDeclaredRuleBackfill,
+  reconcileDeclaredRuleReleasedByRow,
+  runDeclaredRuleBackfill,
+  type DeclaredRuleBackfillPlan,
+  type DeclaredRuleBackfillReport,
+} from './declared-rule-backfill.js';
 import { ShareLinkService } from './share-link-service.js';
 import { registerShareLinkRoutes } from './share-link-routes.js';
 import { SHAREABLE_OBJECTS_ROUTE, registerShareableObjectsRoutes } from './shareable-objects-routes.js';
@@ -454,6 +460,8 @@ export class SharingServicePlugin implements Plugin {
    * `null` when it did not run; it never rejects.
    */
   private declaredRuleBackfill: Promise<DeclaredRuleBackfillReport | null> = Promise.resolve(null);
+  /** What the declared-rule backfill's revoke half (before listening) left for its grant half. */
+  private declaredRuleBackfillPlan: DeclaredRuleBackfillPlan | null = null;
   /** Set by {@link destroy}: the backfill stops at its next organization or rule. */
   private stopping = false;
 
@@ -545,15 +553,23 @@ export class SharingServicePlugin implements Plugin {
      * logs and leaves the previous grants alone — it must never fail the
      * authoring write.
      */
-    const scheduleReconcile = (ruleId: string, deleted: boolean): Promise<void> => {
+    const scheduleReconcile = (
+      ruleId: string,
+      deleted: boolean,
+      previous: Record<string, unknown> | null,
+      current: Record<string, unknown> | null,
+    ): Promise<void> => {
       const run = this.ruleRebindChain.then(async () => {
         const ruleService = this.ruleService;
         if (!ruleService) return;
         if (deleted) {
           await ruleService.revokeRuleGrants(ruleId);
-          return;
+        } else {
+          await ruleService.evaluateRule(ruleId, { isSystem: true } as any);
         }
-        await ruleService.evaluateRule(ruleId, { isSystem: true } as any);
+        // A row that held a declared rule's name there and no longer does:
+        // the declaration is served there again (`declared-rule-backfill.ts`).
+        await reconcileDeclaredRuleReleasedByRow(ruleService, previous, current);
       });
       this.ruleRebindChain = run.catch(() => undefined);
       return run;
@@ -578,8 +594,12 @@ export class SharingServicePlugin implements Plugin {
       const data = hookCtx?.result ?? hookCtx?.input?.data ?? {};
       const ruleId = String(data?.id ?? hookCtx?.input?.id ?? '');
       if (!ruleId) return;
+      const previous = hookCtx?.previous && typeof hookCtx.previous === 'object'
+        ? hookCtx.previous as Record<string, unknown>
+        : null;
+      const current = deleted ? null : { ...(previous ?? {}), ...(data && typeof data === 'object' ? data : {}) };
       try {
-        await scheduleReconcile(ruleId, deleted);
+        await scheduleReconcile(ruleId, deleted, previous, current);
       } catch (err: any) {
         ctx.logger.warn('SharingServicePlugin: sharing-rule grant reconcile failed — grants left unchanged', {
           rule: ruleId,
@@ -1458,23 +1478,42 @@ export class SharingServicePlugin implements Plugin {
       } catch (err: any) {
         ctx.logger.warn('SharingServicePlugin: orphaned rule-grant sweep (kernel:bootstrapped) failed', { error: err?.message });
       }
+      // The declared-rule backfill's revoke half, before listening, for each
+      // declared rule whose version is not recorded; with it, the markers of
+      // rules no longer declared go. See `declared-rule-backfill.ts`.
+      if (this.engine) {
+        try {
+          this.declaredRuleBackfillPlan = await prepareDeclaredRuleBackfill({
+            engine: this.engine,
+            rules: this.ruleService,
+            logger: ctx.logger as any,
+            shouldStop: () => this.stopping,
+          });
+        } catch (err: any) {
+          ctx.logger.warn('SharingServicePlugin: declared rule backfill (kernel:bootstrapped) failed — no rule ' +
+            'version is recorded, so the next boot runs it again', { error: err?.message });
+        }
+      }
       // Withdrawal is now complete for this boot; runtime rule writes own it
       // from here (see bindRuleRebindTriggers).
       this.ruleGrantsBootReconciled = true;
     });
 
-    // The declared-rule grant backfill: once per declared-rule version, after
-    // the server listens, and never awaited by the boot — a kernel holding
-    // many organizations does not wait on it to serve. Until it reaches a
-    // record, that record's assignee holds no grant from the rule: a pending
-    // pass narrows a read, never widens one. See `declared-rule-backfill.ts`.
+    // The declared-rule backfill's grant half: after the server listens, and
+    // never awaited by the boot — a kernel holding many organizations does not
+    // wait on it to serve. Its revoke half already ran before listening, so
+    // until it reaches a record, that record's recipient simply holds no grant
+    // from the rule: a pending pass narrows a read, never widens one.
     ctx.hook('kernel:listening', async () => {
       const ruleService = this.ruleService;
       const engine = this.engine;
-      if (!ruleService || !engine) return;
+      const plan = this.declaredRuleBackfillPlan;
+      if (!ruleService || !engine || !plan) return;
+      this.declaredRuleBackfillPlan = null;
       this.declaredRuleBackfill = runDeclaredRuleBackfill({
         engine,
         rules: ruleService,
+        plan,
         logger: ctx.logger as any,
         shouldStop: () => this.stopping,
       }).catch((err: any) => {

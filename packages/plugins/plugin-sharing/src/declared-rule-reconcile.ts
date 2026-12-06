@@ -2,7 +2,7 @@
 
 /**
  * [ADR-0131 D2] One reconcile pass for a DECLARED sharing rule served under a
- * wall, across every organization at once.
+ * wall, across every organization at once, page by page.
  *
  * ## Why it exists
  *
@@ -13,51 +13,78 @@
  * queries per organization whatever the organization held. The boot backfill
  * ran that reconcile for every rule before `kernel:listening`, so a kernel
  * holding many organizations paid a cost that grew with the organization count
- * on every boot, with nothing to grant. The backfill now runs once per rule
- * version, in the background (`declared-rule-backfill.ts`), and this pass is
- * what it runs; `evaluateRule` and the activation reconcile run it too.
+ * on every boot. The backfill now runs once per rule version
+ * (`declared-rule-backfill.ts`): its revoke half before the server listens, its
+ * grant half in the background after. `evaluateRule` and the activation
+ * reconcile run both halves.
  *
- * ## What it does instead
+ * ## The two halves
  *
- * One keyset-paged sweep of the rule's object with the rule's criteria, and one
- * keyset-paged read of the rule's grants. Each matched row is attributed to the
- * organization its tenant column holds — the column the driver scopes a tenant
- * read by ({@link resolveTenantFieldName}, the one tenancy-scope predicate) —
- * and kept only when the rule is served in that organization. That is exactly
- * the union of the per-organization sweeps (each one is `tenant column =
- * organization`, ADR-0131 D8), computed in one statement per page instead of
- * one per organization. The diff, the grant write and its organization stamp
- * stay per organization: every grant is written through the organization's own
- * projection, under its own organization context, as before.
+ * - The REVOKE half walks the rule's existing grants in keyset pages of
+ *   {@link DECLARED_RULE_RECONCILE_PAGE}. It revokes the grants the rule no
+ *   longer warrants and corrects their access level. It creates no grant, so
+ *   it only ever narrows access.
+ * - The GRANT half walks the rule's matched records in keyset pages of the same
+ *   size. It writes the grants those records are owed, and revokes any grant on
+ *   them that is no longer warranted (a recipient changed).
  *
- * The query count grows with pages of ROWS, never with organizations. Pages are
- * read until a short page, so nothing is capped: the per-organization sweep it
- * replaces read at most 5,000 matched records per organization and diffed
- * against that truncated set.
+ * Each matched record is attributed to the organization its tenant column
+ * holds, the column the driver scopes a tenant read by
+ * ({@link resolveTenantFieldName}), and kept only when the rule is served in
+ * that organization: the union of the per-organization sweeps, in one
+ * statement per page. Every grant is written through its organization's own
+ * projection, under its own organization context.
  *
- * ## One organization's failure stays in that organization
+ * ## Every write is decided from a fresh read of the records it touches
  *
- * The per-projection loop stopped at the first projection that threw, so every
- * organization after it in the walk was left unreconciled — on every boot, at
- * the same place, behind a backfill line that still said `done`. Here a
- * failure (a recipient expansion, a grant or a revoke that throws) ends that
- * organization's work only; every other organization is reconciled, the
- * failures are reported in one line, and the first error is then rethrown so
- * the caller still sees the pass as failed.
+ * The pass runs while the write hooks serve traffic, so a page read is a
+ * candidate list, never the truth it acts on. For each page the pass reads the
+ * current grants of those record ids and then the records themselves (in that
+ * order: a write the hooks make between the two reads is then seen on the
+ * record side, and the pass converges to it). It derives what those records
+ * are owed now, and writes the difference: per organization, revokes before
+ * grants. It then reads the records it wrote to once more and settles any
+ * difference a concurrent write left. A record that changed between the page
+ * read and the fresh read, or that needed the second settling, is counted in
+ * `changedDuringPass`; the backfill records no version for such a pass, so the
+ * next boot runs it again.
  *
- * Returns `null` when the pass does not apply — a deployment-wide projection,
+ * ## Bounded memory
+ *
+ * The pass holds one page of records and their grants at a time, plus the
+ * failed organizations and a bounded cache of rule-wide recipient expansions
+ * ({@link EXPANSION_CACHE_LIMIT}). Nothing is capped: pages are read until a
+ * short page.
+ *
+ * ## Failures
+ *
+ * - A failed READ (a page, a fresh read) ends the pass with that error and
+ *   writes nothing more. It never stands for "matches nothing": no grant is
+ *   revoked on the strength of a read that did not answer.
+ * - A failed WRITE or recipient expansion ends that organization's work only.
+ *   Every other organization is reconciled, the failures are reported in one
+ *   line, and the first error is rethrown so the caller sees the pass failed.
+ *
+ * Returns `null` when the pass does not apply (a deployment-wide projection,
  * an object with no tenant column, or an engine that cannot describe the
- * object — and the caller keeps the per-projection pass for those.
+ * object), and the caller keeps the per-projection pass for those.
  */
 
 import type { SharingRuleRow } from '@objectstack/spec/contracts';
 import { resolveTenantFieldName } from '@objectstack/objectql';
+import { normalizeStoredAccessLevel } from './access-level.js';
 
-/** Rows per page of the sweep and of the grant read. A page size, never a cap. */
+/** Rows per page of every read. A page size, never a cap. */
 export const DECLARED_RULE_RECONCILE_PAGE = 1000;
+
+/** Rule-wide recipient expansions held at once; the cache is cleared past it. */
+const EXPANSION_CACHE_LIMIT = 1000;
 
 /** What one attempted grant came to (the service's own outcome vocabulary). */
 export type DeclaredRuleGrantOutcome = 'granted' | 'refused' | 'internal';
+
+/** Which half of the pass to run (see the module header). */
+export type DeclaredRuleReconcileHalf = 'revoke' | 'grant' | 'both';
 
 /** The service seams the pass runs through; each is the per-projection pass's own. */
 export interface DeclaredRuleReconcilePort {
@@ -70,6 +97,7 @@ export interface DeclaredRuleReconcilePort {
   recipientsOnRow(rule: SharingRuleRow, row: Record<string, unknown>): string[];
   /** Any other kind's recipients, expanded inside the projection's organization. */
   expandRecipient(rule: SharingRuleRow): Promise<string[]>;
+  /** Create or update one grant (an upsert on record, recipient and rule). */
   grant(rule: SharingRuleRow, recordId: string, recipientId: string): Promise<DeclaredRuleGrantOutcome>;
   revoke(grantId: string): Promise<void>;
   warn(message: string, meta: Record<string, unknown>): void;
@@ -90,7 +118,9 @@ function stopIfAsked(port: DeclaredRuleReconcilePort): void {
 }
 
 export interface DeclaredRuleReconcileResult {
+  /** Records the grant half found matching on its fresh reads. */
   matchedRecords: number;
+  /** Recipients of those records, counted per page (an upper bound on distinct users). */
   expandedUsers: number;
   grantsCreated: number;
   grantsUpdated: number;
@@ -98,20 +128,25 @@ export interface DeclaredRuleReconcileResult {
   grantsRefused: number;
   /** Recipients skipped as internal on a public object (the service's note). */
   skipped: number;
+  /** Records that changed while the pass was working on them (see the module header). */
+  changedDuringPass: number;
 }
 
-interface GrantRow {
+interface Desired {
+  organization: string;
+  recordId: string;
+  recipientId: string;
+}
+
+interface Current extends Desired {
   id: string;
-  access_level?: unknown;
-}
-
-interface OrganizationWork {
-  grants: Array<{ recordId: string; recipientId: string; update: boolean }>;
-  revokes: string[];
+  accessLevel: string;
 }
 
 /** How many failed organizations the failure line names. */
 const FAILED_ORGANIZATIONS_NAMED = 10;
+
+const GRANT_FIELDS = ['id', 'record_id', 'recipient_id', 'access_level', 'organization_id'];
 
 /**
  * Read `object` page by page, keyset on `id`, until a short page. A full page
@@ -151,10 +186,23 @@ function organizationOf(row: Record<string, unknown>, column: string): string | 
   return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
+const keyOf = (organization: string, recordId: string, recipientId: string): string =>
+  `${organization}::${recordId}::${recipientId}`;
+
+/** A read failed: said once, then rethrown. Never read as "matches nothing". */
+class DeclaredRuleReadFailed extends Error {
+  constructor(readonly readError: unknown) {
+    super((readError as any)?.message ?? String(readError));
+    this.name = 'DeclaredRuleReadFailed';
+  }
+}
+
 export async function reconcileDeclaredRuleAcrossOrganizations(
   port: DeclaredRuleReconcilePort,
   projections: readonly SharingRuleRow[],
+  options: { half?: DeclaredRuleReconcileHalf } = {},
 ): Promise<DeclaredRuleReconcileResult | null> {
+  const half = options.half ?? 'both';
   const first = projections[0];
   if (!first) return null;
   const byOrganization = new Map<string, SharingRuleRow>();
@@ -170,120 +218,199 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
 
   const failed = new Map<string, unknown>();
   const result: DeclaredRuleReconcileResult = {
-    matchedRecords: 0, expandedUsers: 0, grantsCreated: 0, grantsUpdated: 0, grantsRevoked: 0, grantsRefused: 0, skipped: 0,
+    matchedRecords: 0, expandedUsers: 0, grantsCreated: 0, grantsUpdated: 0, grantsRevoked: 0, grantsRefused: 0,
+    skipped: 0, changedDuringPass: 0,
   };
+  // An inactive or inert projection is owed nothing: every grant it holds goes.
+  const grantsOwed = first.active && !port.isInert(first);
+  const fieldRule = first.recipient_type === 'field';
+  const recordFields = fieldRule ? ['id', tenantColumn, first.recipient_id] : ['id', tenantColumn];
+  const criteria = (first.criteria ?? {}) as Record<string, unknown>;
+  // One organization served: every read is scoped to it.
+  const only = byOrganization.size === 1 ? [...byOrganization.keys()][0] : undefined;
+  const sweepFilter = only === undefined ? criteria : { $and: [criteria, { [tenantColumn]: only }] };
+  const grantScope: Record<string, unknown> = { source: 'rule', source_id: first.id };
+  if (only !== undefined) grantScope.organization_id = only;
+  const served = (organization: string | undefined): organization is string =>
+    organization !== undefined && byOrganization.has(organization) && !failed.has(organization);
 
-  // Desired grants, keyed `organization::record::recipient`.
-  const desired = new Map<string, { organization: string; recordId: string; recipientId: string }>();
-  const users = new Set<string>();
-  if (first.active && !port.isInert(first)) {
-    const fieldRule = first.recipient_type === 'field';
-    const fields = fieldRule ? ['id', tenantColumn, first.recipient_id] : ['id', tenantColumn];
-    const ruleWide = new Map<string, string[]>();
-    const matched: Array<{ organization: string; row: Record<string, unknown> }> = [];
-    try {
-      for await (const rows of keysetPages(port, first.object_name, (first.criteria ?? {}) as Record<string, unknown>, fields)) {
-        for (const row of rows) {
-          const organization = organizationOf(row, tenantColumn);
-          if (organization === undefined || !byOrganization.has(organization)) continue;
-          if (row.id == null || String(row.id) === '') continue;
-          matched.push({ organization, row });
-        }
+  const expansions = new Map<string, string[]>();
+  async function recipientsFor(organization: string, row: Record<string, unknown>): Promise<string[] | null> {
+    const projection = byOrganization.get(organization)!;
+    if (fieldRule) return port.recipientsOnRow(projection, row);
+    let expanded = expansions.get(organization);
+    if (!expanded) {
+      try {
+        expanded = await port.expandRecipient(projection);
+      } catch (err) {
+        failed.set(organization, err);
+        return null;
       }
-    } catch (err: any) {
-      if (err instanceof DeclaredRuleReconcileStopped) throw err;
-      // The per-projection sweep's own answer to a failed criteria read, kept:
-      // the rule matches nothing, so its grants are revoked (fail closed).
-      port.warn('[sharing-rule] criteria query failed', { rule: first.name, error: err?.message });
-      matched.length = 0;
+      if (expansions.size >= EXPANSION_CACHE_LIMIT) expansions.clear();
+      expansions.set(organization, expanded);
     }
-    for (const { organization, row } of matched) {
-      if (failed.has(organization)) continue;
-      const projection = byOrganization.get(organization)!;
-      let recipients: string[];
-      if (fieldRule) {
-        recipients = port.recipientsOnRow(projection, row);
-      } else {
-        let expanded = ruleWide.get(organization);
-        if (!expanded) {
-          try {
-            expanded = await port.expandRecipient(projection);
-          } catch (err) {
-            failed.set(organization, err);
-            continue;
-          }
-          ruleWide.set(organization, expanded);
-        }
-        recipients = expanded;
-      }
-      result.matchedRecords += 1;
+    return expanded;
+  }
+
+  async function readAll(object: string, filter: Record<string, unknown>, fields: string[]): Promise<Record<string, unknown>[]> {
+    const out: Record<string, unknown>[] = [];
+    try {
+      for await (const rows of keysetPages(port, object, filter, fields)) out.push(...rows);
+    } catch (err) {
+      if (err instanceof DeclaredRuleReconcileStopped) throw err;
+      throw new DeclaredRuleReadFailed(err);
+    }
+    return out;
+  }
+
+  /** What `rows` (fresh reads of the rule's object) are owed, keyed by {@link keyOf}. */
+  async function owed(rows: Record<string, unknown>[]): Promise<Map<string, Desired>> {
+    const desired = new Map<string, Desired>();
+    if (!grantsOwed) return desired;
+    const users = new Set<string>();
+    for (const row of rows) {
+      const organization = organizationOf(row, tenantColumn!);
+      if (!served(organization) || row.id == null || String(row.id) === '') continue;
+      const recipients = await recipientsFor(organization, row);
+      if (!recipients) continue;
       const recordId = String(row.id);
       for (const recipientId of recipients) {
-        desired.set(`${organization}::${recordId}::${recipientId}`, { organization, recordId, recipientId });
-        users.add(fieldRule ? recipientId : `${organization}::${recipientId}`);
+        desired.set(keyOf(organization, recordId, recipientId), { organization, recordId, recipientId });
+        users.add(`${organization}::${recipientId}`);
       }
     }
+    result.expandedUsers += users.size;
+    return desired;
   }
-  result.expandedUsers = users.size;
 
-  // The rule's grants in the organizations it is served in. A grant stamped
-  // with any other organization is no projection's — the orphaned-grant sweep
-  // judges those, as it did beside the per-projection pass.
-  const existing = new Map<string, GrantRow & { organization: string }>();
-  for await (const rows of keysetPages(
-    port,
-    'sys_record_share',
-    { source: 'rule', source_id: first.id },
-    ['id', 'record_id', 'recipient_id', 'access_level', 'organization_id'],
-  )) {
-    for (const row of rows) {
+  /**
+   * Reconcile `ids` against fresh reads: their current grants first, then the
+   * records. Per organization, revokes before grants. `create` false (the
+   * revoke half) writes no new grant. Answers the ids it wrote to and the
+   * fresh rows.
+   */
+  async function settle(ids: string[], create: boolean): Promise<{ acted: Set<string>; rows: Record<string, unknown>[] }> {
+    const acted = new Set<string>();
+    if (ids.length === 0) return { acted, rows: [] };
+    const current = new Map<string, Current>();
+    for (const row of await readAll('sys_record_share', { ...grantScope, record_id: { $in: ids } }, GRANT_FIELDS)) {
       const organization = organizationOf(row, 'organization_id');
-      if (organization === undefined || !byOrganization.has(organization) || failed.has(organization)) continue;
-      existing.set(`${organization}::${String(row.record_id)}::${String(row.recipient_id)}`, {
-        id: String(row.id), access_level: row.access_level, organization,
+      if (!served(organization)) continue;
+      const recordId = String(row.record_id);
+      const recipientId = String(row.recipient_id);
+      current.set(keyOf(organization, recordId, recipientId), {
+        id: String(row.id), organization, recordId, recipientId,
+        accessLevel: normalizeStoredAccessLevel(row.access_level),
       });
     }
+    const rows = grantsOwed ? await readAll(first.object_name, { $and: [criteria, { id: { $in: ids } }] }, recordFields) : [];
+    const desired = await owed(rows);
+
+    const work = new Map<string, { revokes: Current[]; writes: Array<Desired & { update: boolean }> }>();
+    const workOf = (organization: string) => {
+      let w = work.get(organization);
+      if (!w) work.set(organization, (w = { revokes: [], writes: [] }));
+      return w;
+    };
+    for (const [key, have] of current) {
+      if (!desired.has(key)) workOf(have.organization).revokes.push(have);
+    }
+    for (const [key, want] of desired) {
+      const have = current.get(key);
+      if (have) {
+        if (have.accessLevel !== first.access_level) workOf(want.organization).writes.push({ ...want, update: true });
+      } else if (create) {
+        workOf(want.organization).writes.push({ ...want, update: false });
+      }
+    }
+
+    for (const [organization, w] of work) {
+      stopIfAsked(port);
+      if (failed.has(organization)) continue;
+      const projection = byOrganization.get(organization)!;
+      try {
+        for (const r of w.revokes) {
+          await port.revoke(r.id);
+          result.grantsRevoked += 1;
+          acted.add(r.recordId);
+        }
+        for (const g of w.writes) {
+          const outcome = await port.grant(projection, g.recordId, g.recipientId);
+          acted.add(g.recordId);
+          if (outcome === 'granted') {
+            if (g.update) result.grantsUpdated += 1;
+            else result.grantsCreated += 1;
+          } else if (outcome === 'refused') result.grantsRefused += 1;
+          else result.skipped += 1;
+        }
+      } catch (err) {
+        failed.set(organization, err);
+      }
+    }
+    return { acted, rows };
   }
 
-  const work = new Map<string, OrganizationWork>();
-  const workOf = (organization: string): OrganizationWork => {
-    let w = work.get(organization);
-    if (!w) work.set(organization, (w = { grants: [], revokes: [] }));
-    return w;
-  };
-  for (const [key, want] of desired) {
-    if (failed.has(want.organization)) continue;
-    const current = existing.get(key);
-    if (current) {
-      existing.delete(key);
-      if (current.access_level !== first.access_level) {
-        workOf(want.organization).grants.push({ recordId: want.recordId, recipientId: want.recipientId, update: true });
-      }
-    } else {
-      workOf(want.organization).grants.push({ recordId: want.recordId, recipientId: want.recipientId, update: false });
+  /** One page: settle it, then settle what it wrote to once more. */
+  async function settlePage(ids: string[], create: boolean): Promise<Record<string, unknown>[]> {
+    const { acted, rows } = await settle(ids, create);
+    if (acted.size > 0) {
+      const again = await settle([...acted], create);
+      result.changedDuringPass += again.acted.size;
     }
+    return rows;
   }
-  for (const stale of existing.values()) workOf(stale.organization).revokes.push(stale.id);
 
-  for (const [organization, w] of work) {
-    stopIfAsked(port);
-    const projection = byOrganization.get(organization)!;
-    try {
-      for (const g of w.grants) {
-        const outcome = await port.grant(projection, g.recordId, g.recipientId);
-        if (outcome === 'granted') {
-          if (g.update) result.grantsUpdated += 1;
-          else result.grantsCreated += 1;
-        } else if (outcome === 'refused') result.grantsRefused += 1;
-        else result.skipped += 1;
+  /** What a row says about the rule, for comparing a page read with a fresh one. */
+  const signature = (row: Record<string, unknown>): string =>
+    `${String(row[tenantColumn!] ?? '')}::${fieldRule ? JSON.stringify(row[first.recipient_id] ?? null) : ''}`;
+
+  try {
+    if (half !== 'grant') {
+      // The revoke half: every grant the rule holds, page by page.
+      try {
+        for await (const page of keysetPages(port, 'sys_record_share', grantScope, ['id', 'record_id', 'organization_id'])) {
+          const ids = new Set<string>();
+          for (const row of page) {
+            if (served(organizationOf(row, 'organization_id')) && row.record_id != null) ids.add(String(row.record_id));
+          }
+          await settlePage([...ids], false);
+        }
+      } catch (err) {
+        if (err instanceof DeclaredRuleReconcileStopped || err instanceof DeclaredRuleReadFailed) throw err;
+        throw new DeclaredRuleReadFailed(err);
       }
-      for (const id of w.revokes) {
-        await port.revoke(id);
-        result.grantsRevoked += 1;
-      }
-    } catch (err) {
-      failed.set(organization, err);
     }
+    if (half !== 'revoke' && grantsOwed) {
+      // The grant half: every record the rule matches, page by page.
+      try {
+        for await (const page of keysetPages(port, first.object_name, sweepFilter, recordFields)) {
+          const snapshot = new Map<string, string>();
+          for (const row of page) {
+            if (served(organizationOf(row, tenantColumn)) && row.id != null && String(row.id) !== '') {
+              snapshot.set(String(row.id), signature(row));
+            }
+          }
+          if (snapshot.size === 0) continue;
+          const fresh = await settlePage([...snapshot.keys()], true);
+          result.matchedRecords += fresh.length;
+          const now = new Map(fresh.map((row) => [String(row.id), signature(row)]));
+          for (const [id, was] of snapshot) if (now.get(id) !== was) result.changedDuringPass += 1;
+        }
+      } catch (err) {
+        if (err instanceof DeclaredRuleReconcileStopped || err instanceof DeclaredRuleReadFailed) throw err;
+        throw new DeclaredRuleReadFailed(err);
+      }
+    }
+  } catch (err) {
+    if (err instanceof DeclaredRuleReadFailed) {
+      port.warn(
+        '[sharing-rule] declared rule reconcile read failed — the pass stopped there and revoked nothing on the ' +
+          'strength of it; grants it had not reached are unchanged',
+        { rule: first.name, half, error: err.message },
+      );
+      throw err.readError;
+    }
+    throw err;
   }
 
   if (failed.size > 0) {

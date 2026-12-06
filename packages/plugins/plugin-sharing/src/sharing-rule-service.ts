@@ -61,7 +61,11 @@ import {
   reportRefusedDeclaration,
 } from './package-scoped-declarations.js';
 import { listShareableObjects, type ShareableObject, type ShareableObjectsEngine } from './shareable-objects.js';
-import { DeclaredRuleReconcileStopped, reconcileDeclaredRuleAcrossOrganizations } from './declared-rule-reconcile.js';
+import {
+  DeclaredRuleReconcileStopped,
+  reconcileDeclaredRuleAcrossOrganizations,
+  type DeclaredRuleReconcileHalf,
+} from './declared-rule-reconcile.js';
 
 /**
  * System-elevated context for the rule evaluator's own reconcile writes.
@@ -502,6 +506,15 @@ interface DesiredGrantSet {
   desired: Map<string, DesiredGrant>;
   matchedRecords: number;
   expandedUsers: number;
+}
+
+/**
+ * A declared rule's pass ({@link SharingRuleService.reconcileDeclaredRule}):
+ * the evaluation counts, plus the records that changed while the pass was
+ * working on them (`declared-rule-reconcile.ts`).
+ */
+export interface DeclaredRulePassResult extends SharingRuleReconcilePassResult {
+  changedDuringPass: number;
 }
 
 /**
@@ -1394,7 +1407,10 @@ export class SharingRuleService implements ISharingRuleService {
     // is: one pass across every organization ({@link reconcileAcrossOrganizations}),
     // or, where that pass does not apply, one pass per organization's projection.
     const across = await this.reconcileAcrossOrganizations(rules);
-    if (across) return across;
+    if (across) {
+      const { changedDuringPass: _changed, ...pass } = across;
+      return pass;
+    }
     const total: SharingRuleReconcilePassResult = {
       ruleId: rules[0].id, matchedRecords: 0, expandedUsers: 0,
       grantsCreated: 0, grantsUpdated: 0, grantsRevoked: 0, grantsRefused: 0,
@@ -1422,7 +1438,8 @@ export class SharingRuleService implements ISharingRuleService {
   private async reconcileAcrossOrganizations(
     projections: SharingRuleRow[],
     shouldStop?: () => boolean,
-  ): Promise<SharingRuleReconcilePassResult | null> {
+    half: DeclaredRuleReconcileHalf = 'both',
+  ): Promise<DeclaredRulePassResult | null> {
     const pass = await reconcileDeclaredRuleAcrossOrganizations({
       find: (object, options) => this.engine.find(object, { ...options, context: SYSTEM_CTX }),
       getSchema: typeof this.engine.getSchema === 'function' ? (object) => this.engine.getSchema!(object) : undefined,
@@ -1433,38 +1450,52 @@ export class SharingRuleService implements ISharingRuleService {
       revoke: async (grantId) => { await this.sharing.revoke(grantId, SYSTEM_CTX); },
       warn: (message, meta) => this.logger?.warn?.(message, meta),
       shouldStop,
-    }, projections);
+    }, projections, { half });
     if (!pass) return null;
-    const { skipped, ...counts } = pass;
-    return this.withInternalHalfNote(projections[0], { ruleId: projections[0].id, ...counts }, skipped);
+    const { skipped, changedDuringPass, ...counts } = pass;
+    return {
+      ...this.withInternalHalfNote(projections[0], { ruleId: projections[0].id, ...counts }, skipped),
+      changedDuringPass,
+    };
   }
 
   /**
-   * The declared-rule backfill's one pass for the declared rule `name`
-   * (`declared-rule-backfill.ts`): every projection it is served in, across
-   * organizations, or one pass per projection where that does not apply.
-   * `null` when it is served nowhere this boot — no organization yet, scopes
-   * unknown, switched off, or answered by a row of its name everywhere — so
-   * the caller records nothing. `shouldStop` ends the pass early with an error.
+   * The declared-rule backfill's pass for the declared rule `name`
+   * (`declared-rule-backfill.ts`): one half of it (`half`), across every
+   * organization it is served in, page by page (`declared-rule-reconcile.ts`).
+   * `organization` narrows it to that organization's projection.
+   *
+   * Where the paged pass does not apply (a deployment-wide projection, an
+   * object with no tenant column), the whole per-projection pass runs with the
+   * revoke half, which the backfill runs before the server listens, and the
+   * grant half has nothing left to do. Its criteria read is strict there: a
+   * read that fails fails the pass, never reads as "matches nothing".
+   *
+   * `null` when it is served nowhere — no organization yet, scopes unknown,
+   * switched off, or answered by a row of its name everywhere — so the caller
+   * records nothing. `shouldStop` ends the pass early with an error.
    */
   async reconcileDeclaredRule(
     name: string,
-    options: { shouldStop?: () => boolean } = {},
-  ): Promise<SharingRuleReconcilePassResult | null> {
+    options: { half?: DeclaredRuleReconcileHalf; organization?: string; shouldStop?: () => boolean } = {},
+  ): Promise<DeclaredRulePassResult | null> {
     if (this.declaredScopes === null) return null;
-    const projections = await this.declaredRules(SYSTEM_CTX, { name });
-    if (projections.length === 0) return null;
-    if (projections.length > 1) {
-      const across = await this.reconcileAcrossOrganizations(projections, options.shouldStop);
-      if (across) return across;
+    let projections = await this.declaredRules(SYSTEM_CTX, { name });
+    if (options.organization !== undefined) {
+      projections = projections.filter((p) => p.organization_id === options.organization);
     }
-    const total: SharingRuleReconcilePassResult = {
+    if (projections.length === 0) return null;
+    const half = options.half ?? 'both';
+    const across = await this.reconcileAcrossOrganizations(projections, options.shouldStop, half);
+    if (across) return across;
+    const total: DeclaredRulePassResult = {
       ruleId: projections[0].id, matchedRecords: 0, expandedUsers: 0,
-      grantsCreated: 0, grantsUpdated: 0, grantsRevoked: 0, grantsRefused: 0,
+      grantsCreated: 0, grantsUpdated: 0, grantsRevoked: 0, grantsRefused: 0, changedDuringPass: 0,
     };
+    if (half === 'grant') return total;
     for (const projection of projections) {
       if (options.shouldStop?.()) throw new DeclaredRuleReconcileStopped();
-      const pass = await this.evaluateResolvedRule(projection);
+      const pass = await this.evaluateResolvedRule(projection, { strictCriteriaRead: true });
       total.matchedRecords += pass.matchedRecords;
       total.expandedUsers += pass.expandedUsers;
       total.grantsCreated += pass.grantsCreated;
@@ -1477,7 +1508,10 @@ export class SharingRuleService implements ISharingRuleService {
   }
 
   /** One rule's whole pass, the rule already resolved. */
-  private async evaluateResolvedRule(rule: SharingRuleRow): Promise<SharingRuleReconcilePassResult> {
+  private async evaluateResolvedRule(
+    rule: SharingRuleRow,
+    options: { strictCriteriaRead?: boolean } = {},
+  ): Promise<SharingRuleReconcilePassResult> {
     if (!rule.active) {
       // Inactive — purge any leftover grants and report revoke count.
       const revoked = await this.purgeGrants(ruleGrantScope(rule));
@@ -1491,7 +1525,7 @@ export class SharingRuleService implements ISharingRuleService {
     // the `kernel:bootstrapped` backfill and the REST evaluate endpoint — so a
     // `field` rule is either right here or wrong after every unbounded bulk
     // write and every restart.
-    return this.reconcile(rule, await this.desiredGrantsForRule(rule));
+    return this.reconcile(rule, await this.desiredGrantsForRule(rule, options.strictCriteriaRead === true));
   }
 
   /**
@@ -2141,8 +2175,8 @@ export class SharingRuleService implements ISharingRuleService {
     return null;
   }
 
-  private async findMatchingRecords(rule: SharingRuleRow): Promise<string[]> {
-    const rows = await this.findMatchingRows(rule, ['id']);
+  private async findMatchingRecords(rule: SharingRuleRow, strict = false): Promise<string[]> {
+    const rows = await this.findMatchingRows(rule, ['id'], strict);
     return rows.map((r: any) => String(r.id)).filter(Boolean);
   }
 
@@ -2151,8 +2185,12 @@ export class SharingRuleService implements ISharingRuleService {
    * every rule-wide recipient, `['id', <the user column>]` for a `field`
    * rule, whose recipients are read off these very rows
    * ({@link desiredGrantsForRule}).
+   *
+   * `strict`: a failed read is rethrown rather than answered as no rows, so a
+   * caller that would revoke on the answer revokes nothing (the declared-rule
+   * backfill, which records a version on success).
    */
-  private async findMatchingRows(rule: SharingRuleRow, fields: string[]): Promise<Record<string, unknown>[]> {
+  private async findMatchingRows(rule: SharingRuleRow, fields: string[], strict = false): Promise<Record<string, unknown>[]> {
     if (this.isInertMatchAll(rule)) return [];
     // [#10119] The rule's own organization, when it has one — and nowhere
     // when it may sweep nowhere (ADR-0131 D8, {@link criteriaContext}).
@@ -2169,6 +2207,7 @@ export class SharingRuleService implements ISharingRuleService {
       return Array.isArray(rows) ? rows : [];
     } catch (err: any) {
       this.logger?.warn?.('[sharing-rule] criteria query failed', { rule: rule.name, error: err?.message });
+      if (strict) throw err;
       return [];
     }
   }
@@ -2308,10 +2347,10 @@ export class SharingRuleService implements ISharingRuleService {
    * rule-wide recipient list to multiply by. `expandedUsers` for that kind is
    * the number of DISTINCT users across the matched records.
    */
-  private async desiredGrantsForRule(rule: SharingRuleRow): Promise<DesiredGrantSet> {
+  private async desiredGrantsForRule(rule: SharingRuleRow, strict = false): Promise<DesiredGrantSet> {
     const desired = new Map<string, DesiredGrant>();
     if (rule.recipient_type === 'field') {
-      const rows = (await this.findMatchingRows(rule, ['id', rule.recipient_id]))
+      const rows = (await this.findMatchingRows(rule, ['id', rule.recipient_id], strict))
         .filter((r) => r.id != null && String(r.id) !== '');
       const users = new Set<string>();
       for (const row of rows) {
@@ -2323,7 +2362,7 @@ export class SharingRuleService implements ISharingRuleService {
       }
       return { desired, matchedRecords: rows.length, expandedUsers: users.size };
     }
-    const matchedIds = await this.findMatchingRecords(rule);
+    const matchedIds = await this.findMatchingRecords(rule, strict);
     const users = await this.expandRecipient(rule);
     for (const recordId of matchedIds) {
       for (const userId of users) desired.set(`${recordId}::${userId}`, { record_id: recordId, recipient_id: userId });
