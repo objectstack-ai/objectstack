@@ -2,15 +2,16 @@
  * launcherTile
  *
  * The look of one launcher tile, shared by the console home's apps strip
- * (`HomeAppsStrip`) and the `tile-grid` page block (objectui#12197), so the two
- * draw one tile and cannot drift apart: the 112 px box, the 56 px icon square,
+ * (`HomeAppsStrip`), the `tile-grid` page block (objectui#12197) and, one step
+ * smaller, the workbench home's app Dock, so they draw one tile and cannot
+ * drift apart: the 112 px box, the 56 px icon square,
  * and the solid colour of a tile that declares none (objectstack#36157; the
  * ten-gradient table it replaces is gone).
  *
  * @module
  */
 
-import { OBJECT_COLOR_TILE_CLASS } from '@object-ui/components';
+import { OBJECT_COLOR_TILE_CLASS, cn } from '@object-ui/components';
 import { autoTileColor } from '../../layout/appTileColors.js';
 
 /**
@@ -29,3 +30,15 @@ export const TILE_CLASSES =
   'group relative flex w-28 flex-col items-center gap-2 rounded-lg px-2 py-3 text-center transition-colors hover:bg-muted active:scale-[0.96]';
 /** The 56 px icon square every tile draws, the app's own or a dashed stand-in. */
 export const ICON_BOX_CLASSES = 'relative inline-flex size-14 items-center justify-center rounded-[14px]';
+
+/**
+ * The workbench home's app Dock draws the same tile one step smaller, so eight
+ * apps and the 「All apps」 tile share one row of a 1280 px window's main
+ * column: a 96 px box (`DOCK_TILE_WIDTH_PX`) and a 48 px icon square.
+ * `DOCK_TILE_WIDTH_PX` is the box's width, which the Dock's capacity rule reads.
+ */
+export const DOCK_TILE_CLASSES = cn(TILE_CLASSES, 'w-24 shrink-0 gap-1.5 px-1.5 py-2');
+/** {@link DOCK_TILE_CLASSES}' box width, in px (`w-24`). */
+export const DOCK_TILE_WIDTH_PX = 96;
+/** The Dock tile's 48 px icon square. */
+export const DOCK_ICON_BOX_CLASSES = cn(ICON_BOX_CLASSES, 'size-12 rounded-xl');

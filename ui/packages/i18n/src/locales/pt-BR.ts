@@ -3877,11 +3877,10 @@ const pt = {
       overdue: 'Atrasada · {{when}}',
       untitled: 'Tarefa sem título',
     },
-    apps: {
-      title: 'Meus aplicativos',
-    },
-    noApps: {
-      member: 'Seu administrador ainda não instalou nenhum aplicativo.',
+    dock: {
+      label: 'Aplicativos',
+      allApps: 'Todos os aplicativos',
+      empty: 'Nenhum aplicativo foi configurado para você ainda',
     },
     ask: {
       placeholder: 'Pergunte sobre seus dados ou peça à IA para fazer algo por você…',
