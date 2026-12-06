@@ -10,7 +10,7 @@
  */
 
 import '@testing-library/jest-dom/vitest';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 
 vi.mock('@object-ui/i18n', async (importOriginal) => ({
@@ -36,9 +36,25 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
 vi.mock('../resolveHomeUrl', () => ({ resolveRootUrl: () => '/root' }));
 
 // Stub the dialog so the test observes only whether it is opened.
+// Its submit control hands the created organization to `onCreated`, as the
+// real dialog does once the create call answers.
 vi.mock('../CreateWorkspaceDialog', () => ({
-  CreateWorkspaceDialog: ({ open }: { open: boolean }) =>
-    open ? <div data-testid="create-workspace-dialog" /> : null,
+  CreateWorkspaceDialog: ({
+    open,
+    onCreated,
+  }: {
+    open: boolean;
+    onCreated?: (org: { id: string; name: string; slug: string }) => void;
+  }) =>
+    open ? (
+      <div data-testid="create-workspace-dialog">
+        <button
+          type="button"
+          data-testid="create-workspace-submit"
+          onClick={() => onCreated?.({ id: 'o1', name: 'Alpha', slug: 'alpha' })}
+        />
+      </div>
+    ) : null,
 }));
 
 // Passthrough UI primitives (spread props → children render).
@@ -102,6 +118,87 @@ describe('OrganizationsPage — zero-org first run', () => {
     await waitFor(() =>
       expect(screen.getByTestId('create-workspace-dialog')).toBeInTheDocument(),
     );
+  });
+});
+
+describe('OrganizationsPage — one navigation per page', () => {
+  const realLocation = window.location;
+  let hrefs: string[];
+  beforeEach(() => {
+    hrefs = [];
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: {
+        get href() {
+          return '';
+        },
+        set href(v: string) {
+          hrefs.push(v);
+        },
+      },
+    });
+  });
+  afterEach(() => {
+    Object.defineProperty(window, 'location', { configurable: true, value: realLocation });
+  });
+
+  it('creating the first organization from the first-run dialog navigates to the console root exactly once', async () => {
+    authState.switchOrganization = vi.fn().mockResolvedValue(undefined);
+    const { rerender } = render(<OrganizationsPage />);
+    fireEvent.click(await screen.findByTestId('create-workspace-submit'));
+
+    // The create refreshed the organization list: it now holds the new one.
+    authState.organizations = [{ id: 'o1', name: 'Alpha', slug: 'alpha' }];
+    rerender(<OrganizationsPage />);
+
+    await waitFor(() => expect(hrefs).toEqual(['/root']));
+    // Let any second path (the one-org auto-skip) run before the final count.
+    await new Promise((r) => setTimeout(r, 20));
+    expect(hrefs).toEqual(['/root']);
+    expect(authState.switchOrganization).toHaveBeenCalledTimes(1);
+  });
+
+  it('the one-org auto-skip still navigates to the console root once', async () => {
+    authState.organizations = [{ id: 'o1', name: 'Alpha', slug: 'alpha' }];
+    render(<OrganizationsPage />);
+    await waitFor(() => expect(hrefs).toEqual(['/root']));
+  });
+
+  it('a second select of an organization card while the first is switching is ignored', async () => {
+    let finishSwitch: () => void = () => {};
+    authState.switchOrganization = vi.fn(
+      () => new Promise<void>((resolve) => (finishSwitch = resolve)),
+    );
+    authState.organizations = [
+      { id: 'o1', name: 'Alpha', slug: 'alpha' },
+      { id: 'o2', name: 'Beta', slug: 'beta' },
+    ];
+    render(<OrganizationsPage />);
+    fireEvent.click(await screen.findByTestId('organization-card-alpha'));
+    fireEvent.click(screen.getByTestId('organization-card-beta'));
+    finishSwitch();
+    await waitFor(() => expect(hrefs).toEqual(['/root']));
+    expect(authState.switchOrganization).toHaveBeenCalledTimes(1);
+    expect(authState.switchOrganization).toHaveBeenCalledWith('o1');
+  });
+
+  it('a failed switch leaves the page selectable again', async () => {
+    authState.switchOrganization = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('switch refused'))
+      .mockResolvedValueOnce(undefined);
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    authState.organizations = [
+      { id: 'o1', name: 'Alpha', slug: 'alpha' },
+      { id: 'o2', name: 'Beta', slug: 'beta' },
+    ];
+    render(<OrganizationsPage />);
+    fireEvent.click(await screen.findByTestId('organization-card-alpha'));
+    await waitFor(() => expect(consoleError).toHaveBeenCalled());
+    fireEvent.click(screen.getByTestId('organization-card-alpha'));
+    await waitFor(() => expect(hrefs).toEqual(['/root']));
+    expect(authState.switchOrganization).toHaveBeenCalledTimes(2);
+    consoleError.mockRestore();
   });
 });
 
