@@ -308,8 +308,9 @@ describe('#24978 — keyed notification text, inline fan-out', () => {
             { title: LITERAL.title, body_md: LITERAL.body },
             { title: LITERAL.title, body_md: LITERAL.body },
         ]);
-        // Said once per key and locale, however many deliveries miss it.
-        expect(warnings.filter((w) => w.includes('messages.orderShippedBody') && w.includes('ja-JP'))).toHaveLength(1);
+        // Said once per key and locale, however many deliveries miss it — named by
+        // the bundle the catalog holds it under, the platform table tag (`ja-JP` reads `ja`).
+        expect(warnings.filter((w) => w.includes('messages.orderShippedBody') && w.includes("for 'ja'"))).toHaveLength(1);
     });
 
     it("a key with no entry in the recipient's locale falls to the catalog's declared fallback locale", async () => {

@@ -624,9 +624,13 @@ describe('both providers hold one bundle per language, under its platform table 
   // `zh-Hans`. Held as two bundles, a `zh-CN` reader got none of the
   // package's strings. The route-level pin, with a real installed package
   // copy, is `i18n-legacy-tag-reads-package-copy.test.ts` in the runtime.
-  const servers: Array<[string, () => II18nService]> = [
+  // Both providers carry the authored-layer replace the sync calls.
+  type Provider = II18nService & {
+    replaceAuthoredTranslations(byLocale: Record<string, Record<string, unknown>>): void;
+  };
+  const servers: Array<[string, () => Provider]> = [
     ['FileI18nAdapter', () => new FileI18nAdapter({ defaultLocale: 'en' })],
-    ['createMemoryI18n', () => createMemoryI18n() as unknown as II18nService],
+    ['createMemoryI18n', () => createMemoryI18n() as unknown as Provider],
   ];
 
   for (const [server, make] of servers) {
@@ -634,7 +638,7 @@ describe('both providers hold one bundle per language, under its platform table 
       const i18n = make();
       i18n.loadTranslations('zh-CN', { objects: { sys_user: { label: '用户' } } });
       i18n.loadTranslations('zh-Hans', { objects: { starter_company: { label: '公司' } } });
-      i18n.replaceAuthoredTranslations!({
+      i18n.replaceAuthoredTranslations({
         'zh-CN': { objects: { starter_company: { fields: { name: { label: '公司名称' } } } } },
         'zh-Hans': { messages: { saved: '已保存' } },
       });
