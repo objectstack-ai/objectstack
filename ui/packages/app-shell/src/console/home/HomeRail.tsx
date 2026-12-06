@@ -594,7 +594,7 @@ export function HomeContinue({
 }) {
   const displayLocale = useDisplayLocale();
   return (
-    <HomeSection title={t('home.recentApps.title', { defaultValue: 'Recently Accessed' })} testId="home-recent">
+    <HomeSection title={t('home.recentApps.title', { defaultValue: 'Recent' })} testId="home-recent">
       {items.length === 0 ? (
         <p className="flex h-10 items-center rounded-lg border border-border bg-card px-3 text-xs text-muted-foreground">
           {t('home.continueEmpty', { defaultValue: 'Items you open will show up here.' })}

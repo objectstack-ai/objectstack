@@ -4012,7 +4012,7 @@ const pt = {
     appOpened: "{{time}}",
     open: "Abrir",
     recentApps: {
-      title: "Abertos recentemente",
+      title: "Recente",
       itemType: {
         object: "Objeto",
         dashboard: "Painel",

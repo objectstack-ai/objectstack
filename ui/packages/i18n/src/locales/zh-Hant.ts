@@ -4065,7 +4065,7 @@ const zhHant = {
       systemSettingsDesc: '配置您的系統',
     },
     recentApps: {
-      title: '最近訪問',
+      title: '最近使用',
       itemType: {
         object: '物件',
         dashboard: '儀表盤',

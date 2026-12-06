@@ -3932,7 +3932,7 @@ const ko = {
     appOpened: "{{time}}에 열람",
     open: "열기",
     recentApps: {
-      title: "최근 열린 항목",
+      title: "최근",
       itemType: {
         object: "오브젝트",
         dashboard: "대시보드",

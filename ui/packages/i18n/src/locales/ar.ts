@@ -4264,7 +4264,7 @@ const ar = {
     appOpened: "فُتح {{time}}",
     open: "فتح",
     recentApps: {
-      title: "فُتح مؤخراً",
+      title: "الأخيرة",
       itemType: {
         object: "كائن",
         dashboard: "لوحة تحكم",

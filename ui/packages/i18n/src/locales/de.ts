@@ -3933,7 +3933,7 @@ const de = {
     appOpened: "{{time}}",
     open: "Öffnen",
     recentApps: {
-      title: "Zuletzt geöffnet",
+      title: "Zuletzt",
       itemType: {
         object: "Objekt",
         dashboard: "Dashboard",

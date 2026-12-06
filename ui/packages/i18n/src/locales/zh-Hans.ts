@@ -4065,7 +4065,7 @@ const zh = {
       systemSettingsDesc: '配置您的系统',
     },
     recentApps: {
-      title: '最近访问',
+      title: '最近使用',
       itemType: {
         object: '对象',
         dashboard: '仪表盘',

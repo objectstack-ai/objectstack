@@ -4013,7 +4013,7 @@ const fr = {
     appOpened: "{{time}}",
     open: "Ouvrir",
     recentApps: {
-      title: "Récemment ouverts",
+      title: "Récent",
       itemType: {
         object: "Objet",
         dashboard: "Tableau de bord",

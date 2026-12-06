@@ -13,12 +13,14 @@
  *    product apps, then 「All apps」;
  * 4. then one column, the full width of the page: 「Today」, three columns —
  *    「My tasks」 (`WorkbenchTaskColumn`), 「Awaiting approval」 and
- *    「Notifications」 (the bell's shared read, `useHomeInbox`); 「Recently
- *    accessed」 (`HomeContinue`, `ui.recent`); on an environment with no
- *    product app, the 「Add app」 doors expanded (`WorkbenchAddApps`, where the
- *    start wizard will sit); then, below the fold, the builder's pending-drafts
- *    row and the activity feed, each drawn only for a caller who may read its
- *    source, and the connect-an-AI-assistant card.
+ *    「Notifications」 (the bell's shared read, `useHomeInbox`); on a phone
+ *    only, 「Recent」 (`HomeContinue`, `ui.recent`) — from 768 px up the
+ *    sidebar's Recent lists the same rows (objectstack#39948,
+ *    `workbenchRecentRow`); on an environment with no product app, the 「Add
+ *    app」 doors expanded (`WorkbenchAddApps`, where the start wizard will
+ *    sit); then, below the fold, the builder's pending-drafts row and the
+ *    activity feed, each drawn only for a caller who may read its source, and
+ *    the connect-an-AI-assistant card.
  *
  * The ask-AI slot and the task column are their own modules so each is filled
  * without touching this page. The page reads what the retired home read; the
@@ -36,6 +38,7 @@ import { useHomeInbox } from '../../hooks/useHomeInbox.js';
 import { useInboxBell } from '../../hooks/useInboxBell.js';
 import { useLauncherApps } from '../../hooks/useLauncherApps.js';
 import { useLastApp } from '../../context/LastAppProvider.js';
+import { usePhoneViewport } from '../../hooks/usePhoneViewport.js';
 import { filterActiveApps, resolveHostAppSegment } from '../../utils/index.js';
 import { isApprovalsInboxLink, resolveApprovalsHostSegment } from '../../utils/appRoute.js';
 import { isProductApp } from '../../utils/homePath.js';
@@ -83,6 +86,8 @@ export function WorkbenchHomePage() {
   const { markRead: markNotificationRead } = useInboxBell();
   const draftsRow = usePendingDraftsRow(t, language);
   const recents = useHomeRecentRows(activeApps);
+  // objectstack#39948 — from 768 px up the sidebar lists the recent rows.
+  const phone = usePhoneViewport();
 
   // The app the inbox, activity and approval pages open in: this one while it
   // is active (the retired home's resolution, with the current app known).
@@ -180,8 +185,9 @@ export function WorkbenchHomePage() {
             </section>
 
             {/* No empty strip on a first run: the section appears with its
-                first recent item. */}
-            {recents.items.length > 0 && (
+                first recent item. A phone only: from 768 px up the
+                sidebar's Recent lists these rows (objectstack#39948). */}
+            {phone && recents.items.length > 0 && (
               <HomeContinue
                 items={recents.items}
                 onOpen={(href) => navigate(href)}

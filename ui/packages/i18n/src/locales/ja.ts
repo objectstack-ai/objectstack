@@ -3935,7 +3935,7 @@ const ja = {
     appOpened: "{{time}}に起動",
     open: "開く",
     recentApps: {
-      title: "最近アクセスしたもの",
+      title: "最近",
       itemType: {
         object: "オブジェクト",
         dashboard: "ダッシュボード",
