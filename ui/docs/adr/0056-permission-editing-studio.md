@@ -182,6 +182,32 @@ consequences (Access pillar owns the matrix; provenance/default badges; explain
 by construction) and extends the matrix from objects+fields to the full
 permission-set surface.
 
+> **Note (2026-12-06, objectstack-ai/objectstack#36910) — where the two entry
+> points are today; the decision stands.** Two framework records moved the
+> places this record names. ADR-0084, amended in place on 2026-11-24 and
+> 2026-11-26, turned the four pillars into groups of one left menu and took
+> the cross-package directory out of that menu, into Setup. ADR-0146 D1 gave
+> every metadata item one editor, in Studio, and left Setup no metadata editor.
+> So, of Decision 1's "same component, two entry points":
+>
+> - the package entry point is no longer the Access pillar. It is the set's own
+>   page in Studio, `/studio/<package>/metadata/permission/<name>`, opened from
+>   the Permission Set list under the menu's **Access** group and mounted by
+>   `StudioPermissionSetPage`, which renders the same `PermissionMatrixEditPage`.
+>   `/studio/<package>/access` redirects to that list;
+> - the environment entry point of Decisions 1 and 3,
+>   `/apps/com.objectstack.setup/metadata/permission/:name`, is no longer a page
+>   of Setup. Setup lists the environment's sets on its Positions and
+>   Permissions page, and a set listed there opens in Studio's editor, on the
+>   cross-package address `/studio/~all/metadata/permission/<name>`, where the
+>   old Setup address now redirects.
+>
+> Under a package, Context's "writes a **draft** that Publish promotes" reads
+> today as one stroke: the page's **Save** writes that draft and publishes it
+> (ADR-0146 D1, *One save model*). What this record decides is unchanged:
+> every facet is designed in the structured editor, and Setup assigns and
+> summarizes.
+
 ### Phased rollout
 
 All phases shipped in **objectstack-ai/objectui#2403** (browser-verified against
