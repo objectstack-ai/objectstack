@@ -304,8 +304,7 @@ export async function verificationCodeRequest(
   if (!email) return verificationCodeRefusalResponse(VERIFICATION_CODE_INVALID);
   const redeemed = await redeemVerificationCode(await deps.store(), await deps.seal(), { email, code });
   if (!redeemed.ok) return verificationCodeRefusalResponse(redeemed.code);
-  url.searchParams.delete('code');
-  url.searchParams.delete('email');
-  url.searchParams.set('token', redeemed.token);
+  const kept = [...url.searchParams].filter(([key]) => key !== 'code' && key !== 'email');
+  url.search = new URLSearchParams([...kept, ['token', redeemed.token]]).toString();
   return new Request(url.toString(), request);
 }
