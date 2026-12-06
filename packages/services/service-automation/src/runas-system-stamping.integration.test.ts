@@ -40,8 +40,8 @@ import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { createIdentityObjectsPlugin } from '@objectstack/plugin-auth';
 import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { PermissionSetSchema } from '@objectstack/spec/security';
-import { BUILTIN_OPERATION_MESSAGES } from '@objectstack/spec/system';
 import { AutomationServicePlugin } from './plugin.js';
 import type { AutomationEngine } from './engine.js';
 
@@ -281,6 +281,7 @@ describe('the #5494 admission flip: row content, not caller, decides (real Secur
         defaultPermissionSets: [...securityDefaultPermissionSets, taskDeleteSet],
       }),
     );
+    await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
     await kernel.bootstrap();
 
     ql = kernel.getService<ObjectQL>('objectql');
@@ -332,7 +333,7 @@ describe('the #5494 admission flip: row content, not caller, decides (real Secur
     expect(await rowByTitle('flip A')).toBeFalsy();
   });
 
-  it('the NULL-born row (user-less run) is still untouchable by the same caller — the 403 half of the flip', async () => {
+  it('the NULL-born row (user-less run) is still untouchable by the same caller — the denial half of the flip', async () => {
     await bootWithSecurity();
     automation.registerFlow('night_sweep', sweepFlow('night_sweep', { title: 'flip B', status: 'open' }) as any);
 
@@ -351,22 +352,15 @@ describe('the #5494 admission flip: row content, not caller, decides (real Secur
     // issue's step-4/5 tell, reproduced in one build. (`owner_only_writes`
     // matches no one on a NULL `created_by`; the pre-image check fails closed.)
     //
-    // [#7451] Re-spelled from `toThrow(/denied|permission/i)`, and the reason is
-    // worth recording: that regex was never asserting this refusal, it was
-    // asserting the SHAPE OF THE ENGLISH COPY, and it matched only because the
-    // sentence happened to open with "Access denied". The row-level gate's user
-    // half is now a localized catalog sentence ("You do not have access to this
-    // record…"), which contains neither word — so the regex went red on a change
-    // that altered nothing it was written to protect. Pinned properly now: the
-    // ADR-0112 envelope (`code` + `statusCode`, never a bare throw), the user
-    // half against the catalog CONSTANT so the next copy edit needs no re-spell,
-    // and the developer half — which still carries the English sentence verbatim
-    // — for the one thing the regex was reaching for, namely WHICH gate refused.
+    // Pinned as the ADR-0112 envelope (`code` + `status`), never a bare throw
+    // or the shape of the English copy (#7451). The record-sharing service the
+    // kernel boots with answers first: `crm_task` is private (no declared model
+    // on a custom object) and the member owns no NULL-born row, so the by-id
+    // doors answer it as an unknown id — still a denial.
     const rowLevelDenial = {
-      code: 'PERMISSION_DENIED',
-      statusCode: 403,
-      message: BUILTIN_OPERATION_MESSAGES.en.record_access_denied,
-      developerMessage: expect.stringContaining('(row-level security)'),
+      code: 'RECORD_NOT_FOUND',
+      status: 404,
+      object: 'crm_task',
     };
     await expect(
       ql.update('crm_task', { id: row!.id, status: 'done' }, { context: { ...MEMBER_CTX } }),

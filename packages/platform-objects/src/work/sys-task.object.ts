@@ -55,6 +55,7 @@ export const SysTask = ObjectSchema.create({
   label: 'Task',
   pluralLabel: 'Tasks',
   icon: 'square-check',
+  color: 'blue',
   description: 'Things to do, with an assignee and a due time.',
   nameField: 'title',
   highlightFields: ['status', 'due_at', 'assignee_id', 'completed_at'],

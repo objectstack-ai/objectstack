@@ -33,6 +33,7 @@ import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objec
 import { PermissionSetSchema } from '@objectstack/spec/security';
 import { mapDataError } from '@objectstack/types';
 import { SecurityPlugin } from './security-plugin.js';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { defaultPermissionSets } from './objects/default-permission-sets.js';
 
 const REACTION = 'sys_comment_reaction';
@@ -134,7 +135,7 @@ function objectsPlugin(): Plugin {
     name,
     label,
     // Org-wide readable: this fixture's subject is the permission-set grants, not
-    // row sharing, and a private object boots only with a sharing service.
+    // row sharing.
     sharingModel: 'public_read',
     fields: { name: { type: 'text', label: 'Name' } },
   });
@@ -234,6 +235,7 @@ describe('the unreact door — a member with no position removes their own react
         fallbackPermissionSet: APP_EVERYONE_SET.name,
       }),
     );
+    await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
     await kernel.bootstrap();
     ql = kernel.getService<ObjectQL>('objectql');
 

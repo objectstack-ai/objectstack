@@ -160,6 +160,7 @@ import type { ActionConfirmationRefusal } from './action-execution.js';
 // here under the names every door imports.
 import {
     aiAccountElevatedStartRefusal,
+    appAutomationElevationOf,
     isAiServiceAccount,
     requiredPermissionsStartRefusal,
     type FlowStartPermissionRefusal,
@@ -628,10 +629,13 @@ async function declaredReadsOf(
  *    whatever it declares — the same bypass the action gate grants. The guest
  *    principal an `authRequired: false` endpoint admits carries
  *    `isSystem: false` and is judged like any other caller.
- *  - **A parent flow's `subflow` node** starts its child through the engine
- *    (`engine.execute`), never through a door, so a sub-flow called from its
- *    parent is untouched by every rule — the check lives at the doors
- *    precisely so that path stays open. The parent's own start was the door.
+ *  - **A parent flow's `subflow` or `map` step** starts its child through the
+ *    engine (`engine.execute`), never through a door, so rules 1, 2 and 2b do
+ *    not judge it: rule 1 keeps that path open for the self-triggered types.
+ *    Rule 3 does: the engine asks it of the acting user before the step
+ *    starts the child, through the same `requiredPermissionsStartRefusal`
+ *    (`@objectstack/service-automation`'s `child-flow-start-admission.ts`,
+ *    whose header states who the acting user is).
  *  - **A flow that declares no `requiredPermissions`** (or an empty list) and is
  *    not elevated-and-self-triggered: admitted, as before — for every caller
  *    but an AI service account at an elevated flow, which rule 2 judges.
@@ -693,4 +697,32 @@ export async function flowStartRefusal(
     }
     if (!flow) return null;
     return requiredPermissionsStartRefusal(flow, executionContext);
+}
+
+/**
+ * The system-start mark a door hands the run it starts
+ * (`AutomationContext.startedBySystem`): `{ startedBySystem: true }` when the
+ * caller is the system principal — `isSystem: true`, never set on inbound
+ * HTTP — that names no user, no principal kind, no `guest` position and no
+ * flow run, and carries no app-automation elevation mark (an app's hook or
+ * action body elevated for its caller is that caller's, not the system's, and
+ * a flow run's own context is that run's); `{}` for every other caller. ONE
+ * reading, asked by the trigger and declared-endpoint doors
+ * (`buildAutomationContext`) and the action door (`dispatchFlowAction`).
+ * Nothing in the request is read: the mark comes from the server-built
+ * execution context alone.
+ */
+export function systemStartMark(
+    executionContext:
+        | { isSystem?: unknown; userId?: unknown; principalKind?: unknown; positions?: unknown; flowRunId?: unknown }
+        | null
+        | undefined,
+): { startedBySystem?: true } {
+    if (executionContext?.isSystem !== true) return {};
+    if (typeof executionContext.userId === 'string' && executionContext.userId !== '') return {};
+    if (executionContext.principalKind !== undefined) return {};
+    if (Array.isArray(executionContext.positions) && executionContext.positions.includes('guest')) return {};
+    if (executionContext.flowRunId !== undefined) return {};
+    if (appAutomationElevationOf(executionContext) !== undefined) return {};
+    return { startedBySystem: true };
 }

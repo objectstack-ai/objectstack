@@ -2925,7 +2925,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       requiredPermissions: {
         label: "Required Permissions",
-        helpText: "Capabilities (permission-set systemPermissions) a caller must hold — every one listed — to start this flow. Every start door (the trigger route, a flow action over REST and MCP, a flow endpoint) refuses anyone else with 403, and an action that starts this flow inherits the list. A parent flow's subflow step is not checked again."
+        helpText: "Capabilities (permission-set systemPermissions) a caller must hold — every one listed — to start this flow. Every start door (the trigger route, a flow action over REST and MCP, a flow endpoint) refuses anyone else with 403, and an action that starts this flow inherits the list. A parent flow's subflow or map step that starts this flow checks the same list against the user the run acts for. A run with no user starts it as the system does only when a schedule, a time-relative sweep or the system itself at a start door began it; every other run with no user, a record-change run among them, is treated as holding none of these capabilities, so the step fails."
       },
       errorHandling: {
         label: "Error Handling",

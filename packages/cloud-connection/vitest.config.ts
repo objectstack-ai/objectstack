@@ -92,6 +92,13 @@ export default defineConfig({
         find: /^@objectstack\/plugin-security$/,
         replacement: path.resolve(__dirname, '../plugins/plugin-security/src/index.ts'),
       },
+      // A kernel that composes SecurityPlugin boots only with an enforcing
+      // record-sharing service, so the hot-resync suite mounts the REAL
+      // `SharingServicePlugin` beside it. Anchored like the entries above.
+      {
+        find: /^@objectstack\/plugin-sharing$/,
+        replacement: path.resolve(__dirname, '../plugins/plugin-sharing/src/index.ts'),
+      },
       // [#27627] `runtime-config-etag.test.ts` drives the per-request
       // Server-Timing gate the route opens for an admin (`allowPerfDisclosure`),
       // so it judges THIS checkout's gate, not an `observability/dist` that may

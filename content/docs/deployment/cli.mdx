@@ -358,7 +358,11 @@ Starts the ObjectStack server with automatic plugin discovery:
 - Auto-loads the **`auth` tier** plugins (`@objectstack/plugin-auth`,
   `@objectstack/plugin-security`, `@objectstack/plugin-audit`) when the
   preset includes the `auth` tier and the user did not pin them in
-  `objectstack.config.ts`
+  `objectstack.config.ts`. Once `AuthPlugin` mounts, the security plugin is
+  required: if it cannot be imported, constructed or registered — for example
+  because the stack declares a permission set it refuses — the boot is
+  refused, in every posture, with the plugin's own error. Fix what the error
+  names.
 
 ```bash
 os serve                   # Default: port 3000
@@ -388,9 +392,8 @@ os serve --preset minimal  # Skip auto-loaded auth/i18n/ui plugins (production: 
   (no `--dev`) with it is refused, with or without `--server`, unless the
   stack mounts `AuthPlugin` in its own `plugins`. `minimal` also drops the
   always-on capabilities, `sharing` among them, and a kernel that composes the
-  security plugin and serves an object with a private sharing model (the
-  built-in tasks and notes are) boots only with the record-sharing service:
-  list `sharing` in `requires`, or the boot is refused, naming those objects.
+  security plugin boots only with the record-sharing service: list `sharing`
+  in `requires`, or the boot is refused, naming the fix.
 
 **Probes.** A served process exposes `GET /api/v1/health` (liveness — process
 only, and deliberately blind to configuration and credentials, so a

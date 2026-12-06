@@ -44,6 +44,7 @@ import {
   readStoredDockFullWindow,
   writeStoredDockFullWindow,
   type ChatDockConversationActions,
+  type ChatDockHandoff,
   type ChatDockTarget,
   type ShownConversation,
 } from './chatDockTarget.js';
@@ -271,6 +272,12 @@ export interface ChatDockThreadProps {
    * so the host can record it at a close. Unused with `children`.
    */
   onShownConversationChange?: (shown: ShownConversation) => void;
+  /**
+   * The host's held handoff (`ChatDockControl.open`'s second argument): its
+   * prompt is sent once, as the first message of the fresh thread it opened
+   * (see {@link ChatDockConversation}). Unused with `children`.
+   */
+  handoff?: ChatDockHandoff;
 }
 
 export interface ChatDockPanelProps extends ChatDockThreadProps {
@@ -328,6 +335,7 @@ export function ChatDockPanel({
   onTargetChange,
   onOpenInApp,
   onShownConversationChange,
+  handoff,
   children,
 }: ChatDockPanelProps) {
   const { t } = useObjectTranslation();
@@ -426,6 +434,7 @@ export function ChatDockPanel({
               shareOpen={body.shareOpen}
               onShareOpenChange={body.setShareOpen}
               onShownConversationChange={onShownConversationChange}
+              handoff={handoff}
             />
           </React.Suspense>
         )}
@@ -480,6 +489,7 @@ export function ChatDockMobileSheet({
   onTargetChange,
   onOpenInApp,
   onShownConversationChange,
+  handoff,
   children,
 }: ChatDockMobileSheetProps) {
   const { t } = useObjectTranslation();
@@ -546,6 +556,7 @@ export function ChatDockMobileSheet({
                 shareOpen={body.shareOpen}
                 onShareOpenChange={body.setShareOpen}
                 onShownConversationChange={onShownConversationChange}
+                handoff={handoff}
               />
             </React.Suspense>
           )}

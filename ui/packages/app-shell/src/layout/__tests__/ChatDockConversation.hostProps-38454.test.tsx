@@ -44,6 +44,7 @@ vi.mock('../../console/ai/AiChatPage', () => ({
     emptyConversation?: unknown;
     openLinksInNewTab?: boolean;
     pendingFirstMessageRef: { current: { content: string } | null };
+    pendingSignal?: number;
     ensureConversation?: () => unknown;
   }) => (
     <div
@@ -53,6 +54,8 @@ vi.mock('../../console/ai/AiChatPage', () => ({
       data-hide-header={String(Boolean(props.hideHeader))}
       data-empty-conversation={String(props.emptyConversation !== undefined)}
       data-new-tab={String(props.openLinksInNewTab)}
+      data-held={props.pendingFirstMessageRef.current?.content ?? ''}
+      data-signal={String(props.pendingSignal ?? 0)}
     >
       <button type="button" data-testid="pane-send" onClick={() => void props.ensureConversation?.()} />
     </div>
@@ -60,7 +63,7 @@ vi.mock('../../console/ai/AiChatPage', () => ({
 }));
 
 import { ChatDockConversation } from '../ChatDockConversation';
-import type { ChatDockTarget } from '../chatDockTarget';
+import type { ChatDockHandoff, ChatDockTarget } from '../chatDockTarget';
 
 const API = '/api/v1/ai';
 const ROWS = [
@@ -192,5 +195,56 @@ describe('ChatDockConversation openLinksInNewTab (objectstack#38463)', () => {
       </MemoryRouter>,
     );
     expect(await screen.findByTestId('chat-pane')).toHaveAttribute('data-new-tab', 'true');
+  });
+});
+
+describe('ChatDockConversation handoff: a question asked outside the drawer (objectstack#39878)', () => {
+  const handoff = (seq: number, handoffPrompt: string): ChatDockHandoff => ({ seq, state: { handoffPrompt } });
+  function renderWithHandoff(target: ChatDockTarget, held: ChatDockHandoff | undefined) {
+    const ui = (h: ChatDockHandoff | undefined) => (
+      <MemoryRouter initialEntries={['/apps/workbench']}>
+        <ChatDockConversation userId="u1" apiBase={API} presentation="rail" target={target} onTargetChange={vi.fn()} handoff={h} />
+      </MemoryRouter>
+    );
+    const view = render(ui(held));
+    return { rerender: (h: ChatDockHandoff | undefined) => view.rerender(ui(h)) };
+  }
+
+  it("holds the prompt as the fresh thread's first message and signals the pane to send it", async () => {
+    renderWithHandoff({ agent: 'ask', fresh: true }, handoff(1, '  Which deals close this month?  '));
+    const pane = await screen.findByTestId('chat-pane');
+    await waitFor(() => expect(pane).toHaveAttribute('data-held', 'Which deals close this month?'));
+    expect(pane).toHaveAttribute('data-signal', '1');
+    expect(pane).toHaveAttribute('data-agent', 'ask');
+  });
+
+  it('takes each seq once: the same handoff rendered again is not held again', async () => {
+    const { rerender } = renderWithHandoff({ agent: 'ask', fresh: true }, handoff(1, 'First'));
+    await waitFor(() => expect(screen.getByTestId('chat-pane')).toHaveAttribute('data-signal', '1'));
+    rerender(handoff(1, 'First'));
+    expect(screen.getByTestId('chat-pane')).toHaveAttribute('data-signal', '1');
+    rerender(handoff(2, 'Second'));
+    // Asked again before the conversation exists: joined, never replaced.
+    await waitFor(() => expect(screen.getByTestId('chat-pane')).toHaveAttribute('data-signal', '2'));
+    expect(screen.getByTestId('chat-pane')).toHaveAttribute('data-held', 'First\n\nSecond');
+  });
+
+  it('never puts the prompt into a thread that already exists', async () => {
+    renderWithHandoff({ agent: 'ask', conversationId: 'd1' }, handoff(1, 'Not for this thread'));
+    await screen.findByTestId('chat-pane');
+    // The thread is read (so its id is in hand) before anything could be held.
+    await waitFor(() =>
+      expect((fetch as unknown as ReturnType<typeof vi.fn>).mock.calls.some((c) => String(c[0]).endsWith('/conversations/d1'))).toBe(true),
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getByTestId('chat-pane')).toHaveAttribute('data-held', '');
+    expect(screen.getByTestId('chat-pane')).toHaveAttribute('data-signal', '0');
+  });
+
+  it('a blank prompt sends nothing', async () => {
+    renderWithHandoff({ agent: 'ask', fresh: true }, handoff(1, '   '));
+    const pane = await screen.findByTestId('chat-pane');
+    expect(pane).toHaveAttribute('data-held', '');
+    expect(pane).toHaveAttribute('data-signal', '0');
   });
 });

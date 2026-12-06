@@ -65,7 +65,7 @@ describe('FileI18nAdapter.replaceAuthoredTranslations (#2591)', () => {
     i18n.loadTranslations('en', { messages: {} });
     i18n.replaceAuthoredTranslations({ 'zh-CN': { messages: { save: '保存' } } });
 
-    expect(i18n.getLocales().sort()).toEqual(['en', 'zh-CN']);
+    expect(i18n.getLocales().sort()).toEqual(['en', 'zh-Hans']);
     expect(i18n.t('messages.save', 'zh-CN')).toBe('保存');
   });
 

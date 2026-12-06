@@ -29,6 +29,7 @@ import { PLATFORM_PROVIDED_APP_NAMES } from '@objectstack/spec/system';
 // Static, so each package's first load is paid at collection, never inside the clocked case.
 import * as setupAppPackage from '@objectstack/setup';
 import * as accountAppPackage from '@objectstack/account';
+import * as workbenchAppPackage from '@objectstack/workbench';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FILE = resolve(HERE, 'serve.ts');
@@ -62,11 +63,12 @@ const ENTRIES = appLoopEntries(SOURCE);
 const APP_PACKAGES: Readonly<Record<string, Record<string, unknown>>> = {
   '@objectstack/setup': setupAppPackage,
   '@objectstack/account': accountAppPackage,
+  '@objectstack/workbench': workbenchAppPackage,
 };
 
 describe('PLATFORM_PROVIDED_APP_NAMES — equals the apps `os serve`\'s stock boot loop registers', () => {
-  it('① lit control: the walk finds the loop and its two packages', () => {
-    expect(ENTRIES.map(([pkg]) => pkg).sort()).toEqual(['@objectstack/account', '@objectstack/setup']);
+  it('① lit control: the walk finds the loop and its three packages', () => {
+    expect(ENTRIES.map(([pkg]) => pkg).sort()).toEqual(['@objectstack/account', '@objectstack/setup', '@objectstack/workbench']);
   });
 
   it('② every app the loop\'s packages register is in the registry, and nothing else is', async () => {

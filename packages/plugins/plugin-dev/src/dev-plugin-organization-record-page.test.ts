@@ -16,7 +16,8 @@ import { DevPlugin } from './dev-plugin';
  * `organization-record-page-option.test.ts`.
  *
  * `@objectstack/plugin-auth` is replaced by a class that records the options it
- * is constructed with. Every other optional dependency is genuinely absent, as
+ * is constructed with, and `@objectstack/plugin-security` by an inert class
+ * (required once auth mounts). Every other optional dependency is genuinely absent, as
  * in `dev-plugin.test.ts` (#3060), so the boot reaches the auth step and the
  * record is the only thing read.
  */
@@ -39,12 +40,22 @@ vi.mock('@objectstack/driver-memory', () => { throw Object.assign(new Error("Can
 vi.mock('@objectstack/service-i18n', () => { throw Object.assign(new Error("Cannot find package '@objectstack/service-i18n'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
 vi.mock('@objectstack/service-storage', () => { throw Object.assign(new Error("Cannot find package '@objectstack/service-storage'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
 vi.mock('@objectstack/service-realtime', () => { throw Object.assign(new Error("Cannot find package '@objectstack/service-realtime'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
-vi.mock('@objectstack/plugin-security', () => { throw Object.assign(new Error("Cannot find package '@objectstack/plugin-security'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
+// Present: with AuthPlugin mounted, a SecurityPlugin that cannot be loaded
+// refuses the boot, so the stub stands in for it and the auth record stays the
+// only thing read.
+vi.mock('@objectstack/plugin-security', () => ({
+  SecurityPlugin: class {
+    name = 'com.objectstack.security';
+    async init() {}
+    async start() {}
+  },
+}));
 vi.mock('@objectstack/plugin-sharing', () => { throw Object.assign(new Error("Cannot find package '@objectstack/plugin-sharing'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
 vi.mock('@objectstack/plugin-hono-server', () => { throw Object.assign(new Error("Cannot find package '@objectstack/plugin-hono-server'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
 vi.mock('@objectstack/rest', () => { throw Object.assign(new Error("Cannot find package '@objectstack/rest'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
 vi.mock('@objectstack/setup', () => { throw Object.assign(new Error("Cannot find package '@objectstack/setup'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
 vi.mock('@objectstack/account', () => { throw Object.assign(new Error("Cannot find package '@objectstack/account'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
+vi.mock('@objectstack/workbench', () => { throw Object.assign(new Error("Cannot find package '@objectstack/workbench'"), { code: 'ERR_MODULE_NOT_FOUND' }); });
 
 function mockCtx(): any {
   const services = new Map<string, unknown>();

@@ -461,7 +461,21 @@ export function useConsoleChatDock({
     [enabled, expanded, fullWindow, entryToggle, open, openEntry, askPageActive],
   );
 
-  const thread = { target: shownTarget, onTargetChange: setTarget, onOpenInApp: openInApp, handoff, onShownConversationChange };
+  // The body moving its own thread — the fresh thread its first send names, a
+  // history row, its ＋ — spends the handoff the last opening carried, so a
+  // body mounted again (the drawer reopened, the phone sheet shown again) never
+  // sends that prompt a second time.
+  // Stable by construction, not by memo (ui AGENTS.md #10): the body keys
+  // effects on it.
+  const bodyTargetChangeRef = React.useRef({ holdHandoff, setTarget });
+  React.useLayoutEffect(() => {
+    bodyTargetChangeRef.current = { holdHandoff, setTarget };
+  });
+  const [onBodyTargetChange] = React.useState(() => (next: ChatDockTarget | undefined) => {
+    bodyTargetChangeRef.current.holdHandoff(undefined);
+    bodyTargetChangeRef.current.setTarget(next);
+  });
+  const thread = { target: shownTarget, onTargetChange: onBodyTargetChange, onOpenInApp: openInApp, handoff, onShownConversationChange };
   const rail =
     enabled && expanded && !isMobile ? (
       <ChatDockPanel

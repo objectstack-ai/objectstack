@@ -12,6 +12,16 @@ export const zhCN: TranslationData = {
   // ADR-0158 L2 (2A): each standard unit code's name (`standard-unit-names.ts`).
   messages: standardUnitMessages('zh-CN'),
   apps: {
+    workbench: {
+      label: '工作台',
+      description: '日常工作：任务、备忘与审批',
+      navigation: {
+        nav_workbench_home: { label: '首页' },
+        nav_workbench_tasks: { label: '任务' },
+        nav_workbench_notes: { label: '备忘' },
+        nav_workbench_approvals: { label: '审批' },
+      },
+    },
     account: {
       label: '账户',
       description: '个人安全与身份设置',

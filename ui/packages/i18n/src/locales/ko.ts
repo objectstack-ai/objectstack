@@ -3786,6 +3786,31 @@ const ko = {
     openAppInStudio: "App Studio에서 {{app}} 보기",
     viewInStudio: "App Studio에서 보기",
   },
+  // The workbench home (`workbench:home`): its today section, its task
+  // column, its 「My apps」 rail, and what a member reads on an environment
+  // with no app.
+  workbench: {
+    today: {
+      title: '오늘',
+    },
+    tasks: {
+      title: '내 작업',
+      open: '나에게 할당된 작업 열기',
+      empty: '아직 할당된 작업이 없습니다',
+      overdue: '기한 지남 · {{when}}',
+      untitled: '제목 없는 작업',
+    },
+    apps: {
+      title: '내 앱',
+    },
+    noApps: {
+      member: '관리자가 아직 앱을 설치하지 않았습니다.',
+    },
+    ask: {
+      placeholder: '데이터에 대해 묻거나 AI에게 일을 맡겨 보세요…',
+      send: '질문하기',
+    },
+  },
   home: {
     build: {
       noCapability: "이 시스템에서는 앱 만들기를 사용할 수 없습니다 — ‘메타데이터 관리’ 권한이 필요하지만 계정에 해당 권한이 없습니다.",

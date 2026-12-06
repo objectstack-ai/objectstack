@@ -115,6 +115,7 @@ vi.mock('@objectstack/plugin-hono-server', () => { throw absent('@objectstack/pl
 vi.mock('@objectstack/rest', () => { throw absent('@objectstack/rest'); });
 vi.mock('@objectstack/setup', () => { throw absent('@objectstack/setup'); });
 vi.mock('@objectstack/account', () => { throw absent('@objectstack/account'); });
+vi.mock('@objectstack/workbench', () => { throw absent('@objectstack/workbench'); });
 
 function mockCtx() {
   const ctx: any = {
@@ -298,7 +299,7 @@ describe('DevPlugin — an optional service that is installed and fails to const
     await new DevPlugin({ seedAdminUser: false }).init(ctx);
 
     const warnLines: string[] = ctx.logger.warn.mock.calls.map((call: unknown[]) => String(call[0]));
-    for (const pkg of ['@objectstack/setup', '@objectstack/account']) {
+    for (const pkg of ['@objectstack/setup', '@objectstack/account', '@objectstack/workbench']) {
       const lines = warnLines.filter((l) => l.includes(pkg));
       expect(lines, `${pkg}: reported once, at warn`).toHaveLength(1);
       expect(lines[0]).toContain('code: ERR_MODULE_NOT_FOUND');
