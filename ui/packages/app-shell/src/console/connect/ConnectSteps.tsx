@@ -78,7 +78,7 @@ export function AssistantPicker({
             >
               {placeholderLetter(labels[id])}
             </span>
-            <span className="max-w-full truncate font-medium">{labels[id]}</span>
+            <span className="max-w-full break-words text-center font-medium leading-tight">{labels[id]}</span>
           </button>
         );
       })}
