@@ -3166,9 +3166,10 @@ export const FieldSchema = lazySchema(() => {
    * Absent reads as `false`; no default is materialised, so a field that does
    * not author it parses unchanged.
    *
-   * Read by the console only, through the one hand-lock verdict in
-   * `@object-ui/core` (`fieldReadOnlyByHand`); `describe_object` (MCP) reports
-   * it as its own key. The engine never reads it — no write is stripped or
+   * Read by the console and by the AI service's record writes for a person
+   * (objectstack-ai/cloud), through the one hand-lock verdict
+   * `fieldReadOnlyByHand` (`@objectstack/formula`; `@object-ui/core`
+   * re-exports it); `describe_object` (MCP) reports it as its own key. The engine never reads it — no write is stripped or
    * reported in `x-objectstack-dropped-fields` for it. Not a security
    * boundary: a caller who may edit the object can write the field through
    * the API; field permissions (`editable` on a permission set) are that.
