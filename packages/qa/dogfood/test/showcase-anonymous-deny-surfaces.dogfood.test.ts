@@ -204,7 +204,7 @@ const USER_WORK_FACES: readonly UserWorkFace[] = [
 
 // ── #30237 — the recycle bin's doors (@objectstack/rest, ADR-0148)
 //
-// All four handlers open with the floor after resolving the caller, ahead of
+// All five handlers (the overview since #39474) open with the floor after resolving the caller, ahead of
 // the query-parameter checks, the object's exposure gate and any engine call.
 // The entry id is one no entry holds, so the admin controls restore and purge
 // nothing: each reaches the engine and is answered its own not-found.
@@ -219,6 +219,8 @@ const RECYCLE_BIN_FACES: readonly RecycleBinFace[] = [
   { face: 'the recycle-bin restore', method: 'POST', path: `${RECYCLE_BIN_PATH}/rb_nobody_30237/restore` },
   { face: 'the recycle-bin purge', method: 'DELETE', path: `${RECYCLE_BIN_PATH}/rb_nobody_30237` },
   { face: 'the recycle-bin empty', method: 'DELETE', path: RECYCLE_BIN_PATH },
+  // [#39474] The overview across every object whose bin the caller manages.
+  { face: 'the recycle-bin overview', method: 'GET', path: '/data/recycle-bin' },
 ];
 
 // ── #22432 — the translation faces (dispatcher-mounted; runtime domains/i18n.ts)
@@ -958,6 +960,15 @@ describe('showcase: anonymous posture is uniform across surfaces (#2567)', () =>
     expect(r.status, `${face.face}: an authenticated admin must clear the floor and meet the engine's not-found`).toBe(404);
     const body = await r.json();
     expect(body.error?.code, `${face.face}: the refusal names no entry`).toBe('RECORD_NOT_FOUND');
+  });
+
+  it('the admin is served the recycle-bin overview (200), counts beside the entries — the control', async () => {
+    const r = await stack.apiAs(adminToken, 'GET', RECYCLE_BIN_FACES[4].path);
+    expect(r.status, 'an authenticated manager must clear the floor and be served the overview, not the CRUD list of an object named recycle-bin').toBe(200);
+    const body = await r.json();
+    expect(Array.isArray(body.data?.counts), 'the overview carries its per-object counts').toBe(true);
+    expect(Array.isArray(body.data?.entries), 'the overview carries its entries').toBe(true);
+    expect(typeof body.data?.hasMore).toBe('boolean');
   });
 
   it('the admin empties the bin of an object with nothing in it (200) — the control', async () => {
