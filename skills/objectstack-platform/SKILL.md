@@ -63,8 +63,8 @@ closed yet (`connectors` is one) only warns that the key's
 
 `queues` (`defineQueue`, `@objectstack/spec/security`; objectstack-data),
 `assignmentRules` (`defineAssignmentRule`, `@objectstack/spec/automation`;
-objectstack-automation) and, with `auth`, any private object (built-in tasks and
-notes are) need `sharing`: without it the boot is refused.
+objectstack-automation) and `auth` (it composes the security plugin) need `sharing`:
+without it the boot is refused.
 
 ### `requires:` — which service plugins boot
 
