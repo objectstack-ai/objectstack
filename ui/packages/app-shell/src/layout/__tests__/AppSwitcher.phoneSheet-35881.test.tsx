@@ -10,7 +10,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 vi.mock('../../utils/getIcon', () => ({ getIcon: () => () => <span /> }));
@@ -46,6 +46,7 @@ const viewport = vi.hoisted(() => ({ phone: true }));
 vi.mock('../../hooks/usePhoneViewport', () => ({ usePhoneViewport: () => viewport.phone }));
 
 import { AppSwitcher } from '../AppSwitcher';
+import { LauncherAppsProvider } from '../../hooks/useLauncherApps';
 
 function renderSwitcher(onAppChange = vi.fn(), showNameOnPhone = false) {
   render(
@@ -139,12 +140,12 @@ describe('the workbench is the first app of the phone list (objectstack#39885)',
     apps = [...apps, { name: 'workbench', label: 'Workbench', _packageId: 'com.objectstack.workbench' }];
   });
 
-  it('from inside another app: the current app, then the workbench first of the others', () => {
+  it('from inside another app: the workbench first, above the current app', () => {
     renderSwitcher();
     const sheet = openSheet();
     expect(rowIds(sheet)).toEqual([
-      'phone-app-row-crm',
       'phone-app-row-workbench',
+      'phone-app-row-crm',
       'phone-app-row-r6_app',
       'phone-app-row-r6_board',
       'phone-app-row-setup',
@@ -155,5 +156,61 @@ describe('the workbench is the first app of the phone list (objectstack#39885)',
     const onAppChange = renderSwitcher();
     fireEvent.click(openSheet().getByTestId('phone-app-row-workbench'));
     expect(onAppChange).toHaveBeenCalledWith('com.objectstack.workbench');
+  });
+  it('inside the workbench it is the current app, checked, and not drawn twice', () => {
+    render(
+      <MemoryRouter>
+        <AppSwitcher activeAppName="com.objectstack.workbench" onAppChange={vi.fn()} />
+      </MemoryRouter>,
+    );
+    const sheet = openSheet();
+    expect(rowIds(sheet)).toEqual([
+      'phone-app-row-workbench',
+      'phone-app-row-crm',
+      'phone-app-row-r6_app',
+      'phone-app-row-r6_board',
+      'phone-app-row-setup',
+    ]);
+    expect(sheet.getByTestId('phone-app-row-workbench')).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('search narrows the workbench row like any other', () => {
+    renderSwitcher();
+    const sheet = openSheet();
+    fireEvent.change(sheet.getByTestId('phone-app-list-search'), { target: { value: 'work' } });
+    expect(rowIds(sheet)).toEqual(['phone-app-row-workbench']);
+    fireEvent.change(sheet.getByTestId('phone-app-list-search'), { target: { value: 'board' } });
+    expect(sheet.queryByTestId('phone-app-row-workbench')).toBeNull();
+  });
+
+  it('CONTROL — a list without the workbench is drawn as before', () => {
+    apps = apps.filter((app) => app.name !== 'workbench');
+    renderSwitcher();
+    expect(rowIds(openSheet())[0]).toBe('phone-app-row-crm');
+  });
+  it('a permission set that hides the workbench (`/me/apps`) hides its row too', async () => {
+    const fetcher = vi.fn(
+      async (_url: unknown) =>
+        new Response(JSON.stringify({ apps: ['setup', 'crm', 'r6_app', 'r6_board'].map((name) => ({ name })) }), {
+          status: 200,
+        }),
+    );
+    render(
+      <MemoryRouter>
+        <LauncherAppsProvider endpoint="/me-apps-double" fetcher={fetcher as unknown as typeof fetch}>
+          <AppSwitcher activeAppName="crm" onAppChange={vi.fn()} />
+        </LauncherAppsProvider>
+      </MemoryRouter>,
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(rowIds(openSheet())).toEqual([
+      'phone-app-row-crm',
+      'phone-app-row-r6_app',
+      'phone-app-row-r6_board',
+      'phone-app-row-setup',
+    ]);
   });
 });
