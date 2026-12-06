@@ -8887,7 +8887,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           }
           // [#28183] `cancelRun` never touches a parent, so a batch whose
           // `map` item this was would stay parked with nothing to wake it.
-          if (cancelled === true) ({ resumeError, resumeFailure } = await this.resumeBatchOfRecalledItem(runId, requestId, batch));
+          if (cancelled === true) ({ resumeError, resumeFailure } = await this.resumeBatchOfRecalledItem(runId, requestId, batch, 'recall', delegated));
         }
       }
     } else if (runId) {
@@ -9026,12 +9026,18 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * a batch item's run for the same want of a decision, and wakes its batch
    * through this same call; `cause` only names, in what this tells, which of
    * the two cancelled the item.
+   *
+   * [ADR-0090 D10] A recall an OAuth-delegated agent asked for wakes the
+   * batch bounded as that delegation: `delegated` is the recall's own
+   * continuation members ({@link continuationDelegationOf}), `{}` for a
+   * recall made in person and for the record-delete void.
    */
   private async resumeBatchOfRecalledItem(
     itemRunId: string,
     requestId: string,
     batch: BatchLookup,
     cause: 'recall' | 'record-delete' = 'recall',
+    delegated: ReturnType<typeof continuationDelegationOf> = {},
   ): Promise<{ resumeError?: string; resumeFailure?: ResumeFailureReport }> {
     const recorded = cause === 'recall'
       ? `the recall was recorded on request ${requestId}`
@@ -9049,7 +9055,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       const node = Array.isArray(flow?.nodes) ? flow.nodes.find((n: any) => n?.id === parent.nodeId) : undefined;
       if (node?.type !== 'map') return {};
       batchRunId = parent.runId;
-      const bubbleStrand = await this.serviceResume(batchRunId, {});
+      const bubbleStrand = await this.serviceResume(batchRunId, { ...delegated });
       if (!bubbleStrand) return {};
       // The batch advanced; a run above it (a subflow parent) did not.
       return {

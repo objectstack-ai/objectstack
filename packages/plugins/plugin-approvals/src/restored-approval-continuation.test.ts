@@ -39,7 +39,7 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
-import { AutomationEngine, InMemorySuspendedRunStore, ObjectStoreSuspendedRunStore, resolveRunDataContext } from '@objectstack/service-automation';
+import { AutomationEngine, InMemorySuspendedRunStore, ObjectStoreSuspendedRunStore, installBuiltinNodes, resolveRunDataContext } from '@objectstack/service-automation';
 // [#4550] The engine double below routes its write verbs through ObjectQL's OWN
 // dispatch predicates rather than a hand-mirrored copy.
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch } from '@objectstack/objectql';
@@ -1461,5 +1461,134 @@ describe('[ADR-0090 D10] a continuation a delegated agent asks for runs as that 
     expect(err?.code, String(err?.message)).toBe('PERMISSION_DENIED');
     expect(err?.status).toBe(403);
     expect(continuationDelegationOf(SUBMITTER_CTX, 'recall an approval request'), 'in person: no members').toEqual({});
+  });
+});
+
+describe('[ADR-0090 D10] a child run ended through a delegation wakes its parent bounded as that delegation, at the approvals door', () => {
+  const GRANTS: Record<string, { positions: string[]; permissions: string[] }> = {
+    submitter: { positions: ['sales_rep'], permissions: ['deal_rep'] },
+    u1: { positions: ['sales_manager'], permissions: ['deal_manager'] },
+  };
+  const SUBMITTER_CTX = { userId: 'submitter', isSystem: false, positions: [], permissions: [] } as any;
+  const APPROVER_CTX = { userId: 'u1', isSystem: false, positions: [], permissions: [] } as any;
+  const delegated = (ctx: any) => ({
+    ...ctx, principalKind: 'agent', onBehalfOf: { userId: ctx.userId, principalKind: 'human' },
+    performedBy: { clientId: `client_${ctx.userId}` }, positions: [], permissions: ['mcp_agent_data_write'],
+  }) as any;
+  const IN_PERSON = { userId: 'submitter', permissions: ['deal_rep'] };
+  /** start → review ─approve/reject→ end, ─revise→ rework ─resubmit→ review: the child each parent waits on. */
+  const CHILD_FLOW = {
+    name: 'child_flow', label: 'Child Flow', type: 'autolaunched',
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start' },
+      { id: 'review', type: 'approval', label: 'Review', config: { approvers: [{ type: 'user', value: 'u1' }], maxRevisions: 3 } },
+      { id: 'rework', type: APPROVAL_REVISE_NODE_TYPE, label: 'Rework' },
+      { id: 'end', type: 'end', label: 'End' },
+    ],
+    edges: [
+      { id: 'e1', source: 'start', target: 'review' },
+      { id: 'e2', source: 'review', target: 'end', label: 'approve' },
+      { id: 'e3', source: 'review', target: 'end', label: 'reject' },
+      { id: 'e4', source: 'review', target: 'rework', label: 'revise' },
+      { id: 'e5', source: 'rework', target: 'review', label: 'resubmit', type: 'back' },
+    ],
+  };
+  const parentFlow = (name: string, wait: Record<string, unknown>) => ({
+    name, label: name, type: 'autolaunched',
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start' },
+      { id: 'wait', label: 'Wait', ...wait },
+      { id: 'after_child', type: 'whoami', label: 'After child' },
+      { id: 'end', type: 'end', label: 'End' },
+    ],
+    edges: [
+      { id: 'e1', source: 'start', target: 'wait' },
+      { id: 'e2', source: 'wait', target: 'after_child' },
+      { id: 'e3', source: 'after_child', target: 'end' },
+    ],
+  });
+  const SUB_PARENT = parentFlow('sub_parent', { type: 'subflow', config: { flowName: 'child_flow' } });
+  const MAP_PARENT = parentFlow('map_parent', { type: 'map', config: { flowName: 'child_flow', collection: [1], iteratorVariable: 'item' } });
+
+  let data: ReturnType<typeof makeFakeEngine>;
+  let service: ApprovalService;
+  let seen: Record<string, { userId?: string; permissions?: string[] }>;
+
+  function boot() {
+    const automation = new AutomationEngine(noopLogger as any, new InMemorySuspendedRunStore());
+    automation.setUserGrantsResolver(async (userId) => GRANTS[userId]);
+    installBuiltinNodes(automation, { logger: noopLogger, getService: (n: string) => (n === 'data' ? data : undefined) } as any);
+    registerApprovalNode(automation, service, noopLogger as any);
+    registerApprovalReviseNode(automation, noopLogger as any);
+    automation.registerNodeExecutor({
+      type: 'whoami',
+      async execute(node: any, _vars: any, context: any) {
+        const ctx = resolveRunDataContext(context);
+        seen[node.id] = { userId: ctx?.userId, permissions: ctx?.permissions };
+        return { success: true };
+      },
+    } as never);
+    for (const flow of [CHILD_FLOW, SUB_PARENT, MAP_PARENT]) automation.registerFlow(flow.name, flow as never);
+    service.attachAutomation(automation);
+    return automation;
+  }
+
+  beforeEach(() => {
+    seen = {};
+    data = makeFakeEngine();
+    service = new ApprovalService({ engine: data as any, logger: noopLogger });
+  });
+
+  /** The submitter starts `flow` herself; its child parks on the approval. */
+  async function parked(automation: AutomationEngine, flow: string) {
+    const res = await automation.execute(flow, { object: 'crm_deal', record: { id: 'd1' }, userId: 'submitter' } as never);
+    expect(res.status, JSON.stringify(res)).toBe('paused');
+    const req = (await data.find('sys_approval_request', { where: { status: 'pending' } }))[0];
+    expect(req, 'the child opened its request').toBeDefined();
+    return req;
+  }
+
+  for (const flow of ['sub_parent', 'map_parent']) {
+    describe(flow === 'sub_parent' ? 'a subflow parent' : 'a map parent', () => {
+      it('an approval the approver\'s agent makes ends the child: the parent\'s next segment runs on the agent\'s ceiling', async () => {
+        const automation = boot();
+        const req = await parked(automation, flow);
+        await service.decide(req.id, { decision: 'approve', actorId: 'u1' } as any, delegated(APPROVER_CTX));
+        expect(seen.after_child).toEqual({ userId: 'u1', permissions: ['mcp_agent_data_write'] });
+      });
+
+      it('CONTROL: an approval the approver makes herself wakes the parent on its own identity, as before', async () => {
+        const automation = boot();
+        const req = await parked(automation, flow);
+        await service.decide(req.id, { decision: 'approve', actorId: 'u1' } as any, APPROVER_CTX);
+        expect(seen.after_child).toEqual(IN_PERSON);
+      });
+    });
+  }
+
+  describe('a returned map item', () => {
+    async function returnedItem(automation: AutomationEngine) {
+      const req = await parked(automation, 'map_parent');
+      await service.sendBack(req.id, { actorId: 'u1', comment: 'redo' } as any, APPROVER_CTX);
+      expect((await rowOf(req.id)).status).toBe('returned');
+      return req;
+    }
+    const rowOf = async (id: string) => (await data.find('sys_approval_request', { where: { id } }))[0];
+
+    it('a recall the submitter\'s agent makes: the batch parent\'s next segment runs on the agent\'s ceiling', async () => {
+      const automation = boot();
+      const req = await returnedItem(automation);
+      const out = await service.recall(req.id, { actorId: 'submitter' }, delegated(SUBMITTER_CTX));
+      expect(out.resumeError, JSON.stringify(out)).toBeUndefined();
+      expect(seen.after_child).toEqual({ userId: 'submitter', permissions: ['mcp_agent_data_write'] });
+    });
+
+    it('CONTROL: a recall the submitter makes herself wakes the batch parent on her own grants, as before', async () => {
+      const automation = boot();
+      const req = await returnedItem(automation);
+      const out = await service.recall(req.id, { actorId: 'submitter' }, SUBMITTER_CTX);
+      expect(out.resumeError, JSON.stringify(out)).toBeUndefined();
+      expect(seen.after_child).toEqual(IN_PERSON);
+    });
   });
 });
