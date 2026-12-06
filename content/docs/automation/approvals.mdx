@@ -999,12 +999,23 @@ continuity levers on the same request. All are `POST
 |:---|:---|:---|:---|
 | `approve` / `reject` | `/approve` `/reject` | pending approver | Records the decision (finalizes per `behavior`). Accepts `comment` (a reject's reason — required at every human door, see below), `attachments`, and — when the node declares `decisionOutputs` — structured `outputs` handed to the flow as `<nodeId>.<key>` variables. |
 | `reassign` | `/reassign` | pending approver | Hands their own slot to another user (`to`); the request stays pending. A `from` naming a slot the acting approver does not hold is refused `403 FORBIDDEN`; an administrator (the override) or the system may move any pending slot. |
-| `revise` (send back) | `/revise` | pending approver | Ends this round as **`returned`**, unlocks the record for rework (ADR-0044). |
+| `revise` (send back) | `/revise` | pending approver | Ends this round as **`returned`**, unlocks the record for rework (ADR-0044). Not through an OAuth-delegated agent: see below. |
 | `request-info` | `/request-info` | pending approver | Asks the submitter for more info; the request **stays pending**. `comment` required. |
 | `remind` | `/remind` | submitter | Nudges the pending approvers (publishes a notification topic). |
 | `recall` | `/recall` | submitter | Withdraws a `pending` (or abandons a `returned`) request → **`recalled`**. |
 | `resubmit` | `/resubmit` | submitter | After a send-back, re-enters the approval node and opens the next round (ADR-0044). |
 | `comment` | `/comment` | participant | Free-form reply on the request thread; accepts `attachments`. |
+
+**Through an OAuth-delegated agent (ADR-0090 D10).** A verb that moves the flow,
+asked by an agent acting for a user (an MCP client, or an AI-exposed `api`
+action it runs), runs as that delegation or is refused. After an `approve`,
+`reject`, `recall` or `resubmit` the agent asks for, the flow's next steps run on
+the agent's consented scope intersected with the user's own permissions, as the
+agent's own request does; a step beyond either is refused. A `revise` (send back)
+an agent asks for is refused `403 PERMISSION_DENIED` before anything is
+recorded: its steps would not run as the approver it acts for. The approver sends
+the request back herself. The same verbs
+asked by the user in person are unchanged.
 
 **Send-back → resubmit (ADR-0044).** An approver who wants changes rather than a
 hard reject calls `revise`: the round finalizes `returned`, the record unlocks,
