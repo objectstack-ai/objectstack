@@ -2214,7 +2214,7 @@ export class SharingRuleService implements ISharingRuleService {
     const filter = (rule.criteria ?? {}) as Record<string, unknown>;
     try {
       return await readEveryKeysetPage(
-        { find: (object, options) => this.engine.find(object, { ...options, context } as any) },
+        { find: (object, options) => this.engine.find(object, { ...options, context }) },
         rule.object_name,
         filter,
         fields,
