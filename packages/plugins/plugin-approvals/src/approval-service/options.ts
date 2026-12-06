@@ -123,8 +123,10 @@ export interface ApprovalResumeSurface {
      * [ADR-0090 D10] The delegation the decider named by {@link resumedBy}
      * decided through, read off the decision request's context
      * (`decisionDelegationOf`): a decision a delegated agent makes moves the
-     * run to a segment bounded as that delegation. Absent when the decider
-     * acted for themselves, and never sent without `resumedBy`.
+     * run to a segment bounded as that delegation. A recall or a resubmit a
+     * delegated agent asks for carries it the same way, beside the requester
+     * as `resumedBy` (`continuationDelegationOf`). Absent when the decider or
+     * requester acted for themselves, and never sent without `resumedBy`.
      */
     onBehalfOf?: { userId: string };
     /** [ADR-0090 D10] The delegated agent's client, beside {@link onBehalfOf}. */
