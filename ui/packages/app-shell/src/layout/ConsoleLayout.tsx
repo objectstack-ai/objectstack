@@ -262,7 +262,8 @@ export function ConsoleLayout({
   const navTargetLabel = useNavTargetLabel({ byName: true });
   const dockSurfaceLabel = useMemo(() => {
     const artifact = dockSurface?.artifact;
-    switch (artifact?.type) {
+    if (!artifact) return undefined;
+    switch (artifact.type) {
       case 'object': {
         const def = (objects as ConsoleObject[] | undefined)?.find((o) => o?.name === artifact.name);
         return def ? servedObjectLabel(def, language, objectLabel) || undefined : undefined;
