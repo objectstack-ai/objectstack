@@ -1,5 +1,30 @@
 # @objectstack/service-external-datasource
 
+## 19.0.0-next.6
+
+### Patch Changes
+
+- Updated dependencies [80ff391]
+- Updated dependencies [1e49699]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [147f389]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [21779c2]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [40bc109]
+- Updated dependencies [d1e41c0]
+- Updated dependencies [2f640d9]
+- Updated dependencies [ac67006]
+  - @objectstack/spec@19.0.0-next.6
+  - @objectstack/driver-sql@19.0.0-next.6
+  - @objectstack/core@19.0.0-next.6
+  - @objectstack/driver-memory@19.0.0-next.6
+  - @objectstack/driver-mongodb@19.0.0-next.6
+  - @objectstack/driver-sqlite-wasm@19.0.0-next.6
+  - @objectstack/driver-turso@19.0.0-next.6
+  - @objectstack/metadata-core@19.0.0-next.6
+  - @objectstack/types@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Minor Changes

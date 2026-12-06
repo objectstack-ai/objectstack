@@ -1,5 +1,88 @@
 # @objectstack/plugin-sharing
 
+## 19.0.0-next.6
+
+### Patch Changes
+
+- 538565c: feat(fields, plugin-sharing): a queue member's queue is picked from a list of queues by label, and the Queue Members list names each queue by its label
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator adding or editing a member under Setup → Queue Members, and anyone reading that list or a member's record page.
+  
+  - **The Queue field on the queue-member form is now a picker.** It lists every queue the member can belong to — the queues an app declares and the organization's own queues — each by its label (维修组), and stores the queue's machine name (`weixiu_zu`), as before. It is the list the sharing-rule and assignment-rule forms already offer for a queue recipient.
+  - **The Queue Members list and a member's record page show the queue's label**, with the machine name in the tooltip. A name no queue holds any more is shown as the raw name, muted.
+  - **Nothing it took before is refused.** The column is still a text name of the same width. A stored name the list does not hold (a deleted queue, a list that could not be read) stays on the form and is kept when the form is saved. A console that cannot read both queue lists keeps the text box.
+  - `sys_queue_member.queue` declares `widget: 'queue-ref'`. `queue-ref` is a new field widget key (`field:queue-ref`, `@object-ui/fields`): the recipient picker with its kind fixed to `queue`, and its read face in `@object-ui/app-shell`. Like `recipient-picker`, it is a widget hint only, not a declarable field type: the form renderer passes it the data source, the inline grid editor leaves it to the record form, the action-param value-shape table lists it as hint-only, and the CLI's generated `KNOWN_SCHEMA_TYPES` gains `field:queue-ref`.
+- 7642f26: fix(i18n): Setup pages carry their menu entry's name in Simplified and Traditional Chinese
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator using Setup in Simplified or Traditional Chinese.
+  
+  - **共享明细 / 共用明細** opens the record-sharing list, which is now titled 共享明细 / 共用明細 (it read 记录共享 / 記錄共用); the 新建 button and the object's singular name follow.
+  - **权限集授权 / 權限集授權** opens a page now headed 权限集授权 / 權限集授權 (it read 权限集分配 / 權限集分配).
+  - The Simplified Chinese 岗位成员 page already matched its menu. In Traditional Chinese that page is still headed 崗位成員 under the menu entry 職位成員: the Traditional pack is generated from the Simplified one, and this change does not alter the conversion.
+  - English and the other locales are unchanged.
+- 2f640d9: fix(plugin-sharing): declared sharing rules are backfilled once per rule version, granting in the background after the server listens, and no longer on every boot before it
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value, stored row or public export changes; what narrows is when a declared rule's grants arrive after an upgrade, and the platform writes them itself with nothing for an upgrader to rewrite -->
+  
+  **BREAKING** (operational, nothing to rewrite): on the first boot after upgrading to this release, and on the first boot of a release that adds a declared sharing rule or changes one so that it grants more, the new grants arrive shortly after the server starts serving instead of before it. Until they arrive, the recipient the rule names cannot read those records yet. Access that a changed rule takes away is still removed before the server serves, unless that revoke fails, which is logged.
+  
+  Who sees it: any deployment that composes the sharing service and holds records a declared sharing rule applies to. The platform's own `sys_task_assignee` rule is such a rule, so every kernel that composes the sharing service is affected. Kernels with many organizations under a walled tenancy posture (`isolated`, `group`) gain the most.
+  
+  - **Before:** on every boot, before the server listened, every declared rule was reconciled once per organization, with at least two queries per organization even when nothing had changed. On SQLite with 10,000 organizations and two assigned tasks each, the warm boot spent about 37 s in it, and the first boot about 60 s. The reconcile also stopped at the first organization whose grant write failed. Every organization after it went without its grants, on every boot, while the boot log still said `boot rule backfill done`.
+  - **Now:** each declared rule has a version, a hash of its object, criteria, recipient, access level and active flag. A boot whose declaration matches the version recorded in the new `sys_sharing_rule_backfill` object runs nothing for that rule. When the version is not recorded, the boot removes the old record and, before the server listens, revokes the grants the declaration no longer warrants and lowers any level it now grants lower. After the server listens, a background pass writes the grants the rule's records are owed. Both halves read in keyset pages of 1,000 rows across all organizations, so their query count grows with rows, not organizations, and each page's writes are decided from a fresh read of those records and their grants. Each grant is still written in its own organization, with revokes before grants. The version is recorded only when both halves complete in every organization and no record changed while the pass worked on it. If one organization fails, every other organization is still reconciled, one warning names the failed ones, and the next boot runs the pass again. A read that fails stops the pass without revoking anything.
+  - **Upgrade note:** until the background pass reaches a record, the recipient the rule names cannot read it yet. Nobody gains access early. While a rule's version stays unrecorded (a pass that failed, was stopped, or met a record that changed under it), every boot runs the pre-listen walk of its grants and the background pass again, until one completes. On SQLite with 10,000 organizations, the server listened after about 0.9 s and the background pass wrote 20,000 grants in about 26 s. The first boot after upgrading, with those grants already in place, took about 2 s, of which about 0.7 s re-checked them before listening. A release that lowers a declared rule's access level for every record pays for the lowering before the server listens: about 29 s for 20,000 grants, against about 37 s that every boot used to spend.
+  - Declared rules are no longer re-checked on every boot. Records written while the server runs are reconciled by the write hooks, as before, and an organization created after boot is served by the same hooks. Rules stored in `sys_sharing_rule` are still reconciled on every boot, as before. When a stored rule that held a declared rule's name in an organization is deleted or renamed, the declared rule is reconciled in that organization at once. The record of a rule no longer declared is removed, so declaring it again runs its pass.
+  - `sys_sharing_rule_backfill` is engine state: one row per declared rule, no organization column, not exposed through the API. Schema sync creates it, and no migration step is needed.
+  - The boot backfill log line now counts distinct rules in `rules`, and `projections` counts organization projections. The background pass logs `SharingServicePlugin: declared rule backfill done` with its duration, the time spent before listening, and grant counts.
+- c6ce49b: fix(plugin-security)!: a kernel that serves an object with a private sharing model boots only with an enforcing record-sharing service
+  
+  Clause-②: no (narrowing — refuses a composition that was accepted)
+  Metadata-protocol: none
+  Skills-docs: skills/objectstack-platform/SKILL.md (the `queues` / `assignmentRules` note now names private objects on a boot with `auth`) and its `config-plugins-ops` eval
+  
+  <!-- adr-0087: not-required (runtime-interface-only packages/plugins/plugin-sharing/src/sharing-plugin.ts#SharingPluginOptions) No authorable key, accepted value or metadata type changes, and every metadata document that parsed before parses the same. What moves is a plugin constructor's options interface, which no metadata reads, and which compositions boot: no stored row or authored value has to be rewritten. -->
+  
+  **BREAKING — upgrade note.** Two rules now hold on every kernel:
+  
+  - **A kernel that composes the security plugin and registers an object whose effective sharing model is `private` (declared `private`, or undeclared on a custom object) boots only with an enforcing record-sharing service.** Otherwise `bootstrap()` is refused with `PrivateObjectsWithoutSharingError` (exported by `@objectstack/plugin-security`), naming every such object. It is judged per kernel at `kernel:bootstrapped`, before any socket opens; there is no switch that turns it off. The built-in tasks and notes (`sys_task`, `sys_note`) are private objects.
+  - **`SharingServicePlugin` has no `enforce` option.** Its enforcement middleware and sharing-rule hooks are always installed; the share-link service is registered as before.
+  
+  What to do:
+  
+  - `os serve` with the default preset: nothing. `sharing` is on the always-on slate.
+  - `os serve --preset minimal` with `auth`: list `sharing` in `requires` (`requires: ['auth', 'sharing']`).
+  - A hand-composed kernel: mount `SharingServicePlugin` from `@objectstack/plugin-sharing` on every kernel that composes `SecurityPlugin` and serves a private object. On a host that runs one kernel per environment, mount it on each environment kernel that serves such objects; a kernel that registers none is not affected.
+  - `new SharingServicePlugin({ enforce: false })` → `new SharingServicePlugin()`. Remove the key: it no longer compiles.
+  
+  `DevPlugin` (`@objectstack/plugin-dev`) now composes `SharingServicePlugin` beside `SecurityPlugin`: a dev stack serving a private object boots as before, and record sharing is now enforced in that stack.
+- Updated dependencies [80ff391]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [147f389]
+- Updated dependencies [eecae94]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [40bc109]
+- Updated dependencies [2f640d9]
+- Updated dependencies [ac67006]
+- Updated dependencies [9e8a3b9]
+  - @objectstack/spec@19.0.0-next.6
+  - @objectstack/platform-objects@19.0.0-next.6
+  - @objectstack/core@19.0.0-next.6
+  - @objectstack/objectql@19.0.0-next.6
+  - @objectstack/formula@19.0.0-next.6
+  - @objectstack/metadata-core@19.0.0-next.6
+  - @objectstack/types@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Patch Changes

@@ -1,5 +1,18 @@
 # @object-ui/plugin-map
 
+## 19.0.0-next.6
+
+### Patch Changes
+
+- Updated dependencies [538565c]
+- Updated dependencies [40bc109]
+  - @object-ui/components@19.0.0-next.6
+  - @object-ui/plugin-detail@19.0.0-next.6
+  - @object-ui/react@19.0.0-next.6
+  - @object-ui/core@19.0.0-next.6
+  - @object-ui/permissions@19.0.0-next.6
+  - @object-ui/types@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Patch Changes

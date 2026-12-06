@@ -1,5 +1,53 @@
 # @objectstack/service-automation
 
+## 19.0.0-next.6
+
+### Minor Changes
+
+- 80ff391: fix(automation)!: a child flow started from a subflow or map step admits the acting user against the child's requiredPermissions
+  
+  Clause-②: yes (narrowing) — widened: the public `AutomationEngine.childFlowStartRefusal(flowName, context)` method
+  Metadata-protocol: semantic
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no key of any schema is added, removed or re-shaped and no stored row is converted: what moves is who a subflow or map step may start a gated child flow for, and the fix (grant the capability, or restructure the flows) is an author's choice made by hand, not a mechanical conversion -->
+  
+  **BREAKING** for an app whose flow starts a child flow that declares `requiredPermissions` from a `subflow` step or a `map` step, for a user who does not hold every capability the child names. No switch restores the old behaviour.
+  
+  - **The rule.** A flow's `requiredPermissions` says who may start it, and a wrapper is no way around it: a child flow started from a parent's `subflow` step, or from a `map` step for one of its items, admits the acting user against the child's `requiredPermissions` with the same capability check every door that starts a flow by name asks of it. The user the run acts for (the trigger's user, or after a human decision the decider) must hold every capability the child names, whatever the parent's `runAs`: a parent that runs as the system lifts its data operations past that user's grants, not the child's admission.
+  - **The answer.** The step fails and the child never starts, so it has no run. The run's `innerRefusal` carries the door's own refusal, `PERMISSION_DENIED` with the message that names the declared and the missing capabilities, so a door that answers the parent's failure (`400 FLOW_FAILED`) names it in `details.innerRefusal`. The failure is a runtime one: a `fault` edge routes it like any other failed step. A `map` asks once per entry, before the entry starts its first item.
+  - **The system principal.** A run that names no user and carries no caller's grants starts the child as the system principal starts a flow at a door at this release: admitted, nothing read. A run that names no user but carries the positions or permission sets a door forwarded for its caller (the guest principal behind an anonymous endpoint included) was started by a caller who is not the system principal, and holds no capability here: a child that names any capability fails the step with the same refusal.
+  - **Unchanged.** A child that declares no `requiredPermissions` (or an empty list) starts for every user as before, with nothing read. A run's capabilities are read through the grants resolver run setup already uses; grants that cannot be read admit no declared capability.
+  - **Who moves, and the fix.** For each flow that a `subflow` or `map` step starts and that declares `requiredPermissions`: grant every capability it names, through a permission set's `systemPermissions`, to each user who runs the parent; or restructure, by declaring the same `requiredPermissions` on the parent so the start door refuses the user before the parent runs, or by moving the gated work out of the child the parent calls.
+  - **A run with no user but a caller's grants.** Granting a capability does not move this run: it names no user whose grants the step could read, so a gated child refuses it whatever its caller holds. The only fix is to move the gate to the entry: the parent declares the `requiredPermissions` list, so the start door judges the caller before the parent runs, and the child declares none.
+
+### Patch Changes
+
+- 274182e: Clause-②: no
+  Metadata-protocol: none
+  
+  The Connector Credentials and Connector Connections Setup entries now name the Integrations & Developer group by its live id, `group_integrations_dev`, instead of the retired `group_integrations`. The entries render in the same place as before; a boot no longer logs a `nav_contribution_group_renamed` warning against the platform's own navigation.
+- Updated dependencies [f8da76b]
+- Updated dependencies [80ff391]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [147f389]
+- Updated dependencies [eecae94]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [40bc109]
+- Updated dependencies [2f640d9]
+- Updated dependencies [ac67006]
+- Updated dependencies [9e8a3b9]
+  - @objectstack/plugin-auth@19.0.0-next.6
+  - @objectstack/spec@19.0.0-next.6
+  - @objectstack/platform-objects@19.0.0-next.6
+  - @objectstack/core@19.0.0-next.6
+  - @objectstack/objectql@19.0.0-next.6
+  - @objectstack/formula@19.0.0-next.6
+  - @objectstack/metadata-core@19.0.0-next.6
+  - @objectstack/metadata-protocol@19.0.0-next.6
+  - @objectstack/types@19.0.0-next.6
+
 ## 19.0.0-next.5
 
 ### Patch Changes

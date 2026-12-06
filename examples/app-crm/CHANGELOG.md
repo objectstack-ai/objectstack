@@ -1,5 +1,22 @@
 # @objectstack/example-crm
 
+## 4.0.107-next.6
+
+### Patch Changes
+
+- Updated dependencies [80ff391]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [147f389]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [40bc109]
+- Updated dependencies [2f640d9]
+- Updated dependencies [ac67006]
+- Updated dependencies [425f170]
+  - @objectstack/spec@19.0.0-next.6
+  - @objectstack/runtime@19.0.0-next.6
+  - @objectstack/service-i18n@19.0.0-next.6
+
 ## 4.0.107-next.5
 
 ### Patch Changes
