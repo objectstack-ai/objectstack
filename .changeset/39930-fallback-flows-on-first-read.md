@@ -5,7 +5,7 @@
 
 fix(console): the fallback locale's translations are fetched when a flow label is first read, not on every boot
 
-Clause-②: no
+Clause-②: yes (widening) — `@object-ui/i18n` adds the exports `setDeclaredFlowsFetcher` and `DeclaredFlowsFetcher`, an optional `addResourceBundle` member on the exported `TranslationResourceReader`, and an optional `deferred` member on the exported `DeclaredFlowsFallback`
 Metadata-protocol: none
 
 Who sees it: a signed-in Console user whose language is not the stack's authored language, on a stack that declares a translation fallback chain (for example `fallbackChain: ['en']`).
