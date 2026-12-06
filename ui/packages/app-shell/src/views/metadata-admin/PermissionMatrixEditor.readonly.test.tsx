@@ -532,7 +532,7 @@ describe('PermissionMatrixEditPage — every locked control says why (objectstac
   });
 });
 
-describe('PermissionMatrixEditPage — a customizable read-only package says where an edit goes (objectstack#39472)', () => {
+describe('PermissionMatrixEditPage — a customizable read-only package keeps the read-only reason (objectstack#39472)', () => {
   const CUSTOMIZABLE = t('engine.studio.pkg.customizableHint', 'en-US');
   const READ_ONLY = t('engine.studio.pkg.readonlyHint', 'en-US');
 
@@ -542,6 +542,13 @@ describe('PermissionMatrixEditPage — a customizable read-only package says whe
    * package that is listed, not a kernel package, with the ensure door open to
    * this caller (StudioMetadataArea.routes-28561 pins that a kernel package and
    * a walled door get none).
+   *
+   * Unlike a flow, a base permission set has no in-place customize: only Clone
+   * and New similar, which make an editable copy. So the flow designer's
+   * customization reason ("your changes are saved as this environment's
+   * customization") would be untrue here, and the matrix keeps the read-only
+   * reason even on a customizable package. Wording of its own is a remainder
+   * of objectstack#39472.
    */
   async function renderInArea(host: MetadataAreaHost) {
     clientImpl = makeClient();
@@ -567,15 +574,16 @@ describe('PermissionMatrixEditPage — a customizable read-only package says whe
   });
   const lockGroup = () => screen.getByTestId('perm-lock-reason');
 
-  it('a customizable read-only package: every locked control gives the customization reason, never "switch packages"', async () => {
+  it('a customizable read-only package: every locked control keeps the read-only reason, never the customization one', async () => {
     expect(CUSTOMIZABLE).not.toBe('engine.studio.pkg.customizableHint');
+    expect(READ_ONLY).not.toBe('engine.studio.pkg.readonlyHint');
     await renderInArea(area({ pairCreate: true }));
-    expect(lockGroup()).toHaveAccessibleDescription(CUSTOMIZABLE);
+    expect(lockGroup()).toHaveAccessibleDescription(READ_ONLY);
     const box = screen.getByLabelText('a_account Read');
     expect(box).toBeDisabled();
-    expect(box).toHaveAccessibleDescription(CUSTOMIZABLE);
-    expect(screen.getByTestId('perm-bulk-menu-a_account')).toHaveAccessibleDescription(CUSTOMIZABLE);
-    expect(screen.queryByText(READ_ONLY)).toBeNull();
+    expect(box).toHaveAccessibleDescription(READ_ONLY);
+    expect(screen.getByTestId('perm-bulk-menu-a_account')).toHaveAccessibleDescription(READ_ONLY);
+    expect(screen.queryByText(CUSTOMIZABLE)).toBeNull();
   });
 
   it('CONTROL: a kernel package, or a walled door, takes no customization: the read-only reason stays', async () => {
