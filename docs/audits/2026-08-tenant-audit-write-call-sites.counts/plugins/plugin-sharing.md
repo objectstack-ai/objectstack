@@ -14,25 +14,25 @@ a row or a number here — fix the code, or the census, and regenerate.
 
 | Measure | Value |
 |---|---:|
-| Write call sites | 23 |
-| Object name statically decidable | 19 |
+| Write call sites | 24 |
+| Object name statically decidable | 20 |
 | Object name chosen at run time | 4 |
 | Object name spelled inline | 16 |
-| Object name spelled through a `const` | 3 |
+| Object name spelled through a `const` | 4 |
 | Object name is an `object: string` parameter | 1 |
 | Object name is some other run-time expression | 3 |
-| Against a tenancy-enabled object | 19 |
+| Against a tenancy-enabled object | 20 |
 | Against an object declaring tenancy off | 0 |
-| Threading a tenant context | 17 |
+| Threading a tenant context | 18 |
 | Provably carrying none (options read, no context key) | 0 |
 | …and decidably tenancy-enabled | 0 |
 | Options argument unreadable | 6 |
 | …and decidably tenancy-enabled | 4 |
-| Threading a decidably elevated (`isSystem`) context | 17 |
+| Threading a decidably elevated (`isSystem`) context | 18 |
 | Threading a decidably non-elevated context | 0 |
 | Threading a context of undecidable elevation | 6 |
-| Receiver carried a readable engine type | 21 |
-| Receiver erased, placed by the object NAME | 2 |
+| Receiver carried a readable engine type | 24 |
+| Receiver erased, placed by the object NAME | 0 |
 | Receiver erased, placed by an `object: string` PARAMETER | 0 |
 | Receiver erased, placed by an `UNTYPED_RECEIVERS` row | 0 |
 
@@ -48,6 +48,7 @@ a row or a number here — fix the code, or the census, and regenerate.
 | file | verb | object | tenancy | tenant context | n |
 |---|---|---|---|---|---:|
 | `packages/plugins/plugin-sharing/src/backfill-sys-record-share-organizations.ts` | `update` | `sys_record_share` | enabled | elevated | 1 |
+| `packages/plugins/plugin-sharing/src/declared-rule-backfill.ts` | `delete` | `sys_sharing_rule_backfill` | enabled | elevated | 1 |
 | `packages/plugins/plugin-sharing/src/declared-rule-backfill.ts` | `insert` | `sys_sharing_rule_backfill` | enabled | elevated | 1 |
 | `packages/plugins/plugin-sharing/src/declared-rule-backfill.ts` | `update` | `sys_sharing_rule_backfill` | enabled | elevated | 1 |
 | `packages/plugins/plugin-sharing/src/primary-bu-projection.ts` | `update` | `sys_user` | enabled | elevated | 2 |
