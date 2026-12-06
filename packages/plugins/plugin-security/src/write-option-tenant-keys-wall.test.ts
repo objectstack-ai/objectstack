@@ -54,6 +54,7 @@
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { markAppAutomationElevation } from '@objectstack/core';
+import { assertEngineDeleteDispatch, assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SqliteWasmDriver } from '@objectstack/driver-sqlite-wasm';
@@ -620,8 +621,14 @@ interface ScopedRepo {
 
 const directDoor = (b: Booted, context: object): ElevationDoor => ({
   insert: (data, options = {}) => b.engine.insert('qa_note', data as never, { ...options, context } as never),
-  update: (data, options) => b.engine.update('qa_note', data as never, { ...options, context } as never),
-  delete: (options) => b.engine.delete('qa_note', { ...options, context } as never),
+  update: (data, options) => {
+    assertEngineUpdateDispatch(data, { ...options, context });
+    return b.engine.update('qa_note', data as never, { ...options, context } as never);
+  },
+  delete: (options) => {
+    assertEngineDeleteDispatch({ ...options, context });
+    return b.engine.delete('qa_note', { ...options, context } as never);
+  },
   find: (query = {}) => b.engine.find('qa_note', { ...query, context } as never),
 });
 
@@ -630,8 +637,15 @@ const scopedDoor = (repo: ScopedRepo): ElevationDoor => ({
     if (options) throw new Error('a scoped api insert takes no options: set the key from a hook');
     return repo.insert(data);
   },
-  update: (data, options) => repo.update(data, options),
-  delete: (options) => repo.delete(options),
+  // The scoped api hands these to the engine with its own context added.
+  update: (data, options) => {
+    assertEngineUpdateDispatch(data, options);
+    return repo.update(data, options);
+  },
+  delete: (options) => {
+    assertEngineDeleteDispatch(options);
+    return repo.delete(options);
+  },
   find: (query = {}) => repo.find(query),
 });
 
