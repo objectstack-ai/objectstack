@@ -49,6 +49,7 @@ import { strandedDecisionDetails } from '@objectstack/types';
 import { ApprovalService } from './approval-service.js';
 import { registerApprovalNode } from './approval-node.js';
 import { registerApprovalReviseNode } from './approval-revise-node.js';
+import { continuationDelegationOf } from './approval-service/decision-delegation.js';
 
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as any;
 const noopLogger = { info() {}, warn() {}, error() {}, debug() {} };
@@ -1452,5 +1453,13 @@ describe('[ADR-0090 D10] a continuation a delegated agent asks for runs as that 
     expect(err?.message).toMatch(/^FORBIDDEN/);
     expect((await rowOf(req.id)).status).toBe('pending');
     expect(seen.after_reject).toBeUndefined();
+  });
+
+  it('the continuation helper refuses a delegation that names no user PERMISSION_DENIED / 403, never an empty bound', () => {
+    const { userId: _dropped, ...nameless } = delegated(SUBMITTER_CTX);
+    const err: any = (() => { try { continuationDelegationOf(nameless as any, 'recall an approval request'); return null; } catch (e) { return e; } })();
+    expect(err?.code, String(err?.message)).toBe('PERMISSION_DENIED');
+    expect(err?.status).toBe(403);
+    expect(continuationDelegationOf(SUBMITTER_CTX, 'recall an approval request'), 'in person: no members').toEqual({});
   });
 });
