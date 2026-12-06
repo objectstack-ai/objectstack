@@ -2357,7 +2357,7 @@ const zhHant = {
     routeLoad: {
       stillLoading: '仍在載入',
       retrying: '載入較慢，正在重試…',
-      failed: '伺服器沒有回應，頁面未能載入。',
+      failed: '伺服器沒有響應，頁面未能載入。',
     },
     studio: {
       title: '應用搭建',
