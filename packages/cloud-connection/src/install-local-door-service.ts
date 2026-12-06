@@ -99,6 +99,36 @@ export interface InstallLocalDoor {
      * fetched one, with the fetched manifest's statuses.
      */
     install(request: Request, options?: { grant?: InstallLocalDoorGrant }): Promise<Response>;
+
+    /**
+     * [#39881] The unmanaged copy of `sourcePackageId` this environment holds
+     * now, or `null` for none: the copy this door made ({@link HeldUnmanagedCopy}),
+     * read from its own record and kept only while the base is still installed
+     * and writable, and is still the instance the copy landed as. Read-only and
+     * never throws: a record, a registry or a store it cannot read is no copy
+     * here, so the answer can only understate what is held, never invent one.
+     *
+     * Optional: a door from before this member reads as holding no copy.
+     */
+    heldUnmanagedCopyOf?(sourcePackageId: string): Promise<HeldUnmanagedCopy | null>;
+}
+
+/**
+ * [#39881] One unmanaged copy the environment holds, as the marketplace
+ * listing's installed-state probe (`GET /api/v1/cloud-connection/installation`)
+ * names it: an unmanaged copy (ADR-0131 D6) is the environment's own base
+ * under another id, so the control plane keeps no installation row of it, and
+ * only the door that made it knows which package it came from.
+ */
+export interface HeldUnmanagedCopy {
+    /** The copy's own base: the package id it lives under in this environment. */
+    baseId: string;
+    /** The package it was copied from (its manifest id). */
+    sourcePackageId: string;
+    /** The version it was copied from, when the copy recorded one. */
+    sourceVersion?: string;
+    /** When the copy landed (ISO 8601). */
+    copiedAt: string;
 }
 
 /**

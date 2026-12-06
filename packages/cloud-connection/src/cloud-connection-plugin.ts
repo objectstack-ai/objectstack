@@ -168,6 +168,7 @@ import { createCloudBinding } from './cloud-binding.js';
 import { CLOUD_BINDING_SERVICE, type ICloudBindingService } from '@objectstack/spec/contracts';
 import { CLOUD_CONNECTION_CAPABILITY, CLOUD_CONNECTION_UI_BUNDLE } from './cloud-connection-ui.js';
 import { readJsonRequestBody } from './request-json-body.js';
+import { installedCopyAnswer, readHeldUnmanagedCopy } from './cloud-connection-installed-copy.js';
 import { repeatedQueryParamMessage, unknownQueryParamRefusalMessage } from '@objectstack/rest';
 // [#30964] The install mode's one declaration, read by reference: never a copy of its two spellings.
 import { InstallModeSchema, ManifestSchema, SEMVER_2_0_0_VERSION_PATTERN, type InstallMode } from '@objectstack/spec/kernel';
@@ -1697,15 +1698,29 @@ export class CloudConnectionPlugin implements Plugin {
                 }
 
                 let packageId = '';
+                let manifestId = '';
                 try {
                     const u = new URL(c.req.url);
                     packageId = String(u.searchParams.get('package_id') ?? u.searchParams.get('packageId') ?? '').trim();
+                    manifestId = String(u.searchParams.get('manifest_id') ?? '').trim();
                 } catch { /* malformed URL → empty */ }
                 if (!packageId) return c.json({ success: false, error: { code: 'INVALID_REQUEST', message: 'package_id is required' } }, 400);
 
+                // [#39881] No managed installation: the environment may still
+                // hold an unmanaged copy, which the control plane keeps no row
+                // of (`cloud-connection-installed-copy.ts`).
+                const notInstalled = async () => {
+                    const copy = await readHeldUnmanagedCopy(ctx, {
+                        singleEnvironment: !!this.cfg.singleEnvironment,
+                        environmentId,
+                        sourcePackageId: manifestId || packageId,
+                    });
+                    return c.json({ success: true, data: copy ? installedCopyAnswer(copy) : { installed: false } });
+                };
+
                 // Not connected → can't know; report not-installed so the page
                 // still renders (a read should never hard-fail the page).
-                if (!cloudUrl || !credential()) return c.json({ success: true, data: { installed: false } });
+                if (!cloudUrl || !credential()) return notInstalled();
 
                 try {
                     // Read installed-state from the control plane's
@@ -1720,10 +1735,10 @@ export class CloudConnectionPlugin implements Plugin {
                         `${cloudUrl}/api/v1/cloud/environments/${encodeURIComponent(environmentId)}/installations/${encodeURIComponent(packageId)}`,
                         { headers: { Accept: 'application/json', ...authHeaders() } },
                     );
-                    if (!resp.ok) return c.json({ success: true, data: { installed: false } });
+                    if (!resp.ok) return notInstalled();
                     const json: any = await resp.json().catch(() => ({}));
                     const data: any = json?.data ?? json ?? {};
-                    if (!data.installed) return c.json({ success: true, data: { installed: false } });
+                    if (!data.installed) return notInstalled();
                     return c.json({ success: true, data: {
                         installed: true,
                         installationId: String(data.installationId ?? ''),
@@ -1732,7 +1747,7 @@ export class CloudConnectionPlugin implements Plugin {
                     } });
                 } catch (err: any) {
                     ctx.logger?.warn?.(`[CloudConnectionPlugin] installation probe failed: ${String(err?.message ?? err)}`);
-                    return c.json({ success: true, data: { installed: false } });
+                    return notInstalled();
                 }
             }));
 
