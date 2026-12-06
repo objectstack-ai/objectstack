@@ -24,6 +24,14 @@
  * The list is a SUGGESTION, never a closed set: the server stores any value an
  * administrator types. So an answer that cannot be read as the door's shape is
  * a failure like any other, and the face falls back to the plain text box.
+ *
+ * A topic a platform feature registered also carries its `label`, its
+ * `description` and, when the sender declared them, the `variables` a template
+ * for it may use (ruling 7409753977 on #39412, D; the door's
+ * `PreferenceTopicOption`). They are read as the door serves them, in whatever
+ * language it answers: nothing is translated or listed here. `variables`
+ * absent and `variables: []` are kept apart: absent means the sender declared
+ * none, so the generic ones apply; `[]` means it declared that it sends none.
  */
 
 import type { ApiFetch } from '@object-ui/react';
@@ -41,6 +49,20 @@ export interface PreferenceOptionItem extends RegistryItemHeader {
   wildcard: boolean;
   /** `false` on a channel the deployment cannot send on right now; `true` otherwise. */
   configured: boolean;
+  /** When a registered topic fires, as its sending feature registered it; absent otherwise. */
+  description?: string;
+  /**
+   * The payload members a template for a registered topic may use. Absent
+   * where the sender declared none (the generic variables apply); `[]` where it
+   * declared that it sends none.
+   */
+  variables?: PreferenceTopicVariable[];
+}
+
+/** One payload member a template for a registered topic may use (`{{ name }}` / `{{ payload.name }}`). */
+export interface PreferenceTopicVariable {
+  name: string;
+  description: string;
 }
 
 export type PreferenceOptions = Record<PreferenceList, PreferenceOptionItem[]>;
@@ -51,10 +73,31 @@ function listOf(raw: unknown, list: PreferenceList): PreferenceOptionItem[] {
   for (const entry of raw) {
     const value = (entry as { value?: unknown } | null)?.value;
     if (typeof value !== 'string' || value === '') continue;
-    const { wildcard, configured } = entry as { wildcard?: unknown; configured?: unknown };
-    items.push({ name: value, wildcard: wildcard === true, configured: configured !== false });
+    const { wildcard, configured, label, description, variables } = entry as {
+      wildcard?: unknown;
+      configured?: unknown;
+      label?: unknown;
+      description?: unknown;
+      variables?: unknown;
+    };
+    const item: PreferenceOptionItem = { name: value, wildcard: wildcard === true, configured: configured !== false };
+    if (typeof label === 'string' && label !== '') item.label = label;
+    if (typeof description === 'string' && description !== '') item.description = description;
+    if (Array.isArray(variables)) item.variables = variablesOf(variables);
+    items.push(item);
   }
   return items;
+}
+
+/** A registered topic's declared variables: each entry that names a member, in the door's order. */
+function variablesOf(raw: readonly unknown[]): PreferenceTopicVariable[] {
+  const out: PreferenceTopicVariable[] = [];
+  for (const entry of raw) {
+    const { name, description } = (entry ?? {}) as { name?: unknown; description?: unknown };
+    if (typeof name !== 'string' || name === '') continue;
+    out.push({ name, description: typeof description === 'string' ? description : '' });
+  }
+  return out;
 }
 
 async function readPreferenceOptions(doFetch: ApiFetch): Promise<PreferenceOptions> {

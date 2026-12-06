@@ -339,8 +339,9 @@ page's elements, and navigation `visible` gates outside the page do not read
 again.
 
 The console's product-page blocks — `hero`, `stat`, `usage-bar`, `checklist`,
-`tile-grid` and `row-table` — accept this binding in their arms; see the
+`tile-grid`, `row-table` and `avatar-stack` — accept this binding in their arms; see the
 `@object-ui/app-shell` README. `row-table` draws every row of a list in the
 answer as a table: `rows: '${data.actors}'` names the list, and each column
 declares a `path` into one row, a `label`, and a `format` of `text`, `datetime`
-or `enum`.
+or `enum`. `tile-grid` and `avatar-stack` take a list the same way
+(`items: '${data.apps}'`): one tile or one avatar per item.
