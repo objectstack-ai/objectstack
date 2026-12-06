@@ -1023,6 +1023,8 @@ const UNJUDGED_SPEC_BLOCKS: Record<string, string> = {
     'RETIRED UPSTREAM. `@objectstack/spec` 17.7.0 retired it by name (objectstack#21504, landed by objectstack#21531): out of `PageComponentType`, named in `RETIRED_PAGE_COMPONENT_TYPES`, and its row `retiredComponentProps` — a `never` that refuses every props bag, `{}` included, with a message that names the floating chat overlay as the AI chat entry point — so there is no authoring surface for either direction to judge. Until that release it stood here as NOT REGISTERED, DELIBERATELY: `PROTOCOL_COMPONENTS` in `@object-ui/components` `renderers/placeholders.tsx` omits it in so many words, which the retirement now says upstream too. objectui#11717, ledger objectui#8176.',
   'app:launcher':
     'EMPTY SPEC SHAPE. `ComponentPropsMap[app:launcher]` declares no props at all, so there is nothing for either direction to judge. It IS registered — `app-shell/src/views/app-launcher-renderer.tsx` registers it propless for exactly this reason, and says so — but by `@object-ui/app-shell`, which this file does not import; the empty shape is the load-bearing half either way. objectui#8176.',
+  'auth:authorized-assistants':
+    'EMPTY SPEC SHAPE. New with objectstack#39905, which declares it with no top-level key at all. Registered propless by `@object-ui/app-shell` (`src/console/connect/AuthorizedAssistantsWidget.tsx`), outside this file\'s import graph; the empty shape is the load-bearing half either way, exactly as for `mcp:connect-agent` below.',
   'cloud-connection:panel':
     'EMPTY SPEC SHAPE. New in `@objectstack/spec` 17.3.0, which declares it with no top-level key at all, so neither direction has a question to ask. It IS registered — `app-shell/src/console/cloud-connection/CloudConnectionPanel.tsx` registers it propless — but by `@object-ui/app-shell`, which this file does not import; the empty shape is the load-bearing half either way, exactly as for `app:launcher` above. objectui#7122, ledger objectui#8176.',
   'element:filter':
@@ -4888,10 +4890,15 @@ describe('registry `inputs` vs `@objectstack/spec` ComponentPropsMap (repo-wide)
       // pin retires `record:json` and `marketplace:installed-list`, whose rows
       // stay as refusal doors and whose ledger entries now read RETIRED
       // UPSTREAM, so `ledgeredUnjudgeable` does not move. 41 + 7 + 13 = 61.
-      specCarried: 61,
+      //
+      // 61 -> 62 with objectstack#39905: one new row,
+      // `auth:authorized-assistants`, declared with an EMPTY shape, so it is
+      // ledgered (13 -> 14). `judged` and `registeredPropless` do not move.
+      // 41 + 7 + 14 = 62.
+      specCarried: 62,
       judged: 41,
       registeredPropless: 7,
-      ledgeredUnjudgeable: 13,
+      ledgeredUnjudgeable: 14,
     });
     // Non-vacuity, stated rather than implied by the numbers above.
     expect(covered.length).toBeGreaterThan(0);

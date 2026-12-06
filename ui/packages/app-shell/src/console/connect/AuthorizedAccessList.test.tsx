@@ -23,7 +23,11 @@
  *  - §5 the administrator's widget `mcp:authorized-assistants` on a `sys_user`
  *    record page: it reads the person from the bound record, lists through
  *    `listForUser` and revokes through `withdrawForUser`, and renders nothing
- *    off a `sys_user` record.
+ *    off a `sys_user` record;
+ *  - §6 the person's own widget `auth:authorized-assistants`, the body of
+ *    Account → Security → Authorized AI Assistants (objectstack#39905): the
+ *    same rows through the person's own `list()`, never an administrator's
+ *    door, and no API keys.
  *
  * `t` echoes the key with any interpolation values appended, so assertions
  * read which string was asked for and with what.
@@ -67,6 +71,7 @@ import { ComponentRegistry } from '@object-ui/core';
 import { notifyDataChanged, RecordContextProvider } from '@object-ui/react';
 import { AuthorizedAccessList } from './AuthorizedAccessList';
 import { ManagedPersonAssistants } from './ManagedPersonAssistants';
+import { OwnAuthorizedAssistants } from './AuthorizedAssistantsWidget';
 
 type Row = Record<string, unknown>;
 
@@ -415,5 +420,29 @@ describe('§5 the administrator widget on a person\'s record page', () => {
     const noId = renderOn('sys_user', null);
     expect(noId.container).toBeEmptyDOMElement();
     expect(listForUserMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("§6 the person's own widget in Account → Security", () => {
+  it('is registered as auth:authorized-assistants', () => {
+    expect(ComponentRegistry.get('auth:authorized-assistants')).toBeDefined();
+  });
+
+  it("lists the signed-in person's own grants through list(), never an administrator's door, and no keys", async () => {
+    render(<OwnAuthorizedAssistants />);
+    await screen.findAllByTestId('authorized-assistant');
+    expect(listMock).toHaveBeenCalledTimes(1);
+    expect(listForUserMock).not.toHaveBeenCalled();
+    expect(screen.getAllByTestId('authorized-assistant')).toHaveLength(CLIENTS.length);
+    expect(assistantRow('Cursor')).toBeInTheDocument();
+    expect(screen.queryAllByTestId('api-key-row')).toEqual([]);
+    expect(findMock).not.toHaveBeenCalled();
+  });
+
+  it('renders nothing for a signed-out visitor, and reads nothing', () => {
+    authUser = null;
+    const { container } = render(<OwnAuthorizedAssistants />);
+    expect(container.querySelector('[data-testid="authorized-assistant"]')).toBeNull();
+    expect(listMock).not.toHaveBeenCalled();
   });
 });
