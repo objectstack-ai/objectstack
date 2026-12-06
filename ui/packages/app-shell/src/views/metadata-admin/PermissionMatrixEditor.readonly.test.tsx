@@ -54,7 +54,7 @@ import '@objectstack/formula';
 import '@objectstack/lint';
 import '@objectstack/spec/identity';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 
@@ -125,33 +125,12 @@ vi.mock('../../hooks/useCanAuthorMetadata', async (importOriginal) => ({
   useCanAuthorMetadata: () => canAuthor,
 }));
 
-// objectstack#39472 — what the package list says of the open package, and
-// whether the customization door is walled off for this caller. The default
-// list names nothing, so every case above that block reads the read-only
-// reason exactly as before.
-type ListedPkg = { id: string; name: string; writable: boolean; namespace: string | null; kernel?: true };
-const pkgList = vi.hoisted(() => ({ value: [] as ListedPkg[], reads: 0 }));
-const doorWalled = vi.hoisted(() => ({ value: false }));
-vi.mock('../studio-design/packages-io.js', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  fetchPackages: async () => {
-    pkgList.reads += 1;
-    return pkgList.value;
-  },
-}));
-vi.mock('../studio-design/customizeOverride.js', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  useCustomizeDoorWalled: () => doorWalled.value,
-}));
-
 import { PermissionMatrixEditPage } from './PermissionMatrixEditor';
 import { t } from './i18n';
+import { MetadataAreaHostContext, type MetadataAreaHost } from './metadataAreaHost';
 
 afterEach(() => {
   cleanup();
-  pkgList.value = [];
-  pkgList.reads = 0;
-  doorWalled.value = false;
   allowEnvironmentOverlay = true;
   allowRuntimeCreate = false;
   canAuthor = true;
@@ -557,67 +536,62 @@ describe('PermissionMatrixEditPage — a customizable read-only package says whe
   const CUSTOMIZABLE = t('engine.studio.pkg.customizableHint', 'en-US');
   const READ_ONLY = t('engine.studio.pkg.readonlyHint', 'en-US');
 
-  /** Studio's permission-set page: the host the customization door belongs to. */
-  async function renderStudioSet(readOnly: boolean) {
+  /**
+   * Studio's permission-set page inside the All metadata area, whose host
+   * carries the package's verdict. `pairCreate` is the area's gate: a read-only
+   * package that is listed, not a kernel package, with the ensure door open to
+   * this caller (StudioMetadataArea.routes-28561 pins that a kernel package and
+   * a walled door get none).
+   */
+  async function renderInArea(host: MetadataAreaHost) {
     clientImpl = makeClient();
     render(
       <MemoryRouter>
-        <PermissionMatrixEditPage
-          type="permission"
-          name="sales_perms"
-          packageId="app.a"
-          readOnly={readOnly}
-          studio={{ tab: 'objects', onTabChange: () => {} }}
-        />
+        <MetadataAreaHostContext.Provider value={host}>
+          <PermissionMatrixEditPage
+            type="permission"
+            name="sales_perms"
+            packageId="app.a"
+            studio={{ tab: 'objects', onTabChange: () => {} }}
+          />
+        </MetadataAreaHostContext.Provider>
       </MemoryRouter>,
     );
     await screen.findByTestId('perm-row-a_account', undefined, { timeout: 5000 });
   }
+  const area = (extra: Partial<MetadataAreaHost>): MetadataAreaHost => ({
+    packageId: 'app.a',
+    readOnly: true,
+    basePath: '/studio/app.a/metadata',
+    ...extra,
+  });
   const lockGroup = () => screen.getByTestId('perm-lock-reason');
-  const settle = () => new Promise((r) => setTimeout(r, 50));
 
-  it('a listed app package, door open: every locked control gives the customization reason, never "switch packages"', async () => {
+  it('a customizable read-only package: every locked control gives the customization reason, never "switch packages"', async () => {
     expect(CUSTOMIZABLE).not.toBe('engine.studio.pkg.customizableHint');
-    pkgList.value = [{ id: 'app.a', name: 'App A', writable: false, namespace: 'a' }];
-    await renderStudioSet(true);
-    await waitFor(() => expect(lockGroup()).toHaveAccessibleDescription(CUSTOMIZABLE));
+    await renderInArea(area({ pairCreate: true }));
+    expect(lockGroup()).toHaveAccessibleDescription(CUSTOMIZABLE);
     const box = screen.getByLabelText('a_account Read');
     expect(box).toBeDisabled();
     expect(box).toHaveAccessibleDescription(CUSTOMIZABLE);
     expect(screen.getByTestId('perm-bulk-menu-a_account')).toHaveAccessibleDescription(CUSTOMIZABLE);
+    expect(screen.queryByText(READ_ONLY)).toBeNull();
   });
 
-  it('CONTROL: a kernel package keeps the read-only reason once the list is read', async () => {
-    pkgList.value = [{ id: 'app.a', name: 'Kernel', writable: false, namespace: 'a', kernel: true }];
-    await renderStudioSet(true);
-    await waitFor(() => expect(pkgList.reads).toBeGreaterThan(0));
-    await settle();
+  it('CONTROL: a kernel package, or a walled door, takes no customization: the read-only reason stays', async () => {
+    await renderInArea(area({}));
     expect(lockGroup()).toHaveAccessibleDescription(READ_ONLY);
+    expect(screen.getByLabelText('a_account Read')).toHaveAccessibleDescription(READ_ONLY);
   });
 
-  it('CONTROL: with the customization door walled off for this caller, the read-only reason stays', async () => {
-    pkgList.value = [{ id: 'app.a', name: 'App A', writable: false, namespace: 'a' }];
-    doorWalled.value = true;
-    await renderStudioSet(true);
-    await waitFor(() => expect(pkgList.reads).toBeGreaterThan(0));
-    await settle();
-    expect(lockGroup()).toHaveAccessibleDescription(READ_ONLY);
-  });
-
-  it('CONTROL: outside a Studio host the package list is not read and the read-only reason stands', async () => {
-    pkgList.value = [{ id: 'app.a', name: 'App A', writable: false, namespace: 'a' }];
+  it('CONTROL: outside an area (Setup) the host readOnly keeps the read-only reason', async () => {
     renderMatrix({ readOnly: true });
     await screen.findByText('Account');
-    await settle();
-    expect(pkgList.reads).toBe(0);
     expect(lockGroup()).toHaveAccessibleDescription(READ_ONLY);
   });
 
-  it('CONTROL: a writable package reads no package list and gives no reason', async () => {
-    pkgList.value = [{ id: 'app.a', name: 'App A', writable: true, namespace: 'a' }];
-    await renderStudioSet(false);
-    await settle();
-    expect(pkgList.reads).toBe(0);
+  it('CONTROL: a writable package gives no reason, whatever the host says of pairs', async () => {
+    await renderInArea(area({ readOnly: false, pairCreate: true }));
     expect(screen.getByLabelText('a_account Read')).toBeEnabled();
     expect(lockGroup()).not.toHaveAccessibleDescription(CUSTOMIZABLE);
   });

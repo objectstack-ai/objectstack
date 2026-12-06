@@ -81,19 +81,6 @@ vi.mock('@object-ui/auth', async (importOriginal) => {
   };
 });
 
-// objectstack#39472 — what the package list says of the base. Empty by
-// default (the base is not listed), so every case before that block reads the
-// read-only reason as it did; the rest of the module is the real one.
-type ListedPkg = { id: string; name: string; writable: boolean; namespace: string | null; kernel?: true };
-const pkgList = vi.hoisted(() => ({ value: [] as ListedPkg[], reads: 0 }));
-vi.mock('./packages-io', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  fetchPackages: async () => {
-    pkgList.reads += 1;
-    return pkgList.value;
-  },
-}));
-
 // ── The metadata server, doubled at the client ─────────────────────────────
 
 const srv = vi.hoisted(() => ({
@@ -190,6 +177,7 @@ import { ensureCustomizationPackage } from './packages-io';
 import { registerMetadataPreview } from '../metadata-admin/preview-registry';
 import { publishRefusal } from './metadataError';
 import { t, tFormat } from '../metadata-admin/i18n';
+import { MetadataAreaHostContext, type MetadataAreaHost } from '../metadata-admin/metadataAreaHost';
 import { createEmptyDataSource } from './__tests__/emptyDataSource';
 import { StudioSaveHarness, pressStudioSave } from './__tests__/studioSaveHarness';
 // The source under test reaches these dynamic imports (the command palette's
@@ -242,8 +230,6 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-  pkgList.value = [];
-  pkgList.reads = 0;
   posture = 'single';
   operator = false;
   srv.base = clone(BASE_FLOW);
@@ -272,10 +258,13 @@ function Host({
   readOnly = true,
   walled = false,
   listedPair = null,
+  area = null,
 }: {
   readOnly?: boolean;
   walled?: boolean;
   listedPair?: string | null;
+  /** objectstack#39472 — the All metadata area the designer opens in, when the case gives one. */
+  area?: MetadataAreaHost | null;
 }) {
   const [pairId, setPairId] = React.useState<string | null>(listedPair);
   const ensurePackage = React.useCallback(async () => {
@@ -291,7 +280,8 @@ function Host({
         : null,
     [readOnly, walled, pairId, ensure, ensurePackage],
   );
-  return <AutomationsPillar packageId={BASE} flowName={FLOW_NAME} readOnly={readOnly} customization={customization} />;
+  const pillar = <AutomationsPillar packageId={BASE} flowName={FLOW_NAME} readOnly={readOnly} customization={customization} />;
+  return area ? <MetadataAreaHostContext.Provider value={area}>{pillar}</MetadataAreaHostContext.Provider> : pillar;
 }
 
 function mount(props: React.ComponentProps<typeof Host> = {}) {
@@ -596,32 +586,38 @@ describe('the flow header says where a customized flow is saved (objectstack#296
 describe('A locked flow of a customizable read-only package says where an edit goes (objectstack#39472)', () => {
   const CUSTOMIZABLE = t('engine.studio.pkg.customizableHint', 'en');
   const READ_ONLY = t('engine.studio.pkg.readonlyHint', 'en');
-  const readOnlyLink = () => within(header().parentElement ?? document.body).findByTestId('studio-readonly-link', undefined, { timeout: 8000 });
+  /**
+   * The area's host. `pairCreate` is its gate: a read-only package that is
+   * listed, not a kernel package, with the ensure door open to this caller
+   * (StudioMetadataArea.routes-28561 pins that a kernel package and a walled
+   * door get none).
+   */
+  const area = (extra: Partial<MetadataAreaHost>): MetadataAreaHost => ({
+    packageId: BASE,
+    readOnly: true,
+    basePath: `/studio/${BASE}/metadata`,
+    ...extra,
+  });
+  const readOnlyLink = () => screen.findByTestId('studio-readonly-link', undefined, { timeout: 8000 });
 
-  it('a listed app package, door open: the header’s read-only mark gives the customization reason', async () => {
+  it('a customizable read-only package: the header’s read-only mark gives the customization reason', async () => {
     expect(CUSTOMIZABLE).not.toBe('engine.studio.pkg.customizableHint');
-    pkgList.value = [{ id: BASE, name: 'HotCRM', writable: false, namespace: 'hotcrm' }];
-    mount();
+    mount({ area: area({ pairCreate: true }) });
     await openFlow();
-    await waitFor(async () => expect(await readOnlyLink()).toHaveAttribute('title', CUSTOMIZABLE), { timeout: 8000 });
+    expect(await readOnlyLink()).toHaveAttribute('title', CUSTOMIZABLE);
   });
 
-  it('CONTROL: a kernel package keeps the read-only reason once the list is read', async () => {
-    pkgList.value = [{ id: BASE, name: 'HotCRM', writable: false, namespace: 'hotcrm', kernel: true }];
-    mount();
+  it('CONTROL: a kernel package, or a walled door, takes no customization: the read-only reason stays', async () => {
+    mount({ area: area({}) });
     await openFlow();
-    await waitFor(() => expect(pkgList.reads).toBeGreaterThan(0));
-    await sleep(50);
     expect(await readOnlyLink()).toHaveAttribute('title', READ_ONLY);
   });
 
-  it('CONTROL: with the customization door walled off for this caller, the read-only reason stays', async () => {
-    pkgList.value = [{ id: BASE, name: 'HotCRM', writable: false, namespace: 'hotcrm' }];
-    posture = 'group';
-    mount({ walled: true });
+  it('CONTROL: once Customize is pressed the flow is unlocked and no read-only mark is drawn', async () => {
+    mount({ area: area({ pairCreate: true }) });
     await openFlow();
-    await waitFor(() => expect(pkgList.reads).toBeGreaterThan(0));
-    await sleep(50);
-    expect(await readOnlyLink()).toHaveAttribute('title', READ_ONLY);
+    await readOnlyLink();
+    await customize();
+    await waitFor(() => expect(screen.queryByTestId('studio-readonly-link')).toBeNull());
   });
 });

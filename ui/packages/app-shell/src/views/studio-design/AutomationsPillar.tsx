@@ -131,12 +131,10 @@ import {
   StudioOverrideChip,
   StudioRestoreOriginalDialog,
   overrideDraftBody,
-  useCustomizeDoorWalled,
   useServedOverride,
   type CustomizeBlock,
 } from './StudioCustomizeControls.js';
-import { fetchPackages } from './packages-io.js';
-import { isAppPackageListed } from '../setup/packagedActionLedger.js';
+import { useMetadataAreaHost } from '../metadata-admin/metadataAreaHost.js';
 import { SavedToCustomizationNote } from '../../preview/savedToCustomization.js';
 import { toast } from 'sonner';
 import { createAuthenticatedFetch } from '@object-ui/auth';
@@ -304,29 +302,13 @@ export function AutomationsPillar({
   // The open flow's editors: locked on a read-only package's flow unless it is customized.
   const editLocked = readOnly && !flowUnlocked;
   // objectstack#39472 — the reason a locked flow gives. On a read-only package
-  // Studio customizes (listed as an app package, not a kernel one, the ensure
-  // door open to this caller: the package switcher's gate) an edit is saved as
-  // this environment's customization, so it says that, never "switch
-  // packages". Until the list answers, and if it cannot be read, the read-only
-  // reason stands.
-  const customizeDoorWalled = useCustomizeDoorWalled();
-  const [listedAppPackage, setListedAppPackage] = React.useState<{ for: string; app: boolean } | null>(null);
-  React.useEffect(() => {
-    if (!packageReadOnly) return;
-    let cancelled = false;
-    fetchPackages().then(
-      (entries) => {
-        if (!cancelled) setListedAppPackage({ for: railPackageId, app: isAppPackageListed(entries, railPackageId) });
-      },
-      // The surface reports an unread list once (its package-list toast).
-      () => {},
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [packageReadOnly, railPackageId]);
-  const packageCustomizable =
-    packageReadOnly && !customizeDoorWalled && listedAppPackage?.for === railPackageId && listedAppPackage.app;
+  // Studio customizes (listed, not a kernel package, the ensure door open to
+  // this caller) an edit is saved as this environment's customization, so it
+  // says that, never "switch packages". The verdict is the area host's
+  // `pairCreate`, the one gate the area computes for exactly that package;
+  // until the list answers, and outside an area, the read-only reason stands.
+  const areaHost = useMetadataAreaHost();
+  const packageCustomizable = packageReadOnly && areaHost?.pairCreate === true;
   const editLockedReason = t(
     packageCustomizable ? 'engine.studio.pkg.customizableHint' : 'engine.studio.pkg.readonlyHint',
     locale,

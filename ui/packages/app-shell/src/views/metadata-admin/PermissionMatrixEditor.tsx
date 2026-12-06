@@ -111,9 +111,6 @@ import { publishFailureOf, publishRefusal } from '../studio-design/metadataError
 // objectui#12456 — the Studio presentation draws the shared item header when no frame draws one.
 import { StudioItemHeader, StudioTab } from '../studio-design/StudioItemHeader.js';
 import type { CustomizationMarkKind } from '../studio-design/customizationMarks.js';
-import { useCustomizeDoorWalled } from '../studio-design/customizeOverride.js';
-import { fetchPackages } from '../studio-design/packages-io.js';
-import { isAppPackageListed } from '../setup/packagedActionLedger.js';
 import { useDisplayLocale } from '@object-ui/i18n';
 import {
   t as translate,
@@ -879,31 +876,13 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
   const walledReadOnly = walled && !readOnly && typeTierOpen;
   const writable = canWriteByType && !readOnly && canAuthor && !walled;
   // objectstack#39472 — the host gate's reason. On a read-only package Studio
-  // customizes (listed as an app package, not a kernel one, the ensure door
-  // open to this caller: the package switcher's gate) an edit is saved as this
-  // environment's customization, so the reason says that, as the switcher
-  // does, never "switch packages". Until the list answers, and if it cannot
-  // be read, the read-only reason stands. Studio hosts only (its permission-set
-  // page, or its All metadata area): the customization door is Studio's.
-  const customizeDoorWalled = useCustomizeDoorWalled();
-  const hostPackageId = readOnly && packageId && (studio || areaHost) ? packageId : null;
-  const [listedAppPackage, setListedAppPackage] = React.useState<{ for: string; app: boolean } | null>(null);
-  React.useEffect(() => {
-    if (hostPackageId === null) return;
-    let cancelled = false;
-    fetchPackages().then(
-      (entries) => {
-        if (!cancelled) setListedAppPackage({ for: hostPackageId, app: isAppPackageListed(entries, hostPackageId) });
-      },
-      // The Studio surface reports an unread list once (its package-list toast).
-      () => {},
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [hostPackageId]);
-  const hostPackageCustomizable =
-    hostPackageId !== null && !customizeDoorWalled && listedAppPackage?.for === hostPackageId && listedAppPackage.app;
+  // customizes (listed, not a kernel package, the ensure door open to this
+  // caller) an edit is saved as this environment's customization, so the
+  // reason says that, as the package switcher does, never "switch packages".
+  // The verdict is the area host's `pairCreate`, the one gate the area
+  // computes for exactly that package; until the list answers, and outside
+  // an area (Setup), the read-only reason stands.
+  const hostPackageCustomizable = readOnly && areaHost?.pairCreate === true;
   // objectui#7611 — does the server hold this set at all? `false` only when the
   // layered read answered the not-found shape (no effective, code or overlay
   // layer): a name nobody has saved yet, which this editor's first Save creates.
