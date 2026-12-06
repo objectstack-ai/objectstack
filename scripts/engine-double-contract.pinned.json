@@ -5032,6 +5032,16 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-security/src/write-option-tenant-keys-wall.test.ts",
+      "verb": "delete",
+      "pinned": 2
+    },
+    {
+      "file": "packages/plugins/plugin-security/src/write-option-tenant-keys-wall.test.ts",
+      "verb": "update",
+      "pinned": 2
+    },
+    {
       "file": "packages/plugins/plugin-sharing/src/authored-row-write-deferral.test.ts",
       "verb": "delete",
       "pinned": 1

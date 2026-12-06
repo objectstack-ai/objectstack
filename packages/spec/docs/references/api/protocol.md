@@ -1442,13 +1442,13 @@ This schema accepts one of the following structures:
 | :--- | :--- | :--- | :--- |
 | **locales** | `{ code: string; label: string; isDefault?: boolean }[]` | ✅ | Available locales |
 | **sourceLocale** | `string` | optional | The language the app's own text (a plain-string `label`) is written in: the declared `i18n.sourceLocale`, else the default locale. Absent when the server knows neither. Text typed in any other locale is a translation |
-| **fallbackChain** | `string[]` | optional | The locales the server consults, in order, after the requested one and before the authored text: the deployment's declared fallback (`i18n.fallbackLocale`, else `defaultLocale`). Absent when the i18n service reports none; the requested locale alone is then consulted. A request tag is negotiated against `locales[].code` first, and the chain is not walked for a request that negotiates to `sourceLocale` |
+| **fallbackChain** | `string[]` | optional | The locales the server consults, in order, after the requested one and before the authored text: the deployment's declared fallback (`i18n.fallbackLocale`, else `defaultLocale`). Absent when the i18n service reports none; the requested locale alone is then consulted. A request tag is negotiated against `locales[].code` first, and the chain is not walked for a request that negotiates to `sourceLocale`'s language (`zh-Hans` and `zh-CN` are one) |
 
 ### Nested Shape: `GetLocalesResponse.locales[number]`
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **code** | `string` | ✅ | BCP-47 locale code (e.g., en-US, zh-CN) |
+| **code** | `string` | ✅ | BCP-47 locale code: the platform locale table tag for a language the table names (e.g., en, zh-Hans, ja), else the code as held. One entry per language |
 | **label** | `string` | ✅ | Locale label. Equals `code` on every serving surface today — the client names locales for its UI |
 | **isDefault** | `boolean` | optional (default: `false`) | Whether this is the default locale |
 
