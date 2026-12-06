@@ -22,6 +22,15 @@
 //     refuses it before any run starts;
 //   - POSITIVE: a write agent's run creates a note and edits the member's own
 //     note, at both doors.
+//
+// A delegated agent resumes only a run that carries its own delegation, at
+// MCP `resume_run` (a screen flow that asks, then writes):
+//   - a run the member started herself: the agent's resume is refused
+//     `PERMISSION_DENIED` / 403, the run stays paused, and she resumes it;
+//   - a run the write agent started: another agent client's resume is
+//     refused the same way; the same agent's resume is admitted, and the
+//     resumed segment is still bounded (a vault create refused, a note create
+//     admitted).
 
 import { createHash, randomBytes } from 'node:crypto';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -46,6 +55,23 @@ const flow = (name: string, node: Record<string, unknown>) => ({
   nodes: [{ id: 'start', type: 'start', label: 'Start' }, node, { id: 'end', type: 'end', label: 'End' }],
   edges: [{ id: 'e1', source: 'start', target: node.id }, { id: 'e2', source: node.id, target: 'end' }],
 });
+/** start → a screen → one data node → end: the run pauses on the screen, and its resumed segment writes. */
+const askThen = (name: string, node: Record<string, unknown>) => ({
+  name, label: name, type: 'screen', status: 'active', runAs: 'user',
+  nodes: [
+    { id: 'start', type: 'start', label: 'Start' },
+    { id: 'ask', type: 'screen', label: 'Ask', config: { title: 'Ask', fields: [{ name: 'comment', label: 'Comment', type: 'text' }] } },
+    node,
+    { id: 'end', type: 'end', label: 'End' },
+  ],
+  edges: [
+    { id: 'e1', source: 'start', target: 'ask' }, { id: 'e2', source: 'ask', target: node.id }, { id: 'e3', source: node.id, target: 'end' },
+  ],
+});
+const SCREEN_FLOWS = [
+  askThen('dlgf_ask_make_vault', { id: 'mk', type: 'create_record', label: 'mk', config: { objectName: 'dlgf_vault', fields: { title: 'after screen' } } }),
+  askThen('dlgf_ask_make_note', { id: 'mk', type: 'create_record', label: 'mk', config: { objectName: 'dlgf_note', fields: { title: 'after screen' } } }),
+];
 const FLOWS = [
   flow('dlgf_make_vault', { id: 'mk', type: 'create_record', label: 'mk', config: { objectName: 'dlgf_vault', fields: { title: 'by flow' } } }),
   flow('dlgf_edit_ledger', { id: 'up', type: 'update_record', label: 'up', config: { objectName: 'dlgf_ledger', filter: { title: 'ledger' }, fields: { title: 'changed' } } }),
@@ -66,7 +92,7 @@ const triggerAction = (target: string) => ({
 const text = () => Field.text({ label: 'Title' });
 const note = ObjectSchema.create({
   name: 'dlgf_note', label: 'Note', sharingModel: 'public_read_write', fields: { title: text(), status: Field.text({ label: 'Status' }) },
-  actions: FLOWS.flatMap((f) => [flowAction(f.name), triggerAction(f.name)]),
+  actions: [...FLOWS.flatMap((f) => [flowAction(f.name), triggerAction(f.name)]), ...SCREEN_FLOWS.map((f) => flowAction(f.name))],
 } as never);
 const vault = ObjectSchema.create({ name: 'dlgf_vault', label: 'Vault', sharingModel: 'public_read_write', fields: { title: text() } } as never);
 const ledger = ObjectSchema.create({ name: 'dlgf_ledger', label: 'Ledger', sharingModel: 'public_read_write', fields: { title: text() } } as never);
@@ -78,7 +104,7 @@ const stackConfig = defineStack({
   },
   requires: ['automation'],
   objects: [note, vault, ledger],
-  flows: FLOWS,
+  flows: [...FLOWS, ...SCREEN_FLOWS],
 } as never);
 
 /** Every member: notes in full, the ledger read-only, the vault not at all. */
@@ -101,17 +127,24 @@ describe('[ADR-0090 D10] a flow run a delegated agent starts is bounded by its c
 
   const count = async (object: string) => rowsOf(await ql.find(object, { context: SYS })).length;
   const ledgerTitle = async () => rowsOf(await ql.find('dlgf_ledger', { context: SYS }))[0]?.title;
-  const runAction = async (token: string, actionName: string) => {
+  const callTool = async (token: string, name: string, args: Record<string, unknown>) => {
     const res = await stack.api('/mcp', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'run_action', arguments: { actionName, objectName: 'dlgf_note', recordId: noteId } } }),
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
     });
     const parsed: any = JSON.parse(await res.text());
     const content = parsed?.result?.content?.[0]?.text;
     let body: any;
     try { body = content ? JSON.parse(content) : parsed; } catch { body = { text: content }; }
     return { isError: parsed?.result?.isError === true, body, raw: JSON.stringify(parsed) };
+  };
+  const runAction = (token: string, actionName: string) =>
+    callTool(token, 'run_action', { actionName, objectName: 'dlgf_note', recordId: noteId });
+  const resumeRun = (token: string, runId: string) => callTool(token, 'resume_run', { runId, values: { comment: 'go on' } });
+  const runStatus = async (runId: string) => {
+    const automation: any = await stack.kernel.getServiceAsync('automation');
+    return (await automation.getRun(runId))?.status;
   };
 
   /** A run the security plugin refused inside: the run fails, and its inner refusal is the permission refusal. */
@@ -246,4 +279,51 @@ describe('[ADR-0090 D10] a flow run a delegated agent starts is bounded by its c
       });
     });
   }
+
+  describe('a delegated agent resumes only a run that carries its own delegation (MCP resume_run)', () => {
+    it('a run the member started herself: the agent is refused PERMISSION_DENIED / 403, the run stays paused, and she resumes it', async () => {
+      const started = await stack.apiAs(memberSession, 'POST', `/actions/dlgf_note/run_dlgf_ask_make_note/${noteId}`, {});
+      const sj: any = await started.json();
+      const runId = String(sj?.data?.result?.runId ?? sj?.result?.runId);
+      expect(await runStatus(runId), JSON.stringify(sj)).toBe('paused');
+      const before = await count('dlgf_note');
+
+      const r = await resumeRun(writeAgent, runId);
+      expect(r.isError, r.raw).toBe(true);
+      expect(r.body.error, r.raw).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+      expect(await runStatus(runId)).toBe('paused');
+      expect(await count('dlgf_note')).toBe(before);
+
+      // CONTROL: the member continues her own run.
+      const own = await stack.apiAs(memberSession, 'POST', `/automation/dlgf_ask_make_note/runs/${runId}/resume`, { inputs: { comment: 'mine' } });
+      expect(own.status, await own.clone().text()).toBe(200);
+      expect(await count('dlgf_note')).toBe(before + 1);
+    });
+
+    it('a run the write agent started: another agent client is refused, the same agent resumes it, and the resumed segment is still bounded', async () => {
+      const notes = await count('dlgf_note');
+      const startNote = await runAction(writeAgent, 'run_dlgf_ask_make_note');
+      expect(startNote.isError, startNote.raw).toBe(false);
+      const noteRun = String(startNote.body?.result?.runId);
+      expect(await runStatus(noteRun), startNote.raw).toBe('paused');
+
+      const other = await resumeRun(readAgent, noteRun);
+      expect(other.isError, other.raw).toBe(true);
+      expect(other.body.error, other.raw).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+      expect(await runStatus(noteRun)).toBe('paused');
+
+      const same = await resumeRun(writeAgent, noteRun);
+      expect(same.isError, same.raw).toBe(false);
+      expect(await count('dlgf_note')).toBe(notes + 1);
+
+      // Bounded after the resume: the member holds no grant on the vault.
+      const startVault = await runAction(writeAgent, 'run_dlgf_ask_make_vault');
+      const vaultRun = String(startVault.body?.result?.runId);
+      expect(await runStatus(vaultRun), startVault.raw).toBe('paused');
+      const resumed = await resumeRun(writeAgent, vaultRun);
+      expect(resumed.isError, resumed.raw).toBe(true);
+      expect(resumed.body.error, resumed.raw).toMatchObject(RUN_REFUSED);
+      expect(await count('dlgf_vault')).toBe(0);
+    });
+  });
 });
