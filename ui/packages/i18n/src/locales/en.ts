@@ -3977,8 +3977,7 @@ const en = {
     },
     verifyEmail: {
       title: 'Verify your email address',
-      description:
-        'We sent a verification link to your email address. Please click the link to verify your account.',
+      description: 'We sent a verification link and a 6-digit code to your email address. Click the link, or enter the code below.',
       sentTo: 'Sent to:',
       verifyingTitle: 'Verifying…',
       verifyingDescription: 'Hang tight while we confirm your email.',
@@ -3995,7 +3994,12 @@ const en = {
         'Your email address has not been verified yet. Send a verification link to {{email}}, then click the link to verify your account.',
       sendButton: 'Send verification email',
       resending: 'Sending…',
-      resent: 'Email sent! Check your inbox',
+      codeLabel: 'Or enter the 6-digit code from the email',
+      codeInvalid: 'That code is not correct. Check the email and try again.',
+      codeExpired: 'That code has expired. Send a new email to get a new code.',
+      codeAttemptsExhausted: 'Too many wrong codes. Use the link in the email, or send a new email later.',
+      codeFailed: 'The code could not be checked. Try again, or use the link in the email.',
+      resendIn: 'Resend in {{seconds}}s',
       resentSuccess: 'Verification email sent!',
       resentDescription: 'Please check your inbox and click the verification link.',
       resendFailed: 'Cannot resend verification email',
