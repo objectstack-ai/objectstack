@@ -131,9 +131,12 @@ import {
   StudioOverrideChip,
   StudioRestoreOriginalDialog,
   overrideDraftBody,
+  useCustomizeDoorWalled,
   useServedOverride,
   type CustomizeBlock,
 } from './StudioCustomizeControls.js';
+import { fetchPackages } from './packages-io.js';
+import { isAppPackageListed } from '../setup/packagedActionLedger.js';
 import { SavedToCustomizationNote } from '../../preview/savedToCustomization.js';
 import { toast } from 'sonner';
 import { createAuthenticatedFetch } from '@object-ui/auth';
@@ -300,6 +303,34 @@ export function AutomationsPillar({
     (flowInPair || (customizeBlock === null && !!current && customizeAsked.has(current.name)));
   // The open flow's editors: locked on a read-only package's flow unless it is customized.
   const editLocked = readOnly && !flowUnlocked;
+  // objectstack#39472 — the reason a locked flow gives. On a read-only package
+  // Studio customizes (listed as an app package, not a kernel one, the ensure
+  // door open to this caller: the package switcher's gate) an edit is saved as
+  // this environment's customization, so it says that, never "switch
+  // packages". Until the list answers, and if it cannot be read, the read-only
+  // reason stands.
+  const customizeDoorWalled = useCustomizeDoorWalled();
+  const [listedAppPackage, setListedAppPackage] = React.useState<{ for: string; app: boolean } | null>(null);
+  React.useEffect(() => {
+    if (!packageReadOnly) return;
+    let cancelled = false;
+    fetchPackages().then(
+      (entries) => {
+        if (!cancelled) setListedAppPackage({ for: railPackageId, app: isAppPackageListed(entries, railPackageId) });
+      },
+      // The surface reports an unread list once (its package-list toast).
+      () => {},
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [packageReadOnly, railPackageId]);
+  const packageCustomizable =
+    packageReadOnly && !customizeDoorWalled && listedAppPackage?.for === railPackageId && listedAppPackage.app;
+  const editLockedReason = t(
+    packageCustomizable ? 'engine.studio.pkg.customizableHint' : 'engine.studio.pkg.readonlyHint',
+    locale,
+  );
   const flowInPairRef = React.useRef(flowInPair);
   React.useLayoutEffect(() => {
     flowInPairRef.current = flowInPair;
@@ -1106,7 +1137,7 @@ export function AutomationsPillar({
           // the Data pillar threads it (objectui#2259). objectstack#28570 —
           // a customized flow's editors are open.
           readOnly: editLocked,
-          readOnlyReason: editLocked ? t('engine.studio.pkg.readonlyHint', locale) : undefined,
+          readOnlyReason: editLocked ? editLockedReason : undefined,
           locale,
         })}
       </div>
@@ -1277,7 +1308,7 @@ export function AutomationsPillar({
   // end, the slot objectui#12456 gave the Access note for the same reason.
   const autoReadOnlyLinkEl =
     editLocked ? (
-      <StudioReadOnlyLink item={current} title={t('engine.studio.pkg.readonlyHint', locale)} locale={locale} />
+      <StudioReadOnlyLink item={current} title={editLockedReason} locale={locale} />
     ) : null;
   /** The flow's ⋯ menu is drawn (objectstack#28567): the header folds into it (objectstack#29693). */
   const flowMoreShown = !!current && flowLoaded;
