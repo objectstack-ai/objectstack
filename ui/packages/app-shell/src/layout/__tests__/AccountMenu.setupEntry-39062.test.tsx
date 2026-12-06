@@ -6,6 +6,10 @@
  * the Setup app from the avatar menu; a member without it sees no entry. The
  * landing rule (the console's `RootLandingRedirect`) is not this menu's and
  * stays pinned in its own tests.
+ *
+ * The entry is the Account app's declared `nav_account_menu_setup`
+ * (objectstack#39901), gated by its `requiredPermissions` through the member
+ * gates the sidebar draws with.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -13,7 +17,7 @@ import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import React from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { I18nProvider, en } from '@object-ui/i18n';
+import { I18nProvider } from '@object-ui/i18n';
 import { SidebarProvider } from '@object-ui/components';
 
 const perms = vi.hoisted(() => ({ systemPermissions: undefined as string[] | undefined }));
@@ -34,14 +38,22 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
 
 vi.mock('@object-ui/permissions', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  usePermissions: () => ({ isLoaded: true, systemPermissions: perms.systemPermissions }),
+  usePermissions: () => ({
+    isLoaded: true,
+    systemPermissions: perms.systemPermissions,
+    // No object reads here: the legacy "can read <name>" fallback answers no.
+    can: () => false,
+    hasCapabilities: (names: string[]) => names.every((n) => perms.systemPermissions?.includes(n) ?? false),
+  }),
 }));
 
+const served = vi.hoisted(() => ({ apps: [] as Array<Record<string, any>> }));
 vi.mock('../../providers/MetadataProvider', () => ({
-  useMetadata: () => ({ apps: [] }),
+  useMetadata: () => ({ apps: served.apps }),
 }));
 
 import { AccountMenu } from '../AccountMenu';
+import { menuRow, servedAccountApp } from './accountMenu.harness';
 
 function mount(trigger: 'avatar' | 'sidebar', language = 'en') {
   const menu = <AccountMenu trigger={trigger} />;
@@ -66,6 +78,7 @@ function openAccountMenu(): HTMLElement {
 
 beforeEach(() => {
   perms.systemPermissions = undefined;
+  served.apps = [servedAccountApp()];
 });
 
 describe('the account menu opens Setup for a member who may (objectstack#39062)', () => {
@@ -75,7 +88,7 @@ describe('the account menu opens Setup for a member who may (objectstack#39062)'
       perms.systemPermissions = ['setup.access'];
       mount(trigger);
       const menu = openAccountMenu();
-      const entry = within(menu).getByTestId('account-menu-setup');
+      const entry = within(menu).getByTestId(menuRow('nav_account_menu_setup'));
       expect(entry).toHaveAttribute('role', 'menuitem');
       expect(entry).toHaveTextContent('Setup');
       fireEvent.click(entry);
@@ -91,19 +104,19 @@ describe('the account menu opens Setup for a member who may (objectstack#39062)'
     perms.systemPermissions = held as string[] | undefined;
     mount('avatar');
     const menu = openAccountMenu();
-    expect(within(menu).queryByTestId('account-menu-setup')).toBeNull();
+    expect(within(menu).queryByTestId(menuRow('nav_account_menu_setup'))).toBeNull();
     // CONTROL: the menu itself drew.
-    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent?.trim())).toContain('Profile');
+    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent?.trim())).toContain('Account Settings');
   });
 
-  it('the en label comes from the catalogue, not the call site default', () => {
-    expect(en.user.setup).toBe('Setup');
-  });
-
-  it('the label reads 系统设置 in zh-Hans', async () => {
+  it('the label is the served one: the server localizes the declaration (系统设置 in zh-CN)', () => {
     perms.systemPermissions = ['setup.access'];
+    const app = servedAccountApp();
+    const admin = app.navigation[2].children[2];
+    admin.children[0].label = '系统设置';
+    served.apps = [app];
     mount('avatar', 'zh-Hans');
     const menu = openAccountMenu();
-    expect(await within(menu).findByText('系统设置')).toBeInTheDocument();
+    expect(within(menu).getByTestId(menuRow('nav_account_menu_setup'))).toHaveTextContent('系统设置');
   });
 });

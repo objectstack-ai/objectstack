@@ -100,7 +100,7 @@ const NO_SCOPE_INPUT: Record<string, unknown> = {};
 /** A target that leaves the console: a scheme-qualified address. */
 const ABSOLUTE_HREF = /^[a-z][a-z0-9+.-]*:/i;
 
-type ServedApp = Record<string, any>;
+type ServedApp = Record<string, any> & { name: string };
 
 export function AccountMenu({ trigger }: AccountMenuProps) {
   const { user } = useAuth();
@@ -290,11 +290,19 @@ function AccountMenuView({ trigger, accountApp, features }: AccountMenuViewProps
           </div>
         </DropdownMenuLabel>
 
-        {/* Organization: the declared rows, then the built-in switcher. */}
+        {/* Organization: on a walled posture the active one's name, the declared rows, the built-in switcher. */}
         {hasOrganizationSection && (
           <>
             <DropdownMenuSeparator />
             <DropdownMenuGroup data-testid="account-menu-organization">
+              {walledOrganization && (
+                <DropdownMenuLabel
+                  className="truncate px-2 py-1 text-xs font-normal text-muted-foreground"
+                  data-testid="account-menu-current-organization"
+                >
+                  {walledOrganization}
+                </DropdownMenuLabel>
+              )}
               {sections.organization.map(navRow)}
               {showsSwitcher && <WorkspaceSwitcherMenu isGroupPosture={orgPosture.tenancyPosture === 'group'} />}
             </DropdownMenuGroup>

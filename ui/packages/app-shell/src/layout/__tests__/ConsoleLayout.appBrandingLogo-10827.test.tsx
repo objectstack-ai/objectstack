@@ -76,6 +76,8 @@ vi.mock('../../providers/MetadataProvider', () => ({
 }));
 
 vi.mock('../../providers/ExpressionProvider', () => ({
+  // The account menu mounts its own scope over the served features (objectstack#39901).
+  ExpressionProvider: ({ children }: { children: React.ReactNode }) => children,
   useExpressionContext: () => ({ evaluator: null }),
   evaluateVisibility: (expr: unknown) => expr !== false && expr !== 'false',
   evaluateNavigationVisibility: (expr: unknown) => expr !== false && expr !== 'false',
