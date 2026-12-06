@@ -2622,6 +2622,7 @@ const ru = {
       // objectstack#37862 — the accessible name of the empty conversation's suggestions.
       suggestionsLabel: 'Предлагаемые вопросы',
       discussing: "Просмотр: {{target}}",
+      scopeAllApps: "Область: все приложения",
       focus: {
         pinned: "Вопросы о записи: {{target}}",
         remove: "Больше не спрашивать об этой записи",

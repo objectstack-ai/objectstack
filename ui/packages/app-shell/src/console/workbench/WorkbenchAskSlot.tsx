@@ -26,6 +26,12 @@
  * workbench home already uses: the task column's (`useWorkbenchTasks`) and the
  * shared approvals feed (`useHomeInbox`).
  *
+ * Files attached in the box (its paperclip; the drawer composer's accept
+ * list) go with the question: they ride the same handoff, and the drawer's
+ * composer sends them with the thread's first message as it sends any
+ * message's attachments, naming a file it cannot read in the turn. A chip
+ * sends the attached files with its question too.
+ *
  * Drawn only where the runtime deploys the `ask` agent; with none the slot
  * collapses (`empty:hidden`), and nothing behind the chips is read. The same
  * slot sits above the workbench's menu on a phone (`PhoneAppHome`).
@@ -34,11 +40,12 @@
  */
 
 import * as React from 'react';
-import { ArrowUp, MessageCircle, Sparkles } from 'lucide-react';
+import { ArrowUp, MessageCircle, Paperclip, Sparkles, X } from 'lucide-react';
 import { useWorkspaceAdminStatus } from '@object-ui/auth';
 import { Button, cn } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useOpenAssistant } from '../../layout/chatDockControl.js';
+import type { BuilderHandoffState } from '../../layout/chatDockTarget.js';
 import { useMetadata } from '../../providers/MetadataProvider.js';
 import { useCanAuthorMetadata } from '../../hooks/useCanAuthorMetadata.js';
 import { useHomeInbox } from '../../hooks/useHomeInbox.js';
@@ -56,6 +63,14 @@ import {
 /** Lines the box grows to before it scrolls. */
 const MAX_LINES = 6;
 
+/**
+ * The files the box offers to attach: the drawer composer's accept list,
+ * `CHAT_COMPOSER_ACCEPTED_FILE_TYPES` of `@object-ui/plugin-chatbot`. Spelled
+ * here because that package's root is the chat chunk, which this module
+ * (eager through the phone home) must not import; a test holds the two equal.
+ */
+export const WORKBENCH_ASK_ACCEPTED_FILE_TYPES = 'image/*,.txt,.csv,.tsv,.xlsx,.xlsm';
+
 export function WorkbenchAskSlot({ className }: { className?: string } = {}) {
   const { askAvailable, buildAvailable } = useHomeAiAvailability();
   return (
@@ -65,19 +80,24 @@ export function WorkbenchAskSlot({ className }: { className?: string } = {}) {
   );
 }
 
-/** The box and its suggestions: both ask through the drawer, on a new thread. */
+/**
+ * The box and its suggestions: both ask through the drawer, on a new thread,
+ * with the files attached in the box, which leave the box with the question.
+ */
 function WorkbenchAsk({ buildAvailable }: { buildAvailable: boolean }) {
   const openAssistant = useOpenAssistant();
   const suggestions = useWorkbenchAskSuggestions(buildAvailable);
-  const ask = (question: string) => openAssistant({ agent: 'ask', fresh: true }, { handoffPrompt: question });
+  const [files, setFiles] = React.useState<File[]>([]);
+  const handoff = (prompt: string): BuilderHandoffState => {
+    setFiles([]);
+    return files.length > 0 ? { handoffPrompt: prompt, files } : { handoffPrompt: prompt };
+  };
+  const ask = (question: string) => openAssistant({ agent: 'ask', fresh: true }, handoff(question));
   const pick = (suggestion: WorkbenchAskSuggestion) =>
-    openAssistant(
-      { agent: suggestion.kind === 'build' ? 'build' : 'ask', fresh: true },
-      { handoffPrompt: suggestion.text },
-    );
+    openAssistant({ agent: suggestion.kind === 'build' ? 'build' : 'ask', fresh: true }, handoff(suggestion.text));
   return (
     <div className="flex flex-col gap-2.5">
-      <WorkbenchAskBox onAsk={ask} />
+      <WorkbenchAskBox onAsk={ask} files={files} onFilesChange={setFiles} />
       <WorkbenchAskSuggestions suggestions={suggestions} onPick={pick} />
     </div>
   );
@@ -147,11 +167,25 @@ function WorkbenchAskSuggestions({
   );
 }
 
-/** The box itself: a growing text area and its send button. */
-export function WorkbenchAskBox({ onAsk }: { onAsk: (question: string) => void }) {
+/**
+ * The box itself: a growing text area, its attach button with the files
+ * attached so far (each with a way to remove it), and its send button. A
+ * question is needed to send; the files go with it. With no `onFilesChange`
+ * the box attaches nothing.
+ */
+export function WorkbenchAskBox({
+  onAsk,
+  files = [],
+  onFilesChange,
+}: {
+  onAsk: (question: string) => void;
+  files?: readonly File[];
+  onFilesChange?: (files: File[]) => void;
+}) {
   const { t } = useObjectTranslation();
   const [text, setText] = React.useState('');
   const boxRef = React.useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
   const question = text.trim();
 
   // Grow with the text, up to MAX_LINES, then scroll.
@@ -170,11 +204,13 @@ export function WorkbenchAskBox({ onAsk }: { onAsk: (question: string) => void }
   };
 
   const label = t('home.askAI', { defaultValue: 'Ask AI' });
+  const attachLabel = t('chatbot.composer.addAttachment', { defaultValue: 'Add attachment' });
+  const removeLabel = t('detail.removeAttachment', { defaultValue: 'Remove attachment' });
   return (
     <form
       data-testid="workbench-ask-box"
       className={cn(
-        'flex items-end gap-2 rounded-xl border bg-card px-3 py-2 shadow-sm transition-shadow',
+        'flex flex-col gap-1.5 rounded-xl border bg-card px-3 py-2 shadow-sm transition-shadow',
         'focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/20',
       )}
       onSubmit={(e) => {
@@ -182,39 +218,98 @@ export function WorkbenchAskBox({ onAsk }: { onAsk: (question: string) => void }
         send();
       }}
     >
-      <MessageCircle className="mb-2.5 h-5 w-5 shrink-0 text-muted-foreground max-sm:mb-3" aria-hidden="true" />
-      <textarea
-        ref={boxRef}
-        rows={1}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          // Enter sends, Shift+Enter breaks the line. An Enter that ends an
-          // IME composition (pinyin, kana) commits the text and sends nothing.
-          if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return;
-          e.preventDefault();
-          send();
-        }}
-        aria-label={label}
-        placeholder={t('workbench.ask.placeholder', {
-          defaultValue: 'Ask about your data, or have AI do something for you…',
-        })}
-        className={cn(
-          'min-h-10 flex-1 resize-none bg-transparent py-2 text-base leading-6 outline-none',
-          'placeholder:text-muted-foreground max-sm:min-h-11 max-sm:py-2.5',
+      {onFilesChange && files.length > 0 && (
+        <ul className="flex flex-wrap gap-1.5 pt-1" data-testid="workbench-ask-attachments">
+          {files.map((file, index) => (
+            <li
+              key={`${index}:${file.name}`}
+              className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-full border bg-muted/40 py-0.5 pe-0.5 ps-2.5 text-xs text-muted-foreground"
+              data-testid="workbench-ask-attachment"
+            >
+              <span className="truncate" title={file.name}>
+                {file.name}
+              </span>
+              <button
+                type="button"
+                className="inline-flex size-6 shrink-0 items-center justify-center rounded-full hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring max-sm:size-8"
+                aria-label={removeLabel}
+                title={removeLabel}
+                onClick={() => onFilesChange(files.filter((_, at) => at !== index))}
+                data-testid="workbench-ask-attachment-remove"
+              >
+                <X className="size-3" aria-hidden="true" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex items-end gap-2">
+        <MessageCircle className="mb-2.5 h-5 w-5 shrink-0 text-muted-foreground max-sm:mb-3" aria-hidden="true" />
+        <textarea
+          ref={boxRef}
+          rows={1}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            // Enter sends, Shift+Enter breaks the line. An Enter that ends an
+            // IME composition (pinyin, kana) commits the text and sends nothing.
+            if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return;
+            e.preventDefault();
+            send();
+          }}
+          aria-label={label}
+          placeholder={t('workbench.ask.placeholder', {
+            defaultValue: 'Ask about your data, or have AI do something for you…',
+          })}
+          className={cn(
+            'min-h-10 flex-1 resize-none bg-transparent py-2 text-base leading-6 outline-none',
+            'placeholder:text-muted-foreground max-sm:min-h-11 max-sm:py-2.5',
+          )}
+          data-testid="workbench-ask-input"
+        />
+        {onFilesChange && (
+          <>
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept={WORKBENCH_ASK_ACCEPTED_FILE_TYPES}
+              className="hidden"
+              tabIndex={-1}
+              aria-hidden="true"
+              onChange={(e) => {
+                const picked = Array.from(e.currentTarget.files ?? []);
+                // Cleared, so picking the same file again is a change too.
+                e.currentTarget.value = '';
+                if (picked.length > 0) onFilesChange([...files, ...picked]);
+              }}
+              data-testid="workbench-ask-file-input"
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={attachLabel}
+              title={attachLabel}
+              onClick={() => fileInputRef.current?.click()}
+              className="mb-0.5 size-9 shrink-0 rounded-lg text-muted-foreground max-sm:size-11"
+              data-testid="workbench-ask-attach"
+            >
+              <Paperclip className="h-4 w-4" aria-hidden="true" />
+            </Button>
+          </>
         )}
-        data-testid="workbench-ask-input"
-      />
-      <Button
-        type="submit"
-        size="icon"
-        disabled={!question}
-        aria-label={t('workbench.ask.send', { defaultValue: 'Ask' })}
-        className="mb-0.5 size-9 shrink-0 rounded-lg max-sm:size-11"
-        data-testid="workbench-ask-send"
-      >
-        <ArrowUp className="h-4 w-4" aria-hidden="true" />
-      </Button>
+        <Button
+          type="submit"
+          size="icon"
+          disabled={!question}
+          aria-label={t('workbench.ask.send', { defaultValue: 'Ask' })}
+          className="mb-0.5 size-9 shrink-0 rounded-lg max-sm:size-11"
+          data-testid="workbench-ask-send"
+        >
+          <ArrowUp className="h-4 w-4" aria-hidden="true" />
+        </Button>
+      </div>
     </form>
   );
 }
