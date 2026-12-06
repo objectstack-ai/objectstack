@@ -40,6 +40,8 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+// Paid at collection, not inside a clocked case: the dispatcher reaches it lazily (check:test-source-alias).
+import '@objectstack/metadata';
 import { HttpDispatcher } from './http-dispatcher.js';
 import { BaseResponseSchema, envelopeViolations } from '@objectstack/spec/api';
 import {
