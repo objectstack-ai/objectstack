@@ -4492,17 +4492,11 @@ export function toLocaleDescriptors(
   defaultLocale?: string,
 ): LocaleDescriptor[] {
   if (!codes) return [];
-  const fold = (code: string): string => platformLocaleTagOf(code) ?? code;
-  const defaultCode = typeof defaultLocale === 'string' ? fold(defaultLocale) : undefined;
-  const seen = new Set<string>();
-  const out: LocaleDescriptor[] = [];
-  for (const raw of codes) {
-    const code = fold(raw);
-    if (seen.has(code)) continue;
-    seen.add(code);
-    out.push({ code, label: code, isDefault: code === defaultCode });
-  }
-  return out;
+  const fold = (locale: string): string => platformLocaleTagOf(locale) ?? locale;
+  const defaultTag = typeof defaultLocale === 'string' ? fold(defaultLocale) : undefined;
+  // A Set keeps first-seen order: the first spelling of a language holds its slot.
+  const tags = [...new Set(codes.map(fold))];
+  return tags.map((code) => ({ code, label: code, isDefault: code === defaultTag }));
 }
 
 /**
