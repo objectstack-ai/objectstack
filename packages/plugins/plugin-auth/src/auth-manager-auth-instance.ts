@@ -82,6 +82,7 @@ import { withSystemReadContext } from './objectql-adapter.js';
 import { refuseSsoAccountOutsideProvenDomain, refuseSsoAccountWithoutAddress } from './sso-account-at-proven-domain.js';
 import { refuseSamlAccountKeyContradiction } from './sso-saml-account-key.js';
 import { stageSsoSignInProvider } from './sso-session-provider.js';
+import { isEmailChangeToken, issueVerificationCode, vendorSeal } from './email-verification-code.js';
 import { acceptEachTotpCodeOnce } from './totp-code-single-use.js';
 
 /** The path better-auth declares for the email sign-up endpoint. */
@@ -161,6 +162,7 @@ export interface AuthInstanceHost {
   getConsolePageUrl: AuthManager['getConsolePageUrl'];
   getDataEngine: AuthManager['getDataEngine'];
   getEmailService: AuthManager['getEmailService'];
+  getAuthContext: AuthManager['getAuthContext'];
   hasExistingUserFor: AuthManager['hasExistingUserFor'];
   readonly idpLocale: AuthManager['idpLocale'];
   implicitLinkRequiresLocalEmailVerified: AuthManager['implicitLinkRequiresLocalEmailVerified'];
@@ -713,14 +715,26 @@ export async function createAuthInstance(this: AuthInstanceHost): Promise<Auth<a
           // admin re-triggering verification for a user is the same
           // requester-is-not-the-recipient shape.
           const storedLocale = await this.storedRecipientLocale({ id: user.id });
+          // The 6-digit code beside the link, with the link's expiry
+          // (`email-verification-code.ts`). An email-change confirmation gets
+          // none, and its own mail.
+          const emailChange = await isEmailChangeToken(token);
+          const verificationCode = emailChange
+            ? undefined
+            : await issueVerificationCode(
+                (await this.getAuthContext()).internalAdapter,
+                await vendorSeal(this.resolveAuthSecret()),
+                { email: user.email, token, expiresInSeconds: ttlSec },
+              );
           const result = await email.sendTemplate({
-            template: 'auth.verify_email',
+            template: emailChange ? 'auth.confirm_email_change' : 'auth.verify_email',
             to: { address: user.email, ...(user.name ? { name: user.name } : {}) },
             ...this.emailLocaleArg(request, storedLocale),
             data: {
               user: { name: user.name || user.email, email: user.email, id: user.id },
               verificationUrl: url,
               token,
+              ...(verificationCode ? { verificationCode } : {}),
               expiresInMinutes: Math.round(ttlSec / 60),
               appName: this.getAppName(),
             },

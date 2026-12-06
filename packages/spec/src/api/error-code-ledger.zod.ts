@@ -715,6 +715,12 @@ export const ERROR_CODE_LEDGER = {
     // through: an emitted-but-unregistered code is the silent fourth state.
     'USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL',
     'VALIDATION_FAILED',
+    // The 6-digit code beside the email-verification link, redeemed at the
+    // link's door (`GET /verify-email?email=&code=`, plugin-auth
+    // `email-verification-code.ts`), each answered before the vendor runs.
+    'VERIFICATION_CODE_ATTEMPTS_EXHAUSTED', // 429: the address has spent its wrong guesses (5, counted across resends for an hour from the first); the link in the mail still verifies
+    'VERIFICATION_CODE_EXPIRED',  // 400: the address's code is past the link's expiry; a resend issues a new one
+    'VERIFICATION_CODE_INVALID',  // 400: the code is wrong, or the address holds no code (the two answer the same)
   ],
   '@objectstack/plugin-sharing': [
     'AUDIENCE_NOT_ALLOWED',
