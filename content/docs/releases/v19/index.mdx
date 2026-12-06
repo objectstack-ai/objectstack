@@ -1,37 +1,37 @@
 ---
 title: v19
-description: "The v19 line, which opens with the 19.0.0-next prereleases: the breaking changes it carries over 18.6.0, each with its pull request, and the path from 18.x — protocol 19, an engines.protocol range of '^19', and the build that tells you what else to fix."
+description: "The v19 line and its GA release, 19.0.0, which closes the 19.0.0-next prerelease train and publishes to npm's latest tag: the breaking changes it carries over 18.6.0, each with its pull request, and the path from 18.x — protocol 19, an engines.protocol range of '^19', and the build that tells you what else to fix."
 ---
 
-> **Release status: prereleases only.** This page covers the
-> `19.0.0-next.N` prerelease line. Read on 2026-12-06, npm's `latest` tag
-> carries 18.6.0 and its `next` tag `19.0.0-next.5`. The line's prereleases on
-> npm are `19.0.0-next.0` (2026-11-26), `19.0.0-next.2` (2026-11-28),
-> `19.0.0-next.3` (2026-12-01), `19.0.0-next.4` (2026-12-03) and
-> `19.0.0-next.5` (2026-12-05);
-> `19.0.0-next.1` was versioned on `main` and is
-> not on npm, so its changes first ship in `19.0.0-next.2`. A plain install
-> stays on 18.x until 19.0 GA;
-> a prerelease is installed only on request, at an exact `19.0.0-next.N`. The
-> [v18](/docs/releases/v18) line is the current release.
+> **Release status: 19.0.0 is GA — the release this page documents.** It
+> closes the v19 prerelease train, which published as `19.0.0-next.N` on npm's
+> `next` dist-tag from `19.0.0-next.0` (2026-11-26) on; `19.0.0-next.1` was
+> versioned on `main` and never reached npm, so its changes first shipped in
+> `19.0.0-next.2`. The 19.0.0 cut leaves Changesets pre mode, so the
+> `@objectstack/*` packages stop publishing as `19.0.0-next.N`, and 19.0.0
+> publishes to npm's `latest` dist-tag, which moves from 18.x to 19 with it. A
+> `^18` dependency range still never moves to 19 by itself: move every
+> `@objectstack/*` dependency to 19 together, by the steps in
+> [Coming from 18.x](#coming-from-18x). The [v18](/docs/releases/v18) line
+> ends at 18.6.0.
 
 **The v19 line** opened on `main` with two changes. The first,
 [#37230](https://github.com/objectstack-ai/objectstack/pull/37230) (merged
 2026-11-25), put Changesets in pre mode with the tag `next` and carries the
 line's two `major` changesets; every package versions in lockstep, so the
-whole train moves to 19, and each cut until 19.0 GA is a `19.0.0-next.N`
+whole train moved to 19, and each cut until 19.0 GA was a `19.0.0-next.N`
 prerelease. The second,
 [#37314](https://github.com/objectstack-ai/objectstack/pull/37314) (merged
 2026-11-26), moved `PROTOCOL_VERSION` to `19.0.0`. Every other breaking change
 below landed on `main` after 18.6.0, each with its own changeset saying what
-breaks and how to move. It ships in a `19.0.0-next.N` prerelease. A line
-marked "on `main`" landed after `19.0.0-next.2` and first ships in
-`19.0.0-next.3`; a line marked "`next.4`" first ships in `19.0.0-next.4`, and
-one marked "`next.5`" in `19.0.0-next.5`. A line marked "`next.2`" or
-"`next.3`", and the line of
+breaks and how to move. Each first shipped in a `19.0.0-next.N` prerelease,
+and all of them ship in 19.0.0. A line marked "on `main`" landed after
+`19.0.0-next.2` and first shipped in `19.0.0-next.3`; a line marked
+"`next.4`" first shipped in `19.0.0-next.4`, and one marked "`next.5`" in
+`19.0.0-next.5`. A line marked "`next.2`" or "`next.3`", and the line of
 [#39788](https://github.com/objectstack-ai/objectstack/pull/39788) marked
-"`next.5`", first ships in that prerelease, and its
-`CHANGELOG.md` entry comes one prerelease late
+"`next.5`", first shipped in that prerelease, and its `CHANGELOG.md` entry came
+one prerelease late
 ([Listed one prerelease late](#listed-one-prerelease-late)).
 
 ## Breaking changes
@@ -764,8 +764,9 @@ of the other 30 landed after 18.6.0 on the protocol-18 step, which
   rule evaluates as before until its next publish.
   [#39688](https://github.com/objectstack-ai/objectstack/pull/39688) — `next.5`
 - The same label comparison in a field's `requiredWhen`, `readonlyWhen` or
-  `visibleWhen`, or in an option's `visibleWhen`, is refused at the same
-  doors as `field-rule-option-label`; write the option's value.
+  `visibleWhen`, or in an option's `visibleWhen`, is refused as
+  `field-rule-option-label`, at the doors the bullet above names; write the
+  option's value.
   [#39788](https://github.com/objectstack-ai/objectstack/pull/39788) — `next.5`
 - A flow condition that orders a `date` or `datetime` field against a number
   is refused in every spelling (`due_date > 5`, `record.due_date < 7`,
@@ -847,10 +848,10 @@ Reach 18.6.0 first, walking each 18.x page's upgrade checklist, through the
 says "from `next.4`", it describes `19.0.0-next.4`, and the step says what
 `19.0.0-next.3` does instead. Then:
 
-1. **Move every pin together, to one exact `19.0.0-next.N`.** Every
+1. **Move every pin together, to 19.0.0.** Every
    `@objectstack/*` and `@object-ui/*` dependency, with `@objectstack/skills`
-   and `create-objectstack` where you use them. A caret range never moves you
-   onto a prerelease by itself; pin the exact version.
+   and `create-objectstack` where you use them. A `^18` range never moves you
+   to 19 by itself; pin the exact version.
 2. **Declare protocol 19.** In each manifest you author, `objectstack.config.ts`
    and every package manifest of a multi-package app, move
    `engines: { protocol: '^18' }` to `engines: { protocol: '^19' }`. Move it
@@ -971,9 +972,11 @@ step 5, the switch `19.0.0-next.4` added, was not walked here.
 
 ## How a breaking change lands on this line
 
-- **Prereleases until GA.** Changesets is in pre mode with the tag `next`
-  (`.changeset/pre.json`), so each cut versions as `19.0.0-next.N`. 19.0 GA
-  exits pre mode and publishes to `latest`.
+- **Prereleases until GA.** While Changesets was in pre mode with the tag
+  `next` (`.changeset/pre.json`), each cut versioned as `19.0.0-next.N`.
+  19.0.0 is the GA cut: it leaves pre mode and publishes the line to
+  `latest`, and `check-changeset-no-major.mjs` again fails a pull request
+  that declares a `major` bump.
 - **One change, one changeset, one migration.** Each breaking change says so
   in its own changeset, with what breaks and how to move, under the level rule
   the v18 line used: a metadata-protocol change takes `minor`, every other
