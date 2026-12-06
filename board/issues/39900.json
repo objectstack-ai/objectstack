@@ -1,0 +1,30 @@
+{
+  "number": 39900,
+  "kind": "issue",
+  "title": "Account menu and organization entry: the avatar menu draws a declared account-app group, cloud's 我的组织 replaces the built-in organization rows, and the Connect-AI page and cloud home are redesigned",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "pm:epic",
+    "tracking"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-06T11:15:26Z",
+  "updated_at": "2026-12-06T11:58:27Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39900",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 来源：2026-12-06 本地 cloud 栈走查。维护者原话：「多个环境时，左下角用户弹出菜单没看到切换，也不知道去哪里切换」「左下角用户弹出菜单好像也太啰嗦」「系统管理员如何回到平台页面，设置环境，也没找到入口」「平台右侧这个页面也丑的很」「连接 AI 助手这个页面也好丑」。\n- 方向经多轮效果图讨论与 Fable 分析，维护者逐条确认（2026-12-06，「同意第一阶段的划分」「都按推荐」）：\n  - 账户菜单改为画账户应用里声明的分组 `grp_account_menu`；云端用现有 navigationContributions 贡献「我的组织 ↗」；内建组织行在 `features.cloudManaged` 时让位。**不放宽** #34591 的裁定 6937513776（不新增菜单扩展点）。\n  - 一个「我的组织」页（云端，原地升级 organization_switch），所有组织入口都指向它。\n  - 菜单定稿：管理员或多组织 = 我的组织 · 账户设置 · 连接 AI 助手 · 语言 · 系统设置 · 退出登录；单组织普通成员 = 账户设置 · 连接 AI 助手 · 语言 · 退出登录；另保留「初始设置」与隐藏应用。语言一行、点开弹窗；偏好进账户应用；预览版标签进帮助菜单；移动应用先撤。\n- **第一阶段约 8.5 人日**（5 张卡 + 已立的 cloud#5490）；**第二阶段约 26–28 人日**（7 张卡）。人日按一名熟悉代码的开发者粗估。\n- 与工作台史诗 objectstack-ai/objectstack#39871 分开；那边的首页「我的应用」与本史诗的云首页应用网格只是展示交集。\n\n## Children\n\n**第一阶段（约 8.5 人日）**\n- [ ] #39901 (p1, ~3d) — account menu draws the declared group `grp_account_menu`; built-in organization rows yield under `features.cloudManaged`\n- [ ] objectstack-ai/cloud#5494 (p1, ~1.5d, after #39901) — contribute 我的组织 ↗ into that group, for multi-organization people and managers\n- [ ] objectstack-ai/cloud#5492 (p1, ~2.5d) — the single 我的组织 page (organization_switch upgraded in place)\n- [ ] objectstack-ai/cloud#5491 (p1, ~1d) — control plane has no installation row for the first-open install\n- [ ] #39903 (p2, ~0.5d) — withdraw the 移动应用 entry\n- [ ] objectstack-ai/cloud#5490 (p1, filed earlier) — hosted messaging \"me\" doors answer 401\n\n**第二阶段（约 26–28 人日）**\n- [ ] #39902 (p2, ~3d, after #39901) — language dialog, Account 偏好 page, stage badge to the help menu\n- [ ] #39906 (p2, ~6–6.5d) — Connect an AI Assistant redesign\n- [ ] #39905 (p2, ~3.5–4d) — Account → 安全 lists my authorized assistants, revocable with MCP off\n- [ ] #39907 (p2, ~3d) — page blocks: repeating tile grid, avatar stack, letter avatar\n- [ ] objectstack-ai/cloud#5495 (p2, ~7–8d, after cloud#5491 and #39907) — cloud console home redesign with app deep links\n- [ ] objectstack-ai/cloud#5493 (p2, ~1.5d) — 我的组织 phase 2: environment status, manager-only details\n- [ ] #39904 (p3, ~0.5d) — liveness ledger: nav-item dataSource is live\n\n## Superseded\n- objectstack-ai/cloud#5488 → objectstack-ai/cloud#5494 + objectstack-ai/cloud#5492.\n- #39892 → #39902.\n- objectstack-ai/cloud#5489 → objectstack-ai/cloud#5491 + objectstack-ai/cloud#5495.\n\nChildren filed 2026-12-06T11:22Z.\n"
+}

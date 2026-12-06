@@ -1,0 +1,35 @@
+{
+  "number": 39913,
+  "kind": "issue",
+  "title": "Workbench: give sys_task and sys_note an object color (blue, amber) so their icons are not gray",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-06T11:56:13Z",
+  "updated_at": "2026-12-06T13:30:32Z",
+  "closed_at": "2026-12-06T13:27:00Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39913",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\n## 维护者速读\n- 用户看到什么：工作台首页里「任务」「备忘」两个对象的图标是灰色的。\n- 原因：平台对象 `sys_task`、`sys_note` 没写 `color`，按协议缺省就是 gray。\n- 改动：`sys_task` 用 blue，`sys_note` 用 amber，各一行。维护者已同意（2026-12-06，工作台落地顺序线程，原话「同意」）；其余约 44 个没配颜色的平台对象这次不动。\n\nParent: #39871 (Workbench).\n\n## What to change\n- `packages/platform-objects/src/work/sys-task.object.ts`: `color: 'blue'`\n- `packages/platform-objects/src/work/sys-note.object.ts`: `color: 'amber'`\n- Both are existing values of `OBJECT_COLORS` (`packages/spec/src/data/object-icon.ts`).\n\nClause-②: no\nMetadata-protocol: none (existing values only)\nChangeset: `@objectstack/platform-objects` patch.\n\n## Acceptance\n- The workbench menu and home show 任务 in blue and 备忘 in amber.\n- No other platform object's color changes."
+}

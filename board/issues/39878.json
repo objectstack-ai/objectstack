@@ -1,0 +1,32 @@
+{
+  "number": 39878,
+  "kind": "issue",
+  "title": "Workbench: an ask-AI box under the greeting, scoped to all apps, with suggestions from the person's own data",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "pm:queue",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-06T08:40:28Z",
+  "updated_at": "2026-12-06T13:19:59Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39878",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 做什么：工作台首页问候语下方放一个醒目的「问 AI」输入框（维护者要求加上应用内 AI 问询入口）。可以跨所有已装应用问数、问待办、问知识；管理员还能让 AI 改应用。提问后在右侧打开 AI 面板继续，工作台不跳走。\n- 推荐问题按当前数据和身份生成；没装应用时不显示（向导里的「让 AI 搭一个」接替）。\n- 手机端第一期在应用列表顶部也放同一个输入框。\n\nParent: objectstack-ai/objectstack#39871. Phase 1. Lives on the workbench home (#39872).\n\n## What exists\n- The assistant panel / drawer and its composer (`ui/packages/plugin-chatbot`, app-shell AI drawer; history per app with an All switch, #39250); `ai:suggestion` page component (`packages/spec/src/ui/page.zod.ts:268-271`).\n\n## What to build\n1. A composer card on the workbench home: placeholder 「问问你的数据，或让 AI 帮你做事…」, attachments as today, Enter sends and opens the right-hand panel with the question; answers' record links open in their app.\n2. **Scope**: questions asked here are not bound to one app; the panel shows 「范围：全部应用」 and the conversation is filed under All in history (and under the workbench's 「AI 对话」 menu). Opened from inside an app, today's 「正在看：…」 scope is unchanged.\n3. **Suggestions** (3-4 chips), from the person's own state: overdue items → 「哪些工作项本周逾期？」; pending approvals → 「有什么在等我审批？」; admins get one building suggestion (「给工作项加个字段」); none when the environment has no product app.\n4. Answers stay within the person's access, as today.\n5. Phone: the same box above the phone app list.\n\n## Acceptance\n- From the workbench, a data question about an installed app is answered with links that open in that app; the conversation shows under All / AI 对话.\n- Suggestions change with data (an overdue item makes the overdue chip appear; no apps → no chips).\n- Tests; zh-Hans + en screenshots at 1280 and phone.\n\n\n## 2026-12-06 修订（维护者已确认，2026-12-06T09:25Z）\n- **最小上线切片（约 0.5 人日）**：问候语下方一个输入框，回车即打开右侧 AI 抽屉并带上问题，范围是全部应用；运行时不提供 AI 时不显示。挂在 objectstack-ai/objectstack#39883 留的位置。\n- **随后（约 1.5 人日）**：推荐问题只读平台来源（待我审批数、`sys_task` 逾期数）加应用声明的静态问题；「随数据变化」的说法改成这两种可测的来源。应用工作项相关的推荐等 objectstack-ai/objectstack#39890。\n- 菜单不放「AI 对话」（右上角「问 AI」已覆盖，#34608 规定 AI 只有抽屉）。\n- 原先的 Blocked-by #39872 改为 #39883。\n"
+}

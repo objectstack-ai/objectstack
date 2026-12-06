@@ -1,0 +1,33 @@
+{
+  "number": 39911,
+  "kind": "issue",
+  "title": "Exploring AI Agent Capabilities: Can ObjectOS Achieve Something Similar to Kingdee Lingee?",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "htcnokia",
+    "id": 95518596,
+    "type": "User"
+  },
+  "labels": [
+    "area:ai",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-06T11:39:10Z",
+  "updated_at": "2026-12-06T12:57:42Z",
+  "closed_at": "2026-12-06T12:57:42Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39911",
+  "body": "\nHi team,\n\nA friend of mine is using Kingdee Cloud Galaxy v8.2 (金蝶云星空) and mentioned a product they have called Lingee (灵基)—which Kingdee positions as an \"Enterprise AI Agent Operating System\".\n\nFrom what I understand, it acts as an AI-native layer on top of business systems, enabling things like natural language data queries, automated workflow execution, custom AI agent orchestration, and role-based permission/audit governance.\n\nI'm curious to get your thoughts on how this compares to ObjectOS:\n• Could ObjectOS support or implement similar AI agent and automation capabilities?\n• What would be the main architectural differences or advantages of building these workflows on ObjectOS?\n• Are there any existing features or upcoming roadmap items in this direction?\n\nWould love to hear your insights and explore what's possible!\n\nThanks!"
+}

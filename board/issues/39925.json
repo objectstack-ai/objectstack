@@ -1,0 +1,30 @@
+{
+  "number": 39925,
+  "kind": "issue",
+  "title": "Boot and refresh loading: one logo frame, then one skeleton the content lands into, instead of a database icon and up to five shape changes",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "pm:epic",
+    "tracking"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-06T13:45:31Z",
+  "updated_at": "2026-12-06T14:03:27Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39925",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 来源：2026-12-06 走查。维护者原话：「系统刷新的效果能否优化」「我说的刷新主要是加载中的界面」「有好几个跳来跳去」「网速慢更明显」「包括刷新加载时显示的数据库图标也很奇怪」。\n- 方向经效果图讨论与 Fable 分析，维护者 2026-12-06 在会话中逐条确认（「去掉数据库图标后，不是应该显示产品 logo 吗」→ 改为 logo；进度条放 logo 下方「可以，立专题卡」）：\n  1. 冷启动（首次打开、非应用路由）：居中产品 logo，下方一条短进度条；部署配了 `branding.logoUrl` 用部署的，否则用 ObjectOS 标志。logo 下不加文字。\n  2. 热启动（刷新应用页面）：第一帧直接画匿名外框骨架（灰条，不画应用名和颜色——URL 可能指向无权应用，换人登录时也不能露出上一位的应用）。\n  3. 缓存「上次落地的页面类型」（只存类型值），`/`、`/home`、应用根一开始就画对的骨架。\n  4. 「快于 200 ms 不画骨架」只用于应用内切换；启动时始终画骨架。\n  5. D 卡开工前先在托管租户抓一次完整性能记录。\n- 目标：冷启动最多换两次画面（logo → 骨架 → 内容），热启动一次（骨架 → 内容）；骨架出现后形状不再变，中途不出空白。\n- 合计约 9.5–13 人日（A 1 · B 2–3 · C 2.5–3 · D 3–4 · E 1–2），按一名熟悉代码的开发者粗估。A 单独即可消掉本地量到的形状切换与空白，建议先做。\n\n## What was measured (2026-12-06)\nFrames sampled every 20 ms from a same-origin iframe:\n- Local console, page route: detail skeleton → grid skeleton → page.\n- Local console, app root: grid skeleton → blank → ListView's own pulse rows → list.\n- Local console, `/home`: grid skeleton → blank → content.\n- Cloud console `/page/welcome`: detail skeleton 124 ms → grid 318 ms → page 680 ms.\n- Hosted tenant (slow network): database-icon splash from 0.4 s to about 3 s, then shell + grid skeleton, then content. Requests run in three serial waves: get-session about 0.9 s → 14 parallel reads at 1.0–1.6 s → view and data at 0.4–0.9 s; about 4 s in all.\n\nRoot causes (detail in each child): the skeleton is chosen from what is still unread, so the choice changes as reads land; the app-landing redirect renders nothing for a frame; ListView draws a second, differently shaped loader; the database icon is the static splash and the `LoadingScreen` fallback.\n\n## Children\n- objectstack-ai/objectstack#39926 — URL-only skeleton choice, no blank frame (p1, 1 d)\n- objectstack-ai/objectstack#39927 — page/home skeletons, ListView same shape, one animation (p1, 2–3 d)\n- objectstack-ai/objectstack#39928 — static frame: logo + progress on cold start, shell skeleton on warm start, no database icon (p1, 2.5–3 d)\n- objectstack-ai/objectstack#39929 — hosted trace, then early-slot reads (p2, 3–4 d)\n- objectstack-ai/objectstack#39930 — get-session latency, translation fetch (p2, 1–2 d)\n\n## Deferred\n- A single boot endpoint returning session, organization, permissions, app list and bundle in one round trip (5+ d). Measure again after D and E; open a card only if the hosted boot is still over about 2.5 s.\n"
+}

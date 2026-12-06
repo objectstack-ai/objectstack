@@ -1,0 +1,32 @@
+{
+  "number": 39888,
+  "kind": "issue",
+  "title": "Workbench: an end-to-end journey test — sign-up, first sign-in on the workbench, add an app, land in it — in zh-Hans and en",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-06T09:22:21Z",
+  "updated_at": "2026-12-06T10:23:43Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39888",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 做什么：一条端到端旅程测试，守住新用户第一印象：首次登录落在工作台 → 从工作台添加应用 → 落进该应用（中英文各一遍）；有向导后加「向导装项目管理」一段。\n- 本次走查里注册 → 首开这条线一路踩了五个坑（见专题），没有一条测试守着。\n- 预估：约 2 人日。\n\nParent: objectstack-ai/objectstack#39871. After the MVP cards; the cloud half needs objectstack-ai/cloud#5476 (local stack runs sign-up → first open).\n\n## What to build\n- Framework (`ui/e2e`): fresh environment → sign in → workbench home → add an app from the add-app entries → lands in the app → switcher's first row returns to the workbench; zh-Hans and en.\n- Cloud: the same from sign-up, once the local stack supports it.\n\n## Acceptance\n- Runs in CI on the framework side; documented command for the cloud half."
+}

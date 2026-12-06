@@ -1,0 +1,31 @@
+{
+  "number": 39937,
+  "kind": "issue",
+  "title": "Console first load: shrink the eager JS closure (142 files, 6.8 MB raw, about 1.98 MB gzipped on the first route), starting with the four largest chunks and the English catalogue loaded for every locale",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-06T14:15:32Z",
+  "updated_at": "2026-12-06T14:15:32Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39937",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 做什么：第一次打开控制台（浏览器没缓存）要先下完 142 个文件，未压缩 6.8 MB、gzip 约 1.98 MB，才能画出第一个页面。把首屏非必需的代码挪出首屏加载。\n- 不是没压缩：线上已用 zstd/brotli 传输，代码也已混淆压缩。问题是首屏装的东西太多。\n- 只按体积衡量，不按某个网络的下载时间。现有体积门禁上限 gzip 2,249,000 字节，线上已到约 1.98 MB，只剩约 12% 余量。\n- p2，属于专题 objectstack-ai/objectstack#39925（已交 `repo:objectstack@os-steve`）。维护者 2026-12-06 在会话中说「立卡」。\n\nParent: objectstack-ai/objectstack#39925\n\n## Measured (hosted tenant, 2026-12-06, route `/apps/app.xeil/xeil_supplier`)\nSizes only; the gzip column is the browser's `CompressionStream('gzip')` over the served bytes (the edge serves zstd/brotli, a little smaller). The files are minified (no comments, 94 lines for the 2.27 MB chunk).\n\n| Chunk | Raw | gzip |\n|---|---|---|\n| `vendor-objectstack` | 2,280,287 | 676,792 |\n| `ui-components` | 1,312,892 | 360,892 |\n| `index` (JS) | 412,509 | 116,200 |\n| `framework` | 275,529 | 88,709 |\n| `vendor-react` | 259,359 | 81,555 |\n| `i18n-locale-en` | 241,386 | 73,243 |\n| `vendor-radix` | 204,695 | 59,712 |\n| `index` (CSS) | 436,658 | 58,525 |\n| **All 142 initial JS + CSS files** | **6,812,984** | **1,982,008** |\n\nThe first route then loads 79 more JS files (1,412,225 raw), and a `zh-Hans` member also loads `i18n-locale-zh-Hans` (235,190 raw) on top of the English catalogue above.\n\n## Why\n- The eager closure is gated by `ui/scripts/check-eager-closure-budget.mjs` (`MAX_EAGER_CLOSURE_GZIP_BYTES = 2_249_000`, per-chunk ceilings in `PER_CHUNK_GZIP_CEILINGS`). The gate stops growth, and its history shows several raises and paybacks. Nothing owns bringing the total down.\n- The chunk groups are declared in `ui/apps/console/vite.config.ts` (`advancedChunks`, about `:941-1210`). `vendor-objectstack` is `$initial`-tagged (`:1018`), and every locale's English fallback is a static eager chunk (`:1205`).\n\n## What to build\n1. From the build's `eager-closure.json` and `chunk-membership.json`, list what the four largest chunks carry that the first route does not use (spec schemas, Studio and designer code, editors, chat). Post the list here first.\n2. Move those modules behind `import()` at their real use sites, so they leave the first load. Do not just regroup them: the gate counts the closure, not the chunk names.\n3. Load `i18n-locale-en` eagerly only for an English member. Other members get it lazily, as the fallback for missing keys.\n4. Lower `MAX_EAGER_CLOSURE_GZIP_BYTES` and the touched `PER_CHUNK_GZIP_CEILINGS` rows to the new build, following that file's re-pin protocol, so the saving cannot quietly come back.\n\n## Acceptance\n- The eager closure's gzip total, as `eager-closure.json` reports it, drops by at least 25% from the first build this card measures, and the ceiling is lowered to match.\n- A `zh-Hans` cold load fetches no `i18n-locale-en` chunk before the first route draws.\n- No route regresses: the moved modules load when their surface opens (Studio, designers, chat), each covered by an existing or new test."
+}

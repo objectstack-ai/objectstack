@@ -1,0 +1,35 @@
+{
+  "number": 39883,
+  "kind": "issue",
+  "title": "Workbench MVP: the home page — greeting, ask-AI slot, today's three columns, recents, a \"my apps\" rail and the add-app slot, from the retired desktop home's sections",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-06T09:21:57Z",
+  "updated_at": "2026-12-06T12:26:01Z",
+  "closed_at": "2026-12-06T12:25:03Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39883",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 做什么（第一阶段最小上线）：工作台首页。主栏从上到下：问候与今日概要 → 问 AI 输入框 → 今日三栏（我的任务 / 待我审批 / 通知）→ 最近使用 → 新环境时的「添加应用」引导。右栏（问 AI 下方）列「我的应用」+「添加应用」；窄屏时右栏挪到主栏下方。\n- 最小实现：直接复用已退役桌面首页的现成区块，挂成工作台的一个组件页。「做成声明式 page、企业可配置」另有卡，不阻塞上线。\n- 预估：约 2 人日。\n\nParent: objectstack-ai/objectstack#39871. Depends on the app-declaration card (the 首页 nav item mounts this page).\n\n## What to build\n1. One home component mounted by the workbench's 首页 nav item, assembled from the retired desktop home's sections (`ui/packages/app-shell/src/console/home/HomePage.tsx:874-1130`):\n   - greeting + today summary (`HomePage.tsx:705-713`)\n   - ask-AI slot (objectstack-ai/objectstack#39878 fills it)\n   - 我的任务 (objectstack-ai/objectstack#39873) / 待我审批 (`HomeActionCenter`) / 通知 (the bell's feed; reuse the one shared read, `useHomeInbox.ts:32-35`)\n   - 最近使用 (`HomeContinue`, `ui.recent`)\n   - 我的应用 rail: installed apps except the workbench itself, in the switcher's order (系统设置 last), then 添加应用 for those who may add apps (`useAddAppEntries`)\n   - empty environment: the existing add-app entries (from a template, the marketplace, a blank app) expanded where the start wizard will later sit (objectstack-ai/objectstack#39874 replaces them). No 「用 AI 搭建」 (objectstack#37227 stands until AI building is stable).\n2. Right rail from 1280 px; one column below it.\n3. First paint reads no more than the retired home did, plus the task column.\n4. A member (not admin) in an environment with no product app sees 「管理员还没有安装应用」 as text.\n5. Builder drafts and `HomeActivity` stay for builders, below the fold.\n\n## Acceptance\n- 1280 and 375 screenshots, zh-Hans + en, beside an existing app: same tokens, sidebar and header.\n- Empty environment, admin: add-app entries expanded; member: the text line."
+}

@@ -1,0 +1,34 @@
+{
+  "number": 39901,
+  "kind": "issue",
+  "title": "Account menu: draw a declared account-app group (grp_account_menu) instead of hard-coded rows, so cloud's 我的组织 arrives as an ordinary contribution and the built-in organization rows yield under cloud management",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "pm:dispatched",
+    "priority:p1"
+  ],
+  "assignees": [
+    "hotlong"
+  ],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-06T11:15:57Z",
+  "updated_at": "2026-12-06T13:43:52Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39901",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 做什么：左下角账户菜单现在是写死的 React 行，云端插不进「我的组织」。改为菜单画账户应用里声明的一个分组；云端用现有的 navigationContributions 往这个分组贡献，不新增扩展点；内建组织行在云托管时让位。\n- 第一阶段（p1），约 3 人日。云端的配套卡和偏好/语言卡都排在它之后。\n- 维护者 2026-12-06 在会话中确认按此方案（「都按推荐」），代替放宽 #34591 的裁定 6937513776。\n\nParent: objectstack-ai/objectstack#39900\n\n## Why\n- `AccountMenu` (`ui/packages/app-shell/src/layout/AccountMenu.tsx`) hard-codes its rows; the organization rows come from `orgMenuEntries` (`ui/packages/app-shell/src/hooks/useOrgMenuPosture.ts:82-93`) and point at the framework's `/organizations` page.\n- The only menu slot (`AccountMenuSlotProvider`, console host only, `ui/apps/console/src/AppContent.tsx` ~:528) is unreachable from cloud, and ruling 6937513776 on #34591 forbids a new menu extension point. So on a hosted environment 我的组织 opens the old framework page and cloud's own switcher hides in the account app sidebar (`grp_account_inbox`).\n\n## What to build\n1. **Declare the group.** In `packages/platform-objects/src/apps/account.app.ts` add a reserved group `grp_account_menu` holding:\n   - 账户设置 (the profile/settings destination now hard-coded at `AccountMenu.tsx:213-219`);\n   - 我的组织 — `visible: features.multiOrgEnabled != false && features.cloudManaged != true`;\n   - 创建组织 — same predicate;\n   - 系统设置 — `visible: current_user.hasCapability('setup.access')` (replaces `holdsSetupAccess`, `AccountMenu.tsx:121, 231-240`).\n   `features` is the bound `/auth/config` features (`ui/packages/app-shell/src/console/AppContent.tsx:355-373`); `features.cloudManaged` already has a precedent (`packages/platform-objects/src/apps/setup-nav.contributions.ts:211`).\n2. **Render it.** `AccountMenu` draws `grp_account_menu` and `grp_account_ai_assistant` (连接 AI 助手, contributed by `packages/mcp/src/connect-ui.ts:162-177`) through the existing nav renderer and guards (`ui/packages/app-shell/src/views/nav-menu-renderer.tsx:10-52`, `ui/packages/app-shell/src/hooks/useNavMemberGates.ts`), every row wrapped in the unsaved-edit guard `leaveTo` (`AccountMenu.tsx:95`).\n3. **Stays shell code:** identity header; the built-in switch submenu (`AccountMenu.tsx:282-284`, shown only when not cloud-managed and memberships > 1); host item 初始设置; the hidden-apps list (`:308-323`); language; sign-out. Sign-out staying in code guarantees no metadata can remove it.\n4. **Delete** the reverse lookup that finds 连接 AI 助手 in the nav tree (`connectAssistantPath.ts:34-39`) and the hard-coded profile/setup rows.\n5. **Sidebar duplicate:** filter `grp_account_menu` out of the account app's own sidebar by its reserved id (one shell rule; no new spec key).\n6. Check the menu is inside `ExpressionProvider` on every route (`/home` included); otherwise predicates are withheld (`useNavMemberGates.ts:44-52`).\n\nContributions append after the group's own children, ordered among themselves by `priority` (`packages/objectql/src/registry-apps.ts:151-186`). The lock (`lock:'full'`) blocks writes, not contributions: packages may add rows, never remove platform rows.\n\n## Acceptance\n- Self-hosted single-tenant and multi-org menus show the same rows as today, in the agreed order 我的组织 · 账户设置 · 连接 AI 助手 · 语言 · 系统设置 · 退出登录.\n- With `features.cloudManaged` true, no built-in organization row renders; a contribution into `grp_account_menu` renders in the menu.\n- A third-party package contributing into `grp_account_menu` shows up in the menu; it cannot hide 退出登录.\n- Every metadata row asks before leaving unsaved edits.\n- `grp_account_menu` does not appear in the account app sidebar."
+}

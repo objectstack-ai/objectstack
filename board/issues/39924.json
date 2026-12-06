@@ -1,0 +1,33 @@
+{
+  "number": 39924,
+  "kind": "pull_request",
+  "title": "fix(components): the selected sidebar row is a neutral gray, with no brand bar or brand text",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "hotlong"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-06T13:43:52Z",
+  "updated_at": "2026-12-06T13:45:20Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39924",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"hotlong\"} -->\n_Requested by **Jack** · [project thread](https://claude.ai/code/project/chan_01EF41AQooqveF2DGD8nqPzS?thread=cmsg_01EF41AQooqveF2DGD8nqPzS1WtwynGmBhFUYpJyY3dBTK)_\n\nFixes #39915\n\n## What changes\n\nThe selected row of the left sidebar (`SidebarMenuButton` with `data-active=\"true\"`) is now a plain gray background:\n\n- no brand-tinted background, no brand text colour, no 2px brand bar (`::before`) on the leading edge;\n- background `hsl(var(--sidebar-foreground) / 0.08)` in light and `/ 0.12` in dark, a step deeper than the hover gray (`--sidebar-accent`), so a hovered row never reads as the selected one; text `--sidebar-accent-foreground` (the ordinary sidebar text), weight 500 kept; the icon tile keeps its own colour;\n- the selected row does not change on hover; focus-visible keeps SidebarMenuButton's ring (untouched).\n\nThe rule lived in two stylesheets, `ui/packages/components/src/index.css` and `ui/apps/console/src/index.css`; both now carry the same neutral rule. `sidebar-selected-neutral-39915.test.ts` pins both sheets (no `::before`, no `--primary`, the gray values, hover shares the body). No existing test pinned the old classes.\n\nChangeset: `@object-ui/components` patch, `@object-ui/console` patch.\n\n## Why\n\nThe maintainer asked for the selected item to be highlighted only by a light gray background, without the brand-coloured left bar and text colour (2026-12-06).\n\n## Verification\n\nClause-②: no\nMetadata-protocol: none\n\n- `ui/packages/components/src/__tests__` (299 files, 2872 tests) green, including the new pin; the four console tests that read `apps/console/src/index.css` green; `tsc` for components green.\n- `check:empty-changeset`, `check:changeset-fixed`, `check:adr-0087-registration`, `check:test-source-alias`, `check:issue-citations`, `check:doc-authoring` green.\n- Browser, `os dev` (showcase) with the console proxied to it, signed in as the seeded admin, 1280 px, before (main) and after, light and dark, with another row hovered:\n  - workbench (Home selected) and showcase (Capability Map selected);\n  - computed style of the selected row before: `rgba(100,103,242,0.1)` background, `rgb(100,103,242)` text, a `::before` bar; after: light `rgba(63,63,70,0.08)` / text `rgb(24,24,27)`, dark `rgba(244,244,245,0.12)` / text `rgb(244,244,245)`, `::before` none, in both apps;\n  - the hovered row stays visibly lighter (light) / different (dark) from the selected one.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (not touched)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Q4EjjQp2BkjvMG4gHSDwk3\n"
+}

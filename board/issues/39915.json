@@ -1,0 +1,34 @@
+{
+  "number": 39915,
+  "kind": "issue",
+  "title": "Console sidebar: the selected item is a light neutral background only — no brand-colored left bar, no brand-colored text",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "hotlong"
+  ],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-06T11:59:48Z",
+  "updated_at": "2026-12-06T13:44:55Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39915",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\n## 维护者速读\n- 用户看到什么：左侧菜单选中项有品牌色左边条，文字也变成品牌色。对象图标有了颜色（#39913）后，彩色图标配品牌色选中态很怪。\n- 要什么：选中项只用浅灰（中性色）底高亮，文字和图标保持原色，不要品牌色左边条，也不要文字变色。参考常见 CRM 侧栏的做法。维护者 2026-12-06 提出（原话：「左侧菜单选中效果的品牌色左侧和字体颜色变化好像不需要，否则图标有颜色是很奇怪」）。\n- Parent: #39871 (Workbench). Related: #39913 (object icon colors).\n\n## What to change\n- The console's left sidebar navigation (app sidebar, desktop): the active / selected item drops the brand-colored left indicator bar and the brand-colored label. The highlight is a subtle neutral background, the same token family as hover but distinguishable. The label keeps its normal foreground color, and the icon keeps its own (object) color.\n- Same rule in light and dark themes. Hover and keyboard focus stay visible (focus ring unchanged for accessibility).\n- Applies to every app's sidebar (one shared component), not only the workbench.\n\nClause-②: no\nMetadata-protocol: none\n\n## Acceptance\n- On desktop, a selected sidebar item shows a light neutral background with no left bar, and its text color matches unselected items. Checked in light and dark themes.\n- Focus-visible is still distinguishable.\n- Tests or snapshots that pinned the old active classes are updated."
+}

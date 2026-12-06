@@ -14,18 +14,19 @@
     "area:ux",
     "domain:ui",
     "enhancement",
-    "priority:p2"
+    "pm:queue",
+    "priority:p1"
   ],
   "assignees": [],
   "milestone": null,
-  "type": null,
+  "type": "Feature",
   "created_at": "2026-12-06T08:14:17Z",
-  "updated_at": "2026-12-06T08:14:17Z",
+  "updated_at": "2026-12-06T13:20:31Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39873",
-  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 做什么：工作台「我的工作」里加一列「分配给我的任务」，并能当场新建一个任务。任务是平台自带对象（每个环境都有），不依赖任何应用。\n\nParent: objectstack-ai/objectstack#39871.\n\n## What exists\n- `sys_task` (`packages/platform-objects/src/work/sys-task.object.ts:63-100`) declares the `assigned_to_me` view (assignee = current user, not done, by due date). No platform app's navigation exposes it; no widget exists. `HomeRail.tsx:270-280` and `HomePage.tsx:690-695` note the missing \"Assigned to me\" data source.\n\n## What to change\n1. A tasks column beside approvals and notifications: top N open tasks assigned to me (overdue first, due date shown), \"查看全部\" opening the `assigned_to_me` list in a platform surface, mark-done inline.\n2. Quick-add: title + optional due date + assignee (default me).\n3. Count feeds the greeting's work summary.\n\n## Follow-up question (do not build here)\nApp-owned work (e.g. the project-management app's work items assigned to me) does not live in `sys_task` — the maintainer ruled tasks carry no relation. Should apps declare a \"my work\" source (object + filter) that the workbench lists? Post a proposal on the epic.\n\n## Acceptance\n- A task assigned to me appears in the column, can be completed there, and leaves it.\n- Quick-add creates a `sys_task` visible in the list.\n- Empty state reads as an invitation, not an error. Tests + zh-Hans/en screenshots."
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 做什么：工作台「我的工作」里加一列「分配给我的任务」，并能当场新建一个任务。任务是平台自带对象（每个环境都有），不依赖任何应用。\n\nParent: objectstack-ai/objectstack#39871.\n\n## What exists\n- `sys_task` (`packages/platform-objects/src/work/sys-task.object.ts:63-100`) declares the `assigned_to_me` view (assignee = current user, not done, by due date). No platform app's navigation exposes it; no widget exists. `HomeRail.tsx:270-280` and `HomePage.tsx:690-695` note the missing \"Assigned to me\" data source.\n\n## What to change\n1. A tasks column beside approvals and notifications: top N open tasks assigned to me (overdue first, due date shown), \"查看全部\" opening the `assigned_to_me` list in a platform surface, mark-done inline.\n2. Quick-add: title + optional due date + assignee (default me).\n3. Count feeds the greeting's work summary.\n\n## Follow-up question (do not build here)\nApp-owned work (e.g. the project-management app's work items assigned to me) does not live in `sys_task` — the maintainer ruled tasks carry no relation. Should apps declare a \"my work\" source (object + filter) that the workbench lists? Post a proposal on the epic.\n\n## Acceptance\n- A task assigned to me appears in the column, can be completed there, and leaves it.\n- Quick-add creates a `sys_task` visible in the list.\n- Empty state reads as an invitation, not an error. Tests + zh-Hans/en screenshots.\n\n\n## 2026-12-06 修订（维护者已确认，2026-12-06T09:24Z）\n- **升为 p1**：工作台首页的三栏缺这一栏就不能上线，属于第一阶段最小上线。\n- **依赖改为** objectstack-ai/objectstack#39883（MVP 首页，本栏是它的一个区块）；工作台菜单里的「任务」由 objectstack-ai/objectstack#39882 提供。原先的 Blocked-by #39872 已不适用（#39872 现在只管落地规则）。\n- 最小上线只需列表（分配给我的、逾期标红、点开即任务记录）；快速新建可以作为同卡的第二个 PR。\n- 应用自己的工作项（如项目管理的工作项）进这一栏，另见提案 objectstack-ai/objectstack#39890，本卡不做。\n- 预估：约 1.5 人日（列表约 1 人日）。\n"
 }

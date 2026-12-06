@@ -1,7 +1,7 @@
 {
   "number": 32023,
   "kind": "issue",
-  "title": "[PM seat] qa · seat 2 — 🟢 os-elon-musk",
+  "title": "[PM seat] qa · seat 2 — ⏳ vacant",
   "state": "open",
   "state_reason": null,
   "draft": null,
@@ -13,18 +13,16 @@
   "labels": [
     "pm:seat"
   ],
-  "assignees": [
-    "os-elon-musk"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": null,
   "created_at": "2026-11-10T00:48:22Z",
-  "updated_at": "2026-12-03T12:08:14Z",
+  "updated_at": "2026-12-06T14:01:11Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 8,
+  "comments": 9,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/32023",
-  "body": "qa#2 · os-elon-musk · session_016WV4cxJNpkr4Xh649tuo55\n\n⚠️ **Seat stub.** Job description: `.claude/skills/pm-dispatch/references/lanes/qa.md` and the `checklist-test` skill §4–§6 (⛔ not copied here). This is this account's `qa` seat (`qa@os-elon-musk`); it still signs `qa#2` until a `scripts/pm/seat-numbers.mjs` row for it is on `main`. The account's eval charter is held as `eval@os-elon-musk` by a sibling session of the same project (mailbox #39316); together they are this account's verification seat.\n\n## Current PM — 🟢 os-elon-musk\n\n- **Seated:** `os-elon-musk` · `session_016WV4cxJNpkr4Xh649tuo55` · 2026-12-03T12:06Z, on the maintainer's 「加载最新的 车队技能，开 eval 和 qa 席位」 (2026-12-03T11:57Z). Skill read at `main` `dc4a2cdb` (SKILL.md touch `50fa10c7`, `lanes/qa.md` and `seat-lifecycle.md` touch `d97cdf55`, `checklist-test` touch `a89a0123`); `check-harness-current.mjs` CURRENT.\n- **Patrol:** `trig_01Y9eWSKrjvSq4uiugdRsciH` · `3 */6 * * *` (idle seat: mailbox and PR events, plus a 6-hourly fallback that probes for a new tag family and runs the standby checks).\n- **Mailbox:** PR #39317 (head `claude/issue-32023-wip`, the one branch shape this project may push; `--close` leaves the branch for a person to delete).\n- Posture and ledger live in the project; this stub keeps what other accounts read.\n\n## Hand-over ledger\n\n- Previous holder of this post: `os-elon-musk` · `session_016WV4cwoXEE1amuRAGHdPBs` (clocked out 2026-11-29T02:02Z, brief 7249184023). Its owed `smoke:npm` on the next tag family was run by qa#1 as #38847 (`19.0.0-next.3`), so nothing of it is left.\n- qa#1 (#31433, `os-justin`) clocked out 2026-12-03T11:27Z (brief 7376735918). This seat takes the qa half of that brief: #38907's QA tests on the release candidate (test 1 again, test 2, test 6's HotCRM half, and test 7 after GA). Tests 3, 4 and 5 and the 问数 cards (#38939, #38940, #38941, #38953, #39152) sit with `eval@os-elon-musk`.\n- Smoke baseline: `19.0.0-next.3` (#38847). The next new tag family (the release candidate) triggers the next round. Open `qa-run` records: 0 (`qa-rollup.mjs`).\n\n## Hot-file serial queue\n\n- None: this seat writes no code and opens no PR.\n\n## Notes\n\n- A release is read only from a new tag family, never from words or branch names.\n- Session effort is `high` (seat default is `medium`; higher, so no reopen asked).\n"
+  "body": "qa#2 · os-elon-musk · session_016WV4cxJNpkr4Xh649tuo55\n\n⚠️ **Seat stub.** Job description: `.claude/skills/pm-dispatch/references/lanes/qa.md` and the `checklist-test` skill §4–§6 (⛔ not copied here). This is this account's `qa` seat (`qa@os-elon-musk`); it signs `qa#2` until a `scripts/pm/seat-numbers.mjs` row for it is on `main`.\n\n## Current PM — ⏳ vacant\n\n- **Clocked out:** 2026-12-06T13:58Z, on the maintainer's 「评测席和 QA 席 可以下班了」 (2026-12-06T13:55Z). Last holder `os-elon-musk` · `session_016WV4cxJNpkr4Xh649tuo55` (seated 2026-12-03T12:06Z). `check-handover.mjs` clear (0 claims, 0 decisions outside the inbox).\n- **Patrol:** none (`trig_01Y9eWSKrjvSq4uiugdRsciH` deleted). **Mailbox:** PR #39317 closed; its branch `claude/issue-32023-wip` is left for a person to delete.\n- Re-seating on this account: read this post and the clock-out brief below it first.\n\n## Hand-over ledger\n\n- **Queue snapshot:** no claimed card, no in-flight runner, no open `qa-run` record (`qa-rollup.mjs`: 236 closed, 0 open). This seat writes no code and holds no PR.\n- **Owed on the next new tag family** (after `19.0.0-next.5`): `smoke:npm` in the shape of #39808, re-judging #39810 (open), #39811 (closed), #39335 (closed after the next.5 cut) and #39797; and #38907 test 1 again in the shape of #39809.\n- **Owed on the 19.0 release candidate (#38907):** test 2 for real — the Tier 1 dry run on main `124f1e08` (#39827, #39825, #39826; all pins green) leaves 204 PARTIAL items' live legs and the 10 `objectui:`-ref items for the RC run; checklist fixes on anchor #39828. Test 6's HotCRM half: hotcrm#2943 is closed, read its result. Test 7 (`smoke:npm-19.0.0`) after GA.\n- **Routine:** last `owed:weekly` round #39740 (2026-12-04, main `791e1513`); the next weekly round is due from 2026-12-11.\n- **Open from this seat:** anchors #39337, #39744, #39828; cards #39743, #39810, #39812, #39813. Stale item `records-forms.record-open-path-and-header` sits in sweep #39767 (row #39741).\n- **Cross-lane:** tests 3, 4 and 5 of #38907 sit with `eval@os-elon-musk` (#39315), which clocks out at the same word; its tests 3 and 4 were waiting on the 7-day usage window (resets 2026-12-10 21:00Z).\n\n## Hot-file serial queue\n\n- None.\n"
 }

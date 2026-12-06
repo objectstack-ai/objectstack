@@ -1,0 +1,34 @@
+{
+  "number": 39912,
+  "kind": "pull_request",
+  "title": "fix(i18n): a zh-CN reader gets a package's zh-Hans translations, one bundle per language",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:system",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "hotlong"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-06T11:47:06Z",
+  "updated_at": "2026-12-06T13:38:49Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 9,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39912",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"hotlong\"} -->\n_Requested by **Jack** · [project thread](https://claude.ai/code/project/chan_01EF41AQooqveF2DGD8nqPzS?thread=cmsg_01EF41AQooqveF2DGD8nqPzSMKHQ1rUMaKaFPEG1yENbTf)_\n\nFixes #39867\n\n## What changes\n\n- **One bundle per language in both i18n providers.** `FileI18nAdapter` (`@objectstack/service-i18n`) and the kernel's in-memory provider (`createMemoryI18n`, `@objectstack/core`) hold a bundle under the platform locale table tag of its code (`platformLocaleTagOf(code) ?? code`), for the static layer (`loadTranslations`, locale files) and the authored layer (`replaceAuthoredTranslations`, which deep-merges two spellings of one language). Every read folds the same way: `getTranslations`, `t()`, the fallback-locale leg and the miss report. `zh-CN`, `zh`, `zh-cn`, `zh-Hans` and `zh-Hans-CN` read one merged bundle. A code the table does not know (`fr-CA`, `th`) keeps its own bundle; no region fallback is guessed.\n- **`GET /i18n/locales` lists one entry per language, by its table tag.** `toLocaleDescriptors` folds and de-duplicates the codes (first spelling of a language keeps its slot) and marks `isDefault` on the default's language. Descriptor shape unchanged.\n- **The `objectstack-i18n` skill names `zh-Hans` as the write tag** (`zh-CN` a read alias): the `i18n` block, the bundle example, `os i18n check`/`extract` examples and the generated-module example. The evals that pinned `zh-CN` as the written tag move with it. Paid by trims in the same file; the token ratchet row is lowered to the new measurement (2250 → 2248).\n\n## Why\n\nRuling F on #29349: `zh-Hans` is the write tag, `zh-CN` a read alias. #39726 rewrote the Starter's Chinese as `zh-Hans`, but the providers kept each code as its own bundle: the platform plugins push `zh-CN`, the console asks `GET /i18n/translations/zh-CN`, and it got the platform strings and none of the package's. A package copy installed unmanaged (its bundle stored as a `translation` row under `zh-Hans`) was hit the same way, and `/zh` answered the package strings without the platform's. Folding at write and at read makes every spelling of a language the same bundle, on every consumer of the providers (the REST metadata reads and the server-side label tables negotiate against `getLocales()` and land on the table tag), not only on the one route.\n\nBefore #39726 the platform and the package shared `zh-CN`, so their strings merged in load order; that is again the behaviour, now under `zh-Hans`.\n\n## Verification\n\n- New route-level pin with a real installed package copy: `packages/runtime/src/domains/i18n-legacy-tag-reads-package-copy.test.ts` boots `ObjectQLPlugin` + `I18nServicePlugin`, pushes a platform `zh-CN` bundle, imports a Starter-shaped package **unmanaged under a new namespace** (`com.example.starter-copy`, namespace `worksbiz`) through the real protocol, waits for the real authored-translation sync, and asserts `GET /i18n/translations/zh-CN` carries `worksbiz_company` = 公司 / `fields.name` = 公司名称 beside the platform's 用户; every alias reads the same body; `t()` answers; `/i18n/locales` lists `en`, `zh-Hans`. Reverse-checked: with the two src changes reverted (and rebuilt) all 4 cases are red; restored, green.\n- Both providers pinned side by side (`file-i18n-adapter.test.ts`, \"both providers hold one bundle per language\").\n- Tests whose reported codes moved to the table tag were updated (loaded-set `getLocales()` assertions, `/i18n/locales` bodies, and three log-text assertions in service-automation and service-messaging that now name the bundle the translation is held under: `'zh-Hans'`, `'ja'`).\n- Suites run green on this head: `@objectstack/runtime` (256 files, 8010 tests), `spec` (i18n-resolver, platform-locales), `core`, `service-i18n`, `service-automation`, `service-messaging`, `plugin-approvals`, `plugin-audit`, `plugin-security`, `service-settings`, `service-storage`, `service-analytics`, `plugin-email`, `plugin-hono-server`, `types`, and every other test file that boots a real i18n provider (objectql, rest, platform-objects, plugin-auth, plugin-dev, plugin-sharing).\n- `turbo run typecheck` for spec, core, service-i18n, runtime: green. `eslint` over the changed files: clean.\n- `dispatch-gates --commands` (126 commands) run; results recorded in the hand-back. Pre-existing on `main` 4064fb62: `check-plugin-teardown-shape.mjs --self-test` exits 3 there too. NOT-MEASURED: `check:dual-build-cjs-loads` (needs a whole-repo build).\n- Browser: `examples/app-starter` booted with `objectstack dev --ui --seed-admin` on this head (Console built from this tree), the admin's `sys_user.locale` set to `zh-CN`, a `zh-CN` browser context. The Console requested `/i18n/translations/zh-CN` (then `zh-Hans`); the Companies list renders 公司 (menu and header), 全部公司 (view), 公司名称 (column), 新建公司, and no `Companies` / `Company Name` anywhere on the page. API on the same stack: `/i18n/translations/zh-CN` and `/zh-Hans` both carry `biz_company` 公司 / 公司名称 / `_views.all` 全部公司 beside `sys_user` 用户; `/i18n/locales` lists `en, zh-Hans, zh-Hant, es, ar, fr, pt-BR, ru, de, ja, ko`, one entry each.\n\nClause-②: no\nMetadata-protocol: none\n\nThe locale list keeps its shape; its codes are the table tags a client already sends (any spelling the table reads is still accepted). `supportedLocales` declarations are still reported as written apart from that fold.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Q4EjjQKGJVfTziCBHALBQP)_\n"
+}

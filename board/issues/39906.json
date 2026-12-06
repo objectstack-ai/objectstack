@@ -1,0 +1,32 @@
+{
+  "number": 39906,
+  "kind": "issue",
+  "title": "Connect an AI Assistant: redesign the page as pick-assistant → three steps, with a 已连接 rail where every assistant and API key revokes in place",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "pm:on-hold",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-06T11:18:26Z",
+  "updated_at": "2026-12-06T12:21:13Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39906",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 做什么：「连接 AI 助手」页太长、重复（「以你的身份操作」说了三遍）、撤销列表压在最底。改为：选助手 → 三步连接 → 右栏「已连接」可行内撤销。\n- 第二阶段（p2），约 6–6.5 人日（组件重做 4、多语言与测试 1.5、副标题与版本同步 0.5）。设计经 Fable 优化，维护者 2026-12-06 确认全部采用推荐。\n\nParent: objectstack-ai/objectstack#39900 · Related: objectstack-ai/objectstack#39905 (revoke when MCP is off)\n\n## Design\n- **Header:** icon + 「连接 AI 助手」 + one line on what it does (「在 Claude、豆包等 AI 助手里直接查数据、办事情」). The subtitle's \"acts as you\" half moves out — change the framework string at `packages/mcp/src/connect-ui.ts:98-100`.\n- **Picker:** 「你用的是哪个 AI 助手？」 six neutral tiles with letter placeholders (Claude, Codex, Cursor, WorkBuddy, 豆包工作, 千问办公); selected = accent outline + soft fill; choice remembered per browser as today. No connected dot (authorized clients carry no assistant identity, `AuthorizedAccessList.tsx:126-158`). Real logos replace letters one by one as licensing clears.\n- **Step 1** copy the MCP URL (primary copy button). **Step 2** add it in the chosen assistant; for Claude a segmented control 「claude.ai / 桌面版 | Claude Code」. When the URL is not public HTTPS, auto-select Claude Code, strike the web segment and show the existing warning — only in step 2, only for affected assistants. **Step 3** try one business prompt shown as a chat bubble with copy, two alternative chips, and 「等它第一次调用后，会出现在右侧『已连接』」.\n- **Right rail 已连接 (count):** the single \"acts as you / only your permissions\" line sits under the rail title — the only occurrence on the page. Groups AI 助手 and API 密钥 from the existing `AuthorizedAccessList`; each row: name, scope, last used (assistants are hour-grained, `connectedAccess.ts:12-14, 55`), 撤销. 新建 API 密钥 at the rail bottom.\n- **Revoke = inline confirm:** the row turns into 「撤销 X 的授权？它将立刻无法再访问本系统。 取消 / 撤销」. No undo — withdrawing an assistant deletes its grant (`AuthorizedAccessList.tsx:15-17`).\n- **New key:** name required (创建 disabled until named); secret shown once with copy; the request-header usage behind one 「查看请求头写法」 button.\n- **Footer line:** 下载 SKILL.md and 「脚本或 CI 接入：新建 API 密钥」; the old 「高级：脚本与 CI」 section goes.\n- **Phone 375:** top jump bar 「已连接 N 个 · 查看与撤销」; picker 3×2; rail below the steps.\n\nComponent: `ui/packages/app-shell/src/console/connect/ConnectAgentWidget.tsx` (+ `AuthorizedAccessList.tsx`).\n\n## Acceptance\n- \"Acts as you\" appears exactly once on the page.\n- Non-public-HTTPS deployment: Claude defaults to Claude Code with the warning in step 2; other steps unaffected.\n- Revoke in place for assistants and keys; key creation needs a name and shows the secret once.\n- 1280 two-column, 375 single-column with the jump bar; zh/en/ja copy complete; existing widget tests updated."
+}

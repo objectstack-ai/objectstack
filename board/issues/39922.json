@@ -1,0 +1,37 @@
+{
+  "number": 39922,
+  "kind": "pull_request",
+  "title": "fix(service-messaging): a host that owns the socket can mount the messaging doors for a kernel with no http-server",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "hotlong"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-06T13:18:46Z",
+  "updated_at": "2026-12-06T14:13:05Z",
+  "closed_at": "2026-12-06T14:13:03Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-06T14:13:03Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39922",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"hotlong\"} -->\n_Requested by **Jack** · [project thread](https://claude.ai/code/project/chan_01EF41AQooqveF2DGD8nqPzS?thread=cmsg_01EF41AQooqveF2DGD8nqPzSMdYNyEPja3KJ5Piy4gNSpL)_\n\nFixes #39917\n\n## Maintainer summary\n- On a hosted environment, Account › Notification Settings read nothing: `MessagingServicePlugin` mounted `/api/v1/messaging/*` only on its own kernel's `http-server`, and a hosted environment kernel has none (the host worker owns the socket), so the doors were served nowhere.\n- The plugin now also registers a `messaging-http-doors` service at `init`. A host that owns the socket calls `mount(http)` to register the same routes on its own route table, bound to this kernel's services. A kernel with its own `http-server` (self-hosted, `os dev`) behaves as before; a test pins that.\n- Cloud consumes it in objectstack-ai/cloud#5498 (draft, blocked on this PR and a pin).\n\nClause-②: no\nMetadata-protocol: none\n\n## What changed\n- `packages/services/service-messaging/src/messaging-service-plugin.ts`: `init` registers `MESSAGING_HTTP_DOORS_SERVICE` (`'messaging-http-doors'`) carrying `{ mount(http: IHttpServer): void }`. The route registration that `mountHttpDoors` did inline moved into `mountHttpDoorsOn(http, …)`; `mountHttpDoors` still resolves the kernel's own `http-server` at `kernel:ready` and calls it, and its no-server warning now names the service.\n- `src/index.ts`: exports `MESSAGING_HTTP_DOORS_SERVICE` and the `MessagingHttpDoors` type.\n- `src/messaging-http-doors-service.test.ts` (new, 4 tests): the service is registered on a kernel with no `http-server`; `mount` registers exactly the `MESSAGING_ROUTE_LEDGER` routes; with no server the `kernel:ready` warning names the service; a kernel WITH its own `http-server` still gets exactly the ledger routes mounted on it at `kernel:ready` and no warning.\n- Changeset: `@objectstack/service-messaging` patch.\n\nWhy a service rather than exporting the five registrars: the doors close over the plugin's own `MessagingService` and `SlackLinkStore` instances; a host rebuilding them from exports would hold a second store.\n\n## Evidence\n- Cloud hosted tenant rig, cloud `5b4c402`, pin `bd27ebe5`: before, `GET /api/v1/messaging/me/preferences` with the owner's session answered `404 ENDPOINT_NOT_FOUND`, and the environment kernel logged `[messaging] no HTTP server is registered … is mounted`. With this change applied to the pin's `service-messaging` and cloud#5498's door composed: `/me/preferences` 200 with the caller's topic rows, `/me/slack-link` 200, `/preference-options` 200, anonymous `/me/preferences` 401.\n\n## Local gates\n- `@objectstack/service-messaging`: `vitest run` 88 files / 1174 tests passed; `tsc --noEmit -p tsconfig.json` exit 0 (after `turbo run build --filter='@objectstack/service-messaging^...'`).\n- `node scripts/pm/dispatch-gates.mjs` listed 126 local commands; all exit 0 except:\n  - NOT-MEASURED `pnpm check:dual-build-cjs-loads`, `pnpm check:published-readme-exports` :: exit 3, need every package's `dist/` (workspace not fully built in this worktree)\n  - NOT-MEASURED `node scripts/check-plugin-teardown-shape.mjs --self-test` :: exit 3, shallow clone cannot read its pinned positive control (checker health only; the gate itself, `node scripts/check-plugin-teardown-shape.mjs`, exit 0)\n  - NOT-MEASURED `check-closing-target-claim`, `check-partof-closing-keyword`, `check-single-claim-paths`, `check-governed-queue-guard` :: need the PR / workflow event context; they run on this PR\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Q4EjjRQzcYiBPb6jM6qBmk\n"
+}

@@ -1,0 +1,37 @@
+{
+  "number": 39898,
+  "kind": "pull_request",
+  "title": "feat(console): every sign-in lands by one order, with the workbench after the last app",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "hotlong"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-06T10:59:53Z",
+  "updated_at": "2026-12-06T11:44:37Z",
+  "closed_at": "2026-12-06T11:44:36Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-06T11:44:36Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39898",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"hotlong\"} -->\n_Requested by **Jack** · [project thread](https://claude.ai/code/project/chan_01EF41AQooqveF2DGD8nqPzS?thread=cmsg_01EF41AQooqveF2DGD8nqPzS1WtwynGmBhFUYpJyY3dBTK)_\n\nFixes #39872\n\n## What changes\n\nOne landing order at every width, read by `/`, `/home` and the chrome's Home affordances (the workbench epic #39871, \"Landing, every width\"):\n\n1. the app the product declares `isDefault`;\n2. the first visible app a held permission set marks `default_on`;\n3. the last app (`ui.app.last`) — existing users keep landing where they worked;\n4. the workbench (`com.objectstack.workbench`) — new users;\n5. the first visible product app — a member whose permission sets hide the workbench, or a server that ships none;\n6. `/home`, which draws only the no-apps empty state.\n\nA deep link is untouched: `LoginRedirect` captures it into `?redirect=` and sign-in returns there, so it never reaches the order.\n\n- `apps/console`: `resolveLandingPath(apps, lastApp, tabPermissions)` replaces the three resolvers (`resolveLandingPath` / `resolvePhoneLandingPath` / `resolveDesktopLandingPath`). `/` hands off to `/home` at every width, and `/home` (`HomeRoute`) always resolves; the phone no longer resolves at `/` from the unnarrowed app list, so it now reads `/me/apps` (a set-hidden app, the workbench included, is never the landing) and `default_on`.\n- `app-shell`: `resolveDesktopHomePath` → `resolveHomePath`, same order. `useHomePath` keeps its phone branch (declared landing, else `/home`, which now resolves the same order).\n- The workbench is matched by package id only. It is not declared here (#39882 / #39896 does that); tests use fixtures.\n\nChanged relative to the order on `main` (both per the epic's maintainer-confirmed final design): `isDefault` and `default_on` now win over the last app (it came first), and `isDefault` now wins over `default_on` (it came after).\n\n## Why\n\nEvery sign-in should land on the workbench for a new user, never Setup or an empty page, while existing users keep their last app and product / admin declarations still decide (epic #39871 decisions recorded 2026-12-06).\n\n## Verification\n\nClause-②: no\nMetadata-protocol: none\n\n- Tests (from `ui/`): `RootLandingRedirect.test.ts` (one describe per step), `RootLandingRedirect.route.test.tsx` (each step at both widths, hidden workbench, last-app wait, fossilisation), `landingHomeParity-7256.test.ts` (both readers equal across every list × record × tab map, with and without the workbench), `landingDefaultOn-39476.test.ts`, `RootLandingRedirect.defaultOn-39476.test.tsx`, `homePath.test.ts`, the three `useHomePath` files (the real `LauncherAppsProvider` hides the workbench → first served app). 28 related files, 379 tests green; full `apps/console` run green apart from four App-level files whose `RootLandingRedirect` stand-in returned `null` for `/home`'s page (now draws `home`, the no-apps case).\n- `turbo run type-check` for `@object-ui/app-shell` and `@object-ui/console` green; eslint on changed files: no errors; `check:empty-changeset`, `check:changeset-fixed`, `check:adr-0087-registration`, `check:doc-authoring`, `check:new-line-citations` green.\n- Browser, `os dev` (showcase) with this branch merged locally with the workbench declaration branch (#39896), console HMR proxied to it, signed in as the seeded admin:\n  - first sign-in, desktop 1280 px and phone (iPhone 13): lands on `/apps/com.objectstack.workbench` (its home shows #39883's not-yet-registered `workbench:home` placeholder);\n  - after opening the showcase app: sign-in lands on `/apps/com.example.showcase` on both widths;\n  - signed out, opening `/apps/com.example.showcase/showcase_task` captures `?redirect=` and sign-in returns to it.\n  - The hidden-workbench branch is covered by the route test and the real-provider hook test, not driven in the browser.\n- `e2e/live/phone-nav-drawer-back-29131.spec.ts` (nightly) used `/home` as a stable page behind the list; it now uses `/docs`, since `/home` redirects at every width.\n\nOverlap: no shared file with #39896 / #39895 / #39897. #39897 and #39895 each add a workbench identity module; this PR keeps a private package-id constant instead of a third shared one, to be folded into whichever lands.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (not touched)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Q4EjjQjp2BkjvMG4gHSDwk3)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Q4EjjQjp2BkjvMG4gHSDwk3\n"
+}

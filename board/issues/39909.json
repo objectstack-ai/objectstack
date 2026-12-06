@@ -1,0 +1,37 @@
+{
+  "number": 39909,
+  "kind": "pull_request",
+  "title": "feat(app-shell): workbench home 「My tasks」 lists the open tasks assigned to me",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "hotlong"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-06T11:34:23Z",
+  "updated_at": "2026-12-06T13:18:02Z",
+  "closed_at": "2026-12-06T13:18:00Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-06T13:18:00Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39909",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"hotlong\"} -->\n_Requested by **Jack** · [project thread](https://claude.ai/code/project/chan_01EF41AQooqveF2DGD8nqPzS?thread=cmsg_01EF41AQooqveF2DGD8nqPzSF7T7RhHBKDFYAsGrcV9vte)_\n\nRefs #39873\n\nBuilt on the workbench home (#39895, #39883, merged): `origin/main` is merged into this branch, so the diff is this column alone.\n\n## What changes\n\nThe workbench home's 「My tasks」 column (`WorkbenchTaskColumn`, the slot #39895 left for it) now lists the open tasks assigned to the signed-in person instead of a single link:\n\n- **Source:** the platform's `sys_task`, read with the `assigned_to_me` list view's own filter (`assignee_id` = me, `status` not `done`), ordered by due time. The column orders the rows itself as well, dated tasks first, soonest first, so a task with no due time cannot crowd out a dated one on a driver that sorts empty values first.\n- **Rows:** the first three (`MY_WORK_ROWS`, as the approvals and notifications columns), each with the due time as relative text in the display locale (「明天」, \"in 5 days\"); an overdue task reads 「已逾期 · 前天」 / \"Overdue · 2 days ago\" in the destructive colour. A row opens the task record, 「View all」 opens the `assigned_to_me` list, both in the app the home is open in.\n- **Count:** the pill is the read's total, not the rows on show.\n- **States:** loading until the read answers; \"No tasks assigned to you yet\" / 「暂无分配给我的任务」 only once it has; a failed read says so (the shared `ColumnBody` rules). A caller who may not read `sys_task` is asked nothing and keeps the old single line that opens the list, with no count.\n- **Freshness:** a `sys_task` write anywhere in the console (completing, reassigning, the coming quick-add) re-reads the column in place (`useDataInvalidation('sys_task')`).\n- 3 new keys (`workbench.tasks.empty / overdue / untitled`) in the 11 packs; zh-Hant regenerated with `gen-zh-hant.mjs`.\n\nOutside the column file, deliberately small: the home page test's task-column case now asserts the list (it pinned \"claims no count\"), and one sentence of the home page's module comment that said the column reads nothing.\n\n## Not in this PR\n\n- Quick-add (title + due date + assignee) is the second PR on #39873.\n- Inline mark-done and feeding the task count into the greeting's summary line are not part of the list slice the seat ordered; the greeting still sums approvals only.\n\n## Why\n\nPhase 1 MVP of the workbench epic #39871: the home's three today columns cannot ship without 「My tasks」 (card revision 2026-12-06: list only, overdue in red, a row opens the task record).\n\n## Verification\n\n- `pnpm --dir ui exec vitest run packages/app-shell/src/console/workbench/` — 3 files, 22 tests pass (new `WorkbenchTaskColumn.test.tsx`: the `assigned_to_me` filter, ordering and overdue, the total in the pill, row and View all routes, loading before the empty line, a failed read never reads as empty, no read without the grant, re-read on a `sys_task` change dropping a completed task).\n- `@object-ui/app-shell` and `@object-ui/i18n` `type-check` (src + tests) exit 0; eslint on the changed files 0 errors.\n- `check:i18n-keys`, `check:i18n-drift`, `check:i18n-dead-keys`, `check:i18n`, `check:i18n-coverage`, `check:i18n-stale-fill`, `check:i18n-walk-parity`, `check:test-source-alias`, `check:new-line-citations` (0 new) pass.\n- **Browser check** in a running `os dev` (showcase, verify tree = this branch + #39896's head merged locally, not pushed; Console from `ui/` source over Vite, proxied to the server), signed in as the seeded admin with six tasks seeded through the API (overdue, tomorrow, in 5 days, in 12 days, no due time, one done):\n  - 1280 px, en and zh-CN: My tasks 5; rows Call back… (overdue, red), Send the renewal quote (tomorrow / 明天), Review Q1 budget draft (in 5 days / 5天后); the done task is not counted.\n  - 375 px, en and zh-CN: the same rows in the stacked column, the overdue label fits beside a truncated title.\n  - A row opens `/apps/com.objectstack.workbench/sys_task/record/…`; View all opens `/apps/com.objectstack.workbench/sys_task/view/assigned_to_me`.\n  - After marking the overdue task done the count reads 4 and the next dated task moves up (the undated one stays after the dated ones); with every task done the column reads \"No tasks assigned to you yet\" / 「暂无分配给我的任务」 on one line and shows no pill. The first, longer empty sentence wrapped past the 40 px notice row in zh, which is why it was shortened.\n\nOverlap: #39908 (the ask-AI box, built on #39895 too) edits `WorkbenchHomePage.test.tsx` and the same 11 locale packs; a trial merge of the two heads is text-clean. Re-run the workbench tests on the merged tree after whichever lands first.\n\nClause-②: no\nMetadata-protocol: none\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (no `packages/spec` change)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: n/a.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Q4EjjN5S3W2nBRhkt287wh)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Q4EjjN5S3W2nBRhkt287wh\n<!-- signed: repo:cloud@hotlong · hotlong · session_01Q4EjjN5S3W2nBRhkt287wh -->\n"
+}

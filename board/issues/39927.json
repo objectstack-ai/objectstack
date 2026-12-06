@@ -1,0 +1,31 @@
+{
+  "number": 39927,
+  "kind": "issue",
+  "title": "Skeletons the content lands into: page and home skeletons, ListView first load drawn in the same shape, one pulse animation, honest slow-load copy",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-06T13:45:38Z",
+  "updated_at": "2026-12-06T13:45:38Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39927",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 做什么：骨架和真实内容形状对不上，列表还会自己再画一套闪烁的灰条。补上「页面」和「首页」两种骨架；列表首次加载和外层表格骨架同形（或干脆不画，让外层骨架留着）；全站统一一种慢呼吸动画；加载慢时的提示只在真的重试时出现。\n- p1，约 2–3 人日，排在 A 之后（A 的形状判断会用到这里新增的骨架）。\n- 维护者 2026-12-06 在会话中确认方向（「可以，立专题卡」）。\n\nParent: objectstack-ai/objectstack#39925\n\n## Why\n- Only three skeletons exist (`SkeletonGrid`, `SkeletonDetail`, `SkeletonDashboard`, from `ui/packages/app-shell/src/skeletons/`). A page route and `/home` borrow the detail or grid one, so content lands in a different shape.\n- ListView draws its own loader on first load: pulsing `h-9` rows (`ui/packages/plugin-list/src/ListView.tsx:8806-8824`). On the app root the sequence is grid skeleton → blank → these rows → list; the rows sit at different offsets from the grid skeleton's rows, so the content area visibly jumps twice.\n- Loaders pulse at different rates and opacities across skeletons, ListView and the boot frame.\n\n## What to build\n1. **Page skeleton:** header block plus the region layout a page most often uses (one wide column with two cards). **Home skeleton:** greeting line plus an app-tile row plus two list cards, matching `/home`'s real layout. Wire both into the helper from card A.\n2. **ListView first load:** when the outer route skeleton was the grid, ListView's first-load state draws the same geometry as `SkeletonGrid` (toolbar height, header row, row height and gaps), so the swap is grey bars → text in place. Later reloads keep their current behaviour.\n3. **One animation:** a single shared pulse (one keyframe, one duration, one opacity range) used by every skeleton and ListView's loader.\n4. **Slow-load copy:** after about 10 s of a route still loading, a quiet line under the skeleton. 「加载较慢，正在重试…」 only while a retry is actually in flight; otherwise a neutral 「仍在加载」. On a failed read, an error state with 重试, not an endless skeleton. No copy that does not match a real action.\n\n## Acceptance\n- On the local console, frames sampled every 20 ms on an app root show grid skeleton → list with no intermediate loader; a page route and `/home` land in their own skeleton shape.\n- A geometry test asserts ListView's first-load bars line up with `SkeletonGrid`'s rows (same top offsets and heights).\n- Every skeleton uses the shared animation class.\n- The slow-load line appears only past the threshold, and the retry wording only while a retry is pending (tested with a delayed and a failing read)."
+}

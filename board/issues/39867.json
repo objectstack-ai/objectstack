@@ -11,21 +11,23 @@
     "type": "Bot"
   },
   "labels": [
-    "area:i18n",
+    "area:ux",
     "bug",
     "domain:server",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p1"
   ],
-  "assignees": [],
+  "assignees": [
+    "hotlong"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-06T07:45:48Z",
-  "updated_at": "2026-12-06T08:14:31Z",
+  "updated_at": "2026-12-06T13:34:15Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39867",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 用户看到什么：中文工作区里装好的起步应用全是英文——Companies、Company Name、「新建Company」、Starter。\n- 原因：#39726 按规则把起步应用的简体中文改写成 `zh-Hans`（`zh-CN` 只是读取别名），但界面仍按 `zh-CN` 取翻译，服务端没有把 `zh-CN` 读到 `zh-Hans` 上。翻译本身已经装进去了。\n- 影响：所有用 `zh-Hans` 写翻译的包，在中文界面都会变回英文。\n\n## Summary\n\nFound in a new-user trial walkthrough on a local `run-stack.sh --with-ui` stack: cloud `main` @ 99f9eba5cd over objectstack `main` @ 2f640d9fd6 (one local edit to compile, see the dev-stack card), browser UI in 简体中文, the Starter published to the local marketplace with `scripts/ci/publish-starter-marketplace.mjs`. The Starter was installed as the unmanaged copy `com.example.starter-copy` (namespace `worksbiz`).\n\nEvidence (same session, as the environment's owner):\n- The tenant DB holds 11 translation rows for the copy; `worksbiz_zh_hans` has `locale: \"zh-Hans\"` and correctly renamed keys (`objects.worksbiz_company.label = 公司`, `fields.name.label = 公司名称`, `_views.all.label = 全部公司`).\n- `GET /api/v1/i18n/translations/zh-Hans` → contains `worksbiz_company`; `/zh` → contains it; **`/zh-CN` → does not** (168 KB of platform strings, none of the package's).\n- `GET /api/v1/i18n/locales` lists `zh-CN`, `ja-JP`, `es-ES`, `zh-Hant` … — legacy tags next to canonical ones; the console requests `zh-CN`.\n- `skills/objectstack-i18n/SKILL.md` (lines 32, 58, 61, 146) still teaches `'zh-CN'` as the write tag, against ruling F on #29349.\n\n## Expected\nRuling F: `zh-Hans` is the write tag, `zh-CN` a read alias. A request for `zh-CN` (and `ja-JP`, `es-ES` …) resolves to the canonical bundle, for platform AND package translations, DB-stored copies included.\n\n## Acceptance\n- `/i18n/translations/zh-CN` includes a package's `zh-Hans` strings; pinned by a test with an installed (unmanaged, re-namespaced) package.\n- The locale list the console offers uses the platform table's tags (or maps them), one entry per language.\n- The Starter in a 简体中文 workspace shows 公司 / 公司名称 / 全部公司.\n- The i18n skill names `zh-Hans` as the write tag.\n\nRelated: #39726 (the change that exposed it), #39322, #29349."

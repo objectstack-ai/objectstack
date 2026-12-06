@@ -1,0 +1,33 @@
+{
+  "number": 39910,
+  "kind": "issue",
+  "title": "Shared Business Travel Platform with Approval, Reporting & iCal Sync",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "htcnokia",
+    "id": 95518596,
+    "type": "User"
+  },
+  "labels": [
+    "area:workflow",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-06T11:34:28Z",
+  "updated_at": "2026-12-06T12:56:41Z",
+  "closed_at": "2026-12-06T12:56:41Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39910",
+  "body": "### Edition\n\nObjectOS Community (self-hosted, this repository's code)\n\n### Version\n\n_No response_\n\n### What happened / What you expected\n\n\nHi team,\nWe are exploring the idea of building (or setting up) a shared platform to manage business travel across the team, and we'd love to get your thoughts on its feasibility and effort.\nHere is what we are hoping to achieve:\n• Clear Visibility of Travel Plans: A shared view where team members can easily see who is traveling, where they are going, and when.\n• Simple Approval Workflow: A way for employees to submit travel requests and for managers to review and approve them.\n• Stats & Reporting: Basic analytics (e.g., travel frequency, destinations, total days) and the ability to export reports when needed.\n• Universal Read-Only Calendar: A subscribe-able read-only calendar feed (like an .ics link) so anyone can view the approved travel schedule directly inside their preferred email/calendar client (Outlook, Apple Calendar, Google Calendar, etc.).\nCould you let us know if these requirements are feasible with our current setup, and what the rough effort or potential challenges might look like? Any suggestions on existing tools or implementation approaches would also be very welcome!\n\n### Steps\n\n_No response_"
+}

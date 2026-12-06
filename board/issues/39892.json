@@ -1,0 +1,35 @@
+{
+  "number": 39892,
+  "kind": "issue",
+  "title": "Account menu: half of it is browser preferences — fold theme, language and notification switches into one 「偏好设置」 row and drop the inline blocked-notification paragraph",
+  "state": "closed",
+  "state_reason": "duplicate",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-06T09:52:55Z",
+  "updated_at": "2026-12-06T12:15:03Z",
+  "closed_at": "2026-12-06T12:15:03Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39892",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 维护者 2026-12-06 走查时：「左下角用户弹出菜单好像也太啰嗦，我觉得可以优化」。\n- 现在一打开就是十来行：姓名邮箱、个人资料、连接 AI 助手、系统设置，然后「偏好设置」一组四行（主题、语言、站内提醒、桌面通知），桌面通知被浏览器拦截时还多一段说明文字，再是退出登录和「ObjectOS 预览版」。一半篇幅是设一次就不再碰的浏览器偏好。\n- 建议：四项偏好收成一行「偏好设置 ›」（电脑端是子菜单，手机端照现有规则内联展开），被拦截的说明只在点开桌面通知时出现；菜单主体只留：身份（姓名、邮箱，托管时加「组织 · 环境」）、个人资料、宿主条目（如 cloud 的切换环境、云控制台）、系统设置（#39062 的裁定保留）、连接 AI 助手、退出登录。目标不超过 7 行。\n- 预估：约 1 人日。\n\nParent: objectstack-ai/objectstack#39871 (onboarding UX). Related: objectstack-ai/cloud#5488 (environment entries arrive through the host slot).\n\n## Observed (environment console, 2026-12-06)\nRows, top to bottom: name + email · 个人资料 · 连接 AI 助手 · 系统设置 · 偏好设置 label · 主题 · 语言 · 站内提醒 (switch) · 桌面通知 (switch) · 「已被拦截，请在浏览器设置中允许本站发送通知」 · 退出登录 · ObjectOS 预览版.\n\n## What to build\n- `ui/packages/app-shell/src/layout/AccountMenu.tsx` (preferences block from `:327`): theme, language, in-app alerts and desktop notifications move under one 「偏好设置」 row — a submenu from 768 px (the same pattern as the organization switcher's submenu, `WorkspaceSwitcher.tsx`), inline below it.\n- The blocked-notification explanation shows when the person turns the switch on, not as a standing paragraph.\n- Host entries (`AccountMenuSlotProvider`) keep their place under 个人资料.\n\n## Acceptance\n- Desktop menu: at most 7 rows with no host entries; screenshots before/after at 1280 and 375, zh-Hans and en.\n- Every preference still reachable in two clicks."
+}

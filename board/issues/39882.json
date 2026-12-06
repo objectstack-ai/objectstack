@@ -1,0 +1,35 @@
+{
+  "number": 39882,
+  "kind": "issue",
+  "title": "Workbench MVP: declare the platform built-in app com.objectstack.workbench (menu 首页 / 任务 / 备忘 / 审批) and register it in the framework assembly roots",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-06T09:21:54Z",
+  "updated_at": "2026-12-06T11:58:57Z",
+  "closed_at": "2026-12-06T11:57:29Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39882",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 做什么：新建平台内置应用「工作台」，和系统设置、账户同级：每个环境都有，不能卸载，不能在 Studio 里改坏。第一期菜单只有四项：首页、任务、备忘、审批。\n- 不放「通知」（侧栏铃铛和它的「查看全部」已覆盖）和「AI 对话」（右上角「问 AI」已覆盖，且 #34608 规定 AI 只有右侧抽屉）。\n- 第一阶段最小上线的一部分。预估：约 1.5 人日。\n\nParent: objectstack-ai/objectstack#39871. Cloud registration is its own card (see the epic).\n\n## What to build\n1. **The app**, declared like Account (`packages/apps/account/src/index.ts:27-64`, `packages/platform-objects/src/apps/account.app.ts`): `scope: 'system'`, `protection.lock: 'full'`, no `requiredPermissions`. `isPlatformBuiltinApp` (`ui/packages/app-shell/src/utils/platformApp.ts:24`) already treats `com.objectstack.*` as built-in.\n2. **Menu, phase 1** (the existing app shell draws it; no bespoke frame):\n   - 首页 — a `type: 'component'` nav item (Account's precedent, `account.app.ts:71-77`) that mounts the home page of the home card.\n   - 任务 — `sys_task` views `assigned_to_me` / `created_by_me` / `all` (`packages/platform-objects/src/work/sys-task.object.ts:63-100`).\n   - 备忘 — `sys_note` `mine` / `all` (`work/sys-note.object.ts:44-61`).\n   - 审批 — the approvals inbox component (`approvals:inbox`).\n   - Not in the menu: 通知 (the sidebar bell and its 「查看全部」 own it) and AI 对话 (the 「问 AI」 drawer, objectstack#34608).\n3. **Registration** in every framework assembly root that registers platform apps today (`packages/cli/src/commands/serve.ts:4774-4777` and its siblings), so `os dev`, `os serve` and the examples all carry it.\n4. The workbench may be recorded as the person's last app (`ui.app.last`) like any app — the maintainer ruled this fine on 2026-12-06.\n5. It cannot be hidden by a permission set: `/me/apps` keeps it for every signed-in user.\n\n## Acceptance\n- A fresh `os dev` environment lists 工作台 among its apps; its four menu items open the platform's own views.\n- Uninstall and Studio edit are refused (`protection.lock: 'full'`).\n- A permission set cannot hide it; a test pins this.\n- zh-Hans + en labels."
+}

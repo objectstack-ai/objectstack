@@ -1,0 +1,37 @@
+{
+  "number": 39916,
+  "kind": "pull_request",
+  "title": "feat(platform-objects): the built-in Task object draws its icon in blue and Note in amber",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "hotlong"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-06T12:02:53Z",
+  "updated_at": "2026-12-06T13:27:00Z",
+  "closed_at": "2026-12-06T13:26:59Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-06T13:26:59Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39916",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"hotlong\"} -->\n_Requested by **Jack** · [project thread](https://claude.ai/code/project/chan_01EF41AQooqveF2DGD8nqPzS?thread=cmsg_01EF41AQooqveF2DGD8nqPzS1WtwynGmBhFUYpJyY3dBTK)_\n\nFixes #39913\n\n## What changes\n\n- `sys_task` declares `color: 'blue'`; `sys_note` declares `color: 'amber'`. No other object changes.\n- `work-objects.test.ts` pins both (icon and color).\n- Changeset: `@objectstack/platform-objects` patch.\n\n## Why\n\nNeither object declared a `color`, so both icons showed the gray fallback (`OBJECT_COLORS` default) in the workbench menu and on record headers. The maintainer agreed to blue for tasks and amber for notes (2026-12-06); the other platform objects without a color are out of scope.\n\n## Verification\n\nClause-②: no\nMetadata-protocol: none\n\n- `packages/platform-objects`: full vitest run, 137 files / 2467 tests green; `pnpm typecheck` green.\n- `check:empty-changeset`, `check:changeset-fixed`, `check:adr-0087-registration` green.\n- No other pin lists these objects' colors (searched the repo for both icons and object names).\n- Browser, `os dev` (showcase, this branch, which includes the workbench app from #39896), console proxied to it, signed in as the seeded admin at 1280 px: the workbench menu draws Tasks on a blue tile and Notes on an amber tile; Home and Approvals keep the neutral tile.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (not touched)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Q4EjjQp2BkjvMG4gHSDwk3\n\n<!-- signed: repo:cloud@hotlong · hotlong · session_01Q4EjjQjp2BkjvMG4gHSDwk3 -->\n"
+}

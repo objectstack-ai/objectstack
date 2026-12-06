@@ -1,0 +1,31 @@
+{
+  "number": 39920,
+  "kind": "issue",
+  "title": "Calendar subscription feed: a read-only iCal (.ics) link for a list view's date records, so approved schedules show in Outlook, Apple and Google Calendar",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "enhancement",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-06T12:50:01Z",
+  "updated_at": "2026-12-06T12:50:34Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39920",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\n**Filing gate ③: a task the maintainer directed.** A community user asked for it on #39910, as a read-only, subscribable calendar of approved business trips. The maintainer said in the triage seat's session (2026-12-06) 「日历订阅的需求值得立卡」. ⛔ Not a claim.\n\n## 维护者速读\n- 用户要什么：把某个列表里有日期的记录（比如「已批准的出差」）变成一个日历订阅地址，大家加进 Outlook、苹果日历、谷歌日历后，就能直接看到这些日程，平台里改了日历跟着变。\n- 现在：平台能建对象、做审批、做报表和日历视图，但没有任何地方能生成日历订阅文件（代码里没有 iCal 输出）。\n- 难点：日历软件来拉数据时不会登录，所以订阅地址要带一把私密钥匙，能随时作废；看到的内容不能超过发链接那个人自己的权限。\n- 要你做什么：无。\n\n## The ask (#39910, item 4)\n\"A subscribe-able read-only calendar feed (like an .ics link) so anyone can view the approved travel schedule directly inside their preferred email/calendar client (Outlook, Apple Calendar, Google Calendar, etc.).\"\n\n## Shape to start from (the dev may deviate and say why)\n1. **Source**: a saved list view (object plus filter, for example `status = approved`), so the feed shows exactly what that view shows. A feed is an opt-in per view.\n2. **Mapping**: the view or object declares which fields are the event start, end (or all-day), title, location and description. Records with no start date are skipped.\n3. **Output**: RFC 5545 `text/calendar` with stable `UID`s per record (an edit updates the event instead of duplicating it), `DTSTAMP`/`LAST-MODIFIED`, the workspace timezone, and all-day events as `VALUE=DATE`.\n4. **Access**: a per-user, per-feed secret URL (calendar clients cannot sign in). It is revocable and regenerable from the person's account, and reads with that person's row- and field-level permissions. It is never anonymous-public by default. An admin can turn feeds off per organization.\n5. **Limits**: bounded rows per feed (a window, such as the next 12 months plus the last 3), caching, and an audit line when a feed is created or revoked.\n\n## Related\n- #39879 (workbench phase 2, a platform 日程 calendar) can reuse the same feed for personal events later. This card does not wait on it.\n- Area: `area:workflow`, since a feed to external clients is integration (\"external data and connectors\").\n\n## Acceptance\n- A list view can expose a subscription link. Adding it to Apple Calendar and Google Calendar shows the view's records as events; an edit or a removal in the platform shows after the client's refresh.\n- A revoked link answers 401/404. A link never shows a record its owner cannot read; a test pins row- and field-level filtering.\n- Docs page with the three clients' subscribe steps, in zh-Hans and en."
+}

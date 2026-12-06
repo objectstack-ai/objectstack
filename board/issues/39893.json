@@ -1,0 +1,31 @@
+{
+  "number": 39893,
+  "kind": "issue",
+  "title": "Sharing rules: keep paging the criteria read when an afterFind hook empties a whole page",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-06T10:12:27Z",
+  "updated_at": "2026-12-06T11:12:20Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39893",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1cnRvyiAqrarmDhZV\n\n## Problem\n\nThe sharing-rule criteria read (`readEveryKeysetPage` in `packages/plugins/plugin-sharing/src/declared-rule-reconcile.ts`, used by `findMatchingRows` in `sharing-rule-service.ts`) stops on the first empty page. If an `afterFind` hook removes every row of a full page (1,000+ consecutive matches), the read ends there and later matching rows are not considered on that pass.\n\n## Proposal\n\nConfirm the closing empty page before stopping, for example by advancing the cursor from the raw page rather than the hook-filtered one, or by a hook-free id read for the cursor.\n\n## Acceptance\n\n- A test with a hook that drops one full page in the middle still reaches the rows after it.\n\nFollow-up from #39851 (PR #39866), recorded there as an accepted deviation."
+}

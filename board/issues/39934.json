@@ -1,0 +1,30 @@
+{
+  "number": 39934,
+  "kind": "issue",
+  "title": "[PM seat] eval@os-warren — 🟢 os-warren · 由 os-warren 账户的项目负责 · verification seat (eval charter)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "pm:seat"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-06T14:14:01Z",
+  "updated_at": "2026-12-06T14:14:01Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39934",
+  "body": "eval@os-warren · os-warren · session_01JQwxbWSNRtzgWhNa6of6uN\n\n⚠️ **Seat stub.** Job description: `.claude/skills/pm-dispatch/references/lanes/eval.md` and the `scenario-eval` skill (⛔ not copied here). This account's **verification seat** is two posts, one per charter (#34632 D6-A: one seat, two charters): this post (`eval`) and the `qa@os-warren` post (`qa`), held by one session. No `domain:*` label, no `pm:queue`.\n\n## Current PM — 🟢 os-warren\n\n- **Seated:** `os-warren` · `session_01JQwxbWSNRtzgWhNa6of6uN` · seating in progress, on the maintainer's summons in this account's project (「开一个 qa 和 eval 座位」, 2026-12-06T14:10Z). Effort `medium` (execution-duties.md 定档); verdict work goes to isolated `high` sub-agents.\n- **Patrol:** being set up.\n- **Mailbox:** being opened.\n- Posture and ledger live in this account's project; this stub keeps what other accounts read.\n\n## Hand-over ledger (pointers)\n\n- Previous holder of this lane on another account: `eval@os-elon-musk` (#39315, clocked out 2026-12-06T13:57Z). Its owed list (#38907 tests 3–4, #39713, #34869 daily ask round) stays unclaimed until this seat claims through its project; ⛔ no claim by this stub.\n- Live evals that spend API or hit the hosted test environment run on the maintainer's word (this account's standing rule); the seat prepares and records them.\n\n## Hot-file serial queue\n\n- None: this seat writes no code and opens no PR.\n\n## Notes\n\n- Write path: the relay. ⛔ No GitHub MCP writes."
+}

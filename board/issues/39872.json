@@ -2,8 +2,8 @@
   "number": 39872,
   "kind": "issue",
   "title": "Workbench: every sign-in lands on /home, the retired desktop home revived as the workbench (with a per-user \"land in last app\" preference)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -18,14 +18,18 @@
   ],
   "assignees": [],
   "milestone": null,
-  "type": null,
+  "type": "Feature",
   "created_at": "2026-12-06T08:14:13Z",
-  "updated_at": "2026-12-06T08:14:13Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-06T11:45:42Z",
+  "closed_at": "2026-12-06T11:44:37Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 0,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39872",
-  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 做什么：登录后（电脑端）一律先进「工作台」= 复活 11 月退役的桌面首页并按新设计排版；工作台永远不是「还没有应用」页，也不落到系统设置。\n- 想保留「直接进上次用的应用」的人，在个人偏好里切换。\n- 取代 #36732 的方向（电脑端去掉平台首页）。\n\nParent: objectstack-ai/objectstack#39871 (the design is in the epic body).\n\n## What exists\n- `HomePage` (`ui/packages/app-shell/src/console/home/HomePage.tsx:454`) still holds the full desktop layout (`:874-1130`): greeting + work summary, `HomeAppsStrip`, `HomeActionCenter` (approvals, notifications, drafts), `ConnectAssistantCard`, `HomeContinue`, `HomeActivity`, and the checklist slot (`App.tsx:213`). Nothing routes to it from 768 px up: `RootLandingRedirect` (`ui/apps/console/src/components/RootLandingRedirect.tsx:229`) resolves last app → `isDefault` → first product app → `/home`, and `resolveDesktopHomePath` (`ui/packages/app-shell/src/utils/homePath.ts:132-155`) mirrors it for the header link.\n- Seen in the walkthrough: with the Starter installed, `/home` opened Setup → 系统概览.\n\n## What to change\n1. Desktop landing: sign-in, SSO round trip, `/` and `/home` draw the workbench. A deep link carried through sign-in still wins. Both resolvers change together (`landingHomeParity-7256.test.ts` keeps them in step).\n2. A per-user preference 「登录后进入：工作台 / 上次使用的应用」, default 工作台, stored like `lastApp` / `ui.favorites`; the account menu exposes it. The permission-set `default_on` landing (#39483) applies only under 「上次使用的应用」 — confirm with the maintainer if that reading is wrong.\n3. Layout per the epic: greeting/summary → start-wizard slot (filled by the wizard card) → 我的工作 (approvals, tasks slot, notifications, drafts) → 我的应用 → 继续 → 问 AI box → 动态. Each section has an empty state that says what fills it.\n4. The header's 「返回应用起始页」 (`AppHeader.tsx:733`) is renamed 「工作台」 and always opens `/home`.\n5. The zero-app desktop branch (`DesktopNoApps`, `HomePage.tsx:755-871`) is replaced by the workbench with the wizard expanded.\n\n## Acceptance\n- Fresh environment, first sign-in (desktop): lands on the workbench, wizard expanded, no Setup page.\n- With apps installed: still lands on the workbench; with the preference switched, lands in the last-used app.\n- Deep link through sign-in lands on the link.\n- Tests for both resolvers and the preference; screenshots zh-Hans + en at 1280."
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- **2026-12-06 拆分**：本卡原先包含工作台的六件事，经 Fable 评审和维护者确认后拆成多张卡（见专题 #39871）。本卡只管**落地规则**。\n- 做什么（第一阶段最小上线）：登录后落在哪里。顺序：深链 > 产品声明的 `isDefault` > 管理员设的 `default_on` > 上次使用的应用（老用户保持原样）> 工作台（新用户、或没有上次应用记录的人）。电脑和手机同一套顺序。\n- 为什么这样排：首页当初退役（#36732）的理由是「员工登录直接进干活的应用，少点一次」。保留上次应用就保住了这一点；新用户第一次进来不再是空的，而是工作台。`isDefault`（云控制面靠它落地）和 #39483 刚给管理员的 `default_on` 都不被盖掉。\n- 个人偏好「登录后进入：工作台 / 上次使用的应用」另有卡 #39887，不阻塞上线。\n- 预估：约 1.5 人日。\n\nParent: objectstack-ai/objectstack#39871. Depends on objectstack-ai/objectstack#39882 (the app declaration).\n\n## What to build\n1. Both resolvers change together: `RootLandingRedirect.tsx` (`resolveDesktopLandingPath`, `:229-245`; the phone branch, `:140-152`) and `ui/packages/app-shell/src/utils/homePath.ts:132-155`; the parity test `landingHomeParity-7256` holds them equal.\n2. New order at every width: deep link carried through sign-in > product `isDefault` > permission-set `default_on` > last app (`ui.app.last`) > the workbench home. The old fallbacks (first product app, `/home` launcher, the phone's single-app shortcut) are replaced by the workbench.\n3. `/` and `/home` resolve by the same order; `/home` itself becomes a redirect to the workbench home when nothing earlier applies. `HomeLayout` (no sidebar, `HomeLayout.tsx:4-6`) is no longer a landing.\n4. The control plane keeps its own landing (its app declares `isDefault`; cloud does not register the workbench there, objectstack-ai/cloud#5486).\n\n## Acceptance\n- Fresh environment, first sign-in, desktop and phone: the workbench home. Never \"还没有应用\", never Setup.\n- A user with a last app lands there; a deep link wins; `isDefault` and `default_on` still win over the last app.\n- Resolver and parity tests cover every branch at both widths.\n\n\n_Body revised 2026-12-06T09:24Z. The triage note (comment 7454957426) said the 我的任务 column, the start wizard and the ask-AI box were blocked on this card; after the split they depend on objectstack-ai/objectstack#39883 (the MVP home) instead._\n"
 }

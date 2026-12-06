@@ -1,0 +1,31 @@
+{
+  "number": 39929,
+  "kind": "issue",
+  "title": "Hosted boot latency: capture a trace on a slow-network tenant, then start the permissions, app, bundle and i18n reads from the early slots",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-06T13:45:47Z",
+  "updated_at": "2026-12-06T14:07:04Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39929",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 做什么：慢网下托管环境启动约 4 秒，请求分三批串行。先抓一次完整性能记录，分清那 3 秒卡在 JS 下载还是会话请求；再把权限、应用列表、应用包、翻译这些请求提前到页面解析时并行发出，应用包一到就预取数据。\n- p2，约 3–4 人日。估计托管环境能从约 4 秒降到 2.5–3 秒。\n- 维护者 2026-12-06 在会话中确认先抓记录再动手。\n\nParent: objectstack-ai/objectstack#39925\n\n## Why\nOn a hosted tenant over a slow network the boot runs three serial waves: get-session about 0.9 s → 14 parallel reads at 1.0–1.6 s → view and data reads at 0.4–0.9 s, about 4 s in all. `main.tsx` awaits config, preflight auth and locale before the first render (`ui/apps/console/src/main.tsx:107-131`). Some reads already start early: the get-session and discovery slots in `ui/apps/console/index.html:167-258`, permissions folded into the organization wave, the app list served stale-while-revalidate from `sessionStorage`, and the bundle's weak ETag with 304. The rest still wait for the previous wave.\n\n## What to build\n1. **Trace first.** Capture a full performance trace of a cold and a warm load on a slow-network hosted tenant (viewing only, no changes to it). Record where the 0.4–3 s splash goes: JS download and parse, get-session, or the waiting chain. Post the waterfall on this card before step 2; if JS download dominates, re-scope toward bundle splitting and say so here.\n2. **Early slots.** Start the permissions, app list (`meta/app`), the current app's bundle (app id from the URL) and the first-route translation reads from the inline boot script, in parallel with get-session, using the same slot pattern as the existing ones, so React adopts the in-flight promises instead of re-requesting.\n3. **Prefetch on bundle arrival.** When the bundle lands and names the route's view, start its first data page immediately rather than after the view component mounts.\n4. A slot whose request fails or whose session turns out signed out is discarded; React falls back to its own read. No cross-user reuse: slots live for one page load only.\n\n## Acceptance\n- The trace and its reading are posted here before any code change.\n- On the same tenant and network, the boot (navigation start to content painted) drops by at least 1 s, measured over 5 loads before and after.\n- No request is made twice on a normal boot (network log), and a signed-out load makes no data reads."
+}

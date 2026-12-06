@@ -1,0 +1,32 @@
+{
+  "number": 39914,
+  "kind": "issue",
+  "title": "close-cards on the direct transport cannot close a card in its default mode: the pm-state strip runs as a separate label write, which the stateless-write rule refuses before the close",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "bug",
+    "domain:devx",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-06T11:59:05Z",
+  "updated_at": "2026-12-06T12:21:37Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39914",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 现象（2026-12-06）：在本机用 `close-cards.mjs` 默认模式（`--expect-state pm:queue`）关 #39892，评论贴上了，摘 `pm:queue` 那一步被「开着的卡离手恒落一态」规则拒绝，卡没关，留下半写状态（exit 4）。\n- 原因：直连通道把「摘标签」和「关卡」分成两次写，摘标签那次不知道紧接着要关卡；只有中继通道一笔完成，而桌面会话走不了中继。所以凡是直连环境，默认模式对任何只挂一个状态的开着的卡都关不掉。\n- p2，预计 0.5 人日。\n\n## Evidence\n- Run: `close-cards.mjs --repo objectstack-ai/objectstack --plan … --expect-state pm:queue` on #39892, 2026-12-06T11:22:40Z, transport direct. ① comment landed; ② `REFUSED — the write takes \\`pm:queue\\` off an OPEN card and leaves it with NO state`; exit 4 HALF-WRITE; #39892 still open with `pm:queue` and the closing comment.\n- `scripts/pm/close-cards.mjs:1051-1057`: the direct `labelWrite` calls `runLabelWrite` with `--remove` only — no signal that the same act closes the card.\n- `scripts/pm/label-write.mjs:670-671`: `refuseStatelessWrite` already takes `closes` and returns null when true; the header (`:360`) says close-cards' packs close the card they strip, and the self-test pins closing as a legal exit (`:3150`). `label-write.mjs:1501-1502` (step ②) never passes `closes`, so the direct path cannot use it.\n- The relay path (one dispatch per card) is not reachable from a desktop seat.\n\n## Fix (either)\n- Let `runLabelWrite` accept a `closes: true` option from close-cards (not a CLI flag), passed into `refuseStatelessWrite`; or\n- On the direct path, close first (`issue_patch state: closed`), then strip the residue labels on the now-closed card, keeping the read-back.\n\n## Acceptance\n- On the direct transport, default mode closes a card carrying exactly one pm-state: comment, strip, close, all read back; a self-test case covers it.\n- A plain `label-write.mjs --remove pm:queue` on an open card is still refused.\n- #39892 is closed by a resume run once the fix lands."
+}

@@ -1,0 +1,32 @@
+{
+  "number": 39891,
+  "kind": "issue",
+  "title": "Workbench phase 3: each enterprise configures its own workbench home (reorder, hide, add blocks such as announcements and KPI dashboards; per-role homes)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "pm:on-hold",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-06T09:22:34Z",
+  "updated_at": "2026-12-06T10:23:49Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39891",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 做什么：维护者 2026-12-06：「电脑端工作台首页未来可以按照自定义页面的方式设计吧，每个企业都可以自己配置」。企业可调整区块顺序、隐藏区块、加自己的区块（公告、KPI 仪表盘、常用链接），可按角色给不同首页。\n- 走现成的路：ADR-0146 包级覆盖里 `page` 是可覆盖类型，企业在 `.custom` 包里声明覆盖即可。\n- 需要维护者裁定：工作台是锁定的内置应用（`protection.lock: 'full'`），锁定的包默认不能覆盖。建议只放开首页这一个 page，菜单与内置能力仍锁定；「开始向导」是否为管理员必留区块。\n- 预估：约 3–5 人日（裁定后）。\n\nParent: objectstack-ai/objectstack#39871. Depends on the declared-page card.\n\n## Acceptance\n- An environment's `.custom` package overrides the workbench home page; the menu and built-in pages stay locked; documented."
+}

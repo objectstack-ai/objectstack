@@ -1,0 +1,38 @@
+{
+  "number": 39917,
+  "kind": "issue",
+  "title": "service-messaging: let a host that owns the socket mount the messaging doors for a kernel with no http-server (hosted 通知设置 reads nothing)",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p1"
+  ],
+  "assignees": [
+    "hotlong"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-06T12:20:12Z",
+  "updated_at": "2026-12-06T14:13:04Z",
+  "closed_at": "2026-12-06T14:13:04Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39917",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjRQzcYiBPb6jM6qBmk\n\n## 维护者速读\n- 现象：托管环境「账户 → 通知设置」打不开（cloud#5490，p1）。根因在框架和托管的接缝上：`MessagingServicePlugin` 只把消息接口（`/api/v1/messaging/*`：我的通知偏好、Slack 绑定、站内信、模板预览、偏好选项）挂到**自己内核**的 `http-server` 上；托管的环境内核没有 `http-server`（宿主进程持有端口），于是它只打一条警告，接口哪里都没挂。\n- 要框架做的：加一个很小的接缝，让宿主能把这些接口（绑定该内核自己的 auth / 数据引擎 / tenancy）挂到宿主给的路由表上。cloud 侧（cloud#5490）用和设置、存储接口同一套宿主路由门去接。\n- 补丁已写好、在 pin `bd27ebe5` 上测过：`/mnt/project-files/pm-orders/cloud/seat5/5490/framework-messaging-http-doors.patch`（也能干净地打在 main `ac67006a` 上）。约 0.5 人日（含 changeset、门禁）。\n- 不碰 `packages/spec`，不改任何已发布的响应。\n\n## Cloud facts (measured)\n- Hosted tenant rig (`tenant-kernel-e2e.fixture.ts`, `hosted: true`, cloud main `5b4c402`, framework pin `bd27ebe5`), owner signed in:\n  - `GET /api/v1/auth/get-session` → 200; `GET /api/v1/notifications` → 200 (dispatcher-served);\n  - `GET /api/v1/messaging/me/preferences`, `/me/slack-link`, `/preference-options` → `404 ENDPOINT_NOT_FOUND`, with or without the cookie;\n  - boot log of the environment kernel: `WARN [messaging] no HTTP server is registered, so neither the preference options list … is mounted`.\n- The card's local-stack reading on framework main `425f170b` was 401 for the same call; same cause (nothing serving the path on the environment's kernel).\n- With the patch below applied to the pin's `service-messaging` dist and cloud's door (`EnvMessagingRoutesPlugin`, cloud#5490) composed, the same rig answers: `/me/preferences` 200 with the effective topic × channel rows for the signed-in user, `/me/slack-link` 200 `{account:null, link:null}`, `/preference-options` 200, anonymous `/me/preferences` 401 `UNAUTHENTICATED`.\n\n## Proposed seam (what the patch does)\n- `messaging-service-plugin.ts`: at `init`, register a kernel service `MESSAGING_HTTP_DOORS_SERVICE = 'messaging-http-doors'` carrying `{ mount(http: IHttpServer): void }`. `mount` registers exactly the routes the plugin already mounts on its own server (the body of `mountHttpDoors` moved into `mountHttpDoorsOn(http, …)`), bound to the same kernel's services and read per request. `mountHttpDoors` is unchanged in behaviour when the kernel has an `http-server`; the no-server warning now names the service.\n- `index.ts`: export `MESSAGING_HTTP_DOORS_SERVICE` and the `MessagingHttpDoors` type.\n- Test `messaging-http-doors-service.test.ts`: the service is registered on a kernel with no `http-server`; `mount` registers exactly the `MESSAGING_ROUTE_LEDGER` rows; the warning names the service. Ran with the existing plugin and ledger suites: 3 files, 34 tests green.\n- Why a service rather than exporting the five registrars: the doors close over the plugin's own `MessagingService` and `SlackLinkStore` instances; a host rebuilding them from exports would hold a second store. Same family as `registerSettingsRoutes` / `mountStorageRoutes`, which cloud already serves this way (`host-env-route-door.ts`).\n- Not done in the patch, for the implementer: changeset (patch bump of `@objectstack/service-messaging`), and any lint/gate this repo runs on the plugin file.\n\n## Acceptance\n- A kernel with no `http-server` registers `messaging-http-doors`; `mount(http)` registers every `MESSAGING_ROUTE_LEDGER` route on `http`, bound to that kernel.\n- A kernel with an `http-server` mounts the same doors on it as today.\n\n## Links\n- Cloud half: objectstack-ai/cloud#5490 (branch `claude/project-thread-bchxqf`); it waits on this card plus a cloud pin carrying it.\n- Epic objectstack#39900 (account menu), phase 1."
+}

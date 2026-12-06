@@ -1,0 +1,30 @@
+{
+  "number": 39932,
+  "kind": "issue",
+  "title": "[PM seat] security@os-steve — 🟢 os-steve · high + 19.0.0 mediums",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "pm:seat"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-06T13:55:58Z",
+  "updated_at": "2026-12-06T13:58:26Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39932",
+  "body": "security@os-steve · os-steve · session_01ADHkmPa955GQ7VScPywWWb\n\n⚠️ **Seat stub.** Job description: `.claude/skills/pm-dispatch/references/lanes/security.md` (⛔ not copied here). Never-public rules: `.claude/skills/pm-dispatch/references/security-findings.md`. This is the `security` seat of `os-steve`; sibling seats are #39814 (`sunhaolin`, handing over), #29740 (`os-mickey`, ⏳ vacant) and #32004 (`os-justin`, on-demand). This post carries no finding, path, object name or mechanism, by rule.\n\n## Current PM — 🟢 os-steve\n\n- **Seated:** 2026-12-06 (maintainer, verbatim 「交个安全席位吧」), in a project thread of `os-steve`. Takes the handover of `security@sunhaolin` that the maintainer relayed in session (private content stays in the advisories).\n- **Holder:** `os-steve` · `session_01ADHkmPa955GQ7VScPywWWb` (cloud session).\n- **Patrol:** `trig_01AdqeZGqbytZv4ck9zJ98zC` · `57 */4 * * *`. **Mailbox:** PR #39933 (head: this session's branch `claude/project-thread-vdolt2`; `--close` leaves it for a person to delete).\n- **Scope:** high, plus the mediums that must land before stable `19.0.0`. Posture and ledger detail live in the project; this stub keeps the opaque ledger only.\n- **Round-open mutex:** read by hand (`round-open.mjs` refuses a `security` seat). #39814's holder is handing its open items here on the maintainer's word; it keeps the pulls already in its own flight through landing.\n\n## Ledger\n\n| item | group | session | state |\n|:--|:--|:--|:--|\n| GHSA-qhph-xfwh-39m8 (open residual, high) | G1 | session_01ADHkmPa955GQ7VScPywWWb | **fixing**: fix dispatched by this seat |\n| GHSA-g23r-g6v2-qc39 | G2 | — | per its sealed notes; ownership of the in-flight follow-up being confirmed with #39814 |\n| GHSA-2qhf-v6pc-9hjc | G5 | — | per its sealed notes |\n| Two private probes from the handover | — | session_01ADHkmPa955GQ7VScPywWWb | **received**: probes owed by this seat |\n\n## Hot-file serial queue\n\n⛔ Re-derive this from live claims and each open PR's file list before every dispatch.\n\n- None.\n\n## Notes\n\n- Write path: the relay (`post-stamped.mjs`, `label-write.mjs`, `issue-create.mjs`, `fleet-write/dispatch.mjs`). Advisory text is read only through the relay `advisory_read`, printed to the seat's process alone; analysis is appended through the relay `advisory_note`.\n"
+}

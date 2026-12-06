@@ -1,0 +1,31 @@
+{
+  "number": 39877,
+  "kind": "issue",
+  "title": "Sharing rules: reconcile the matched set and grant set page by page instead of holding both in memory",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-06T08:29:08Z",
+  "updated_at": "2026-12-06T09:21:48Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39877",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1cnRvyiAqrarmDhZV\n\n## Problem\n\n`SharingRuleService` (`packages/plugins/plugin-sharing/src/sharing-rule-service.ts`) reconciles a sharing rule's projection by reading the full matched record set and the full existing grant set into memory, then diffing them. After #39851 both reads page in id order, but the pages are still collected into one in-memory set before the diff. For rules that match a very large number of records, memory use grows with the match size.\n\n## Proposal\n\nReconcile per page, the way the declared-rule pass in `declared-rule-reconcile.ts` already streams: walk the matched rows and the grants in the same id order and diff page by page, so memory stays bounded by the page size.\n\n## Acceptance\n\n- The per-projection reconcile no longer materialises the whole matched set or grant set.\n- Existing plugin-sharing tests stay green; a test pins bounded reads per page.\n\nFollow-up from #39851. Performance, not a correctness defect."
+}

@@ -1,0 +1,32 @@
+{
+  "number": 39902,
+  "kind": "issue",
+  "title": "Account menu: language becomes one row opening a language dialog, browser preferences move to an Account 偏好 page, and the stage badge moves to the help menu",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "pm:on-hold",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-06T11:16:26Z",
+  "updated_at": "2026-12-06T12:21:07Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39902",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 做什么：菜单里语言只留一行「语言」（不显示当前值），点开弹出选语言对话框；主题、应用内提醒、桌面通知移到账户应用的「偏好」页；底部「ObjectOS 预览版」移到帮助菜单；个人资料页的语言卡删除。\n- 第二阶段（p2），约 3 人日，排在菜单分组卡之后。取代 objectstack-ai/objectstack#39892。\n- 弹窗设计按维护者 2026-12-06 逐条定稿：宽屏三列、手机单列；每格本名在上、英文名在下；常用语言在前；阿拉伯语格子左对齐。\n\nParent: objectstack-ai/objectstack#39900 · Depends on: objectstack-ai/objectstack#39901 · Supersedes: objectstack-ai/objectstack#39892\n\n## Language dialog\n- Menu row: globe icon + 「语言」, no current value. Click closes the menu and opens a dialog; open state lives outside the menu content (precedent: the help menu's About dialog, `ui/packages/app-shell/src/layout/HelpMenu.tsx:61, 155-165`).\n- Layout: ≥768 px fixed width (~560–680), three-column grid; <768 single column, rows ≥44 px, scrollable. Each cell: native name (`localeLabel`, `LocaleSwitcher.tsx:69-82`) above, English name below. Current language: tinted cell + check.\n- Order fixed, independent of UI language: 简体中文, 繁體中文, English, 日本語, 한국어, then the rest by English name (Arabic therefore last). Only pt-BR carries a region.\n- Arabic cell left-aligned like the others; only its text runs RTL (`<bdi dir=\"rtl\">`).\n- Search box only when the list exceeds ~15 languages (11 built-in today, `ui/packages/i18n/src/locales/index.ts:221`).\n- Keep the four behaviours of `LocaleSwitcher`: unsaved-edit guard on every pick including the current one (`:97-106`); check compared through `resolveBuiltInLanguage` so a `zh-CN` session checks 简体中文 (`:92-95`); native labels; the 「应用内容显示为默认语言」 hint for untranslated languages (`:124-143`), shown once under the grid.\n- Selecting closes the dialog explicitly — the shell remounts under `key={language}` (`ui/packages/app-shell/src/console/ConsoleShell.tsx:328, 348`). Esc closes and returns focus to the menu trigger.\n- One shared `LanguageOptions` behind three shells: the sign-in footer globe (`ui/apps/console/src/pages/auth/AuthFooter.tsx:57`, unchanged), this dialog, and the preferences page control. Writes stay `useLanguageSelection` → `sys_user.locale` (`ui/packages/app-shell/src/hooks/useUserLocale.ts:549-584`).\n\n## Preferences page\n- Implement the anticipated `account:preferences_card` (`packages/platform-objects/src/apps/account.app.ts:255-261`) as a component page with two sections:\n  - 本账户: language, including 「使用部署默认」 and the read-only judgement of today's profile language card (`ui/apps/console/src/pages/system/ProfilePage.tsx:617-618, 672`);\n  - 本浏览器: theme, in-app alerts, desktop notifications (`hooks/notificationPreferences.ts`, localStorage).\n- Remove the profile page's language card (`ProfilePage.tsx:573-582, 610-680`) and the theme / notification switches from the menu.\n- Move the stage badge (`AccountMenu.tsx:369-375`) to the help menu, still stage-driven.\n\n## Acceptance\n- Both menu shapes show 「语言」 after 连接 AI 助手, icon + label only. Admin/multi-org ≤ 7 rows, single-org member ≤ 4 (host item and hidden apps excluded).\n- Dialog fully visible and scrollable at 1280 and 375; current language checked in a `zh-CN` session.\n- With unsaved edits any pick asks first; cancel keeps language, edits and dialog.\n- After a pick the dialog is closed, the UI switched, the preferences page shows the same value; survives reload.\n- Profile page has no language card; sign-in globe unchanged."
+}

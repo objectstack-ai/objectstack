@@ -1,0 +1,36 @@
+{
+  "number": 39897,
+  "kind": "pull_request",
+  "title": "feat(console): the workbench is the first app row of the app switcher, desktop and phone",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "hotlong"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-06T10:48:20Z",
+  "updated_at": "2026-12-06T11:32:53Z",
+  "closed_at": "2026-12-06T11:32:51Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-06T11:32:51Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39897",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"hotlong\"} -->\n_Requested by **Jack** · [project thread](https://claude.ai/code/project/chan_01EF41AQooqveF2DGD8nqPzS?thread=cmsg_01EF41AQooqveF2DGD8nqPzSDAMaoV9x1dkjXjXo6K2jFr)_\n\nFixes #39885\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 电脑端左上角的应用菜单（侧栏顶上点应用名弹出的那个）、手机端左上胶囊弹出的应用列表，第一行都是「工作台」，从任何应用一步回工作台；菜单其余部分不变。\n- 只调整顺序：这个人看不到工作台（权限集隐藏，或环境没装）时这一行不出现，菜单和以前一样。\n- 卡片写的文件 `AppSwitcher.tsx` 在电脑端已不是左上角那个菜单；实测左上角是 `SidebarAppMenu.tsx`，所以三处都改了。\n- 工作台应用本身由 #39882 声明；本 PR 只认它的包 id `com.objectstack.workbench`（其次应用名 `workbench`），两者可分开合并。只改前端排序，可随时撤回。\n\n## What changes\n\nWorkbench epic #39871, phase 1. `@object-ui/app-shell` only, three switch surfaces sharing one helper:\n\n- `console/workbenchApp.ts` (new): the workbench's identity (`WORKBENCH_APP_PACKAGE_ID = 'com.objectstack.workbench'`, `WORKBENCH_APP_NAME = 'workbench'`, matched by package id first, then name, as the Setup app is), `isWorkbenchApp()` and `workbenchFirst()`.\n- `layout/SidebarAppMenu.tsx`: the desktop top-left menu (the app name at the head of the sidebar, from 768 px up). The workbench is its first row; the other apps keep their order; 「Design mode」, 「Edit app」 and 「Add app」 are unchanged. The docs portal's 「Your apps」 draws the same list (`AppMenuList`), so it lists the workbench first too.\n- `layout/AppSwitcher.tsx`: the top bar's app pill dropdown, where it is drawn, lists the workbench first in 「Switch Application」.\n- `layout/PhoneAppList.tsx`: the phone pill's sheet (and a phone's `/home`). The workbench is the first row, above 「Current app」, so the first row is the way back from any app; inside the workbench it is the current app, checked, and not drawn twice. Search narrows it like any row; Setup stays last.\n\nOnly the order changes. Whether the workbench is offered stays `useLauncherApps`' answer (`/meta/app` narrowed by `/me/apps`): a permission set that hides it hides its row, and a deployment that does not register it draws exactly today's menus. Nothing synthesises a row for an app the viewer is not served.\n\n## Why\n\nThe epic's final design: \"Desktop: the existing top-left dropdown is unchanged except for one new first app row, 工作台. Phone: the top-left pill's list, 工作台 first.\" The card names `AppSwitcher.tsx`, but on a running console the top-left desktop dropdown (with 设计模式 / 编辑应用 / 添加应用, as the card lists) is `SidebarAppMenu`; the card's intent is the menu, so all three surfaces follow. The workbench is an ordinary platform app a permission set may hide (maintainer ruling, relayed 2026-12-06), so the row follows the launcher list rather than being pinned.\n\n## Verification\n\n- New pins, each in the component's existing harness file as a top-level `describe`:\n  - `SidebarAppMenu-36112.test.tsx`: Workbench, CRM, Service, Setup with the workbench served last; first and checked inside the workbench; hidden by `/me/apps` ⇒ no row (behind the real `LauncherAppsProvider`).\n  - `AppSwitcher.launcherHiddenApps-26838.test.tsx`: menu reads Workbench, CRM, Ops, Back to app start page, Setup; first and checked inside the workbench; recognised by package id under another name; hidden ⇒ no row; CONTROL without the workbench keeps today's order.\n  - `AppSwitcher.phoneSheet-35881.test.tsx`: workbench above the current app, Setup last; inside the workbench it is the checked current app, drawn once; search narrows it; a pick opens it by its address; hidden by `/me/apps` ⇒ no row; CONTROL without it.\n  - With the three components reverted to `origin/main`, 6 order pins fail (2 in the sidebar file, 3 in the dropdown file, 1 in the phone file); the hidden, search and CONTROL cases pass on both, as they should.\n- `pnpm exec vitest run packages/app-shell/src/layout/` (from `ui/`): 188 files, 1720 tests passed.\n- `pnpm type-check` in `ui/packages/app-shell`: exit 0. eslint on the changed files: 0 errors, no new warnings.\n- Browser (`os dev` showcase, `--fresh`, Console on Vite, admin; scratch tree = this branch merged with #39882's branch `claude/project-thread-5ywu7k` at `2ff9d6a8` so the app is served): `/me/apps` = showcase_app, setup, account, workbench. Desktop 1440 px, from Showcase: menu rows `workbench, showcase_app, setup`, then Design mode / View in App Studio / Add app; the first row opened `/apps/com.objectstack.workbench/component/workbench/home`. Phone 390 px, from Showcase: rows `workbench, showcase_app (Current app, checked), setup`.\n\nOverlap: no file shared with #39882's branch (all of its files are outside `ui/`); #39872 and #39883 had no open PR when this was opened.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (not touched)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (not touched)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Q4EjjRgfh5EzijYcazPYfF\n"
+}

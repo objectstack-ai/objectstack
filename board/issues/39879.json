@@ -1,0 +1,32 @@
+{
+  "number": 39879,
+  "kind": "issue",
+  "title": "Workbench phase 2: a platform calendar (日程) — personal and team events with invitations and reminders, built into every environment",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:server",
+    "enhancement",
+    "pm:on-hold",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-06T08:40:32Z",
+  "updated_at": "2026-12-06T09:25:24Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39879",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 做什么：平台内置「日程」，像 iOS 的日历一样是每个员工都要用的基本能力：个人和团队日历、会议邀请（接受/拒绝）、提醒；工作台首页加「今日日程」一栏，菜单加「日程」。业务应用（如项目管理）可以直接给记录约会议，用的就是这个平台日程。\n- 维护者 2026-12-06 同意分期：第二期。\n- 平台现在没有日程对象：`sys_work_calendar` 是营业时间日历（SLA 用），不是个人日程。\n\nParent: objectstack-ai/objectstack#39871. Phase 2.\n\n## Proposal\n1. Platform object(s) in `packages/platform-objects/src/work/` beside `sys_task` / `sys_note`: an event (title, start/end, all-day, location / meeting link, description, organizer, attendees with response status, reminder offsets, visibility) — exact shape decided in the PR, with an ADR if it adds a protocol surface.\n2. Relation to records: follow the maintainer's ruling for tasks and notes (no record relation on the platform object, so it never grants or derives access); an app that wants \"events of this project\" links from its own side — confirm with the maintainer before building any relation.\n3. Views: day / week / month calendar (the existing calendar view), 「我的日程」, a team calendar for people I can see.\n4. Invitations and reminders through the platform's notifications (in-app first; mail when a transport is wired).\n5. Workbench: 「日程」 menu item and a 「今日日程」 column on the home; the ask-AI box can answer 「明天有什么会？」.\n6. Translations for the 11 platform locales.\n\n## Acceptance\n- Create an event with two attendees → both get an invitation, can accept/decline; reminders fire; the home's 今日日程 lists it.\n- Access: an attendee sees the event; a non-attendee sees it only per its visibility.\n- Tests; zh-Hans + en screenshots.\n\n\n## 2026-12-06 修订（维护者已确认，2026-12-06T09:25Z）\n- 现在就定、避免第一阶段把路堵死的两点：日程沿用任务的「无记录关联」现行规则；日历上显示的工作到期日，通过 objectstack-ai/objectstack#39890 的「我的工作」来源读取。\n- 预估（二期）：约 8–10 人日。\n"
+}

@@ -1,0 +1,35 @@
+{
+  "number": 39885,
+  "kind": "issue",
+  "title": "Workbench MVP: 工作台 as the first app row of the existing switcher menu, desktop and phone — the way back from any app",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-06T09:22:06Z",
+  "updated_at": "2026-12-06T11:34:02Z",
+  "closed_at": "2026-12-06T11:32:52Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39885",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 做什么：电脑端左上角现有下拉菜单**保持原样**，只在应用段最上面加一行「工作台」；手机端左上胶囊弹出的列表同样把工作台放第一。这就是从任何应用回工作台的路。\n- 维护者 2026-12-06 定：切换入口两端都在左上角，现有下拉不用换；手机不排除工作台。\n- 预估：约 0.5 人日。\n\nParent: objectstack-ai/objectstack#39871. Depends on the app-declaration card.\n\n## What to build\n- `ui/packages/app-shell/src/layout/AppSwitcher.tsx`: 工作台 first in the apps section; the rest of the menu (apps in today's order, then 设计模式, 编辑应用, 添加应用) unchanged. On the workbench, the app actions behave as they do on Account (locked).\n- `ui/packages/app-shell/src/layout/PhoneAppList.tsx`: 工作台 first.\n\n## Acceptance\n- From inside any app, desktop and phone, the first app row opens the workbench home; tests pin the order."
+}
