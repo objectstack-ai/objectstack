@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * The workbench sidebar's 最近使用 / Recent section (objectstack#39948).
+ * The workbench sidebar's Recent section (objectstack#39948).
  *
  * A business app's sidebar lists what was opened in that app; the workbench is
  * the cross-app place, so its Recent lists every app's entries, newest first,
@@ -76,7 +76,7 @@ export function WorkbenchRecentTile({
 export interface WorkbenchRecentSectionProps {
   /** The enabled apps an entry's address is resolved against. */
   apps: readonly Record<string, unknown>[];
-  /** The section's title (「最近使用」 / "Recent"). */
+  /** The section's title, the sidebar's Recent label. */
   title: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;

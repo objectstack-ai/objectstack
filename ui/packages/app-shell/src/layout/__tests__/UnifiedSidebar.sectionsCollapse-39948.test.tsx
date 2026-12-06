@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * UnifiedSidebar — 收藏 / Favorites and 最近使用 / Recent are disclosures whose
+ * UnifiedSidebar — Favorites and Recent are disclosures whose
  * state is kept, the same in every app; the workbench's Recent lists every
  * app's entries (objectstack#39948).
  *

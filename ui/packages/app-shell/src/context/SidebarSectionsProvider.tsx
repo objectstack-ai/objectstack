@@ -3,7 +3,7 @@
 /**
  * SidebarSectionsProvider
  *
- * Whether the sidebar's 收藏 / Favorites and 最近使用 / Recent sections are
+ * Whether the sidebar's Favorites and Recent sections are
  * open (objectstack#39948). One choice per person, the same in every app:
  * one `sys_user_preference` row, `ui.sidebar.sections`, through the same
  * adapter channel and the same one shared read as the other console
