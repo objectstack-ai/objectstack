@@ -77,6 +77,16 @@
  */
 
 import type { SharingRuleRow } from '@objectstack/spec/contracts';
+import {
+  NUMBER_COMPARAND_DOOR_LIST_OPERATORS,
+  NUMBER_COMPARAND_DOOR_SCALAR_OPERATORS,
+  assertListComparandShapes,
+  booleanComparandDoorVerdict,
+  booleanComparandFieldVerdict,
+  normalizeFilterComparandTypes,
+  numberComparandDoorVerdict,
+  numberComparandFieldVerdict,
+} from '@objectstack/spec/data';
 import { resolveTenantFieldName } from '@objectstack/objectql';
 import { ACCESS_LEVELS, normalizeStoredAccessLevel } from './access-level.js';
 
@@ -272,6 +282,89 @@ function filterFieldNames(filter: unknown, out = new Set<string>()): Set<string>
   return out;
 }
 
+/** The operators whose single comparand the declared-type verdicts judge. */
+const SCALAR_COMPARAND_OPERATORS: ReadonlySet<string> = new Set(NUMBER_COMPARAND_DOOR_SCALAR_OPERATORS);
+
+/** The list operators each of whose members the declared-type verdicts judge. */
+const LIST_COMPARAND_OPERATORS: ReadonlySet<string> = new Set(NUMBER_COMPARAND_DOOR_LIST_OPERATORS);
+
+function isConditionNode(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date);
+}
+
+/** Does this pure spec check refuse? Only its own envelope (`INVALID_FILTER`) is a refusal. */
+function specCheckRefuses(check: () => void): boolean {
+  try {
+    check();
+    return false;
+  } catch (err) {
+    return (err as { code?: unknown } | null)?.code === 'INVALID_FILTER';
+  }
+}
+
+/** The declared-type verdict for one comparand of one field, or `undefined` when no verdict judges the field. */
+function declaredTypeJudge(def: unknown): ((comparand: unknown) => boolean) | undefined {
+  if (!isConditionNode(def) || typeof def.type !== 'string') return undefined;
+  const meta = typeof def.returnType === 'string' ? { type: def.type, returnType: def.returnType } : { type: def.type };
+  if (numberComparandFieldVerdict(meta) === 'judged') {
+    return (comparand) => numberComparandDoorVerdict(meta, comparand).verdict === 'door-refusal';
+  }
+  if (booleanComparandFieldVerdict(meta) === 'judged') {
+    return (comparand) => booleanComparandDoorVerdict(meta, comparand).verdict === 'door-refusal';
+  }
+  return undefined;
+}
+
+/** One field entry (`{ amount: SPEC }`), judged at every position a declared-type verdict reads. */
+function fieldEntryRefused(judge: (comparand: unknown) => boolean, spec: unknown): boolean {
+  if (!isConditionNode(spec)) return judge(spec);
+  const ops = Object.keys(spec);
+  if (!ops.some((op) => op.startsWith('$')) || typeof spec.$field === 'string') return false;
+  for (const op of ops) {
+    const comparand = spec[op];
+    if (SCALAR_COMPARAND_OPERATORS.has(op)) {
+      if (judge(comparand)) return true;
+    } else if (LIST_COMPARAND_OPERATORS.has(op) && Array.isArray(comparand) && comparand.some(judge)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** The declared-type verdicts over a condition: combinators descended, other `$` keys and dotted paths skipped. */
+function declaredTypeRefused(declared: Record<string, unknown>, node: unknown, depth = 0): boolean {
+  if (depth > 32 || !isConditionNode(node)) return false;
+  for (const [key, value] of Object.entries(node)) {
+    if (key === '$and' || key === '$or') {
+      if (Array.isArray(value) && value.some((arm) => declaredTypeRefused(declared, arm, depth + 1))) return true;
+    } else if (key === '$not') {
+      if (declaredTypeRefused(declared, value, depth + 1)) return true;
+    } else if (!key.startsWith('$') && !key.includes('.') && Object.prototype.hasOwnProperty.call(declared, key)) {
+      const judge = declaredTypeJudge(declared[key]);
+      if (judge && fieldEntryRefused(judge, value)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * [ruling 7454950364, route b] Does the service's own re-check refuse the
+ * criteria? The pure checks `@objectstack/spec/data` declares for a filter,
+ * the same ones the engine runs on every `where` before any driver call: the
+ * comparand-shape face, the comparand-type face, and the number and boolean
+ * declared-type verdicts against the registered field map. Each is a function
+ * of the criteria and the field map alone, so no outage can make one refuse.
+ * A refusal only a driver gives (an operator outside the protocol, a bare
+ * field reference) is not among them and is never confirmed here.
+ */
+function criteriaRefusedBySpec(criteria: unknown, declared: Record<string, unknown>): boolean {
+  return (
+    specCheckRefuses(() => assertListComparandShapes(criteria)) ||
+    specCheckRefuses(() => normalizeFilterComparandTypes(criteria)) ||
+    declaredTypeRefused(declared, criteria)
+  );
+}
+
 /**
  * [ruling 7454950364] Is this criteria-read failure a verdict that the criteria
  * can never be read, rather than an outage? Only when BOTH hold:
@@ -279,7 +372,9 @@ function filterFieldNames(filter: unknown, out = new Set<string>()): Set<string>
  * - the error is a declared client error: code `INVALID_FILTER` or
  *   `INVALID_FIELD` with status 400;
  * - the service can confirm it for itself: a field the criteria or the read's
- *   projection names is not among the object's registered fields.
+ *   projection names is not among the object's registered fields, or the
+ *   service's own re-check of the criteria with the spec's pure filter checks
+ *   refuses it ({@link criteriaRefusedBySpec}).
  *
  * Anything short of that (another code or status, no schema to check or an
  * empty field map, every named field registered) is read as an outage, and the
@@ -297,6 +392,7 @@ export function isConfirmedCriteriaRefusal(
   const declared = (schema as { fields?: unknown } | null | undefined)?.fields;
   // An empty field map confirms nothing, exactly as an absent one.
   if (!declared || typeof declared !== 'object' || Object.keys(declared).length === 0) return false;
+  if (criteriaRefusedBySpec(criteria, declared as Record<string, unknown>)) return true;
   for (const name of [...filterFieldNames(criteria), ...fields]) {
     if (!ALWAYS_PRESENT_COLUMNS.has(name) && !Object.prototype.hasOwnProperty.call(declared, name)) return true;
   }

@@ -2204,8 +2204,10 @@ export class SharingRuleService implements ISharingRuleService {
    * One cause is not a failed read but a verdict on the criteria: the engine
    * refuses the query itself with a declared client error, `INVALID_FILTER` or
    * `INVALID_FIELD` with status 400, confirmed by a field the criteria names
-   * that the object does not register ({@link isConfirmedCriteriaRefusal}), so
-   * no later pass can read it either. That rule matches nothing: the answer is no rows, so its existing
+   * that the object does not register, or by the service's own re-check of the
+   * criteria with the spec's pure filter checks ({@link isConfirmedCriteriaRefusal}),
+   * so no later pass can read it either. A refusal only a driver gives is not
+   * confirmed and is handled as below. That rule matches nothing: the answer is no rows, so its existing
    * grants are revoked, said once per rule at `error` with the remedy. It is
    * the verdict {@link matchRecord} gives the per-record half on the same
    * refusal. Every other failure (an outage, a timeout, an unknown error)

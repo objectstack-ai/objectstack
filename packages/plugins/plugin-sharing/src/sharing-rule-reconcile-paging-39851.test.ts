@@ -65,6 +65,7 @@ const SYSTEM: ExecutionContext = { isSystem: true, positions: [], permissions: [
 const DEAL_FIELDS: Record<string, Record<string, unknown>> = {
   id: { type: 'text', name: 'id', label: 'Id', primary: true },
   stage: { type: 'text', name: 'stage', label: 'Stage' },
+  amount: { type: 'number', name: 'amount', label: 'Amount' },
   owner_id: { type: 'lookup', name: 'owner_id', label: 'Owner', reference: 'sys_user' },
   organization_id: { type: 'text', name: 'organization_id', label: 'Org' },
 };
@@ -359,6 +360,27 @@ describe('a criteria the engine refuses with a declared client error matches not
     expect(reported[0][1]).toMatchObject({ rule: h.rule.name, code: expect.stringMatching(/^INVALID_(FIELD|FILTER)$/) });
   });
 
+  it('a criteria whose comparand the field\'s declared type cannot hold: evaluateRule revokes the rule\'s grants', async () => {
+    const h = await boot('user', { amount: 'not a number' });
+    await h.seedGrants(GRANTED);
+
+    const pass = await h.rules.evaluateRule(h.rule.id, SYSTEM);
+
+    expect(pass).toMatchObject({ matchedRecords: 0, grantsRevoked: GRANTED, grantsCreated: 0 });
+    expect(await h.granted()).toEqual([]);
+    expect(h.error.mock.calls.filter(([message]) => /criteria the engine refuses/.test(String(message)))).toHaveLength(1);
+  });
+
+  it('a criteria only the driver refuses is not confirmed: evaluateRule rejects and nothing is revoked', async () => {
+    const h = await boot('user', { stage: { $regexx: 'won' } });
+    await h.seedGrants(GRANTED);
+
+    await expect(h.rules.evaluateRule(h.rule.id, SYSTEM)).rejects.toMatchObject({ code: 'INVALID_FILTER', status: 400 });
+
+    expect(await h.granted()).toEqual(matchingIds.slice(0, GRANTED));
+    expect(h.error).not.toHaveBeenCalled();
+  });
+
   it('the per-user membership pass revokes the user\'s grants on the same refusal', async () => {
     const h = await boot('user', { ghost_column: 'won' });
     await h.seedGrants(GRANTED);
@@ -457,6 +479,16 @@ describe('the declared-rule pass across organizations splits a criteria read fai
     expect(t.reported).toHaveBeenCalledTimes(1);
   });
 
+  it('a criteria whose comparand the field\'s declared type cannot hold: every grant is revoked, in both organizations', async () => {
+    const t = await acrossOrganizations({ $or: [{ stage: 'won' }, { amount: { $in: [1, 'not a number'] } }] });
+
+    const pass = await t.run();
+
+    expect(pass).toMatchObject({ grantsRevoked: GRANTED, grantsCreated: 0 });
+    expect(await t.left()).toBe(0);
+    expect(t.reported).toHaveBeenCalledTimes(1);
+  });
+
   it('an unconfirmed refusal code rejects the pass and revokes nothing', async () => {
     const t = await acrossOrganizations(
       { stage: 'won' },
@@ -524,5 +556,55 @@ describe('the confirmation predicate reads names only where a condition names a 
     expect(isConfirmedCriteriaRefusal(refused, { fields: {} }, { ghost_column: 'won' }, [])).toBe(false);
     expect(isConfirmedCriteriaRefusal(refused, undefined, { ghost_column: 'won' }, [])).toBe(false);
     expect(isConfirmedCriteriaRefusal(refused, schema, { ghost_column: 'won' }, [])).toBe(true);
+  });
+});
+
+describe('the service confirms a refusal only where the engine refuses the same criteria', () => {
+  const FIELDS: Record<string, Record<string, unknown>> = {
+    ...DEAL_FIELDS,
+    closed: { type: 'boolean', name: 'closed', label: 'Closed' },
+    close_date: { type: 'date', name: 'close_date', label: 'Close date' },
+  };
+  const refused = Object.assign(new Error('refused'), { code: 'INVALID_FILTER', status: 400 });
+
+  // confirms: the service's verdict. judge: the engine's no-execution verdict
+  // (judgeFilter). runs: whether the engine's read answers rather than refuses.
+  const TABLE: Array<{ name: string; criteria: Record<string, unknown>; confirms: boolean; judge: boolean; runs: boolean }> = [
+    { name: 'a non-numeric string against a number field', criteria: { amount: 'abc' }, confirms: true, judge: false, runs: false },
+    { name: 'a non-numeric list member against a number field', criteria: { amount: { $in: [1, 'abc'] } }, confirms: true, judge: false, runs: false },
+    { name: 'a non-boolean string against a boolean field', criteria: { closed: 'yes' }, confirms: true, judge: false, runs: false },
+    { name: 'a plain object where a scalar comparand belongs', criteria: { amount: { $gt: { a: 1 } } }, confirms: true, judge: false, runs: false },
+    { name: 'a non-list comparand for a list operator', criteria: { stage: { $in: 'won' } }, confirms: true, judge: false, runs: false },
+    { name: 'a refused comparand under a combinator', criteria: { $or: [{ stage: 'won' }, { $not: { amount: 'abc' } }] }, confirms: true, judge: false, runs: false },
+    { name: 'a date field compared with a non-date', criteria: { close_date: { $gt: 'not-a-date' } }, confirms: false, judge: false, runs: false },
+    { name: 'a dotted path past a relationship', criteria: { 'owner_id.nope': 'x' }, confirms: false, judge: false, runs: false },
+    { name: 'an operator outside the protocol', criteria: { stage: { $regexx: 'w' } }, confirms: false, judge: true, runs: false },
+    { name: 'a bare field reference', criteria: { stage: { $field: 'owner_id' } }, confirms: false, judge: true, runs: false },
+    { name: 'a numeric string against a number field', criteria: { amount: '12' }, confirms: false, judge: true, runs: true },
+    { name: 'a field reference as a comparand', criteria: { stage: { $eq: { $field: 'owner_id' } } }, confirms: false, judge: true, runs: true },
+    { name: 'a plain criteria', criteria: { stage: 'won', closed: true }, confirms: false, judge: true, runs: true },
+  ];
+
+  it.each(TABLE)('$name', async ({ criteria, confirms, judge, runs }) => {
+    const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+    open.push(driver);
+    const ql = new ObjectQL();
+    ql.registerDriver(driver as never, true);
+    await ql.init();
+    ql.registerObject({ name: OBJECT, label: 'Deal', fields: FIELDS } as never);
+    await driver.initObjects([{ name: OBJECT, fields: FIELDS } as never]);
+
+    const confirmed = isConfirmedCriteriaRefusal(refused, ql.getSchema(OBJECT), criteria, ['id']);
+    const judged = ql.judgeFilter(OBJECT, criteria as never, { context: SYSTEM });
+    const read = await ql.find(OBJECT, { where: criteria, fields: ['id'], context: SYSTEM } as never).then(
+      () => null,
+      (err: { code?: string; status?: number }) => ({ code: err.code, status: err.status }),
+    );
+
+    expect({ confirms: confirmed, judge: judged.ok, runs: read === null }).toEqual({ confirms, judge, runs });
+    // Never confirmed where the engine answers, and every confirmation is the
+    // engine's own pre-execution refusal, with the envelope the read raises.
+    if (confirmed) expect(judged).toMatchObject({ ok: false, code: read?.code, status: 400 });
+    if (!runs) expect(read).toMatchObject({ code: expect.stringMatching(/^INVALID_(FILTER|FIELD)$/), status: 400 });
   });
 });
