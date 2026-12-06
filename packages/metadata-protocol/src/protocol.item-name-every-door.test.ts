@@ -1079,3 +1079,120 @@ describe('[ADR-0138 D2b] the draft promotion refuses a `system` flow draft an an
         expect(res.publishedCount).toBe(1);
     });
 });
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 6. The call chain: an anonymous endpoint cannot reach a system-elevated flow
+//    through subflow or map steps at any depth (the maintainer's ruling on D2b)
+// ═══════════════════════════════════════════════════════════════════════════
+//
+// Every item on a chain can be the last one edited, so the flow publish door
+// refuses a flow that lies anywhere on a refused chain: as the elevated end
+// (issue at `runAs`) or as a link (issue at `nodes`). The other flows of the
+// chain are read from the same homes the endpoints are (here the `metadata`
+// service), with every copy of the published flow replaced by its new body.
+
+/** A start → step → end flow named `name`; the step calls `call` when given. */
+const chainFlow = (name: string, runAs: 'system' | 'user', call?: { kind: 'subflow' | 'map'; flowName: string }) => {
+    const step = call === undefined
+        ? []
+        : [{
+            id: 'call',
+            type: call.kind,
+            label: 'Call',
+            config: call.kind === 'map' ? { collection: [1], flowName: call.flowName } : { flowName: call.flowName },
+        }];
+    const ids = ['start', ...step.map((s) => s.id), 'end'];
+    return {
+        name,
+        label: name,
+        type: 'autolaunched',
+        runAs,
+        nodes: [{ id: 'start', type: 'start', label: 'Start' }, ...step, { id: 'end', type: 'end', label: 'End' }],
+        edges: ids.slice(1).map((id, i) => ({ id: `e${i}`, source: ids[i], target: id })),
+    };
+};
+
+/** A `metadata` service declaring `endpoint` and `flows`. */
+const declaring = (endpoint: unknown, flows: unknown[]) =>
+    async (type: string) => (type === 'api' ? [endpoint] : type === 'flow' ? flows : []);
+
+describe('[ADR-0138 D2b, the call chain] the save door refuses a flow on an anonymous endpoint\'s chain to a `system` flow', () => {
+    it('the elevated END, reached at depth 2 through subflow then map: refused at `runAs`; nothing stored', async () => {
+        const h = makeD2bProtocol(declaring(d2bEndpoint(false), [
+            chainFlow(D2B_FLOW, 'user', { kind: 'subflow', flowName: 'acme_mid' }),
+            chainFlow('acme_mid', 'user', { kind: 'map', flowName: 'acme_leaf' }),
+        ]));
+
+        const { error } = await attempt(() => h.protocol.saveMetaItem({ type: 'flow', name: 'acme_leaf', item: chainFlow('acme_leaf', 'system') }));
+
+        expect(error).toBeInstanceOf(Error);
+        expect(error.code).toBe('INVALID_METADATA');
+        expect(error.status).toBe(422);
+        expect(error.issues).toEqual([expect.objectContaining({ path: 'runAs', code: 'custom' })]);
+        expect(error.message).toContain("Flow 'acme_leaf' cannot be published");
+        expect(error.message).toContain(`'${D2B_FLOW}' -> 'acme_mid' -> 'acme_leaf'`);
+        expect(error.message).toContain(`'${D2B_ENDPOINT}'`);
+        expect(storedFlows(h)).toEqual([]);
+    });
+
+    it('a LINK: publishing the target with a subflow step to a declared `system` flow is refused at `nodes`', async () => {
+        const h = makeD2bProtocol(declaring(d2bEndpoint(false), [chainFlow('acme_leaf', 'system')]));
+
+        const { error } = await attempt(() => h.protocol.saveMetaItem({
+            type: 'flow', name: D2B_FLOW, item: chainFlow(D2B_FLOW, 'user', { kind: 'subflow', flowName: 'acme_leaf' }),
+        }));
+
+        expect(error?.code).toBe('INVALID_METADATA');
+        expect(error?.status).toBe(422);
+        expect(error.issues).toEqual([expect.objectContaining({ path: 'nodes', code: 'custom' })]);
+        expect(error.message).toContain(`leads to flow 'acme_leaf'`);
+        expect(storedFlows(h)).toEqual([]);
+    });
+
+    it('CONTROL: the same link behind an AUTHENTICATED endpoint saves', async () => {
+        const h = makeD2bProtocol(declaring(d2bEndpoint(true), [chainFlow('acme_leaf', 'system')]), D2B_PKG);
+
+        const res = await h.protocol.saveMetaItem({
+            type: 'flow', name: D2B_FLOW, item: chainFlow(D2B_FLOW, 'user', { kind: 'subflow', flowName: 'acme_leaf' }), packageId: D2B_PKG,
+        });
+
+        expect(res.success).toBe(true);
+    });
+
+    it('CONTROL: an anonymous endpoint\'s chain with no `system` flow saves, and a cycle terminates', async () => {
+        const h = makeD2bProtocol(declaring(d2bEndpoint(false), [
+            chainFlow('acme_leaf', 'user', { kind: 'map', flowName: D2B_FLOW }),
+        ]), D2B_PKG);
+
+        const res = await h.protocol.saveMetaItem({
+            type: 'flow', name: D2B_FLOW, item: chainFlow(D2B_FLOW, 'user', { kind: 'subflow', flowName: 'acme_leaf' }), packageId: D2B_PKG,
+        });
+
+        expect(res.success).toBe(true);
+    });
+
+    it('the body being published replaces its declared copy: removing the step that reached the `system` flow saves', async () => {
+        const h = makeD2bProtocol(declaring(d2bEndpoint(false), [
+            chainFlow(D2B_FLOW, 'user', { kind: 'subflow', flowName: 'acme_leaf' }),
+            chainFlow('acme_leaf', 'system'),
+        ]), D2B_PKG);
+
+        const res = await h.protocol.saveMetaItem({ type: 'flow', name: D2B_FLOW, item: chainFlow(D2B_FLOW, 'user'), packageId: D2B_PKG });
+
+        expect(res.success).toBe(true);
+    });
+
+    it('fails closed: a step on the chain naming a flow no home declares is refused at `nodes`', async () => {
+        const h = makeD2bProtocol(declaring(d2bEndpoint(false), []));
+
+        const { error } = await attempt(() => h.protocol.saveMetaItem({
+            type: 'flow', name: D2B_FLOW, item: chainFlow(D2B_FLOW, 'user', { kind: 'subflow', flowName: 'acme_nowhere' }),
+        }));
+
+        expect(error?.code).toBe('INVALID_METADATA');
+        expect(error?.status).toBe(422);
+        expect(error.issues).toEqual([expect.objectContaining({ path: 'nodes', code: 'custom' })]);
+        expect(error.message).toContain("calls flow 'acme_nowhere'");
+        expect(storedFlows(h)).toEqual([]);
+    });
+});
