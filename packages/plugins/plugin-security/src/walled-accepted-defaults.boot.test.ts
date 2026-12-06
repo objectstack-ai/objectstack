@@ -14,6 +14,7 @@ import { ObjectQLPlugin } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
 import { SecurityPlugin } from './security-plugin.js';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 
 /** Publishes an in-memory SQLite driver and the identity objects the authz store reads. */
 function basePlugins(): Plugin[] {
@@ -78,6 +79,7 @@ describe('[ADR-0131 D5] acceptedDefaultPermissionSets is read under a wall and r
     for (const p of [...basePlugins(), ...extra]) await kernel.use(p);
     await kernel.use(security);
     try {
+      await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
       await kernel.bootstrap();
       return undefined;
     } catch (err) {

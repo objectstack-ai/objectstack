@@ -3923,6 +3923,31 @@ const zhHant = {
       tooltip: '本平台處於預覽版，功能可能調整。',
     },
   },
+  // The workbench home (`workbench:home`): its today section, its task
+  // column, its 「My apps」 rail, and what a member reads on an environment
+  // with no app.
+  workbench: {
+    today: {
+      title: '今日',
+    },
+    tasks: {
+      title: '我的任務',
+      open: '開啟分配給我的任務',
+      empty: '暫無分配給我的任務',
+      overdue: '已逾期 · {{when}}',
+      untitled: '未命名任務',
+    },
+    apps: {
+      title: '我的應用',
+    },
+    noApps: {
+      member: '管理員還沒有安裝應用',
+    },
+    ask: {
+      placeholder: '問問你的資料，或讓 AI 幫你做事…',
+      send: '提問',
+    },
+  },
   home: {
     nav: '首頁',
     yourApps: '我的應用',

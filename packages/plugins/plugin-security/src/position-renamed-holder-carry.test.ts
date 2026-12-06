@@ -30,6 +30,7 @@ import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objec
 import { ObjectKernel, createSecurityCatalogReader, type Plugin, type PluginContext, type SecurityCatalogEntry } from '@objectstack/core';
 import { SysUserPosition } from './objects/sys-user-position.object.js';
 import { SecurityPlugin } from './security-plugin.js';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import {
   carryRenamedPositionHolders,
   carryRenamedPositionHoldersAtBoot,
@@ -483,6 +484,7 @@ async function runningKernel(alsoAtBoot: Array<Record<string, unknown>> = []) {
       for (const m of alsoAtBoot) await manifest.register(m);
     },
   } as Plugin);
+  await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
   await kernel.bootstrap();
   const ql = kernel.getService<ObjectQL>('objectql');
   const served = async (): Promise<string[]> =>

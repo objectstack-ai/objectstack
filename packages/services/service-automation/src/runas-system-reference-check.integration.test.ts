@@ -35,6 +35,7 @@ import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { createIdentityObjectsPlugin } from '@objectstack/plugin-auth';
 import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { PermissionSetSchema } from '@objectstack/spec/security';
 import { SEED_WRITE_EXECUTION_CONTEXT } from '@objectstack/spec/kernel';
 import { AutomationServicePlugin } from './plugin.js';
@@ -121,6 +122,7 @@ describe("a runAs:'system' flow's record writes keep the reference check (#28881
     await kernel.use(new AutomationServicePlugin({ suspendedRunStore: 'memory' }));
     await kernel.use(createIdentityObjectsPlugin());
     await kernel.use(new SecurityPlugin({ defaultPermissionSets: [...securityDefaultPermissionSets, taskWriteSet] }));
+    await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
     await kernel.bootstrap();
 
     ql = kernel.getService<ObjectQL>('objectql');
@@ -216,10 +218,13 @@ describe("a runAs:'system' flow's record writes keep the reference check (#28881
   it('elevation control: the same system run still writes a row its trigger user may not write', async () => {
     await boot();
     const row: any = await ql.insert('crm_task', { title: 'theirs', assignee: OTHER, owner_id: OTHER, created_by: OTHER }, { context: SYS });
-    // The trigger user cannot write it on the user path (owner_only_writes).
+    // The trigger user cannot write it on the user path. The record-sharing
+    // service the kernel boots with answers first: `crm_task` is private and the
+    // row is another member's, so the by-id write answers as an unknown id.
     const denied: any = await ql.update('crm_task', { id: row.id, assignee: MEMBER }, { context: { ...memberCtx } })
       .then(() => undefined, (err) => err);
-    expect(denied?.code).toBe('PERMISSION_DENIED');
+    expect(denied?.code).toBe('RECORD_NOT_FOUND');
+    expect(denied?.status).toBe(404);
     automation.registerFlow('takeover', systemFlow('takeover', {
       type: 'update_record', config: { objectName: 'crm_task', filter: { id: row.id }, fields: { assignee: MEMBER } },
     }) as any);

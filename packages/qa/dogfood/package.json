@@ -54,6 +54,7 @@
     "@objectstack/metadata-protocol": "workspace:*",
     "@objectstack/setup": "workspace:*",
     "@objectstack/trigger-api": "workspace:*",
+    "@objectstack/workbench": "workspace:*",
     "@types/node": "^26.6.5",
     "playwright-core": "1.63.0",
     "typescript": "^6.0.3",

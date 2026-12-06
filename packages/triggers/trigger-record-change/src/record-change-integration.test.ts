@@ -1068,3 +1068,213 @@ describe('[#28251] a save_notice node tells the person who made the triggering w
     expect(heard).toEqual([]);
   }, 15000);
 });
+
+/**
+ * A record-change run never carries the system-start mark
+ * (`AutomationContext.startedBySystem`), whatever wrote the record. So a
+ * record-change run that names no user — the system principal's own write, a
+ * public form's submission, an elevated cascade of a guest's write, a flow
+ * run's own write — holds no capability where a child's `requiredPermissions`
+ * asks and starts no child that runs as the system. A write that names a user
+ * is judged as that user, elevated or not. The flow that the write triggers is
+ * not judged by that rule: declared `runAs: 'system'`, it runs its own
+ * elevated steps. Driven through the real kernel, so every hop is the
+ * production one: the write's context, objectql's hook session, the
+ * record-change trigger's run context, and the engine's subflow step.
+ */
+describe('a record-change run carries no system mark, so it starts a gated or elevated child only for a user', () => {
+  const CAP = 'rco_approve_payouts';
+  const HOLDER = 'u_rco_holder';
+
+  /**
+   * A child flow: `gated` names a capability (and runs as the user);
+   * `elevated` runs as the system and names none.
+   */
+  function childFlow(name: string, kind: 'gated' | 'elevated') {
+    return {
+      name,
+      label: name,
+      type: 'autolaunched',
+      runAs: kind === 'elevated' ? 'system' : 'user',
+      ...(kind === 'gated' ? { requiredPermissions: [CAP] } : {}),
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start', config: {} },
+        { id: 'end', type: 'end', label: 'End' },
+      ],
+      edges: [{ id: 'e1', source: 'start', target: 'end' }],
+    };
+  }
+
+  /** A record-change flow on `object` that starts `child` from a subflow step. */
+  function onCreateCalls(name: string, object: string, child: string) {
+    return {
+      name,
+      label: name,
+      type: 'record_change',
+      runAs: 'system',
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start', config: { objectName: object, triggerType: 'record-after-create' } },
+        { id: 'call', type: 'subflow', label: 'Call', config: { flowName: child } },
+        { id: 'end', type: 'end', label: 'End' },
+      ],
+      edges: [
+        { id: 'e1', source: 'start', target: 'call' },
+        { id: 'e2', source: 'call', target: 'end' },
+      ],
+    };
+  }
+
+  /** A flow that runs as the system and creates one row of `object`. */
+  function writerFlow(name: string, object: string, extra: Record<string, unknown> = {}) {
+    return {
+      name,
+      label: name,
+      type: 'autolaunched',
+      runAs: 'system',
+      ...extra,
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start', config: {} },
+        { id: 'mk', type: 'create_record', label: 'Create', config: { objectName: object, fields: { status: 'new' } } },
+        { id: 'end', type: 'end', label: 'End' },
+      ],
+      edges: [
+        { id: 'e1', source: 'start', target: 'mk' },
+        { id: 'e2', source: 'mk', target: 'end' },
+      ],
+    };
+  }
+
+  async function boot(object: string, kind: 'gated' | 'elevated') {
+    const kernel = new ObjectKernel({ logger: { level: 'silent' } });
+    await kernel.use(new ObjectQLPlugin());
+    await kernel.use(new AutomationServicePlugin());
+    await kernel.use(new RecordChangeTriggerPlugin());
+    await kernel.bootstrap();
+
+    const objectql = kernel.getService<TestObjectQLEngine>('objectql');
+    const data = kernel.getService<IDataEngine>('data');
+    const automation = kernel.getService<AutomationEngine>('automation');
+
+    await attachSqlite(objectql);
+    objectql.registry.registerObject(objectDef(object), 'test', 'test');
+    await objectql.syncSchemas();
+    await installDefaultOrganization(objectql as never);
+    // The member holding the child's capability, as the grants resolver run
+    // setup and the step read it answers.
+    automation.setUserGrantsResolver(async (userId: string) => ({
+      positions: [],
+      permissions: [],
+      systemPermissions: userId === HOLDER ? [CAP] : [],
+    }));
+
+    const child = `${object}_child`;
+    const onCreate = `${object}_on_create`;
+    automation.registerFlow(child, childFlow(child, kind) as any);
+    automation.registerFlow(onCreate, onCreateCalls(onCreate, object, child) as any);
+    automation.registerFlow(`${object}_writer`, writerFlow(`${object}_writer`, object) as any);
+    const execute = vi.spyOn(automation, 'execute');
+    const starts = (flow: string) => execute.mock.calls.filter(([name]) => name === flow).length;
+    /** The run context the record-change flow was started with, once. */
+    const recordChangeRunContext = () => {
+      const calls = execute.mock.calls.filter(([name]) => name === onCreate);
+      expect(calls).toHaveLength(1);
+      return calls[0][1] as Record<string, unknown>;
+    };
+    /** Write one row as `context`, and answer how many times the record-change flow and its child started. */
+    const write = async (context: Record<string, unknown>) => {
+      await data.insert(object, { status: 'new' }, { context } as never);
+      await sleep(200);
+      return { fired: starts(onCreate), childStarted: starts(child) };
+    };
+    return { automation, child, starts, write, recordChangeRunContext, objectql, data, execute };
+  }
+
+  /** The context the public form door hands the engine for a visitor's submission. */
+  const PUBLIC_FORM_SUBMISSION = (object: string) => ({
+    publicFormGrant: { object },
+    permissions: ['guest_portal'],
+    anonymous: true,
+    principalKind: 'guest',
+  });
+
+  it('a public form submission does not start a gated child', async () => {
+    const { write } = await boot('rco_form_gated', 'gated');
+    expect(await write(PUBLIC_FORM_SUBMISSION('rco_form_gated'))).toEqual({ fired: 1, childStarted: 0 });
+  }, 15000);
+
+  it('a signed-in member who holds the capability starts the gated child', async () => {
+    const { write } = await boot('rco_member_gated', 'gated');
+    expect(await write({ userId: HOLDER })).toEqual({ fired: 1, childStarted: 1 });
+  }, 15000);
+
+  it("a record-change run started by the system principal's own write carries no system mark and starts no gated child", async () => {
+    const { write, recordChangeRunContext } = await boot('rco_system_gated', 'gated');
+    expect(await write({ isSystem: true, positions: [], permissions: [] })).toEqual({ fired: 1, childStarted: 0 });
+    expect(recordChangeRunContext().startedBySystem).toBeUndefined();
+  }, 15000);
+
+  it('a bare system write with no user starts an unmarked record-change run whose gated child is refused', async () => {
+    const { write, recordChangeRunContext } = await boot('rco_bare_system_gated', 'gated');
+    expect(await write({ isSystem: true })).toEqual({ fired: 1, childStarted: 0 });
+    expect(recordChangeRunContext().startedBySystem).toBeUndefined();
+  }, 15000);
+
+  it('a bare system write with no user starts an unmarked record-change run whose elevated child is refused', async () => {
+    const { write, recordChangeRunContext } = await boot('rco_bare_system_elevated', 'elevated');
+    expect(await write({ isSystem: true })).toEqual({ fired: 1, childStarted: 0 });
+    expect(recordChangeRunContext().startedBySystem).toBeUndefined();
+  }, 15000);
+
+  it('a record-change flow declared runAs system runs its own elevated steps for a write that names no user', async () => {
+    const { automation, objectql, data, execute } = await boot('rco_top_elevated', 'elevated');
+    // A second object the record-change flow writes to, as the system.
+    objectql.registry.registerObject(objectDef('rco_top_elevated_out'), 'test', 'test');
+    await objectql.syncSchemas();
+    const writes = 'rco_top_elevated_writes';
+    automation.registerFlow(writes, {
+      ...writerFlow(writes, 'rco_top_elevated_out', { type: 'record_change' }),
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start', config: { objectName: 'rco_top_elevated', triggerType: 'record-after-create' } },
+        { id: 'mk', type: 'create_record', label: 'Create', config: { objectName: 'rco_top_elevated_out', fields: { status: 'new' } } },
+        { id: 'end', type: 'end', label: 'End' },
+      ],
+    } as any);
+    await data.insert('rco_top_elevated', { status: 'new' }, { context: { isSystem: true } } as never);
+    await sleep(200);
+    const index = execute.mock.calls.findIndex(([name]) => name === writes);
+    expect(index).toBeGreaterThanOrEqual(0);
+    const run = await execute.mock.results[index].value;
+    expect(run, JSON.stringify(run)).toMatchObject({ success: true });
+    expect(await data.find('rco_top_elevated_out', {})).toHaveLength(1);
+  }, 15000);
+
+  it("an elevated cascade of a guest's write does not start a gated child", async () => {
+    const { write } = await boot('rco_guest_cascade', 'gated');
+    // A hook that elevates its caller's context spreads the guest's into it.
+    expect(await write({ ...PUBLIC_FORM_SUBMISSION('rco_guest_cascade'), isSystem: true })).toEqual({ fired: 1, childStarted: 0 });
+  }, 15000);
+
+  it('a user without the capability whose write passes through an elevated action body is judged as that user', async () => {
+    const { write } = await boot('rco_low_elevated', 'gated');
+    expect(await write({ userId: 'u_rco_low', isSystem: true })).toEqual({ fired: 1, childStarted: 0 });
+  }, 15000);
+
+  it("a flow run's own write does not start a gated child, even when the run was a system start", async () => {
+    const { automation, child, starts } = await boot('rco_flow_hop', 'gated');
+    const run = await automation.execute('rco_flow_hop_writer', { startedBySystem: true } as any);
+    expect(run, JSON.stringify(run)).toMatchObject({ success: true });
+    await sleep(200);
+    expect(starts('rco_flow_hop_on_create')).toBe(1);
+    expect(starts(child)).toBe(0);
+  }, 15000);
+
+  it('a public form submission does not start a child that runs as the system', async () => {
+    const { write } = await boot('rco_form_elevated', 'elevated');
+    expect(await write(PUBLIC_FORM_SUBMISSION('rco_form_elevated'))).toEqual({ fired: 1, childStarted: 0 });
+  }, 15000);
+
+  it('a signed-in member starts a child that runs as the system', async () => {
+    const { write } = await boot('rco_member_elevated', 'elevated');
+    expect(await write({ userId: 'u_rco_member' })).toEqual({ fired: 1, childStarted: 1 });
+  }, 15000);
+});

@@ -12,6 +12,16 @@ export const jaJP: TranslationData = {
   // ADR-0158 L2 (2A): each standard unit code's name (`standard-unit-names.ts`).
   messages: standardUnitMessages('ja-JP'),
   apps: {
+    workbench: {
+      label: 'ワークベンチ',
+      description: '日々の仕事：タスク、メモ、承認',
+      navigation: {
+        nav_workbench_home: { label: 'ホーム' },
+        nav_workbench_tasks: { label: 'タスク' },
+        nav_workbench_notes: { label: 'メモ' },
+        nav_workbench_approvals: { label: '承認' },
+      },
+    },
     account: {
       label: 'アカウント',
       description: '個人のセキュリティとアイデンティティ設定',

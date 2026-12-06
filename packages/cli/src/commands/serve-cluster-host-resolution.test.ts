@@ -619,9 +619,9 @@ const UNRESOLVABLE_BARE_IMPORTS: Record<string, string> = {
   // `createHostImporter` passes non-package specifiers through untouched anyway.
   "absolutePath.startsWith('/') ? `file://${absolutePath}` : absolutePath":
     'a path to the served artifact, not a package name',
-  // Loop over a literal pair: '@objectstack/setup', '@objectstack/account'.
-  // Both are declared by packages/cli, so bare resolution finds them.
-  appPkg: 'iterates @objectstack/setup + @objectstack/account, both CLI-declared',
+  // Loop over literals: '@objectstack/setup', '@objectstack/account', '@objectstack/workbench'.
+  // All three are declared by packages/cli, so bare resolution finds them.
+  appPkg: 'iterates @objectstack/setup + @objectstack/account + @objectstack/workbench, all CLI-declared',
   // Serve.CAPABILITY_PROVIDERS — every `pkg` in that table is CLI-declared.
   'spec.pkg': 'Serve.CAPABILITY_PROVIDERS entries are all CLI-declared',
   'ex.pkg': 'CAPABILITY_PROVIDERS `extras` entries are all CLI-declared',

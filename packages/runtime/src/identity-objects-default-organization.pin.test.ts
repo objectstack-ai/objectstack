@@ -30,6 +30,7 @@ import { ObjectKernel, type Plugin, type PluginContext } from '@objectstack/core
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { createIdentityObjectsPlugin } from '@objectstack/plugin-auth';
 import { SecurityPlugin, appSecurityPluginOptions } from '@objectstack/plugin-security';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { AppPlugin } from './app-plugin.js';
 import { DefaultDatasourcePlugin } from './default-datasource-plugin.js';
 
@@ -40,7 +41,7 @@ const PIN_APP: any = {
   manifest: { id: 'com.pin.identityobjectsdefaultorg', name: 'Identity objects default organization pins', version: '1.0.0' },
   objects: [
     // Org-wide readable: these pins are about the Default Organization, not row
-    // sharing, and a private object boots only with a sharing service.
+    // sharing.
     { name: 'pin_kit_ledger', label: 'Pin kit ledger', sharingModel: 'public_read', fields: { title: { type: 'text', label: 'Title' } } },
     {
       // ADR-0066: the declared way to hold rows that belong to no organization.
@@ -89,6 +90,7 @@ async function boot(): Promise<Booted> {
   await kernel.use(new AppPlugin(PIN_APP));
   await kernel.use(createIdentityObjectsPlugin());
   await kernel.use(new SecurityPlugin(appSecurityPluginOptions(PIN_APP)));
+  await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
   await kernel.bootstrap();
   const engine = kernel.getService<ObjectQL>('objectql');
   return {

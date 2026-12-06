@@ -46,6 +46,7 @@ import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objec
 import { NotificationPreference, PreferenceResolver, PREFERENCE_OBJECT } from '@objectstack/service-messaging';
 import { mapDataError } from '@objectstack/types';
 import { SecurityPlugin } from './security-plugin.js';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { defaultPermissionSets } from './objects/default-permission-sets.js';
 
 const OBJ = PREFERENCE_OBJECT;
@@ -159,6 +160,7 @@ describe('member_default: who reads and writes sys_notification_preference rows'
     await kernel.use(new ObjectQLPlugin());
     await kernel.use(objectsPlugin());
     await kernel.use(new SecurityPlugin({ defaultPermissionSets }));
+    await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
     await kernel.bootstrap();
     ql = kernel.getService<ObjectQL>('objectql');
 

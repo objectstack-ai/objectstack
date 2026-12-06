@@ -734,7 +734,7 @@ export class DevPlugin implements Plugin {
         });
       }
 
-      // ADR-0048 — the platform apps (Setup/Account) moved out of
+      // ADR-0048 — the platform apps (Setup/Account/Workbench) moved out of
       // plugin-auth's manifest into their own one-app packages. Register each
       // after AuthPlugin so they load alongside the auth objects they navigate.
       // NOTE: @objectstack/studio is intentionally NOT default-loaded — the
@@ -752,6 +752,7 @@ export class DevPlugin implements Plugin {
       for (const spec of [
         ['@objectstack/setup', 'createSetupAppPlugin', () => import('@objectstack/setup')],
         ['@objectstack/account', 'createAccountAppPlugin', () => import('@objectstack/account')],
+        ['@objectstack/workbench', 'createWorkbenchAppPlugin', () => import('@objectstack/workbench')],
       ] as const) {
         try {
           const mod: any = await spec[2]();
@@ -896,12 +897,12 @@ export class DevPlugin implements Plugin {
         });
       }
       // The record-sharing service, beside the plugin that admits members: a
-      // kernel serving a private object boots only with it (plugin-security's
-      // sharing floor refuses the boot otherwise).
+      // kernel that composes SecurityPlugin boots only with it
+      // (plugin-security's sharing floor refuses the boot otherwise).
       try {
         const { SharingServicePlugin } = await import('@objectstack/plugin-sharing') as any;
         this.childPlugins.push(new SharingServicePlugin());
-        ctx.logger.info('  ✔ Sharing plugin enabled (record sharing for private objects)');
+        ctx.logger.info('  ✔ Sharing plugin enabled (record sharing)');
       } catch (err) {
         reportOptionalLoadFailure(ctx, err, {
           packages: ['@objectstack/plugin-sharing'],
