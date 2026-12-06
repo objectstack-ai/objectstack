@@ -897,6 +897,7 @@ import type {
   ChecklistBlockSchema,
   TileGridBlockSchema,
   RowTableBlockSchema,
+  AvatarStackBlockSchema,
 } from './product-blocks.js';
 import type { RecordApprovalDecisionBlockSchema } from './record-approval-decision.js';
 import type { RecordApprovalsBlockSchema, RecordAttachmentsBlockSchema } from './record-panels.js';
@@ -1040,6 +1041,7 @@ export type {
   // The product-page blocks' TS twins, landed with their zod arms and their
   // `@object-ui/app-shell` registrations (objectui#12197).
   ProductBlockExpressionHole,
+  ProductBlockAvatar,
   HeroBlockProps,
   HeroBlockSchema,
   StatBlockProps,
@@ -1051,12 +1053,16 @@ export type {
   ChecklistBlockSchema,
   TileGridBlockItem,
   TileGridBlockAddTile,
+  TileGridColumnCount,
   TileGridBlockProps,
   TileGridBlockSchema,
   // `row-table` (#31856), the sixth product block.
   RowTableColumn,
   RowTableBlockProps,
   RowTableBlockSchema,
+  // `avatar-stack`, the seventh.
+  AvatarStackBlockProps,
+  AvatarStackBlockSchema,
 } from './product-blocks.js';
 
 export type {
@@ -1185,7 +1191,9 @@ export type AnySchema =
   | ChecklistBlockSchema
   | TileGridBlockSchema
   // #31856 — landed with its zod arm.
-  | RowTableBlockSchema;
+  | RowTableBlockSchema
+  // `avatar-stack` — landed with its zod arm.
+  | AvatarStackBlockSchema;
 
 /**
  * Utility type to extract the schema type from a type string.
