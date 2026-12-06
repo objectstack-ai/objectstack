@@ -17,8 +17,16 @@ import { Skeleton } from '@object-ui/components';
 import { ListView } from '@object-ui/plugin-list';
 import { SchemaRendererProvider } from '@object-ui/react';
 import type { DataSource, ListViewSchema } from '@object-ui/types';
-import { RouteMetadataSkeleton } from '../console/ConsoleBootShell.js';
+import { ConsoleBootShell, RouteMetadataSkeleton } from '../console/ConsoleBootShell.js';
+import { getAppComponent } from '../services/componentRegistry.js';
+import '../services/builtinComponents.js';
 import { SkeletonDashboard, SkeletonDetail, SkeletonGrid, SkeletonHome, SkeletonPage } from './index.js';
+
+// The workbench home's module, as the lazy registration loads it: a stand-in
+// page, so the test sees the loader hand over to it.
+vi.mock('../console/workbench/WorkbenchHomePage.js', () => ({
+  WorkbenchHomePage: () => <div data-testid="workbench-home-page-stand-in" />,
+}));
 
 afterEach(cleanup);
 
@@ -112,5 +120,36 @@ describe('the page and home skeletons (objectstack#39927)', () => {
     expect(greeting.children.length).toBe(2);
     expect(tiles.children.length).toBe(4);
     expect(lists.children.length).toBe(2);
+  });
+});
+
+describe('the workbench home draws the home skeleton (objectstack#39927)', () => {
+  /** The skeleton shape drawn inside `el`. */
+  const shapeIn = (el: Element) => el.querySelector('[data-skeleton-shape]')?.getAttribute('data-skeleton-shape');
+
+  it('the route slot and the boot frame draw it on the workbench home route', () => {
+    const slot = render(<RouteMetadataSkeleton kind="workbench-home" />);
+    expect(shapeIn(slot.getByTestId('route-metadata-skeleton'))).toBe('home');
+    slot.unmount();
+
+    const boot = render(
+      <MemoryRouter initialEntries={['/apps/workbench/component/workbench/home']}>
+        <ConsoleBootShell />
+      </MemoryRouter>,
+    );
+    const frameSlot = boot.getByTestId('route-metadata-skeleton');
+    expect(frameSlot.getAttribute('data-skeleton-kind')).toBe('workbench-home');
+    expect(shapeIn(frameSlot)).toBe('home');
+  });
+
+  it("while the page's module loads it draws the home skeleton, not a line of text, then the page", async () => {
+    const Registered = getAppComponent('workbench:home')!.component;
+    const { container, getByTestId, findByTestId } = render(<Registered />);
+    const loading = getByTestId('workbench-home-module-loading');
+    expect(loading.getAttribute('data-skeleton-kind')).toBe('workbench-home');
+    expect(shapeIn(loading)).toBe('home');
+    expect(container.textContent).not.toMatch(/Loading/);
+    await findByTestId('workbench-home-page-stand-in');
+    expect(container.querySelector('[data-testid="workbench-home-module-loading"]')).toBeNull();
   });
 });
