@@ -160,6 +160,7 @@ import type { ActionConfirmationRefusal } from './action-execution.js';
 // here under the names every door imports.
 import {
     aiAccountElevatedStartRefusal,
+    appAutomationElevationOf,
     isAiServiceAccount,
     requiredPermissionsStartRefusal,
     type FlowStartPermissionRefusal,
@@ -696,4 +697,24 @@ export async function flowStartRefusal(
     }
     if (!flow) return null;
     return requiredPermissionsStartRefusal(flow, executionContext);
+}
+
+/**
+ * The system-start mark a door hands the run it starts
+ * (`AutomationContext.startedBySystem`): `{ startedBySystem: true }` when the
+ * caller is the system principal — `isSystem: true`, never set on inbound
+ * HTTP — that names no user and carries no app-automation elevation mark (an
+ * app's hook or action body elevated for its caller is that caller's, not the
+ * system's); `{}` for every other caller. ONE reading, asked by the trigger
+ * and declared-endpoint doors (`buildAutomationContext`) and the action door
+ * (`dispatchFlowAction`). Nothing in the request is read: the mark comes from
+ * the server-built execution context alone.
+ */
+export function systemStartMark(
+    executionContext: { isSystem?: unknown; userId?: unknown } | null | undefined,
+): { startedBySystem?: true } {
+    if (executionContext?.isSystem !== true) return {};
+    if (typeof executionContext.userId === 'string' && executionContext.userId !== '') return {};
+    if (appAutomationElevationOf(executionContext) !== undefined) return {};
+    return { startedBySystem: true };
 }

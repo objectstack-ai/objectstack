@@ -597,6 +597,12 @@ export class RecordChangeTrigger implements FlowTrigger {
             // its own key, which only the organization wall reads, so a system
             // run is not judged by — nor scoped to — the writer's organizations.
             ...(runCallerOf(ctx.session) === null ? { beganForNoCaller: true } : {}),
+            // The system-start mark (`AutomationContext.startedBySystem`), for
+            // a write the system principal made in its own name alone
+            // (`systemWriteStart`). `isSystem` on a write means elevated, and
+            // every elevated write that names a caller or a producer is that
+            // caller's, so none of those start a run marked as the system's.
+            ...systemWriteStart(ctx),
             // The administrator at the keyboard when the triggering write came
             // from an impersonation session, read off the write's PROVENANCE
             // (never its session: the session is the impersonated user's), so
@@ -808,4 +814,29 @@ export class RecordChangeTrigger implements FlowTrigger {
 function impersonatedByOf(ctx: { provenance?: { impersonatedBy?: unknown } }): { impersonatedBy?: string } {
   const by = ctx.provenance?.impersonatedBy;
   return typeof by === 'string' && by.trim() ? { impersonatedBy: by.trim() } : {};
+}
+
+/**
+ * The system-start mark a write hands the run it starts:
+ * `{ startedBySystem: true }` only when the write was made by the system
+ * principal in its own name — the hook session is elevated
+ * (`session.isSystem === true`) and names no user, no principal kind and no
+ * `guest` position, and the write carries no provenance (no flow run, no
+ * attributed user, no performing agent or client, no impersonator). Every
+ * other write — a person's, a guest's, a public form's, an AI agent's, a flow
+ * run's own write, an app body elevated for its caller — gives `{}`: an
+ * elevated write that spreads its caller's context is that caller's, never
+ * the system's.
+ */
+function systemWriteStart(ctx: { session?: unknown; provenance?: unknown }): { startedBySystem?: true } {
+  const session = ctx.session as
+    | { isSystem?: unknown; userId?: unknown; principalKind?: unknown; positions?: unknown }
+    | undefined;
+  if (!session || session.isSystem !== true) return {};
+  if (typeof session.userId === 'string' && session.userId !== '') return {};
+  if (session.principalKind !== undefined) return {};
+  if (Array.isArray(session.positions) && session.positions.includes('guest')) return {};
+  const provenance = ctx.provenance;
+  if (provenance && typeof provenance === 'object' && Object.keys(provenance).length > 0) return {};
+  return { startedBySystem: true };
 }
