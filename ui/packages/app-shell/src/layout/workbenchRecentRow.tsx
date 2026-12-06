@@ -75,7 +75,7 @@ export function WorkbenchRecentTile({
 
 export interface WorkbenchRecentSectionProps {
   /** The enabled apps an entry's address is resolved against. */
-  apps: readonly any[];
+  apps: readonly Record<string, unknown>[];
   /** The section's title (「最近使用」 / "Recent"). */
   title: string;
   open: boolean;
@@ -94,7 +94,7 @@ export function WorkbenchRecentSection({ apps, title, open, onOpenChange, isMobi
   const row = (item: RecentItem) => {
     const { context, app: appName, icon } = rows.describe(item);
     const segment = appSegmentOf(item.href);
-    const app = segment ? (matchAppBySegment(apps as any[], segment) as AppTileApp | undefined) : undefined;
+    const app = segment ? (matchAppBySegment(apps, segment) as AppTileApp | undefined) : undefined;
     const label = rows.labelOf(item);
     const tooltip = [label, context, appName, timeAgo(item.visitedAt, displayLocale)].filter(Boolean).join(' · ');
     return (
