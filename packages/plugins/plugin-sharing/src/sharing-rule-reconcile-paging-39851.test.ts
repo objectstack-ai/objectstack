@@ -371,6 +371,17 @@ describe('a criteria the engine refuses with a declared client error matches not
     expect(h.error.mock.calls.filter(([message]) => /criteria the engine refuses/.test(String(message)))).toHaveLength(1);
   });
 
+  it('a criteria aiming a text operator at a number field: evaluateRule revokes the rule\'s grants', async () => {
+    const h = await boot('user', { amount: { $startsWith: '1' } });
+    await h.seedGrants(GRANTED);
+
+    const pass = await h.rules.evaluateRule(h.rule.id, SYSTEM);
+
+    expect(pass).toMatchObject({ matchedRecords: 0, grantsRevoked: GRANTED, grantsCreated: 0 });
+    expect(await h.granted()).toEqual([]);
+    expect(h.error.mock.calls.filter(([message]) => /criteria the engine refuses/.test(String(message)))).toHaveLength(1);
+  });
+
   it('a criteria only the driver refuses is not confirmed: evaluateRule rejects and nothing is revoked', async () => {
     const h = await boot('user', { stage: { $regexx: 'won' } });
     await h.seedGrants(GRANTED);
@@ -489,6 +500,16 @@ describe('the declared-rule pass across organizations splits a criteria read fai
     expect(t.reported).toHaveBeenCalledTimes(1);
   });
 
+  it('a criteria with a dotted path past a relationship: every grant is revoked, in both organizations', async () => {
+    const t = await acrossOrganizations({ $or: [{ stage: 'won' }, { 'owner_id.name': 'x' }] });
+
+    const pass = await t.run();
+
+    expect(pass).toMatchObject({ grantsRevoked: GRANTED, grantsCreated: 0 });
+    expect(await t.left()).toBe(0);
+    expect(t.reported).toHaveBeenCalledTimes(1);
+  });
+
   it('an unconfirmed refusal code rejects the pass and revokes nothing', async () => {
     const t = await acrossOrganizations(
       { stage: 'won' },
@@ -576,8 +597,12 @@ describe('the service confirms a refusal only where the engine refuses the same 
     { name: 'a plain object where a scalar comparand belongs', criteria: { amount: { $gt: { a: 1 } } }, confirms: true, judge: false, runs: false },
     { name: 'a non-list comparand for a list operator', criteria: { stage: { $in: 'won' } }, confirms: true, judge: false, runs: false },
     { name: 'a refused comparand under a combinator', criteria: { $or: [{ stage: 'won' }, { $not: { amount: 'abc' } }] }, confirms: true, judge: false, runs: false },
+    // A temporal comparand: the engine refuses it before execution, but no pure spec check judges it.
     { name: 'a date field compared with a non-date', criteria: { close_date: { $gt: 'not-a-date' } }, confirms: false, judge: false, runs: false },
-    { name: 'a dotted path past a relationship', criteria: { 'owner_id.nope': 'x' }, confirms: false, judge: false, runs: false },
+    // The dotted-head check: flipped from unconfirmed once the re-check applies it.
+    { name: 'a dotted path past a relationship', criteria: { 'owner_id.nope': 'x' }, confirms: true, judge: false, runs: false },
+    // The text-operator declared-type check.
+    { name: 'a text operator against a number field', criteria: { $and: [{ stage: 'won' }, { amount: { $contains: '1' } }] }, confirms: true, judge: false, runs: false },
     { name: 'an operator outside the protocol', criteria: { stage: { $regexx: 'w' } }, confirms: false, judge: true, runs: false },
     { name: 'a bare field reference', criteria: { stage: { $field: 'owner_id' } }, confirms: false, judge: true, runs: false },
     { name: 'a numeric string against a number field', criteria: { amount: '12' }, confirms: false, judge: true, runs: true },

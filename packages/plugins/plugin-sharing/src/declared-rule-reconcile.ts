@@ -83,9 +83,12 @@ import {
   assertListComparandShapes,
   booleanComparandDoorVerdict,
   booleanComparandFieldVerdict,
+  classifyDottedFilterHead,
+  isTextFilterOperator,
   normalizeFilterComparandTypes,
   numberComparandDoorVerdict,
   numberComparandFieldVerdict,
+  textOperatorDoorVerdict,
 } from '@objectstack/spec/data';
 import { resolveTenantFieldName } from '@objectstack/objectql';
 import { ACCESS_LEVELS, normalizeStoredAccessLevel } from './access-level.js';
@@ -302,10 +305,16 @@ function specCheckRefuses(check: () => void): boolean {
   }
 }
 
+/** The slice of a field definition the declared-type checks read: its `type`, and a formula's `returnType`. */
+function declaredMetaOf(def: unknown): { type: string; returnType?: string } | undefined {
+  if (!isConditionNode(def) || typeof def.type !== 'string') return undefined;
+  return typeof def.returnType === 'string' ? { type: def.type, returnType: def.returnType } : { type: def.type };
+}
+
 /** The declared-type verdict for one comparand of one field, or `undefined` when no verdict judges the field. */
 function declaredTypeJudge(def: unknown): ((comparand: unknown) => boolean) | undefined {
-  if (!isConditionNode(def) || typeof def.type !== 'string') return undefined;
-  const meta = typeof def.returnType === 'string' ? { type: def.type, returnType: def.returnType } : { type: def.type };
+  const meta = declaredMetaOf(def);
+  if (!meta) return undefined;
   if (numberComparandFieldVerdict(meta) === 'judged') {
     return (comparand) => numberComparandDoorVerdict(meta, comparand).verdict === 'door-refusal';
   }
@@ -348,19 +357,75 @@ function declaredTypeRefused(declared: Record<string, unknown>, node: unknown, d
 }
 
 /**
+ * The text-operator declared-type check over a condition: a text operator
+ * (`$contains`, `$startsWith`, ...) aimed at an undotted field whose declared
+ * type can never hold a string, by the spec's `textOperatorDoorVerdict`.
+ * `$and` / `$or` / `$not` are descended; any other `$` key and a dotted key
+ * are not this check's, and an implicit-equality comparand names no operator.
+ */
+function textOperatorRefused(declared: Record<string, unknown>, node: unknown, depth = 0): boolean {
+  if (depth > 32 || !isConditionNode(node)) return false;
+  for (const [key, value] of Object.entries(node)) {
+    if (key === '$and' || key === '$or') {
+      if (Array.isArray(value) && value.some((arm) => textOperatorRefused(declared, arm, depth + 1))) return true;
+    } else if (key === '$not') {
+      if (textOperatorRefused(declared, value, depth + 1)) return true;
+    } else if (!key.startsWith('$') && !key.includes('.') && Object.prototype.hasOwnProperty.call(declared, key)) {
+      const meta = declaredMetaOf(declared[key]);
+      if (!meta || textOperatorDoorVerdict(meta) !== 'door-refusal' || !isConditionNode(value)) continue;
+      if (Object.keys(value).some((op) => isTextFilterOperator(op))) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * The dotted-head check over a condition: a dotted key (`'owner_id.name'`)
+ * whose head field the spec's `classifyDottedFilterHead` judges (a relation,
+ * a virtual or a single-scalar head; a path beneath one reaches nothing on any
+ * backend). A head it leaves unjudged (structured, multi-valued, file, or not
+ * in the field map) is not refused. `$and` / `$or` / `$not` are descended,
+ * an array or a single condition alike; any other `$` key is skipped.
+ */
+function dottedHeadRefused(declared: Record<string, unknown>, node: unknown, depth = 0): boolean {
+  if (depth > 32 || !isConditionNode(node)) return false;
+  for (const [key, value] of Object.entries(node)) {
+    if (key.startsWith('$')) {
+      if (key !== '$and' && key !== '$or' && key !== '$not') continue;
+      const arms: unknown[] = Array.isArray(value) ? value : [value];
+      if (arms.some((arm) => dottedHeadRefused(declared, arm, depth + 1))) return true;
+    } else if (key.includes('.')) {
+      const head = key.split('.')[0];
+      if (!Object.prototype.hasOwnProperty.call(declared, head)) continue;
+      const def = declared[head];
+      if (isConditionNode(def) && classifyDottedFilterHead(def as { type?: string; multiple?: boolean }) !== null) return true;
+    }
+  }
+  return false;
+}
+
+/**
  * [ruling 7457114750, extending 7454950364] Does the service's own re-check refuse the
  * criteria? The pure checks `@objectstack/spec/data` declares for a filter,
  * the same ones the engine runs on every `where` before any driver call: the
- * comparand-shape face, the comparand-type face, and the number and boolean
- * declared-type verdicts against the registered field map. Each is a function
- * of the criteria and the field map alone, so no outage can make one refuse.
- * A refusal only a driver gives (an operator outside the protocol, a bare
- * field reference) is not among them and is never confirmed here.
+ * comparand-shape face, the comparand-type face, the dotted-head
+ * classification, the text-operator declared-type verdict, and the number and
+ * boolean declared-type verdicts against the registered field map. Each is a
+ * function of the criteria and the field map alone, so no outage can make one
+ * refuse.
+ *
+ * Not among them, and so never confirmed here: a refusal only a driver gives
+ * (an operator outside the protocol, a bare field reference), and a temporal
+ * comparand the field's storage rule cannot read. The engine refuses the
+ * latter before any driver call too, but no pure spec check judges it, so the
+ * service cannot re-derive that verdict and the rule keeps its grants.
  */
 function criteriaRefusedBySpec(criteria: unknown, declared: Record<string, unknown>): boolean {
   return (
     specCheckRefuses(() => assertListComparandShapes(criteria)) ||
     specCheckRefuses(() => normalizeFilterComparandTypes(criteria)) ||
+    dottedHeadRefused(declared, criteria) ||
+    textOperatorRefused(declared, criteria) ||
     declaredTypeRefused(declared, criteria)
   );
 }
@@ -377,8 +442,10 @@ function criteriaRefusedBySpec(criteria: unknown, declared: Record<string, unkno
  *   refuses it ({@link criteriaRefusedBySpec}).
  *
  * Anything short of that (another code or status, no schema to check or an
- * empty field map, every named field registered) is read as an outage, and the
- * caller revokes nothing.
+ * empty field map, every named field registered and no spec check refusing)
+ * is read as an outage, and the caller revokes nothing. A criteria refused for
+ * a temporal comparand is one such case: no pure spec check judges it, so it
+ * stays unconfirmed and the rule keeps its grants.
  */
 export function isConfirmedCriteriaRefusal(
   err: unknown,
