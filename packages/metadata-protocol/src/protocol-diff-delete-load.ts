@@ -52,6 +52,7 @@ import { hasMetadataRedactor, redactMetadataItem } from './metadata-redaction.js
 import { isOwnPermissionSetWrite, isPairRowRemoval } from './protocol-packaged-base-refusal.js';
 import { canonicalMetaType, canonicalizeMetaRequestType } from './protocol-meta-type-schema.js';
 import { boundPackageOf, servesSealedOverrideRow } from './protocol-package-bindings.js';
+import { OBJECT_EXTENSION_TYPE, storedObjectExtensionInvalidLine, storedObjectExtensionRefusals } from './protocol-object-extension-item.js';
 import { remainingRowsPhrase } from './protocol-authoring-refusals.js';
 import { memberOption, mutationEventMember, resolveBundleMemberSelector } from './protocol-bundle-members.js';
 import { mutationEventPackage, projectorEventPackage } from './protocol-mutation-package.js';
@@ -1495,7 +1496,15 @@ export class ProtocolDiffDeleteLoadFacet {
                         // ablating the door's check makes this row register again.
                         const willRefuseFieldType =
                             normalizedType === 'object' && findUndeclarableFieldType(data) !== null;
-                        if (!willRefuseFieldType) {
+                        // [#39401] An extension row a narrowing now refuses is
+                        // registered anyway (`registrableStoredObjectExtension`),
+                        // and its line is the `error` that names the upgrade entry.
+                        const extensionLine = normalizedType === OBJECT_EXTENSION_TYPE
+                            ? storedObjectExtensionInvalidLine(String(record.name), boundPackageOf(record.package_id), storedObjectExtensionRefusals(data))
+                            : undefined;
+                        if (extensionLine !== undefined) {
+                            console.error(extensionLine);
+                        } else if (!willRefuseFieldType) {
                             const first = verdict.errors?.[0];
                             console.warn(
                                 `[Protocol] [metadata_spec_invalid] stored ${normalizedType}/${record.name} fails the ` +

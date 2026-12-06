@@ -22,9 +22,13 @@
  *
  *  - {@link objectExtensionItemRefusal} — the save / publish / restore gate,
  *    asked beside the `__c` judge it calls;
- *  - {@link registrableObjectExtension} — the whole parsed body every sync
- *    registers as the package's `'extend'` contributor
- *    (`SchemaRegistry.registerObjectExtension`).
+ *  - {@link registrableObjectExtension} — the whole parsed body a door that
+ *    writes registers as the package's `'extend'` contributor
+ *    (`SchemaRegistry.registerObjectExtension`);
+ *  - {@link registrableStoredObjectExtension} — the body a stored-row sync
+ *    registers: the same parse, and a stored row the current schema refuses
+ *    registered anyway (ADR-0087: reads diagnose, never drop), with
+ *    {@link storedObjectExtensionRefusals} naming why for the boot log.
  *
  * The body's SHAPE is judged by the doors' own schema gate
  * (`resolveOverlaySchema` → {@link OBJECT_EXTENSION_ITEM_SCHEMA}), with the
@@ -470,4 +474,162 @@ export function registrableObjectExtension(
     }
     const registrable = parsed.data as { extend: string; priority?: number } & Record<string, unknown>;
     return { ...registrable, _provenance: 'org' };
+}
+
+/**
+ * [#39401] One reason the current `ObjectExtensionSchema` refuses a STORED
+ * row's body: where, the schema's own sentence, and the upgrade-guide entry
+ * that narrowed the rule, when one did.
+ */
+export interface StoredObjectExtensionRefusal {
+    /** The issue's dotted path in the body (`fields.region__c.precision`). */
+    readonly path: string;
+    readonly message: string;
+    /** The v19 semantic upgrade entry whose narrowing refuses it; absent when none does. */
+    readonly entryId?: string;
+}
+
+/**
+ * The FieldSchema narrowings a stored extension row written before them can
+ * carry, each with the issue it parses to under an extension's `fields`
+ * (`fields.NAME.…`). A save or publish answers the same issue as a 422; a
+ * stored row is not rewritten by either entry (neither has a conversion), so
+ * the boot names the entry the author's fix follows.
+ */
+const STORED_FIELD_NARROWINGS: ReadonlyArray<{ readonly entryId: string; readonly matches: (tail: readonly PropertyKey[], code: string) => boolean }> = [
+    // `FieldSchema.precision`: `z.number().int().min(1)`.
+    { entryId: 'field-precision-zero-refused', matches: (tail, code) => tail.length === 1 && tail[0] === 'precision' && code === 'too_small' },
+    // The field's own refinement: `options.N.value`, the entry that repeats an earlier one.
+    {
+        entryId: 'field-option-value-repeated-refused',
+        matches: (tail, code) => tail.length === 3 && tail[0] === 'options' && typeof tail[1] === 'number' && tail[2] === 'value' && code === 'custom',
+    },
+];
+
+function entryIdOf(issue: z.core.$ZodIssue): string | undefined {
+    if (issue.path.length < 3 || issue.path[0] !== 'fields') return undefined;
+    const tail = issue.path.slice(2);
+    return STORED_FIELD_NARROWINGS.find((n) => n.matches(tail, issue.code))?.entryId;
+}
+
+const dottedPath = (path: readonly PropertyKey[]): string => path.map(String).join('.') || '<root>';
+
+/**
+ * [#39401] Why the current schema refuses a stored `object_extension` body,
+ * one entry per issue the strict parse reports; empty when the body parses.
+ * The boot hydration's log line reads it ({@link registrableStoredObjectExtension}
+ * registers the row anyway).
+ */
+export function storedObjectExtensionRefusals(body: unknown): StoredObjectExtensionRefusal[] {
+    const parsed = OBJECT_EXTENSION_ITEM_SCHEMA.safeParse(body);
+    if (parsed.success) return [];
+    return parsed.error.issues.map((issue) => {
+        const entryId = entryIdOf(issue);
+        return { path: dottedPath(issue.path), message: issue.message, ...(entryId ? { entryId } : {}) };
+    });
+}
+
+/**
+ * [#39401, ADR-0087 stored-row section: "Writes stay gated; reads diagnose,
+ * never drop"] The body a stored-row sync registers for an `object_extension`
+ * row: {@link registrableObjectExtension}'s whole parsed body whenever the
+ * current schema admits it. A row the schema now refuses (a `FieldSchema`
+ * narrowing landed after it was stored: `precision: 0`, an option value
+ * repeated) is registered anyway, as a stored `object` row is, so the fields
+ * it adds stay served and the row stays fixable in Studio:
+ *
+ *  - when every issue sits under one of its `fields`, the body is parsed
+ *    without those fields — the extension's own defaults (`priority`) and
+ *    every other field's parse apply — and each refused field is put back as
+ *    stored, in its pre-narrowing shape;
+ *  - otherwise the stored body registers as it stands, its envelope peeled
+ *    off and the `priority` default the parse would give applied.
+ *
+ * Either way the row is stamped `_provenance: 'org'`. Only a body with no
+ * object to extend (no string `extend`) is refused, with the strict parse's
+ * error: there is no contributor address to register it under. The save and
+ * publish doors keep the strict {@link registrableObjectExtension}: the
+ * next write of the row is refused until it is fixed.
+ */
+export function registrableStoredObjectExtension(
+    body: unknown,
+): { extend: string; priority?: number } & Record<string, unknown> {
+    const parsed = OBJECT_EXTENSION_ITEM_SCHEMA.safeParse(body);
+    if (parsed.success) return registrableObjectExtension(body);
+    const stored = withoutProtectionEnvelope(body);
+    if (!isRecord(stored) || typeof stored.extend !== 'string' || stored.extend === '') {
+        return registrableObjectExtension(body);
+    }
+    const storedFields = isRecord(stored.fields) ? stored.fields : undefined;
+    const refusedFields = new Set<string>();
+    let allUnderFields = storedFields !== undefined;
+    for (const issue of parsed.error.issues) {
+        const [head, name] = issue.path;
+        if (head === 'fields' && typeof name === 'string' && storedFields !== undefined && name in storedFields) {
+            refusedFields.add(name);
+        } else {
+            allUnderFields = false;
+        }
+    }
+    if (allUnderFields && storedFields !== undefined) {
+        const probe = OBJECT_EXTENSION_ITEM_SCHEMA.safeParse({
+            ...stored,
+            fields: Object.fromEntries(Object.entries(storedFields).filter(([name]) => !refusedFields.has(name))),
+        });
+        if (probe.success) {
+            const data = probe.data as { extend: string; priority?: number; fields?: Record<string, unknown> } & Record<string, unknown>;
+            const parsedFields = data.fields ?? {};
+            // Stored key order: each admitted field as parsed, each refused one as stored.
+            const fields = Object.fromEntries(Object.keys(storedFields).map((name) => [
+                name, refusedFields.has(name) ? storedFields[name] : parsedFields[name],
+            ]));
+            return { ...data, fields, _provenance: 'org' };
+        }
+    }
+    const asStored = stored as { extend: string; priority?: unknown } & Record<string, unknown>;
+    return {
+        ...asStored,
+        ...(asStored.priority === undefined ? { priority: defaultExtensionPriority() } : {}),
+        _provenance: 'org',
+    } as { extend: string; priority?: number } & Record<string, unknown>;
+}
+
+/**
+ * The `priority` an extension body that names none parses to, read off
+ * `ObjectExtensionSchema` itself (its `.default`) so no second copy of the
+ * number is kept here.
+ */
+function defaultExtensionPriority(): number | undefined {
+    const parsed = OBJECT_EXTENSION_ITEM_SCHEMA.safeParse({ extend: 'object' });
+    return parsed.success ? (parsed.data as { priority?: number }).priority : undefined;
+}
+
+/**
+ * [#39401] The boot's line for a stored `object_extension` row the current
+ * schema refuses, or `undefined` when `refusals` is empty. `error`, by the
+ * AGENTS.md degradation-log rule: after it the boot looks healthy while the
+ * row is one the next save or publish refuses. It names the row, each refused
+ * path with the upgrade entry that narrowed it, the consequence and the fix,
+ * and it replaces the hydration's generic `warn` for the type: the row IS
+ * registered ({@link registrableStoredObjectExtension}), so no later line
+ * contradicts it. The token `[metadata_spec_invalid]` is the generic line's,
+ * so an operator's grep finds both kinds.
+ */
+export function storedObjectExtensionInvalidLine(
+    name: string,
+    packageId: string | undefined,
+    refusals: readonly StoredObjectExtensionRefusal[],
+): string | undefined {
+    if (refusals.length === 0) return undefined;
+    const where = `stored ${OBJECT_EXTENSION_TYPE}/${name}${packageId ? ` of package '${packageId}'` : ''}`;
+    const issues = refusals.map((r) =>
+        `${r.path} (${r.entryId ? `upgrade entry ${r.entryId}` : 'no upgrade entry'}): ${r.message}`,
+    ).join('; ');
+    return (
+        `[Protocol] [metadata_spec_invalid] ${where} fails the current spec schema: ${issues}. `
+        + 'Registered anyway, the refused declaration kept as stored, so every field it adds is still served and '
+        + 'behaves as before; its next save or publish is refused (422) until it is corrected as the upgrade entry '
+        + `says. Correct it in Studio, or with PUT /api/v1/meta/${OBJECT_EXTENSION_TYPE}/${name}`
+        + `${packageId ? ` naming package '${packageId}'` : ''}.`
+    );
 }
