@@ -81,6 +81,7 @@ const ko = {
     detail: {
       homepage: "홈페이지",
       installedV: "설치됨 · v{{version}}",
+      installedAsCopy: '사본으로 설치됨 · {{base}}',
       upToDate: "최신 버전입니다",
       about: "정보",
       noReadme: "사용 가능한 README 없음.",

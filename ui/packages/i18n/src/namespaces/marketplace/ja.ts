@@ -81,6 +81,7 @@ const ja = {
     detail: {
       homepage: "ホームページ",
       installedV: "インストール済み · v{{version}}",
+      installedAsCopy: 'コピーとしてインストール済み · {{base}}',
       upToDate: "最新バージョンです",
       about: "概要",
       noReadme: "READMEがありません。",

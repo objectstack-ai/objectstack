@@ -85,6 +85,7 @@ const ar = {
     detail: {
       homepage: "الصفحة الرئيسية",
       installedV: "مثبت · v{{version}}",
+      installedAsCopy: 'مثبّت كنسخة · {{base}}',
       upToDate: "محدَّث إلى أحدث إصدار",
       about: "حول",
       noReadme: "لا يوجد readme متاح.",
