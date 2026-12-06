@@ -23,8 +23,9 @@
  *   included), and a second pass revokes nothing;
  * - both reads are paged: more than one read each, none larger than the
  *   reconcile's page;
- * - a page that fails, of either read and past the old cap, rejects the sweep
- *   before any revocation: no grant is deleted.
+ * - a read that fails rejects the sweep before any revocation, no grant
+ *   deleted: a page of the rules past the old cap, and the grant read after
+ *   the page holding every orphan (so the orphans were already read).
  *
  * ## Why more than 100,000 rows, on a real driver
  *
@@ -147,13 +148,15 @@ afterAll(async () => {
   await driver?.disconnect?.();
 });
 
-describe('a grant-table read that fails part-way revokes nothing', () => {
-  it('a page of the grants past the old cap fails: the sweep rejects and no grant is deleted', async () => {
+describe('a sweep read that fails part-way revokes nothing', () => {
+  it('the grant read fails after the page holding the orphans: the sweep rejects and no grant is deleted', async () => {
     const before = await grantIds();
-    const reads = traceReads('sys_record_share', OLD_CAP / DECLARED_RULE_RECONCILE_PAGE + 1);
+    // Every page of grants is read, the orphans' page last; the closing read after it fails.
+    const closingRead = Math.ceil(before.size / DECLARED_RULE_RECONCILE_PAGE) + 1;
+    const reads = traceReads('sys_record_share', closingRead);
     const deletes = vi.spyOn(ql, 'delete');
     await expect(rules.sweepOrphanedRuleGrants()).rejects.toThrow('SQLITE_IOERR');
-    expect(reads.sys_record_share).toHaveLength(OLD_CAP / DECLARED_RULE_RECONCILE_PAGE + 1);
+    expect(reads.sys_record_share).toHaveLength(closingRead);
     expect(deletes).not.toHaveBeenCalled();
     expect(await grantIds()).toEqual(before);
   });
