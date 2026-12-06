@@ -1473,7 +1473,19 @@ export class ProtocolDiffDeleteLoadFacet {
                     // The stored seam yields no item of this row (ADR-0160 D7: a stored action
                     // row of the retired type): nothing is registered or served for it.
                     if (data === undefined) continue;
-                    const verdict = computeMetadataDiagnostics(normalizedType, data);
+                    // [#39401] A stored extension row the current schema refuses
+                    // (a `FieldSchema` narrowing landed after it was stored) is
+                    // registered anyway (`registrableStoredObjectExtension`); its
+                    // one line is the `error` naming the upgrade entry, and the
+                    // generic `warn` below is not printed for it.
+                    const extensionLine = normalizedType === OBJECT_EXTENSION_TYPE
+                        ? storedObjectExtensionInvalidLine(String(record.name), boundPackageOf(record.package_id), storedObjectExtensionRefusals(data))
+                        : undefined;
+                    if (extensionLine !== undefined) {
+                        invalid++;
+                        console.error(extensionLine);
+                    }
+                    const verdict = extensionLine === undefined ? computeMetadataDiagnostics(normalizedType, data) : undefined;
                     if (verdict && !verdict.valid) {
                         invalid++;
                         // [#16319] ⭐ THE ONE CLASS THIS POLICY NO LONGER COVERS.
@@ -1496,15 +1508,7 @@ export class ProtocolDiffDeleteLoadFacet {
                         // ablating the door's check makes this row register again.
                         const willRefuseFieldType =
                             normalizedType === 'object' && findUndeclarableFieldType(data) !== null;
-                        // [#39401] An extension row a narrowing now refuses is
-                        // registered anyway (`registrableStoredObjectExtension`),
-                        // and its line is the `error` that names the upgrade entry.
-                        const extensionLine = normalizedType === OBJECT_EXTENSION_TYPE
-                            ? storedObjectExtensionInvalidLine(String(record.name), boundPackageOf(record.package_id), storedObjectExtensionRefusals(data))
-                            : undefined;
-                        if (extensionLine !== undefined) {
-                            console.error(extensionLine);
-                        } else if (!willRefuseFieldType) {
+                        if (!willRefuseFieldType) {
                             const first = verdict.errors?.[0];
                             console.warn(
                                 `[Protocol] [metadata_spec_invalid] stored ${normalizedType}/${record.name} fails the ` +
