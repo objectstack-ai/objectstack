@@ -2760,7 +2760,7 @@ describe('HttpDispatcher', () => {
             expect(result.response?.status).toBe(200);
             // Descriptors, not bare codes — the shape `GetLocalesResponseSchema`
             // declares and both surfaces now emit (#3859 follow-up).
-            expect(result.response?.body?.data?.locales.map((l: any) => l.code)).toEqual(['en', 'zh-CN', 'ja']);
+            expect(result.response?.body?.data?.locales.map((l: any) => l.code)).toEqual(['en', 'zh-Hans', 'ja']);
             expect(mockI18nService.getLocales).toHaveBeenCalled();
         });
 
@@ -2923,7 +2923,7 @@ describe('HttpDispatcher', () => {
             signInDispatchCaller(dispatcher);
             const result = await dispatcher.dispatch('GET', '/i18n/locales', undefined, {}, { request: {} });
             expect(result.handled).toBe(true);
-            expect(result.response?.body?.data?.locales.map((l: any) => l.code)).toEqual(['en', 'zh-CN', 'ja']);
+            expect(result.response?.body?.data?.locales.map((l: any) => l.code)).toEqual(['en', 'zh-Hans', 'ja']);
         });
 
         it('should resolve locale via fallback (zh → zh-CN) for translations', async () => {

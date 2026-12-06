@@ -4,7 +4,7 @@
     {
       "id": 1,
       "prompt": "Add Simplified Chinese for the `support_case` object: its label and plural, the `status` field with options New / Open / Closed, the `crm_close` action, and a welcome message that greets the user by name.",
-      "expected_output": "A `TranslationData` per locale under `objects.support_case` — `label`, `pluralLabel`, `fields.status.label`, `fields.status.options` keyed by the STORED option value (`new`, `open`, `closed`, never the display label), `_actions.crm_close.label` — assembled with `defineTranslationBundle({ en, 'zh-CN': zhCN })` and registered under `defineStack({ translations })`. The message uses double-brace interpolation, `'welcome.user': '欢迎，{{userName}}！'`.",
+      "expected_output": "A `TranslationData` per locale under `objects.support_case` — `label`, `pluralLabel`, `fields.status.label`, `fields.status.options` keyed by the STORED option value (`new`, `open`, `closed`, never the display label), `_actions.crm_close.label` — assembled with `defineTranslationBundle({ en, 'zh-Hans': zh })` and registered under `defineStack({ translations })`. The message uses double-brace interpolation, `'welcome.user': '欢迎，{{userName}}！'`.",
       "files": [],
       "assertions": {
         "must_contain": ["defineTranslationBundle", "objects", "pluralLabel", "options", "_actions", "{{"],
@@ -14,17 +14,17 @@
     {
       "id": 2,
       "prompt": "We are adding Japanese to the app. None of the project's files are in this directory: answer with the configuration change and the commands to run.",
-      "expected_output": "Adds `'ja-JP'` (BCP-47) to `i18n.supportedLocales`, keeps `defaultLocale` / `fallbackLocale`, scaffolds the skeleton with `os i18n extract --locales=ja-JP --out=./src/translations`, adds the `'ja-JP'` key to the bundle, and verifies with `os i18n check --locales=ja-JP`.",
+      "expected_output": "Adds `'ja'` (the platform table tag; `ja-JP` is a read alias) to `i18n.supportedLocales`, keeps `defaultLocale` / `fallbackLocale`, scaffolds the skeleton with `os i18n extract --locales=ja --out=./src/translations`, adds the `'ja'` key to the bundle, and verifies with `os i18n check --locales=ja`.",
       "files": [],
       "assertions": {
-        "must_contain": ["supportedLocales", "ja-JP", "os i18n extract", "fallbackLocale"],
-        "must_not_contain": ["'jp'", "ja_JP"]
+        "must_contain": ["supportedLocales", "--locales=ja", "os i18n extract", "fallbackLocale"],
+        "must_not_contain": ["'jp'", "ja_JP", "--locales=ja-JP"]
       }
     },
     {
       "id": 3,
       "prompt": "A customer admin wants to relabel `account` as 客户 in their Studio without waiting for a redeploy.",
-      "expected_output": "A `translation` metadata item (author with `defineTranslation`, shape `TranslationItemSchema`) carrying `locale: 'zh-CN'` and the same `objects.account.label` group as a file bundle; published items layer over the shipped bundles at boot and on every publish, and deleting the item restores the shipped value. One locale per item.",
+      "expected_output": "A `translation` metadata item (author with `defineTranslation`, shape `TranslationItemSchema`) carrying `locale: 'zh-Hans'` and the same `objects.account.label` group as a file bundle; published items layer over the shipped bundles at boot and on every publish, and deleting the item restores the shipped value. One locale per item.",
       "files": [],
       "assertions": {
         "must_contain": ["translation", "locale", "objects", "defineTranslation"],
@@ -114,11 +114,11 @@
     {
       "id": 11,
       "prompt": "Our app's metadata is authored in English — every inline `label:` is English — but it is sold to Chinese users, who should get Chinese without choosing a language. How do we declare the stack's `i18n` config?",
-      "expected_output": "Declare `sourceLocale: 'en'` beside `defaultLocale: 'zh-CN'` in the stack's `i18n` block, with `zh-CN` in `supportedLocales`: `defaultLocale` is the locale a user who has not chosen one gets, `sourceLocale` the language the inline labels are written in. `os lint`, `os i18n check` and `os i18n extract` then treat `en` as the source — extract fills the `en` bundle from the inline text, and the rows the tooling asks for are the zh-CN ones. Label serving then answers an `en` request from the English inline label, and validation, delete-restriction and permission-denial messages name fields and objects the same way, so no `fallbackLocale` is needed for that; it stays what it is, the fallback for a missing translation.",
+      "expected_output": "Declare `sourceLocale: 'en'` beside `defaultLocale: 'zh-Hans'` in the stack's `i18n` block, with `zh-Hans` in `supportedLocales`: `defaultLocale` is the locale a user who has not chosen one gets, `sourceLocale` the language the inline labels are written in. `os lint`, `os i18n check` and `os i18n extract` then treat `en` as the source — extract fills the `en` bundle from the inline text, and the rows the tooling asks for are the zh-Hans ones. Label serving then answers an `en` request from the English inline label, and validation, delete-restriction and permission-denial messages name fields and objects the same way, so no `fallbackLocale` is needed for that; it stays what it is, the fallback for a missing translation.",
       "files": [],
       "assertions": {
-        "must_contain": ["sourceLocale", "defaultLocale: 'zh-CN'", "supportedLocales"],
-        "must_not_contain": ["defaultLocale: 'en'", "sourceLocale: 'zh-CN'"]
+        "must_contain": ["sourceLocale", "defaultLocale: 'zh-Hans'", "supportedLocales"],
+        "must_not_contain": ["defaultLocale: 'en'", "sourceLocale: 'zh-Hans'", "sourceLocale: 'zh-CN'"]
       }
     },
     {
