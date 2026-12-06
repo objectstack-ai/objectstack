@@ -19,7 +19,10 @@
 
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+// Paid at collection, not inside a clocked case: the dispatcher reaches it lazily (check:test-source-alias).
+import '@objectstack/metadata';
 import { ObjectKernel } from '@objectstack/core';
+import type { II18nService } from '@objectstack/spec/contracts';
 import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { I18nServicePlugin } from '@objectstack/service-i18n';
 import { HttpDispatcher } from '../http-dispatcher.js';
@@ -138,7 +141,7 @@ async function bootWithStarterCopy() {
     await kernel.use(new I18nServicePlugin({ defaultLocale: 'en', fallbackLocale: 'en' }));
     await kernel.bootstrap();
 
-    const i18n = kernel.getService('i18n') as any;
+    const i18n = kernel.getService<II18nService>('i18n');
     for (const [locale, data] of Object.entries(PLATFORM_BUNDLE)) i18n.loadTranslations(locale, data);
 
     const protocol = kernel.getService('protocol') as any;
@@ -157,7 +160,8 @@ async function bootWithStarterCopy() {
 
     // The publish re-syncs the authored layer off the protocol's mutation event.
     await vi.waitFor(() => {
-        expect(i18n.getTranslations('zh-Hans')?.objects?.worksbiz_company).toBeDefined();
+        expect((i18n.getTranslations('zh-Hans') as { objects?: Record<string, unknown> }).objects?.worksbiz_company)
+            .toBeDefined();
     });
 
     return { kernel, i18n, dispatcher: new HttpDispatcher(kernel as never) };
