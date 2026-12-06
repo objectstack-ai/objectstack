@@ -1,6 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { normalizeSupportedLocales } from '@objectstack/spec/system';
+import { normalizeSupportedLocales, platformLocaleTagOf } from '@objectstack/spec/system';
 import type { II18nService, Logger } from '@objectstack/spec/contracts';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -74,6 +74,23 @@ export function deepMerge(
     }
   }
   return result;
+}
+
+/**
+ * The key a locale's bundle is held under: the platform locale table's tag
+ * for any code the table knows (ruling F of #29349: `zh-Hans` is the write
+ * tag, `zh-CN` a read alias), the code itself otherwise.
+ *
+ * One language is one bundle. A platform plugin still ships `zh-CN` while a
+ * package writes `zh-Hans`; held under two keys, a `zh-CN` reader got the
+ * platform strings and none of the package's, and a `zh-Hans` reader the
+ * reverse. Folding at write time AND at read time makes every spelling of a
+ * language read the same merged bundle, and `getLocales()` report the
+ * language once, by its table tag. A code the table does not know (`fr-CA`,
+ * `th`) keeps its own key: no region fallback is guessed here.
+ */
+function bundleKey(locale: string): string {
+  return platformLocaleTagOf(locale) ?? locale;
 }
 
 /**
@@ -180,8 +197,9 @@ export class FileI18nAdapter implements II18nService {
     let value = this.resolveFromLocale(key, locale);
 
     if (value === undefined) {
-      // Try fallback locale
-      const fallback = this.fallbackLocale && this.fallbackLocale !== locale ? this.fallbackLocale : undefined;
+      // Try fallback locale — unless it names the same bundle that just failed.
+      const fallback = this.fallbackLocale && bundleKey(this.fallbackLocale) !== bundleKey(locale)
+        ? this.fallbackLocale : undefined;
       if (fallback) value = this.resolveFromLocale(key, fallback);
       if (this.logger) this.reportMiss(key, locale, fallback, value !== undefined);
     }
@@ -198,16 +216,23 @@ export class FileI18nAdapter implements II18nService {
   }
 
   getTranslations(locale: string): Record<string, unknown> {
-    const authored = this.authoredTranslations.get(locale);
-    if (!authored) return this.translations.get(locale) ?? {};
-    const cached = this.mergedCache.get(locale);
+    const key = bundleKey(locale);
+    const authored = this.authoredTranslations.get(key);
+    if (!authored) return this.translations.get(key) ?? {};
+    const cached = this.mergedCache.get(key);
     if (cached) return cached;
-    const merged = deepMerge(this.translations.get(locale) ?? {}, authored);
-    this.mergedCache.set(locale, merged);
+    const merged = deepMerge(this.translations.get(key) ?? {}, authored);
+    this.mergedCache.set(key, merged);
     return merged;
   }
 
+  /**
+   * Add a bundle for `locale`, deep-merged into what that LANGUAGE already
+   * holds: `zh-CN` and `zh-Hans` land in one bundle, under the table tag
+   * (see `bundleKey`).
+   */
   loadTranslations(locale: string, translations: Record<string, unknown>): void {
+    locale = bundleKey(locale);
     const existing = this.translations.get(locale);
     if (existing) {
       // Deep-merge so multiple plugins can contribute to the same nested keys
@@ -226,13 +251,17 @@ export class FileI18nAdapter implements II18nService {
    * full current set of active `translation` metadata items, keyed by
    * locale. Wholesale replacement — not a merge — so keys removed from (or
    * deleted with) an authored item stop resolving on the next sync, while
-   * the static bundle layer underneath is untouched.
+   * the static bundle layer underneath is untouched. Two spellings of one
+   * language (`zh-CN`, `zh-Hans`) deep-merge into one entry, in the order
+   * given (see `bundleKey`).
    */
   replaceAuthoredTranslations(byLocale: Record<string, Record<string, unknown>>): void {
     this.authoredTranslations.clear();
     for (const [locale, data] of Object.entries(byLocale)) {
       if (!data || typeof data !== 'object') continue;
-      this.authoredTranslations.set(locale, { ...data });
+      const key = bundleKey(locale);
+      const existing = this.authoredTranslations.get(key);
+      this.authoredTranslations.set(key, existing ? deepMerge(existing, data) : { ...data });
     }
     this.mergedCache.clear();
   }
@@ -327,7 +356,7 @@ export class FileI18nAdapter implements II18nService {
       try {
         const content = fs.readFileSync(filePath, 'utf-8');
         const data = JSON.parse(content) as Record<string, unknown>;
-        this.translations.set(locale, data);
+        this.loadTranslations(locale, data);
       } catch {
         // Skip files that can't be parsed
       }
@@ -358,7 +387,8 @@ export class FileI18nAdapter implements II18nService {
   private reportMiss(key: string, locale: string, fallback: string | undefined, servedByFallback: boolean): void {
     const logger = this.logger;
     if (!logger) return;
-    const hasBundle = this.translations.has(locale) || this.authoredTranslations.has(locale);
+    const held = bundleKey(locale);
+    const hasBundle = this.translations.has(held) || this.authoredTranslations.has(held);
     const said = hasBundle ? `${locale}|${key}` : locale;
     if (this.reportedMisses.has(said)) return;
     const limit = FileI18nAdapter.MISSING_TRANSLATION_REPORT_LIMIT;
@@ -366,7 +396,7 @@ export class FileI18nAdapter implements II18nService {
     this.reportedMisses.add(said);
 
     const fallsBackTo = fallback ? `'${fallback}' (fallback locale) or to the key` : 'the key';
-    const offered = this.getLocales().includes(locale);
+    const offered = this.getLocales().some((code) => bundleKey(code) === held);
     if (!hasBundle && offered) {
       logger.warn(
         `[i18n] locale '${locale}' is offered (i18n.supportedLocales) but has no translation bundle; ` +
@@ -398,6 +428,7 @@ export class FileI18nAdapter implements II18nService {
   }
 
   private resolveFromLocale(key: string, locale: string): string | undefined {
+    locale = bundleKey(locale);
     // Authored layer wins over the static bundle (same precedence as
     // getTranslations' merged view) — cheap two-map probe instead of a merge.
     const authored = this.authoredTranslations.get(locale);

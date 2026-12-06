@@ -120,6 +120,12 @@
       "why": "same absent-module mock as dev-plugin.test.ts — the optional stack is forced unavailable so the AuthPlugin options DevPlugin passes are the only thing read; the mock stands in for the collection-time load check:test-source-alias asks of a test that reaches dev-plugin.ts's lazy driver import."
     },
     {
+      "file": "packages/plugins/plugin-dev/src/dev-plugin-security-required.test.ts",
+      "kind": "mock",
+      "axis": "mock-replacement",
+      "why": "same absent-module mock as dev-plugin.test.ts — the optional stack is forced unavailable so the SecurityPlugin refusal with AuthPlugin mounted is the only thing under test; the mock stands in for the collection-time load check:test-source-alias asks of a test that reaches dev-plugin.ts's lazy driver import."
+    },
+    {
       "file": "packages/plugins/plugin-dev/src/dev-plugin-security-enforcement-warning.test.ts",
       "kind": "mock",
       "axis": "mock-replacement",

@@ -395,6 +395,16 @@ const fr = {
       notInList: "{{value}} (absent de la liste)",
       useTyped: "Utiliser « {{value}} »",
     },
+    notificationTopicVariables: {
+      declared: "Valeurs envoyées par ce sujet",
+      none: "Ce sujet n'envoie aucune valeur propre.",
+      alwaysToo: "Tout modèle peut aussi utiliser",
+      generic: "Valeurs utilisables par tout modèle",
+      genericTitle: "Le titre propre de la notification",
+      genericBody: "Le texte propre de la notification",
+      genericTopic: "Le sujet sous lequel elle a été envoyée",
+      genericPayload: "Toute autre valeur envoyée par son sujet, par sa clé",
+    },
     quietHours: {
       timeZone: "Fuseau horaire",
       start: "Début",
@@ -3878,15 +3888,19 @@ const fr = {
       overdue: 'En retard · {{when}}',
       untitled: 'Tâche sans titre',
     },
-    apps: {
-      title: 'Mes applications',
-    },
-    noApps: {
-      member: 'Votre administrateur n’a encore installé aucune application.',
+    dock: {
+      label: 'Applications',
+      allApps: 'Toutes les applications',
+      empty: 'Aucune application n’a encore été configurée pour vous',
     },
     ask: {
       placeholder: 'Interrogez vos données ou confiez une tâche à l’IA…',
       send: 'Demander',
+      suggestions: {
+        overdueTasks: 'Lesquelles de mes tâches sont en retard ?',
+        pendingApprovals: 'Qu’est-ce qui attend mon approbation ?',
+        addField: 'Aide-moi à ajouter un champ à une application',
+      },
     },
   },
   home: {

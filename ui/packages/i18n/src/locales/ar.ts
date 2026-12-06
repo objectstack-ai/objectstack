@@ -413,6 +413,16 @@ const ar = {
       notInList: "{{value}} (ليست في القائمة)",
       useTyped: "استخدام «{{value}}»",
     },
+    notificationTopicVariables: {
+      declared: "القيم التي يرسلها هذا الموضوع",
+      none: "لا يرسل هذا الموضوع أي قيم خاصة به.",
+      alwaysToo: "يمكن لكل قالب أيضًا استخدام",
+      generic: "القيم التي يمكن لأي قالب استخدامها",
+      genericTitle: "عنوان الإشعار نفسه",
+      genericBody: "نص الإشعار نفسه",
+      genericTopic: "الموضوع الذي أُرسل تحته",
+      genericPayload: "أي قيمة أخرى يرسلها موضوعه، بمفتاحها",
+    },
     quietHours: {
       timeZone: "المنطقة الزمنية",
       start: "البداية",
@@ -4123,15 +4133,19 @@ const ar = {
       overdue: 'متأخرة · {{when}}',
       untitled: 'مهمة بلا عنوان',
     },
-    apps: {
-      title: 'تطبيقاتي',
-    },
-    noApps: {
-      member: 'لم يثبّت المسؤول أي تطبيقات بعد.',
+    dock: {
+      label: 'التطبيقات',
+      allApps: 'كل التطبيقات',
+      empty: 'لم يتم إعداد أي تطبيقات لك بعد',
     },
     ask: {
       placeholder: 'اسأل عن بياناتك، أو اطلب من الذكاء الاصطناعي إنجاز مهمة لك…',
       send: 'اسأل',
+      suggestions: {
+        overdueTasks: 'ما المهام المتأخرة لديّ؟',
+        pendingApprovals: 'ما الذي ينتظر موافقتي؟',
+        addField: 'ساعدني في إضافة حقل إلى تطبيق',
+      },
     },
   },
   home: {

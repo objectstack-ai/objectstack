@@ -391,6 +391,16 @@ const ja = {
       notInList: "{{value}}（一覧にありません）",
       useTyped: "「{{value}}」を使用",
     },
+    notificationTopicVariables: {
+      declared: "このトピックが送る値",
+      none: "このトピックは独自の値を送りません。",
+      alwaysToo: "どのテンプレートでも次も使えます",
+      generic: "どのテンプレートでも使える値",
+      genericTitle: "通知自体のタイトル",
+      genericBody: "通知自体の本文",
+      genericTopic: "送信に使われたトピック",
+      genericPayload: "このトピックが送るその他の値（キー名で指定）",
+    },
     quietHours: {
       timeZone: "タイムゾーン",
       start: "開始",
@@ -3802,15 +3812,19 @@ const ja = {
       overdue: '期限切れ · {{when}}',
       untitled: '無題のタスク',
     },
-    apps: {
-      title: 'マイアプリ',
-    },
-    noApps: {
-      member: '管理者はまだアプリをインストールしていません',
+    dock: {
+      label: 'アプリ',
+      allApps: 'すべてのアプリ',
+      empty: '利用できるアプリはまだ設定されていません',
     },
     ask: {
       placeholder: 'データについて質問したり、AI に作業を頼んだり…',
       send: '質問する',
+      suggestions: {
+        overdueTasks: '期限切れのタスクはどれ？',
+        pendingApprovals: '承認待ちのものは？',
+        addField: 'アプリに項目を追加したい',
+      },
     },
   },
   home: {

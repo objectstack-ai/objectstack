@@ -391,6 +391,16 @@ const de = {
       notInList: "{{value}} (nicht in der Liste)",
       useTyped: "„{{value}}“ verwenden",
     },
+    notificationTopicVariables: {
+      declared: "Werte, die dieses Thema sendet",
+      none: "Dieses Thema sendet keine eigenen Werte.",
+      alwaysToo: "Jede Vorlage kann außerdem verwenden",
+      generic: "Werte, die jede Vorlage verwenden kann",
+      genericTitle: "Der eigene Titel der Benachrichtigung",
+      genericBody: "Der eigene Text der Benachrichtigung",
+      genericTopic: "Das Thema, unter dem sie gesendet wurde",
+      genericPayload: "Jeder andere Wert, den das Thema sendet, über seinen Schlüssel",
+    },
     quietHours: {
       timeZone: "Zeitzone",
       start: "Beginn",
@@ -3800,15 +3810,19 @@ const de = {
       overdue: 'Überfällig · {{when}}',
       untitled: 'Aufgabe ohne Titel',
     },
-    apps: {
-      title: 'Meine Apps',
-    },
-    noApps: {
-      member: 'Ihr Administrator hat noch keine Apps installiert.',
+    dock: {
+      label: 'Apps',
+      allApps: 'Alle Apps',
+      empty: 'Für Sie wurden noch keine Apps eingerichtet',
     },
     ask: {
       placeholder: 'Fragen Sie zu Ihren Daten oder lassen Sie die KI etwas für Sie erledigen…',
       send: 'Fragen',
+      suggestions: {
+        overdueTasks: 'Welche meiner Aufgaben sind überfällig?',
+        pendingApprovals: 'Was wartet auf meine Genehmigung?',
+        addField: 'Hilf mir, einer App ein Feld hinzuzufügen',
+      },
     },
   },
   home: {

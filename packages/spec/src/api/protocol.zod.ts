@@ -5047,12 +5047,19 @@ export const GetLocalesRequestSchema = lazySchema(() => z.object({}));
  * `sourceLocale` (the resolvers' `defaultLocale`), after negotiating its
  * request tag against `locales[].code` as the server negotiates a request's
  * tag (`resolveLocaleAmong`), so its answer and the server's walk the same
- * locales: a `zh-Hans` request on a deployment holding `zh-CN` is the
- * `zh-CN` request, and walks no chain when `zh-CN` is the source locale.
+ * locales: a `zh-CN` request on a deployment listing `zh-Hans` is the
+ * `zh-Hans` request. `locales[].code` lists a language the platform locale
+ * table names by its table tag (`zh-Hans`, `ja`), while `sourceLocale` keeps
+ * the declared spelling; two spellings of one table language are one locale
+ * (#39867), so that request walks no chain when the source locale is declared
+ * `zh-CN` or `zh-Hans`.
  */
 export const GetLocalesResponseSchema = lazySchema(() => z.object({
   locales: z.array(z.object({
-    code: z.string().describe('BCP-47 locale code (e.g., en-US, zh-CN)'),
+    code: z.string().describe(
+      'BCP-47 locale code: the platform locale table tag for a language the table names (e.g., en, zh-Hans, ja), '
+      + 'else the code as held. One entry per language',
+    ),
     label: z.string().describe(
       'Locale label. Equals `code` on every serving surface today — the client names locales for its UI',
     ),
@@ -5066,7 +5073,7 @@ export const GetLocalesResponseSchema = lazySchema(() => z.object({
     'The locales the server consults, in order, after the requested one and before the authored text: the deployment\'s '
     + 'declared fallback (`i18n.fallbackLocale`, else `defaultLocale`). Absent when the i18n service reports none; the '
     + 'requested locale alone is then consulted. A request tag is negotiated against `locales[].code` first, and the chain '
-    + 'is not walked for a request that negotiates to `sourceLocale`',
+    + 'is not walked for a request that negotiates to `sourceLocale`\'s language (`zh-Hans` and `zh-CN` are one)',
   ),
 }));
 

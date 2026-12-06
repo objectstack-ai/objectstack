@@ -239,7 +239,8 @@ const I18N_FACES: readonly I18nFace[] = [
   {
     face: 'the locale list', path: '/i18n/locales',
     expectServed: (data) => {
-      expect((data.locales as Array<{ code: string }>).map((l) => l.code)).toEqual(expect.arrayContaining(['en', 'zh-CN']));
+      // [#39867] One entry per language, by its platform table tag: the declared `zh-CN` lists as `zh-Hans`.
+      expect((data.locales as Array<{ code: string }>).map((l) => l.code)).toEqual(expect.arrayContaining(['en', 'zh-Hans']));
     },
   },
   {

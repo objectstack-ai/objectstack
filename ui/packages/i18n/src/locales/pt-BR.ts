@@ -395,6 +395,16 @@ const pt = {
       notInList: "{{value}} (fora da lista)",
       useTyped: 'Usar "{{value}}"',
     },
+    notificationTopicVariables: {
+      declared: 'Valores que este tópico envia',
+      none: 'Este tópico não envia valores próprios.',
+      alwaysToo: 'Todo modelo também pode usar',
+      generic: 'Valores que qualquer modelo pode usar',
+      genericTitle: 'O título da própria notificação',
+      genericBody: 'O texto da própria notificação',
+      genericTopic: 'O tópico com que foi enviada',
+      genericPayload: 'Qualquer outro valor que o tópico envia, pela sua chave',
+    },
     quietHours: {
       timeZone: "Fuso horário",
       start: "Início",
@@ -3877,15 +3887,19 @@ const pt = {
       overdue: 'Atrasada · {{when}}',
       untitled: 'Tarefa sem título',
     },
-    apps: {
-      title: 'Meus aplicativos',
-    },
-    noApps: {
-      member: 'Seu administrador ainda não instalou nenhum aplicativo.',
+    dock: {
+      label: 'Aplicativos',
+      allApps: 'Todos os aplicativos',
+      empty: 'Nenhum aplicativo foi configurado para você ainda',
     },
     ask: {
       placeholder: 'Pergunte sobre seus dados ou peça à IA para fazer algo por você…',
       send: 'Perguntar',
+      suggestions: {
+        overdueTasks: 'Quais das minhas tarefas estão atrasadas?',
+        pendingApprovals: 'O que está aguardando minha aprovação?',
+        addField: 'Ajude-me a adicionar um campo a um app',
+      },
     },
   },
   home: {

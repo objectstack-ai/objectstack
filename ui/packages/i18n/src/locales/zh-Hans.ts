@@ -401,6 +401,16 @@ const zh = {
       notInList: '{{value}}（不在列表中）',
       useTyped: '使用“{{value}}”',
     },
+    notificationTopicVariables: {
+      declared: '该主题发送的值',
+      none: '该主题不发送自己的值。',
+      alwaysToo: '每个模板还可以使用',
+      generic: '所有模板都可使用的值',
+      genericTitle: '通知自身的标题',
+      genericBody: '通知自身的正文',
+      genericTopic: '发送时所用的主题',
+      genericPayload: '该主题发送的其他任意值，按其键名引用',
+    },
     quietHours: {
       timeZone: '时区',
       start: '开始',
@@ -3937,15 +3947,19 @@ const zh = {
       overdue: '已逾期 · {{when}}',
       untitled: '未命名任务',
     },
-    apps: {
-      title: '我的应用',
-    },
-    noApps: {
-      member: '管理员还没有安装应用',
+    dock: {
+      label: '应用',
+      allApps: '全部应用',
+      empty: '管理员还没有为你开通应用',
     },
     ask: {
       placeholder: '问问你的数据，或让 AI 帮你做事…',
       send: '提问',
+      suggestions: {
+        overdueTasks: '我有哪些任务已逾期？',
+        pendingApprovals: '有什么在等我审批？',
+        addField: '帮我给应用加个字段',
+      },
     },
   },
   home: {

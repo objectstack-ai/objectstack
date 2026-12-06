@@ -166,7 +166,8 @@ describe('HttpDispatcher domain registry (D11 step ③)', () => {
         (dispatcher as any).timedResolveExecutionContext = async () => ({ userId: 'u_i18n', isSystem: false });
         const result = await dispatcher.dispatch('GET', '/i18n/locales', undefined, {}, {} as any);
         expect(result.response?.status).toBe(200);
-        expect(result.response?.body?.data?.locales.map((l: any) => l.code)).toEqual(['en', 'zh-CN']);
+        // [#39867] One entry per language, by its platform table tag: `zh-CN` lists as `zh-Hans`.
+        expect(result.response?.body?.data?.locales.map((l: any) => l.code)).toEqual(['en', 'zh-Hans']);
     });
 
     it('/analytics bridges to the analytics service exactly as the legacy branch did', async () => {

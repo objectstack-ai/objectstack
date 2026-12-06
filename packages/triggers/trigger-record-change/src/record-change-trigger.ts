@@ -597,6 +597,13 @@ export class RecordChangeTrigger implements FlowTrigger {
             // its own key, which only the organization wall reads, so a system
             // run is not judged by — nor scoped to — the writer's organizations.
             ...(runCallerOf(ctx.session) === null ? { beganForNoCaller: true } : {}),
+            // No system-start mark (`AutomationContext.startedBySystem`) here,
+            // whatever wrote the record: a record-change run that names no
+            // user starts no gated or elevated child from a `subflow` or `map`
+            // step. `isSystem` on a write means elevated data access, and an
+            // elevated write may spread any caller's context, so no reading of
+            // the write's session names the system as the run's starter.
+
             // The administrator at the keyboard when the triggering write came
             // from an impersonation session, read off the write's PROVENANCE
             // (never its session: the session is the impersonated user's), so

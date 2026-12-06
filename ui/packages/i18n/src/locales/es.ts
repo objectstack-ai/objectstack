@@ -400,6 +400,16 @@ const es = {
       notInList: "{{value}} (no está en la lista)",
       useTyped: "Usar «{{value}}»",
     },
+    notificationTopicVariables: {
+      declared: "Valores que envía este tema",
+      none: "Este tema no envía valores propios.",
+      alwaysToo: "Toda plantilla también puede usar",
+      generic: "Valores que cualquier plantilla puede usar",
+      genericTitle: "El título propio de la notificación",
+      genericBody: "El texto propio de la notificación",
+      genericTopic: "El tema con el que se envió",
+      genericPayload: "Cualquier otro valor que envíe su tema, por su clave",
+    },
     quietHours: {
       timeZone: "Zona horaria",
       start: "Inicio",
@@ -3882,15 +3892,19 @@ const es = {
       overdue: 'Vencida · {{when}}',
       untitled: 'Tarea sin título',
     },
-    apps: {
-      title: 'Mis aplicaciones',
-    },
-    noApps: {
-      member: 'Tu administrador aún no ha instalado ninguna aplicación.',
+    dock: {
+      label: 'Aplicaciones',
+      allApps: 'Todas las aplicaciones',
+      empty: 'Aún no se ha configurado ninguna aplicación para ti',
     },
     ask: {
       placeholder: 'Pregunta sobre tus datos o pide a la IA que haga algo por ti…',
       send: 'Preguntar',
+      suggestions: {
+        overdueTasks: '¿Cuáles de mis tareas están vencidas?',
+        pendingApprovals: '¿Qué está esperando mi aprobación?',
+        addField: 'Ayúdame a añadir un campo a una app',
+      },
     },
   },
   home: {

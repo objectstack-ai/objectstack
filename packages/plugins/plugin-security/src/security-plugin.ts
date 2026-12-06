@@ -129,6 +129,7 @@ import {
 import {
   refuseGuestWithoutOrganization,
   resolveOperationPrincipals,
+  resolveVettedDelegator,
   type OperationPrincipalsHost,
   type principalLessDenial,
 } from './security-plugin-operation-principals.js';
@@ -2408,7 +2409,7 @@ export class SecurityPlugin implements Plugin {
       const readPermissionEvaluator = () => this.permissionEvaluator;
       const readQl = () => this.ql;
       const readResolveKernelService = () => this.resolveKernelService;
-      const host: Pick<AuthzMiddlewareHost, 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'resolveCallerPosture' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolveOperationPrincipals' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions'> = {
+      const host: Pick<AuthzMiddlewareHost, 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'resolveCallerPosture' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolveOperationPrincipals' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions'> = {
         addressedByIdWriteId: (...a) => this.addressedByIdWriteId(...a),
         addressedPredicateWrite: (...a) => this.addressedPredicateWrite(...a),
         assertControlledByParentWrite: (...a) => this.assertControlledByParentWrite(...a),
@@ -2445,6 +2446,7 @@ export class SecurityPlugin implements Plugin {
         get resolveKernelService() { return readResolveKernelService(); },
         resolvePreImageFloorDrop: (...a) => this.resolvePreImageFloorDrop(...a),
         resolveSharingWriteVerdict: (...a) => this.resolveSharingWriteVerdict(...a),
+        resolveVettedDelegator: (...a) => this.resolveVettedDelegator(...a),
         resolveWriteScopeForSharing: (...a) => this.resolveWriteScopeForSharing(...a),
         writeCheckFieldOptions: (...a) => this.writeCheckFieldOptions(...a),
       };
@@ -5500,6 +5502,32 @@ export class SecurityPlugin implements Plugin {
       get tenancyPosture() { return readTenancyPosture(); },
     };
     return resolveOperationPrincipals.call(host, operation, object, context);
+  }
+
+  /**
+   * [ADR-0090 D10] The delegator an on-behalf-of context acts for, vetted
+   * with the prologue's own refusals ({@link resolveOperationPrincipals}):
+   * its context, or `null` for a context that acts for nobody. Read by the
+   * organization wall an app-authored elevation meets
+   * (`app-automation-organization-wall.ts`), which hands its own resolution as
+   * `resolve`.
+   */
+  private resolveVettedDelegator(
+    operation: string,
+    object: string,
+    context: any,
+    resolve?: (context: any) => Promise<DelegatorResolution>,
+  ): Promise<any | null> {
+    // The body lives in `security-plugin-operation-principals.ts` (see `OperationPrincipalsHost`).
+    const readLogger = () => this.logger;
+    const readQl = () => this.ql;
+    const readTenancyPosture = () => this.tenancyPosture;
+    const host: Pick<OperationPrincipalsHost, 'logger' | 'ql' | 'tenancyPosture'> = {
+      get logger() { return readLogger(); },
+      get ql() { return readQl(); },
+      get tenancyPosture() { return readTenancyPosture(); },
+    };
+    return resolveVettedDelegator.call(host, operation, object, context, resolve);
   }
 
   /**

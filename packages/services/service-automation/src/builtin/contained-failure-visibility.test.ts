@@ -174,7 +174,7 @@ describe('#14456 — a contained per-iteration failure is visible, attributed an
     async function runSweep(cases = CASES) {
         setup(cases);
         engine.registerFlow('sweep', sweepFlow('sweep') as never);
-        const res = await engine.execute('sweep', { event: 'schedule' } as AutomationContext);
+        const res = await engine.execute('sweep', { event: 'schedule', startedBySystem: true } as AutomationContext);
         const runs = await engine.listRuns('sweep');
         return { res, run: runs[0], summary: res.summary as FlowRunSummary };
     }
@@ -322,7 +322,7 @@ describe('#14456 — a contained per-iteration failure is visible, attributed an
             ],
         } as never);
 
-        await engine.execute('parent', { event: 'schedule' } as AutomationContext);
+        await engine.execute('parent', { event: 'schedule', startedBySystem: true } as AutomationContext);
 
         expect(caught.length).toBeGreaterThan(0);
         for (const bound of caught) {
@@ -375,7 +375,7 @@ describe('#14456 — a contained per-iteration failure is visible, attributed an
             ],
         } as never);
 
-        await engine.execute('par', { event: 'schedule' } as AutomationContext);
+        await engine.execute('par', { event: 'schedule', startedBySystem: true } as AutomationContext);
         const run = (await engine.listRuns('par'))[0];
 
         // Five rows x two branches, `regionKind: 'parallel-branch'` throughout.

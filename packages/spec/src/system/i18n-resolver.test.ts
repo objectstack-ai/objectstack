@@ -3924,10 +3924,26 @@ describe('resolveObjectFieldLabels — the declared rich entries, read from the 
 
 describe('toLocaleDescriptors', () => {
   it('maps codes to the descriptors GetLocalesResponseSchema declares', () => {
-    expect(toLocaleDescriptors(['en', 'zh-CN'], 'en')).toEqual([
+    expect(toLocaleDescriptors(['en', 'zh-Hans'], 'en')).toEqual([
       { code: 'en', label: 'en', isDefault: true },
-      { code: 'zh-CN', label: 'zh-CN', isDefault: false },
+      { code: 'zh-Hans', label: 'zh-Hans', isDefault: false },
     ]);
+  });
+
+  it('lists one entry per language, by its platform table tag', () => {
+    // Ruling F of #29349: `zh-Hans` is the write tag, `zh-CN` a read alias.
+    // A platform bundle loaded as `zh-CN` beside a package's `zh-Hans` named
+    // one language twice, and a client negotiating against the codes picked
+    // the legacy spelling. The first code of a language keeps the slot.
+    expect(toLocaleDescriptors(['en', 'zh-CN', 'ja-JP', 'es-ES', 'zh-Hans', 'zh-Hant', 'ja', 'th'], 'zh-CN'))
+      .toEqual([
+        { code: 'en', label: 'en', isDefault: false },
+        { code: 'zh-Hans', label: 'zh-Hans', isDefault: true },
+        { code: 'ja', label: 'ja', isDefault: false },
+        { code: 'es', label: 'es', isDefault: false },
+        { code: 'zh-Hant', label: 'zh-Hant', isDefault: false },
+        { code: 'th', label: 'th', isDefault: false },
+      ]);
   });
 
   it('produces a body that satisfies GetLocalesResponseSchema', () => {
@@ -3936,10 +3952,10 @@ describe('toLocaleDescriptors', () => {
     // bare `string[]`, and passing it through unmapped is what made one
     // endpoint answer in two shapes depending on the provider.
     const parsed = GetLocalesResponseSchema.safeParse({
-      locales: toLocaleDescriptors(['en', 'ja-JP'], 'ja-JP'),
+      locales: toLocaleDescriptors(['en', 'ja'], 'ja'),
     });
     expect(parsed.success).toBe(true);
-    expect(parsed.data?.locales.find((l) => l.code === 'ja-JP')?.isDefault).toBe(true);
+    expect(parsed.data?.locales.find((l) => l.code === 'ja')?.isDefault).toBe(true);
   });
 
   it('marks nothing default when the provider has no default locale', () => {
@@ -4048,10 +4064,12 @@ describe('normalizeSupportedLocales — the declared supportedLocales narrow the
   });
 
   it('feeds toLocaleDescriptors directly — the reported body for a narrowed app', () => {
+    // A declaration written before the platform table reports its language
+    // by the table tag: the bundle a `zh-CN` reader gets is held there.
     const declared = normalizeSupportedLocales(['en', 'zh-CN']);
     expect(toLocaleDescriptors(declared, 'en')).toEqual([
       { code: 'en', label: 'en', isDefault: true },
-      { code: 'zh-CN', label: 'zh-CN', isDefault: false },
+      { code: 'zh-Hans', label: 'zh-Hans', isDefault: false },
     ]);
   });
 });
@@ -6299,6 +6317,25 @@ describe('a declared fallback chain, not a literal `en`, at the resolver', () =>
   it('the default-locale match is a BCP-47 comparison: zh-cn names zh-CN', () => {
     const lower = { locale: 'zh-cn', fallbackChain: ['en'], defaultLocale: 'zh-CN' };
     expect(translateMetadataDocument('object', SHEET, EN_ONLY, lower).label).toBe('填报单');
+  });
+
+  it('the default-locale match is by platform table language: zh-Hans names a declared zh-CN (#39867)', () => {
+    // The providers hold and report a language by its table tag, so a `zh-CN`
+    // request on a stack declaring `defaultLocale: 'zh-CN'` negotiates to
+    // `zh-Hans`; it still names the authored language and walks no chain.
+    for (const locale of ['zh-Hans', 'zh', 'zh-Hans-CN']) {
+      const folded = { locale, fallbackChain: ['en'], defaultLocale: 'zh-CN' };
+      expect(labelsOf(translateMetadataDocument('object', SHEET, EN_ONLY, folded))).toEqual(AUTHORED);
+    }
+    // ...and the reverse: a default written as the table tag names a zh-CN request.
+    const legacyRequest = { locale: 'zh-CN', fallbackChain: ['en'], defaultLocale: 'zh-Hans' };
+    expect(labelsOf(translateMetadataDocument('object', SHEET, EN_ONLY, legacyRequest))).toEqual(AUTHORED);
+    // Control — another table language is another locale (zh-Hant is not zh-Hans),
+    // and a code outside the table compares as written (fr-CA is not fr).
+    const hant = { locale: 'zh-TW', fallbackChain: ['en'], defaultLocale: 'zh-CN' };
+    expect(translateMetadataDocument('object', SHEET, EN_ONLY, hant).label).toBe('Entry Sheet');
+    const offTable = { locale: 'fr-CA', fallbackChain: ['en'], defaultLocale: 'fr' };
+    expect(translateMetadataDocument('object', SHEET, EN_ONLY, offTable).label).toBe('Entry Sheet');
   });
 
   it("a caller that declares NO chain gets 'requested locale, then the authored label' — no literal en", () => {
