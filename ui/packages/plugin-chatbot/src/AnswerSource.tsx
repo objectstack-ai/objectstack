@@ -17,6 +17,12 @@
  * The block receives only the lifted copies (`detectAnswerSource`), never a
  * tool's `result` or `args`, so nothing else of a tool payload can reach this
  * face in any visibility mode.
+ *
+ * A filter on a lookup compares record ids, which the source block serves as
+ * the engine accepted them. The block names each such record the way a lookup
+ * cell does: read as the viewer through the host's adapter, with the id kept on
+ * the name's tooltip. A record the viewer cannot read, or a host with no
+ * adapter, keeps the id.
  */
 import * as React from 'react';
 import {
@@ -26,6 +32,8 @@ import {
   cn,
 } from '@object-ui/components';
 import { builtinAggregateLabels, useObjectTranslation, useSafeTranslate } from '@object-ui/i18n';
+import { referencedRecordTitle } from '@object-ui/core';
+import { useAdapter } from '@object-ui/react';
 import { CalculatorIcon, ChevronDownIcon } from 'lucide-react';
 import type { DatasetProvenance, ObjectQuerySource } from '@objectstack/spec/ai';
 import type { AnswerSource } from './mapMessages';
@@ -195,6 +203,115 @@ function lowerSourceFilter(
   return rows ? { logic: 'and', rows } : null;
 }
 
+/** The operators whose comparands name records when the field is a lookup. */
+const RECORD_COMPARAND_OPERATORS: ReadonlySet<string> = new Set(['equals', 'not_equals', 'in', 'not_in']);
+
+/** The most records one filter names; the rest keep their ids. */
+const MAX_NAMED_RECORDS = 20;
+
+/** The two adapter reads naming a record takes; either may be absent on a host. */
+interface RecordNameReader {
+  getObjectSchema?: (objectName: string) => Promise<unknown>;
+  findOne?: (objectName: string, id: string) => Promise<unknown>;
+}
+
+/** A field definition, as far as naming the record it references needs. */
+interface ReferenceFieldDef {
+  reference?: unknown;
+  displayField?: unknown;
+}
+
+/** A schema's field definitions by name, whether it serves them as a map or a list. */
+function fieldDefsOf(schema: unknown): Record<string, ReferenceFieldDef> {
+  const fields = (schema as { fields?: unknown } | null | undefined)?.fields;
+  if (Array.isArray(fields)) {
+    const byName: Record<string, ReferenceFieldDef> = {};
+    for (const f of fields as Array<{ name?: unknown } & ReferenceFieldDef>) {
+      if (f && typeof f.name === 'string') byName[f.name] = f;
+    }
+    return byName;
+  }
+  return isPlainObject(fields) ? (fields as Record<string, ReferenceFieldDef>) : {};
+}
+
+/**
+ * The object a filter field's comparands name records of, with the lookup's
+ * own display field, walking a dotted path (`project.client`) one lookup at a
+ * time; `undefined` when any step is not a lookup.
+ */
+async function referenceTargetOf(
+  reader: RecordNameReader,
+  object: string,
+  path: string,
+): Promise<{ target: string; displayField?: string } | undefined> {
+  let current = object;
+  const segments = path.split('.');
+  for (let i = 0; i < segments.length; i++) {
+    const schema = await reader.getObjectSchema!(current).catch(() => null);
+    const def = fieldDefsOf(schema)[segments[i]];
+    if (!def || typeof def.reference !== 'string' || def.reference === '') return undefined;
+    if (i === segments.length - 1) {
+      return {
+        target: def.reference,
+        displayField: typeof def.displayField === 'string' ? def.displayField : undefined,
+      };
+    }
+    current = def.reference;
+  }
+  return undefined;
+}
+
+/** The key a comparand's record name is kept under: its field and its id. */
+const comparandKey = (field: string, value: FilterScalar): string => JSON.stringify([field, value]);
+
+/**
+ * The names of the records a filter's lookup comparands point at, read as the
+ * viewer through the host's adapter, by {@link comparandKey}. An id whose read
+ * fails or is refused, or that no title rung names, is left out, so its row
+ * keeps the id. With no adapter, or no `object` (a dataset's filter names
+ * dataset fields, not object fields), nothing is read.
+ */
+function useComparandRecordNames(object: string | undefined, rows: readonly FilterRow[]): ReadonlyMap<string, string> {
+  const reader = useAdapter() as RecordNameReader | null;
+  const [names, setNames] = React.useState<ReadonlyMap<string, string>>(() => new Map());
+  // Keyed on the comparands themselves, never on the rows' identity.
+  const wanted = JSON.stringify(
+    rows
+      .filter((row) => RECORD_COMPARAND_OPERATORS.has(row.operator))
+      .map((row) => [row.field, row.values.filter((v) => typeof v === 'string' || typeof v === 'number')] as const)
+      .filter(([, values]) => values.length > 0),
+  );
+  const canRead = Boolean(object && reader?.getObjectSchema && reader?.findOne);
+
+  React.useEffect(() => {
+    if (!canRead || !object || !reader) return;
+    let cancelled = false;
+    const requests = JSON.parse(wanted) as Array<[string, FilterScalar[]]>;
+    void (async () => {
+      const found = new Map<string, string>();
+      let budget = MAX_NAMED_RECORDS;
+      for (const [field, values] of requests) {
+        if (budget <= 0) break;
+        const ref = await referenceTargetOf(reader, object, field);
+        if (!ref) continue;
+        const targetSchema = await reader.getObjectSchema!(ref.target).catch(() => null);
+        for (const value of values.slice(0, budget)) {
+          budget--;
+          const record = await reader.findOne!(ref.target, String(value)).catch(() => null);
+          const name = referencedRecordTitle(targetSchema, record, ref.displayField);
+          if (name) found.set(comparandKey(field, value), name);
+        }
+      }
+      if (!cancelled && found.size > 0) setNames(found);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [canRead, object, reader, wanted]);
+
+  return names;
+}
+
 /** The filter as served, on one line, for a filter the block could not lower. */
 function servedFilterText(filter: unknown): string {
   try {
@@ -218,7 +335,7 @@ function AnswerSourceRow({ label, children }: { label: string; children: React.R
  * comparands), or as served when it does not lower. Shared by the object-query
  * `filter` and the dataset `runtimeFilter`.
  */
-function AnswerSourceFilter({ filter }: { filter: Record<string, unknown> }) {
+function AnswerSourceFilter({ filter, object }: { filter: Record<string, unknown>; object?: string }) {
   const { t } = useObjectTranslation();
   const tt = useSafeTranslate();
   const word = (v: FilterScalar): string =>
@@ -229,6 +346,24 @@ function AnswerSourceFilter({ filter }: { filter: Record<string, unknown> }) {
       : String(v);
 
   const lowered = lowerSourceFilter(filter);
+  const recordNames = useComparandRecordNames(object, lowered?.rows ?? []);
+  // A lookup comparand reads as its record's name, the id on its tooltip.
+  const comparand = (field: string, v: FilterScalar, i: number): React.ReactNode => {
+    const name = typeof v === 'boolean' ? undefined : recordNames.get(comparandKey(field, v));
+    const node = name ? (
+      <span title={String(v)} data-testid="answer-source-filter-record">
+        {name}
+      </span>
+    ) : (
+      word(v)
+    );
+    return (
+      <React.Fragment key={`${String(v)}-${i}`}>
+        {i > 0 ? ', ' : null}
+        {node}
+      </React.Fragment>
+    );
+  };
   const joiner = lowered?.logic === 'or'
     ? t('filterBuilder.or', { defaultValue: 'OR' })
     : t('filterBuilder.and', { defaultValue: 'AND' });
@@ -247,7 +382,7 @@ function AnswerSourceFilter({ filter }: { filter: Record<string, unknown> }) {
               {' '}
               {row.range
                 ? `${word(row.values[0])} – ${word(row.values[1])}`
-                : row.values.map(word).join(', ')}
+                : row.values.map((v, j) => comparand(row.field, v, j))}
             </>
           ) : null}
         </li>
@@ -274,7 +409,7 @@ function AnswerSourceSection({ source }: { source: ObjectQuerySource }) {
         {source.filter === undefined ? (
           t('chatbot.answerSource.allRecords', { defaultValue: 'All records' })
         ) : (
-          <AnswerSourceFilter filter={source.filter} />
+          <AnswerSourceFilter filter={source.filter} object={source.object} />
         )}
       </AnswerSourceRow>
       {source.groupBy?.length ? (

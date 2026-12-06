@@ -13,8 +13,9 @@
  */
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
+import { AdapterCtx } from '@object-ui/react';
 import { ChatbotEnhanced, type ChatbotProcessVisibility } from '../ChatbotEnhanced';
 import { OBJECT_QUERY_SOURCE_TOOL_NAMES, ObjectQuerySourceSchema } from '@objectstack/spec/ai';
 import { PLATFORM_TOOLS_BY_PACKAGE } from '@objectstack/spec/system';
@@ -265,5 +266,73 @@ describe('the source block is read through the published contract (ObjectQuerySo
     const serviceAi = PLATFORM_TOOLS_BY_PACKAGE['service-ai'];
     expect(serviceAi).toBeDefined();
     for (const name of OBJECT_QUERY_SOURCE_TOOL_NAMES) expect(serviceAi).toContain(name);
+  });
+});
+
+describe('objectstack#39751 — a lookup comparand reads as its record`s name', () => {
+  /** `crm_opportunity.account` → `crm_account`, whose `nameField` is `name`. */
+  const SCHEMAS: Record<string, unknown> = {
+    crm_opportunity: { name: 'crm_opportunity', fields: { account: { type: 'lookup', reference: 'crm_account' }, stage: { type: 'text' } } },
+    crm_account: {
+      name: 'crm_account',
+      nameField: 'name',
+      fields: { name: { type: 'text' }, owner: { type: 'lookup', reference: 'sys_user' } },
+    },
+    sys_user: { name: 'sys_user', nameField: 'name', fields: { name: { type: 'text' } } },
+  };
+  const RECORDS: Record<string, Record<string, unknown>> = {
+    'crm_account:A8klYHlRkGZOrvGD': { id: 'A8klYHlRkGZOrvGD', name: 'Acme Corp' },
+    'crm_account:B2': { id: 'B2', name: 'Globex' },
+    'sys_user:u7': { id: 'u7', name: 'Ada Lovelace' },
+  };
+  /** The viewer's adapter: a record it may not read is refused, as the server refuses it. */
+  const adapter = {
+    getObjectSchema: async (object: string) => SCHEMAS[object] ?? null,
+    findOne: async (object: string, id: string) => {
+      const record = RECORDS[`${object}:${id}`];
+      if (!record) throw Object.assign(new Error('Forbidden'), { status: 403 });
+      return record;
+    },
+  };
+
+  const lookupTurn = (filter: Record<string, unknown>) =>
+    toolPart('t1', 'aggregate_data', wrapped({ rows: [], source: { ...REQUIRED, object: 'crm_opportunity', filter } }));
+
+  function renderWithAdapter(filter: Record<string, unknown>, withAdapter = true) {
+    const ui = <ChatbotEnhanced messages={[question, turn([lookupTurn(filter)])]} />;
+    render(withAdapter ? <AdapterCtx.Provider value={adapter as never}>{ui}</AdapterCtx.Provider> : ui);
+    openBlock();
+    return () => within(screen.getByTestId('answer-source-filter')).getAllByRole('listitem').map((r) => r.textContent);
+  }
+
+  it('names the record a lookup equals, the id on its tooltip', async () => {
+    const rows = renderWithAdapter({ account: 'A8klYHlRkGZOrvGD', stage: 'open' });
+    await waitFor(() => expect(rows()).toEqual(['account Equals Acme Corp', 'AND stage Equals open']));
+    expect(screen.getByTestId('answer-source-filter-record')).toHaveAttribute('title', 'A8klYHlRkGZOrvGD');
+  });
+
+  it('names each record of an in-list, and under a dotted lookup path', async () => {
+    const rows = renderWithAdapter({ account: { $in: ['A8klYHlRkGZOrvGD', 'B2'] } });
+    await waitFor(() => expect(rows()).toEqual(['account In Acme Corp, Globex']));
+    cleanup();
+    const dotted = renderWithAdapter({ account: { owner: 'u7' } });
+    await waitFor(() => expect(dotted()).toEqual(['account.owner Equals Ada Lovelace']));
+  });
+
+  it('a record the viewer cannot read keeps its id', async () => {
+    const rows = renderWithAdapter({ account: { $in: ['A8klYHlRkGZOrvGD', 'HIDDEN1'] } });
+    await waitFor(() => expect(rows()).toEqual(['account In Acme Corp, HIDDEN1']));
+    expect(screen.getAllByTestId('answer-source-filter-record')).toHaveLength(1);
+  });
+
+  it('a field that is no lookup, or a host with no adapter, reads the value as served', async () => {
+    const rows = renderWithAdapter({ stage: 'B2' });
+    // Give any read the chance to land before reading the face.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(rows()).toEqual(['stage Equals B2']);
+    cleanup();
+    const bare = renderWithAdapter({ account: 'A8klYHlRkGZOrvGD' }, false);
+    expect(bare()).toEqual(['account Equals A8klYHlRkGZOrvGD']);
+    expect(screen.queryByTestId('answer-source-filter-record')).toBeNull();
   });
 });
