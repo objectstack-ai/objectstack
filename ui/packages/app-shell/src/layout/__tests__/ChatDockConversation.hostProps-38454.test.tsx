@@ -231,7 +231,12 @@ describe('ChatDockConversation handoff: a question asked outside the drawer (obj
 
   it('never puts the prompt into a thread that already exists', async () => {
     renderWithHandoff({ agent: 'ask', conversationId: 'd1' }, handoff(1, 'Not for this thread'));
-    await waitFor(() => expect(screen.getByTestId('chat-pane')).toHaveAttribute('data-conversation', 'd1'));
+    await screen.findByTestId('chat-pane');
+    // The thread is read (so its id is in hand) before anything could be held.
+    await waitFor(() =>
+      expect((fetch as unknown as ReturnType<typeof vi.fn>).mock.calls.some((c) => String(c[0]).endsWith('/conversations/d1'))).toBe(true),
+    );
+    await new Promise((r) => setTimeout(r, 50));
     expect(screen.getByTestId('chat-pane')).toHaveAttribute('data-held', '');
     expect(screen.getByTestId('chat-pane')).toHaveAttribute('data-signal', '0');
   });
