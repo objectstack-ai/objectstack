@@ -5509,9 +5509,15 @@ export class SecurityPlugin implements Plugin {
    * with the prologue's own refusals ({@link resolveOperationPrincipals}):
    * its context, or `null` for a context that acts for nobody. Read by the
    * organization wall an app-authored elevation meets
-   * (`app-automation-organization-wall.ts`).
+   * (`app-automation-organization-wall.ts`), which hands its own resolution as
+   * `resolve`.
    */
-  private resolveVettedDelegator(operation: string, object: string, context: any): Promise<any | null> {
+  private resolveVettedDelegator(
+    operation: string,
+    object: string,
+    context: any,
+    resolve?: (context: any) => Promise<DelegatorResolution>,
+  ): Promise<any | null> {
     // The body lives in `security-plugin-operation-principals.ts` (see `OperationPrincipalsHost`).
     const readLogger = () => this.logger;
     const readQl = () => this.ql;
@@ -5521,7 +5527,7 @@ export class SecurityPlugin implements Plugin {
       get ql() { return readQl(); },
       get tenancyPosture() { return readTenancyPosture(); },
     };
-    return resolveVettedDelegator.call(host, operation, object, context);
+    return resolveVettedDelegator.call(host, operation, object, context, resolve);
   }
 
   /**

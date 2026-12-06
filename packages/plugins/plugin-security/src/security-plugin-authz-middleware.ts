@@ -120,6 +120,7 @@ import {
   assertFlowSystemIdentityWriteAllowed,
   warnAppAutomationAppendOnlyInsert,
 } from './flow-system-identity-write-refusal.js';
+import { operationGrantsMemo, resolveDelegatorForEnforcement } from './app-automation-wall-delegator.js';
 import { applyAppAutomationOrganizationWall, RunCallerFactsMemo } from './app-automation-organization-wall.js';
 import { delegatedUnitReadScope, isUnreadableAddressedRowRefusal } from './delegated-admin-gate.js';
 import { pendingApproverReadAdmission } from './pending-approver-read-admission.js';
@@ -756,6 +757,15 @@ export function registerAuthzMiddleware(
     // elevation with no caller, and every platform system context, pass on
     // unchanged. See
     // `app-automation-organization-wall.ts`.
+    //
+    // One grants resolution per user and organization for the operation,
+    // shared by the caller's facts and its delegator's, memoised under a flow
+    // run (`app-automation-wall-delegator.ts`).
+    const wallGrants = operationGrantsMemo((userId, tenantId) =>
+      wallCallerGrants.resolve((opCtx.context as { flowRunId?: unknown } | undefined)?.flowRunId, userId, tenantId, () =>
+        resolveUserAuthzGrants(ql, userId, tenantId ? { tenantId } : {}),
+      ),
+    );
     await applyAppAutomationOrganizationWall(opCtx, {
       isFederated: (object) => isFederatedObject(typeof ql?.getSchema === 'function' ? ql.getSchema(object) : undefined),
       // The door's facts for a caller whose context does not carry them (a
@@ -772,9 +782,7 @@ export function registerAuthzMiddleware(
           // Once per run: a flow run's operations share their caller's facts,
           // so the resolution is memoised under the run (never across runs,
           // and never for an operation that belongs to none).
-          const grants = await wallCallerGrants.resolve(callerContext.flowRunId, userId, tenantId, () =>
-            resolveUserAuthzGrants(ql, userId, tenantId ? { tenantId } : {}),
-          );
+          const grants = await wallGrants(userId, tenantId);
           return {
             ...callerContext,
             positions: grants.positions,
@@ -814,12 +822,15 @@ export function registerAuthzMiddleware(
         return this.computeTenantLayer0Only(loadSets, object, operation, callerContext);
       },
       // [ADR-0090 D10] The delegator's Layer 0, for a caller acting on behalf
-      // of one: resolved and vetted with the plain door's prologue refusals
-      // (a delegator who does not exist, or who is not a member of the active
-      // organization), over the delegator's own context and sets. Unresolvable
-      // sets grant no exemption, as for the caller.
+      // of one: resolved for enforcement (the grants resolver's cache, no
+      // explain-only provenance) and vetted with the plain door's prologue
+      // refusals (a delegator who does not exist, or who is not a member of
+      // the active organization), over the delegator's own context and sets.
+      // Unresolvable sets grant no exemption, as for the caller.
       delegatorLayer0: async (callerContext, object, operation) => {
-        const delegatorContext = await this.resolveVettedDelegator(operation, object, callerContext);
+        const delegatorContext = await this.resolveVettedDelegator(operation, object, callerContext, (context) =>
+          resolveDelegatorForEnforcement(ql, context, wallGrants),
+        );
         if (delegatorContext === null) return null;
         const loadSets = async (): Promise<PermissionSet[]> => {
           try {

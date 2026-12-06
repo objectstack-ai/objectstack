@@ -74,7 +74,7 @@
 import type { SecurityPlugin } from './security-plugin.js';
 import { isGuestEnvelope, isPrincipalLessContext } from './security-plugin.js';
 import type { PermissionSet } from '@objectstack/spec/security';
-import { delegatedOrganizationRefusal, resolveDelegatorContext } from './explain-engine.js';
+import { delegatedOrganizationRefusal, resolveDelegatorContext, type DelegatorResolution } from './explain-engine.js';
 import { PermissionDeniedError } from './errors.js';
 // [ADR-0138 D4] The guest entry's organization step, and the located refusal
 // the CRUD gate raises where it refuses.
@@ -161,16 +161,20 @@ export async function resolveOperationPrincipals(
  * (fail-closed). The one spelling of both refusals: the prologue above asks
  * it, and so does the organization wall an app-authored elevation meets
  * (`app-automation-organization-wall.ts`), which is bounded by the delegator
- * as the plain door is.
+ * as the plain door is. `resolve` is how the delegator is resolved: the
+ * prologue's own resolution where it is not given, and the wall's
+ * enforcement-side one (`app-automation-wall-delegator.ts`) for the wall; the
+ * refusals and the membership check are these, whichever resolves.
  */
 export async function resolveVettedDelegator(
   this: Pick<OperationPrincipalsHost, 'logger' | 'ql' | 'tenancyPosture'>,
   operation: string,
   object: string,
   context: any,
+  resolve?: (context: any) => Promise<DelegatorResolution>,
 ): Promise<any | null> {
   if (!context?.onBehalfOf?.userId) return null;
-  const del = await resolveDelegatorContext(this.ql, context);
+  const del = await (resolve ? resolve(context) : resolveDelegatorContext(this.ql, context));
   if (del.kind === 'missing') {
     throw new PermissionDeniedError(
       `[Security] Access denied: on-behalf-of principal names delegator ` +
