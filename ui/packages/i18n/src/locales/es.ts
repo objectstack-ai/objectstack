@@ -3901,6 +3901,11 @@ const es = {
     ask: {
       placeholder: 'Pregunta sobre tus datos o pide a la IA que haga algo por ti…',
       send: 'Preguntar',
+      suggestions: {
+        overdueTasks: '¿Cuáles de mis tareas están vencidas?',
+        pendingApprovals: '¿Qué está esperando mi aprobación?',
+        addField: 'Ayúdame a añadir un campo a una app',
+      },
     },
   },
   home: {

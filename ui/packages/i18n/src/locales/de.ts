@@ -3819,6 +3819,11 @@ const de = {
     ask: {
       placeholder: 'Fragen Sie zu Ihren Daten oder lassen Sie die KI etwas für Sie erledigen…',
       send: 'Fragen',
+      suggestions: {
+        overdueTasks: 'Welche meiner Aufgaben sind überfällig?',
+        pendingApprovals: 'Was wartet auf meine Genehmigung?',
+        addField: 'Hilf mir, einer App ein Feld hinzuzufügen',
+      },
     },
   },
   home: {

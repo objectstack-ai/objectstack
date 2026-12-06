@@ -54,7 +54,8 @@
  */
 
 import { Navigate } from 'react-router-dom';
-import { ConsoleBootFallback } from '../console/ConsoleBootShell.js';
+import { ConsoleBootFallback, RouteMetadataSkeleton } from '../console/ConsoleBootShell.js';
+import { skeletonKindForTarget } from '../console/skeletonKindForPath.js';
 
 export interface RedirectWithSplashProps {
   /** Where to go — the same value a bare `<Navigate to={…}>` would take. */
@@ -78,6 +79,34 @@ export function RedirectWithSplash({ to, replace, state }: RedirectWithSplashPro
           fallback, so on an app route after the session read it is the
           console's frame those gates were showing, and the splash elsewhere. */}
       <ConsoleBootFallback />
+      <Navigate to={to} replace={replace} state={state} />
+    </>
+  );
+}
+
+/**
+ * `RedirectWithRouteSkeleton` — the content-slot sibling of
+ * {@link RedirectWithSplash} (objectstack#39926): a redirect that fires inside
+ * the console chrome, from a route slot that was drawing a skeleton, keeps a
+ * skeleton in the slot across the hand-off.
+ *
+ * A bare `<Navigate>` renders `null`, so the commit that decides the redirect
+ * empties the slot, and it stays empty until the destination renders (at
+ * transition priority) and draws its own first frame: the app root's landing
+ * showed 40-150 ms of empty content area this way. This draws the slot's
+ * skeleton in that commit instead, shaped like the DESTINATION
+ * (`skeletonKindForTarget`), which is the shape the destination's own route
+ * slot draws while it loads (`skeletonKindForPath` on the same URL), so the
+ * slot shows one skeleton from the hold to the content. `to` is relative to
+ * the app, as the app root's landing is, or an absolute `/apps/APP/...` path.
+ *
+ * Not for a redirect above the chrome: those keep the splash or the boot
+ * frame ({@link RedirectWithSplash}).
+ */
+export function RedirectWithRouteSkeleton({ to, replace, state }: RedirectWithSplashProps) {
+  return (
+    <>
+      <RouteMetadataSkeleton kind={skeletonKindForTarget(to)} testId="route-redirect-skeleton" />
       <Navigate to={to} replace={replace} state={state} />
     </>
   );

@@ -3956,6 +3956,11 @@ const zh = {
     ask: {
       placeholder: '问问你的数据，或让 AI 帮你做事…',
       send: '提问',
+      suggestions: {
+        overdueTasks: '我有哪些任务已逾期？',
+        pendingApprovals: '有什么在等我审批？',
+        addField: '帮我给应用加个字段',
+      },
     },
   },
   home: {

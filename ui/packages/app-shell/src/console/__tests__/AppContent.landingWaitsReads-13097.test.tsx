@@ -58,13 +58,37 @@ vi.mock('@object-ui/plugin-designer', async (importOriginal) => ({
   DashboardDesignPage: () => <div data-testid="dashboard-design-page" />,
 }));
 
-vi.mock('../../layout/ConsoleLayout', () => ({
-  ConsoleLayout: ({ activeAppName, children }: { activeAppName?: string; children?: React.ReactNode }) => (
-    <div data-testid="console-layout" data-active-app={activeAppName}>
-      {children}
-    </div>
-  ),
+// objectstack#39926 — what the route slot holds at each commit of the chrome:
+// the test id (and skeleton kind) of what is in it, or `EMPTY`.
+const slotFrames = vi.hoisted(() => ({
+  list: [] as string[],
+  content: [
+    'route-redirect-skeleton',
+    'app-landing-pending',
+    'route-metadata-skeleton',
+    'object-view',
+    'app-no-access-empty-state',
+  ].map((id) => `[data-testid="${id}"]`).join(', '),
 }));
+vi.mock('../../layout/ConsoleLayout', async () => {
+  const react = await import('react');
+  function SlotProbe() {
+    react.useLayoutEffect(() => {
+      const held = document.querySelector('[data-testid="console-layout"]')?.querySelector(slotFrames.content);
+      const kind = held?.getAttribute('data-skeleton-kind');
+      slotFrames.list.push(held ? `${held.getAttribute('data-testid')}${kind ? `:${kind}` : ''}` : 'EMPTY');
+    });
+    return null;
+  }
+  return {
+    ConsoleLayout: ({ activeAppName, children }: { activeAppName?: string; children?: React.ReactNode }) => (
+      <div data-testid="console-layout" data-active-app={activeAppName}>
+        {children}
+        <SlotProbe />
+      </div>
+    ),
+  };
+});
 vi.mock('../../chrome/CommandPalette', () => ({ CommandPalette: () => null }));
 vi.mock('../../chrome/KeyboardShortcutsDialog', () => ({ KeyboardShortcutsDialog: () => null }));
 vi.mock('../../chrome/OnboardingWalkthrough', () => ({ OnboardingWalkthrough: () => null }));
@@ -310,5 +334,53 @@ describe('objectui#13097 — the app landing waits on its nav entries\' API read
     expect(pathname()).toBe('/apps/crm/crm_case');
     expect(held).toBe(false);
     expect(apiFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('objectstack#39926 — the app root keeps a skeleton in the slot through its landing', () => {
+  beforeEach(() => {
+    metadataApps = [];
+    slotFrames.list = [];
+  });
+
+  it('the commit that decides the landing draws the landing\'s skeleton, never an empty slot', async () => {
+    metadataApps = [{ name: 'crm', label: 'CRM', navigation: [plainEntry('nav_cases', 'crm_case')] }];
+    const { apiFetch } = heldApiFetch();
+    renderConsoleAt('/apps/crm', apiFetch);
+
+    expect(await screen.findByTestId('object-view')).toBeInTheDocument();
+    expect(pathname()).toBe('/apps/crm/crm_case');
+    // The landing is an object list: the redirect holds the grid skeleton,
+    // the shape the list's own route slot draws while it loads.
+    expect(slotFrames.list).toContain('route-redirect-skeleton:grid');
+    expect(slotFrames.list).not.toContain('EMPTY');
+    expect(screen.queryByTestId('route-redirect-skeleton')).not.toBeInTheDocument();
+  });
+
+  it('the hold is shaped like the landing its pending read would choose, not a fixed grid', async () => {
+    const url = freshUrl();
+    metadataApps = [
+      {
+        name: 'crm',
+        label: 'CRM',
+        navigation: [
+          {
+            id: 'nav_pipeline',
+            type: 'dashboard',
+            dashboardName: 'pipeline',
+            label: 'Pipeline',
+            visible: 'data.total == 1',
+            dataSource: { provider: 'api', read: { url }, path: 'summary' },
+          },
+          plainEntry('nav_cases', 'crm_case'),
+        ],
+      },
+    ];
+    const { apiFetch } = heldApiFetch();
+    renderConsoleAt('/apps/crm', apiFetch);
+
+    await waitFor(() => expect(apiFetch).toHaveBeenCalled());
+    expect(screen.getByTestId('app-landing-pending')).toHaveAttribute('data-skeleton-kind', 'dashboard');
+    expect(pathname()).toBe('/apps/crm');
   });
 });
