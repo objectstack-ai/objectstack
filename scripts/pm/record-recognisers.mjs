@@ -2240,6 +2240,7 @@ export function contractReviewRecordLines(values = {}) {
     '## Contract review',
     '',
     `Served-tier: \`${tierName}\``,
+    ...(tierName === CONTRACT_REVIEW_TIER_NAME ? [TIER_DECLARED_LINE] : []),
     `Head-sha: \`${headSha}\``,
     'Local-runs: none',
     ...(tierName === CONTRACT_REVIEW_TIER_NAME ? [`Scope: ${scopeHits} + ${RECORD_SCOPE_PLACEHOLDERS.cited}`] : []),
@@ -2258,6 +2259,23 @@ export function contractReviewRecordLines(values = {}) {
     '',
     '**VERDICT: PASS**',
   ];
+}
+
+/**
+ * ⭐ The record's DECLARED tier (ruling record 7463159328, 「自述就够了」): on a host that keeps no transcript, a
+ * `Served-tier: CONTRACT_REVIEW_TIER` stands on the posting session's own declaration, and the record says so in this
+ * one machine-read line, printed by the template right under `Served-tier:` at that tier. `readsTierDeclared` is its
+ * ONE reader — the stamped writers (`post-stamped.mjs`'s tier judge, which `label-write.mjs`, `issue-create.mjs` and
+ * the relay's door all import) accept a record or an analysis that carries it without `--tier-evidence`; a transcript
+ * that IS given is still judged and still refuses, and ⛔ a refused transcript is never read as declared. Fenced code is
+ * blanked first (inline spans kept), so a quoted record in a fence declares nothing for the text around it. The line
+ * is prose to every other reader: the locator, the `Served-tier:` and head readers are unchanged by it.
+ */
+export const TIER_DECLARED_LINE = 'Tier-evidence: declared — not transcript-verified';
+
+/** Does this text carry the line-initial `Tier-evidence: declared` line, outside fenced code? Pure. */
+export function readsTierDeclared(text) {
+  return /^Tier-evidence:[ \t]*`?declared`?(?=[ \t]|$)/mu.test(stripMarkdownCode(String(text ?? ''), { inline: false }));
 }
 
 /** Where the copyable region starts and ends, so "copy it" names a boundary. */
@@ -3286,6 +3304,7 @@ export async function selfTest() {
   t('…read off `reviewFace` itself, on every face — never a second classification', [MIXED, DECL_PATHS, [RULES_PATH], [SCHEMA_PATH, SCHEMA_TEST_PATH]].every((list) => { const { hits } = reviewFace(list); return reviewScopeHits(list).join() === [...new Set([...hits.schema, ...hits.rules])].join(); }));
   t('⛔ the declaration face has NO floor — its whole review is the lane seat\'s own', reviewScopeHits(DECL_PATHS).length === 0 && reviewScopeHits([SCHEMA_TEST_PATH]).length === 0);
   t('⭐ the at-tier record carries ONE `Scope:` line, right after `Local-runs:`, with both slots as placeholders', (() => { const rec = contractReviewRecordLines(); const i = rec.indexOf(`Scope: ${RECORD_SCOPE_PLACEHOLDERS.hits} + ${RECORD_SCOPE_PLACEHOLDERS.cited}`); return i > 0 && rec[i - 1] === 'Local-runs: none' && scopeLineOf(rec.join('\n')).length === 1; })());
+  t('⭐ the at-tier record prints the declared-tier line right under `Served-tier:` (ruling 7463159328), and `readsTierDeclared` reads it; ⛔ not below tier, and ⛔ not inside a fence', (() => { const rec = contractReviewRecordLines(); const i = rec.indexOf(TIER_DECLARED_LINE); return i > 0 && rec[i - 1].startsWith('Served-tier:') && readsTierDeclared(rec.join('\n')) && readsTierDeclared(contractReviewTemplateLines().join('\n')) && !contractReviewRecordLines({ tierName: TIER_DEFAULT_NAME }).includes(TIER_DECLARED_LINE) && !readsTierDeclared(['## Contract review', '```', TIER_DECLARED_LINE, '```'].join('\n')) && !readsTierDeclared('Tier-evidence: declaredish') && readsTierDeclared('Tier-evidence: `declared`'); })());
   t('⛔ the declaration face\'s record carries none — no hits to floor, and no tier to scope', scopeLineOf(DECL_TPL).length === 0 && scopeLineOf(contractReviewRecordLines({ tierName: TIER_DEFAULT_NAME }).join('\n')).length === 0);
   t('⛔ the slots carry no angle bracket and no path separator, so a placeholder never reads as a path', Object.values(RECORD_SCOPE_PLACEHOLDERS).every((p) => !/[<>/]/.test(p)));
   t('⛔ the line is plain text, never a code span — a span is where the head is looked for', scopeLineOf(contractReviewTemplateLines({ paths: MIXED }).join('\n')).every((line) => !line.includes('`')));

@@ -578,7 +578,8 @@
  * here exactly when post-stamped would refuse it; ⛔ no reader is restated in this file. Fail closed: a missing,
  * empty, unreadable or off-tier transcript refuses, and so does a reader that does not load (3). A body that is no
  * record, or a record naming another tier, passes unchanged with no evidence; `tier_evidence` on any other op is
- * refused.
+ * refused. A record carrying the template's `Tier-evidence: declared` line passes with no key (ruling record
+ * 7463159328, a host that keeps no transcript); a key handed with it is still judged, and still refuses.
  *
  * The evidence is judged HERE, on the seat, and ⛔ never travels: the key is taken off every action before the
  * packer, so neither the path nor the transcript enters the payload. Two measured reasons, not a preference — the
@@ -1009,8 +1010,8 @@ export const TIER_EVIDENCE_OPS = Object.freeze(['comment', 'comment_edit']);
  * by `verify-review-tier.mjs` — so this door refuses exactly what the stamped writers refuse; ⛔ never restated here.
  */
 export async function loadRecordTierJudge() {
-  const [{ recordTierEvidenceRefusal }, { CONTRACT_REVIEW_TIER_NAME }] = await Promise.all([import('../post-stamped.mjs'), import('../dispatch-gates.mjs')]);
-  return { refusalOf: recordTierEvidenceRefusal, tierName: CONTRACT_REVIEW_TIER_NAME };
+  const [{ recordTierClaim, recordTierEvidenceRefusal }, { CONTRACT_REVIEW_TIER_NAME }] = await Promise.all([import('../post-stamped.mjs'), import('../dispatch-gates.mjs')]);
+  return { refusalOf: recordTierEvidenceRefusal, claimOf: recordTierClaim, tierName: CONTRACT_REVIEW_TIER_NAME };
 }
 
 /**
@@ -1020,13 +1021,19 @@ export async function loadRecordTierJudge() {
  * evidence. The key is read HERE and taken off every action, so the path never leaves this process. ⛔ The key on any
  * other op, or naming no file, is refused. Pure but for the one read `refusalOf` makes of the transcript.
  *
+ * A record or analysis carrying the `Tier-evidence: declared` line passes with NO key (ruling record 7463159328: the
+ * host keeps no transcript) — `refusalOf` itself says so. A key handed WITH it is still opened and judged, because
+ * whether a body claims the tier is `claimOf`'s answer (post-stamped's `recordTierClaim`), declared or not: ⛔ a
+ * transcript that refuses is never downgraded to the declaration.
+ *
  * @param {unknown} actions the actions file as handed
  * @param {(body: string, evidence: string|null) => ({ why: string }|null)} refusalOf the stamped writers' reader
+ * @param {(body: string) => ('record'|'analysis'|null)} claimOf which tier claim the body makes, declared or not
  * @returns {{ actions: unknown, refused: { action: number, op: string, why: string, kind: 'record'|'key' }[], read: { action: number, op: string, judged: boolean }[] }}
  *   `actions` without the key; `refused` empty when the file may go on; `read` one row per action that carried the key
  *   and passed — `judged: false` when its body names no tier, so the transcript was never opened.
  */
-export function judgeRecordTierEvidence(actions, refusalOf) {
+export function judgeRecordTierEvidence(actions, refusalOf, claimOf) {
   if (!Array.isArray(actions)) return { actions, refused: [], read: [] };
   const refused = [];
   const read = [];
@@ -1034,9 +1041,9 @@ export function judgeRecordTierEvidence(actions, refusalOf) {
     if (a === null || typeof a !== 'object' || Array.isArray(a)) return a;
     const action = i + 1;
     const op = String(a.op);
-    const claimsTier = () => TIER_EVIDENCE_OPS.includes(a.op) && typeof a.body === 'string' && refusalOf(a.body, null) !== null;
+    const claimsTier = () => TIER_EVIDENCE_OPS.includes(a.op) && typeof a.body === 'string' && claimOf(a.body) !== null;
     if (!Object.hasOwn(a, TIER_EVIDENCE_KEY)) {
-      if (claimsTier()) refused.push({ action, op, kind: 'record', why: `the action carries no ${TIER_EVIDENCE_KEY}, so nothing shows the review was served at the tier` });
+      if (TIER_EVIDENCE_OPS.includes(a.op) && typeof a.body === 'string' && refusalOf(a.body, null) !== null) refused.push({ action, op, kind: 'record', why: `the action carries no ${TIER_EVIDENCE_KEY} and its body no \`Tier-evidence: declared\` line, so nothing shows the review was served at the tier` });
       return a;
     }
     const { [TIER_EVIDENCE_KEY]: evidence, ...rest } = a;
@@ -4658,7 +4665,7 @@ export async function selfTest() {
       const missing = join(dir, 'tier-missing.output');
       writeFileSync(atTier, [JSON.stringify({ type: 'user', message: { content: 'review' } }), turn(TIER), turn(TIER)].join('\n'), 'utf8');
       writeFileSync(offTier, [JSON.stringify({ type: 'user', message: { content: 'review' } }), turn(TIER), turn(OTHER)].join('\n'), 'utf8');
-      const J = (actions) => judgeRecordTierEvidence(actions, judge.refusalOf);
+      const J = (actions) => judgeRecordTierEvidence(actions, judge.refusalOf, judge.claimOf);
       const rows = (r) => r.refused.map((x) => `${x.action}:${x.op}:${x.kind}`);
       const bare = J([{ op: 'comment', issue: 7, body: REC(TIER_NAME) }]);
       t('⛔ a comment whose body is a record naming the tier, with NO tier_evidence, is refused — action 1, a record row', [rows(bare), bare.refused[0]?.why.includes('tier_evidence')], [['1:comment:record'], true]);
@@ -4667,6 +4674,12 @@ export async function selfTest() {
       const off = J([{ op: 'comment', issue: 7, body: REC(TIER_NAME), tier_evidence: offTier }]);
       t("⛔ an OFF-TIER transcript is refused, on verify-review-tier's own verdict", [rows(off), off.refused[0]?.why.startsWith('verify-review-tier: REFUSED')], [['1:comment:record'], true]);
       t('⛔ fail closed: a transcript that cannot be read is refused (a record row), and one named by an empty string or a non-string is refused (a key row)', [rows(J([{ op: 'comment', issue: 7, body: REC(TIER_NAME), tier_evidence: missing }])), rows(J([{ op: 'comment', issue: 7, body: REC(TIER_NAME), tier_evidence: '' }, { op: 'comment', issue: 7, body: REC(TIER_NAME), tier_evidence: 17 }]))], [['1:comment:record'], ['1:comment:key', '2:comment:key']]);
+      const { TIER_DECLARED_LINE } = await import('../record-recognisers.mjs');
+      const DECLARED = REC(TIER_NAME).replace(/^(Served-tier: .*)$/mu, `$1\n${TIER_DECLARED_LINE}`);
+      const declaredBare = J([{ op: 'comment', issue: 7, body: DECLARED }]);
+      t('⭐ DECLARED (ruling 7463159328): a record carrying the `Tier-evidence: declared` line passes with NO tier_evidence, the very object handed', [rows(declaredBare), declaredBare.read, DECLARED.includes(TIER_DECLARED_LINE)], [[], [], true]);
+      t('⛔ …and a transcript handed WITH it is still opened: off-tier or unreadable refuses (never downgraded to declared), at tier passes judged', [rows(J([{ op: 'comment', issue: 7, body: DECLARED, tier_evidence: offTier }])), rows(J([{ op: 'comment_edit', comment_id: 9, body: DECLARED, tier_evidence: missing }])), J([{ op: 'comment', issue: 7, body: DECLARED, tier_evidence: atTier }]).read], [['1:comment:record'], ['1:comment_edit:record'], [{ action: 1, op: 'comment', judged: true }]]);
+      t('structural: main hands the judge post-stamped\'s recordTierClaim as claimOf', [judge.claimOf === (await import('../post-stamped.mjs')).recordTierClaim, /judgeRecordTierEvidence\(actions, judge\.refusalOf, judge\.claimOf\)/u.test(readReal(SELF_PATH, 'utf8'))], [true, true]);
       const plain = [{ op: 'comment', issue: 7, body: NOTE }, { op: 'comment', issue: 7, body: REC(TIER_DEFAULT_NAME) }];
       const passed = J(plain);
       t('⭐ a body that is NOT a record (one that only mentions the line) and a record naming ANOTHER tier pass unchanged, with no evidence — the very objects handed', [rows(passed), passed.read, passed.actions[0] === plain[0] && passed.actions[1] === plain[1]], [[], [], true]);
@@ -5141,7 +5154,8 @@ const USAGE = [
   '  read from the platform, a dry run included — an issue refused (2), an unread target refused (3).',
   '  A comment or comment_edit whose body is a `## Contract review` record naming CONTRACT_REVIEW_TIER carries',
   '  "tier_evidence": "TRANSCRIPT", the reviewing run\'s transcript, which verify-review-tier.mjs must pass (post-stamped\'s',
-  '  rule), or the file is refused (2); the path is read here and never enters the payload.',
+  '  rule), or the file is refused (2); the path is read here and never enters the payload. A record carrying the',
+  '  `Tier-evidence: declared` line needs no key (ruling 7463159328); a key given with it is still judged.',
   '  An advisory_read names ghsa_id alone: this process makes its one-time key pair, sends the public half, and opens',
   '  the sealed answer with the private half, which never leaves memory. An answer over one page is read page by page,',
   '  each its own stroke and key, and joined before anything prints. --reveal prints the opened text to stdout, and',
@@ -5238,7 +5252,7 @@ export async function main(argv, deps = {}) {
       console.error(`fleet-write/dispatch: PREREQUISITE NOT MET — the record-tier reader (post-stamped.mjs recordTierEvidenceRefusal) did not load (${e?.message ?? 'no reason'}), so no comment can be judged for a record's tier. Nothing was sent.`);
       return EXIT_PREREQUISITE;
     }
-    const tier = judgeRecordTierEvidence(actions, judge.refusalOf);
+    const tier = judgeRecordTierEvidence(actions, judge.refusalOf, judge.claimOf);
     if (tier.refused.length > 0) {
       for (const row of tier.refused) console.error(recordTierRefusalText(row, judge.tierName));
       console.error('fleet-write/dispatch: nothing was sent.');

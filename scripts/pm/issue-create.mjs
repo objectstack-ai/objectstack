@@ -570,7 +570,8 @@ export async function selfTest() {
       const tierFiles = { 't.txt': 'A decision card', 'at.md': analysis(CONTRACT_REVIEW_TIER_NAME), 'default.md': analysis('TIER_DEFAULT'), 'plain.md': `${SIG}\nA note: Served-tier: \`${CONTRACT_REVIEW_TIER_NAME}\` is what analyses carry.\n`,
         'quoted-record.md': `${SIG}\nThe record below was refused by the guard:\n\n## Contract review\n\nServed-tier: \`${CONTRACT_REVIEW_TIER_NAME}\`\nLocal-runs: none\n\n**VERDICT: PASS**\n`,
         'fenced-record.md': `${SIG}\nThe record:\n\n\`\`\`\n## Contract review\nServed-tier: \`${CONTRACT_REVIEW_TIER_NAME}\`\n\`\`\`\n`,
-        'analysis-quoting.md': `${analysis(CONTRACT_REVIEW_TIER_NAME)}\n\`\`\`\n## Contract review\nServed-tier: \`TIER_DEFAULT\`\n\`\`\`\n` };
+        'analysis-quoting.md': `${analysis(CONTRACT_REVIEW_TIER_NAME)}\n\`\`\`\n## Contract review\nServed-tier: \`TIER_DEFAULT\`\n\`\`\`\n`,
+        'declared.md': `${analysis(CONTRACT_REVIEW_TIER_NAME)}Tier-evidence: declared — not transcript-verified\n` };
       const tierRead = (p) => {
         if (!(p in tierFiles)) throw new Error('ENOENT');
         return tierFiles[p];
@@ -581,6 +582,7 @@ export async function selfTest() {
       t('⭐ …and the same body is planned on a transcript served at the tier throughout', plan('at.md', `--tier-evidence=${atTier}`).ok, true, plan('at.md', `--tier-evidence=${atTier}`).errors.join(' | '));
       t('⛔ a transcript with one turn off the tier is refused', plan('at.md', '--tier-evidence', offTier).ok, false);
       t('⛔ no refusal carries a model identifier or the evidence path', [none, plan('at.md', '--tier-evidence', offTier)].every((p) => !p.errors.join(' ').includes(CONTRACT_REVIEW_TIER) && !p.errors.join(' ').includes(tierDir)));
+      t('⭐ DECLARED (ruling 7463159328): an at-tier analysis body carrying the `Tier-evidence: declared` line is planned with no evidence; ⛔ a transcript given with it that refuses still refuses', plan('declared.md').ok === true && plan('declared.md', '--tier-evidence', offTier).ok === false);
       t('⭐ an analysis body at TIER_DEFAULT is untouched, with no evidence', plan('default.md').ok);
       t('⭐ a body that is no analysis is untouched, with no evidence', plan('plain.md').ok);
       t('⛔ --tier-evidence= with no path is refused, never read as absent', plan('default.md', '--tier-evidence=').errors.some((e) => e.includes('names no file')));
@@ -869,7 +871,8 @@ const USAGE = [
   '  CLAUDE_CODE_REMOTE_SESSION_ID; OS_FLEET_SESSION overrides it — a local checkout, a test) and direct elsewhere.',
   '  A body that is a decision analysis (the four-facet marker outside code, or an `Analysed-by:` line) declaring',
   '  `Served-tier: CONTRACT_REVIEW_TIER` is REFUSED unless --tier-evidence=PATH names the analysing run\'s transcript and',
-  '  `verify-review-tier.mjs` passes on it — the judge post-stamped.mjs gives a comment; the path stays local.',
+  '  `verify-review-tier.mjs` passes on it — the judge post-stamped.mjs gives a comment; the path stays local. With',
+  '  no transcript, a body carrying the `Tier-evidence: declared` line stands on the declaration (ruling 7463159328).',
   `  Exits: 0 created and read back · ${EXIT_USAGE} usage · ${EXIT_PREREQUISITE} prerequisite · ${EXIT_READ_BACK_MISMATCH} read-back mismatch · ${EXIT_PLATFORM_REFUSAL} platform refused · ${EXIT_UNCONFIRMED} dispatched but UNCONFIRMED · ${EXIT_WRITE_PACE_REFUSED} throttle refused`,
 ].join('\n');
 
