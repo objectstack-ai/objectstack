@@ -52,7 +52,8 @@ vi.mock('../../../providers/AdapterProvider', () => ({ useAdapter: () => adapter
 
 // The record form's pickers stand in as plain inputs: the quick-add's job is
 // what it sends, not how the person and date pickers draw.
-vi.mock('@object-ui/fields', () => ({
+vi.mock('@object-ui/fields', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   getLazyFieldWidget: () => ({ id, value, onChange }: any) => (
     <input data-testid={`picker-${id}`} value={value ?? ''} onChange={(e) => onChange(e.target.value)} />
   ),
