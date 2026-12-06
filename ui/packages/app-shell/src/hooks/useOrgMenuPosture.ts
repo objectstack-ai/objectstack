@@ -82,14 +82,14 @@ export function offersOrganizationSwitcher(input: {
  */
 export function useServedFeatures(): AuthPublicConfig['features'] | null | undefined {
   const { getAuthConfig } = useAuth();
-  const [features, setFeatures] = useState<AuthPublicConfig['features'] | null | undefined>(undefined);
+  // A host with no config read has no answer to wait for.
+  const [features, setFeatures] = useState<AuthPublicConfig['features'] | null | undefined>(() =>
+    typeof getAuthConfig === 'function' ? undefined : null,
+  );
 
   useEffect(() => {
     let cancelled = false;
-    if (typeof getAuthConfig !== 'function') {
-      setFeatures(null);
-      return;
-    }
+    if (typeof getAuthConfig !== 'function') return;
     getAuthConfig()
       .then((cfg) => {
         if (!cancelled) setFeatures(cfg?.features ?? null);

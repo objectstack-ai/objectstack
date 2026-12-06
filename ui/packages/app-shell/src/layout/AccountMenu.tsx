@@ -100,7 +100,7 @@ const NO_SCOPE_INPUT: Record<string, unknown> = {};
 /** A target that leaves the console: a scheme-qualified address. */
 const ABSOLUTE_HREF = /^[a-z][a-z0-9+.-]*:/i;
 
-type ServedApp = Record<string, any> & { name: string };
+type ServedApp = Record<string, unknown> & { name: string; icon?: string; navigation?: unknown };
 
 export function AccountMenu({ trigger }: AccountMenuProps) {
   const { user } = useAuth();

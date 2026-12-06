@@ -138,7 +138,7 @@ vi.mock('../PreviewBadge', () => ({ PreviewBadge: () => null }));
  */
 // objectstack#39901: the organization rows are the Account app's declared
 // `grp_account_menu_organization`, served with the app list.
-const served = vi.hoisted(() => ({ apps: [] as Array<Record<string, any>> }));
+const served = vi.hoisted(() => ({ apps: [] as Array<Record<string, unknown>> }));
 vi.mock('../../providers/MetadataProvider', () => ({
   useMetadata: () => ({ apps: served.apps, dashboards: [], pages: [], reports: [] }),
 }));

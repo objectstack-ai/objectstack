@@ -6,10 +6,19 @@
  * `grp_account_ai_assistant` (objectstack#39901).
  */
 
+/** A served navigation entry, as the fixture spells it. */
+export interface NavFixture {
+  id: string;
+  type: string;
+  label?: string;
+  children?: NavFixture[];
+  [key: string]: unknown;
+}
+
 /** The served Account app; `organization` / `menu` append contributed rows to those groups. */
 export function servedAccountApp(
-  extra: { organization?: Array<Record<string, unknown>>; menu?: Array<Record<string, unknown>>; assistant?: boolean } = {},
-): Record<string, any> {
+  extra: { organization?: NavFixture[]; menu?: NavFixture[]; assistant?: boolean } = {},
+): { name: string; label: string; hidden: boolean; active: boolean; navigation: NavFixture[] } {
   const multiOrgOnly = 'features.multiOrgEnabled != false && features.cloudManaged != true';
   return {
     name: 'account',

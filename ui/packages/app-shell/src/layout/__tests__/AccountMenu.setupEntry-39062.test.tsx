@@ -47,7 +47,7 @@ vi.mock('@object-ui/permissions', async (importOriginal) => ({
   }),
 }));
 
-const served = vi.hoisted(() => ({ apps: [] as Array<Record<string, any>> }));
+const served = vi.hoisted(() => ({ apps: [] as Array<Record<string, unknown>> }));
 vi.mock('../../providers/MetadataProvider', () => ({
   useMetadata: () => ({ apps: served.apps }),
 }));
@@ -112,8 +112,9 @@ describe('the account menu opens Setup for a member who may (objectstack#39062)'
   it('the label is the served one: the server localizes the declaration (系统设置 in zh-CN)', () => {
     perms.systemPermissions = ['setup.access'];
     const app = servedAccountApp();
-    const admin = app.navigation[2].children[2];
-    admin.children[0].label = '系统设置';
+    const setup = app.navigation[2].children?.[2].children?.[0];
+    if (!setup) throw new Error('the fixture lost its Setup row');
+    setup.label = '系统设置';
     served.apps = [app];
     mount('avatar', 'zh-Hans');
     const menu = openAccountMenu();
