@@ -1942,6 +1942,16 @@ the chain resolves from either end:
   the parent run id stable. The resume gate delegates with it: if the child is
   parked on an `approval`, resuming the parent is refused too.
 
+**Who the parent continues as.** A parent woken by its child keeps the identity it
+paused with, except after a step an OAuth-delegated agent took for a user (an
+approval decided, or a recall or a resubmit asked for, through the agent;
+ADR-0090 D10). When the segment that step started ends the child (or a `map`
+item), the parent's next steps run as that same delegation: the agent's
+consented scope intersected with that user's own permissions, and so up the
+chain to every waiting ancestor. A child ended in person, by the system, by an
+SLA or by the run itself wakes its parent as before, and a parent the same agent
+started for the same user keeps its own delegation.
+
 A child that fails terminally after the pause fails every waiting ancestor, so
 none of them is left stranded as resumable-forever. **When the child's failure
 is a strand** — its resume consumed the pause and a downstream node threw —
