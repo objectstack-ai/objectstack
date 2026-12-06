@@ -239,10 +239,12 @@ describe('on behalf of a delegator, an app-authored elevation is bounded by the 
   it('the delegator’s wall is asked beside the caller’s, from the envelope, not after the caller’s facts resolve', async () => {
     let release!: () => void;
     const held = new Promise<void>((r) => { release = r; });
-    const deps = delegatedDeps();
-    deps.completeCaller.mockImplementation(async (c: Record<string, unknown>) => {
-      await held;
-      return { ...c, permissions: [], accessible_org_ids: ['org_a', 'org_c'] };
+    const deps = depsFor(CALLER_A_C, {
+      delegatorLayer0: vi.fn(async () => delegatorAnswer(DELEGATOR_A)),
+      completeCaller: vi.fn(async (c: Record<string, unknown>) => {
+        await held;
+        return { ...c, permissions: [], accessible_org_ids: ['org_a', 'org_c'] };
+      }),
     });
     const opCtx: any = { object: 'task', operation: 'find', context: onBehalf({ accessible_org_ids: undefined }), ast: { object: 'task', where: { a: 1 } } };
     const running = applyAppAutomationOrganizationWall(opCtx, deps);
