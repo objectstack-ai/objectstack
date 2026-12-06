@@ -77,7 +77,8 @@ import {
 // Who may START a flow by name — the one rule the trigger door, this door and
 // the declared endpoint share (the maintainer's rulings, letters B and A, and
 // the flow's own `requiredPermissions`).
-import { flowDeclaredRecordReads, flowRunsElevated, flowStartRefusal, isAiServiceAccount, type FlowWalkReads } from './flow-start-admission.js';
+import { flowDeclaredRecordReads, flowRunsElevated, flowStartRefusal, type FlowWalkReads } from './flow-start-admission.js';
+import { flowRunPrincipal } from './flow-run-principal.js';
 // [#31696] A flow action's `target` resolves from the action's own package,
 // and its start admission walks callees from the calling flow's package.
 import { flowServiceForCaller, flowWalkReads } from './flow-slot-view.js';
@@ -3051,12 +3052,13 @@ export async function dispatchFlowAction(deps: ActionExecutionDeps,
         // door's twin (`buildAutomationContext`): never re-derived or raised,
         // absent when the request carries none. See `AutomationContext.posture`.
         ...(typeof ec?.posture === 'string' && ec.posture.length > 0 ? { posture: ec.posture } : {}),
-        // [ADR-0151 D3] An AI service account's kind, the trigger door's twin
-        // (`buildAutomationContext`): the run carries the account's grants, so
-        // without the kind it would be evaluated as a person's (the member
-        // baseline, no agent ceiling). Only the account (`agent` with no
-        // `onBehalfOf`); an OAuth-delegated agent is forwarded as before.
-        ...(isAiServiceAccount(ec) ? { principalKind: 'agent' as const } : {}),
+        // [ADR-0151 D3 · ADR-0090 D10] The principal the run is started as,
+        // the trigger door's twin (`buildAutomationContext`): an AI service
+        // account's kind, and for an OAuth-delegated agent its kind, its
+        // delegator and its scope ceiling in place of the grants above, so
+        // the run is bounded as the agent's own request is. See
+        // `flowRunPrincipal`.
+        ...flowRunPrincipal(ec),
         // [#22450] The caller's already-resolved language, the trigger door's
         // twin (`buildAutomationContext`): a refused run's message renders in
         // it. See `AutomationContext.locale`.

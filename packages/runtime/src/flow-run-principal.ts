@@ -1,0 +1,62 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * The principal a flow run is started AS, stated once for both doors that hand
+ * the automation engine their caller's already-resolved envelope: the trigger
+ * door (`buildAutomationContext`, `domains/automation.ts`, shared by both
+ * trigger routes and a declared `type: 'flow'` endpoint) and the action door
+ * (`dispatchFlowAction`, `action-execution.ts`, reached from REST `/actions`
+ * and MCP `run_action`).
+ *
+ * The run carries the caller's grants, so its setup does not re-resolve them;
+ * what the grants ARE has to travel beside them, or the run is evaluated as a
+ * person's (the member baseline, no agent ceiling, no delegator):
+ *
+ *  - [ADR-0151 D3] an AI service account (`principalKind: 'agent'`, no
+ *    `onBehalfOf`) runs as the agent principal it is: its kind;
+ *  - [ADR-0090 D10] an OAuth-delegated agent (`onBehalfOf` naming the person
+ *    it acts for) runs as that delegation: its kind, the delegator, and its
+ *    scope-derived ceiling as the run's grants, forwarded even when empty and
+ *    with no positions, so the security plugin bounds every data operation of
+ *    the run by the ceiling AND the delegator's own grants, as it bounds the
+ *    agent's direct request. Run setup never resolves the person's grants in
+ *    the ceiling's place (`seedRunGrants`, `@objectstack/service-automation`);
+ *  - a person, the guest and a missing envelope: nothing, as before.
+ *
+ * Read by `runPrincipalKind` and `runOnBehalfOf`
+ * (`@objectstack/service-automation`'s `runtime-identity.ts`).
+ */
+
+import { isAiServiceAccount } from '@objectstack/core';
+
+/** The keys {@link flowRunPrincipal} sets on a run's start context, beside the caller's other facts. */
+export interface FlowRunPrincipal {
+    principalKind?: 'agent';
+    onBehalfOf?: { userId: string; principalKind: 'human' };
+    positions?: string[];
+    permissions?: string[];
+}
+
+/**
+ * What the run's start context carries for the caller's principal: see the
+ * module note. Spread AFTER the door's own `positions` / `permissions`, which
+ * it replaces for a delegated agent.
+ */
+export function flowRunPrincipal(ec: unknown): FlowRunPrincipal {
+    const caller = ec as
+        | { principalKind?: unknown; onBehalfOf?: { userId?: unknown } | null; permissions?: unknown }
+        | null
+        | undefined;
+    if (isAiServiceAccount(caller)) return { principalKind: 'agent' };
+    const delegator = caller?.onBehalfOf?.userId;
+    if (typeof delegator !== 'string' || delegator === '') return {};
+    const ceiling = Array.isArray(caller?.permissions)
+        ? (caller.permissions as unknown[]).filter((p): p is string => typeof p === 'string')
+        : [];
+    return {
+        principalKind: 'agent',
+        onBehalfOf: { userId: delegator, principalKind: 'human' },
+        positions: [],
+        permissions: ceiling,
+    };
+}

@@ -75,7 +75,8 @@ import {
 } from '../flow-dispatch-status.js';
 // Who may START a flow by name — the one rule the trigger door, the action door
 // and the declared endpoint share (the maintainer's ruling, letters B and A).
-import { flowStartRefusal, isAiServiceAccount } from '../flow-start-admission.js';
+import { flowStartRefusal } from '../flow-start-admission.js';
+import { flowRunPrincipal } from '../flow-run-principal.js';
 // ADR-0143 D5 · ruling A (record 6548764795) — which credential admitted the
 // caller, read the way the api-action forward table reads it.
 //
@@ -254,13 +255,15 @@ export function buildAutomationContext(body: any, context: HttpProtocolContext):
     // re-resolve them and this is the only way it gets one.
     // `AutomationContext.posture` names its readers.
     if (typeof ec?.posture === 'string' && ec.posture.length > 0) automationContext.posture = ec.posture;
-    // [ADR-0151 D3] An AI service account's kind, forwarded beside its grants
-    // for the same reason: the run carries those grants, so its setup does not
-    // re-resolve them, and without the kind the account's run would be
-    // evaluated as a person's (the member baseline, no agent ceiling). Only the
-    // account (`agent` with no `onBehalfOf`); an OAuth-delegated agent is
-    // forwarded as before. Read by `runPrincipalKind` (`@objectstack/service-automation`).
-    if (isAiServiceAccount(ec)) automationContext.principalKind = 'agent';
+    // [ADR-0151 D3 · ADR-0090 D10] The principal the run is started as,
+    // forwarded beside the grants for the same reason: the run carries those
+    // grants, so its setup does not re-resolve them, and without what they are
+    // the run would be evaluated as a person's (the member baseline, no agent
+    // ceiling, no delegator). An AI service account's kind; for an
+    // OAuth-delegated agent its kind, its delegator and its scope ceiling in
+    // place of the grants above. See `flowRunPrincipal`; read by
+    // `runPrincipalKind` and `runOnBehalfOf` (`@objectstack/service-automation`).
+    Object.assign(automationContext, flowRunPrincipal(ec));
     // [#22450] The caller's language, already resolved (the request's
     // `Accept-Language` first, then the `localization` settings) — forwarded,
     // never re-derived, so a refused run's message renders in the language of
