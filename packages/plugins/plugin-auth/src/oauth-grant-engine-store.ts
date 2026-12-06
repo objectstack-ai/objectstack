@@ -124,7 +124,7 @@ const rowsOf = (result: unknown): unknown[] => {
  * See the module header.
  */
 export function oauthGrantEngineStore(engine: IDataEngine): OAuthGrantStore {
-  const data = withSystemContext(engine);
+  const data: IDataEngine = withSystemContext(engine);
   const find = async (model: string, where: readonly AdapterWhere[]) => {
     const mapping = mappingOf(model);
     const rows = rowsOf(await data.find(mapping.object, { where: filterOf(model, mapping, where) }));
