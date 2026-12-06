@@ -85,16 +85,10 @@ function ViewObjectPicker({
 }
 import { FieldsListEditor } from '../previews/FieldsListEditor.js';
 import { ConditionalFormattingEditor } from '../ConditionalFormattingEditor.js';
-import {
-  getViewForm,
-  getListVariantSchema,
-  getFormVariantSchema,
-} from '../view-schema.js';
-import { isFormFamilyKey } from '../view-variant-model.js';
+import { getViewForm, getListVariantSchema } from '../view-schema.js';
 import { mergeServerFields } from '../mergeServerFields.js';
-import { t, tFormat } from '../i18n.js';
+import { t } from '../i18n.js';
 import { viewTypeLabel as typeLabel } from '../viewTypeLabels.js';
-import { useRequiredInGatedSectionIssues } from './requiredInGatedSection.js';
 
 /**
  * Variant-body fields this inspector renders with its own controls, pruned
@@ -109,26 +103,18 @@ export interface ViewVariantInspectorProps extends MetadataDefaultInspectorProps
    * Draft key the variant BODY is stored under — drives reads/writes and
    * column selection ids. 'list' | … for the spec shape, 'config' for the
    * effective ({viewKind,config}) shape.
+   *
+   * Every body is a list body: from `@objectstack/spec` 19 a `view` holds
+   * lists only and a form is its own `form` item (ADR-0159 D7).
    */
   variantKey: string;
-  /**
-   * Logical family ('list' | 'form' | …). Drives form-vs-list rendering.
-   * Defaults to `variantKey` when the two coincide (spec shape).
-   */
-  familyKey?: string;
   /** When true, the close (×) button is hidden (home mode). */
   isHome: boolean;
   /** Clear the current selection (scoped mode only). */
   onClearSelection?: () => void;
   /**
-   * Report how many BLOCKING author-time issues this inspector is showing. Two
-   * kinds, one per view family:
-   *
-   *   - list: conditional-formatting rules whose CEL does not parse
-   *     (objectui#4527);
-   *   - form: an object-required field inside a section gated on a predicate
-   *     the object's field rules cannot restate (objectui#6900) — see
-   *     `requiredInGatedSection.ts`.
+   * Report how many BLOCKING author-time issues this inspector is showing:
+   * conditional-formatting rules whose CEL does not parse (objectui#4527).
    *
    * Both hosts carry it: `ViewInspector` (scoped) forwards the host's callback,
    * and `ViewDefaultInspector` (home) spreads `MetadataDefaultInspectorProps`,
@@ -145,38 +131,15 @@ export interface ViewVariantInspectorProps extends MetadataDefaultInspectorProps
   objectFieldsOverride?: ObjectFieldInfo[];
 }
 
-/**
- * objectstack#30046 — English fallback labels for a FORM view's `type`, the
- * form layouts of the spec's `FormViewSchema.type` enum.
- */
-const FORM_TYPE_LABELS: Record<string, string> = {
-  simple: 'Simple',
-  tabbed: 'Tabbed',
-  wizard: 'Wizard',
-};
-
-/**
- * objectstack#30046 — localized label for a form view's layout: the words the
- * page form block already gives the same enum (`FormViewSchema.type`), else
- * the English map, else the raw value.
- */
-function formTypeLabel(value: string, locale?: string): string {
-  const key = `engine.inspector.pageBlock.option.formType.${value}`;
-  const translated = t(key, locale);
-  return translated === key ? (FORM_TYPE_LABELS[value] ?? value) : translated;
-}
-
 /** Keys re-pinned from the live draft after every spec-form edit. */
 const PRESERVED_KEYS = ['columns', 'data', 'name'] as const;
 
 /**
  * Resolve the object a view is bound to. The canonical ViewItem carries the
- * binding at the TOP LEVEL (`draft.object`) — authoritative for every view
- * kind. A list `config` body additionally denormalizes it into its render
- * data source (`config.data.object`); a form `config` has no such block. We
+ * binding at the TOP LEVEL (`draft.object`). A list `config` body additionally
+ * denormalizes it into its render data source (`config.data.object`). We
  * therefore prefer the body's render binding (so the preview stays accurate)
- * but always fall back to the top-level FK, which is the one field guaranteed
- * present across list AND form views.
+ * but always fall back to the top-level FK.
  */
 function readObjectBinding(
   variant: Record<string, unknown>,
@@ -197,36 +160,28 @@ function readObjectBinding(
 
 /**
  * Build the View-type picker's options (`InspectorSelectField`) from the spec
- * `type` enum of the view's own family. objectstack#30046 — a form view's
- * `type` is a form layout (`FormViewSchema.type`), which the list-variant
- * enum does not carry: read from that roster, every form view's valid type
- * read as not found. A list view reads the list-variant enum, as before.
+ * list-variant `type` enum.
  */
-function useTypeOptions(locale: string | undefined, formFamily: boolean) {
+function useTypeOptions(locale: string | undefined) {
   return React.useMemo(() => {
-    const schema = formFamily ? getFormVariantSchema() : getListVariantSchema();
+    const schema = getListVariantSchema();
     const rawEnum = schema?.properties?.type?.enum;
     const values: string[] =
       Array.isArray(rawEnum) && rawEnum.length
         ? rawEnum.filter((v: unknown): v is string => typeof v === 'string')
-        : formFamily
-          ? Object.keys(FORM_TYPE_LABELS)
-          : ['grid', 'kanban', 'calendar', 'gallery', 'gantt', 'timeline'];
-    const label = formFamily ? formTypeLabel : typeLabel;
-    const opts = values.map((v) => ({ value: v, label: label(v, locale) }));
+        : ['grid', 'kanban', 'calendar', 'gallery', 'gantt', 'timeline'];
     // objectui#8488 — a `type` the spec enum does not carry used to be appended
     // here UNFLAGGED, so an off-spec view type read exactly like an offered
     // one. `InspectorSelectField` synthesises and flags it now; `typeLabel`
     // still gets its say through `unknownValueLabel` at the call site, since a
     // retired type can still have a human name in `viewTypeLabels.ts`.
-    return opts;
-  }, [locale, formFamily]);
+    return values.map((v) => ({ value: v, label: typeLabel(v, locale) }));
+  }, [locale]);
 }
 
 export function ViewVariantInspector({
   draft,
   variantKey,
-  familyKey,
   isHome,
   onPatch,
   readOnly,
@@ -249,17 +204,12 @@ export function ViewVariantInspector({
   const setFormIssueRows = useSliceFormIssueRows(registerIssuePrefix, variantKey);
   const variantIssues = React.useMemo(() => issuesUnderPrefix(issues ?? [], variantKey), [issues, variantKey]);
 
-  const isFormFamily = isFormFamilyKey(familyKey ?? variantKey);
-  // objectstack#30046 — a form view without a `type` is the spec's default
-  // layout (`FormViewSchema.type` defaults to `simple`), not a grid.
-  const viewType =
-    typeof variant.type === 'string' ? (variant.type as string) : isFormFamily ? 'simple' : 'grid';
-  const typeOptions = useTypeOptions(locale, isFormFamily);
-  const viewTypeLabel = isFormFamily ? formTypeLabel : typeLabel;
+  const viewType = typeof variant.type === 'string' ? (variant.type as string) : 'grid';
+  const typeOptions = useTypeOptions(locale);
   const binding = readObjectBinding(variant, draft);
 
   // Canonical label lives at the top level (`draft.label`); a list `config`
-  // mirrors it, a form `config` does not. Prefer the top-level value.
+  // mirrors it. Prefer the top-level value.
   const labelValue =
     (typeof draft.label === 'string' && draft.label) ||
     (typeof variant.label === 'string' ? (variant.label as string) : '') ||
@@ -301,9 +251,7 @@ export function ViewVariantInspector({
    * editor's aggregate with the variant it describes, so a verdict that
    * lands after the author switched variants cannot gate the one now on
    * screen. Mismatch is read as 0 at aggregation time rather than repaired
-   * by a reset effect. The formatting editor is rendered for list families
-   * only, so this term is always 0 on a form variant; the form family's own
-   * term follows below. */
+   * by a reset effect. */
   const [celErrors, setCelErrors] = React.useState<{ variant: string; count: number }>({
     variant: variantKey,
     count: 0,
@@ -318,21 +266,7 @@ export function ViewVariantInspector({
     },
     [variantKey],
   );
-  const celBlocking =
-    celErrors.variant === variantKey && !isFormFamily ? celErrors.count : 0;
-
-  /* ─── Required field in a gated section → the same Save gate (objectui#6900)
-   *
-   * The form family's term, beside — never inside — the CEL term above. Ruling
-   * 5749269225 (letter c) lands the author-time refusal here, in the channel
-   * already licensed to gate Save; the live Zod pass stays advisory. Computed
-   * from the form body's sections and the bound object's catalog, which
-   * `useObjectFields` above already reads. */
-  const gatedRequiredIssues = useRequiredInGatedSectionIssues(
-    isFormFamily ? variant : undefined,
-    objectFields,
-  );
-  const blockingIssues = celBlocking + (isFormFamily ? gatedRequiredIssues.length : 0);
+  const blockingIssues = celErrors.variant === variantKey ? celErrors.count : 0;
   // Held in a ref so an unmemoized host callback cannot re-fire the effect.
   const onBlockingIssuesChangeRef = React.useRef(onBlockingIssuesChange);
   React.useEffect(() => {
@@ -400,23 +334,23 @@ export function ViewVariantInspector({
   // Graft server-only fields onto the bundled variant form so new server
   // fields are editable even when the bundled spec lags (skew root-cure). A
   // View is a nested document: the variant body lives under
-  // `serverSchema.properties.{list|form}`, so we pass that sub-schema.
+  // `serverSchema.properties.list`, so we pass that sub-schema.
   const serverVariantSchema = (() => {
     const props = (serverSchema?.properties as Record<string, any> | undefined);
-    return (isFormFamily ? props?.form : props?.list) as
+    return props?.list as
       | Record<string, unknown>
       | undefined;
   })();
   const { schema, form } = React.useMemo(
     () =>
       mergeServerFields({
-        bundledSchema: isFormFamily ? getFormVariantSchema() : getListVariantSchema(),
-        bundledForm: isFormFamily ? undefined : getViewForm(locale),
+        bundledSchema: getListVariantSchema(),
+        bundledForm: getViewForm(locale),
         serverSchema: serverVariantSchema,
         excludeFields: VIEW_CURATED_FIELDS,
         sectionTitle: t('engine.inspector.moreFields', locale),
       }),
-    [isFormFamily, serverVariantSchema, locale],
+    [serverVariantSchema, locale],
   );
 
   // objectstack#34908 — the audience row (`requiredPermissions`) is the
@@ -493,7 +427,7 @@ export function ViewVariantInspector({
         value={viewType}
         options={typeOptions}
         unknownValueLabel={(v) =>
-          flagUnknownValue(viewTypeLabel(v, locale), t('engine.form.notFound', locale), locale)
+          flagUnknownValue(typeLabel(v, locale), t('engine.form.notFound', locale), locale)
         }
         onCommit={(v) => writeVariant({ type: v })}
         disabled={readOnly}
@@ -506,76 +440,42 @@ export function ViewVariantInspector({
         disabled={readOnly}
       />
 
-      {isFormFamily && gatedRequiredIssues.length > 0 && (
-        <div
-          className="space-y-2 rounded-md border border-destructive/50 bg-destructive/5 p-2 text-[11px] leading-snug text-destructive"
-          role="alert"
-          data-testid="view-gated-required-issues"
-        >
-          <p className="font-medium">{t('engine.inspector.view.gatedRequired.title', locale)}</p>
-          {gatedRequiredIssues.map((issue) => {
-            const vars = {
-              field: issue.field,
-              fieldLabel: issue.fieldLabel,
-              object: binding.value,
-              section: issue.section,
-              predicate: issue.predicate,
-            };
-            return (
-              <div key={`${issue.sectionIndex}:${issue.field}`} className="space-y-1">
-                <p>{tFormat('engine.inspector.view.gatedRequired.issue', locale, vars)}</p>
-                <p>{t('engine.inspector.view.gatedRequired.remedies', locale)}</p>
-                <ul className="list-disc space-y-0.5 pl-4">
-                  <li>{tFormat('engine.inspector.view.gatedRequired.remedyMove', locale, vars)}</li>
-                  <li>{tFormat('engine.inspector.view.gatedRequired.remedyDrop', locale, vars)}</li>
-                  <li>{tFormat('engine.inspector.view.gatedRequired.remedyUnrequire', locale, vars)}</li>
-                </ul>
-              </div>
-            );
-          })}
-        </div>
-      )}
+      <div className="border-t pt-3">
+        <FieldsListEditor
+          variantKey={variantKey}
+          schema={variant}
+          columns={rawColumns}
+          allStrings={allStrings}
+          objectName={binding.value || undefined}
+          objectFieldsOverride={objectFieldsOverride}
+          selectedIndex={null}
+          readOnly={readOnly}
+          onPatch={onPatch}
+          onSelectionChange={onSelectionChange}
+        />
+        <IssuePrefixLines
+          issues={issues}
+          prefix={`${variantKey}.columns`}
+          label={t('engine.fieldsListEditor.columns', locale)}
+          value={variant.columns}
+          register={registerIssuePrefix}
+        />
+      </div>
 
-      {!isFormFamily && (
-        <div className="border-t pt-3">
-          <FieldsListEditor
-            variantKey={variantKey}
-            schema={variant}
-            columns={rawColumns}
-            allStrings={allStrings}
-            objectName={binding.value || undefined}
-            objectFieldsOverride={objectFieldsOverride}
-            selectedIndex={null}
-            readOnly={readOnly}
-            onPatch={onPatch}
-            onSelectionChange={onSelectionChange}
-          />
-          <IssuePrefixLines
-            issues={issues}
-            prefix={`${variantKey}.columns`}
-            label={t('engine.fieldsListEditor.columns', locale)}
-            value={variant.columns}
-            register={registerIssuePrefix}
-          />
-        </div>
-      )}
-
-      {!isFormFamily && (
-        <div className="border-t pt-3">
-          <ConditionalFormattingEditor
-            rules={cfRules as any}
-            objectName={binding.value || undefined}
-            fieldNames={fieldNames}
-            fieldDefs={celFieldDefs}
-            disabled={readOnly}
-            t={tLocal}
-            onChange={(rules) =>
-              writeVariant({ conditionalFormatting: rules.length > 0 ? rules : undefined })
-            }
-            onBlockingIssuesChange={reportCel}
-          />
-        </div>
-      )}
+      <div className="border-t pt-3">
+        <ConditionalFormattingEditor
+          rules={cfRules as any}
+          objectName={binding.value || undefined}
+          fieldNames={fieldNames}
+          fieldDefs={celFieldDefs}
+          disabled={readOnly}
+          t={tLocal}
+          onChange={(rules) =>
+            writeVariant({ conditionalFormatting: rules.length > 0 ? rules : undefined })
+          }
+          onBlockingIssuesChange={reportCel}
+        />
+      </div>
 
       <div className="border-t pt-3">
         {schema ? (

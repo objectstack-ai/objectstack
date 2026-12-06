@@ -158,7 +158,6 @@ describe('the mount site hands the editor the object’s field definitions (#364
           readOnly={false}
           locale={'en-US'}
           variantKey="list"
-          familyKey="list"
           isHome={false}
           objectFieldsOverride={mapObjectFields(TICKET as never)}
         />
