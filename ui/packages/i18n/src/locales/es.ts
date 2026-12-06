@@ -3325,6 +3325,15 @@ const es = {
       socialButton: "Registrarse con {provider}",
       orText: "o continúe con correo electrónico",
       captchaRetry: "Reintentar",
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: "Al crear una cuenta, aceptas los {{terms}} y la {{privacy}}.",
+        termsOnly: "Al crear una cuenta, aceptas los {{terms}}.",
+        privacyOnly: "Al crear una cuenta, reconoces haber leído la {{privacy}}.",
+        terms: "Términos del servicio",
+        privacy: "Política de privacidad",
+      },
       errors: {
         userExists: "Ya existe una cuenta con ese correo. Intente iniciar sesión.",
         selfRegistrationClosed: "El registro por cuenta propia no está abierto en este sistema. Solicite una invitación a un administrador.",

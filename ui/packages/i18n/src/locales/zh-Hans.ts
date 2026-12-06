@@ -3368,6 +3368,15 @@ const zh = {
       socialButton: '使用 {provider} 注册',
       orText: '或使用邮箱继续',
       captchaRetry: '重试',
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: '创建账户即表示你同意{{terms}}和{{privacy}}。',
+        termsOnly: '创建账户即表示你同意{{terms}}。',
+        privacyOnly: '创建账户即表示你已阅读{{privacy}}。',
+        terms: '《服务条款》',
+        privacy: '《隐私政策》',
+      },
       errors: {
         userExists: '该邮箱已被注册，请直接登录或更换邮箱。',
         selfRegistrationClosed: '本系统未开放自助注册，请联系管理员获取邀请。',

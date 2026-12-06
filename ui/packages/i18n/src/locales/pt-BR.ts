@@ -3320,6 +3320,15 @@ const pt = {
       socialButton: "Cadastre-se com {provider}",
       orText: "ou continue com e-mail",
       captchaRetry: "Tentar novamente",
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: "Ao criar uma conta, você concorda com os {{terms}} e a {{privacy}}.",
+        termsOnly: "Ao criar uma conta, você concorda com os {{terms}}.",
+        privacyOnly: "Ao criar uma conta, você declara ter lido a {{privacy}}.",
+        terms: "Termos de Serviço",
+        privacy: "Política de Privacidade",
+      },
       errors: {
         userExists: "Já existe uma conta com esse e-mail. Tente fazer login.",
         selfRegistrationClosed: "O cadastro por conta própria não está aberto neste sistema. Peça um convite a um administrador.",

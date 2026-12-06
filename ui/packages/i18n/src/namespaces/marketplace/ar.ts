@@ -60,6 +60,8 @@ const ar = {
     all: "الكل",
     noApprovedYet: "لا توجد تطبيقات معتمدة للسوق بعد.",
     noMatchFilters: "لا توجد تطبيقات تطابق الفلاتر.",
+    // objectstack#39869 item 5 — the way on under an empty catalog.
+    emptyNextStep: "يمكنك أيضًا البدء بتطبيق فارغ وبناؤه بنفسك.",
     noDescription: "لا وصف متاح.",
     back: "العودة إلى السوق",
     browseLink: "استعراض السوق →",

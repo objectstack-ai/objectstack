@@ -3410,6 +3410,15 @@ const ru = {
       socialButton: "Зарегистрироваться через {provider}",
       orText: "или продолжите с электронной почтой",
       captchaRetry: "Повторить",
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: "Создавая учётную запись, вы принимаете {{terms}} и {{privacy}}.",
+        termsOnly: "Создавая учётную запись, вы принимаете {{terms}}.",
+        privacyOnly: "Создавая учётную запись, вы подтверждаете, что прочитали {{privacy}}.",
+        terms: "Условия использования",
+        privacy: "Политику конфиденциальности",
+      },
       errors: {
         userExists: "Аккаунт с таким email уже существует. Попробуйте войти.",
         selfRegistrationClosed: "Самостоятельная регистрация в этой системе закрыта. Обратитесь к администратору за приглашением.",

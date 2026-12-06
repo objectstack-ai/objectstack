@@ -3911,6 +3911,15 @@ const en = {
       socialButton: 'Sign up with {provider}',
       orText: 'or continue with email',
       captchaRetry: 'Retry',
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: 'By creating an account, you agree to the {{terms}} and the {{privacy}}.',
+        termsOnly: 'By creating an account, you agree to the {{terms}}.',
+        privacyOnly: 'By creating an account, you acknowledge the {{privacy}}.',
+        terms: 'Terms of Service',
+        privacy: 'Privacy Policy',
+      },
       errors: {
         userExists: 'An account with this email already exists. Try signing in instead.',
         selfRegistrationClosed: 'Self-registration is not open on this system. Ask an administrator for an invitation.',

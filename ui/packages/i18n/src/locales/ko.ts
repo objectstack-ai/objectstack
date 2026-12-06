@@ -3245,6 +3245,15 @@ const ko = {
       socialButton: "{provider} 계정으로 가입",
       orText: "또는 이메일로 계속",
       captchaRetry: "다시 시도",
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: "계정을 만들면 {{terms}} 및 {{privacy}}에 동의하는 것으로 간주됩니다.",
+        termsOnly: "계정을 만들면 {{terms}}에 동의하는 것으로 간주됩니다.",
+        privacyOnly: "계정을 만들면 {{privacy}}을(를) 확인한 것으로 간주됩니다.",
+        terms: "서비스 약관",
+        privacy: "개인정보 처리방침",
+      },
       errors: {
         userExists: "해당 이메일로 이미 계정이 존재합니다. 로그인해 보세요.",
         selfRegistrationClosed: "이 시스템에서는 직접 가입을 받지 않습니다. 관리자에게 초대를 요청하세요.",

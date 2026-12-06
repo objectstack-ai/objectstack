@@ -57,6 +57,8 @@ const pt = {
     all: "Todos",
     noApprovedYet: "Nenhum aplicativo aprovado para o marketplace ainda.",
     noMatchFilters: "Nenhum aplicativo corresponde aos seus filtros.",
+    // objectstack#39869 item 5 — the way on under an empty catalog.
+    emptyNextStep: "Você também pode começar com um app em branco e criá-lo você mesmo.",
     noDescription: "Sem descrição disponível.",
     back: "Voltar ao marketplace",
     browseLink: "Explorar marketplace →",

@@ -3368,6 +3368,15 @@ const zhHant = {
       socialButton: '使用 {provider} 註冊',
       orText: '或使用郵箱繼續',
       captchaRetry: '重試',
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: '建立賬戶即表示你同意{{terms}}和{{privacy}}。',
+        termsOnly: '建立賬戶即表示你同意{{terms}}。',
+        privacyOnly: '建立賬戶即表示你已閱讀{{privacy}}。',
+        terms: '《服務條款》',
+        privacy: '《隱私政策》',
+      },
       errors: {
         userExists: '該郵箱已被註冊，請直接登入或更換郵箱。',
         selfRegistrationClosed: '本系統未開放自助註冊，請聯絡管理員獲取邀請。',

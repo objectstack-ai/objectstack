@@ -3247,6 +3247,15 @@ const ja = {
       socialButton: "{provider} で新規登録",
       orText: "またはメールアドレスで続行",
       captchaRetry: "再試行",
+      // objectstack#39869 item 1 — the line under the submit button that says what
+      // creating the account agrees to, naming the legal links the server serves.
+      consent: {
+        both: "アカウントを作成すると、{{terms}}と{{privacy}}に同意したことになります。",
+        termsOnly: "アカウントを作成すると、{{terms}}に同意したことになります。",
+        privacyOnly: "アカウントを作成すると、{{privacy}}を確認したことになります。",
+        terms: "利用規約",
+        privacy: "プライバシーポリシー",
+      },
       errors: {
         userExists: "このメールアドレスのアカウントはすでに存在します。代わりにサインインしてください。",
         selfRegistrationClosed: "このシステムではセルフ登録を受け付けていません。管理者に招待を依頼してください。",

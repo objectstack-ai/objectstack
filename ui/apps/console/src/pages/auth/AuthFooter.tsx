@@ -73,3 +73,57 @@ export function AuthFooter({ privacyUrl, termsUrl }: { privacyUrl?: string; term
     </div>
   );
 }
+
+/** Stand-ins for the two links inside the translated consent sentence. */
+const TERMS_SLOT = '\u0001terms\u0001';
+const PRIVACY_SLOT = '\u0001privacy\u0001';
+
+/** The en sentences, as every other auth string here carries its own. */
+const CONSENT_DEFAULTS = {
+  both: 'By creating an account, you agree to the {{terms}} and the {{privacy}}.',
+  termsOnly: 'By creating an account, you agree to the {{terms}}.',
+  privacyOnly: 'By creating an account, you acknowledge the {{privacy}}.',
+} as const;
+
+/**
+ * The sign-up's consent line, drawn under its submit button (objectstack#39869
+ * item 1): one translated sentence naming what creating the account agrees to,
+ * with the terms and the privacy policy as links, from the same served URLs
+ * the footer reads. The sentence is translated whole (`auth.register.consent.*`),
+ * one per set of links served, so each language orders its own words; the
+ * links are put in where the sentence names them. No link served, no line.
+ */
+export function RegisterConsent({ privacyUrl, termsUrl }: { privacyUrl?: string; termsUrl?: string }) {
+  const { t } = useObjectTranslation();
+  if (!privacyUrl && !termsUrl) return null;
+  const key = privacyUrl && termsUrl ? 'both' : termsUrl ? 'termsOnly' : 'privacyOnly';
+  const sentence = t(`auth.register.consent.${key}`, {
+    defaultValue: CONSENT_DEFAULTS[key],
+    terms: TERMS_SLOT,
+    privacy: PRIVACY_SLOT,
+    interpolation: { escapeValue: false },
+  });
+  const linkClass = 'underline underline-offset-4 hover:text-foreground';
+  const parts = sentence.split(/(\u0001terms\u0001|\u0001privacy\u0001)/);
+  return (
+    <span data-testid="register-consent-sentence">
+      {parts.map((part, i) => {
+        if (part === TERMS_SLOT && termsUrl) {
+          return (
+            <a key={i} href={termsUrl} target="_blank" rel="noopener noreferrer" className={linkClass}>
+              {t('auth.register.consent.terms', { defaultValue: 'Terms of Service' })}
+            </a>
+          );
+        }
+        if (part === PRIVACY_SLOT && privacyUrl) {
+          return (
+            <a key={i} href={privacyUrl} target="_blank" rel="noopener noreferrer" className={linkClass}>
+              {t('auth.register.consent.privacy', { defaultValue: 'Privacy Policy' })}
+            </a>
+          );
+        }
+        return part;
+      })}
+    </span>
+  );
+}
