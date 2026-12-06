@@ -33,10 +33,19 @@ export interface DecisionDelegation {
  * The delegation `signal` names for its decider, or `undefined` when the
  * decider acted for themselves. A delegation with no ceiling, or a ceiling
  * that is not a list of names, is an empty ceiling: narrower, never wider.
+ *
+ * Fails closed: a delegation is honoured only for the person it decides as,
+ * so one whose delegator is not the decider (`resumedBy`), or whose delegator
+ * is unreadable, bounds the decider's segment on an empty ceiling with no
+ * agent client: never the decider's own reach, never another person's.
  */
 export function decisionDelegationOf(signal: ResumeSignal): DecisionDelegation | undefined {
-    const userId = (signal.onBehalfOf as { userId?: unknown } | undefined)?.userId;
-    if (typeof userId !== 'string' || userId === '') return undefined;
+    if (signal.onBehalfOf === undefined || signal.onBehalfOf === null) return undefined;
+    const userId = (signal.onBehalfOf as { userId?: unknown }).userId;
+    if (typeof userId !== 'string' || userId === '' || userId !== signal.resumedBy) {
+        const decider = typeof signal.resumedBy === 'string' ? signal.resumedBy : '';
+        return { onBehalfOf: { userId: decider, principalKind: 'human' }, ceiling: [] };
+    }
     const clientId = (signal.performedBy as { clientId?: unknown } | undefined)?.clientId;
     const ceiling = Array.isArray(signal.permissions)
         ? (signal.permissions as unknown[]).filter((p): p is string => typeof p === 'string')

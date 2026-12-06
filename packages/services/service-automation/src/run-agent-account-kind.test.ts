@@ -208,6 +208,13 @@ describe('[ADR-0090 D10] a decision a delegated agent makes moves the run to a s
         expect(segment.performedBy).toBeUndefined();
     });
 
+    it('fails closed: a delegation whose delegator is not the decider runs the decider\'s segment on an empty ceiling, never on either person\'s grants', async () => {
+        const { segment } = await decide(MIA_RUN, { resumedBy: 'u_dan', ...BY_AGENT, onBehalfOf: { userId: 'u_mia' } });
+        expect(segment).toMatchObject({ userId: 'u_dan', principalKind: 'agent', onBehalfOf: { userId: 'u_dan' }, positions: [], permissions: [] });
+        expect(segment.performedBy).toBeUndefined();
+        expect(segment.posture).toBeUndefined();
+    });
+
     it('an elevated run keeps its elevation, and carries the delegation and the ceiling for the hooks its writes fire', async () => {
         const { segment } = await decide({ ...MIA_RUN, runAs: 'system' }, { resumedBy: 'u_dan', ...BY_AGENT });
         expect(resolveRunDataContext(segment)).toMatchObject({ isSystem: true, userId: 'u_dan', principalKind: 'agent', onBehalfOf: { userId: 'u_dan' }, positions: [], permissions: CEILING });
