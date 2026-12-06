@@ -53,7 +53,7 @@ export function EmailTemplatePreview({ name, draft, locale }: MetadataPreviewPro
 
   const [scope, setScope] = React.useState<Record<string, string>>({});
   const [refreshNonce, setRefreshNonce] = React.useState(0);
-  const [state, setState] = React.useState<RenderState>({ kind: 'idle' });
+  const [answer, setState] = React.useState<RenderState>({ kind: 'idle' });
 
   // Only the inputs the rail shows reach the door, keyed on their text so an
   // equal scope never asks twice.
@@ -68,13 +68,10 @@ export function EmailTemplatePreview({ name, draft, locale }: MetadataPreviewPro
   const canRender = name !== '' && hasContent && !localeRefused;
 
   React.useEffect(() => {
-    if (!canRender) {
-      setState({ kind: 'idle' });
-      return;
-    }
+    if (!canRender) return;
     const controller = new AbortController();
-    setState({ kind: 'loading' });
     const timer = setTimeout(() => {
+      setState({ kind: 'loading' });
       renderEmailTemplate(
         { template: name, data: JSON.parse(dataKey) as Record<string, unknown>, ...(templateLocale ? { locale: templateLocale } : {}) },
         controller.signal,
@@ -88,6 +85,10 @@ export function EmailTemplatePreview({ name, draft, locale }: MetadataPreviewPro
       controller.abort();
     };
   }, [canRender, name, templateLocale, dataKey, refreshNonce]);
+
+  // Nothing is asked for a template the door cannot render; what was answered
+  // for an earlier state of the draft is not shown for it.
+  const state: RenderState = canRender ? answer : { kind: 'idle' };
 
   if (!hasContent) {
     return (
