@@ -181,3 +181,123 @@ describe('ADR-0138 D2b — publishPackage refuses the anonymous endpoint × syst
       .toEqual([ENDPOINT]);
   });
 });
+
+// ============================================================================
+// The call chain: an anonymous endpoint cannot reach a system-elevated flow
+// through `subflow` or `map` steps at any depth (the maintainer's ruling on D2b)
+// ============================================================================
+
+/** A `type: 'api'` flow named `name` whose one step calls `calls` (`subflow` or `map`). */
+function chainFlowItem(
+  name: string,
+  runAs: 'system' | 'user',
+  call?: { kind: 'subflow' | 'map'; flowName: string },
+  packageId = PKG,
+): Record<string, unknown> {
+  const step = call === undefined
+    ? []
+    : [{
+        id: 'call',
+        type: call.kind,
+        label: 'Call',
+        config: call.kind === 'map' ? { collection: [1], flowName: call.flowName } : { flowName: call.flowName },
+      }];
+  const ids = ['start', ...step.map((s) => s.id), 'end'];
+  return {
+    name,
+    label: name,
+    type: 'api',
+    runAs,
+    nodes: [{ id: 'start', type: 'start', label: 'Start' }, ...step, { id: 'end', type: 'end', label: 'End' }],
+    edges: ids.slice(1).map((id, i) => ({ id: `e${i}`, source: ids[i], target: id })),
+    packageId,
+    state: 'draft',
+  };
+}
+
+describe('ADR-0138 D2b, the call chain — publishPackage refuses an anonymous endpoint that reaches a `system` flow through steps', () => {
+  let manager: MetadataManager;
+
+  beforeEach(() => {
+    manager = new MetadataManager({ formats: ['json'], loaders: [new MemoryLoader()] });
+  });
+
+  it('ENDPOINT direction: endpoint -> flow -> subflow(system) is refused at the endpoint; nothing published', async () => {
+    await manager.register('api', ENDPOINT, apiItem(false));
+    await manager.register('flow', FLOW, chainFlowItem(FLOW, 'user', { kind: 'subflow', flowName: 'acme_child' }));
+    await manager.register('flow', 'acme_child', chainFlowItem('acme_child', 'system'));
+
+    const result = await manager.publishPackage(PKG, { namespace: NS });
+
+    expect(result.success).toBe(false);
+    expect(result.itemsPublished).toBe(0);
+    const d2b = (result.validationErrors ?? []).filter((e) => e.message.includes('ADR-0138 D2b'));
+    expect(d2b.map(({ type, name }) => ({ type, name }))).toEqual([{ type: 'api', name: ENDPOINT }]);
+    expect(d2b[0]!.message).toContain(`'${FLOW}' -> 'acme_child'`);
+    expect((await manager.get('api', ENDPOINT) as any)?.state).toBe('draft');
+  });
+
+  it('ENDPOINT direction, depth 2 through `map`, the chain in ANOTHER package: refused at the endpoint', async () => {
+    await manager.register('api', ENDPOINT, apiItem(false));
+    await manager.register('flow', FLOW, chainFlowItem(FLOW, 'user', { kind: 'subflow', flowName: 'acme_mid' }, OTHER));
+    await manager.register('flow', 'acme_mid', chainFlowItem('acme_mid', 'user', { kind: 'map', flowName: 'acme_leaf' }, OTHER));
+    await manager.register('flow', 'acme_leaf', chainFlowItem('acme_leaf', 'system', undefined, OTHER));
+
+    const result = await manager.publishPackage(PKG, { namespace: NS });
+
+    expect(result.success).toBe(false);
+    const d2b = (result.validationErrors ?? []).filter((e) => e.message.includes('ADR-0138 D2b'));
+    expect(d2b.map(({ type, name }) => ({ type, name }))).toEqual([{ type: 'api', name: ENDPOINT }]);
+    expect(d2b[0]!.message).toContain(`'${FLOW}' -> 'acme_mid' -> 'acme_leaf'`);
+  });
+
+  it('FLOW direction: a package flow that is a LINK of an outside anonymous endpoint\'s chain is refused, at that flow', async () => {
+    await manager.register('api', ENDPOINT, apiItem(false, OTHER));
+    await manager.register('flow', FLOW, chainFlowItem(FLOW, 'user', { kind: 'subflow', flowName: 'acme_mid' }, OTHER));
+    await manager.register('flow', 'acme_mid', chainFlowItem('acme_mid', 'user', { kind: 'subflow', flowName: 'acme_leaf' }));
+    await manager.register('flow', 'acme_leaf', chainFlowItem('acme_leaf', 'system', undefined, OTHER));
+
+    const result = await manager.publishPackage(PKG);
+
+    expect(result.success).toBe(false);
+    expect(result.itemsPublished).toBe(0);
+    const errors = result.validationErrors ?? [];
+    expect(errors.map(({ type, name }) => ({ type, name }))).toEqual([{ type: 'flow', name: 'acme_mid' }]);
+    expect(errors[0]!.message).toContain("Flow 'acme_mid' cannot be published");
+    expect(errors[0]!.message).toContain(`'${ENDPOINT}'`);
+  });
+
+  it('control: an AUTHENTICATED endpoint on the same chain publishes', async () => {
+    await manager.register('api', ENDPOINT, apiItem(true));
+    await manager.register('flow', FLOW, chainFlowItem(FLOW, 'user', { kind: 'subflow', flowName: 'acme_child' }));
+    await manager.register('flow', 'acme_child', chainFlowItem('acme_child', 'system'));
+
+    const result = await manager.publishPackage(PKG, { namespace: NS });
+
+    expect(result.validationErrors ?? []).toEqual([]);
+    expect(result.success).toBe(true);
+  });
+
+  it('control: an anonymous endpoint on a chain with no `system` flow publishes, and a cycle terminates', async () => {
+    await manager.register('api', ENDPOINT, apiItem(false));
+    await manager.register('flow', FLOW, chainFlowItem(FLOW, 'user', { kind: 'subflow', flowName: 'acme_child' }));
+    await manager.register('flow', 'acme_child', chainFlowItem('acme_child', 'user', { kind: 'map', flowName: FLOW }));
+
+    const result = await manager.publishPackage(PKG, { namespace: NS });
+
+    expect(result.validationErrors ?? []).toEqual([]);
+    expect(result.success).toBe(true);
+  });
+
+  it('fails closed: a step on the chain naming a flow the index does not hold is refused at the endpoint', async () => {
+    await manager.register('api', ENDPOINT, apiItem(false));
+    await manager.register('flow', FLOW, chainFlowItem(FLOW, 'user', { kind: 'subflow', flowName: 'acme_nowhere' }));
+
+    const result = await manager.publishPackage(PKG, { namespace: NS });
+
+    expect(result.success).toBe(false);
+    const d2b = (result.validationErrors ?? []).filter((e) => e.message.includes('ADR-0138 D2b'));
+    expect(d2b.map(({ type, name }) => ({ type, name }))).toEqual([{ type: 'api', name: ENDPOINT }]);
+    expect(d2b[0]!.message).toContain("calls flow 'acme_nowhere'");
+  });
+});
