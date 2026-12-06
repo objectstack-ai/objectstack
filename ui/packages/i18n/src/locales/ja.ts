@@ -390,7 +390,6 @@ const ja = {
       notConfigured: "{{value}}（未設定）",
       notInList: "{{value}}（一覧にありません）",
       useTyped: "「{{value}}」を使用",
-      labelled: "{{label}}（{{value}}）",
     },
     notificationTopicVariables: {
       declared: "このトピックが送る値",

@@ -572,7 +572,6 @@ const en = {
       notConfigured: '{{value}} (not configured)',
       notInList: '{{value}} (not in the list)',
       useTyped: 'Use "{{value}}"',
-      labelled: '{{label}} ({{value}})',
     },
     notificationTopicVariables: {
       declared: 'Values this topic sends',

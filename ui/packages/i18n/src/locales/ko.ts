@@ -390,7 +390,6 @@ const ko = {
       notConfigured: "{{value}} (구성되지 않음)",
       notInList: "{{value}} (목록에 없음)",
       useTyped: '"{{value}}" 사용',
-      labelled: '{{label}} ({{value}})',
     },
     notificationTopicVariables: {
       declared: '이 주제가 보내는 값',

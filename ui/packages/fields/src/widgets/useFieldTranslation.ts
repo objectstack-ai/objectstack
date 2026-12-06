@@ -147,7 +147,6 @@ const FIELD_DEFAULTS: Record<string, string> = {
   'fields.preferenceOption.notConfigured': '{{value}} (not configured)',
   'fields.preferenceOption.notInList': '{{value}} (not in the list)',
   'fields.preferenceOption.useTyped': 'Use "{{value}}"',
-  'fields.preferenceOption.labelled': '{{label}} ({{value}})',
   // objectstack#39651 — the chosen topic's template variables (`NotificationTopicVariables`).
   'fields.notificationTopicVariables.declared': 'Values this topic sends',
   'fields.notificationTopicVariables.none': 'This topic sends no values of its own.',

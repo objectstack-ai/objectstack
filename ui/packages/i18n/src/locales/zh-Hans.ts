@@ -400,7 +400,6 @@ const zh = {
       notConfigured: '{{value}}（未配置）',
       notInList: '{{value}}（不在列表中）',
       useTyped: '使用“{{value}}”',
-      labelled: '{{label}}（{{value}}）',
     },
     notificationTopicVariables: {
       declared: '该主题发送的值',

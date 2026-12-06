@@ -401,7 +401,6 @@ const ru = {
       notConfigured: "{{value}} (не настроен)",
       notInList: "{{value}} (нет в списке)",
       useTyped: "Использовать «{{value}}»",
-      labelled: "{{label}} ({{value}})",
     },
     notificationTopicVariables: {
       declared: "Значения, которые отправляет эта тема",

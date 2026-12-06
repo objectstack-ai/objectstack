@@ -412,7 +412,6 @@ const ar = {
       notConfigured: "{{value}} (غير مُهيّأة)",
       notInList: "{{value}} (ليست في القائمة)",
       useTyped: "استخدام «{{value}}»",
-      labelled: "{{label}} ({{value}})",
     },
     notificationTopicVariables: {
       declared: "القيم التي يرسلها هذا الموضوع",

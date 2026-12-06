@@ -390,7 +390,6 @@ const de = {
       notConfigured: "{{value}} (nicht konfiguriert)",
       notInList: "{{value}} (nicht in der Liste)",
       useTyped: "„{{value}}“ verwenden",
-      labelled: "{{label}} ({{value}})",
     },
     notificationTopicVariables: {
       declared: "Werte, die dieses Thema sendet",

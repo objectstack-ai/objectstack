@@ -611,10 +611,8 @@ function preferenceText(
     });
   }
   if (!item.configured) return t('fields.preferenceOption.notConfigured', { value: item.name });
-  if (item.label && item.label !== item.name) {
-    return t('fields.preferenceOption.labelled', { label: item.label, value: item.name });
-  }
-  return item.name;
+  // A registered topic reads as its label beside its value, as a registry item does.
+  return itemText(item);
 }
 
 interface FillableOption {

@@ -399,7 +399,6 @@ const es = {
       notConfigured: "{{value}} (no configurado)",
       notInList: "{{value}} (no está en la lista)",
       useTyped: "Usar «{{value}}»",
-      labelled: "{{label}} ({{value}})",
     },
     notificationTopicVariables: {
       declared: "Valores que envía este tema",

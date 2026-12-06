@@ -394,7 +394,6 @@ const pt = {
       notConfigured: "{{value}} (não configurado)",
       notInList: "{{value}} (fora da lista)",
       useTyped: 'Usar "{{value}}"',
-      labelled: '{{label}} ({{value}})',
     },
     notificationTopicVariables: {
       declared: 'Valores que este tópico envia',
