@@ -16,8 +16,16 @@
  * rule's grants (#4433), which no write-path hook can do.
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { assertEngineDeleteDispatch } from '@objectstack/objectql';
+import { describe, it, expect, beforeEach, beforeAll, afterAll, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { assertEngineDeleteDispatch, ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
+import { ObjectKernel, type Plugin, type PluginContext } from '@objectstack/core';
+import { SqlDriver } from '@objectstack/driver-sql';
+import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
+import { SharingServicePlugin } from './sharing-plugin.js';
+import { DECLARED_RULE_RECONCILE_PAGE } from './declared-rule-reconcile.js';
 import { SharingService } from './sharing-service.js';
 import { SharingRuleService } from './sharing-rule-service.js';
 import { backfillRuleGrants, backfillRetiredAccessLevels } from './sharing-plugin.js';
@@ -345,4 +353,206 @@ describe('#3929 follow-up — inert-rule warn dedup + boot aggregate', () => {
     // …and the per-rule warns did NOT repeat during the backfill pass.
     expect(warn.mock.calls.filter(([msg]) => String(msg).includes('no usable criteria'))).toHaveLength(2);
   });
+});
+
+/**
+ * The declared-rule boot backfill on a real stack: `ObjectKernel` with
+ * `ObjectQLPlugin` over a better-sqlite3 FILE, the `isolated` posture, and a
+ * package's declared `field` rule on a private task object — the shape of the
+ * platform's own `sys_task_assignee` rule.
+ *
+ * The rows are written by a first kernel that composes no sharing service, so
+ * no write hook ever reached them: exactly what the boot backfill owes. Each
+ * case then boots a second kernel WITH the sharing service on the same file.
+ *
+ * Under a wall a declared rule is served once per organization. The backfill
+ * used to reconcile each organization's projection on its own — at least two
+ * queries per organization on every boot, before `kernel:listening` — and the
+ * first projection that threw ended the pass for every organization after it.
+ */
+describe('declared-rule boot backfill across organizations (real stack, walled posture)', () => {
+  const TASK = 'qa_bootfill_task';
+  const RULE = 'qa_bootfill_task_assignee';
+  const SYSTEM_CTX = { isSystem: true } as const;
+  const pad = (i: number) => String(i).padStart(5, '0');
+  const orgId = (i: number) => `org_bootfill_${pad(i)}`;
+  const taskId = (i: number, k: number) => `tsk_bootfill_${pad(i)}_${k}`;
+  const userId = (i: number) => `usr_bootfill_${pad(i)}`;
+  const dirs: string[] = [];
+
+  afterAll(() => {
+    for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+  });
+
+  interface Booted {
+    kernel: ObjectKernel;
+    ql: ObjectQL;
+    /** Driver `find` calls issued during the boot, each as its object and serialized query. */
+    finds: Array<{ object: string; query: string }>;
+  }
+
+  async function boot(file: string, opts: { sharing: boolean; extra?: Plugin }): Promise<Booted> {
+    const finds: Booted['finds'] = [];
+    const kernel = new ObjectKernel({ logger: { level: 'silent' } } as never);
+    await kernel.use({
+      name: 'test.bootfill.driver', type: 'standard', version: '1.0.0',
+      async init(ctx: PluginContext) {
+        const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: file }, useNullAsDefault: true });
+        const find = driver.find.bind(driver);
+        driver.find = (async (object: string, query: unknown, options?: unknown) => {
+          finds.push({ object, query: JSON.stringify(query) });
+          return find(object, query as never, options as never);
+        }) as typeof driver.find;
+        ctx.registerService('driver.default', driver);
+      },
+    } as Plugin);
+    await kernel.use(new ObjectQLPlugin());
+    await kernel.use({
+      name: 'test.bootfill.posture', type: 'standard', version: '1.0.0',
+      dependencies: ['com.objectstack.engine.objectql'],
+      async init(ctx: PluginContext) {
+        ctx.registerService('tenancy', { posture: 'isolated' });
+        ctx.getService<ObjectQL>('objectql').setTenancyPostureProvider(() => 'isolated');
+      },
+    } as Plugin);
+    await kernel.use({
+      name: 'test.bootfill.package', type: 'standard', version: '1.0.0',
+      dependencies: ['com.objectstack.engine.objectql'],
+      async init(ctx: PluginContext) {
+        ctx.getService<{ register(m: unknown): unknown }>('manifest').register({
+          id: 'test.declared-rule-boot-backfill', namespace: 'qa_bootfill', version: '1.0.0', type: 'plugin',
+          name: 'Declared rule boot backfill',
+          objects: [SysUser, SysMember, SysOrganization, {
+            name: TASK, label: 'Task', sharingModel: 'private',
+            fields: {
+              title: { type: 'text', label: 'Title' },
+              owner_id: { type: 'lookup', reference: 'sys_user', label: 'Owner' },
+              assignee_id: { type: 'lookup', reference: 'sys_user', label: 'Assignee' },
+              organization_id: { type: 'lookup', reference: 'sys_organization', label: 'Organization' },
+            },
+          }],
+          sharingRules: [{
+            name: RULE, label: 'Task assignee', object: TASK, type: 'criteria',
+            condition: 'record.assignee_id != null',
+            sharedWith: { type: 'field', value: 'assignee_id' },
+            accessLevel: 'edit',
+          }],
+        });
+      },
+    } as Plugin);
+    if (opts.extra) await kernel.use(opts.extra);
+    if (opts.sharing) await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
+    await kernel.bootstrap();
+    return { kernel, ql: kernel.getService<ObjectQL>('objectql'), finds };
+  }
+
+  const shutdown = (kernel: ObjectKernel) =>
+    Promise.race([kernel.shutdown(), new Promise<void>((r) => setTimeout(r, 10_000))]);
+
+  /**
+   * `organizations` organizations, each with one user and two tasks assigned
+   * to that user, written by a kernel with no sharing service.
+   */
+  async function seed(organizations: number): Promise<string> {
+    const dir = mkdtempSync(join(tmpdir(), 'os-bootfill-'));
+    dirs.push(dir);
+    const file = join(dir, 'boot.db');
+    const { kernel, ql } = await boot(file, { sharing: false });
+    for (let i = 0; i < organizations; i++) {
+      await ql.insert('sys_organization', { id: orgId(i), name: orgId(i), slug: orgId(i).replace(/_/g, '-') }, { context: SYSTEM_CTX } as never);
+      await ql.insert('sys_user', { id: userId(i), name: userId(i), email: `${userId(i)}@bootfill.test`, email_verified: true }, { context: SYSTEM_CTX } as never);
+      for (let k = 0; k < 2; k++) {
+        await ql.insert(TASK, {
+          id: taskId(i, k), title: `task ${i}.${k}`, owner_id: userId(i), assignee_id: userId(i), organization_id: orgId(i),
+        }, { context: { isSystem: true, tenantId: orgId(i) } } as never);
+      }
+    }
+    await shutdown(kernel);
+    return file;
+  }
+
+  type Grant = { record_id: string; recipient_id: string; access_level: string; organization_id: string };
+  const ruleGrants = async (ql: ObjectQL): Promise<Grant[]> =>
+    (await ql.find('sys_record_share', {
+      where: { source: 'rule', source_id: RULE }, limit: 100_000, context: SYSTEM_CTX,
+    } as never)) as Grant[];
+
+  describe('more than one page of organizations and of rows', () => {
+    // More organizations than one page of the boot's organization walk (500),
+    // and more matched rows and grants than one page of the reconcile.
+    const ORGANIZATIONS = 520;
+    let file: string;
+
+    beforeAll(async () => {
+      expect(ORGANIZATIONS * 2).toBeGreaterThan(DECLARED_RULE_RECONCILE_PAGE);
+      file = await seed(ORGANIZATIONS);
+    }, 120_000);
+
+    it('writes every assignee grant on the first boot, each in its task\'s organization', async () => {
+      const { kernel, ql } = await boot(file, { sharing: true });
+      try {
+        const grants = await ruleGrants(ql);
+        const byRecord = new Map(grants.map((g) => [g.record_id, g]));
+        expect(grants).toHaveLength(ORGANIZATIONS * 2);
+        for (let i = 0; i < ORGANIZATIONS; i++) {
+          for (let k = 0; k < 2; k++) {
+            expect(byRecord.get(taskId(i, k))).toMatchObject({
+              recipient_id: userId(i), access_level: 'edit', organization_id: orgId(i),
+            });
+          }
+        }
+      } finally {
+        await shutdown(kernel);
+      }
+    }, 120_000);
+
+    it('issues a warm boot\'s reconcile queries per page of rows, not per organization', async () => {
+      const { kernel, ql, finds } = await boot(file, { sharing: true });
+      try {
+        // The rule's criteria sweep reads the task object filtered on the
+        // rule's column; its grant read reads sys_record_share by the rule's
+        // name. Counted, not timed: each may grow with pages of rows, and
+        // neither with the number of organizations.
+        const sweeps = finds.filter((f) => f.object === TASK && f.query.includes('assignee_id'));
+        const grantReads = finds.filter((f) => f.object === 'sys_record_share' && f.query.includes(RULE));
+        const pages = Math.ceil((ORGANIZATIONS * 2) / DECLARED_RULE_RECONCILE_PAGE) + 1;
+        expect(sweeps.length).toBeGreaterThan(0);
+        expect(sweeps.length).toBeLessThanOrEqual(pages);
+        expect(grantReads.length).toBeLessThanOrEqual(pages);
+        // And the warm boot changed nothing.
+        expect(await ruleGrants(ql)).toHaveLength(ORGANIZATIONS * 2);
+      } finally {
+        await shutdown(kernel);
+      }
+    }, 120_000);
+  });
+
+  it('keeps one organization\'s failure inside it: every other organization is reconciled', async () => {
+    const ORGANIZATIONS = 12;
+    const FAILING = 3;
+    const file = await seed(ORGANIZATIONS);
+    // A grant write that throws in one organization — any error the pass does
+    // not absorb. It used to end the pass there, so every organization after
+    // it in the walk went without its grants, on every boot.
+    const failInOneOrganization: Plugin = {
+      name: 'test.bootfill.fault', type: 'standard', version: '1.0.0',
+      dependencies: ['com.objectstack.engine.objectql'],
+      async init(ctx: PluginContext) {
+        ctx.getService<ObjectQL>('objectql').registerHook('beforeInsert', async (hook: any) => {
+          const data = hook?.input?.data;
+          if (data?.record_id === taskId(FAILING, 0)) throw new Error('injected grant failure');
+        }, { object: 'sys_record_share' });
+      },
+    } as Plugin;
+    const { kernel, ql } = await boot(file, { sharing: true, extra: failInOneOrganization });
+    try {
+      const organizations = new Set((await ruleGrants(ql)).map((g) => g.organization_id));
+      for (let i = 0; i < ORGANIZATIONS; i++) {
+        if (i === FAILING) expect(organizations.has(orgId(i))).toBe(false);
+        else expect(organizations.has(orgId(i)), orgId(i)).toBe(true);
+      }
+    } finally {
+      await shutdown(kernel);
+    }
+  }, 120_000);
 });
