@@ -2549,8 +2549,8 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "一句话说明这张报表看什么，显示在名称下方"
       },
       type: {
-        label: "类型",
-        helpText: "报表类型：tabular / summary / matrix / joined"
+        label: "报表格式",
+        helpText: "报表格式：表格、汇总、矩阵或联合"
       },
       dataset: {
         label: "数据来源",
