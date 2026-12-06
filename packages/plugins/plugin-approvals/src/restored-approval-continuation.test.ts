@@ -1427,9 +1427,8 @@ describe('[ADR-0090 D10] a continuation a delegated agent asks for runs as that 
     const req = await parked(automation);
     const err: any = await service.sendBack(req.id, { actorId: 'u1', comment: 'redo' } as any, delegated(APPROVER_CTX))
       .then(() => null, (e: unknown) => e);
-    // Refused before the door reads the delegation (no authenticated caller);
-    // the door's own fail-closed refusal backs it.
-    expect(err?.message).toMatch(/^FORBIDDEN/);
+    expect(err?.code, String(err?.message)).toBe('PERMISSION_DENIED');
+    expect(err?.status).toBe(403);
     expect((await rowOf(req.id)).status).toBe('pending');
     expect(await actionsOf(req.id)).not.toContain('revise');
     expect(await automation.hasSuspendedRun(req.flow_run_id), 'the run stays parked at the approval').toBe(true);
