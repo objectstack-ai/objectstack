@@ -52,7 +52,28 @@ const SESSION = {
   session: { id: 's_boot', userId: 'u_boot', token: 'boot', expiresAt: new Date(Date.now() + 864e5).toISOString(), createdAt: NOW, updatedAt: NOW, activeOrganizationId: null },
 };
 
+/**
+ * The document as the framework CLI serves it: with `<base href>` for the
+ * mount. `vite preview` serves it without one, so the router's basename is `/`
+ * and `/console/apps/...` is not an app route to React (it draws the splash,
+ * never `ConsoleBootShell`), while the static frame reads the URL and draws the
+ * shell: the two would be compared on different routes. The same reason
+ * `console-service-worker.spec.ts` gives for serving the build itself.
+ */
+async function servedWithBaseHref(page: Page) {
+  await page.route(
+    (url) => url.pathname.startsWith(`${CONSOLE_BASE}/apps/`),
+    async (route) => {
+      if (route.request().resourceType() !== 'document') return route.fallback();
+      const response = await route.fetch();
+      const html = (await response.text()).replace('<head>', `<head>\n    <base href="${CONSOLE_BASE}/">`);
+      return route.fulfill({ status: response.status(), contentType: 'text/html; charset=utf-8', body: html });
+    },
+  );
+}
+
 async function staticBoxes(page: Page, path: string): Promise<Boxes> {
+  await servedWithBaseHref(page);
   await page.route('**/*.js', (route) => route.abort());
   await page.goto(`${CONSOLE_BASE}${path}`);
   await page.waitForSelector('#boot-splash[data-frame="warm"]');
@@ -68,6 +89,7 @@ async function staticBoxes(page: Page, path: string): Promise<Boxes> {
 }
 
 async function reactBoxes(page: Page, path: string): Promise<Boxes> {
+  await servedWithBaseHref(page);
   await page.route('**/api/**', (route) => {
     const url = route.request().url();
     if (url.includes('/auth/get-session')) return route.fulfill({ json: SESSION });
