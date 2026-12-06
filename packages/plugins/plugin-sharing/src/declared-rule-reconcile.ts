@@ -118,7 +118,7 @@ export class DeclaredRuleReconcileStopped extends Error {
   }
 }
 
-function stopIfAsked(port: DeclaredRuleReconcilePort): void {
+function stopIfAsked(port: Pick<DeclaredRuleReconcilePort, 'shouldStop'>): void {
   if (port.shouldStop?.()) throw new DeclaredRuleReconcileStopped();
 }
 
