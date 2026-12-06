@@ -277,7 +277,7 @@ export interface AuditWriterOptions {
 /**
  * Tables that are intentionally excluded from audit/activity writes.
  *
- * Two reasons an object lands here:
+ * Three reasons an object lands here:
  *  1. Recursion / auth noise — the audit & activity tables themselves, plus
  *     session/presence/auth tables (high-frequency, low value).
  *  2. Operational telemetry / plumbing (ADR-0057) — platform-internal
@@ -288,6 +288,12 @@ export interface AuditWriterOptions {
  *     single 20s scheduled flow fanned out to ~21 audit+activity rows/tick,
  *     ~76% of all row growth — see the lifecycle-retention ADR). Until the
  *     event-spine (ADR-0052 §P2) lands, exclude them at the writer seam.
+ *  3. The AI assistant's own record of its turns (#39273, ruling D) — rows the
+ *     AI service writes as the record of what was asked and what it did, under
+ *     the system context, with no data-door write of a person's. The rows are
+ *     themselves that record; mirrored, the ledger carried a second, unnamed
+ *     copy of every chat line and tool call. A person's acts around them stay
+ *     audited: see the `ai_messages` entry below for the test a sibling meets.
  */
 const SKIP_OBJECTS = new Set<string>([
   // (1) recursion + auth/session noise
@@ -355,6 +361,24 @@ const SKIP_OBJECTS = new Set<string>([
   // security; a purge by a person is an event-specific writer's to record.
   'sys_recycle_bin',             // deleted-record snapshots (reaped by TTL)
   'ai_traces',                   // LLM trace telemetry
+  // (3) [#39273 ruling D, #40016] The AI assistant's record of its own turns.
+  // Both objects are cloud's (like `ai_traces`); the platform lists them by
+  // name because the writer is here. An object joins this group only when all
+  // three hold: the AI service is its only writer (system context, no person
+  // on the ledger row), its data door opens no create, update or delete (`get`
+  // and `list` only), and its rows ARE the record of what was asked or what
+  // the assistant did, read where they are stored. Mirrored, each question
+  // cost several ledger and activity rows naming no one, a full copy of each
+  // message among them, and a deleted conversation's text stayed readable in
+  // the ledger. ⛔ NOT `ai_conversations`: its create, rename and delete are a
+  // person's acts through the data door, so they stay recorded (#39273 §9).
+  // Rows already stored stay (ADR-0057: an exclusion only stops creating rows).
+  'ai_messages',                 // one row per stored chat message
+  // The AI-governance ledger (licensed runtimes): one row per governed tool
+  // call, refusal or write hold, written only by the governance interceptors.
+  // It is its own compliance record with its own export and SIEM stream; its
+  // mirror was a second copy of each row, the same three tests as above.
+  'sys_ai_audit_log',            // AI-governance ledger (its own record)
   // [ADR-0057 §3.3] The lifecycle sweeper's own clock state (one row per
   // datastore, `managedBy: 'engine-owned'`), written ONLY by objectql's
   // `LifecycleService` under SYSTEM_CTX after every completed sweep. Audited,
@@ -415,7 +439,8 @@ const SKIP_OBJECTS = new Set<string>([
  * [#8992] EXPORTED because the read/view writer (`read-audit.ts`) needs the same
  * subtraction and must not keep a second copy of it. Every reason an object is
  * excluded from write auditing — recursion, auth/session noise, ADR-0057
- * telemetry plumbing — applies unchanged to auditing its READS, and two
+ * telemetry plumbing, the AI assistant's own record of its turns — applies
+ * unchanged to auditing its READS, and two
  * hand-kept lists would disagree the day either is fixed. Same rule this
  * docblock already states one paragraph up, now across two files.
  */
