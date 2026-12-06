@@ -4,7 +4,7 @@
  * Canonical registry of the PLATFORM-PROVIDED apps a stock runtime serves.
  *
  * A stack legitimately translates apps it does not declare: the platform's own
- * Setup and Account apps are served beside the stack's apps (`GET /meta/app`),
+ * Setup, Account and Workbench apps are served beside the stack's apps (`GET /meta/app`),
  * and an `apps.APP` / `apps.APP.navigation.ID` key a stack's translation bundle
  * carries for one of them is folded over the served app like any other — the
  * stack's label wins over the platform's. A static check that knows only the
@@ -22,8 +22,9 @@
  * spec → * dependency direction.
  *
  * Members are what a STOCK boot serves (ADR-0048: one app per package, the
- * `@objectstack/setup`, `@objectstack/account` and `@objectstack/workbench` loop in both compositions). `studio` is deliberately absent: its package is not
- * default-loaded (the console ships a dedicated Studio surface instead), so a
+ * `@objectstack/setup`, `@objectstack/account` and `@objectstack/workbench`
+ * loop in both compositions). `studio` is deliberately absent: its package is
+ * not default-loaded (the console ships a dedicated Studio surface instead), so a
  * stock boot answers 404 for it and a key under it is read by nothing.
  *
  * Only the names are listed. Each app's navigation tree is assembled at runtime

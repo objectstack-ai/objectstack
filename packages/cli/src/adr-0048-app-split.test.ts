@@ -111,13 +111,13 @@ describe('the built-in Workbench app package', () => {
     expect(app?.requiredPermissions ?? []).toEqual([]);
   });
 
-  it('presents the phase-1 menu: home, tasks, notes, approvals', () => {
+  it('presents the phase-1 menu: home, approvals, tasks, notes', () => {
     const app = engine.registry.getApp('workbench') as any;
     expect((app?.navigation ?? []).map((item: any) => [item.id, item.type, item.componentRef ?? item.objectName])).toEqual([
       ['nav_workbench_home', 'component', 'workbench:home'],
+      ['nav_workbench_approvals', 'component', 'approvals:inbox'],
       ['nav_workbench_tasks', 'object', 'sys_task'],
       ['nav_workbench_notes', 'object', 'sys_note'],
-      ['nav_workbench_approvals', 'component', 'approvals:inbox'],
     ]);
   });
 });

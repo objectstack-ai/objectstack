@@ -17,7 +17,8 @@
  * ruling record 6691217245). It is not uninstallable — no booted code package
  * is (ADR-0070 `isWritablePackage`) — but nothing promises that either.
  *
- * Phase-1 menu: 首页 · 任务 · 备忘 · 审批.
+ * Phase-1 menu: 首页 · 审批 · 任务 · 备忘 — approvals first after the home, as
+ * the maintainer asked.
  *   - Not 通知: the sidebar bell and its 「查看全部」 own notifications.
  *   - Not an AI conversation entry: AI lives in the 「问 AI」 drawer only.
  *
@@ -55,6 +56,20 @@ export const WORKBENCH_APP: App = {
       componentRef: 'workbench:home',
       icon: 'home',
     },
+    // 审批 — the Approvals Inbox component, not the raw
+    // `sys_approval_request` grid: only the approvals REST path attaches the
+    // viewer block the decision actions read (see Account's
+    // `nav_account_approvals` for the full argument). Gated on the approvals
+    // SERVICE, which also mounts the route the inbox reads; without it the
+    // entry is dropped server-side (`filterAppForUser`, ADR-0057 D10).
+    {
+      id: 'nav_workbench_approvals',
+      type: 'component',
+      label: 'Approvals',
+      componentRef: 'approvals:inbox',
+      icon: 'check-circle',
+      requiresService: 'approvals',
+    },
     // 任务 — the platform task object. Opens on the person's own tasks; the
     // object page offers its other list views (`created_by_me`, `all`) as
     // tabs (`work/sys-task.object.ts`).
@@ -77,20 +92,6 @@ export const WORKBENCH_APP: App = {
       viewName: 'mine',
       icon: 'notebook-pen',
       requiresObject: 'sys_note',
-    },
-    // 审批 — the Approvals Inbox component, not the raw
-    // `sys_approval_request` grid: only the approvals REST path attaches the
-    // viewer block the decision actions read (see Account's
-    // `nav_account_approvals` for the full argument). Gated on the approvals
-    // SERVICE, which also mounts the route the inbox reads; without it the
-    // entry is dropped server-side (`filterAppForUser`, ADR-0057 D10).
-    {
-      id: 'nav_workbench_approvals',
-      type: 'component',
-      label: 'Approvals',
-      componentRef: 'approvals:inbox',
-      icon: 'check-circle',
-      requiresService: 'approvals',
     },
   ],
 };

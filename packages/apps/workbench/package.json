@@ -2,7 +2,7 @@
   "name": "@objectstack/workbench",
   "version": "19.0.0-next.5",
   "license": "Apache-2.0",
-  "description": "ObjectStack Workbench — the built-in everyday app every signed-in person lands in (home, tasks, notes, approvals), packaged as its own ObjectStack app package (ADR-0048: one app per package).",
+  "description": "ObjectStack Workbench — the built-in everyday app offered to every signed-in person (home, approvals, tasks, notes), packaged as its own ObjectStack app package (ADR-0048: one app per package).",
   "type": "commonjs",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

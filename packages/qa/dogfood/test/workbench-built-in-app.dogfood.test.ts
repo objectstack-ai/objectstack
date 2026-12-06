@@ -7,10 +7,11 @@
 // The Workbench is an ordinary platform app every environment receives, NOT a
 // kernel package: project scope, no protection lock. So, end to end:
 //   1. every signed-in person is offered it (`/me/apps`) by default, and its
-//      menu serves the platform's own home, tasks and notes;
+//      menu serves the platform's own home, approvals, tasks and notes;
 //   2. a permission set may hide it, for some people or for everyone — a
 //      customer who does not want it hides it — and it hides for that person
-//      only;
+//      only. Hiding is a launcher matter: a direct link still opens the app
+//      (the same contract every `tabPermissions: hidden` app has);
 //   3. an administrator customizes it through its ADR-0146 `.custom` pair (a
 //      kernel package gets no pair), and every person is served the
 //      customized menu.
@@ -60,13 +61,15 @@ describe('the built-in Workbench app on a served stack', () => {
     await stack?.stop();
   });
 
-  it('every signed-in person is offered it, and its menu opens the platform home, tasks and notes', async () => {
+  it('every signed-in person is offered it, and its menu opens the platform home, approvals, tasks and notes', async () => {
     expect(await offered(stack, memberTok), 'a plain member is offered the Workbench').toContain('workbench');
     expect(await offered(stack, adminTok), 'the admin is offered the Workbench').toContain('workbench');
 
     const app = await servedWorkbench(stack, memberTok);
     const byId = new Map<string, any>((app?.navigation ?? []).map((item: any) => [item.id, item]));
     expect(byId.get('nav_workbench_home')).toMatchObject({ type: 'component', componentRef: 'workbench:home' });
+    // The showcase requires `approvals`, so the service-gated item is served.
+    expect(byId.get('nav_workbench_approvals')).toMatchObject({ type: 'component', componentRef: 'approvals:inbox' });
     expect(byId.get('nav_workbench_tasks')).toMatchObject({ type: 'object', objectName: 'sys_task', viewName: 'assigned_to_me' });
     expect(byId.get('nav_workbench_notes')).toMatchObject({ type: 'object', objectName: 'sys_note', viewName: 'mine' });
   });
@@ -88,6 +91,10 @@ describe('the built-in Workbench app on a served stack', () => {
 
     expect(await offered(stack, hiddenTok), 'the hiding set takes it out of this person\'s launchers').not.toContain('workbench');
     expect(await offered(stack, memberTok), 'other people keep it').toContain('workbench');
+
+    // Hidden is not forbidden: a direct link still opens the app for that person.
+    const direct = await servedWorkbench(stack, hiddenTok);
+    expect(direct?.name, 'a direct read still serves the app to the hidden person').toBe('workbench');
   });
 
   it('an administrator customizes it through its .custom pair, and people are served the customized menu', async () => {
