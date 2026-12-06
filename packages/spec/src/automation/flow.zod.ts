@@ -1339,8 +1339,8 @@ export const FlowSchema = lazySchema(() => strictObject(
    * stands for the entry doors): the user the run acts for must hold every named
    * capability, whatever the parent's `runAs`, or the step fails with the
    * same `PERMISSION_DENIED` refusal and the child never starts. A run that
-   * names no user and carries no caller's grants (a schedule, a write that
-   * carried no user) starts it as the system principal does. A run that names
+   * names no user and carries no caller's grants is admitted, as the system
+   * principal is at a door. A run that names
    * no user but carries the positions or permission sets a door forwarded for
    * its caller (the guest principal behind an anonymous endpoint included)
    * holds no capability there: a child that names any capability fails the
@@ -1362,8 +1362,8 @@ export const FlowSchema = lazySchema(() => strictObject(
         'An action that starts this flow inherits the list even when it declares none; one that declares its own ' +
         "needs both. A child flow started from a parent's subflow step, or from a map step for an item, is " +
         'held to the same capability check against the user the run acts for, whatever the parent runAs: a user missing a ' +
-        'capability fails the step with the same PERMISSION_DENIED refusal and the child never starts; a run with ' +
-        'no user and no caller grants (a schedule, a write with no user) starts it as the system principal; a run with ' +
+        'capability fails the step with the same PERMISSION_DENIED refusal and the child never starts; a run that ' +
+        'names no user and carries no caller grants is admitted, as the system principal is at a door; a run with ' +
         'no user but with the grants a door forwarded for its caller (the guest principal included) holds no ' +
         'capability, so a child that names any capability fails the step with the same refusal. Grants that cannot ' +
         'be read admit no capability. Use this, not ' +
