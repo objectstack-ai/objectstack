@@ -80,6 +80,10 @@ const ko = {
     collapse: '접기',
     addToFavorites: "즐겨찾기에 추가",
     removeFromFavorites: "즐겨찾기에서 제거",
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: "{{app}}에서 즐겨찾기됨",
+    openInApp: "{{app}}에서 열기",
+    unstar: "즐겨찾기 해제",
     loading: "로딩 중…",
     save: "저장",
     discard: "버리기",

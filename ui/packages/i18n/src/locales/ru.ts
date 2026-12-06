@@ -82,6 +82,10 @@ const ru = {
     collapse: 'Свернуть',
     addToFavorites: "Добавить в избранное",
     removeFromFavorites: "Удалить из избранного",
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: "В избранном в {{app}}",
+    openInApp: "Открыть в {{app}}",
+    unstar: "Убрать из избранного",
     loading: "Загрузка…",
     save: "Сохранить",
     discard: "Отменить",

@@ -114,6 +114,10 @@ const zhHant = {
     clearAll: '清除全部',
     addToFavorites: '新增到收藏',
     removeFromFavorites: '從收藏中移除',
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: '已收藏於 {{app}}',
+    openInApp: '在 {{app}} 中開啟',
+    unstar: '取消收藏',
     noData: '暫無資料',
     noResults: '未找到結果',
     required: '必填',

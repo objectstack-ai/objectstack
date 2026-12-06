@@ -122,6 +122,10 @@ const en = {
     clearAll: 'Clear All',
     addToFavorites: 'Add to favorites',
     removeFromFavorites: 'Remove from favorites',
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: 'Starred in {{app}}',
+    openInApp: 'Open in {{app}}',
+    unstar: 'Remove from favorites',
     noData: 'No data',
     noResults: 'No results found',
     required: 'Required',

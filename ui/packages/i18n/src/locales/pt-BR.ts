@@ -81,6 +81,10 @@ const pt = {
     collapse: 'Recolher',
     addToFavorites: "Adicionar aos favoritos",
     removeFromFavorites: "Remover dos favoritos",
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: "Favoritado em {{app}}",
+    openInApp: "Abrir em {{app}}",
+    unstar: "Remover dos favoritos",
     loading: "Carregando…",
     save: "Salvar",
     discard: "Descartar",

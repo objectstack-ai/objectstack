@@ -80,6 +80,10 @@ const de = {
     collapse: 'Einklappen',
     addToFavorites: "Zu Favoriten hinzufügen",
     removeFromFavorites: "Aus Favoriten entfernen",
+    // objectstack#39945 — a star whose favorite was starred in another app.
+    starredInApp: "Favorit in {{app}}",
+    openInApp: "In {{app}} öffnen",
+    unstar: "Aus Favoriten entfernen",
     loading: "Wird geladen…",
     save: "Speichern",
     discard: "Verwerfen",
