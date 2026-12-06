@@ -6,8 +6,9 @@
  * - {@link WorkbenchAppsRail} — the person's other apps (`workbenchRailApps`:
  *   the switcher's order, less the workbench, Setup last), each a link into the
  *   app, then 「Add app」's doors (`useAddAppEntries`) for the viewers who may
- *   add an app (`useMayAddApp`, the sidebar app menu's own gate). From 1280 px
- *   the page draws it as a right rail; below that, after the main column.
+ *   add an app (`useMayAddApp`, the sidebar app menu's own gate), each its own
+ *   card. From 1280 px the page draws it as a right rail one Today column wide;
+ *   below that, after the main column, the cards on the Today columns' tracks.
  * - {@link WorkbenchAddApps} — on an environment with no product app, the same
  *   「Add app」 doors expanded as buttons in the main column, where the start
  *   wizard will sit. An administrator who may not author metadata is told why
@@ -37,22 +38,31 @@ export interface WorkbenchAppsRailProps {
   launcherApps: readonly any[];
   /** Every app the router knows, for each app's address (`appAddressSegment`). */
   routeApps: readonly any[];
+  /**
+   * Draw the 「Add app」 card. The page turns it off where the same doors are
+   * already expanded in the main column (an environment with no product app).
+   */
+  showAdd?: boolean;
 }
 
-export function WorkbenchAppsRail({ launcherApps, routeApps }: WorkbenchAppsRailProps) {
+export function WorkbenchAppsRail({ launcherApps, routeApps, showAdd = true }: WorkbenchAppsRailProps) {
   const { t } = useObjectTranslation();
   const { appLabel } = useServedAppLabel();
   const mayAddApp = useMayAddApp();
   const apps = workbenchRailApps(launcherApps);
-  if (apps.length === 0 && !mayAddApp) return null;
+  const addApp = mayAddApp && showAdd;
+  if (apps.length === 0 && !addApp) return null;
   return (
-    <aside data-testid="workbench-apps-rail" aria-labelledby="workbench-apps-rail-title" className="min-w-0 xl:w-[248px]">
+    <aside data-testid="workbench-apps-rail" aria-labelledby="workbench-apps-rail-title" className="min-w-0">
       <h2 id="workbench-apps-rail-title" className="mb-2 text-sm font-medium tracking-tight">
         {t('workbench.apps.title', { defaultValue: 'My apps' })}
       </h2>
-      <div className="overflow-hidden rounded-lg border bg-card">
+      {/* Two cards on the Today columns' tracks: stacked in the rail from
+          1280 px, side by side below it. 「My apps」 is at least as tall as a
+          Today column, so the first row's bottoms line up. */}
+      <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-3 xl:grid-cols-1">
         {apps.length > 0 && (
-          <ul>
+          <ul className="overflow-hidden rounded-lg border bg-card xl:min-h-[10.125rem]">
             {apps.map((app) => (
               <li key={app.name} className="border-t first:border-t-0">
                 <Link
@@ -67,28 +77,28 @@ export function WorkbenchAppsRail({ launcherApps, routeApps }: WorkbenchAppsRail
             ))}
           </ul>
         )}
-        {mayAddApp && <RailAddApp bordered={apps.length > 0} />}
+        {addApp && <RailAddApp />}
       </div>
     </aside>
   );
 }
 
 /** 「Add app」 at the rail's foot: its heading, then one row per door. */
-function RailAddApp({ bordered }: { bordered: boolean }) {
+function RailAddApp() {
   const { t } = useObjectTranslation();
   const entries = useAddAppEntries();
   if (entries.length === 0) return null;
   return (
-    <div className={bordered ? 'border-t' : undefined} data-testid="workbench-apps-rail-add">
-      <p className="flex h-9 items-center gap-1.5 px-3 text-xs text-muted-foreground">
+    <div className="overflow-hidden rounded-lg border bg-card" data-testid="workbench-apps-rail-add">
+      <p className="flex h-10 items-center gap-1.5 px-3 text-xs text-muted-foreground">
         <Plus className="h-3.5 w-3.5" aria-hidden />
         {t('home.addApp', { defaultValue: 'Add app' })}
       </p>
       <ul>
         {entries.map((entry) => (
-          <li key={entry.key}>
+          <li key={entry.key} className="border-t">
             <Link to={entry.to} data-testid={`workbench-add-app-${entry.key}`} className={RAIL_ROW_CLASS}>
-              <span className="inline-flex size-[26px] shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+              <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
                 <entry.icon className="h-4 w-4" />
               </span>
               <span className="min-w-0 flex-1 truncate">{entry.label}</span>
@@ -110,7 +120,7 @@ export function WorkbenchAddApps() {
       data-testid="workbench-add-apps"
       data-workbench-slot="add-apps"
       aria-labelledby="workbench-add-apps-title"
-      className="rounded-lg border border-dashed bg-card px-5 py-6"
+      className="rounded-lg border border-dashed bg-card px-3 py-4"
     >
       <h2 id="workbench-add-apps-title" className="text-sm font-medium tracking-tight">
         {t('home.noAppsTitle', { defaultValue: 'No applications yet' })}

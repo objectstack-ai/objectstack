@@ -18,7 +18,8 @@
  *      fold, the builder's pending-drafts row and the activity feed, each
  *      drawn only for a caller who may read its source, and the connect-an-AI-
  *      assistant card;
- *    - right rail: 「My apps」 and 「Add app」 (`WorkbenchAppsRail`).
+ *    - right rail: 「My apps」 and 「Add app」 (`WorkbenchAppsRail`), as wide as
+ *      a Today column (one of four equal tracks).
  *
  * The ask-AI slot and the task column are their own modules so each is filled
  * without touching this page. The page reads what the retired home read, plus
@@ -115,16 +116,23 @@ export function WorkbenchHomePage() {
 
           <WorkbenchAskSlot />
 
-          <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_auto]">
-            <div className="@container flex min-w-0 flex-col gap-7" data-testid="workbench-main">
+          {/* From 1280 px one four-track grid: the main column takes three tracks
+              and the rail the fourth, so the rail is exactly as wide as a
+              Today column and the first row's four boxes share their edges.
+              With no rail (nothing to list), main takes all four. */}
+          <div className="grid grid-cols-1 items-start gap-x-3 gap-y-6 xl:grid-cols-4">
+            <div className="@container flex min-w-0 flex-col gap-6 xl:col-span-3 xl:only:col-span-4" data-testid="workbench-main">
               <section data-testid="workbench-today" aria-labelledby="workbench-today-title">
                 <h2 id="workbench-today-title" className="mb-2 text-sm font-medium tracking-tight">
                   {t('workbench.today.title', { defaultValue: 'Today' })}
                 </h2>
                 <div
                   className={cn(
-                    'grid grid-cols-1 items-start gap-3',
-                    todayColumns >= 2 && '@xl:grid-cols-2',
+                    // Side by side, the columns stretch to one height, at
+                    // least a header and three rows (MY_WORK_ROWS), so the
+                    // row keeps its size whether a column is empty or full.
+                    'grid grid-cols-1 gap-3',
+                    todayColumns >= 2 && '@xl:grid-cols-2 @xl:auto-rows-[minmax(10.125rem,auto)]',
                     todayColumns === 3 && '@[40rem]:grid-cols-3',
                   )}
                 >
@@ -175,13 +183,17 @@ export function WorkbenchHomePage() {
                 </div>
               </section>
 
-              <HomeContinue
-                items={recents.items}
-                onOpen={(href) => navigate(href)}
-                t={t}
-                labelOf={recents.labelOf}
-                describe={recents.describe}
-              />
+              {/* No empty strip on a first run: the section appears with its
+                  first recent item. */}
+              {recents.items.length > 0 && (
+                <HomeContinue
+                  items={recents.items}
+                  onOpen={(href) => navigate(href)}
+                  t={t}
+                  labelOf={recents.labelOf}
+                  describe={recents.describe}
+                />
+              )}
 
               {noProductApp && <WorkbenchAddApps />}
 
@@ -191,10 +203,12 @@ export function WorkbenchHomePage() {
                 onViewAll={() => navigate(`/apps/${hostAppSegment}/sys_activity`)}
                 t={t}
               />
-              <ConnectAssistantCard />
+              <ConnectAssistantCard className="rounded-lg sm:px-3" />
             </div>
 
-            <WorkbenchAppsRail launcherApps={launcher.apps} routeApps={apps ?? []} />
+            {/* With no product app the 「Add app」 doors are expanded in the main
+                column (`WorkbenchAddApps`): the rail does not repeat them. */}
+            <WorkbenchAppsRail launcherApps={launcher.apps} routeApps={apps ?? []} showAdd={!noProductApp} />
           </div>
         </div>
       </div>
