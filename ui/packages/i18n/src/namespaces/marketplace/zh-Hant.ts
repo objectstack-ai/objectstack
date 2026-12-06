@@ -43,6 +43,7 @@ const zhHant = {
       detail: {
         homepage: '主頁',
         installedV: '已安裝 · v{{version}}',
+        installedAsCopy: '已安裝（副本：{{base}}）',
         upToDate: '已是最新版本',
         about: '簡介',
         noReadme: '未提供 README。',

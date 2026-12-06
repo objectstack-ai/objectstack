@@ -166,6 +166,11 @@ environment-authored metadata: the next save edits it.
   nothing re-registered at boot, nothing upgraded. A managed install of the
   package is refused while the copy holds its namespace, and a second unmanaged
   install is refused because the base already exists.
+- **The marketplace page still shows it as installed.** On a hosted
+  environment, the package's listing reads "Installed as a copy", names the
+  copy's base, and offers the copy's app instead of an install. The
+  environment remembers which package each copy came from, and the listing
+  asks it.
 - **All or nothing.** Every refusal is judged before the base exists, including
   a name the environment or a managed package already holds. A write that fails
   deletes the base, so there is never a half-copied app.

@@ -68,9 +68,11 @@
  *     the row again. Only the seam refusal reaches those doors as a 503.
  */
 
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { isWritablePackage, type PackageWritabilityEngine } from '@objectstack/metadata-protocol';
+import type { HeldUnmanagedCopy } from './install-local-door-service.js';
 
 /** The subdirectory of the ledger directory the records live in. */
 export const UNMANAGED_COPIES_SUBDIR = 'unmanaged-copies';
@@ -192,6 +194,37 @@ export class UnmanagedCopyRecord {
         return { entry: parsed };
     }
 
+    /**
+     * [#39881] Every record of a copy made from `sourcePackageId`, newest
+     * first. Unlike {@link read}, a file that does not read as a record is
+     * skipped rather than reported: this read only tells the marketplace
+     * listing whether a copy is held, so an unreadable record can only leave a
+     * copy unshown (the install door still refuses a second copy over it).
+     */
+    copiesOf(sourcePackageId: string): UnmanagedCopyRecordEntry[] {
+        let names: string[];
+        try {
+            names = readdirSync(this.dir);
+        } catch {
+            return [];
+        }
+        const found: UnmanagedCopyRecordEntry[] = [];
+        for (const name of names) {
+            if (!name.endsWith('.json')) continue;
+            let parsed: unknown;
+            try {
+                parsed = JSON.parse(readFileSync(join(this.dir, name), 'utf8'));
+            } catch {
+                continue;
+            }
+            const baseId = (parsed as { baseId?: unknown } | null)?.baseId;
+            if (typeof baseId !== 'string' || recordFilename(baseId) !== name) continue;
+            if (!isRecordEntry(parsed, baseId) || parsed.sourcePackageId !== sourcePackageId) continue;
+            found.push(parsed);
+        }
+        return found.sort((a, b) => b.copiedAt.localeCompare(a.copiedAt));
+    }
+
     /** Remove the record of `baseId`. Answers whether there was one. */
     remove(baseId: string): boolean {
         const file = this.fileFor(baseId);
@@ -199,4 +232,56 @@ export class UnmanagedCopyRecord {
         rmSync(file, { force: true });
         return true;
     }
+}
+
+/** [#39881] The services {@link findHeldUnmanagedCopy} reads, by name; `getService` throws for an empty slot. */
+export interface HeldUnmanagedCopyServices {
+    getService<T>(name: string): T;
+}
+
+/**
+ * [#39881] The unmanaged copy of `sourcePackageId` the environment holds now
+ * (the install-local door's `heldUnmanagedCopyOf`), or `null`.
+ *
+ * A record says only that this door once made the copy; the copy is held while
+ * its base is still installed and writable (the `objectql` registry, as the
+ * sample-data doors ask it first) and, when the record carries an `instance`,
+ * while the package store's row of the base is still that instance: a later
+ * base under the same id (a Studio duplicate also defaults to `-copy`) is not
+ * the copy. The newest held copy answers. Every read that fails (no engine,
+ * no store, a store that throws) is "not held": the listing then shows the
+ * package as not installed, never a copy that is gone.
+ */
+export async function findHeldUnmanagedCopy(
+    record: UnmanagedCopyRecord,
+    services: HeldUnmanagedCopyServices,
+    sourcePackageId: string,
+): Promise<HeldUnmanagedCopy | null> {
+    if (!sourcePackageId) return null;
+    const copies = record.copiesOf(sourcePackageId);
+    if (copies.length === 0) return null;
+    let ql: PackageWritabilityEngine | undefined;
+    try { ql = services.getService<PackageWritabilityEngine>('objectql'); } catch { return null; /* no data engine — no base */ }
+    let store: Partial<UnmanagedCopyPackageStore> | undefined;
+    try { store = services.getService<Partial<UnmanagedCopyPackageStore>>('package'); } catch { store = undefined; }
+    for (const entry of copies) {
+        if (!ql?.registry?.getPackage?.(entry.baseId) || !isWritablePackage(ql, entry.baseId)) continue;
+        if (entry.instance !== undefined) {
+            if (typeof store?.get !== 'function') continue;
+            let held: UnmanagedCopyInstance | null | undefined;
+            try {
+                held = await readUnmanagedCopyInstance(store as UnmanagedCopyPackageStore, entry.baseId, entry.instance.version);
+            } catch {
+                continue;
+            }
+            if (!held || held.createdAt !== entry.instance.createdAt) continue;
+        }
+        return {
+            baseId: entry.baseId,
+            sourcePackageId: entry.sourcePackageId,
+            ...(entry.sourceVersion !== undefined ? { sourceVersion: entry.sourceVersion } : {}),
+            copiedAt: entry.copiedAt,
+        };
+    }
+    return null;
 }
