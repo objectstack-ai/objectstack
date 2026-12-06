@@ -28,11 +28,11 @@
  * ## The acting user, and the system principal
  *
  * A door judges the CALLER, and a flow's elevation is no part of that
- * judgement: `flowStartRefusal` admits the system principal alone, on a
- * positive `executionContext.isSystem` (set by an in-process caller such as a
- * job and never on inbound HTTP), and asks every other caller rule 3 whether
- * or not the flow it starts runs as the system. A step asks the same question
- * of the run it belongs to, and admits the system on a positive mark too:
+ * judgement: `flowStartRefusal` admits the system principal alone
+ * (`executionContext.isSystem`, set by an in-process caller such as a job and
+ * never on inbound HTTP), and asks every other caller rule 3 whether or not
+ * the flow it starts runs as the system. A step asks the same question of the
+ * run it belongs to:
  *
  *  - **The acting user is the run's user** (`context.userId`): the user the
  *    run's current segment acts for — the trigger's user, or after a human
@@ -43,53 +43,19 @@
  *    grants resolver run setup reads them through
  *    (`setUserGrantsResolver`, bridged by the automation plugin to
  *    `resolveUserAuthzGrants`), the read a dry run's admission makes.
- *  - **A run that names no user is a system start only when it carries the
- *    system mark** (`RUN_ORIGIN` with `'system'`, `@objectstack/core`'s
- *    `run-origin.ts`): set by the schedule and time-relative triggers and by
- *    an in-process system caller, carried from a marked run's writes into the
- *    runs they start, and kept through a pause by its stored twin
- *    (`SeededRunContext.startOrigin`). Such a run starts its child as the
- *    system principal starts a flow at a door: admitted, nothing read.
- *  - **Every other run that names no user holds no capability here**: a run
- *    a signed inbound hook started (`'signed_hook'`, its own principal class),
- *    a run that carries the grants a door forwarded for a caller who is not
- *    the system (the guest principal's included), a run a write that carried
- *    no user and no mark started (a public form's submission among them), and
- *    a run any caller started without the mark. A child that names any
- *    capability fails the step.
+ *  - **A run that names no user and carries no caller's grants** starts its
+ *    child as the system principal starts a flow at a door at this release:
+ *    admitted, nothing read. How such a run's origin is attributed is not
+ *    settled by this module.
+ *  - **A run that names no user but carries a caller's grants** — the
+ *    positions or permission sets a door forwards for its caller, the guest
+ *    principal's included — was started by a caller who is not the system
+ *    principal, and holds no capability here: a door judges such a caller,
+ *    so a step does too.
  *
  * Fail closed: grants that could not be read (no resolver wired, a resolver
  * that throws or answers nothing) admit no declared capability, as a dry run's
  * admission reads them.
- *
- * ## A child that runs as the system (ADR-0138 D2b, its run-time leg)
- *
- * A child declared `runAs: 'system'` runs its data steps past every caller's
- * grants, so the step asks two more questions of such a child, whatever it
- * declares in `requiredPermissions`:
- *
- *  - **An anonymous run starts no elevated child.** A run that names no user
- *    and carries neither the system mark nor the signed-hook mark — a guest's,
- *    a public form submission's, or any run whose origin is not known — is
- *    refused with {@link ANONYMOUS_RUN_ELEVATED_CHILD_REFUSAL}. A system run
- *    and a signed hook's run are not judged by it, nor is any run that names
- *    a user.
- *  - **An AI service account faces the door's gates.** A run whose acting
- *    user is an AI service account (ADR-0151 D3: the run context's kind, or the
- *    kind the grants resolver reports for the user) is asked the door's own
- *    rule 2, `aiAccountElevatedStartRefusal` (`@objectstack/core`'s
- *    `flow-start-rules.ts`), with no AI opt-in in hand: a step starts its child
- *    by name with no action, as the trigger routes and a dry run do, so the
- *    account's start of an elevated child is refused, naming the action door
- *    that admits it. The door's confirmation rule (rule 2b) is asked of a start
- *    rule 2 admits, so at a step it is never reached for an elevated child. A
- *    user whose kind could not be read is refused with
- *    {@link UNREAD_PRINCIPAL_ELEVATED_CHILD_REFUSAL}: an elevated start is
- *    never admitted on a guess. A person, a delegated agent and the system are
- *    not judged by it.
- *
- * Signed-in members, system runs and the runs members' writes start are not
- * judged by either question.
  *
  * ## Which child is judged
  *
@@ -107,50 +73,15 @@
  * met. The child is not started, so it has no run.
  */
 
-import {
-    aiAccountElevatedStartRefusal,
-    requiredPermissionsStartRefusal,
-    type FlowStartPermissionRefusal,
-} from '@objectstack/core';
+import { requiredPermissionsStartRefusal, type FlowStartPermissionRefusal } from '@objectstack/core';
 import type { FlowParsed } from '@objectstack/spec/automation';
 import type { AutomationContext } from '@objectstack/spec/contracts';
 import type { FlowInnerRefusal } from '@objectstack/spec/api';
 import type { RunHost } from './engine-run-facet.js';
 import { isSlotKeySpelling } from './flow-slots.js';
-import { runPrincipalKind, runStartOrigin } from './runtime-identity.js';
 
 /** The `AutomationEngine` members {@link childFlowStartRefusal} reads: the run facet's host (`engine-run-facet.ts`). */
 export type ChildFlowStartAdmissionHost = Pick<RunHost, 'resolveFlowKey' | 'flowCallerPackage' | 'flows' | 'userGrantsResolver'>;
-
-/**
- * The refusal a run that names no user and carries neither the system mark nor
- * the signed-hook mark meets when it starts a child that runs as the system
- * (ADR-0138 D2b, its run-time leg). The code and status of every other refusal
- * at this step (ADR-0112); ⛔ no new code. The message states the rule and the
- * fixes open to the author, and nothing about this run or this child.
- */
-export const ANONYMOUS_RUN_ELEVATED_CHILD_REFUSAL: FlowStartPermissionRefusal = Object.freeze({
-    code: 'PERMISSION_DENIED',
-    status: 403,
-    message:
-        'A run that no signed-in user, system producer or signed inbound hook started may not start a sub-flow '
-        + "that runs as the system. Declare the sub-flow runAs: 'user', or start the elevated work from an entry "
-        + 'a signed-in user, a schedule or a signed inbound hook reaches.',
-} as const);
-
-/**
- * The refusal a run whose acting user's kind could not be read meets when it
- * starts a child that runs as the system: the run may be an AI service
- * account's, which such a start never admits on a guess. Same code and status
- * (ADR-0112); ⛔ no new code.
- */
-export const UNREAD_PRINCIPAL_ELEVATED_CHILD_REFUSAL: FlowStartPermissionRefusal = Object.freeze({
-    code: 'PERMISSION_DENIED',
-    status: 403,
-    message:
-        'The user this run acts for could not be read, so it may not start a sub-flow that runs as the system. '
-        + 'Retry once the identity service answers.',
-} as const);
 
 /** The body of `AutomationEngine#childFlowStartRefusal`; this module's header is its contract. */
 export async function childFlowStartRefusal(
@@ -161,46 +92,30 @@ export async function childFlowStartRefusal(
     const child = runnableChild(this, flowName, context);
     if (!child) return null;
     const required = child.requiredPermissions;
-    const gated = Array.isArray(required) && required.length > 0;
-    const elevated = child.runAs === 'system';
-    // A child that names no capability and runs as the user is admitted with nothing read.
-    if (!gated && !elevated) return null;
+    // A child that names no capability is admitted with nothing read.
+    if (!Array.isArray(required) || required.length === 0) return null;
 
     const userId = typeof context?.userId === 'string' && context.userId !== '' ? context.userId : undefined;
     if (userId === undefined) {
-        const origin = runStartOrigin(context);
-        // The system's own start: a run carrying the positive system mark.
-        if (origin === 'system') return null;
-        // [ADR-0138 D2b, run-time leg] An anonymous run starts no elevated child.
-        if (elevated && origin !== 'signed_hook') return ANONYMOUS_RUN_ELEVATED_CHILD_REFUSAL;
-        // Any other run that names no user holds no capability here.
-        return gated ? requiredPermissionsStartRefusal(child, { systemPermissions: [] }) : null;
+        // The system's own start: no user, and no caller's grants handed over.
+        if (!carriesCallerGrants(context)) return null;
+        // A caller who is not the system principal and names no user holds
+        // no capability here.
+        return requiredPermissionsStartRefusal(child, { systemPermissions: [] });
     }
 
     let systemPermissions: readonly string[] = [];
-    let readKind: 'agent' | undefined;
-    let unread = false;
     const resolver = this.userGrantsResolver;
     if (resolver) {
         try {
             const grants = await resolver(userId, context?.tenantId);
             if (Array.isArray(grants?.systemPermissions)) systemPermissions = grants.systemPermissions;
-            if (grants?.principalKind === 'agent') readKind = 'agent';
         } catch {
             // Unread grants admit nothing: refused, never admitted on a guess.
             systemPermissions = [];
-            unread = true;
         }
     }
-    if (elevated) {
-        const account = runPrincipalKind(context) === 'agent' || readKind === 'agent';
-        // [ADR-0151 D3 and Non-goals] The door's rule 2, asked with no AI
-        // opt-in in hand: a step starts its child by name, with no action.
-        const accountRefusal = aiAccountElevatedStartRefusal(child, account ? { principalKind: 'agent' } : null, false);
-        if (accountRefusal) return accountRefusal;
-        if (unread) return UNREAD_PRINCIPAL_ELEVATED_CHILD_REFUSAL;
-    }
-    return gated ? requiredPermissionsStartRefusal(child, { systemPermissions }) : null;
+    return requiredPermissionsStartRefusal(child, { systemPermissions });
 }
 
 /**
@@ -230,4 +145,15 @@ function runnableChild(
     const resolved = host.resolveFlowKey(flowName, host.flowCallerPackage(context));
     if (!('key' in resolved)) return null;
     return host.flows.get(resolved.key) ?? null;
+}
+
+/**
+ * Whether the run carries the grants a door forwards for its caller: a door
+ * forwards its caller's positions and permission sets when it holds any
+ * (`buildAutomationContext`, `@objectstack/runtime`), and the guest principal
+ * always holds the `guest` position. A start no caller made forwards none.
+ */
+function carriesCallerGrants(context: AutomationContext | undefined): boolean {
+    const held = (value: unknown): boolean => Array.isArray(value) && value.length > 0;
+    return held(context?.positions) || held(context?.permissions);
 }

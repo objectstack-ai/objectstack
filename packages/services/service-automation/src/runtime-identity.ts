@@ -3,7 +3,7 @@
 import type { AutomationContext } from '@objectstack/spec/contracts';
 import { AuthzPostureSchema, type AuthzPosture } from '@objectstack/spec/security';
 import type { PermissionSetAddressParsed } from '@objectstack/spec/kernel';
-import { isRunOrigin, markFlowWriteReferenceCheck, markRunCaller, markRunOrigin, RUN_ORIGIN, runOriginOf, type RunOrigin } from '@objectstack/core';
+import { markFlowWriteReferenceCheck, markRunCaller } from '@objectstack/core';
 import { markGuardRefusal } from './guard-refusal.js';
 import { readRootRun } from './root-run.js';
 
@@ -315,57 +315,6 @@ export interface SeededRunContext extends AutomationContext {
    * run's context; no launch door can spell it.
    */
   beganForNoCaller?: true;
-  /**
-   * The persisted twin of the run-origin mark (`RUN_ORIGIN`,
-   * `@objectstack/core`): the principal class that started a run which names
-   * no user — `'system'` (a schedule, a time-relative sweep, an in-process
-   * system caller) or `'signed_hook'`. Set at run setup from the mark on the
-   * context `execute` was handed, and from nothing else
-   * ({@link seatRunOrigin}): a twin a caller spells is dropped there. Stored
-   * with the run's context, so the mark survives a pause; a resume turns it
-   * back into the mark ({@link restoreRunOrigin}). Read through the mark
-   * alone ({@link runStartOrigin}); this key is its storage.
-   */
-  startOrigin?: RunOrigin;
-}
-
-/**
- * Seat the run's origin on its fresh run context: the twin is set from the
- * run-origin mark the caller's context carries and from nothing else, so a
- * caller that spells the twin without the mark gets none. The mark itself
- * rides the run context's spread of the caller's context; it is set again
- * here so the two can never disagree.
- */
-export function seatRunOrigin(runContext: AutomationContext, callerContext: AutomationContext | undefined): void {
-  const seeded = runContext as SeededRunContext & { [RUN_ORIGIN]?: RunOrigin };
-  delete seeded.startOrigin;
-  delete seeded[RUN_ORIGIN];
-  const origin = runOriginOf(callerContext);
-  if (origin === undefined) return;
-  seeded.startOrigin = origin;
-  seeded[RUN_ORIGIN] = origin;
-}
-
-/**
- * A resumed segment's context with its run-origin mark restored from the
- * stored twin ({@link SeededRunContext.startOrigin}). A run stored with no
- * twin — one that carried no mark, or one paused before the mark existed —
- * resumes with none: it is not a system start (fail closed). A copy when the
- * mark is added; the stored context is not changed.
- */
-export function restoreRunOrigin(context: AutomationContext): AutomationContext {
-  const twin = (context as SeededRunContext | undefined)?.startOrigin;
-  if (!isRunOrigin(twin)) return context;
-  if (runOriginOf(context) === twin) return context;
-  return markRunOrigin(context, twin);
-}
-
-/**
- * The run's origin as its mark names it ({@link seatRunOrigin}), or
- * `undefined` for a run that carries none. The mark, never the twin, is read.
- */
-export function runStartOrigin(context: AutomationContext | undefined): RunOrigin | undefined {
-  return runOriginOf(context);
 }
 
 /** Did the run begin for no caller although it names a user ({@link SeededRunContext.beganForNoCaller})? */
@@ -644,12 +593,7 @@ export function resolveRunDataContext(context: AutomationContext | undefined): R
     // began for, and a run that began for no caller stays unjudged. The run
     // context records the trigger's user (`triggerUserId`, `null` for none)
     // when a decision switches the user.
-    const marked = caller === undefined ? elevated : markRunCaller(elevated, caller);
-    // The run's origin rides its writes: a run a write of this run starts
-    // through the record-change trigger begins with the same origin, and a
-    // run with none starts one with none (`RUN_ORIGIN`, @objectstack/core).
-    const origin = runStartOrigin(context);
-    return origin === undefined ? marked : markRunOrigin(marked, origin);
+    return caller === undefined ? elevated : markRunCaller(elevated, caller);
   }
   if (!context?.userId) {
     // #3760 — FAIL CLOSED. There is no identity to present. Presenting none

@@ -16,7 +16,6 @@
 // the automation package), so this is the first place the two real halves meet.
 
 import { describe, it, expect } from 'vitest';
-import { RUN_ORIGIN, runOriginOf } from '@objectstack/core';
 import { AutomationEngine } from '@objectstack/service-automation';
 import type { AutomationContext, JobSchedule, JobHandler } from '@objectstack/spec/contracts';
 import { ScheduleTrigger } from './schedule-trigger.js';
@@ -138,39 +137,5 @@ describe('schedule trigger -> engine: user-less runAs fail-open via the REAL cro
     expect(seen).toHaveLength(1);
     expect(seen[0].runAs, 'explicit elevation propagated through the cron path').toBe('system');
     expect(runAsWarns(warns), 'an explicitly-elevated scheduled run must not warn').toHaveLength(0);
-  });
-});
-
-describe('a schedule tick is a system start: the run carries the positive system mark', () => {
-  it('the run a tick starts carries the system mark, and its subflow step admits a gated child', async () => {
-    const engine = new AutomationEngine(recordingLogger().logger);
-    const seen = captureDataContext(engine);
-    engine.registerFlow('marked_sweep', scheduledDataFlow('marked_sweep', 'system'));
-    // A child that runs as the system and names a capability no user holds.
-    engine.registerFlow('marked_gated_child', {
-      name: 'marked_gated_child',
-      label: 'Gated child',
-      type: 'autolaunched',
-      runAs: 'system',
-      requiredPermissions: ['marked_sweep_cap'],
-      nodes: [
-        { id: 'start', type: 'start', label: 'Start', config: {} },
-        { id: 'end', type: 'end', label: 'End' },
-      ],
-      edges: [{ id: 'e1', source: 'start', target: 'end' }],
-    } as never);
-    const job = fakeJobService();
-    engine.registerTrigger(new ScheduleTrigger(() => job.service, silent));
-    await flush();
-    await job.fire('flow-schedule:marked_sweep');
-
-    expect(seen).toHaveLength(1);
-    expect(runOriginOf(seen[0]), 'the tick handed the engine no system mark').toBe('system');
-    // The step's own admission, asked of the run context the real tick produced.
-    expect(await engine.childFlowStartRefusal('marked_gated_child', seen[0])).toBeNull();
-    // The same context without the mark holds no capability there.
-    const unmarked = { ...seen[0] } as AutomationContext & { [RUN_ORIGIN]?: unknown };
-    delete unmarked[RUN_ORIGIN];
-    expect(await engine.childFlowStartRefusal('marked_gated_child', unmarked)).not.toBeNull();
   });
 });

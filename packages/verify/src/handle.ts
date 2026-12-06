@@ -105,7 +105,6 @@ import type { ServiceObject } from '@objectstack/spec/data';
 import { resolveEngineUpdateDispatch, type ObjectQL, type OperationContext } from '@objectstack/objectql';
 import type { TenancyService } from '@objectstack/plugin-auth';
 import type { AutomationEngine } from '@objectstack/service-automation';
-import { markRunOrigin } from '@objectstack/core';
 
 /** Any row the engine hands back. Untyped on purpose: the engine's, not the handle's. */
 export type EngineRow = Record<string, any>;
@@ -856,10 +855,7 @@ export async function createHandle(kernel: ObjectKernel, origin: string): Promis
           // below is; the async accessor answers an empty slot with the
           // kernel's own `SERVICE_NOT_REGISTERED`.
           const automation = await kernel.getServiceAsync<AutomationEngine>('automation');
-          // The system mark the schedule tick puts on its context
-          // (`RUN_ORIGIN`, @objectstack/core), so the run is a system start
-          // as the tick's is.
-          const result = await automation.execute(name, markRunOrigin({ params: { ...(params ?? {}) }, callerParamKeys: [] }, 'system'));
+          const result = await automation.execute(name, { params: { ...(params ?? {}) }, callerParamKeys: [] });
           return { ...result, flowName: name };
         }
         const data = (await dispatch((opts as AsUser).as, 'POST', `/automation/${encodeURIComponent(name)}/trigger`, {

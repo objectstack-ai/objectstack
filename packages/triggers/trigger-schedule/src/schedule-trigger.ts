@@ -3,7 +3,6 @@
 import { Cron } from 'croner';
 import type { AutomationContext } from '@objectstack/spec/contracts';
 import type { JobSchedule, JobHandler } from '@objectstack/spec/contracts';
-import { markRunOrigin } from '@objectstack/core';
 import {
     SCHEDULE_ORGANIZATION_KEY,
     ScheduleOrganizationSchema,
@@ -900,10 +899,7 @@ export class ScheduleTrigger implements FlowTrigger {
                     // "not stated", and the inference answers that.
                     callerParamKeys: [],
                 };
-                // A tick is the system's own start: the positive system mark
-                // (`RUN_ORIGIN`, @objectstack/core) is what makes the run a
-                // system start where a subflow or map step asks.
-                await callback(markRunOrigin(ctx, 'system'));
+                await callback(ctx);
                 if (key) await this.settleDispatch(binding.flowName, key, 'succeeded', legacyKey);
             } catch (err) {
                 // Error isolation: a scheduled flow failure must not crash the

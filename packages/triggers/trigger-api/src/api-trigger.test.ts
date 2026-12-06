@@ -2,7 +2,7 @@
 
 import { createHmac } from 'node:crypto';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { runOriginOf, signHttpBody, verifyHttpSignature } from '@objectstack/core';
+import { signHttpBody, verifyHttpSignature } from '@objectstack/core';
 import { ApiTrigger, verifySignature } from './api-trigger.js';
 import type { QueueServiceSurface } from './api-trigger.js';
 
@@ -105,8 +105,6 @@ describe('ApiTrigger', () => {
         expect(runs).toHaveLength(1);
         expect(runs[0].record).toEqual({ title: 'New lead', amount: 5000 });
         expect(runs[0].params).toEqual({ title: 'New lead', amount: 5000 });
-        // A signed hook is its own principal class: marked as one, never as the system.
-        expect(runOriginOf(runs[0])).toBe('signed_hook');
     });
 
     it('answers unknown flows and wrong hookIds identically, with the unverified-post refusal', async () => {

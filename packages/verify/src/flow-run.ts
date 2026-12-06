@@ -93,7 +93,7 @@
 // The run log stays the engine's own. Running outbound nodes locally is not
 // offered.
 
-import { isServiceNotRegisteredError, markRunOrigin } from '@objectstack/core';
+import { isServiceNotRegisteredError } from '@objectstack/core';
 import { collectFlowGraphs } from '@objectstack/spec/automation';
 import type { ObjectQL, OperationContext } from '@objectstack/objectql';
 import type { AutomationEngine } from '@objectstack/service-automation';
@@ -633,8 +633,7 @@ export async function runFlowProof(stack: VerifyStack, config: any, request: Flo
     if (api) {
       if (request.record) report.notes.push("the record was ignored: an API-triggered flow's record is the request body, given as --flow-input");
       const body = { ...(request.input ?? {}) };
-      // The signed-hook mark the hook's queue consumer puts on its context.
-      context = markRunOrigin({ record: body, params: { ...body }, event: 'api' }, 'signed_hook');
+      context = { record: body, params: { ...body }, event: 'api' };
     } else {
       const object = report.trigger.object;
       if (!request.record) {
@@ -656,8 +655,7 @@ export async function runFlowProof(stack: VerifyStack, config: any, request: Flo
           report.record = { object, operation: 'insert', ...(row.id !== undefined ? { id: String(row.id) } : {}) };
           report.notes.push('the record was seeded first, so the run is handed a row that is in the table, as a swept row is');
         }
-        // The system mark the sweep puts on its context.
-        context = markRunOrigin({ record: row, ...(object ? { object } : {}), event: 'time_relative', params: row }, 'system');
+        context = { record: row, ...(object ? { object } : {}), event: 'time_relative', params: row };
       } catch (e) {
         startRefusal = { code: (e as { code?: string })?.code, message: (e as Error)?.message ?? String(e) };
       }

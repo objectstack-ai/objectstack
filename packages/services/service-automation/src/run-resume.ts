@@ -22,7 +22,7 @@ import type { FlowParsed, FlowRunSummary } from '@objectstack/spec/automation';
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
 import type { AutomationContext, AutomationResult, ResumeSignal } from '@objectstack/spec/contracts';
 import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
-import { runIsUnscopedUserMode, flowTouchesData, runAccessibleOrgIds, runDecidedSegmentCaller, runOrgUserIds, runTriggerUserId, restoreRunOrigin, seatRunOrigin, type SeededRunContext } from './runtime-identity.js';
+import { runIsUnscopedUserMode, flowTouchesData, runAccessibleOrgIds, runDecidedSegmentCaller, runOrgUserIds, runTriggerUserId, type SeededRunContext } from './runtime-identity.js';
 import { refuseNode } from './guard-refusal.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { carriedRefusalOfResult, readCarriedRefusal } from './inner-refusal.js';
@@ -151,10 +151,6 @@ export async function resolveRunContext(this: Pick<RunResumeHost, 'seedRunGrants
     // contains itself throws `HeldValueCycleError` here, which `execute()`
     // answers as a failed run.
     if (context?.record) runContext.record = copyHeldValue(context.record) as Record<string, unknown>;
-    // The run's origin (`RUN_ORIGIN`, @objectstack/core): its twin is set from
-    // the mark the caller's context carries and from nothing else, so only a
-    // server-constructed mark makes a run that names no user a system start.
-    seatRunOrigin(runContext, context);
 
     // #3356 (follow-up to #1888) — a `runAs:'user'` run must enforce its data
     // ops as the TRIGGERING user's real authorization. Most trigger surfaces
@@ -391,10 +387,7 @@ export async function resolveDecisionSegmentContext(
     run: SuspendedRun,
     signal: ResumeSignal,
 ): Promise<AutomationContext> {
-    // The run's origin mark, restored from its stored twin: a paused run
-    // keeps the origin it began with, and one stored without a twin resumes
-    // with none (`restoreRunOrigin`).
-    return restoreRunOrigin(await withTenantCurrency.call(this, await deciderSegmentContext.call(this, run, signal)));
+    return withTenantCurrency.call(this, await deciderSegmentContext.call(this, run, signal));
 }
 
 /**

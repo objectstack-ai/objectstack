@@ -3,7 +3,7 @@
 import type { AutomationContext } from '@objectstack/spec/contracts';
 import type { HookContext } from '@objectstack/spec/data';
 import { recordChangeTriggerHookEvents } from '@objectstack/spec/automation';
-import { omitInternalFieldsFromWriteResponse, RUN_ORIGIN, runCallerOf, runOriginOf } from '@objectstack/core';
+import { omitInternalFieldsFromWriteResponse, runCallerOf } from '@objectstack/core';
 
 import { decoupleFromEngineState } from './decouple-flow-record.js';
 
@@ -597,14 +597,6 @@ export class RecordChangeTrigger implements FlowTrigger {
             // its own key, which only the organization wall reads, so a system
             // run is not judged by — nor scoped to — the writer's organizations.
             ...(runCallerOf(ctx.session) === null ? { beganForNoCaller: true } : {}),
-            // The write's origin (`RUN_ORIGIN`, @objectstack/core): a write a
-            // marked flow run made carries its run's mark on the hook session
-            // (objectql's `buildSession`), and the run it starts begins with
-            // the same one. A write that carries no mark — a public form's
-            // submission, a guest's, any write that names no user and no
-            // marked producer — starts a run with none, which is never a
-            // system start.
-            ...originOf(ctx.session),
             // The administrator at the keyboard when the triggering write came
             // from an impersonation session, read off the write's PROVENANCE
             // (never its session: the session is the impersonated user's), so
@@ -816,15 +808,4 @@ export class RecordChangeTrigger implements FlowTrigger {
 function impersonatedByOf(ctx: { provenance?: { impersonatedBy?: unknown } }): { impersonatedBy?: string } {
   const by = ctx.provenance?.impersonatedBy;
   return typeof by === 'string' && by.trim() ? { impersonatedBy: by.trim() } : {};
-}
-
-/**
- * The triggering write's run-origin mark, as a context fragment: the mark the
- * hook session carries (`RUN_ORIGIN`, `@objectstack/core`) when the write was
- * made by a marked flow run, `{}` otherwise — so a run started by a write that
- * carries no mark carries none, and is never a system start.
- */
-function originOf(session: unknown): { [RUN_ORIGIN]?: NonNullable<ReturnType<typeof runOriginOf>> } {
-  const origin = runOriginOf(session);
-  return origin === undefined ? {} : { [RUN_ORIGIN]: origin };
 }
