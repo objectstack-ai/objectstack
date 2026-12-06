@@ -4573,6 +4573,12 @@ export default class Serve extends Command {
       // other two compositions that reach the same state.
       let authPluginMounted = false;
       let authPluginLoadFailure: string | undefined;
+      // The paired SecurityPlugin: whether it reached the kernel, and — when
+      // its own `catch` below fired — what it reported. The invariant is
+      // refused after the AuthPlugin refusals, in every posture: AuthPlugin
+      // mounted ⇒ SecurityPlugin mounted.
+      let securityPluginMounted = false;
+      let securityPluginLoadFailure: string | undefined;
       if (!hasAuthPlugin && tierEnabled('auth')) {
         try {
           const authPkg = '@objectstack/plugin-auth';
@@ -4919,7 +4925,19 @@ export default class Serve extends Command {
               }
             }
 
-            // Pair: SecurityPlugin (RBAC) — optional
+            // Pair: SecurityPlugin (RBAC, RLS, field masking) — REQUIRED once
+            // composed. This line is reached only on the auth tier, after
+            // AuthPlugin mounted: callers can now authenticate, so the boot
+            // must not serve without the plugin that enforces what they may
+            // read and write. A failure to import, construct or register it
+            // is recorded here and refused below, beside the AuthPlugin
+            // refusals, naming the plugin's own error — never swallowed into
+            // a boot that serves with auth on and no permission enforcement.
+            // `@objectstack/plugin-security` is a dependency of this package,
+            // so an absent install is a broken one, not an opt-out. The only
+            // boots without it are those that never reach this line: no
+            // `auth` tier, a stack that supplies its own AuthPlugin, a host
+            // kernel, or a missing secret.
             try {
               const securityPkg = '@objectstack/plugin-security';
               const { SecurityPlugin, appSecurityPluginOptions } = await import(/* webpackIgnore: true */ securityPkg);
@@ -4938,9 +4956,13 @@ export default class Serve extends Command {
               // `serve-verify-security-parity.contract.test.ts` fails if either
               // side open-codes its way back out.
               await kernel.use(new SecurityPlugin(appSecurityPluginOptions(config)));
+              securityPluginMounted = true;
               trackPlugin('Security');
-            } catch {
-              // optional
+            } catch (securityErr) {
+              const securityCode = (securityErr as { code?: unknown } | null)?.code;
+              securityPluginLoadFailure =
+                (securityCode !== undefined ? `code: ${String(securityCode)} — ` : '')
+                + (securityErr instanceof Error ? securityErr.message : String(securityErr));
             }
 
             // Pair: AuditPlugin — optional
@@ -5250,6 +5272,24 @@ export default class Serve extends Command {
           + 'Fix the install the error names: @objectstack/plugin-auth is a dependency of @objectstack/cli, so '
           + "reinstall the deployment's dependencies (e.g. `npm ci` or `pnpm install --frozen-lockfile`).\n"
           + 'Running kernel-only (--no-server) does not avoid this: the boot still writes rows, with no owner.',
+        );
+      }
+      // The pair's second half: AuthPlugin mounted, so callers authenticate,
+      // but the SecurityPlugin composed with it did not reach the kernel. A
+      // stack that authenticates callers does not serve without the plugin
+      // that enforces their permissions — refused here, while nothing has
+      // started, in every posture, naming the plugin's own words.
+      if (authPluginMounted && !securityPluginMounted) {
+        throw new Error(
+          'This stack enables auth, so SecurityPlugin (@objectstack/plugin-security) is composed with '
+          + 'AuthPlugin to enforce permissions, row-level security and field masking — but it could not be '
+          + 'imported, constructed or registered. A stack that authenticates callers does not boot without '
+          + 'permission enforcement.\n'
+          + `The SecurityPlugin error: ${securityPluginLoadFailure ?? 'none was reported; the boot never reached its registration'}\n`
+          + 'Fix what the error names: a configuration it refuses (for example a permission set declared in '
+          + 'the stack) is corrected in the stack config; a missing or broken install is repaired by '
+          + "reinstalling the deployment's dependencies (@objectstack/plugin-security is a dependency of "
+          + '@objectstack/cli).',
         );
       }
 

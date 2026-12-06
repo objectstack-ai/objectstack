@@ -358,7 +358,11 @@ Starts the ObjectStack server with automatic plugin discovery:
 - Auto-loads the **`auth` tier** plugins (`@objectstack/plugin-auth`,
   `@objectstack/plugin-security`, `@objectstack/plugin-audit`) when the
   preset includes the `auth` tier and the user did not pin them in
-  `objectstack.config.ts`
+  `objectstack.config.ts`. Once `AuthPlugin` mounts, the security plugin is
+  required: if it cannot be imported, constructed or registered — for example
+  because the stack declares a permission set it refuses — the boot is
+  refused, in every posture, with the plugin's own error. Fix what the error
+  names.
 
 ```bash
 os serve                   # Default: port 3000
