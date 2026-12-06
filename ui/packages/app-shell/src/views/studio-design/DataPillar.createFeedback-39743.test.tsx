@@ -33,6 +33,8 @@ vi.mock('@object-ui/components', async (importOriginal) => {
   return { ...actual, toast: { ...actual.toast, success: toastSuccess, warning: vi.fn(), error: vi.fn() } };
 });
 
+// The CEL authoring the Records tab reaches loads this lazily; pay it at collection.
+import '@objectstack/lint';
 import { I18nProvider } from '@object-ui/i18n';
 import { registerAllFields } from '@object-ui/fields';
 import { ObjectView as PluginObjectView } from '@object-ui/plugin-view';
