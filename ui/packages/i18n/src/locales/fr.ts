@@ -395,6 +395,16 @@ const fr = {
       notInList: "{{value}} (absent de la liste)",
       useTyped: "Utiliser « {{value}} »",
     },
+    notificationTopicVariables: {
+      declared: "Valeurs envoyées par ce sujet",
+      none: "Ce sujet n'envoie aucune valeur propre.",
+      alwaysToo: "Tout modèle peut aussi utiliser",
+      generic: "Valeurs utilisables par tout modèle",
+      genericTitle: "Le titre propre de la notification",
+      genericBody: "Le texte propre de la notification",
+      genericTopic: "Le sujet sous lequel elle a été envoyée",
+      genericPayload: "Toute autre valeur envoyée par son sujet, par sa clé",
+    },
     quietHours: {
       timeZone: "Fuseau horaire",
       start: "Début",
@@ -2534,6 +2544,7 @@ const fr = {
       // objectstack#37862 — the accessible name of the empty conversation's suggestions.
       suggestionsLabel: 'Questions suggérées',
       discussing: "Affiché : {{target}}",
+      scopeAllApps: "Portée : toutes les apps",
       focus: {
         pinned: "Questions sur : {{target}}",
         remove: "Ne plus poser de questions sur cet enregistrement",
@@ -3877,16 +3888,32 @@ const fr = {
       empty: 'Aucune tâche ne vous est encore assignée',
       overdue: 'En retard · {{when}}',
       untitled: 'Tâche sans titre',
+      emptyInvite: 'Rien dans votre liste pour l’instant. Ajoutez votre première tâche ci-dessous.',
+      quickAdd: {
+        open: 'Ajouter une tâche',
+        titleLabel: 'Titre de la tâche',
+        titlePlaceholder: 'Que faut-il faire ?',
+        due: 'Échéance',
+        assignee: 'Responsable',
+        submit: 'Ajouter la tâche',
+        added: 'Tâche ajoutée.',
+        addedElsewhere: 'Tâche ajoutée. Elle est attribuée à quelqu’un d’autre, elle n’apparaît donc pas ici.',
+        failed: 'La tâche n’a pas pu être ajoutée.',
+      },
     },
-    apps: {
-      title: 'Mes applications',
-    },
-    noApps: {
-      member: 'Votre administrateur n’a encore installé aucune application.',
+    dock: {
+      label: 'Applications',
+      allApps: 'Toutes les applications',
+      empty: 'Aucune application n’a encore été configurée pour vous',
     },
     ask: {
       placeholder: 'Interrogez vos données ou confiez une tâche à l’IA…',
       send: 'Demander',
+      suggestions: {
+        overdueTasks: 'Lesquelles de mes tâches sont en retard ?',
+        pendingApprovals: 'Qu’est-ce qui attend mon approbation ?',
+        addField: 'Aide-moi à ajouter un champ à une application',
+      },
     },
   },
   home: {

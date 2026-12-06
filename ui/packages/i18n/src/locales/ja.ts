@@ -391,6 +391,16 @@ const ja = {
       notInList: "{{value}}（一覧にありません）",
       useTyped: "「{{value}}」を使用",
     },
+    notificationTopicVariables: {
+      declared: "このトピックが送る値",
+      none: "このトピックは独自の値を送りません。",
+      alwaysToo: "どのテンプレートでも次も使えます",
+      generic: "どのテンプレートでも使える値",
+      genericTitle: "通知自体のタイトル",
+      genericBody: "通知自体の本文",
+      genericTopic: "送信に使われたトピック",
+      genericPayload: "このトピックが送るその他の値（キー名で指定）",
+    },
     quietHours: {
       timeZone: "タイムゾーン",
       start: "開始",
@@ -2468,6 +2478,7 @@ const ja = {
       // objectstack#37862 — the accessible name of the empty conversation's suggestions.
       suggestionsLabel: 'おすすめの質問',
       discussing: "表示中: {{target}}",
+      scopeAllApps: "範囲: すべてのアプリ",
       focus: {
         pinned: "質問対象: {{target}}",
         remove: "このレコードについての質問をやめる",
@@ -3801,16 +3812,32 @@ const ja = {
       empty: '割り当てられたタスクはまだありません',
       overdue: '期限切れ · {{when}}',
       untitled: '無題のタスク',
+      emptyInvite: 'まだタスクはありません。下から最初のタスクを追加しましょう。',
+      quickAdd: {
+        open: 'タスクを追加',
+        titleLabel: 'タスクのタイトル',
+        titlePlaceholder: '何をしますか？',
+        due: '期限',
+        assignee: '担当者',
+        submit: 'タスクを追加',
+        added: 'タスクを追加しました。',
+        addedElsewhere: 'タスクを追加しました。他のユーザーに割り当てられているため、ここには表示されません。',
+        failed: 'タスクを追加できませんでした。',
+      },
     },
-    apps: {
-      title: 'マイアプリ',
-    },
-    noApps: {
-      member: '管理者はまだアプリをインストールしていません',
+    dock: {
+      label: 'アプリ',
+      allApps: 'すべてのアプリ',
+      empty: '利用できるアプリはまだ設定されていません',
     },
     ask: {
       placeholder: 'データについて質問したり、AI に作業を頼んだり…',
       send: '質問する',
+      suggestions: {
+        overdueTasks: '期限切れのタスクはどれ？',
+        pendingApprovals: '承認待ちのものは？',
+        addField: 'アプリに項目を追加したい',
+      },
     },
   },
   home: {

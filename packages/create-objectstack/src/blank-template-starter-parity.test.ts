@@ -19,11 +19,17 @@
 //
 // The Starter names its objects under its own namespace (`biz_company`);
 // the template names them under the template's (`blank_company`), and the
-// scaffolder moves every such literal onto the project's namespace
+// scaffolder moves every such name onto the project's namespace
 // (`rewriteObjectNamePrefix`, which rewrites every quoted `blank_…` literal,
-// references included — see `rewrite-identity.test.ts`). So the Starter's
-// source is compared with `biz_` literals spelled `blank_`, and nothing
-// else changed.
+// references included, and every unquoted `blank_…:` key, as a translation
+// bundle writes one — see `rewrite-identity.test.ts`). So the Starter's
+// source is compared with `biz_` names spelled `blank_`, and nothing else
+// changed.
+//
+// The translations are held the same way, one language at a time: the
+// `objects` section of each language's file — every object's labels, options,
+// view and section labels — is the Starter's. The rest of each file is the
+// template's own: its package entry and its app's label.
 //
 // Comments are NOT compared. The template's comments are written for a
 // newcomer reading their own project (what the org-wide default means, how to
@@ -66,7 +72,12 @@ const printer = ts.createPrinter({ removeComments: true });
 function parse(file: string, rename: boolean): ts.SourceFile {
   let text = fs.readFileSync(file, 'utf8');
   if (rename) {
-    text = text.replace(new RegExp(`(['"\`])${STARTER_NAMESPACE}_`, 'g'), `$1${BLANK_NAMESPACE}_`);
+    // Every quoted name, and every unquoted key — the way a translation bundle
+    // names an object (`biz_company: {`) — as the scaffolder's own rewrite
+    // moves both (`rewriteObjectNamePrefix`).
+    text = text
+      .replace(new RegExp(`(['"\`])${STARTER_NAMESPACE}_`, 'g'), `$1${BLANK_NAMESPACE}_`)
+      .replace(new RegExp(`(^|[\\s{,])${STARTER_NAMESPACE}_(?=[a-z0-9_]+\\s*:)`, 'gm'), `$1${BLANK_NAMESPACE}_`);
   }
   return ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 }
@@ -144,6 +155,24 @@ function exportedConsts(file: string, rename: boolean): { name: string; text: st
 }
 
 const KNOWLEDGE_FILE = 'knowledge/articles.knowledge-source.ts';
+
+/** The printed `objects: {…}` section of every exported `const` in the file. */
+function objectsSections(file: string, rename: boolean): string[] {
+  const sf = parse(file, rename);
+  return findAll(
+    sf,
+    (n): n is ts.PropertyAssignment =>
+      ts.isPropertyAssignment(n) &&
+      n.name.getText(sf) === 'objects' &&
+      ts.isObjectLiteralExpression(n.initializer) &&
+      ts.isVariableDeclaration(n.parent.parent),
+  ).map((p) => print(p.initializer, sf));
+}
+
+const TRANSLATIONS = 'translations';
+/** Each language file the Starter ships, by name. */
+const languageFiles = (src: string) =>
+  fs.readdirSync(path.join(src, TRANSLATIONS)).filter((f) => f.endsWith('.translation.ts')).sort();
 
 describe('blank template — the Starter app\'s companies, contacts and articles, as source', () => {
   it('reads two real namespaces (vacuity guard)', () => {
@@ -243,6 +272,50 @@ describe('blank template — the Starter app\'s companies, contacts and articles
     // The last two are the platform's own objects, gated as such.
     expect(template[3].text).toMatch(/objectName: 'sys_task', requiresObject: 'sys_task'/);
     expect(template[4].text).toMatch(/objectName: 'sys_note', requiresObject: 'sys_note'/);
+  });
+
+  it('ships a translation file for every language the Starter does, and no other', () => {
+    expect(languageFiles(STARTER_SRC).length).toBeGreaterThan(1);
+    expect(languageFiles(BLANK_SRC)).toEqual(languageFiles(STARTER_SRC));
+  });
+
+  it.each(languageFiles(STARTER_SRC))('%s: the objects section is the Starter\'s, modulo the namespace', (file) => {
+    const starter = objectsSections(path.join(STARTER_SRC, TRANSLATIONS, file), true);
+    const template = objectsSections(path.join(BLANK_SRC, TRANSLATIONS, file), false);
+    // Vacuity guard: one section on each side, naming the template's objects
+    // under the template's namespace — so the unquoted keys were renamed.
+    expect(starter).toHaveLength(1);
+    expect(starter[0]).toMatch(/\bblank_company: \{/);
+    expect(starter[0]).not.toMatch(/\bbiz_/);
+    expect(template).toEqual(starter);
+  });
+
+  it('CONTROL: a one-label change in a template translation is caught', () => {
+    const file = path.join(BLANK_SRC, TRANSLATIONS, 'zh-Hans.translation.ts');
+    const sf = ts.createSourceFile(
+      file,
+      fs.readFileSync(file, 'utf8').replace("label: '全部公司'", "label: '所有公司'"),
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TS,
+    );
+    const mutated = findAll(
+      sf,
+      (n): n is ts.PropertyAssignment =>
+        ts.isPropertyAssignment(n) && n.name.getText(sf) === 'objects' && ts.isVariableDeclaration(n.parent.parent),
+    ).map((p) => print(p.initializer, sf));
+    expect(mutated).toHaveLength(1);
+    expect(mutated).not.toEqual(objectsSections(path.join(STARTER_SRC, TRANSLATIONS, 'zh-Hans.translation.ts'), true));
+  });
+
+  it('CONTROL: the quoted-only rename would miss the bundle\'s keys', () => {
+    // What the normaliser did before it renamed unquoted keys: the Starter's
+    // `biz_company: {` stays, and no section compares equal.
+    const file = path.join(STARTER_SRC, TRANSLATIONS, 'ja.translation.ts');
+    const quotedOnly = fs
+      .readFileSync(file, 'utf8')
+      .replace(new RegExp(`(['"\`])${STARTER_NAMESPACE}_`, 'g'), `$1${BLANK_NAMESPACE}_`);
+    expect(quotedOnly).toMatch(/^ {4}biz_company: \{$/m);
   });
 
   it('the scaffolder\'s closing summary names what the project starts with', () => {

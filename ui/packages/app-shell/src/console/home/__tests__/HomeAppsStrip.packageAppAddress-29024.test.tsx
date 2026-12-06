@@ -37,7 +37,7 @@ afterEach(() => cleanup());
 function renderStrip() {
   render(
     <MemoryRouter initialEntries={['/home']}>
-      <HomeAppsStrip apps={TILES} routeApps={ROUTE_APPS} favorites={[]} onBrowseMarketplace={() => {}} isAdmin={false} />
+      <HomeAppsStrip apps={TILES} routeApps={ROUTE_APPS} onBrowseMarketplace={() => {}} isAdmin={false} />
     </MemoryRouter>,
   );
 }

@@ -52,7 +52,7 @@ import { ErrorBoundary } from '../chrome/ErrorBoundary.js';
 import { LoadingScreen } from '../chrome/LoadingScreen.js';
 import { ConsoleBootShell, RouteMetadataSkeleton } from './ConsoleBootShell.js';
 import { BackToHomeButton, NotFoundState } from '../components/NotFoundState.js';
-import { RedirectWithSplash } from '../chrome/RedirectWithSplash.js';
+import { RedirectWithRouteSkeleton, RedirectWithSplash } from '../chrome/RedirectWithSplash.js';
 // `ObjectNotFoundState` from its own module, not through `ObjectView`: the
 // object list is a lazy route element below, and a by-value import of its
 // module here would hold the whole list (and the grid it draws) eager.
@@ -83,7 +83,7 @@ import { usePermissions } from '@object-ui/permissions';
 import { resolveAffordance } from '@object-ui/core';
 import { holdsSetupAccess } from '../views/setup/accessDirectoryRef.js';
 import { NO_RECORD_DRAWERS_OPENING, NO_RECORD_PAGE_DRAWERS_OPEN, RecordDrawerOpeningProvider, RecordPageDrawerOpenProvider, useRecordFormOpensOverDrawers, type RecordDrawersOpening, type RecordPageDrawersOpen } from '../views/recordDrawerStack.js';
-import { SkeletonGrid } from '../skeletons/index.js';
+import { skeletonKindForPath, skeletonKindForTarget } from './skeletonKindForPath.js';
 
 // Route-based code splitting — lazy-load less-frequently-used routes.
 //
@@ -634,6 +634,9 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
     ...(searchParamsHasRecordForm(location.search) && !routeReads.includes('object') ? ['object'] : []),
   ].join(',');
   const bucketsSettled = useLazyMetadataSettled(routeReadsKey, ensureType, getTypeStatus);
+  // objectstack#39926 — the reads above decide WHETHER the slot waits; what
+  // it draws while it waits comes from the URL alone.
+  const routeSkeletonKind = skeletonKindForPath(appSubPath, location.search);
   const routeReadsSettled = bucketsSettled && (!objectScope || objectScopeReady);
   // objectstack#35535 — an object's list reads its saved views when
   // `ObjectView` mounts, which waits for the list's lazy modules. Its read
@@ -1672,11 +1675,11 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
                 draws the route's skeleton in the slot, not the full-screen
                 splash inside the chrome. It is the boot wait as that splash
                 was (`data-boot-splash`), whenever it shows. */}
-            <Suspense fallback={<RouteMetadataSkeleton reads={routeReadsKey || 'object'} boot />}>
+            <Suspense fallback={<RouteMetadataSkeleton kind={routeSkeletonKind} boot />}>
               <RouteFader className="h-full">
                 {/* objectui#12809 — the route's metadata has not landed: its
                     skeleton, never its empty or "not found" state. */}
-                {!routeReadsSettled ? <RouteMetadataSkeleton reads={routeReadsKey || 'object'} boot={!firstRouteDrawn.current} /> : objectScope && routeObjectReadsFailed.length > 0 ? (
+                {!routeReadsSettled ? <RouteMetadataSkeleton kind={routeSkeletonKind} boot={!firstRouteDrawn.current} /> : objectScope && routeObjectReadsFailed.length > 0 ? (
                   // objectui#13052 — the route's object read failed (a 5xx, a
                   // network drop, a code this build does not know): say so in
                   // the shell, and let Retry ask those names once more.
@@ -2128,15 +2131,16 @@ function AppRootLanding({
     undecidedLanding !== landing ||
     (!landing && appServesNoNavigation(shownApp) !== appServesNoNavigation(undecidedApp))
   ) {
-    return (
-      <div data-testid="app-landing-pending" className="h-full">
-        <SkeletonGrid />
-      </div>
-    );
+    // objectstack#39926 — shaped like the landing the pending reads would
+    // choose, which the redirect below then keeps.
+    const pendingTarget = carryQueryOntoLanding(undecidedLanding || landing, location.search, location.hash);
+    return <RouteMetadataSkeleton kind={skeletonKindForTarget(pendingTarget)} testId="app-landing-pending" />;
   }
   // objectstack-ai/objectstack#27450 — search and hash carry over, as on the
-  // other URL-rewrite redirects in this file.
-  if (landing) return <Navigate to={carryQueryOntoLanding(landing, location.search, location.hash)} replace />;
+  // other URL-rewrite redirects in this file. objectstack#39926 — the slot
+  // keeps a skeleton shaped like the landing until it draws, never a bare
+  // `<Navigate>`, which empties the slot for the hand-off.
+  if (landing) return <RedirectWithRouteSkeleton to={carryQueryOntoLanding(landing, location.search, location.hash)} replace />;
   // objectui#12079 — an app that shows this member NO navigation (every entry
   // gated away from them, or none served at all) is an app they have no access
   // in yet. Say so, and offer Setup to a caller who can grant access: the

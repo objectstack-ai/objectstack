@@ -222,10 +222,23 @@ function tsFiles(dir: string, out: string[] = []): string[] {
 const namespacedLiteralRe = (ns: string, flags: string) =>
   new RegExp(`(['"\`])${ns}_([a-z0-9_]+)\\1`, flags);
 
+// Every UNQUOTED property key that IS a name under `ns`: `<ns>_x:` standing
+// where a key stands — at the start of a line, or after whitespace, `{` or
+// `,`. A translation bundle is keyed this way (`objects: { <ns>_company: {`,
+// `apps: { <ns>_main_app: {`), and a key left on the template's namespace
+// translates, in the scaffolded project, an object that no longer exists:
+// every language falls back to the source. The match carries its lead and
+// its colon, so the stale check below can judge a whole key the way it
+// judges a whole literal.
+const namespacedKeyRe = (ns: string, flags: string) =>
+  new RegExp(`(^|[\\s{,])${ns}_([a-z0-9_]+)(\\s*:)`, flags);
+
 /**
  * Rewrite every `'<from>_x'` literal → `'<to>_x'` in every `*.ts` under `dir`:
  * the names the template declares (`name: '<from>_x'`) and every place it
- * references one of them. Returns the number of literals rewritten.
+ * references one of them — and every unquoted `<from>_x:` key, the way a
+ * translation bundle names them. Returns the number of literals and keys
+ * rewritten.
  */
 export function rewriteObjectNamePrefix(
   dir: string,
@@ -235,21 +248,23 @@ export function rewriteObjectNamePrefix(
   let rewritten = 0;
   for (const file of tsFiles(dir)) {
     const before = fs.readFileSync(file, 'utf8');
-    const after = before.replace(
-      namespacedLiteralRe(from, 'g'),
-      (_m, q: string, rest: string) => {
+    const after = before
+      .replace(namespacedLiteralRe(from, 'g'), (_m, q: string, rest: string) => {
         rewritten++;
         return `${q}${to}_${rest}${q}`;
-      },
-    );
+      })
+      .replace(namespacedKeyRe(from, 'gm'), (_m, lead: string, rest: string, colon: string) => {
+        rewritten++;
+        return `${lead}${to}_${rest}${colon}`;
+      });
     if (after !== before) fs.writeFileSync(file, after);
   }
   return rewritten;
 }
 
 /**
- * Any `'<oldNs>_…'` literal still present after a rewrite that does NOT also
- * carry the `<newNs>_` prefix — a name the scaffolded project will be rejected
+ * Any `'<oldNs>_…'` literal or unquoted `<oldNs>_…:` key still present after
+ * a rewrite that does NOT also carry the `<newNs>_` prefix — a name the scaffolded project will be rejected
  * for, or a reference to an object the project no longer has. Each entry is `file:line` relative to `dir`, plus the
  * offending text.
  *
@@ -267,20 +282,139 @@ export function findStaleNamespacePrefixes(
   oldNs: string,
   newNs: string,
 ): { file: string; line: number; text: string }[] {
-  const oldRe = namespacedLiteralRe(oldNs, 'g');
-  const newRe = namespacedLiteralRe(newNs, '');
+  const shapes = [
+    { oldRe: namespacedLiteralRe(oldNs, 'g'), newRe: namespacedLiteralRe(newNs, '') },
+    { oldRe: namespacedKeyRe(oldNs, 'g'), newRe: namespacedKeyRe(newNs, '') },
+  ];
   const stale: { file: string; line: number; text: string }[] = [];
   for (const file of tsFiles(dir)) {
     const lines = fs.readFileSync(file, 'utf8').split('\n');
     for (let i = 0; i < lines.length; i++) {
-      const literals = [...lines[i].matchAll(oldRe)].map((m) => m[0]);
-      if (literals.some((literal) => !newRe.test(literal))) {
+      const isStale = shapes.some(({ oldRe, newRe }) =>
+        [...lines[i].matchAll(oldRe)].some((m) => !newRe.test(m[0])),
+      );
+      if (isStale) {
         stale.push({
           file: path.relative(dir, file),
           line: i + 1,
           text: lines[i].trim(),
         });
       }
+    }
+  }
+  return stale;
+}
+
+/** `id: '…'` in a stack config — first occurrence, the literal `index.ts` rewrites. */
+const CONFIG_ID_RE = /\bid:\s*(['"`])([^'"`]*)\1/;
+/** `name: '…'` in a stack config — first occurrence, the literal `index.ts` rewrites. */
+const CONFIG_NAME_RE = /\bname:\s*(['"`])([^'"`]*)\1/;
+
+/**
+ * The package id and package name a template's `objectstack.config.ts`
+ * declares, read BEFORE the scaffolder rewrites them: the first `id:` and the
+ * first `name:` literal, the same two the scaffolder overwrites (both sit in
+ * `manifest`, at the top of the file). Either is undefined when the config
+ * declares none, or there is no config.
+ */
+export function readTemplatePackageIdentity(targetDir: string): { id?: string; name?: string } {
+  const configPath = path.join(targetDir, 'objectstack.config.ts');
+  if (!fs.existsSync(configPath)) return {};
+  const cfg = fs.readFileSync(configPath, 'utf8');
+  return { id: CONFIG_ID_RE.exec(cfg)?.[2], name: CONFIG_NAME_RE.exec(cfg)?.[2] };
+}
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * A whole quoted literal equal to `id`, in any of the three quotes, standing
+ * as a KEY: an object key (`'<id>': {`) or a subscript (`packages['<id>']`).
+ * Only key positions: a remote template may still carry a bare-word id, which
+ * can equal an ordinary value elsewhere in its source (an option, a status).
+ */
+const packageIdKeyRe = (id: string, flags: string) => new RegExp(`(['"\`])${escapeRe(id)}\\1(?=\\s*[:\\]])`, flags);
+
+/**
+ * The entry a translation bundle files a package's display name under —
+ * `'<id>': { name: '<name>'` — with the key's quote, the text between key and
+ * name, and the name's quote captured. The name is the template's own, so
+ * the scaffolder can move it with the id.
+ */
+const packageEntryRe = (id: string, name: string, flags: string) =>
+  new RegExp(`(['"\`])${escapeRe(id)}\\1(\\s*:\\s*\\{\\s*name:\\s*)(['"\`])${escapeRe(name)}\\3`, flags);
+
+/** `value` as the body of a literal in `quote`: the quote and backslashes escaped. */
+const literalBody = (value: string, quote: string) => value.replace(/\\/g, '\\\\').split(quote).join(`\\${quote}`);
+
+/**
+ * Move a template's package identity onto the project's in every `*.ts` under
+ * `dir`: each package entry `'<fromId>': { name: '<fromName>' … }` gets the
+ * project's name, and every `'<fromId>'` key — an object key or a subscript,
+ * `packages['<fromId>']` — becomes `'<toId>'`.
+ *
+ * A translation bundle files the package's display name under its id
+ * (`packages: { '<id>': { name } }`), and the scaffolder rewrites the id and
+ * the name only in `objectstack.config.ts`. Left alone, the bundle's entry
+ * would name a package the project is not — `os i18n check` would count the
+ * project's own name as untranslated in every language — and would carry the
+ * template's name, not the project's. The name is the project's in every
+ * language until its author translates it. Returns the number of literals
+ * rewritten.
+ */
+export function rewritePackageIdentity(
+  dir: string,
+  from: { id: string; name?: string },
+  to: { id: string; name: string },
+): number {
+  let rewritten = 0;
+  for (const file of tsFiles(dir)) {
+    let text = fs.readFileSync(file, 'utf8');
+    const before = text;
+    if (from.name !== undefined && from.name !== to.name) {
+      text = text.replace(packageEntryRe(from.id, from.name, 'g'), (_m, kq: string, between: string, nq: string) => {
+        rewritten++;
+        return `${kq}${from.id}${kq}${between}${nq}${literalBody(to.name, nq)}${nq}`;
+      });
+    }
+    if (from.id !== to.id) {
+      text = text.replace(packageIdKeyRe(from.id, 'g'), (_m, q: string) => {
+        rewritten++;
+        return `${q}${literalBody(to.id, q)}${q}`;
+      });
+    }
+    if (text !== before) fs.writeFileSync(file, text);
+  }
+  return rewritten;
+}
+
+/**
+ * What {@link rewritePackageIdentity} leaves behind when it did not run or
+ * missed a spelling: any `'<fromId>'` key (when the id changed), and
+ * any package entry under `'<toId>'` still carrying the template's name (when
+ * the name changed). Each entry is `file:line` relative to `dir`, plus the
+ * offending text — the same shape as {@link findStaleNamespacePrefixes}.
+ */
+export function findStalePackageIdentity(
+  dir: string,
+  from: { id: string; name?: string },
+  to: { id: string; name: string },
+): { file: string; line: number; text: string }[] {
+  const checks: RegExp[] = [];
+  if (from.id !== to.id) checks.push(packageIdKeyRe(from.id, 'g'));
+  if (from.name !== undefined && from.name !== to.name) checks.push(packageEntryRe(to.id, from.name, 'g'));
+  const stale: { file: string; line: number; text: string }[] = [];
+  if (checks.length === 0) return stale;
+  for (const file of tsFiles(dir)) {
+    const text = fs.readFileSync(file, 'utf8');
+    const lines = text.split('\n');
+    // Matched over the whole file, since an entry may span lines; reported on
+    // the line the match starts on, once per line.
+    const hit = new Set<number>();
+    for (const re of checks) {
+      for (const m of text.matchAll(re)) hit.add(text.slice(0, m.index).split('\n').length - 1);
+    }
+    for (const i of [...hit].sort((a, b) => a - b)) {
+      stale.push({ file: path.relative(dir, file), line: i + 1, text: lines[i].trim() });
     }
   }
   return stale;

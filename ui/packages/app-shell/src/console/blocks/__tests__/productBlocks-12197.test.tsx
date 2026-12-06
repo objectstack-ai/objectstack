@@ -27,7 +27,7 @@ import { I18nProvider } from '@object-ui/i18n';
 import { SchemaRenderer, SchemaRendererContext } from '@object-ui/react';
 import type { ChecklistBlockItem, DeclaredNode } from '@object-ui/types';
 import '../productBlocks';
-import { usageBarPercent } from '../productBlocks';
+import { avatarStackCounts, firstLetterOf, tileGridColumnClasses, usageBarPercent } from '../productBlocks';
 
 const HOME = {
   success: true,
@@ -40,6 +40,12 @@ const HOME = {
       { label: 'CRM', href: '/apps/crm', icon: 'briefcase' },
       { label: 'Helpdesk', href: '/apps/helpdesk', caption: 'Support' },
     ],
+    noApps: [],
+    organization: { name: 'acme corp', logo: '' },
+    team: {
+      first: [{ name: 'Ada Lovelace' }, { name: 'Alan Turing' }, { name: '张三' }],
+      count: 12,
+    },
   },
 };
 
@@ -62,7 +68,7 @@ afterEach(() => cleanup());
 
 describe('product-page blocks are registered under product-neutral names (objectui#12197)', () => {
   it('registers the five blocks, each with declared inputs and the API binding input', () => {
-    for (const type of ['hero', 'stat', 'usage-bar', 'checklist', 'tile-grid']) {
+    for (const type of ['hero', 'stat', 'usage-bar', 'checklist', 'tile-grid', 'avatar-stack']) {
       const config = ComponentRegistry.getConfig(type);
       expect(config, type).toBeTruthy();
       const names = (config?.inputs ?? []).map((input) => input.name);
@@ -230,5 +236,170 @@ describe('tile-grid', () => {
     renderBlock({ type: 'tile-grid', dataSource: BINDING, properties: { items: '${data.apps}' } });
     await waitFor(() => expect(screen.getByTestId('tile-grid-tile-1')).toHaveAttribute('href', '/apps/helpdesk'));
     expect(screen.getByTestId('tile-grid-tile-0').textContent).toContain('CRM');
+  });
+});
+
+describe('tile-grid columns, letter fallback and empty slot', () => {
+  const APPS = [
+    { label: 'CRM', href: '/apps/crm', icon: 'briefcase' },
+    { label: 'helpdesk', href: '/apps/helpdesk' },
+    { label: 'Projects', href: '/apps/projects' },
+    { label: 'Inventory', href: '/apps/inventory' },
+    { label: 'Payroll', href: '/apps/payroll' },
+  ];
+
+  it('draws N tiles for a bound list of N items', async () => {
+    renderBlock({ type: 'tile-grid', dataSource: BINDING, properties: { items: '${data.apps}', columns: { xs: 3, md: 4 } } });
+    await waitFor(() => expect(screen.getByTestId('tile-grid-tile-1')).toBeInTheDocument());
+    expect(screen.getByTestId('tile-grid-block').querySelectorAll('[data-testid^="tile-grid-tile-"]')).toHaveLength(2);
+  });
+
+  it('lays the tiles out in the authored columns, each tile filling its cell', () => {
+    renderBlock({ type: 'tile-grid', properties: { items: APPS, columns: { xs: 3, md: 4 }, addTile: { label: 'Add', href: '/marketplace' } } });
+    const grid = screen.getByTestId('tile-grid-block');
+    expect(grid.className.split(' ')).toEqual(expect.arrayContaining(['grid', 'grid-cols-3', 'md:grid-cols-4']));
+    expect(grid.className).not.toContain('flex-wrap');
+    for (const tile of [screen.getByTestId('tile-grid-tile-0'), screen.getByTestId('tile-grid-add')]) {
+      expect(tile.className).toContain('w-full');
+      expect(tile.className).not.toContain('w-28');
+    }
+  });
+
+  it('keeps the wrapping strip of 112 px tiles when columns is omitted', () => {
+    renderBlock({ type: 'tile-grid', properties: { items: APPS } });
+    expect(screen.getByTestId('tile-grid-block').className).toContain('flex-wrap');
+    expect(screen.getByTestId('tile-grid-tile-0').className).toContain('w-28');
+  });
+
+  it('maps every accepted count at every breakpoint to a column class, and one column below a first breakpoint with no xs', () => {
+    for (const n of [1, 2, 3, 4, 5, 6]) {
+      expect(tileGridColumnClasses(n)).toBe(`grid grid-cols-${n}`);
+      for (const bp of ['sm', 'md', 'lg', 'xl', '2xl']) {
+        expect(tileGridColumnClasses({ [bp]: n })).toBe(`grid grid-cols-1 ${bp}:grid-cols-${n}`);
+      }
+    }
+    expect(tileGridColumnClasses(undefined)).toBeUndefined();
+    expect(tileGridColumnClasses({})).toBeUndefined();
+  });
+
+  it('draws the first letter of a tile with no icon when fallback is letter, and the icon when it has one', () => {
+    renderBlock({ type: 'tile-grid', properties: { items: APPS.slice(0, 2), fallback: 'letter' } });
+    expect(screen.queryByTestId('tile-grid-letter-0')).toBeNull();
+    expect(screen.getByTestId('tile-grid-tile-0').querySelector('svg')).not.toBeNull();
+    expect(screen.getByTestId('tile-grid-letter-1').textContent).toBe('H');
+  });
+
+  it('draws the generic icon for a tile with no icon by default', () => {
+    renderBlock({ type: 'tile-grid', properties: { items: APPS.slice(1, 2) } });
+    expect(screen.queryByTestId('tile-grid-letter-0')).toBeNull();
+    expect(screen.getByTestId('tile-grid-tile-0').querySelector('svg')).not.toBeNull();
+  });
+
+  it('draws the empty slot, and no add tile, for a bound list of 0 items', async () => {
+    renderBlock({
+      type: 'tile-grid',
+      dataSource: BINDING,
+      properties: {
+        items: '${data.noApps}',
+        addTile: { label: 'Add', href: '/marketplace' },
+        empty: { type: 'element:button', properties: { label: 'Install your first app' } },
+      },
+    });
+    const empty = await screen.findByTestId('tile-grid-empty');
+    expect(empty.textContent).toContain('Install your first app');
+    expect(screen.queryByTestId('tile-grid-add')).toBeNull();
+    expect(screen.queryByTestId('tile-grid-block')).toBeNull();
+  });
+
+  it('draws a plain-string empty slot as one line', () => {
+    renderBlock({ type: 'tile-grid', properties: { items: [], empty: 'No apps yet' } });
+    expect(screen.getByTestId('tile-grid-empty').textContent).toBe('No apps yet');
+  });
+
+  it('draws the add tile alone for an empty list with no empty slot', () => {
+    renderBlock({ type: 'tile-grid', properties: { items: [], addTile: { label: 'Add', href: '/marketplace' } } });
+    expect(screen.getByTestId('tile-grid-add')).toBeInTheDocument();
+    expect(screen.queryByTestId('tile-grid-empty')).toBeNull();
+  });
+
+  it('draws the binding\'s error face, never the empty slot, when items resolves to something other than a list', async () => {
+    renderBlock({ type: 'tile-grid', dataSource: BINDING, properties: { items: '${data.members}', empty: 'No apps yet' } });
+    const panel = await screen.findByTestId('tile-grid-datasource-error');
+    expect(panel.getAttribute('role')).toBe('alert');
+    expect(panel.textContent).toContain('items resolved to an object');
+    expect(screen.queryByTestId('tile-grid-empty')).toBeNull();
+  });
+});
+
+describe('avatar-stack', () => {
+  it('draws up to maxVisible avatars as initials, then the rest as +N of the bound total', async () => {
+    renderBlock({
+      type: 'avatar-stack',
+      dataSource: BINDING,
+      properties: { items: '${data.team.first}', total: '${data.team.count}', maxVisible: 2, label: { en: 'Members' } },
+    });
+    const stack = await screen.findByTestId('avatar-stack-block');
+    expect(stack.getAttribute('role')).toBe('group');
+    expect(stack.getAttribute('aria-label')).toBe('Members');
+    expect(screen.getByTestId('avatar-stack-avatar-0').textContent).toBe('AL');
+    expect(screen.getByTestId('avatar-stack-avatar-0').getAttribute('title')).toBe('Ada Lovelace');
+    expect(screen.getByTestId('avatar-stack-avatar-1').textContent).toBe('AT');
+    expect(screen.queryByTestId('avatar-stack-avatar-2')).toBeNull();
+    expect(screen.getByTestId('avatar-stack-more').textContent).toBe('+10');
+  });
+
+  it('counts the list itself when total is omitted, and draws no count when all fit', () => {
+    renderBlock({ type: 'avatar-stack', properties: { items: [{ name: 'Ada Lovelace' }, { name: '张三' }] } });
+    expect(screen.getByTestId('avatar-stack-avatar-1').textContent).toBe('张三');
+    expect(screen.queryByTestId('avatar-stack-more')).toBeNull();
+  });
+
+  it('evaluates holes inside literal avatars against the bound data', async () => {
+    renderBlock({ type: 'avatar-stack', dataSource: BINDING, properties: { items: [{ name: '${data.organization.name}' }] } });
+    await waitFor(() => expect(screen.getByTestId('avatar-stack-avatar-0').textContent).toBe('AC'));
+  });
+
+  it('keys each avatar\'s colour by its name, as the launcher tiles do', () => {
+    renderBlock({ type: 'avatar-stack', properties: { items: [{ name: 'Ada Lovelace' }] } });
+    const fallback = screen.getByTestId('avatar-stack-avatar-0').firstElementChild!;
+    expect(fallback.className).toContain(launcherTileColorClasses('Ada Lovelace'));
+  });
+
+  it('draws the binding\'s error face when items resolves to something other than a list', async () => {
+    renderBlock({ type: 'avatar-stack', dataSource: BINDING, properties: { items: '${data.team.count}' } });
+    expect((await screen.findByTestId('avatar-stack-datasource-error')).textContent).toContain('items resolved to a number');
+  });
+
+  it('computes the drawn avatars and the count', () => {
+    expect(avatarStackCounts(3, undefined, undefined)).toEqual({ shown: 3, more: 0 });
+    expect(avatarStackCounts(8, undefined, undefined)).toEqual({ shown: 5, more: 3 });
+    expect(avatarStackCounts(3, 2, 12)).toEqual({ shown: 2, more: 10 });
+    expect(avatarStackCounts(3, 5, 1)).toEqual({ shown: 3, more: 0 });
+    expect(avatarStackCounts(0, 5, 4)).toEqual({ shown: 0, more: 4 });
+  });
+});
+
+describe('hero avatar', () => {
+  it('draws the first letter of the bound name before the heading', async () => {
+    renderBlock({
+      type: 'hero',
+      dataSource: BINDING,
+      properties: { title: '${data.organization.name}', avatar: { name: '${data.organization.name}', src: '${data.organization.logo}' } },
+    });
+    await waitFor(() => expect(screen.getByTestId('hero-avatar').textContent).toBe('A'));
+    expect(screen.getByTestId('hero-avatar').firstElementChild!.className).toContain(launcherTileColorClasses('acme corp'));
+  });
+
+  it('draws no avatar when none is authored', () => {
+    renderBlock({ type: 'hero', properties: { title: 'Acme' } });
+    expect(screen.queryByTestId('hero-avatar')).toBeNull();
+  });
+
+  it('takes the first letter or digit of a name, upper-cased, and ? when there is none', () => {
+    expect(firstLetterOf('acme')).toBe('A');
+    expect(firstLetterOf('  (beta) labs')).toBe('B');
+    expect(firstLetterOf('42 Ltd')).toBe('4');
+    expect(firstLetterOf('张三科技')).toBe('张');
+    expect(firstLetterOf('—')).toBe('?');
   });
 });
