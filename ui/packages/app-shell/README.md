@@ -597,26 +597,28 @@ binding's error panel, never the empty state:
 ```json
 {
   "type": "flex",
-  "direction": "col",
-  "gap": 4,
-  "children": [
-    {
-      "type": "tile-grid",
-      "dataSource": { "provider": "api", "read": { "url": "/api/v1/cloud/home" }, "path": "data" },
-      "properties": {
-        "items": "${data.apps}",
-        "columns": { "xs": 3, "md": 4 },
-        "fallback": "letter",
-        "addTile": { "label": "Add app", "href": "/marketplace" },
-        "empty": "No apps yet"
+  "properties": {
+    "direction": "col",
+    "gap": 4,
+    "children": [
+      {
+        "type": "tile-grid",
+        "dataSource": { "provider": "api", "read": { "url": "/api/v1/cloud/home" }, "path": "data" },
+        "properties": {
+          "items": "${data.apps}",
+          "columns": { "xs": 3, "md": 4 },
+          "fallback": "letter",
+          "addTile": { "label": "Add app", "href": "/marketplace" },
+          "empty": "No apps yet"
+        }
+      },
+      {
+        "type": "avatar-stack",
+        "dataSource": { "provider": "api", "read": { "url": "/api/v1/cloud/home" }, "path": "data" },
+        "properties": { "items": "${data.members.first}", "total": "${data.members.count}", "maxVisible": 4, "label": "Members" }
       }
-    },
-    {
-      "type": "avatar-stack",
-      "dataSource": { "provider": "api", "read": { "url": "/api/v1/cloud/home" }, "path": "data" },
-      "properties": { "items": "${data.members.first}", "total": "${data.members.count}", "maxVisible": 4, "label": "Members" }
-    }
-  ]
+    ]
+  }
 }
 ```
 
