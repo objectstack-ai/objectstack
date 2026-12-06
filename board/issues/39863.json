@@ -1,0 +1,32 @@
+{
+  "number": 39863,
+  "kind": "issue",
+  "title": "pm(check-owed-reviews): the release bot's Version Packages PR is listed as owing an L2 because its version bumps touch skills/**",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:skills",
+    "pm:queue",
+    "priority:p3",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-06T05:56:54Z",
+  "updated_at": "2026-12-06T05:57:53Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39863",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\n**Filing gate ③: a task the maintainer directed.** In the triage seat's session (2026-12-06) the maintainer said releases are done by hand and the Version Packages PR has nothing to review (「发版都是人工，而且发版pr没什么需要审核的内容吧？」), then 「开吧」 to this card. ⛔ Not a claim.\n\n## 维护者速读\n- 每次发版 PR 都会被检查脚本误列成「欠契约审核」，因为它会自动改对外技能文件（`skills/*/SKILL.md`）里的版本号那一行，脚本把这当成改了规则文字。\n- 这张卡让脚本认出机器生成的发版 PR，不再列进待审名单；如果有人往发版分支上手工推了真正的内容改动，照样要列出来。\n- 要你做什么：无。\n\n## Reading (main `40bc10969d`, 2026-12-06)\n- `node scripts/pm/check-owed-reviews.mjs` listed objectstack-ai/objectstack#39794 (`chore: version packages (next)`, author `github-actions[bot]`, head ref `changeset-release/main`, head `2aa513a518a2`) as `TAKE … face rules`.\n- Its diff outside `CHANGELOG.md`, `.changeset/**` and `package.json` is 15 published skill files (`skills/objectstack-*/SKILL.md`, `skills/objectui/SKILL.md`, `skills/objectstack-platform/references/bootstrap.md`). Those are under the governed register's `skills/**`, so `reviewFace` reads the rules face. The changes come from the release tooling.\n- Precedent in the same tree: `check-half-states.mjs` already excludes `changeset-release/*` heads by name from H12 and H16 (around lines 3953–3962 and 4717–4723), because the Version Packages PR is born ready by the release bot.\n\n## Wanted\n1. In `check-owed-reviews.mjs`, drop a PR from the owed list when all of these hold: author `github-actions[bot]`, head ref `changeset-release/*`, and every commit on the head is by the release bot. If any commit on the branch is by someone else, keep listing it as today. The face reading and the record rules do not change for any other PR.\n2. Say in the report line that such a PR was skipped, and why, so the skip is visible (`release bot Version Packages PR, not owed`).\n3. Check whether `check-governed-queue-guard.mjs` would demand an L2 record before this PR can land. If it does, state that in the PR and make the two agree (same predicate), or file the remainder. The maintainer lands releases by hand; no review seat should be asked for one.\n4. A self-test case for each arm: a bot-only release PR (skipped), and a release branch carrying one non-bot commit (still listed).\n\n## Acceptance\n- On a fresh run, #39794 or its successor is not listed as owing a contract review, and the skip is named in the output.\n- Self-test green for both arms; the governed-merge path for `scripts/pm/**`, if it applies, is followed.\n\nRelated: objectstack-ai/objectstack#39794."
+}

@@ -13,18 +13,18 @@
   "labels": [
     "area:ai",
     "domain:server",
-    "pm:queue",
+    "pm:awaiting-maintainer",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-06T02:12:06Z",
-  "updated_at": "2026-12-06T02:14:23Z",
+  "updated_at": "2026-12-06T04:40:35Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 1,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39853",
   "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\n**Filing gate ③: a task the maintainer directed.** Split from #38710 on the maintainer's word in the triage seat's session (2026-12-06), 「38710 拆」: #38710's code landed (steps 1–3; last PR #39844, `eecae948`), and its \"BrightRule question set\" acceptance line is the one measurement still owed. ⛔ Not a claim.\n\n## 维护者速读\n- 中文分词三步都已上线，但「修好了没有」还没有数字。这张卡用当初发现问题的那 132 道真实员工问题重跑一遍，看关键词一路和混合检索的命中率提升了多少。\n- 当初的基线：只用向量前 3 条命中 88.6%，混合检索只有 71.4%，只用关键词 42.9%。\n- 结果好就收口；混合检索仍明显落后于只用向量，就开下一张修复卡（合并排序权重那一块，专题里的 B8b）。\n- 要你做什么：无。\n\n## Baseline (#38671, knowledge-turso, 59,621 clauses, 132 questions, scoped to the asker's unit chain, top 8)\n\n| Mode | hit@1 (right policy) | hit@3 (right clause) | hit@8 |\n|---|---|---|---|\n| vector only | 79.7% | 88.6% | 94.3% |\n| keyword only | 60.2% | 42.9% | 58.6% |\n| hybrid (equal-weight RRF) | 76.3% | 71.4% | 91.4% |\n\n## Wanted\n1. Run by the holder of the question set (the #38671 reporter, `os-bob`, or whoever now holds the BrightRule set), at a framework version that contains `eecae948` or later. If the 132-question set is not reachable, the 15-question set, stated as such.\n2. The same three modes as the baseline table, on knowledge-turso; on knowledge-pgvector too if a pgvector copy of the source exists (say so if not).\n3. Also report the number of `LIKE` terms per question on Turso, before and after (#38710 acceptance).\n4. Post the table here and a one-line result on #38711.\n\n## Pass line and what follows\n- Pass: keyword-only hit@3 rises clearly above 42.9%, and hybrid hit@3 is no longer below vector-only by more than a few points.\n- If keyword-only rises but hybrid still trails vector-only, the remaining gap is the fusion weighting (#38671's remainder, B8b on #38711): file or unblock that card with these numbers. Not a defect of the segmenter.\n- If keyword-only does not rise, file a defect against `service-segmenter` with the failing questions.\n\n## Acceptance\n- The table above, re-measured, posted on this card with the framework sha, the question count and the adapter(s).\n\nRelated: #38710 (closed, delivered), #38711 (topic), #38671 (baseline and fusion remainder), #39037."

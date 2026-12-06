@@ -1,0 +1,32 @@
+{
+  "number": 39862,
+  "kind": "issue",
+  "title": "pm-dispatch: a text-only rework is built at the floor tier and a text-only delta owes one at-tier L2, not L1 plus L2",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:skills",
+    "pm:queue",
+    "priority:p2",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-06T05:19:04Z",
+  "updated_at": "2026-12-06T06:12:45Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39862",
+  "body": "security@sunhaolin · sunhaolin · session_017xRBcV4xBHWbZEmo3HuvyX\n\n**Filing gate ③: a task the maintainer directed.** On 2026-12-06, in the security seat's session, the maintainer ruled 「文字返工改用 sonnet，剩用量的方案立车队技能卡」. This conflicts with the current 〈定档〉 text, so per `project-forms.md` (维护者裁决与技能相左 ⇒ 当日立技能卡) this card carries it into the skill. ⛔ Not a claim. Suggested-grade: p2.\n\n## 维护者速读\n- 问题：返工只改文字（注释、changeset、PR 说明、测试标题，不改行为）时，现在也用默认判断档施工，每轮增量还要做 L1 加契约审核档 L2 两道复审。用量花在不需要强模型的地方。\n- 你的裁决：文字返工改用下限档（sonnet）。\n- 这张卡把这条，加上同一组省用量的做法，写进技能文字。\n- 不变的：涉及安全或权限逻辑的代码，施工档和复审档一律照旧。\n- 要你做什么：受治理改动 PR 合并时看一眼。\n\n## What to change (governed surfaces; read them at the then-current `main`)\n1. `.claude/skills/pm-dispatch/references/execution-duties.md`, 〈定档〉.\n   - Add a named row: a **text-only rework** is built at the floor tier, effort `medium`. That is a REWORK or follow-up whose diff touches only comments, docblocks, changesets, test titles and headers, PR text or generated docs, with no change to code, assertions or string literals. The floor tier is sonnet today; cite `--tier` as usual.\n   - A text-only rework on a `security` card or an advisory carrier stays at the floor tier for the build. Its public-text disclosure check (no mechanism, path or pointer) stays with the at-tier L2 below.\n   - If the diff turns out to touch code, the dev stops and reports, and the seat re-tiers.\n2. `.claude/skills/pm-dispatch/references/contract-review.md` and `l1-review-checklist.md`. A **text-only delta** on a PR that already holds an L2 record at an earlier head is reviewed once, by the at-tier L2 delta. No separate L1 delta pass is owed. The L2 delta record states the delta is text-only and names the diff range.\n   - The L1 pass stays owed for any delta that touches code, tests' assertions, or a published contract surface.\n3. The same rows state what does NOT move:\n   - Code that changes security, permission or tenancy behaviour keeps its `--tier` build tier and its at-tier L2.\n   - The high-severity adversarial `xhigh` read stays.\n   - Decision analyses stay at the contract-review tier.\n4. Optional, author's call: seat reports and patrol posts are kept to deltas. That is a reading-length guidance line, not a gate.\n\n## Not in scope\n- No change to `--tier`'s MANDATORY globs, to Tier H, or to the governed-merge path.\n- No new label, workflow or gate. If the author finds a gate that reads the L1 record as mandatory on every delta, the PR names it, and it changes in the same PR or the text says why not.\n\n## Acceptance\n- One governed skill-text PR touching the surfaces above, with the skill line ratchet green.\n- The PR quotes the ruling 「文字返工改用 sonnet，剩用量的方案立车队技能卡」 with its date and the seat it was given in.\n- Until it merges, the security seat applies item 1 under the ruling and cites this card in each such dispatch's `Container & model` line.\n"
+}

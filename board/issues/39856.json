@@ -1,0 +1,34 @@
+{
+  "number": 39856,
+  "kind": "pull_request",
+  "title": "docs(deployment): the stored-forms upgrade page says what an operator on remote Turso can do",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "hotlong",
+    "id": 50353452,
+    "type": "User"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-06T02:37:34Z",
+  "updated_at": "2026-12-06T03:55:51Z",
+  "closed_at": "2026-12-06T03:55:50Z",
+  "closed_by": {
+    "login": "hotlong",
+    "id": 50353452,
+    "type": "User"
+  },
+  "merged_at": "2026-12-06T03:55:49Z",
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39856",
+  "body": "Part of #39197\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：自托管且数据库放在远程 Turso 上的运维人员，读升级说明页时能看到这种数据库上升级会被拒绝、为什么，以及有哪两条路可走；此前页面没提远程 Turso。\n- 为什么做：远程事务那张决策卡按方案一收窄后的第二个关单条件，也是 19.0 正式版的文档门槛。\n- 出错会怎样：只改文档页，不改任何行为；写错最多误导读者，可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nClosing condition 2 of the E1 ruling on #39197. Docs only: `content/docs/deployment/stored-forms-upgrade.mdx`, +26/−1. The card stays open; the director closes it.\n\n- The transaction paragraph now says \"nothing to move, fold or remove\" (the run refusal also counts a kept form that folds rows behind it, or that carries a switch-off) and points to the new section.\n- New section **On remote Turso**. The Turso driver over its remote transport cannot roll a transaction back. On that face the upgrade's run refuses by design, before it changes anything, whenever the check would move, fold or remove a stored form, because the move is all or nothing. Then two cases:\n  - **Nothing to move, fold or remove:** not refused. The command runs, writes no form, and records the switch.\n  - **Forms to move, fold or remove:** stay on the 18 release, or move the database to a driver that can roll back, such as a SQLite file, and run the upgrade there. The page says it names no measured way to make that move. It also says that upgrading the server alone does not get around this (the 19 boot guard), and that deleting the old-shape rows by hand is not a remedy.\n\nThe page does not describe the procedure run by hand on the hosted environments, and does not offer it as a remedy. Embedded replicas are not mentioned: the CLI's `--database-url` path cannot build one (no `syncUrl`), and nothing here measured whether the upgrade on a replica is all or nothing.\n\nNo code changed. The CLI refusal sentence and its pinned test are untouched, so there is no changeset (`skip-changeset`: `content/docs/**` publishes from no released package).\n\n## Tests\n\nNone added: docs only. Each claim was checked against `origin/main` `eecae948ad`:\n\n| Claim on the page | Code |\n|---|---|\n| The remote face cannot roll back | `packages/drivers/driver-turso/src/turso-driver.ts:1971` `transactionsUnsupported: this.transportMode === 'remote'`; mode from the URL at `:2238-2257` (`file:` with `syncUrl` is `replica`, `file:`/`:memory:` is `local`, a remote prefix is `remote`) |\n| Refused before anything changes, only when something moves, folds or is removed | `packages/metadata-protocol/src/protocol-stored-form-apply.ts:217` `(writes.size > 0 \\|\\| goes.size > 0) && !engineCanRollBack(engine)`, ahead of the pair ensure at `:225`; CLI pre-check `packages/cli/src/commands/migrate/stored-forms.ts:45-53` (`storedFormRunRefusal`, which counts `move`, `remove` and a `keep` with `carries` or `behind`), called before any write at `packages/cli/src/commands/migrate/protocol.ts:349-363` |\n| The preview exits `1` and says the run will be refused | `protocol.ts:307`, `:328-330` |\n| Nothing to move is not refused, and the switch is recorded | `stored-forms.test.ts:50-53` (CONTROL); `packages/rest/src/public-form-two-type-withdrawal.test.ts:1575` (CONTROL: nothing to write or take is not refused); `protocol.ts:358` then the marker at `:407-417` |\n| 19 does not start on an unswitched database | `packages/runtime/src/form-type-switch-boot-guard.ts:474-501` (no transport-specific exemption), mounted at `packages/cli/src/commands/serve.ts:4515-4528` |\n\n## Acceptance notes\n\n- One sentence was not asked for: deleting the old-shape rows by hand is not a remedy, because a row the check would move is a form the upgrade keeps. I added it so a reader does not take that route on their own. Drop it if the director prefers the page say nothing.\n- \"Nothing to move\" on real remote Turso was not run through `os migrate protocol` here. The framework's evidence is the two CONTROL cases above, on an engine that reports no rollback. The hosted switch on 5 environments went through cloud's runner, which is a different entry point.\n- The verify lock was not taken: no usable `flock` on this host, and the lock script declared it UNLOCKED.\n\n## Verification\n\nRead first: the new `## On remote Turso` section, the second bullet.\n\nTwo-minute check: `git grep -n -i turso origin/main -- content/docs/deployment/stored-forms-upgrade.mdx` returns nothing; at this head it returns the new section.\n\n<details><summary>Local gates at 5504ce2af5</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands`: 45 commands, all run, all exit 0. Before building, four reported PREREQUISITE NOT MET (exit 3) and one asked for a regenerated spec (exit 1): `@objectstack/spec check:docs`, `@objectstack/lint check:doc-formula-expressions`, `check:doc-security-posture`, `@objectstack/spec check:skill-examples`, `check:docs-transcript-drift`. All five were green after `turbo build --filter='@objectstack/lint...'` and `--filter='@objectstack/client-react...'`. Doc families: `check:doc-anchors`, `check:doc-authoring`, `check:doc-frontmatter`, `check:docs-single-h1`, `check:docs-redirects`, `check:docs-audit-scope`, `check:docs-spec-enumerations`, `check-docs-section-name`, `check-doc-route-spelling --advisory`: exit 0.\n\nNot run locally: the full `@objectstack/docs` build (it regenerates spec artifacts). CI's Build Docs job covers it.\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"
+}

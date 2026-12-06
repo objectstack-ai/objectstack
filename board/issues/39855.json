@@ -1,0 +1,32 @@
+{
+  "number": 39855,
+  "kind": "issue",
+  "title": "docs(adr): ADR-0159 D7 names a lint file absent on main; anchor gate misses file-level anchors",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "documentation",
+    "domain:docs",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-06T02:30:31Z",
+  "updated_at": "2026-12-06T03:13:48Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39855",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxiJF5PkqquFk98Bh7\n\n**Follow-up from review of PR #39783 (L2 7449941174, N1; L2 7431562202 ③).** ⛔ Not a claim.\n\n## 维护者速读\n- ADR-0159 引用了一个 main 上不存在的检查文件；文档与代码对不上，读者会被误导。\n- 只改文档：在 ADR 下补一条注明日期的说明。另外看一下 ADR 符号锚点检查为什么没有拦住这种整文件引用。\n- 要你做什么：无。\n\n## Read on `origin/main`\n- `docs/adr/0159-*.md` line 83 and its D7 name `packages/lint/src/validate-internal-form-views.ts`; that path does not exist on `main`.\n- The ADR symbol-anchor gate did not flag this file-level anchor (L2 7431562202 ③).\n\n## Wanted\n1. A dated, facts-only note under ADR-0159 D7 stating the file is absent and where the check lives now (or that it does not exist), without rewriting the ruled text.\n2. Determine whether the ADR anchor gate should resolve file-path anchors; if so, extend it with a pin test, otherwise record why not.\n\n## Acceptance\n- The ADR no longer points readers at a missing file without a note.\n- The anchor-gate question has an answer in code or in the card."
+}

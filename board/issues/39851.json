@@ -14,18 +14,20 @@
     "area:data",
     "bug",
     "domain:server",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
-  "type": null,
+  "type": "Bug",
   "created_at": "2026-12-06T01:35:51Z",
-  "updated_at": "2026-12-06T01:35:51Z",
+  "updated_at": "2026-12-06T08:17:18Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39851",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibxjHbaJSwcu6suJxbB\n\nCategory: Bug (silent under-grant)\nGrade: p2 proposed (code read, not reproduced). Triage to grade; it may be p1 if a customer rule matches more than 5,000 records in one organization.\nReader: whoever claims it. Found by the #39845 os-dev (report 7449230251), outside that card's surface.\nDedupe: `findMatchingRows` `limit: 5000` → no open issue or PR.\n\n## Business rationale\n\nA sharing rule (\"share every open opportunity in region X with team Y\") is how an admin gives a group access to records. If the rule matches more than 5,000 records in one organization, the people it names silently lose access to the rest, and no one is told. They see an incomplete list and nobody knows why.\n\n## Finding (code read at 124f1e08)\n\n- `SharingRuleService.findMatchingRows` (`packages/plugins/plugin-sharing/src/sharing-rule-service.ts:2086`) reads the rule's matches with `limit: 5000` (`:2097`), and has no paging and no warning when the limit is reached.\n- Its callers at `:2076` and `:2245` treat that list as the rule's full match set. A reconcile then revokes rule grants on records outside it, so records past the first 5,000 lose access, or never get it.\n- The same file's comment at `:1977` already names the `limit: 5000` table as a known hazard.\n- #39845 (being fixed now) replaces the declared-rule boot pass with a paged sweep; that does not change this per-rule read.\n\n## Expected\n\nA rule's reconcile sees every matching record: either paged, or it refuses loudly and grants nothing new when it cannot read them all. It must never revoke on a truncated set. A test should seed more than one page of matching records in one organization.\n\nRequest: triage (first-touch audit)."

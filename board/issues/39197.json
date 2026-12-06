@@ -2,8 +2,8 @@
   "number": 39197,
   "kind": "issue",
   "title": "Protocol-19 form switch has no path on the Turso remote face: applyStoredFormsOf refuses (no transactions), so hosted tenants with old-shape forms stay 404",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,21 @@
     "area:cloud",
     "bug",
     "domain:data",
-    "pm:queue",
     "priority:p1"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-02T23:14:45Z",
-  "updated_at": "2026-12-06T02:09:11Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-06T03:58:23Z",
+  "closed_at": "2026-12-06T03:58:23Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 15,
+  "comments": 18,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39197",
   "body": "repo:cloud#3 · zhuangjianguo · session_01TsNV8Bsjqmw7aXCo2QuLU1\n\nFiling category ① (class b): a measured defect, filed under cross-repo rule 1. Source: objectstack-ai/cloud#5381, dev report 7361699745 on that card, and cloud PR #5390, which carries the tests that measure it.\n\n## 维护者速读\n- 问题：升到 19 后，旧格式表单要先「切换」才算升级完成，而托管库用的远程连接跑不了切换；普查到生产 3 个、测试 2 个在用环境共九行旧表单，全是没人会打开的内部表单，客户眼下看不到任何变化，但这几个环境一直标着「未切换」，自建用户若用同种远程库且存着旧表单则升不上 19。\n- 选项：一是这张卡收窄为「手工升级做完并记录、升级文档写明远程库怎么办」，两件做完就关，真正的远程事务归那张「托管库要不要真事务」的决策卡去做，约一个文档 PR；二是这张卡留着当远程切换的跟踪卡、降一级，文档另开小卡，也是约一个 PR，但卡要挂几个月；三是维持「挡正式版直到远程切换真能跑」，正式版要等五到七个没有先例的 PR；四是在远程库上放弃「全做或全不做」，要改已定的架构决定，约两到三个 PR。\n- 推荐：第一种；理由是切换是一次性的事，手工升级做完后托管侧再没有环境需要它，远程事务落地后切换会自动能跑，不值得为它单独留卡或单独开路。\n- 不定会怎样：这张卡继续以「挡正式版」的最高级挂在决策箱里，手工升级至今没有任何记录显示已做、也没写下用什么办法做，文档那一行没人领，19 正式版的门槛清单上这一项读不出算过还是没过。\n\n> 速读已按 Fable 档重分析刷新 · 2026-12-05T22:45Z（原「框架给远程连接补切换路径、先等普查」→ 现推荐：本卡收窄为「手工升级做完并记录 + 升级文档写明远程库」，两件做完即关；真正的远程事务归托管库事务那张决策卡）；分析见本卡最新的 at-tier 评论。\n\n## Measured\n\nIn cloud PR #5390, `protocol-switch.e2e.test.ts` runs at pin `b706ec6e` against libSQL behind TursoDriver's remote face:\n- the census reads NO-ROLLBACK;\n- apply is refused and writes nothing, and the form stays 404;\n- with the guard ablated, `applyStoredFormsOf` itself fails, answering 500.\n\nThe same flow on SQLite switches and serves the form again.\n\n## Seam\n\n`spec`: ADR-0159 D7's switch (`FORM_TYPE_SWITCH_MIGRATION_ID`, `os migrate protocol --to 19 --apply`), consumed by `runtime`: `metadata-protocol`'s `storedFormRunRefusal` and `applyStoredFormsOf`, and the `driver-turso` remote transport (`transactionsUnsupported`).\n\nf42afe7f64 (#38957) says moved forms are served again \"including hosts that assemble their own kernel\", but no switch path exists for the transport every hosted tenant uses.\n\n## Also (same seam, not a defect)\n\nThe framework exports no host-side switch orchestration, so cloud re-spells the CLI's order: census, refusal, ceremony, census, `recordDataMigrationRun`. An exported `switchStoredFormsOf(protocol, engine)` would remove the copy and the drift risk.\n\n## Acceptance\n\n- On the Turso remote face, the protocol-19 switch either moves old-shape forms with an all-or-nothing guarantee or refuses with a documented operator remedy.\n- A test covers it on libSQL's remote transport.\n\nDedupe: objectstack `applyStoredFormsOf turso` 0.\n"

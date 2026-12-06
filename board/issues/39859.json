@@ -1,0 +1,38 @@
+{
+  "number": 39859,
+  "kind": "pull_request",
+  "title": "docs(adr): ADR-0160 eighth amendment, carried over from #39570 with review fixes S1 and S2 (#39505)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "security",
+    "size/xs",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-06T02:53:34Z",
+  "updated_at": "2026-12-06T03:45:17Z",
+  "closed_at": "2026-12-06T03:45:15Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-06T03:45:15Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39859",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao57ZbVqsFAWkNUv6EQqWtSB)_\n\nPart of #39505 · Cards #39506, #39507, objectstack-ai/cloud#5433\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户无感：只改设计记录文档，把 AI 回答里点引用原文、在侧边看正文的规则写准；此单接替 os-bob 原先那份未合并的文档修改，原作者署名保留。\n- 为什么做：属于「AI 回答里点引用原文，在侧边看正文并定位」专题，补上评审指出的两处与现有代码不符的写法（手机端不变、全屏时从右侧打开；正文取哪个字段）。\n- 出错会怎样：只是文档，写错不影响任何用户，合并后也可随时再改。\n- 要你做什么：审阅通过后合并（设计记录属于需维护者合并的受治理文件）。\n\n## What changes\n\nThis carries over #39570 by @os-bob (ADR-0160's eighth amendment, recording the two items decided on topic #39505) and **supersedes #39570**. os-bob's commit is cherry-picked unchanged with its authorship; one further commit, co-authored with os-bob, fixes the two should-fix findings of the contract review on #39570 (record 7438950003, L1-a REWORK 7438965769). Only `docs/adr/0160-record-scoped-ai-inquiry.md` changes; the D9 verifier paragraph is untouched.\n\n- **S1 (reader sides, phone, supersession).** The reader paragraph now says: from the right on the `ai:chat` page; from the left beside the drawer's rail, from the right in the drawer's full window; on a phone there is no reader and a cited open is unchanged (the page opens a new tab as #38463 decided; the drawer's sheet opens the record in the same tab, as before). The supersession of the 2026-12-01 ruling is bounded to cited opens off a phone, and it names that the drawer's rail and full window move from same-tab navigation (ADR-0057 A3) to the reader. Main's code: `ui/packages/app-shell/src/console/ai/AppAskPage.tsx:359` (`phone ? undefined : 'right'`), `ui/packages/app-shell/src/layout/ChatDock.tsx:422` (`full ? 'right' : 'left'`), the phone sheet `ChatDock.tsx:532-548` passes no side, `ui/packages/app-shell/src/layout/ChatDockConversation.tsx:150-151` mounts no reader without a side; routing in `ui/packages/app-shell/src/console/ai/ChatPane.tsx:275-297`.\n- **S2 (which field is the body).** The body-field sentence now follows `pickBodyField` (`ui/packages/app-shell/src/console/ai/recordReader.ts:73-98`): among the record's long-text fields that have text, the pack's declared `body` field (the citation's own pack first) when the record holds the quote there; else the first that holds the quote; else the first, a `markdown`/`html`/`richtext` field before a `textarea`; with an unreadable schema, the first declared body the record holds. A quote found in none opens the body at its top with a notice (`RecordReaderDrawer.tsx:18-24`, `:393-395`).\n- Nits N1-N3 of the record are left as accepted deviations; N4 sits outside this diff (spec jsdoc).\n- No changeset: `skip-changeset`, as on #39570 (an ADR publishes nothing). The `security` label carries over from #39570.\n\n**Read first:** `docs/adr/0160-record-scoped-ai-inquiry.md` line 59 (the reader bullet, the only hunk the fix commit changes).\n\n## Tests\n\nDocs only; no test applies.\n\n## Acceptance notes\n\n- The fix commit changes one line (the reader bullet); everything else is #39570 as reviewed.\n- Two-minute check: open the ADR at this head, line 59, and compare each clause with `AppAskPage.tsx:359`, `ChatDock.tsx:422` and `recordReader.ts:73-98` on main; each clause should name a branch of that code and nothing more.\n\n## Verification\n\nAll 21 gate commands `dispatch-gates --commands` derives for this path ran at `79931d3e53` with exit 0; `--ran` reconciliation: 21 derived, 21 run, 0 NOT-MEASURED, 0 UNRUN.\n\n<details><summary>Gate readings at 79931d3e53</summary>\n\n- `node scripts/check-adr-links.mjs` (exit 0): 1294 relative link destinations under docs/adr/ resolve\n- `pnpm check:adr-index` (exit 0): docs/adr/README.md is current\n- `pnpm check:adr-symbol-anchors` (exit 0): 4689 anchors across 165 records resolve\n- `pnpm check:adr-anchors`, `pnpm check:nul-bytes`, `pnpm check:doc-authoring`, `pnpm check:closed-ceremony-text`, `node scripts/check-closing-keyword-parity.mjs`, `node scripts/check-comment-mask-corpus.mjs`, and the other derived commands: exit 0\n- `pnpm --filter @objectstack/lint run check:doc-formula-expressions`: exit 3 (prerequisite not built) on the first try, exit 0 after building `@objectstack/formula` and `@objectstack/lint`\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"
+}

@@ -2,8 +2,8 @@
   "number": 39845,
   "kind": "issue",
   "title": "plugin-sharing: declared-rule boot backfill runs one pass per organization on every boot, blocks bootstrap, and leaves grants missing at scale",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:data",
     "bug",
     "domain:server",
-    "pm:dispatched",
     "priority:p1"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-05T23:56:37Z",
-  "updated_at": "2026-12-06T02:20:14Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-06T06:21:32Z",
+  "closed_at": "2026-12-06T06:20:30Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 10,
+  "comments": 15,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39845",
   "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\nFiling gate: ② evidence-backed defect, found while mounting `SharingServicePlugin` on the cloud control-plane kernel: cloud's half of the 19.0.0 rule \"a kernel that composes SecurityPlugin boots only with an enforcing record-sharing service\" (#39814 G-boot, maintainer ruled A). The framework rule cannot ship to a multi-organization host until this is bounded.\nGrading: area:access · Bug · p1 · size M. p1 because it blocks the G-boot rule (due before stable 19.0.0) on any kernel that holds many organizations.\n\n## 维护者速读\n- 共享服务启动时，会把平台自带的「任务指派人可编辑」规则按组织逐个回填一遍。每次启动都跑，而且要跑完才开始接请求。\n- 组织多的内核（cloud 控制面装着所有客户的组织）启动会慢到超时：本地 SQLite 上 1 万个组织，首次启动 80 秒，之后每次冷启动 29 秒（不装共享服务时 7 秒）。生产是远程数据库，只会更慢。\n- 另外，1 万个组织时回填只写了 77% 的授权，缺的之后也没补上。\n- 要你做什么：无。框架车道修，cloud 装共享服务的 PR 等这个修复进 pin。\n\n## Evidence (framework pin 789893a1, measured in cloud; nothing against production)\nPath, by code read at 789893a1:\n- `kernel:ready`: `resolveDeclaredRuleScopes` keyset-walks all of `sys_organization` (`packages/plugins/plugin-sharing/src/sharing-plugin.ts` ~:128, pages of 500) on an `isolated` posture.\n- `kernel:bootstrapped`: `listRules({}, isSystem)` serves every organization scope to a system context (`sharing-rule-service.ts` ~:1165–1171). `backfillRuleGrants` then runs `evaluateRule` once per organization's projection of the declared `sys_task_assignee` rule (~:1397). Each pass is at least two sequential reads (`sys_task` matches, then existing `sys_record_share`).\n- `ObjectKernel.bootstrap` awaits `kernel:bootstrapped` before `kernel:listening`, so this is on the boot's critical path.\n\nMeasured: cloud control-plane production entry, local SQLite, fresh process per boot; N `sys_organization` rows, two `sys_task` rows each, assigned to the owner. The boot log line `SharingServicePlugin: boot rule backfill done` reports `rules` = N on every boot.\n\n| N orgs | without sharing | with sharing, first boot | with sharing, every later boot |\n|---|---|---|---|\n| 1,000 | 7.2–7.4 s | 16.1 s (backfill 9.2 s, 2,000 grants written) | 9.3 s (backfill 1.6 s) |\n| 10,000 | 7.3–7.5 s | 80.5 s (backfill 73.2 s) | 28.7–29.0 s (backfill 21.4 s) |\n\nIncomplete grants: at 10,000 the first boot wrote 15,400 grants for 20,000 assigned tasks, and later boots did not add the rest. At 1,000 all 2,000 were written.\n\n## What to do\n1. Take the declared-rule backfill off the boot's critical path, or bound it so it does not grow per organization on every boot:\n   - set-based reconcile of a declared rule across organizations;\n   - and/or run it once per rule version (persisted marker), not on every boot;\n   - and/or defer it after `kernel:listening` with the record-level checks still correct meanwhile.\n   State how reads behave while a deferred backfill is pending: the assignee grant is a widening, so pending means \"assignee not yet granted\", never \"filter off\".\n2. Find and fix the incomplete-grant case at 10,000 (paging or a batch limit?), with a test that seeds more than one page.\n3. A boot-time test or benchmark that fails if the backfill cost grows with the number of organizations on a warm boot.\n\n## Acceptance\n- Cloud's measurement above, re-run at the fixed pin: a warm boot with 10,000 organizations is within about 1 s of the no-sharing boot, and the first boot after deploy stays under 60 s on the same rig.\n- All 20,000 grants exist after the first boot at 10,000.\n- Cloud PR objectstack-ai/cloud#5449 can then take the pin."

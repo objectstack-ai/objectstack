@@ -2,8 +2,8 @@
   "number": 39849,
   "kind": "issue",
   "title": "perf(flows): measure the flow-runtime slowdown HotCRM reported on 19.0.0-next.5 (same cases about twice as slow as next.3)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,20 +14,21 @@
     "area:workflow",
     "domain:server",
     "performance",
-    "pm:dispatched",
     "priority:p1"
   ],
-  "assignees": [
-    "os-elon-musk"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-06T01:16:51Z",
-  "updated_at": "2026-12-06T01:51:32Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-06T03:24:59Z",
+  "closed_at": "2026-12-06T03:24:13Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39849",
   "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\n**Filing gate ②: an evidence-backed report needing measurement.** Source: HotCRM's comment 7438871006 on #39797; carried to the 19.0.0 GA gate list on #38907 as \"needs a card and a measurement before the final RC\". ⛔ Not a claim.\n\n## 维护者速读\n- HotCRM 发现：同样的流程测试，在 19 第 5 个预览版上比第 3 个预览版慢了大约一倍；他们给 8 个用例单独放宽了超时才保持绿色，这掩盖了问题而不是解释它。\n- 先量清楚是不是框架回退、在哪个版本引入的；如果是，再决定修不修进最后一个候选版。\n- 要你做什么：无；量完后若确认回退且挡发布，会报给您。\n\n## Reported (HotCRM, runs interleaved on one box; objectstack-ai/hotcrm#2948)\n- `test/flow-quote.test.ts` \"rounds discount_amount and total_price to whole cents\": 985 / 1263 / 1382 ms on next.3; 1826 / 1848 / 2690 ms on next.5. The case saves no probe metadata, so only the runtime changed.\n- Approval-gate and record-change flow cases: about 0.7–1.0 s → about 1.4–2.4 s.\n\n## Wanted\n1. Reproduce in this repository on a flow fixture (or HotCRM's case on a scratch checkout) at `19.0.0-next.3`, `next.4` and `next.5`, interleaved, enough runs to separate noise.\n2. If the slowdown holds: bisect to the change, and report what it buys (a correctness fix that costs time is a legitimate outcome — say so).\n3. Post the numbers on this card and on #38907. If it is an unintended regression, file the fix card and propose whether it gates the final RC.\n\n## Acceptance\n- A measurement record on this card: the three versions, run counts, medians, and the bisected commit (or \"no regression: the cost is HotCRM-side\", with the evidence).\n\nRelated: #38907 (GA tracking), #39797 (comment 7438871006), objectstack-ai/hotcrm#2948."

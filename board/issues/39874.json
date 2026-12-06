@@ -1,0 +1,31 @@
+{
+  "number": 39874,
+  "kind": "issue",
+  "title": "Workbench start wizard: \"what do you want to do first?\" installs a scenario app with sample data in one click and opens it, or hands off to AI building",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-06T08:14:22Z",
+  "updated_at": "2026-12-06T08:14:22Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39874",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 做什么：工作台顶部的「开始向导」。第一步问「你想先用来做什么？」，列出场景应用卡片（第一个是项目管理）：点一下就装成组织自己的副本、带工作区语言的示例数据，装好直接进入应用；另有「描述需求让 AI 搭一个」「浏览应用市场」。\n- 装过应用或主动关闭后，向导缩成工作台上的一张小卡片。\n- 管理员的后续步骤沿用现有初始设置清单（组织信息、邀请同事、邮件、AI 服务、连接 AI 助手），顺手修掉「已完成 2/4 却只列两项」。\n\nParent: objectstack-ai/objectstack#39871.\n\n## What exists\n- First-run checklist: `ui/apps/console/src/pages/settings/FirstRunChecklist.tsx`, rows from `firstRunChecklistState.tsx:110-128` (incl. profile rows `first_app` / `first_record`); Home's checklist slot `App.tsx:213`.\n- Install door in a hosted environment: `POST /api/v1/cloud-connection/install` with `install_mode: 'unmanaged'`, `seed_sample_data` (as the cloud's first-open install uses it, `sso-landing-install.ts`); the console marketplace pages already call the hosted install path (#30963).\n- The landing after an unmanaged, re-namespaced install is broken today: objectstack-ai/cloud#5475 (`landingAppPath`). The wizard must open the installed copy's app, not its listing.\n\n## What to change\n1. Wizard card in the workbench's wizard slot, expanded while the person has no product app.\n2. Step 1 lists **scenario listings** (first-party templates flagged for the wizard; the flag/listing query is the cloud card's part) as cards: name, one-line purpose, what it contains, \"含示例数据\"; one click installs unmanaged with locale-scoped sample data and opens the app; failure says why and offers the marketplace.\n3. 「描述你的需求，让 AI 搭一个」 opens AI building in Studio with the text; 「浏览应用市场」 opens the marketplace.\n4. Admin steps: checklist rows rendered as wizard steps; the count shows every row (done ones ticked).\n5. A local (non-cloud) environment with no scenario listings shows the AI and marketplace paths only — never an empty list.\n\n## Acceptance\n- New workspace (cloud): sign in → workbench → 项目管理 card → installed in Chinese with sample data → lands on the app; wizard collapsed afterwards.\n- No listings → the card shows AI + marketplace only.\n- Tests for both; screenshots zh-Hans + en.\n\nDepends on: objectstack-ai/cloud#5475, #39867, the cloud scenario-listing card, the project-management app card."
+}

@@ -1,0 +1,30 @@
+{
+  "number": 39871,
+  "kind": "issue",
+  "title": "Workbench and first-run: every sign-in lands on a platform workbench whose start wizard installs a scenario app; the Starter auto-install retires",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "pm:epic",
+    "tracking"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-06T08:12:32Z",
+  "updated_at": "2026-12-06T08:14:59Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39871",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 来源：2026-12-06 本地 cloud 栈的新用户注册试用走查（注册 → 验证 → 建组织 → 首次进环境），以及维护者在同一会话里定的方向。\n- 维护者的方向（原话）：「刚进来应该进工作台啊，然后可以用向导引导他安装应用」；「如果有工作台（平台内置），我不一定还需要这个 starter，现在是因为刚进来是空的」；「starter 可以是具体的几个可从应用市场安装的简单场景应用，比如项目管理」；「先考虑一个项目管理吧」。\n- 新方向：登录后进入平台内置的「工作台」（复活并扩展已退役的桌面首页）；工作台上的「开始向导」引导用户装第一个场景应用（第一个是项目管理）；不再给新工作区自动装 Starter。\n- 取代的旧方向：#36732（电脑端去掉平台首页、直接进上次用的应用）、objectstack-ai/cloud#4957（首个环境自动装起步应用「公司、人员、任务、备忘」）。\n- 维护者统一派发；子卡之间的先后见下方「顺序」。\n\n## The design in one page\n\n**Landing.** From every width, a sign-in, the SSO round trip, `/` and `/home` land on the workbench (`/home`). A deep link carried through sign-in still wins. A per-user preference 「登录后进入：工作台 / 上次使用的应用」 (default 工作台) keeps today's last-app behaviour for those who want it. The workbench is never \"还没有应用\" and never Setup.\n\n**What the workbench is.** The retired desktop `HomePage` (`ui/packages/app-shell/src/console/home/HomePage.tsx:874-1130`), revived and extended, drawn by the console like Setup's own pages (not an installable package, so it cannot be uninstalled or edited away). Sections, top to bottom:\n1. Greeting + one-line work summary (exists, `HomePage.tsx:705-713`).\n2. **开始向导** (new) while the person has no product app, or until they dismiss it; collapses to a small card afterwards. Step 1 「你想先用来做什么？」: scenario cards (first: 项目管理) installed with one click as the organization's own copy with sample data in the workspace language, then opening the app; 「描述你的需求，让 AI 搭一个」; 「浏览应用市场」. Admin-only later steps reuse the first-run checklist rows (organization basics, invite, mail, AI provider, connect assistant).\n3. **我的工作**: 待我审批 (exists, `/api/v1/approvals/requests?status=pending&approverId=…`, all apps), **分配给我的任务** (new column: `sys_task` `assigned_to_me` view, quick-add a task), 通知 (exists, bell feed), drafts row for builders (exists).\n4. **我的应用**: app tiles, favourites first (exists, `HomeAppsStrip`).\n5. **继续**: recently opened records/pages (exists, `HomeContinue`, per-user `ui.recent`).\n6. **问 AI**: an inline question box that opens the assistant with the question.\n7. **动态** (exists, `HomeActivity`).\n\nPhone: keeps its app list for now; a phone workbench is a later card.\n\n**Scenario apps.** Small first-party marketplace templates (2-3 objects each), installed unmanaged with locale-scoped sample data, each showing one platform capability and none overlapping HotCRM. First: **项目管理** (projects, work items, milestones; Gantt + kanban, progress rolled up from work items, overdue reminder). More later (internal service desk, recruiting, assets) — not in this epic.\n\n## Children\n\nFound in the walkthrough:\n- [ ] objectstack-ai/cloud#5475 (cloud, p1) — a template-born environment's first open installs the app but lands on its marketplace listing, unlogged (the wizard's install lands the same way)\n- [ ] #39867 (objectstack, p1) — a zh-CN console gets none of a package's zh-Hans translations (every scenario app hits it)\n- [ ] #39869 (objectstack, p1) — sign-up and onboarding UX batch\n- [ ] #39868 (objectstack, p2) — sign-up verification by code, not only by link\n- [ ] objectstack-ai/cloud#5476 (cloud, p2) — the local stack cannot run sign-up → first open\n\nNew work:\n- [ ] #39872 (objectstack, p1) — every sign-in lands on the workbench; the retired desktop home revived (per-user \"land in last app\" preference)\n- [ ] #39873 (objectstack, p2) — 我的工作: an \"assigned to me\" task column with quick-add\n- [ ] #39874 (objectstack, p1) — the start wizard: install a scenario app with sample data in one click, or hand off to AI building\n- [ ] #39875 (objectstack, p1) — the project-management scenario app, published as the first wizard template\n- [ ] objectstack-ai/cloud#5479 (cloud, p1) — stop the Starter auto-install; serve the wizard's scenario listings\n- [ ] #39876 (objectstack, p3) — retire `examples/app-starter` and its publish, last\n\n## 顺序\n1. #39867 and objectstack-ai/cloud#5475 first: every later piece shows a translated, correctly landed app.\n2. Workbench landing + layout, then 我的任务 and the start wizard; the project-management app in parallel.\n3. The cloud side of the wizard (scenario listings, stop the Starter auto-install) once the wizard can install.\n4. Retire `examples/app-starter` last.\n\n## Out of scope\n- Scenario apps other than project management.\n- A phone workbench.\n- Merging app-owned work items (e.g. a project's work items assigned to me) into 我的工作: noted on the 我的任务 card as a follow-up design question, not built here.\n"
+}

@@ -1,0 +1,32 @@
+{
+  "number": 39861,
+  "kind": "issue",
+  "title": "pm-dispatch: a measurement remainder keeps a named measuring seat and a date — landing-operations, state-machine, the triage daily list, and dev tier 1",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:skills",
+    "pm:queue",
+    "priority:p2",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-06T05:13:13Z",
+  "updated_at": "2026-12-06T05:15:12Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39861",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\n**Filing gate ③: a task the maintainer directed.** The maintainer ruled the measurement policy in the triage seat's session (2026-12-06), 「测量按 D」, on the at-tier analysis posted below this body as the first comment. This card is step 3 of D: one governed skill-text PR. Steps 1 and 2 (rewriting the cards that wait today, and the maintainer's list of the nine older than a week) are triage's and need no PR. Step 4 (a repo-owned anonymous Chinese question set in the nightly tier) is a separate card on the knowledge topic. ⛔ Not a claim.\n\n## 维护者速读\n- 问题：大约 20 张卡在「等测量」，其中 9 张超过一周没人动。根因是一条规则：代码合并后，卡上剩下的测量部分会被清掉负责人，从此没人管。\n- 这张卡改规则文字：测量这部分合并后仍然保留一个具名的测量人和日期；暂停中的测量卡要写明谁测、基线、通过线、两种结果各怎么办、日期；triage 每天列出等测量满 7 天和 14 天的卡给维护者。\n- 不加新的定时任务，不加新的工作流。\n- 要你做什么：合并时按受治理改动的流程看一眼即可。\n\n## What to change (governed surfaces, read at main `40bc10969d`)\n1. `.claude/skills/pm-dispatch/references/landing-operations.md` line 76 — today: a `Part of` card's remainder \"落其车道一态并清 assignee\". Add: when the remainder is a measurement, the card keeps (or names) the measuring seat and a date, and the state line says so; the assignee is not simply cleared into an ownerless hold.\n2. `.claude/skills/pm-dispatch/references/state-machine.md`, `pm:on-hold` — a hold whose Restart-when is a measurement carries: the measuring seat, the baseline, the pass line, what follows each outcome, and a date. The clock starts at the code's merge, not at the card's creation. A wait on a maintainer's hand action stays `pm:awaiting-maintainer` with `Maintainer-action:` (unchanged).\n3. `.claude/skills/pm-dispatch/references/lanes/triage.md` — the daily list: measurement waits at 7 days (re-knock the named seat) and 14 days (to the maintainer with three choices: close without measuring, recorded as a ruling with what was not measured / reassign / drop).\n4. The os-dev clause beside `dev-live-check.md`: a change whose claim is a number the dev can produce ships with that number in the PR, and, where the number is deterministic, a pin.\n5. `scripts/pm/check-half-states.mjs` H11 counts age from creation; if the PR states the clock from merge for measurement holds, either H11 learns it or the text says why the two clocks differ. The author decides which; the PR says it.\n\n## Not in scope\n- No new workflow, no daily benchmark, no new eval round, no scheduled staging smoke (D's step 5: not now).\n- The eval and QA seats having no `pm:queue` is noted in the analysis; this card does not change seat shapes.\n\n## Acceptance\n- One PR touching the surfaces above, through the governed-merge path, with the skill line ratchet green.\n- The PR quotes the ruling 「测量按 D」 and links the analysis comment on this card.\n- After merge, triage applies the new shape to the cards still waiting and says so on this card.\n\nRelated: the measurement analysis (first comment below), #39853, #34996, #37212, #35084."
+}

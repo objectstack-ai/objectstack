@@ -1,0 +1,31 @@
+{
+  "number": 39872,
+  "kind": "issue",
+  "title": "Workbench: every sign-in lands on /home, the retired desktop home revived as the workbench (with a per-user \"land in last app\" preference)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-06T08:14:13Z",
+  "updated_at": "2026-12-06T08:14:13Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39872",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 做什么：登录后（电脑端）一律先进「工作台」= 复活 11 月退役的桌面首页并按新设计排版；工作台永远不是「还没有应用」页，也不落到系统设置。\n- 想保留「直接进上次用的应用」的人，在个人偏好里切换。\n- 取代 #36732 的方向（电脑端去掉平台首页）。\n\nParent: objectstack-ai/objectstack#39871 (the design is in the epic body).\n\n## What exists\n- `HomePage` (`ui/packages/app-shell/src/console/home/HomePage.tsx:454`) still holds the full desktop layout (`:874-1130`): greeting + work summary, `HomeAppsStrip`, `HomeActionCenter` (approvals, notifications, drafts), `ConnectAssistantCard`, `HomeContinue`, `HomeActivity`, and the checklist slot (`App.tsx:213`). Nothing routes to it from 768 px up: `RootLandingRedirect` (`ui/apps/console/src/components/RootLandingRedirect.tsx:229`) resolves last app → `isDefault` → first product app → `/home`, and `resolveDesktopHomePath` (`ui/packages/app-shell/src/utils/homePath.ts:132-155`) mirrors it for the header link.\n- Seen in the walkthrough: with the Starter installed, `/home` opened Setup → 系统概览.\n\n## What to change\n1. Desktop landing: sign-in, SSO round trip, `/` and `/home` draw the workbench. A deep link carried through sign-in still wins. Both resolvers change together (`landingHomeParity-7256.test.ts` keeps them in step).\n2. A per-user preference 「登录后进入：工作台 / 上次使用的应用」, default 工作台, stored like `lastApp` / `ui.favorites`; the account menu exposes it. The permission-set `default_on` landing (#39483) applies only under 「上次使用的应用」 — confirm with the maintainer if that reading is wrong.\n3. Layout per the epic: greeting/summary → start-wizard slot (filled by the wizard card) → 我的工作 (approvals, tasks slot, notifications, drafts) → 我的应用 → 继续 → 问 AI box → 动态. Each section has an empty state that says what fills it.\n4. The header's 「返回应用起始页」 (`AppHeader.tsx:733`) is renamed 「工作台」 and always opens `/home`.\n5. The zero-app desktop branch (`DesktopNoApps`, `HomePage.tsx:755-871`) is replaced by the workbench with the wizard expanded.\n\n## Acceptance\n- Fresh environment, first sign-in (desktop): lands on the workbench, wizard expanded, no Setup page.\n- With apps installed: still lands on the workbench; with the preference switched, lands in the last-used app.\n- Deep link through sign-in lands on the link.\n- Tests for both resolvers and the preference; screenshots zh-Hans + en at 1280."
+}
