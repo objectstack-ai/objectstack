@@ -1,7 +1,7 @@
 /**
  * Product-page blocks (objectui#12197)
  *
- * Six generic SDUI blocks for the pages a product composes as metadata —
+ * Seven generic SDUI blocks for the pages a product composes as metadata —
  * a product's welcome page, a CRM's sales home — named for what they draw
  * (ADR-0060 rule 2), never for the product that asked for them:
  *
@@ -12,6 +12,7 @@
  *   - `checklist` — steps that tick as they are done.
  *   - `tile-grid` — the console home's launcher tiles, as a block.
  *   - `row-table` — the rows a bound list holds, as a table (#31856).
+ *   - `avatar-stack` — overlapping avatars, then a count of the rest.
  *
  * ## Props, and bound data
  *
@@ -23,10 +24,11 @@
  * loading and error states itself. So no block fetches anything: the read is
  * the renderer's (`useElementApiDataSource`, `@object-ui/react`).
  *
- * `checklist` items are evaluated here, one member at a time, through
- * `useConfigBagEvaluator` — the same rule and the same scope `SchemaRenderer`
- * evaluates the node with — because the node's own evaluation is shallow and
- * an item's `done` is one level down.
+ * `checklist` items, `hero`'s `avatar` and literal `avatar-stack` items are
+ * evaluated here, one member at a time, through `useConfigBagEvaluator` — the
+ * same rule and the same scope `SchemaRenderer` evaluates the node with —
+ * because the node's own evaluation is shallow and those members are one
+ * level down.
  *
  * ## Copy is the page's
  *
@@ -51,6 +53,15 @@
  *     (`selectElementApiPath`), formats `datetime` through the one date-display
  *     path (`formatDateTime`, `@object-ui/core`, the `datetime` cell's face),
  *     and draws a list it cannot read with the binding's error face.
+ *   - `avatar-stack` and `hero`'s avatar draw the `Avatar` primitive
+ *     (`@object-ui/components`): the picture, else the letters on the launcher
+ *     tile's solid palette colour keyed by the name, so one name keeps one
+ *     colour on every block. A person's letters are `getPersonInitials`
+ *     (`@object-ui/types`), the rule every person avatar uses; an
+ *     organisation's or an app's is the first letter of its name.
+ *   - A `tile-grid` or `avatar-stack` whose list resolves to anything but a
+ *     list draws the binding's error face, as `row-table` does, so a hole
+ *     naming the wrong member is never drawn as an empty block.
  *
  * Types and arms: `@object-ui/types` `product-blocks.ts` /
  * `zod/product-blocks.zod.ts`.
@@ -63,6 +74,9 @@ import { Check, CheckCircle2, Circle, Copy, Plus } from 'lucide-react';
 import { ComponentRegistry, formatDateTime, getDisplayTimeZone, subscribeDisplayTimeZone } from '@object-ui/core';
 import { SchemaRenderer, selectElementApiPath, useConfigBagEvaluator } from '@object-ui/react';
 import {
+  Avatar,
+  AvatarFallback,
+  AvatarImage,
   Badge,
   Button,
   Card,
@@ -77,6 +91,7 @@ import {
   cn,
 } from '@object-ui/components';
 import { formatDisplayNumber, pickLocalized, useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
+import { getPersonInitials } from '@object-ui/types';
 import type { DeclaredNode } from '@object-ui/types';
 import { getIcon } from '../../utils/getIcon.js';
 import { ICON_BOX_CLASSES, TILE_CLASSES, launcherTileColorClasses } from '../home/launcherTile.js';
@@ -104,6 +119,82 @@ function NodeSlot({ node }: { node: unknown }) {
 /** A finite number, or `undefined` for anything else (a bound value may be absent). */
 const finite = (v: unknown): number | undefined =>
   typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+
+/** What a list member resolved to, named for the refusal sentence. */
+function kindOf(value: unknown): string {
+  if (value === undefined) return 'nothing';
+  if (value === null) return 'null';
+  if (typeof value === 'string') return `the text "${value}"`;
+  return Array.isArray(value) ? 'a list' : typeof value === 'object' ? 'an object' : `a ${typeof value}`;
+}
+
+/**
+ * The binding's own error face and title (`SchemaRenderer`'s
+ * `ElementApiDataSourcePanel`), drawn by a block that finds a list it cannot
+ * read: the binding answered, but not with what the block was told to draw.
+ */
+function BlockReadError({ message, className, testId }: { message: string; className?: string; testId: string }) {
+  const { t } = useObjectTranslation();
+  return (
+    <div
+      className={cn('my-2 rounded border border-red-500 bg-red-50 p-4 text-red-500', className)}
+      role="alert"
+      data-testid={testId}
+    >
+      <p className="font-medium">
+        {t('element.component.apiUnreadable', { defaultValue: 'This component’s API data source could not be read' })}
+      </p>
+      <p className="mt-1 text-sm">{message}</p>
+    </div>
+  );
+}
+
+/**
+ * The first letter (or digit) of a name, upper-cased — an organisation's or an
+ * app's one-letter avatar. `?` when the name has neither.
+ */
+export function firstLetterOf(name: string): string {
+  const ch = Array.from(name).find((c) => /[\p{L}\p{N}]/u.test(c));
+  return ch ? ch.toLocaleUpperCase() : '?';
+}
+
+/** An avatar read from a props member: its `name`, and its picture's `src` when it has one. */
+function readAvatar(value: unknown): { name: string; src?: string } | undefined {
+  if (!isRecord(value)) return undefined;
+  const name = typeof value.name === 'string' || typeof value.name === 'number' ? String(value.name) : '';
+  const src = typeof value.src === 'string' && value.src !== '' ? value.src : undefined;
+  return { name, src };
+}
+
+/**
+ * One round avatar: the picture, else `letters` on the launcher tile's solid
+ * colour keyed by the name. The `Avatar` primitive draws the letters while the
+ * picture loads and when it fails.
+ */
+function BlockAvatar({
+  name,
+  src,
+  letters,
+  className,
+  textClassName,
+  testId,
+}: {
+  name: string;
+  src?: string;
+  letters: string;
+  className: string;
+  textClassName: string;
+  testId: string;
+}) {
+  return (
+    <Avatar className={className} title={name || undefined} data-testid={testId}>
+      {src && <AvatarImage src={src} alt={name} />}
+      <AvatarFallback className={cn(launcherTileColorClasses(name || letters), textClassName)} aria-hidden={!!src || undefined}>
+        {letters}
+      </AvatarFallback>
+    </Avatar>
+  );
+}
 
 // ---------------------------------------------------------------------------
 // hero
@@ -150,6 +241,8 @@ function CopyValueButton({ text }: { text: string }) {
 export function HeroBlock({ schema, className }: BlockRendererProps) {
   const props = propsOf(schema);
   const { language } = useObjectTranslation();
+  const evaluateMember = useConfigBagEvaluator();
+  const avatar = isRecord(props.avatar) ? readAvatar(evaluateMember(props.avatar)) : undefined;
   const title = pickLocalized(props.title, language);
   const subtitle = pickLocalized(props.subtitle, language);
   const status = pickLocalized(props.status, language);
@@ -161,24 +254,36 @@ export function HeroBlock({ schema, className }: BlockRendererProps) {
   return (
     <Card className={cn('w-full border-border/70', className)} data-testid="hero-block">
       <CardContent className="flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0 space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="truncate text-xl font-semibold tracking-tight">{title}</h2>
-            {status && (
-              <Badge className={STATUS_TONE_CLASSES[tone]} data-testid="hero-status">
-                {status}
-              </Badge>
+        <div className="flex min-w-0 items-center gap-4">
+          {avatar && (
+            <BlockAvatar
+              name={avatar.name}
+              src={avatar.src}
+              letters={firstLetterOf(avatar.name)}
+              className="size-12 rounded-full"
+              textClassName="text-xl font-semibold"
+              testId="hero-avatar"
+            />
+          )}
+          <div className="min-w-0 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="truncate text-xl font-semibold tracking-tight">{title}</h2>
+              {status && (
+                <Badge className={STATUS_TONE_CLASSES[tone]} data-testid="hero-status">
+                  {status}
+                </Badge>
+              )}
+            </div>
+            {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
+            {meta && (
+              <div className="flex items-center gap-1">
+                <code className="truncate rounded bg-muted px-1.5 py-0.5 font-mono text-xs" data-testid="hero-meta">
+                  {meta}
+                </code>
+                <CopyValueButton text={meta} />
+              </div>
             )}
           </div>
-          {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
-          {meta && (
-            <div className="flex items-center gap-1">
-              <code className="truncate rounded bg-muted px-1.5 py-0.5 font-mono text-xs" data-testid="hero-meta">
-                {meta}
-              </code>
-              <CopyValueButton text={meta} />
-            </div>
-          )}
         </div>
         {hasActions && (
           <div className="flex shrink-0 flex-wrap items-center gap-2" data-testid="hero-actions">
@@ -310,20 +415,78 @@ export function ChecklistBlock({ schema, className }: BlockRendererProps) {
 // tile-grid
 // ---------------------------------------------------------------------------
 
+/**
+ * The column class of each count at each breakpoint, spelled out so Tailwind
+ * compiles every one (it finds utilities by scanning source text, so a class
+ * built from a template is never generated). The counts are exactly the ones
+ * the zod arm accepts (`tileGridColumnCount`, `@object-ui/types`).
+ */
+const TILE_GRID_COLUMN_CLASSES: Record<string, Record<number, string>> = {
+  xs: { 1: 'grid-cols-1', 2: 'grid-cols-2', 3: 'grid-cols-3', 4: 'grid-cols-4', 5: 'grid-cols-5', 6: 'grid-cols-6' },
+  sm: { 1: 'sm:grid-cols-1', 2: 'sm:grid-cols-2', 3: 'sm:grid-cols-3', 4: 'sm:grid-cols-4', 5: 'sm:grid-cols-5', 6: 'sm:grid-cols-6' },
+  md: { 1: 'md:grid-cols-1', 2: 'md:grid-cols-2', 3: 'md:grid-cols-3', 4: 'md:grid-cols-4', 5: 'md:grid-cols-5', 6: 'md:grid-cols-6' },
+  lg: { 1: 'lg:grid-cols-1', 2: 'lg:grid-cols-2', 3: 'lg:grid-cols-3', 4: 'lg:grid-cols-4', 5: 'lg:grid-cols-5', 6: 'lg:grid-cols-6' },
+  xl: { 1: 'xl:grid-cols-1', 2: 'xl:grid-cols-2', 3: 'xl:grid-cols-3', 4: 'xl:grid-cols-4', 5: 'xl:grid-cols-5', 6: 'xl:grid-cols-6' },
+  '2xl': { 1: '2xl:grid-cols-1', 2: '2xl:grid-cols-2', 3: '2xl:grid-cols-3', 4: '2xl:grid-cols-4', 5: '2xl:grid-cols-5', 6: '2xl:grid-cols-6' },
+};
+
+/**
+ * The grid classes `columns` asks for, or `undefined` when the tiles wrap at
+ * their own width (no `columns`). A bare count applies at every width; a
+ * breakpoint object applies each count from its breakpoint up, one column
+ * below the first one it names when it names no `xs`.
+ */
+export function tileGridColumnClasses(columns: unknown): string | undefined {
+  if (typeof columns === 'number') {
+    const cls = TILE_GRID_COLUMN_CLASSES.xs[columns];
+    return cls ? `grid ${cls}` : undefined;
+  }
+  if (!isRecord(columns)) return undefined;
+  const classes = Object.keys(TILE_GRID_COLUMN_CLASSES)
+    .map((bp) => (typeof columns[bp] === 'number' ? TILE_GRID_COLUMN_CLASSES[bp][columns[bp] as number] : undefined))
+    .filter((cls): cls is string => !!cls);
+  if (classes.length === 0) return undefined;
+  return cn('grid', typeof columns.xs === 'number' ? undefined : 'grid-cols-1', classes);
+}
+
 export function TileGridBlock({ schema, className }: BlockRendererProps) {
   const props = propsOf(schema);
   const { language } = useObjectTranslation();
-  const items = (Array.isArray(props.items) ? props.items : []).filter(isRecord);
+  if (!Array.isArray(props.items)) {
+    return (
+      <BlockReadError
+        className={className}
+        testId="tile-grid-datasource-error"
+        message={`tile-grid: items resolved to ${kindOf(props.items)}, not a list of tiles.`}
+      />
+    );
+  }
+  const items = props.items.filter(isRecord);
   const addTile = isRecord(props.addTile) ? props.addTile : undefined;
+  if (props.items.length === 0 && isRecord(props.empty)) {
+    return (
+      <div className={cn('w-full', className)} data-testid="tile-grid-empty">
+        <NodeSlot node={props.empty} />
+      </div>
+    );
+  }
+  const gridClasses = tileGridColumnClasses(props.columns);
+  // In columns the tile fills its cell instead of keeping the strip's 112 px.
+  const tileClasses = gridClasses ? cn(TILE_CLASSES, 'w-full min-w-0') : TILE_CLASSES;
+  const letterFallback = props.fallback === 'letter';
   return (
-    <div className={cn('-ml-2 flex flex-wrap gap-1', className)} data-testid="tile-grid-block">
+    <div
+      className={cn(gridClasses ? cn(gridClasses, 'gap-1') : '-ml-2 flex flex-wrap gap-1', className)}
+      data-testid="tile-grid-block"
+    >
       {items.map((item, index) => {
         const href = typeof item.href === 'string' ? item.href : '';
         const label = pickLocalized(item.label, language);
         const caption = pickLocalized(item.caption, language);
-        const Icon = getIcon(typeof item.icon === 'string' ? item.icon : undefined);
+        const iconName = typeof item.icon === 'string' && item.icon !== '' ? item.icon : undefined;
+        const Icon = getIcon(iconName);
         return (
-          <Link key={`${href}-${index}`} to={href} className={TILE_CLASSES} data-testid={`tile-grid-tile-${index}`}>
+          <Link key={`${href}-${index}`} to={href} className={tileClasses} data-testid={`tile-grid-tile-${index}`}>
             <span
               className={cn(
                 ICON_BOX_CLASSES,
@@ -331,7 +494,13 @@ export function TileGridBlock({ schema, className }: BlockRendererProps) {
                 launcherTileColorClasses(href || label),
               )}
             >
-              <Icon className="size-[26px]" />
+              {!iconName && letterFallback ? (
+                <span className="text-2xl font-semibold" aria-hidden data-testid={`tile-grid-letter-${index}`}>
+                  {firstLetterOf(label)}
+                </span>
+              ) : (
+                <Icon className="size-[26px]" />
+              )}
             </span>
             <span className="w-full truncate text-sm font-medium">{label}</span>
             {caption && <span className="-mt-1 w-full truncate text-xs text-muted-foreground">{caption}</span>}
@@ -339,7 +508,7 @@ export function TileGridBlock({ schema, className }: BlockRendererProps) {
         );
       })}
       {addTile && typeof addTile.href === 'string' && (
-        <Link to={addTile.href} className={cn(TILE_CLASSES, 'text-muted-foreground')} data-testid="tile-grid-add">
+        <Link to={addTile.href} className={cn(tileClasses, 'text-muted-foreground')} data-testid="tile-grid-add">
           <span
             className={cn(
               ICON_BOX_CLASSES,
@@ -368,14 +537,6 @@ interface RowTableColumn {
   label: unknown;
   format: 'text' | 'datetime' | 'enum';
   enum?: Record<string, unknown>;
-}
-
-/** What `rows` resolved to, named for the refusal sentence. */
-function kindOf(value: unknown): string {
-  if (value === undefined) return 'nothing';
-  if (value === null) return 'null';
-  if (typeof value === 'string') return `the text "${value}"`;
-  return Array.isArray(value) ? 'a list' : typeof value === 'object' ? 'an object' : `a ${typeof value}`;
 }
 
 /**
@@ -452,21 +613,7 @@ export function RowTableBlock({ schema, className }: BlockRendererProps) {
   React.useSyncExternalStore(subscribeDisplayTimeZone, getDisplayTimeZone, getDisplayTimeZone);
   const read = readRowTable(props);
   if (!read.ok) {
-    // The binding's own error face and title (`SchemaRenderer`'s
-    // `ElementApiDataSourcePanel`), drawn here because this block, not the
-    // binding, finds the list unreadable.
-    return (
-      <div
-        className={cn('my-2 rounded border border-red-500 bg-red-50 p-4 text-red-500', className)}
-        role="alert"
-        data-testid="row-table-datasource-error"
-      >
-        <p className="font-medium">
-          {t('element.component.apiUnreadable', { defaultValue: 'This component’s API data source could not be read' })}
-        </p>
-        <p className="mt-1 text-sm">{read.message}</p>
-      </div>
-    );
+    return <BlockReadError className={className} testId="row-table-datasource-error" message={read.message} />;
   }
   const { rows, columns } = read;
   if (rows.length === 0) {
@@ -508,6 +655,81 @@ export function RowTableBlock({ schema, className }: BlockRendererProps) {
 }
 
 // ---------------------------------------------------------------------------
+// avatar-stack
+// ---------------------------------------------------------------------------
+
+/** How many avatars `avatar-stack` draws before its count when `maxVisible` is omitted. */
+const AVATAR_STACK_MAX_VISIBLE = 5;
+
+/**
+ * The avatars `avatar-stack` draws and the `+N` after them: the first
+ * `maxVisible` of the list, and `total` (the list's length when omitted) minus
+ * those drawn, never below 0.
+ */
+export function avatarStackCounts(
+  length: number,
+  maxVisible: unknown,
+  total: unknown,
+): { shown: number; more: number } {
+  const max = typeof maxVisible === 'number' && Number.isInteger(maxVisible) && maxVisible >= 1
+    ? maxVisible
+    : AVATAR_STACK_MAX_VISIBLE;
+  const shown = Math.min(length, max);
+  const whole = finite(total);
+  return { shown, more: Math.max(0, (whole ?? length) - shown) };
+}
+
+export function AvatarStackBlock({ schema, className }: BlockRendererProps) {
+  const props = propsOf(schema);
+  const { language } = useObjectTranslation();
+  const locale = useDisplayLocale();
+  const evaluateMember = useConfigBagEvaluator();
+  if (!Array.isArray(props.items)) {
+    return (
+      <BlockReadError
+        className={className}
+        testId="avatar-stack-datasource-error"
+        message={`avatar-stack: items resolved to ${kindOf(props.items)}, not a list of avatars.`}
+      />
+    );
+  }
+  const avatars = props.items
+    .filter(isRecord)
+    .map((item) => readAvatar(evaluateMember(item)))
+    .filter((a): a is { name: string; src?: string } => !!a);
+  const { shown, more } = avatarStackCounts(avatars.length, props.maxVisible, props.total);
+  const label = pickLocalized(props.label, language);
+  return (
+    <div
+      role="group"
+      aria-label={label || undefined}
+      className={cn('flex items-center -space-x-2', className)}
+      data-testid="avatar-stack-block"
+    >
+      {avatars.slice(0, shown).map((avatar, index) => (
+        <BlockAvatar
+          key={`${avatar.name}-${index}`}
+          name={avatar.name}
+          src={avatar.src}
+          letters={getPersonInitials(avatar.name)}
+          className="size-8 rounded-full ring-2 ring-background"
+          textClassName="text-xs font-semibold"
+          testId={`avatar-stack-avatar-${index}`}
+        />
+      ))}
+      {more > 0 && (
+        <span
+          className="relative inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium tabular-nums text-muted-foreground ring-2 ring-background"
+          data-testid="avatar-stack-more"
+        >
+          +{formatDisplayNumber(more, { locale })}
+        </span>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Registrations
 // ---------------------------------------------------------------------------
 
@@ -532,6 +754,7 @@ ComponentRegistry.register('hero', HeroBlock, {
   category: 'content',
   inputs: [
     { name: 'title', type: ['string', 'object'], required: true, description: 'The heading: a string or an inline translation map ({ en, "zh-CN", … }).' },
+    { name: 'avatar', type: 'object', description: 'A round avatar before the heading: { name, src? }. The picture at src, else the first letter of name on a colour keyed by the name; either member may be a ${…} hole. None when omitted.' },
     { name: 'subtitle', type: ['string', 'object'], description: 'One line under the heading. None when omitted.' },
     { name: 'meta', type: 'string', description: 'A value drawn in monospace with a copy-to-clipboard button, e.g. a hostname. None when omitted.' },
     { name: 'status', type: ['string', 'object'], description: 'A status chip beside the heading. None when omitted.' },
@@ -585,6 +808,9 @@ ComponentRegistry.register('tile-grid', TileGridBlock, {
   inputs: [
     { name: 'items', type: ['array', 'string'], of: 'object', required: true, description: 'The tiles: { label, href, icon?, caption? }, or a ${…} hole naming a list of them in the bound data. href is a console route or an absolute URL; icon is a Lucide icon name (a generic icon when omitted). The tiles wrap to the container\'s width.' },
     { name: 'addTile', type: 'object', description: 'A dashed "add" tile after the others: { label, href }. None when omitted.' },
+    { name: 'columns', type: ['number', 'object'], description: 'Lay the tiles out in columns that fill the row: a count from 1 to 6 at every width, or counts keyed by breakpoint ({ xs: 3, md: 4 } — three on a phone, four from md). The tiles wrap at their own width when omitted.' },
+    { name: 'fallback', type: 'enum', enum: ['icon', 'letter'], description: 'What a tile with no icon draws: a generic icon (icon, the default) or the first letter of its label (letter).' },
+    { name: 'empty', type: 'slot', description: 'A node drawn in place of the tiles, the add tile included, when items is an empty list. When omitted an empty list draws the add tile alone.' },
     API_BINDING_INPUT,
   ],
 });
@@ -597,6 +823,19 @@ ComponentRegistry.register('row-table', RowTableBlock, {
     { name: 'rows', type: ['array', 'string'], of: 'object', required: true, description: 'The rows, or a ${…} hole naming a list of them in the bound data. Every row is drawn, in order. A hole that resolves to anything but a list draws an error panel, never the empty state.' },
     { name: 'columns', type: 'array', of: 'object', required: true, description: 'The columns, in order: { path, label, format?, enum? }. path is a dotted path into one row (owner.name); label is a string or an inline translation map. format is text (the default, drawn as written), datetime (an instant in the viewer\'s display locale and time zone) or enum (the value\'s label from enum: { value: label }; a value the map does not name is drawn as written). A field the row lacks, null or empty draws "—".' },
     { name: 'emptyLabel', type: ['string', 'object'], description: 'What the table says when there are no rows; "No rows to display" when omitted.' },
+    API_BINDING_INPUT,
+  ],
+});
+
+ComponentRegistry.register('avatar-stack', AvatarStackBlock, {
+  namespace: 'app-shell',
+  label: 'Avatar stack',
+  category: 'content',
+  inputs: [
+    { name: 'items', type: ['array', 'string'], of: 'object', required: true, description: 'The avatars, in order: { name, src? }, or a ${…} hole naming a list of them in the bound data. Each draws its picture, else the person\'s initials on a colour keyed by the name.' },
+    { name: 'maxVisible', type: 'number', description: 'How many avatars are drawn, overlapping, before the +N count; 5 when omitted.' },
+    { name: 'total', type: ['number', 'string'], description: 'The whole count, when items holds only the first few (a number or a ${…} hole); the list\'s length when omitted. +N is total minus the avatars drawn.' },
+    { name: 'label', type: ['string', 'object'], description: 'The stack\'s accessible name, e.g. Members: a string or an inline translation map.' },
     API_BINDING_INPUT,
   ],
 });

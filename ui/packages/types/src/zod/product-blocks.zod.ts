@@ -11,8 +11,8 @@
  *
  * The arms for the product-neutral blocks `@object-ui/app-shell` registers
  * for pages a product composes as metadata: `hero`, `stat`, `usage-bar`,
- * `checklist` and `tile-grid` (objectui#12197), and `row-table` (#31856)
- * (`console/blocks/productBlocks.tsx`). The TypeScript twin is
+ * `checklist` and `tile-grid` (objectui#12197), `row-table` (#31856) and
+ * `avatar-stack` (`console/blocks/productBlocks.tsx`). The TypeScript twin is
  * `../product-blocks.ts`.
  *
  * ## Why the arms land with the registrations
@@ -95,12 +95,32 @@ const neitherChannel = (type: string, reads: string) =>
   + 'value would render NOTHING — no render-time error or warning and no element; only the parser tier\'s '
   + '`not-a-container` warning (objectui#9910) noticed it, because the registration declares no `children` input.';
 
+/**
+ * Who or what an avatar stands for: `hero`'s `avatar` and each `avatar-stack`
+ * item. Both members may be holes, because the block evaluates each avatar
+ * against its bound `data` one member at a time.
+ */
+export const ProductBlockAvatarSchema = z.strictObject({
+  name: z
+    .string()
+    .min(1)
+    .describe('The name: the avatar\'s letters when it has no picture, and its accessible name. A `${…}` hole is evaluated against the bound `data`.'),
+  src: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('The picture\'s URL; the letters are drawn when omitted.'),
+});
+
 /** `hero` — the page-top card of a product page. Pinned by `../__tests__/product-block-arms-12197.test.ts`. */
 export const HeroBlockSchema = BaseSchema.extend({
   type: z.literal('hero'),
   properties: z
     .strictObject({
       title: label('The card\'s heading.'),
+      avatar: ProductBlockAvatarSchema.optional().describe(
+        'A round avatar before the heading: the picture at `src`, else the first letter of `name`.',
+      ),
       subtitle: label('One line under the heading.').optional(),
       meta: z
         .string()
@@ -194,6 +214,13 @@ export const TileGridBlockAddTileSchema = z.strictObject({
   href: z.string().min(1).describe('Where the add tile leads.'),
 });
 
+/**
+ * A `tile-grid` column count: the counts the block maps to a column class at
+ * each breakpoint (`TILE_GRID_COLUMN_CLASSES`, `console/blocks/productBlocks.tsx`),
+ * and no other.
+ */
+const tileGridColumnCount = z.literal([1, 2, 3, 4, 5, 6]);
+
 /** `tile-grid` — the console home's launcher tiles, as a block. */
 export const TileGridBlockSchema = BaseSchema.extend({
   type: z.literal('tile-grid'),
@@ -203,6 +230,24 @@ export const TileGridBlockSchema = BaseSchema.extend({
         .union([z.array(TileGridBlockItemSchema), expressionHole('a list of tiles')])
         .describe('The tiles, or a hole naming a list of them in the bound `data`.'),
       addTile: TileGridBlockAddTileSchema.optional().describe('A dashed "add" tile after the others.'),
+      columns: z
+        .union([
+          tileGridColumnCount,
+          z.partialRecord(z.enum(['xs', 'sm', 'md', 'lg', 'xl', '2xl']), tileGridColumnCount),
+        ])
+        .optional()
+        .describe(
+          'Lay the tiles out in columns that fill the row: a count from 1 to 6 at every width, or such counts '
+          + 'keyed by breakpoint, e.g. `{ xs: 3, md: 4 }` (three on a phone, four from `md`). The tiles wrap at '
+          + 'their own width when omitted.',
+        ),
+      fallback: z
+        .enum(['icon', 'letter'])
+        .optional()
+        .describe('What a tile with no `icon` draws: a generic icon (`icon`, the default) or the first letter of its label (`letter`).'),
+      empty: SchemaNodeSchema.optional().describe(
+        'A node drawn in place of the tiles, the add tile included, when `items` is an empty list.',
+      ),
     })
     .describe('The `tile-grid` props bag.'),
   dataSource: apiBinding(),
@@ -280,6 +325,35 @@ export const RowTableBlockSchema = BaseSchema.extend({
   children: retirementTombstone(neitherChannel('row-table', 'its rows')),
 });
 
+/** `avatar-stack` — overlapping avatars, then a count of the rest. */
+export const AvatarStackBlockSchema = BaseSchema.extend({
+  type: z.literal('avatar-stack'),
+  properties: z
+    .strictObject({
+      items: z
+        .union([z.array(ProductBlockAvatarSchema), expressionHole('a list of avatars')])
+        .describe('The avatars, in order, or a hole naming a list of them in the bound `data`.'),
+      maxVisible: z
+        .number()
+        .int()
+        .min(1)
+        .optional()
+        .describe('How many avatars are drawn before the `+N` count; 5 when omitted.'),
+      total: z
+        .union([z.number().int().min(0), expressionHole('a whole number')])
+        .optional()
+        .describe(
+          'The whole count, when `items` holds only the first few; the list\'s length when omitted. '
+          + '`+N` counts the ones not drawn: `total` minus the avatars drawn.',
+        ),
+      label: label('The stack\'s accessible name, e.g. "Members".').optional(),
+    })
+    .describe('The `avatar-stack` props bag.'),
+  dataSource: apiBinding(),
+  body: retirementTombstone(neitherChannel('avatar-stack', 'its avatars')),
+  children: retirementTombstone(neitherChannel('avatar-stack', 'its avatars')),
+});
+
 /**
  * Union of the product-block arms — the category member `AnyComponentSchema`
  * lists (objectui#12197).
@@ -291,6 +365,7 @@ const ProductBlockComponentSchemaInferred = z.discriminatedUnion('type', [
   ChecklistBlockSchema,
   TileGridBlockSchema,
   RowTableBlockSchema,
+  AvatarStackBlockSchema,
 ]);
 
 /**

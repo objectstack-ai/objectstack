@@ -12,8 +12,8 @@
  * The TypeScript twin of `zod/product-blocks.zod.ts` (objectui#12197): the
  * product-neutral blocks `@object-ui/app-shell` registers for pages a product
  * composes as metadata — `hero`, `stat`, `usage-bar`, `checklist`,
- * `tile-grid` and `row-table` (ADR-0060 rule 2: a generic block, named for
- * what it draws).
+ * `tile-grid`, `row-table` and `avatar-stack` (ADR-0060 rule 2: a generic
+ * block, named for what it draws).
  *
  * `@objectstack/spec` has no `ComponentPropsMap` row for these blocks, so
  * nothing is read by reference: every member below is a key the block's
@@ -44,13 +44,28 @@
 
 import type { ElementApiDataSource, I18nLabel } from '@objectstack/spec/ui';
 import type { BaseSchema, SchemaNode } from './base.js';
+import type { BreakpointName } from './mobile.js';
 
 /** A whole-string `${…}` hole, evaluated against the block's bound `data`. */
 export type ProductBlockExpressionHole = string;
 
+/**
+ * Who or what an avatar stands for: the `name` its letters are drawn from and
+ * its picture's `src`, when it has one. `hero`'s `avatar` and each
+ * `avatar-stack` item.
+ */
+export interface ProductBlockAvatar {
+  /** The name: the avatar's letters and its accessible name. */
+  name: string;
+  /** The picture's URL; the letters are drawn when omitted. */
+  src?: string;
+}
+
 /** `hero`'s props bag. */
 export interface HeroBlockProps {
   title: I18nLabel;
+  /** A round avatar before the heading: the picture, else the name's first letter. */
+  avatar?: ProductBlockAvatar;
   subtitle?: I18nLabel;
   meta?: string;
   status?: I18nLabel;
@@ -137,10 +152,23 @@ export interface TileGridBlockAddTile {
   href: string;
 }
 
+/** A `tile-grid` column count: the counts the block maps to a column class. */
+export type TileGridColumnCount = 1 | 2 | 3 | 4 | 5 | 6;
+
 /** `tile-grid`'s props bag. */
 export interface TileGridBlockProps {
   items: TileGridBlockItem[] | ProductBlockExpressionHole;
   addTile?: TileGridBlockAddTile;
+  /**
+   * Lay the tiles out in columns that fill the row: one count at every width,
+   * or counts keyed by breakpoint (`{ xs: 3, md: 4 }`). The tiles wrap at
+   * their own width when omitted.
+   */
+  columns?: TileGridColumnCount | Partial<Record<BreakpointName, TileGridColumnCount>>;
+  /** What a tile with no `icon` draws: a generic icon (`icon`, the default) or its label's first letter. */
+  fallback?: 'icon' | 'letter';
+  /** A node drawn in place of the tiles when `items` is an empty list. */
+  empty?: SchemaNode;
 }
 
 /** `tile-grid` — the console home's launcher tiles, as a block. */
@@ -177,6 +205,26 @@ export interface RowTableBlockProps {
 export interface RowTableBlockSchema extends BaseSchema {
   type: 'row-table';
   properties: RowTableBlockProps;
+  dataSource?: ElementApiDataSource;
+  body?: never;
+  children?: never;
+}
+
+/** `avatar-stack`'s props bag. */
+export interface AvatarStackBlockProps {
+  items: ProductBlockAvatar[] | ProductBlockExpressionHole;
+  /** How many avatars are drawn before the `+N` count; 5 when omitted. */
+  maxVisible?: number;
+  /** The whole count, when `items` holds only the first few; the list's length when omitted. */
+  total?: number | ProductBlockExpressionHole;
+  /** The stack's accessible name, e.g. "Members". */
+  label?: I18nLabel;
+}
+
+/** `avatar-stack` — overlapping avatars, then a count of the rest. */
+export interface AvatarStackBlockSchema extends BaseSchema {
+  type: 'avatar-stack';
+  properties: AvatarStackBlockProps;
   dataSource?: ElementApiDataSource;
   body?: never;
   children?: never;
