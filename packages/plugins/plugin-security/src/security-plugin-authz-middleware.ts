@@ -636,13 +636,14 @@ export interface AuthzMiddlewareHost {
   resolveHopWithheldFields: SecurityPlugin['resolveHopWithheldFields'];
   resolvePreImageFloorDrop: SecurityPlugin['resolvePreImageFloorDrop'];
   resolveSharingWriteVerdict: SecurityPlugin['resolveSharingWriteVerdict'];
+  resolveVettedDelegator: SecurityPlugin['resolveVettedDelegator'];
   resolveWriteScopeForSharing: SecurityPlugin['resolveWriteScopeForSharing'];
   writeCheckFieldOptions: SecurityPlugin['writeCheckFieldOptions'];
 }
 
 /** The authorization middleware registration `SecurityPlugin#start` runs; the comment above its call there is its contract. */
 export function registerAuthzMiddleware(
-  this: Pick<AuthzMiddlewareHost, 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'resolveCallerPosture' | 'resolveOperationPrincipals' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions'>,
+  this: Pick<AuthzMiddlewareHost, 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'resolveCallerPosture' | 'resolveOperationPrincipals' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions'>,
   ctx: PluginContext,
   ql: IObjectQLEngine,
   metadata: IMetadataService,
@@ -811,6 +812,28 @@ export function registerAuthzMiddleware(
           }
         };
         return this.computeTenantLayer0Only(loadSets, object, operation, callerContext);
+      },
+      // [ADR-0090 D10] The delegator's Layer 0, for a caller acting on behalf
+      // of one: resolved and vetted with the plain door's prologue refusals
+      // (a delegator who does not exist, or who is not a member of the active
+      // organization), over the delegator's own context and sets. Unresolvable
+      // sets grant no exemption, as for the caller.
+      delegatorLayer0: async (callerContext, object, operation) => {
+        const delegatorContext = await this.resolveVettedDelegator(operation, object, callerContext);
+        if (delegatorContext === null) return null;
+        const loadSets = async (): Promise<PermissionSet[]> => {
+          try {
+            return await this.resolvePermissionSetsForContext(delegatorContext);
+          } catch (err) {
+            ctx.logger.warn(
+              `[security] The organization wall could not resolve the permission sets of the delegator an elevated ` +
+                `${operation} on '${object}' acts for; it judges the operation with none, which grants no exemption.`,
+              { object, operation, error: err instanceof Error ? err.message : String(err) },
+            );
+            return [];
+          }
+        };
+        return this.computeTenantLayer0Only(loadSets, object, operation, delegatorContext);
       },
       rowInScope: async (object, id, layer0, context) => {
         // Read as the platform, by the wall's predicate alone, as step 2.7
