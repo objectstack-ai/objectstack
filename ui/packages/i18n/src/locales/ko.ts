@@ -4985,6 +4985,8 @@ const ko = {
       stepCount_other: "{{count}}단계",
       expand: "단계 보기",
       collapse: "단계 숨기기",
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: "답변을 작성하는 중…",
     },
     build: {
       issuesSummary: "이번 빌드에는 사용하기 전에 수정해야 할 부분이 있습니다. \"문제를 수정해 줘\"라고 답하면 어시스턴트가 수정합니다.",

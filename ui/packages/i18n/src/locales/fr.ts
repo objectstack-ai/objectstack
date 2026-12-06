@@ -5082,6 +5082,8 @@ const fr = {
       stepCount_other: "{{count}} étapes",
       expand: "Afficher les étapes",
       collapse: "Masquer les étapes",
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: "Rédaction de la réponse…",
     },
     build: {
       issuesSummary: "Certaines parties de cette construction doivent être corrigées avant d’être utilisables. Répondez « corrige les problèmes » et l’assistant s’en chargera.",

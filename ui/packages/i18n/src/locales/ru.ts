@@ -5195,6 +5195,8 @@ const ru = {
       stepCount_other: "{{count}} шага",
       expand: "Показать шаги",
       collapse: "Скрыть шаги",
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: "Пишется ответ…",
     },
     build: {
       issuesSummary: "Часть этой сборки нужно исправить, прежде чем ею можно будет пользоваться. Ответьте «исправь проблемы», и ассистент всё починит.",

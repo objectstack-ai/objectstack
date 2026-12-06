@@ -4986,6 +4986,8 @@ const de = {
       stepCount_other: "{{count}} Schritte",
       expand: "Schritte anzeigen",
       collapse: "Schritte ausblenden",
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: "Antwort wird geschrieben…",
     },
     build: {
       issuesSummary: "Einige Teile dieses Builds müssen noch korrigiert werden. Bitte den Assistenten, die Probleme zu beheben, dann repariert er sie.",
