@@ -251,8 +251,10 @@ function RelatedTablePlacement({
     if (!namesBodyTablesOnly(v)) return;
     // A group placing a table holds no fields, so a `fields` list naming none
     // of the object's fields (the only kind left once the check above passed)
-    // goes with the change (objectstack#35900).
-    onPatch({ fieldGroups: updateGroup(groups, group.key, { relatedList: v, fields: undefined }) });
+    // goes with the change (objectstack#35900). So does `columns`: a table
+    // has no fields to lay out, the schema refuses `columns` beside
+    // `relatedList`, and a table group shows no columns control to take it off.
+    onPatch({ fieldGroups: updateGroup(groups, group.key, { relatedList: v, fields: undefined, columns: undefined }) });
   };
   return (
     <div className="space-y-1" data-testid="group-related-table">
