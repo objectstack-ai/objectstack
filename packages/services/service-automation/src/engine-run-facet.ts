@@ -49,6 +49,7 @@ import {
     type ExecutionLogEntry,
 } from './engine-run-log.js';
 import { buildRunTrigger } from './engine-run-trigger.js';
+import { childFlowStartRefusal } from './child-flow-start-admission.js';
 import { isSuspendSignal, isRefusalSignal, InputSchemaViolationError } from './engine-signals.js';
 import { type SuspendedRun, activeMsAtPause, isTerminalRunStatus } from './engine-resume.js';
 import type { AutomationEngine } from './engine.js';
@@ -97,10 +98,14 @@ export interface RunHost {
     readonly store: AutomationEngine['store'];
     readonly validateNodeInputSchemas: AutomationEngine['validateNodeInputSchemas'];
     readonly warnIfNodeTypeVocabularyNeverSealed: AutomationEngine['warnIfNodeTypeVocabularyNeverSealed'];
+    readonly userGrantsResolver: AutomationEngine['userGrantsResolver'];
 }
 
 /** The bodies of the "Running a flow" members of `AutomationEngine`: a stateless facet, called by the class's stubs. */
 export class RunFacet {
+    /** The body of `AutomationEngine#childFlowStartRefusal`: `./child-flow-start-admission.ts`, whose header is its contract. */
+    static childFlowStartRefusal = childFlowStartRefusal;
+
     /** The body of `AutomationEngine#getFlowBodyChecksum`; the method's docblock there is its contract. */
     static getFlowBodyChecksum(this: Pick<RunHost, 'flowChecksumOf'>, flow: unknown): string | undefined {
         return flow !== null && typeof flow === 'object' ? this.flowChecksumOf(flow as FlowParsed) : undefined;

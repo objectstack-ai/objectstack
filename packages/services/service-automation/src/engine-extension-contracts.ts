@@ -355,26 +355,37 @@ export interface FlowUserGrants {
   /**
    * The capabilities the user's permission sets grant
    * (`resolveUserAuthzGrants`' own field, under its own name; an AI service
-   * account's is empty there). Read by a dry run's admission alone
-   * ({@link AutomationEngine.dryRun}: the flow's `requiredPermissions`); run
-   * setup does not seed it on a run context. A resolver that omits it admits
-   * no declared capability.
+   * account's is empty there). Read by the two admissions that judge a
+   * flow's `requiredPermissions`: a dry run's ({@link AutomationEngine.dryRun})
+   * and a running flow's `subflow` or `map` step starting a child flow for the
+   * run's user (`child-flow-start-admission.ts`). Run setup does not seed it on
+   * a run context. A resolver that omits it admits no declared capability.
    */
   systemPermissions?: string[];
 }
 
 /**
- * Resolves the authorization grants held by the triggering user of a
- * `runAs:'user'` run, so its data nodes enforce RLS exactly as that user rather
- * than the bare member/everyone fallback (#3356, follow-up to #1888). Injected
- * by the host — the automation plugin bridges it to `@objectstack/core`'s
+ * Resolves the authorization grants a named user holds. Injected by the host —
+ * the automation plugin bridges it to `@objectstack/core`'s
  * `resolveUserAuthzGrants`, which reads `sys_member` / `sys_user_position` /
  * `sys_*_permission_set` — so the engine stays decoupled from the identity
  * store. Returns `undefined` (or throws, tolerated) when grants can't be
- * resolved; the run then keeps whatever identity the trigger already carried
- * (see {@link AutomationEngine.resolveRunContext}). When unwired, run identity
- * is unchanged from the pre-#3356 behavior (the trigger-supplied context is
- * used verbatim), so a bare engine in tests is unaffected.
+ * resolved. Three readers:
+ *
+ *  - **Run setup of a `runAs:'user'` run** reads the triggering user's grants
+ *    so its data nodes enforce RLS exactly as that user rather than the bare
+ *    member/everyone fallback (#3356, follow-up to #1888). Unread grants leave
+ *    the run with whatever identity the trigger already carried (see
+ *    {@link AutomationEngine.resolveRunContext}); when unwired, the
+ *    trigger-supplied context is used verbatim.
+ *  - **A dry run's admission** reads `systemPermissions` to judge the draft's
+ *    `requiredPermissions` ({@link AutomationEngine.dryRun}).
+ *  - **A `subflow` or `map` step's child start** reads the run's user's
+ *    `systemPermissions` to judge the child flow's `requiredPermissions`
+ *    (`child-flow-start-admission.ts`). This read fails closed: unread grants
+ *    — no resolver wired, one that throws or answers nothing — admit no
+ *    declared capability, so an engine with no resolver wired refuses every
+ *    child that names a capability for a run that names a user.
  */
 export type FlowUserGrantsResolver = (
   userId: string,

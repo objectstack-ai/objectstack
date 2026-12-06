@@ -2186,6 +2186,45 @@ export function keyedLineRefusalText(rows) {
   );
 }
 
+/**
+ * The MIXED seat claim: a claim whose signature names its seat in one form and whose `Seat:` line in the other — an old
+ * `LANE#N` signature over a `LANE@ACCOUNT` line, or the reverse. A seat writes ONE form on both lines: its old name until
+ * its row in `seat-numbers.mjs` has landed and its post is renamed, the account form on both after
+ * (`references/seat-post-protocol.md`). Answers `{ signature, seat, line, oneSeat }` or null.
+ *
+ * ⛔ A NOTICE, never a refusal: the readers take both forms for good (`seatMarkOf`), so the claim is written as it
+ * stands — the exit, the body and every refusal are unchanged. `oneSeat` says whether the readers place both lines on
+ * one seat today, which only the seat's table row can make true. Scoped as the `Seat` row of `claimKeyedLineRefusals`
+ * is (the claim marker); a claim with no `Seat:` line reads its signature's own form and is never mixed. Pure over the
+ * table in force.
+ */
+export function claimSeatFormNotice(body) {
+  const text = String(body ?? '');
+  if (!markerMatches(CLAIM_COMMENT_MARKER, text)) return null;
+  const signer = readSignatureLine(text);
+  const declared = claimSeatNumber(text);
+  if (signer === null || declared === null || typeof declared === typeof signer.seat) return null;
+  const spell = (mark) => (typeof mark === 'number' ? `${signer.lane}#${mark}` : `${signer.lane}${mark}`);
+  return {
+    signature: spell(signer.seat),
+    seat: spell(declared),
+    line: keyLine(text, 'Seat'),
+    oneSeat: seatMarkOf(signer.lane, signer.seat, signer.account) === seatMarkOf(signer.lane, declared, signer.account),
+  };
+}
+
+/** The line `judgeBody` prints for a mixed seat claim — on stderr, beside a write that goes ahead. */
+export function claimSeatFormNoticeText(notice, { tool = 'post-stamped' } = {}) {
+  return (
+    `${tool}: NOTICE — this \`Claim:\` names its seat in two forms: the signature \`${notice.signature}\`, the \`Seat:\` line \`${notice.seat}\`. ` +
+    'It is written as it stands; nothing is refused. ' +
+    (notice.oneSeat
+      ? 'The readers place both on one seat only through the seat\'s row in `scripts/pm/seat-numbers.mjs`. '
+      : 'No row in `scripts/pm/seat-numbers.mjs` joins the two for this account, so the readers place them on TWO seats. ') +
+    'Write ONE form on both lines: the old `LANE#N` name until the seat\'s row has landed and its post is renamed, `LANE@ACCOUNT` on both after (`references/seat-post-protocol.md`).'
+  );
+}
+
 // ---------------------------------------------------------------------------
 // A claim is ONE stroke with its labels and assignee — a lone `Claim:` comment is refused before the write
 // ---------------------------------------------------------------------------
@@ -4151,6 +4190,8 @@ function rearmThroughProxy(args) {
  * `tool` names the sender in the signature refusal. Answers `{ ok: true, rendered }`, or `{ ok: false, rendered,
  * text }` — `text` is what the caller prints before it exits refused with nothing written. Pure but for one read: the
  * `options.tierEvidence` transcript, read only when the body is a record or a decision analysis that names `CONTRACT_REVIEW_TIER`.
+ * And one write: an accepted comment's notices (`notices`, today the mixed seat claim) go to `options.onNotice`, stderr
+ * when left out, so every sender says them without a line of its own.
  */
 export function judgeBody(input, options = {}, nowMs = Date.now(), tool = 'post-stamped') {
   const rendered = renderBody(input, nowMs);
@@ -4178,7 +4219,13 @@ export function judgeBody(input, options = {}, nowMs = Date.now(), tool = 'post-
   // ⛔ Bodies only: a VACANT seat post's ledger holds pointers, never obligations (#23396).
   const vacant = options.mode === 'body' ? vacantLedgerRefusals(rendered.body) : [];
   if (vacant.length > 0) return { ok: false, rendered, text: vacantLedgerRefusalText(vacant) };
-  return { ok: true, rendered };
+  // A NOTICE, on a write that goes ahead: a claim naming its seat in two forms (`claimSeatFormNotice`). Printed HERE, on
+  // the one path, so `label-write.mjs --comment-file` says it as `main` does; ⛔ it never moves the answer or the body.
+  const mixed = options.mode === 'comment' ? claimSeatFormNotice(rendered.body) : null;
+  const notices = mixed === null ? [] : [claimSeatFormNoticeText(mixed, { tool })];
+  const sink = typeof options.onNotice === 'function' ? options.onNotice : (line) => console.error(line);
+  for (const line of notices) sink(line);
+  return { ok: true, rendered, notices };
 }
 
 const USAGE = [
@@ -4486,7 +4533,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the relay transport: the same act as one op, the comment found on the board, the exit register kept apart': 13,
   "the size route: over the relay's body cap under auto THIS write goes direct with one line naming bytes, cap and identity; at or under it the relay; explicit dispatch refuses naming the bytes; nothing else re-routes": 13,
   'the signature: every body opens with LANE@ACCOUNT · ACCOUNT · SESSION or is refused, beside the stamp contract; one leading signature changes no reading': 11,
-  'the one judge: every body refusal on ONE path — `main` and `label-write.mjs --comment-file` call `judgeBody`, never a copy': 14,
+  'the one judge: every body refusal on ONE path — `main` and `label-write.mjs --comment-file` call `judgeBody`, never a copy': 19,
   'the review route: a `Request: contract-review` knock addressed to triage is refused; to a review or sibling seat, and every other key to triage, it passes': 13,
   'the record tier: a record naming `CONTRACT_REVIEW_TIER` is written only on a transcript `verify-review-tier.mjs` passes; another tier and a non-record comment are untouched': 16,
   'the analysis tier: a decision analysis naming `CONTRACT_REVIEW_TIER` is written only on a transcript `verify-review-tier.mjs` passes, read by the listing\'s own reader; another tier, no line, a quotation and a non-analysis are untouched': 19,
@@ -6078,10 +6125,34 @@ export function selfTest() {
     t('N1 CONTROL — its OWN account on the line reads, in any case and under the old numbered signature too; a numbered `Seat:` line is held to nothing new', [claimOf(ACC, 'repo:objectstack@OS-Justin'), claimOf('repo:objectstack#5 · os-justin · session_01QSeKYmhU5KEj1nukYhp1Tg', 'repo:objectstack@os-justin'), claimOf(SIG, 'domain:skills#3'), claimOf(ACC, 'repo:objectstack#5')].map((body) => claimKeyedLineRefusals(body).length).join() === '0,0,0,0');
     // Before its rename lands a seat writes its OLD name on the signature AND on the `Seat:` line (seat-post-protocol.md):
     // that claim is one seat to every reader. The mixed claim — old signature, new `Seat:` name — is still accepted (no
-    // new refusal), and is one seat only once the seat's row is in the retired-number table; the hint names both forms.
+    // new refusal) but no longer in silence: the one judge prints a NOTICE (`claimSeatFormNotice`) and writes it as it
+    // stands. It is one seat only once the seat's row is in the retired-number table; the hint names both forms.
     const OLD5 = 'repo:objectstack#5 · os-justin · session_01QSeKYmhU5KEj1nukYhp1Tg';
     const seatsOf = (body) => [claimSeatNumber(body), readSignatureLine(body)?.seat].map((mark) => seatMarkOf('repo:objectstack', mark, 'os-justin'));
-    t('S1 — an unrenamed seat\'s claim keeps the old name on the signature and on the `Seat:` line and reads as ONE seat; the mixed claim is accepted as before and is one seat only through the seat\'s table row; the `Seat` hint names both forms', [judgeBody(claimOf(OLD5, 'repo:objectstack#5'), { mode: 'comment' }, NOW_MS).ok, seatsOf(claimOf(OLD5, 'repo:objectstack#5')).join(), claimKeyedLineRefusals(claimOf(OLD5, 'repo:objectstack@os-justin')).length, seatsOf(claimOf(OLD5, 'repo:objectstack@os-justin')).join(), withSeatNumbers([{ lane: 'repo:objectstack', number: 5, account: 'os-justin' }], () => seatsOf(claimOf(OLD5, 'repo:objectstack@os-justin')).join()), CLAIM_KEY_SPELLINGS.Seat.includes('LANE@ACCOUNT') && CLAIM_KEY_SPELLINGS.Seat.includes('LANE#N')].join(';') === 'true;5,5;0;@os-justin,5;@os-justin,@os-justin;true');
+    t('S1 — an unrenamed seat\'s claim keeps the old name on the signature and on the `Seat:` line and reads as ONE seat; the mixed claim is accepted, now WITH one notice, and is one seat only through the seat\'s table row; the `Seat` hint names both forms', [judgeBody(claimOf(OLD5, 'repo:objectstack#5'), { mode: 'comment', onNotice: () => {} }, NOW_MS).notices.length === 0, judgeBody(claimOf(OLD5, 'repo:objectstack@os-justin'), { mode: 'comment', onNotice: () => {} }, NOW_MS).notices.length === 1, judgeBody(claimOf(OLD5, 'repo:objectstack#5'), { mode: 'comment' }, NOW_MS).ok, seatsOf(claimOf(OLD5, 'repo:objectstack#5')).join(), claimKeyedLineRefusals(claimOf(OLD5, 'repo:objectstack@os-justin')).length, seatsOf(claimOf(OLD5, 'repo:objectstack@os-justin')).join(), withSeatNumbers([{ lane: 'repo:objectstack', number: 5, account: 'os-justin' }], () => seatsOf(claimOf(OLD5, 'repo:objectstack@os-justin')).join()), CLAIM_KEY_SPELLINGS.Seat.includes('LANE@ACCOUNT') && CLAIM_KEY_SPELLINGS.Seat.includes('LANE#N')].join(';') === 'true;true;true;5,5;0;@os-justin,5;@os-justin,@os-justin;true');
+    // The mixed claim's NOTICE: said on stderr through the one judge, ⛔ never a refusal, never a byte of the body.
+    const heard = [];
+    const mixedOld = judgeBody(claimOf(OLD5, 'repo:objectstack@os-justin'), { mode: 'comment', onNotice: (line) => heard.push(line) }, NOW_MS);
+    const mixedNew = judgeBody(claimOf(ACC, 'repo:objectstack#5'), { mode: 'comment', onNotice: (line) => heard.push(line) }, NOW_MS);
+    t('⭐ a mixed claim is STILL WRITTEN: accepted, its rendered body byte-for-byte the render of what was typed, and exactly one notice handed to the sink — in both directions, an old signature over an account `Seat:` line and the reverse', [mixedOld, mixedNew].every((j) => j.ok && j.notices.length === 1) && mixedOld.rendered.body === renderBody(claimOf(OLD5, 'repo:objectstack@os-justin'), NOW_MS).body && mixedNew.rendered.body === renderBody(claimOf(ACC, 'repo:objectstack#5'), NOW_MS).body && heard.length === 2 && heard[0] === mixedOld.notices[0]);
+    const said = String(heard[0] ?? '');
+    t('…the notice names both forms as written, says nothing is refused, names the sender, and points at the one form to write', said.startsWith('post-stamped: NOTICE') && said.includes('`repo:objectstack#5`') && said.includes('`repo:objectstack@os-justin`') && said.includes('nothing is refused') && said.includes('LANE@ACCOUNT') && judgeBody(claimOf(OLD5, 'repo:objectstack@os-justin'), { mode: 'comment', onNotice: () => {} }, NOW_MS, 'label-write').notices[0]?.startsWith('label-write: NOTICE'));
+    t('…and it says what the readers do TODAY: two seats with no table row for that number under the signer, one seat through the row', said.includes('TWO seats') && withSeatNumbers([{ lane: 'repo:objectstack', number: 5, account: 'os-justin' }], () => judgeBody(claimOf(OLD5, 'repo:objectstack@os-justin'), { mode: 'comment', onNotice: () => {} }, NOW_MS).notices[0]?.includes('one seat only through') === true) && withSeatNumbers([{ lane: 'repo:objectstack', number: 5, account: 'os-bill' }], () => claimSeatFormNotice(claimOf(OLD5, 'repo:objectstack@os-justin'))?.oneSeat === false));
+    const quiet = [];
+    const sink = { onNotice: (line) => quiet.push(line) };
+    t('⛔ CONTROL — one form on both lines, no `Seat:` line under either signature, the same mix in a card BODY or in a comment that is no claim: no notice, the sink never called', [claimOf(OLD5, 'repo:objectstack#5'), claimOf(ACC, 'repo:objectstack@os-justin'), claimOf(SIG, 'domain:skills#2'), ...[OLD5, ACC].map((sig) => claimOf(sig, 'x').replace(/\nSeat: [^\n]*/u, ''))].every((b) => claimSeatFormNotice(b) === null && judgeBody(b, { mode: 'comment', ...sink }, NOW_MS).ok && judgeBody(b, { mode: 'comment', ...sink }, NOW_MS).notices.length === 0) && judgeBody(claimOf(OLD5, 'repo:objectstack@os-justin'), { mode: 'body', ...sink }, NOW_MS).notices.length === 0 && judgeBody(`${OLD5}\nRound report {{NOW}}\n\nSeat: repo:objectstack@os-justin`, { mode: 'comment', ...sink }, NOW_MS).notices.length === 0 && quiet.length === 0);
+    const cliDir = mkdtempSync(join(tmpdir(), 'post-stamped-mixed-'));
+    try {
+      const cli = (body) => {
+        writeFileSync(join(cliDir, 'b.md'), body, 'utf8');
+        return spawnSync(process.execPath, [SELF_PATH, '--dry-run', '--comment=1', '--repo=o/r', `--file=${join(cliDir, 'b.md')}`], { encoding: 'utf8', env: { ...process.env, OS_FLEET_TRANSPORT: 'direct', HTTPS_PROXY: '', https_proxy: '', GITHUB_TOKEN: '', GH_TOKEN: '' } });
+      };
+      const mixed = cli(claimOf(OLD5, 'repo:objectstack@os-justin'));
+      const plain = cli(claimOf(OLD5, 'repo:objectstack#5'));
+      t('⭐ the CLI, end to end: the mixed claim exits 0 like its one-form control, the NOTICE on stderr alone, the body on stdout with its signature and `Seat:` line as typed', mixed.status === EXIT_OK && plain.status === EXIT_OK && mixed.stderr.includes('post-stamped: NOTICE') && !plain.stderr.includes('NOTICE') && !mixed.stdout.includes('NOTICE') && mixed.stdout.startsWith(`${OLD5}\n`) && mixed.stdout.includes('Seat: `repo:objectstack@os-justin`'));
+    } finally {
+      rmSync(cliDir, { recursive: true, force: true });
+    }
     const unsigned = judgeBody('Claim: PM loop round 1 · {{NOW}}', { mode: 'comment' }, NOW_MS, 'label-write');
     t('⭐ an unsigned comment is refused, and the refusal names the SENDER it was handed', !unsigned.ok && unsigned.text.startsWith('label-write: REFUSED') && unsigned.text.includes('opens with no signature line'));
     const typed = judgeBody(`${SIG}\nClaim: PM loop round 1 · 2026-09-10T06:37Z`, { mode: 'comment' }, NOW_MS);

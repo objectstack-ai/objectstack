@@ -4875,6 +4875,40 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
             terms: "Termes",
             stopWords: "Retirés comme mots vides",
             passages: "Passages dans la source",
+            stopWordCandidates: "Proposés comme mots vides",
+            note: "Note"
+          },
+          columns: {
+            terms: {
+              term: "Terme",
+              passages: "Passages trouvés"
+            }
+          }
+        }
+      },
+      add_stop_word: {
+        label: "Ajouter comme mot vide",
+        params: {
+          question: {
+            label: "Question",
+            helpText: "La question prévisualisée, telle que saisie dans Aperçu des termes."
+          },
+          knowledge_source: {
+            label: "Source de connaissances",
+            helpText: "La source de connaissances dans laquelle vous l'avez prévisualisée. Le mot vide ne s'applique qu'à cette source."
+          },
+          term: {
+            label: "Terme",
+            helpText: "Un terme que l'aperçu a proposé comme mot vide : plus de la moitié des passages de la source le contiennent."
+          }
+        },
+        resultDialog: {
+          title: "Ajouter comme mot vide",
+          acknowledge: "Terminé",
+          fields: {
+            message: "Résultat",
+            terms: "Termes",
+            stopWords: "Retirés comme mots vides",
             note: "Note"
           },
           columns: {

@@ -26,13 +26,13 @@
   "predicate": "resolveTenantFieldName(registered schema) !== null, where the registered schema is the authored schema plus the columns resolveInjectedSystemColumns says the registration injects (the applySystemFields pass). Both functions are loaded from source and executed; neither is re-spelled here.",
   "population": "every object registered by a tracked packages/**/*.object.ts module whose name carries a platform prefix (sys_ / cloud_ / ai_). The cloud repository's own cloud_ objects are not in this tree and so not in this census.",
   "totals": {
-    "registered": 113,
+    "registered": 114,
     "inReach": 60,
-    "outOfReach": 53
+    "outOfReach": 54
   },
   "reasonTotals": {
     "managedBy: 'better-auth'": 25,
-    "systemFields.tenant: false": 27,
+    "systemFields.tenant: false": 28,
     "tenancy.enabled: false": 3
   },
   "unexplained": [],
@@ -791,6 +791,15 @@
       "reach": "in",
       "tenantField": "organization_id",
       "reasons": []
+    },
+    {
+      "name": "sys_sharing_rule_backfill",
+      "file": "packages/plugins/plugin-sharing/src/objects/sys-sharing-rule-backfill.object.ts",
+      "reach": "out",
+      "tenantField": null,
+      "reasons": [
+        "systemFields.tenant: false"
+      ]
     },
     {
       "name": "sys_sso_provider",

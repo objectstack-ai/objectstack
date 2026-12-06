@@ -95,7 +95,7 @@ import {
 } from '@object-ui/core';
 import { useSafeFieldLabel, useRecordContext, useRecordPagePreferences, type RelatedListPreference } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
-import { useObjectLabel, useDisplayLocale, useLocalization, resolveFieldCurrency, recordCurrencyField, recordCurrencyPath, withFollowedParent } from '@object-ui/i18n';
+import { useObjectLabel, useDisplayLocale, useLocalization, resolveFieldCurrency, recordCurrencyField, withFollowedParent } from '@object-ui/i18n';
 import { useDetailTranslation } from './useDetailTranslation';
 import { isComputedFieldType, isMaskedDetailFieldType } from './fieldEnrichment';
 import {
@@ -686,13 +686,17 @@ const RelatedListLoadFailed: React.FC<{ error: unknown; onRetry: () => void }> =
  */
 
 /**
- * The number types a body table totals ONLY when a roll-up declares the column
- * additive (objectstack#29943). A `number` / `integer` / `decimal` is as often
- * an ordinal (a version number, an instalment number) as a quantity, and the
- * type alone cannot tell them apart: objectstack#27055 Target 8 summed both,
- * which printed 「版本号 10」 under versions v1–v4.
+ * The column types a body table totals, and ONLY when a roll-up declares the
+ * column additive (objectstack#29943, objectstack#39800). The type alone
+ * cannot tell an additive column from one that is not: a `number` /
+ * `integer` / `decimal` is as often an ordinal (a version number, an
+ * instalment number) as a quantity — objectstack#27055 Target 8 summed both,
+ * which printed 「版本号 10」 under versions v1–v4 — and a `currency` is as
+ * often a rate (a unit price, a list price, a unit cost) as an amount, whose
+ * sum is no figure at all. The parent's `sum` roll-up is the author's one
+ * statement that a column adds up.
  */
-const ROLLED_UP_FIELD_TYPES = new Set(['number', 'integer', 'decimal']);
+const ROLLED_UP_FIELD_TYPES = new Set(['currency', 'number', 'integer', 'decimal']);
 
 /**
  * A `sum` roll-up the record's own object declares over a column of this
@@ -784,9 +788,7 @@ interface BodyTableTotal {
 interface BodyTableTotalPlan {
   key: string;
   label: string;
-  /** The code field the server groups by: a `record`-mode amount whose rows name their own currency. */
-  groupBy?: string;
-  /** The one currency every row is in, for a currency column grouped by nothing. */
+  /** The one currency every row is in, for a currency column. */
   currency?: string;
   /**
    * A currency column whose currency does not resolve (objectstack#35710): its
@@ -804,17 +806,22 @@ interface BodyTableTotalPlan {
  * condition its rows are read by — never a sum of the rows on show, which a
  * row cap or a page holds only part of (objectstack#27055 drew 「本页合计」).
  *
- * Which columns are additive is objectstack#29943's rule, unchanged:
+ * Which columns are additive (objectstack#39800, narrowing objectstack#29943):
+ * a `currency` / `number` / `integer` / `decimal` column ONLY when the record's
+ * own object rolls it up with `sum` (`rolledUpSums`), and nothing else. A
+ * currency column with no such roll-up — a unit price, a list price — is not
+ * totalled, and a list whose parent rolls nothing up draws no totals row.
  *
- *  1. a `currency` column, totalled in its one currency: a `fixed` code, the
- *     tenant default for `dynamic`, the parent's code for a `record` amount
- *     that follows its parent; with none resolving, as an amount with no
- *     symbol, as its cells draw (objectstack#35710). A `record` amount whose rows carry their own
- *     code is grouped by that code on the server, and totalled only when one
- *     currency comes back — a sum across currencies is not a total;
- *  2. a `number` / `integer` / `decimal` column only when the record's object
- *     rolls it up with `sum` (`rolledUpSums`);
- *  3. nothing else.
+ * A currency column that does total is totalled in its one currency: a
+ * `fixed` code, the tenant default for `dynamic`, the parent's code for a
+ * `record` amount that follows its parent; with none resolving, as an amount
+ * with no symbol, as its cells draw (objectstack#35710).
+ *
+ * A `record` amount whose rows carry their own code (a sibling code field) is
+ * never totalled: the engine refuses a `sum` roll-up over it at registration
+ * (ADR-0144 D6, `record-currency-aggregate-door.ts`), so no parent can declare
+ * it additive. Its consolidated figure is a roll-up over the stored
+ * home-currency amount, a column of its own (D6).
  *
  * Where each total comes from:
  *
@@ -823,8 +830,7 @@ interface BodyTableTotalPlan {
  *    engine keeps it current inside the write that moved the rows;
  *  - otherwise one aggregate over the list's condition through the data
  *    source's spec-shape `aggregate` (`POST /data/:object/query` with
- *    `aggregations`, `engine.aggregate`), and one more per `record`-mode code
- *    field, grouped by it. No new endpoint.
+ *    `aggregations`, `engine.aggregate`). No new endpoint.
  *
  * A data source with no `aggregate`, a read that fails, or a list not scoped
  * to a parent draws no totals at all rather than a client sum.
@@ -865,25 +871,20 @@ function useBodyTableTotals(opts: {
       if (!key || !def) continue;
       const isCurrency = def.type === 'currency';
       const rollUp = rolledUp.get(key);
-      if (!isCurrency && !(ROLLED_UP_FIELD_TYPES.has(def.type) && rollUp)) continue;
+      if (!rollUp || !ROLLED_UP_FIELD_TYPES.has(def.type)) continue;
       const label = col.header || col.label || def.label || key;
       const plan: BodyTableTotalPlan = { key, label };
       if (isCurrency) {
-        const codeField = recordCurrencyField(def);
-        if (codeField !== undefined && !recordCurrencyPath(def)) {
-          plan.groupBy = codeField;
-        } else {
-          // A `record` amount following its parent reads the parent's code
-          // off the record this list hangs under (ADR-0144 D2).
-          // With none resolving (no code of its own, no tenant default), the
-          // total is still the server's figure, drawn without a symbol, as
-          // the column's cells are (objectstack#35710).
-          const currency = resolveFieldCurrency(def, tenantCurrency, withFollowedParent({}, def, parentRecord) as any);
-          if (currency) plan.currency = currency;
-          else plan.amount = true;
-        }
+        // A `record` amount following its parent reads the parent's code
+        // off the record this list hangs under (ADR-0144 D2).
+        // With none resolving (no code of its own, no tenant default), the
+        // total is still the server's figure, drawn without a symbol, as
+        // the column's cells are (objectstack#35710).
+        const currency = resolveFieldCurrency(def, tenantCurrency, withFollowedParent({}, def, parentRecord) as any);
+        if (currency) plan.currency = currency;
+        else plan.amount = true;
       }
-      if (!plan.groupBy && rollUp?.sameRows && listFilterNode === undefined) {
+      if (rollUp.sameRows && listFilterNode === undefined) {
         const stored = parentRecord?.[rollUp.summaryField];
         const n = typeof stored === 'number' ? stored : typeof stored === 'string' && stored !== '' ? Number(stored) : NaN;
         if (Number.isFinite(n)) plan.stored = n;
@@ -918,36 +919,16 @@ function useBodyTableTotals(opts: {
     const parentScope = composeParentScopeFilter(referenceField!, parentId as any, fields) as Record<string, any>;
     const where = listFilterNode === undefined ? parentScope : mergeFilterNodes(parentScope, listFilterNode);
     const sumOf = (plan: BodyTableTotalPlan) => ({ function: 'sum', field: plan.key, alias: plan.key });
-    const plain = queried.filter((plan) => plan.groupBy === undefined);
-    const byCode = new Map<string, BodyTableTotalPlan[]>();
-    for (const plan of queried) {
-      if (plan.groupBy === undefined) continue;
-      byCode.set(plan.groupBy, [...(byCode.get(plan.groupBy) ?? []), plan]);
-    }
     const toNumber = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'string' && v !== '' ? Number(v) : NaN);
-    const reads: Array<Promise<void>> = [];
-    if (plain.length > 0) {
-      reads.push(aggregate.call(dataSource, childObject, { aggregations: plain.map(sumOf), where }).then((rows) => {
+    const reads: Array<Promise<void>> = [
+      aggregate.call(dataSource, childObject, { aggregations: queried.map(sumOf), where }).then((rows) => {
         const row = Array.isArray(rows) ? rows[0] : undefined;
-        for (const plan of plain) {
+        for (const plan of queried) {
           const n = toNumber(row?.[plan.key]);
           if (Number.isFinite(n)) out[plan.key] = { value: n, currency: plan.currency };
         }
-      }));
-    }
-    for (const [codeField, group] of byCode) {
-      reads.push(aggregate.call(dataSource, childObject, { groupBy: [codeField], aggregations: group.map(sumOf), where }).then((rows) => {
-        const buckets = (Array.isArray(rows) ? rows : []).filter((row) => group.some((plan) => row?.[plan.key] !== null && row?.[plan.key] !== undefined));
-        // One known currency across every counted row, or no total.
-        if (buckets.length !== 1) return;
-        const code = buckets[0]?.[codeField];
-        if (typeof code !== 'string' || code === '') return;
-        for (const plan of group) {
-          const n = toNumber(buckets[0]?.[plan.key]);
-          if (Number.isFinite(n)) out[plan.key] = { value: n, currency: code };
-        }
-      }));
-    }
+      }),
+    ];
     Promise.all(reads).then(
       () => { if (!cancelled) setSums({ ...out }); },
       () => { if (!cancelled) setSums(null); },

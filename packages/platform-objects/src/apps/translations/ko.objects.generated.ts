@@ -4875,6 +4875,40 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
             terms: "검색어",
             stopWords: "불용어로 제외됨",
             passages: "소스의 구절 수",
+            stopWordCandidates: "불용어 후보",
+            note: "메모"
+          },
+          columns: {
+            terms: {
+              term: "단어",
+              passages: "일치한 구절 수"
+            }
+          }
+        }
+      },
+      add_stop_word: {
+        label: "불용어로 추가",
+        params: {
+          question: {
+            label: "질문",
+            helpText: "미리 본 질문을 「단어 분할 미리 보기」에 입력한 그대로 입력합니다."
+          },
+          knowledge_source: {
+            label: "지식 소스",
+            helpText: "질문을 미리 본 지식 소스입니다. 불용어는 이 소스에만 적용됩니다."
+          },
+          term: {
+            label: "단어",
+            helpText: "미리 보기에서 불용어로 제안된 단어 하나로, 소스 구절의 절반을 넘는 구절에 들어 있습니다."
+          }
+        },
+        resultDialog: {
+          title: "불용어로 추가",
+          acknowledge: "완료",
+          fields: {
+            message: "결과",
+            terms: "검색어",
+            stopWords: "불용어로 제외됨",
             note: "메모"
           },
           columns: {
