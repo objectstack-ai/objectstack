@@ -16,6 +16,7 @@ import {
     registrableObjectExtension,
     registrableStoredObjectExtension,
     storedObjectExtensionInvalidLine,
+    storedObjectExtensionNotRegisteredLine,
     storedObjectExtensionRefusals,
 } from './protocol-object-extension-item.js';
 
@@ -88,5 +89,27 @@ describe('[#39401] storedObjectExtensionRefusals names the v19 upgrade entry of 
         expect(other?.entryId).toBeUndefined();
         expect(storedObjectExtensionRefusals({ extend: 'crm_account', fields: { region__c: region } })).toEqual([]);
         expect(storedObjectExtensionInvalidLine('crm_account', 'com.acme.crm.custom', [])).toBeUndefined();
+    });
+});
+
+describe('[#39401] the two boot lines', () => {
+    const PKG = 'com.acme.crm.custom';
+    it('the registered line names the entry the fix follows; with no entry it names none', () => {
+        const withEntry = storedObjectExtensionInvalidLine('crm_account', PKG, storedObjectExtensionRefusals({ extend: 'crm_account', fields: { score__c: scoreZero } }))!;
+        expect(withEntry).toContain('[metadata_spec_invalid]');
+        expect(withEntry).toContain('as the upgrade entry field-precision-zero-refused says');
+        const noEntry = storedObjectExtensionInvalidLine('crm_account', PKG, storedObjectExtensionRefusals({ extend: 'crm_account', fields: { region__c: { type: 'text', label: 7 } } }))!;
+        expect(noEntry).toContain('(no upgrade entry)');
+        expect(noEntry).not.toContain('as the upgrade entry');
+        expect(noEntry).toContain('until it is corrected. Correct it in Studio');
+    });
+
+    it('the not-registered line names the refusal and its code, never a receipt', () => {
+        const err = Object.assign(new Error('the field has no type'), { code: 'OBJECT_FIELD_TYPE_REFUSED' });
+        const line = storedObjectExtensionNotRegisteredLine('crm_account', PKG, err, []);
+        expect(line).toContain('[metadata_extension_not_registered]');
+        expect(line).toContain(`stored object_extension/crm_account of package '${PKG}' is NOT registered: the field has no type (code=OBJECT_FIELD_TYPE_REFUSED)`);
+        expect(line).not.toContain('Registered anyway');
+        expect(line).toContain(`PUT /api/v1/meta/object_extension/crm_account naming package '${PKG}'`);
     });
 });
