@@ -727,7 +727,9 @@ for (const route of ELEVATION_ROUTES) {
       const b = await bootWithSisterRow();
       b.setHookOptions({ tenantId: SISTER_ORG });
 
-      expectRefused(await attempt(() => route.open(b, OBO_CTX).insert({ id: 'n1', name: 'new' })));
+      const outcome = await attempt(() => route.open(b, OBO_CTX).insert({ id: 'n1', name: 'new' }));
+      expectRefused(outcome);
+      expect(outcome.message, 'the refusal names the delegator’s wall').toContain('delegator');
       expect(b.hookRuns(), 'the hook ran and set the key').toBe(1);
       expect(await b.table('qa_note')).toEqual(SEEDED_WITH_SISTER);
     });
@@ -744,7 +746,9 @@ for (const route of ELEVATION_ROUTES) {
     it('an insert whose row names that membership is refused, and no row is stored', async () => {
       const b = await bootWithSisterRow();
 
-      expectRefused(await attempt(() => route.open(b, OBO_CTX).insert({ id: 'n1', name: 'new', organization_id: SISTER_ORG })));
+      const outcome = await attempt(() => route.open(b, OBO_CTX).insert({ id: 'n1', name: 'new', organization_id: SISTER_ORG }));
+      expectRefused(outcome);
+      expect(outcome.message, 'the refusal names the delegator’s wall').toContain('delegator');
       expect(await b.table('qa_note')).toEqual(SEEDED_WITH_SISTER);
     });
 
