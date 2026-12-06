@@ -28,6 +28,7 @@ import { describe, it, expect } from 'vitest';
 import { AutomationEngine } from '../engine.js';
 import type { NodeExecutor, StepLogEntry } from '../engine.js';
 import type { AutomationContext } from '@objectstack/spec/contracts';
+import { markRunOrigin } from '@objectstack/core';
 import type { FlowRunSummary } from '@objectstack/spec/automation';
 import { FlowRunSummarySchema } from '@objectstack/spec/automation';
 import { InMemorySuspendedRunStore } from '../suspended-run-store.js';
@@ -38,6 +39,9 @@ import { registerSubflowNode } from './subflow-node.js';
 import { registerMapNode } from './map-node.js';
 import { summarizeRun } from '../run-summary.js';
 import { defineActionDescriptor } from '@objectstack/spec/automation';
+
+/** The context a schedule tick hands the engine: its event, and the positive system mark the tick puts on it. */
+const SCHEDULE_TICK = (): AutomationContext => markRunOrigin({ event: 'schedule' }, 'system') as AutomationContext;
 
 /**
  * `resumeAuthority: 'any'` is what a pausing fixture has had to declare since
@@ -274,7 +278,7 @@ describe('#16314 — a delegating node rolls its COMPLETED child\'s contained fa
         const { engine, ran } = harness();
         registerLoopParent(engine, 'parent', 'contained_child');
 
-        const res = await engine.execute('parent', { event: 'schedule' } as AutomationContext);
+        const res = await engine.execute('parent', SCHEDULE_TICK());
         const summary = res.summary as FlowRunSummary;
 
         // Every row ran and the run completed — containment worked, which is
@@ -296,7 +300,7 @@ describe('#16314 — a delegating node rolls its COMPLETED child\'s contained fa
         const { engine } = harness();
         registerLoopParent(engine, 'parent', 'contained_child');
 
-        const res = await engine.execute('parent', { event: 'schedule' } as AutomationContext);
+        const res = await engine.execute('parent', SCHEDULE_TICK());
         const call = nodeOf(res.summary as FlowRunSummary, 'call');
 
         // `FlowRunNodeSummary.status` is declared judged on the node's own
@@ -310,7 +314,7 @@ describe('#16314 — a delegating node rolls its COMPLETED child\'s contained fa
         const { engine } = harness();
         registerLoopParent(engine, 'parent', 'contained_child');
 
-        await engine.execute('parent', { event: 'schedule' } as AutomationContext);
+        await engine.execute('parent', SCHEDULE_TICK());
         const children = await engine.listRuns('contained_child');
 
         // Oldest-first, so the ownerless row is the third child.
@@ -327,7 +331,7 @@ describe('#16314 — a delegating node rolls its COMPLETED child\'s contained fa
         const { engine } = harness();
         registerLoopParent(engine, 'parent', 'contained_child');
 
-        const res = await engine.execute('parent', { event: 'schedule' } as AutomationContext);
+        const res = await engine.execute('parent', SCHEDULE_TICK());
 
         // A full parse, not an unrecognized-keys check: what moved is a VALUE
         // (`failures` may now exceed `runs` on a delegating node), so the whole
@@ -340,7 +344,7 @@ describe('#16314 — a delegating node rolls its COMPLETED child\'s contained fa
         const { engine, ran } = harness();
         registerMapParent(engine, 'sweep', 'contained_child');
 
-        const res = await engine.execute('sweep', { event: 'schedule' } as AutomationContext);
+        const res = await engine.execute('sweep', SCHEDULE_TICK());
         const summary = res.summary as FlowRunSummary;
 
         expect(res.success).toBe(true);
@@ -359,7 +363,7 @@ describe('#16314 — the control: a child that FAILED is the delegating step\'s 
         const { engine } = harness();
         registerLoopParent(engine, 'parent', 'failing_child', true);
 
-        const res = await engine.execute('parent', { event: 'schedule' } as AutomationContext);
+        const res = await engine.execute('parent', SCHEDULE_TICK());
         const summary = res.summary as FlowRunSummary;
         const call = nodeOf(summary, 'call');
 
@@ -373,7 +377,7 @@ describe('#16314 — the control: a child that FAILED is the delegating step\'s 
         const { engine } = harness();
         registerLoopParent(engine, 'parent', 'failing_child', true);
 
-        const res = await engine.execute('parent', { event: 'schedule' } as AutomationContext);
+        const res = await engine.execute('parent', SCHEDULE_TICK());
         const summary = res.summary as FlowRunSummary;
         const children = await engine.listRuns('failing_child');
         const failedChild = children.find((r) => r.status === 'failed');
@@ -391,7 +395,7 @@ describe('#16314 — the control: a child that FAILED is the delegating step\'s 
         const { engine } = harness();
         registerLoopParent(engine, 'parent', 'failing_child', true);
 
-        const res = await engine.execute('parent', { event: 'schedule' } as AutomationContext);
+        const res = await engine.execute('parent', SCHEDULE_TICK());
 
         // `acted` is declared to carry a failed child's rows — it wrote them.
         // Asserted beside the `failures` control so a future edit cannot make
@@ -404,7 +408,7 @@ describe('#16314 — the control: a child that FAILED is the delegating step\'s 
         const { engine } = harness();
         registerMapParent(engine, 'sweep', 'failing_child');
 
-        const res = await engine.execute('sweep', { event: 'schedule' } as AutomationContext);
+        const res = await engine.execute('sweep', SCHEDULE_TICK());
         const summary = res.summary as FlowRunSummary;
 
         // v1 `map` is fail-fast: the failing item fails the map, and the map
@@ -436,7 +440,7 @@ describe('#16314 — a child that PAUSED and then contained a failure is credite
         const { engine } = harness();
         pausingParent(engine);
 
-        const paused = await engine.execute('parent', { event: 'schedule' } as AutomationContext);
+        const paused = await engine.execute('parent', SCHEDULE_TICK());
         expect(paused.status).toBe('paused');
 
         // What an approval service / wait timer does: it holds the child's id.
@@ -457,7 +461,7 @@ describe('#16314 — a child that PAUSED and then contained a failure is credite
         const { engine } = harness();
         pausingParent(engine);
 
-        const paused = await engine.execute('parent', { event: 'schedule' } as AutomationContext);
+        const paused = await engine.execute('parent', SCHEDULE_TICK());
         expect(paused.status).toBe('paused');
 
         // What a UI holding the launch run id does.

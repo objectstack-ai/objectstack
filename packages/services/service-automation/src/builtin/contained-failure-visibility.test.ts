@@ -23,6 +23,7 @@ import { describe, it, expect } from 'vitest';
 import { AutomationEngine } from '../engine.js';
 import type { NodeExecutor } from '../engine.js';
 import type { AutomationContext } from '@objectstack/spec/contracts';
+import { markRunOrigin } from '@objectstack/core';
 import type { FlowRunSummary } from '@objectstack/spec/automation';
 import { TryCatchErrorValueSchema, FlowRunSummarySchema } from '@objectstack/spec/automation';
 import { registerLoopNode } from './loop-node.js';
@@ -31,6 +32,9 @@ import { registerLogicNodes } from './logic-nodes.js';
 import { registerParallelNode } from './parallel-node.js';
 import { registerSubflowNode } from './subflow-node.js';
 import { formatRunSummaryLine, summarizeRun } from '../run-summary.js';
+
+/** The context a schedule tick hands the engine: its event, and the positive system mark the tick puts on it. */
+const SCHEDULE_TICK = (): AutomationContext => markRunOrigin({ event: 'schedule' }, 'system') as AutomationContext;
 
 function silentLogger(): any {
     const l: any = { info() {}, warn() {}, error() {}, debug() {} };
@@ -174,7 +178,7 @@ describe('#14456 — a contained per-iteration failure is visible, attributed an
     async function runSweep(cases = CASES) {
         setup(cases);
         engine.registerFlow('sweep', sweepFlow('sweep') as never);
-        const res = await engine.execute('sweep', { event: 'schedule' } as AutomationContext);
+        const res = await engine.execute('sweep', SCHEDULE_TICK());
         const runs = await engine.listRuns('sweep');
         return { res, run: runs[0], summary: res.summary as FlowRunSummary };
     }
@@ -322,7 +326,7 @@ describe('#14456 — a contained per-iteration failure is visible, attributed an
             ],
         } as never);
 
-        await engine.execute('parent', { event: 'schedule' } as AutomationContext);
+        await engine.execute('parent', SCHEDULE_TICK());
 
         expect(caught.length).toBeGreaterThan(0);
         for (const bound of caught) {
@@ -375,7 +379,7 @@ describe('#14456 — a contained per-iteration failure is visible, attributed an
             ],
         } as never);
 
-        await engine.execute('par', { event: 'schedule' } as AutomationContext);
+        await engine.execute('par', SCHEDULE_TICK());
         const run = (await engine.listRuns('par'))[0];
 
         // Five rows x two branches, `regionKind: 'parallel-branch'` throughout.

@@ -28,9 +28,13 @@ import { registerMapNode } from './builtin/map-node.js';
 import { registerHttpNodes } from './builtin/http-nodes.js';
 import { registerConnectorNodes } from './builtin/connector-nodes.js';
 import type { AutomationContext } from '@objectstack/spec/contracts';
+import { markRunOrigin } from '@objectstack/core';
 import { defineActionDescriptor } from '@objectstack/spec/automation';
 import type { FlowRunSummary } from '@objectstack/spec/automation';
 import { stubbedFetchEgress } from './builtin/stubbed-fetch-egress.testkit.js';
+
+/** The context a schedule tick hands the engine: its event, and the positive system mark the tick puts on it. */
+const SCHEDULE_TICK = (): AutomationContext => markRunOrigin({ event: 'schedule' }, 'system') as AutomationContext;
 
 /**
  * `resumeAuthority: 'any'` is required of a pausing fixture since #5561: these
@@ -326,7 +330,7 @@ describe('flow run summary — a sweep that selects rows and writes none (#4354)
         const { engine, written } = sweepEngine(rows);
         engine.registerFlow('sweep', sweepFlow('sweep') as never);
 
-        const res = await engine.execute('sweep', { event: 'schedule' } as AutomationContext);
+        const res = await engine.execute('sweep', SCHEDULE_TICK());
 
         // The old world stopped here: success, nothing written, no signal.
         expect(res.success).toBe(true);
@@ -352,7 +356,7 @@ describe('flow run summary — a sweep that selects rows and writes none (#4354)
         const { engine, written } = sweepEngine(rows);
         engine.registerFlow('sweep', sweepFlow('sweep') as never);
 
-        const res = await engine.execute('sweep', { event: 'schedule' } as AutomationContext);
+        const res = await engine.execute('sweep', SCHEDULE_TICK());
         expect(res.success).toBe(true);
         expect(written).toHaveLength(3);
         expect(res.summary).toMatchObject({ selected: 3, acted: 3, skipped: 0, gates: [] });
@@ -362,7 +366,7 @@ describe('flow run summary — a sweep that selects rows and writes none (#4354)
         const { engine } = sweepEngine([]);
         engine.registerFlow('sweep', sweepFlow('sweep') as never);
 
-        const res = await engine.execute('sweep', { event: 'schedule' } as AutomationContext);
+        const res = await engine.execute('sweep', SCHEDULE_TICK());
         expect(res.summary).toMatchObject({ selected: 0, acted: 0, skipped: 0, gates: [] });
     });
 
@@ -370,7 +374,7 @@ describe('flow run summary — a sweep that selects rows and writes none (#4354)
         const rows = [1, 2, 3].map((i) => ({ id: `d${i}`, shouldRun: false }));
         const { engine, logger } = sweepEngine(rows);
         engine.registerFlow('sweep', sweepFlow('sweep') as never);
-        await engine.execute('sweep', { event: 'schedule' } as AutomationContext);
+        await engine.execute('sweep', SCHEDULE_TICK());
 
         const lines = logger.lines.filter((l: any) => l.msg.startsWith('[automation] run flow='));
         expect(lines).toHaveLength(1);
@@ -386,7 +390,7 @@ describe('flow run summary — a sweep that selects rows and writes none (#4354)
         (engine as unknown as { runSummaryLog: string }).runSummaryLog = 'off';
         engine.registerFlow('sweep', sweepFlow('sweep') as never);
 
-        const res = await engine.execute('sweep', { event: 'schedule' } as AutomationContext);
+        const res = await engine.execute('sweep', SCHEDULE_TICK());
         expect(logger.lines.filter((l: any) => l.msg.startsWith('[automation] run flow='))).toHaveLength(0);
         // Turning the narration down must never turn the measurement off.
         expect(res.summary).toMatchObject({ selected: 1, acted: 0, skipped: 1 });
@@ -401,7 +405,7 @@ describe('flow run summary — a sweep that selects rows and writes none (#4354)
         const { engine } = sweepEngine(rows);
         engine.registerFlow('sweep', sweepFlow('sweep') as never);
 
-        const res = await engine.execute('sweep', { event: 'schedule' } as AutomationContext);
+        const res = await engine.execute('sweep', SCHEDULE_TICK());
         expect(res.success).toBe(true); // not aborted as a runaway loop
         expect(res.summary!.skipped).toBe(40);
         expect(res.summary!.nodes.find((n) => n.nodeId === 'nudge')!.runs).toBe(0);
@@ -502,7 +506,7 @@ describe('the run-level filter cannot separate a healthy idempotent sweep from a
     async function run(shape: 'healthy' | 'dead_gate', opts?: { findOne?: Record<string, unknown> | null }) {
         const { engine, written } = sweepEngine(stalled(), makeLogger(), undefined, opts);
         engine.registerFlow('sweep', idempotentSweepFlow('sweep', shape) as never);
-        const res = await engine.execute('sweep', { event: 'schedule' } as AutomationContext);
+        const res = await engine.execute('sweep', SCHEDULE_TICK());
         return { summary: res.summary as FlowRunSummary, written, success: res.success };
     }
 
@@ -567,7 +571,7 @@ describe('the run-level filter cannot separate a healthy idempotent sweep from a
     it('stays quiet on a genuinely idle sweep — nothing selected, nothing to explain', async () => {
         const { engine } = sweepEngine([]);
         engine.registerFlow('sweep', idempotentSweepFlow('sweep', 'healthy') as never);
-        const res = await engine.execute('sweep', { event: 'schedule' } as AutomationContext);
+        const res = await engine.execute('sweep', SCHEDULE_TICK());
 
         expect(tripsRunLevelFilter(res.summary as FlowRunSummary)).toBe(false);
         expect(res.summary).toMatchObject({ selected: 0, acted: 0, skipped: 0, gates: [] });
@@ -584,7 +588,7 @@ describe('run summary durability', () => {
         const store = new InMemorySuspendedRunStore();
         const { engine } = sweepEngine(rows, makeLogger(), store);
         engine.registerFlow('sweep', sweepFlow('sweep') as never);
-        await engine.execute('sweep', { event: 'schedule' } as AutomationContext);
+        await engine.execute('sweep', SCHEDULE_TICK());
         await flush(); // recordTerminal is fire-and-forget
 
         // Fresh engine, empty in-memory logs, same durable store.
@@ -602,7 +606,7 @@ describe('run summary durability', () => {
         const store = new InMemorySuspendedRunStore();
         const { engine } = sweepEngine(rows, makeLogger(), store);
         engine.registerFlow('sweep', sweepFlow('sweep') as never);
-        await engine.execute('sweep', { event: 'schedule' } as AutomationContext);
+        await engine.execute('sweep', SCHEDULE_TICK());
         await flush();
 
         const fresh = new AutomationEngine(makeLogger(), store);
@@ -686,7 +690,7 @@ describe('node executors report what they touched', () => {
             [{ id: 'e1', source: 'start', target: 'u' }, { id: 'e2', source: 'u', target: 'end' }],
         ) as never);
 
-        const res = await engine.execute('f', { event: 'schedule' } as AutomationContext);
+        const res = await engine.execute('f', SCHEDULE_TICK());
         expect(res.summary).toMatchObject({ acted: 7, selected: 0 });
     });
 
@@ -721,7 +725,7 @@ describe('node executors report what they touched', () => {
             [{ id: 'e1', source: 'start', target: 'd' }, { id: 'e2', source: 'd', target: 'end' }],
         ) as never);
 
-        const res = await engine.execute('f', { event: 'schedule' } as AutomationContext);
+        const res = await engine.execute('f', SCHEDULE_TICK());
         // `acted: 0` alone does NOT say the sweep deleted nothing — it is equally
         // what a REFUSED delete leaves behind, so the counter has to be read
         // together with the outcome or the case passes for the empty reason
@@ -748,7 +752,7 @@ describe('node executors report what they touched', () => {
             [{ id: 'e1', source: 'start', target: 'n' }, { id: 'e2', source: 'n', target: 'end' }],
         ) as never);
 
-        const res = await engine.execute('f', { event: 'schedule' } as AutomationContext);
+        const res = await engine.execute('f', SCHEDULE_TICK());
         expect(res.summary!.acted).toBe(4);
     });
 
@@ -765,7 +769,7 @@ describe('node executors report what they touched', () => {
             [{ id: 'e1', source: 'start', target: 'n' }, { id: 'e2', source: 'n', target: 'end' }],
         ) as never);
 
-        const res = await engine.execute('f', { event: 'schedule' } as AutomationContext);
+        const res = await engine.execute('f', SCHEDULE_TICK());
         expect(res.success).toBe(true);
         expect(res.summary!.acted).toBe(0);
     });
@@ -802,7 +806,7 @@ describe('node executors report what they touched', () => {
             edges: [{ id: 'e1', source: 'start', target: 'sub' }, { id: 'e2', source: 'sub', target: 'end' }],
         } as never);
 
-        const res = await engine.execute('parent', { event: 'schedule' } as AutomationContext);
+        const res = await engine.execute('parent', SCHEDULE_TICK());
         expect(written).toHaveLength(1);
         // Without the roll-up the parent would report `acted: 0` — a healthy
         // run indistinguishable from a broken one, which is the whole bug.
@@ -850,7 +854,7 @@ describe('map rolls its per-item child runs up', () => {
             edges: [{ id: 'e1', source: 'start', target: 'each' }, { id: 'e2', source: 'each', target: 'end' }],
         } as never);
 
-        const res = await engine.execute('sweep', { event: 'schedule' } as AutomationContext);
+        const res = await engine.execute('sweep', SCHEDULE_TICK());
         expect(res.success).toBe(true);
         expect(written).toHaveLength(3);
         expect(res.summary!.acted).toBe(3);
@@ -912,7 +916,7 @@ describe('a child run that PAUSED still counts toward its parent', () => {
 
     it('credits the child when resuming the CHILD bubbles up to the parent', async () => {
         const { engine, written } = makeEngine();
-        const paused = await engine.execute('parent', { event: 'schedule' } as AutomationContext);
+        const paused = await engine.execute('parent', SCHEDULE_TICK());
         expect(paused.status).toBe('paused');
 
         // Resume the child directly (what an approval service / wait timer does).
@@ -928,7 +932,7 @@ describe('a child run that PAUSED still counts toward its parent', () => {
 
     it('credits the child when resuming the PARENT delegates down', async () => {
         const { engine, written } = makeEngine();
-        const paused = await engine.execute('parent', { event: 'schedule' } as AutomationContext);
+        const paused = await engine.execute('parent', SCHEDULE_TICK());
         expect(paused.status).toBe('paused');
 
         // Resume the parent (what a UI holding the launch run id does).
