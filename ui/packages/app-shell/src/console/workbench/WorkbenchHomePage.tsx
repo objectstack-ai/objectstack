@@ -128,7 +128,7 @@ export function WorkbenchHomePage() {
                     todayColumns === 3 && '@[40rem]:grid-cols-3',
                   )}
                 >
-                  <WorkbenchTaskColumn appSegment={hostAppSegment} />
+                  {/* Approvals first, matching the workbench menu order (#39896). */}
                   {pendingApprovalsReadable && (
                     <HomeApprovalsColumn
                       pendingApprovals={pendingApprovals}
@@ -149,6 +149,7 @@ export function WorkbenchHomePage() {
                       t={t}
                     />
                   )}
+                  <WorkbenchTaskColumn appSegment={hostAppSegment} />
                   {notificationsReadable && (
                     <HomeNotificationsColumn
                       notifications={notifications}

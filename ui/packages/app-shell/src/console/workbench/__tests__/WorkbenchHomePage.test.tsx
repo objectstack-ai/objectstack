@@ -3,7 +3,7 @@
 /**
  * The workbench home (`workbench:home`): the component the built-in workbench
  * app's Home menu entry mounts. Pins the section order the design fixes —
- * greeting, ask-AI slot, today's three columns (tasks, approvals,
+ * greeting, ask-AI slot, today's three columns (approvals, tasks,
  * notifications), recents, the empty environment's 「Add app」 doors — the 「My
  * apps」 rail (the other apps, Setup last, the workbench itself left out), and
  * what an administrator and a member read on an environment with no product app.
@@ -149,13 +149,13 @@ describe('WorkbenchHomePage', () => {
     expect(within(screen.getByTestId('workbench-ask-slot')).getByTestId('home-ask-ai')).toBeInTheDocument();
   });
 
-  it("draws today's three columns: tasks, approvals, notifications", () => {
+  it("draws today's three columns: approvals, tasks, notifications", () => {
     render(<WorkbenchHomePage />);
     const today = screen.getByTestId('workbench-today');
     const columns = Array.from(today.querySelectorAll('[data-testid="workbench-tasks"], [data-testid="home-my-work-approvals"], [data-testid="home-my-work-notifications"]'));
     expect(columns.map((c) => c.getAttribute('data-testid'))).toEqual([
-      'workbench-tasks',
       'home-my-work-approvals',
+      'workbench-tasks',
       'home-my-work-notifications',
     ]);
     expect(screen.getByTestId('home-my-work-approvals-count')).toHaveTextContent('2');
