@@ -3,7 +3,7 @@
 /**
  * Who may START a child flow from a running flow's `subflow` or `map` step —
  * the flow's own `requiredPermissions`, asked of the acting user, with the
- * same capability check.
+ * same capability check the by-name start doors use.
  *
  * ## The rule
  *

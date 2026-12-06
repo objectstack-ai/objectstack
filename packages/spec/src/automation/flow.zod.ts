@@ -1344,7 +1344,8 @@ export const FlowSchema = lazySchema(() => strictObject(
    * no user but carries the positions or permission sets a door forwarded for
    * its caller (the guest principal behind an anonymous endpoint included)
    * holds no capability there: a child that names any capability fails the
-   * step with the same refusal.
+   * step with the same refusal. Grants that cannot be read admit no
+   * capability.
    *
    * This is the platform's answer to "who may start an elevated `screen` /
    * `api` flow" — gate on it rather than on `current_user.positions` inside
@@ -1364,7 +1365,8 @@ export const FlowSchema = lazySchema(() => strictObject(
         'capability fails the step with the same PERMISSION_DENIED refusal and the child never starts; a run with ' +
         'no user and no caller grants (a schedule, a write with no user) starts it as the system principal; a run with ' +
         'no user but with the grants a door forwarded for its caller (the guest principal included) holds no ' +
-        'capability, so a child that names any capability fails the step with the same refusal. Use this, not ' +
+        'capability, so a child that names any capability fails the step with the same refusal. Grants that cannot ' +
+        'be read admit no capability. Use this, not ' +
         'current_user.positions inside the flow, to say who may start an elevated (runAs: system) screen or api flow.',
     ),
 

@@ -12,7 +12,8 @@
  *    the contract admits by "the rules that admit a start by name";
  *  - a child flow started from a running flow's `subflow` or `map` step,
  *    which asks {@link requiredPermissionsStartRefusal} of the acting user
- *    (`@objectstack/service-automation`'s `child-flow-start-admission.ts`).
+ *    (`@objectstack/service-automation`'s `child-flow-start-admission.ts`;
+ *    ruling record 6377848497, letter A, with #33684 comment 7450613672).
  *
  * They live here, below all three, because `@objectstack/service-automation` does
  * not depend on `@objectstack/runtime`, and a rule each asker spelled for
@@ -29,7 +30,8 @@
  *    an action its author opted into AI.
  *  - **The flow's own `requiredPermissions`**
  *    ({@link requiredPermissionsStartRefusal}; ruling record 6377848497,
- *    letter A): a caller must hold every capability the flow names.
+ *    letter A; #33684 comment 7450613672 for the child flow start): a caller
+ *    must hold every capability the flow names.
  *
  * The elevated self-triggered rule stays in `flow-start-admission.ts`: only
  * the by-name doors ask it. A dry run admits such a draft for the named user,
