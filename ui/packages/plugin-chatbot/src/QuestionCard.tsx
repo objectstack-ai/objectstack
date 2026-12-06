@@ -19,6 +19,10 @@
  * - One question: picking an option answers at once. More than one: picking on
  *   an earlier question moves to the next one; the last question never answers
  *   on its own, it waits on Send with a one-line summary of every answer.
+ * - One question offers Send only once the typed row holds text, the one
+ *   answer a pick does not send: no second button invites "pick, then Send",
+ *   whose second click would land on the composer's Stop once the card closes
+ *   (objectstack#39750).
  * - The answer text is one plain line for one question, and one
  *   `header: answer` line per question otherwise (the question text stands in
  *   for a missing header), so the AI reads which answer belongs to which ask.
@@ -209,6 +213,9 @@ export function QuestionCard({ questions, onAnswer, onSkip, announce = false, cl
   const questionId = `${baseId}-question`;
   const summary = isLast && total > 1 ? compose(choices, texts) : null;
   const canAdvance = answerOf(page, choices, texts) !== null;
+  // objectstack#39750 — see the invariants above: one question draws Send only
+  // for typed text, the one answer a pick does not send.
+  const offersSend = total > 1 || (choice === 'text' && canAdvance);
 
   return (
     <div
@@ -318,9 +325,11 @@ export function QuestionCard({ questions, onAnswer, onSkip, announce = false, cl
             {t('chatbot.questionCard.back')}
           </Button>
         )}
-        <Button type="button" size="sm" disabled={!canAdvance} onClick={advance}>
-          {isLast ? t('chatbot.questionCard.send') : t('chatbot.questionCard.next')}
-        </Button>
+        {offersSend && (
+          <Button type="button" size="sm" disabled={!canAdvance} onClick={advance}>
+            {isLast ? t('chatbot.questionCard.send') : t('chatbot.questionCard.next')}
+          </Button>
+        )}
       </div>
     </div>
   );

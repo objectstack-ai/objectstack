@@ -3,12 +3,13 @@
 /**
  * The workbench home (`workbench:home`): the component the built-in workbench
  * app's Home menu entry mounts. Pins the section order the design fixes —
- * greeting, ask-AI slot, today's three columns (approvals, tasks,
- * notifications), recents, the empty environment's 「Add app」 doors — the 「My
- * apps」 rail (the other apps, Setup last, the workbench itself left out), and
- * what an administrator and a member read on an environment with no product app.
+ * greeting, ask-AI slot, the app Dock, today's three columns (approvals, tasks,
+ * notifications), recents, the empty environment's 「Add app」 doors — the
+ * Dock itself (product apps only, in the switcher's order, as many as fit, then
+ * 「All apps」), that no right rail is drawn, and what an administrator and a
+ * member read on an environment with no product app.
  *
- * `t` echoes the KEY, so an assertion on «workbench.noApps.member» fails if the
+ * `t` echoes the KEY, so an assertion on «workbench.dock.empty» fails if the
  * copy is ever hardcoded. The workbench app itself is a fixture here: the
  * platform declares it, this page only recognises it by package id.
  */
@@ -100,6 +101,20 @@ vi.mock('../../../hooks/useInboxBell', () => ({ useInboxBell: () => ({ markRead:
 vi.mock('../../deployment-notice/DeploymentNotice', () => ({ DeploymentNotice: () => null }));
 vi.mock('../../home/ConnectAssistantCard', () => ({ ConnectAssistantCard: () => null }));
 vi.mock('../../home/RecoveryPasswordReminder', () => ({ RecoveryPasswordReminder: () => null }));
+// The console layout mounts the palette above every app page; 「All apps」
+// opens it. A test that says so has none mounted.
+const openCommandPalette = vi.fn();
+let paletteMounted = true;
+vi.mock('../../../context/CommandPaletteProvider', () => ({
+  useCommandPalette: () => ({
+    open: false,
+    openCommandPalette,
+    closeCommandPalette: () => {},
+    toggleCommandPalette: () => {},
+    setOpen: () => {},
+  }),
+  useCommandPaletteProviderMounted: () => paletteMounted,
+}));
 // The task column's read (its own suite pins it): no tasks unless a test says so.
 const taskFind = vi.fn();
 const taskAdapter = { find: taskFind };
@@ -107,14 +122,22 @@ vi.mock('../../../providers/AdapterProvider', () => ({ useAdapter: () => taskAda
 
 import '@objectstack/lint';
 import { WorkbenchHomePage } from '../WorkbenchHomePage';
-import { WorkbenchAskSlot } from '../WorkbenchAskSlot';
+import { WorkbenchAskSlot, WORKBENCH_ASK_ACCEPTED_FILE_TYPES } from '../WorkbenchAskSlot';
+import { CHAT_COMPOSER_ACCEPTED_FILE_TYPES } from '@object-ui/plugin-chatbot';
+import { DOCK_MAX_APPS, dockAppCapacity } from '../WorkbenchAppDock';
 import { ChatDockControlProvider, type ChatDockControl } from '../../../layout/chatDockControl';
 import { getAppComponent } from '../../../services/componentRegistry';
 import '../../../services/builtinComponents';
 
 const WORKBENCH = { name: 'workbench', label: 'Workbench', _packageId: 'com.objectstack.workbench' };
 const SETUP = { name: 'setup', label: 'Setup', _packageId: 'com.objectstack.setup' };
+const STUDIO = { name: 'studio', label: 'Studio', _packageId: 'com.objectstack.studio' };
+const ACCOUNT = { name: 'account', label: 'Account', hidden: true, _packageId: 'com.objectstack.account' };
 const CRM = { name: 'crm', label: 'CRM', _packageId: 'com.acme.crm' };
+const HR = { name: 'hr', label: 'Human Resources', _packageId: 'com.acme.hr' };
+/** `n` product apps, `p1` … `pN`, one package each. */
+const productApps = (n: number) =>
+  Array.from({ length: n }, (_, i) => ({ name: `p${i + 1}`, label: `P${i + 1}`, _packageId: `com.acme.p${i + 1}` }));
 const SALES_DASHBOARD = {
   id: 'dashboard:sales',
   type: 'dashboard',
@@ -134,21 +157,26 @@ beforeEach(() => {
   approvalsWaiting = 2;
   recentFixture = [SALES_DASHBOARD];
   navigate.mockReset();
+  openCommandPalette.mockReset();
+  paletteMounted = true;
   taskFind.mockReset();
   taskFind.mockResolvedValue({ data: [], total: 0 });
 });
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 /** The `data-testid`s of the page's sections, in document order. */
 function sectionOrder(): string[] {
   const ids = [
     'home-work-summary',
     'workbench-ask-slot',
+    'workbench-app-dock',
     'workbench-today',
     'home-recent',
     'workbench-add-apps',
-    'workbench-apps-rail',
   ];
   const nodes = ids.map((id) => screen.queryByTestId(id)).filter((n): n is HTMLElement => !!n);
   return nodes
@@ -161,14 +189,14 @@ describe('WorkbenchHomePage', () => {
     expect(getAppComponent('workbench:home')).toBeTruthy();
   });
 
-  it('draws greeting, ask-AI slot, today, recents, then the rail', () => {
+  it('draws greeting, ask-AI slot, the app Dock, today, then recents', () => {
     render(<WorkbenchHomePage />);
     expect(sectionOrder()).toEqual([
       'home-work-summary',
       'workbench-ask-slot',
+      'workbench-app-dock',
       'workbench-today',
       'home-recent',
-      'workbench-apps-rail',
     ]);
     // The ask slot holds the ask-AI box (objectstack#39878).
     expect(within(screen.getByTestId('workbench-ask-slot')).getByTestId('workbench-ask-box')).toBeInTheDocument();
@@ -209,29 +237,20 @@ describe('WorkbenchHomePage', () => {
     recentFixture = [];
     render(<WorkbenchHomePage />);
     expect(screen.queryByTestId('home-recent')).not.toBeInTheDocument();
-    expect(sectionOrder()).toEqual(['home-work-summary', 'workbench-ask-slot', 'workbench-today', 'workbench-apps-rail']);
+    expect(sectionOrder()).toEqual(['home-work-summary', 'workbench-ask-slot', 'workbench-app-dock', 'workbench-today']);
   });
 
-  it('lists the other apps in the rail, Setup last, without the workbench, then 「Add app」 for an admin', () => {
+  it('draws no right rail: today and what follows take the full width', () => {
     render(<WorkbenchHomePage />);
-    const rail = screen.getByTestId('workbench-apps-rail');
-    const apps = Array.from(rail.querySelectorAll('a[data-testid^="workbench-app-"]')).map((a) =>
-      a.getAttribute('data-testid'),
-    );
-    expect(apps).toEqual(['workbench-app-crm', 'workbench-app-setup']);
-    expect(screen.getByTestId('workbench-app-crm')).toHaveAttribute('href', '/apps/com.acme.crm');
-    expect(within(rail).getByTestId('workbench-add-app-template')).toBeInTheDocument();
-    // An environment with a product app draws no empty-environment block.
-    expect(screen.queryByTestId('workbench-add-apps')).not.toBeInTheDocument();
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
+    expect(screen.queryByText('«workbench.apps.title»')).not.toBeInTheDocument();
+    // The main column is no grid track any more: nothing beside it.
+    const main = screen.getByTestId('workbench-main');
+    expect(main.parentElement?.className).not.toMatch(/grid-cols/);
+    expect(main.className).not.toMatch(/col-span/);
   });
 
-  it('a member is offered no 「Add app」 in the rail', () => {
-    viewer.isAdmin = false;
-    render(<WorkbenchHomePage />);
-    expect(screen.queryByTestId('workbench-apps-rail-add')).not.toBeInTheDocument();
-  });
-
-  it('expands the 「Add app」 doors for an admin on an environment with no product app', () => {
+  it('expands the 「Add app」 doors for an admin on an environment with no product app; the Dock shows only 「All apps」', () => {
     appsFixture = [SETUP, WORKBENCH];
     render(<WorkbenchHomePage />);
     const block = screen.getByTestId('workbench-add-apps');
@@ -241,19 +260,24 @@ describe('WorkbenchHomePage', () => {
     expect(doors).toEqual(['workbench-add-apps-new-in-studio', 'workbench-add-apps-template', 'workbench-add-apps-marketplace']);
     expect(block).not.toHaveTextContent('«home.buildWithAI»');
     expect(sectionOrder().indexOf('workbench-add-apps')).toBe(sectionOrder().indexOf('home-recent') + 1);
-    // The rail does not repeat the doors the main column expands.
-    expect(screen.queryByTestId('workbench-apps-rail-add')).not.toBeInTheDocument();
-    expect(screen.getByTestId('workbench-app-setup')).toBeInTheDocument();
+    const dock = screen.getByTestId('workbench-app-dock');
+    expect(within(dock).queryAllByRole('link')).toHaveLength(0);
+    expect(within(dock).queryByTestId('workbench-dock-empty')).not.toBeInTheDocument();
+    expect(within(dock).queryByTestId('workbench-dock-divider')).not.toBeInTheDocument();
+    expect(within(dock).getByTestId('workbench-dock-all-apps')).toBeInTheDocument();
   });
 
-  it('tells a member on an environment with no product app, in text, that no app is installed yet', () => {
+  it('tells a member on an environment with no product app, in the Dock, that no app is set up for them', () => {
     viewer.isAdmin = false;
-    appsFixture = [WORKBENCH];
+    appsFixture = [WORKBENCH, SETUP];
     render(<WorkbenchHomePage />);
-    expect(screen.getByTestId('workbench-add-apps-member')).toHaveTextContent('«workbench.noApps.member»');
-    expect(screen.getByTestId('workbench-add-apps').querySelector('a')).toBeNull();
-    // Nothing to list and nothing to add: no rail.
-    expect(screen.queryByTestId('workbench-apps-rail')).not.toBeInTheDocument();
+    const dock = screen.getByTestId('workbench-app-dock');
+    expect(within(dock).getByTestId('workbench-dock-empty')).toHaveTextContent('«workbench.dock.empty»');
+    // 「All apps」 still closes the row, after the divider.
+    const tail = Array.from(dock.querySelectorAll('[data-testid]')).map((n) => n.getAttribute('data-testid'));
+    expect(tail.slice(-3)).toEqual(['workbench-dock-empty', 'workbench-dock-divider', 'workbench-dock-all-apps']);
+    // The main column does not repeat it, and offers no door.
+    expect(screen.queryByTestId('workbench-add-apps')).not.toBeInTheDocument();
   });
 
   it('tells an admin who may not author why there are no 「Add app」 doors', () => {
@@ -261,6 +285,99 @@ describe('WorkbenchHomePage', () => {
     appsFixture = [SETUP, WORKBENCH];
     render(<WorkbenchHomePage />);
     expect(screen.getByTestId('workbench-add-apps-authoring-gate')).toHaveTextContent('«home.build.noCapability»');
+    expect(screen.queryByTestId('workbench-dock-empty')).not.toBeInTheDocument();
+  });
+});
+
+describe('WorkbenchAppDock: the untitled app row under the greeting (objectstack#39941)', () => {
+  /** The Dock's app tiles, by app name, in document order. */
+  function dockApps(): string[] {
+    return Array.from(screen.getByTestId('workbench-app-dock').querySelectorAll('a[data-testid^="workbench-dock-app-"]')).map(
+      (a) => a.getAttribute('data-testid')!.slice('workbench-dock-app-'.length),
+    );
+  }
+  /** Lay the Dock row out `width` px wide (jsdom lays nothing out). */
+  function layOutDockAt(width: number) {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const w = this.getAttribute('data-testid') === 'workbench-app-dock' ? width : 0;
+      return { width: w, height: 0, top: 0, left: 0, right: w, bottom: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    });
+  }
+
+  it('lists product apps only, in the switcher order: never the workbench, Setup, Studio or Account', () => {
+    appsFixture = [SETUP, HR, WORKBENCH, STUDIO, ACCOUNT, CRM];
+    render(<WorkbenchHomePage />);
+    expect(dockApps()).toEqual(['hr', 'crm']);
+    const dock = screen.getByTestId('workbench-app-dock');
+    expect(dock.tagName).toBe('NAV');
+    expect(dock).toHaveAccessibleName('«workbench.dock.label»');
+    // No section title: the row is named, not headed.
+    expect(within(dock).queryByRole('heading')).not.toBeInTheDocument();
+  });
+
+  it('each tile opens its app at its one address, with the full name on hover', () => {
+    appsFixture = [WORKBENCH, HR];
+    render(<WorkbenchHomePage />);
+    const tile = screen.getByTestId('workbench-dock-app-hr');
+    expect(tile).toHaveAttribute('href', '/apps/com.acme.hr');
+    expect(tile).toHaveAttribute('title', 'Human Resources');
+    expect(tile).toHaveTextContent('Human Resources');
+  });
+
+  it('closes the row with 「All apps」 after a divider, which opens the app list', () => {
+    appsFixture = [WORKBENCH, CRM];
+    render(<WorkbenchHomePage />);
+    const dock = screen.getByTestId('workbench-app-dock');
+    const order = Array.from(dock.querySelectorAll('[data-testid]'))
+      .map((n) => n.getAttribute('data-testid')!)
+      .filter((id) => !id.startsWith('app-tile-'));
+    expect(order).toEqual(['workbench-dock-app-crm', 'workbench-dock-divider', 'workbench-dock-all-apps']);
+    const allApps = screen.getByTestId('workbench-dock-all-apps');
+    expect(allApps).toHaveTextContent('«workbench.dock.allApps»');
+    fireEvent.click(allApps);
+    expect(openCommandPalette).toHaveBeenCalledTimes(1);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('draws no 「All apps」 where no palette is mounted to open', () => {
+    paletteMounted = false;
+    appsFixture = [WORKBENCH, CRM];
+    render(<WorkbenchHomePage />);
+    expect(dockApps()).toEqual(['crm']);
+    expect(screen.queryByTestId('workbench-dock-all-apps')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('workbench-dock-divider')).not.toBeInTheDocument();
+  });
+
+  it(`draws at most ${DOCK_MAX_APPS} apps on a wide row`, () => {
+    appsFixture = [WORKBENCH, ...productApps(11)];
+    layOutDockAt(1120);
+    render(<WorkbenchHomePage />);
+    expect(dockApps()).toEqual(['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8']);
+  });
+
+  it('draws as many as fit a narrower row, on one row, 「All apps」 still last', () => {
+    appsFixture = [WORKBENCH, ...productApps(11)];
+    layOutDockAt(464);
+    render(<WorkbenchHomePage />);
+    expect(dockApps()).toEqual(['p1', 'p2', 'p3']);
+    expect(screen.getByTestId('workbench-dock-all-apps')).toBeInTheDocument();
+  });
+
+  it('dockAppCapacity: eight apps and the tail fit a 1280 px window\'s main column; fewer fit narrower', () => {
+    // 1280 px window: minus the 256 px sidebar and the page's 2 x 32 px padding.
+    expect(dockAppCapacity(1280 - 256 - 64)).toBe(8);
+    // 1440 px window: still capped.
+    expect(dockAppCapacity(1440 - 256 - 64)).toBe(DOCK_MAX_APPS);
+    // 768 px window: minus the sidebar and the page's 2 x 24 px padding.
+    expect(dockAppCapacity(768 - 256 - 48)).toBe(3);
+    // The tail alone, and no room at all.
+    expect(dockAppCapacity(120)).toBe(0);
+    expect(dockAppCapacity(1)).toBe(0);
+    // Without 「All apps」 the tail's room goes to apps.
+    expect(dockAppCapacity(400, false)).toBe(4);
+    expect(dockAppCapacity(400)).toBe(2);
+    // A row not laid out yet keeps the design's full row.
+    expect(dockAppCapacity(0)).toBe(DOCK_MAX_APPS);
   });
 });
 
@@ -445,5 +562,90 @@ describe('WorkbenchAskSlot: suggested questions from the person\'s own state (ob
     render(<WorkbenchAskSlot />);
     expect(screen.getByTestId('workbench-ask-slot')).toBeEmptyDOMElement();
     expect(taskFind).not.toHaveBeenCalled();
+  });
+});
+
+describe('WorkbenchAskSlot: files attached in the box go with the question (objectstack#39878)', () => {
+  const sheet = new File(['a,b'], 'deals.csv', { type: 'text/csv' });
+  const photo = new File(['png'], 'receipt.png', { type: 'image/png' });
+
+  function renderInDrawerHost() {
+    const control: ChatDockControl = { expanded: false, fullWindow: false, toggle: vi.fn(), open: vi.fn() };
+    render(
+      <ChatDockControlProvider value={control}>
+        <WorkbenchAskSlot />
+      </ChatDockControlProvider>,
+    );
+    return control;
+  }
+  const input = () => screen.getByTestId('workbench-ask-input') as HTMLTextAreaElement;
+  const attach = (...files: File[]) =>
+    fireEvent.change(screen.getByTestId('workbench-ask-file-input'), { target: { files } });
+  const attached = () => screen.queryAllByTestId('workbench-ask-attachment').map((el) => el.textContent);
+
+  beforeEach(() => {
+    approvalsWaiting = 0;
+    viewer.isAdmin = false;
+  });
+
+  it("offers the drawer composer's files: its accept list, several at a time, behind a named attach button", () => {
+    renderInDrawerHost();
+    expect(WORKBENCH_ASK_ACCEPTED_FILE_TYPES).toBe(CHAT_COMPOSER_ACCEPTED_FILE_TYPES);
+    const picker = screen.getByTestId('workbench-ask-file-input');
+    expect(picker).toHaveAttribute('accept', CHAT_COMPOSER_ACCEPTED_FILE_TYPES);
+    expect(picker).toHaveAttribute('multiple');
+    expect(screen.getByTestId('workbench-ask-attach')).toHaveAccessibleName('«chatbot.composer.addAttachment»');
+    const opened = vi.spyOn(picker, 'click');
+    fireEvent.click(screen.getByTestId('workbench-ask-attach'));
+    expect(opened).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the attached files, each removable, and sends the rest with the question', () => {
+    const control = renderInDrawerHost();
+    attach(sheet);
+    attach(photo);
+    expect(attached()).toEqual(['deals.csv', 'receipt.png']);
+    fireEvent.click(screen.getAllByTestId('workbench-ask-attachment-remove')[0]);
+    expect(attached()).toEqual(['receipt.png']);
+    fireEvent.change(input(), { target: { value: 'What does this receipt say?' } });
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(control.open).toHaveBeenCalledWith(
+      { agent: 'ask', fresh: true },
+      { handoffPrompt: 'What does this receipt say?', files: [photo] },
+    );
+    // They left with the question: the box is empty again.
+    expect(attached()).toEqual([]);
+    expect(input().value).toBe('');
+  });
+
+  it('files alone send nothing: the box asks a question', () => {
+    const control = renderInDrawerHost();
+    attach(sheet);
+    expect(screen.getByTestId('workbench-ask-send')).toBeDisabled();
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(control.open).not.toHaveBeenCalled();
+    expect(attached()).toEqual(['deals.csv']);
+  });
+
+  it('a suggested question takes the attached files with it', async () => {
+    approvalsWaiting = 1;
+    const control = renderInDrawerHost();
+    attach(sheet);
+    fireEvent.click(await screen.findByTestId('workbench-ask-suggestion'));
+    expect(control.open).toHaveBeenCalledWith(
+      { agent: 'ask', fresh: true },
+      { handoffPrompt: '«workbench.ask.suggestions.pendingApprovals»', files: [sheet] },
+    );
+    expect(attached()).toEqual([]);
+  });
+
+  it('under a layout with no drawer, the files ride navigation state with the question', () => {
+    render(<WorkbenchAskSlot />);
+    attach(sheet);
+    fireEvent.change(input(), { target: { value: 'Import this?' } });
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(navigate).toHaveBeenCalledWith('/ai/ask?new=1', {
+      state: { handoffPrompt: 'Import this?', files: [sheet] },
+    });
   });
 });

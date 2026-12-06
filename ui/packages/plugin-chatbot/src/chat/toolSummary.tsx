@@ -80,6 +80,45 @@ export function shouldRenderDetailedTool(tool: ChatbotEnhancedToolInvocation): b
   );
 }
 
+/**
+ * objectstack#39750 — has every tool the turn called so far finished, answered
+ * or failed, with none running or waiting on a person? The phase line then
+ * reads completed (`ToolPhaseSummary`), while a turn that is still streaming
+ * has its answer yet to write. A turn with no tools is not this state; the
+ * empty-turn thinking dots cover it.
+ */
+export function toolsSettled(tools: readonly ChatbotEnhancedToolInvocation[]): boolean {
+  return (
+    tools.length > 0 &&
+    tools.every((tool) => {
+      const state = getToolState(tool);
+      return state === 'completed' || state === 'failed';
+    })
+  );
+}
+
+/**
+ * objectstack#39750 — the row a streaming turn shows under its finished steps
+ * until its answer's first words arrive, so the finished step line never
+ * reads as the end of the turn.
+ */
+export function AnswerWritingIndicator({ label }: { label: string }) {
+  return (
+    <div
+      role="status"
+      className="not-prose flex min-h-6 items-center gap-2 text-xs text-muted-foreground"
+      data-testid="answer-writing"
+    >
+      <span aria-hidden="true" className="inline-flex items-center gap-1">
+        <span className="size-1.5 rounded-full bg-current animate-pulse" />
+        <span className="size-1.5 rounded-full bg-current animate-pulse" />
+        <span className="size-1.5 rounded-full bg-current animate-pulse" />
+      </span>
+      <span>{label}</span>
+    </div>
+  );
+}
+
 function getToolStateRank(state: ToolSummaryState): number {
   switch (state) {
     case 'failed':

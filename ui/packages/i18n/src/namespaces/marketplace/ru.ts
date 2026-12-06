@@ -83,6 +83,7 @@ const ru = {
     detail: {
       homepage: "Сайт",
       installedV: "Установлено · v{{version}}",
+      installedAsCopy: 'Установлено как копия · {{base}}',
       upToDate: "Установлена последняя версия",
       about: "О приложении",
       noReadme: "README отсутствует.",

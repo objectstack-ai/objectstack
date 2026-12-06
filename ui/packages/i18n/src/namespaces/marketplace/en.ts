@@ -46,6 +46,7 @@ const en = {
       detail: {
         homepage: 'Homepage',
         installedV: 'Installed · v{{version}}',
+        installedAsCopy: 'Installed as a copy · {{base}}',
         upToDate: 'Up to date',
         about: 'About',
         noReadme: 'No readme provided.',

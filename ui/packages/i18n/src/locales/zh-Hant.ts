@@ -401,6 +401,16 @@ const zhHant = {
       notInList: '{{value}}（不在列表中）',
       useTyped: '使用“{{value}}”',
     },
+    notificationTopicVariables: {
+      declared: '該主題傳送的值',
+      none: '該主題不傳送自己的值。',
+      alwaysToo: '每個模板還可以使用',
+      generic: '所有模板都可使用的值',
+      genericTitle: '通知自身的標題',
+      genericBody: '通知自身的正文',
+      genericTopic: '傳送時所用的主題',
+      genericPayload: '該主題傳送的其他任意值，按其鍵名引用',
+    },
     quietHours: {
       timeZone: '時區',
       start: '開始',
@@ -2781,6 +2791,7 @@ const zhHant = {
       hideChats: '隱藏對話列表',
       showChats: '顯示對話列表',
       discussing: '正在看：{{target}}',
+      scopeAllApps: '範圍：全部應用',
       focus: {
         pinned: '正在問：{{target}}',
         remove: '不再問這條記錄',
@@ -3936,12 +3947,23 @@ const zhHant = {
       empty: '暫無分配給我的任務',
       overdue: '已逾期 · {{when}}',
       untitled: '未命名任務',
+      emptyInvite: '還沒有任務，在下方新增第一個吧',
+      quickAdd: {
+        open: '新增任務',
+        titleLabel: '任務標題',
+        titlePlaceholder: '要做什麼？',
+        due: '截止時間',
+        assignee: '負責人',
+        submit: '新增任務',
+        added: '任務已新增',
+        addedElsewhere: '任務已新增。它分配給了其他人，所以不會出現在這裡。',
+        failed: '任務新增失敗',
+      },
     },
-    apps: {
-      title: '我的應用',
-    },
-    noApps: {
-      member: '管理員還沒有安裝應用',
+    dock: {
+      label: '應用',
+      allApps: '全部應用',
+      empty: '管理員還沒有為你開通應用',
     },
     ask: {
       placeholder: '問問你的資料，或讓 AI 幫你做事…',
@@ -5221,6 +5243,8 @@ const zhHant = {
       stepCount_other: '{{count}} 步',
       expand: '展開步驟',
       collapse: '收起步驟',
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: '正在撰寫回答…',
     },
     build: {
       issuesSummary: '這次搭建有部分內容需要修復後才能使用。回覆「修復這些問題」，助手會幫你處理。',
