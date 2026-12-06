@@ -390,6 +390,17 @@ const ja = {
       notConfigured: "{{value}}（未設定）",
       notInList: "{{value}}（一覧にありません）",
       useTyped: "「{{value}}」を使用",
+      labelled: "{{label}}（{{value}}）",
+    },
+    notificationTopicVariables: {
+      declared: "このトピックが送る値",
+      none: "このトピックは独自の値を送りません。",
+      alwaysToo: "どのテンプレートでも次も使えます",
+      generic: "どのテンプレートでも使える値",
+      genericTitle: "通知自体のタイトル",
+      genericBody: "通知自体の本文",
+      genericTopic: "送信に使われたトピック",
+      genericPayload: "このトピックが送るその他の値（キー名で指定）",
     },
     quietHours: {
       timeZone: "タイムゾーン",

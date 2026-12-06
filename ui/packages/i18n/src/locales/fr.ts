@@ -394,6 +394,17 @@ const fr = {
       notConfigured: "{{value}} (non configuré)",
       notInList: "{{value}} (absent de la liste)",
       useTyped: "Utiliser « {{value}} »",
+      labelled: "{{label}} ({{value}})",
+    },
+    notificationTopicVariables: {
+      declared: "Valeurs envoyées par ce sujet",
+      none: "Ce sujet n'envoie aucune valeur propre.",
+      alwaysToo: "Tout modèle peut aussi utiliser",
+      generic: "Valeurs utilisables par tout modèle",
+      genericTitle: "Le titre propre de la notification",
+      genericBody: "Le texte propre de la notification",
+      genericTopic: "Le sujet sous lequel elle a été envoyée",
+      genericPayload: "Toute autre valeur envoyée par son sujet, par sa clé",
     },
     quietHours: {
       timeZone: "Fuseau horaire",

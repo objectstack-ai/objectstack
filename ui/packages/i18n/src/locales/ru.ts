@@ -401,6 +401,17 @@ const ru = {
       notConfigured: "{{value}} (не настроен)",
       notInList: "{{value}} (нет в списке)",
       useTyped: "Использовать «{{value}}»",
+      labelled: "{{label}} ({{value}})",
+    },
+    notificationTopicVariables: {
+      declared: "Значения, которые отправляет эта тема",
+      none: "Эта тема не отправляет собственных значений.",
+      alwaysToo: "Любой шаблон также может использовать",
+      generic: "Значения, доступные любому шаблону",
+      genericTitle: "Собственный заголовок уведомления",
+      genericBody: "Собственный текст уведомления",
+      genericTopic: "Тема, под которой оно отправлено",
+      genericPayload: "Любое другое значение, отправляемое темой, по его ключу",
     },
     quietHours: {
       timeZone: "Часовой пояс",

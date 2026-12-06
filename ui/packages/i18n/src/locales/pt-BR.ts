@@ -394,6 +394,17 @@ const pt = {
       notConfigured: "{{value}} (não configurado)",
       notInList: "{{value}} (fora da lista)",
       useTyped: 'Usar "{{value}}"',
+      labelled: '{{label}} ({{value}})',
+    },
+    notificationTopicVariables: {
+      declared: 'Valores que este tópico envia',
+      none: 'Este tópico não envia valores próprios.',
+      alwaysToo: 'Todo modelo também pode usar',
+      generic: 'Valores que qualquer modelo pode usar',
+      genericTitle: 'O título da própria notificação',
+      genericBody: 'O texto da própria notificação',
+      genericTopic: 'O tópico com que foi enviada',
+      genericPayload: 'Qualquer outro valor que o tópico envia, pela sua chave',
     },
     quietHours: {
       timeZone: "Fuso horário",

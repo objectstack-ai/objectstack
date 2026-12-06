@@ -40,6 +40,7 @@ import {
   type PermissionSetHolder,
 } from './permissionSetHolders.js';
 import { loadPreferenceOptions, type PreferenceList, type PreferenceOptionItem } from './preferenceOptions.js';
+import { NOTIFICATION_TEMPLATE_OBJECT, NotificationTopicVariables } from './NotificationTopicVariables.js';
 import { toDomProps } from './toDomProps.js';
 import { useFieldTranslation } from './useFieldTranslation.js';
 
@@ -156,6 +157,15 @@ import { useFieldTranslation } from './useFieldTranslation.js';
  * still commits the typed text as written. The census pin
  * `free-text-combobox-census-39560.test.ts` lists every combobox that offers
  * such a row and holds each to this order.
+ *
+ * ### A registered topic by its name (objectstack#39651)
+ *
+ * A topic a platform feature registered (ruling 7409753977 on #39412, D) is
+ * drawn by the label the door serves, its value beside it, with its one-line
+ * description under it in the list — as the door words them, never
+ * translated here. On a notification template's record form the chosen
+ * topic's variables are listed under the picker
+ * (`./NotificationTopicVariables.tsx`).
  */
 
 export type { RegistryItemHeader };
@@ -601,6 +611,9 @@ function preferenceText(
     });
   }
   if (!item.configured) return t('fields.preferenceOption.notConfigured', { value: item.name });
+  if (item.label && item.label !== item.name) {
+    return t('fields.preferenceOption.labelled', { label: item.label, value: item.name });
+  }
   return item.name;
 }
 
@@ -608,6 +621,8 @@ interface FillableOption {
   value: string;
   label: string;
   notConfigured: boolean;
+  /** A registered topic's description, drawn under its label in the list. */
+  description?: string;
 }
 
 function matchesSearch(option: FillableOption, needle: string): boolean {
@@ -674,6 +689,11 @@ export function PreferenceOptionField({
   const entry = listed?.find((item) => item.name === current);
   const notInList = listed !== null && listed.length > 0 && current !== '' && !entry;
   const notInListText = t('fields.preferenceOption.notInList', { value: current });
+  // objectstack#39651 — the chosen topic's variables, on a template's form only.
+  const variables =
+    preferenceList === 'topics' && listed !== null && readFormObject(props.field) === NOTIFICATION_TEMPLATE_OBJECT ? (
+      <NotificationTopicVariables topic={current} entry={entry} />
+    ) : null;
 
   if (readonly) {
     if (!current) return <EmptyValue />;
@@ -705,7 +725,7 @@ export function PreferenceOptionField({
   // A failed or empty answer is no list at all: the plain text box, with no
   // notice, writing exactly what is typed.
   if (!listed || listed.length === 0) {
-    return (
+    const box = (
       <Input
         {...domProps}
         data-testid={`${testId}-input`}
@@ -716,12 +736,21 @@ export function PreferenceOptionField({
         aria-invalid={!!error}
       />
     );
+    return variables ? (
+      <div>
+        {box}
+        {variables}
+      </div>
+    ) : (
+      box
+    );
   }
 
   const options: FillableOption[] = listed.map((item) => ({
     value: item.name,
     label: preferenceText(item, preferenceList, t),
     notConfigured: !item.configured,
+    ...(item.description && !item.wildcard ? { description: item.description } : {}),
   }));
   // A stored value the list does not hold stays its own option, marked.
   if (notInList) options.unshift({ value: current, label: notInListText, notConfigured: false });
@@ -739,7 +768,7 @@ export function PreferenceOptionField({
   // (objectui#3318). `name` is withheld: the trigger is a button, not a
   // submission control (the `ObjectRefField` reasoning).
   const { name: _domName, ...triggerDomProps } = domProps;
-  return (
+  const picker = (
     <Popover
       open={open}
       onOpenChange={(next) => {
@@ -788,7 +817,16 @@ export function PreferenceOptionField({
                     <Check
                       className={cn('mr-2 h-4 w-4', current === option.value ? 'opacity-100' : 'opacity-0')}
                     />
-                    {option.label}
+                    {option.description ? (
+                      <div className="min-w-0">
+                        <div>{option.label}</div>
+                        <div className="text-xs text-muted-foreground" data-testid={`${testId}-description`}>
+                          {option.description}
+                        </div>
+                      </div>
+                    ) : (
+                      option.label
+                    )}
                   </CommandItem>
                 ))}
               </CommandGroup>
@@ -809,6 +847,14 @@ export function PreferenceOptionField({
         </Command>
       </PopoverContent>
     </Popover>
+  );
+  return variables ? (
+    <div>
+      {picker}
+      {variables}
+    </div>
+  ) : (
+    picker
   );
 }
 

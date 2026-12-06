@@ -390,6 +390,17 @@ const ko = {
       notConfigured: "{{value}} (구성되지 않음)",
       notInList: "{{value}} (목록에 없음)",
       useTyped: '"{{value}}" 사용',
+      labelled: '{{label}} ({{value}})',
+    },
+    notificationTopicVariables: {
+      declared: '이 주제가 보내는 값',
+      none: '이 주제는 자체 값을 보내지 않습니다.',
+      alwaysToo: '모든 템플릿에서 다음도 사용할 수 있습니다',
+      generic: '모든 템플릿에서 사용할 수 있는 값',
+      genericTitle: '알림 자체의 제목',
+      genericBody: '알림 자체의 본문',
+      genericTopic: '전송에 사용된 주제',
+      genericPayload: '이 주제가 보내는 그 밖의 값(키 이름으로 지정)',
     },
     quietHours: {
       timeZone: "시간대",

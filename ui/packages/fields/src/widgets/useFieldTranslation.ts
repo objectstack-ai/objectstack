@@ -147,6 +147,16 @@ const FIELD_DEFAULTS: Record<string, string> = {
   'fields.preferenceOption.notConfigured': '{{value}} (not configured)',
   'fields.preferenceOption.notInList': '{{value}} (not in the list)',
   'fields.preferenceOption.useTyped': 'Use "{{value}}"',
+  'fields.preferenceOption.labelled': '{{label}} ({{value}})',
+  // objectstack#39651 — the chosen topic's template variables (`NotificationTopicVariables`).
+  'fields.notificationTopicVariables.declared': 'Values this topic sends',
+  'fields.notificationTopicVariables.none': 'This topic sends no values of its own.',
+  'fields.notificationTopicVariables.alwaysToo': 'Every template can also use',
+  'fields.notificationTopicVariables.generic': 'Values any template can use',
+  'fields.notificationTopicVariables.genericTitle': "The notification's own title",
+  'fields.notificationTopicVariables.genericBody': "The notification's own text",
+  'fields.notificationTopicVariables.genericTopic': 'The topic it was sent under',
+  'fields.notificationTopicVariables.genericPayload': 'Any other value its topic sends, by its key',
   // `quiet-hours`: the window's three part labels, its readonly line, the
   // two notes about what the window holds, the refusal of a half-entered
   // window, the unreadable-value note and its replace button, and the mark on

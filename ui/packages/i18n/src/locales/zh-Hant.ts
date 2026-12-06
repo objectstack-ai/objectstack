@@ -400,6 +400,17 @@ const zhHant = {
       notConfigured: '{{value}}（未配置）',
       notInList: '{{value}}（不在列表中）',
       useTyped: '使用“{{value}}”',
+      labelled: '{{label}}（{{value}}）',
+    },
+    notificationTopicVariables: {
+      declared: '此主題傳送的值',
+      none: '此主題不傳送自己的值。',
+      alwaysToo: '每個範本還可以使用',
+      generic: '所有範本都可使用的值',
+      genericTitle: '通知本身的標題',
+      genericBody: '通知本身的內文',
+      genericTopic: '傳送時所用的主題',
+      genericPayload: '此主題傳送的其他任何值，依其鍵名引用',
     },
     quietHours: {
       timeZone: '時區',
