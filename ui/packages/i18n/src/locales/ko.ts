@@ -391,6 +391,16 @@ const ko = {
       notInList: "{{value}} (목록에 없음)",
       useTyped: '"{{value}}" 사용',
     },
+    notificationTopicVariables: {
+      declared: '이 주제가 보내는 값',
+      none: '이 주제는 자체 값을 보내지 않습니다.',
+      alwaysToo: '모든 템플릿에서 다음도 사용할 수 있습니다',
+      generic: '모든 템플릿에서 사용할 수 있는 값',
+      genericTitle: '알림 자체의 제목',
+      genericBody: '알림 자체의 본문',
+      genericTopic: '전송에 사용된 주제',
+      genericPayload: '이 주제가 보내는 그 밖의 값(키 이름으로 지정)',
+    },
     quietHours: {
       timeZone: "시간대",
       start: "시작",
@@ -2471,6 +2481,7 @@ const ko = {
       // objectstack#37862 — the accessible name of the empty conversation's suggestions.
       suggestionsLabel: '추천 질문',
       discussing: "보는 중: {{target}}",
+      scopeAllApps: "범위: 모든 앱",
       focus: {
         pinned: "질문 대상: {{target}}",
         remove: "이 레코드에 대한 질문 중지",
@@ -3804,12 +3815,23 @@ const ko = {
       empty: '아직 할당된 작업이 없습니다',
       overdue: '기한 지남 · {{when}}',
       untitled: '제목 없는 작업',
+      emptyInvite: '아직 목록이 비어 있습니다. 아래에서 첫 작업을 추가하세요.',
+      quickAdd: {
+        open: '작업 추가',
+        titleLabel: '작업 제목',
+        titlePlaceholder: '무엇을 해야 하나요?',
+        due: '마감',
+        assignee: '담당자',
+        submit: '작업 추가',
+        added: '작업이 추가되었습니다.',
+        addedElsewhere: '작업이 추가되었습니다. 다른 사람에게 할당되어 여기에는 표시되지 않습니다.',
+        failed: '작업을 추가하지 못했습니다.',
+      },
     },
-    apps: {
-      title: '내 앱',
-    },
-    noApps: {
-      member: '관리자가 아직 앱을 설치하지 않았습니다.',
+    dock: {
+      label: '앱',
+      allApps: '모든 앱',
+      empty: '아직 사용할 수 있는 앱이 설정되지 않았습니다',
     },
     ask: {
       placeholder: '데이터에 대해 묻거나 AI에게 일을 맡겨 보세요…',

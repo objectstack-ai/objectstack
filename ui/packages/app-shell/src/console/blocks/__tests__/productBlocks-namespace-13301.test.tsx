@@ -40,7 +40,8 @@ const warnings = vi.hoisted(() => {
 import '../productBlocks';
 
 // `row-table` (#31856) joined the five, registered the same way.
-const HOME_BLOCKS = ['hero', 'stat', 'usage-bar', 'checklist', 'tile-grid', 'row-table'] as const;
+// `avatar-stack` joined them the same way.
+const HOME_BLOCKS = ['hero', 'stat', 'usage-bar', 'checklist', 'tile-grid', 'row-table', 'avatar-stack'] as const;
 
 const DEPRECATED = /Registering component "([^"]+)" without a namespace is deprecated/;
 
@@ -96,6 +97,7 @@ describe('a page authoring the bare key still draws each block (objectui#13301)'
     ['checklist', { type: 'checklist', properties: { items: [{ label: 'Create an environment', done: false }] } }, 'Create an environment'],
     ['tile-grid', { type: 'tile-grid', properties: { items: [{ label: 'CRM', href: '/apps/crm' }] } }, 'CRM'],
     ['row-table', { type: 'row-table', properties: { rows: [{ name: 'Ada' }], columns: [{ path: 'name', label: 'Name' }] } }, 'Ada'],
+    ['avatar-stack', { type: 'avatar-stack', properties: { items: [{ name: 'Ada Lovelace' }] } }, 'AL'],
   ];
 
   it.each(pages)('`%s`', (_block, schema, text) => {

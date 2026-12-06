@@ -185,8 +185,11 @@ const REFUSED_AT_TYPE = 0;
  * twin of the timesheet list view's renderer, registered the way every view
  * plugin is; the bare `object-timesheet` is the one authorable key, and its arm
  * landed with it. A named stopgap raise of that one key, on #31856's terms.
+ * Plus `app-shell:avatar-stack`, the seventh console product block's
+ * namespaced twin, on the same terms: the bare `avatar-stack` is the one
+ * authorable key, and its arm landed with it.
  */
-const NAMESPACED_REFUSED_AT_TYPE = 308;
+const NAMESPACED_REFUSED_AT_TYPE = 309;
 
 /** The bare registry keys — the population the card measured. */
 const BARE_KEYS = KNOWN_SCHEMA_TYPES.filter((key) => !key.includes(':'));

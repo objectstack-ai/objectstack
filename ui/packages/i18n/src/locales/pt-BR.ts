@@ -395,6 +395,16 @@ const pt = {
       notInList: "{{value}} (fora da lista)",
       useTyped: 'Usar "{{value}}"',
     },
+    notificationTopicVariables: {
+      declared: 'Valores que este tópico envia',
+      none: 'Este tópico não envia valores próprios.',
+      alwaysToo: 'Todo modelo também pode usar',
+      generic: 'Valores que qualquer modelo pode usar',
+      genericTitle: 'O título da própria notificação',
+      genericBody: 'O texto da própria notificação',
+      genericTopic: 'O tópico com que foi enviada',
+      genericPayload: 'Qualquer outro valor que o tópico envia, pela sua chave',
+    },
     quietHours: {
       timeZone: "Fuso horário",
       start: "Início",
@@ -2538,6 +2548,7 @@ const pt = {
       // objectstack#37862 — the accessible name of the empty conversation's suggestions.
       suggestionsLabel: 'Perguntas sugeridas',
       discussing: "Vendo: {{target}}",
+      scopeAllApps: "Escopo: todos os apps",
       focus: {
         pinned: "Perguntando sobre: {{target}}",
         remove: "Parar de perguntar sobre este registro",
@@ -3881,12 +3892,23 @@ const pt = {
       empty: 'Nenhuma tarefa atribuída a você ainda',
       overdue: 'Atrasada · {{when}}',
       untitled: 'Tarefa sem título',
+      emptyInvite: 'Nada na sua lista ainda. Adicione sua primeira tarefa abaixo.',
+      quickAdd: {
+        open: 'Adicionar uma tarefa',
+        titleLabel: 'Título da tarefa',
+        titlePlaceholder: 'O que precisa ser feito?',
+        due: 'Prazo',
+        assignee: 'Responsável',
+        submit: 'Adicionar tarefa',
+        added: 'Tarefa adicionada.',
+        addedElsewhere: 'Tarefa adicionada. Ela está atribuída a outra pessoa, por isso não aparece aqui.',
+        failed: 'Não foi possível adicionar a tarefa.',
+      },
     },
-    apps: {
-      title: 'Meus aplicativos',
-    },
-    noApps: {
-      member: 'Seu administrador ainda não instalou nenhum aplicativo.',
+    dock: {
+      label: 'Aplicativos',
+      allApps: 'Todos os aplicativos',
+      empty: 'Nenhum aplicativo foi configurado para você ainda',
     },
     ask: {
       placeholder: 'Pergunte sobre seus dados ou peça à IA para fazer algo por você…',

@@ -413,6 +413,16 @@ const ar = {
       notInList: "{{value}} (ليست في القائمة)",
       useTyped: "استخدام «{{value}}»",
     },
+    notificationTopicVariables: {
+      declared: "القيم التي يرسلها هذا الموضوع",
+      none: "لا يرسل هذا الموضوع أي قيم خاصة به.",
+      alwaysToo: "يمكن لكل قالب أيضًا استخدام",
+      generic: "القيم التي يمكن لأي قالب استخدامها",
+      genericTitle: "عنوان الإشعار نفسه",
+      genericBody: "نص الإشعار نفسه",
+      genericTopic: "الموضوع الذي أُرسل تحته",
+      genericPayload: "أي قيمة أخرى يرسلها موضوعه، بمفتاحها",
+    },
     quietHours: {
       timeZone: "المنطقة الزمنية",
       start: "البداية",
@@ -2751,6 +2761,7 @@ const ar = {
       // objectstack#37862 — the accessible name of the empty conversation's suggestions.
       suggestionsLabel: 'أسئلة مقترحة',
       discussing: "قيد العرض: {{target}}",
+      scopeAllApps: "النطاق: كل التطبيقات",
       focus: {
         pinned: "السؤال عن: {{target}}",
         remove: "التوقف عن السؤال عن هذا السجل",
@@ -4127,12 +4138,23 @@ const ar = {
       empty: 'لا توجد مهام مسندة إليك بعد',
       overdue: 'متأخرة · {{when}}',
       untitled: 'مهمة بلا عنوان',
+      emptyInvite: 'لا يوجد شيء في قائمتك بعد. أضف مهمتك الأولى أدناه.',
+      quickAdd: {
+        open: 'إضافة مهمة',
+        titleLabel: 'عنوان المهمة',
+        titlePlaceholder: 'ما الذي يجب إنجازه؟',
+        due: 'الاستحقاق',
+        assignee: 'المسؤول',
+        submit: 'إضافة المهمة',
+        added: 'تمت إضافة المهمة.',
+        addedElsewhere: 'تمت إضافة المهمة. إنها مسندة إلى شخص آخر، لذا لا تظهر هنا.',
+        failed: 'تعذّرت إضافة المهمة.',
+      },
     },
-    apps: {
-      title: 'تطبيقاتي',
-    },
-    noApps: {
-      member: 'لم يثبّت المسؤول أي تطبيقات بعد.',
+    dock: {
+      label: 'التطبيقات',
+      allApps: 'كل التطبيقات',
+      empty: 'لم يتم إعداد أي تطبيقات لك بعد',
     },
     ask: {
       placeholder: 'اسأل عن بياناتك، أو اطلب من الذكاء الاصطناعي إنجاز مهمة لك…',
