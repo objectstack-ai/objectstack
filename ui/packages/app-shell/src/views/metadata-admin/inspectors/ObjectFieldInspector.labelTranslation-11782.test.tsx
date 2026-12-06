@@ -4,6 +4,8 @@ import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { I18nProvider, createI18n } from '@object-ui/i18n';
+// The source under test reaches a dynamic import of this module: its first load is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/lint';
 
 // The inspector loads the object list and the picklist roster on mount; stub
 // both, as the other inspector suites do.
@@ -152,5 +154,60 @@ describe('ObjectFieldInspector — the Label input says when a translation overr
     expect(fields.tax_id).toEqual({ type: 'text', label: 'Employer ID' });
     // The translation is never written into the draft.
     expect(JSON.stringify(onPatch.mock.calls[0][0])).not.toContain('"Tax ID"');
+  });
+});
+
+/**
+ * objectstack#39472 — the field's group (分组) is source text too: where the
+ * app's bundle translates the group (`objects.<obj>._sections.<group>.label`,
+ * the key a field group shares with record-page sections), the inspector says
+ * what readers in that language see, as it does for the display name. The
+ * source label stays the select's value.
+ */
+describe('ObjectFieldInspector — the Group select says when a translation is shown instead (objectstack#39472)', () => {
+  function renderGrouped(sections: Record<string, { label: string }> | null) {
+    const instance = createI18n({
+      defaultLanguage: 'zh-CN',
+      detectBrowserLanguage: false,
+      resources: {
+        'zh-CN': sections ? { showcase: { objects: { showcase_account: { _sections: sections } } } } : {},
+      },
+    });
+    render(
+      <I18nProvider instance={instance}>
+        <ObjectFieldInspector
+          type="object"
+          name="showcase_account"
+          draft={{
+            name: 'showcase_account',
+            fields: { tax_id: { type: 'text', label: 'Tax ID' } },
+            fieldGroups: [{ key: 'classification', label: 'Classification', fields: ['tax_id'] }],
+          }}
+          selection={{ kind: 'field', id: 'tax_id' }}
+          onPatch={vi.fn()}
+          onClearSelection={vi.fn()}
+          onSelectionChange={vi.fn()}
+          readOnly={false}
+          locale="zh-CN"
+        />
+      </I18nProvider>,
+    );
+  }
+
+  it('names the translated group label and the language it is shown in', () => {
+    renderGrouped({ classification: { label: '分类' } });
+    expect(screen.getByTestId('field-group-translation-hint').textContent).toBe(
+      tFormat('engine.studio.shownTranslated', 'zh-CN', { label: '分类', language: 'zh-CN' }),
+    );
+  });
+
+  it('CONTROL: no translation of the group, no hint', () => {
+    renderGrouped(null);
+    expect(screen.queryByTestId('field-group-translation-hint')).toBeNull();
+  });
+
+  it('CONTROL: a translation equal to the source label, no hint', () => {
+    renderGrouped({ classification: { label: 'Classification' } });
+    expect(screen.queryByTestId('field-group-translation-hint')).toBeNull();
   });
 });

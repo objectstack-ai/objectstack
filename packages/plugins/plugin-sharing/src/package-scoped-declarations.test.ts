@@ -86,15 +86,22 @@ function makeEngine(tables: Record<string, Row[]> = {}) {
     getSchema: () => undefined,
     async find(object: string, options?: any) {
       const where = options?.where ?? options?.filter ?? {};
-      const rows = (tables[object] ?? []).filter((row) =>
-        Object.entries(where).every(([k, v]) => {
+      // `$and` conjoins its members with the sibling keys, and `$gt` is the
+      // keyset cursor's `id` comparison (the shared paged read).
+      const matches = (row: Row, filter: Record<string, unknown>): boolean =>
+        Object.entries(filter).every(([k, v]) => {
+          if (k === '$and') return (v as Record<string, unknown>[]).every((member) => matches(row, member));
           if (k.startsWith('$')) throw new Error(`test double: combinator '${k}' is not implemented`);
           if (v === null || typeof v !== 'object') return row[k] === v;
           const ops = Object.keys(v as object);
-          if (ops.length !== 1 || ops[0] !== '$in') throw new Error(`test double: operator ${ops.join(',')} on '${k}' is not implemented`);
-          return (v as { $in: unknown[] }).$in.includes(row[k]);
-        }),
-      );
+          if (ops.length === 1 && ops[0] === '$in') return (v as { $in: unknown[] }).$in.includes(row[k]);
+          if (ops.length === 1 && ops[0] === '$gt') return String(row[k]) > String((v as { $gt: unknown }).$gt);
+          throw new Error(`test double: operator ${ops.join(',')} on '${k}' is not implemented`);
+        });
+      const rows = (tables[object] ?? []).filter((row) => matches(row, where));
+      // The cursor's `$gt` continues from the last id of an `id`-ordered page.
+      const order = options?.orderBy?.[0];
+      if (order?.field === 'id') rows.sort((x, y) => (String(x.id) < String(y.id) ? -1 : String(x.id) > String(y.id) ? 1 : 0));
       return typeof options?.limit === 'number' ? rows.slice(0, options.limit) : rows;
     },
     registerHook(event: string, handler: (ctx: any) => any, o?: { object?: string; packageId?: string }) {

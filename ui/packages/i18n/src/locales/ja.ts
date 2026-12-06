@@ -3806,15 +3806,19 @@ const ja = {
       overdue: '期限切れ · {{when}}',
       untitled: '無題のタスク',
     },
-    apps: {
-      title: 'マイアプリ',
-    },
-    noApps: {
-      member: '管理者はまだアプリをインストールしていません',
+    dock: {
+      label: 'アプリ',
+      allApps: 'すべてのアプリ',
+      empty: '利用できるアプリはまだ設定されていません',
     },
     ask: {
       placeholder: 'データについて質問したり、AI に作業を頼んだり…',
       send: '質問する',
+      suggestions: {
+        overdueTasks: '期限切れのタスクはどれ？',
+        pendingApprovals: '承認待ちのものは？',
+        addField: 'アプリに項目を追加したい',
+      },
     },
   },
   home: {
