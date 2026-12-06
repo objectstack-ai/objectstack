@@ -81,6 +81,7 @@ import type {
 import { extractDraftBody, formatMetadataError, readDraftChanges, type DraftChange } from '@object-ui/data-objectstack';
 import { PageShell, WritabilityBadge } from './PageShell.js';
 import { ResourceDetailHeader } from './ResourceDetailHeader.js';
+import { AppDesignModeBanner, useAppDesignModeTarget } from './AppDesignModeLink.js';
 import {
   ItemToolTabPanel,
   ItemToolTabStrip,
@@ -1958,6 +1959,9 @@ function MetadataResourceEditPageImpl({
   // package's item of an overlay-allowed type. Outside the area, no change.
   const areaHost = useMetadataAreaHost();
   const hostReadOnly = !!areaHost?.readOnly;
+  // objectstack#39472 — a read-only package's app is customized in the
+  // console's design mode: under the area the page says so and links there.
+  const appDesignMode = useAppDesignModeTarget(name, type === 'app' && hostReadOnly && !createMode);
   // objectstack#29148 — and none while the pending draft's read is refused.
   const canWrite = itemWritable && canAuthor && !walled && !hostReadOnly && !draftRefused;
   // Auto-enable design mode for designer-capable types. We do this once
@@ -3126,7 +3130,7 @@ function MetadataResourceEditPageImpl({
       });
     }
     if (!readOnly) return undefined;
-    if (hostReadOnly) return t('engine.studio.pkg.readonlyHint', locale);
+    if (hostReadOnly) return t(appDesignMode ? 'engine.edit.appDesignModeHint' : 'engine.studio.pkg.readonlyHint', locale);
     if (isLocked) return [lockBannerTitle(layered?.lock, locale), lockReason].filter(Boolean).join(' ');
     if (declarationOnly) return t(`engine.catalog.declaredOnly.hint.${type}`, locale);
     if (!canAuthor) return t('engine.edit.capabilityReadOnly', locale);
@@ -3534,7 +3538,8 @@ function MetadataResourceEditPageImpl({
             )}
             {/* objectstack ADR-0146 D1 (#28561) — in a read-only package's
                 area the package is the reason, so it is the one named. */}
-            {hostReadOnly && !createMode && (
+            {appDesignMode && <AppDesignModeBanner target={appDesignMode} locale={locale} />}
+            {hostReadOnly && !createMode && !appDesignMode && (
               <div
                 data-testid="package-readonly-banner"
                 className="text-xs text-amber-800 border border-amber-300/70 bg-amber-50/70 rounded-md px-3 py-2.5 dark:text-amber-200 dark:border-amber-700/40 dark:bg-amber-950/20 flex items-start gap-2"
