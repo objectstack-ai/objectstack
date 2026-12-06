@@ -17,9 +17,9 @@
  * - a key naming an organization the wall does not admit, or one that clears
  *   the scope (`null`, `''`, any value that is not an organization id, a
  *   `tenantIds` that is not an array of them), REFUSES the write — `403
- *   PERMISSION_DENIED` — before any driver runs. It is never narrowed in
- *   silence: a write that cannot go where it was told to does not go
- *   somewhere else and report success.
+ *   PERMISSION_DENIED` — before the driver is handed the bag. It is never
+ *   narrowed in silence: a write that cannot go where it was told to does
+ *   not go somewhere else and report success.
  *
  * Where the engine asks:
  *
@@ -28,8 +28,11 @@
  *   (`judgesEveryExplicitKey`): an insert's explicit tenant keys must fall
  *   inside the caller's bound;
  * - on every other write (update, delete, purge), only about keys beyond the
- *   scope the engine projects for the call itself (the active organization;
- *   under `group`, the memberships), so the common write is never judged.
+ *   scope the engine projects for that build (on a predicate write, the
+ *   wall's recorded verdict for the predicate, including its intersection
+ *   with the delegator's for an on-behalf-of write; on a by-id write, the
+ *   caller's active organization, under `group` its memberships), so the
+ *   common write is never judged.
  *
  * ## The wall
  *
@@ -114,9 +117,9 @@ function optionTenantKeysRefusal(object: string, operation: string): PermissionD
     { operation, object },
     `[ADR-0095 D1] A write's tenant options (\`tenantId\`, \`tenantIds\`) are held to the caller's organization ` +
       `wall where the engine builds the driver's options, after every before-hook: this ${operation} on ` +
-      `'${object}' asked for an organization the caller's Layer 0 does not admit, or cleared the scope, and is ` +
-      'refused rather than narrowed. System contexts, and platform operators on posture-permitting objects, ' +
-      'are unaffected.',
+      `'${object}' asked for an organization the caller's organization wall does not admit, or cleared the ` +
+      'scope, and is refused rather than narrowed. System contexts, and platform operators on ' +
+      'posture-permitting objects, are unaffected.',
   );
 }
 

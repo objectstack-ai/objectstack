@@ -7,28 +7,35 @@
  * Real stack: a real `ObjectQL` engine over two SQL driver families, the real
  * `SecurityPlugin` middleware, the `isolated` posture unless a cell says
  * otherwise, and two organizations with a row each. The write's option bag is
- * set by a `before*` hook — after every middleware has run — so the judgement
- * pinned here is the one the engine asks where it builds the driver's options.
+ * set by a `before*` hook — after every middleware has run — unless a cell
+ * passes it in the write's own options, so the judgement pinned here is the
+ * one the engine asks where it builds the driver's options.
  *
- * Pinned:
+ * Pinned, on both drivers:
  * - the refusals, `403 PERMISSION_DENIED` on the ADR-0112 envelope, with the
  *   tables unchanged: an insert, a by-id update, a predicate update, a by-id
- *   delete and a predicate delete whose options name an organization the
- *   caller's wall does not admit, or clear the scope; under `group` against
- *   the membership set;
- * - the controls: options inside the wall are admitted; a write that sets no
- *   option is unchanged; a platform operator on a posture-permitting object,
- *   a system context and the `single` posture are unaffected;
- * - a `purge` (the permanent delete), a bag a hook REPLACES rather than
- *   edits, and a caller the wall denies;
- * - an insert's landing under `group`, on driver-sql: every explicit key an
- *   insert's bag carries is held to the caller's wall — for an on-behalf-of
- *   insert, the wall the delegator's membership bounds — single and array,
- *   hook-set or passed in-process, and for an exempt platform operator
- *   acting for a walled delegator. Controls: an on-behalf-of insert into the
- *   active organization, a plain `group` caller naming a sister membership,
- *   an on-behalf-of by-id delete with no key, and an app-automation
- *   elevation's insert are unchanged.
+ *   delete, a predicate delete and a `purge` (the permanent delete) whose
+ *   options name an organization the caller's wall does not admit, or clear
+ *   the scope; under `group` against the membership set; and a bag a hook
+ *   REPLACES rather than edits;
+ * - the controls: options inside the wall are admitted, a purge included; a
+ *   write that sets no option is unchanged; a platform operator on a
+ *   posture-permitting object, a system context and the `single` posture are
+ *   unaffected;
+ * - a caller the wall denies, passing a tenant key in the write's own
+ *   options: answered as with no key, except that a predicate delete naming
+ *   a key is refused where with no key it matches nothing.
+ *
+ * Pinned under `group`, on driver-sql:
+ * - on behalf of a delegator who is a member of the active organization only:
+ *   an insert's landing keys, for one row and for several, hook-set or passed
+ *   in-process, and a predicate update's and delete's keys are held to the
+ *   delegator's verdict too, also for an exempt platform operator acting for
+ *   that delegator. Controls: an on-behalf-of insert into the active
+ *   organization, and an on-behalf-of by-id delete that sets no key;
+ * - controls with callers acting for nobody: a `group` caller naming a
+ *   sister membership, and an app-automation elevation's insert naming its
+ *   caller's sister membership.
  */
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
@@ -295,7 +302,7 @@ const purgeById = (b: Booted, id: string, context: object = MEMBER_CTX) =>
   b.engine.delete('qa_note', { where: { id }, permanent: true, context } as never);
 
 for (const [driverName, makeDriver] of DRIVERS) {
-  describe(`a write's tenant options never reach past the caller's organization wall — ${driverName}`, () => {
+  describe(`refusals: a write whose tenant options reach past the caller's organization wall — ${driverName}`, () => {
     it('insert: options naming an organization outside the wall are refused, and no row is stored', async () => {
       const b = await boot(makeDriver);
       b.setHookOptions({ tenantId: OTHER_ORG });
@@ -393,7 +400,7 @@ for (const [driverName, makeDriver] of DRIVERS) {
     });
   });
 
-  describe(`a write's tenant options never reach past the caller's organization wall: controls — ${driverName}`, () => {
+  describe(`controls: writes inside the wall, and callers and postures it does not reach — ${driverName}`, () => {
     it('options inside the wall are admitted on every write', async () => {
       const b = await boot(makeDriver);
       b.setHookOptions({ tenantId: OWN_ORG });
@@ -450,27 +457,34 @@ for (const [driverName, makeDriver] of DRIVERS) {
       expect(await b.table('qa_note')).toEqual([{ id: 'b1', name: 'other', organization_id: OTHER_ORG }]);
     });
 
-    it('a caller the wall denies is answered as it is with no option: its options change no answer, and nothing is written', async () => {
+  });
+
+  describe(`a caller the wall denies, passing a tenant key in the write's own options — ${driverName}`, () => {
+    it('is answered as it is with no key, except that a predicate delete naming a key is refused; nothing is written', async () => {
       const b = await boot(makeDriver);
-      const writes = [
-        () => insert(b, { id: 'n1', name: 'new' }, DENIED_CTX),
-        () => updateById(b, 'a1', DENIED_CTX),
-        () => updateWhere(b, DENIED_CTX),
-        () => deleteById(b, 'a1', DENIED_CTX),
-        () => deleteWhere(b, DENIED_CTX),
+      const writes = (keys: Bag) => [
+        () => b.engine.insert('qa_note', { id: 'n1', name: 'new' } as never, { context: DENIED_CTX, ...keys } as never),
+        () => b.engine.update('qa_note', { id: 'a1', name: 'changed' } as never, { context: DENIED_CTX, ...keys } as never),
+        () => b.engine.update('qa_note', { name: 'changed' } as never, { where: { name: { $ne: 'none' } }, multi: true, context: DENIED_CTX, ...keys } as never),
+        () => b.engine.delete('qa_note', { where: { id: 'a1' }, context: DENIED_CTX, ...keys } as never),
+        () => b.engine.delete('qa_note', { where: { name: { $ne: 'none' } }, multi: true, context: DENIED_CTX, ...keys } as never),
       ];
       const answer = (o: Outcome) => ({ ok: o.ok, code: o.code, status: o.status, value: o.value });
-      const unset: unknown[] = [];
-      for (const write of writes) unset.push(answer(await attempt(write)));
-      // The removals keep the read rule: a by-id delete answers as a row that is not there.
+      const unset: Array<ReturnType<typeof answer>> = [];
+      for (const write of writes({})) unset.push(answer(await attempt(write)));
+      // With no key, the removals keep the read rule: a by-id delete answers
+      // as a row that is not there, a predicate delete matches nothing.
       expect(unset[3]).toMatchObject({ ok: false, code: 'RECORD_NOT_FOUND', status: 404 });
       expect(unset[4]).toMatchObject({ ok: true, value: 0 });
 
-      for (const keys of [{ tenantId: OWN_ORG }, { tenantId: OTHER_ORG }]) {
-        b.setHookOptions(keys);
-        const set: unknown[] = [];
-        for (const write of writes) set.push(answer(await attempt(write)));
-        expect(set).toEqual(unset);
+      for (const keys of [{ tenantId: OWN_ORG }, { tenantId: OTHER_ORG }, { tenantIds: [OWN_ORG] }]) {
+        const outcomes: Outcome[] = [];
+        for (const write of writes(keys)) outcomes.push(await attempt(write));
+        expect(outcomes.slice(0, 4).map(answer), `insert, updates and by-id delete with ${JSON.stringify(keys)}`)
+          .toEqual(unset.slice(0, 4));
+        // The wall admits no organization for this caller, so a key the
+        // predicate delete names is refused, where with no key it matches nothing.
+        expectRefused(outcomes[4]);
       }
       expect(await b.table('qa_note')).toEqual(SEEDED);
     });
@@ -479,7 +493,7 @@ for (const [driverName, makeDriver] of DRIVERS) {
 
 const SQL_DRIVER = DRIVERS[0][1];
 
-describe('an insert lands only inside the caller’s organization wall, whoever set its tenant options — `group`, on behalf of a delegator', () => {
+describe('on behalf of a delegator, `group`, driver-sql: an insert’s landing keys and a predicate write’s keys are held to the delegator’s verdict too', () => {
   it('an on-behalf-of insert whose hook names a membership the delegator does not hold is refused, and no row is stored', async () => {
     const b = await boot(SQL_DRIVER, 'group', { identity: true });
     b.setHookOptions({ tenantId: SISTER_ORG });
@@ -511,9 +525,19 @@ describe('an insert lands only inside the caller’s organization wall, whoever 
     expectRefused(await attempt(() => insert(b, { id: 'n1', name: 'new' }, OBO_ADMIN_CTX, 'qa_vault')));
     expect(await b.table('qa_vault')).toEqual(SEEDED);
   });
+
+  it('an on-behalf-of predicate update or delete whose key names a caller membership outside the delegator’s verdict is refused, and no row is touched', async () => {
+    const b = await boot(SQL_DRIVER, 'group', { identity: true });
+    b.setHookOptions({ tenantId: SISTER_ORG });
+
+    expectRefused(await attempt(() => updateWhere(b, OBO_CTX)));
+    expectRefused(await attempt(() => deleteWhere(b, OBO_CTX)));
+    expect(b.hookRuns(), 'the hook ran and set the option on both writes').toBe(2);
+    expect(await b.table('qa_note')).toEqual(SEEDED);
+  });
 });
 
-describe('an insert lands only inside the caller’s organization wall: controls — `group`, on behalf of a delegator', () => {
+describe('controls: on behalf of a delegator, `group`, driver-sql', () => {
   it('an on-behalf-of insert whose hook names the active organization is admitted there', async () => {
     const b = await boot(SQL_DRIVER, 'group', { identity: true });
     b.setHookOptions({ tenantId: OWN_ORG });
@@ -522,19 +546,21 @@ describe('an insert lands only inside the caller’s organization wall: controls
     expect((await b.table('qa_note'))[2]).toEqual({ id: 'n1', name: 'new', organization_id: OWN_ORG });
   });
 
+  it('an on-behalf-of by-id delete that sets no option is admitted: only an insert’s landing asks about every key', async () => {
+    const b = await boot(SQL_DRIVER, 'group', { identity: true });
+
+    expectAdmitted(await attempt(() => deleteById(b, 'a1', OBO_CTX)));
+    expect(await b.table('qa_note')).toEqual([{ id: 'b1', name: 'other', organization_id: OTHER_ORG }]);
+  });
+});
+
+describe('controls: callers acting for nobody, `group`, driver-sql', () => {
   it('a `group` caller acting for nobody may still name a sister membership', async () => {
     const b = await boot(SQL_DRIVER, 'group', { identity: true });
     b.setHookOptions({ tenantId: SISTER_ORG });
 
     expectAdmitted(await attempt(() => insert(b, { id: 'n1', name: 'sister' }, GROUP_CTX)));
     expect((await b.table('qa_note'))[2]).toEqual({ id: 'n1', name: 'sister', organization_id: SISTER_ORG });
-  });
-
-  it('an on-behalf-of by-id delete that sets no option is admitted: only an insert’s landing asks about every key', async () => {
-    const b = await boot(SQL_DRIVER, 'group', { identity: true });
-
-    expectAdmitted(await attempt(() => deleteById(b, 'a1', OBO_CTX)));
-    expect(await b.table('qa_note')).toEqual([{ id: 'b1', name: 'other', organization_id: OTHER_ORG }]);
   });
 
   it('an app-automation elevation’s insert whose hook names its caller’s sister membership is unchanged', async () => {

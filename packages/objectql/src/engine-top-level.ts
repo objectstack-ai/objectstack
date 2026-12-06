@@ -4192,11 +4192,12 @@ export interface OperationContext {
    * and one for an ordinary write — insert, update, delete, purge — of a
    * non-system caller it admits, whose wall bounds anything; that one refuses
    * a key the caller's wall does not admit, never narrowing it. A check that
-   * opts in is asked about every explicit landing key. ABSENT where no enforcement layer judged the
-   * operation (a platform system context, a stack with no security layer), where the
-   * caller's wall bounds nothing (a platform operator crossing on a
-   * posture-permitting object, an object outside the tenancy machinery, the
-   * `single` posture), and on every other operation; the engine never
+   * opts in is asked about every explicit landing key. ABSENT where no
+   * enforcement layer judged the operation (a platform system context, a
+   * stack with no security layer), on every other operation, and, for the
+   * ordinary write's check, where the caller's wall bounds nothing (a
+   * platform operator crossing on a posture-permitting object, an object
+   * outside the tenancy machinery, the `single` posture); the engine never
    * invents one.
    */
   driverTenantScopeCheck?: DriverTenantScopeCheck;

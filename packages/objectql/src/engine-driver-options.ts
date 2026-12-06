@@ -341,12 +341,11 @@ export function readScopeContextOf(execCtx: ExecutionContext | undefined): Execu
  * as the caller hands it in {@link copyTenantIds}'s plain copy, never through
  * the bag's own array methods.
  *
- * The projection is the engine's facts about the context it was handed (the
- * active organization; under `group`, that context's memberships), not the
- * caller's wall: an enforcement layer can know of a narrower one. So an
- * insert's landing build skips this question for a bound that opts in
- * ({@link DriverTenantScopeCheck.judgesEveryExplicitKey}): a bound that opts
- * in is asked about every explicit landing key.
+ * On an insert's landing build the projection is the engine's facts about
+ * the context it was handed (the active organization; under `group`, that
+ * context's memberships). That build skips this question for a bound that
+ * opts in ({@link DriverTenantScopeCheck.judgesEveryExplicitKey}): a bound
+ * that opts in is asked about every explicit landing key.
  */
 function asksBeyondProjectedScope(
   declared: Record<string, unknown>,
@@ -546,7 +545,7 @@ export function buildDriverOptions(
   //
   // On an insert's landing build (`scope.writeTarget`) a bound that opts in
   // (`judgesEveryExplicitKey`) judges EVERY explicit key: the key is where the
-  // rows land, and the engine's projection is not the caller's wall (see
+  // rows land, so the bound, not the engine's projection, decides it (see
   // {@link asksBeyondProjectedScope}). That build is the only one of the
   // operation, so no key the engine filled into the hooks' view is read back.
   //
