@@ -883,9 +883,10 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
   // open to this caller: the package switcher's gate) an edit is saved as this
   // environment's customization, so the reason says that, as the switcher
   // does, never "switch packages". Until the list answers, and if it cannot
-  // be read, the read-only reason stands.
+  // be read, the read-only reason stands. Studio hosts only (its permission-set
+  // page, or its All metadata area): the customization door is Studio's.
   const customizeDoorWalled = useCustomizeDoorWalled();
-  const hostPackageId = readOnly && packageId ? packageId : null;
+  const hostPackageId = readOnly && packageId && (studio || areaHost) ? packageId : null;
   const [listedAppPackage, setListedAppPackage] = React.useState<{ for: string; app: boolean } | null>(null);
   React.useEffect(() => {
     if (hostPackageId === null) return;

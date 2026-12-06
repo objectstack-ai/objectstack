@@ -557,44 +557,68 @@ describe('PermissionMatrixEditPage — a customizable read-only package says whe
   const CUSTOMIZABLE = t('engine.studio.pkg.customizableHint', 'en-US');
   const READ_ONLY = t('engine.studio.pkg.readonlyHint', 'en-US');
 
-  it('a listed app package, door open: the lock reason is the customization one, never "switch packages"', async () => {
+  /** Studio's permission-set page: the host the customization door belongs to. */
+  async function renderStudioSet(readOnly: boolean) {
+    clientImpl = makeClient();
+    render(
+      <MemoryRouter>
+        <PermissionMatrixEditPage
+          type="permission"
+          name="sales_perms"
+          packageId="app.a"
+          readOnly={readOnly}
+          studio={{ tab: 'objects', onTabChange: () => {} }}
+        />
+      </MemoryRouter>,
+    );
+    await screen.findByTestId('perm-row-a_account', undefined, { timeout: 5000 });
+  }
+  const lockGroup = () => screen.getByTestId('perm-lock-reason');
+  const settle = () => new Promise((r) => setTimeout(r, 50));
+
+  it('a listed app package, door open: every locked control gives the customization reason, never "switch packages"', async () => {
     expect(CUSTOMIZABLE).not.toBe('engine.studio.pkg.customizableHint');
     pkgList.value = [{ id: 'app.a', name: 'App A', writable: false, namespace: 'a' }];
-    renderMatrix({ readOnly: true });
-    await screen.findByText('Account');
-    const group = screen.getByTestId('perm-lock-reason');
-    await waitFor(() => expect(group).toHaveAccessibleDescription(CUSTOMIZABLE));
-    expect(screen.getByLabelText('a_account Read')).toBeDisabled();
-    expect(screen.getByLabelText('a_account Read')).toHaveAccessibleDescription(CUSTOMIZABLE);
-    expect(packageReadOnlyMarks().map((el) => el.getAttribute('title'))).toContain(CUSTOMIZABLE);
-    expect(screen.queryByText(READ_ONLY)).toBeNull();
+    await renderStudioSet(true);
+    await waitFor(() => expect(lockGroup()).toHaveAccessibleDescription(CUSTOMIZABLE));
+    const box = screen.getByLabelText('a_account Read');
+    expect(box).toBeDisabled();
+    expect(box).toHaveAccessibleDescription(CUSTOMIZABLE);
+    expect(screen.getByTestId('perm-bulk-menu-a_account')).toHaveAccessibleDescription(CUSTOMIZABLE);
   });
 
   it('CONTROL: a kernel package keeps the read-only reason once the list is read', async () => {
     pkgList.value = [{ id: 'app.a', name: 'Kernel', writable: false, namespace: 'a', kernel: true }];
-    renderMatrix({ readOnly: true });
-    await screen.findByText('Account');
+    await renderStudioSet(true);
     await waitFor(() => expect(pkgList.reads).toBeGreaterThan(0));
-    await new Promise((r) => setTimeout(r, 50));
-    expect(screen.getByTestId('perm-lock-reason')).toHaveAccessibleDescription(READ_ONLY);
+    await settle();
+    expect(lockGroup()).toHaveAccessibleDescription(READ_ONLY);
   });
 
   it('CONTROL: with the customization door walled off for this caller, the read-only reason stays', async () => {
     pkgList.value = [{ id: 'app.a', name: 'App A', writable: false, namespace: 'a' }];
     doorWalled.value = true;
+    await renderStudioSet(true);
+    await waitFor(() => expect(pkgList.reads).toBeGreaterThan(0));
+    await settle();
+    expect(lockGroup()).toHaveAccessibleDescription(READ_ONLY);
+  });
+
+  it('CONTROL: outside a Studio host the package list is not read and the read-only reason stands', async () => {
+    pkgList.value = [{ id: 'app.a', name: 'App A', writable: false, namespace: 'a' }];
     renderMatrix({ readOnly: true });
     await screen.findByText('Account');
-    await waitFor(() => expect(pkgList.reads).toBeGreaterThan(0));
-    await new Promise((r) => setTimeout(r, 50));
-    expect(screen.getByTestId('perm-lock-reason')).toHaveAccessibleDescription(READ_ONLY);
+    await settle();
+    expect(pkgList.reads).toBe(0);
+    expect(lockGroup()).toHaveAccessibleDescription(READ_ONLY);
   });
 
   it('CONTROL: a writable package reads no package list and gives no reason', async () => {
     pkgList.value = [{ id: 'app.a', name: 'App A', writable: true, namespace: 'a' }];
-    renderMatrix();
-    await screen.findByText('Account');
-    expect(screen.getByTestId('perm-lock-reason')).not.toHaveAccessibleDescription(CUSTOMIZABLE);
-    expect(screen.getByLabelText('a_account Read')).toBeEnabled();
+    await renderStudioSet(false);
+    await settle();
     expect(pkgList.reads).toBe(0);
+    expect(screen.getByLabelText('a_account Read')).toBeEnabled();
+    expect(lockGroup()).not.toHaveAccessibleDescription(CUSTOMIZABLE);
   });
 });
