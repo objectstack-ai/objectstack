@@ -150,7 +150,7 @@ describe('on behalf of a delegator, an app-authored elevation is bounded by the 
     for (const operation of ['find', 'insert', 'update', 'delete']) {
       const deps = depsFor(CALLER_A_C, { delegatorLayer0: vi.fn(async () => { throw refusal; }) });
       const e = await refusalOf(() =>
-        applyAppAutomationOrganizationWall({ object: 'task', operation, context: onBehalf(), data: { name: 'x' }, ast: { object: 'task' } }, deps),
+        applyAppAutomationOrganizationWall({ object: 'task', operation, context: onBehalf(), data: { name: 'x' }, ast: { where: { a: 1 } } }, deps),
       );
       expect(e).toBe(refusal);
     }
