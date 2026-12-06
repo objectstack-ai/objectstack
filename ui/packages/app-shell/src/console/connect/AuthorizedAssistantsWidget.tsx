@@ -15,8 +15,9 @@
  *
  * It takes no props and reads nothing off the node (the registration discards
  * it), so its spec row (`ComponentPropsMap['auth:authorized-assistants']`)
- * accepts only an empty `properties` bag. Its strings are the lazy `developer`
- * namespace's, so the body renders under `DeveloperNamespaceGate`.
+ * accepts only an empty `properties` bag, as does its `@object-ui/types` arm.
+ * Its strings are the lazy `developer` namespace's, so the body renders under
+ * `DeveloperNamespaceGate`.
  */
 
 import { Card, CardContent } from '@object-ui/components';
@@ -37,9 +38,13 @@ export function OwnAuthorizedAssistants() {
 }
 
 // SDUI registration — the metadata page shipped by @objectstack/plugin-auth
-// references this widget by type.
-ComponentRegistry.register('auth:authorized-assistants', () => <OwnAuthorizedAssistants />, {
-  namespace: 'app-shell',
+// references this widget by type. Registered under the `auth` namespace with no
+// bare fallback, so the one key is `auth:authorized-assistants`: the spelling
+// the page authors, and the one literal its `@object-ui/types` arm
+// (`AuthAuthorizedAssistantsSchema`) claims.
+ComponentRegistry.register('authorized-assistants', () => <OwnAuthorizedAssistants />, {
+  namespace: 'auth',
+  skipFallback: true,
   label: 'Authorized AI Assistants',
   category: 'plugin',
   inputs: [],

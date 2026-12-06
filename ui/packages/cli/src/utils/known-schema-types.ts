@@ -46,7 +46,6 @@ export const KNOWN_SCHEMA_TYPES: readonly string[] = [
   'alert-dialog',
   'app',
   'app-schema-renderer',
-  'app-shell:auth:authorized-assistants',
   'app-shell:avatar-stack',
   'app-shell:checklist',
   'app-shell:cloud-connection:panel',

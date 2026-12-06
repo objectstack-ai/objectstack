@@ -700,6 +700,16 @@ describe('registered NAMESPACED component types refused at `type` — a ratchet 
     expect(refusedAtType('mcp:authorized-assistants')).toBe(false);
   });
 
+  it('counts `auth:authorized-assistants` armed — it registered WITH its arm (objectstack#39905)', () => {
+    // One registry key (`skipFallback: true`, so no bare `authorized-assistants`
+    // and no `app-shell:` spelling), armed in `@object-ui/types/zod` in the same
+    // change, so the pin above did not move.
+    expect(NAMESPACED_KEYS).toContain('auth:authorized-assistants');
+    expect(NAMESPACED_KEYS).not.toContain('app-shell:auth:authorized-assistants');
+    expect(BARE_KEYS).not.toContain('authorized-assistants');
+    expect(refusedAtType('auth:authorized-assistants')).toBe(false);
+  });
+
   it('counts `security:effective-access` armed — it registered WITH its arm', () => {
     // One registry key (`skipFallback: true`, so no bare `effective-access`
     // and no `app-shell:` spelling), armed in `@object-ui/types/zod` in the same

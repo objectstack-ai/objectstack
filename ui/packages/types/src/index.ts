@@ -889,6 +889,7 @@ import type { ObjectQLComponentSchema, ListViewSchema } from './objectql.js';
 import type { AppComponentSchema, AppSchemaRendererNodeSchema } from './app.js';
 import type { CloudWorkspaceTimezoneNoticeSchema } from './cloud.js';
 import type { McpAuthorizedAssistantsSchema } from './mcp-authorized-assistants.js';
+import type { AuthAuthorizedAssistantsSchema } from './auth-authorized-assistants.js';
 import type { SecurityEffectiveAccessSchema } from './security-effective-access.js';
 import type {
   HeroBlockSchema,
@@ -1031,6 +1032,12 @@ export type {
   // The `mcp:authorized-assistants` node's TS twin, landed with its zod arm.
   McpAuthorizedAssistantsSchema,
 } from './mcp-authorized-assistants.js';
+
+export type {
+  // The `auth:authorized-assistants` node's TS twin, landed with its zod arm
+  // (objectstack#39905).
+  AuthAuthorizedAssistantsSchema,
+} from './auth-authorized-assistants.js';
 
 export type {
   // The `security:effective-access` node's TS twin, landed with its zod arm.
@@ -1177,6 +1184,8 @@ export type AnySchema =
   | CloudWorkspaceTimezoneNoticeSchema
   // Landed with its zod arm and its `@object-ui/app-shell` registration.
   | McpAuthorizedAssistantsSchema
+  // objectstack#39905 — landed with its zod arm and its `@object-ui/app-shell` registration.
+  | AuthAuthorizedAssistantsSchema
   // Landed with its zod arm and its `@object-ui/app-shell` registration.
   | SecurityEffectiveAccessSchema
   // objectui#12342 — landed with its zod arm.
