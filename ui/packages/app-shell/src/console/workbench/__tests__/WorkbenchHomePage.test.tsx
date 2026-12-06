@@ -4,7 +4,8 @@
  * The workbench home (`workbench:home`): the component the built-in workbench
  * app's Home menu entry mounts. Pins the section order the design fixes —
  * greeting, ask-AI slot, today's three columns (approvals, tasks,
- * notifications), recents, the empty environment's 「Add app」 doors — the 「My
+ * notifications), recents on a phone only (from 768 px up the sidebar lists
+ * them, objectstack#39948), the empty environment's 「Add app」 doors — the 「My
  * apps」 rail (the other apps, Setup last, the workbench itself left out), and
  * what an administrator and a member read on an environment with no product app.
  *
@@ -138,7 +139,18 @@ beforeEach(() => {
   taskFind.mockResolvedValue({ data: [], total: 0 });
 });
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  setViewportWidth(1024);
+});
+
+/** The window's width; the test DOM starts at 1024 px, a desktop. */
+function setViewportWidth(width: number) {
+  (window as unknown as { happyDOM: { setViewport: (v: { width: number; height: number }) => void } }).happyDOM.setViewport({
+    width,
+    height: 900,
+  });
+}
 
 /** The `data-testid`s of the page's sections, in document order. */
 function sectionOrder(): string[] {
@@ -161,7 +173,20 @@ describe('WorkbenchHomePage', () => {
     expect(getAppComponent('workbench:home')).toBeTruthy();
   });
 
-  it('draws greeting, ask-AI slot, today, recents, then the rail', () => {
+  it('draws greeting, ask-AI slot, today, then the rail; from 768 px up no recents block (objectstack#39948)', () => {
+    render(<WorkbenchHomePage />);
+    expect(sectionOrder()).toEqual([
+      'home-work-summary',
+      'workbench-ask-slot',
+      'workbench-today',
+      'workbench-apps-rail',
+    ]);
+    // The ask slot holds the ask-AI box (objectstack#39878).
+    expect(within(screen.getByTestId('workbench-ask-slot')).getByTestId('workbench-ask-box')).toBeInTheDocument();
+  });
+
+  it('a phone keeps the recents block, after today (objectstack#39948)', () => {
+    setViewportWidth(767);
     render(<WorkbenchHomePage />);
     expect(sectionOrder()).toEqual([
       'home-work-summary',
@@ -170,8 +195,13 @@ describe('WorkbenchHomePage', () => {
       'home-recent',
       'workbench-apps-rail',
     ]);
-    // The ask slot holds the ask-AI box (objectstack#39878).
-    expect(within(screen.getByTestId('workbench-ask-slot')).getByTestId('workbench-ask-box')).toBeInTheDocument();
+    expect(within(screen.getByTestId('home-recent')).getAllByTestId('home-recent-row')).toHaveLength(1);
+  });
+
+  it('the breakpoint is 768 px: at exactly 768 px the block is gone (objectstack#39948)', () => {
+    setViewportWidth(768);
+    render(<WorkbenchHomePage />);
+    expect(screen.queryByTestId('home-recent')).not.toBeInTheDocument();
   });
 
   it("draws today's three columns: approvals, tasks, notifications", () => {
@@ -205,8 +235,9 @@ describe('WorkbenchHomePage', () => {
     expect(screen.getByTestId('home-my-work-notifications')).toBeInTheDocument();
   });
 
-  it('draws no 「Recently accessed」 strip until there is a recent item', () => {
+  it('draws no 「Recent」 strip on a phone until there is a recent item', () => {
     recentFixture = [];
+    setViewportWidth(767);
     render(<WorkbenchHomePage />);
     expect(screen.queryByTestId('home-recent')).not.toBeInTheDocument();
     expect(sectionOrder()).toEqual(['home-work-summary', 'workbench-ask-slot', 'workbench-today', 'workbench-apps-rail']);
@@ -240,7 +271,7 @@ describe('WorkbenchHomePage', () => {
     );
     expect(doors).toEqual(['workbench-add-apps-new-in-studio', 'workbench-add-apps-template', 'workbench-add-apps-marketplace']);
     expect(block).not.toHaveTextContent('«home.buildWithAI»');
-    expect(sectionOrder().indexOf('workbench-add-apps')).toBe(sectionOrder().indexOf('home-recent') + 1);
+    expect(sectionOrder().indexOf('workbench-add-apps')).toBe(sectionOrder().indexOf('workbench-today') + 1);
     // The rail does not repeat the doors the main column expands.
     expect(screen.queryByTestId('workbench-apps-rail-add')).not.toBeInTheDocument();
     expect(screen.getByTestId('workbench-app-setup')).toBeInTheDocument();
