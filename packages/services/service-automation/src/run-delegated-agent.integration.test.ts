@@ -1,9 +1,11 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [ADR-0090 D10] A flow run started by an OAuth-delegated agent runs as that
- * delegation: every data operation of the run is bounded by the agent's scope
+ * [ADR-0090 D10] A flow run an OAuth-delegated agent starts at a launch door
+ * (the trigger route, the flow action door) runs as that delegation: every
+ * data operation of a `runAs: 'user'` run is bounded by the agent's scope
  * ceiling AND by the delegator's own grants, as the agent's direct request is.
+ * A run a record change starts is outside this rule.
  *
  * The start context is the one both launch doors hand the engine for a
  * delegated agent (`flowRunPrincipal`, `@objectstack/runtime`, pinned at the
@@ -97,7 +99,7 @@ const FLOWS = [
   line('dlg_map_note', [{ id: 'each', type: 'map', label: 'Each', config: { flowName: 'dlg_create_note', collection: [1], iteratorVariable: 'item' } }]),
 ];
 
-describe('[ADR-0090 D10] a flow run started by a delegated agent runs as that delegation', () => {
+describe('[ADR-0090 D10] a flow run a delegated agent starts at a launch door runs as that delegation', () => {
   let kernel: ObjectKernel;
   let ql: ObjectQL;
   let automation: AutomationEngine;

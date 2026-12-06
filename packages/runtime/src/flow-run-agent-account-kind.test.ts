@@ -79,7 +79,7 @@ describe('CONTROL — a person forwards no kind and no delegation', () => {
  * its scope ceiling as the run's grants, with no positions, so the security
  * plugin bounds the run by the ceiling and the delegator's grants together.
  */
-describe('[ADR-0090 D10] a run an OAuth-delegated agent starts carries the delegation', () => {
+describe('[ADR-0090 D10] a run an OAuth-delegated agent starts at a launch door carries the delegation', () => {
     const DELEGATION = { principalKind: 'agent', onBehalfOf: { userId: 'u_mia', principalKind: 'human' }, positions: [], permissions: ['mcp_agent_data_read'] };
 
     it('the trigger door forwards the kind, the delegator and the ceiling', () => {
