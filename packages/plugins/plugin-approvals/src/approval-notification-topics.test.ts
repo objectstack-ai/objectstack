@@ -299,7 +299,6 @@ describe('[#39642] each declared variable renders against the payload notify() r
     const emitted: Array<{ topic: string; payload: Record<string, unknown> }> = [];
     const engine: any = {
       find: async () => [],
-      findOne: async () => null,
       getSchema: (name: string) => (name === 'crm_deal' ? { name, label: 'Deal', fields: {} } : undefined),
     };
     const svc = new ApprovalService({
