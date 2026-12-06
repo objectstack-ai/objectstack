@@ -2925,7 +2925,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       requiredPermissions: {
         label: "Permisos requeridos",
-        helpText: "Capacidades (systemPermissions de conjuntos de permisos) que quien llama debe tener —todas las enumeradas— para iniciar este flujo. Cada puerta de inicio (la ruta de disparo, una acción de flujo por REST y MCP, un endpoint de flujo) rechaza a cualquier otro con 403, y una acción que inicia este flujo hereda la lista. El paso de subflujo o de map de un flujo padre que inicia este flujo comprueba la misma lista contra el usuario en cuyo nombre se ejecuta."
+        helpText: "Capacidades (systemPermissions de conjuntos de permisos) que quien llama debe tener —todas las enumeradas— para iniciar este flujo. Cada puerta de inicio (la ruta de disparo, una acción de flujo por REST y MCP, un endpoint de flujo) rechaza a cualquier otro con 403, y una acción que inicia este flujo hereda la lista. El paso de subflujo o de map de un flujo padre que inicia este flujo comprueba la misma lista contra el usuario en cuyo nombre se ejecuta. Una ejecución sin usuario lo inicia como lo hace el sistema, salvo que lleve las concesiones que una puerta reenvió para quien llamó (incluido un invitado), que no tienen ninguna de estas capacidades."
       },
       errorHandling: {
         label: "Manejo de errores",
