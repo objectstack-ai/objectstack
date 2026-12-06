@@ -130,6 +130,7 @@ vi.mock('@object-ui/react', async (importOriginal) => ({
 }));
 
 import { AppContent } from '../AppContent';
+import { BUNDLE_MISS, BUNDLE_PENDING, BundledReadsCtx, type BundledReads } from '../../providers/bundledReads';
 
 const USER = 'u_12809';
 const ORG: AuthOrganization = { id: 'org_a', name: 'Org A', slug: 'a' };
@@ -303,5 +304,46 @@ describe('the console splash waits for the critical path only (objectui#12809)',
     await act(async () => { meta.status.object = 'idle'; meta.items.object = []; bump(); });
     expect(screen.getByTestId('route-metadata-skeleton')).toBeInTheDocument();
     expect(screen.queryByTestId('object-view')).not.toBeInTheDocument();
+  });
+});
+
+describe('objectstack#39926 — the route slot keeps the URL\'s skeleton while the reads land', () => {
+  // An app bundle still loading: a page route reads its page from it, so the
+  // `page` bucket drops out of the route's wait list (`pageRouteReadsBundle`).
+  const pendingBundle: BundledReads = {
+    item: () => BUNDLE_PENDING,
+    viewsFor: () => BUNDLE_PENDING,
+    objectsReferencing: () => BUNDLE_MISS,
+  };
+  // Every route-slot skeleton on screen (a Suspense fallback may stand beside
+  // the slot's own), by kind.
+  const slotKinds = () =>
+    [...new Set(screen.getAllByTestId('route-metadata-skeleton').map((el) => el.getAttribute('data-skeleton-kind')))];
+
+  it('a page route draws the page kind in the boot frame and in the chrome, whichever reads are still out', async () => {
+    const { client, answerList, answerMember } = createServer();
+    render(
+      <AuthProvider authUrl="/api/auth" client={client}>
+        <BundledReadsCtx.Provider value={pendingBundle}>
+          <MemoryRouter initialEntries={['/apps/crm/page/welcome']}>
+            <Routes>
+              <Route path="/apps/:appName/*" element={<AppContent />} />
+            </Routes>
+          </MemoryRouter>
+        </BundledReadsCtx.Provider>
+      </AuthProvider>,
+    );
+    await waitFor(() => expect(client.listOrganizations).toHaveBeenCalledTimes(1));
+    await answerList();
+    expect(bootShellUp()).toBe(true);
+    expect(slotKinds()).toEqual(['page']);
+
+    await answerMember();
+    expect(screen.getByTestId('console-layout')).toBeInTheDocument();
+    expect(slotKinds()).toEqual(['page']);
+
+    // The objects land; the page itself is still pending in the bundle.
+    await settle('object', [{ name: 'account' }]);
+    expect(slotKinds()).toEqual(['page']);
   });
 });
