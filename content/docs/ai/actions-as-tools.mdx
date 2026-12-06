@@ -61,7 +61,7 @@ bound to the caller's principal (the API key acts as the user):
 |:---|:---|
 | `list_actions` | Enumerates the business actions that are **AI-exposed** (`ai.exposed: true`) **and** the caller's permissions allow — name, target object, description, whether it needs a `recordId`, whether it is destructive, its declared params, and `aiExposed: true` (the author's opt-in, attested by the bridge). An action that `run_action` would refuse for this caller is still listed, with `unavailable: { code, reason }`. `code` is the code `run_action` answers with: `UNAUTHENTICATED` for an `api` action whose endpoint does not accept the caller's credential (see the `api` row below); `ACTION_CONFIRMATION_REQUIRED` for an action declaring `ai.requiresConfirmation: true` listed for an AI service account; `PERMISSION_DENIED` for an `api` action whose target is an organization endpoint (inviting or removing a member, editing the organization or its teams) that the caller's membership grade in this organization (owner, admin, delegated admin) does not reach. `reason` says why and what would let the action run, so an agent can tell its user why it cannot run it. Nothing is hidden for these reasons, and the mark changes no run: the endpoint still judges the call. |
 | `run_action` | Invokes an action by name with `{ recordId, params }`. Invocation is gated (author opt-in + capabilities); the action body then runs the app's registered logic as trusted code. |
-| `resume_run` | Continues a flow run that `run_action` answered with `status: "paused"` and a `screen`, by submitting that screen's field values as `{ runId, values }`. Only the user who started the run can resume it, behind the same gates as `run_action`. See [Completing a paused screen flow](#completing-a-paused-screen-flow). |
+| `resume_run` | Continues a flow run that `run_action` answered with `status: "paused"` and a `screen`, by submitting that screen's field values as `{ runId, values }`. Only the user who started the run can resume it, behind the same gates as `run_action`; an agent acting for a user through OAuth resumes only a run it started for that user. See [Completing a paused screen flow](#completing-a-paused-screen-flow). |
 
 `run_action` resolves the action and dispatches it through the framework's own
 action mechanism — `IDataEngine.executeAction` for `script` / inline-`body`
@@ -221,6 +221,9 @@ on the same record for this caller:
 - **Only your own run.** The user whose call started the run is the only one
   who can resume it. Another user's run id, a finished run and an unknown id all
   answer the same `404`, so a run id says nothing about runs you did not start.
+  An agent acting for a user through OAuth resumes only a run it started for
+  that user; a run the user started in the app, or another agent started,
+  answers `403 PERMISSION_DENIED` and stays paused for the user.
 - **The same gates as `run_action`.** A flow action exposed to AI
   (`ai.exposed`) must target the run's flow on the run's object, and the caller
   must pass its `requiredPermissions` and its activation switch. When the
@@ -297,7 +300,8 @@ On the open MCP path the action gate works like this:
 4. The subject record (for record-context actions) is loaded under the caller's
    RLS, so an action over a record the user cannot see reads as not-found.
    `resume_run` applies steps 2–4 again before a paused run continues, and only
-   the user who started the run can resume it.
+   the user who started the run can resume it (an agent acting for that user
+   through OAuth, only a run the same agent started for them).
 5. The action body then executes with the app's full data authority (flows honour
    `runAs`), and the dispatch is audit-logged against the real user.
 
