@@ -63,6 +63,7 @@ import {
   SysQueueMember,
   SysAssignmentCursor,
   SysAssignmentRule,
+  SysSharingRuleBackfill,
 } from './objects/index.js';
 import { SysQueueDetailPage } from './sys-queue.page.js';
 import { OwnershipQueueService, specsReadBusinessUnits, type OwnershipQueueEngine } from './ownership-queue-service.js';
@@ -76,7 +77,19 @@ import {
   type SharingSecurityProbe,
   type SharingTenancyProbe,
 } from './sharing-service.js';
-import { SharingRuleService, bindDeclaredRuleNameGuard, bindSharingRuleActivationReconcile } from './sharing-rule-service.js';
+import {
+  SharingRuleService,
+  bindDeclaredRuleNameGuard,
+  bindSharingRuleActivationReconcile,
+  isDeclaredSharingRule,
+} from './sharing-rule-service.js';
+import {
+  prepareDeclaredRuleBackfill,
+  reconcileDeclaredRuleReleasedByRow,
+  runDeclaredRuleBackfill,
+  type DeclaredRuleBackfillPlan,
+  type DeclaredRuleBackfillReport,
+} from './declared-rule-backfill.js';
 import { ShareLinkService } from './share-link-service.js';
 import { registerShareLinkRoutes } from './share-link-routes.js';
 import { SHAREABLE_OBJECTS_ROUTE, registerShareableObjectsRoutes } from './shareable-objects-routes.js';
@@ -241,8 +254,9 @@ export async function backfillRuleGrants(
   const start = Date.now();
   let reconciled = 0;
   // [ADR-0131 D2] A declared rule under a wall is listed once per organization,
-  // every projection under its one id, and `evaluateRule(id)` already passes
-  // over all of them — so each id is evaluated once.
+  // every projection under its one id, and `evaluateRule(id)` reconciles all of
+  // them in one pass across the organizations — so each id is evaluated once,
+  // and the pass's query count grows with pages of rows, not organizations.
   const evaluated = new Set<string>();
   for (const rule of rules) {
     const key = (rule.id ?? rule.name) as string;
@@ -260,7 +274,9 @@ export async function backfillRuleGrants(
   }
   if (rules.length > 0) {
     logger?.info?.('SharingServicePlugin: boot rule backfill done', {
-      rules: rules.length,
+      // Distinct rules; `projections` counts a declared rule once per organization it is served in.
+      rules: evaluated.size,
+      projections: rules.length,
       reconciled,
       ms: Date.now() - start,
     });
@@ -438,6 +454,17 @@ export class SharingServicePlugin implements Plugin {
    */
   private ruleGrantsBootReconciled = false;
 
+  /**
+   * The declared-rule backfill started on `kernel:listening`, never awaited by
+   * the boot (`declared-rule-backfill.ts`). Settles to its report, or to
+   * `null` when it did not run; it never rejects.
+   */
+  private declaredRuleBackfill: Promise<DeclaredRuleBackfillReport | null> = Promise.resolve(null);
+  /** What the declared-rule backfill's revoke half (before listening) left for its grant half. */
+  private declaredRuleBackfillPlan: DeclaredRuleBackfillPlan | null = null;
+  /** Set by {@link destroy}: the backfill stops at its next organization or rule. */
+  private stopping = false;
+
   constructor(options: SharingPluginOptions = {}) {
     this.options = options;
   }
@@ -526,15 +553,23 @@ export class SharingServicePlugin implements Plugin {
      * logs and leaves the previous grants alone — it must never fail the
      * authoring write.
      */
-    const scheduleReconcile = (ruleId: string, deleted: boolean): Promise<void> => {
+    const scheduleReconcile = (
+      ruleId: string,
+      deleted: boolean,
+      previous: Record<string, unknown> | null,
+      current: Record<string, unknown> | null,
+    ): Promise<void> => {
       const run = this.ruleRebindChain.then(async () => {
         const ruleService = this.ruleService;
         if (!ruleService) return;
         if (deleted) {
           await ruleService.revokeRuleGrants(ruleId);
-          return;
+        } else {
+          await ruleService.evaluateRule(ruleId, { isSystem: true } as any);
         }
-        await ruleService.evaluateRule(ruleId, { isSystem: true } as any);
+        // A row that held a declared rule's name there and no longer does:
+        // the declaration is served there again (`declared-rule-backfill.ts`).
+        await reconcileDeclaredRuleReleasedByRow(ruleService, previous, current);
       });
       this.ruleRebindChain = run.catch(() => undefined);
       return run;
@@ -559,8 +594,12 @@ export class SharingServicePlugin implements Plugin {
       const data = hookCtx?.result ?? hookCtx?.input?.data ?? {};
       const ruleId = String(data?.id ?? hookCtx?.input?.id ?? '');
       if (!ruleId) return;
+      const previous = hookCtx?.previous && typeof hookCtx.previous === 'object'
+        ? hookCtx.previous as Record<string, unknown>
+        : null;
+      const current = deleted ? null : { ...(previous ?? {}), ...(data && typeof data === 'object' ? data : {}) };
       try {
-        await scheduleReconcile(ruleId, deleted);
+        await scheduleReconcile(ruleId, deleted, previous, current);
       } catch (err: any) {
         ctx.logger.warn('SharingServicePlugin: sharing-rule grant reconcile failed — grants left unchanged', {
           rule: ruleId,
@@ -721,6 +760,9 @@ export class SharingServicePlugin implements Plugin {
         SysQueueMember,
         SysAssignmentCursor,
         SysAssignmentRule,
+        // The declared-rule backfill's record of the rule versions it has
+        // completed (`declared-rule-backfill.ts`): engine state, no API.
+        SysSharingRuleBackfill,
       ],
       // The queue's record page: its fields, and its members listed by the
       // queue's name with "New" pre-filled (`sys-queue.page.ts`).
@@ -798,6 +840,25 @@ export class SharingServicePlugin implements Plugin {
     });
     ctx.registerService(OWNERSHIP_QUEUE_SERVICE, this.queues);
     ctx.logger.info('SharingServicePlugin: schema registered');
+  }
+
+  /**
+   * The declared-rule backfill this boot started on `kernel:listening`
+   * (`declared-rule-backfill.ts`): its report once it settles, or `null` when
+   * it did not run. Never rejects.
+   */
+  declaredRuleBackfillSettled(): Promise<DeclaredRuleBackfillReport | null> {
+    return this.declaredRuleBackfill;
+  }
+
+  /**
+   * Stop the declared-rule backfill at its next organization or rule and wait
+   * for it, so it never reads or writes through a driver the kernel is
+   * closing. A stopped pass records no version, so the next boot runs it again.
+   */
+  async destroy(): Promise<void> {
+    this.stopping = true;
+    await this.declaredRuleBackfill;
   }
 
   async start(ctx: PluginContext): Promise<void> {
@@ -1396,10 +1457,14 @@ export class SharingServicePlugin implements Plugin {
 
       if (!this.ruleService) return;
       try {
-        // [#4433] EVERY rule, not `activeOnly` — a deactivated rule's grants
-        // are withdrawn by reconciling it, so excluding inactive rules made
-        // the boot pass structurally incapable of repairing them.
-        const rules = await this.ruleService.listRules({}, { isSystem: true } as any);
+        // [#4433] EVERY stored rule, not `activeOnly` — a deactivated rule's
+        // grants are withdrawn by reconciling it, so excluding inactive rules
+        // made the boot pass structurally incapable of repairing them.
+        // Declared rules are not reconciled here: under a wall each is served
+        // once per organization, and their backfill runs once per rule
+        // version, in the background after `kernel:listening` (below).
+        const rules = (await this.ruleService.listRules({}, { isSystem: true } as any))
+          .filter((rule) => !isDeclaredSharingRule(rule));
         await backfillRuleGrants(this.ruleService, rules, ctx.logger as any);
       } catch (err: any) {
         ctx.logger.warn('SharingServicePlugin: boot rule backfill (kernel:bootstrapped) failed', { error: err?.message });
@@ -1413,9 +1478,49 @@ export class SharingServicePlugin implements Plugin {
       } catch (err: any) {
         ctx.logger.warn('SharingServicePlugin: orphaned rule-grant sweep (kernel:bootstrapped) failed', { error: err?.message });
       }
+      // The declared-rule backfill's revoke half, before listening, for each
+      // declared rule whose version is not recorded; with it, the markers of
+      // rules no longer declared go. See `declared-rule-backfill.ts`.
+      if (this.engine) {
+        try {
+          this.declaredRuleBackfillPlan = await prepareDeclaredRuleBackfill({
+            engine: this.engine,
+            rules: this.ruleService,
+            logger: ctx.logger as any,
+            shouldStop: () => this.stopping,
+          });
+        } catch (err: any) {
+          ctx.logger.warn('SharingServicePlugin: declared rule backfill (kernel:bootstrapped) failed — no rule ' +
+            'version is recorded, so the next boot runs it again', { error: err?.message });
+        }
+      }
       // Withdrawal is now complete for this boot; runtime rule writes own it
       // from here (see bindRuleRebindTriggers).
       this.ruleGrantsBootReconciled = true;
+    });
+
+    // The declared-rule backfill's grant half: after the server listens, and
+    // never awaited by the boot — a kernel holding many organizations does not
+    // wait on it to serve. Its revoke half already ran before listening, so
+    // until it reaches a record, that record's recipient simply holds no grant
+    // from the rule: a pending pass narrows a read, never widens one.
+    ctx.hook('kernel:listening', async () => {
+      const ruleService = this.ruleService;
+      const engine = this.engine;
+      const plan = this.declaredRuleBackfillPlan;
+      if (!ruleService || !engine || !plan) return;
+      this.declaredRuleBackfillPlan = null;
+      this.declaredRuleBackfill = runDeclaredRuleBackfill({
+        engine,
+        rules: ruleService,
+        plan,
+        logger: ctx.logger as any,
+        shouldStop: () => this.stopping,
+      }).catch((err: any) => {
+        ctx.logger.warn('SharingServicePlugin: declared rule backfill failed — no rule version was recorded ' +
+          'past the failure, so the next boot runs it again', { error: err?.message });
+        return null;
+      });
     });
 
     // [ADR-0155 ② ruled R2, ADR-0111 D10] The visible trail of the storage
