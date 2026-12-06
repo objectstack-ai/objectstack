@@ -19,6 +19,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { AuthManager } from './auth-manager';
+import { memoryVerificationStore } from './__tests__/verification-store.testkit';
 
 vi.mock('better-auth', () => ({
   betterAuth: vi.fn(() => ({ handler: vi.fn(), api: {} })),
@@ -56,7 +57,7 @@ async function driveAuthMail(tenancy: Tenancy) {
   let config: any;
   (betterAuth as any).mockImplementation((captured: any) => {
     config = captured;
-    return { handler: vi.fn(), api: {} };
+    return { handler: vi.fn(), api: {}, $context: Promise.resolve({ internalAdapter: memoryVerificationStore() }) };
   });
   const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const manager = new AuthManager({

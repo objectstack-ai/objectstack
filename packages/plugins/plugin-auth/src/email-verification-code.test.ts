@@ -23,9 +23,8 @@ import {
   redeemVerificationCode,
   verificationCodeIdentifier,
   vendorSeal,
-  type StoredVerification,
-  type VerificationStore,
 } from './email-verification-code';
+import { memoryVerificationStore } from './__tests__/verification-store.testkit';
 // Vendor modules paid at module load, never inside a clocked case.
 import 'better-auth';
 import 'better-auth/api';
@@ -241,32 +240,9 @@ describe('guessing is capped per address', () => {
 
 // ── The store rule on its own, with a clock ───────────────────────────────
 
-/** A verification store over one Map, consume included, as the vendor's adapter behaves. */
-function memoryStore(): VerificationStore & { rows: Map<string, StoredVerification> } {
-  const rows = new Map<string, StoredVerification>();
-  return {
-    rows,
-    async findVerificationValue(id) {
-      return rows.get(id) ?? null;
-    },
-    async createVerificationValue({ identifier, value, expiresAt }) {
-      rows.set(identifier, { value, expiresAt });
-      return rows.get(identifier);
-    },
-    async deleteVerificationByIdentifier(id) {
-      rows.delete(id);
-    },
-    async consumeVerificationValue(id) {
-      const row = rows.get(id) ?? null;
-      rows.delete(id);
-      return row;
-    },
-  };
-}
-
 describe('the count of wrong guesses follows the address for its window', () => {
   it('carries across a resend inside the window and starts again after it', async () => {
-    const store = memoryStore();
+    const store = memoryVerificationStore();
     const seal = await vendorSeal(SECRET);
     const email = 'trudy@example.com';
     const t0 = Date.UTC(2026, 0, 1);
@@ -287,7 +263,7 @@ describe('the count of wrong guesses follows the address for its window', () => 
   });
 
   it('a code past its expiry answers expired, and one inside it answers its token', async () => {
-    const store = memoryStore();
+    const store = memoryVerificationStore();
     const seal = await vendorSeal(SECRET);
     const t0 = Date.UTC(2026, 0, 1);
     const code = await issueVerificationCode(store, seal, { email: 'Pat@Example.com', token: 'tok', expiresInSeconds: 600, now: t0 });
