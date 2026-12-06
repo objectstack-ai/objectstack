@@ -1,5 +1,645 @@
 # @object-ui/app-shell — Changelog
 
+## 18.6.0-next.5
+
+### Minor Changes
+
+- d07ece7: feat(plugin-list, plugin-audit): a scroll-loading list view that hides its record count no longer asks for the total, and the audit log opens without counting the ledger
+  
+  Clause-②: yes (widening) — one new optional host prop, `onTotalDeclined?: () => void`, on `@object-ui/plugin-list`'s `ListView` (`ListViewProps`); `onTotalChange` keeps its `(total: number) => void` signature; nothing removed or narrowed
+  Metadata-protocol: semantic
+  
+  `showRecordCount: false` now also stops the count where nothing on screen reads it. An ungrouped grid view with no declared `pagination` loads as it scrolls; when that view also declares `showRecordCount: false`, the list view sends the declined total (`count=false`). The server then skips the `count(*)` it otherwise runs over the whole filtered table beside every window, and the list pages on "the last window came back full". On a large table the list opens at the speed of one window of rows.
+  
+  - A view that hides its count but keeps a numbered pager (declares `pagination`) still asks for the total, which its pager needs.
+  - A grouped grid, and a list shown in a page region's compact or capped posture, still ask for it.
+  - On the declined path no surface prints the rows loaded so far as a record count:
+    - the grid footer's summary row prints no 「Count N」, asks the server for no whole-set figure (that query would scan the set the list declined to count), and labels each declared figure (sum, average, …) as over the rows on screen, `Sum (this page)`; once the last window is in, the loaded rows are the set and the footer reads as before;
+    - `ListView` never calls `onTotalChange` on the declined path; it calls the new optional `onTotalDeclined()` once per settled load instead, so a host drops a count an earlier view gave it (a page tab's badge gets no number);
+    - the record drawer and the record page a declined list opens step ↑ ↓ through the loaded rows with no 「N / M」 counter (the page's `from` state carries `totalUnknown: true` in place of a total).
+  
+  `sys_audit_log`: every declared list view (`recent`, `writes_only`, `auth_events`, `record_views`, `config_changes`, `all_events`) declares `showRecordCount: false` and no longer declares `pagination`. Setup → Audit log loads as it scrolls, with no "N records" figure and no page numbers; `all_events` loads in windows of the default page size instead of 100. Opening the audit log no longer reads every ledger row for a total (measured at 1.7 s cold on 200k rows on SQLite, with every other request stalled meanwhile; the window itself is a few milliseconds).
+  
+  The standalone audit page (`/system/audit-log`) pages on the row past its window and never read the total; it now declines it too.
+  
+  To get the old behaviour on your own view, keep `showRecordCount` unset (or `true`), or declare `pagination`.
+- 79d7153: fix(service-datasource): a datasource created in Setup is saved through the kernel save, into a named package, and a create naming none is refused `422 WRITABLE_PACKAGE_REQUIRED`
+  
+  Clause-②: yes (narrowing) — narrowed: a Setup datasource create naming no package is refused, and an edit of a datasource whose stored config or pool the schema refuses is refused until it sends the block corrected; widened in the same change: the `@objectstack/spec/kernel` exports `getMetadataTypeCarryForwardRetirement` and `MetadataCarryForwardRetirement`
+  Metadata-protocol: narrowed
+  Skills-docs: updated here — content/docs/data-modeling/external-datasources.mdx (a datasource created in Setup is saved into the writable package the request names; skills/** teach no Setup datasource create)
+  
+  <!-- adr-0087: registered setup-datasource-create-names-package -->
+  
+  **BREAKING** accept-set narrowing (ADR-0070 D1; ruling record 7408558495).
+  
+  - **Before:** `POST /api/v1/datasources` (the Setup "Datasources" create) inserted its row straight into the metadata table, bound to no package, so it was the one create door the kernel's package-less create judgment never saw.
+  - **Now:** the door's create, edit (`PATCH /api/v1/datasources/{name}`) and credential migration (`POST /api/v1/datasources/{name}/migrate-credential`) are saved through the kernel save, and every judge of that save answers them. A create names its package with `package` in the request body; naming none answers `422 WRITABLE_PACKAGE_REQUIRED` in this door's words, the writable packages on `error.details.writablePackages`, nothing stored and the secret sealed for the request removed again. An empty or non-string `package` answers `400 VALIDATION_ERROR`. An edit and a migration are saved in the package the row is stored in. No new exemption: the reference to the secret the door has just sealed is stated to the save by server code only (never by any HTTP or MCP door), and passes the own-reference rule only when it is the body's reference and no other stored datasource row holds it. A host with no metadata save answers `503 SERVICE_UNAVAILABLE` instead of writing the row itself.
+  - **Imports land with their datasource.** An object imported from a datasource added in Setup is saved in the package that datasource is stored in; from a package-less one it still lands loose.
+  - **Console:** the Setup datasource editor shows the refusal in the server's words with one button per writable package, and picking one sends the create again into that package.
+  - **Not touched:** the door's delete (`DELETE /api/v1/datasources/{name}`) still removes the row directly.
+  
+  ## FROM → TO
+  
+  | FROM | TO |
+  |:---|:---|
+  | `POST /api/v1/datasources` `{ "name": "wh", "driver": "postgres", … }` | `POST /api/v1/datasources` `{ "name": "wh", "driver": "postgres", …, "package": "my_pkg" }` |
+  | `PATCH /api/v1/datasources/{name}` `{ "active": false }` on a datasource whose stored `config` or `pool` the schema refuses for anything but an inline credential (answered `400 DATASOURCE_ADMIN_ERROR`, naming the key) | `PATCH /api/v1/datasources/{name}` `{ "active": false, "config": { …the stored config without the key the refusal names } }` |
+  
+  One-line fix: name the writable package the new datasource belongs to; on the second arm, send the corrected `config` (or `pool`) with the edit. An edit of an existing datasource is saved in place on the body a read serves: the credentials a row stored before inline credentials were refused still holds in `config` are carried forward by the save, so its `label` and `active: false` edits keep saving, and a row whose stored config or pool the schema now refuses for any other reason is refused until the edit sends it corrected.
+  
+  - **A bound reference retires the inline credential, on every door.** A datasource save whose body binds `external.credentialsRef` no longer carries the driver's inline credential slot (`config.password`; turso's `config.authToken`) forward from the stored row: the row is written without it, and the save names each dropped position on its answer (`advisories`, rule `withheld-key-dropped`; the admin door's update answer as `droppedWithheldKeys`). With a reference bound the connect path never reads that slot. The credential migration (`POST /api/v1/datasources/{name}/migrate-credential`) therefore leaves the reference and no inline password at rest, after a restart too. Former alias spellings and a URL-embedded password are still carried forward, and the migration still reports them as `remaining`.
+- c8bfac1: feat(security, console): a permission set's `default_on` app is where its holders land on their first sign-in
+  
+  Clause-②: yes (widening) — one new optional member, `tabPermissions?`, on `@object-ui/permissions`' published `PermissionContextValue` (the caller's merged app tab map from `/auth/me/permissions`, handed on verbatim; absent means no answer); beside it, one new optional third argument on `resolveDesktopHomePath(apps, lastApp, tabPermissions?)` in `@object-ui/app-shell`, a private package; no response field, no key and no accepted value is added; nothing is removed or narrowed
+  Metadata-protocol: semantic
+  
+  `tabPermissions: { APP: 'default_on' }` on a permission set now means something: the holders of that set land in APP when they sign in with no last-used app. Before, the value was accepted, merged and served, and changed nothing.
+  
+  - **Merge order.** The caller's held sets merge one app's values by rank, highest wins, and the rank is now `hidden` < `default_off` < `visible` < `default_on` (it was `hidden` < `default_off` < `default_on` < `visible`). A baseline set that only shows an app no longer erases another held set's `default_on` for it. The same order applies in the execution context (`ExecutionContext.tabPermissions`), in `GET /api/v1/auth/me/permissions` (`tabPermissions`) and in `GET /api/v1/me/apps`, where only `hidden` drops an app, as before.
+  - **Desktop landing order** (the `/` redirect and every Home affordance, from 768 px up): the last-used app; else the first app of the served list whose merged value is `default_on`; else the app declaring `isDefault: true`; else the first product app; else `/home`. Several `default_on` apps resolve to the first in served order. A `default_on` app the user's sets hide, or that is hidden or switched off, is skipped.
+  - The phone layout is unchanged and does not read `default_on`. `default_off` still behaves like `visible`.
+  
+  Upgrade note: a user who holds a permission set marking an app `default_on` and has no last-used app now opens that app on sign-in, ahead of the app that declares `isDefault: true`; a user with a last-used app is not moved. `GET /api/v1/auth/me/permissions` now reports `default_on` for an app where one held set says `default_on` and another says `visible` (it reported `visible`). To keep the old landing, change the value to `visible` on the set; nothing stored needs migrating.
+- 8fdb82a: feat(studio)!: a customer rule on an installed object is named with the `__c` suffix
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered pair-validation-rule-suffix -->
+  
+  **BREAKING** for a Studio user adding a validation rule to an installed object: the name Studio mints (`validation_3`) or reads off the message (`too_big`) now ends in `__c` (`validation_3__c`, `too_big__c`), the spelling the extension door requires; a package rule's name stays refused. A rule saved before with an unsuffixed name keeps running, and its extension's next save is refused until it is renamed. A rule saved before under a package rule's name does not run: the Validations tab lists the package's rule as the package's and the customer's copy beside it, named as taken, until it is renamed or deleted.
+  
+  **Migration (FROM → TO):** a validation rule a `.custom` package's object extension adds, FROM `NAME` TO `NAME__c` (`credit_check` → `credit_check__c`); a rule already ending in `__c` that a package also ships takes another name of its own ending in `__c`; a rule whose only purpose was to switch off or reword a package rule is deleted (a customer rule never replaces or switches off a package rule). Rename it in Studio's Validations tab or through `PUT /api/v1/meta/object_extension/OBJECT?package=BASE.custom`, then publish. The upgrade notice is `pair-validation-rule-suffix` (`os migrate meta`).
+
+### Patch Changes
+
+- c9ea363: Clause-②: no
+  Metadata-protocol: none
+  
+  Clearing an entry's translated name in the design mode's menu now keeps that entry's translated search keywords in the language's menu translation. Before, the save deleted the entry's whole translation node, so the keywords written for that language went with the name. A node left with no keywords is still deleted (objectstack#39210).
+- 96aa479: fix(console): a reloaded user turn draws the person's words and their attachments, and is sent to the agent again as it was first sent
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  After a reload, a user turn that carried an attachment drew the text the agent read: the person's words, the model note and one `[Attached file …]` line per file, joined, with no image or file chip. The conversation store now keeps the turn as sent beside that text (cloud#5401, returned as `AiMessageSchema.parts`), and the console draws from it:
+  
+  - server history: a user row's `parts` are rebuilt into the turn's words, its marked model note and one `file` part per stored attachment (`storedUserTurnParts`); a part with no stored-file id, an address the bubble may not draw, or any other type is left out. A row without `parts` (stored before) draws its `content` as before;
+  - the message cache keeps a user turn's files, model note and local attachments, so a cache restore draws the same bubble;
+  - a restored user turn carries `attachments`, `localAttachments` and the new `modelNote`, and the chat store is seeded from them with the send's own builder (`userTurnPartsOf`), so the bubble draws them and the agent is sent the turn again as it was first sent.
+- ac14a74: **Shipped in 19.0.0-next.4**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  fix(app-shell): a record discussion's reaction read counts the row budget over the whole thread, as the record page does
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a deployment with a row budget (`OS_DATA_QUERY_ROW_BUDGET`), the record page payload refuses a discussion's reactions when the thread's reaction rows together are past the budget, while the list page's comments and the phone comments page read a thread of more than 100 comments in batches of 100 comment ids and let the budget judge each batch alone. So a thread whose reactions together were past the budget, with no batch past it, showed its reactions on those surfaces and none on the record page. Those surfaces now read the batches as one read: when more than one batch has reactions, the server is asked its own budget rule of the whole read (one extra one-row read), and rows together past the budget show the comments without reactions, as the record page does; reactions that fit are all shown, as before.
+- fb4735d: fix(studio): the app preview's Open link and its nav route links open the app under the console's base path
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone previewing an app in Studio. The preview's **Open** link and each navigation row's route link named the bare router path (`/apps/<app>/…`), so on a console served under `/_console` the new tab left the console and the server answered `404 ENDPOINT_NOT_FOUND`. Both now go through the router, which puts the console's base path in front (`/_console/apps/<app>/`); they still open in a new tab. A navigation row's shown route text is unchanged, and a `url` entry keeps its own address.
+- 05e97de: feat(ui-types, plugin-view): a single-choice (radio) field can group a kanban, and a filter or sharing-rule condition on it picks its value from the options
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  Who sees it: a builder adding a kanban view in the console (Add view, then Kanban) on an object whose status-like field was made in Studio as a single-choice field.
+  
+  - The view-config field normalizer now puts the spec choice types `radio`, `multiselect` and `checkboxes` in the select category; before, they fell to text.
+  - The kanban group-by pick offers a single-choice field, and still offers a single user or lookup field and a boolean. It no longer offers a multi-valued field (`multiselect`, `checkboxes`, `tags`, a `multiple` select or reference), which the board cannot draw one lane per value for.
+  - The default group-by field is the first field that declares its own options, ahead of a user or lookup field listed before it.
+  - A filter or condition row on a single-choice (`radio`) field now gets the select operators and an option picker, as a `select` field does: the labels are shown and the option value is stored. This is the condition builder in Setup, Sharing rules, which used to draw a free-text box, so an admin typed the label and the rule matched no record. `FILTER_SELECT_LIKE_TYPES` and `FILTER_FIELD_TYPES` in `@object-ui/types` now include `radio`, so `FilterFieldType` and `FilterFieldSchema.type` accept it. `multiselect` and `checkboxes` stay out of that bucket: the server refuses equality and list membership on their stored arrays, and they keep their `contains` operators over their options.
+- 531d132: fix(studio): the field layout canvas draws radio and checkbox-list fields as the form does, a group title selects its whole name when entered, and the group panel names the group by its label in one header
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - Studio → object → Field layout, Layout mode: a `radio` field's card lists its choices with a round mark each, and a `checkboxes` field's card with a square mark, as the record form and the Preview tab draw them. Before, a radio field was drawn as a dropdown and a checkbox list as an empty text box.
+  - Clicking (or tabbing into) a group's title selects the whole name, so typing replaces it instead of inserting into it.
+  - The group panel's related-table picker reads "Place a related table here" (在此放置关联表) and its empty choice "None (this group holds fields)" (无(本分组放字段)); the label no longer ends in the spec key `(relatedList)`.
+  - The group panel draws one header that names the group by its label (分组属性 · the label). Before, it showed the group's machine key (`group` for a label with no ASCII letters, such as 新分组) and a second header under it with its own close button.
+  - The object canvas on the metadata admin's object edit page draws `radio` and `checkboxes` fields as the same choice lists, where it drew a dropdown and a chip box.
+- c14f27d: fix(console): the add-view card says why a view type is greyed out, and the app preview names nav kinds in the designer language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone adding a view from a list's view switcher (添加视图 → 视图类型). Gallery, map and chart were disabled in the type list with no hint about what the object lacks. Each greyed type now carries the sentence the create-view dialog's type card already gives (the missing image field, latitude field, or dataset), and a blocked type the card opens on gives it under the select.
+  
+  Studio's app preview names each navigation entry's kind in the designer's language (对象, 仪表盘, 链接, 分组 …) in its read-only list and on the design canvas, instead of the raw type key (`object`).
+- 91954d3: feat(console): design mode saves referenced items before the menu, lists each item's save result, and refuses header buttons that cannot be saved when they are selected
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The design mode's staging area now decides what 「Save」 sends, in what order, and says what happened to each item:
+  
+  - a staged change may name the other items it points at (`references`): those commit first. The app menu names every dashboard, report, page, object list and view its entries open, so a menu is never published pointing at an item that failed to save. When a commit fails, the items saved before it stay saved, and it and everything after it stay staged and are not sent (no server transaction spans them);
+  - after a save that stopped, the bar opens a list of every item the save held: saved, not saved with the reason, or not sent (and the item it waited on). The list stays until the next save, 「Cancel」 or 「Dismiss」;
+  - 「Header buttons」 asks, before it offers its panel, whether a change to the object's header buttons could be saved: a draft already pending in App Studio, a walled customization door, an unlisted package or a read-only customization package open the control on the reason instead, and nothing can be staged. The save's own checks stay;
+  - while something is staged, the bar says that a reload drops it: staged changes are not kept across a reload.
+- 31a291a: feat(console): dashboards are designed in place inside design mode, with the bar as the only Save/Cancel
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A dashboard no longer has an edit state of its own beside the design mode; it is designed inside it:
+  
+  - while the mode is on, the dashboard on screen is drawn editable in place (its cards dashed, draggable and resizable, Studio's dashboard panel at the right), beside the menu's editor. Its header offers 「Add card」 and nothing that saves or discards: the bar's 「Save」 publishes it and its 「Cancel」 drops it and returns the page read-only;
+  - the edited dashboard is staged with the mode under its item key, so moving to another page and back keeps the edits, one 「Save」 publishes every dashboard edited, and the app menu's entries that open a dashboard commit after it;
+  - a dashboard that cannot be saved (a draft already pending in App Studio, a walled customization door, no installed version to customize, no package to save into) is drawn read-only with the reason when it is selected, and nothing can be staged for it;
+  - outside the mode, the dashboard header's 「Edit」 enters the mode with that dashboard selected, and so does the landing of a dashboard just created from the mode's 「New dashboard…」 or opened from a Studio list. The Edit is offered where the mode can be on (not on a phone);
+  - the mode's entry can name an item to select (`{ select: { type, name } }`), taken by the page that draws that item; the menu's 「Add menu item」 opening is taken by the menu only;
+  - the save's result list calls a dashboard 「Dashboard: NAME」 in every language pack.
+  
+  A report's own editor still saves on its own and still holds the mode out.
+- dee265e: fix(console): design mode no longer saves over another admin's change; each item is refused when someone else published it after you opened it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When two administrators change the same item in design mode, the second 「Save」 used to publish over the first without a word. Each item's commit now publishes pinned to the published version read when the item was opened for the mode: a dashboard, a report, a list's shared view, and an object's layout (header buttons, record tabs, field groups and highlight fields, in the object's own package or in its customization package for an installed app). When someone else published the item since, the save of that item is refused and nothing is written over their change. The draft the save wrote is taken back, the item is listed as not saved with the reason "Changed by someone else since you opened it, so your changes were not saved over theirs. They are still staged.", and its edits stay staged. Items saved before it stay saved, as with any other refused item. The app menu keeps its own rule: its edits are replayed over the menu as stored when you save, and its publish is pinned to that read.
+  
+  `@object-ui/i18n` adds one key in every language: `designMode.results.changedElsewhere`.
+- 6aa7b9f: feat(console): reports are designed in place inside design mode, gated like dashboards
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A report no longer has an edit state of its own beside the design mode; it is designed inside it, as a dashboard is:
+  
+  - while the mode is on, the report on screen is drawn in its editor: the report builder for a report it can hold, the report panel beside the report for a joined or pre-dataset one. Neither has a 「Save」, 「Discard」 or close button of its own: the bar's 「Save」 publishes the report and its 「Cancel」 drops the edit and returns the page read-only;
+  - the edited report is staged with the mode under its item key, so moving to another page and back keeps the edit, one 「Save」 publishes every report and dashboard edited, and the app menu's entries that open the report commit after it;
+  - a report that cannot be saved (a draft already pending where the save would land, a walled customization door, no installed version to customize, no package to save into, nothing authored to read) is drawn read-only with the reason when it is selected, and nothing can be staged for it;
+  - outside the mode, the report header's 「Edit」 enters the mode with that report selected, and so does a report opened from a Studio list; the 「×」 back to that list stays on the page and in the builder;
+  - who may design a report is now who may design a dashboard: a workspace admin holding metadata authoring (`manage_metadata`). The report's 「Edit」, the reports index's 「New report」 and the new-report page follow it; an admin without metadata authoring gets none of them;
+  - a new report is still made from the reports index, with the builder's own Save and Close, outside the mode;
+  - the save's result list calls a report 「Report: NAME」 in every language pack.
+  
+  `ReportBuilder` (`@object-ui/plugin-report`) takes `onSave`, `onDiscard` and `onClose` as optional: a host that saves the report elsewhere hands none, and the header draws none of the three.
+- c0024a0: feat(console): a Studio list click on a dashboard opens its app in design mode with that dashboard selected, and the design bar's × goes back to the list
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Opening a dashboard from an App Studio list no longer swaps into a separate edit state of the dashboard:
+  
+  - the click opens the dashboard's app (the same app as before) in design mode with that dashboard selected and editable in place; the bar's 「Save」 and 「Cancel」 are its only Save/Cancel. The click carries the selection by item type and name, and the page that draws the item takes it, so another designable kind joins by its page taking the selection;
+  - the design bar draws a × after 「Save」 that goes back to the App Studio list the click came from, wherever in the app the mode has moved since. While anything is staged it asks first; staying keeps every staged change, going drops them and returns to the list. The 「New dashboard」 entry from a Studio list draws the same ×;
+  - while the bar draws its ×, the page header's own × back to App Studio is not drawn; once the mode is off (after 「Save」, 「Cancel」 or a reload) the page's × is back and still returns to the list, because the page address keeps it (`?studio=`);
+  - a dashboard with no published version still opens App Studio's own item page, and a report still opens in its builder;
+  - the app route `design/dashboard/NAME`, which nothing in the console linked to, is removed; a dashboard is designed in place in design mode.
+- bc67b32: feat(console): design mode edits a record page's field groups and highlight fields in place, and saves an object's header buttons, tabs and field layout as one publish
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a default or slotted record page, the design mode now covers the object's whole page layout, and one 「Save」 writes it once per object:
+  
+  - a 「Field layout」 control at the end of the record page's tab row opens the object's field groups and highlight fields beside the record, in App Studio's own editors. The record previews each change at once; the panel has no save of its own, the bar's 「Save」 and 「Cancel」 are the only ones. It replaces the tab editor's 「Adjust field groups」 link to App Studio. Before anything can be staged the object is asked whether a change could be saved (a draft pending in App Studio, a walled customization door, an unlisted package or a read-only customization package lock the editors and say why);
+  - an object's header buttons, record tabs, field groups and highlight fields stage as one change, and 「Save」 publishes the object once: one read of the object, one draft, one publish. Before, header buttons and tabs saved as two separate drafts and publishes of the same object;
+  - an installed object is still written into the app's customization package as an object extension (header buttons, tabs and field groups); its highlight fields are set by its package, so they are shown read-only with the reason;
+  - a fully authored (`kind: 'full'`) record page shows none of these controls.
+- d7ac4ab: A shared list view's structure is now changed through the design mode; outside it, a shared view offers only 「Reset」 and 「Save as my view」 (objectstack#39377).
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator on a list page whose open view is a shared (saved) view.
+  
+  - **Before:** the list's 「Update view」 → 「Save to this view」 asked for confirmation and saved and published the shared view at once, and the view settings panel saved it with its own Save.
+  - **Now, outside the design mode:** the list's draft offers 「Reset」 and 「Save as my view」 only, and the view settings open read-only with a line saying the view is changed in the design mode. Nothing is written to the shared view.
+  - **Now, inside the design mode:** 「Update view」 → 「Apply to this view」 stages the list (columns, their order, grouping, the default filter and sort) for the bar's 「Save」, and each edit in the view settings is staged the same way. The bar's 「Save」 saves and publishes the view; 「Cancel」 drops it unwritten. A view whose package is read-only, or that has unpublished changes in App Studio, is refused when it is selected, and the view settings say why.
+  - An ad-hoc filter or sort, column widths and the row height stay the reader's own and never light the bar's 「Save」. The reader's own views save at once, as before. Creating, deleting, renaming, pinning and sharing a view are unchanged.
+- 4868231: feat(app-shell): a custom page selected in design mode offers "Design this page in Studio"
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator who may author metadata, in an app's design mode, on a custom app page.
+  
+  - **The page shows a strip with 「Design this page in Studio」.** It opens the page's item in Studio; Studio's back button returns to the page. The page itself stays read-only: custom pages are designed in Studio, not in place (objectstack#39378, epic objectstack#39368).
+  - **With changes staged it asks first.** It uses the mode's own question, 「Leave Design mode? Your unsaved changes will be lost.」; with nothing staged it opens at once.
+  - **Absent** outside design mode, for a caller the Studio design gate refuses, and for a package Studio cannot write.
+- 801dda1: fix(studio): a condition on a choice field picks its value from the field's options
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In the Studio condition builder (validation rule conditions, page block and hook conditions, and every form that mounts it), a row whose field is a `select`, `radio`, `multiselect` or `checkboxes` field with options now picks its value from those options. The picker shows each option's label with its stored value beside it, and writes the value. Before, the value cell was a free text box for every field, so typing the label an admin sees everywhere (`紧急`) produced `record.jinji_chengdu == '紧急'`, which no record matches because records store the option value (`jinji`).
+  
+  A row whose literal is not one of the field's option values is warned under the row: an option label names the value it stands for, with a button that swaps the label for that value; any other literal is named as not an option value. A stored condition written with a label still opens as a row, shows its literal in the picker, and carries the warning. The warning is advisory and never holds the save. `tags` fields, fields whose options come from a shared picklist the catalog does not expand, and every other field type keep the free text box.
+- 3a859c5: fix(studio): admin copy reads in the admin's words — a Chinese validation message names its rule through its pinyin, type badges show names, nested flow steps show their kind, and the approval step explains its symbols
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - A new validation rule's API name follows its error message until the author edits the name. A message written in Chinese derived nothing, so the rule kept its minted `validation_1`, while every other Studio door that names an item from its words derives Chinese through its pinyin. The rule panel now does the same: `工时超过四十` names the rule `gongshi_chaoguo_sishi`. The pinyin dictionary loads on demand, so a Chinese message typed before it arrives renames the rule when it lands, once; a name the author typed is never replaced.
+  - The report, action and flow lists drew their Type column as the raw value (`summary`, `matrix`, `script`, `record_change`). The column now shows the name the type's own designer uses, in the reader's language (汇总, 矩阵, 脚本, 记录变更), with the raw value on its tooltip. Other badge columns (an HTTP method, a locale tag) are identifiers and still show as written.
+  - A step nested inside a loop, try/catch or parallel region showed its raw type (`SCRIPT`) where a top-level step shows its kind by name; it now shows the same name (脚本 under a Chinese console).
+  - In a Chinese console, the approval step's approver help now says in words what `current.…`, `trigger.…` and `vars.…` refer to in an expression approver, and what `$root` and `$parent` mean for the approver's organization.
+- bbc6411: fix(console): the Setup page behind 岗位成员 uses the navigation's term
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In Chinese, the Setup navigation names the entry for a position's people 岗位成员, and keeps the older term 岗位持有人 only as a search keyword. The page it opened still used the older term: its title, subtitle and prompt, and the holder list's title, Add button, empty state, Remove confirmation and read-failure line. They now use 岗位成员, so the page carries the name of the entry that opens it. The Traditional Chinese page frame, generated from the Simplified Chinese strings, follows (崗位成員). English copy is unchanged.
+- c335a23: fix(console): the object designer's folded tabs are called More, and the flow add-node palette stays inside the window
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator building objects and flows in the Studio.
+  
+  - **The object designer's tab row folds its trailing tabs into 「更多」 / "More"**, not 「高级」 / "Advanced". At a narrower window the panels that do not fit (Validations, Actions, Settings, Hooks, API) fold into one dropdown; called Advanced it read as a settings menu. The string key is now `engine.studio.data.tab.more` (it was `engine.studio.data.tab.advanced`); nothing else moves.
+  - **The flow designer's add-node palette is no taller than the room on the side it opens to**, kept 8 px off the window's edge. Opened from a "+" near the top of the canvas, its search box and first rows were drawn outside the window; now the list shrinks and scrolls inside the panel.
+- 64188fb: feat(app-shell, plugin-report): a new report's data source offers New dataset on the app's objects, published at once and picked for the report
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a workspace admin building the first report of an app (Studio → the app → Reports → New, or the app's own reports index).
+  
+  - **The app's datasets come first** in the report builder's data source: the ones the app's package holds and the ones that read one of its objects, then everything else.
+  - **While no dataset reads one of the app's objects**, the data source says, in one or two plain sentences, that a report reads a dataset and none reads this app's objects yet, and offers **New dataset** on each of the app's objects. The data source list no longer opens over that explanation.
+  - **New dataset opens on its object** and writes nothing until you name the dataset and press Create. The dataset is then saved and published in the same act, into the package the report is saved in (the same package pick as the report's Save, so you are asked at most once), and picked for the report. A refused publish leaves no dataset or draft behind and shows the server's reason in the dialog.
+  - An existing report's Edit and Studio's dashboard-widget New dataset are unchanged (the latter still saves a draft).
+  - Known residue: a dataset created this way stays published if you then leave the report unsaved.
+- 7039fd6: fix(app-shell, plugin-report): dataset pickers put a real match before the typed text, member names follow the picked field, and a member with no label reads as its source field
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a Studio author building a dataset, a report or a dashboard card, and anyone reading a saved dataset report.
+  
+  - **The searchable pickers rank a real match first.** In the dataset designer's base-object and field pickers, the dashboard card's data-source picker and every other designer combo, an option whose label or name is what you typed comes first, then one that starts with it, then one that contains it. The "Use «text»" row is now last, so pressing Enter after typing a field's label (for example 紧急) picks that field instead of storing the typed text as a field name. With no match the row is the only one, and Enter still uses the typed text.
+  - **A member name filled in by a field pick follows the next pick.** Picking a field for a dimension or measure whose name is empty, or still the name the previous field filled in, now names it after the newly picked field. A name you typed yourself is kept.
+  - **A dimension or measure with no label of its own shows its source field's label** — 紧急程度 rather than `jinji_chengdu` — in the report and dashboard-widget member pickers, as the dataset designer's Label placeholder, and as the saved report's table, matrix and chart header. A label you wrote still wins, a row `count` keeps its caption, and nothing is written into the dataset. A member reading a field through a relationship (`account.region`) keeps its name in the saved report's headers.
+- 3787cb6: feat(app-shell): Setup → Record Shares and the sharing rule pages mark a recipient who cannot open the shared object at all
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator reading Setup → Record Shares, a share's own page, or a sharing rule whose recipient is a named user.
+  
+  - **A share or a rule could look granted and do nothing.** A record share or sharing rule widens which rows a user reaches; it never grants the object. A user whose permission sets grant no read on the object still could not open a shared record, and nothing on screen said so.
+  - **The recipient cell now carries a mark** ("Cannot open Repair Order", with the remedy in its tooltip: assign a permission set that grants read on the object) when the served access-explain door answers a positive denial at the object-permission layer: `decidedBy: 'object_crud'` for a share's record, the `object_crud` layer's `denies` for a rule's object. The object is named by its label.
+  - **Nothing changes otherwise.** A viewer the explain door does not admit, a failed ask, or any other answer draws the cell exactly as before. The mark follows the permission sets: once a set granting read is assigned, the next page drawn shows none.
+  - **Cost:** one explain call per page per (user, object), batching the page's record ids under the server's 200-id cap.
+  - Nothing is said at save time; a sharing rule or share still saves as before.
+- 526d87e: feat(app-shell): Studio's public-form editor shows what a visitor gets: a field the public address never serves is flagged, the preview has the live buttons, a Chinese title derives the address
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Who sees it: an administrator building a public form in Studio (Studio → an object → Forms).
+  
+  - **A field the public address never serves is no longer a surprise.** A public form's address drops every `lookup`, `master_detail` and `user` field, and the server-managed columns, from what it serves, so a visitor never sees them. On a form with a public address the editor no longer offers such a field in Add field, flags one already on the form as "Not on the public form", and leaves it out of the preview. A field the object requires but the address never serves is no longer demanded on a public form (so such a form still saves); the editor says instead that a rule, hook or default must set it, or every submission is refused. The served form is unchanged: dropping the field stays right, the author is now told.
+  - **One rule for both.** `@objectstack/spec/security` exports `isPublicFormServedField(name, def)` and `PUBLIC_FORM_NEVER_SERVED_FIELD_TYPES` beside `PUBLIC_FORM_SERVER_MANAGED_FIELDS`. `GET /api/v1/forms/:slug` strips by it (same fields as before), and the editor reads it.
+  - **The preview's buttons are the live page's.** It showed Cancel and Create; on a public form it now shows only the submit button, named as the visitor reads it (the form's own label, else Submit); a form an action opens keeps Cancel, as its in-app page draws it.
+  - **The address derives from a Chinese title.** A new form's address follows its title through pinyin, as Studio's other create doors derive names (维修中心 → `weixiu-zhongxin`); an address the author typed is kept.
+  - **A blank after-submit message says what a visitor sees.** The two fields show the default thank-you texts the live page falls back to, with a line saying a visitor sees them after submitting.
+- 8f241d4: feat(spec, layout, app-shell): a navigation entry with no `label` that opens a report or a page shows that report's or page's current label
+  
+  Clause-②: no
+  Metadata-protocol: semantic
+  
+  An app navigation entry without a `label` already showed, at render time, the current label of the view, object or dashboard it opens. A `report` entry naming a `reportName` and a `page` entry now do the same: the menu shows the report's or the page's label, in the viewer's language, and a renamed report or page shows its new name on the next load. Before, such an entry showed the target's machine name (for example `ge_jinji_chengdu_yu_gu_feiyong`), which is what the design mode's "Add menu item" wrote for a report or a page, and what a page created in the console writes when it is given no name. Entries already stored this way change with no edit. An entry whose target carries no label, or has not loaded, still shows the machine name. A `label` you write still renders verbatim. Nothing is stored for the absent case.
+  
+  `BaseNavItemSchema.label`'s describe now names report and page beside view, object and dashboard. The accepted shape does not change.
+  
+  `@object-ui/layout`: `NavLabelTarget` gains `{ kind: 'report'; reportName }` and `{ kind: 'page'; pageName }`, and `resolveNavItemLabel` asks a host's `NavTargetLabelResolver` for both. A host resolver that switches over `NavLabelTarget` and answers `undefined` by default keeps working, and those entries keep showing the machine name until it answers the two kinds.
+  
+  `@object-ui/app-shell`: `useNavTargetLabel` answers the two kinds from the served label (a page from the app bundle first), read by name where the caller asks for it, and the recent-items list asks the same resolver, so a menu entry and a recent row that open one report or page show the same text.
+- 2f7b40e: fix(app-shell): naming a new dashboard in the design mode no longer toasts that the dashboard is empty
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The design mode's 「Add menu item → New dashboard」 creates the dashboard empty, publishes it and opens it in edit. Its publish answered the runtime authoring gate's `dashboard-without-widgets` reminder, and the console toasted it right away: 「Published — the authoring check raised 1 advisory finding(s)」 over the rule's English text, for a dashboard the admin had only just named. The create now declares that one finding of that one write, and the advisory toast leaves it out. Everything else is unchanged: any other finding on the same publish still toasts, the menu's own write still toasts its findings, the door's response still carries the finding, and a later publish of a dashboard that is still empty (the on-page editor's Save, an API, CLI or AI publish) still reports it.
+- 895b15d: fix(marketplace): the install confirm no longer lists a package's own objects as existing objects it changes
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator installing a marketplace package whose modules extend each other's objects (HotCRM, for example). The install confirm's "changes existing objects" section listed every extension target the catalog reported, including objects the same package creates, so a first install read as if it would alter data the environment already holds. The section now leaves out every target the package itself defines, read from the package manifest the page already loads; on a fresh install of such a package it no longer appears. A package that extends a platform object, or another installed package's object, still shows it, and the platform-object acknowledgment is asked only for what remains. If the manifest cannot be read, the catalog's list is shown as before.
+- 9098d66: fix(app-shell): the record's Approvals tab draws a pending approver as a user reference, linked like the owner field
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone who opens the Approvals tab of a record with a pending approval request.
+  
+  The "Waiting on" list now draws each pending person the way the record page draws a user field: the name the approvals service gives, as a link to the user that opens on click and shows the user's card on hover. If the service gave no name, the user lookup the field uses names the person. The raw id is shown only when nothing can name the person, and it carries the "unresolved reference" mark. A position seat keeps its label and is not drawn as a user.
+- 09a1d7b: fix(core, app-shell): the delete toast says the record went to the recycle bin; a position's Add holder leaves out people who already hold it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone who deletes one record from a list or a record page, and an administrator adding holders to a position in Setup.
+  
+  - **Deleting one record now says where it went.** When the delete's answer carries a recycle-bin entry, the success toast reads `Lead "Ada" moved to the recycle bin` (and its translation in every built-in language) instead of `Lead "Ada" deleted`, for every caller. Before, only a person allowed to restore their own deletes learned anything, through the toast's Undo. Undo is unchanged: it is still offered only to that person. A delete whose answer carries no entry (a platform object, a deployment without a recycle bin, a data source that answers none) keeps the old toast, word for word. The confirm question is not changed, and the toast names no restore-until date, which the delete's answer does not carry.
+  - **`recordDelete.run` and the record page now always pass `onRecycleBinEntry` to `DataSource.delete`** for a one-record delete, not only when Undo can be offered. The ObjectStack adapter sends the same request either way; an adapter whose backend has no recycle bin never calls it. A batch delete is unchanged.
+  - Two new keys, `objectActions.movedToRecycleBinNamed` and `objectActions.movedToRecycleBin`, are in every built-in language pack; a host with no translations reads the English sentence.
+  - **Setup → position → Add holder offers only people who do not hold the position yet**; the picker's title says holders are not listed, and when every member already holds it the picker stays closed and says so. It is the same shape a permission set's Add user takes.
+- 66b0c29: fix(app-shell): the field-list add picker is searchable and leaves out the platform's hidden columns; Add user on a permission set leaves out people who already hold it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an author editing metadata in Studio or Setup, and an administrator assigning a permission set.
+  
+  - **The add picker of an ordered field list is searchable** (a knowledge source's *Content fields* and *Filter fields*, a view's columns, and every other `field-multi` row of the metadata editor). Opening it puts the caret in its own search box, so typing filters the fields by label or name and no longer lands in the field you edited before. Enter adds the highlighted match; no typed name is added.
+  - **It no longer offers the columns the platform injects and hides** (`organization_id`, the `__search` companion, `owning_business_unit_id`), the fields the Studio's Data tab already leaves out. System fields the platform does not hide, such as `created_by`, `updated_at` and `owner`, are still offered, and a hidden column already in the list stays there with its label.
+  - **Permission set → Assigned users → Add user offers only people who do not hold the set yet**, whether they hold it directly or through a position; the picker's title says holders are not listed. When every member already holds the set, the picker stays closed and says so.
+- 640e2f9: fix(plugin-chatbot,app-shell): the AI chat composer takes images and spreadsheets only
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The composer's default accept list offered PDF and Word files. A PDF was uploaded and sent to the model as a file part, which failed the whole turn on OpenAI-compatible providers that refuse an inline PDF (objectstack-ai/cloud#5428); a Word file was never read at all. The default list is now `image/*,.txt,.csv,.tsv,.xlsx,.xlsm`: images are uploaded as before, spreadsheets are parsed in the page as before, and a PDF, Word or any other file picked, pasted or dropped is refused with the composer's notice. The console's upload no longer takes a PDF either, so a host with its own accept list cannot send one.
+- 4494911: feat(console): design mode refuses the app menu, record tabs and another package's dashboard when they are selected, not at Save
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  What the design mode cannot save is now said when the item is selected, with the reason, and nothing is staged for it. The save's own checks stay, for what changes in between:
+  
+  - the app's menu: when the mode is entered, the menu asks where its save would write. A draft of the app pending in App Studio (in the app's own package, or in its customization package for an installed app), an unlisted package, a walled customization door or a read-only customization package draws the menu read-only with the reason in place of the keyboard hint: no 「Add menu item」, no 「⋮」, no drag. While the check reads, the menu is read-only too;
+  - a record page's tabs: the tab editor asks the object's one refusal (the same question header buttons and the field layout ask) and is drawn read-only with the reason when it refuses;
+  - a dashboard a menu entry opens from another package than the app's: its own gate is read for that package, and when it does not let the administrator in, the dashboard says so ("This dashboard cannot be saved here: its app has no package this account can customize.") instead of staying read-only with no reason. A gate still reading says nothing.
+  
+  `@object-ui/i18n` adds eight keys in every language: `designMode.menu.refusedNotListed`, `refusedPendingDraft`, `refusedWalled`, `refusedNotWritable`, and `designMode.object.tabsRefusedNotListed`, `tabsRefusedPendingDraft`, `tabsRefusedWalled`, `tabsRefusedNotWritable`.
+- 6477f39: fix(marketplace): a marketplace install loads seed-file rows, says what its sample data run wrote, and lists what did not load
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator installing a marketplace package with sample data into this runtime (Setup → Marketplace).
+  
+  - **Seed files load on install.** The install's own sample-data load stores a `seedFile(...)` value through the runtime's `field-files` service, as the boot seed does. It used to refuse every such row ("this load has no file service to store it with") on a server that runs the storage service, and every link to that row stayed empty. A runtime without the storage service still refuses the row, by name.
+  - **The install result says what the run did.** "This install loaded N sample records" now counts the records this install wrote. Records it did not write, because they were already there or were deleted after an earlier load, are counted in their own sentence. A reinstall that writes nothing no longer says it loaded anything.
+  - **Failures are shown.** The result counts the sample records and the links between them that did not load, and lists each one under a Details disclosure, from the install answer's own report. A run that wrote nothing and failed now shows its failures instead of nothing.
+  - **Reinstall sentence corrected.** It said a reinstall loads the sample data again, including what you cleared. It does not: a reinstall leaves deleted and cleared sample records out, and Re-seed sample data brings them back. The sentence now says so.
+  - **Install confirm count.** The count of sample records reads the datasets of every package in a multi-package artifact. It used to show 0 for such a package. When the datasets are per language, the confirm says the count depends on the language the install uses instead of showing a number.
+- e57fb78: feat(studio): a customer can add a validation rule to an installed package's object; it is saved in the App's customization package
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - Studio → an installed object → Validations: the package's own rules are listed first, marked 「来自软件包」 / "From the package", and open read-only. **New validation rule** is offered beside them.
+  - A rule you create or edit there is saved in your customizations (the object's extension in the App's `.custom` package) by the top bar's Save, which publishes it at once. It runs on every record save of the object, and it stays in place when the package is reinstalled or upgraded.
+  - A rule cannot take the name of one of the package's rules. Typing that name is refused with a message, and a new rule is named past it, because a same-named rule would replace the package's.
+  - On an object your own package owns, the tab is unchanged.
+- 44cf0fc: Clause-②: no
+  Metadata-protocol: none
+  
+  The marketplace package page no longer offers Reinstall as the main button when this runtime already holds the latest version. It says "Up to date" (「已是最新版本」) instead, and Reinstall is in the "More install options" menu. A package that did not load, or is on an older version, keeps Reinstall as its button.
+  
+  The confirm in front of a reinstall or an update now says that this environment's customizations of the package are kept: reinstalling replaces only the package's own metadata, and the changes saved in its customization package stay as they are.
+- d7844bb: fix(studio): the object canvas on the metadata admin's object edit page draws a yes/no field with the control the record form draws
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator previewing an object in Setup. The object canvas drew every `boolean` and `toggle` field as a switch, while the record form draws a `boolean` field as a checkbox. The canvas now asks the same rule the form does: a `boolean` field previews a checkbox and a `toggle` field a switch.
+- d11b7fd: fix(app-shell): in design mode, a dashboard that cannot be edited says why, including when the check itself fails
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator who selects a dashboard in design mode that the mode will not let them change.
+  
+  - **The refusal's detail is shown under its line.** A dashboard refused because its app has no package to customize, or because it could not be read, now shows the reason the read gave beneath the refusal line.
+  - **A check that fails now says so.** If the check of whether the dashboard can be edited itself throws, the page stays read-only and reads "Could not check whether this dashboard can be edited", with the error's message beneath it, instead of showing nothing.
+  - The new line is translated in all eleven language packs.
+- cefbc83: fix(app-shell): the Field layout panel in design mode starts below the design-mode bar, so its Save and Cancel stay reachable
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator who opens Field layout in design mode on a record page; the panel used to cover the bar's Save and Cancel until it was closed.
+- 259cc46: feat(spec, metadata-protocol, objectql, runtime, cloud-connection): a customer adds values to an installed package's picklist as a stored `picklist_extension` item of the customization pair
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  Who sees it: an administrator of an installed app (for example a CRM) who needs one more value in the vendor's shared option list, such as a new lead source. Until now nothing they could reach stored it: the list belongs to the vendor's package, and the `.custom` pair had no door for `picklistExtensions`.
+  
+  **BREAKING** for the same pull request's `PATCH /api/v1/packages/<id>` door only (see `.changeset/39576-patch-packages-unread-body-key.md`): this half adds a type and refuses nothing an author already writes.
+  
+  - New metadata type `picklist_extension`, the twin of `object_extension`: values a package adds to a picklist another package owns, stored as an item of the writing package under the list's name (one item per package per list). The body is `PicklistExtensionSchema` unchanged (`extend`, `options`). It is saved as a draft, published, versioned, rolled back and deleted through `/api/v1/meta/picklist_extension/<list>?package=<pair>` like any item, and classified `excluded` in the override table (a list is extended, never replaced). The type takes no `package` selector on history or rollback, so while two packages each hold a row of a list's name a rollback of it is refused with `409 RESOURCE_CONFLICT`, naming both; re-publish the wanted values instead.
+  - Every value such an item adds must end in `__c` (the suffix reserved for a customer's extension fields). A value without it is refused at the save, publish and restore doors with `VALIDATION_ERROR` / 400 located at `options.<i>.value`; the option `label` stays free text. The reason: a vendor version that later ships the same value is refused at upgrade while a customer's extension holds it, so with the suffix the vendor's next version may ship `trade_show` beside the customer's `trade_show__c`. The rule is asked of these items only: a list's own values and a code package's `picklistExtensions` are not judged for it.
+  - The doors also refuse, with `VALIDATION_ERROR` / 400: a write naming no package, a row filed under a name other than its `extend`, a list the package cannot reach (not its own and not declared by a package in its `dependencies`), a list name two installed packages each hold (the registry's own sentence: an extension's target is resolved environment-wide, so such an item could never be served), and a value the list or another package's extension already carries.
+  - A published item is served at once on every field bound to the list, re-registered at boot, replaced on re-publish (a value dropped from the item leaves the list), and withdrawn when the item is deleted or the package uninstalled.
+  - `GET /api/v1/packages/<pair>/export` carries the items as `picklistExtensions`, and `POST /api/v1/marketplace/install-local` of such a pair writes each entry back as a `picklist_extension` item (before, it refused the key).
+  - `SchemaRegistry` (`@objectstack/objectql`) gains `storedPicklistExtension(request)`, one door for a stored row's `replace`, `refusal`, `withdraw` and `extenders` requests of its package's contribution to a list.
+  - Studio lists the type in its left menu under 数据 Data, in the 高级 fold, last in the group, and the pending-changes summary reads a count of these items as "N picklist extensions" in every console language instead of the raw type name. No editor or 「添加选项」 control ships in this change.
+  
+  Migration: none for this half. `picklist_extension` is a new type, so nothing an author already writes is refused by it; the `__c` rule applies only to items of the new type. The narrowing this pull request declares is the `PATCH /api/v1/packages/<id>` body-key refusal, described with its migration in `.changeset/39576-patch-packages-unread-body-key.md` and registered there.
+  
+  <!-- adr-0087: registered package-patch-unread-body-key-refused -->
+- 3d6d441: fix(console): a `?form=new` link opens no record form on an object whose generic create is closed
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On an object whose generic create is closed for the user (a better-auth table such as `sys_team`, which serves get and list only), a link carrying `?form=new` opened the record form overlay, which could only draw read-only with its "no permission to create" sentence. The console now reads the create form's own lock before opening the overlay: when it is closed, nothing opens and the param is dropped from the address. Objects whose create is open open the form as before (objectstack#39555).
+- ec3df88: fix(approvals): a queue or position approver's members are shown with the queue or position they stand for
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Who sees it: anyone reading a record's approvals panel while its step waits on a `queue` or `position` approver.
+  
+  - **Before**: the step opens one slot per member of the queue or position, and the panel named each person with nothing saying which queue or position they came from. Five names read as five separate approvers.
+  - **Now**: each person's chip says where they came from, `Zhang Wei · Billing Desk`. A queue's label is the one the server resolved for the queue the step addressed in its own flow's package; a position's is its declared item's label; else the machine name made readable.
+  
+  The approvals read (`GET /approvals/requests` and `GET /approvals/requests/:id`) serves a new optional field on each request, `pending_approver_origins`: each still-pending slot that a `queue` or `position` approver expanded to, mapped to the approver reference(s) it came from (`{ "u7": ["queue:billing_desk"] }`). It is declared on `ApprovalRequestRow` (`@objectstack/spec/contracts`). The answer is the membership when the step opened, recorded as the request opens; it is never re-read. A person named outright, a literal `position:NAME` slot (an unstaffed position, which already names itself), and a request opened before this release carry no entry.
+  
+  Beside it the same reads serve a second new optional field, `pending_approver_origin_labels`: each `queue:NAME` origin mapped to the label of the queue the step resolved, at the step's flow package and directory organization (`{ "queue:billing_desk": "Billing Desk" }`), also declared on `ApprovalRequestRow` and recorded when the step opened. Two packages may each ship a queue of the same name; this label is the one the step actually used. A reference with no entry (no queue resolver, a failed read) reads as its name.
+  
+  Where the console must label a queue by its bare name itself and the registry lists that name more than once, it shows the name made readable rather than either package's label.
+  
+  A legacy stored `queue:NAME` slot, which no current release writes, now reads as the queue's label instead of a truncated raw reference; the reference stays on hover.
+- db0674c: fix(app-shell): the approval decision page's "Waiting on" row draws a pending approver as a user reference, linked like the owner field
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone who opens an approval request's decision page while the request is pending.
+  
+  The "Waiting on" row now draws each pending person the way the record's Approvals tab and the record page's user fields do: the name the approvals service gives, as a link to the user that opens on click and shows the user's card on hover. If the service gave no name, the user lookup names the person. The raw id is shown only when nothing can name the person, in full, with the "unresolved reference" mark, where it used to be shown shortened. A position, team or other seat keeps its label and is not drawn as a user.
+- 91aab83: A report opened from a Studio list now opens its app in design mode with the report selected, as a dashboard does, instead of in the report builder's own edit state (objectstack#39573).
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The new-report page (`/apps/APP/reports/new`) is not an existing item and keeps its own route.
+- a91cd54: refactor(console): retire the report builder's own arrival state, now that Studio reports open in the app's design mode
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: nobody; no behavior changes. A report opened from a Studio list already enters the app's design mode with the report selected; the older navigation state that asked the report page to open its builder had no producer left, so its writer, reader and the page's effect that cleared it are removed.
+- e1c52c9: Clause-②: no
+  Metadata-protocol: none
+  
+  Studio's All-metadata area provides the dataset authoring context again, so a dashboard widget selected on a writable package's item page offers New dataset beside its dataset picker, saving the new dataset as a draft in that package, and the item page's dataset pickers and chart previews read the package's drafts. Since the Interfaces column was retired nothing provided it, and the entry never drew. A read-only package and Setup's editors offer no entry, as before (objectstack#39620).
+- fb26c1c: feat(app-shell): in the app's design mode, a dashboard card's New dataset publishes the dataset at once into the dashboard's package and picks it for the card
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a workspace admin designing a dashboard in the app's design mode (the dashboard's Edit, or a dashboard opened from App Studio).
+  
+  - **A selected card's dataset picker offers New dataset** in the design mode, as it does in App Studio. While no dataset reads one of the app's objects, the card panel says so in one sentence.
+  - **New dataset writes nothing until you name the dataset and press Create.** The dataset is then saved and published in the same act into the dashboard's own package (a writable app package, including a dashboard that an app's customization package owns), and picked for the card, so the dashboard you then save reads a published dataset.
+  - **A refused publish leaves no dataset or draft behind** and shows the server's reason in the dialog; the card stays unbound.
+  - **No entry where the dashboard's own package cannot hold the dataset**: an installed (read-only) app's dashboard, which the design mode saves as a customization of that app, offers no New dataset, because its cards read as the installed app's package and could not read a dataset held only in the customization package. Neither does a dashboard that names no package, or one the design mode refuses.
+  - App Studio's own New dataset is unchanged (it still saves a draft, published with the package).
+  - Known residue: a dataset created this way stays published if you then Cancel the dashboard edit.
+- 791e151: fix(approvals): a pending approver whose only read of the record comes from the approval sees the submitted fields on the request page
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an approver whose permission sets grant no read on the object they approve, and who reads the record only because an approval step is pending on them.
+  
+  - **The request page draws the submitted record.** When the object's definition is served, the page used to filter the snapshot again by the approver's own permissions. Those grant no read of the object, so every field was dropped and the left pane stayed blank. The page now draws the snapshot as the server served it: the server has already removed the fields this reader may not read. Field permissions still narrow the page for a reader whose permission sets do grant read of the object.
+  - **No blank pane.** When the reader's field permissions leave no submitted field to draw, the page shows "You don't have access to this object's fields; ask an administrator." instead of an empty pane.
+  - **Access explanation.** For a read granted by a pending approval, the `object_crud` layer's detail now opens with that grant ("read on 'X' is granted via approval request N: …") and says after it that no permission set grants the read. It used to open with the permission sets' denial.
+  - The record page (`/<object>/record/<id>`) is unchanged here.
+- 9aabb7e: fix(app-shell): the record page draws the record the server served to a pending approver with no object read
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A pending approver may read the one record an approval request is about while their step waits, even without read on its object. The server served that record, but the record page showed only its id: the console's permissions answer grants no read on the object, so the page hid the title and every field the server had already filtered for this reader.
+  
+  The record page now draws the served record when two things hold: the server answered the read of this record, and the loaded permissions answer grants no read on its object. Only that page's reads of that object are left to the server. Edit, delete, inline editing, export and actions stay gated as before, related lists of other objects and every other page are unchanged, and a reader whose answer grants the read keeps today's field-level hiding (objectstack#39709).
+- 5baf187: fix(console): the app menu's door into the design mode and the mode's bar read 「设计模式」 / "Design mode" again (renamed back from 「设计布局」 / "Design layout"), as do the strings that name the mode. The 「编辑应用」 / 「在 Studio 中查看」 row is unchanged.
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 04eba3d: Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The widening: a new read-only route, `GET /api/v1/marketplace/install-local/seed-locale`, served to `manage_metadata` holders, and a new `objects` member on the install answer's `seeded`; nothing that was served before changes.
+  
+  The local marketplace install confirm now names the language an app's sample records will load in, when the app ships them per language. It asks the runtime first: `GET /api/v1/marketplace/install-local/seed-locale?appDefaultLocale=` answers `{ locale, source }` from the install's own choice (the organization's language setting, then the installing user's language, then the app's declared default). When that language is not the one the administrator reads the console in, the confirm says so and links to Language & Region, where the organization's language is set. The order of that choice is unchanged.
+  
+  The install answer's `seeded` gains `objects`: the run split by object, whether the package defines each object, and why each skipped row was not written (`existing`, `withdrawn`, `noRowToUpdate`). The install note now counts only the package's own records as sample records, so it agrees with the clear and the sample-data count. Rows written to an object the package does not define (a platform object's timeline pointers) and updates that found no record are named instead of counted. "Already here, or deleted after an earlier load" is said only for rows where that is true. `inserted`, `updated` and `skipped` keep their meaning, and a runtime without `objects` is read as before.
+  
+  A reinstall confirm opens with a reinstall's line, and no longer suggests an Everyone grant the administrator already accepted.
+- Updated dependencies [1cbcf46]
+- Updated dependencies [38f702c]
+- Updated dependencies [a549983]
+- Updated dependencies [af457fe]
+- Updated dependencies [3af1b4b]
+- Updated dependencies [301a378]
+- Updated dependencies [c19307a]
+- Updated dependencies [f32b7d6]
+- Updated dependencies [c9ea363]
+- Updated dependencies [96aa479]
+- Updated dependencies [d07ece7]
+- Updated dependencies [37a2151]
+- Updated dependencies [5c00c57]
+- Updated dependencies [f00ab66]
+- Updated dependencies [eb947b6]
+- Updated dependencies [bb2c500]
+- Updated dependencies [05e97de]
+- Updated dependencies [531d132]
+- Updated dependencies [91954d3]
+- Updated dependencies [31a291a]
+- Updated dependencies [dee265e]
+- Updated dependencies [6aa7b9f]
+- Updated dependencies [bc67b32]
+- Updated dependencies [d7ac4ab]
+- Updated dependencies [4868231]
+- Updated dependencies [5c2a41a]
+- Updated dependencies [79d7153]
+- Updated dependencies [801dda1]
+- Updated dependencies [9e6a192]
+- Updated dependencies [bbc6411]
+- Updated dependencies [c335a23]
+- Updated dependencies [64188fb]
+- Updated dependencies [7039fd6]
+- Updated dependencies [3787cb6]
+- Updated dependencies [526d87e]
+- Updated dependencies [8f241d4]
+- Updated dependencies [91d5e9b]
+- Updated dependencies [758cd97]
+- Updated dependencies [09a1d7b]
+- Updated dependencies [3c0e8b4]
+- Updated dependencies [640e2f9]
+- Updated dependencies [4494911]
+- Updated dependencies [5f55f96]
+- Updated dependencies [3e83ef2]
+- Updated dependencies [6477f39]
+- Updated dependencies [0b9a11b]
+- Updated dependencies [e57fb78]
+- Updated dependencies [44cf0fc]
+- Updated dependencies [b2006d3]
+- Updated dependencies [8b67dcd]
+- Updated dependencies [42bf4c9]
+- Updated dependencies [9cd8e52]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [f61773f]
+- Updated dependencies [d11b7fd]
+- Updated dependencies [1177710]
+- Updated dependencies [8d081ed]
+- Updated dependencies [3e44a67]
+- Updated dependencies [259cc46]
+- Updated dependencies [ec3df88]
+- Updated dependencies [c0724ea]
+- Updated dependencies [14de0ff]
+- Updated dependencies [347998b]
+- Updated dependencies [6e07cd8]
+- Updated dependencies [458575c]
+- Updated dependencies [fcdb79d]
+- Updated dependencies [fb26c1c]
+- Updated dependencies [96fa9ef]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [22d5eee]
+- Updated dependencies [9317722]
+- Updated dependencies [5baf187]
+- Updated dependencies [04eba3d]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [69dd4b0]
+  - @objectstack/spec@19.0.0-next.5
+  - @objectstack/lint@19.0.0-next.5
+  - @objectstack/formula@19.0.0-next.5
+  - @object-ui/types@19.0.0-next.5
+  - @object-ui/plugin-chatbot@19.0.0-next.5
+  - @object-ui/plugin-list@19.0.0-next.5
+  - @object-ui/plugin-grid@19.0.0-next.5
+  - @object-ui/plugin-dashboard@19.0.0-next.5
+  - @object-ui/components@19.0.0-next.5
+  - @object-ui/i18n@19.0.0-next.5
+  - @object-ui/plugin-view@19.0.0-next.5
+  - @object-ui/plugin-report@19.0.0-next.5
+  - @object-ui/layout@19.0.0-next.5
+  - @object-ui/core@19.0.0-next.5
+  - @object-ui/plugin-detail@19.0.0-next.5
+  - @object-ui/plugin-designer@19.0.0-next.5
+  - @object-ui/permissions@19.0.0-next.5
+  - @object-ui/plugin-charts@19.0.0-next.5
+  - @object-ui/fields@19.0.0-next.5
+  - @object-ui/auth@19.0.0-next.5
+  - @object-ui/collaboration@19.0.0-next.5
+  - @object-ui/data-objectstack@19.0.0-next.5
+  - @object-ui/mobile@19.0.0-next.5
+  - @object-ui/plugin-calendar@19.0.0-next.5
+  - @object-ui/plugin-editor@19.0.0-next.5
+  - @object-ui/plugin-form@19.0.0-next.5
+  - @object-ui/plugin-kanban@19.0.0-next.5
+  - @object-ui/react@19.0.0-next.5
+
 ## 18.6.0-next.4
 
 ### Minor Changes

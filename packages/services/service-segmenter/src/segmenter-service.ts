@@ -5,6 +5,7 @@ import { StandardErrorCode } from '@objectstack/spec/api';
 import {
   DEFAULT_SEGMENTER_PURPOSE,
   type ISegmenterService,
+  type SegmenterCut,
   type SegmenterEntry,
   type SegmenterPurpose,
   type SegmenterStatus,
@@ -39,8 +40,12 @@ interface Lexicon {
 /** Lower case, character by character, so a key and the text it is matched in keep one code point per character. */
 const lower = (text: string): string => [...text].map((c) => c.toLowerCase()).join('');
 
-/** A term's comparison key: NFKC, trimmed, lower case. */
-const keyOf = (term: string): string => lower(term.normalize('NFKC').trim());
+/**
+ * A term's comparison key: NFKC, trimmed, lower case. Exported so the key
+ * `sys_search_term` stores (`term_key`, unique per source) and every pin of it
+ * read this one rule.
+ */
+export const keyOf = (term: string): string => lower(term.normalize('NFKC').trim());
 
 /** A run of Han characters only, with the marks 々, 〆 and 〇 a Han word holds. */
 const PURE_HAN_RUN = /^[\p{Script=Han}\u3005-\u3007]+$/u;
@@ -142,6 +147,17 @@ function takeOut(text: string, matcher: Matcher, found: Placed[], at = 0): strin
   return rest;
 }
 
+/** Each dropped stop word once (case-insensitively), in the order the question first holds it. */
+function inQuestionOrder(dropped: readonly string[], question: string): string[] {
+  const lowered = lower(question);
+  const firsts = new Map<string, { term: string; at: number }>();
+  for (const term of dropped) {
+    const key = lower(term);
+    if (!firsts.has(key)) firsts.set(key, { term, at: lowered.indexOf(key) });
+  }
+  return [...firsts.values()].sort((a, b) => a.at - b.at).map((f) => f.term);
+}
+
 /**
  * The service. Every instance in a process shares the one load of its
  * dictionary segmenter (`jiebaLoader`), which is never retried: what
@@ -171,6 +187,9 @@ function takeOut(text: string, matcher: Matcher, found: Placed[], at = 0): strin
  * 6. Stop words are dropped from the whole answer; the terms are deduplicated
  *    case-insensitively and capped at `MAX_KEYWORD_TERMS`, the words of steps
  *    2–4 first, in query order, then those of step 5 in its own order.
+ *
+ * `cut` is that one rule, with the stop words it dropped at steps 3 and 6
+ * (the administrator's term preview); `keywordTerms` answers its terms.
  */
 export class SegmenterService implements ISegmenterService {
   private readonly segmenter: DictionarySegmenter | undefined;
@@ -195,17 +214,20 @@ export class SegmenterService implements ISegmenterService {
   }
 
   keywordTerms(query: string, options: SegmenterTermsOptions = {}): string[] {
+    return this.cut(query, options).terms;
+  }
+
+  cut(query: string, options: SegmenterTermsOptions = {}): SegmenterCut {
     const purpose = options.purpose ?? DEFAULT_SEGMENTER_PURPOSE;
     if (!SERVED_PURPOSES.includes(purpose)) throw notImplemented(purpose);
     // Read afresh on every call: the contract promises a changed entry takes effect on the next call.
     const lexicon = options.entries && options.entries.length > 0 ? lexiconOf(options.entries, purpose) : this.platformLexicon;
 
     const placed: Placed[] = [];
-    const text = takeOut(
-      query.split(KEYWORD_SEPARATORS).map((piece) => piece.normalize('NFKC')).join(' '),
-      lexicon.words,
-      placed,
-    );
+    // Every stop word dropped, wherever the rule drops it (steps 3 and 6).
+    const dropped: string[] = [];
+    const normalized = query.split(KEYWORD_SEPARATORS).map((piece) => piece.normalize('NFKC')).join(' ');
+    const text = takeOut(normalized, lexicon.words, placed);
 
     let residual = '';
     let at = 0;
@@ -220,7 +242,7 @@ export class SegmenterService implements ISegmenterService {
         residual += `${text.slice(at, run.at)} `;
       } else {
         if (!PURE_HAN_RUN.test(run.chars)) continue; // it holds kana or Hangul: the sliding windows, as today
-        residual += text.slice(at, run.at) + this.hanRun(run.chars, run.at, lexicon, placed);
+        residual += text.slice(at, run.at) + this.hanRun(run.chars, run.at, lexicon, placed, dropped);
       }
       at = run.at + run.chars.length;
     }
@@ -232,12 +254,12 @@ export class SegmenterService implements ISegmenterService {
     const ordered = placed.sort((a, b) => a.at - b.at).map((p) => p.term);
     for (const term of [...ordered, ...slidingWindowTerms(residual)]) {
       const key = term.toLowerCase();
-      if (seen.has(key) || stop(term)) continue;
+      if (stop(term)) dropped.push(term);
+      if (seen.has(key) || stop(term) || terms.length === MAX_KEYWORD_TERMS) continue;
       seen.add(key);
       terms.push(term);
-      if (terms.length === MAX_KEYWORD_TERMS) break;
     }
-    return terms;
+    return { terms, stopWords: inQuestionOrder(dropped, normalized) };
   }
 
   /**
@@ -245,10 +267,13 @@ export class SegmenterService implements ISegmenterService {
    * what of it the sliding windows still cut (with the dictionary segmenter,
    * nothing: a separator keeps the run's neighbours apart).
    */
-  private hanRun(run: string, at: number, lexicon: Lexicon, out: Placed[]): string {
+  private hanRun(run: string, at: number, lexicon: Lexicon, out: Placed[], dropped: string[]): string {
     if (!this.segmenter) {
       // The sliding-window fallback: stop words of two characters or more out, the rest windowed as today.
-      return ` ${takeOut(run, lexicon.stops, [], at)} `;
+      const stops: Placed[] = [];
+      const rest = takeOut(run, lexicon.stops, stops, at);
+      for (const stop of stops) dropped.push(stop.term);
+      return ` ${rest} `;
     }
     let singles: Placed[] = [];
     const flush = (): void => {
@@ -259,7 +284,10 @@ export class SegmenterService implements ISegmenterService {
     for (const token of this.segmenter.cut(run)) {
       const here = offset;
       offset += token.length;
-      if (lexicon.kinds.get(lower(token)) === 'stop_word') flush();
+      if (lexicon.kinds.get(lower(token)) === 'stop_word') {
+        dropped.push(token);
+        flush();
+      }
       else if ([...token].length === 1) singles.push({ at: here, term: token });
       else {
         flush();

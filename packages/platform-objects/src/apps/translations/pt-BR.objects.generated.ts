@@ -4837,6 +4837,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           both: "Ambas"
         }
       },
+      term_key: {
+        label: "Chave do termo",
+        help: "O termo como é comparado: formas de largura total e meia largura unificadas, sem espaços nas pontas, em minúsculas. Escrito pela plataforma; uma entrada por chave e fonte de conhecimento."
+      },
       knowledge_source: {
         label: "Fonte de conhecimento",
         help: "A única fonte de conhecimento à qual o termo se aplica, como quem a chama a nomeia: NAMESPACE-NAME para a fonte de um pacote, o nome simples caso contrário. Vazio: todas as fontes de conhecimento da implantação."
@@ -4848,6 +4852,72 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       note: {
         label: "Observação",
         help: "Por que o termo foi adicionado, para o próximo administrador."
+      }
+    },
+    _actions: {
+      preview_terms: {
+        label: "Pré-visualizar termos",
+        params: {
+          question: {
+            label: "Pergunta",
+            helpText: "Uma pergunta como um usuário a faria, dividida como a pesquisa de conhecimento a divide."
+          },
+          knowledge_source: {
+            label: "Fonte de conhecimento",
+            helpText: "NAMESPACE-NAME para a fonte de um pacote; caso contrário, o nome simples. Informada, seus próprios termos de pesquisa se aplicam e os trechos de cada termo são contados nela."
+          }
+        },
+        resultDialog: {
+          title: "Termos da pergunta",
+          acknowledge: "Concluído",
+          fields: {
+            source: "Fonte de conhecimento",
+            terms: "Termos",
+            stopWords: "Removidas como palavras vazias",
+            passages: "Trechos na fonte",
+            stopWordCandidates: "Sugeridas como palavras vazias",
+            note: "Observação"
+          },
+          columns: {
+            terms: {
+              term: "Termo",
+              passages: "Trechos encontrados"
+            }
+          }
+        }
+      },
+      add_stop_word: {
+        label: "Adicionar como palavra vazia",
+        params: {
+          question: {
+            label: "Pergunta",
+            helpText: "A pergunta que você pré-visualizou, como foi digitada em Pré-visualizar termos."
+          },
+          knowledge_source: {
+            label: "Fonte de conhecimento",
+            helpText: "A fonte de conhecimento em que você a pré-visualizou. A palavra vazia vale apenas para essa fonte."
+          },
+          term: {
+            label: "Termo",
+            helpText: "Um termo que a pré-visualização sugeriu como palavra vazia: mais da metade dos trechos da fonte o contém."
+          }
+        },
+        resultDialog: {
+          title: "Adicionar como palavra vazia",
+          acknowledge: "Concluído",
+          fields: {
+            message: "Resultado",
+            terms: "Termos",
+            stopWords: "Removidas como palavras vazias",
+            note: "Observação"
+          },
+          columns: {
+            terms: {
+              term: "Termo",
+              passages: "Trechos encontrados"
+            }
+          }
+        }
       }
     },
     _validations: {

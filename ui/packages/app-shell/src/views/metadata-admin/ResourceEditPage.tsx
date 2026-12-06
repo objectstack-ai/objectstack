@@ -156,6 +156,7 @@ import { useRegisteredMetadataInspector } from './inspector-registry.js';
 import { useRegisteredMetadataDefaultInspector } from './default-inspector-registry.js';
 import { DisabledControlReason, InspectorReadOnlyReason } from './inspectors/_shared.js';
 import { isZhLocale, useMetadataLocale, t, tFormat, translateMetadataType, translateSchemaIssue, translateValidationMessage } from './i18n.js';
+import { useLocalizedCreateSchema } from './create-form-locale.js';
 import { JsonSourceEditor } from '../item-tools/JsonSourceEditor.js';
 import { validateMetadataDraft, hasClientValidator, type DraftMode } from './clientValidation.js';
 import {
@@ -729,12 +730,15 @@ function MetadataResourceEditPageImpl({
   // would put those hooks *after* the loading early-return, which
   // breaks the rules of hooks when navigating new→edit (a different
   // number of hooks runs across renders of the same instance).
+  const locale = useMetadataLocale();
+  // objectstack#39710 — the create form's words in the reader's language
+  // (`./create-form-locale.ts`); a hook, so it runs on every render.
+  const createSchema = useLocalizedCreateSchema(type, createMode ? config.createSchema : undefined, locale);
   const schema =
-    (createMode && config.createSchema
-      ? config.createSchema
+    (createMode && createSchema
+      ? createSchema
       : (entry?.schema as Record<string, unknown> | undefined)) ??
     (config.defaultSchema as Record<string, unknown> | undefined);
-  const locale = useMetadataLocale();
   // objectui#11939 — the designer registries, read so that this page re-renders
   // when a preview or inspector for `type` is registered after its first render
   // (a designer that arrives in a lazily loaded chunk). Hooks, so they are read
@@ -2044,7 +2048,8 @@ function MetadataResourceEditPageImpl({
         }
       }
       const props = (schema?.properties ?? {}) as Record<string, any>;
-      return String(props[key]?.title ?? key);
+      // A create form's row names itself in the reader's language (`formField`).
+      return String(props[key]?.formField?.label ?? props[key]?.title ?? key);
     })();
     // For a NESTED path (e.g. `widgets.2.layout`) append a readable trail naming
     // the offending element + sub-field, so a terse "Widgets: Invalid input"

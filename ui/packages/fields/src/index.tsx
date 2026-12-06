@@ -3606,6 +3606,7 @@ const WIDGET_CELL_RENDERER_TYPES: ReadonlySet<string> = new Set([
   'object-ref',
   'shareable-object-ref',
   'recipient-picker',
+  'queue-ref',
   'filter-condition',
   'position-ref',
   'permission-ref',
@@ -4363,6 +4364,8 @@ registerFieldRenderer('object-ref', TextCellRenderer);
 // so its read face is the same one.
 registerFieldRenderer('shareable-object-ref', TextCellRenderer);
 registerFieldRenderer('recipient-picker', TextCellRenderer);
+// A queue's machine name: the host's face names it by the queue's label.
+registerFieldRenderer('queue-ref', TextCellRenderer);
 // The registry-name keys draw their label in this package: the reader is the
 // edit widget's own `listMetadataItems` catalog, one shared read per data
 // source and type, which `check:eager-closure` weighs with the rest of it.
@@ -4833,6 +4836,10 @@ const fieldWidgetMap = {
   'shareable-object-ref': () => import('./widgets/ShareableObjectRefField.js').then(m => ({ default: m.ShareableObjectRefField })),
   'filter-condition': () => import('./widgets/FilterConditionField.js').then(m => ({ default: m.FilterConditionField })),
   'recipient-picker': () => import('./widgets/RecipientPickerField.js').then(m => ({ default: m.RecipientPickerField })),
+  //   queue-ref        → the recipient picker with its kind fixed to `queue`:
+  //                      a queue by its machine name, from both of a queue's
+  //                      sources (sys_queue_member.queue)
+  'queue-ref': () => import('./widgets/QueueRefField.js').then(m => ({ default: m.QueueRefField })),
   // Registry-name pickers (objectui#7611, ruling B2 on objectstack#22865): a
   // text field that stores the MACHINE NAME of one item of one metadata
   // registry type, listed from `GET /api/v1/meta/<type>`. The type is in the
@@ -5036,6 +5043,7 @@ const FIELD_TYPES_SKIP_FALLBACK = new Set([
   'shareable-object-ref',
   'filter-condition',
   'recipient-picker',
+  'queue-ref',
   'position-ref',
   'permission-ref',
   'notification-topic',
@@ -5188,6 +5196,7 @@ export const FIELD_WIDGET_LABELLING: Record<
   'shareable-object-ref': 'control',
   'filter-condition': 'control',
   'recipient-picker': 'control',
+  'queue-ref': 'control',
   'position-ref': 'control',
   'permission-ref': 'control',
   'notification-topic': 'control',
@@ -5452,6 +5461,9 @@ export * from './widgets/CapabilityMultiSelectField.js';
 export * from './widgets/ObjectRefField.js';
 export { condToMongo, kvToCondition, isMatchAllCriteria, FilterConditionField } from './widgets/FilterConditionField.js';
 export * from './widgets/RecipientPickerField.js';
+// `QueueRefField` is deliberately NOT re-exported: it is reached only through
+// the lazy `queue-ref` registry row, and a static edge here would defeat that
+// `import()` (`ui/scripts/vite-ineffective-dynamic-imports.ts`).
 // The kind table and the two spellings the reference widgets share with a host
 // face (objectui#12613), published so the face names a stored value as the
 // widget does: `@object-ui/app-shell`'s widget reference cells are the reader.
@@ -5462,6 +5474,7 @@ export {
   RECIPIENT_REGISTRY_KINDS,
   RECIPIENT_REGISTRY_AND_RECORD_KINDS,
   FIELD_RECIPIENT_TYPE,
+  QUEUE_RECIPIENT_TYPE,
   recipientCandidateLabel,
 } from './widgets/recipientKinds.js';
 // The one two-source queue list (ADR-0142 D1): the recipient picker, its read

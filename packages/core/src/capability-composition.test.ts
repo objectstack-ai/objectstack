@@ -294,7 +294,7 @@ describe('resolveKnowledgeStore — which store the knowledge token mounts', () 
 });
 
 describe('resolveCapabilityExtras — what a boot mounts after a main provider', () => {
-  it('knowledge: exactly one store, with its argument; never the in-memory one', () => {
+  it('knowledge: exactly one store, with its argument, then the segmenter; never the in-memory store', () => {
     const extras = resolveCapabilityExtras('knowledge', { stack: {}, packageRoot: '/a', database: { driver: 'postgres', url: 'postgres://h/d' } });
     expect(extras).toEqual([
       {
@@ -302,6 +302,11 @@ describe('resolveCapabilityExtras — what a boot mounts after a main provider',
         export: 'KnowledgePgvectorPlugin',
         identities: ['com.objectstack.plugin.knowledge-pgvector', 'KnowledgePgvectorPlugin'],
         argument: { url: 'postgres://h/d' },
+      },
+      {
+        pkg: '@objectstack/service-segmenter',
+        export: 'SegmenterServicePlugin',
+        identities: ['com.objectstack.service.segmenter', 'SegmenterServicePlugin'],
       },
     ]);
     expect(Object.values(KNOWLEDGE_STORE_PROVIDERS).map((s) => s.pkg)).not.toContain('@objectstack/knowledge-memory');

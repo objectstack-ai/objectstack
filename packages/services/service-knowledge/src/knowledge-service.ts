@@ -6,6 +6,7 @@ import type {
   IDataEngine,
   IKnowledgeAdapter,
   IKnowledgeService,
+  IPubSub,
   KnowledgeReindexOptions,
   KnowledgeReindexResult,
   KnowledgeSearchOptions,
@@ -14,6 +15,7 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { KnowledgeDocument, KnowledgeHit, KnowledgeSource, ObjectKnowledgeSource } from '@objectstack/spec/ai';
 import type { TenancyPosture } from '@objectstack/spec/security';
 import { type KnowledgeTools, createKnowledgeTools } from './knowledge-tools.js';
+import { KnowledgeSearchTerms } from './knowledge-search-terms.js';
 import type { AffinityCallerFacts } from './knowledge-affinity.js';
 import {
   type KnowledgeSourceEntry,
@@ -66,6 +68,7 @@ import * as KnowledgeIndexingFacet from './knowledge-service-indexing.js';
 import * as KnowledgeRecordSyncFacet from './knowledge-service-record-sync.js';
 import * as KnowledgeSearchFacet from './knowledge-service-search.js';
 import * as KnowledgeAdmissionFacet from './knowledge-service-admission.js';
+import { previewTerms, type KnowledgeTermPreview, type KnowledgeTermPreviewOptions } from './knowledge-term-preview.js';
 
 // [#38660] Every top-level declaration this module held beside the class lives in
 // `knowledge-service-top-level.ts`; what it exported is still exported from here, under the same names.
@@ -206,9 +209,51 @@ export class KnowledgeService implements IKnowledgeService {
    */
   private readonly enablementWaiters: Array<(proceed: boolean) => void> = [];
 
+  /**
+   * The keyword terms each search hands its adapters, cut once with the
+   * kernel's segmenter and the administrator's search words
+   * (`knowledge-search-terms.ts`; ADR-0161, the dated note of 2026-12-05 under K8).
+   */
+  private readonly searchTerms: KnowledgeSearchTerms;
+
   constructor(private readonly options: KnowledgeServiceOptions = {}) {
     this.defaultTopK = options.defaultTopK ?? 10;
     this.enablementPending = options.enabledByConfiguration === true;
+    this.searchTerms = new KnowledgeSearchTerms({
+      engine: options.dataEngine,
+      resolveSegmenter: options.resolveSegmenter,
+      logger: options.logger,
+      sourceFaces: () => this.describeSources().map((d) => d.id),
+    });
+  }
+
+  // ── Search words (`sys_search_term`) ─────────────────────────────
+
+  /** A search word was written on this replica: the next search reads them again, here and on the peers. */
+  searchTermsChanged(): void {
+    this.searchTerms.changed();
+  }
+
+  /**
+   * Lane 6 of `MetadataClusterBridgePlugin`: hear the peers' search-word
+   * writes on `search-term.changed`, and tell them of this replica's.
+   */
+  attachSearchTermChangePubSub(pubsub: IPubSub, nodeId: string): () => void {
+    return this.searchTerms.attach(pubsub, nodeId);
+  }
+
+  /** After a cluster outage: the search words are read again. */
+  resyncSearchTermChangePubSub(): void {
+    this.searchTerms.resync();
+  }
+
+  /**
+   * The administrator's term preview (objectstack#38710 step 3): `question`'s terms, stop words and per-term
+   * passage counts in `options.source`, NOT filtered by record permissions, so only a system or
+   * `manage_platform_settings` caller is answered. `knowledge-term-preview.ts` holds the body and its contract.
+   */
+  previewTerms(question: string, options: KnowledgeTermPreviewOptions = {}): Promise<KnowledgeTermPreview> {
+    return previewTerms.call(knowledgeServiceHost.of(this), question, options);
   }
 
   // ── Enablement (ADR-0161 K8, the dated note on item 12) ──────────
@@ -1682,6 +1727,7 @@ export class KnowledgeService implements IKnowledgeService {
       get scopeIgnoredReported() { return service.scopeIgnoredReported; },
       searchByKey: (...a) => service.searchByKey(...a),
       searchRound: (...a) => service.searchRound(...a),
+      get searchTerms() { return service.searchTerms; },
       searchWithRefusals: (...a) => service.searchWithRefusals(...a),
       serializeRecordSync: (...a) => service.serializeRecordSync(...a),
       get sourceListeners() { return service.sourceListeners; },

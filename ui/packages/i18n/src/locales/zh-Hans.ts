@@ -2458,7 +2458,7 @@ const zh = {
       sourceBadgeModified: '已修改',
       defaultValueHint: '默认：{{value}}',
       envLockBadge: '环境变量锁定',
-      envLockBadgeTitle: '由环境变量固定，无法在界面中编辑。',
+      envLockBadgeTitle: '此值已由平台管理员固定，无法在这里修改。',
       savedBeneathPin: '此处还保存着一个值。环境变量的值仍然生效；移除该变量后，保存的值会重新生效。',
       clearSaved: '清除保存的值',
       clearSavedConfirm: '此处保存的值将被清除，移除环境变量后不会再恢复。环境变量的值仍然生效。',
@@ -4884,6 +4884,7 @@ const zh = {
     statusRejected: '已拒绝',
     statusExpired: '已过期',
     expiredDetail: '没有在期限内处理，或发起人已失去访问权限。',
+    sessionRequired: '服务器拒绝了这次操作：只有本人登录的会话才能批准或拒绝 AI 动作。',
     colTool: '工具',
     colAction: '动作',
     colObject: '对象',
@@ -5022,6 +5023,14 @@ const zh = {
     recordCitations: {
       title: '引自记录',
     },
+    // The body reader the ai:chat page opens a cited record in: the body alone, at the cited passage.
+    recordReader: {
+      openFull: '打开完整记录',
+      notLocated: '没有在正文中找到引用的段落。',
+      noBody: '这条记录没有可显示的正文。',
+      body: '正文',
+      resize: '拖动调整宽度，双击恢复',
+    },
     // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
     answerFeedback: {
       groupLabel: '评价这条回答',
@@ -5119,6 +5128,7 @@ const zh = {
       aggregate_data: '汇总相关数据',
       get_record: '读取这条记录',
       get_record_context: '读取记录资料',
+      cite_records: '核对引用原文',
       list_datasets: '查看指标',
       query_data: '查询所需数据',
       query_dataset: '按指标查询',
@@ -5932,7 +5942,7 @@ const zh = {
     positionsEmptyBody: '此环境尚未定义任何岗位。',
     positionsPick: '选择一个岗位以查看其成员。',
     positionsLoadFailed: '无法读取岗位。',
-    setsTitle: '权限集分配',
+    setsTitle: '权限集授权',
     setsSubtitle: '选择一个权限集，查看谁直接或通过岗位持有它，并分配或取消分配用户。权限集授予什么，在权限集本身中定义。',
     setsList: '权限集',
     setsFilter: '筛选权限集',

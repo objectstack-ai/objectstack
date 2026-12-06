@@ -1,5 +1,12 @@
 # @objectstack/metadata-fs
 
+## 19.0.0-next.5
+
+### Patch Changes
+
+- Updated dependencies [bb2c500]
+  - @objectstack/metadata-core@19.0.0-next.5
+
 ## 19.0.0-next.4
 
 ### Patch Changes

@@ -13,8 +13,9 @@
  * the seat is at work, the stale-seat-post row (H38) goes quiet for the renamed post, and a dequeue the landing
  * seat asks for under its new name is refused while the pull's trailer still carries the number.
  *
- * This table is what joins the two spellings. It is read through `seatMarkOf` in `check-half-states.mjs`, the one
- * reader, and no tool reads it any other way.
+ * This table is what joins the two spellings. It has two readers, both in `check-half-states.mjs`: `seatMarkOf`
+ * (through `seatNumberAccount`), number to account, and `seatNumbersOf`, account to its numbers (`fleet-roster.mjs`
+ * reads a post's earlier ids through it). No tool reads it any other way.
  *
  * ## What a row says, and what it does not
  *
@@ -31,9 +32,15 @@
  * ## Who writes it, and when
  *
  * The seat that renames its post adds its row here FIRST, by an ordinary pull request, and renames only once the
- * row is on `main`: a rename the table does not carry is the defect above. Rows are added, never changed or
- * removed: old `#N` records stay readable for good, and they are attributed through this table. `lane` and
- * `account` are lower case, as every reader folds them.
+ * row is on `main`: a rename the table does not carry is the defect above. Rows are added and never removed,
+ * and a row changes only when it is found wrong (below): old `#N` records stay readable for good, and they are
+ * attributed through this table. `lane` and `account` are lower case, as every reader folds them.
+ *
+ * Nothing checks a row against the seat post it speaks for: the self-test holds only its shape. The pull request
+ * that adds a row quotes the post (its URL, and the `LANE#N` title it is renamed from), and the reviewer reads the
+ * row against it. A row found wrong after it lands (a number, lane or account the post never carried) is
+ * corrected in place by a pull request that quotes the post and names the `#N` records whose reading moves,
+ * because every record signed under that number by either account is re-attributed by the merge.
  *
  * ⛔ No imports, no I/O: a leaf every reader can import. `check-half-states.mjs --self-test` holds every row to
  * the shape above.

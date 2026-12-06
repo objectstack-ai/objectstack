@@ -4837,6 +4837,10 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           both: "كلاهما"
         }
       },
+      term_key: {
+        label: "مفتاح المصطلح",
+        help: "المصطلح بالصيغة التي يُقارن بها: توحيد الأشكال كاملة العرض ونصف العرض، وإزالة المسافات من الطرفين، وبأحرف صغيرة. تكتبه المنصة؛ إدخال واحد لكل مفتاح ومصدر معرفة."
+      },
       knowledge_source: {
         label: "مصدر المعرفة",
         help: "مصدر المعرفة الوحيد الذي ينطبق عليه المصطلح، باسمه كما يسميه مستدعوه: NAMESPACE-NAME لمصدر حزمة، والاسم المجرد خلاف ذلك. فارغ: كل مصادر المعرفة في النشر."
@@ -4848,6 +4852,72 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       note: {
         label: "ملاحظة",
         help: "سبب إضافة المصطلح، للمسؤول التالي."
+      }
+    },
+    _actions: {
+      preview_terms: {
+        label: "معاينة المصطلحات",
+        params: {
+          question: {
+            label: "السؤال",
+            helpText: "سؤال كما يطرحه المستخدم، يُقسَّم كما يقسّمه البحث في المعرفة."
+          },
+          knowledge_source: {
+            label: "مصدر المعرفة",
+            helpText: "NAMESPACE-NAME لمصدر الحزمة، وإلا فالاسم وحده. عند تحديده تُطبَّق مصطلحات البحث الخاصة به، وتُحصى فيه المقاطع التي يطابقها كل مصطلح."
+          }
+        },
+        resultDialog: {
+          title: "مصطلحات السؤال",
+          acknowledge: "تم",
+          fields: {
+            source: "مصدر المعرفة",
+            terms: "المصطلحات",
+            stopWords: "محذوفة ككلمات توقف",
+            passages: "المقاطع في المصدر",
+            stopWordCandidates: "مقترحة ككلمات توقف",
+            note: "ملاحظة"
+          },
+          columns: {
+            terms: {
+              term: "المصطلح",
+              passages: "المقاطع المطابقة"
+            }
+          }
+        }
+      },
+      add_stop_word: {
+        label: "إضافة ككلمة توقف",
+        params: {
+          question: {
+            label: "السؤال",
+            helpText: "السؤال الذي عاينته، كما أدخلته في معاينة المصطلحات."
+          },
+          knowledge_source: {
+            label: "مصدر المعرفة",
+            helpText: "مصدر المعرفة الذي عاينت السؤال فيه. تنطبق كلمة التوقف على هذا المصدر فقط."
+          },
+          term: {
+            label: "المصطلح",
+            helpText: "مصطلح اقترحته المعاينة ككلمة توقف: يحتويه أكثر من نصف مقاطع المصدر."
+          }
+        },
+        resultDialog: {
+          title: "إضافة ككلمة توقف",
+          acknowledge: "تم",
+          fields: {
+            message: "النتيجة",
+            terms: "المصطلحات",
+            stopWords: "محذوفة ككلمات توقف",
+            note: "ملاحظة"
+          },
+          columns: {
+            terms: {
+              term: "المصطلح",
+              passages: "المقاطع المطابقة"
+            }
+          }
+        }
       }
     },
     _validations: {

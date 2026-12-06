@@ -2557,7 +2557,7 @@ const ko = {
       sourceBadgeModified: "수정됨",
       defaultValueHint: "기본값: {{value}}",
       envLockBadge: "환경 변수로 잠김",
-      envLockBadgeTitle: "환경 변수로 고정되어 UI에서 편집할 수 없습니다.",
+      envLockBadgeTitle: "플랫폼 관리자가 고정한 값이므로 여기에서 변경할 수 없습니다.",
       savedBeneathPin: "여기에도 값이 저장되어 있습니다. 환경 변수 값이 계속 적용되며, 변수를 제거하면 저장된 값이 다시 적용됩니다.",
       clearSaved: "저장된 값 지우기",
       clearSavedConfirm: "여기에 저장된 값을 지웁니다. 환경 변수를 제거해도 이 값으로 돌아가지 않습니다. 환경 변수 값은 계속 적용됩니다.",
@@ -4626,6 +4626,7 @@ const ko = {
     statusRejected: "거부됨",
     statusExpired: "만료됨",
     expiredDetail: "기한 내에 처리되지 않았거나 요청한 사람이 접근 권한을 잃었습니다.",
+    sessionRequired: "서버가 이 결정을 거부했습니다. AI 작업은 본인의 로그인 세션에서만 승인하거나 거부할 수 있습니다.",
     colTool: "도구",
     colAction: "작업",
     colObject: "객체",
@@ -4764,6 +4765,14 @@ const ko = {
     recordCitations: {
       title: '레코드에서 인용',
     },
+    // The body reader the ai:chat page opens a cited record in: the body alone, at the cited passage.
+    recordReader: {
+      openFull: '전체 레코드 열기',
+      notLocated: '인용된 구절을 본문에서 찾지 못했습니다.',
+      noBody: '이 레코드에는 표시할 본문이 없습니다.',
+      body: '본문',
+      resize: '드래그하여 너비 조정, 더블클릭하여 초기화',
+    },
     // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
     answerFeedback: {
       groupLabel: '이 답변 평가',
@@ -4861,6 +4870,7 @@ const ko = {
       aggregate_data: "관련 데이터 집계하기",
       get_record: "이 레코드 읽기",
       get_record_context: "이 레코드의 자료 읽기",
+      cite_records: '인용된 구절 확인',
       list_datasets: "사용 가능한 지표 확인하기",
       query_data: "필요한 데이터 조회하기",
       query_dataset: "지표로 조회하기",

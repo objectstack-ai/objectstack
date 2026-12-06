@@ -30,6 +30,7 @@ for (const kind of ['memory', 'file'] as const) {
         keywordLeg: true,
         retrieval: true,
         embedQuery: true,
+        keywordCounts: true,
       },
     });
   });

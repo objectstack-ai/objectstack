@@ -1,5 +1,108 @@
 # @objectstack/rest
 
+## 19.0.0-next.5
+
+### Patch Changes
+
+- 05c3f32: fix(rest): `GET /api/v1/meta/form?object=X` now lists only object X's forms
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: any client that lists one object's forms through the metadata read, on protocol 19 where an object's forms are `form` items named `OBJECT.KEY`.
+  
+  - **`?object=` now narrows the form list** to the forms bound to that object (the item's `object`), the way it narrows the view list. Before, the filter was ignored and every form came back with `200`.
+  - **An object no form names answers an empty list**, as the view list does.
+  - **Unchanged:** the form list with no `object` filter still lists every form you can see, and `?object=` on the view list answers as before.
+- 526d87e: feat(app-shell): Studio's public-form editor shows what a visitor gets: a field the public address never serves is flagged, the preview has the live buttons, a Chinese title derives the address
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Who sees it: an administrator building a public form in Studio (Studio → an object → Forms).
+  
+  - **A field the public address never serves is no longer a surprise.** A public form's address drops every `lookup`, `master_detail` and `user` field, and the server-managed columns, from what it serves, so a visitor never sees them. On a form with a public address the editor no longer offers such a field in Add field, flags one already on the form as "Not on the public form", and leaves it out of the preview. A field the object requires but the address never serves is no longer demanded on a public form (so such a form still saves); the editor says instead that a rule, hook or default must set it, or every submission is refused. The served form is unchanged: dropping the field stays right, the author is now told.
+  - **One rule for both.** `@objectstack/spec/security` exports `isPublicFormServedField(name, def)` and `PUBLIC_FORM_NEVER_SERVED_FIELD_TYPES` beside `PUBLIC_FORM_SERVER_MANAGED_FIELDS`. `GET /api/v1/forms/:slug` strips by it (same fields as before), and the editor reads it.
+  - **The preview's buttons are the live page's.** It showed Cancel and Create; on a public form it now shows only the submit button, named as the visitor reads it (the form's own label, else Submit); a form an action opens keeps Cancel, as its in-app page draws it.
+  - **The address derives from a Chinese title.** A new form's address follows its title through pinyin, as Studio's other create doors derive names (维修中心 → `weixiu-zhongxin`); an address the author typed is kept.
+  - **A blank after-submit message says what a visitor sees.** The two fields show the default thank-you texts the live page falls back to, with a line saying a visitor sees them after submitting.
+- 14de0ff: feat(rest, plugin-email): preview an email template through the real send-time renderer, the pending draft when one exists
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Who sees it: an administrator who previews an email template, and anyone reviewing a template the AI assistant or an MCP client left as a pending draft.
+  
+  - **New door `POST /api/v1/email/render`.** It renders a saved email template by name against sample values the caller types, through the same locale ladder, required-variable check and renderer a send uses. Nothing is delivered, nothing is queued, no mail-log (`sys_email`) row is written and no business record is read. It requires the mail capability (`manage_platform_settings`), as the send door does. The body is a closed set: `template` (required), `data`, `locale`, `timezone`, `currency`, `package`, `previewDrafts`; any other key, an inline subject or body included, is refused `400`.
+  - **The pending draft.** With `previewDrafts: true`, a caller the draft-read admission admits (the system, or a holder of `studio.access`, `setup.access` or `manage_metadata`) gets each language member's pending draft where one exists, and a template that exists only as a draft renders. A caller it does not admit gets the published rendering, never a refusal.
+  - **The answer says what it rendered:** `version` (`draft` or `published`), `locale`, and for a draft its `publishVerdict`, what a publish of that draft would refuse. The send's own refusals keep their sentence: a missing required variable answers `400` with `details.refusal: 'MISSING_VARIABLES'`, an unknown template `404`.
+  - **Contract (`@objectstack/spec`, additive):** `RenderTemplateInput.previewDrafts?`, `RenderTemplateResult.resolved?` and the new `RenderedTemplateVersion` type. `SendTemplateInput` is unchanged, and `sendTemplate` never reads a draft, even when its input object carries the key.
+  - **`@objectstack/plugin-email`:** `renderTemplate` sets `resolved` on every render; `TemplateLoadOptions.previewDrafts?` and `EmailTemplateRow.draft?` carry the draft read through the registry loader. A replacement `TemplateLoader` that ignores the option renders the published row, labelled published.
+- 6b551a0: fix(rest): the form list refuses an empty or bracketed `object` filter, as the view list does
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) a request-side change on one read door: no metadata key, value or stored item changes, and the fix is a client sending one object name, so there is nothing for an upgrader to migrate -->
+  
+  Who sees it: a client listing one object's forms with `GET /api/v1/meta/form?object=NAME` (and the environment-scoped twin), on the REST server and the runtime dispatcher.
+  
+  - **Empty filter.** `?object=` with an empty value was read as no filter and answered `200` with every form in the environment. It now answers `400 VALIDATION_ERROR` naming the parameter, the answer the view list already gives (`refuseEmptyListFilter`); the sentence ends "leave the parameter out to list every form you can see".
+  - **Bracketed key.** `?object[]=NAME`, `?object[0]=NAME`, and a bracketed key beside a plain one, were already refused `400 VALIDATION_ERROR` on the form list, by the list's unknown-parameter check. They now get the view list's refusal instead (`refuseBracketedListFilter`), which says the filter takes one object name spelled `?object=NAME`.
+  - **Unchanged:** `?object=NAME` still lists that object's forms, an object no form names still answers the empty list, the form list with no filter still lists every form, and the view list answers as before.
+  
+  **BREAKING** for a client that sends `GET /api/v1/meta/form?object=` with an empty value: it answered 200 with every form; it answers 400 `VALIDATION_ERROR` and serves no list.
+  The fix for a client: send one object name, or leave the `object` parameter out to list every form.
+- Updated dependencies [1cbcf46]
+- Updated dependencies [38f702c]
+- Updated dependencies [a549983]
+- Updated dependencies [af457fe]
+- Updated dependencies [3af1b4b]
+- Updated dependencies [301a378]
+- Updated dependencies [c19307a]
+- Updated dependencies [f32b7d6]
+- Updated dependencies [c9ea363]
+- Updated dependencies [d07ece7]
+- Updated dependencies [5c00c57]
+- Updated dependencies [f00ab66]
+- Updated dependencies [eb947b6]
+- Updated dependencies [bb2c500]
+- Updated dependencies [5c2a41a]
+- Updated dependencies [79d7153]
+- Updated dependencies [061948f]
+- Updated dependencies [526d87e]
+- Updated dependencies [8f241d4]
+- Updated dependencies [d362eaa]
+- Updated dependencies [8b1560b]
+- Updated dependencies [4eef1f5]
+- Updated dependencies [3c0e8b4]
+- Updated dependencies [5f55f96]
+- Updated dependencies [3e83ef2]
+- Updated dependencies [42bf4c9]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [011532e]
+- Updated dependencies [01edf99]
+- Updated dependencies [259cc46]
+- Updated dependencies [ec3df88]
+- Updated dependencies [14de0ff]
+- Updated dependencies [6e07cd8]
+- Updated dependencies [458575c]
+- Updated dependencies [fcdb79d]
+- Updated dependencies [3adf532]
+- Updated dependencies [bf95e78]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [29588f4]
+  - @objectstack/platform-objects@19.0.0-next.5
+  - @objectstack/spec@19.0.0-next.5
+  - @objectstack/core@19.0.0-next.5
+  - @objectstack/metadata-core@19.0.0-next.5
+  - @objectstack/metadata@19.0.0-next.5
+  - @objectstack/observability@19.0.0-next.5
+  - @objectstack/service-package@19.0.0-next.5
+  - @objectstack/types@19.0.0-next.5
+
 ## 19.0.0-next.4
 
 ### Minor Changes

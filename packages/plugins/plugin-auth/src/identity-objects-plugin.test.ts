@@ -29,6 +29,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// The auth plugin's reach loads this dynamically inside a case; pay it at collection.
+import '@objectstack/core/egress';
 import {
   ObjectKernel,
   resolvePluginOrder,
@@ -79,7 +81,9 @@ function appPlugin(): Plugin {
         version: '1.0.0',
         type: 'app',
         name: 'Kit App',
-        objects: [{ name: 'kit_account', label: 'Account', fields: { name: Field.text({ label: 'Name' }) } }],
+        // Org-wide readable: these cases are about identity and boot, not row
+        // sharing, and a private object boots only with a sharing service.
+        objects: [{ name: 'kit_account', label: 'Account', sharingModel: 'public_read', fields: { name: Field.text({ label: 'Name' }) } }],
       });
     },
   };

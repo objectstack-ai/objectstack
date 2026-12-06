@@ -43,6 +43,7 @@ import {
   type DeploymentAcceptance,
 } from './suggested-audience-bindings.js';
 import { refuseAgentCeilingInBaselineOptions } from './agent-ceiling-grant-refusal.js';
+import { refusePrivateObjectsWithoutSharing } from './private-object-sharing-floor.js';
 import { RLSCompiler, RLS_DENY_FILTER, policyDeclaresClause } from './rls-compiler.js';
 import {
   andComposeLayers,
@@ -1952,6 +1953,10 @@ export class SecurityPlugin implements Plugin {
     // suppresses `start()`) arms nothing that reads the store, and is not refused.
     if (typeof (ctx as any).hook === 'function') {
       (ctx as any).hook('kernel:ready', () => refuseMissingAuthzIdentityObjects(ctx));
+      // A kernel serving a private object boots only with an enforcing
+      // record-sharing service — judged once every `kernel:ready` handler has
+      // installed what it installs (`private-object-sharing-floor.ts`).
+      (ctx as any).hook('kernel:bootstrapped', () => refusePrivateObjectsWithoutSharing(ctx));
     }
 
     // [#10706] Bind the report sink FIRST — above the two bail-outs below.
@@ -3445,7 +3450,7 @@ export class SecurityPlugin implements Plugin {
    * covers and why it writes nothing: `record-row-write-probe.ts`.
    *
    * The sharing leg answers as the chain does: no sharing service, or one
-   * whose middleware is not installed (`enforce: false`), imposes nothing; a
+   * whose middleware is not installed, imposes nothing; a
    * service without the method, or a throw, refuses (fail closed).
    */
   private isRecordRowWritable(object: string, recordId: string, context: any): Promise<boolean> {

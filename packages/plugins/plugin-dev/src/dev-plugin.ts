@@ -895,6 +895,21 @@ export class DevPlugin implements Plugin {
           outcome: 'skipping security',
         });
       }
+      // The record-sharing service, beside the plugin that admits members: a
+      // kernel serving a private object boots only with it (plugin-security's
+      // sharing floor refuses the boot otherwise).
+      try {
+        const { SharingServicePlugin } = await import('@objectstack/plugin-sharing') as any;
+        this.childPlugins.push(new SharingServicePlugin());
+        ctx.logger.info('  ✔ Sharing plugin enabled (record sharing for private objects)');
+      } catch (err) {
+        reportOptionalLoadFailure(ctx, err, {
+          packages: ['@objectstack/plugin-sharing'],
+          absent: '  ℹ @objectstack/plugin-sharing not installed — skipping record sharing',
+          absentLevel: 'warn',
+          outcome: 'skipping record sharing',
+        });
+      }
     }
 
     // 6. Hono HTTP Server

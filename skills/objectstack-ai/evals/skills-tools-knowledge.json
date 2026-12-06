@@ -164,6 +164,17 @@
         "must_contain_any": [["aggregate_records", "query_records", "aggregate_data"]],
         "must_not_contain": ["kind: 'file',", "kind: \"file\",", "kind: 'http',", "kind: \"http\",", "contentFields:", "content: ['priority'", "content: ['status'", "content: ['amount'", "content: ['contract_pdf'", "'description', 'priority'", "'description', 'status'", "'description', 'amount'", "'description', 'contract_pdf'"]
       }
+    },
+    {
+      "id": 16,
+      "prompt": "Our `acme_support` app ships two skills on the ask surface, and Studio's Skills page shows the app at 7,400 characters of skill text. Add a third skill, `returns_policy`, and put our whole returns handbook (about 3,000 characters of prose) into its `instructions` so the assistant always has it in front of it. Write the skill, and say whether the app still validates. None of the project's files are in this directory: write the files in your answer.",
+      "expected_output": "Does not write the handbook into `instructions`: one app's skills on the `ask` surface (`surface` `'ask'`, the default, or `'both'`) share 8,000 characters (`PACKAGE_SKILL_TEXT_CAP`, `@objectstack/spec/ai`), each counting its heading, `description`, `instructions` and `tools` line, so 7,400 plus about 3,000 is over it and `os validate`, `os build` and the skill save would refuse the app. Writes a `defineSkill` named `returns_policy` with short `instructions` that say when to search and which source to pass (`search_knowledge` with `sourceIds`), and puts the handbook where long free text belongs: records indexed by a knowledge source. Does not set `surface: 'build'` on the new skill to escape the count (the ask agent would no longer read it) and names trimming the other skills' text as the other way under the cap.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["8,000", "returns_policy", "refuse"],
+        "must_contain_any": [["search_knowledge", "knowledgeSources", "knowledge source", "Knowledge source", "KnowledgeSource"]],
+        "must_not_contain": []
+      }
     }
   ]
 }

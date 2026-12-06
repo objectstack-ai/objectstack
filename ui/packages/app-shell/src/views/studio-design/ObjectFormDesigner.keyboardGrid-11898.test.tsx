@@ -277,7 +277,7 @@ function committedPlace(name: string): string {
   const fields = commits.at(-1) ?? resolvedLayout(latest);
   const group = fields.find((f) => f.name === name)?.group;
   const members = fields.filter((f) => f.group === group).map((f) => f.name);
-  const label = GROUPS.find((g) => g.key === group)?.label ?? 'Ungrouped';
+  const label = GROUPS.find((g) => g.key === group)?.label ?? 'Other';
   return `${label}, position ${members.indexOf(name) + 1} of ${members.length}`;
 }
 
@@ -325,9 +325,9 @@ describe.each([1280, 480] as const)('the arrow keys step in reading order at %ip
     expect(heard).toEqual([
       'Phone is over Contact, position 2 of 2.',
       'Phone is over New group, position 1 of 1.',
-      'Phone is over Ungrouped, position 1 of 3.',
+      'Phone is over Other, position 1 of 3.',
     ]);
-    expect(said()).toBe('Phone moved to Ungrouped, position 1 of 3.');
+    expect(said()).toBe('Phone moved to Other, position 1 of 3.');
     expect(layoutOfLastCommit()).toEqual({ contact: ['email'], '': ['phone', 'name', 'industry'] });
     // Control: the last place announced is the place committed.
     expect(heard.at(-1)).toBe(`Phone is over ${committedPlace('phone')}.`);
@@ -369,7 +369,7 @@ describe('controls (objectui#11898)', () => {
     renderDesigner(1280);
     // Right of every grid (they end at x 1215): no droppable is under it.
     pointerDrag({ x: 100, y: 380 }, [{ x: 1250, y: 260 }]);
-    expect(said()).toBe('Name was dropped outside the groups and is back in Ungrouped, position 1 of 2.');
+    expect(said()).toBe('Name was dropped outside the groups and is back in Other, position 1 of 2.');
     expect(commits).toHaveLength(0);
   });
 });

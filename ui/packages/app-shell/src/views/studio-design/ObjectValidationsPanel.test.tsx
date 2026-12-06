@@ -10,6 +10,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import React from 'react';
 import { ObjectValidationsPanel } from './ObjectValidationsPanel';
+import { I18nProvider } from '@object-ui/i18n';
+import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 // The rule editor's CEL authoring loads these lazily; paid here at collection,
 // never inside a clocked case.
 import '@objectstack/lint';
@@ -39,7 +41,11 @@ describe('ObjectValidationsPanel', () => {
     render(<ObjectValidationsPanel draft={draft} onPatch={() => {}} />);
     expect(screen.getByText('no_negative')).toBeTruthy();
     expect(screen.getByText('status_flow')).toBeTruthy();
-    expect(screen.getByText('state_machine')).toBeTruthy();
+    // The badge names the type as the Type picker does (the row's head); the
+    // stored value is its tooltip.
+    const badges = screen.getAllByTestId('rule-type-badge');
+    expect(badges.map((b) => b.textContent)).toEqual(['Condition', 'State machine']);
+    expect(badges.map((b) => b.getAttribute('title'))).toEqual(['script', 'state_machine']);
   });
 
   it('adds a script rule from the New menu WITHOUT writing it until it has a condition (objectui#11820)', () => {
@@ -338,5 +344,34 @@ describe('an installed object: a customer copy under a package rule’s name is 
     fireEvent.change(screen.getByDisplayValue('credit_check__c'), { target: { value: 'credit_check' } });
     expect(screen.getByTestId('rule-name-taken')).toHaveTextContent('credit_check');
     expect(onPatch.mock.calls.length).toBe(calls);
+  });
+});
+
+describe('the rule card names its type in the reader’s language (objectstack#39710)', () => {
+  const zhDraft = {
+    ...draft,
+    validations: [
+      ...draft.validations,
+      { type: 'not_a_rule_type', name: 'odd_one', message: '未知类型' },
+    ],
+  };
+
+  it('a zh reader reads the Type picker’s name on the badge, never the stored `script`', async () => {
+    await loadStudioCatalogue('zh');
+    render(
+      <I18nProvider config={{ defaultLanguage: 'zh', detectBrowserLanguage: false }}>
+        <ObjectValidationsPanel draft={zhDraft} onPatch={() => {}} />
+      </I18nProvider>,
+    );
+    const badges = screen.getAllByTestId('rule-type-badge');
+    // The script rule's badge is the head of its picker row, 「条件——条件为真时拒绝保存」.
+    expect(badges[0].textContent).toBe('条件');
+    expect(badges[0].getAttribute('title')).toBe('script');
+    expect(screen.queryByText('script')).toBeNull();
+  });
+
+  it('CONTROL: a type the picker does not offer keeps its stored value', () => {
+    render(<ObjectValidationsPanel draft={zhDraft} onPatch={() => {}} />);
+    expect(screen.getAllByTestId('rule-type-badge')[2].textContent).toBe('not_a_rule_type');
   });
 });

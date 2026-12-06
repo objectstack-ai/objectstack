@@ -13,7 +13,7 @@ import type {
   QueueMessage,
 } from '@objectstack/spec/contracts';
 import type { KnowledgeSource } from '@objectstack/spec/ai';
-import { EMBEDDER_SERVICE, KNOWLEDGE_SERVICE } from '@objectstack/spec/contracts';
+import { EMBEDDER_SERVICE, KNOWLEDGE_SERVICE, SEGMENTER_SERVICE, type ISegmenterService } from '@objectstack/spec/contracts';
 import {
   OPENAI_COMPATIBLE_PRESETS,
   createOpenAIEmbedder,
@@ -46,6 +46,9 @@ import {
   type KnowledgeRecordSyncRetry,
 } from './knowledge-record-sync-queue.js';
 import { KnowledgeSourceLoader } from './knowledge-source-loader.js';
+import { SEARCH_TERM_HOOK_PACKAGE, bindSearchTermHooks } from './knowledge-search-terms.js';
+import { registerTermPreviewAction } from './knowledge-term-preview.js';
+import { registerStopWordAddAction } from './knowledge-stop-word-add.js';
 import { KNOWLEDGE_SOURCE_TYPE } from './knowledge-source-registry.js';
 import { contributeKnowledgeSettings } from './knowledge-settings-contribution.js';
 import { SysKnowledgeSyncState } from '@objectstack/platform-objects/system';
@@ -705,6 +708,17 @@ export class KnowledgeServicePlugin implements Plugin {
             throw err;
           }
         }),
+      // [#38710] The kernel's segmenter, resolved where a search cuts its
+      // question, never here: none composed (or none yet) hands no keyword
+      // terms, and each store cuts the question itself.
+      resolveSegmenter: () => {
+        try {
+          return ctx.getService<ISegmenterService | undefined>(SEGMENTER_SERVICE) ?? undefined;
+        } catch (err) {
+          if (isServiceNotRegisteredError(err, SEGMENTER_SERVICE)) return undefined;
+          throw err;
+        }
+      },
       // The cluster lock a build runs under, so one node builds a source
       // (`knowledge-build.ts`). Resolved when a build starts; no `cluster`
       // service is a one-node composition, and a lookup that throws for any
@@ -726,6 +740,23 @@ export class KnowledgeServicePlugin implements Plugin {
     }
 
     ctx.registerService(KNOWLEDGE_SERVICE, this.service);
+    // [#38710] The administrator's search words (`sys_search_term`, registered
+    // by the segmenter): a write drops this replica's read of them and tells
+    // the peers, and a word naming no registered source is refused.
+    const hookEngine = recordHookEngineOf(engine);
+    if (bindSearchTermHooks(hookEngine, this.service)) {
+      this.unsubscribes.push(() => hookEngine?.unregisterHooksByPackage?.(SEARCH_TERM_HOOK_PACKAGE));
+    }
+    // [#38710 step 3] The handlers of `sys_search_term.preview_terms` (Setup →
+    // Search Terms → Preview Terms) and `add_stop_word` (one offered stop word,
+    // written as the caller), which the segmenter's object declares and the
+    // platform action door gates on `manage_platform_settings`: they read
+    // through this service's own cut and the stores' counts.
+    const actionEngine = engine as { registerAction?: (o: string, n: string, h: (ctx: never) => unknown, p?: string) => void } | undefined;
+    if (engine !== undefined && typeof actionEngine?.registerAction === 'function') {
+      registerTermPreviewAction(actionEngine as Parameters<typeof registerTermPreviewAction>[0], this.service, this.name);
+      registerStopWordAddAction(actionEngine as Parameters<typeof registerStopWordAddAction>[0], this.service, engine, this.name);
+    }
 
     // The knowledge settings page, the `ai` embedder section, both test
     // actions and the Setup entry are offered only where this service is

@@ -17,7 +17,7 @@ license: Apache-2.0
 compatibility: Requires @objectstack/spec 19.x and @objectstack/core 19.x (Zod v4 schemas), Node 22+
 metadata:
   author: objectstack-ai
-  version: "19.0.0-next.4"
+  version: "19.0.0-next.5"
   domain: platform
   tags: project, defineStack, driver, hono, plugin, kernel, service, requires, capability, DI, lifecycle, cli, deploy, ops
 ---
@@ -61,11 +61,10 @@ Each `objects[]` entry and field refuses an undeclared key too (`TS2353`). A sur
 closed yet (`connectors` is one) only warns that the key's
 `value is dropped at load`.
 
-`queues` (`defineQueue`, `@objectstack/spec/security`; objectstack-data) and
+`queues` (`defineQueue`, `@objectstack/spec/security`; objectstack-data),
 `assignmentRules` (`defineAssignmentRule`, `@objectstack/spec/automation`;
-objectstack-automation) need the ownership-queue service
-`@objectstack/plugin-sharing` registers: a stack declaring either without it is
-refused at boot.
+objectstack-automation) and, with `auth`, any private object (built-in tasks and
+notes are) need `sharing`: without it the boot is refused.
 
 ### `requires:` — which service plugins boot
 

@@ -2882,7 +2882,7 @@ const en = {
       // `unsupportedSpecifierType` is the row drawn for a specifier type the
       // page has no control for, `{{type}}` that type.
       envLockBadge: 'Locked by env',
-      envLockBadgeTitle: 'Pinned by environment variable — cannot be edited from the UI.',
+      envLockBadgeTitle: 'Pinned by the platform administrator — it cannot be changed here.',
       // The clear under a pinned row that has a value stored beneath the pin
       // (objectstack#30665): it clears the saved value, never "deletes" it, and
       // says the environment value stays in force. `clearSaved` is the button and
@@ -5559,6 +5559,7 @@ const en = {
     statusRejected: 'Rejected',
     statusExpired: 'Expired',
     expiredDetail: 'Not answered in time, or the person who asked for it lost access.',
+    sessionRequired: "The server refused this decision: only a person's own signed-in session can approve or reject an AI action.",
     colTool: 'Tool',
     colAction: 'Action',
     colObject: 'Object',
@@ -5708,6 +5709,14 @@ const en = {
     recordCitations: {
       title: 'Cited from records',
     },
+    // The body reader the ai:chat page opens a cited record in: the body alone, at the cited passage.
+    recordReader: {
+      openFull: 'Open full record',
+      notLocated: 'The cited passage was not found in this text.',
+      noBody: 'This record has no body text to show.',
+      body: 'Body',
+      resize: 'Drag to resize; double-click to reset',
+    },
     // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
     answerFeedback: {
       groupLabel: 'Rate this answer',
@@ -5806,6 +5815,7 @@ const en = {
       aggregate_data: 'Aggregate the data',
       get_record: 'Read the record',
       get_record_context: 'Read the record context',
+      cite_records: 'Check the cited passages',
       list_datasets: 'Check the available metrics',
       query_data: 'Query the data',
       query_dataset: 'Query by a metric',

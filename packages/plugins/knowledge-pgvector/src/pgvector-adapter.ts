@@ -5,6 +5,7 @@ import type {
   AdapterContext,
   AdapterEmbeddingDescriptor,
   AdapterIndexStatus,
+  AdapterKeywordCounts,
   AdapterListDocumentsOptions,
   AdapterListDocumentsPage,
   AdapterSearchOptions,
@@ -18,13 +19,8 @@ import {
   type GenerationState,
   PASSAGE_TSVECTOR,
   SAFE_IDENTIFIER,
-  TS_CONFIG,
-  containsOperator,
-  containsPattern,
-  isWordTerm,
   keywordIndexDdl,
   keywordIndexName,
-  keywordTerms,
   metadataIndexDdl,
   metadataIndexName,
   metadataScopeForms,
@@ -34,6 +30,8 @@ import {
   vectorTable,
   vectorTableDdl,
 } from './sql.js';
+import { keywordTerms } from '@objectstack/core';
+import { keywordCountStatement, keywordTermMatch, readKeywordCounts } from './keyword-counts.js';
 import { searchRefusalOf } from './errors.js';
 
 /** One answer of a query: its rows. */
@@ -220,7 +218,9 @@ interface Readiness {
  *   dimensions; adding one is an operator's step, documented with the
  *   package). A passage whose cosine similarity is not positive is not ranked
  *   by it.
- * - The keyword leg: the query's terms (`keywordTerms`). A word of three
+ * - The keyword leg: the terms the knowledge service hands
+ *   (`AdapterSearchOptions.keywordTerms`, cut once by the kernel's segmenter),
+ *   else the query's own (`keywordTerms` of `@objectstack/core`). A word of three
  *   characters or more is matched as a phrase (`phraseto_tsquery`) on the
  *   passage's `simple` `tsvector`, which a GIN expression index serves; a
  *   shorter term (「出差」), or one holding a Han, kana or Hangul character —
@@ -678,7 +678,9 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
       vector = embedded;
     }
     const vectorLeg = mode !== 'keyword' && !vector.every((x) => x === 0);
-    const terms = mode === 'vector' ? [] : keywordTerms(query);
+    // The terms the knowledge service cut once (ADR-0161, the dated note of
+    // 2026-12-05 under K8), else this store's own cut of the question.
+    const terms = mode === 'vector' ? [] : [...(opts.keywordTerms ?? keywordTerms(query))];
     if (!vectorLeg && terms.length === 0) return [];
     if (terms.length > 0) await this.ensureKeywordIndex(generation.dim);
 
@@ -758,18 +760,11 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
       // can serve it, and on the candidate's tsvector, computed once per row.
       const onRow: string[] = [];
       const onCandidate: string[] = [];
+      // One expression with the count (`keyword-counts.ts`), so the administrator's preview counts what this matches.
       for (const term of terms) {
-        if (isWordTerm(term)) {
-          params.push(term);
-          const query = `phraseto_tsquery(${TS_CONFIG}, $${params.length}::text)`;
-          onRow.push(`${PASSAGE_TSVECTOR} @@ ${query}`);
-          onCandidate.push(`v.tsv @@ ${query}`);
-        } else {
-          params.push(containsPattern(term));
-          const op = containsOperator(term);
-          onRow.push(`content ${op} $${params.length}::text`);
-          onCandidate.push(`c.content ${op} $${params.length}::text`);
-        }
+        const match = keywordTermMatch(term, params);
+        onRow.push(match.onRow);
+        onCandidate.push(match.onCandidate);
       }
       // Each term's IDF is computed once per search, in `idf`, and a candidate's
       // score multiplies its hits by those weights: written per row, the 16
@@ -835,6 +830,25 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
       // The passage's heading path, when the splitter gave it one (item 14).
       ...(Array.isArray(r.heading_path) ? { headingPath: r.heading_path } : {}),
     }));
+  }
+
+  /**
+   * Each term's passages in the source's active generation, matched as the
+   * keyword leg of {@link search} matches it, and the generation's passages
+   * (ADR-0161, the second dated note of 2026-12-05 under K8;
+   * `keyword-counts.ts`), under the store's time limit. A source with no
+   * active generation counts 0.
+   */
+  async countKeywordMatches(ctx: AdapterContext, terms: readonly string[]): Promise<AdapterKeywordCounts> {
+    this.requirePool();
+    await this.ready();
+    const { active: generation } = await this.generations(ctx.source.name);
+    if (!generation || !(await this.tableExists(generation.dim))) return readKeywordCounts(undefined, terms.length);
+    if (terms.length > 0) await this.ensureKeywordIndex(generation.dim);
+    const table = qualified(this.schema, vectorTable(generation.dim));
+    const { text, params } = keywordCountStatement(table, ctx.source.name, generation.generation, terms);
+    const result = await this.searchStatement<Record<string, unknown>>(text, params);
+    return readKeywordCounts(result.rows[0], terms.length);
   }
 
   async indexStatus(ctx: AdapterContext): Promise<AdapterIndexStatus> {

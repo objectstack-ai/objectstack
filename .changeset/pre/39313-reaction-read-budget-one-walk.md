@@ -2,6 +2,8 @@
 '@object-ui/app-shell': patch
 ---
 
+**Shipped in 19.0.0-next.4**, whose CHANGELOG missed this entry; listed here one prerelease late.
+
 fix(app-shell): a record discussion's reaction read counts the row budget over the whole thread, as the record page does
 
 Clause-②: no

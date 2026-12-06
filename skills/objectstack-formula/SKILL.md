@@ -11,16 +11,15 @@ license: Apache-2.0
 compatibility: Requires @objectstack/spec 19.x and @objectstack/formula 19.x (CEL)
 metadata:
   author: objectstack-ai
-  version: "19.0.0-next.4"
+  version: "19.0.0-next.5"
   domain: expression
   tags: cel, formula, predicate, condition, validation, visibility, seed-dynamic
 ---
 
 # Expressions (CEL) — ObjectStack Formula Protocol
 
-Every expression in metadata is one envelope, `{ dialect, source }` (`Expression`,
-`shared/expression.zod.ts`); a computed value or a condition is **CEL**. Dialects: `cel`,
-`cron`, `template`; there is no `js`.
+Every expression in metadata is one envelope, `{ dialect, source }` (`Expression`); a computed
+value or a condition is **CEL**. Dialects: `cel`, `cron`, `template`; there is no `js`.
 
 ## First checks
 
@@ -75,8 +74,7 @@ metadata-form row), `current_user` (alias `user`), `os.user.id`, `os.org.id`, `o
 1. **`has()` is not a null check.** A server-evaluated predicate (validation, `requiredWhen`,
    `readonlyWhen`, option `visibleWhen`, hook `condition`, a record-triggered flow) reads a
    record total over the declared fields: an empty one is `null`, `has(record.f)` is always
-   true, and the guard is `!= null` or `!isBlank()`:
-   `record.start_date != null && record.end_date != null && record.end_date < record.start_date`.
+   true, and the guard is `!= null` or `!isBlank()`.
    The build refuses a validation, hook or record-triggered flow predicate with an ordering or
    arithmetic operator on a nullable field (no `required`, no default) and no such test in the
    same branch. In a flow condition a bare `budget` is `record.budget` unless a flow variable
@@ -112,8 +110,9 @@ metadata-form row), `current_user` (alias `user`), `os.user.id`, `os.org.id`, `o
    `expression`.** `label(record.kind)` reads a select value's option label in the reader's
    locale, `''` for null; on a `multiple: true` select, every selected label in stored order
    joined with `, `; a stored field stores the declared label. In a predicate it faults:
-   compare the stored value. The working-day functions (calendar `code` a quoted literal) are
-   refused anywhere else; with no default calendar, or a count past its maintained span, they
+   compare the option value, never its label (✅ `record.kind == 'urgent'` ❌ `== 'Urgent'`,
+   which a field rule refuses: `field-rule-option-label`). The working-day functions (calendar
+   `code` a quoted literal) are refused anywhere else; with no default calendar, or a count past its maintained span, they
    read null.
 7. **A dynamic seed value is `` cel`…` ``, never a JavaScript date**: that is evaluated at
    build, so every customer gets the author's clock and two builds differ.

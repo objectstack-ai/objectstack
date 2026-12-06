@@ -2626,7 +2626,7 @@ const pt = {
       sourceBadgeModified: "Modificado",
       defaultValueHint: "Padrão: {{value}}",
       envLockBadge: "Bloqueado pelo ambiente",
-      envLockBadgeTitle: "Fixado por uma variável de ambiente — não pode ser editado pela interface.",
+      envLockBadgeTitle: "Fixado pelo administrador da plataforma — não pode ser alterado aqui.",
       savedBeneathPin: "Também há um valor salvo aqui. O valor da variável de ambiente continua em vigor; o valor salvo volta a valer se a variável for removida.",
       clearSaved: "Limpar o valor salvo",
       clearSavedConfirm: "O valor salvo aqui é limpo e não volta a valer quando a variável de ambiente for removida. O valor da variável de ambiente continua em vigor.",
@@ -4718,6 +4718,7 @@ const pt = {
     statusRejected: "Rejeitada",
     statusExpired: "Expirada",
     expiredDetail: "Não foi respondida a tempo, ou a pessoa que a solicitou perdeu o acesso.",
+    sessionRequired: "O servidor recusou esta decisão: somente a sessão conectada da própria pessoa pode aprovar ou rejeitar uma ação de IA.",
     colTool: "Ferramenta",
     colAction: "Ação",
     colObject: "Objeto",
@@ -4856,6 +4857,14 @@ const pt = {
     recordCitations: {
       title: 'Citado de registros',
     },
+    // The body reader the ai:chat page opens a cited record in: the body alone, at the cited passage.
+    recordReader: {
+      openFull: 'Abrir registro completo',
+      notLocated: 'O trecho citado não foi encontrado neste texto.',
+      noBody: 'Este registro não tem texto para exibir.',
+      body: 'Texto',
+      resize: 'Arraste para ajustar a largura; clique duas vezes para restaurar',
+    },
     // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
     answerFeedback: {
       groupLabel: 'Avaliar esta resposta',
@@ -4956,6 +4965,7 @@ const pt = {
       aggregate_data: "Resumir os dados",
       get_record: "Ler o registro",
       get_record_context: "Ler o contexto do registro",
+      cite_records: 'Verificar os trechos citados',
       list_datasets: "Ver as métricas disponíveis",
       query_data: "Consultar os dados necessários",
       query_dataset: "Consultar por métrica",

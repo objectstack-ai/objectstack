@@ -2627,7 +2627,7 @@ const fr = {
       sourceBadgeModified: "Modifié",
       defaultValueHint: "Par défaut : {{value}}",
       envLockBadge: "Verrouillé par l'env.",
-      envLockBadgeTitle: "Fixé par une variable d'environnement — modification impossible depuis l'interface.",
+      envLockBadgeTitle: "Fixé par l'administrateur de la plateforme — modification impossible ici.",
       savedBeneathPin: "Une valeur est aussi enregistrée ici. La valeur de la variable d'environnement reste en vigueur ; la valeur enregistrée s'appliquera de nouveau si la variable est retirée.",
       clearSaved: "Effacer la valeur enregistrée",
       clearSavedConfirm: "La valeur enregistrée ici est effacée : elle ne s'appliquera plus quand la variable d'environnement sera retirée. La valeur de la variable d'environnement reste en vigueur.",
@@ -4719,6 +4719,7 @@ const fr = {
     statusRejected: "Rejetée",
     statusExpired: "Expirée",
     expiredDetail: "Pas de réponse à temps, ou la personne qui l'a demandée n'a plus accès.",
+    sessionRequired: "Le serveur a refusé cette décision : seule la session connectée de la personne elle-même peut approuver ou rejeter une action d'IA.",
     colTool: "Outil",
     colAction: "Action",
     colObject: "Objet",
@@ -4857,6 +4858,14 @@ const fr = {
     recordCitations: {
       title: 'Cité depuis les enregistrements',
     },
+    // The body reader the ai:chat page opens a cited record in: the body alone, at the cited passage.
+    recordReader: {
+      openFull: 'Ouvrir l’enregistrement complet',
+      notLocated: 'Le passage cité est introuvable dans ce texte.',
+      noBody: 'Cet enregistrement n’a pas de texte à afficher.',
+      body: 'Texte',
+      resize: 'Faites glisser pour redimensionner ; double-cliquez pour réinitialiser',
+    },
     // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
     answerFeedback: {
       groupLabel: 'Évaluer cette réponse',
@@ -4957,6 +4966,7 @@ const fr = {
       aggregate_data: "Synthétiser les données",
       get_record: "Lire l’enregistrement",
       get_record_context: "Lire le contexte de l’enregistrement",
+      cite_records: 'Vérifier les passages cités',
       list_datasets: "Consulter les indicateurs disponibles",
       query_data: "Interroger les données nécessaires",
       query_dataset: "Interroger un indicateur",

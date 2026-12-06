@@ -1383,7 +1383,12 @@ export const CEILINGS = new Map([
   // condition, both paid inside the entry: 9027 -> 9025 bytes (9000 -> 8998 priced), 25 over
   // the 9 KB target, the same 2250 tokens, still AT the measurement.
   //   ceil(($(wc -c < skills/objectstack-platform/SKILL.md) - 27) / 4) == ceil(8998 / 4)
-  ['skills/objectstack-platform/SKILL.md', 2250],
+  // 2250 -> 2246 (#39789, the sharing floor): the `queues` / `assignmentRules` note also names
+  // private objects on a boot with `auth` (the built-in tasks and notes are private) as needing
+  // `sharing`, rewritten in place: 9025 -> 9008 bytes (8998 -> 8981 priced), 8 over the 9 KB
+  // target, -> 2246 tokens, pinned AT the measurement.
+  //   ceil(($(wc -c < skills/objectstack-platform/SKILL.md) - 27) / 4) == ceil(8981 / 4)
+  ['skills/objectstack-platform/SKILL.md', 2246],
   // `skills/objectstack-pm-dispatch/SKILL.md` (9708) and its
   // `rules/dev-template.md` (1838) left this table on 2026-09-10 with the files:
   // the maintainer deleted the published PM skill whole (verbatim:
@@ -2075,7 +2080,19 @@ export const CEILINGS = new Map([
   // deleted directly. REPLACED, nothing kept beside it. 19868 -> 19861 bytes, pinned AT the
   // measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(19861 / 4)
-  ['skills/objectstack-data/rules/security.md', 4966],
+  // 4966 -> 5163 (objectstack#39713): § Built from a description? Check every position's writes,
+  // an ordered self-check (list each position's writes, find each in a set it names, confirm
+  // with `security/explain` once published, for `update` / `delete` on a row another user owns
+  // too, read by `record.visible`); five of nine haiku-built scenario apps denied a persona a
+  // write its description gave it. The ruling of record that orders this text is the
+  // maintainer's 「做」 on the eval seat's proposal (quoted in the card body, 2026-12-04), which
+  // authorises its own measured delta; raise path also the standing ruling
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068). Nothing was paid down: the explain
+  // paragraph under 'Grant looks inert?' (the route, the enforcing-path clause and the caller
+  // gate) was RELOCATED into step 3, not restated, leaving a pointer, so the whole delta is the
+  // new text. 19864 -> 20651 bytes, ceiling +197, the measured delta, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(20651 / 4)
+  ['skills/objectstack-data/rules/security.md', 5163],
   // 3024 -> 3109 (2026-08-31 app-repo-principles raise, see the block above).
   // Severity Levels listed the three values and left the CHOICE unstated: a
   // block rests on a judgement a person made, so a machine-inferred signal — a
@@ -3202,7 +3219,16 @@ export const CEILINGS = new Map([
   //   ceil(($(wc -c < skills/objectstack-mcp-build/SKILL.md) - 27) / 4) == ceil(4915 / 4)
   // = 1229 (+3), the measured remainder only. Pinned AT the measurement, zero
   // headroom; no other row moves.
-  ['skills/objectstack-mcp-build/SKILL.md', 1229],
+  // 1229 -> 1269 (objectstack#39713): one § 4 bullet before the hand-over pointing a session
+  // that wrote permission sets at the objectstack-data `rules/security.md` write self-check,
+  // and handing its explain step to the person for after publishing (the door has no explain
+  // tool and explain reads published metadata). Same ruling of record (the maintainer's 「做」)
+  // and standing ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068) as the
+  // security.md row; nothing in the file restates it, and nothing is paid down here or there
+  // (the security.md paragraph was relocated, not cut). 4942 -> 5100 bytes, less the 27-byte stamp line:
+  //   ceil(($(wc -c < skills/objectstack-mcp-build/SKILL.md) - 27) / 4) == ceil(5073 / 4)
+  // = 1269 (+40), the measured remainder only. Pinned AT the measurement, zero headroom.
+  ['skills/objectstack-mcp-build/SKILL.md', 1269],
 
   // ── the objectstack-project skill joins the catalog ──
   // A new published process skill: how a change moves through a metadata-app
