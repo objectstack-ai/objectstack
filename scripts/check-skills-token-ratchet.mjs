@@ -1197,7 +1197,7 @@ export const CEILINGS = new Map([
   //   ceil(($(wc -c < skills/objectstack-i18n/SKILL.md) - 27) / 4) == ceil(9000 / 4)
   // 2250 -> 2248: the write tag is the platform table's (`zh-Hans`, `ja`; `zh-CN` a read
   // alias, ruling F of #29349), paid by trims in the same file; the shrink is banked.
-  //   ceil(($(wc -c < skills/objectstack-i18n/SKILL.md) - 27) / 4) == ceil(8992 / 4)
+  //   ceil(($(wc -c < skills/objectstack-i18n/SKILL.md) - 27) / 4) == ceil(8989 / 4)
   ['skills/objectstack-i18n/SKILL.md', 2248],
   // 12705 -> 12984 (2026-08-31 app-repo-principles raise, see the block above).
   // The largest of the five and the frame the other four are read under: what an

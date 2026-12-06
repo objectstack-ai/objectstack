@@ -6319,6 +6319,25 @@ describe('a declared fallback chain, not a literal `en`, at the resolver', () =>
     expect(translateMetadataDocument('object', SHEET, EN_ONLY, lower).label).toBe('填报单');
   });
 
+  it('the default-locale match is by platform table language: zh-Hans names a declared zh-CN (#39867)', () => {
+    // The providers hold and report a language by its table tag, so a `zh-CN`
+    // request on a stack declaring `defaultLocale: 'zh-CN'` negotiates to
+    // `zh-Hans`; it still names the authored language and walks no chain.
+    for (const locale of ['zh-Hans', 'zh', 'zh-Hans-CN']) {
+      const folded = { locale, fallbackChain: ['en'], defaultLocale: 'zh-CN' };
+      expect(labelsOf(translateMetadataDocument('object', SHEET, EN_ONLY, folded))).toEqual(AUTHORED);
+    }
+    // ...and the reverse: a default written as the table tag names a zh-CN request.
+    const legacyRequest = { locale: 'zh-CN', fallbackChain: ['en'], defaultLocale: 'zh-Hans' };
+    expect(labelsOf(translateMetadataDocument('object', SHEET, EN_ONLY, legacyRequest))).toEqual(AUTHORED);
+    // Control — another table language is another locale (zh-Hant is not zh-Hans),
+    // and a code outside the table compares as written (fr-CA is not fr).
+    const hant = { locale: 'zh-TW', fallbackChain: ['en'], defaultLocale: 'zh-CN' };
+    expect(translateMetadataDocument('object', SHEET, EN_ONLY, hant).label).toBe('Entry Sheet');
+    const offTable = { locale: 'fr-CA', fallbackChain: ['en'], defaultLocale: 'fr' };
+    expect(translateMetadataDocument('object', SHEET, EN_ONLY, offTable).label).toBe('Entry Sheet');
+  });
+
   it("a caller that declares NO chain gets 'requested locale, then the authored label' — no literal en", () => {
     // The ruling's second facet: `fallbackChain ?? ['en']` became
     // `fallbackChain ?? []`. A chain-less caller (a host outside this repo;

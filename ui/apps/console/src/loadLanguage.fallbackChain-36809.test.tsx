@@ -152,6 +152,31 @@ describe('the language is negotiated against the server locales first (objectsta
     expect(consoleLabel).toBe(server);
   });
 
+  it.each(['zh-CN', 'zh-Hans'])('a %s console on a server listing table tags (zh-Hans) with sourceLocale zh-CN walks no chain (objectstack#39867)', async (lang) => {
+    // The providers list a language by its platform table tag, while the
+    // stack's declaration keeps its spelling: the negotiated `zh-Hans` IS the
+    // declared `zh-CN` source language, as the server's resolvers now read it.
+    const TABLE_LOCALES = [{ code: 'zh-Hans', label: 'zh-Hans', isDefault: true }, { code: 'en', label: 'en', isDefault: false }];
+    const asked = serve({ locales: TABLE_LOCALES, sourceLocale: 'zh-CN', fallbackChain: ['en'] }, { [lang]: ZH, en: EN });
+    const { resources, instance } = await loaded(lang);
+    expect(asked.some((url) => url.endsWith('/translations/en'))).toBe(false);
+    expect(resources).not.toHaveProperty(DECLARED_FLOWS_FALLBACK_KEY);
+
+    const serverBundle = { 'zh-Hans': ZH, en: EN } as unknown as TranslationBundle;
+    const server = translateFlow<{ name: string; label?: string }>(
+      { name: FLOW, label: '交易审核 (authored)' },
+      serverBundle,
+      { locale: 'zh-Hans', fallbackChain: ['en'], defaultLocale: 'zh-CN' },
+    ).label;
+    expect(server).toBe('交易审核 (authored)');
+    const consoleLabel = translateFlow<{ name: string; label?: string }>(
+      { name: FLOW, label: '交易审核 (authored)' },
+      activeFlowsBundle(instance, lang, FLOW),
+      flowsResolveOptions(instance, lang),
+    ).label;
+    expect(consoleLabel).toBe(server);
+  });
+
   it('a ja console on a stack holding ja-JP resolves as ja-JP and still reads the fallback', async () => {
     const asked = serve(
       { locales: [...LOCALES.filter((l) => l.code !== 'ja-JP'), { code: 'ja-JP', label: 'ja-JP', isDefault: false }], sourceLocale: 'zh-CN', fallbackChain: ['en'] },

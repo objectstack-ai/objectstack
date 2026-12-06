@@ -27,7 +27,7 @@ metadata:
 2. **Which language is which.** `defaultLocale` is what a user who has not chosen gets;
    `sourceLocale` (defaults to it) is the language inline labels are written in,
    read by `os lint`, `os i18n check`, `os i18n extract` and label serving;
-   locales are platform table tags (`zh-Hans`, `ja`; `zh-CN` is a read alias);
+   write a table language's tag (`zh-Hans`, `ja`; `zh-CN` is a read alias);
    `fallbackLocale` serves a missing translation. An app authored in English for Chinese
    users declares `defaultLocale: 'zh-Hans', sourceLocale: 'en'`.
 3. **Verify**: `os i18n check` lists missing keys per locale (`--locales=zh-Hans`; CI:

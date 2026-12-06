@@ -736,13 +736,26 @@ function pickData<D>(
 /**
  * [#15711] Whether `locale` names the deployment's default locale. BCP-47
  * tags are case-insensitive (`zh-cn` names `zh-CN`), the same rule
- * {@link resolveBundleLocale} applies; a different tag (`zh` against
- * `zh-CN`) is a different locale.
+ * {@link resolveBundleLocale} applies. [#39867] Two spellings of one platform
+ * table language are one locale: the i18n providers hold and report a
+ * language by its table tag, so a request negotiated to `zh-Hans` names a
+ * default declared as `zh-CN` (and `ja` names `ja-JP`). A code outside the
+ * table compares as written: `fr-CA` is not `fr`.
  */
 function isDefaultLocale(locale: string, defaultLocale: string | undefined): boolean {
-  return typeof defaultLocale === 'string'
-    && defaultLocale.length > 0
-    && locale.toLowerCase() === defaultLocale.toLowerCase();
+  if (typeof defaultLocale !== 'string' || defaultLocale.length === 0) return false;
+  return locale.toLowerCase() === defaultLocale.toLowerCase()
+    || sameLanguageTag(locale, defaultLocale);
+}
+
+/**
+ * [#39867] Whether two codes name one platform table language — `zh-CN`,
+ * `zh`, `zh-Hans-CN` and `zh-Hans` do; a code outside the table names no
+ * table language and matches nothing here.
+ */
+function sameLanguageTag(a: string, b: string): boolean {
+  const tag = platformLocaleTagOf(a);
+  return tag !== undefined && tag === platformLocaleTagOf(b);
 }
 
 /**

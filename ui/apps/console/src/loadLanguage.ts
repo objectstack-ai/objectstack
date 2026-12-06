@@ -44,7 +44,7 @@ import {
   type DeclaredFlowsFallback,
   type FlowsTranslation,
 } from '@object-ui/i18n';
-import { resolveLocaleAmong } from '@objectstack/spec/system';
+import { platformLocaleTagOf, resolveLocaleAmong } from '@objectstack/spec/system';
 import { i18nFetch, whenSessionAnswered } from './i18nSession';
 import { readLocales } from './localesRead';
 
@@ -102,7 +102,16 @@ async function fetchDeclaredChain(): Promise<DeclaredChain | null> {
   }
 }
 
-const sameTag = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+/**
+ * One locale, case-insensitively — and, #39867, two spellings of one platform
+ * table language are one locale: the server lists `zh-Hans` while the stack may
+ * declare `sourceLocale: 'zh-CN'`, the same rule the server's resolvers apply.
+ */
+const sameTag = (a: string, b: string) => {
+  if (a.toLowerCase() === b.toLowerCase()) return true;
+  const tag = platformLocaleTagOf(a);
+  return tag !== undefined && tag === platformLocaleTagOf(b);
+};
 
 /**
  * The fallback locales' `flows` groups for `lang`, or `undefined` when there

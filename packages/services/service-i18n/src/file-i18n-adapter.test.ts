@@ -659,6 +659,42 @@ describe('both providers hold one bundle per language, under its platform table 
       expect(i18n.getLocales()).toEqual(['zh-Hans']);
     });
 
+    it(`${server}: a key both spellings carry — the later load wins, the authored layer still beats the static one`, () => {
+      // Static layer: one bundle, deep-merged in load order.
+      const a = make();
+      a.loadTranslations('zh-CN', { messages: { saved: '已存（zh-CN）' } });
+      a.loadTranslations('zh-Hans', { messages: { saved: '已存（zh-Hans）' } });
+      expect(a.t('messages.saved', 'zh-CN')).toBe('已存（zh-Hans）');
+      const b = make();
+      b.loadTranslations('zh-Hans', { messages: { saved: '已存（zh-Hans）' } });
+      b.loadTranslations('zh-CN', { messages: { saved: '已存（zh-CN）' } });
+      expect(b.t('messages.saved', 'zh-Hans')).toBe('已存（zh-CN）');
+
+      // Authored layer: the spellings merge in the order the map lists them, so
+      // the spelling listed later wins; whichever wins, it beats the static text.
+      b.replaceAuthoredTranslations({
+        'zh-Hans': { messages: { saved: '保存（zh-Hans 行）' } },
+        'zh-CN': { messages: { saved: '保存（zh-CN 行）' } },
+      });
+      expect(b.t('messages.saved', 'zh-Hans')).toBe('保存（zh-CN 行）');
+      b.replaceAuthoredTranslations({
+        'zh-CN': { messages: { saved: '保存（zh-CN 行）' } },
+        'zh-Hans': { messages: { saved: '保存（zh-Hans 行）' } },
+      });
+      expect(b.getTranslations('zh-CN')).toEqual({ messages: { saved: '保存（zh-Hans 行）' } });
+    });
+
+    it(`${server}: the fold is the table's — ja-JP, es-ES, en-US and pt join ja, es, en and pt-BR`, () => {
+      const i18n = make();
+      for (const [legacy, tag] of [['ja-JP', 'ja'], ['es-ES', 'es'], ['en-US', 'en'], ['pt', 'pt-BR']] as const) {
+        i18n.loadTranslations(legacy, { messages: { [`from_${legacy}`]: legacy } });
+        i18n.loadTranslations(tag, { messages: { [`from_${tag}`]: tag } });
+        expect(i18n.getTranslations(legacy), legacy).toEqual({ messages: { [`from_${legacy}`]: legacy, [`from_${tag}`]: tag } });
+        expect(i18n.getTranslations(tag), tag).toEqual(i18n.getTranslations(legacy));
+      }
+      expect([...i18n.getLocales()].sort()).toEqual(['en', 'es', 'ja', 'pt-BR']);
+    });
+
     it(`${server}: a code the table does not know keeps its own bundle`, () => {
       const i18n = make();
       i18n.loadTranslations('fr-CA', { greeting: 'Allô' });

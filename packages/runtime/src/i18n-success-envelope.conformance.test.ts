@@ -110,9 +110,10 @@ describe('/i18n success-envelope conformance (dispatcher domain)', () => {
       parsed.success,
       `locales body does not match its declared schema: ${JSON.stringify(parsed.error?.issues)}`,
     ).toBe(true);
+    // [#39867] One entry per language, by its platform table tag: `zh-CN` lists as `zh-Hans`.
     expect(parsed.data?.locales).toEqual([
       { code: 'en', label: 'en', isDefault: true },
-      { code: 'zh-CN', label: 'zh-CN', isDefault: false },
+      { code: 'zh-Hans', label: 'zh-Hans', isDefault: false },
     ]);
   });
 
