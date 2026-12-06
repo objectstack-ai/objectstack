@@ -14,7 +14,9 @@ about the only thing left to do: **connecting a client and proving it works**.
 To turn the surface off, set `OS_MCP_SERVER_ENABLED=false` — the endpoint then
 returns 404 to a caller with an API key or token (an anonymous caller still gets
 401 first, with no OAuth metadata advertised), and the **Connect an AI Assistant** page
-disappears with it, along with both its Setup and Account navigation entries. See
+disappears with it, along with both its Setup and Account navigation entries. A
+person can still see and withdraw the assistants they authorized earlier, under
+**Account → Security → Authorized AI Assistants**. See
 [environment variables](/docs/deployment/environment-variables#mcp-server).
 </Callout>
 
@@ -761,7 +763,11 @@ drive this MCP server. Same word, different layer.
   `{ "userId": "…", "id": "…" }`; a request with no session is refused
   `401`, and anyone else who is signed in is refused `403`. The SDK
   spells them `oauth.authorizedClients.list()` / `withdraw(id)` and
-  `listForUser(userId)` / `withdrawForUser(userId, id)`.
+  `listForUser(userId)` / `withdrawForUser(userId, id)`. These doors answer
+  whether or not the MCP surface is on, and in the console the same list,
+  each row with a Revoke, is on the Connect page and under **Account →
+  Security → Authorized AI Assistants**, which stays when
+  `OS_MCP_SERVER_ENABLED=false` takes the Connect page away.
 - **A platform administrator can pause an assistant for everyone.** Disabling
   its client (the Disable action on the OAuth applications list, or
   `POST /api/v1/auth/admin/oauth2/toggle-disabled` with
