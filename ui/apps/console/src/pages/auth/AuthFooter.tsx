@@ -75,8 +75,8 @@ export function AuthFooter({ privacyUrl, termsUrl }: { privacyUrl?: string; term
 }
 
 /** Stand-ins for the two links inside the translated consent sentence. */
-const TERMS_SLOT = '\u0001terms\u0001';
-const PRIVACY_SLOT = '\u0001privacy\u0001';
+const TERMS_SLOT = '\uE000terms\uE000';
+const PRIVACY_SLOT = '\uE000privacy\uE000';
 
 
 /**
@@ -110,7 +110,7 @@ export function RegisterConsent({ privacyUrl, termsUrl }: { privacyUrl?: string;
           defaultValue: 'By creating an account, you acknowledge the {{privacy}}.',
         });
   const linkClass = 'underline underline-offset-4 hover:text-foreground';
-  const parts = sentence.split(/(\u0001terms\u0001|\u0001privacy\u0001)/);
+  const parts = sentence.split(/(\uE000terms\uE000|\uE000privacy\uE000)/);
   return (
     <span data-testid="register-consent-sentence">
       {parts.map((part, i) => {
