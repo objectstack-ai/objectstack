@@ -3868,6 +3868,24 @@ const es = {
     openAppInStudio: "Ver {{app}} en App Studio",
     viewInStudio: "Ver en App Studio",
   },
+  // The workbench home (`workbench:home`): its today section, its task
+  // column, its 「My apps」 rail, and what a member reads on an environment
+  // with no app.
+  workbench: {
+    today: {
+      title: 'Hoy',
+    },
+    tasks: {
+      title: 'Mis tareas',
+      open: 'Abrir las tareas asignadas a ti',
+    },
+    apps: {
+      title: 'Mis aplicaciones',
+    },
+    noApps: {
+      member: 'Tu administrador aún no ha instalado ninguna aplicación.',
+    },
+  },
   home: {
     build: {
       noCapability: "La creación de aplicaciones no está disponible en este sistema: requiere el permiso «Gestionar metadatos», que su cuenta no tiene.",

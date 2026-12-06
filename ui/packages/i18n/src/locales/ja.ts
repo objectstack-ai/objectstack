@@ -3788,6 +3788,24 @@ const ja = {
     openAppInStudio: "App Studio で {{app}} を表示",
     viewInStudio: "App Studio で表示",
   },
+  // The workbench home (`workbench:home`): its today section, its task
+  // column, its 「My apps」 rail, and what a member reads on an environment
+  // with no app.
+  workbench: {
+    today: {
+      title: '今日',
+    },
+    tasks: {
+      title: 'マイタスク',
+      open: '自分に割り当てられたタスクを開く',
+    },
+    apps: {
+      title: 'マイアプリ',
+    },
+    noApps: {
+      member: '管理者はまだアプリをインストールしていません',
+    },
+  },
   home: {
     build: {
       noCapability: "このシステムではアプリの作成はできません — 「メタデータ管理」権限が必要ですが、お使いのアカウントにはありません。",

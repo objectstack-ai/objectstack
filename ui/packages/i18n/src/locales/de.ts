@@ -3786,6 +3786,24 @@ const de = {
     openAppInStudio: "{{app}} im App Studio ansehen",
     viewInStudio: "Im App Studio ansehen",
   },
+  // The workbench home (`workbench:home`): its today section, its task
+  // column, its 「My apps」 rail, and what a member reads on an environment
+  // with no app.
+  workbench: {
+    today: {
+      title: 'Heute',
+    },
+    tasks: {
+      title: 'Meine Aufgaben',
+      open: 'Mir zugewiesene Aufgaben öffnen',
+    },
+    apps: {
+      title: 'Meine Apps',
+    },
+    noApps: {
+      member: 'Ihr Administrator hat noch keine Apps installiert.',
+    },
+  },
   home: {
     build: {
       noCapability: "Das Erstellen von Apps ist in diesem System nicht verfügbar — es erfordert die Berechtigung „Metadaten verwalten“, die Ihr Konto nicht besitzt.",
