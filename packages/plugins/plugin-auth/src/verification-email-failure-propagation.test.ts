@@ -32,6 +32,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import { AuthManager } from './auth-manager';
 import { memoryVerificationStore } from './__tests__/verification-store.testkit';
+// The SSO discovery egress guard the source loads with a dynamic import, paid
+// here, during collection (check-test-source-alias, "The source reach").
+import '@objectstack/core/egress';
 
 vi.mock('better-auth', () => ({
   betterAuth: vi.fn(() => ({ handler: vi.fn(), api: {} })),
