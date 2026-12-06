@@ -83,7 +83,7 @@ export function useFormSaveFeedback(input: FormSaveFeedbackInput): (saved: unkno
   }, [dataSource, writes, isOpen, mode, objectName, recordId]);
 
   return useCallback((saved: unknown) => {
-    if (!writes || mode === 'view') return;
+    if (!writes) return;
     const feedback = claimRef.current?.take(saved);
     const def = objectDef as { name?: string; label?: unknown } | undefined;
     const label = objectName
