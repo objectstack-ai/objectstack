@@ -46,7 +46,11 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 
 import { SharingService } from './sharing-service.js';
 import { SharingRuleService } from './sharing-rule-service.js';
-import { DECLARED_RULE_RECONCILE_PAGE, reconcileDeclaredRuleAcrossOrganizations } from './declared-rule-reconcile.js';
+import {
+  DECLARED_RULE_RECONCILE_PAGE,
+  isConfirmedCriteriaRefusal,
+  reconcileDeclaredRuleAcrossOrganizations,
+} from './declared-rule-reconcile.js';
 
 const OBJECT = 'os39851_deal';
 const ORG = 'org_39851';
@@ -499,5 +503,26 @@ describe('a criteria read that fails part-way revokes nothing', () => {
     await expect(h.rules.evaluateRule(h.rule.id, SYSTEM)).rejects.toThrow(/SQLITE_IOERR/);
 
     expect(await h.granted()).toEqual(matchingIds);
+  });
+});
+
+describe('the confirmation predicate reads names only where a condition names a field', () => {
+  const refused = Object.assign(new Error('refused'), { code: 'INVALID_FILTER', status: 400 });
+  const schema = { fields: DEAL_FIELDS };
+
+  it('a key inside an operator\'s comparand is not read as a field name', () => {
+    expect(isConfirmedCriteriaRefusal(refused, schema, { stage: 'won', $where: { not_a_field: 1 } }, [])).toBe(false);
+    expect(isConfirmedCriteriaRefusal(refused, schema, { stage: { $eq: { $field: 'not_a_field' } } }, [])).toBe(false);
+  });
+
+  it('a field named under a combinator is still read', () => {
+    expect(isConfirmedCriteriaRefusal(refused, schema, { $and: [{ stage: 'won' }, { $or: [{ ghost_column: 1 }] }] }, [])).toBe(true);
+    expect(isConfirmedCriteriaRefusal(refused, schema, { $not: { ghost_column: 1 } }, [])).toBe(true);
+  });
+
+  it('an empty field map confirms nothing, the same as no field map', () => {
+    expect(isConfirmedCriteriaRefusal(refused, { fields: {} }, { ghost_column: 'won' }, [])).toBe(false);
+    expect(isConfirmedCriteriaRefusal(refused, undefined, { ghost_column: 'won' }, [])).toBe(false);
+    expect(isConfirmedCriteriaRefusal(refused, schema, { ghost_column: 'won' }, [])).toBe(true);
   });
 });

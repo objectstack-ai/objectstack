@@ -251,7 +251,14 @@ const CRITERIA_REFUSAL_CODES: ReadonlySet<string> = new Set(['INVALID_FILTER', '
 /** Columns every object carries whether or not its field map declares them. */
 const ALWAYS_PRESENT_COLUMNS: ReadonlySet<string> = new Set(['id', 'created_at', 'updated_at']);
 
-/** The field names a filter names, operators and combinators walked, a dotted path by its first segment. */
+/** The combinators whose members are conditions in their own right. */
+const COMBINATORS: ReadonlySet<string> = new Set(['$and', '$or', '$not']);
+
+/**
+ * The field names a filter names, a dotted path by its first segment. Only
+ * the combinators are descended; any other `$` key is an operator whose value
+ * is a comparand, not a condition, so nothing inside it is read as a name.
+ */
 function filterFieldNames(filter: unknown, out = new Set<string>()): Set<string> {
   if (Array.isArray(filter)) {
     for (const member of filter) filterFieldNames(member, out);
@@ -259,8 +266,8 @@ function filterFieldNames(filter: unknown, out = new Set<string>()): Set<string>
   }
   if (!filter || typeof filter !== 'object') return out;
   for (const [key, value] of Object.entries(filter as Record<string, unknown>)) {
-    if (key.startsWith('$')) filterFieldNames(value, out);
-    else out.add(key.split('.')[0]);
+    if (COMBINATORS.has(key)) filterFieldNames(value, out);
+    else if (!key.startsWith('$')) out.add(key.split('.')[0]);
   }
   return out;
 }
@@ -274,8 +281,9 @@ function filterFieldNames(filter: unknown, out = new Set<string>()): Set<string>
  * - the service can confirm it for itself: a field the criteria or the read's
  *   projection names is not among the object's registered fields.
  *
- * Anything short of that (another code or status, no schema to check, every
- * named field registered) is read as an outage, and the caller revokes nothing.
+ * Anything short of that (another code or status, no schema to check or an
+ * empty field map, every named field registered) is read as an outage, and the
+ * caller revokes nothing.
  */
 export function isConfirmedCriteriaRefusal(
   err: unknown,
@@ -287,7 +295,8 @@ export function isConfirmedCriteriaRefusal(
   if (typeof e?.code !== 'string' || !CRITERIA_REFUSAL_CODES.has(e.code)) return false;
   if ((e.status ?? e.httpStatus ?? e.statusCode) !== 400) return false;
   const declared = (schema as { fields?: unknown } | null | undefined)?.fields;
-  if (!declared || typeof declared !== 'object') return false;
+  // An empty field map confirms nothing, exactly as an absent one.
+  if (!declared || typeof declared !== 'object' || Object.keys(declared).length === 0) return false;
   for (const name of [...filterFieldNames(criteria), ...fields]) {
     if (!ALWAYS_PRESENT_COLUMNS.has(name) && !Object.prototype.hasOwnProperty.call(declared, name)) return true;
   }
