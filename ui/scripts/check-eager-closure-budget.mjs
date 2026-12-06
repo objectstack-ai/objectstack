@@ -3038,6 +3038,15 @@ export function readMembershipReport(reportPath = MEMBERSHIP_REPORT_PATH) {
  * under the carved subtree and in the declared chunk otherwise — exactly, one
  * stray module is a finding, named by its directory.
  *
+ * ⭐ A module that left for a LAZY chunk is not a stray (objectstack#39937).
+ * The claim guards a byte budget's flank, and a lazy chunk is not downloaded on
+ * first load — the same test the carve-outs below already apply to their
+ * destinations. So a landing outside the declared chunk is a finding when its
+ * chunk is in the SAME build's eager closure, or is a chunk this declaration or
+ * its carve-outs name (each holds exactly what it declares, lazy or not), or
+ * when the eager closure could not be read. Every excused landing is still
+ * printed, by package and chunk, in the verdict.
+ *
  * @param {object} input
  * @param {unknown} input.membership  parsed `chunk-membership.json`, or null
  * @param {Record<string, readonly string[]>} [input.declaration]
@@ -3046,7 +3055,8 @@ export function readMembershipReport(reportPath = MEMBERSHIP_REPORT_PATH) {
  * @param {Iterable<string> | null} [input.eagerChunkNames]  the `name` of every
  *        chunk in the SAME build's eager closure (`eager-closure.json`'s
  *        `files[].name`), or null when that report could not be read. Needed
- *        only to admit a carve-out whose chunk carries no ceiling.
+ *        to admit a carve-out whose chunk carries no ceiling, and to excuse a
+ *        module that left its declared chunk for a lazy one.
  * @param {string} [input.reportPath]
  * @returns {{ status: 'pass' | 'fail' | 'error', message: string }}
  */
@@ -3217,6 +3227,18 @@ export function evaluatePerChunkMembership({
   const strays = [];
   /** @type {string[]} */
   const held = [];
+  /** @type {string[]} */
+  const lazyLandings = [];
+
+  // Chunks whose contents this declaration pins: a module in one of them that
+  // was not declared for it is a stray even when that chunk is lazy.
+  const namedChunks = new Set(Object.keys(declaration));
+  for (const carves of Object.values(carveOuts)) {
+    for (const carve of carves) namedChunks.add(carve.chunk);
+  }
+  /** Is a landing in `name` outside the first load, and so no bypass of any budget? */
+  const isLazyLanding = (/** @type {string} */ name) =>
+    eager !== null && !eager.has(name) && !namedChunks.has(name);
 
   for (const [chunk, pkgs] of Object.entries(declaration)) {
     for (const pkg of pkgs) {
@@ -3229,8 +3251,27 @@ export function evaluatePerChunkMembership({
       const carves = carveOuts[pkg] ?? [];
 
       if (carves.length === 0) {
-        const elsewhere = Object.entries(landed).filter(([name]) => name !== chunk);
-        if (elsewhere.length > 0) {
+        const lazy = Object.entries(landed).filter(([name]) => name !== chunk && isLazyLanding(name));
+        const elsewhere = Object.entries(landed).filter(
+          ([name]) => name !== chunk && !isLazyLanding(name),
+        );
+        if (lazy.length > 0) {
+          lazyLandings.push(
+            `\`packages/${pkg}\` ` +
+              lazy
+                .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+                .map(([name, count]) => `${count} in \`${name}\``)
+                .join(', '),
+          );
+        }
+        if ((landed[chunk] ?? 0) === 0 && elsewhere.length === 0) {
+          // Every module left for a lazy chunk: the declaration now describes a
+          // chunk the package contributes nothing to, which is no longer a claim.
+          unmeasured.push(
+            `\`packages/${pkg}\` contributed no module to its declared \`${chunk}\` — every one ` +
+              `landed in a lazy chunk`,
+          );
+        } else if (elsewhere.length > 0) {
           const where = elsewhere
             .sort((a, b) => b[1] - a[1])
             .map(([name, count]) => `${count} in \`${name}\``)
@@ -3277,10 +3318,16 @@ export function evaluatePerChunkMembership({
       const carvedTotal = new Map(carves.map((c) => [c, 0]));
       /** @type {string[]} */
       const misplaced = [];
+      /** @type {string[]} */
+      const lazyDirs = [];
       for (const [dir, byChunk] of Object.entries(dirs).sort(([a], [b]) => a.localeCompare(b))) {
         const carve = carveFor(dir);
         const expected = carve ? carve.chunk : chunk;
         for (const [name, count] of Object.entries(byChunk).sort((a, b) => b[1] - a[1])) {
+          if (name !== expected && isLazyLanding(name)) {
+            lazyDirs.push(`\`${dir}\` ${count} in \`${name}\``);
+            continue;
+          }
           if (carve) carvedTotal.set(carve, /** @type {number} */ (carvedTotal.get(carve)) + count);
           else restTotal += count;
           if (name !== expected) {
@@ -3312,6 +3359,7 @@ export function evaluatePerChunkMembership({
         continue;
       }
 
+      if (lazyDirs.length > 0) lazyLandings.push(`\`packages/${pkg}\` ${lazyDirs.join(', ')}`);
       const carvedText = carves
         .map((c) => `its \`${c.subtree}\` subtree -> \`${c.chunk}\``)
         .join(', ');
@@ -3355,11 +3403,11 @@ export function evaluatePerChunkMembership({
     return {
       status: 'error',
       message:
-        `${unmeasured.length} carved package(s) could not be held to their declared split:\n` +
+        `${unmeasured.length} declared package(s) could not be held to their declaration:\n` +
         unmeasured.map((line) => `  ❌ ${line}.`).join('\n') +
-        `\n⛔ Not a pass: the carve-out table and the bundle no longer describe each other. ` +
+        `\n⛔ Not a pass: the declaration and the bundle no longer describe each other. ` +
         `Rebuild the console if the artifact is stale; otherwise update ` +
-        `PER_CHUNK_MEMBERSHIP_CARVE_OUTS deliberately and say in the PR why.`,
+        `PER_CHUNK_MEMBERSHIP or PER_CHUNK_MEMBERSHIP_CARVE_OUTS deliberately and say in the PR why.`,
     };
   }
 
@@ -3386,7 +3434,11 @@ export function evaluatePerChunkMembership({
     message:
       `Chunk membership: ${held.length} budgeted package(s) each landed exactly where declared ` +
       `— ${held.join('; ')}. (Counted over every emitted chunk, lazy ones included, from ` +
-      `\`${reportPath}\`.)`,
+      `\`${reportPath}\`.)` +
+      (lazyLandings.length > 0
+        ? ` Left for LAZY chunks, outside the first load and so outside every budget here: ` +
+          `${lazyLandings.join('; ')}.`
+        : ''),
   };
 }
 
