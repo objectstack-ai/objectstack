@@ -9,17 +9,16 @@
  *
  * 1. the greeting and the line summing up what is waiting (`HomeGreeting`);
  * 2. the ask-AI slot (`WorkbenchAskSlot`), the full width of the page;
- * 3. then, from 1280 px, two columns — below 1280 px one, the rail last:
- *    - main: 「Today」, three columns — 「My tasks」 (`WorkbenchTaskColumn`),
- *      「Awaiting approval」 and 「Notifications」 (the bell's shared read,
- *      `useHomeInbox`); 「Recently accessed」 (`HomeContinue`, `ui.recent`); on
- *      an environment with no product app, the 「Add app」 doors expanded
- *      (`WorkbenchAddApps`, where the start wizard will sit); then, below the
- *      fold, the builder's pending-drafts row and the activity feed, each
- *      drawn only for a caller who may read its source, and the connect-an-AI-
- *      assistant card;
- *    - right rail: 「My apps」 and 「Add app」 (`WorkbenchAppsRail`), as wide as
- *      a Today column (one of four equal tracks).
+ * 3. the app Dock (`WorkbenchAppDock`): one untitled row of the person's
+ *    product apps, then 「All apps」;
+ * 4. then one column, the full width of the page: 「Today」, three columns —
+ *    「My tasks」 (`WorkbenchTaskColumn`), 「Awaiting approval」 and
+ *    「Notifications」 (the bell's shared read, `useHomeInbox`); 「Recently
+ *    accessed」 (`HomeContinue`, `ui.recent`); on an environment with no
+ *    product app, the 「Add app」 doors expanded (`WorkbenchAddApps`, where the
+ *    start wizard will sit); then, below the fold, the builder's pending-drafts
+ *    row and the activity feed, each drawn only for a caller who may read its
+ *    source, and the connect-an-AI-assistant card.
  *
  * The ask-AI slot and the task column are their own modules so each is filled
  * without touching this page. The page reads what the retired home read; the
@@ -57,7 +56,7 @@ import {
 } from '../home/HomeRail.js';
 import { WorkbenchAskSlot } from './WorkbenchAskSlot.js';
 import { WorkbenchTaskColumn } from './WorkbenchTaskColumn.js';
-import { WorkbenchAddApps, WorkbenchAppsRail } from './WorkbenchAppsRail.js';
+import { WorkbenchAddApps, WorkbenchAppDock } from './WorkbenchAppDock.js';
 
 export function WorkbenchHomePage() {
   const navigate = useNavigate();
@@ -116,99 +115,91 @@ export function WorkbenchHomePage() {
 
           <WorkbenchAskSlot />
 
-          {/* From 1280 px one four-track grid: the main column takes three tracks
-              and the rail the fourth, so the rail is exactly as wide as a
-              Today column and the first row's four boxes share their edges.
-              With no rail (nothing to list), main takes all four. */}
-          <div className="grid grid-cols-1 items-start gap-x-3 gap-y-6 xl:grid-cols-4">
-            <div className="@container flex min-w-0 flex-col gap-6 xl:col-span-3 xl:only:col-span-4" data-testid="workbench-main">
-              <section data-testid="workbench-today" aria-labelledby="workbench-today-title">
-                <h2 id="workbench-today-title" className="mb-2 text-sm font-medium tracking-tight">
-                  {t('workbench.today.title', { defaultValue: 'Today' })}
-                </h2>
-                <div
-                  className={cn(
-                    // Side by side, the columns stretch to one height, at
-                    // least a header and three rows (MY_WORK_ROWS), so the
-                    // row keeps its size whether a column is empty or full.
-                    'grid grid-cols-1 gap-3',
-                    todayColumns >= 2 && '@xl:grid-cols-2 @xl:auto-rows-[minmax(10.125rem,auto)]',
-                    todayColumns === 3 && '@[40rem]:grid-cols-3',
-                  )}
-                >
-                  {/* Approvals first, matching the workbench menu order (#39896). */}
-                  {pendingApprovalsReadable && (
-                    <HomeApprovalsColumn
-                      pendingApprovals={pendingApprovals}
-                      pendingApprovalsCount={pendingApprovalsCount}
-                      pendingApprovalsStatus={pendingApprovalsStatus}
-                      onOpenApprovals={() => navigate(approvalsInboxPath)}
-                      onOpenApproval={(r) =>
-                        navigate(`${approvalsInboxPath}?request=${encodeURIComponent(r.id)}`, {
-                          state: approvalQueueState(
-                            {
-                              pathname: approvalsInboxPath,
-                              label: t('approvalsInbox.title', { defaultValue: 'Approvals Inbox' }),
-                            },
-                            pendingApprovals.map((p) => p.id),
-                          ),
-                        })
-                      }
-                      t={t}
-                    />
-                  )}
-                  <WorkbenchTaskColumn appSegment={hostAppSegment} />
-                  {notificationsReadable && (
-                    <HomeNotificationsColumn
-                      notifications={notifications}
-                      unreadTopicCount={unreadTopicCount}
-                      notificationsStatus={notificationsStatus}
-                      onOpenInbox={() => navigate(inboxPagePath(hostAppSegment))}
-                      // `action_url` is app-relative (ADR-0030 L5): the bell's
-                      // own open action marks it read, then hosts it in an app.
-                      onOpenNotification={(n) =>
-                        openInboxNotification(
-                          n,
-                          isApprovalsInboxLink(n.actionUrl) ? approvalsHostSegment : hostAppSegment,
+          <WorkbenchAppDock launcherApps={launcher.apps} routeApps={apps ?? []} />
+
+          <div className="@container flex min-w-0 flex-col gap-6" data-testid="workbench-main">
+            <section data-testid="workbench-today" aria-labelledby="workbench-today-title">
+              <h2 id="workbench-today-title" className="mb-2 text-sm font-medium tracking-tight">
+                {t('workbench.today.title', { defaultValue: 'Today' })}
+              </h2>
+              <div
+                className={cn(
+                  // Side by side, the columns stretch to one height, at
+                  // least a header and three rows (MY_WORK_ROWS), so the
+                  // row keeps its size whether a column is empty or full.
+                  'grid grid-cols-1 gap-3',
+                  todayColumns >= 2 && '@xl:grid-cols-2 @xl:auto-rows-[minmax(10.125rem,auto)]',
+                  todayColumns === 3 && '@[40rem]:grid-cols-3',
+                )}
+              >
+                {/* Approvals first, matching the workbench menu order (#39896). */}
+                {pendingApprovalsReadable && (
+                  <HomeApprovalsColumn
+                    pendingApprovals={pendingApprovals}
+                    pendingApprovalsCount={pendingApprovalsCount}
+                    pendingApprovalsStatus={pendingApprovalsStatus}
+                    onOpenApprovals={() => navigate(approvalsInboxPath)}
+                    onOpenApproval={(r) =>
+                      navigate(`${approvalsInboxPath}?request=${encodeURIComponent(r.id)}`, {
+                        state: approvalQueueState(
                           {
-                            markRead: markNotificationRead,
-                            goTo: (path) => navigate(path),
-                            openInbox: () => navigate(inboxPagePath(hostAppSegment)),
+                            pathname: approvalsInboxPath,
+                            label: t('approvalsInbox.title', { defaultValue: 'Approvals Inbox' }),
                           },
-                        )
-                      }
-                      t={t}
-                    />
-                  )}
-                </div>
-              </section>
+                          pendingApprovals.map((p) => p.id),
+                        ),
+                      })
+                    }
+                    t={t}
+                  />
+                )}
+                <WorkbenchTaskColumn appSegment={hostAppSegment} />
+                {notificationsReadable && (
+                  <HomeNotificationsColumn
+                    notifications={notifications}
+                    unreadTopicCount={unreadTopicCount}
+                    notificationsStatus={notificationsStatus}
+                    onOpenInbox={() => navigate(inboxPagePath(hostAppSegment))}
+                    // `action_url` is app-relative (ADR-0030 L5): the bell's
+                    // own open action marks it read, then hosts it in an app.
+                    onOpenNotification={(n) =>
+                      openInboxNotification(
+                        n,
+                        isApprovalsInboxLink(n.actionUrl) ? approvalsHostSegment : hostAppSegment,
+                        {
+                          markRead: markNotificationRead,
+                          goTo: (path) => navigate(path),
+                          openInbox: () => navigate(inboxPagePath(hostAppSegment)),
+                        },
+                      )
+                    }
+                    t={t}
+                  />
+                )}
+              </div>
+            </section>
 
-              {/* No empty strip on a first run: the section appears with its
-                  first recent item. */}
-              {recents.items.length > 0 && (
-                <HomeContinue
-                  items={recents.items}
-                  onOpen={(href) => navigate(href)}
-                  t={t}
-                  labelOf={recents.labelOf}
-                  describe={recents.describe}
-                />
-              )}
-
-              {noProductApp && <WorkbenchAddApps />}
-
-              {draftsRow}
-              <HomeActivity
-                activity={activity}
-                onViewAll={() => navigate(`/apps/${hostAppSegment}/sys_activity`)}
+            {/* No empty strip on a first run: the section appears with its
+                first recent item. */}
+            {recents.items.length > 0 && (
+              <HomeContinue
+                items={recents.items}
+                onOpen={(href) => navigate(href)}
                 t={t}
+                labelOf={recents.labelOf}
+                describe={recents.describe}
               />
-              <ConnectAssistantCard className="rounded-lg sm:px-3" />
-            </div>
+            )}
 
-            {/* With no product app the 「Add app」 doors are expanded in the main
-                column (`WorkbenchAddApps`): the rail does not repeat them. */}
-            <WorkbenchAppsRail launcherApps={launcher.apps} routeApps={apps ?? []} showAdd={!noProductApp} />
+            {noProductApp && <WorkbenchAddApps />}
+
+            {draftsRow}
+            <HomeActivity
+              activity={activity}
+              onViewAll={() => navigate(`/apps/${hostAppSegment}/sys_activity`)}
+              t={t}
+            />
+            <ConnectAssistantCard className="rounded-lg sm:px-3" />
           </div>
         </div>
       </div>

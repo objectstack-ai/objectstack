@@ -43,7 +43,7 @@ vi.mock('../../console/ai/AiChatPage', () => ({
     hideHeader?: boolean;
     emptyConversation?: unknown;
     openLinksInNewTab?: boolean;
-    pendingFirstMessageRef: { current: { content: string } | null };
+    pendingFirstMessageRef: { current: { content: string; files?: File[] } | null };
     pendingSignal?: number;
     ensureConversation?: () => unknown;
   }) => (
@@ -55,6 +55,7 @@ vi.mock('../../console/ai/AiChatPage', () => ({
       data-empty-conversation={String(props.emptyConversation !== undefined)}
       data-new-tab={String(props.openLinksInNewTab)}
       data-held={props.pendingFirstMessageRef.current?.content ?? ''}
+      data-held-files={(props.pendingFirstMessageRef.current?.files ?? []).map((f) => f.name).join(',')}
       data-signal={String(props.pendingSignal ?? 0)}
     >
       <button type="button" data-testid="pane-send" onClick={() => void props.ensureConversation?.()} />
@@ -246,5 +247,96 @@ describe('ChatDockConversation handoff: a question asked outside the drawer (obj
     const pane = await screen.findByTestId('chat-pane');
     expect(pane).toHaveAttribute('data-held', '');
     expect(pane).toHaveAttribute('data-signal', '0');
+  });
+});
+
+describe('ChatDockConversation handoff files: attached where the question was asked (objectstack#39878)', () => {
+  const sheet = new File(['a,b'], 'deals.csv', { type: 'text/csv' });
+  const photo = new File(['png'], 'receipt.png', { type: 'image/png' });
+  function renderWithHandoff(held: ChatDockHandoff) {
+    const ui = (h: ChatDockHandoff) => (
+      <MemoryRouter initialEntries={['/apps/workbench']}>
+        <ChatDockConversation
+          userId="u1"
+          apiBase={API}
+          presentation="rail"
+          target={{ agent: 'ask', fresh: true }}
+          onTargetChange={vi.fn()}
+          handoff={h}
+        />
+      </MemoryRouter>
+    );
+    const view = render(ui(held));
+    return { rerender: (h: ChatDockHandoff) => view.rerender(ui(h)) };
+  }
+
+  it("holds the files with the prompt as the fresh thread's first message", async () => {
+    renderWithHandoff({ seq: 1, state: { handoffPrompt: 'Summarise these', files: [sheet, photo] } });
+    const pane = await screen.findByTestId('chat-pane');
+    await waitFor(() => expect(pane).toHaveAttribute('data-signal', '1'));
+    expect(pane).toHaveAttribute('data-held', 'Summarise these');
+    expect(pane).toHaveAttribute('data-held-files', 'deals.csv,receipt.png');
+  });
+
+  it('asked again before the conversation exists: the words and the files are joined', async () => {
+    const { rerender } = renderWithHandoff({ seq: 1, state: { handoffPrompt: 'First', files: [sheet] } });
+    await waitFor(() => expect(screen.getByTestId('chat-pane')).toHaveAttribute('data-signal', '1'));
+    rerender({ seq: 2, state: { handoffPrompt: 'Second', files: [photo] } });
+    await waitFor(() => expect(screen.getByTestId('chat-pane')).toHaveAttribute('data-signal', '2'));
+    expect(screen.getByTestId('chat-pane')).toHaveAttribute('data-held', 'First\n\nSecond');
+    expect(screen.getByTestId('chat-pane')).toHaveAttribute('data-held-files', 'deals.csv,receipt.png');
+  });
+
+  it('a prompt with no files holds no files', async () => {
+    renderWithHandoff({ seq: 1, state: { handoffPrompt: 'Just words' } });
+    const pane = await screen.findByTestId('chat-pane');
+    await waitFor(() => expect(pane).toHaveAttribute('data-signal', '1'));
+    expect(pane).toHaveAttribute('data-held-files', '');
+  });
+});
+
+describe('ChatDockConversation scope: an ask thread outside any app reads 「范围：全部应用」 (objectstack#39878)', () => {
+  function renderAt(props: { appPackageId?: string; agent?: string; hostScope?: { key: string } }) {
+    render(
+      <MemoryRouter initialEntries={['/apps/workbench']}>
+        <ChatDockConversation
+          userId="u1"
+          apiBase={API}
+          presentation="rail"
+          appPackageId={props.appPackageId}
+          hostScope={props.hostScope}
+          target={{ agent: props.agent ?? 'ask', fresh: true }}
+          onTargetChange={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+  }
+
+  it('from the workbench (a built-in app) the ask thread says its scope is every app', async () => {
+    renderAt({ appPackageId: 'com.objectstack.workbench' });
+    await screen.findByTestId('chat-pane');
+    expect(screen.getByTestId('chat-dock-scope')).toHaveTextContent('Scope: all apps');
+  });
+
+  it('with no app at all (Home) it says the same', async () => {
+    renderAt({});
+    await screen.findByTestId('chat-pane');
+    expect(screen.getByTestId('chat-dock-scope')).toHaveTextContent('Scope: all apps');
+  });
+
+  it('inside a product app nothing is added: the page chip stays the only context', async () => {
+    renderAt({ appPackageId: 'com.acme.crm' });
+    await screen.findByTestId('chat-pane');
+    expect(screen.queryByTestId('chat-dock-scope')).not.toBeInTheDocument();
+  });
+
+  it('a build thread, and a host with its own key, draw no all-apps scope', async () => {
+    renderAt({ agent: 'build' });
+    await screen.findByTestId('chat-pane');
+    expect(screen.queryByTestId('chat-dock-scope')).not.toBeInTheDocument();
+    cleanup();
+    renderAt({ hostScope: { key: 'app:com.objectstack.workbench:ask' } });
+    await screen.findByTestId('chat-pane');
+    expect(screen.queryByTestId('chat-dock-scope')).not.toBeInTheDocument();
   });
 });

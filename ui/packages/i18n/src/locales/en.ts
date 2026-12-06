@@ -573,6 +573,16 @@ const en = {
       notInList: '{{value}} (not in the list)',
       useTyped: 'Use "{{value}}"',
     },
+    notificationTopicVariables: {
+      declared: 'Values this topic sends',
+      none: 'This topic sends no values of its own.',
+      alwaysToo: 'Every template can also use',
+      generic: 'Values any template can use',
+      genericTitle: "The notification's own title",
+      genericBody: "The notification's own text",
+      genericTopic: 'The topic it was sent under',
+      genericPayload: 'Any other value its topic sends, by its key',
+    },
     quietHours: {
       timeZone: 'Time zone',
       start: 'Start',
@@ -3263,6 +3273,7 @@ const en = {
       hideChats: 'Hide chats',
       showChats: 'Show chats',
       discussing: 'Viewing: {{target}}',
+      scopeAllApps: 'Scope: all apps',
       // objectstack#36999 — the conversation focus: the record the conversation is about.
       focus: {
         pinned: 'Asking about: {{target}}',
@@ -4532,16 +4543,33 @@ const en = {
       empty: 'No tasks assigned to you yet',
       overdue: 'Overdue · {{when}}',
       untitled: 'Untitled task',
+      emptyInvite: 'Nothing on your list yet. Add your first task below.',
+      quickAdd: {
+        open: 'Add a task',
+        titleLabel: 'Task title',
+        titlePlaceholder: 'What needs doing?',
+        due: 'Due',
+        assignee: 'Assignee',
+        submit: 'Add task',
+        added: 'Task added.',
+        addedElsewhere: 'Task added. It is assigned to someone else, so it is not listed here.',
+        failed: 'The task could not be added.',
+      },
     },
-    apps: {
-      title: 'My apps',
-    },
-    noApps: {
-      member: 'Your administrator hasn\'t installed any apps yet.',
+    dock: {
+      label: 'Apps',
+      allApps: 'All apps',
+      empty: 'No apps have been set up for you yet',
     },
     ask: {
       placeholder: 'Ask about your data, or have AI do something for you…',
       send: 'Ask',
+      // objectstack#39878 — the suggested questions under the box (`workbenchAskSuggestions.ts`).
+      suggestions: {
+        overdueTasks: 'Which of my tasks are overdue?',
+        pendingApprovals: 'What is waiting for my approval?',
+        addField: 'Help me add a field to an app',
+      },
     },
   },
   home: {

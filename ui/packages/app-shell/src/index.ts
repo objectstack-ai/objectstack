@@ -439,7 +439,7 @@ import './console/connect/ConnectAgentWidget.js';
 import './console/connect/ManagedPersonAssistants.js';
 import './console/security/UserEffectiveAccess.js';
 // Generic product-page blocks — hero, stat, usage-bar, checklist, tile-grid
-// (objectui#12197), and row-table (#31856).
+// (objectui#12197), row-table (#31856) and avatar-stack.
 import './console/blocks/productBlocks.js';
 // SDUI widget for the Cloud welcome page's seeded workspace-timezone line (objectui#11930).
 import './console/home/CloudWorkspaceTimezoneNotice.js';

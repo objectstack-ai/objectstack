@@ -197,6 +197,7 @@ import {
 import { FORWARDED_CLIENT_ADDRESS_HEADERS } from './client-address-forwarding.js';
 import { runAtMountDoor } from './request-client-address.js';
 import { registerPhoneSmsNotificationTopics } from './phone-sms-notification-topics.js';
+import { loadAuthTranslations } from './translations/index.js';
 import {
   runAdminBanUser,
   runAdminUnbanUser,
@@ -1397,9 +1398,12 @@ export class AuthPlugin implements Plugin {
     });
 
     // The two auth SMS topics, described for the template topic picker
-    // (`phone-sms-notification-topics.ts`). On `kernel:ready`, where every
-    // service is registered; never throws into boot.
+    // (`phone-sms-notification-topics.ts`), and this package's bundle, which
+    // holds their texts in 11 languages (`translations/index.ts`), loaded into
+    // the `i18n` service (ADR-0029 D8). On `kernel:ready`, where every service
+    // is registered; never throws into boot.
     ctx.hook('kernel:ready', async () => {
+      try { loadAuthTranslations(ctx.getService<unknown>('i18n')); } catch { /* i18n optional */ }
       let messaging: unknown;
       try { messaging = ctx.getService<unknown>('messaging'); } catch { return; }
       registerPhoneSmsNotificationTopics(messaging, ctx.logger);
