@@ -5908,6 +5908,8 @@ const en = {
       stepCount_other: '{{count}} steps',
       expand: 'Show steps',
       collapse: 'Hide steps',
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: 'Writing the answer…',
     },
     build: {
       issuesSummary: 'Some parts of this build need fixing before it is ready. Reply "fix the problems" and the assistant will repair them.',

@@ -228,3 +228,46 @@ describe('Q2b — a pending question is answered, not regenerated', () => {
     expect(screen.getAllByRole('button', { name: 'Regenerate' }).length).toBe(2);
   });
 });
+
+/**
+ * objectstack#39750 — on a one-question card a pick is the answer. The card
+ * used to draw Send beside the options as well: "pick, then Send" sent the
+ * answer, the card closed, the composer's Stop came up under the pointer
+ * where Send had been, and the second click stopped the request just sent.
+ */
+describe('objectstack#39750 — a one-question card leaves no second button to click', () => {
+  it('the card offers no Send; one pick sends once, and the running turn then shows Stop', () => {
+    const onSendMessage = vi.fn();
+    const onStop = vi.fn();
+    const { rerender } = render(
+      <ChatbotEnhanced messages={ASKED} onSendMessage={onSendMessage} onStop={onStop} placeholder="Ask…" />,
+    );
+    const card = screen.getByTestId('question-card');
+    expect(within(card).queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: /Invoiced revenue/ }));
+    expect(onSendMessage).toHaveBeenCalledTimes(1);
+    // The host's next frame: the answer is sent and the turn runs.
+    rerender(
+      <ChatbotEnhanced
+        messages={[...ASKED, { id: 'u2', role: 'user', content: 'Invoiced revenue' }]}
+        onSendMessage={onSendMessage}
+        onStop={onStop}
+        isLoading
+        placeholder="Ask…"
+      />,
+    );
+    expect(screen.queryByTestId('question-card')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Stop response')).toBeInTheDocument();
+    expect(onStop).not.toHaveBeenCalled();
+  });
+
+  it('control: typed text on the card still has its Send', () => {
+    const onSendMessage = vi.fn();
+    render(<ChatbotEnhanced messages={ASKED} onSendMessage={onSendMessage} placeholder="Ask…" />);
+    const card = screen.getByTestId('question-card');
+    fireEvent.change(within(card).getByRole('textbox'), { target: { value: 'both, please' } });
+    fireEvent.click(within(card).getByRole('button', { name: 'Send' }));
+    expect(onSendMessage).toHaveBeenCalledTimes(1);
+    expect(onSendMessage.mock.calls[0]![0]).toBe('both, please');
+  });
+});

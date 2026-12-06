@@ -5220,6 +5220,8 @@ const zh = {
       stepCount_other: '{{count}} 步',
       expand: '展开步骤',
       collapse: '收起步骤',
+      // objectstack#39750 — under a turn's finished steps, until its answer starts.
+      writing: '正在撰写回答…',
     },
     build: {
       issuesSummary: '这次搭建有部分内容需要修复后才能使用。回复「修复这些问题」，助手会帮你处理。',

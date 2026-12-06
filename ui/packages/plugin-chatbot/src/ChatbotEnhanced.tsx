@@ -87,10 +87,17 @@ import { ModelPicker } from './chat/ModelPicker';
 import { UserAttachments } from './chat/userAttachments';
 import { AssistantThinkingMessage, MessageAvatar, ThinkingDots } from './chat/liveness';
 import {
+  AnswerWritingIndicator,
   shouldRenderDetailedTool,
   ToolPhaseSummary,
+  toolsSettled,
 } from './chat/toolSummary';
-import { AnswerCharts, isToolCallPlaceholder, layoutAnswer } from './chat/answerLayout';
+import {
+  AnswerCharts,
+  MESSAGE_CONTENT_WITH_CHART_CLASS,
+  isToolCallPlaceholder,
+  layoutAnswer,
+} from './chat/answerLayout';
 import { renderToolDetail, type ToolDetailContext } from './chat/toolDetail';
 import {
   ErrorBanner,
@@ -356,6 +363,8 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
     // objectstack#32984 — a message typed during a running turn waits here.
     const queuedLabel = tt('chatbot.composer.queued', 'Sends when the current reply finishes');
     const queuedCancelLabel = tt('chatbot.composer.queuedCancel', 'Cancel');
+    // objectstack#39750 — under a turn's finished steps, until its answer starts.
+    const answerWritingLabel = tt('chatbot.phase.writing', 'Writing the answer…');
 
     // Resolve localizable strings once. Precedence is host `labels` prop ->
     // locale pack -> the English default this component always shipped, so a
@@ -934,6 +943,20 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                 const threadQuestion = isUser ? undefined : questionsByMessage.get(message.id);
                 const questionPending =
                   threadQuestion !== undefined && pendingQuestion?.toolCallId === threadQuestion.toolCallId;
+                // objectstack#39750 — the turn is still streaming, every tool it
+                // called has finished and nothing of its answer is drawn yet
+                // (no prose, chart, question or draft review): the model is
+                // writing. Without this the finished step line was the last
+                // thing on screen for 5–15 s and the reply looked ended.
+                const isWritingAnswer =
+                  !isUser &&
+                  Boolean(message.streaming) &&
+                  !isEmptyAssistantStreaming &&
+                  !hasVisibleProse &&
+                  (message.charts?.length ?? 0) === 0 &&
+                  threadQuestion === undefined &&
+                  !message.draftReview &&
+                  toolsSettled(tools);
                 let lastTextBlock = -1;
                 answerBlocks?.forEach((block, i) => {
                   if (block.kind === 'text') lastTextBlock = i;
@@ -981,7 +1004,18 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                     ) : null}
                     {/* A turn that was only files has no bubble: an empty one
                         frames nothing. */}
-                    <MessageContent className={isUser && !message.content ? 'hidden' : undefined}>
+                    {/* objectstack#39749 — a bubble that carries a chart takes
+                        its column's width, so the chart is sized to the
+                        column, never the viewport. */}
+                    <MessageContent
+                      className={
+                        isUser
+                          ? !message.content
+                            ? 'hidden'
+                            : undefined
+                          : MESSAGE_CONTENT_WITH_CHART_CLASS
+                      }
+                    >
                       {/* objectui#12724 — the phase line leads the turn, above
                           the design / build panel it summarizes. */}
                       {!isUser && processVisibility === 'summary' && summaryTools.length > 0 ? (
@@ -1014,6 +1048,8 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                         ) : null
                       ) : isEmptyAssistantStreaming ? (
                         <ThinkingDots />
+                      ) : isWritingAnswer ? (
+                        <AnswerWritingIndicator label={answerWritingLabel} />
                       ) : !hasVisibleProse &&
                         !message.streaming &&
                         !showsActivity &&

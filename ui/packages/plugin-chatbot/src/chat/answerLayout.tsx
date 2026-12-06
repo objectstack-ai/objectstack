@@ -68,6 +68,20 @@ export function layoutAnswer(content: string, charts: ChatChart[] | undefined): 
   return blocks;
 }
 
+/**
+ * objectstack#39749 — one chart's box: the column's width, at most 520px. A
+ * width taken from the viewport is wider than the docked chat's column.
+ */
+export const CHAT_CHART_BOX_CLASS = 'w-full max-w-[520px] rounded-lg border bg-background p-3';
+
+/**
+ * objectstack#39749 — the class the message bubble takes while it carries a
+ * chart: the full width of its column instead of `w-fit`, the way a diagram's
+ * bubble does (`has-[[data-answer-diagram]]:w-full` on `MessageContent`), so
+ * the chart box above has a definite width to fill.
+ */
+export const MESSAGE_CONTENT_WITH_CHART_CLASS = 'has-[[data-answer-chart]]:w-full';
+
 /** The charts drawn at one point of an assistant answer, each through the SDUI `<chart>`. */
 export function AnswerCharts({ charts }: { charts: ChatChart[] }) {
   return (
@@ -75,15 +89,19 @@ export function AnswerCharts({ charts }: { charts: ChatChart[] }) {
       {charts.map((chart, i) => (
         <div
           key={i}
-          className="rounded-lg border bg-background p-3"
           // The chat bubble is `w-fit` (shrinks to content) while the
           // SDUI chart's ResponsiveContainer is `width:100%` — a
-          // circular dependency. We give the chart a DEFINITE width
-          // sized to the viewport (NOT the shrink-to-fit parent, which
-          // would re-introduce the cycle) so recharts always measures a
-          // stable, non-zero width and renders. Height comes from the
-          // ChartContainer itself (h-[350px] / min-h 280).
-          style={{ width: 'min(520px, 80vw)' }}
+          // circular dependency. The bubble breaks it: one that carries a
+          // chart (`data-answer-chart`) takes its column's full width
+          // (`MESSAGE_CONTENT_WITH_CHART_CLASS`), so this box is a DEFINITE
+          // width — the column's, at most 520px — and recharts measures a
+          // stable, non-zero width. objectstack#39749: it used to be
+          // `min(520px, 80vw)`, sized to the viewport, so in the ~390px
+          // docked chat the box ran past the column and its last bars were
+          // clipped. Height comes from the ChartContainer itself
+          // (h-[350px] / min-h 280).
+          className={CHAT_CHART_BOX_CLASS}
+          data-answer-chart=""
           data-testid="chat-chart"
         >
           {chart.title ? (
